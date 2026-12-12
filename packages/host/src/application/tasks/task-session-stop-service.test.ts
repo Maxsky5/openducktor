@@ -6,14 +6,10 @@ import {
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import type { RuntimeSessionTarget } from "../../ports/runtime-registry-port";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createTaskSessionStopService } from "./task-session-stop-service";
 
 type StopServiceDependencies = Parameters<typeof createTaskSessionStopService>[0];
-
-const createGitPort = (): StopServiceDependencies["gitPort"] => ({
-  canonicalizePath: (path) => Effect.succeed(path === "/repo" ? "/canonical/repo" : path),
-  isGitRepository: (path) => Effect.succeed(path === "/canonical/repo"),
-});
 
 const createRuntimeDefinitionsService = () => ({
   listRuntimeDefinitions(): RuntimeDescriptor[] {
@@ -37,6 +33,7 @@ const createTaskStore = (
             runtimeKind: "opencode" as const,
             workingDirectory: "/canonical/repo/worktree",
             selectedModel: null,
+            runnerId: TEST_RUNNER_ID,
             ...sessionOverrides,
           },
           ...extraAgentSessions,
@@ -60,7 +57,6 @@ describe("createTaskSessionStopService agentSessionStop", () => {
   test("stops persisted agent sessions through the shared runtime of their kind", async () => {
     const calls: RuntimeSessionTarget[] = [];
     const service = createTaskSessionStopService({
-      gitPort: createGitPort(),
       runtimeDefinitionsService: createRuntimeDefinitionsService(),
       runtimeRegistry: recordingStopper(calls),
       taskReader: createTaskStore(),
@@ -69,7 +65,7 @@ describe("createTaskSessionStopService agentSessionStop", () => {
       Effect.runPromise(
         service.agentSessionStop({
           workspaceId: "repo",
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
           taskId: "task-1",
           externalSessionId: "external-session-1",
           runtimeKind: "opencode",
@@ -90,7 +86,6 @@ describe("createTaskSessionStopService agentSessionStop", () => {
   test("stops the exact persisted session when external ids collide", async () => {
     const calls: RuntimeSessionTarget[] = [];
     const service = createTaskSessionStopService({
-      gitPort: createGitPort(),
       runtimeDefinitionsService: createRuntimeDefinitionsService(),
       runtimeRegistry: recordingStopper(calls),
       taskReader: createTaskStore(
@@ -107,6 +102,7 @@ describe("createTaskSessionStopService agentSessionStop", () => {
             runtimeKind: "opencode",
             workingDirectory: "/canonical/repo/target-worktree",
             selectedModel: null,
+            runnerId: TEST_RUNNER_ID,
           },
         ],
       ),
@@ -116,7 +112,7 @@ describe("createTaskSessionStopService agentSessionStop", () => {
       Effect.runPromise(
         service.agentSessionStop({
           workspaceId: "repo",
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
           taskId: "task-1",
           externalSessionId: "shared-session",
           runtimeKind: "opencode",
@@ -138,7 +134,6 @@ describe("createTaskSessionStopService agentSessionStop", () => {
   test("rejects agent session stop when persisted session identity mismatches the request", async () => {
     const calls: RuntimeSessionTarget[] = [];
     const service = createTaskSessionStopService({
-      gitPort: createGitPort(),
       runtimeDefinitionsService: createRuntimeDefinitionsService(),
       runtimeRegistry: recordingStopper(calls),
       taskReader: createTaskStore(),
@@ -147,7 +142,7 @@ describe("createTaskSessionStopService agentSessionStop", () => {
       Effect.runPromise(
         service.agentSessionStop({
           workspaceId: "repo",
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
           taskId: "task-1",
           externalSessionId: "external-session-1",
           runtimeKind: "codex",
@@ -160,7 +155,6 @@ describe("createTaskSessionStopService agentSessionStop", () => {
 
   test("propagates runtime registry stop failures", async () => {
     const service = createTaskSessionStopService({
-      gitPort: createGitPort(),
       runtimeDefinitionsService: createRuntimeDefinitionsService(),
       runtimeRegistry: createSessionStopper(() =>
         Effect.fail(
@@ -176,7 +170,7 @@ describe("createTaskSessionStopService agentSessionStop", () => {
       Effect.runPromise(
         service.agentSessionStop({
           workspaceId: "repo",
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
           taskId: "task-1",
           externalSessionId: "external-session-1",
           runtimeKind: "opencode",

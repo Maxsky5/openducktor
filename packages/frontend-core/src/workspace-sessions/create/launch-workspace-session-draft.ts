@@ -1,6 +1,7 @@
 import { resolveDraftSessionReferences } from "../../drafts/session-link-paste";
 import type { SessionMentionScope } from "../../sessions/composer/session-mentions";
 import type {
+  RunnerWorkspaceRef,
   StartupOwnership,
   WorkspaceSession,
   WorkspaceSessionLaunchRequest,
@@ -50,6 +51,8 @@ type DraftAliveCheck = { isDraftAlive?: () => boolean };
 export type WorkspaceSessionDraftLaunchArgs = DraftAliveCheck & {
   connection: ClientConnection;
   sessions: AgentSessionsStore;
+  /** The checkout of the workspace on the runner that runs the new session. */
+  checkout: RunnerWorkspaceRef;
   draftId: string;
   submittedComposer: AgentChatComposerDraft;
   request: WorkspaceSessionLaunchRequest;
@@ -67,6 +70,8 @@ export type WorkspaceSessionDraftLaunchOutcome = {
 export type SubmitWorkspaceSessionDraftArgs = DraftAliveCheck & {
   connection: ClientConnection;
   sessions: AgentSessionsStore;
+  /** The checkout of the workspace on the runner that runs the new session. */
+  checkout: RunnerWorkspaceRef;
   draftId: string;
   submittedComposer: AgentChatComposerDraft;
   reusablePrompts: AgentChatSendDraftInput["reusablePrompts"];
@@ -105,6 +110,7 @@ const preserveUnsentDraft = (
 export async function submitWorkspaceSessionDraft({
   connection,
   sessions,
+  checkout,
   draftId,
   submittedComposer,
   reusablePrompts,
@@ -144,6 +150,7 @@ export async function submitWorkspaceSessionDraft({
   const launchArgs: WorkspaceSessionDraftLaunchArgs = {
     connection,
     sessions,
+    checkout: { runnerId: checkout.runnerId, workspaceId: checkout.workspaceId },
     draftId,
     submittedComposer,
     request,
@@ -165,6 +172,7 @@ export async function launchWorkspaceSessionDraft(
   const {
     connection,
     sessions,
+    checkout,
     draftId,
     submittedComposer,
     request,
@@ -193,7 +201,7 @@ export async function launchWorkspaceSessionDraft(
     startupAttempts.begin({
       origin: {
         workspaceId: request.workspaceId,
-        repoPath: request.repoPath,
+        runnerId: checkout.runnerId,
         scope: { kind: "workspace", draftId },
       },
       label,
@@ -251,8 +259,7 @@ export async function launchWorkspaceSessionDraft(
       startupAttemptId,
       (startup) => connection.host.client.workspaceSessionLaunch({ ...request, startup }),
       {
-        beforeDispatch: () =>
-          observeStartupPreparation(queryClient, request.repoPath, startupAttemptId),
+        beforeDispatch: () => observeStartupPreparation(queryClient, checkout, startupAttemptId),
       },
     );
 
@@ -270,7 +277,7 @@ export async function launchWorkspaceSessionDraft(
         sessionId: result.record.id,
       }).catch((cause) => console.error("Cannot refresh workspace session terminals.", cause));
       if (request.location === "local_worktree") {
-        void invalidateRepoBranchesQuery(queryClient, request.repoPath).catch((cause) =>
+        void invalidateRepoBranchesQuery(queryClient, checkout).catch((cause) =>
           console.error("Cannot refresh workspace session branches.", cause),
         );
       }
@@ -312,7 +319,7 @@ export async function launchWorkspaceSessionDraft(
   } catch (cause) {
     const err = cause instanceof Error ? cause : new Error(String(cause));
     if (workspaceSessionValidationError(err)) {
-      void invalidateRepoBranchesQuery(queryClient, request.repoPath);
+      void invalidateRepoBranchesQuery(queryClient, checkout);
     }
     if (request.location === "existing_worktree") {
       void queryClient.invalidateQueries({

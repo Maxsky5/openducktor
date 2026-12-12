@@ -1,7 +1,7 @@
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import { expect, mock, test } from "bun:test";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import type { GitWorktreeStatus } from "@openducktor/contracts";
+import type { GitWorktreeStatus, RunnerWorkspaceRef } from "@openducktor/contracts";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { SettingsModalProvider } from "@/components/features/settings/settings-modal";
@@ -14,6 +14,7 @@ import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures
 import { toLocalChanges } from "@openducktor/frontend-core/test-support/local-changes-fixture";
 import { workspaceSessionGitSource } from "@/test-utils/workspace-session-git-source";
 import { useWorkspaceSessionTools } from "./use-workspace-session-tools";
+import { testWorkspaceCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 setupTestingLibraryFakeTimers();
 
@@ -34,7 +35,7 @@ function ToolsOwner({
 }) {
   const { filesContent } = useWorkspaceSessionTools({
     isVisible,
-    repoPath: "/repo",
+    checkout: testWorkspaceCheckout("/repo", commentOwner.workspaceId),
     workspaceSession: { workspaceId: commentOwner.workspaceId, sessionId: commentOwner.sessionId },
     contextMode,
     git: workspaceSessionGitSource({
@@ -103,8 +104,9 @@ for (const contextMode of ["repository", "worktree"] as const) {
         },
       });
       const completed = Promise.withResolvers<GitWorktreeStatus>();
-      const read = mock(async (_repo: string, _target: string, scope: "uncommitted" | "target") =>
-        scope === diffScope ? completed.promise : status(scope),
+      const read = mock(
+        async (_repo: RunnerWorkspaceRef, _target: string, scope: "uncommitted" | "target") =>
+          scope === diffScope ? completed.promise : status(scope),
       );
       const connection = createTestClientConnection({
         storage,

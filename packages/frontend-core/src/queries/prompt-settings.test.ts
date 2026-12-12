@@ -5,12 +5,13 @@ import type { ClientConnection } from "../connection/client-connection";
 import { createTestClientConnection } from "../test-support/test-client-connection";
 import { createSettingsSnapshotFixture } from "../test-support/shared-test-fixtures";
 import { loadPromptSettings } from "./prompt-settings";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 const createRepoConfig = (): EffectiveRepoConfig => ({
   workspaceId: "repo",
+  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
   blockedSharedSettings: null,
   workspaceName: "Repo",
-  repoPath: "/repo",
   branchPrefix: "odt/",
   defaultTargetBranch: {
     remote: "origin",
@@ -55,12 +56,15 @@ const workspaceListMock = mock(async () => [
     workspaceName: "Repo",
     abbreviation: null,
     tileColor: null,
-    repoPath: "/repo",
     isActive: true,
-    hasConfig: true,
-    configuredWorktreeBasePath: null,
-    defaultWorktreeBasePath: "/worktrees/repo",
-    effectiveWorktreeBasePath: "/worktrees/repo",
+    checkout: {
+      runnerId: TEST_RUNNER_ID,
+      repoPath: "/repo",
+      hasConfig: true,
+      configuredWorktreeBasePath: null,
+      defaultWorktreeBasePath: "/worktrees/repo",
+      effectiveWorktreeBasePath: "/worktrees/repo",
+    },
   },
 ]);
 

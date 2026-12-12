@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import { normalizePathForComparison } from "../../domain/path-comparison";
 import { HostValidationError } from "../../effect/host-errors";
 import type { GitPort } from "../../ports/git-port";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
+import type { FilesystemPort } from "../../ports/filesystem-port";
 import {
   classifyWorkspaceCheckout,
   type WorkspaceCheckoutGitPort,
@@ -19,19 +19,19 @@ import {
 export const listWorkspaceSessionWorktrees = (
   dependencies: {
     git: Pick<GitPort, "canonicalizePath" | "listWorktrees">;
-    settingsConfig: Pick<SettingsConfigPort, "pathExists">;
+    filesystem: Pick<FilesystemPort, "exists">;
   },
   canonicalRepoPath: string,
 ) =>
   Effect.gen(function* () {
-    const { git, settingsConfig } = dependencies;
+    const { git, filesystem } = dependencies;
     const repoKey = normalizePathForComparison(canonicalRepoPath);
     const listed = yield* Effect.forEach(
       yield* git.listWorktrees(canonicalRepoPath),
       (entry) =>
         Effect.gen(function* () {
           // Git keeps an entry for a deleted directory until it prunes the worktree.
-          if (!(yield* settingsConfig.pathExists(entry.worktreePath))) return [];
+          if (!(yield* filesystem.exists(entry.worktreePath))) return [];
           const workingDirectory = yield* git.canonicalizePath(entry.worktreePath);
           if (normalizePathForComparison(workingDirectory) === repoKey) return [];
           return [{ workingDirectory, branchName: entry.branch }];
@@ -46,7 +46,7 @@ export const listWorkspaceSessionWorktrees = (
 
 export type ExistingWorktreeDependencies = {
   git: Pick<GitPort, "canonicalizePath" | "getCurrentBranch"> & WorkspaceCheckoutGitPort;
-  settingsConfig: Pick<SettingsConfigPort, "pathExists">;
+  filesystem: Pick<FilesystemPort, "exists">;
 };
 
 /**
@@ -59,8 +59,8 @@ export const readExistingWorktreeTarget = (
   workingDirectory: string,
 ) =>
   Effect.gen(function* () {
-    const { git, settingsConfig } = dependencies;
-    if (!(yield* settingsConfig.pathExists(workingDirectory))) {
+    const { git, filesystem } = dependencies;
+    if (!(yield* filesystem.exists(workingDirectory))) {
       return yield* unavailableWorktree(
         `Worktree directory is missing: ${workingDirectory}. Select another worktree.`,
       );

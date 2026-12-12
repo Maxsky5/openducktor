@@ -12,7 +12,7 @@ describe("resolveSettingsDeepLink", () => {
   test("resolves the repository actions intent as one complete settings destination", () => {
     const deepLink = {
       kind: "repository-actions" as const,
-      repositoryPath: "/repo-two",
+      workspaceId: "repo-two",
     };
 
     expect(resolveSettingsDeepLink(deepLink)).toEqual({
@@ -23,7 +23,7 @@ describe("resolveSettingsDeepLink", () => {
       },
       workspaceSelectionPolicy: {
         kind: "required",
-        repoPath: "/repo-two",
+        workspaceId: "repo-two",
       },
       contentFocus: {
         kind: "repository-actions",
@@ -32,15 +32,15 @@ describe("resolveSettingsDeepLink", () => {
   });
 
   test("opens the Git section of a repository", () => {
-    expect(resolveSettingsDeepLink({ kind: "repository-git", repositoryPath: "/repo" })).toEqual({
+    expect(resolveSettingsDeepLink({ kind: "repository-git", workspaceId: "repo" })).toEqual({
       scope: "repository",
       navigation: { section: "repositories", repositorySection: "git" },
-      workspaceSelectionPolicy: { kind: "required", repoPath: "/repo" },
+      workspaceSelectionPolicy: { kind: "required", workspaceId: "repo" },
     });
   });
 
   test("preserves an explicit missing repository without choosing a fallback", () => {
-    expect(resolveSettingsDeepLink({ kind: "repository-actions", repositoryPath: null })).toEqual({
+    expect(resolveSettingsDeepLink({ kind: "repository-actions", workspaceId: null })).toEqual({
       scope: "repository",
       navigation: {
         section: "repositories",
@@ -48,7 +48,7 @@ describe("resolveSettingsDeepLink", () => {
       },
       workspaceSelectionPolicy: {
         kind: "required",
-        repoPath: null,
+        workspaceId: null,
       },
       contentFocus: {
         kind: "repository-actions",

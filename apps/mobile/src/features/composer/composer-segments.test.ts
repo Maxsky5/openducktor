@@ -20,6 +20,7 @@ import {
   readComposerTrigger,
   toReferenceSuggestion,
 } from "./composer-segments";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const allSupport = {
   supportsSlashCommands: true,
@@ -238,6 +239,7 @@ describe("readComposerTrigger", () => {
       kind: "task",
       taskId: "odt-42",
       role: "build",
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: "opencode",
       externalSessionId: "ses_9",
       workingDirectory: "/repo",

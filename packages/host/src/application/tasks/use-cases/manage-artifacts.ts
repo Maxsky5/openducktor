@@ -30,7 +30,6 @@ type ArtifactUseCases = Pick<
 export const createArtifactUseCases = ({
   taskStore,
   taskSessionLifecycleCoordinator,
-  gitPort,
 }: TaskServiceUseCaseInput): ArtifactUseCases => {
   return {
     listTaskArtifacts(input) {
@@ -100,9 +99,8 @@ export const createArtifactUseCases = ({
   ): Effect.Effect<A, TaskServiceError> {
     return Effect.scoped(
       Effect.gen(function* () {
-        const repoPath = gitPort ? yield* gitPort.canonicalizePath(scope.repoPath) : scope.repoPath;
         yield* taskSessionLifecycleCoordinator.acquireLifecycle(
-          repoPath,
+          scope.workspaceId,
           [scope.taskId],
           "change artifact",
         );

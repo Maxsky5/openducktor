@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { runnerIdSchema } from "./runner-id-schemas";
 import {
   terminalFailureSchema,
   terminalActivitySchema,
@@ -20,12 +21,15 @@ export const TERMINAL_PROTOCOL_MAX_ROWS = 300;
 const sequenceSchema = z.number().int().nonnegative();
 const protocolBaseSchema = z.object({ version: z.literal(TERMINAL_PROTOCOL_VERSION) });
 const subscriptionIdSchema = z.string().min(1).max(128);
+/** A frame that names a terminal also names its runner, because terminal IDs are local to a runner. */
+const terminalRefFields = { runnerId: runnerIdSchema, terminalId: terminalIdSchema };
 
 export const terminalClientMessageSchema = z.discriminatedUnion("type", [
   protocolBaseSchema
     .extend({
       type: z.literal("observe_list"),
       subscriptionId: subscriptionIdSchema,
+      runnerId: runnerIdSchema,
       filter: terminalListFilterSchema,
     })
     .strict(),
@@ -40,15 +44,15 @@ export const terminalClientMessageSchema = z.discriminatedUnion("type", [
   protocolBaseSchema
     .extend({
       type: z.literal("attach"),
-      terminalId: terminalIdSchema,
+      ...terminalRefFields,
       lastConsumedSequence: sequenceSchema.nullable(),
     })
     .strict(),
-  protocolBaseSchema.extend({ type: z.literal("input"), terminalId: terminalIdSchema }).strict(),
+  protocolBaseSchema.extend({ type: z.literal("input"), ...terminalRefFields }).strict(),
   protocolBaseSchema
     .extend({
       type: z.literal("resize"),
-      terminalId: terminalIdSchema,
+      ...terminalRefFields,
       columns: z.number().int().min(1).max(TERMINAL_PROTOCOL_MAX_COLUMNS),
       rows: z.number().int().min(1).max(TERMINAL_PROTOCOL_MAX_ROWS),
     })
@@ -56,11 +60,11 @@ export const terminalClientMessageSchema = z.discriminatedUnion("type", [
   protocolBaseSchema
     .extend({
       type: z.literal("ack"),
-      terminalId: terminalIdSchema,
+      ...terminalRefFields,
       sequenceEnd: sequenceSchema,
     })
     .strict(),
-  protocolBaseSchema.extend({ type: z.literal("detach"), terminalId: terminalIdSchema }).strict(),
+  protocolBaseSchema.extend({ type: z.literal("detach"), ...terminalRefFields }).strict(),
 ]);
 export type TerminalClientMessage = z.infer<typeof terminalClientMessageSchema>;
 
@@ -91,21 +95,23 @@ export const terminalServerMessageSchema = z.discriminatedUnion("type", [
       type: z.literal("list_removed"),
       subscriptionId: subscriptionIdSchema,
       revision: sequenceSchema,
-      terminalId: terminalIdSchema,
+      ...terminalRefFields,
     })
     .strict(),
   protocolBaseSchema.extend({ type: z.literal("activity_snapshot_start") }).strict(),
   protocolBaseSchema.extend({ type: z.literal("activity_snapshot_end") }).strict(),
   protocolBaseSchema
-    .extend({ type: z.literal("activity_updated"), activity: terminalActivitySchema })
+    .extend({
+      type: z.literal("activity_updated"),
+      runnerId: runnerIdSchema,
+      activity: terminalActivitySchema,
+    })
     .strict(),
-  protocolBaseSchema
-    .extend({ type: z.literal("activity_removed"), terminalId: terminalIdSchema })
-    .strict(),
+  protocolBaseSchema.extend({ type: z.literal("activity_removed"), ...terminalRefFields }).strict(),
   protocolBaseSchema
     .extend({
       type: z.literal("snapshot"),
-      terminalId: terminalIdSchema,
+      ...terminalRefFields,
       earliestRetainedSequence: sequenceSchema,
       snapshotSequenceEnd: sequenceSchema,
       lifecycle: terminalLifecycleSchema,
@@ -117,7 +123,7 @@ export const terminalServerMessageSchema = z.discriminatedUnion("type", [
     protocolBaseSchema
       .extend({
         type: z.literal("output"),
-        terminalId: terminalIdSchema,
+        ...terminalRefFields,
         sequenceStart: sequenceSchema,
         sequenceEnd: sequenceSchema,
         replay: z.boolean(),
@@ -136,7 +142,7 @@ export const terminalServerMessageSchema = z.discriminatedUnion("type", [
   protocolBaseSchema
     .extend({
       type: z.literal("screen_restore"),
-      terminalId: terminalIdSchema,
+      ...terminalRefFields,
       sequenceEnd: sequenceSchema,
       columns: z.number().int().min(1).max(TERMINAL_PROTOCOL_MAX_COLUMNS),
       rows: z.number().int().min(1).max(TERMINAL_PROTOCOL_MAX_ROWS),
@@ -146,29 +152,40 @@ export const terminalServerMessageSchema = z.discriminatedUnion("type", [
   protocolBaseSchema
     .extend({
       type: z.literal("lifecycle"),
-      terminalId: terminalIdSchema,
+      ...terminalRefFields,
       lifecycle: terminalLifecycleSchema,
       finalSequence: sequenceSchema.optional(),
       exitCode: z.number().int().nullable().optional(),
       signal: z.string().min(1).nullable().optional(),
     })
     .strict(),
+  protocolBaseSchema.extend({ type: z.literal("output_overflow"), ...terminalRefFields }).strict(),
   protocolBaseSchema
-    .extend({ type: z.literal("output_overflow"), terminalId: terminalIdSchema })
+    .extend({ type: z.literal("title"), ...terminalRefFields, title: z.string().min(1) })
     .strict(),
   protocolBaseSchema
-    .extend({ type: z.literal("title"), terminalId: terminalIdSchema, title: z.string().min(1) })
+    .extend({ type: z.literal("terminal_forgotten"), ...terminalRefFields })
     .strict(),
-  protocolBaseSchema
-    .extend({ type: z.literal("terminal_forgotten"), terminalId: terminalIdSchema })
-    .strict(),
-  protocolBaseSchema
-    .extend({
-      type: z.literal("protocol_error"),
-      terminalId: terminalIdSchema.optional(),
-      failure: terminalFailureSchema,
-    })
-    .strict(),
+  z.compile(
+    protocolBaseSchema
+      .extend({
+        type: z.literal("protocol_error"),
+        runnerId: runnerIdSchema.optional(),
+        terminalId: terminalIdSchema.optional(),
+        failure: terminalFailureSchema,
+      })
+      .strict()
+      .superRefine((message, context) => {
+        if ((message.runnerId === undefined) !== (message.terminalId === undefined)) {
+          context.addIssue({
+            code: "custom",
+            message:
+              "A terminal protocol error names both the runner and the terminal, or neither.",
+            path: ["runnerId"],
+          });
+        }
+      }),
+  ),
 ]);
 export type TerminalServerMessage = z.infer<typeof terminalServerMessageSchema>;
 export type TerminalListMessage = Extract<

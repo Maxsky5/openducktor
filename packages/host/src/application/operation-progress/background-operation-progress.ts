@@ -122,6 +122,29 @@ export const createBackgroundOperationProgress = (
   };
 };
 
+/**
+ * A progress that sends its steps at each change. A runner operation runs its work with it as the
+ * current background operation, and the server applies the steps to its own operation.
+ */
+export const backgroundStepRelay = (send: (steps: BackgroundOperationStep[]) => void): Progress =>
+  createBackgroundOperationProgress(
+    {
+      operationId: "runner-operation",
+      hostInstanceId: "runner",
+      workspace: { workspaceId: "runner-operation" },
+      target: { kind: "chat", sessionId: "runner-operation" },
+    },
+    (snapshot) => send(snapshot.steps),
+  );
+
+/** Applies the steps that a runner operation sent to the current background operation. */
+export const applyRelayedBackgroundSteps = (
+  progress: Progress | undefined,
+  steps: readonly BackgroundOperationStep[],
+) => {
+  for (const step of steps) progress?.update(step);
+};
+
 export const updateBackgroundOperation = (update: (progress: Progress) => void) =>
   Effect.gen(function* () {
     const progress = yield* CurrentBackgroundOperation;

@@ -3,6 +3,7 @@ import type { PolicyBoundSessionRef, ResumeAgentSessionInput } from "@openduckto
 import {
   codexThreadStartResultFixture,
   defaultCodexEffectivePolicy,
+  TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 import {
   sessionStateFromExistingThread,
@@ -25,7 +26,8 @@ const threadResumeResponse: CodexThreadResumeResult = {
 describe("codex session lifecycle", () => {
   test("keeps existing-thread state free of local live status", () => {
     const sharedInput = {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "planner" },
@@ -50,7 +52,8 @@ describe("codex session lifecycle", () => {
 
     expect(resumed).toMatchObject({
       runtimeId: "runtime-1",
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       threadId: "thread-1",
       workingDirectory: "/repo",
       model,
@@ -72,7 +75,8 @@ describe("codex session lifecycle", () => {
     });
     expect(existingThreadSession).toMatchObject({
       runtimeId: "runtime-1",
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       threadId: "thread-1",
       workingDirectory: "/repo",
       model,
@@ -94,7 +98,8 @@ describe("codex session lifecycle", () => {
 
   test("restores the runtime model for existing-thread state without a saved selection", () => {
     const input = {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "qa" },
@@ -126,7 +131,8 @@ describe("codex session lifecycle", () => {
     { serviceTier: null, speed: undefined },
   ])("restores native service tier $serviceTier as speed $speed", ({ serviceTier, speed }) => {
     const input = {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "repository", workspaceId: "repo" },

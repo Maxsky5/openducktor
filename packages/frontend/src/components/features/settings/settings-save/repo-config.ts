@@ -21,10 +21,15 @@ export const prepareRepoConfigForSave = (repo: SettingsRepoConfig): SettingsRepo
     workspaceName: repo.workspaceName.trim(),
     abbreviation: trimmedNonEmpty(repo.abbreviation ?? "") ?? undefined,
     tileColor: trimmedNonEmpty(repo.tileColor ?? "") ?? undefined,
-    repoPath: repo.repoPath.trim(),
     ...prepareModelDefaultsForSave(repo),
     ...(repo.namingModel && { namingModel: normalizeNamingModelForSave(repo.namingModel) }),
-    worktreeBasePath: trimmedNonEmpty(repo.worktreeBasePath ?? "") ?? undefined,
+    checkout: repo.checkout
+      ? {
+          ...repo.checkout,
+          repoPath: repo.checkout.repoPath.trim(),
+          worktreeBasePath: trimmedNonEmpty(repo.checkout.worktreeBasePath ?? "") ?? undefined,
+        }
+      : null,
     branchPrefix: trimmedNonEmpty(repo.branchPrefix) ?? DEFAULT_BRANCH_PREFIX,
     defaultTargetBranch: normalizeTargetBranch(repo.defaultTargetBranch),
     hooks: { beforeWorktreeRemoval: dropBlankLines(repo.hooks.beforeWorktreeRemoval) },

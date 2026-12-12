@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { UPSTREAM_TARGET_BRANCH } from "@openducktor/contracts";
 import { describe, expect, test } from "bun:test";
 import { createMemoryClientStorage, type ClientStorage } from "../platform/client-storage";
@@ -10,6 +11,8 @@ import {
   toNewWorkspaceSessionDraftStorageKey,
   workspaceSessionDraftTitle,
 } from "./new-workspace-session-draft-store";
+
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
 
 const draftWithText = (text: string) => ({
   segments: [{ id: "t1", kind: "text" as const, text }],
@@ -196,7 +199,7 @@ describe("NewWorkspaceSessionDraftStore", () => {
     const attemptId = connection.startupAttempts.begin({
       origin: {
         workspaceId: "ws-1",
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
         scope: { kind: "workspace", draftId: draft.id },
       },
       label: "Ship it",
@@ -217,6 +220,7 @@ describe("NewWorkspaceSessionDraftStore", () => {
         record: {
           id: "saved-1",
           runtimeKind: "codex",
+          runnerId: RUNNER_ID,
           externalSessionId: "native-1",
           executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
           roleSnapshot: null,

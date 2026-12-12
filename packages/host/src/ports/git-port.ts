@@ -24,18 +24,22 @@ import type {
   GitUpstreamAheadBehind,
 } from "@openducktor/contracts";
 import type { Effect } from "effect";
-import type {
-  HostOperationErrorAggregate,
-  HostPathAccessErrorAggregate,
-  HostResourceErrorAggregate,
-  HostValidationErrorAggregate,
+import {
+  HostOperationError,
+  HostPathAccessError,
+  HostResourceError,
+  HostValidationError,
+  type ErrorOf,
+  type HostOperationErrorAggregate,
 } from "../effect/host-errors";
 
-export type GitPortError =
-  | HostOperationErrorAggregate
-  | HostPathAccessErrorAggregate
-  | HostResourceErrorAggregate
-  | HostValidationErrorAggregate;
+export const GIT_PORT_ERRORS = [
+  HostOperationError,
+  HostPathAccessError,
+  HostResourceError,
+  HostValidationError,
+] as const;
+export type GitPortError = ErrorOf<typeof GIT_PORT_ERRORS>;
 
 /** One entry of `git worktree list`. A null branch means detached HEAD. */
 export type GitWorktreeEntry = {
@@ -185,7 +189,11 @@ export type GitBranchRefs = {
   remoteHeads: Record<string, string>;
   head: { kind: "branch"; name: string } | { kind: "unborn"; name: string } | { kind: "detached" };
 };
-export type GitPort = {
+/**
+ * The Git port of the machine of a checkout. The runner has all of it. The Git port of the server
+ * (`GitPort`) has only the methods that server code calls.
+ */
+export type MachineGitPort = {
   readPublicationTarget(input: {
     repoPath: string;
     sourceRef: string;
@@ -434,3 +442,28 @@ export type GitPort = {
     operation: GitConflictOperation,
   ): Effect.Effect<GitConflictAbortResult, GitPortError>;
 };
+
+/**
+ * The Git port that the server and the use cases call. On the server, each method is one runner
+ * operation. Add a method here only when server code calls it. The other methods of
+ * `MachineGitPort` run only on the runner, inside its own services and coarse operations.
+ */
+export type GitPort = Pick<
+  MachineGitPort,
+  | "canonicalizePath"
+  | "getCurrentBranch"
+  | "getStatus"
+  | "isGitRepository"
+  | "isRegisteredWorktree"
+  | "listBranches"
+  | "listRefTips"
+  | "listRemoteEndpoints"
+  | "listRemotes"
+  | "listWorktrees"
+  | "mergeBranch"
+  | "pushBranch"
+  | "readBranchRefs"
+  | "readCheckout"
+  | "readPublicationTarget"
+  | "referenceExists"
+>;

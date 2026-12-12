@@ -72,7 +72,7 @@ type UseTaskApprovalFlowResult = {
 const hasSameWorkspaceIdentity = (
   left: TaskApprovalWorkspaceIdentity | null,
   right: TaskApprovalWorkspaceIdentity | null,
-): boolean => left?.workspaceId === right?.workspaceId && left?.repoPath === right?.repoPath;
+): boolean => left?.workspaceId === right?.workspaceId;
 
 export function useTaskApprovalFlow({
   activeWorkspace,
@@ -94,14 +94,10 @@ export function useTaskApprovalFlow({
   const host = useHostClient();
   const { backgroundOperations, feedback } = useClientConnection();
   const queryClient = useQueryClient();
-  const workspaceRepoPath = activeWorkspace?.repoPath ?? null;
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
   const workspaceIdentity = useMemo(
-    () =>
-      workspaceRepoPath && activeWorkspaceId
-        ? { repoPath: workspaceRepoPath, workspaceId: activeWorkspaceId }
-        : null,
-    [activeWorkspaceId, workspaceRepoPath],
+    () => (activeWorkspaceId ? { workspaceId: activeWorkspaceId } : null),
+    [activeWorkspaceId],
   );
   const [state, dispatch] = useReducer(taskApprovalFlowReducer, CLOSED_TASK_APPROVAL_STATE);
   // One approval command at a time, so a double tap approves or merges once.
@@ -298,7 +294,7 @@ export function useTaskApprovalFlow({
     onResolveGitConflict,
     openTaskApproval,
     reset,
-    workspaceRepoPath,
+    workspace: activeWorkspace,
   });
 
   const confirm = useCallback((): void => {
@@ -316,7 +312,7 @@ export function useTaskApprovalFlow({
     const submissionState = mode === state.mode ? state : { ...state, mode };
     const submissionRoute = resolveTaskApprovalSubmissionRoute(
       submissionState,
-      submissionWorkspace.repoPath,
+      submissionWorkspace.workspaceId,
     );
     if (submissionRoute.kind === "ignore") {
       return;
@@ -363,7 +359,6 @@ export function useTaskApprovalFlow({
     // A direct merge closes the task, so it waits for the cleanup choice. A pull request does not.
     if (submissionRoute.kind === "submit_direct_merge" && removeWorktree === null) return;
     const approvalState = submissionRoute.approval;
-    const repoPath = submissionRoute.repoPath;
     void submitFlight.start(async () => {
       dispatch({ type: "start_submitting" });
       try {
@@ -371,7 +366,6 @@ export function useTaskApprovalFlow({
           const directMergeResult = await submitDirectMergeApproval({
             approval: approvalState,
             queryClient,
-            repoPath,
             workspaceId: submissionWorkspace.workspaceId,
             removeWorktree,
           });
@@ -403,7 +397,6 @@ export function useTaskApprovalFlow({
         const pullRequestResult = await submitPullRequestApproval({
           host,
           approval: approvalState,
-          repoPath,
           workspaceId: submissionWorkspace.workspaceId,
           requestPullRequestGeneration,
         });
@@ -496,7 +489,6 @@ export function useTaskApprovalFlow({
         const result = await completeDirectMergeApproval({
           approval: approvalState,
           queryClient,
-          repoPath: submissionWorkspace.repoPath,
           workspaceId: submissionWorkspace.workspaceId,
           removeWorktree,
         });
@@ -548,6 +540,7 @@ export function useTaskApprovalFlow({
     resetMissingWorktree,
     state,
     taskTitle: openTask?.title ?? "",
+    taskRunnerId: openTask?.runnerId ?? null,
     pullRequestRoleLabel: openTask ? pullRequestRoleLabel(openTask.taskWorkflow) : null,
     worktreeResetLabel: openTask ? (availableWorktreeResetAction(openTask)?.label ?? null) : null,
     removeWorktree,

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { expect, test } from "bun:test";
 import {
   appendFile,
@@ -88,7 +89,8 @@ const withSavedTranscript = async (
     await run({
       root,
       input: {
-        repoPath: root,
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         workingDirectory,
         externalSessionId: sessionId,
         runtimeKind: "claude",

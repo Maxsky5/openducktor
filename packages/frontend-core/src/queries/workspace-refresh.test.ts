@@ -21,6 +21,7 @@ import {
   workspaceReadContext,
   type WorkspaceGitRefresh,
 } from "./workspace-refresh";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 const context: WorkspaceFileTreeContext = {
   rootPath: "/repo",
@@ -92,7 +93,7 @@ describe("workspace file refresh Query ownership", () => {
         modes.push(input.mode);
         return snapshot;
       });
-      const options = workspaceFileTreeQueryOptions("/repo", null);
+      const options = workspaceFileTreeQueryOptions(TEST_RUNNER_ID, "/repo", null);
       let stop: (() => void) | undefined;
       const observer = disabled
         ? new QueryObserver(queryClient, { ...options, enabled: false })
@@ -100,7 +101,7 @@ describe("workspace file refresh Query ownership", () => {
       try {
         await queryClient.fetchQuery(options);
         stop = observer?.subscribe(() => {});
-        await refreshWorkspaceFileQueries(queryClient, "/repo", "full");
+        await refreshWorkspaceFileQueries(queryClient, TEST_RUNNER_ID, "/repo", "full");
         expect(modes).toEqual(["full"]);
         observer?.setOptions({ ...options, enabled: true });
         await queryClient.fetchQuery(options);
@@ -135,8 +136,8 @@ describe("workspace file refresh Query ownership", () => {
         },
       },
     });
-    const treeOptions = workspaceFileTreeQueryOptions("/repo", null);
-    const textOptions = workspaceTextFileQueryOptions("/repo", "file.txt");
+    const treeOptions = workspaceFileTreeQueryOptions(TEST_RUNNER_ID, "/repo", null);
+    const textOptions = workspaceTextFileQueryOptions(TEST_RUNNER_ID, "/repo", "file.txt");
     await Promise.all([queryClient.fetchQuery(treeOptions), queryClient.fetchQuery(textOptions)]);
     expect(readInputs[0]).not.toHaveProperty("readContext");
     const stops = [
@@ -144,7 +145,7 @@ describe("workspace file refresh Query ownership", () => {
       new QueryObserver(queryClient, { ...textOptions, refetchOnMount: false }).subscribe(() => {}),
     ];
     try {
-      await refreshWorkspaceFileQueries(queryClient, "/repo");
+      await refreshWorkspaceFileQueries(queryClient, TEST_RUNNER_ID, "/repo");
       expect(readInputs).toHaveLength(2);
       expect(readInputs[1]?.readContext).toEqual({ refreshId: treeInputs[1]!.refreshId });
     } finally {
@@ -164,6 +165,7 @@ describe("workspace file refresh Query ownership", () => {
     const signals = Array.from({ length: 3 }, () =>
       scheduleWorkspaceRefresh(
         queryClient,
+        TEST_RUNNER_ID,
         "/repo",
         "incremental",
         refreshFiles,
@@ -192,6 +194,7 @@ describe("workspace file refresh Query ownership", () => {
     ) =>
       scheduleWorkspaceRefresh(
         queryClient,
+        TEST_RUNNER_ID,
         "/repo",
         mode,
         async () => {
@@ -236,6 +239,7 @@ describe("workspace file refresh Query ownership", () => {
     const signal = () =>
       scheduleWorkspaceRefresh(
         queryClient,
+        TEST_RUNNER_ID,
         "/repo",
         "incremental",
         refreshFiles,
@@ -255,7 +259,7 @@ describe("workspace file refresh Query ownership", () => {
     expect(await failed).toEqual(new Error("Git failed"));
     expect(files).toBe(2);
     expect(git).toBe(2);
-    expect(workspaceReadContext(queryClient, "/repo")).toBeUndefined();
+    expect(workspaceReadContext(queryClient, TEST_RUNNER_ID, "/repo")).toBeUndefined();
     queryClient.clear();
   });
 
@@ -265,7 +269,7 @@ describe("workspace file refresh Query ownership", () => {
       release = deferred<void>();
     let reads = 0;
     const signal = () =>
-      scheduleWorkspaceRefresh(queryClient, "/repo", "incremental", () => {
+      scheduleWorkspaceRefresh(queryClient, TEST_RUNNER_ID, "/repo", "incremental", () => {
         reads += 1;
         started.resolve();
         return release.promise;
@@ -293,6 +297,7 @@ describe("workspace file refresh Query ownership", () => {
     const seen: string[] = [];
     const sweep = scheduleWorkspaceRefresh(
       queryClient,
+      TEST_RUNNER_ID,
       "/repo",
       "incremental",
       async () => {
@@ -303,7 +308,7 @@ describe("workspace file refresh Query ownership", () => {
           started.resolve();
           await release.promise;
           target = "new";
-          renewWorkspaceReadContext(queryClient, "/repo");
+          renewWorkspaceReadContext(queryClient, TEST_RUNNER_ID, "/repo");
         }),
         mayFetch: true,
       },
@@ -326,7 +331,7 @@ describe("workspace file refresh Query ownership", () => {
       reads += 1;
       return snapshot;
     });
-    const options = workspaceFileTreeQueryOptions("/repo", null, "other");
+    const options = workspaceFileTreeQueryOptions(TEST_RUNNER_ID, "/repo", null, "other");
     try {
       await expect(queryClient.fetchQuery(options)).rejects.toThrow("branch");
       expect(queryClient.getQueryData(options.queryKey)).toBeUndefined();
@@ -348,7 +353,7 @@ describe("workspace file refresh Query ownership", () => {
     }));
     try {
       const view = await queryClient.fetchQuery(
-        workspaceFileTreeQueryOptions("/repo", null, branchKey),
+        workspaceFileTreeQueryOptions(TEST_RUNNER_ID, "/repo", null, branchKey),
       );
       expect(view.context).toMatchObject({ branch, head });
     } finally {
@@ -365,14 +370,15 @@ describe("workspace file refresh Query ownership", () => {
       () => oldTree.promise,
       () => oldText.promise,
     );
-    const treeOptions = workspaceFileTreeQueryOptions("/repo", null, "main");
-    const textOptions = workspaceTextFileQueryOptions("/repo", "file.txt");
+    const treeOptions = workspaceFileTreeQueryOptions(TEST_RUNNER_ID, "/repo", null, "main");
+    const textOptions = workspaceTextFileQueryOptions(TEST_RUNNER_ID, "/repo", "file.txt");
     const treeRead = queryClient.fetchQuery(treeOptions).catch(() => undefined);
     const textRead = queryClient.fetchQuery(textOptions).catch(() => undefined);
     let sweep: Promise<void> | undefined;
     try {
       sweep = refreshWorkspaceFileQueries(
         queryClient,
+        TEST_RUNNER_ID,
         "/repo",
         "full",
         gitJob(async () => {
@@ -405,14 +411,14 @@ describe("workspace file refresh Query ownership", () => {
       }
       return snapshot;
     });
-    const options = workspaceFileTreeQueryOptions("/repo", null, "main");
+    const options = workspaceFileTreeQueryOptions(TEST_RUNNER_ID, "/repo", null, "main");
     await queryClient.fetchQuery(options);
     const observer = new QueryObserver(queryClient, { ...options, refetchOnMount: false });
     const stop = observer.subscribe(() => {});
     try {
-      const routine = refreshWorkspaceFileQueries(queryClient, "/repo");
+      const routine = refreshWorkspaceFileQueries(queryClient, TEST_RUNNER_ID, "/repo");
       await started.promise;
-      const full = refreshWorkspaceFileQueries(queryClient, "/repo", "full");
+      const full = refreshWorkspaceFileQueries(queryClient, TEST_RUNNER_ID, "/repo", "full");
       expect(full).toBe(routine);
       await full;
       oldRead.resolve({ ...snapshot, entries: [entry("obsolete.txt")] });
@@ -441,7 +447,10 @@ describe("workspace file refresh Query ownership", () => {
       return response;
     };
     const queryClient = connect((input) => refresh(input));
-    const options = { ...workspaceFileTreeQueryOptions("/repo", null), staleTime: 0 };
+    const options = {
+      ...workspaceFileTreeQueryOptions(TEST_RUNNER_ID, "/repo", null),
+      staleTime: 0,
+    };
     try {
       await queryClient.fetchQuery(options);
       const directory = { ...entry("Zulu"), kind: "directory", size: null, mtimeMs: null } as const;
@@ -510,7 +519,7 @@ describe("workspace file refresh Query ownership", () => {
             removals: [],
           },
     );
-    const options = workspaceFileTreeQueryOptions("/repo");
+    const options = workspaceFileTreeQueryOptions(TEST_RUNNER_ID, "/repo");
     try {
       await queryClient.fetchQuery(options);
       const patched = await queryClient.fetchQuery(options);
@@ -549,8 +558,8 @@ describe("workspace file refresh Query ownership", () => {
         return disk;
       },
     );
-    const treeOptions = workspaceFileTreeQueryOptions("/repo", null);
-    const textOptions = workspaceTextFileQueryOptions("/repo", "file.txt");
+    const treeOptions = workspaceFileTreeQueryOptions(TEST_RUNNER_ID, "/repo", null);
+    const textOptions = workspaceTextFileQueryOptions(TEST_RUNNER_ID, "/repo", "file.txt");
     await Promise.all([queryClient.fetchQuery(treeOptions), queryClient.fetchQuery(textOptions)]);
     const tree = new QueryObserver(queryClient, { ...treeOptions, refetchOnMount: false }),
       text = new QueryObserver(queryClient, { ...textOptions, refetchOnMount: false });
@@ -559,16 +568,17 @@ describe("workspace file refresh Query ownership", () => {
     try {
       const a = refreshWorkspaceFileQueries(
         queryClient,
+        TEST_RUNNER_ID,
         "/repo",
         "incremental",
         gitJob(async () => {
-          ids.push(workspaceReadContext(queryClient, "/repo")!.refreshId);
+          ids.push(workspaceReadContext(queryClient, TEST_RUNNER_ID, "/repo")!.refreshId);
         }),
       );
       await started.promise;
       disk = "latest";
-      const b = refreshWorkspaceFileQueries(queryClient, "/repo");
-      const c = refreshWorkspaceFileQueries(queryClient, "/repo");
+      const b = refreshWorkspaceFileQueries(queryClient, TEST_RUNNER_ID, "/repo");
+      const c = refreshWorkspaceFileQueries(queryClient, TEST_RUNNER_ID, "/repo");
       expect(b).toBe(a);
       expect(c).toBe(a);
       release.resolve();
@@ -595,7 +605,7 @@ describe("workspace file refresh Query ownership", () => {
       inputs.push(input);
       return snapshot;
     });
-    const options = workspaceFileTreeQueryOptions("/repo", null);
+    const options = workspaceFileTreeQueryOptions(TEST_RUNNER_ID, "/repo", null);
     await queryClient.fetchQuery(options);
     const observer = new QueryObserver(queryClient, { ...options, refetchOnMount: false });
     const stop = observer.subscribe(() => {});
@@ -603,20 +613,21 @@ describe("workspace file refresh Query ownership", () => {
     try {
       await refreshWorkspaceFileQueries(
         queryClient,
+        TEST_RUNNER_ID,
         "/repo",
         "full",
         gitJob(async () => {
-          beforeWrite = workspaceReadContext(queryClient, "/repo")?.refreshId;
+          beforeWrite = workspaceReadContext(queryClient, TEST_RUNNER_ID, "/repo")?.refreshId;
           expect(inputs).toHaveLength(1);
-          renewWorkspaceReadContext(queryClient, "/repo");
-          afterWrite = workspaceReadContext(queryClient, "/repo")?.refreshId;
+          renewWorkspaceReadContext(queryClient, TEST_RUNNER_ID, "/repo");
+          afterWrite = workspaceReadContext(queryClient, TEST_RUNNER_ID, "/repo")?.refreshId;
         }),
       );
       expect(beforeWrite).toBeDefined();
       expect(afterWrite).toBeDefined();
       expect(afterWrite).not.toBe(beforeWrite);
       expect(inputs[1]).toMatchObject({ mode: "full", refreshId: afterWrite });
-      expect(workspaceReadContext(queryClient, "/repo")).toBeUndefined();
+      expect(workspaceReadContext(queryClient, TEST_RUNNER_ID, "/repo")).toBeUndefined();
     } finally {
       stop();
       queryClient.clear();
@@ -635,13 +646,13 @@ describe("workspace file refresh Query ownership", () => {
         return old.promise;
       },
     );
-    const treeOptions = workspaceFileTreeQueryOptions("/repo", null, "main");
-    const textOptions = workspaceTextFileQueryOptions("/repo", "file.txt");
+    const treeOptions = workspaceFileTreeQueryOptions(TEST_RUNNER_ID, "/repo", null, "main");
+    const textOptions = workspaceTextFileQueryOptions(TEST_RUNNER_ID, "/repo", "file.txt");
     try {
       await queryClient.fetchQuery(treeOptions);
       const pending = queryClient.fetchQuery(textOptions).catch(() => undefined);
       await started.promise;
-      await refreshWorkspaceFileQueries(queryClient, "/repo");
+      await refreshWorkspaceFileQueries(queryClient, TEST_RUNNER_ID, "/repo");
       const saved: WorkspaceTextFileReadResult = {
         kind: "text",
         rootPath: "/repo",
@@ -651,14 +662,17 @@ describe("workspace file refresh Query ownership", () => {
         mtimeMs: null,
         revision: "saved",
       };
-      queryClient.setQueryData(filesystemQueryKeys.textFile("/repo", "file.txt"), saved);
+      queryClient.setQueryData(
+        filesystemQueryKeys.textFile(TEST_RUNNER_ID, "/repo", "file.txt"),
+        saved,
+      );
       old.resolve("old content");
       await pending;
       expect(queryClient.getQueryData(textOptions.queryKey)).toMatchObject({ contents: "saved" });
       expect(reads).toBe(1);
       expect(queryClient.getQueryState(treeOptions.queryKey)?.isInvalidated).toBe(true);
-      expect(filesystemQueryKeys.tree("/repo", null, "main")).not.toEqual(
-        filesystemQueryKeys.tree("/repo", null, "other"),
+      expect(filesystemQueryKeys.tree(TEST_RUNNER_ID, "/repo", null, "main")).not.toEqual(
+        filesystemQueryKeys.tree(TEST_RUNNER_ID, "/repo", null, "other"),
       );
     } finally {
       queryClient.clear();

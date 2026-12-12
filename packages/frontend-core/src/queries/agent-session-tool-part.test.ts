@@ -4,6 +4,7 @@ import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { synchronizeConnectionState } from "../recovery/state-recovery";
 import { waitForExpectation } from "../test-support/wait-for-expectation";
 import { sessionToolPartQueryOptions } from "./agent-session-tool-part";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 test("a reconnect does not read a finished tool part again", async () => {
   const queryClient = new QueryClient();
@@ -20,7 +21,8 @@ test("a reconnect does not read a finished tool part again", async () => {
   let reads = 0;
   const options = sessionToolPartQueryOptions(
     {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "opencode",
       workingDirectory: "/repo",
       externalSessionId: "session",

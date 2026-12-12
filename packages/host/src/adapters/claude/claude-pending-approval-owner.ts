@@ -33,7 +33,8 @@ export const resolveClaudePendingApprovalOwner = (
       message: "This session does not own or mirror the selected approval request.",
     });
   const root = {
-    repoPath: session.input.repoPath,
+    runnerId: session.input.runnerId,
+    workspaceId: session.input.workspaceId,
     runtimeKind: "claude" as const,
     workingDirectory: session.input.workingDirectory,
     externalSessionId: session.externalSessionId,

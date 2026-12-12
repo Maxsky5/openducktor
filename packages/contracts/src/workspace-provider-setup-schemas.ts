@@ -1,3 +1,4 @@
+import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import {
   agentModelDefaultSchema,
@@ -33,13 +34,16 @@ export const workspaceProviderSetupRefSchema = z.strictObject({
   revision: z.number().int().nonnegative(),
 });
 export type WorkspaceProviderSetupRef = z.infer<typeof workspaceProviderSetupRefSchema>;
+/** Starts the setup of a new workspace for a folder of a runner. */
 export const workspaceProviderSetupBeginSchema = z.strictObject({
+  runnerId: runnerIdSchema,
   repoPath: z.string().trim().min(1),
 });
 export const workspaceProviderSetupSetSchema = workspaceProviderSetupRefSchema.extend({
   selection: workspaceProviderSetupSelectionSchema,
 });
 export const workspaceProviderSetupSessionSchema = workspaceProviderSetupRefSchema.extend({
+  runnerId: runnerIdSchema,
   repoPath: z.string().min(1),
 });
 export type WorkspaceProviderSetupSession = z.infer<typeof workspaceProviderSetupSessionSchema>;

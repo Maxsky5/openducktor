@@ -5,15 +5,16 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { HostError } from "../../effect/host-errors";
+import type { ProcessStartAdmissionPort } from "../../ports/process-start-admission-port";
 import type { RuntimeAdmissionPort } from "../../ports/runtime-admission-port";
-import type { WithProcessStartAdmission } from "../workspaces/workspace-admission-service";
 
 export const createLiveSessionStartAdmission =
   (
     runtimeAdmission: RuntimeAdmissionPort,
-    withProcessStartAdmission: WithProcessStartAdmission | undefined,
+    processStartAdmission: ProcessStartAdmissionPort,
     resolveProfileId?: (input: {
-      repoPath: string;
+      runnerId: string;
+      workspaceId: string;
       runtimeKind: RuntimeKind;
       runtimeProfileId?: RuntimeProfileId | undefined;
       externalSessionId?: string | undefined;
@@ -24,7 +25,8 @@ export const createLiveSessionStartAdmission =
   ) =>
   <
     Input extends {
-      repoPath: string;
+      runnerId: string;
+      workspaceId: string;
       runtimeKind: RuntimeKind;
       runtimeProfileId?: RuntimeProfileId | undefined;
       externalSessionId?: string | undefined;
@@ -47,7 +49,5 @@ export const createLiveSessionStartAdmission =
           input.model?.runtimeProfileId ??
           defaultRuntimeProfileId(input.runtimeKind));
       const admitted = runtimeAdmission.admit(profileId, operation(input, profileId));
-      return yield* withProcessStartAdmission
-        ? withProcessStartAdmission(input.repoPath, admitted)
-        : admitted;
+      return yield* processStartAdmission.run(input.workspaceId, admitted);
     });

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { SharedRepoSettingsFile, SharedSettingsFileState } from "@openducktor/contracts";
 import { Effect } from "effect";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { sharedCommandsOf } from "./shared-commands";
 import { readCheckoutTrust, sharedFilesTrustOf } from "./shared-files-trust";
 import type { CheckoutSharedSettings } from "./shared-repo-settings-resolver";
@@ -20,10 +21,9 @@ describe("readCheckoutTrust", () => {
     Effect.runPromise(
       readCheckoutTrust(
         {
-          readSharedFilesTrust: () =>
-            Effect.succeed({ repoPath: trustedPath, commandsDigest: "digest:x" }),
+          readTrust: () => Effect.succeed({ repoPath: trustedPath, commandsDigest: "digest:x" }),
         },
-        { workspaceId: "repo", repoPath: "/repo" },
+        { workspaceId: "repo", checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" } },
       ),
     );
 

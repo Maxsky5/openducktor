@@ -143,7 +143,7 @@ describe("SettingsNotificationsSection", () => {
               osStatus: "denied",
               kind: "agent.session_error",
               occurrenceId: "permission-required",
-              repoPath: "/repo",
+              workspaceId: "workspace-1",
               message: "Allow browser notifications.",
             },
           })}
@@ -260,7 +260,7 @@ describe("SettingsNotificationsSection", () => {
               channel,
               kind: "agent.session_error",
               occurrenceId: "failed",
-              repoPath: "/repo",
+              workspaceId: "workspace-1",
               message: "Delivery detail",
             },
           }}

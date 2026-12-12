@@ -103,9 +103,9 @@ export const sessionEntryAddress = (entry: SessionNavigationEntry): SessionAddre
 export const sessionEntryTerminalContext = (
   entry: SessionNavigationEntry,
 ): TerminalContext | null => {
-  const { repoPath, workspaceId } = entry.workspace;
+  const { workspaceId } = entry.workspace;
   if (entry.context.kind === "workspace_draft") return null;
   return entry.context.kind === "task"
-    ? { workspaceId, repoPath, taskId: entry.context.task.id }
-    : { kind: "workspace_session", repoPath, workspaceId, sessionId: entry.context.session.id };
+    ? { workspaceId, taskId: entry.context.task.id }
+    : { kind: "workspace_session", workspaceId, sessionId: entry.context.session.id };
 };

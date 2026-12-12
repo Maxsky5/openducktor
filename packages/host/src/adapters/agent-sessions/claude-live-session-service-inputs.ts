@@ -78,7 +78,8 @@ export const toClaudeLoadContextInput = (
   input: AgentSessionLiveLoadContextInput,
 ): LoadAgentSessionHistoryInput => {
   const result: LoadAgentSessionHistoryInput = {
-    repoPath: input.repoPath,
+    runnerId: input.runnerId,
+    workspaceId: input.workspaceId,
     workingDirectory: input.workingDirectory,
     externalSessionId: input.externalSessionId,
     ...CLAUDE_RUNTIME_POLICY_BINDING,
@@ -94,7 +95,8 @@ export const toClaudeReplyApprovalInput = (
   input: AgentSessionLiveReplyApprovalInput,
 ): ReplyApprovalInput => {
   const result: ReplyApprovalInput = {
-    repoPath: input.repoPath,
+    runnerId: input.runnerId,
+    workspaceId: input.workspaceId,
     workingDirectory: input.workingDirectory,
     externalSessionId: input.externalSessionId,
     requestId: input.requestId,
@@ -110,7 +112,8 @@ export const toClaudeReplyApprovalInput = (
 export const toClaudeReplyQuestionInput = (
   input: AgentSessionLiveReplyQuestionInput,
 ): ReplyQuestionInput => ({
-  repoPath: input.repoPath,
+  runnerId: input.runnerId,
+  workspaceId: input.workspaceId,
   workingDirectory: input.workingDirectory,
   externalSessionId: input.externalSessionId,
   requestId: input.requestId,
@@ -122,7 +125,8 @@ export const toClaudeStartInput = (
   input: AgentSessionControlStartInput & AgentSessionMcpStartOptions,
 ): StartAgentSessionInput => {
   const result: StartAgentSessionInput = {
-    repoPath: input.repoPath,
+    runnerId: input.runnerId,
+    workspaceId: input.workspaceId,
     workingDirectory: input.workingDirectory,
     sessionScope: input.sessionScope,
     systemPrompt: input.systemPrompt,
@@ -141,7 +145,8 @@ export const toClaudeResumeInput = (
   input: AgentSessionControlResumeInput & AgentSessionMcpStartOptions,
 ): ResumeAgentSessionInput => {
   const result: ResumeAgentSessionInput = {
-    repoPath: input.repoPath,
+    runnerId: input.runnerId,
+    workspaceId: input.workspaceId,
     workingDirectory: input.workingDirectory,
     externalSessionId: input.externalSessionId,
     sessionScope: input.sessionScope,
@@ -163,7 +168,8 @@ export const toClaudeContinueInput = (
   input: AgentSessionControlContinueInterruptedTurnInput & AgentSessionMcpStartOptions,
 ): ResumeAgentSessionInput => {
   const result: ResumeAgentSessionInput = {
-    repoPath: input.repoPath,
+    runnerId: input.runnerId,
+    workspaceId: input.workspaceId,
     workingDirectory: input.workingDirectory,
     externalSessionId: input.externalSessionId,
     sessionScope: input.sessionScope,
@@ -185,7 +191,8 @@ export const toClaudeForkInput = (
   input: AgentSessionControlForkInput & AgentSessionMcpStartOptions,
 ): ForkAgentSessionInput => {
   const result: ForkAgentSessionInput = {
-    repoPath: input.repoPath,
+    runnerId: input.runnerId,
+    workspaceId: input.workspaceId,
     workingDirectory: input.workingDirectory,
     sessionScope: input.sessionScope,
     systemPrompt: input.systemPrompt,
@@ -233,7 +240,8 @@ export const toClaudeSendInput = (
   input: AgentSessionControlSendInput,
 ): SendAgentUserMessageInput => {
   const result: SendAgentUserMessageInput = {
-    repoPath: input.repoPath,
+    runnerId: input.runnerId,
+    workspaceId: input.workspaceId,
     workingDirectory: input.workingDirectory,
     externalSessionId: input.externalSessionId,
     sessionScope: input.sessionScope,

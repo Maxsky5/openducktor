@@ -85,7 +85,6 @@ export function TaskDetailsSheetContent(
   const activeSessionContext = getActiveTaskSessionContext(workflowActions, taskId);
   const historicalSessions = useTaskDetailsHistoricalSessions({
     workspaceId: activeWorkspace?.workspaceId ?? null,
-    repoPath: activeWorkspace?.repoPath ?? null,
     taskId,
     enabled: workflowActions !== null,
   });
@@ -146,7 +145,6 @@ export function TaskDetailsSheetContent(
       <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         <TaskDetailsSheetBody
           task={task}
-          {...(activeWorkspace ? { repoPath: activeWorkspace.repoPath } : {})}
           {...(activeWorkspace ? { workspaceId: activeWorkspace.workspaceId } : {})}
         />
       </div>

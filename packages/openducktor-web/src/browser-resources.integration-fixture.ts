@@ -7,6 +7,7 @@ Object.defineProperty(globalThis, "localStorage", {
 import { createMemoryClientStorage } from "@openducktor/frontend-core/platform/client-storage";
 import { admittedWorkOptions } from "../../remote-host/src/remote-approval.test-support";
 import { createClientQueryClient } from "@openducktor/frontend-core/connection/client-query-client";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import assert from "node:assert/strict";
 import { spyOn } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -57,6 +58,7 @@ await writeFile(outsidePath, image);
 const terminal = await makeService();
 const notifications = createNotificationStream();
 const router = createEffectHostCommandRouter({
+  runnerId: TEST_RUNNER_ID,
   handlers: {
     system_get_platform: () => Effect.succeed("linux"),
     ...createLocalAttachmentCommandHandlers(attachments),
@@ -184,7 +186,7 @@ try {
   pages[1]!.dispatchEvent(new Event("pagehide"));
   await released.promise;
   assert.equal(a.remoteConnection!.readState().status, "connected");
-  assert.equal(await a.client.systemGetPlatform(), "linux");
+  assert.equal(await a.client.systemGetPlatform(TEST_RUNNER_ID), "linux");
   const document = documents[0]!;
   Object.defineProperty(globalThis, "document", { configurable: true, value: document });
   const visibleReleaseCount = releases;
@@ -198,7 +200,7 @@ try {
     assert.equal(releases, visibleReleaseCount, "Switching tabs must keep the current admission.");
     assert.equal(requests, visibleRequestCount, "Switching tabs must not restart transport.");
   }
-  assert.equal(await a.client.systemGetPlatform(), "linux");
+  assert.equal(await a.client.systemGetPlatform(TEST_RUNNER_ID), "linux");
   for (const hidden of [false, true]) {
     released = Promise.withResolvers<string>();
     const before = releases;
@@ -228,7 +230,7 @@ try {
       "A visible restored page must reconnect.",
     );
     await ready;
-    assert.equal(await a.client.systemGetPlatform(), "linux");
+    assert.equal(await a.client.systemGetPlatform(TEST_RUNNER_ID), "linux");
   }
   for (let cycle = 0; cycle < 33; cycle += 1) {
     const abort = new AbortController();

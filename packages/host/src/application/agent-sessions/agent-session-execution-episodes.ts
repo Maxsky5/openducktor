@@ -1,8 +1,13 @@
-import type { AgentSessionLiveEnvelope, AgentSessionLiveSnapshot } from "@openducktor/contracts";
+import type {
+  AgentSessionLiveEnvelope,
+  AgentSessionLiveSnapshot,
+  RunnerWorkspaceRef,
+} from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
+import { isInRunnerWorkspace, runnerWorkspaceScopeOf } from "./runner-workspace-scope";
 
 export const createAgentSessionExecutionEpisodes = () => {
-  const episodes = new Map<string, { id: string; running: boolean; repoPath: string }>();
+  const episodes = new Map<string, { id: string; running: boolean; scope: RunnerWorkspaceRef }>();
 
   const snapshotWithEpisode = (
     snapshot: AgentSessionLiveSnapshot,
@@ -14,7 +19,11 @@ export const createAgentSessionExecutionEpisodes = () => {
       ? (episode?.running ?? false)
       : snapshot.activity !== "idle";
     if (!episode || (liveChange && running && !episode.running)) {
-      episode = { id: crypto.randomUUID(), running, repoPath: snapshot.ref.repoPath };
+      episode = {
+        id: crypto.randomUUID(),
+        running,
+        scope: runnerWorkspaceScopeOf(snapshot.ref),
+      };
       episodes.set(key, episode);
     } else if (liveChange) {
       episode.running = running;
@@ -24,10 +33,10 @@ export const createAgentSessionExecutionEpisodes = () => {
 
   return {
     snapshotWithEpisode,
-    replaceSnapshots(repoPath: string, snapshots: readonly AgentSessionLiveSnapshot[]) {
+    replaceSnapshots(scope: RunnerWorkspaceRef, snapshots: readonly AgentSessionLiveSnapshot[]) {
       const retained = new Set(snapshots.map((snapshot) => agentSessionRefKey(snapshot.ref)));
       for (const [key, episode] of episodes) {
-        if (episode.repoPath === repoPath && !retained.has(key)) episodes.delete(key);
+        if (isInRunnerWorkspace(episode.scope, scope) && !retained.has(key)) episodes.delete(key);
       }
       return snapshots.map((snapshot) => snapshotWithEpisode(snapshot));
     },

@@ -36,9 +36,7 @@ export function NotificationNavigationRegistrar(): null {
       // Session content can hold unsaved file edits that a new target would replace.
       if (target.type !== "notification_settings" && location.pathname === SESSIONS_PATH) {
         const targetWorkspace = workspaces.find(
-          (entry) =>
-            entry.repoPath === target.repoPath &&
-            (target.workspaceId === undefined || entry.workspaceId === target.workspaceId),
+          (entry) => entry.workspaceId === target.workspaceId,
         );
         const visibleKind = parseSessionsPageKind(
           new URLSearchParams(location.search).get(SESSIONS_QUERY_KEYS.kind),

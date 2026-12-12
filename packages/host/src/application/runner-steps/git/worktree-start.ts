@@ -1,0 +1,269 @@
+import { Effect, Fiber, Result } from "effect";
+import type { HostError } from "../../../effect/host-errors";
+import type { MachineGitPort } from "../../../ports/git-port";
+import type { FilesystemPort } from "../../../ports/filesystem-port";
+import type { RunnerTaskBranchClaimsPort } from "../../../ports/task-branch-claims-port";
+import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
+import type {
+  ReferenceRead,
+  RestoredWorktreeSetup,
+  TaskWorktreeSetup,
+  WorkspaceWorktreeSetup,
+  WorktreeStartPort,
+} from "../../../ports/worktree-start-port";
+import type { WorktreeActionRun, WorktreeActionRunner } from "../../actions/worktree-action-runner";
+import { readBranchRefNames } from "../../naming/branch-naming";
+import {
+  prepareTaskWorktree,
+  rollbackFailureAsHostError,
+  rollbackTaskWorktree,
+} from "../tasks/task-worktree-preparation";
+import { validateExistingGitTaskWorktree } from "../../tasks/support/task-worktree-start";
+import {
+  resolveUniqueManagedWorktreeName,
+  validateWorktreeBranch,
+} from "../../workspaces/workspace-session-target-planning";
+import {
+  prepareWorkspaceWorktree,
+  restoreWorkspaceWorktree,
+  rollbackRestoredWorkspaceWorktree,
+  rollbackWorkspaceWorktree,
+} from "../workspaces/workspace-session-worktree-preparation";
+import { requireTaskWorktreeTarget, resolveTaskSessionTarget } from "../tasks/task-session-target";
+import type { WorktreeLocations } from "../worktrees/worktree-locations";
+
+/** The machine ports of the worktree starts. */
+export type WorktreeStartMachinePorts = {
+  git: MachineGitPort;
+  filesystem: Pick<FilesystemPort, "exists" | "join">;
+  worktreeFiles: Pick<
+    MachineWorktreeFilePort,
+    | "copyConfiguredPaths"
+    | "ensureDirectory"
+    | "pathIsWithinRoot"
+    | "prepareWorktreeAliasRemoval"
+    | "removePathIfPresent"
+    | "resolvePathWithinRoot"
+    | "resolveWorktreePath"
+    | "resolveWorktreeRemovalPath"
+  >;
+  branchClaims: Pick<RunnerTaskBranchClaimsPort, "claim" | "release">;
+  /** Runs the worktree-creation actions in the terminals of the runner. */
+  worktreeActions: WorktreeActionRunner;
+  /** Resolves the worktree folders of the workspaces of this runner. */
+  locations: Pick<WorktreeLocations, "taskWorktree" | "workspaceSessionFolder">;
+};
+
+/** A preparation that created nothing, because the runner could not resolve its folder. */
+const unlocatedPreparation = <Prepared>(
+  failure: HostError,
+): Effect.Effect<WorktreePreparation<Prepared>> =>
+  Effect.succeed({ prepared: Result.fail(failure), actionResults: Effect.void });
+
+/** Reads the existence of each reference. A failed read keeps its error for the caller. */
+const readReferences = (
+  git: Pick<MachineGitPort, "referenceExists">,
+  repoPath: string,
+  references: readonly string[],
+): Effect.Effect<ReferenceRead[]> =>
+  Effect.forEach(
+    references,
+    (reference) =>
+      Effect.result(git.referenceExists(repoPath, reference)).pipe(
+        Effect.map((exists) => ({ reference, exists })),
+      ),
+    { concurrency: "unbounded" },
+  );
+
+/**
+ * The outcome of a worktree preparation: the prepared worktree or the failure of the preparation,
+ * and the results of the worktree-creation actions that continue in their terminals after it.
+ */
+export type WorktreePreparation<Prepared> = {
+  prepared: Result.Result<Prepared, HostError>;
+  /** Completes when each action that the preparation started reported its result. */
+  actionResults: Effect.Effect<void>;
+};
+
+type Input<Method extends keyof WorktreeStartPort> = Parameters<WorktreeStartPort[Method]>[0];
+
+/**
+ * The worktree starts of a runner. A preparation returns its outcome with the results of its
+ * actions, so the runner can report the outcome first and the action results after it.
+ */
+export type MachineWorktreeStart = Omit<
+  WorktreeStartPort,
+  "prepareTask" | "prepareWorkspace" | "restoreWorkspace"
+> & {
+  prepareTask(input: Input<"prepareTask">): Effect.Effect<WorktreePreparation<TaskWorktreeSetup>>;
+  prepareWorkspace(
+    input: Input<"prepareWorkspace">,
+  ): Effect.Effect<WorktreePreparation<WorkspaceWorktreeSetup>>;
+  restoreWorkspace(
+    input: Input<"restoreWorkspace">,
+  ): Effect.Effect<WorktreePreparation<RestoredWorktreeSetup>>;
+  /**
+   * Interrupts each preparation that has no outcome, and completes when each one rolled back. The
+   * runner calls it at its stop, before it stops its terminals.
+   */
+  stopPreparations(): Effect.Effect<void>;
+};
+
+/**
+ * The worktree starts over the machine ports of a runner. The runner runs them for its operations,
+ * and unit tests run them over their test doubles.
+ */
+export const createWorktreeStart = (ports: WorktreeStartMachinePorts): MachineWorktreeStart => {
+  const { git, filesystem, worktreeFiles, locations } = ports;
+  /** The fibers of the preparations without an outcome. */
+  const preparing = new Set<Fiber.Fiber<unknown, unknown>>();
+  /**
+   * Runs one preparation with a new action run for its worktree. An interruption of the caller
+   * interrupts the preparation and waits until it rolled back.
+   */
+  const prepare = <Prepared>(
+    target: { worktreePath: string; branch: string },
+    setup: (actionRun: WorktreeActionRun) => Effect.Effect<Prepared, HostError>,
+  ): Effect.Effect<WorktreePreparation<Prepared>> =>
+    Effect.gen(function* () {
+      const actionRun = ports.worktreeActions.createRun(target);
+      const preparation = yield* Effect.forkChild(setup(actionRun));
+      preparing.add(preparation);
+      const prepared = yield* Effect.result(Fiber.join(preparation)).pipe(
+        Effect.onInterrupt(() => Fiber.interrupt(preparation)),
+        Effect.ensuring(Effect.sync(() => preparing.delete(preparation))),
+      );
+      return { prepared, actionResults: actionRun.results };
+    });
+  return {
+    resolveTaskWorktree: ({ workspaceId, taskId }) =>
+      locations
+        .taskWorktree(workspaceId, taskId)
+        .pipe(Effect.map(({ worktreePath }) => worktreePath)),
+    resolveTaskTarget: (input) => resolveTaskSessionTarget({ locations, git, filesystem }, input),
+    inspectTask: ({ repoPath, references, ...target }) =>
+      Effect.gen(function* () {
+        const { worktreePath } = yield* locations.taskWorktree(target.workspaceId, target.taskId);
+        const canonicalRepoPath = yield* git.canonicalizePath(repoPath);
+        if (!(yield* git.isGitRepository(canonicalRepoPath)))
+          return { canonicalRepoPath, isGitRepository: false, worktree: null };
+        yield* requireTaskWorktreeTarget({ git, filesystem }, target, worktreePath);
+        const worktree = yield* Effect.result(
+          Effect.gen(function* () {
+            if (yield* filesystem.exists(worktreePath)) {
+              const checkout = yield* Effect.result(
+                validateExistingGitTaskWorktree(
+                  { gitPort: git },
+                  canonicalRepoPath,
+                  worktreePath,
+                  target.taskId,
+                ),
+              );
+              return { exists: true as const, checkout };
+            }
+            const [referenceReads, branchRefs] = yield* Effect.all(
+              [
+                readReferences(git, canonicalRepoPath, references),
+                Effect.result(readBranchRefNames(git, canonicalRepoPath)),
+              ],
+              { concurrency: "unbounded" },
+            );
+            return {
+              exists: false as const,
+              references: referenceReads,
+              branchRefs,
+            };
+          }),
+        );
+        return { canonicalRepoPath, isGitRepository: true, worktree };
+      }),
+    prepareTask: (input) =>
+      locations.taskWorktree(input.workspaceId, input.taskId).pipe(
+        Effect.matchEffect({
+          onFailure: unlocatedPreparation<TaskWorktreeSetup>,
+          onSuccess: ({ worktreeBase, worktreePath }) =>
+            prepare({ worktreePath, branch: input.branch }, (actionRun) =>
+              prepareTaskWorktree(ports, { ...input, worktreeBase, worktreePath }, actionRun),
+            ),
+        }),
+      ),
+    rollbackTask: (input) =>
+      locations
+        .taskWorktree(input.workspaceId, input.taskId)
+        .pipe(
+          Effect.flatMap(({ worktreeBase, worktreePath }) =>
+            rollbackTaskWorktree(ports, { ...input, worktreeBase, worktreePath }).pipe(
+              Effect.mapError(rollbackFailureAsHostError),
+            ),
+          ),
+        ),
+    inspectWorkspaceRepository: ({ workspaceId, repoPath, newWorktree }) =>
+      Effect.gen(function* () {
+        const canonicalRepoPath = yield* git.canonicalizePath(repoPath);
+        const isGitRepository = yield* git.isGitRepository(canonicalRepoPath);
+        const inspection = {
+          repoPath: canonicalRepoPath,
+          isGitRepository,
+          startPointExists: null,
+          worktree: null,
+        };
+        if (!isGitRepository || newWorktree === null) return inspection;
+        const { startPoint, sessionId } = newWorktree;
+        const startPointExists =
+          startPoint === null ? null : yield* git.referenceExists(canonicalRepoPath, startPoint);
+        if (startPointExists === false) return { ...inspection, startPointExists };
+        const namespace = yield* locations.workspaceSessionFolder(workspaceId);
+        const dirName =
+          newWorktree.dirName ??
+          (yield* resolveUniqueManagedWorktreeName(filesystem, namespace, sessionId));
+        const workingDirectory = filesystem.join(namespace, dirName);
+        const gatePath = yield* worktreeFiles.resolveWorktreeRemovalPath(workingDirectory);
+        return {
+          ...inspection,
+          startPointExists,
+          worktree: { dirName, workingDirectory, gatePath },
+        };
+      }),
+    inspectWorkspaceWorktree: ({ repoPath, workingDirectory, plannedBranch, readBranchRefs }) =>
+      Effect.gen(function* () {
+        if (yield* filesystem.exists(workingDirectory)) return { exists: true, branchRefs: null };
+        if (plannedBranch !== null)
+          yield* validateWorktreeBranch(
+            git,
+            repoPath,
+            plannedBranch.branch,
+            plannedBranch.createBranch,
+          );
+        const branchRefs = readBranchRefs
+          ? yield* Effect.result(readBranchRefNames(git, repoPath))
+          : null;
+        return { exists: false, branchRefs };
+      }),
+    prepareWorkspace: (input) =>
+      locations.workspaceSessionFolder(input.workspaceId).pipe(
+        Effect.matchEffect({
+          onFailure: unlocatedPreparation<WorkspaceWorktreeSetup>,
+          onSuccess: (namespace) =>
+            prepare({ worktreePath: input.workingDirectory, branch: input.branch }, (actionRun) =>
+              prepareWorkspaceWorktree(ports, { ...input, namespace }, actionRun),
+            ),
+        }),
+      ),
+    rollbackWorkspace: (input) =>
+      locations
+        .workspaceSessionFolder(input.workspaceId)
+        .pipe(
+          Effect.flatMap((namespace) => rollbackWorkspaceWorktree(ports, { ...input, namespace })),
+        ),
+    restoreWorkspace: (input) =>
+      prepare({ worktreePath: input.workingDirectory, branch: input.branch }, (actionRun) =>
+        restoreWorkspaceWorktree(ports, input, actionRun),
+      ),
+    rollbackRestoredWorkspace: (input) => rollbackRestoredWorkspaceWorktree(ports, input),
+    stopPreparations: () =>
+      Effect.forEach([...preparing], (preparation) => Fiber.interrupt(preparation), {
+        concurrency: "unbounded",
+        discard: true,
+      }),
+  };
+};

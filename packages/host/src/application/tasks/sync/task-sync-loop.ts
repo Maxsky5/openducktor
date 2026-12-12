@@ -56,7 +56,6 @@ export type CreateTaskSyncLoopInput = {
   mergeDetection: Pick<TaskMergeDetectionService, "runPass">;
   onBackgroundFailure(failure: HostOperationError): Effect.Effect<void, never>;
   syncRepoPullRequests(
-    repoPath: string,
     workspaceId: string,
   ): Effect.Effect<RepoPullRequestSyncResult, TaskServiceError>;
   workspaceSettingsService: Pick<
@@ -74,7 +73,7 @@ type TaskSyncLoopState = {
 type OnSyncFailure = (
   error: TaskSyncError,
   step: TaskSyncStep,
-  repoPath?: string,
+  workspaceId?: string,
 ) => Effect.Effect<void, HostOperationError>;
 
 const defaultTaskSyncLifecycleLogger: TaskSyncLifecycleLogger = {
@@ -89,9 +88,9 @@ export const createTaskSyncLoop = ({
   syncRepoPullRequests,
   workspaceSettingsService,
 }: CreateTaskSyncLoopInput): TaskSyncLoop => {
-  const logSyncFailure: OnSyncFailure = (error, step, repoPath) => {
+  const logSyncFailure: OnSyncFailure = (error, step, workspaceId) => {
     const message = error instanceof Error ? error.message : String(error);
-    const detail = repoPath ? `${repoPath}: ${message}` : message;
+    const detail = workspaceId ? `workspace ${workspaceId}: ${message}` : message;
     return logger
       .error(
         `${TASK_SYNC_STEP_LABELS[step]} iteration failed; the scheduler will retry on the next interval: ${detail}`,
@@ -109,25 +108,22 @@ export const createTaskSyncLoop = ({
       );
   };
 
-  const syncWorkspace = (
-    workspace: { workspaceId: string; repoPath: string },
-    onFailure: OnSyncFailure,
-  ) =>
+  const syncWorkspace = (workspace: { workspaceId: string }, onFailure: OnSyncFailure) =>
     Effect.gen(function* () {
-      const { repoPath } = workspace;
+      const { workspaceId } = workspace;
       // The workspace list is older than this sync, so the workspace can be closed or removed now.
       const catalog = yield* Effect.result(workspaceSettingsService.getWorkspaceCatalog());
       if (catalog._tag === "Failure") {
-        return yield* onFailure(catalog.failure, "workspace_list", repoPath);
+        return yield* onFailure(catalog.failure, "workspace_list", workspaceId);
       }
-      if (workspaceSyncSkip(catalog.success, repoPath, workspace.workspaceId)) return;
+      if (workspaceSyncSkip(catalog.success, workspaceId)) return;
       // The pull request sync runs first, so it closes merged pull requests before detection.
-      yield* syncRepoPullRequests(repoPath, workspace.workspaceId).pipe(
-        Effect.catch((error) => onFailure(error, "pull_request_sync", repoPath)),
+      yield* syncRepoPullRequests(workspaceId).pipe(
+        Effect.catch((error) => onFailure(error, "pull_request_sync", workspaceId)),
       );
       yield* mergeDetection
-        .runPass(workspace)
-        .pipe(Effect.catch((error) => onFailure(error, "merge_detection", repoPath)));
+        .runPass({ workspaceId })
+        .pipe(Effect.catch((error) => onFailure(error, "merge_detection", workspaceId)));
     });
 
   const syncOpenWorkspaces = (onFailure: OnSyncFailure = logSyncFailure) =>
@@ -151,7 +147,7 @@ export const createTaskSyncLoop = ({
     state: Ref.Ref<TaskSyncLoopState>,
     error: TaskSyncError,
     step: TaskSyncStep,
-    repoPath?: string,
+    workspaceId?: string,
   ): Effect.Effect<void, HostOperationError> =>
     Effect.uninterruptible(
       Effect.gen(function* () {
@@ -166,7 +162,7 @@ export const createTaskSyncLoop = ({
           return;
         }
 
-        const exit = yield* Effect.exit(logSyncFailure(error, step, repoPath));
+        const exit = yield* Effect.exit(logSyncFailure(error, step, workspaceId));
         yield* Ref.update(state, (current) => ({
           ...current,
           activeLogs: new Set([...current.activeLogs].filter((log) => log !== completion)),
@@ -181,8 +177,8 @@ export const createTaskSyncLoop = ({
 
   const runSyncLoop = (state: Ref.Ref<TaskSyncLoopState>) =>
     Effect.forever(
-      syncOpenWorkspaces((error, step, repoPath) =>
-        logLoopFailure(state, error, step, repoPath),
+      syncOpenWorkspaces((error, step, workspaceId) =>
+        logLoopFailure(state, error, step, workspaceId),
       ).pipe(Effect.andThen(Effect.sleep(`${intervalMs} millis`))),
     );
 

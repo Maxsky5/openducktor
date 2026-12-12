@@ -43,7 +43,6 @@ const createHarness = () => {
       eventId: `event-${sequence}`,
       kind: "tasks_updated",
       workspaceId: "repo",
-      repoPath: "/repo",
       taskIds: ["task-1"],
       removedTaskIds: [],
       taskSnapshots: [

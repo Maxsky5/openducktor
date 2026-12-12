@@ -11,6 +11,7 @@ import {
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import { useSessionStartKickoffPrompt } from "./use-session-start-kickoff-prompt";
 import { effectiveRepoConfigFixture } from "../../test-support/repo-config-fixture";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 type PromptRequest = Parameters<typeof useSessionStartKickoffPrompt>[0];
 
@@ -18,7 +19,7 @@ const configFor = (workspaceId = "a", template = "Repo {{task.id}}") =>
   effectiveRepoConfigFixture({
     workspaceId,
     workspaceName: workspaceId,
-    repoPath: `/${workspaceId}`,
+    checkout: { runnerId: TEST_RUNNER_ID, repoPath: `/${workspaceId}` },
     branchPrefix: "odt",
     promptOverrides: {
       [specPlanBuildPromptKey("messages.spec_start")]: {

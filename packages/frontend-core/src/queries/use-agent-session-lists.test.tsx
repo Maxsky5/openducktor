@@ -22,8 +22,10 @@ import {
   useAgentSessionListQueries,
   useAgentSessionLists,
 } from "./use-agent-session-lists";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 const sessionFixture: AgentSessionRecord = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "external-1",
   role: "build",
   runtimeKind: "opencode",
@@ -35,7 +37,7 @@ const sessionFixture: AgentSessionRecord = {
 type HarnessProps = Omit<
   Parameters<typeof useAgentSessionLists>[0],
   "queryClient" | "workspaceId"
-> & { workspaceId?: string };
+> & { workspaceId?: string | null };
 
 const createHarness = (initialProps: HarnessProps) => {
   let queryClient: QueryClient | null = null;
@@ -72,7 +74,7 @@ const deferred = <Value,>() => {
 test("deferred session lists show only the current host's records after a host switch", async () => {
   const firstHost = createTestClientConnection();
   const secondHost = createTestClientConnection();
-  const scope = workspaceRefFixture("/repo");
+  const scope = workspaceRefFixture();
   const targets = [{ ...scope, taskId: "task-1" }];
   const key = agentSessionQueryKeys.list(scope, "task-1");
   firstHost.queryClient.setQueryData(key, [{ ...sessionFixture, externalSessionId: "first" }]);
@@ -107,8 +109,8 @@ test("deferred session lists show only the current host's records after a host s
 });
 
 test("keeps cached and unread session lists in order within their own workspaces", async () => {
-  const warm = { workspaceId: "warm", repoPath: "/repo" };
-  const cold = { workspaceId: "cold", repoPath: "/repo" };
+  const warm = { workspaceId: "warm" };
+  const cold = { workspaceId: "cold" };
   const read = deferred<BatchResult>();
   const batchList = mock((_scope: WorkspaceRef, _ids: string[]) => read.promise);
   const connection = createTestClientConnection({
@@ -166,7 +168,7 @@ describe("useAgentSessionLists", () => {
     await withAnimationFrameTestDriver(async (frames) => {
       const taskIds = Array.from({ length: 150 }, (_, index) => `task-${index}`);
       const sorted = taskIds.toSorted();
-      const scope = workspaceRefFixture("/repo");
+      const scope = workspaceRefFixture();
       const targets = taskIds.map((taskId) => ({ ...scope, taskId }));
       const read = deferred<BatchResult>();
       const batchList = mock((_scope: WorkspaceRef, _ids: string[]) => read.promise);
@@ -233,7 +235,7 @@ describe("useAgentSessionLists", () => {
   });
 
   test("a change refreshes the remaining reader and stops fetching after it leaves", async () => {
-    const scope = workspaceRefFixture("/repo");
+    const scope = workspaceRefFixture();
     const taskId = "task-1";
     const refreshed = { ...sessionFixture, externalSessionId: "refreshed" };
     let records = [sessionFixture];
@@ -289,7 +291,6 @@ describe("useAgentSessionLists", () => {
     });
     const props: HarnessProps = {
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       taskIds: ["task-1"],
       enabled: true,
       readPort: { agentSessionsListForTasks: batchList },
@@ -303,11 +304,9 @@ describe("useAgentSessionLists", () => {
 
       deleted = true;
       await harness.run(async () => {
-        await removeAgentSessionListQueries(
-          harness.getQueryClient(),
-          workspaceRefFixture("/repo"),
-          ["task-1"],
-        );
+        await removeAgentSessionListQueries(harness.getQueryClient(), workspaceRefFixture(), [
+          "task-1",
+        ]);
       });
       await harness.update(props);
 
@@ -326,7 +325,6 @@ describe("useAgentSessionLists", () => {
       },
     );
     const props: HarnessProps = {
-      repoPath: "/repo",
       taskIds: ["task-1"],
       enabled: true,
       readPort: { agentSessionsListForTasks: batchList },
@@ -353,7 +351,6 @@ describe("useAgentSessionLists", () => {
   test("stays pending without reading when disabled", async () => {
     const batchList = mock(async () => []);
     const harness = createHarness({
-      repoPath: "/repo",
       taskIds: ["task-1"],
       enabled: false,
       readPort: { agentSessionsListForTasks: batchList },
@@ -373,10 +370,10 @@ describe("useAgentSessionLists", () => {
     }
   });
 
-  test("stays pending without reading when no repository is selected", async () => {
+  test("stays pending without reading when no workspace is selected", async () => {
     const batchList = mock(async () => []);
     const harness = createHarness({
-      repoPath: null,
+      workspaceId: null,
       taskIds: ["task-1"],
       enabled: true,
       readPort: { agentSessionsListForTasks: batchList },
@@ -399,7 +396,7 @@ describe("useAgentSessionLists", () => {
   test("reads the initial lists in one request and an exact refresh reads only its task", async () => {
     const refreshedSession = { ...sessionFixture, externalSessionId: "external-2" };
     const batchList = mock(
-      async (_repoPath: WorkspaceRef, taskIds: string[]): Promise<BatchResult> =>
+      async (_workspace: WorkspaceRef, taskIds: string[]): Promise<BatchResult> =>
         batchList.mock.calls.length === 1
           ? [
               { taskId: "task-1", agentSessions: [sessionFixture] },
@@ -409,7 +406,6 @@ describe("useAgentSessionLists", () => {
     );
     const props: HarnessProps = {
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       taskIds: ["task-1", "task-2"],
       enabled: true,
       readPort: { agentSessionsListForTasks: batchList },
@@ -420,7 +416,7 @@ describe("useAgentSessionLists", () => {
       await harness.mount();
       const queryClient = harness.getQueryClient();
       await harness.waitFor((state) => !state.isPending);
-      expect(batchList.mock.calls).toEqual([[workspaceRefFixture("/repo"), ["task-1", "task-2"]]]);
+      expect(batchList.mock.calls).toEqual([[workspaceRefFixture(), ["task-1", "task-2"]]]);
 
       await harness.update({ ...props, taskIds: [] });
       await harness.update(props);
@@ -428,14 +424,14 @@ describe("useAgentSessionLists", () => {
       expect(batchList).toHaveBeenCalledTimes(1);
 
       await harness.run(async () => {
-        await refreshAgentSessionListQuery(queryClient, workspaceRefFixture("/repo"), "task-1", {
+        await refreshAgentSessionListQuery(queryClient, workspaceRefFixture(), "task-1", {
           agentSessionsListForTasks: batchList,
         });
       });
-      expect(batchList.mock.calls[1]).toEqual([workspaceRefFixture("/repo"), ["task-1"]]);
+      expect(batchList.mock.calls[1]).toEqual([workspaceRefFixture(), ["task-1"]]);
       expect(
         queryClient.getQueryData<AgentSessionRecord[]>(
-          agentSessionQueryKeys.list(workspaceRefFixture("/repo"), "task-1"),
+          agentSessionQueryKeys.list(workspaceRefFixture(), "task-1"),
         ),
       ).toEqual([refreshedSession]);
     } finally {
@@ -445,11 +441,10 @@ describe("useAgentSessionLists", () => {
 
   test("keeps the same result when a refresh reads equal lists", async () => {
     const batchList = mock(
-      async (_repoPath: WorkspaceRef, taskIds: string[]): Promise<BatchResult> =>
+      async (_workspace: WorkspaceRef, taskIds: string[]): Promise<BatchResult> =>
         taskIds.map((taskId) => ({ taskId, agentSessions: [sessionFixture] })),
     );
     const harness = createHarness({
-      repoPath: "/repo",
       taskIds: ["task-1"],
       enabled: true,
       readPort: { agentSessionsListForTasks: batchList },
@@ -463,7 +458,7 @@ describe("useAgentSessionLists", () => {
       await harness.run(async () => {
         await refreshAgentSessionListQuery(
           harness.getQueryClient(),
-          workspaceRefFixture("/repo"),
+          workspaceRefFixture(),
           "task-1",
           {
             agentSessionsListForTasks: batchList,
@@ -482,13 +477,12 @@ describe("useAgentSessionLists", () => {
     const refreshedSession = { ...sessionFixture, externalSessionId: "external-2" };
     const initialRead = deferred<BatchResult>();
     const batchList = mock(
-      async (_repoPath: WorkspaceRef, taskIds: string[]): Promise<BatchResult> =>
+      async (_workspace: WorkspaceRef, taskIds: string[]): Promise<BatchResult> =>
         batchList.mock.calls.length === 1
           ? initialRead.promise
           : taskIds.map((taskId) => ({ taskId, agentSessions: [refreshedSession] })),
     );
     const harness = createHarness({
-      repoPath: "/repo",
       taskIds: ["task-1", "task-2"],
       enabled: true,
       readPort: { agentSessionsListForTasks: batchList },
@@ -499,14 +493,9 @@ describe("useAgentSessionLists", () => {
       const queryClient = harness.getQueryClient();
       await harness.waitFor(() => batchList.mock.calls.length === 1);
       await harness.run(async () => {
-        const refresh = refreshAgentSessionListQuery(
-          queryClient,
-          workspaceRefFixture("/repo"),
-          "task-1",
-          {
-            agentSessionsListForTasks: batchList,
-          },
-        );
+        const refresh = refreshAgentSessionListQuery(queryClient, workspaceRefFixture(), "task-1", {
+          agentSessionsListForTasks: batchList,
+        });
         initialRead.resolve([
           { taskId: "task-1", agentSessions: [sessionFixture] },
           { taskId: "task-2", agentSessions: [] },
@@ -516,8 +505,8 @@ describe("useAgentSessionLists", () => {
       await harness.waitFor((current) => !current.isPending);
 
       expect(batchList.mock.calls).toEqual([
-        [workspaceRefFixture("/repo"), ["task-1", "task-2"]],
-        [workspaceRefFixture("/repo"), ["task-1"]],
+        [workspaceRefFixture(), ["task-1", "task-2"]],
+        [workspaceRefFixture(), ["task-1"]],
       ]);
       expect(harness.getLatest().data).toEqual({
         "task-1": [refreshedSession],
@@ -535,7 +524,6 @@ describe("useAgentSessionLists", () => {
       throw new Error("exact refresh failed");
     });
     const harness = createHarness({
-      repoPath: "/repo",
       taskIds: ["task-1"],
       enabled: true,
       readPort: { agentSessionsListForTasks: batchList },
@@ -546,14 +534,9 @@ describe("useAgentSessionLists", () => {
       const queryClient = harness.getQueryClient();
       await harness.waitFor(() => batchList.mock.calls.length === 1);
       await harness.run(async () => {
-        const refresh = refreshAgentSessionListQuery(
-          queryClient,
-          workspaceRefFixture("/repo"),
-          "task-1",
-          {
-            agentSessionsListForTasks: batchList,
-          },
-        );
+        const refresh = refreshAgentSessionListQuery(queryClient, workspaceRefFixture(), "task-1", {
+          agentSessionsListForTasks: batchList,
+        });
         initialRead.resolve([{ taskId: "task-1", agentSessions: [sessionFixture] }]);
         await expect(refresh).rejects.toThrow("exact refresh failed");
       });
@@ -573,7 +556,7 @@ describe("useAgentSessionLists", () => {
     const current = { ...sessionFixture, externalSessionId: "current" };
     let hostAvailable = true;
     const batchList = mock(
-      async (_repoPath: WorkspaceRef, taskIds: string[]): Promise<BatchResult> => {
+      async (_workspace: WorkspaceRef, taskIds: string[]): Promise<BatchResult> => {
         if (!hostAvailable) throw new Error("exact refresh failed");
         return taskIds.map((taskId) => ({
           taskId,
@@ -582,7 +565,6 @@ describe("useAgentSessionLists", () => {
       },
     );
     const harness = createHarness({
-      repoPath: "/repo",
       taskIds: ["task-1"],
       enabled: true,
       readPort: { agentSessionsListForTasks: batchList },
@@ -595,7 +577,7 @@ describe("useAgentSessionLists", () => {
       hostAvailable = false;
       await harness.run(async () => {
         await expect(
-          refreshAgentSessionListQuery(queryClient, workspaceRefFixture("/repo"), "task-1", {
+          refreshAgentSessionListQuery(queryClient, workspaceRefFixture(), "task-1", {
             agentSessionsListForTasks: batchList,
           }),
         ).rejects.toThrow("exact refresh failed");
@@ -605,7 +587,7 @@ describe("useAgentSessionLists", () => {
 
       hostAvailable = true;
       await harness.run(async () => {
-        await refreshAgentSessionLists(queryClient, workspaceRefFixture("/repo"), ["task-1"]);
+        await refreshAgentSessionLists(queryClient, workspaceRefFixture(), ["task-1"]);
       });
       await harness.waitFor((state) => state.error === null);
 
@@ -622,7 +604,6 @@ describe("useAgentSessionLists", () => {
     });
     const props: HarnessProps = {
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       taskIds: ["task-1"],
       enabled: false,
       readPort: { agentSessionsListForTasks: batchList },
@@ -634,7 +615,7 @@ describe("useAgentSessionLists", () => {
       const queryClient = harness.getQueryClient();
       await harness.run(async () => {
         await expect(
-          refreshAgentSessionListQuery(queryClient, workspaceRefFixture("/repo"), "task-1", {
+          refreshAgentSessionListQuery(queryClient, workspaceRefFixture(), "task-1", {
             agentSessionsListForTasks: batchList,
           }),
         ).rejects.toThrow("exact refresh failed before mount");

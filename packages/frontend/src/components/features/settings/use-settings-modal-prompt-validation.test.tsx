@@ -5,6 +5,7 @@ import { createHookHarness as createSharedHookHarness } from "@openducktor/front
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 import { useSettingsModalPromptValidation } from "./use-settings-modal-prompt-validation";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type HookArgs = Parameters<typeof useSettingsModalPromptValidation>[0];
 
@@ -26,8 +27,7 @@ const createSnapshot = (): SettingsSnapshot =>
       "repo-a": {
         workspaceId: "repo-a",
         workspaceName: "Repo A",
-        repoPath: "/repo-a",
-        worktreeBasePath: "/tmp/a",
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo-a", worktreeBasePath: "/tmp/a" },
         branchPrefix: "obp",
         defaultTargetBranch: { remote: "origin", branch: "main" },
         git: {},
@@ -52,8 +52,7 @@ const createSnapshot = (): SettingsSnapshot =>
       "repo-b": {
         workspaceId: "repo-b",
         workspaceName: "Repo B",
-        repoPath: "/repo-b",
-        worktreeBasePath: "/tmp/b",
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo-b", worktreeBasePath: "/tmp/b" },
         branchPrefix: "obp",
         defaultTargetBranch: { remote: "origin", branch: "main" },
         git: {},

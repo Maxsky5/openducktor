@@ -7,8 +7,10 @@ import {
   readyAgentSessionReadModelLoadState,
 } from "../../types/agent-session-read-model";
 import { projectWorkspaceSessionChatState } from "./workspace-session-chat-state";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const identity = {
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "claude" as const,
   externalSessionId: "session-1",
   workingDirectory: "/repo",
@@ -22,7 +24,7 @@ const record = workspaceSessionRecord("workspace-session", {
 
 const project = (
   livePresence: "present" | "unobserved",
-  readModelLoadState = loadingAgentSessionReadModelLoadState("/repo"),
+  readModelLoadState = loadingAgentSessionReadModelLoadState("workspace-1"),
 ) =>
   projectWorkspaceSessionChatState({
     workspaceId: "workspace-1",
@@ -50,7 +52,7 @@ describe("projectWorkspaceSessionChatState", () => {
   test("keeps the activity of a live session when task records fail", () => {
     const state = project(
       "present",
-      failedAgentSessionReadModelLoadState("/repo", "Task records failed.", "task-records"),
+      failedAgentSessionReadModelLoadState("workspace-1", "Task records failed.", "task-records"),
     );
     expect(state.activityState).toBe("running");
     expect(state.canStopSession).toBe(true);
@@ -59,7 +61,7 @@ describe("projectWorkspaceSessionChatState", () => {
   test("hides the reported activity when the live stream fails", () => {
     const state = project(
       "present",
-      failedAgentSessionReadModelLoadState("/repo", "Stream failed.", "live-stream"),
+      failedAgentSessionReadModelLoadState("workspace-1", "Stream failed.", "live-stream"),
     );
     expect(state.activityState).toBeNull();
     expect(state.canStopSession).toBe(false);
@@ -67,8 +69,8 @@ describe("projectWorkspaceSessionChatState", () => {
 
   test("shows no activity before a snapshot reports the session", () => {
     expect(project("unobserved").activityState).toBeNull();
-    expect(project("unobserved", readyAgentSessionReadModelLoadState("/repo")).activityState).toBe(
-      "running",
-    );
+    expect(
+      project("unobserved", readyAgentSessionReadModelLoadState("workspace-1")).activityState,
+    ).toBe("running");
   });
 });

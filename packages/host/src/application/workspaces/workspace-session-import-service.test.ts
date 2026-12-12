@@ -1,4 +1,5 @@
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
+import { createTestRunnerPorts } from "../../test-support/test-runner-ports";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   type GitTargetBranch,
@@ -8,6 +9,7 @@ import {
   type WorkspaceSessionExternal,
 } from "@openducktor/contracts";
 import { workspaceSessionCatalog } from "../../test-support/workspace-session-ownership";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import type { RuntimeSessionOwner } from "../../ports/workspace-session-store-port";
 import type { RuntimeSessionImportRequest } from "@openducktor/core";
 import { Deferred, Effect, Fiber } from "effect";
@@ -20,7 +22,10 @@ import {
   createGitPortTestDouble,
 } from "../../test-support/service-test-doubles";
 import { HostOperationError } from "../../effect/host-errors";
-import { createTaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "../tasks/worktrees/task-session-lifecycle-coordinator";
 import { createWorkspaceSessionImportService } from "./workspace-session-import-service";
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -42,7 +47,7 @@ const setup = async () => {
     detached: boolean;
     rows: WorkspaceSessionExternal[];
     signal: AbortSignal | null;
-    scannedRepoPath: string | null;
+    scannedScope: { runnerId: string; workspaceId: string } | null;
     readyRuntimeId: string;
     directoryErrors: Map<string, HostOperationError>;
     otherWorkspaces: WorkspaceRecord[];
@@ -58,7 +63,7 @@ const setup = async () => {
     detached: false,
     rows: [],
     signal: null,
-    scannedRepoPath: null,
+    scannedScope: null,
     readyRuntimeId: "runtime-1",
     directoryErrors: new Map(),
     otherWorkspaces: [],
@@ -78,9 +83,9 @@ const setup = async () => {
       { runtimeId, runtimeKind: "opencode", runtimeProfileId: "opencode" },
       {
         sessionImport: {
-          scanSessions: ({ repoPath, signal }) => {
+          scanSessions: ({ runnerId, workspaceId, signal }) => {
             state.signal = signal;
-            state.scannedRepoPath = repoPath;
+            state.scannedScope = { runnerId, workspaceId };
             let offset = 0;
             return {
               next: () =>
@@ -117,10 +122,24 @@ const setup = async () => {
     );
   const adapter = createAdapter("runtime-1");
   await Effect.runPromise(registry.register(adapter));
-  const lifecycle = createTaskSessionLifecycleCoordinator();
+  const lifecycle = createTaskSessionLifecycleCoordinator(createWorktreeGates());
   const admission = createTestRuntimeAdmissionGate();
   admission.open("opencode");
+  const git = createGitPortTestDouble({
+    canonicalizePath: (path) => {
+      const error = state.directoryErrors.get(path);
+      return error ? Effect.fail(error) : Effect.succeed(path === "/alias" ? "/tree" : path);
+    },
+    listWorktrees: () =>
+      Effect.succeed([{ worktreePath: "/tree", branch: "feature", head: "abc", detached: false }]),
+    isGitRepository: () => Effect.succeed(true),
+    readCheckout: (path: string) => Effect.succeed({ root: path, commonDirectory: "/shared/.git" }),
+    isRegisteredWorktree: (_repo, path) => Effect.succeed(path === "/tree"),
+    getCurrentBranch: () =>
+      Effect.succeed({ name: state.detached ? undefined : "feature", detached: state.detached }),
+  });
   const service = createWorkspaceSessionImportService({
+    runnerId: TEST_RUNNER_ID,
     store: {
       ...store,
       // The database has no "other" workspace, so the double adds its owners to the one read.
@@ -156,13 +175,13 @@ const setup = async () => {
         repoConfigSchema.parse({
           workspaceId: "fairnest",
           workspaceName: "Fairnest",
-          repoPath: "/repo",
+          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
           defaultTargetBranch: state.defaultTargetBranch,
         }),
       ),
       getWorkspaceCatalog: () =>
         Effect.sync(() => ({
-          ...workspaceSessionCatalog({ workspaceId: "fairnest", repoPath: "/repo" }),
+          ...workspaceSessionCatalog({ workspaceId: "fairnest" }),
           closedWorkspaces: state.otherWorkspaces,
           incompleteRemovals: [],
         })),
@@ -177,22 +196,8 @@ const setup = async () => {
           descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
         }),
     },
-    git: createGitPortTestDouble({
-      canonicalizePath: (path) => {
-        const error = state.directoryErrors.get(path);
-        return error ? Effect.fail(error) : Effect.succeed(path === "/alias" ? "/tree" : path);
-      },
-      listWorktrees: () =>
-        Effect.succeed([
-          { worktreePath: "/tree", branch: "feature", head: "abc", detached: false },
-        ]),
-      isGitRepository: () => Effect.succeed(true),
-      readCheckout: (path: string) =>
-        Effect.succeed({ root: path, commonDirectory: "/shared/.git" }),
-      isRegisteredWorktree: (_repo, path) => Effect.succeed(path === "/tree"),
-      getCurrentBranch: () =>
-        Effect.succeed({ name: state.detached ? undefined : "feature", detached: state.detached }),
-    }),
+    git: git,
+    checkoutReads: createTestRunnerPorts({ git: git }).checkoutReads,
     registry,
     lifecycle,
     runtimeAdmission: admission,
@@ -272,7 +277,7 @@ describe("external workspace session import", () => {
     expect(
       (await Effect.runPromise(h.service.list({ ...h.list, search: "other" }))).sessions,
     ).toEqual([]);
-    expect(h.state.scannedRepoPath).toBe("/repo");
+    expect(h.state.scannedScope).toEqual({ runnerId: TEST_RUNNER_ID, workspaceId: "fairnest" });
     expect(h.calls).not.toContain("inspectSession");
     expect(h.calls.filter((call) => call === "scanSessions.next")).toHaveLength(32);
     await expect(
@@ -370,7 +375,6 @@ describe("external workspace session import", () => {
     await Effect.runPromise(
       h.store.archive({
         workspaceId: "fairnest",
-        repoPath: "/repo",
         sessionId: first.session.id,
         archivedAt: 10,
       }),
@@ -385,9 +389,7 @@ describe("external workspace session import", () => {
     await h.discover();
     h.state[flag] = true;
     await expect(Effect.runPromise(h.service.importSession(h.input))).rejects.toThrow();
-    expect(
-      await Effect.runPromise(h.store.listActive({ workspaceId: "fairnest", repoPath: "/repo" })),
-    ).toEqual([]);
+    expect(await Effect.runPromise(h.store.listActive({ workspaceId: "fairnest" }))).toEqual([]);
     expect(h.calls).not.toContain("attach");
   });
 
@@ -544,9 +546,7 @@ describe("import admission from the live catalog", () => {
   const expectNothingImported = async (h: Awaited<ReturnType<typeof setup>>) => {
     expect(h.calls).not.toContain("inspectSession");
     expect(h.calls).not.toContain("save");
-    expect(
-      await Effect.runPromise(h.store.listActive({ workspaceId: "fairnest", repoPath: "/repo" })),
-    ).toEqual([]);
+    expect(await Effect.runPromise(h.store.listActive({ workspaceId: "fairnest" }))).toEqual([]);
   };
 
   test("rejects an import without a live catalog", async () => {
@@ -640,12 +640,15 @@ describe("import admission from the live catalog", () => {
     workspaceName: "Other",
     abbreviation: null,
     tileColor: null,
-    repoPath: "/tree",
     isActive: false,
-    hasConfig: true,
-    configuredWorktreeBasePath: null,
-    defaultWorktreeBasePath: null,
-    effectiveWorktreeBasePath: null,
+    checkout: {
+      runnerId: TEST_RUNNER_ID,
+      repoPath: "/tree",
+      hasConfig: true,
+      configuredWorktreeBasePath: null,
+      defaultWorktreeBasePath: null,
+      effectiveWorktreeBasePath: null,
+    },
   });
   const ownedByOther: RuntimeSessionOwner = {
     runtimeKind: "opencode",

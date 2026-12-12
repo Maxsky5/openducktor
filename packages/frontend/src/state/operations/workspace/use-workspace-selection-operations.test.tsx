@@ -13,6 +13,10 @@ import { repositoryGitProviderContextQueryKeys } from "@openducktor/frontend-cor
 import { workspaceQueryKeys } from "@openducktor/frontend-core/queries/workspace";
 import { runtimeCatalogQueryKeys } from "@openducktor/frontend-core/queries/runtime-catalog";
 import type { ActiveWorkspace } from "@/types/state-slices";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { useWorkspaceSelectionOperations } from "./use-workspace-selection-operations";
 import { createWorkspaceHostClient, workspace } from "./workspace-hook-test-fixtures";
 import { WorkspaceHostProvider } from "./workspace-hook-test-utils";
@@ -40,7 +44,7 @@ type SelectionHarnessArgs = {
 const createActiveWorkspace = (repoPath: string): ActiveWorkspace => ({
   workspaceId: repoPath.replace(/^\//, "").replaceAll("/", "-"),
   workspaceName: repoPath.split("/").filter(Boolean).at(-1) ?? "repo",
-  repoPath,
+  checkout: testWorkspaceRecordCheckout(repoPath),
 });
 
 const normalizeSelectionArgs = ({
@@ -55,7 +59,7 @@ const normalizeSelectionArgs = ({
   setActiveWorkspace:
     setActiveWorkspace ??
     ((workspace) => {
-      setActiveRepo?.(workspace?.repoPath ?? null);
+      setActiveRepo?.(workspace?.checkout?.repoPath ?? null);
     }),
 });
 
@@ -622,7 +626,7 @@ describe("use-workspace-selection-operations", () => {
         value.applyWorkspaceRecords([workspace("/repo-old", false), workspace("/repo-b", false)]);
       });
 
-      expect(latestActiveWorkspace?.repoPath).toBe("/repo-old");
+      expect(latestActiveWorkspace?.checkout?.repoPath).toBe("/repo-old");
     } finally {
       await harness.unmount();
     }
@@ -672,7 +676,7 @@ describe("use-workspace-selection-operations", () => {
           state.workspaces.at(0)?.isActive === true,
       );
 
-      expect(latestActiveWorkspace?.repoPath).toBe("/repo-b");
+      expect(latestActiveWorkspace?.checkout?.repoPath).toBe("/repo-b");
       expect(harness.getLatest().workspaces).toEqual([
         workspace("/repo-b", true),
         workspace("/repo-a"),
@@ -901,19 +905,20 @@ describe("use-workspace-selection-operations", () => {
       try {
         await harness.mount();
         const queryClient = harness.getQueryClient();
-        queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("/repo")), {
+        queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("repo")), {
           tasks: [{ id: "task-1" }],
         });
         queryClient.setQueryData(workspaceQueryKeys.repoConfig("repo"), { workspaceId: "repo" });
         const catalogKeys = ["opencode", "claude"].map((runtimeKind) => [
-          ...runtimeCatalogQueryKeys.repoCatalogScope("/repo"),
+          ...runtimeCatalogQueryKeys.repoCatalogScope("repo"),
           runtimeKind,
           "/repo/worktree",
         ]);
         for (const key of catalogKeys) queryClient.setQueryData(key, { models: [] });
         const otherConfigKey = workspaceQueryKeys.repoConfig("other");
         const otherCatalogKey = runtimeCatalogQueryKeys.catalog({
-          repoPath: "/other",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "other",
           runtimeKind: "opencode",
           workingDirectory: "/other",
         });
@@ -937,11 +942,9 @@ describe("use-workspace-selection-operations", () => {
 
         await harness.run((value) => {
           if (action === "refresh") return value.refreshWorkspaces();
-          if (action === "close")
-            return value.closeWorkspace({ workspaceId: "repo", expectedRepoPath: "/repo" });
+          if (action === "close") return value.closeWorkspace({ workspaceId: "repo" });
           return value.removeWorkspace({
             workspaceId: "repo",
-            expectedRepoPath: "/repo",
             removeTaskWorktrees: false,
           });
         });
@@ -951,7 +954,7 @@ describe("use-workspace-selection-operations", () => {
         expect((await Promise.all(reads)).every((cancelled) => cancelled === true)).toBe(true);
         if (action === "remove")
           expect(
-            queryClient.getQueryData(taskQueryKeys.repoData(workspaceRefFixture("/repo"))),
+            queryClient.getQueryData(taskQueryKeys.repoData(workspaceRefFixture("repo"))),
           ).toBeUndefined();
         expect(queryClient.getQueryData(workspaceQueryKeys.repoConfig("repo"))).toBeUndefined();
         for (const key of catalogKeys) expect(queryClient.getQueryData(key)).toBeUndefined();
@@ -1001,7 +1004,6 @@ describe("use-workspace-selection-operations", () => {
       await harness.run((value) =>
         value.removeWorkspace({
           workspaceId: "list",
-          expectedRepoPath: "/list",
           removeTaskWorktrees: false,
         }),
       );
@@ -1049,7 +1051,7 @@ describe("use-workspace-selection-operations", () => {
           closedWorkspaces: [workspace("/repo")],
           incompleteRemovals: [],
         }));
-        return value.closeWorkspace({ workspaceId: "repo", expectedRepoPath: "/repo" });
+        return value.closeWorkspace({ workspaceId: "repo" });
       },
       expectedWorkspaces: [],
       expectedClosedWorkspaces: [workspace("/repo")],
@@ -1070,7 +1072,7 @@ describe("use-workspace-selection-operations", () => {
           closedWorkspaces: [],
           incompleteRemovals: [],
         }));
-        return value.reopenWorkspace({ workspaceId: "repo", expectedRepoPath: "/repo" });
+        return value.reopenWorkspace({ workspaceId: "repo" });
       },
       expectedWorkspaces: [workspace("/repo", true)],
       expectedClosedWorkspaces: [],
@@ -1096,7 +1098,6 @@ describe("use-workspace-selection-operations", () => {
         }));
         return value.removeWorkspace({
           workspaceId: "repo",
-          expectedRepoPath: "/repo",
           removeTaskWorktrees: false,
         });
       },
@@ -1157,7 +1158,6 @@ describe("use-workspace-selection-operations", () => {
         harness.run((value) =>
           value.removeWorkspace({
             workspaceId: "repo",
-            expectedRepoPath: "/repo",
             removeTaskWorktrees: false,
           }),
         ),
@@ -1187,7 +1187,6 @@ describe("use-workspace-selection-operations", () => {
         harness.run((value) =>
           value.removeWorkspace({
             workspaceId: "repo",
-            expectedRepoPath: "/repo",
             removeTaskWorktrees: false,
           }),
         ),
@@ -1209,15 +1208,11 @@ describe("use-workspace-selection-operations", () => {
 
     try {
       await harness.mount();
-      const first = harness.run((value) =>
-        value.closeWorkspace({ workspaceId: "repo", expectedRepoPath: "/repo" }),
-      );
+      const first = harness.run((value) => value.closeWorkspace({ workspaceId: "repo" }));
       await closeStarted.promise;
 
       await expect(
-        harness.run((value) =>
-          value.reopenWorkspace({ workspaceId: "repo", expectedRepoPath: "/repo" }),
-        ),
+        harness.run((value) => value.reopenWorkspace({ workspaceId: "repo" })),
       ).rejects.toThrow("A workspace action is already in progress");
 
       closeResult.resolve({
@@ -1255,9 +1250,7 @@ describe("use-workspace-selection-operations", () => {
         throw new Error("Workspace refresh failed");
       });
 
-      await harness.run((value) =>
-        value.closeWorkspace({ workspaceId: "repo", expectedRepoPath: "/repo" }),
-      );
+      await harness.run((value) => value.closeWorkspace({ workspaceId: "repo" }));
       expect(harness.getLatest().closedWorkspaces).toEqual([workspace("/repo")]);
     } finally {
       await harness.unmount();

@@ -133,7 +133,7 @@ export const createOpenCodeAgentAssets = (
   runtimeSignal: AbortSignal,
 ): OpenCodeAgentAssets => {
   const { client } = requester;
-  const identity = (directory: string) => ({ repoPath: directory, workingDirectory: directory });
+  const identity = (directory: string) => ({ workingDirectory: directory });
   const readiness = new Map<string, Promise<unknown>>();
   const ready = (directory: string) => {
     const running = readiness.get(directory);

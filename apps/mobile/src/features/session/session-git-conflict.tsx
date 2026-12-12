@@ -11,8 +11,9 @@ import {
   type GitConflictActions,
   useGitConflictActions,
 } from "@/features/review/use-git-conflict-actions";
+import { hasWorkspaceCheckout } from "@/features/work-owner/work-owner-model";
 import {
-  type WorkOwner,
+  type CheckedOutWorkOwner,
   WorkOwnerProvider,
   useWorkOwner,
 } from "@/features/work-owner/work-owner-context";
@@ -46,7 +47,8 @@ export function SessionGitConflict(): ReactElement | null {
 
 function ReadyOwnerConflict({ params }: { params: WorkOwnerParams }): ReactElement | null {
   const state = useWorkOwner();
-  if (state.status !== "ready") return null;
+  // Without a repository folder, the host reports no conflict for the owner.
+  if (state.status !== "ready" || !hasWorkspaceCheckout(state.owner)) return null;
   return <OwnerConflict owner={state.owner} params={params} />;
 }
 
@@ -54,7 +56,7 @@ function OwnerConflict({
   owner,
   params,
 }: {
-  owner: WorkOwner;
+  owner: CheckedOutWorkOwner;
   params: WorkOwnerParams;
 }): ReactElement | null {
   const router = useRouter();

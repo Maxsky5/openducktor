@@ -4,20 +4,17 @@ import {
   type AgentSessionLiveRef,
   type AgentSessionScope,
   type RepoRuntimeRef,
-  type RuntimeProfileId,
 } from "@openducktor/contracts";
 import { agentSessionRefsEqual } from "@openducktor/core";
 import { Effect } from "effect";
-import type {
-  AgentSessionLiveAdapterPort,
-  AgentSessionLiveAdapterRegistryPort,
-} from "../../ports/agent-session-live-adapter-port";
+import type { RuntimeQueryAdapter } from "../../ports/runtime-query-adapter-port";
 import { runtimeQueryError, type RuntimeQueryError } from "../../ports/runtime-query-error";
-import type { TaskReader } from "../../ports/task-repository-ports";
-import {
-  createSessionProfileResolver,
-  type SessionProfileIdLookup,
-} from "../agent-sessions/session-profile-resolver";
+import type { RuntimeQuerySessionAccess } from "../../ports/runtime-query-read-port";
+
+/** The reads of a runtime adapter that a walk over the parents of a session uses. */
+type SessionParentReads = Pick<RuntimeQueryAdapter, "readSnapshot"> & {
+  readonly queries: Pick<RuntimeQueryAdapter["queries"], "resolveSessionParent">;
+};
 
 export type QueryInput = RepoRuntimeRef & {
   workingDirectory?: string;
@@ -25,10 +22,8 @@ export type QueryInput = RepoRuntimeRef & {
   sessionScope?: AgentSessionScope | undefined;
 };
 
-type TaskMetadata = Effect.Success<ReturnType<TaskReader["getTaskMetadata"]>>;
-
 const walkSessionParents = (
-  adapter: AgentSessionLiveAdapterPort,
+  adapter: SessionParentReads,
   startRef: AgentSessionLiveRef,
   options: {
     readonly onSnapshotError?: (cause: unknown, isStart: boolean) => RuntimeQueryError;
@@ -79,53 +74,33 @@ const walkSessionParents = (
   });
 
 /**
- * Resolve the owning runtime profile of a session or its ancestor chain from persisted records
- * or live adapter snapshots.
- */
-export const resolveSessionOwnerProfileId = (
-  dependencies: {
-    adapterRegistry: AgentSessionLiveAdapterRegistryPort;
-    resolveSessionProfileId?: SessionProfileIdLookup | undefined;
-  },
-  input: RepoRuntimeRef & {
-    externalSessionId: string;
-    workingDirectory?: string | undefined;
-  },
-  operation: string,
-): Effect.Effect<RuntimeProfileId | undefined, RuntimeQueryError> =>
-  createSessionProfileResolver({
-    lookupPersisted: dependencies.resolveSessionProfileId,
-  })
-    .findOwnerProfileId(input, {
-      adapterRegistry: dependencies.adapterRegistry,
-      probeParents: true,
-    })
-    .pipe(
-      Effect.map((profileId) => profileId ?? undefined),
-      Effect.mapError((cause) =>
-        runtimeQueryError(operation, input, "runtime_unavailable", cause.message, cause),
-      ),
-    );
-
-/**
- * Check session identity and workflow ownership without binding the session.
- * Native parent links must lead to a stored task session; they do not grant ownership.
+ * Checks the session of a read before the read, on the runner that has its runtime adapter. In a
+ * task, the first session of the parent chain that the task records must have the role of the
+ * scope and the runtime profile of the adapter. An accepted handoff to the session also belongs to
+ * the task. Native parent links only lead to a stored task session; they do not grant ownership.
  */
 export const requireSessionScope = (
-  taskReader: Pick<TaskReader, "getTaskMetadata">,
-  adapter: AgentSessionLiveAdapterPort,
+  adapter: SessionParentReads & Pick<RuntimeQueryAdapter, "binding">,
+  access: RuntimeQuerySessionAccess,
   input: QueryInput,
   operation: string,
-  isAcceptedHandoffMember?: (ref: AgentSessionLiveRef, scope: AgentSessionScope) => boolean,
 ): Effect.Effect<void, RuntimeQueryError> =>
   Effect.gen(function* () {
+    if (access.kind === "staged_handoff") {
+      if (access.member) return;
+      return yield* runtimeQueryError(
+        operation,
+        input,
+        "scope_mismatch",
+        "The staged handoff session is unavailable. Reopen the chat and check delivery again.",
+      );
+    }
     if (input.externalSessionId === undefined || input.workingDirectory === undefined) return;
     const startRef: AgentSessionLiveRef = {
       ...input,
       externalSessionId: input.externalSessionId,
       workingDirectory: input.workingDirectory,
     };
-    let metadata: TaskMetadata | undefined;
 
     yield* walkSessionParents(
       adapter,
@@ -168,28 +143,14 @@ export const requireSessionScope = (
                 : "The session parent belongs to a different directory. Select the matching session.",
             );
           }
-          if (input.sessionScope?.kind !== "workflow") return "matched";
           const scope = input.sessionScope;
-          if (isStart && isAcceptedHandoffMember?.(ownerRef, scope)) return "matched";
-          metadata ??= yield* taskReader
-            .getTaskMetadata({
-              workspaceId: scope.workspaceId,
-              repoPath: input.repoPath,
-              taskId: scope.taskId,
-            })
-            .pipe(
-              Effect.mapError((cause) =>
-                runtimeQueryError(
-                  operation,
-                  input,
-                  "scope_mismatch",
-                  "Cannot read this task's session ownership records. Reload the task.",
-                  cause,
-                ),
-              ),
-            );
-          const record = metadata.agentSessions.find((entry) =>
-            agentSessionRefsEqual({ ...entry, repoPath: input.repoPath }, ownerRef),
+          if (access.kind !== "task" || scope?.kind !== "workflow") return "matched";
+          if (isStart && access.acceptedHandoff) return "matched";
+          const record = access.records.find((entry) =>
+            agentSessionRefsEqual(
+              { ...entry, runnerId: input.runnerId, workspaceId: input.workspaceId },
+              ownerRef,
+            ),
           );
           if (!record) return "continue";
           if (record.role !== scope.role) {

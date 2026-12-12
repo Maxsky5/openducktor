@@ -1,3 +1,4 @@
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type {
   GitCommitAllResult,
   GitCommitStagedRequest,
@@ -15,7 +16,7 @@ import { useHostClient } from "@openducktor/frontend-core/connection/client-conn
 
 type UseAgentStudioGitCommitActionsArgs = {
   isCurrentContext: () => boolean;
-  repoPath: string | null;
+  checkout: WorkspaceCheckoutRef | null;
   workingDir: string | null;
   localChanges: GitLocalChanges | null;
   refreshDiffData: RefreshGitDiffData;
@@ -31,7 +32,7 @@ const NO_CHANGES_MESSAGE = {
 
 export function useAgentStudioGitCommitActions({
   isCurrentContext,
-  repoPath,
+  checkout,
   workingDir,
   localChanges,
   refreshDiffData,
@@ -47,7 +48,7 @@ export function useAgentStudioGitCommitActions({
     async (mode: GitCommitMode, message: string): Promise<boolean> => {
       if (committingMode !== null) return false;
       if (!ensureGitActionsUnlocked("commit")) return false;
-      if (!repoPath || !localChanges) {
+      if (!checkout || !localChanges) {
         setCommitError("Cannot commit because the changes are unavailable. Refresh and try again.");
         return false;
       }
@@ -61,7 +62,8 @@ export function useAgentStudioGitCommitActions({
       setCommittingMode(mode);
       setCommitError(null);
       const stagedRequest: GitCommitStagedRequest = {
-        repoPath,
+        runnerId: checkout.runnerId,
+        workspaceId: checkout.workspaceId,
         message: trimmedMessage,
         expectedBranch,
         stagedSnapshot: localChanges.staged.snapshot,
@@ -75,7 +77,7 @@ export function useAgentStudioGitCommitActions({
             mode === "staged"
               ? await host.gitCommitStaged(stagedRequest)
               : await host.gitCommitAll(
-                  repoPath,
+                  checkout,
                   trimmedMessage,
                   workingDir ?? undefined,
                   expectedBranch,
@@ -111,7 +113,7 @@ export function useAgentStudioGitCommitActions({
       isCurrentContext,
       localChanges,
       refreshDiffData,
-      repoPath,
+      checkout,
       setCommitError,
       workingDir,
     ],

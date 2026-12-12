@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { describe, expect, spyOn, test } from "bun:test";
 import * as realClaudeSdk from "@anthropic-ai/claude-agent-sdk";
@@ -48,12 +49,14 @@ import type {
 const createSession = (role: AgentRole = "build"): ClaudeSessionContext => ({
   acceptedUserMessages: [],
   transcriptEnvironment: {},
+  checkoutPath: process.cwd(),
   activeSdkUserTurnCount: 0,
   abortController: new AbortController(),
   activity: "idle",
   externalSessionId: "session-1",
   input: {
-    repoPath: process.cwd(),
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-1",
     runtimeKind: "claude",
     workingDirectory: process.cwd(),
     runtimePolicy: { kind: "claude" },
@@ -93,7 +96,8 @@ const createSession = (role: AgentRole = "build"): ClaudeSessionContext => ({
 const createRepositorySession = (): ClaudeSessionContext => {
   const session = createSession();
   session.input = {
-    repoPath: process.cwd(),
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-1",
     runtimeKind: "claude",
     workingDirectory: process.cwd(),
     runtimePolicy: { kind: "claude" },
@@ -114,7 +118,7 @@ const createRepositorySession = (): ClaudeSessionContext => {
 const createServiceInput = (events?: {
   backgroundFailures?: HostOperationErrorAggregate[];
   onBackgroundFailure?: () => void;
-  resolvedBridgeRepoPaths?: string[];
+  resolvedBridgeWorkspaceIds?: string[];
 }): CreateClaudeAgentSdkServiceInput => ({
   claudeExecutablePath: process.execPath,
   resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
@@ -126,8 +130,9 @@ const createServiceInput = (events?: {
       events?.backgroundFailures?.push(failure);
       events?.onBackgroundFailure?.();
     }),
-  resolveMcpBridgeConnection: (repoPath) => {
-    events?.resolvedBridgeRepoPaths?.push(repoPath);
+  resolveCheckoutPath: () => Effect.succeed(process.cwd()),
+  resolveMcpBridgeConnection: (workspaceId) => {
+    events?.resolvedBridgeWorkspaceIds?.push(workspaceId);
     return Effect.succeed({
       workspaceId: "workspace-1",
       hostUrl: "http://127.0.0.1:1",
@@ -161,14 +166,14 @@ const createServiceInput = (events?: {
 const buildOptions = async (
   session: ClaudeSessionContext,
   events?: {
-    resolvedBridgeRepoPaths?: string[];
+    resolvedBridgeWorkspaceIds?: string[];
     emitted?: AgentEvent[];
     now?: () => string;
   },
   claudePolicy?: ClaudePolicyFields | null,
   sessionOptions: Partial<realClaudeSdk.Options> = {},
 ) => {
-  events?.resolvedBridgeRepoPaths?.push(session.input.repoPath);
+  events?.resolvedBridgeWorkspaceIds?.push(session.input.workspaceId);
   const request: Parameters<typeof buildClaudeAgentSdkOptions>[0] = {
     input: session.input,
     session,
@@ -892,14 +897,15 @@ describe("buildClaudeAgentSdkOptions", () => {
     const session = createSession();
     session.input = {
       ...session.input,
-      repoPath: "/repo/fairnest",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "fairnest",
       workingDirectory: "/repo/fairnest-task-worktree",
     };
-    const events = { resolvedBridgeRepoPaths: new Array<string>() };
+    const events = { resolvedBridgeWorkspaceIds: new Array<string>() };
 
     const options = await buildOptions(session, events);
 
-    expect(events.resolvedBridgeRepoPaths).toEqual(["/repo/fairnest"]);
+    expect(events.resolvedBridgeWorkspaceIds).toEqual(["fairnest"]);
     expect(options.cwd).toBe("/repo/fairnest-task-worktree");
     expect(options.additionalDirectories).toEqual(["/repo/fairnest-task-worktree"]);
   });
@@ -945,7 +951,8 @@ describe("buildClaudeAgentSdkOptions", () => {
       const session = createSession();
       session.input = {
         ...session.input,
-        repoPath: cwd,
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         workingDirectory: cwd,
       };
 
@@ -976,7 +983,8 @@ describe("buildClaudeAgentSdkOptions", () => {
     const session = createSession("spec");
     session.input = {
       ...session.input,
-      repoPath: cwd,
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       workingDirectory: cwd,
     };
 
@@ -1076,9 +1084,9 @@ describe("buildClaudeAgentSdkOptions", () => {
       JSON.stringify({ permissions: { defaultMode: "bypassPermissions" } }),
     );
     const session = createSession();
+    session.checkoutPath = repoPath;
     session.input = {
       ...session.input,
-      repoPath,
       workingDirectory,
     };
 

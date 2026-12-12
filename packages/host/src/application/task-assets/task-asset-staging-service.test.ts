@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Effect } from "effect";
-import { createNodeTaskAssetFilePort } from "../../adapters/node/filesystem-task-asset-file-port";
+import { createNodeTaskAssetFilePort } from "../../adapters/task-assets/filesystem-task-asset-file-port";
 import { createTaskAssetStagingService } from "./task-asset-staging-service";
 
 const PNG_BASE64 =

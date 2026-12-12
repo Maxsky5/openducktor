@@ -16,6 +16,7 @@ import {
   type SessionEventAdapter,
   type SessionUpdateFn,
 } from "./session-events-test-harness";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 describe("agent-orchestrator session transcript events", () => {
   test("updates a limit notice with a late reset time and offers Resume only for the current turn", async () => {
@@ -43,7 +44,7 @@ describe("agent-orchestrator session transcript events", () => {
         },
         replyApproval: async () => {},
       },
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession: createSessionUpdater(sessionsRef),
@@ -114,7 +115,7 @@ describe("agent-orchestrator session transcript events", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession,
@@ -153,7 +154,7 @@ describe("agent-orchestrator session transcript events", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession: createSessionUpdater(sessionsRef),
@@ -257,7 +258,7 @@ describe("agent-orchestrator session transcript events", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession,
@@ -303,7 +304,8 @@ describe("agent-orchestrator session transcript events", () => {
       adapter,
       sessionRef: {
         externalSessionId: "session-1",
-        repoPath: "/tmp/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/tmp/repo",
         runtimePolicy: { kind: "opencode" },

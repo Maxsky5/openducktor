@@ -52,6 +52,7 @@ import {
 } from "./shell/agent-studio-selection-state";
 import { useAgentStudioSelectionController } from "./use-agent-studio-selection-controller";
 import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 interface SessionReadModelLoadStateRefContract {
   current: AgentSessionReadModelLoadState;
@@ -121,7 +122,6 @@ const emptyCatalog = {
 const createTask = (id: string) => createTaskCardFixture({ id, title: id });
 
 const activeWorkspaceId = "workspace-1";
-const workspaceRepoPath = "/repo";
 const repoSettings: RepoSettingsInput = {
   worktreeBasePath: "",
   branchPrefix: "",
@@ -176,10 +176,10 @@ const syncSessionLookup = (sessions: HookArgs["sessions"]): void => {
 };
 
 const defaultSessionReadModelLoadState = (
-  workspaceRepoPath: string | null,
+  workspaceId: string | null,
 ): AgentSessionReadModelLoadState =>
-  workspaceRepoPath
-    ? readyAgentSessionReadModelLoadState(workspaceRepoPath)
+  workspaceId
+    ? readyAgentSessionReadModelLoadState(workspaceId)
     : unavailableAgentSessionReadModelLoadState;
 
 const applyTestContextOverrides = (
@@ -188,7 +188,7 @@ const applyTestContextOverrides = (
 ): void => {
   sessionReadModelLoadStateRef.current =
     contextOverrides.sessionReadModelLoadState ??
-    defaultSessionReadModelLoadState(hookArgs.workspaceRepoPath);
+    defaultSessionReadModelLoadState(hookArgs.activeWorkspaceId);
   loadAgentSessionHistoryRef.current =
     contextOverrides.loadAgentSessionHistory ?? (async () => null);
   readSessionTodosRef.current = contextOverrides.readSessionTodos ?? (async () => []);
@@ -271,7 +271,6 @@ const createBaseArgs = (overrides: Partial<HookArgs> = {}): HookArgs => {
   const { selectionState, ...argOverrides } = overrides;
   const baseArgs: Omit<HookArgs, "selectionState"> = {
     activeWorkspaceId: null,
-    workspaceRepoPath: null,
     isWorkspaceRestorePending: false,
     tasks: [createTask("task-1"), createTask("task-2")],
     isLoadingTasks: false,
@@ -301,12 +300,12 @@ const createBaseArgs = (overrides: Partial<HookArgs> = {}): HookArgs => {
 describe("useAgentStudioSelectionController", () => {
   beforeEach(() => {
     createdSessionStateByKey.clear();
-    sessionStore = createAgentSessionsStore(workspaceRepoPath);
+    sessionStore = createAgentSessionsStore(activeWorkspaceId);
     readSessionTodosRef.current = async () => [];
   });
 
   afterEach(async () => {
-    sessionStore = createAgentSessionsStore(workspaceRepoPath);
+    sessionStore = createAgentSessionsStore(activeWorkspaceId);
   });
 
   test("drops a found route session that a reset deletes, without reporting it missing", async () => {
@@ -314,7 +313,6 @@ describe("useAgentStudioSelectionController", () => {
     const args = (sessions: AgentSessionSummary[]) =>
       createBaseArgs({
         activeWorkspaceId: "workspace-1",
-        workspaceRepoPath,
         sessions,
         sessionExternalIdParam: sessionExternalIdParam(session),
         hasExplicitRoleParam: true,
@@ -341,7 +339,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId: "workspace-1",
-        workspaceRepoPath,
         sessions: [],
         sessionExternalIdParam: "session-unknown",
         hasExplicitRoleParam: true,
@@ -399,7 +396,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         sessions: [selectedSession],
         taskIdParam: "task-1",
         sessionExternalIdParam: sessionExternalIdParam(selectedSession),
@@ -436,14 +432,13 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         tasks: [createTask("task-1"), createTask("task-2")],
         sessions: [],
         taskIdParam: "task-1",
         hasExplicitRoleParam: false,
       }),
       {
-        sessionReadModelLoadState: loadingAgentSessionReadModelLoadState(workspaceRepoPath),
+        sessionReadModelLoadState: loadingAgentSessionReadModelLoadState(activeWorkspaceId),
       },
     );
 
@@ -469,7 +464,6 @@ describe("useAgentStudioSelectionController", () => {
       await harness.update(
         createBaseArgs({
           activeWorkspaceId,
-          workspaceRepoPath,
           tasks: [createTask("task-1"), createTask("task-2")],
           sessions: [loadedSession],
           taskIdParam: "task-1",
@@ -492,7 +486,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         tasks: [createTask("task-1")],
         sessions: [],
         taskIdParam: "task-1",
@@ -500,7 +493,7 @@ describe("useAgentStudioSelectionController", () => {
         hasExplicitRoleParam: false,
       }),
       {
-        sessionReadModelLoadState: loadingAgentSessionReadModelLoadState(workspaceRepoPath),
+        sessionReadModelLoadState: loadingAgentSessionReadModelLoadState(activeWorkspaceId),
       },
     );
 
@@ -527,7 +520,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         tasks: [task],
         sessions: [],
         taskIdParam: "task-1",
@@ -536,7 +528,7 @@ describe("useAgentStudioSelectionController", () => {
         roleFromQuery: "build",
       }),
       {
-        sessionReadModelLoadState: loadingAgentSessionReadModelLoadState(workspaceRepoPath),
+        sessionReadModelLoadState: loadingAgentSessionReadModelLoadState(activeWorkspaceId),
         hostRuntimeStatusContext: {
           statusByKind: {
             opencode: createHostRuntimeStatusFixture({ kind: "opencode", state: "starting" }),
@@ -579,7 +571,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         tasks: [task],
         sessions: [codexSession],
         taskIdParam: "task-1",
@@ -635,7 +626,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         tasks: [task],
         sessions: [codexSession],
         taskIdParam: "task-1",
@@ -688,7 +678,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         tasks: [task],
         sessions: [],
         taskIdParam: "task-1",
@@ -732,7 +721,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         tasks: [task],
         sessions: [],
         taskIdParam: "task-1",
@@ -779,7 +767,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         repoSettings: {
           ...repoSettings,
           defaultModel: {
@@ -830,7 +817,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         repoSettings: null,
         isLoadingRepoSettings: true,
         tasks: [task],
@@ -876,7 +862,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         tasks: [task],
         sessions: [],
         taskIdParam: "task-1",
@@ -886,7 +871,7 @@ describe("useAgentStudioSelectionController", () => {
       }),
       {
         sessionReadModelLoadState: failedAgentSessionReadModelLoadState(
-          workspaceRepoPath,
+          activeWorkspaceId,
           "Failed to load agent session read model",
           "live-stream",
         ),
@@ -917,14 +902,13 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         sessions: [session],
         taskIdParam: "task-1",
         sessionExternalIdParam: sessionExternalIdParam(session),
       }),
       {
         sessionReadModelLoadState: failedAgentSessionReadModelLoadState(
-          workspaceRepoPath,
+          activeWorkspaceId,
           "The session catalog is unavailable.",
           "live-stream",
         ),
@@ -956,7 +940,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         sessions: [taskOneSession, taskTwoSession],
         taskIdParam: "task-1",
         sessionExternalIdParam: sessionExternalIdParam(taskOneSession),
@@ -989,7 +972,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         sessions: [session],
         taskIdParam: "task-1",
         sessionExternalIdParam: sessionExternalIdParam(session),
@@ -1001,6 +983,7 @@ describe("useAgentStudioSelectionController", () => {
       await harness.mount();
 
       expect(loadSessionHistory).toHaveBeenCalledWith({
+        runnerId: session.runnerId,
         externalSessionId: session.externalSessionId,
         runtimeKind: session.runtimeKind,
         workingDirectory: session.workingDirectory,
@@ -1026,7 +1009,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         sessions: [session],
         taskIdParam: "task-1",
         sessionExternalIdParam: sessionExternalIdParam(session),
@@ -1042,6 +1024,7 @@ describe("useAgentStudioSelectionController", () => {
         reason: "history",
       });
       expect(loadSessionHistory).toHaveBeenCalledWith({
+        runnerId: session.runnerId,
         externalSessionId: session.externalSessionId,
         runtimeKind: session.runtimeKind,
         workingDirectory: session.workingDirectory,
@@ -1064,7 +1047,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         tasks: [task],
         sessions: [session],
         taskIdParam: "task-1",
@@ -1103,7 +1085,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         sessions: [session],
         taskIdParam: "task-1",
         sessionExternalIdParam: sessionExternalIdParam(session),
@@ -1156,7 +1137,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         sessions: [specSession, plannerSession],
         taskIdParam: "task-1",
         sessionExternalIdParam: sessionExternalIdParam(specSession),
@@ -1235,7 +1215,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         sessions: [buildSession],
         taskIdParam: "task-1",
         sessionExternalIdParam: sessionExternalIdParam(buildSession),
@@ -1259,6 +1238,7 @@ describe("useAgentStudioSelectionController", () => {
 
   test("keeps an external route session id pending without starting runtime operations", async () => {
     const staleSessionIdentity: AgentSessionIdentity = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "deleted-session",
       runtimeKind: "opencode",
       workingDirectory: "/repo/worktrees/deleted-session",
@@ -1270,7 +1250,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         tasks: [createTask("task-1")],
         sessions: [],
         taskIdParam: "task-1",
@@ -1279,7 +1258,7 @@ describe("useAgentStudioSelectionController", () => {
         roleFromQuery: "build",
       }),
       {
-        sessionReadModelLoadState: loadingAgentSessionReadModelLoadState(workspaceRepoPath),
+        sessionReadModelLoadState: loadingAgentSessionReadModelLoadState(activeWorkspaceId),
         loadAgentSessionHistory: loadSessionHistory,
         readSessionTodos,
         loadAgentSessionContext,
@@ -1311,6 +1290,7 @@ describe("useAgentStudioSelectionController", () => {
 
   test("surfaces a missing external route session without default fallback", async () => {
     const staleSessionIdentity: AgentSessionIdentity = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "deleted-session",
       runtimeKind: "opencode",
       workingDirectory: "/repo/worktrees/deleted-session",
@@ -1318,7 +1298,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         tasks: [createTask("task-1")],
         sessions: [],
         taskIdParam: "task-1",
@@ -1366,7 +1345,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         sessions: [buildSession],
         taskIdParam: "task-1",
         sessionExternalIdParam: sessionExternalIdParam(buildSession),
@@ -1384,7 +1362,8 @@ describe("useAgentStudioSelectionController", () => {
 
       expect(loadRepoRuntimeCatalog).toHaveBeenCalledTimes(1);
       expect(loadRepoRuntimeCatalog).toHaveBeenCalledWith({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: activeWorkspaceId,
         runtimeKind: "opencode",
         workingDirectory: "/repo",
       });
@@ -1415,7 +1394,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         sessions: [buildSession],
         taskIdParam: "task-1",
         sessionExternalIdParam: sessionExternalIdParam(buildSession),
@@ -1437,7 +1415,8 @@ describe("useAgentStudioSelectionController", () => {
       const selectedSession = harness.getLatest().view.selectedSession;
       expect(selectedSession.loadedSession).toBeNull();
       expect(loadRepoRuntimeCatalog).toHaveBeenCalledWith({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: activeWorkspaceId,
         runtimeKind: "opencode",
         workingDirectory: "/repo",
       });
@@ -1486,7 +1465,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         sessions: [activeSession, viewSession],
         taskIdParam: "task-1",
         sessionExternalIdParam: sessionExternalIdParam(activeSession),
@@ -1505,7 +1483,8 @@ describe("useAgentStudioSelectionController", () => {
       );
       expect(loadRepoRuntimeCatalog).toHaveBeenCalledTimes(1);
       expect(loadRepoRuntimeCatalog).toHaveBeenCalledWith({
-        repoPath: workspaceRepoPath,
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: activeWorkspaceId,
         runtimeKind: "opencode",
         workingDirectory: "/repo/task-1",
       });
@@ -1515,7 +1494,6 @@ describe("useAgentStudioSelectionController", () => {
       await harness.update(
         createBaseArgs({
           activeWorkspaceId,
-          workspaceRepoPath,
           sessions: [activeSession, viewSession],
           taskIdParam: "task-1",
           sessionExternalIdParam: sessionExternalIdParam(activeSession),
@@ -1533,7 +1511,8 @@ describe("useAgentStudioSelectionController", () => {
 
       expect(loadRepoRuntimeCatalog).toHaveBeenCalledTimes(1);
       expect(loadRepoRuntimeCatalog).toHaveBeenCalledWith({
-        repoPath: workspaceRepoPath,
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: activeWorkspaceId,
         runtimeKind: "opencode",
         workingDirectory: "/repo/task-2",
       });
@@ -1646,7 +1625,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         sessions: [sessionTaskOne, sessionTaskTwo],
         taskIdParam: "task-1",
         hasExplicitRoleParam: false,
@@ -1662,7 +1640,6 @@ describe("useAgentStudioSelectionController", () => {
       await harness.update(
         createBaseArgs({
           activeWorkspaceId,
-          workspaceRepoPath,
           sessions: [sessionTaskOne, sessionTaskTwo],
           taskIdParam: "task-1",
           hasExplicitRoleParam: false,
@@ -1776,7 +1753,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         tasks: [humanReviewTask, createTask("task-2")],
         sessions: [initialBuildSession],
         taskIdParam: "task-1",
@@ -1796,7 +1772,6 @@ describe("useAgentStudioSelectionController", () => {
       await harness.update(
         createBaseArgs({
           activeWorkspaceId,
-          workspaceRepoPath,
           tasks: [humanReviewTask, createTask("task-2")],
           sessions: [newerQaSession, initialBuildSession],
           taskIdParam: "task-1",
@@ -1845,7 +1820,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         tasks: [humanReviewTask, createTask("task-2")],
         sessions: [qaSession, buildSession],
         taskIdParam: "task-1",
@@ -1865,7 +1839,6 @@ describe("useAgentStudioSelectionController", () => {
       await harness.update(
         createBaseArgs({
           activeWorkspaceId,
-          workspaceRepoPath,
           tasks: [humanReviewTask, createTask("task-2")],
           sessions: [qaSession, buildSession],
           taskIdParam: "task-1",
@@ -1916,7 +1889,6 @@ describe("useAgentStudioSelectionController", () => {
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        workspaceRepoPath,
         tasks: [taskOne, humanReviewTask],
         sessions: [buildSession, qaSession],
         taskIdParam: "task-1",
@@ -1932,7 +1904,6 @@ describe("useAgentStudioSelectionController", () => {
       await harness.update(
         createBaseArgs({
           activeWorkspaceId,
-          workspaceRepoPath,
           tasks: [taskOne, humanReviewTask],
           sessions: [buildSession, qaSession],
           taskIdParam: "task-1",
@@ -1952,7 +1923,6 @@ describe("useAgentStudioSelectionController", () => {
       await harness.update(
         createBaseArgs({
           activeWorkspaceId,
-          workspaceRepoPath,
           tasks: [taskOne, humanReviewTask],
           sessions: [buildSession, qaSession],
           taskIdParam: "task-2",

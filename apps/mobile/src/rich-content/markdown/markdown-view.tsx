@@ -99,7 +99,6 @@ const sameImageContext = (left: TaskImageContext | null, right: TaskImageContext
     right !== null &&
     left.workspaceId === right.workspaceId &&
     left.taskId === right.taskId &&
-    left.issue?.repoPath === right.issue?.repoPath &&
     left.issue?.providerId === right.issue?.providerId);
 
 /** One top-level block. Use it as a list row. */

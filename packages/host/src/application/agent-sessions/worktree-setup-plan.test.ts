@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { StartupOperationSnapshot } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { CurrentStartupProgress, createStartupProgressRecorder } from "./session-startup-progress";
+import { withStartupProgress, createStartupProgressRecorder } from "./session-startup-progress";
 import { planWorktreeSetup } from "./worktree-setup-plan";
 
 test("a named branch plans the naming step and every setup step in one snapshot", () => {
@@ -11,7 +11,6 @@ test("a named branch plans the naming step and every setup step in one snapshot"
       context: { startupAttemptId: "attempt", operationId: "operation" },
       hostInstanceId: "host",
       workspaceId: "workspace",
-      repoPath: "/repo",
       scope: { kind: "workspace" },
     },
     (snapshot) => snapshots.push(snapshot),
@@ -27,7 +26,7 @@ test("a named branch plans the naming step and every setup step in one snapshot"
       namingStep: { id: "naming", label: "Generate branch name" },
       upstreamRemote: "origin",
       repoConfig: { worktreeCopyPaths: [".env"], actions: { items: [], defaultActionId: null } },
-    }).pipe(Effect.provideService(CurrentStartupProgress, progress)),
+    }).pipe(withStartupProgress(progress)),
   );
 
   expect(snapshots).toHaveLength(1);

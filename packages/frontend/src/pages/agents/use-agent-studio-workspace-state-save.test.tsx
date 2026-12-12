@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, mock, test } from "bun:test";
 import type {
   RepoConfig,
@@ -21,7 +22,7 @@ type HookArgs = Parameters<typeof useAgentStudioWorkspaceStateSave>[0];
 const createRepoConfig = (agentStudioState: WorkspaceAgentStudioState): RepoConfig => ({
   workspaceId: "repo-a",
   workspaceName: "Repo A",
-  repoPath: "/repo-a",
+  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo-a" },
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},

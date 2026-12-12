@@ -5,16 +5,20 @@ import { requireApprovalContextDependencies } from "../support/approval-context-
 import { requireDependencies } from "../support/required-task-dependencies";
 import { loadDefaultMergeMethod } from "../support/task-workflow-helpers";
 import { requireApprovalAvailable } from "../support/task-workflow-events";
-import { findLatestCleanupTarget } from "../support/task-worktree-cleanup";
+import { findMergedCloseTarget } from "../support/task-worktree-cleanup";
 import { loadLiveApprovalPreparation } from "../support/approval-readiness";
 import { requireShared } from "../../workspaces/shared-repo-settings-reads";
 import { targetBranchSettings } from "../../workspaces/shared-setting-needs";
 import type { CreateTaskServiceInput, TaskService } from "../task-service";
+import { requireCheckout } from "../../../domain/workspace-checkout";
 
 export const createTaskApprovalContextUseCase = ({
   taskWorkflows,
   gitPort,
+  taskGit,
+  taskCleanup,
   taskStore,
+  filesystem,
   settingsConfig,
   taskWorktreeService,
   workspaceSettingsService,
@@ -22,40 +26,43 @@ export const createTaskApprovalContextUseCase = ({
   getApprovalContext(input) {
     return Effect.gen(function* () {
       const { taskId } = input;
-      const dependencies = yield* requireDependencies(() =>
-        requireApprovalContextDependencies({
-          gitPort,
-          settingsConfig,
-          taskWorktreeService,
-          workspaceSettingsService,
-        }),
-      );
+      const dependencies = {
+        ...(yield* requireDependencies(() =>
+          requireApprovalContextDependencies({
+            gitPort,
+            settingsConfig,
+            taskWorktreeService,
+            workspaceSettingsService,
+          }),
+        )),
+        taskGit,
+        taskCleanup,
+        filesystem,
+      };
 
       const current = yield* taskStore.getTask(input);
       const workflow = taskWorkflows.forTask(current);
       yield* requireApprovalAvailable(workflow, current);
       const repoSettings = yield* dependencies.workspaceSettingsService.readRepoSettings(input);
-      const effectiveRepoPath = repoSettings.local.repoPath;
-      const metadata = yield* taskStore.getTaskMetadata({
-        ...input,
-        repoPath: effectiveRepoPath,
-      });
+      const effectiveRepoPath = (yield* requireCheckout(repoSettings.local)).repoPath;
+      const metadata = yield* taskStore.getTaskMetadata(input);
       const defaultMergeMethod = yield* loadDefaultMergeMethod(dependencies.settingsConfig);
       if (metadata.directMerge !== undefined) {
         const directMerge = metadata.directMerge;
         const targetBranch = normalizeApprovalTargetBranch(directMerge.targetBranch);
-        const cleanupTarget = yield* findLatestCleanupTarget(
+        const { cleanupTarget } = yield* findMergedCloseTarget(
           dependencies,
           taskStore,
-          effectiveRepoPath,
-          taskId,
-          directMerge.sourceBranch,
-          input.workspaceId,
+          {
+            workspaceId: input.workspaceId,
+            repoPath: effectiveRepoPath,
+            taskId,
+            sourceBranch: directMerge.sourceBranch,
+          },
+          repoSettings.local,
         );
         const workingDirectory =
-          cleanupTarget && (yield* dependencies.settingsConfig.pathExists(cleanupTarget))
-            ? cleanupTarget
-            : undefined;
+          cleanupTarget && (yield* filesystem.exists(cleanupTarget)) ? cleanupTarget : undefined;
 
         const approvalContext: TaskApprovalContext = {
           taskId,
@@ -94,7 +101,6 @@ export const createTaskApprovalContextUseCase = ({
 
       const taskWorktree = yield* dependencies.taskWorktreeService.getTaskWorktree({
         workspaceId: input.workspaceId,
-        repoPath: effectiveRepoPath,
         taskId,
       });
       if (!taskWorktree) {

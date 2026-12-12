@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { createAgentMessageQueueSnapshot } from "../test-support/agent-message-send-fixture";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { createAgentMessageQueuesStore } from "./agent-message-queues-store";
 
+const scope = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace-1" };
 const ref = {
-  repoPath: "/repo",
+  ...scope,
   runtimeKind: "codex" as const,
   workingDirectory: "/repo",
   externalSessionId: "session-1",
@@ -47,27 +49,25 @@ describe("createAgentMessageQueuesStore", () => {
     expect(store.getQueue(ref)?.pause).toEqual({ message: "Stopped." });
   });
 
-  test("replaces only the queues of the snapshot repository", () => {
+  test("replaces only the queues of the snapshot workspace", () => {
     const store = createAgentMessageQueuesStore();
-    const otherRef = { ...ref, repoPath: "/other", workingDirectory: "/other" };
+    const otherRef = { ...ref, workspaceId: "workspace-2", workingDirectory: "/other" };
     store.apply(createAgentMessageQueueSnapshot({ target, revision: 5, texts: ["stale"] }));
     store.apply(
       createAgentMessageQueueSnapshot({
-        target: { ...otherRef, sessionScope: { kind: "repository", workspaceId: "workspace-1" } },
+        target: { ...otherRef, sessionScope: { kind: "repository", workspaceId: "workspace-2" } },
         revision: 6,
         texts: ["other"],
       }),
     );
 
-    store.replaceRepository("/repo", [
-      createAgentMessageQueueSnapshot({ target, texts: ["fresh"] }),
-    ]);
+    store.replaceWorkspace(scope, [createAgentMessageQueueSnapshot({ target, texts: ["fresh"] })]);
 
     expect(store.getQueue(ref)?.entries.map((entry) => entry.submissionId)).toEqual([
       "submission-fresh",
     ]);
     expect(store.getQueue(otherRef)).not.toBeNull();
-    store.replaceRepository("/repo", []);
+    store.replaceWorkspace(scope, []);
     expect(store.getQueue(ref)).toBeNull();
   });
 

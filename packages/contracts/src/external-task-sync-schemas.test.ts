@@ -22,6 +22,7 @@ const card = (id: string): TaskCard => ({
   removeWorktreeOnClose: null,
   availableActions: [],
   labels: [],
+  runnerId: null,
   artifactSummary: {
     spec: { present: false },
     plan: { present: false },
@@ -58,14 +59,12 @@ describe("external-task-sync-schemas", () => {
   });
   test("parses external task created sync events", () => {
     const eventId = "event-µ-1";
-    const repoPath = "/repo/naïve";
     const taskId = "task-α";
     const parsed = externalTaskSyncEventSchema.parse({
       eventId,
       kind: "external_task_created",
       boardChanges: null,
       workspaceId: "repo",
-      repoPath,
       taskId,
       taskSnapshot: {
         id: taskId,
@@ -78,7 +77,7 @@ describe("external-task-sync-schemas", () => {
 
     expect(parsed.kind).toBe("external_task_created");
     expect(parsed.eventId).toBe(eventId);
-    expect(parsed.repoPath).toBe(repoPath);
+    expect(parsed.workspaceId).toBe("repo");
     if (parsed.kind === "external_task_created") {
       expect(parsed.taskId).toBe(taskId);
     }
@@ -90,7 +89,6 @@ describe("external-task-sync-schemas", () => {
       kind: "tasks_updated",
       boardChanges: null,
       workspaceId: "repo",
-      repoPath: "/repo",
       taskIds: ["task-7", "task-8"],
       removedTaskIds: ["task-7"],
       statusChanges: [],
@@ -106,7 +104,7 @@ describe("external-task-sync-schemas", () => {
     });
 
     expect(parsed.kind).toBe("tasks_updated");
-    expect(parsed.repoPath).toBe("/repo");
+    expect(parsed.workspaceId).toBe("repo");
     if (parsed.kind === "tasks_updated") {
       expect(parsed.taskIds).toEqual(["task-7", "task-8"]);
       expect(parsed.removedTaskIds).toEqual(["task-7"]);
@@ -127,7 +125,6 @@ describe("external-task-sync-schemas", () => {
       kind: "tasks_updated",
       boardChanges: null,
       workspaceId: "repo",
-      repoPath: "/repo",
       taskIds: ["task-8"],
       removedTaskIds: [],
       statusChanges: [],
@@ -150,7 +147,6 @@ describe("external-task-sync-schemas", () => {
       eventId: "event-1",
       kind: "external_task_created" as const,
       workspaceId: "repo",
-      repoPath: "/repo",
       taskId: "task-7",
       taskSnapshot: {
         id: "task-7",
@@ -164,13 +160,11 @@ describe("external-task-sync-schemas", () => {
     for (const invalidEvent of [
       { ...validEvent, eventId: " event-1" },
       { ...validEvent, workspaceId: " repo" },
-      { ...validEvent, repoPath: "/repo " },
       { ...validEvent, taskId: " task-7 " },
       {
         eventId: "event-2",
         kind: "tasks_updated" as const,
         workspaceId: "repo",
-        repoPath: "/repo",
         taskIds: ["task-7 "],
         removedTaskIds: [],
         emittedAt: "2026-04-10T13:05:00.000Z",
@@ -208,7 +202,6 @@ describe("external-task-sync-schemas", () => {
           kind: "tasks_updated",
           boardChanges: null,
           workspaceId: "repo",
-          repoPath: "/repo",
           ...invalidChangeSet,
           emittedAt: "2026-04-10T13:10:00.000Z",
         }).success,
@@ -229,7 +222,6 @@ describe("external-task-sync-schemas", () => {
         kind: "tasks_updated",
         boardChanges: null,
         workspaceId: "repo",
-        repoPath: "/repo",
         ...invalidChangeSet,
         emittedAt: "2026-04-10T13:15:00.000Z",
       }).success,
@@ -240,7 +232,6 @@ describe("external-task-sync-schemas", () => {
       eventId: "event-snapshots",
       kind: "tasks_updated" as const,
       workspaceId: "repo",
-      repoPath: "/repo",
       taskIds: ["task-7", "task-8"],
       removedTaskIds: ["task-7"],
       statusChanges: [],
@@ -303,7 +294,6 @@ describe("external-task-sync-schemas", () => {
       eventId: "event-board",
       kind: "tasks_updated" as const,
       workspaceId: "repo",
-      repoPath: "/repo",
       taskIds: ["task-8"],
       removedTaskIds: [],
       statusChanges: [],
@@ -383,7 +373,6 @@ describe("external-task-sync-schemas", () => {
           kind: "external_task_created",
           boardChanges: null,
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-7",
           taskSnapshot: {
             id: "task-7",
@@ -429,7 +418,6 @@ test("creation events require a snapshot for the same task", () => {
     kind: "external_task_created",
     boardChanges: null,
     workspaceId: "repo",
-    repoPath: "/repo",
     taskId: "task-1",
     emittedAt: "2026-09-06T00:00:00.000Z",
   };
@@ -464,7 +452,6 @@ test("requires source status changes and keeps them distinct from later task sna
     boardChanges: null,
     eventId: "committed-change",
     workspaceId: "repo",
-    repoPath: "/repo",
     taskIds: ["task-1"],
     removedTaskIds: [],
     taskSnapshots: [

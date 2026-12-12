@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { useWorkspaceState } from "@/state/app-state-provider";
 import { useManualMergeCheckState } from "@/state/providers/manual-merge-check-context";
-import type { WorkspaceScopeTarget } from "@/types/workspace-scope";
+import { workspaceScopeDetail, type WorkspaceScopeTarget } from "@/types/workspace-scope";
 import { ScopeChoiceButton, ScopeWarning } from "./workspace-scope-choice";
 
 /** Chooses the workspaces of a manual merge check: the named workspace, or all open workspaces. */
@@ -35,10 +35,7 @@ export function MergeCheckDialog({
   const workspaceHintId = `${id}-workspace-hint`;
   const allLabelId = `${id}-all-label`;
   const allCountId = `${id}-all-count`;
-  const chosen = workspaces.find(
-    (entry) =>
-      entry.workspaceId === workspace?.workspaceId && entry.repoPath === workspace.repoPath,
-  );
+  const chosen = workspaces.find((entry) => entry.workspaceId === workspace?.workspaceId);
   const workspaceHint = chosen
     ? null
     : "The chosen workspace is not open. Select an open workspace in the palette to check it.";
@@ -65,8 +62,8 @@ export function MergeCheckDialog({
           <ScopeChoiceButton
             icon={FolderGit2}
             label={workspace ? `Check workspace ${workspace.workspaceName}` : "Check workspace"}
-            detail={workspace?.repoPath ?? "No workspace selected"}
-            detailTitle={workspace?.repoPath}
+            detail={workspaceScopeDetail(workspace)}
+            detailTitle={workspace?.checkout?.repoPath}
             labelId={workspaceLabelId}
             detailId={workspacePathId}
             describedBy={workspaceHint ? `${workspacePathId} ${workspaceHintId}` : workspacePathId}

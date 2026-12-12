@@ -7,7 +7,6 @@ import type { TaskStoreError, TaskRecord } from "./task-repository-ports";
 export type TaskDescriptionAssetPersistencePort = {
   createTaskWithDescriptionAssets(input: {
     workspaceId: string;
-    repoPath: string;
     task: TaskCreateInput;
     /** The workflow that the new task follows. */
     workflow: TaskWorkflowAssignment;
@@ -18,7 +17,6 @@ export type TaskDescriptionAssetPersistencePort = {
   }): Effect.Effect<TaskRecord, TaskStoreError>;
   updateTaskWithDescriptionAssets(input: {
     workspaceId: string;
-    repoPath: string;
     taskId: string;
     expectedTask: TaskRecord;
     expectedAssetIds: string[];

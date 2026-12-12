@@ -38,40 +38,40 @@ type WorkspaceQueue = {
 export type AgentSessionListBatch = {
   /** Read one task list. Reads of a workspace that start together share one host request. */
   load: (
-    repoPath: WorkspaceRef,
+    workspace: WorkspaceRef,
     taskId: string,
     readPort: AgentSessionReadPort,
   ) => Promise<AgentSessionRecord[]>;
   /** Advance the revisions of changed tasks. Reads already sent for them read again. */
-  markChanged: (repoPath: WorkspaceRef, taskIds: string[]) => void;
+  markChanged: (workspace: WorkspaceRef, taskIds: string[]) => void;
   /** The task revision, so a caller can later check that a read reflects it. */
-  revision: (repoPath: WorkspaceRef, taskId: string) => number;
+  revision: (workspace: WorkspaceRef, taskId: string) => number;
   /** True when a completed read or a committed update reflects the revision. */
-  isCurrent: (repoPath: WorkspaceRef, taskId: string, revision: number) => boolean;
+  isCurrent: (workspace: WorkspaceRef, taskId: string, revision: number) => boolean;
   /** Record a committed update. An older read cannot replace it. */
-  markCommitted: (repoPath: WorkspaceRef, taskId: string) => void;
-  markDeleted: (repoPath: WorkspaceRef, taskIds: string[]) => void;
-  isDeleted: (repoPath: WorkspaceRef, taskId: string) => boolean;
+  markCommitted: (workspace: WorkspaceRef, taskId: string) => void;
+  markDeleted: (workspace: WorkspaceRef, taskIds: string[]) => void;
+  isDeleted: (workspace: WorkspaceRef, taskId: string) => boolean;
   /** An authoritative creation or snapshot proves that these tasks exist. */
-  markExisting: (repoPath: WorkspaceRef, taskIds: string[]) => void;
+  markExisting: (workspace: WorkspaceRef, taskIds: string[]) => void;
   /** Cancel the pending reads of these tasks. */
-  drop: (repoPath: WorkspaceRef, taskIds: string[]) => void;
+  drop: (workspace: WorkspaceRef, taskIds: string[]) => void;
   /** Cancel every pending read and supersede the reads that already returned. */
   dropAll: () => void;
   /** Advances with each `dropAll`, so superseded work can stop. */
   epoch: () => number;
   /** Cancel every read of a workspace that closed and forget its state. */
-  release: (repoPath: WorkspaceRef) => void;
+  release: (workspace: WorkspaceRef) => void;
   /** Advances with each `release` of the workspace, so its superseded work can stop. */
-  workspaceEpoch: (repoPath: WorkspaceRef) => number;
+  workspaceEpoch: (workspace: WorkspaceRef) => number;
   /**
    * The tasks whose last read failed in one request with a deleted task. The deletion can
    * explain the failure, so their lists need another read.
    */
-  takeFailedWith: (repoPath: WorkspaceRef, deletedTaskIds: string[]) => string[];
+  takeFailedWith: (workspace: WorkspaceRef, deletedTaskIds: string[]) => string[];
   /** Track a public read operation until it settles. */
-  trackRead: (repoPath: WorkspaceRef, taskId: string, read: Promise<AgentSessionRecord[]>) => void;
-  pendingReads: (repoPath: WorkspaceRef, taskId: string) => Promise<AgentSessionRecord[]>[];
+  trackRead: (workspace: WorkspaceRef, taskId: string, read: Promise<AgentSessionRecord[]>) => void;
+  pendingReads: (workspace: WorkspaceRef, taskId: string) => Promise<AgentSessionRecord[]>[];
 };
 
 const batches = new WeakMap<QueryClient, AgentSessionListBatch>();
@@ -121,8 +121,8 @@ const createAgentSessionListBatch = (): AgentSessionListBatch => {
   const workspaceEpochs = new Map<string, number>();
   let epoch = 0;
 
-  const workspace = (repoPath: WorkspaceRef): WorkspaceQueue => {
-    let queue = workspaces.get(workspaceScopeKey(repoPath));
+  const workspaceQueue = (workspace: WorkspaceRef): WorkspaceQueue => {
+    let queue = workspaces.get(workspaceScopeKey(workspace));
     if (!queue) {
       queue = {
         queued: new Set(),
@@ -132,7 +132,7 @@ const createAgentSessionListBatch = (): AgentSessionListBatch => {
         deleted: new Set(),
         failedWith: new Map(),
       };
-      workspaces.set(workspaceScopeKey(repoPath), queue);
+      workspaces.set(workspaceScopeKey(workspace), queue);
     }
     return queue;
   };
@@ -168,16 +168,16 @@ const createAgentSessionListBatch = (): AgentSessionListBatch => {
     }
   };
 
-  const schedule = (repoPath: WorkspaceRef, queue: WorkspaceQueue): void => {
+  const schedule = (workspace: WorkspaceRef, queue: WorkspaceQueue): void => {
     if (queue.sendScheduled || queue.sent || queue.queued.size === 0) return;
     queue.sendScheduled = true;
     queueMicrotask(() => {
       queue.sendScheduled = false;
-      void send(repoPath, queue);
+      void send(workspace, queue);
     });
   };
 
-  const send = async (repoPath: WorkspaceRef, queue: WorkspaceQueue): Promise<void> => {
+  const send = async (workspace: WorkspaceRef, queue: WorkspaceQueue): Promise<void> => {
     const [first] = queue.queued;
     if (!first || queue.sent) return;
     // Reads with another read port wait for the next request.
@@ -192,7 +192,7 @@ const createAgentSessionListBatch = (): AgentSessionListBatch => {
     try {
       const recordsByTaskId = toRecordsByTaskId(
         taskIds,
-        await first.readPort.agentSessionsListForTasks(repoPath, taskIds),
+        await first.readPort.agentSessionsListForTasks(workspace, taskIds),
       );
       for (const waiter of sent) {
         const task = revisions(queue, waiter.taskId);
@@ -226,44 +226,44 @@ const createAgentSessionListBatch = (): AgentSessionListBatch => {
       }
     } finally {
       queue.sent = null;
-      schedule(repoPath, queue);
+      schedule(workspace, queue);
     }
   };
 
   return {
-    load: (repoPath, taskId, readPort) => {
-      const queue = workspace(repoPath);
+    load: (workspace, taskId, readPort) => {
+      const queue = workspaceQueue(workspace);
       if (queue.deleted.has(taskId)) return Promise.resolve([]);
       return new Promise((resolve, reject) => {
         queue.queued.add({ taskId, readPort, sentRevision: 0, resolve, reject });
-        schedule(repoPath, queue);
+        schedule(workspace, queue);
       });
     },
-    markChanged: (repoPath, taskIds) => {
-      const queue = workspace(repoPath);
+    markChanged: (workspace, taskIds) => {
+      const queue = workspaceQueue(workspace);
       for (const taskId of taskIds) revisions(queue, taskId).revision += 1;
     },
-    revision: (repoPath, taskId) => revisions(workspace(repoPath), taskId).revision,
-    isCurrent: (repoPath, taskId, revision) => {
-      const queue = workspace(repoPath);
+    revision: (workspace, taskId) => revisions(workspaceQueue(workspace), taskId).revision,
+    isCurrent: (workspace, taskId, revision) => {
+      const queue = workspaceQueue(workspace);
       return queue.deleted.has(taskId) || revisions(queue, taskId).current >= revision;
     },
-    markCommitted: (repoPath, taskId) => commit(workspace(repoPath), taskId),
-    markDeleted: (repoPath, taskIds) => {
-      const queue = workspace(repoPath);
+    markCommitted: (workspace, taskId) => commit(workspaceQueue(workspace), taskId),
+    markDeleted: (workspace, taskIds) => {
+      const queue = workspaceQueue(workspace);
       for (const taskId of taskIds) {
         queue.deleted.add(taskId);
         commit(queue, taskId);
       }
     },
-    isDeleted: (repoPath, taskId) =>
-      workspaces.get(workspaceScopeKey(repoPath))?.deleted.has(taskId) ?? false,
-    markExisting: (repoPath, taskIds) => {
-      const queue = workspace(repoPath);
+    isDeleted: (workspace, taskId) =>
+      workspaces.get(workspaceScopeKey(workspace))?.deleted.has(taskId) ?? false,
+    markExisting: (workspace, taskIds) => {
+      const queue = workspaceQueue(workspace);
       for (const taskId of taskIds) queue.deleted.delete(taskId);
     },
-    drop: (repoPath, taskIds) => {
-      const queue = workspaces.get(workspaceScopeKey(repoPath));
+    drop: (workspace, taskIds) => {
+      const queue = workspaces.get(workspaceScopeKey(workspace));
       if (queue) cancel(queue, new Set(taskIds));
     },
     dropAll: () => {
@@ -271,18 +271,18 @@ const createAgentSessionListBatch = (): AgentSessionListBatch => {
       for (const queue of workspaces.values()) cancel(queue, null);
     },
     epoch: () => epoch,
-    release: (repoPath) => {
-      const queue = workspaces.get(workspaceScopeKey(repoPath));
+    release: (workspace) => {
+      const queue = workspaces.get(workspaceScopeKey(workspace));
       if (queue) cancel(queue, null);
-      workspaces.delete(workspaceScopeKey(repoPath));
+      workspaces.delete(workspaceScopeKey(workspace));
       workspaceEpochs.set(
-        workspaceScopeKey(repoPath),
-        (workspaceEpochs.get(workspaceScopeKey(repoPath)) ?? 0) + 1,
+        workspaceScopeKey(workspace),
+        (workspaceEpochs.get(workspaceScopeKey(workspace)) ?? 0) + 1,
       );
     },
-    workspaceEpoch: (repoPath) => workspaceEpochs.get(workspaceScopeKey(repoPath)) ?? 0,
-    takeFailedWith: (repoPath, deletedTaskIds) => {
-      const queue = workspaces.get(workspaceScopeKey(repoPath));
+    workspaceEpoch: (workspace) => workspaceEpochs.get(workspaceScopeKey(workspace)) ?? 0,
+    takeFailedWith: (workspace, deletedTaskIds) => {
+      const queue = workspaces.get(workspaceScopeKey(workspace));
       if (!queue) return [];
       const deleted = new Set(deletedTaskIds);
       const failedTaskIds = [...queue.failedWith].flatMap(([taskId, requestTaskIds]) =>
@@ -293,13 +293,15 @@ const createAgentSessionListBatch = (): AgentSessionListBatch => {
       for (const taskId of [...failedTaskIds, ...deletedTaskIds]) queue.failedWith.delete(taskId);
       return failedTaskIds;
     },
-    trackRead: (repoPath, taskId, read) => {
-      const reads = revisions(workspace(repoPath), taskId).pendingReads;
+    trackRead: (workspace, taskId, read) => {
+      const reads = revisions(workspaceQueue(workspace), taskId).pendingReads;
       reads.add(read);
       const settle = () => reads.delete(read);
       read.then(settle, settle);
     },
-    pendingReads: (repoPath, taskId) => [...revisions(workspace(repoPath), taskId).pendingReads],
+    pendingReads: (workspace, taskId) => [
+      ...revisions(workspaceQueue(workspace), taskId).pendingReads,
+    ],
   };
 };
 

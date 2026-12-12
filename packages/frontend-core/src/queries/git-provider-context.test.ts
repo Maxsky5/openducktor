@@ -9,7 +9,7 @@ import {
   repositoryGitProviderContextQueryOptionsOrSkip,
 } from "./git-provider-context";
 
-const scope = { workspaceId: "workspace-1", repoPath: "/repo" };
+const scope = { workspaceId: "workspace-1" };
 
 describe("repository Git provider context query", () => {
   test("skips the host read when no repository is active", () => {

@@ -93,23 +93,23 @@ export function AgentStudioStateProvider({
     dependencies,
     messageQueues,
   });
-  const repoPath = activeWorkspace?.repoPath ?? null;
+  const workspaceId = activeWorkspace?.workspaceId ?? null;
   const selected = useSyncExternalStore(
     registry.subscribe,
-    () => registry.getController(repoPath),
-    () => registry.getController(repoPath),
+    () => registry.getController(workspaceId),
+    () => registry.getController(workspaceId),
   );
-  const sessionStore = useMemo(() => registry.createView(repoPath), [registry, repoPath]);
+  const sessionStore = useMemo(() => registry.createView(workspaceId), [registry, workspaceId]);
   const state = selected ?? unselected;
   const readModelState = useMemo(
     () =>
-      !selected && repoPath
+      !selected && workspaceId
         ? {
             ...state.readModelState,
-            sessionReadModelLoadState: loadingAgentSessionReadModelLoadState(repoPath),
+            sessionReadModelLoadState: loadingAgentSessionReadModelLoadState(workspaceId),
           }
         : state.readModelState,
-    [selected, repoPath, state.readModelState],
+    [selected, workspaceId, state.readModelState],
   );
 
   // The controller list stays one child, so a workspace change never remounts the providers.
@@ -118,7 +118,7 @@ export function AgentStudioStateProvider({
     null,
     workspaces.map((workspace) =>
       createElement(WorkspaceSessionController, {
-        key: JSON.stringify([workspace.workspaceId, workspace.repoPath]),
+        key: JSON.stringify([workspace.workspaceId, workspace.checkout?.runnerId ?? null]),
         workspace,
         agentEngine,
         registry,
@@ -129,8 +129,8 @@ export function AgentStudioStateProvider({
     keepActiveTranscriptsCurrent
       ? workspaces.map((workspace) =>
           createElement(WorkspaceHistoryKeeper, {
-            key: JSON.stringify([workspace.workspaceId, workspace.repoPath]),
-            repoPath: workspace.repoPath,
+            key: workspace.workspaceId,
+            workspaceId: workspace.workspaceId,
             registry,
           }),
         )
@@ -174,7 +174,7 @@ function WorkspaceSessionController({
   const taskQuery = useQuery(repoTaskDataQueryOptions(workspace), dependencies.queryClient);
   const [sessionStore] = useState(() =>
     createAgentSessionsStore(
-      workspace.repoPath,
+      workspace.workspaceId,
       getSessionHistoryFreshnessTracker(dependencies.queryClient),
     ),
   );
@@ -201,7 +201,7 @@ function WorkspaceSessionController({
       readModelState: {
         ...state.readModelState,
         sessionReadModelLoadState: failedTaskRecordsLoadState({
-          workspaceRepoPath: workspace.repoPath,
+          workspaceId: workspace.workspaceId,
           message: `Failed to load workspace tasks: ${errorMessage(taskQuery.error)}`,
           liveStreamFailure,
         }),
@@ -211,32 +211,34 @@ function WorkspaceSessionController({
         },
       },
     };
-  }, [state, taskQuery.error, taskQuery.isError, refetch, workspace.repoPath]);
+  }, [state, taskQuery.error, taskQuery.isError, refetch, workspace.workspaceId]);
   useLayoutEffect(() => {
-    registry.publish(workspace.repoPath, controller);
-  }, [controller, registry, workspace.repoPath]);
+    registry.publish(workspace.workspaceId, controller);
+  }, [controller, registry, workspace.workspaceId]);
+  const runnerId = workspace.checkout?.runnerId ?? null;
   useLayoutEffect(
     () => () => {
-      registry.release(workspace.repoPath);
-      messageQueues.replaceRepository(workspace.repoPath, []);
+      registry.release(workspace.workspaceId);
+      if (runnerId)
+        messageQueues.replaceWorkspace({ runnerId, workspaceId: workspace.workspaceId }, []);
     },
-    [messageQueues, registry, workspace.repoPath],
+    [messageQueues, registry, runnerId, workspace.workspaceId],
   );
   return null;
 }
 
 /** Keeps the active transcripts of one workspace current once its controller is ready. */
 function WorkspaceHistoryKeeper({
-  repoPath,
+  workspaceId,
   registry,
 }: {
-  repoPath: string;
+  workspaceId: string;
   registry: WorkspaceAgentSessions;
 }): null {
   const controller = useSyncExternalStore(
     registry.subscribe,
-    () => registry.getController(repoPath),
-    () => registry.getController(repoPath),
+    () => registry.getController(workspaceId),
+    () => registry.getController(workspaceId),
   );
   useActiveSessionHistoryKeeper({
     sessionStore: controller?.sessionStore ?? null,

@@ -1,5 +1,5 @@
 import type { OnTaskCommitted } from "../workflow/task-workflow-continuation";
-import type { GitPublicationPreview, GitTargetBranch } from "@openducktor/contracts";
+import type { GitPublicationPreview, GitTargetBranch, RunnerId } from "@openducktor/contracts";
 import type { GitConflict, GitConflictAction } from "../../git/contracts";
 
 export type TaskApprovalMode = "direct_merge" | "pull_request" | "close_task";
@@ -15,6 +15,8 @@ type TaskApprovalModalBase = {
   open: boolean;
   taskId: string;
   taskTitle: string;
+  /** The runner of the task, or null when it runs on the runner of the workspace checkout. */
+  taskRunnerId: RunnerId | null;
   isSubmitting: boolean;
   errorMessage: string | null;
   /** True when the connection lost the result of the last submit. The host may have run it. */

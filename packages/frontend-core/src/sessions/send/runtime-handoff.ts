@@ -17,6 +17,7 @@ import { useRuntimeAvailabilityContext } from "../../app-state/app-state-context
 import {
   agentSessionIdentityKey,
   matchesAgentSessionIdentity,
+  handoffLinkIdentities,
 } from "../../lib/agent-session-identity";
 import { perConnection } from "../../lib/per-connection";
 import { resolveKnownRuntimeProfiles } from "../../lib/runtime-profile-labels";
@@ -28,6 +29,7 @@ import {
   useHostRuntimeProfiles,
 } from "../session-contexts";
 import type { AgentSessionsStore } from "../agent-sessions-store";
+import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 import { workspaceSessionIdentity } from "../agent-orchestrator/session-read-model/workspace-session-records";
 import {
   buildModelPickerRuntimesFromCatalogs,
@@ -56,11 +58,11 @@ const EMPTY: HandoffUIState = Object.freeze({});
 const storeFor = perConnection(() =>
   createStore<ReadonlyMap<string, HandoffUIState>>(() => new Map()),
 );
-const selectionKey = (repoPath: string, identity: AgentSessionIdentity) =>
-  JSON.stringify([repoPath, agentSessionIdentityKey(identity)]);
+const selectionKey = (workspaceId: string, identity: AgentSessionIdentity) =>
+  JSON.stringify([workspaceId, agentSessionIdentityKey(identity)]);
 
 const useHandoffState = (
-  repoPath: string | null,
+  workspaceId: string | null,
   identity: AgentSessionIdentity | null,
   followAccepted = false,
 ) => {
@@ -73,15 +75,16 @@ const useHandoffState = (
     readHostEpoch,
     readHostEpoch,
   );
-  const ownKey = repoPath && identity ? selectionKey(repoPath, identity) : null;
+  const ownKey = workspaceId && identity ? selectionKey(workspaceId, identity) : null;
   const readKey = () => {
-    if (followAccepted && identity && repoPath) {
+    if (followAccepted && identity && workspaceId) {
       for (const [source, state] of store.getState()) {
         const handoff = handoffReplyForHost(state, hostEpoch)?.response?.handoff;
         if (
-          handoff?.chat.repoPath === repoPath &&
+          handoff?.chat.workspaceId === workspaceId &&
           (state.attempt || !handoff.committed) &&
-          matchesAgentSessionIdentity(handoff.acceptedLink?.to, identity)
+          handoff.acceptedLink &&
+          matchesAgentSessionIdentity(handoffLinkIdentities(handoff.acceptedLink).to, identity)
         )
           return source;
       }
@@ -121,20 +124,21 @@ const useHandoffState = (
 };
 
 export const useHandoffSelection = (
-  repoPath: string | null,
+  workspaceId: string | null,
   identity: AgentSessionIdentity | null,
 ) => {
-  const { state, choose, clear } = useHandoffState(repoPath, identity);
+  const { state, choose, clear } = useHandoffState(workspaceId, identity);
   return { selection: state.selection, choose, clear };
 };
 
 export const useHandoffModelRuntimes = ({
-  repoPath,
+  checkout,
   identity,
   runtimeProfileId,
   open,
 }: {
-  repoPath: string | null;
+  /** The checkout of the workspace of the session. */
+  checkout: WorkspaceCheckoutRef | null;
   identity: AgentSessionIdentity | null;
   runtimeProfileId?: RuntimeProfileId | null | undefined;
   open: boolean;
@@ -173,7 +177,7 @@ export const useHandoffModelRuntimes = ({
   }, [availableRuntimeDefinitions, identity, knownProfiles, open, sourceProfileId]);
 
   const { resources } = useRuntimeModelCatalogs({
-    repoPath,
+    checkout,
     workingDirectory: identity?.workingDirectory,
     runtimeProfiles: catalogProfiles,
     enabledProfileIds,
@@ -214,14 +218,15 @@ export const useHandoffModelRuntimes = ({
  * between the current runtime profile and a handoff destination.
  */
 export const useHandoffModelSelection = ({
-  repoPath,
+  checkout,
   identity,
   runtimeProfileId,
   open,
   sourceRuntimes,
   onSelectCurrentRuntime,
 }: {
-  repoPath: string | null;
+  /** The checkout of the workspace of the session. */
+  checkout: WorkspaceCheckoutRef | null;
   identity: AgentSessionIdentity | null;
   runtimeProfileId?: RuntimeProfileId | null | undefined;
   open: boolean;
@@ -231,10 +236,10 @@ export const useHandoffModelSelection = ({
   const sourceProfileId = identity
     ? resolveRuntimeProfileId(identity.runtimeKind, runtimeProfileId)
     : null;
-  const { selection, choose, clear } = useHandoffSelection(repoPath, identity);
+  const { selection, choose, clear } = useHandoffSelection(checkout?.workspaceId ?? null, identity);
   const includeDestinations = open || Boolean(selection);
   const destinations = useHandoffModelRuntimes({
-    repoPath,
+    checkout,
     identity,
     runtimeProfileId: sourceProfileId,
     open: includeDestinations,
@@ -336,22 +341,22 @@ const noHostEpoch = () => null;
 
 export function useHandoffObservation(
   identity: AgentSessionIdentity | null,
-  repoPath: string | null,
+  workspaceId: string | null,
 ) {
   const observed = useLiveHandoffObservation(identity);
-  const { state, hostEpoch } = useHandoffState(repoPath, observed?.ref ?? identity, true);
+  const { state, hostEpoch } = useHandoffState(workspaceId, observed?.ref ?? identity, true);
   return readHandoffDelivery(observed, state, hostEpoch).latest;
 }
 
 export function subscribeHandoffCommit(
   connection: ClientConnection,
   sessions: AgentSessionsStore,
-  repoPath: string,
+  workspaceId: string,
   source: AgentSessionIdentity,
   onCommit: (link: HandoffLink) => void,
 ) {
   const store = storeFor(connection);
-  const key = selectionKey(repoPath, source);
+  const key = selectionKey(workspaceId, source);
   return observeHandoffCommit(
     sessions,
     source,
@@ -370,7 +375,7 @@ export const useRuntimeHandoff = (
   const observed = useLiveHandoffObservation(identity);
   const source = observed?.handoff && !observed.handoff.committed ? observed.ref : identity;
   const { state, hostEpoch, read, set, clear } = useHandoffState(
-    chat?.repoPath ?? null,
+    chat?.workspaceId ?? null,
     source,
     true,
   );
@@ -398,7 +403,7 @@ export const useRuntimeHandoff = (
       return destination ? delivery.send(destination, parts) : Promise.resolve(false);
     },
     enabled: chat !== null && identity !== null,
-    repoPath: chat?.repoPath ?? null,
+    workspaceId: chat?.workspaceId ?? null,
     identity,
     selection: state.selection,
     blocked,
@@ -421,7 +426,13 @@ export function handoffLinksWithAcceptance(
   links: HandoffLink[] | undefined,
   link: HandoffLink | undefined,
 ) {
-  if (!link || links?.some(({ to }) => matchesAgentSessionIdentity(to, link.to))) return links;
+  if (
+    !link ||
+    links?.some((known) =>
+      matchesAgentSessionIdentity(handoffLinkIdentities(known).to, handoffLinkIdentities(link).to),
+    )
+  )
+    return links;
   return [...(links ?? []), link];
 }
 
@@ -430,7 +441,10 @@ export function projectAcceptedWorkspaceChat(
   link: HandoffLink | undefined,
   model: AgentSessionModelSelection | undefined,
 ): WorkspaceSession {
-  if (!link || !matchesAgentSessionIdentity(link.from, workspaceSessionIdentity(record)))
+  if (
+    !link ||
+    !matchesAgentSessionIdentity(handoffLinkIdentities(link).from, workspaceSessionIdentity(record))
+  )
     return record;
   const nextRecord: WorkspaceSession = {
     ...record,

@@ -49,7 +49,7 @@ for (const cached of [true, false]) {
     const client = connection.queryClient;
     if (cached) {
       client.setQueryData(
-        artifactQueryKeys.collection(workspaceRefFixture("/repo"), "task-1"),
+        artifactQueryKeys.collection(workspaceRefFixture(), "task-1"),
         createCollection(),
       );
     }
@@ -60,7 +60,6 @@ for (const cached of [true, false]) {
           <ChatArtifactLinkProvider
             owner={{
               workspaceId: "workspace-1",
-              repoPath: "/repo",
               taskId: "task-1",
               ownerKey: "session-1",
               showArtifact,
@@ -98,7 +97,7 @@ for (const failure of ["task-mismatch", "removed", "read-failed"] as const) {
       const collection = createCollection();
       if (failure === "removed") collection.artifacts.splice(1, 1);
       client.setQueryData(
-        artifactQueryKeys.collection(workspaceRefFixture("/repo"), "task-1"),
+        artifactQueryKeys.collection(workspaceRefFixture(), "task-1"),
         collection,
       );
     }
@@ -109,7 +108,6 @@ for (const failure of ["task-mismatch", "removed", "read-failed"] as const) {
           <ChatArtifactLinkProvider
             owner={{
               workspaceId: "workspace-1",
-              repoPath: "/repo",
               taskId: "task-1",
               ownerKey: "session-1",
               showArtifact,
@@ -148,7 +146,7 @@ for (const failure of ["task-mismatch", "removed", "read-failed"] as const) {
   });
 }
 
-for (const departure of ["session", "task", "repository", "close"] as const) {
+for (const departure of ["session", "task", "workspace", "close"] as const) {
   for (const fails of [false, true]) {
     test(`late artifact resolution has no effect after ${departure}; fails=${fails}`, async () => {
       const deferred = Promise.withResolvers<TaskArtifactCollection>();
@@ -159,7 +157,6 @@ for (const departure of ["session", "task", "repository", "close"] as const) {
       const showArtifact = mock<ChatArtifactLinkOwner["showArtifact"]>(() => {});
       let owner: ChatArtifactLinkOwner = {
         workspaceId: "workspace-1",
-        repoPath: "/repo",
         taskId: "task-1",
         ownerKey: "session-1",
         showArtifact,
@@ -182,7 +179,7 @@ for (const departure of ["session", "task", "repository", "close"] as const) {
           owner = { ...owner };
           if (departure === "session") owner.ownerKey = "session-2";
           if (departure === "task") owner.taskId = "task-2";
-          if (departure === "repository") owner.repoPath = "/another-repo";
+          if (departure === "workspace") owner.workspaceId = "workspace-2";
           view.rerender();
         }
         await act(async () => {
@@ -209,7 +206,6 @@ test("a workflow artifact link opens its code without a read", async () => {
         <ChatArtifactLinkProvider
           owner={{
             workspaceId: "workspace-1",
-            repoPath: "/repo",
             taskId: "task-1",
             ownerKey: "session-1",
             showArtifact,
@@ -254,7 +250,6 @@ test("a pending artifact read uses the current panel action for the same owner",
         <ChatArtifactLinkProvider
           owner={{
             workspaceId: "workspace-1",
-            repoPath: "/repo",
             taskId: "task-1",
             ownerKey: "session-1",
             showArtifact,

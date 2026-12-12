@@ -49,6 +49,7 @@ export const createModelCatalogPreviewService =
         ),
       );
       const request: AgentRuntimePreviewModelsInput = {
+        runnerId: input.runnerId,
         repoPath,
         runtimeKind: input.runtimeKind,
       };

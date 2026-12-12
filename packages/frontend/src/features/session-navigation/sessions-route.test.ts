@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
   buildSessionNavigationHref,
@@ -7,6 +8,7 @@ import {
 } from "./sessions-route";
 
 const identity = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "native",
   runtimeKind: "claude",
   workingDirectory: "/repo/worktrees/task-1",

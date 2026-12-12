@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { claudeTestRolePolicy } from "../../test-support/workflow-role-policy";
 import { describe, expect, spyOn, test } from "bun:test";
 import type { AgentEvent } from "@openducktor/core";
@@ -324,7 +325,8 @@ describe("Claude permission request lifecycle", () => {
         denialSource,
         input: {
           externalSessionId: session.externalSessionId,
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "repo",
           runtimeKind: "claude",
           runtimePolicy: { kind: "claude" },
           workingDirectory: session.input.workingDirectory,

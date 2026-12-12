@@ -12,11 +12,8 @@ import {
 } from "@openducktor/frontend-core/queries/workspace";
 import type { RepoSettingsInput } from "@/types/state-slices";
 
-export function useWorkspaceRepositorySettings(args: {
-  activeWorkspaceId: string | null;
-  activeRepoPath: string | null;
-}) {
-  const { activeRepoPath, activeWorkspaceId } = args;
+export function useWorkspaceRepositorySettings(args: { activeWorkspaceId: string | null }) {
+  const { activeWorkspaceId } = args;
   const queryClient = useQueryClient();
   const repoConfigQuery = useQuery(repoConfigQueryOptionsOrSkip(activeWorkspaceId));
   const repoConfig = repoConfigQuery.data;
@@ -30,11 +27,8 @@ export function useWorkspaceRepositorySettings(args: {
     return toRepoSettingsInput(config);
   }, [activeWorkspaceId, queryClient]);
   const activeScope = useMemo(
-    () =>
-      activeWorkspaceId && activeRepoPath
-        ? { workspaceId: activeWorkspaceId, repoPath: activeRepoPath }
-        : null,
-    [activeWorkspaceId, activeRepoPath],
+    () => (activeWorkspaceId ? { workspaceId: activeWorkspaceId } : null),
+    [activeWorkspaceId],
   );
   const providerContextQuery = useQuery(
     repositoryGitProviderContextQueryOptionsOrSkip(activeScope),
@@ -43,9 +37,9 @@ export function useWorkspaceRepositorySettings(args: {
     () => (activeWorkspaceId !== null && repoConfig ? toRepoSettingsInput(repoConfig) : null),
     [activeWorkspaceId, repoConfig],
   );
-  const gitProviderContext = activeRepoPath !== null ? providerContextQuery.data : undefined;
+  const gitProviderContext = activeScope !== null ? providerContextQuery.data : undefined;
   const gitProviderContextError =
-    activeRepoPath !== null && providerContextQuery.isError ? providerContextQuery.error : null;
+    activeScope !== null && providerContextQuery.isError ? providerContextQuery.error : null;
   const refetchGitProviderContext = providerContextQuery.refetch;
   const loadGitProviderContext = useCallback((): Promise<RepositoryGitProviderContext> => {
     if (activeScope === null) {

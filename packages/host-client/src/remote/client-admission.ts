@@ -14,7 +14,7 @@ import {
   type SavedRemoteAuthorization,
 } from "./authorization";
 import { newerHostError, RemoteConnectionError, remoteError } from "./transport";
-import { readWire } from "../wire-reader";
+import { readWire } from "@openducktor/contracts/wire-reader";
 
 type AcceptedNegotiation = Extract<RemoteNegotiationResult, { status: "accepted" }>;
 
@@ -39,6 +39,17 @@ export const securePairingHostId = (
   const advertised = discovered.protocols.find(
     (protocol) => protocol.version === REMOTE_PROTOCOL_VERSION,
   );
+  const hostVersions = discovered.protocols.map((protocol) => protocol.version);
+  // A host that supports only newer protocols needs a newer client, not a host update.
+  if (hostVersions.length > 0 && hostVersions.every((version) => version > REMOTE_PROTOCOL_VERSION))
+    throw new RemoteConnectionError({
+      code: "protocol_mismatch",
+      message: `Client ${hello.appVersion} protocols ${hello.supportedProtocolVersions.join(", ")} do not match ${discovered.shell} ${discovered.appVersion} protocols ${hostVersions.join(", ")}.`,
+      nextAction: "Update client to a release that supports a shared remote protocol.",
+      updateSide: "client",
+      host: discovered,
+      client: hello,
+    });
   if (discovered.accessPolicy !== "pairing" || !hostId.success || !advertised)
     throw new RemoteConnectionError({
       code: "protocol_mismatch",

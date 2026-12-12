@@ -69,11 +69,11 @@ export function useTaskActions({
   const router = useRouter();
   const { feedback } = useClientConnection();
   const { resetTaskImplementation } = useRequiredContext(TasksStateContext, "useTaskActions");
-  const { workspaceId, repoPath } = workspace;
+  const { workspaceId } = workspace;
   const tasks = useTaskActionTasks(workspace, visibleTasks);
   const [request, setRequest] = useState<TaskConfirmationRequest | null>(null);
   const nextRequestId = useRef(0);
-  const workspaceIdentity = useMemo(() => ({ workspaceId, repoPath }), [repoPath, workspaceId]);
+  const workspaceIdentity = useMemo(() => ({ workspaceId }), [workspaceId]);
   const openSession = useCallback(
     (_task: TaskCard, _role: AgentRole, options: SessionTargetOptions) => {
       router.push(routes.session(sessionParams(workspaceId, options.session)));
@@ -124,7 +124,7 @@ export function useTaskActions({
     [],
   );
 
-  const events = useWorkflowEventActions(repoPath, tasks, launch, workspaceId);
+  const events = useWorkflowEventActions(workspaceId, tasks, launch);
   const runAction = useCallback<TaskActions["runAction"]>(
     (task, action, sessionOptionsOf) =>
       createTaskActionRunner({

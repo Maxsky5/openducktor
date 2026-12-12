@@ -13,13 +13,14 @@ import {
   createEffectHostCommandRouter,
   toPromiseHostCommandRouter,
 } from "../router/host-command-router";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 import { createWorkspaceSettingsCommandHandlers } from "./workspace-settings-command-handlers";
 import { createSpecPlanBuildNotificationSettings } from "@openducktor/workflows/test-support";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 
-const createHostCommandRouter = (input: CreateHostCommandRouterInput) =>
-  toPromiseHostCommandRouter(createEffectHostCommandRouter(input));
+const createHostCommandRouter = (input: Omit<CreateHostCommandRouterInput, "runnerId">) =>
+  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
 
 describe("createWorkspaceSettingsCommandHandlers", () => {
   test("validates sidebar grouping before dispatch and returns the saved mode", async () => {
@@ -82,13 +83,16 @@ describe("createWorkspaceSettingsCommandHandlers", () => {
               workspaceName: "repo",
               abbreviation: null,
               tileColor: null,
-              repoPath: "/repo",
               iconDataUrl: null,
               isActive: true,
-              hasConfig: true,
-              configuredWorktreeBasePath: null,
-              defaultWorktreeBasePath: "/worktrees/repo",
-              effectiveWorktreeBasePath: "/worktrees/repo",
+              checkout: {
+                runnerId: TEST_RUNNER_ID,
+                repoPath: "/repo",
+                hasConfig: true,
+                configuredWorktreeBasePath: null,
+                defaultWorktreeBasePath: "/worktrees/repo",
+                effectiveWorktreeBasePath: "/worktrees/repo",
+              },
             };
           },
           catch: (cause) =>
@@ -120,7 +124,7 @@ describe("createWorkspaceSettingsCommandHandlers", () => {
             return {
               workspaceId: "repo",
               workspaceName: "repo",
-              repoPath: "/repo",
+              checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
               branchPrefix: "odt",
               defaultTargetBranch: { remote: "origin", branch: "main" },
               git: {},
@@ -146,7 +150,7 @@ describe("createWorkspaceSettingsCommandHandlers", () => {
         return Effect.succeed({
           workspaceId: "repo",
           workspaceName: "repo",
-          repoPath: "/repo",
+          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
           branchPrefix: "odt",
           defaultTargetBranch: { remote: "origin", branch: "main" },
           git: {},

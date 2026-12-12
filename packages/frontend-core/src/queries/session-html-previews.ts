@@ -1,30 +1,51 @@
-import type { SessionHtmlPreviewReadResult, WorkspaceRef } from "@openducktor/contracts";
-import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  RunnerWorkspaceRef,
+  SessionHtmlPreviewReadRequest,
+  SessionHtmlPreviewReadResult,
+} from "@openducktor/contracts";
+import {
+  type QueryClient,
+  type QueryKey,
+  queryOptions,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { use } from "react";
 import { connectionHost } from "../connection/client-connection";
 import { errorMessage } from "../lib/errors";
 import { ToolPartSessionContext } from "../sessions/messages/use-tool-part-details";
+import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "./skipped-query";
 
 export const sessionHtmlPreviewQueryKeys = {
   all: ["session-html-preview"] as const,
   workspace: (workspaceId: string) => ["session-html-preview", workspaceId] as const,
-  byId: (workspaceId: string, previewId: string) =>
-    ["session-html-preview", workspaceId, previewId] as const,
+  byId: ({ runnerId, workspaceId, previewId }: SessionHtmlPreviewReadRequest) =>
+    ["session-html-preview", workspaceId, runnerId, previewId] as const,
+  skipped: ["session-html-preview", SKIPPED_QUERY_KEY_SEGMENT] as const,
 };
 
-/** Reads one immutable host-stored session HTML preview by workspace and preview ID. */
+/**
+ * Reads one immutable host-stored session HTML preview by workspace and preview ID, or a skipped
+ * read without a scope.
+ */
 export const sessionHtmlPreviewQueryOptions = (
-  scope: WorkspaceRef & { previewId: string },
+  scope: SessionHtmlPreviewReadRequest | null,
   queryClient: QueryClient,
 ) =>
-  queryOptions<SessionHtmlPreviewReadResult>({
-    queryKey: sessionHtmlPreviewQueryKeys.byId(scope.workspaceId, scope.previewId),
-    queryFn: () => connectionHost(queryClient).sessionHtmlPreviewRead(scope),
-    staleTime: Number.POSITIVE_INFINITY,
-    retry: false,
-    refetchOnWindowFocus: false,
-    meta: { skipHostRecovery: true },
-  });
+  scope === null
+    ? skippedQueryOptions<SessionHtmlPreviewReadResult, QueryKey>({
+        queryKey: sessionHtmlPreviewQueryKeys.skipped,
+        staleTime: Number.POSITIVE_INFINITY,
+        refetchOnWindowFocus: false,
+      })
+    : queryOptions<SessionHtmlPreviewReadResult, Error, SessionHtmlPreviewReadResult, QueryKey>({
+        queryKey: sessionHtmlPreviewQueryKeys.byId(scope),
+        queryFn: () => connectionHost(queryClient).sessionHtmlPreviewRead(scope),
+        staleTime: Number.POSITIVE_INFINITY,
+        retry: false,
+        refetchOnWindowFocus: false,
+        meta: { skipHostRecovery: true },
+      });
 
 export type SessionHtmlPreviewState = {
   preview: SessionHtmlPreviewReadResult | null;
@@ -36,20 +57,15 @@ export type SessionHtmlPreviewState = {
 
 const resolveSessionHtmlPreviewScope = (
   previewId: string,
-  scopeOverride: WorkspaceRef | null | undefined,
+  scopeOverride: RunnerWorkspaceRef | null | undefined,
   sessionScope: { workspaceId?: string | null } | null | undefined,
-  sessionRepoPath: string | null | undefined,
-): (WorkspaceRef & { previewId: string }) | null => {
-  const workspaceId = scopeOverride?.workspaceId ?? sessionScope?.workspaceId ?? null;
-  const repoPath = scopeOverride?.repoPath ?? sessionRepoPath ?? null;
-  if (workspaceId === null || repoPath === null || previewId.length === 0) return null;
-  return { workspaceId, repoPath, previewId };
-};
-
-const EMPTY_PREVIEW_SCOPE: WorkspaceRef & { previewId: string } = {
-  workspaceId: "",
-  repoPath: "",
-  previewId: "",
+  session: Partial<RunnerWorkspaceRef> | null | undefined,
+): SessionHtmlPreviewReadRequest | null => {
+  const workspaceId =
+    scopeOverride?.workspaceId ?? sessionScope?.workspaceId ?? session?.workspaceId ?? null;
+  const runnerId = scopeOverride?.runnerId ?? session?.runnerId ?? null;
+  if (workspaceId === null || runnerId === null || previewId.length === 0) return null;
+  return { runnerId, workspaceId, previewId };
 };
 
 /**
@@ -58,7 +74,7 @@ const EMPTY_PREVIEW_SCOPE: WorkspaceRef & { previewId: string } = {
  */
 export const useSessionHtmlPreview = (
   previewId: string,
-  scopeOverride?: WorkspaceRef | null,
+  scopeOverride?: RunnerWorkspaceRef | null,
   options?: { enabled?: boolean },
 ): SessionHtmlPreviewState => {
   const session = use(ToolPartSessionContext);
@@ -67,13 +83,13 @@ export const useSessionHtmlPreview = (
     previewId,
     scopeOverride,
     session?.sessionScope,
-    session?.repoPath,
+    session,
   );
   const shouldFetch = options?.enabled !== false;
 
   const { data, error, isLoading, refetch } = useQuery({
-    ...sessionHtmlPreviewQueryOptions(scope ?? EMPTY_PREVIEW_SCOPE, queryClient),
-    enabled: scope !== null && shouldFetch,
+    ...sessionHtmlPreviewQueryOptions(scope, queryClient),
+    enabled: shouldFetch,
   });
 
   if (scope === null) {

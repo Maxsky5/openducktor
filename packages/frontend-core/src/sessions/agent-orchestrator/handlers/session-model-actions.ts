@@ -12,7 +12,7 @@ import type { UpdateSession } from "../events/session-event-types";
 import {
   type ReadSessionSnapshot,
   requireLoadedSession,
-  requireWorkspaceRepoPath,
+  requireWorkspaceId,
 } from "../support/session-invariants";
 import {
   requireBoundSessionAssociation,
@@ -20,7 +20,7 @@ import {
 } from "../support/session-runtime-ref";
 
 export type SessionModelActionDependencies = {
-  workspaceRepoPath: string | null;
+  workspaceId: string | null;
   adapter: Pick<AgentEnginePort, "updateSessionModel">;
   readSessionSnapshot: ReadSessionSnapshot;
   updateSession: UpdateSession;
@@ -67,7 +67,7 @@ const toSessionModelSettings = (
  * background. A failed write shows the last confirmed selection again, unless a later change waits.
  */
 export const createSessionModelActions = ({
-  workspaceRepoPath,
+  workspaceId,
   adapter,
   readSessionSnapshot,
   updateSession,
@@ -108,7 +108,7 @@ export const createSessionModelActions = ({
     const sessionScope = requireBoundSessionAssociation(session, "change model");
     const model = toSessionModelSettings(session, selection);
     const input = {
-      ...toRuntimeSessionRef(requireWorkspaceRepoPath(workspaceRepoPath), session),
+      ...toRuntimeSessionRef(requireWorkspaceId(workspaceId), session),
       sessionScope,
       model,
     };

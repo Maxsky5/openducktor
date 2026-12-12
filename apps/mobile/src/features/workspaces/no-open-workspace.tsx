@@ -8,6 +8,7 @@ import { Button } from "@/ui/button";
 import { haptics } from "@/ui/haptics";
 import { EmptyState, ErrorState, LoadingState } from "@/ui/states";
 import { usePendingAction } from "@/ui/use-pending-action";
+import { workspaceCheckoutMissingFailure } from "./workspace-checkout-missing";
 
 /**
  * The host has no open workspace. Mobile cannot open one, so the user goes to another client.
@@ -80,6 +81,27 @@ export function OtherWorkspaceState(): ReactElement {
       icon="link-off"
       title="Another Workspace Is Selected"
       message="This sheet belongs to another workspace. Close it, select that workspace, and open the sheet again."
+    />
+  );
+}
+
+/**
+ * A view that reads the repository folder of a workspace that has none on the host. Check Again
+ * reads the workspaces again, so the view shows when the host lists the folder.
+ */
+export function WorkspaceCheckoutMissingState({
+  workspace,
+}: {
+  workspace: Pick<WorkspaceRecord, "workspaceName">;
+}): ReactElement {
+  const { refreshWorkspaces } = useMobileWorkspaces();
+  const failure = workspaceCheckoutMissingFailure(workspace.workspaceName);
+  return (
+    <ErrorState
+      title={failure.title}
+      message={failure.message}
+      onRetry={refreshWorkspaces}
+      retryLabel="Check Again"
     />
   );
 }

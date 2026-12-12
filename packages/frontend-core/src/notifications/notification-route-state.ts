@@ -11,16 +11,14 @@ export const notificationRouteStateSchema = z.object({
 
 export const notificationRouteSessionIdentity = (
   target: NotificationNavigationTarget | null,
-  repoPath: string | null,
+  workspaceId: string | null,
   taskId: string,
   externalSessionId: string | null,
-  workspaceId?: string | null,
 ): NotificationSessionIdentity | null => {
   if (
     !target ||
     !("session" in target) ||
-    target.repoPath !== repoPath ||
-    (target.workspaceId !== undefined && target.workspaceId !== workspaceId) ||
+    target.workspaceId !== workspaceId ||
     target.taskId !== taskId ||
     target.session.externalSessionId !== externalSessionId
   )

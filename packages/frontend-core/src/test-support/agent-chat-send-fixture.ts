@@ -24,7 +24,7 @@ export const useAgentChatSendForTarget = (
   const { sendAgentMessage } = useAgentOperationsContext();
   return useAgentChatSend({
     identity: null,
-    repoPath: "/repo",
+    workspaceId: "workspace-1",
     runtimeDescriptor: OPENCODE_RUNTIME_DESCRIPTOR,
     modelCatalog: null,
     messages: NO_MESSAGES,

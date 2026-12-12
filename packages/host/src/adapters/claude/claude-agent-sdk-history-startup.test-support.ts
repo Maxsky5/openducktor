@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { Effect } from "effect";
 import { mkdir, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -17,7 +18,8 @@ const sessionId = "00000000-0000-4000-8000-000000000001";
 const timestamp = "2026-10-16T20:00:00.000Z";
 const text = "Inspect the repository.";
 const input: LoadAgentSessionHistoryInput = {
-  repoPath: cwd,
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   workingDirectory: cwd,
   runtimeKind: "claude",
   runtimePolicy: { kind: "claude" },

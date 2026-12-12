@@ -13,6 +13,7 @@ import type { ClientFeedback } from "../platform/client-feedback";
 import { type ClientStorage, createMemoryClientStorage } from "../platform/client-storage";
 import type { AttachmentStager } from "../platform/device-file";
 import { createFeedbackFake } from "./feedback-fake";
+import { TEST_RUNNER_ID } from "./runner-fixture";
 
 const unconfiguredCommand = async (command: string): Promise<never> => {
   throw new Error(`The test host has no handler for '${command}'.`);
@@ -24,7 +25,10 @@ export type TestHostConnectionOverrides = Partial<Omit<HostConnection, "client">
   client?: Partial<HostClient>;
 };
 
-/** A host with the built-in read-only workflow fixture. Other commands need handlers. */
+/**
+ * A host with the built-in read-only workflow fixture and one embedded runner, `TEST_RUNNER_ID`.
+ * Other commands need handlers.
+ */
 export const createTestHostConnection = (
   overrides: TestHostConnectionOverrides = {},
 ): HostConnection => {
@@ -33,6 +37,7 @@ export const createTestHostConnection = (
     client: Object.assign(
       createHostClient(unconfiguredCommand),
       {
+        runnersList: async () => ({ runners: [{ runnerId: TEST_RUNNER_ID, embedded: true }] }),
         workflowCatalogGet: async () => structuredClone(builtinWorkflowCatalogFixture),
         workspaceWorkflowGet: async () => structuredClone(builtinWorkspaceWorkflowFixture),
       },

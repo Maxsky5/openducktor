@@ -9,6 +9,7 @@ import {
   toPromiseHostCommandRouter,
 } from "../router/host-command-router";
 import { createWorkspaceLifecycleCommandHandlers } from "./workspace-lifecycle-command-handlers";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const catalog: WorkspaceCatalog = {
   catalogRevision: 0,
@@ -17,8 +18,8 @@ const catalog: WorkspaceCatalog = {
   incompleteRemovals: [],
 };
 
-const createRouter = (input: CreateHostCommandRouterInput) =>
-  toPromiseHostCommandRouter(createEffectHostCommandRouter(input));
+const createRouter = (input: Omit<CreateHostCommandRouterInput, "runnerId">) =>
+  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
 
 describe("createWorkspaceLifecycleCommandHandlers", () => {
   test("routes catalog and resolve-path reads through the settings service", async () => {
@@ -43,15 +44,17 @@ describe("createWorkspaceLifecycleCommandHandlers", () => {
     });
 
     await expect(router.invoke("workspace_catalog_get")).resolves.toEqual(catalog);
-    await expect(router.invoke("workspace_resolve_path", { repoPath: "/repo" })).resolves.toEqual({
+    await expect(
+      router.invoke("workspace_resolve_path", { runnerId: TEST_RUNNER_ID, repoPath: "/repo" }),
+    ).resolves.toEqual({
       kind: "new",
     });
     expect(resolvedPaths).toEqual(["/repo"]);
   });
 
-  test("routes close and reopen with the expected repository target", async () => {
-    const closeInputs: Array<{ workspaceId: string; expectedRepoPath: string }> = [];
-    const reopenInputs: Array<{ workspaceId: string; expectedRepoPath: string }> = [];
+  test("routes close and reopen with the workspace target", async () => {
+    const closeInputs: Array<{ workspaceId: string }> = [];
+    const reopenInputs: Array<{ workspaceId: string }> = [];
     const settingsService = createWorkspaceSettingsServiceTestDouble({});
     const lifecycleService: Pick<
       WorkspaceLifecycleService,
@@ -74,23 +77,20 @@ describe("createWorkspaceLifecycleCommandHandlers", () => {
     await expect(
       router.invoke("workspace_close", {
         workspaceId: "repo",
-        expectedRepoPath: "/repo",
       }),
     ).resolves.toEqual(catalog);
     await expect(
       router.invoke("workspace_reopen", {
         workspaceId: "repo",
-        expectedRepoPath: "/repo",
       }),
     ).resolves.toEqual(catalog);
-    expect(closeInputs).toEqual([{ workspaceId: "repo", expectedRepoPath: "/repo" }]);
-    expect(reopenInputs).toEqual([{ workspaceId: "repo", expectedRepoPath: "/repo" }]);
+    expect(closeInputs).toEqual([{ workspaceId: "repo" }]);
+    expect(reopenInputs).toEqual([{ workspaceId: "repo" }]);
   });
 
   test("routes remove and maps the removal result", async () => {
     const removeInputs: Array<{
       workspaceId: string;
-      expectedRepoPath: string;
       removeTaskWorktrees: boolean;
     }> = [];
     const settingsService = createWorkspaceSettingsServiceTestDouble({});
@@ -112,18 +112,14 @@ describe("createWorkspaceLifecycleCommandHandlers", () => {
     await expect(
       router.invoke("workspace_remove", {
         workspaceId: "repo",
-        expectedRepoPath: "/repo",
         removeTaskWorktrees: true,
       }),
     ).resolves.toEqual({ catalog, removedWorktrees: ["/worktrees/task-1"] });
-    expect(removeInputs).toEqual([
-      { workspaceId: "repo", expectedRepoPath: "/repo", removeTaskWorktrees: true },
-    ]);
+    expect(removeInputs).toEqual([{ workspaceId: "repo", removeTaskWorktrees: true }]);
 
     await expect(
       router.invoke("workspace_remove", {
         workspaceId: "repo",
-        expectedRepoPath: "/repo",
         removeTaskWorktrees: "yes",
       }),
     ).rejects.toThrow("workspace_remove input is invalid");

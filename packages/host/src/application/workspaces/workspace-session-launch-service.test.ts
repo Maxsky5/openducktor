@@ -1,4 +1,6 @@
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
+import { createMachinePathsTestDouble } from "../../test-support/worktree-bases";
+import { createTestRunnerPorts } from "../../test-support/test-runner-ports";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import { Deferred, Effect, Fiber } from "effect";
@@ -21,7 +23,7 @@ import {
 } from "../../adapters/sqlite/sqlite-task-store-test-support";
 import {
   createStartupProgressRecorder,
-  CurrentStartupProgress,
+  withStartupProgress,
 } from "../agent-sessions/session-startup-progress";
 import { createWorkspaceSessionLaunchService } from "./workspace-session-launch-service";
 import {
@@ -29,12 +31,12 @@ import {
   waitFor,
 } from "./test-support/workspace-session-runtime-persistence-harness";
 import {
+  createFilesystemPortTestDouble,
   createGitPortTestDouble,
-  createSettingsConfigTestDouble,
   createWorktreeFilePortTestDouble,
 } from "../../test-support/service-test-doubles";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
-import { workspaceSessionCatalog } from "../../test-support/workspace-session-ownership";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 let database: SqliteTaskStoreTestHarness;
 beforeEach(async () => {
@@ -54,7 +56,6 @@ const launchRequest = (
 ): WorkspaceSessionLaunchRequest => {
   const base = {
     workspaceId: h.storeRef.workspaceId,
-    repoPath: h.storeRef.repoPath,
     draftId: "draft-1",
     runtimeKind: h.record.runtimeKind,
     selectedModel: h.record.selectedModel,
@@ -68,18 +69,13 @@ const launchRequest = (
   return base as WorkspaceSessionLaunchRequest;
 };
 
-const runWithProgress = <A, E>(
-  effect: Effect.Effect<A, E>,
-  repoPath: string,
-  draftId = "draft-1",
-) => {
+const runWithProgress = <A, E>(effect: Effect.Effect<A, E>, draftId = "draft-1") => {
   const snapshots: StartupOperationSnapshot[] = [];
   const progress = createStartupProgressRecorder(
     {
       context: { startupAttemptId: "attempt-1", operationId: "op-1" },
       hostInstanceId: "host-1",
       workspaceId: "fairnest",
-      repoPath,
       scope: { kind: "workspace", draftId },
     },
     (snapshot) => snapshots.push(snapshot),
@@ -91,9 +87,10 @@ const runWithProgress = <A, E>(
       }),
     () => Effect.void,
   );
-  return Effect.runPromise(
-    effect.pipe(Effect.provideService(CurrentStartupProgress, progress)),
-  ).then((result) => ({ result, snapshots }));
+  return Effect.runPromise(effect.pipe(withStartupProgress(progress))).then((result) => ({
+    result,
+    snapshots,
+  }));
 };
 
 test.each(["opencode", "codex", "claude"] as const)(
@@ -103,7 +100,7 @@ test.each(["opencode", "codex", "claude"] as const)(
     h.ref.workingDirectory = database.repoPath;
     const service = h.launchService();
     const request = launchRequest(h);
-    const { result, snapshots } = await runWithProgress(service.launch(request), database.repoPath);
+    const { result, snapshots } = await runWithProgress(service.launch(request));
 
     expect(result.status).toBe("completed");
     expect(result.sessionId).toBeDefined();
@@ -135,7 +132,6 @@ test("launches a Workflow designer session with the built-in role snapshot and s
     h
       .launchService()
       .launch(launchRequest(h, { customAgentRoleId: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID })),
-    database.repoPath,
   );
 
   expect(result.status).toBe("completed");
@@ -173,7 +169,6 @@ test("sets the goal of a /goal first message while the launch holds the new sess
   const service = h.launchService();
   const { result, snapshots } = await runWithProgress(
     service.launch(launchRequest(h, { parts: goalParts("Ship the feature") })),
-    database.repoPath,
   );
 
   expect(result.status).toBe("completed");
@@ -201,7 +196,7 @@ test("keeps the /goal first message for a retry when the runtime refuses the goa
   h.ref.workingDirectory = database.repoPath;
   const service = h.launchService();
   const request = launchRequest(h, { parts: goalParts("Ship the feature") });
-  const { result, snapshots } = await runWithProgress(service.launch(request), database.repoPath);
+  const { result, snapshots } = await runWithProgress(service.launch(request));
 
   expect(result.status).toBe("failed");
   expect(result.record?.externalSessionId).toBe("native");
@@ -216,7 +211,6 @@ test("refuses a first /goal on a runtime without goals before it saves a session
   const service = h.launchService();
   const { result } = await runWithProgress(
     service.launch(launchRequest(h, { parts: goalParts("Ship the feature") })),
-    database.repoPath,
   );
 
   expect(result.status).toBe("failed");
@@ -230,7 +224,6 @@ test("asks for an objective when the first message is a bare /goal", async () =>
   h.ref.workingDirectory = database.repoPath;
   const { result } = await runWithProgress(
     h.launchService().launch(launchRequest(h, { parts: goalParts(" ") })),
-    database.repoPath,
   );
 
   expect(result.status).toBe("failed");
@@ -244,7 +237,6 @@ test("refuses a first /goal action that needs an existing goal before it saves a
   const service = h.launchService();
   const { result } = await runWithProgress(
     service.launch(launchRequest(h, { parts: goalParts("clear") })),
-    database.repoPath,
   );
 
   expect(result.status).toBe("failed");
@@ -262,16 +254,61 @@ test("pre-save failure rolls back worktree resources and omits sessionId and rec
   const config = repoConfigFixture({
     workspaceId: "fairnest",
     workspaceName: "Fairnest",
-    repoPath: database.repoPath,
+    checkout: { runnerId: TEST_RUNNER_ID, repoPath: database.repoPath },
     branchPrefix: "feat",
     worktreeCopyPaths: [".env"],
   });
 
+  const machine = {
+    git: createGitPortTestDouble({
+      canonicalizePath: (p) => Effect.succeed(p),
+      isGitRepository: () => Effect.succeed(true),
+      listRefNames: () => Effect.succeed([]),
+      listRemoteNames: () => Effect.succeed(["origin"]),
+      referenceExists: (_repo, ref) => Effect.succeed(ref === "refs/remotes/origin/main"),
+      createWorktree: (_repo, path, branch) =>
+        Effect.sync(() => {
+          existingPaths.add(path);
+          createdWorktrees.push({ path, branch });
+        }),
+      configureBranchUpstream: () => Effect.succeed(null),
+      isRegisteredWorktree: (_repo, path) => Effect.succeed(existingPaths.has(path)),
+      removeWorktree: (_repo, path) =>
+        Effect.sync(() => {
+          existingPaths.delete(path);
+          removedWorktrees.push(path);
+        }),
+      deleteLocalBranch: (_repo, branch) =>
+        Effect.sync(() => {
+          deletedBranches.push(branch);
+        }),
+      deleteOwnedReference: () => Effect.void,
+    }),
+    filesystem: createFilesystemPortTestDouble({
+      exists: (path) => Effect.succeed(existingPaths.has(path)),
+      join: (...parts) => parts.join("/"),
+    }),
+    worktreeFiles: createWorktreeFilePortTestDouble({
+      ensureDirectory: () => Effect.void,
+      copyConfiguredPaths: () => Effect.void,
+      pathIsWithinRoot: () => Effect.succeed(true),
+      removePathIfPresent: () => Effect.void,
+      resolveWorktreeRemovalPath: (p) => Effect.succeed(p),
+    }),
+  };
+  const runner = createTestRunnerPorts({
+    ...machine,
+    paths: createMachinePathsTestDouble({
+      defaultWorktreeBasePath: () => "/worktrees/fairnest",
+      join: (...parts) => parts.join("/"),
+    }),
+  });
   const service = createWorkspaceSessionLaunchService({
+    runnerId: TEST_RUNNER_ID,
     sessionMcp: passthroughSessionMcpService(),
     settings: {
       ...savedRepoSettingsReads(config),
-      getWorkspaceCatalog: () => Effect.succeed(workspaceSessionCatalog(config)),
+      getWorkspaceCatalog: () => Effect.succeed(h.catalog),
       listCustomAgentRoles: () => Effect.succeed([]),
     },
     store: {
@@ -308,48 +345,9 @@ test("pre-save failure rolls back worktree resources and omits sessionId and rec
       acquireWorktreeRead: () => Effect.succeed(1),
       acquireWorktreeLifecycle: () => Effect.void,
     },
-    git: createGitPortTestDouble({
-      canonicalizePath: (p) => Effect.succeed(p),
-      isGitRepository: () => Effect.succeed(true),
-      listRefNames: () => Effect.succeed([]),
-      listRemoteNames: () => Effect.succeed(["origin"]),
-      referenceExists: (_repo, ref) => Effect.succeed(ref === "refs/remotes/origin/main"),
-      createWorktree: (_repo, path, branch) =>
-        Effect.sync(() => {
-          existingPaths.add(path);
-          createdWorktrees.push({ path, branch });
-        }),
-      configureBranchUpstream: () => Effect.succeed(null),
-      isRegisteredWorktree: (_repo, path) => Effect.succeed(existingPaths.has(path)),
-      removeWorktree: (_repo, path) =>
-        Effect.sync(() => {
-          existingPaths.delete(path);
-          removedWorktrees.push(path);
-        }),
-      deleteLocalBranch: (_repo, branch) =>
-        Effect.sync(() => {
-          deletedBranches.push(branch);
-        }),
-      deleteOwnedReference: () => Effect.void,
-    }),
-    settingsConfig: createSettingsConfigTestDouble({
-      defaultWorktreeBasePath: () => "/worktrees/fairnest",
-      join: (...parts) => parts.join("/"),
-      pathExists: (path) => Effect.succeed(existingPaths.has(path)),
-    }),
-    worktreeFiles: createWorktreeFilePortTestDouble({
-      ensureDirectory: () => Effect.void,
-      copyConfiguredPaths: () => Effect.void,
-      pathIsWithinRoot: () => Effect.succeed(true),
-      removePathIfPresent: () => Effect.void,
-      resolveWorktreeRemovalPath: (p) => Effect.succeed(p),
-    }),
-    worktreeActions: {
-      createRun: () => ({
-        run: () => Effect.void,
-        stopTerminals: () => Effect.void,
-      }),
-    },
+    ...machine,
+    checkoutReads: runner.checkoutReads,
+    worktreeStart: runner.worktreeStart,
   });
 
   const { result, snapshots } = await runWithProgress(
@@ -360,7 +358,6 @@ test("pre-save failure rolls back worktree resources and omits sessionId and rec
         parts: [{ kind: "text", text: "Fix login redirect loop" }],
       }),
     ),
-    database.repoPath,
   );
 
   expect(result.status).toBe("failed");
@@ -382,7 +379,7 @@ test("post-save runtime start failure keeps saved record and returns unsentInstr
   );
   const service = h.launchService();
   const request = launchRequest(h);
-  const { result, snapshots } = await runWithProgress(service.launch(request), database.repoPath);
+  const { result, snapshots } = await runWithProgress(service.launch(request));
 
   expect(result.status).toBe("failed");
   expect(result.sessionId).toBeDefined();
@@ -405,7 +402,7 @@ test("post-bind launch hold snapshot failure keeps bound record and returns unse
   h.state.failSnapshot = true;
   const service = h.launchService();
   const request = launchRequest(h);
-  const { result, snapshots } = await runWithProgress(service.launch(request), database.repoPath);
+  const { result, snapshots } = await runWithProgress(service.launch(request));
 
   expect(result.status).toBe("failed");
   expect(result.sessionId).toBeDefined();
@@ -427,7 +424,7 @@ test("post-save send failure returns saved bound record, prepared handoff, and u
   h.state.failSend = true;
   const service = h.launchService();
   const request = launchRequest(h);
-  const { result, snapshots } = await runWithProgress(service.launch(request), database.repoPath);
+  const { result, snapshots } = await runWithProgress(service.launch(request));
 
   expect(result.status).toBe("failed");
   expect(result.sessionId).toBeDefined();
@@ -445,17 +442,52 @@ test("naming model failure sets warning on naming step and uses prefixed fallbac
   const config = repoConfigFixture({
     workspaceId: "fairnest",
     workspaceName: "Fairnest",
-    repoPath: database.repoPath,
+    checkout: { runnerId: TEST_RUNNER_ID, repoPath: database.repoPath },
     branchPrefix: "odt",
     namingModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5-mini" },
   });
 
   let createdDir = "";
+  const machine = {
+    git: createGitPortTestDouble({
+      canonicalizePath: (p) => Effect.succeed(p),
+      isGitRepository: () => Effect.succeed(true),
+      listRefNames: () => Effect.succeed([]),
+      listRemoteNames: () => Effect.succeed(["origin"]),
+      referenceExists: (_repo, ref) => Effect.succeed(ref === "refs/remotes/origin/main"),
+      createWorktree: (_repo, path, branch) =>
+        Effect.sync(() => {
+          createdDir = path;
+          createdWorktrees.push({ path, branch });
+        }),
+      configureBranchUpstream: () => Effect.succeed(null),
+      isRegisteredWorktree: () => Effect.succeed(true),
+      readCheckout: (path: string) =>
+        Effect.succeed({ root: path, commonDirectory: "/shared/.git" }),
+    }),
+    filesystem: createFilesystemPortTestDouble({
+      exists: () => Effect.succeed(false),
+      join: (...parts) => parts.join("/"),
+    }),
+    worktreeFiles: createWorktreeFilePortTestDouble({
+      ensureDirectory: () => Effect.void,
+      copyConfiguredPaths: () => Effect.void,
+      resolveWorktreeRemovalPath: (p) => Effect.succeed(p),
+    }),
+  };
+  const runner = createTestRunnerPorts({
+    ...machine,
+    paths: createMachinePathsTestDouble({
+      defaultWorktreeBasePath: () => "/worktrees/fairnest",
+      join: (...parts) => parts.join("/"),
+    }),
+  });
   const service = createWorkspaceSessionLaunchService({
+    runnerId: TEST_RUNNER_ID,
     sessionMcp: passthroughSessionMcpService(),
     settings: {
       ...savedRepoSettingsReads(config),
-      getWorkspaceCatalog: () => Effect.succeed(workspaceSessionCatalog(config)),
+      getWorkspaceCatalog: () => Effect.succeed(h.catalog),
       listCustomAgentRoles: () => Effect.succeed([]),
     },
     store: h.store,
@@ -494,38 +526,9 @@ test("naming model failure sets warning on naming step and uses prefixed fallbac
       acquireWorktreeRead: () => Effect.succeed(1),
       acquireWorktreeLifecycle: () => Effect.void,
     },
-    git: createGitPortTestDouble({
-      canonicalizePath: (p) => Effect.succeed(p),
-      isGitRepository: () => Effect.succeed(true),
-      listRefNames: () => Effect.succeed([]),
-      listRemoteNames: () => Effect.succeed(["origin"]),
-      referenceExists: (_repo, ref) => Effect.succeed(ref === "refs/remotes/origin/main"),
-      createWorktree: (_repo, path, branch) =>
-        Effect.sync(() => {
-          createdDir = path;
-          createdWorktrees.push({ path, branch });
-        }),
-      configureBranchUpstream: () => Effect.succeed(null),
-      isRegisteredWorktree: () => Effect.succeed(true),
-      readCheckout: (path: string) =>
-        Effect.succeed({ root: path, commonDirectory: "/shared/.git" }),
-    }),
-    settingsConfig: createSettingsConfigTestDouble({
-      defaultWorktreeBasePath: () => "/worktrees/fairnest",
-      join: (...parts) => parts.join("/"),
-      pathExists: () => Effect.succeed(false),
-    }),
-    worktreeFiles: createWorktreeFilePortTestDouble({
-      ensureDirectory: () => Effect.void,
-      copyConfiguredPaths: () => Effect.void,
-      resolveWorktreeRemovalPath: (p) => Effect.succeed(p),
-    }),
-    worktreeActions: {
-      createRun: () => ({
-        run: () => Effect.void,
-        stopTerminals: () => Effect.void,
-      }),
-    },
+    ...machine,
+    checkoutReads: runner.checkoutReads,
+    worktreeStart: runner.worktreeStart,
   });
 
   const { result, snapshots } = await runWithProgress(
@@ -536,7 +539,6 @@ test("naming model failure sets warning on naming step and uses prefixed fallbac
         parts: [{ kind: "text", text: "Add dark mode toggle" }],
       }),
     ),
-    database.repoPath,
   );
 
   expect(result.status).toBe("completed");
@@ -599,11 +601,11 @@ test("duplicate launch with the same draftId after save fails without creating a
   const service = h.launchService();
   const request = launchRequest(h, { draftId: "draft-dup" });
 
-  const first = await runWithProgress(service.launch(request), database.repoPath, "draft-dup");
+  const first = await runWithProgress(service.launch(request), "draft-dup");
   expect(first.result.status).toBe("completed");
   expect(first.result.sessionId).toBeDefined();
 
-  const second = await runWithProgress(service.launch(request), database.repoPath, "draft-dup");
+  const second = await runWithProgress(service.launch(request), "draft-dup");
   expect(second.result.status).toBe("failed");
   expect(second.result.sessionId).toBe(first.result.sessionId);
   expect(second.result.record?.id).toBe(first.result.sessionId);
@@ -624,7 +626,6 @@ test("bindRuntimeSession failure releases created session without leaking result
   const service = h.launchService();
   const { result } = await runWithProgress(
     service.launch(launchRequest(h, { draftId: "draft-bind-fail" })),
-    database.repoPath,
     "draft-bind-fail",
   );
   expect(result.status).toBe("failed");

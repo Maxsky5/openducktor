@@ -1,6 +1,9 @@
 import type { WorkspaceRef } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
-import { matchesAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
+import {
+  matchesAgentSessionIdentity,
+  handoffLinkIdentities,
+} from "@openducktor/frontend-core/lib/agent-session-identity";
 import { useAgentSessionsContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import {
   subscribeHandoffCommit,
@@ -22,7 +25,7 @@ export function useAgentStudioRuntimeHandoff(
 ) {
   const role = scope?.role;
   const taskId = scope?.taskId;
-  const repoPath = scope?.repoPath;
+  const workspaceId = scope?.workspaceId;
   const handoff = useTaskRuntimeHandoff(
     scope && taskId && role ? { ...scope, role } : null,
     identity,
@@ -33,11 +36,11 @@ export function useAgentStudioRuntimeHandoff(
   const navigate = useEffectEvent(select);
   const source = handoffSource ?? identity;
   useEffect(() => {
-    if (!source || !taskId || !role || !repoPath) return;
-    return subscribeHandoffCommit(connection, sessions, repoPath, source, ({ to }) => {
-      navigate(toAgentStudioSessionSelection({ ...to, taskId, role }));
+    if (!source || !taskId || !role || !workspaceId) return;
+    return subscribeHandoffCommit(connection, sessions, workspaceId, source, (link) => {
+      navigate(toAgentStudioSessionSelection({ ...handoffLinkIdentities(link).to, taskId, role }));
     });
-  }, [connection, source, repoPath, role, sessions, taskId]);
+  }, [connection, source, workspaceId, role, sessions, taskId]);
   return useRuntimeHandoff(
     active ? (handoff?.chat ?? null) : null,
     source,

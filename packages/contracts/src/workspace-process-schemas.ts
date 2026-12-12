@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { runnerIdSchema } from "./runner-id-schemas";
 
 export const workspaceCheckoutOwnerSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -87,6 +88,7 @@ export const workspaceProcessListSchema = z.object({
 export type WorkspaceProcessList = z.infer<typeof workspaceProcessListSchema>;
 
 export const workspaceProcessStopRequestSchema = z.object({
+  runnerId: runnerIdSchema,
   workspaceId: z.string().trim().min(1),
   /** The exact checkout path from the list. A path can end with a space. */
   checkoutPath: z.string().min(1),

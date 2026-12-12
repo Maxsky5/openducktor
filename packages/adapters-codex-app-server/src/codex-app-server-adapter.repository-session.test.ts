@@ -16,6 +16,7 @@ import {
   expectedThreadConfig,
   testManagedMcpServer,
   testWorkflowRolePolicy,
+  TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 import { CodexAppServerAdapter } from "./index";
 
@@ -44,7 +45,8 @@ test("refuses a native repository conversation from a second workspace", async (
   const { adapter } = createHarness();
   const runtimePolicy = { kind: "codex" as const, policy: defaultCodexEffectivePolicy() };
   const started = await adapter.startSession({
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "repo",
     runtimeKind: "codex",
     workingDirectory: "/repo",
     sessionScope: { kind: "repository", workspaceId: "first" },
@@ -55,7 +57,8 @@ test("refuses a native repository conversation from a second workspace", async (
 
   await expect(
     adapter.resumeSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: started.externalSessionId,
@@ -141,13 +144,14 @@ const expectedThreadPolicy = {
   sandbox: "workspace-write",
 };
 
-const repositoryThreadConfig = expectedThreadConfig("/repo", ODT_MCP_TOOL_NAMES);
+const repositoryThreadConfig = expectedThreadConfig("repo", ODT_MCP_TOOL_NAMES);
 
 describe("CodexAppServerAdapter repository sessions", () => {
   test("rejects repository todo reads from retained workflow sessions", async () => {
     const { adapter, transports } = createHarness();
     const started = await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -159,7 +163,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
 
     await expect(
       adapter.loadSessionTodos({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: started.externalSessionId,
@@ -177,7 +182,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
     const { adapter, transports } = createHarness();
 
     const started = await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope,
@@ -197,7 +203,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
       codexSessionRuntimeRef(started.externalSessionId, { sessionScope, runtimePolicy }),
     );
     const forked = await adapter.forkSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       parentExternalSessionId: started.externalSessionId,
@@ -207,7 +214,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
       model,
     });
     const resumed = await adapter.resumeSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread-resume",
@@ -257,7 +265,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
     const runtimePolicy = { kind: "codex" as const, policy: defaultCodexEffectivePolicy() };
     const { adapter, transports } = createHarness();
     const started = await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope,
@@ -267,7 +276,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
     });
 
     const renamed = await adapter.updateSessionTitle({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: started.externalSessionId,
@@ -293,7 +303,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
     transport.firstTurnStatus = null;
     const adapter = createAdapterWithTransport(transport);
     const started = await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "repository", workspaceId: "repo", title: "Saved title" },
@@ -305,7 +316,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
     expect(started.title).toBeUndefined();
     expect(transport.calls.filter((call) => call.method === "thread/name/set")).toEqual([]);
     await adapter.resumeSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: started.externalSessionId,
@@ -324,7 +336,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
     );
     await flushCodexAdapterWork();
     await adapter.resumeSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: started.externalSessionId,
@@ -339,7 +352,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
     const transport = new MatchingPreviewTransport("runtime-live", false);
     const adapter = createAdapterWithTransport(transport);
     const input = {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo",
       externalSessionId: "thread-resume",
@@ -361,7 +375,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
     const sessionScope = { kind: "repository", workspaceId: "repo", title: "Saved title" } as const;
     const runtimePolicy = { kind: "codex" as const, policy: defaultCodexEffectivePolicy() };
     const started = await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope,
@@ -381,7 +396,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
 
     await expect(
       adapter.updateSessionTitle({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: started.externalSessionId,
@@ -391,7 +407,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
     expect(transport.nativeName).toBe("Saved title");
 
     const resumed = await adapter.resumeSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: started.externalSessionId,
@@ -408,7 +425,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
 
     expect(
       await adapter.updateSessionTitle({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "missing",
@@ -424,7 +442,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
     const transport = new NameFailingTransport("runtime-live", false, "Renamed");
     const adapter = createAdapterWithTransport(transport);
     const started = await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope,
@@ -435,7 +454,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
 
     await expect(
       adapter.updateSessionTitle({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: started.externalSessionId,
@@ -449,7 +469,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
     });
     await expect(
       adapter.readSessionRuntimeSnapshot({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: started.externalSessionId,
@@ -462,7 +483,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
     const adapter = createAdapterWithTransport(transport);
 
     const resumed = await adapter.resumeSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread-resume",
@@ -488,7 +510,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
     const adapter = createAdapterWithTransport(transport);
 
     const resumed = await adapter.resumeSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread-resume",
@@ -543,7 +566,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
       const adapter = createAdapterWithTransport(transport);
 
       const resumed = await adapter.resumeSession({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-resume",
@@ -589,7 +613,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
     });
 
     const resumed = await adapter.resumeSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread-resume",
@@ -612,7 +637,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
       transport.firstTurnStatus = status;
       const adapter = createAdapterWithTransport(transport);
       const resumed = await adapter.resumeSession({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-resume",
@@ -636,7 +662,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
 
     await expect(
       adapter.resumeSession({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-resume",
@@ -649,7 +676,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
 
     await expect(
       adapter.readSessionRuntimeSnapshot({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-resume",
@@ -663,7 +691,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
 
     await expect(
       adapter.resumeSession({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-resume",
@@ -686,7 +715,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
 
     await expect(
       adapter.readSessionRuntimeSnapshot({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-resume",
@@ -730,7 +760,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
   test("rejects stale history identity before changing a retained session", async () => {
     const { adapter, transports } = createHarness();
     const started = await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -756,7 +787,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
   test("rejects a different workflow task or role for a bound session", async () => {
     const { adapter, transports } = createHarness();
     const started = await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "spec" },
@@ -768,7 +800,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
 
     await expect(
       adapter.resumeSession({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: started.externalSessionId,
@@ -808,7 +841,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
   test("allows an explicit workflow role change only when forking", async () => {
     const { adapter, transports } = createHarness();
     const started = await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "spec" },
@@ -819,7 +853,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
 
     await expect(
       adapter.forkSession({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         parentExternalSessionId: started.externalSessionId,
@@ -851,7 +886,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
   test("rejects a workflow scope for a repository-bound session", async () => {
     const { adapter, transports } = createHarness();
     const started = await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "repository", workspaceId: "repo" },
@@ -863,7 +899,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
 
     await expect(
       adapter.resumeSession({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: started.externalSessionId,
@@ -896,7 +933,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
 
     await expect(
       adapter.startSession({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -908,7 +946,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
 
     await expect(
       adapter.readSessionRuntimeSnapshot({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread/start-runtime-live",
@@ -928,7 +967,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
 
     await expect(
       resumedAdapter.resumeSession({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-resume",
@@ -940,7 +980,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
     ).rejects.toThrow("name failed");
     await expect(
       resumedAdapter.readSessionRuntimeSnapshot({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-resume",
@@ -1009,7 +1050,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
     const transport = new NameFailingTransport("runtime-live", true, "Renamed");
     const adapter = createAdapterWithTransport(transport);
     const context = {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo",
       sessionScope: { kind: "repository" as const, workspaceId: "repo" },
@@ -1046,7 +1088,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
     const transport = new ResumeFailingTransport("runtime-live", false);
     const adapter = createAdapterWithTransport(transport);
     const started = await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope,
@@ -1057,7 +1100,8 @@ describe("CodexAppServerAdapter repository sessions", () => {
 
     await expect(
       adapter.resumeSession({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: started.externalSessionId,

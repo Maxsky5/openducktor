@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import {
   createSharedBoardWorkflows,
   createWorkflowTaskCardFixture,
@@ -62,6 +63,7 @@ const unexpectedRequestChanges = async (): Promise<never> => {
 };
 
 const STARTED_SESSION = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-new",
   runtimeKind: "opencode",
   workingDirectory: "/tmp/repo/worktree",
@@ -97,6 +99,7 @@ describe("human-review-feedback-flow", () => {
         workflowRoleCatalog([original]),
       );
       const task = createWorkflowTaskCardFixture(alpha, board, {
+        runnerId: TEST_RUNNER_ID,
         status: "alpha_work",
         artifactSummary: {
           ...alpha.emptyArtifactSummary(),
@@ -120,7 +123,7 @@ describe("human-review-feedback-flow", () => {
             effectiveRepoConfigFixture({
               workspaceId: "workspace",
               workspaceName: "Workspace",
-              repoPath: "/repo",
+              checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
               promptOverrides: override
                 ? {
                     [templateId]: {
@@ -148,7 +151,6 @@ describe("human-review-feedback-flow", () => {
       try {
         const hostLaunch = mock(async (request: WorkflowLaunchRequest) => ({
           workspaceId: request.workspaceId,
-          repoPath: request.repoPath,
           taskId: request.taskId,
           role: state.launch!.role,
           status: "completed" as const,
@@ -172,7 +174,6 @@ describe("human-review-feedback-flow", () => {
               selectedModel: { runtimeKind: "opencode", providerId: "openai", modelId: "model" },
             },
             workspaceId: "workspace",
-            repoPath: "/repo",
             client: { agentSessionWorkflowLaunch: hostLaunch },
             sendAgentMessage: async () => null,
           }),
@@ -258,6 +259,7 @@ describe("human-review-feedback-flow", () => {
         role: "build",
         launchActionId: "build_after_human_request_changes",
         initialSourceSession: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "builder-session-2",
           runtimeKind: "opencode",
           workingDirectory: "/tmp/repo/worktree",
@@ -272,6 +274,7 @@ describe("human-review-feedback-flow", () => {
           expect.objectContaining({
             value: agentSessionIdentityKey(latestBuilderSession),
             sourceSession: {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: "builder-session-2",
               runtimeKind: "opencode",
               workingDirectory: "/tmp/repo/worktree",
@@ -280,6 +283,7 @@ describe("human-review-feedback-flow", () => {
           expect.objectContaining({
             value: agentSessionIdentityKey(previousBuilderSession),
             sourceSession: {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: "builder-session-1",
               runtimeKind: "opencode",
               workingDirectory: "/tmp/repo/worktree",

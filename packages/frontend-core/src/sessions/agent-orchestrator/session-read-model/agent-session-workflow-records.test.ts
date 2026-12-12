@@ -19,14 +19,16 @@ import {
   type LoadedWorkflowSessionRecords,
   pruneVanishedWorkflowSessions,
 } from "./agent-session-workflow-records";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
-const repoPath = "/repo";
+const liveScope = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace-1" } as const;
 const workingDirectory = "/repo/worktree";
 
 const record = (
   externalSessionId: string,
   overrides: Partial<AgentSessionRecord> = {},
 ): AgentSessionRecord => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   role: "build",
   runtimeKind: "codex",
@@ -49,7 +51,7 @@ const snapshot = (
   overrides: Partial<AgentSessionLiveSnapshot> = {},
 ): AgentSessionLiveSnapshot => ({
   ref: {
-    repoPath,
+    ...liveScope,
     runtimeKind: "codex",
     workingDirectory,
     externalSessionId,
@@ -67,6 +69,7 @@ const identity = (
   externalSessionId: string,
   overrides: Partial<AgentSessionIdentity> = {},
 ): AgentSessionIdentity => ({
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "codex",
   workingDirectory,
   externalSessionId,
@@ -577,7 +580,7 @@ describe("agent session workflow records", () => {
         snapshots: [
           snapshot(`${runtimeKind}-thread`, {
             ref: {
-              repoPath,
+              ...liveScope,
               runtimeKind,
               workingDirectory,
               externalSessionId: `${runtimeKind}-thread`,
@@ -742,6 +745,7 @@ describe("agent session workflow records", () => {
 
   test("protects a locally launched session before live observation", () => {
     const launched = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "launching-thread",
       title: "Launching",
       sessionAssociation: {

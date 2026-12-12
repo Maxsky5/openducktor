@@ -11,7 +11,11 @@ export const createOpenCodeCatalogReadiness = (
   const listeners = new Set<(directory: string) => void>();
 
   return {
-    awaitPlugins: (identity: { repoPath: string; workingDirectory: string }): Promise<void> =>
+    awaitPlugins: (identity: {
+      runnerId: string;
+      workspaceId: string;
+      workingDirectory: string;
+    }): Promise<void> =>
       requester.request(identity, CATALOG_OPERATION, async () => {
         const deadline = AbortSignal.timeout(PLUGIN_LOAD_TIMEOUT_MS);
         const signal = AbortSignal.any([connectionSignal, deadline]);

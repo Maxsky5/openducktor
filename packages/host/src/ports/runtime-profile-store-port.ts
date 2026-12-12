@@ -38,6 +38,7 @@ export type RemovedRuntimeProfileSummary = {
   readonly name: string;
 };
 
+/** The runtime profiles of a runner, in its runner store. */
 export type RuntimeProfileStorePort = {
   list(options?: {
     includeRemoved?: boolean;
@@ -46,6 +47,10 @@ export type RuntimeProfileStorePort = {
   getById(
     id: RuntimeProfileId,
   ): Effect.Effect<StoredRuntimeProfile | null, RuntimeProfileStoreError>;
+};
+
+/** The saved sessions of the server that name a runtime profile. */
+export type RuntimeProfileSessionsPort = {
   countSavedSessions(
     profileIds: readonly RuntimeProfileId[],
   ): Effect.Effect<Record<RuntimeProfileId, number>, RuntimeProfileStoreError>;

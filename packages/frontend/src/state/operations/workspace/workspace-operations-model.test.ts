@@ -6,7 +6,7 @@ import {
   classifyBranchProbeError,
   shouldProbeExternalBranchChange,
   shouldReportBranchProbeError,
-  shouldResetBranchStateForRepoChange,
+  shouldResetBranchStateForWorkspaceChange,
   shouldSkipBranchSwitch,
 } from "./workspace-operations-model";
 
@@ -24,7 +24,7 @@ describe("workspace-operations-model", () => {
   test("checks probe preconditions", () => {
     expect(
       shouldProbeExternalBranchChange({
-        activeWorkspaceRepoPath: "/repo",
+        activeCheckoutWorkspaceId: "workspace-1",
         isSwitchingWorkspace: false,
         isSwitchingBranch: false,
         isLoadingBranches: false,
@@ -34,7 +34,7 @@ describe("workspace-operations-model", () => {
 
     expect(
       shouldProbeExternalBranchChange({
-        activeWorkspaceRepoPath: "/repo",
+        activeCheckoutWorkspaceId: "workspace-1",
         isSwitchingWorkspace: true,
         isSwitchingBranch: false,
         isLoadingBranches: false,
@@ -43,15 +43,15 @@ describe("workspace-operations-model", () => {
     ).toBe(false);
   });
 
-  test("does not reset branch state for initial persisted repo hydration", () => {
-    expect(shouldResetBranchStateForRepoChange(null, "/repo")).toBe(false);
-    expect(shouldResetBranchStateForRepoChange(null, null)).toBe(false);
+  test("does not reset branch state for initial persisted workspace hydration", () => {
+    expect(shouldResetBranchStateForWorkspaceChange(null, "workspace-1")).toBe(false);
+    expect(shouldResetBranchStateForWorkspaceChange(null, null)).toBe(false);
   });
 
-  test("resets branch state for real repo transitions", () => {
-    expect(shouldResetBranchStateForRepoChange("/repo-a", "/repo-b")).toBe(true);
-    expect(shouldResetBranchStateForRepoChange("/repo-a", null)).toBe(true);
-    expect(shouldResetBranchStateForRepoChange("/repo-a", "/repo-a")).toBe(false);
+  test("resets branch state for real workspace transitions", () => {
+    expect(shouldResetBranchStateForWorkspaceChange("workspace-a", "workspace-b")).toBe(true);
+    expect(shouldResetBranchStateForWorkspaceChange("workspace-a", null)).toBe(true);
+    expect(shouldResetBranchStateForWorkspaceChange("workspace-a", "workspace-a")).toBe(false);
   });
 
   test("skips no-op branch switch when already attached", () => {

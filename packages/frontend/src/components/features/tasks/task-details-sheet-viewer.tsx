@@ -20,9 +20,9 @@ export default function TaskDetailsSheetViewer({
   const { tasks, isLoadingTasks } = useTaskSnapshotContext();
   const contextTask = tasks.find((entry) => entry.id === taskId);
   const taskQuery = useQuery({
-    ...unfilteredRepoTaskDataQueryOptions(
-      activeWorkspace ?? { workspaceId: "disabled", repoPath: "" },
-    ),
+    ...unfilteredRepoTaskDataQueryOptions({
+      workspaceId: activeWorkspace?.workspaceId ?? "disabled",
+    }),
     enabled: Boolean(activeWorkspace) && !contextTask && !isLoadingTasks,
     retry: false,
   });

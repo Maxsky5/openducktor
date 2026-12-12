@@ -37,13 +37,13 @@ import { StartupRecoveryActions, StartupTrace } from "./session-startup-trace";
 type InlineStartupScope =
   | {
       kind: "task";
-      repoPath: string | null;
+      workspaceId: string | null;
       taskId: string | null | undefined;
       role: AgentRole | null;
     }
   | {
       kind: "workspace";
-      repoPath: string | null;
+      workspaceId: string | null;
       sessionId?: string | null | undefined;
       draftId?: string | null | undefined;
     };
@@ -56,10 +56,10 @@ type InlineStartupProps = {
 export function InlineStartup({ scope, className }: InlineStartupProps): ReactElement | null {
   const scopeKey =
     scope.kind === "task"
-      ? JSON.stringify(["task", scope.repoPath, scope.taskId, scope.role])
+      ? JSON.stringify(["task", scope.workspaceId, scope.taskId, scope.role])
       : JSON.stringify([
           "workspace",
-          scope.repoPath,
+          scope.workspaceId,
           scope.sessionId ?? null,
           scope.draftId ?? null,
         ]);

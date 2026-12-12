@@ -77,12 +77,13 @@ import {
 } from "./agent-studio-composer-model-picker";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { RepoSettingsInput } from "@/types/state-slices";
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { AgentStudioSelectedSessionState } from "../selected-session/selected-session-state";
 import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 import { useSessionGoalsAvailable } from "@openducktor/frontend-core/sessions/goals/use-runtime-goal-availability";
 
 type UseAgentStudioChatComposerArgs = {
-  workspaceRepoPath: string | null;
+  workspaceCheckout: WorkspaceCheckoutRef | null;
   selectedSession: AgentStudioSelectedSessionState;
   role: AgentRole | null;
   reusablePrompts: ReusablePrompt[];
@@ -144,7 +145,7 @@ const resolveAgentStudioUnsupportedDefaultSpeedKey = ({
   composerCatalog,
   defaultSelection,
   selectedModelSelection,
-  workspaceRepoPath,
+  workspaceId,
   role,
 }: {
   hasSessionTarget: boolean;
@@ -152,7 +153,7 @@ const resolveAgentStudioUnsupportedDefaultSpeedKey = ({
   composerCatalog: AgentModelCatalog | null;
   defaultSelection: AgentModelSelection | null;
   selectedModelSelection: AgentModelSelection | null;
-  workspaceRepoPath: string | null;
+  workspaceId: string | null;
   role: AgentRole | null;
 }): string | null => {
   if (
@@ -169,7 +170,7 @@ const resolveAgentStudioUnsupportedDefaultSpeedKey = ({
   ) {
     return null;
   }
-  return `${workspaceRepoPath ?? ""}|${role ?? ""}|${defaultSelection.runtimeKind ?? ""}|${defaultSelection.providerId}|${defaultSelection.modelId}|${defaultSelection.speed}`;
+  return `${workspaceId ?? ""}|${role ?? ""}|${defaultSelection.runtimeKind ?? ""}|${defaultSelection.providerId}|${defaultSelection.modelId}|${defaultSelection.speed}`;
 };
 
 const resolveComposerCatalogView = (
@@ -196,7 +197,7 @@ const resolveComposerCatalogView = (
 };
 
 export function useAgentStudioChatComposer({
-  workspaceRepoPath,
+  workspaceCheckout,
   selectedSession,
   role,
   reusablePrompts,
@@ -207,6 +208,7 @@ export function useAgentStudioChatComposer({
   loadFileSearch,
 }: UseAgentStudioChatComposerArgs): AgentStudioChatComposerState {
   const { feedback } = useClientConnection();
+  const workspaceId = workspaceCheckout?.workspaceId ?? null;
   const {
     availableRuntimeDefinitions,
     allRuntimeDefinitions,
@@ -238,7 +240,7 @@ export function useAgentStudioChatComposer({
   );
   const { draftSelection, explicitDraftSelection, applyDraftSelection } =
     useDraftModelSelectionState({
-      contextKey: workspaceRepoPath,
+      contextKey: workspaceId,
       defaultSelection,
       isDefaultSelectionReady: repoSettings !== null,
       selectionKey: JSON.stringify(role),
@@ -276,7 +278,7 @@ export function useAgentStudioChatComposer({
       : null,
   );
   const draftRuntimeReadiness = useRuntimeReadiness({
-    hasWorkspace: workspaceRepoPath !== null,
+    hasWorkspace: workspaceCheckout !== null,
     runtimeTarget: role
       ? runtimeReadinessTargetForRuntime(selectedTargetRuntimeKind, selectedTargetProfileId)
       : inactiveRuntimeReadinessTarget,
@@ -307,11 +309,11 @@ export function useAgentStudioChatComposer({
   const promptInputRuntime = useMemo(
     () =>
       resolveChatComposerPromptInputRuntime({
-        workspaceRepoPath,
+        checkout: workspaceCheckout,
         runtimeReadinessState,
         source: promptInputRuntimeSource,
       }),
-    [promptInputRuntimeSource, runtimeReadinessState, workspaceRepoPath],
+    [promptInputRuntimeSource, runtimeReadinessState, workspaceCheckout],
   );
   const promptInputRuntimeKind =
     promptInputRuntime.state === "available"
@@ -360,7 +362,7 @@ export function useAgentStudioChatComposer({
     return selectedComposerProfileId ? [selectedComposerProfileId] : [];
   }, [hasSessionTarget, isModelPickerOpen, modelPickerProfiles, selectedComposerProfileId]);
   const { resources: repoModelPickerResources } = useRuntimeModelCatalogs({
-    repoPath: workspaceRepoPath,
+    checkout: workspaceCheckout,
     runtimeProfiles: role ? modelPickerProfiles : [],
     enabledProfileIds: enabledModelPickerProfileIds,
     loadRuntimeCatalog,
@@ -379,7 +381,7 @@ export function useAgentStudioChatComposer({
         sessionModelCatalog,
         isSessionModelCatalogLoading,
         catalogError: selectedSession.runtimeData.catalogError,
-        workspaceRepoPath,
+        workspaceId,
         queryClient,
         loadRuntimeCatalog,
       }),
@@ -397,7 +399,7 @@ export function useAgentStudioChatComposer({
       selectedSessionIdentity,
       selectedSessionProfileId,
       sessionModelCatalog,
-      workspaceRepoPath,
+      workspaceId,
     ],
   );
   const { composerCatalog, isLoadingComposerCatalog } = resolveComposerCatalogView(
@@ -468,7 +470,7 @@ export function useAgentStudioChatComposer({
     composerCatalog,
     defaultSelection,
     selectedModelSelection,
-    workspaceRepoPath,
+    workspaceId,
     role,
   });
   useEffect(() => {
@@ -568,7 +570,7 @@ export function useAgentStudioChatComposer({
   const speed = useAgentStudioSpeed({
     identity: selectedSessionIdentity,
     isLoaded: loadedSession !== null,
-    draftKey: `${workspaceRepoPath}|${role}`,
+    draftKey: `${workspaceId}|${role}`,
     isRuntimeReady,
     runtimeKind: selectedTargetRuntimeKind,
     catalog: selectionCatalog,

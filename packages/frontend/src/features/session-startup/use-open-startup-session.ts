@@ -22,10 +22,7 @@ export function useOpenStartupSession(attempt: StartupAttempt | null) {
     const requestedAttempt = connection.startupAttempts.getAttempt(attempt.id);
     if (!canOpenStartupSession(requestedAttempt)) return Promise.resolve(false);
     const target = requestedAttempt.navigationTarget;
-    const workspace = workspaces.find(
-      (entry) =>
-        entry.workspaceId === target.workspaceId && entry.repoPath === attempt.origin.repoPath,
-    );
+    const workspace = workspaces.find((entry) => entry.workspaceId === target.workspaceId);
     if (!workspace) {
       setOpenError("The originating workspace is no longer available.");
       return Promise.resolve(false);
@@ -53,7 +50,7 @@ export function useOpenStartupSession(attempt: StartupAttempt | null) {
                 ? {
                     notificationTarget: {
                       type: "agent_session",
-                      repoPath: attempt.origin.repoPath,
+                      workspaceId: attempt.origin.workspaceId,
                       taskId: latestTarget.taskId,
                       session: latestTarget.identity,
                     },

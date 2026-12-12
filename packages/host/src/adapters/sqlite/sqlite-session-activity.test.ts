@@ -10,6 +10,7 @@ import {
 } from "../../ports/task-store-port-contract.test-support";
 import { createSqliteWorkspaceSessionStore } from "./sqlite-workspace-session-store";
 import { workspaces } from "./sqlite-host-settings-schema";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { tasks, taskSessions } from "./sqlite-host-database-schema";
 import {
   createSqliteTaskStoreHarness,
@@ -169,7 +170,6 @@ test("task activity changes only its stored row among 100 sessions and colliding
               database.insert(workspaces).values({
                 workspaceId: otherWorkspaceId,
                 workspaceName: "Other workspace",
-                repoPath: "/repos/other",
                 branchPrefix: "task",
                 defaultTargetBranch: "main",
                 closed: false,
@@ -405,6 +405,7 @@ test("workspace activity has its own saved time and keeps legacy records", async
   const session = {
     id: ref.sessionId,
     runtimeKind: "claude" as const,
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "workspace-activity",
     executionTarget: { kind: "local_repo_root" as const, workingDirectory: harness.repoPath },
     roleSnapshot: null,

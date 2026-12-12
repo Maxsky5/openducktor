@@ -4,7 +4,7 @@ import type { GitCommandRunner } from "../../infrastructure/git/git-command-runn
 import { readHistoryPage } from "../../infrastructure/git/git-history";
 import { changeLocalSelection } from "../../infrastructure/git/git-local-change-selection";
 import { commitStaged, loadLocalChanges } from "../../infrastructure/git/git-local-changes";
-import type { GitPort, GitPortError } from "../../ports/git-port";
+import type { GitPortError, MachineGitPort } from "../../ports/git-port";
 
 type CapturedRead<A> = (dir: string, context?: GitReadContext) => Effect.Effect<A, GitPortError>;
 
@@ -15,7 +15,10 @@ type CapturedRead<A> = (dir: string, context?: GitReadContext) => Effect.Effect<
 export const createGitCliLocalChangeMethods = (
   runner: GitCommandRunner,
   reads: { branch: CapturedRead<GitCurrentBranch>; statusOutput: CapturedRead<string> },
-): Pick<GitPort, "getLocalChanges" | "changeSelection" | "commitStaged" | "getHistoryPage"> => ({
+): Pick<
+  MachineGitPort,
+  "getLocalChanges" | "changeSelection" | "commitStaged" | "getHistoryPage"
+> => ({
   getLocalChanges(workingDirectory, context) {
     return loadLocalChanges(runner, workingDirectory, {
       branch: () => reads.branch(workingDirectory, context),

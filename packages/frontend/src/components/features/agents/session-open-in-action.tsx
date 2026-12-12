@@ -2,6 +2,8 @@ import type { SystemOpenInToolId } from "@openducktor/contracts";
 import { type ReactElement, useCallback } from "react";
 import { OpenInMenu } from "./agent-studio-git-panel/open-in-menu";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
+import { loadEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
+import { useQueryClient } from "@tanstack/react-query";
 
 export function SessionOpenInAction({
   contextMode,
@@ -15,12 +17,15 @@ export function SessionOpenInAction({
   targetLabel?: string;
 }): ReactElement {
   const hostClient = useHostClient();
+  const queryClient = useQueryClient();
   const open = useCallback(
     async (toolId: SystemOpenInToolId) => {
       if (!targetPath) throw new Error("The session working directory is unavailable.");
-      await hostClient.systemOpenDirectoryInTool(targetPath, toolId);
+      // Open In is a machine command, so the embedded runner opens the folder.
+      const runnerId = await loadEmbeddedRunnerId(queryClient);
+      await hostClient.systemOpenDirectoryInTool(runnerId, targetPath, toolId);
     },
-    [hostClient, targetPath],
+    [hostClient, queryClient, targetPath],
   );
   return (
     <OpenInMenu

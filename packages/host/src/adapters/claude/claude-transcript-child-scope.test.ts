@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -57,7 +58,8 @@ test.each(["memory", "disk"] as const)(
         JSON.stringify({ ...user, cwd: movedCwd, uuid: "child-user", isSidechain: true }) + "\n",
       );
       const input: LoadAgentSessionHistoryInput = {
-        repoPath: movedCwd,
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         workingDirectory: movedCwd,
         externalSessionId: claudeSubagentExternalSessionId(sessionId, "child"),
         runtimeKind: "claude",
@@ -74,7 +76,12 @@ test.each(["memory", "disk"] as const)(
       await expect(
         Effect.runPromise(
           loadClaudeHistory(
-            { ...input, repoPath: originalCwd, workingDirectory: originalCwd },
+            {
+              ...input,
+              runnerId: TEST_RUNNER_ID,
+              workspaceId: "repo",
+              workingDirectory: originalCwd,
+            },
             () => timestamp,
             undefined,
             options,

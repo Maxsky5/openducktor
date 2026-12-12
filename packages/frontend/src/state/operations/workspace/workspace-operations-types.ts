@@ -37,6 +37,6 @@ export type UseWorkspaceOperationsResult = {
   reorderWorkspaces: (workspaceIds: string[]) => Promise<void>;
   refreshBranches: (force?: boolean) => Promise<void>;
   switchBranch: (branchName: string, onSwitched?: () => void) => Promise<void>;
-  clearBranchData: (repoPath?: string | null) => void;
+  clearBranchData: (workspaceId?: string | null) => void;
   applyWorkspaceRecords: (records: WorkspaceRecord[]) => void;
 };

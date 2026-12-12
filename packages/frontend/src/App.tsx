@@ -7,8 +7,9 @@ import {
   Navigate,
   Outlet,
   Route,
-  RouterProvider,
 } from "react-router";
+// The DOM RouterProvider gives ReactDOM.flushSync to navigations that request it.
+import { RouterProvider } from "react-router/dom";
 import { AppShell } from "@/components/layout/app-shell";
 import { ApplicationOverlays } from "@/components/layout/application-overlays";
 import { ThemeProvider } from "@/components/layout/theme-provider";

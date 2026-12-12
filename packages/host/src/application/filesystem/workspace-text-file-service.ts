@@ -20,7 +20,7 @@ import type {
   FilesystemFileSnapshot,
   FilesystemPort,
 } from "../../ports/filesystem-port";
-import type { GitPort } from "../../ports/git-port";
+import type { MachineGitPort } from "../../ports/git-port";
 import {
   canonicalizeContainedWorkspaceFile,
   canonicalizeWorkspaceRoot,
@@ -173,7 +173,7 @@ const unsupportedWrite = (
 
 const resolveAvailableWorkspaceFile = (
   filesystem: FilesystemPort,
-  gitPort: Pick<GitPort, "readCheckout" | "listFiles">,
+  gitPort: Pick<MachineGitPort, "readCheckout" | "listFiles">,
   canonicalRoot: string,
   relativePath: string,
   scope: WorkspaceFileScope | undefined,
@@ -230,7 +230,7 @@ const resolveAvailableWorkspaceFile = (
 
 export const createWorkspaceTextFileService = (
   filesystem: FilesystemPort,
-  gitPort: Pick<GitPort, "readCheckout" | "listFiles" | "getCurrentBranch">,
+  gitPort: Pick<MachineGitPort, "readCheckout" | "listFiles" | "getCurrentBranch">,
 ): WorkspaceTextFileService => ({
   readTextFile(input) {
     return Effect.gen(function* () {

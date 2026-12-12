@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import "../test-support/dom-environment";
 import { describe, expect, test } from "bun:test";
 import type { TaskWorktreeSummary } from "@openducktor/contracts";
@@ -15,19 +16,18 @@ const chatScope = (record: ReturnType<typeof workspaceSessionRecord>) =>
   workspaceSessionTerminalScope({
     key: "chat",
     workspaceId: "ws-1",
-    repoPath: "/repos/alpha",
     record,
   });
 
 describe("workspaceSessionTerminalScope", () => {
   test("starts chat terminals in the saved chat directory", () => {
     expect(chatScope(workspaceSessionRecord("chat-1"))).toEqual({
+      runnerId: TEST_RUNNER_ID,
       key: "chat",
       context: {
         kind: "workspace_session",
         workspaceId: "ws-1",
         sessionId: "chat-1",
-        repoPath: "/repos/alpha",
       },
       workingDirectory: "/repos/alpha",
       workingDirectoryError: "This session has no saved directory. Reopen or restore it.",
@@ -50,6 +50,8 @@ describe("workspaceSessionTerminalScope", () => {
   });
 });
 
+const WORKSPACE = { workspaceId: "repo", checkout: { runnerId: TEST_RUNNER_ID } };
+
 describe("useTaskTerminalScope", () => {
   test("starts task terminals in the task worktree", async () => {
     const worktree: TaskWorktreeSummary = { workingDirectory: "/worktrees/task-1" };
@@ -61,19 +63,19 @@ describe("useTaskTerminalScope", () => {
     const view = renderHook(
       () =>
         useTaskTerminalScope({
-          workspaceId: "repo",
           key: "task",
-          repoPath: "/repo",
+          workspace: WORKSPACE,
           taskId: "task-1",
-          taskVersion: "1",
+          task: { runnerId: null, updatedAt: "1" },
         }),
       { wrapper },
     );
     expect(view.result.current.scope?.workingDirectory).toBeNull();
     await waitFor(() =>
       expect(view.result.current.scope).toEqual({
+        runnerId: TEST_RUNNER_ID,
         key: "task",
-        context: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
+        context: { workspaceId: "repo", taskId: "task-1" },
         workingDirectory: "/worktrees/task-1",
         workingDirectoryError: "Task task-1 has no available worktree.",
       }),
@@ -87,14 +89,7 @@ describe("useTaskTerminalScope", () => {
     const wrapper = ({ children }: PropsWithChildren) =>
       createElement(ClientConnectionProvider, { connection }, children);
     const view = renderHook(
-      () =>
-        useTaskTerminalScope({
-          workspaceId: "repo",
-          key: null,
-          repoPath: "/repo",
-          taskId: null,
-          taskVersion: null,
-        }),
+      () => useTaskTerminalScope({ key: null, workspace: WORKSPACE, taskId: null, task: null }),
       { wrapper },
     );
     expect(view.result.current.scope).toBeNull();
@@ -108,7 +103,7 @@ describe("useTaskTerminalScope", () => {
     let failRead = true;
     const connection = createTestClientConnection({
       client: {
-        taskWorktreeGet: async (_repoPath, taskId) => {
+        taskWorktreeGet: async (_workspace, taskId) => {
           reads.push(taskId);
           if (failRead) throw new Error("The host is offline.");
           return { workingDirectory: "/worktrees/task-1" };
@@ -120,11 +115,10 @@ describe("useTaskTerminalScope", () => {
     const view = renderHook(
       () =>
         useTaskTerminalScope({
-          workspaceId: "repo",
           key: "task",
-          repoPath: "/repo",
+          workspace: WORKSPACE,
           taskId: "task-1",
-          taskVersion: "1",
+          task: { runnerId: null, updatedAt: "1" },
         }),
       { wrapper },
     );

@@ -1,4 +1,4 @@
-import type { RepoRuntimeRef, RuntimeProfileId } from "@openducktor/contracts";
+import type { RepoRuntimeRef, RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
 import type {
   AgentSessionRuntimePolicy,
   AgentSessionRef,
@@ -13,9 +13,11 @@ import {
 } from "@openducktor/core";
 import type { RuntimeCatalogRef } from "../../../queries/runtime-catalog";
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
+import type { WorkspaceCheckoutRef } from "../../../workspaces/workspace-runner";
 
 type RuntimeSessionContextSource = Pick<
   AgentSessionState,
+  | "runnerId"
   | "externalSessionId"
   | "runtimeKind"
   | "runtimeProfileId"
@@ -26,20 +28,23 @@ type RuntimeSessionContextSource = Pick<
 };
 
 export const toRuntimeWorkingDirectoryRef = ({
-  repoPath,
+  runnerId,
+  workspaceId,
   runtimeKind,
   runtimeProfileId,
   workingDirectory,
   action,
 }: {
-  repoPath: string;
+  runnerId: AgentSessionIdentity["runnerId"];
+  workspaceId: string;
   runtimeKind: AgentSessionIdentity["runtimeKind"];
   runtimeProfileId?: RuntimeProfileId | undefined;
   workingDirectory: AgentSessionIdentity["workingDirectory"];
   action: string;
 }): RuntimeCatalogRef => {
   const rawRef: RepoRuntimeRef = {
-    repoPath,
+    runnerId,
+    workspaceId,
     runtimeKind,
   };
   const runtimeRef = requireRepoRuntimeRef(rawRef, action);
@@ -53,13 +58,40 @@ export const toRuntimeWorkingDirectoryRef = ({
   return result;
 };
 
+/**
+ * The runtime catalog reference of a runtime profile in a checkout. Its folder is the repository
+ * folder, or another folder of the checkout that the caller names.
+ */
+export const checkoutRuntimeRef = (
+  checkout: WorkspaceCheckoutRef,
+  {
+    runtimeKind,
+    runtimeProfileId,
+    workingDirectory = checkout.repoPath,
+  }: {
+    runtimeKind: RuntimeKind;
+    runtimeProfileId?: RuntimeProfileId | null | undefined;
+    workingDirectory?: string;
+  },
+): RuntimeCatalogRef => {
+  const ref: RuntimeCatalogRef = {
+    runnerId: checkout.runnerId,
+    workspaceId: checkout.workspaceId,
+    runtimeKind,
+    workingDirectory,
+  };
+  if (runtimeProfileId) ref.runtimeProfileId = runtimeProfileId;
+  return ref;
+};
+
 export const toRuntimeSessionRef = (
-  repoPath: string,
+  workspaceId: string,
   session: AgentSessionIdentity & { runtimeProfileId?: RuntimeProfileId | undefined },
 ): SessionRef => {
   return {
     ...toRuntimeWorkingDirectoryRef({
-      repoPath,
+      runnerId: session.runnerId,
+      workspaceId,
       runtimeKind: session.runtimeKind,
       runtimeProfileId: session.runtimeProfileId,
       workingDirectory: session.workingDirectory,
@@ -96,19 +128,19 @@ export const requireSessionAssociation = (
 };
 
 export const toBoundRuntimeSessionRef = (
-  repoPath: string,
+  workspaceId: string,
   session: RuntimeSessionContextSource,
   action: string,
 ): AgentSessionRef & { sessionScope: Exclude<AgentSessionRef["sessionScope"], undefined> } => {
   const association = requireBoundSessionAssociation(session, action);
   return {
-    ...toRuntimeSessionRef(repoPath, session),
+    ...toRuntimeSessionRef(workspaceId, session),
     sessionScope: association,
   };
 };
 
 export const toRuntimeSessionRefWithPolicy = (
-  repoPath: string,
+  workspaceId: string,
   session: AgentSessionIdentity & {
     runtimeProfileId?: RuntimeProfileId | undefined;
     selectedModel?: AgentSessionState["selectedModel"];
@@ -116,7 +148,7 @@ export const toRuntimeSessionRefWithPolicy = (
   runtimePolicy: AgentSessionRuntimePolicy,
 ): PolicyBoundSessionRef => {
   const sessionRef: PolicyBoundSessionRef = {
-    ...toRuntimeSessionRef(repoPath, session),
+    ...toRuntimeSessionRef(workspaceId, session),
     ...toAgentRuntimePolicyBinding({ runtimeKind: session.runtimeKind, runtimePolicy }),
   };
   if (session.selectedModel) {

@@ -34,7 +34,7 @@ test("a failed settings read ends loading and shows its error only while open", 
   });
   const props = {
     open: true,
-    workspaceSelectionPolicy: { kind: "preferred" as const, repoPath: null },
+    workspaceSelectionPolicy: { kind: "preferred" as const, workspaceId: null },
   };
   const harness = createSnapshotHarness(connection, props);
   try {
@@ -84,7 +84,7 @@ test.each(["partial", "failed"] as const)(
     connection.queryClient.setQueryData(workspaceQueryKeys.settingsSnapshot(), original);
     const props = {
       open: true,
-      workspaceSelectionPolicy: { kind: "preferred" as const, repoPath: null },
+      workspaceSelectionPolicy: { kind: "preferred" as const, workspaceId: null },
     };
     const first = createSnapshotHarness(connection, props);
     const second = createSnapshotHarness(connection, props);
@@ -162,7 +162,7 @@ test.each([false, true])(
     connection.queryClient.setQueryData(workspaceQueryKeys.settingsSnapshot(), original);
     const harness = createSnapshotHarness(connection, {
       open: true,
-      workspaceSelectionPolicy: { kind: "preferred", repoPath: null },
+      workspaceSelectionPolicy: { kind: "preferred", workspaceId: null },
     });
     try {
       await harness.mount();
@@ -210,7 +210,7 @@ test.each(["role", "workspace"] as const)(
     connection.queryClient.setQueryData(workspaceQueryKeys.settingsSnapshot(), original);
     const props = {
       open: true,
-      workspaceSelectionPolicy: { kind: "preferred" as const, repoPath: null },
+      workspaceSelectionPolicy: { kind: "preferred" as const, workspaceId: null },
     };
     const first = createSnapshotHarness(connection, props);
     const second = createSnapshotHarness(connection, props);
@@ -268,7 +268,7 @@ test.each(["role", "workspace"] as const)(
         expect(state.snapshotDraft?.workspaces.alpha?.branchPrefix).toBe("UNSAVED-prefix");
         expect(state.loadedSnapshot?.workspaces.alpha).toBeUndefined();
         expect(request.workspaces).toEqual({
-          alpha: { expectedRepoPath: "/repos/shared", branchPrefix: "UNSAVED-prefix" },
+          alpha: { branchPrefix: "UNSAVED-prefix" },
         });
         expect(connection.drafts.settings.retained?.draft.workspaces.alpha?.branchPrefix).toBe(
           "UNSAVED-prefix",

@@ -134,6 +134,15 @@ const readPendingMigrations = <TSchema extends Record<string, AnySQLiteTable>, T
     return { pending: migrations.slice(prefix.length), move };
   });
 
+/** A data step that runs in the migration transaction before the SQL of one migration. */
+export type MigrationDataStep<TSchema extends Record<string, AnySQLiteTable>, TransactionError> = {
+  /** The position of the migration in the migrations folder. */
+  index: number;
+  run(
+    transaction: SqliteDrizzleSession<TSchema, TransactionError>,
+  ): Effect.Effect<void, HostOperationErrorAggregate | TransactionError>;
+};
+
 /**
  * Applies the pending files of `migrationsFolder` in one transaction and records each one as the
  * drizzle migrator does. A broken reference fails the transaction before commit.
@@ -144,6 +153,7 @@ export const applyMigrations = <TSchema extends Record<string, AnySQLiteTable>, 
   databasePath: string,
   rule: MigrationHistoryRule,
   reordered?: ReorderedMigration,
+  dataSteps: readonly MigrationDataStep<TSchema, TransactionError>[] = [],
 ): Effect.Effect<void, HostOperationErrorAggregate | TransactionError> =>
   Effect.gen(function* () {
     const migrations = yield* Effect.try({
@@ -180,6 +190,8 @@ export const applyMigrations = <TSchema extends Record<string, AnySQLiteTable>, 
               );
               continue;
             }
+            const dataStep = dataSteps.find((step) => migrations[step.index] === migration);
+            if (dataStep) yield* dataStep.run(transaction);
             for (const query of migration.sql)
               yield* transaction.execute(
                 (db) => db.run(sql.raw(query)),

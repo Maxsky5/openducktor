@@ -1,3 +1,4 @@
+import { testWorkspaceRecordCheckout } from "../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
   createObservedCheckFixture,
@@ -6,7 +7,11 @@ import {
 import { buildDiagnosticsToastIssues } from "./check-diagnostics";
 
 const healthy = () => ({
-  activeWorkspace: { workspaceId: "repo", workspaceName: "Repo", repoPath: "/repo" },
+  activeWorkspace: {
+    workspaceId: "repo",
+    workspaceName: "Repo",
+    checkout: testWorkspaceRecordCheckout("/repo"),
+  },
   pathCheck: createObservedCheckFixture({ data: { ok: true, error: null } }),
   gitCheck: createObservedCheckFixture({
     data: { ok: true, executablePath: "/bin/git", version: "git version 2.50.1", error: null },

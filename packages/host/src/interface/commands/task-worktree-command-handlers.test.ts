@@ -6,11 +6,12 @@ import {
   createEffectHostCommandRouter,
   toPromiseHostCommandRouter,
 } from "../router/host-command-router";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 import { createTaskWorktreeCommandHandlers } from "./task-worktree-command-handlers";
 
-const createHostCommandRouter = (input: CreateHostCommandRouterInput) =>
-  toPromiseHostCommandRouter(createEffectHostCommandRouter(input));
+const createHostCommandRouter = (input: Omit<CreateHostCommandRouterInput, "runnerId">) =>
+  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
 
 describe("createTaskWorktreeCommandHandlers", () => {
   test("routes task_worktree_get to the service", async () => {
@@ -37,13 +38,12 @@ describe("createTaskWorktreeCommandHandlers", () => {
     await expect(
       router.invoke("task_worktree_get", {
         workspaceId: "repo",
-        repoPath: "/repo",
         taskId: "task-1",
       }),
     ).resolves.toEqual({
       workingDirectory: "/worktrees/task-1",
     });
-    expect(calls).toEqual([{ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }]);
+    expect(calls).toEqual([{ workspaceId: "repo", taskId: "task-1" }]);
   });
   test("rejects malformed command inputs before calling the service", async () => {
     const calls: unknown[] = [];
@@ -66,9 +66,9 @@ describe("createTaskWorktreeCommandHandlers", () => {
     const router = createHostCommandRouter({
       handlers: createTaskWorktreeCommandHandlers(service),
     });
-    await expect(
-      router.invoke("task_worktree_get", { workspaceId: "repo", repoPath: "/repo" }),
-    ).rejects.toThrow("taskId is required.");
+    await expect(router.invoke("task_worktree_get", { workspaceId: "repo" })).rejects.toThrow(
+      "taskId is required.",
+    );
     await expect(router.invoke("task_worktree_get")).rejects.toThrow(
       "task_worktree_get input must be an object.",
     );

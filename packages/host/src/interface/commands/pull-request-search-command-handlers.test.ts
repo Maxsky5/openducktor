@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import type { PullRequestSearchService } from "../../application/pull-requests/pull-request-search-service";
 import { createEffectHostCommandRouter } from "../router/host-command-router";
 import { createPullRequestSearchCommandHandlers } from "./pull-request-search-command-handlers";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const routerFor = (inputs: PullRequestsSearchInput[]) => {
   const service: PullRequestSearchService = {
@@ -13,6 +14,7 @@ const routerFor = (inputs: PullRequestsSearchInput[]) => {
     },
   };
   return createEffectHostCommandRouter({
+    runnerId: TEST_RUNNER_ID,
     handlers: createPullRequestSearchCommandHandlers(service),
   });
 };
@@ -22,7 +24,6 @@ describe("createPullRequestSearchCommandHandlers", () => {
     const inputs: PullRequestsSearchInput[] = [];
     const input: PullRequestsSearchInput = {
       workspaceId: "repo",
-      repoPath: "/repo",
       query: { kind: "recent", taskId: "task-1" },
     };
 
@@ -44,7 +45,6 @@ describe("createPullRequestSearchCommandHandlers", () => {
       Effect.runPromise(
         routerFor(inputs).invoke("repo_pull_requests_search", {
           workspaceId: "repo",
-          repoPath: "/repo",
           query,
         }),
       ),

@@ -13,6 +13,8 @@ import {
   type TerminalPtyPort,
   TerminalServiceError,
 } from "@openducktor/host";
+import { createInMemoryProcessStartAdmission } from "../../../host/src/test-support/in-memory-process-start-admission";
+import { TEST_RUNNER_ID } from "../../../host/src/test-support/runner-id";
 import { Effect } from "effect";
 import {
   createSocketData,
@@ -26,6 +28,7 @@ const unexpectedTerminalOperation = (operation: string): Effect.Effect<never> =>
 const createTerminalServiceFixture = (
   overrides: Partial<TerminalWebSocketService> = {},
 ): TerminalWebSocketService => ({
+  runnerId: TEST_RUNNER_ID,
   acknowledge: () => unexpectedTerminalOperation("acknowledge"),
   attach: () => unexpectedTerminalOperation("attach"),
   detach: () => unexpectedTerminalOperation("detach"),
@@ -130,6 +133,7 @@ describe("terminalWebSocketHandler", () => {
           input.sink(
             {
               version: TERMINAL_PROTOCOL_VERSION,
+              runnerId: TEST_RUNNER_ID,
               type: "screen_restore",
               terminalId: input.terminalId,
               sequenceEnd: 1,
@@ -149,6 +153,7 @@ describe("terminalWebSocketHandler", () => {
           encodeTerminalProtocolFrame({
             message: {
               version: TERMINAL_PROTOCOL_VERSION,
+              runnerId: TEST_RUNNER_ID,
               type: "attach",
               terminalId,
               lastConsumedSequence: null,
@@ -189,6 +194,7 @@ describe("terminalWebSocketHandler", () => {
           input.sink(
             {
               version: TERMINAL_PROTOCOL_VERSION,
+              runnerId: TEST_RUNNER_ID,
               type: "screen_restore",
               terminalId: input.terminalId,
               sequenceEnd: 1,
@@ -209,6 +215,7 @@ describe("terminalWebSocketHandler", () => {
           encodeTerminalProtocolFrame({
             message: {
               version: TERMINAL_PROTOCOL_VERSION,
+              runnerId: TEST_RUNNER_ID,
               type: "attach",
               terminalId,
               lastConsumedSequence: null,
@@ -236,6 +243,7 @@ describe("terminalWebSocketHandler", () => {
           input.sink(
             {
               version: TERMINAL_PROTOCOL_VERSION,
+              runnerId: TEST_RUNNER_ID,
               type: "screen_restore",
               terminalId: input.terminalId,
               sequenceEnd: 1,
@@ -262,6 +270,7 @@ describe("terminalWebSocketHandler", () => {
       );
     send({
       version: TERMINAL_PROTOCOL_VERSION,
+      runnerId: TEST_RUNNER_ID,
       type: "attach",
       terminalId: "terminal-1",
       lastConsumedSequence: null,
@@ -269,12 +278,18 @@ describe("terminalWebSocketHandler", () => {
     await Bun.sleep(0);
     send({
       version: TERMINAL_PROTOCOL_VERSION,
+      runnerId: TEST_RUNNER_ID,
       type: "attach",
       terminalId: "terminal-2",
       lastConsumedSequence: null,
     });
     send(
-      { version: TERMINAL_PROTOCOL_VERSION, type: "input", terminalId: "terminal-1" },
+      {
+        version: TERMINAL_PROTOCOL_VERSION,
+        runnerId: TEST_RUNNER_ID,
+        type: "input",
+        terminalId: "terminal-1",
+      },
       new Uint8Array([65]),
     );
     await Bun.sleep(0);
@@ -293,6 +308,7 @@ describe("terminalWebSocketHandler", () => {
             input.sink(
               {
                 version: TERMINAL_PROTOCOL_VERSION,
+                runnerId: TEST_RUNNER_ID,
                 type: "snapshot",
                 terminalId: input.terminalId,
                 earliestRetainedSequence: 0,
@@ -315,6 +331,7 @@ describe("terminalWebSocketHandler", () => {
         encodeTerminalProtocolFrame({
           message: {
             version: TERMINAL_PROTOCOL_VERSION,
+            runnerId: TEST_RUNNER_ID,
             type: "attach",
             terminalId: "terminal-1",
             lastConsumedSequence: null,
@@ -337,6 +354,7 @@ describe("terminalWebSocketHandler", () => {
           input.sink(
             {
               version: TERMINAL_PROTOCOL_VERSION,
+              runnerId: TEST_RUNNER_ID,
               type: "screen_restore",
               terminalId: input.terminalId,
               sequenceEnd: 1,
@@ -355,6 +373,7 @@ describe("terminalWebSocketHandler", () => {
         encodeTerminalProtocolFrame({
           message: {
             version: TERMINAL_PROTOCOL_VERSION,
+            runnerId: TEST_RUNNER_ID,
             type: "attach",
             terminalId: "terminal-1",
             lastConsumedSequence: null,
@@ -379,6 +398,7 @@ describe("terminalWebSocketHandler", () => {
           input.sink(
             {
               version: TERMINAL_PROTOCOL_VERSION,
+              runnerId: TEST_RUNNER_ID,
               type: "snapshot",
               terminalId: input.terminalId,
               earliestRetainedSequence: 0,
@@ -411,17 +431,24 @@ describe("terminalWebSocketHandler", () => {
     for (const terminalId of ["terminal-1", "terminal-2"]) {
       send({
         version: TERMINAL_PROTOCOL_VERSION,
+        runnerId: TEST_RUNNER_ID,
         type: "attach",
         terminalId,
         lastConsumedSequence: null,
       });
     }
     send(
-      { version: TERMINAL_PROTOCOL_VERSION, type: "input", terminalId: "terminal-1" },
+      {
+        version: TERMINAL_PROTOCOL_VERSION,
+        runnerId: TEST_RUNNER_ID,
+        type: "input",
+        terminalId: "terminal-1",
+      },
       new Uint8Array([65]),
     );
     send({
       version: TERMINAL_PROTOCOL_VERSION,
+      runnerId: TEST_RUNNER_ID,
       type: "resize",
       terminalId: "terminal-2",
       columns: 120,
@@ -429,11 +456,17 @@ describe("terminalWebSocketHandler", () => {
     });
     send({
       version: TERMINAL_PROTOCOL_VERSION,
+      runnerId: TEST_RUNNER_ID,
       type: "ack",
       terminalId: "terminal-1",
       sequenceEnd: 0,
     });
-    send({ version: TERMINAL_PROTOCOL_VERSION, type: "detach", terminalId: "terminal-2" });
+    send({
+      version: TERMINAL_PROTOCOL_VERSION,
+      runnerId: TEST_RUNNER_ID,
+      type: "detach",
+      terminalId: "terminal-2",
+    });
     await Bun.sleep(0);
 
     expect(operations).toEqual([
@@ -486,12 +519,14 @@ describe("terminalWebSocketHandler", () => {
 
     send({
       version: TERMINAL_PROTOCOL_VERSION,
+      runnerId: TEST_RUNNER_ID,
       type: "attach",
       terminalId: "terminal-1",
       lastConsumedSequence: null,
     });
     send({
       version: TERMINAL_PROTOCOL_VERSION,
+      runnerId: TEST_RUNNER_ID,
       type: "ack",
       terminalId: "terminal-1",
       sequenceEnd: 0,
@@ -521,6 +556,7 @@ describe("terminalWebSocketHandler", () => {
         encodeTerminalProtocolFrame({
           message: {
             version: TERMINAL_PROTOCOL_VERSION,
+            runnerId: TEST_RUNNER_ID,
             type: "input",
             terminalId: "missing",
           },
@@ -568,6 +604,8 @@ describe("terminalWebSocketHandler", () => {
     } satisfies TerminalPtyPort;
     const service = await Effect.runPromise(
       createTerminalService({
+        runnerId: TEST_RUNNER_ID,
+        processStartAdmission: createInMemoryProcessStartAdmission(),
         filesystem: unusedFilesystem,
         // SAFETY: This test only attaches a missing terminal; it never resolves a launch target.
         git: {} as GitPort,
@@ -592,6 +630,7 @@ describe("terminalWebSocketHandler", () => {
         encodeTerminalProtocolFrame({
           message: {
             version: TERMINAL_PROTOCOL_VERSION,
+            runnerId: TEST_RUNNER_ID,
             type: "attach",
             terminalId: "missing",
             lastConsumedSequence: null,
@@ -619,6 +658,7 @@ describe("terminalWebSocketHandler", () => {
             input.sink(
               {
                 version: TERMINAL_PROTOCOL_VERSION,
+                runnerId: TEST_RUNNER_ID,
                 type: "output",
                 terminalId: input.terminalId,
                 sequenceStart: index * payload.byteLength,
@@ -637,6 +677,7 @@ describe("terminalWebSocketHandler", () => {
         encodeTerminalProtocolFrame({
           message: {
             version: TERMINAL_PROTOCOL_VERSION,
+            runnerId: TEST_RUNNER_ID,
             type: "attach",
             terminalId: "terminal-1",
             lastConsumedSequence: null,
@@ -660,6 +701,7 @@ describe("terminalWebSocketHandler", () => {
         encodeTerminalProtocolFrame({
           message: {
             version: TERMINAL_PROTOCOL_VERSION,
+            runnerId: TEST_RUNNER_ID,
             type: "terminal_forgotten",
             terminalId: "terminal-1",
           },

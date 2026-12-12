@@ -11,7 +11,7 @@ const renderFeedback = (tasks: Parameters<typeof useHumanReviewFeedback>[0]["tas
     useHumanReviewFeedback,
     {
       tasks,
-      scope: { workspaceId: "workspace-1", repoPath: "/repo" },
+      scope: { workspaceId: "workspace-1" },
       feedback: createFeedbackFake(),
       sessions: [],
       startSession: async () => undefined,

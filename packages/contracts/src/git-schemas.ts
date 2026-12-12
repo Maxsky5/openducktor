@@ -1,3 +1,5 @@
+import { runnerIdSchema } from "./runner-id-schemas";
+import { workspaceIdSchema } from "./workspace-id-schemas";
 import { workspaceRefSchema } from "./workspace-id-schemas";
 import { z } from "zod";
 import {
@@ -11,18 +13,26 @@ import {
   workspaceTileColorValueSchema,
 } from "./workspace-identity-schemas";
 
+/** The checkout of a workspace on its runner, as the runner reports it. */
+export const workspaceCheckoutSchema = z.object({
+  runnerId: runnerIdSchema,
+  repoPath: z.string(),
+  hasConfig: z.boolean(),
+  configuredWorktreeBasePath: z.string().nullable(),
+  defaultWorktreeBasePath: z.string().nullable(),
+  effectiveWorktreeBasePath: z.string().nullable(),
+});
+export type WorkspaceCheckout = z.infer<typeof workspaceCheckoutSchema>;
+
 export const workspaceRecordSchema = z.object({
   workspaceId: z.string(),
   workspaceName: z.string(),
   abbreviation: workspaceAbbreviationValueSchema.nullable(),
   tileColor: workspaceTileColorValueSchema.nullable(),
-  repoPath: z.string(),
   iconDataUrl: z.string().nullable().optional(),
   isActive: z.boolean(),
-  hasConfig: z.boolean(),
-  configuredWorktreeBasePath: z.string().nullable(),
-  defaultWorktreeBasePath: z.string().nullable(),
-  effectiveWorktreeBasePath: z.string().nullable(),
+  /** Null only after a workspace removal forgot the checkout. */
+  checkout: workspaceCheckoutSchema.nullable(),
 });
 export type WorkspaceRecord = z.infer<typeof workspaceRecordSchema>;
 
@@ -413,13 +423,15 @@ export const gitPushBranchResultSchema = z.discriminatedUnion("outcome", [
 export type GitPushBranchResult = z.infer<typeof gitPushBranchResultSchema>;
 
 export const gitPullBranchRequestSchema = z.object({
-  repoPath: z.string(),
+  runnerId: runnerIdSchema,
+  workspaceId: workspaceIdSchema,
   workingDir: z.preprocess((value) => (value === null ? undefined : value), z.string().optional()),
 });
 export type GitPullBranchRequest = z.infer<typeof gitPullBranchRequestSchema>;
 
 export const gitFetchRemoteRequestSchema = z.object({
-  repoPath: z.string(),
+  runnerId: runnerIdSchema,
+  workspaceId: workspaceIdSchema,
   targetBranch: z.string().trim().min(1),
   workingDir: z.preprocess((value) => (value === null ? undefined : value), z.string().optional()),
   /** A manual Refresh fetches always. Otherwise a fetch of the last 5 minutes is current enough. */
@@ -475,7 +487,8 @@ export const gitConflictSchema = z.object({
 export type GitConflict = z.infer<typeof gitConflictSchema>;
 
 export const gitConflictAbortRequestSchema = z.object({
-  repoPath: z.string(),
+  runnerId: runnerIdSchema,
+  workspaceId: workspaceIdSchema,
   operation: gitConflictOperationSchema,
   workingDir: z.preprocess((value) => (value === null ? undefined : value), z.string().optional()),
 });
@@ -613,7 +626,8 @@ export const gitLocalChangeGroupSchema = z.object({
 export type GitLocalChangeGroup = z.infer<typeof gitLocalChangeGroupSchema>;
 
 export const gitLocalChangesRequestSchema = z.object({
-  repoPath: z.string(),
+  runnerId: runnerIdSchema,
+  workspaceId: workspaceIdSchema,
   workingDir: optionalWorkingDirSchema,
   readContext: gitReadContextSchema.optional(),
 });
@@ -655,7 +669,8 @@ export type GitChangeSelection = z.infer<typeof gitChangeSelectionSchema>;
 
 export const gitChangeSelectionRequestSchema = z
   .object({
-    repoPath: z.string(),
+    runnerId: runnerIdSchema,
+    workspaceId: workspaceIdSchema,
     workingDir: optionalWorkingDirSchema,
     expectedBranch: gitCurrentBranchSchema,
     snapshots: z.object({
@@ -693,7 +708,8 @@ export const gitChangeSelectionResultSchema = z.object({
 export type GitChangeSelectionResult = z.infer<typeof gitChangeSelectionResultSchema>;
 
 export const gitCommitAllRequestSchema = z.object({
-  repoPath: z.string(),
+  runnerId: runnerIdSchema,
+  workspaceId: workspaceIdSchema,
   workingDir: optionalWorkingDirSchema,
   message: z.string().trim().min(1),
   /** When present, the host commits only if the checkout still matches. */
@@ -702,7 +718,8 @@ export const gitCommitAllRequestSchema = z.object({
 export type GitCommitAllRequest = z.infer<typeof gitCommitAllRequestSchema>;
 
 export const gitCommitStagedRequestSchema = z.object({
-  repoPath: z.string(),
+  runnerId: runnerIdSchema,
+  workspaceId: workspaceIdSchema,
   workingDir: optionalWorkingDirSchema,
   message: z.string().trim().min(1),
   expectedBranch: gitCurrentBranchSchema,
@@ -714,7 +731,8 @@ export type GitCommitStagedRequest = z.infer<typeof gitCommitStagedRequestSchema
 const gitObjectIdSchema = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
 
 export const gitHistoryPageRequestSchema = z.object({
-  repoPath: z.string(),
+  runnerId: runnerIdSchema,
+  workspaceId: workspaceIdSchema,
   workingDir: optionalWorkingDirSchema,
   targetReference: z.string().trim().min(1),
   expectedBranch: gitCurrentBranchSchema,
@@ -799,7 +817,8 @@ export const gitCommitAllResultSchema = z.discriminatedUnion("outcome", [
 export type GitCommitAllResult = z.infer<typeof gitCommitAllResultSchema>;
 
 export const gitRebaseBranchRequestSchema = z.object({
-  repoPath: z.string(),
+  runnerId: runnerIdSchema,
+  workspaceId: workspaceIdSchema,
   workingDir: z.preprocess((value) => (value === null ? undefined : value), z.string().optional()),
   targetBranch: z.string(),
 });
@@ -823,7 +842,8 @@ export const gitRebaseBranchResultSchema = z.discriminatedUnion("outcome", [
 export type GitRebaseBranchResult = z.infer<typeof gitRebaseBranchResultSchema>;
 
 export const gitRebaseAbortRequestSchema = z.object({
-  repoPath: z.string(),
+  runnerId: runnerIdSchema,
+  workspaceId: workspaceIdSchema,
   workingDir: z.preprocess((value) => (value === null ? undefined : value), z.string().optional()),
 });
 export type GitRebaseAbortRequest = z.infer<typeof gitRebaseAbortRequestSchema>;

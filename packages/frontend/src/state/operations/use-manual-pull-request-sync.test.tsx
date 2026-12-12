@@ -5,14 +5,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { toast, type ToastT } from "sonner";
 import { createHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import type { WorkspaceScopeTarget } from "@/types/workspace-scope";
+import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { useManualPullRequestSync } from "./use-manual-pull-request-sync";
 
 describe("manual pull request sync", () => {
   test("keeps its chosen scope across rerenders and blocks duplicate calls until sync ends", async () => {
     const first = Promise.withResolvers<RepoPullRequestSyncResponse>();
     const syncHost = mock(
-      async ({ repoPath: path }: WorkspaceRef): Promise<RepoPullRequestSyncResponse> =>
-        path === "/Alpha" ? first.promise : { ok: true },
+      async ({ workspaceId }: WorkspaceRef): Promise<RepoPullRequestSyncResponse> =>
+        workspaceId === "Alpha" ? first.promise : { ok: true },
     );
     const client = { repoPullRequestSync: syncHost };
     const harness = createHookHarness(() => useManualPullRequestSync(client), {});
@@ -31,7 +32,7 @@ describe("manual pull request sync", () => {
       expect(harness.getLatest().pendingScope).toEqual(scope);
       expect(latestToast("captured scope")).toMatchObject({ type: "loading", dismissible: false });
       scope.label = "changed scope";
-      scope.targets[1]!.repoPath = "/changed";
+      scope.targets[1]!.workspaceId = "Changed";
       scope.targets[1]!.workspaceName = "Renamed";
       await harness.update({});
       await harness.run((operation) =>
@@ -42,10 +43,7 @@ describe("manual pull request sync", () => {
         first.resolve({ ok: true });
         await running;
       });
-      expect(syncHost.mock.calls).toEqual([
-        [{ workspaceId: "Alpha", repoPath: "/Alpha" }],
-        [{ workspaceId: "Beta", repoPath: "/Beta" }],
-      ]);
+      expect(syncHost.mock.calls).toEqual([[{ workspaceId: "Alpha" }], [{ workspaceId: "Beta" }]]);
       expect(harness.getLatest().pendingScope).toBeNull();
       const feedback = latestToast("captured scope");
       expect(feedback).toMatchObject({ type: "success" });
@@ -57,7 +55,7 @@ describe("manual pull request sync", () => {
       await harness.run((operation) =>
         operation.sync({ kind: "workspace", label: "new run", targets: [target("Other")] }),
       );
-      expect(syncHost).toHaveBeenLastCalledWith({ workspaceId: "Other", repoPath: "/Other" });
+      expect(syncHost).toHaveBeenLastCalledWith({ workspaceId: "Other" });
     } finally {
       first.resolve({ ok: true });
       try {
@@ -79,8 +77,8 @@ describe("manual pull request sync", () => {
         "Task changes were saved, but their update event could not be sent. Reload the workspace before continuing. Do not repeat the change.";
       const skipMessage = "The workspace closed. Reopen it before syncing pull requests.";
       const syncHost = mock(
-        async ({ repoPath: path }: WorkspaceRef): Promise<RepoPullRequestSyncResponse> => {
-          if (partial && path === "/Alpha") return { ok: true };
+        async ({ workspaceId }: WorkspaceRef): Promise<RepoPullRequestSyncResponse> => {
+          if (partial && workspaceId === "Alpha") return { ok: true };
           if (failed) throw new Error(recovery);
           return { ok: false, reason: "workspace_closed", message: skipMessage };
         },
@@ -94,8 +92,8 @@ describe("manual pull request sync", () => {
           operation.sync({ kind: "all", label: scope, targets: [target("Alpha"), target("Beta")] }),
         );
         expect(syncHost.mock.calls).toEqual([
-          [{ workspaceId: "Alpha", repoPath: "/Alpha" }],
-          [{ workspaceId: "Beta", repoPath: "/Beta" }],
+          [{ workspaceId: "Alpha" }],
+          [{ workspaceId: "Beta" }],
         ]);
         expect(harness.getLatest().pendingScope).toBeNull();
         const feedback = latestToast(scope);
@@ -134,8 +132,8 @@ describe("manual pull request sync", () => {
   ] as const)("reports $reason for $kind with synced=$synced as $feedback", async (scenario) => {
     const message = "Configure or enable a provider in Git provider settings.";
     const syncHost = mock(
-      async ({ repoPath: path }: WorkspaceRef): Promise<RepoPullRequestSyncResponse> =>
-        path === "/Alpha" ? { ok: true } : { ok: false, reason: scenario.reason, message },
+      async ({ workspaceId }: WorkspaceRef): Promise<RepoPullRequestSyncResponse> =>
+        workspaceId === "Alpha" ? { ok: true } : { ok: false, reason: scenario.reason, message },
     );
     const client = { repoPullRequestSync: syncHost };
     const harness = createHookHarness(() => useManualPullRequestSync(client), {});
@@ -176,7 +174,11 @@ describe("manual pull request sync", () => {
 });
 
 function target(name: string): WorkspaceScopeTarget {
-  return { workspaceId: name, workspaceName: name, repoPath: `/${name}` };
+  return {
+    workspaceId: name,
+    workspaceName: name,
+    checkout: testWorkspaceRecordCheckout(`/${name}`),
+  };
 }
 
 function latestToast(scope: string): ToastT {

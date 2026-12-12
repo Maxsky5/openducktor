@@ -16,12 +16,18 @@ import {
   loadRepoBranchesFromQuery,
   repoBranchesQueryOptions,
 } from "@openducktor/frontend-core/queries/git";
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import {
+  requireWorkspaceCheckoutRef,
+  type WorkspaceCheckoutRef,
+} from "@openducktor/frontend-core/workspaces/workspace-runner";
+import type { ActiveWorkspace } from "@/types/state-slices";
 import { shouldSkipBranchSwitch } from "./workspace-operations-model";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 
 type UseWorkspaceBranchOperationsArgs = {
-  activeRepo: string | null;
-  updateBranchSyncDegradedForRepo: (repoPath: string | null, value: boolean) => void;
+  activeWorkspace: Pick<ActiveWorkspace, "workspaceId" | "workspaceName" | "checkout"> | null;
+  updateBranchSyncDegradedForWorkspace: (workspaceId: string | null, value: boolean) => void;
 };
 
 type UseWorkspaceBranchOperationsResult = {
@@ -31,80 +37,82 @@ type UseWorkspaceBranchOperationsResult = {
   isSwitchingBranch: boolean;
   refreshBranches: (force?: boolean) => Promise<void>;
   switchBranch: (branchName: string, onSwitched?: () => void) => Promise<void>;
-  clearBranchData: (repoPath?: string | null) => void;
+  clearBranchData: (workspaceId?: string | null) => void;
 };
 
 export function useWorkspaceBranchOperations({
-  activeRepo,
-  updateBranchSyncDegradedForRepo,
+  activeWorkspace,
+  updateBranchSyncDegradedForWorkspace,
 }: UseWorkspaceBranchOperationsArgs): UseWorkspaceBranchOperationsResult {
   const queryClient = useQueryClient();
   const hostClient = useHostClient();
-  const queryRepoPath = activeRepo ?? "";
+  const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
+  const activeCheckout = useWorkspaceCheckout(activeWorkspace);
+  // These observers never fetch; a workspace without a checkout reads no cached data.
   const branchesQuery = useQuery({
-    ...repoBranchesQueryOptions(queryRepoPath),
+    ...repoBranchesQueryOptions(activeCheckout),
     enabled: false,
   });
   const currentBranchQuery = useQuery({
-    ...currentBranchQueryOptions(queryRepoPath),
+    ...currentBranchQueryOptions(activeCheckout),
     enabled: false,
   });
-  const [switchingBranchRepoPaths, setSwitchingBranchRepoPaths] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
+  const [switchingBranchWorkspaceIds, setSwitchingBranchWorkspaceIds] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
   const branchRequestVersionRef = useRef(0);
-  const latestSwitchRequestVersionByRepoRef = useRef(new Map<string, number>());
-  const currentWorkspaceRepoPathRef = useRef(activeRepo);
+  const latestSwitchRequestVersionByWorkspaceRef = useRef(new Map<string, number>());
+  const currentWorkspaceIdRef = useRef(activeWorkspaceId);
 
   useLayoutEffect(() => {
-    currentWorkspaceRepoPathRef.current = activeRepo;
-  }, [activeRepo]);
+    currentWorkspaceIdRef.current = activeWorkspaceId;
+  }, [activeWorkspaceId]);
 
   const isCurrentBranchRequest = useCallback(
-    (repoPath: string, requestVersion: number): boolean =>
+    (workspaceId: string, requestVersion: number): boolean =>
       branchRequestVersionRef.current === requestVersion &&
-      currentWorkspaceRepoPathRef.current === repoPath,
+      currentWorkspaceIdRef.current === workspaceId,
     [],
   );
 
   const isLatestSwitchRequest = useCallback(
-    (repoPath: string, requestVersion: number): boolean =>
-      latestSwitchRequestVersionByRepoRef.current.get(repoPath) === requestVersion,
+    (workspaceId: string, requestVersion: number): boolean =>
+      latestSwitchRequestVersionByWorkspaceRef.current.get(workspaceId) === requestVersion,
     [],
   );
 
   const clearBranchData = useCallback(
-    (repoPath = currentWorkspaceRepoPathRef.current): void => {
+    (workspaceId = currentWorkspaceIdRef.current): void => {
       branchRequestVersionRef.current += 1;
-      updateBranchSyncDegradedForRepo(repoPath, false);
+      updateBranchSyncDegradedForWorkspace(workspaceId, false);
     },
-    [updateBranchSyncDegradedForRepo],
+    [updateBranchSyncDegradedForWorkspace],
   );
 
-  const refreshBranchesForRepo = useCallback(
-    async (repoPath: string, force = false): Promise<void> => {
+  const refreshBranchesForCheckout = useCallback(
+    async (checkout: WorkspaceCheckoutRef, force = false): Promise<void> => {
       const requestVersion = ++branchRequestVersionRef.current;
       if (force) {
         await Promise.all([
-          invalidateCurrentBranchQuery(queryClient, repoPath),
-          invalidateRepoBranchesQuery(queryClient, repoPath),
+          invalidateCurrentBranchQuery(queryClient, checkout),
+          invalidateRepoBranchesQuery(queryClient, checkout),
         ]);
       }
 
       try {
         // A read from the last visit may still hold the old branch.
         await Promise.all(
-          [gitQueryKeys.currentBranch(repoPath), gitQueryKeys.branches(repoPath)].map((queryKey) =>
+          [gitQueryKeys.currentBranch(checkout), gitQueryKeys.branches(checkout)].map((queryKey) =>
             queryClient.cancelQueries({ queryKey, exact: true }),
           ),
         );
         await Promise.all([
           queryClient.fetchQuery({
-            ...currentBranchQueryOptions(repoPath),
+            ...currentBranchQueryOptions(checkout),
             staleTime: 0,
           }),
           queryClient.fetchQuery({
-            ...repoBranchesQueryOptions(repoPath),
+            ...repoBranchesQueryOptions(checkout),
             staleTime: 0,
           }),
         ]);
@@ -116,22 +124,23 @@ export function useWorkspaceBranchOperations({
         throw error;
       }
 
-      if (isCurrentBranchRequest(repoPath, requestVersion)) {
-        updateBranchSyncDegradedForRepo(repoPath, false);
+      if (isCurrentBranchRequest(checkout.workspaceId, requestVersion)) {
+        updateBranchSyncDegradedForWorkspace(checkout.workspaceId, false);
       }
     },
-    [isCurrentBranchRequest, queryClient, updateBranchSyncDegradedForRepo],
+    [isCurrentBranchRequest, queryClient, updateBranchSyncDegradedForWorkspace],
   );
 
   const refreshBranches = useCallback(
     async (force = true): Promise<void> => {
-      if (!activeRepo) {
+      if (activeWorkspace === null) {
         clearBranchData();
         return;
       }
 
       try {
-        await refreshBranchesForRepo(activeRepo, force);
+        // A workspace without a checkout reports that it needs its repository folder again.
+        await refreshBranchesForCheckout(requireWorkspaceCheckoutRef(activeWorkspace), force);
       } catch (error) {
         if (force) {
           toast.error("Branch data unavailable", {
@@ -141,7 +150,7 @@ export function useWorkspaceBranchOperations({
         throw error;
       }
     },
-    [activeRepo, clearBranchData, refreshBranchesForRepo],
+    [activeWorkspace, clearBranchData, refreshBranchesForCheckout],
   );
 
   const branches = branchesQuery.data ?? [];
@@ -149,20 +158,25 @@ export function useWorkspaceBranchOperations({
   const hasBranchData = branchesQuery.data !== undefined && currentBranchQuery.data !== undefined;
   const isLoadingBranches =
     !hasBranchData && (branchesQuery.isFetching || currentBranchQuery.isFetching);
-  const isSwitchingBranch = activeRepo ? switchingBranchRepoPaths.has(activeRepo) : false;
+  const isSwitchingBranch = activeWorkspaceId
+    ? switchingBranchWorkspaceIds.has(activeWorkspaceId)
+    : false;
 
   const switchBranch = useCallback(
     async (branchName: string, onSwitched?: () => void): Promise<void> => {
-      if (!activeRepo || !branchName) {
+      // A workspace without a checkout loads no branches, so the user cannot pick one.
+      if (!activeCheckout || !branchName) {
         return;
       }
 
-      if (latestSwitchRequestVersionByRepoRef.current.has(activeRepo)) {
+      const checkout = activeCheckout;
+      const { workspaceId } = checkout;
+      if (latestSwitchRequestVersionByWorkspaceRef.current.has(workspaceId)) {
         return;
       }
 
       const cachedActiveBranch =
-        queryClient.getQueryData<GitCurrentBranch>(gitQueryKeys.currentBranch(activeRepo)) ??
+        queryClient.getQueryData<GitCurrentBranch>(gitQueryKeys.currentBranch(checkout)) ??
         activeBranch;
 
       if (shouldSkipBranchSwitch(cachedActiveBranch, branchName)) {
@@ -170,29 +184,28 @@ export function useWorkspaceBranchOperations({
       }
 
       const previousBranch = cachedActiveBranch;
-      const repoPath = activeRepo;
       const requestVersion = ++branchRequestVersionRef.current;
       const cancelBranchQueries = async (): Promise<void> => {
         await Promise.all([
           queryClient.cancelQueries(
-            { queryKey: filesystemQueryKeys.treeRoot(repoPath) },
+            { queryKey: filesystemQueryKeys.treeRoot(checkout.runnerId, checkout.repoPath) },
             { silent: true },
           ),
           queryClient.cancelQueries(
-            { queryKey: gitQueryKeys.currentBranch(repoPath), exact: true },
+            { queryKey: gitQueryKeys.currentBranch(checkout), exact: true },
             { silent: true },
           ),
           queryClient.cancelQueries(
-            { queryKey: gitQueryKeys.branches(repoPath), exact: true },
+            { queryKey: gitQueryKeys.branches(checkout), exact: true },
             { silent: true },
           ),
         ]);
       };
-      latestSwitchRequestVersionByRepoRef.current.set(repoPath, requestVersion);
-      setSwitchingBranchRepoPaths((currentRepoPaths) => {
-        const nextRepoPaths = new Set(currentRepoPaths);
-        nextRepoPaths.add(repoPath);
-        return nextRepoPaths;
+      latestSwitchRequestVersionByWorkspaceRef.current.set(workspaceId, requestVersion);
+      setSwitchingBranchWorkspaceIds((currentWorkspaceIds) => {
+        const nextWorkspaceIds = new Set(currentWorkspaceIds);
+        nextWorkspaceIds.add(workspaceId);
+        return nextWorkspaceIds;
       });
 
       try {
@@ -201,13 +214,13 @@ export function useWorkspaceBranchOperations({
         let current: GitCurrentBranch;
 
         try {
-          current = await hostClient.gitSwitchBranch(repoPath, branchName);
+          current = await hostClient.gitSwitchBranch(checkout, branchName);
         } catch (error) {
           if (
-            isLatestSwitchRequest(repoPath, requestVersion) &&
-            currentWorkspaceRepoPathRef.current === repoPath
+            isLatestSwitchRequest(workspaceId, requestVersion) &&
+            currentWorkspaceIdRef.current === workspaceId
           ) {
-            queryClient.setQueryData(gitQueryKeys.currentBranch(repoPath), previousBranch);
+            queryClient.setQueryData(gitQueryKeys.currentBranch(checkout), previousBranch);
 
             toast.error("Failed to switch branch", {
               description: errorMessage(error),
@@ -216,34 +229,36 @@ export function useWorkspaceBranchOperations({
           return;
         }
 
-        if (!isLatestSwitchRequest(repoPath, requestVersion)) {
+        if (!isLatestSwitchRequest(workspaceId, requestVersion)) {
           return;
         }
 
         await cancelBranchQueries();
 
-        if (!isLatestSwitchRequest(repoPath, requestVersion)) {
+        if (!isLatestSwitchRequest(workspaceId, requestVersion)) {
           return;
         }
 
         // Old explorer observers still use the previous branch until React renders.
-        queryClient.removeQueries({ queryKey: filesystemQueryKeys.treeRoot(repoPath) });
-        queryClient.setQueryData(gitQueryKeys.currentBranch(repoPath), current);
+        queryClient.removeQueries({
+          queryKey: filesystemQueryKeys.treeRoot(checkout.runnerId, checkout.repoPath),
+        });
+        queryClient.setQueryData(gitQueryKeys.currentBranch(checkout), current);
         onSwitched?.();
         await Promise.all([
-          invalidateGitWorkingDirectoryQueries(queryClient, repoPath, repoPath),
-          invalidateWorkspaceFileQueries(queryClient, repoPath),
+          invalidateGitWorkingDirectoryQueries(queryClient, checkout, checkout.repoPath),
+          invalidateWorkspaceFileQueries(queryClient, checkout.runnerId, checkout.repoPath),
         ]);
-        if (currentWorkspaceRepoPathRef.current === repoPath) {
-          updateBranchSyncDegradedForRepo(repoPath, false);
+        if (currentWorkspaceIdRef.current === workspaceId) {
+          updateBranchSyncDegradedForWorkspace(workspaceId, false);
         }
 
         try {
-          await invalidateRepoBranchesQuery(queryClient, repoPath);
-          await loadRepoBranchesFromQuery(queryClient, repoPath);
+          await invalidateRepoBranchesQuery(queryClient, checkout);
+          await loadRepoBranchesFromQuery(queryClient, checkout);
         } catch (error) {
-          if (isLatestSwitchRequest(repoPath, requestVersion)) {
-            if (currentWorkspaceRepoPathRef.current === repoPath) {
+          if (isLatestSwitchRequest(workspaceId, requestVersion)) {
+            if (currentWorkspaceIdRef.current === workspaceId) {
               toast.error("Branch switched, but failed to refresh branch list", {
                 description: errorMessage(error),
               });
@@ -253,23 +268,23 @@ export function useWorkspaceBranchOperations({
           }
         }
       } finally {
-        if (isLatestSwitchRequest(repoPath, requestVersion)) {
-          latestSwitchRequestVersionByRepoRef.current.delete(repoPath);
-          setSwitchingBranchRepoPaths((currentRepoPaths) => {
-            const nextRepoPaths = new Set(currentRepoPaths);
-            nextRepoPaths.delete(repoPath);
-            return nextRepoPaths;
+        if (isLatestSwitchRequest(workspaceId, requestVersion)) {
+          latestSwitchRequestVersionByWorkspaceRef.current.delete(workspaceId);
+          setSwitchingBranchWorkspaceIds((currentWorkspaceIds) => {
+            const nextWorkspaceIds = new Set(currentWorkspaceIds);
+            nextWorkspaceIds.delete(workspaceId);
+            return nextWorkspaceIds;
           });
         }
       }
     },
     [
       activeBranch,
-      activeRepo,
+      activeCheckout,
       hostClient,
       isLatestSwitchRequest,
       queryClient,
-      updateBranchSyncDegradedForRepo,
+      updateBranchSyncDegradedForWorkspace,
     ],
   );
 

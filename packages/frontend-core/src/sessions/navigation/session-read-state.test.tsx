@@ -15,8 +15,10 @@ import {
   usePublishVisibleSessionTarget,
   VisibleSessionTargetProvider,
 } from "./visible-session-target";
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
 
 const identity: AgentSessionIdentity = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "native-chat",
   runtimeKind: "opencode",
   workingDirectory: "/alpha",
@@ -27,7 +29,7 @@ const target: SessionNavigationTarget = {
   sessionId: "chat",
 };
 const idleSession: AgentSessionLiveSnapshot = {
-  ref: { repoPath: "/alpha", ...identity },
+  ref: { workspaceId: "alpha", ...identity },
   activity: "idle",
   title: "Chat",
   startedAt: new Date(1000).toISOString(),
@@ -74,12 +76,14 @@ const createObserver = () => {
     },
   });
   observers.push(observer);
-  observer.syncWorkspaces([{ workspaceId: "alpha", repoPath: "/alpha" }]);
+  observer.syncWorkspaces([
+    { workspaceId: "alpha", workspaceName: "Alpha", checkout: testWorkspaceRecordCheckout() },
+  ]);
   const send = (envelope: AgentSessionLiveEnvelope) => {
     if (!emit) throw new Error("The live observer is missing.");
     emit(envelope);
   };
-  send(createLiveSnapshotEnvelope({ repoPath: "/alpha", sessions: [idleSession] }));
+  send(createLiveSnapshotEnvelope({ workspaceId: "alpha", sessions: [idleSession] }));
   return { observer, send };
 };
 

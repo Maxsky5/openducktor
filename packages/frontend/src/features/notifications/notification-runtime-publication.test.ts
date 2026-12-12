@@ -14,6 +14,7 @@ import {
   workflowClosedOccurrence,
 } from "@openducktor/frontend-core/notifications/notification-runtime.test-support";
 import { createSpecPlanBuildNotificationSettings } from "@openducktor/workflows/test-support";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 describe("notification publication and coordination", () => {
   test("shows the local start error once without putting it in the shared or OS payload", async () => {
@@ -66,9 +67,10 @@ describe("notification publication and coordination", () => {
       const requestId = "request-".repeat(300);
       const target = {
         type: "pending_input" as const,
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         taskId: "task-1",
         session: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "session",
           runtimeKind: "codex" as const,
           workingDirectory: "/repo",
@@ -127,15 +129,16 @@ describe("notification publication and coordination", () => {
     runtime.publish({
       occurrenceId: "occurrence-long-copy",
       kind: "agent.session_idle",
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       repositoryLabel: "r".repeat(140),
       task: { id: "task-1", title: "t".repeat(260) },
       sessionLabel: "s".repeat(140),
       status: "Agent Session is idle.",
       navigationTarget: {
         type: "agent_session",
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         session: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "session-1",
           runtimeKind: "codex",
           workingDirectory: "/repo/worktree",
@@ -280,7 +283,7 @@ describe("notification publication and coordination", () => {
       channel: "coordination",
       kind: occurrence.kind,
       occurrenceId: occurrence.occurrenceId,
-      repoPath: occurrence.repoPath,
+      workspaceId: occurrence.workspaceId,
       message: "Notification coordination changed the host selection. Reload to reconnect.",
     });
     expect(withExternalDeliveryOwnership).not.toHaveBeenCalled();
@@ -315,11 +318,11 @@ describe("notification publication and coordination", () => {
       occurrenceId: "workflow.closed:/repo:task-1:event-1",
       kind: "workflow.closed",
       ...builtinNotificationPresentation("workflow.closed"),
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       repositoryLabel: "Repo",
       task: { id: "task-1", title: "Build notifications" },
       status: "Task moved to Closed.",
-      navigationTarget: { type: "kanban_task", repoPath: "/repo", taskId: "task-1" },
+      navigationTarget: { type: "kanban_task", workspaceId: "workspace-1", taskId: "task-1" },
     });
 
     expect(showOsNotification).not.toHaveBeenCalled();
@@ -363,7 +366,7 @@ describe("notification publication and coordination", () => {
       channel: "coordination",
       kind: "workflow.closed",
       occurrenceId: "workflow.closed:/repo:task-1:event-claim-failure",
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       message: "Claim propagation failed.",
     });
   });
@@ -432,7 +435,7 @@ describe("notification publication and coordination", () => {
       channel: "coordination",
       kind: "workflow.closed",
       occurrenceId: "workflow.closed:/repo:task-1:event-publication-failure",
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       message: "Occurrence publication failed.",
     });
     await runtime.publishAndWait(workflowClosedOccurrence("event-publication-recovery"));
@@ -521,17 +524,17 @@ describe("notification publication and coordination", () => {
       occurrenceId: `workflow.closed:${longPath}:task-1:event-1`,
       kind: "workflow.closed",
       ...builtinNotificationPresentation("workflow.closed"),
-      repoPath: longPath,
+      workspaceId: "workspace-1",
       repositoryLabel: "Repo",
       status: "Closed",
-      navigationTarget: { type: "kanban_task", repoPath: longPath, taskId: "task-1" },
+      navigationTarget: { type: "kanban_task", workspaceId: "workspace-1", taskId: "task-1" },
     };
     await runtime.publishAndWait(item);
     await runtime.publishAndWait(item);
     expect(onFailure).not.toHaveBeenCalled();
     expect(published).toHaveLength(1);
     expect(published[0]?.occurrenceId.length).toBeLessThan(1024);
-    expect(published[0]?.repoPath).toBe(longPath);
+    expect(published[0]?.workspaceId).toBe("workspace-1");
   });
 
   test("reports malformed fire-and-forget publications without an unhandled rejection", async () => {
@@ -546,10 +549,10 @@ describe("notification publication and coordination", () => {
       occurrenceId: "invalid-occurrence",
       kind: "workflow.closed",
       ...builtinNotificationPresentation("workflow.closed"),
-      repoPath: "",
+      workspaceId: "",
       repositoryLabel: "Repo",
       status: "Closed",
-      navigationTarget: { type: "kanban_task", repoPath: "/repo", taskId: "task-1" },
+      navigationTarget: { type: "kanban_task", workspaceId: "workspace-1", taskId: "task-1" },
     };
     expect(await runtime.publishAndWait(item)).toBe(false);
     expect(onFailure).toHaveBeenCalledTimes(1);

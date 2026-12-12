@@ -1,4 +1,8 @@
-import type { AgentTextGenerationInput, TaskCard, WorkspaceRef } from "@openducktor/contracts";
+import type {
+  AgentTextGenerationInput,
+  RunnerWorkspaceRef,
+  TaskCard,
+} from "@openducktor/contracts";
 import { goalTaskMaterial, type TaskWorkflow } from "@openducktor/workflows";
 import type { QueryClient } from "@tanstack/react-query";
 import { connectionHost } from "../../connection/client-connection";
@@ -25,7 +29,8 @@ export const generateSessionStartGoal = async ({
   model,
 }: {
   queryClient: QueryClient;
-  workspace: WorkspaceRef;
+  /** The checkout of the workspace on the runner that generates the goal. */
+  workspace: RunnerWorkspaceRef;
   task: Pick<TaskCard, "id" | "title" | "description" | "issueType" | "status" | "artifactSummary">;
   taskWorkflow: TaskWorkflow;
   launchActionId: string;
@@ -41,7 +46,14 @@ export const generateSessionStartGoal = async ({
         .filter(({ id }) => task.artifactSummary[id]?.present)
         .map(async ({ id, label }) => ({
           label,
-          markdown: (await loadTaskDocumentFromQuery(queryClient, workspace, task.id, id)).markdown,
+          markdown: (
+            await loadTaskDocumentFromQuery(
+              queryClient,
+              { workspaceId: workspace.workspaceId },
+              task.id,
+              id,
+            )
+          ).markdown,
         })),
     ),
   ]);
@@ -65,7 +77,8 @@ export const generateSessionStartGoal = async ({
   if (model.runtimeProfileId) generationModel.runtimeProfileId = model.runtimeProfileId;
   if (model.variant) generationModel.variant = model.variant;
   const { text } = await connectionHost(queryClient).agentRuntimeGenerateText({
-    repoPath: workspace.repoPath,
+    runnerId: workspace.runnerId,
+    workspaceId: workspace.workspaceId,
     model: generationModel,
     instructions,
     prompt: goalTaskMaterial({

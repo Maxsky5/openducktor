@@ -56,6 +56,7 @@ const renderDialog = (
         <MergedPullRequestConfirmDialog
           taskId="task-42"
           taskTitle={props.taskTitle === undefined ? "Keep workspace results" : props.taskTitle}
+          taskRunnerId={null}
           taskRemoveWorktreeOnClose={false}
           pullRequest={pullRequest}
           isLinking={false}

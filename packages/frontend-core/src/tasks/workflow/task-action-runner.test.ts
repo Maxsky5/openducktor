@@ -7,6 +7,7 @@ import {
   createReviewTaskWorkflow,
   createWorkflowTaskCardFixture,
 } from "@openducktor/workflows/test-support";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const createHandlers = (): TaskActionRunnerHandlers => ({
   onLaunch: mock(() => {}),
@@ -55,7 +56,11 @@ describe("createTaskActionRunner", () => {
   test("routes a custom worktree reset event to its confirmation and a feedback event to its form", () => {
     const workflow = createReviewTaskWorkflow();
     const board = resolveWorkspaceBoard([{ workflow, latest: true }]);
-    const task = createWorkflowTaskCardFixture(workflow, board, { id: "T-1", status: "approval" });
+    const task = createWorkflowTaskCardFixture(workflow, board, {
+      runnerId: TEST_RUNNER_ID,
+      id: "T-1",
+      status: "approval",
+    });
     const handlers = createHandlers();
     const run = createTaskActionRunner(handlers);
 

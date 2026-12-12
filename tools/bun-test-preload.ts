@@ -76,6 +76,13 @@ afterEach((): void => {
   }
 });
 
+if (testRoot === hostRoot) {
+  // Each host test closes the runner links of the test servers that it opened.
+  const { closeTestRunnerLinks } =
+    await import("../packages/host/src/test-support/test-runner-ports");
+  afterEach(closeTestRunnerLinks, 5_000);
+}
+
 if (testRoot === frontendRoot) {
   const frontendRequire = createRequire(
     new URL("../packages/frontend/package.json", import.meta.url),

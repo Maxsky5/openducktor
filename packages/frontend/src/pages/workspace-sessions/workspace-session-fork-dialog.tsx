@@ -36,6 +36,7 @@ import { forkWorkspaceSession } from "@openducktor/frontend-core/sessions/sessio
 import { useAgentSessionsContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { ActiveWorkspace } from "@/types/state-slices";
+import { workspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { workspaceSessionValidationError } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-worktree-rules";
 import { NewWorktreeBranchFields, WorktreeNameField } from "./workspace-session-worktree-inputs";
 import { WorkspaceSessionWorkLocationField } from "./workspace-session-work-location-field";
@@ -183,7 +184,7 @@ export function WorkspaceSessionForkDialog({
   const submit = () => {
     if (starting || blockedReason || !input) return;
     setFailure(null);
-    void forkWorkspaceSession(queryClient, store, workspace.repoPath, source, input, {
+    void forkWorkspaceSession(queryClient, store, source, input, {
       presentation: "dialog",
       onAttempt: (id) => {
         setStartupAttemptId(id);
@@ -252,7 +253,7 @@ export function WorkspaceSessionForkDialog({
               />
               {supportsSessionMcp ? (
                 <SessionMcpAccordionField
-                  workspace={workspace}
+                  workspace={workspaceCheckoutRef(workspace)}
                   runtimeKind={record.runtimeKind}
                   runtimeProfileId={record.runtimeProfileId}
                   target={mcpTarget}

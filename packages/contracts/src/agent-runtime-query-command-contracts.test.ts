@@ -7,7 +7,13 @@ import {
 import { HOST_COMMAND_NAMES } from "./host-command-contracts";
 import { isHostReadCommand } from "./host-read-command-contracts";
 
-const ref = { repoPath: "/repo", workingDirectory: "/repo/task", externalSessionId: "native" };
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+const ref = {
+  runnerId: RUNNER_ID,
+  workspaceId: "repo",
+  workingDirectory: "/repo/task",
+  externalSessionId: "native",
+};
 for (const runtimeKind of ["opencode", "claude", "codex"] as const) {
   test(`${runtimeKind} preserves display inputs and rejects mismatched policies`, () => {
     const input = {
@@ -113,7 +119,12 @@ test("retires native frontend query bridges", () => {
 });
 
 test("keeps the combined catalog read on the complete-catalog input contract", () => {
-  const input = { repoPath: "/repo", runtimeKind: "opencode", workingDirectory: "/repo/worktree" };
+  const input = {
+    runnerId: RUNNER_ID,
+    workspaceId: "repo",
+    runtimeKind: "opencode",
+    workingDirectory: "/repo/worktree",
+  };
   const schema = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadCatalog.inputSchema;
   expect(schema.parse(input)).toEqual(input);
   expect(schema.safeParse({ ...input, surfaces: ["models"] }).success).toBe(false);

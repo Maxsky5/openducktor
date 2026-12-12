@@ -27,10 +27,9 @@ describe("useOnboardingWorkspaceCompletion", () => {
     const onComplete = mock(() => {});
     const connection = createTestClientConnection();
     const queryClient = connection.queryClient;
-    queryClient.setQueryData(
-      repoTaskDataQueryOptions(workspaceRefFixture("/repos/project")).queryKey,
-      { tasks: [] },
-    );
+    queryClient.setQueryData(repoTaskDataQueryOptions(workspaceRefFixture()).queryKey, {
+      tasks: [],
+    });
     queryClient.setQueryData(platformQueryOptions().queryKey, "darwin");
     const workspaceState = {
       isSwitchingWorkspace: false,
@@ -82,9 +81,7 @@ describe("useOnboardingWorkspaceCompletion", () => {
 
     try {
       await harness.mount();
-      await harness.run((completion) =>
-        completion.completeWorkspace(workspaceRefFixture("/repos/project")),
-      );
+      await harness.run((completion) => completion.completeWorkspace(workspaceRefFixture()));
 
       expect(onComplete).toHaveBeenCalledTimes(1);
     } finally {

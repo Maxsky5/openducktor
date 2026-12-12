@@ -15,5 +15,6 @@ export const taskRowFixture = (overrides: Partial<TaskRow> = {}): TaskRow => ({
   updatedAt: new Date("2026-06-10T10:00:00.000Z"),
   workflowId: "openducktor-spec-plan-build",
   workflowVersion: null,
+  runnerId: null,
   ...overrides,
 });

@@ -20,7 +20,6 @@ import type {
 
 type UseAgentStudioSelectionControllerArgs = {
   activeWorkspaceId: string | null;
-  workspaceRepoPath: string | null;
   isWorkspaceRestorePending: boolean;
   tasks: TaskCard[];
   isLoadingTasks: boolean;
@@ -54,7 +53,6 @@ export type AgentStudioSelectionControllerResult = {
 
 export function useAgentStudioSelectionController({
   activeWorkspaceId,
-  workspaceRepoPath,
   isWorkspaceRestorePending,
   tasks,
   isLoadingTasks,
@@ -70,11 +68,9 @@ export function useAgentStudioSelectionController({
   const { sessionReadModelLoadState } = useAgentSessionReadModelState();
   const selectedTaskIsListed = tasks.some(({ id }) => id === selectionState.taskId);
   const retainedTask = useTaskWorkflowContextQuery(
-    activeWorkspaceId && workspaceRepoPath
-      ? { workspaceId: activeWorkspaceId, repoPath: workspaceRepoPath }
-      : null,
+    activeWorkspaceId ? { workspaceId: activeWorkspaceId } : null,
     selectionState.taskId,
-    !!workspaceRepoPath && !!selectionState.taskId && !isLoadingTasks && !selectedTaskIsListed,
+    !!activeWorkspaceId && !!selectionState.taskId && !isLoadingTasks && !selectedTaskIsListed,
   );
   const navigationTasks = useMemo(
     () => (selectedTaskIsListed || !retainedTask.data ? tasks : [...tasks, retainedTask.data]),
@@ -128,7 +124,6 @@ export function useAgentStudioSelectionController({
 
   const selectedSessionView = useAgentStudioSelectedSessionView({
     workspaceId: activeWorkspaceId,
-    workspaceRepoPath,
     selectedTask: navigationState.view.selectedTask,
     sessionSummaries: navigationState.view.sessionsForTask,
     sessionExternalId: navigationState.view.sessionExternalId,

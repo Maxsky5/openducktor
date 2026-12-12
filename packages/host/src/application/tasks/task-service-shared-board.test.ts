@@ -1,3 +1,4 @@
+import { createExistingPathsFilesystemTestDouble } from "../../test-support/service-test-doubles";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import type { TaskWorkflow } from "@openducktor/workflows";
@@ -48,7 +49,8 @@ test("one workspace keeps mixed-workflow projections and mutations separate in s
     taskWorkflows: resolver,
     workspaceWorkflows,
     gitPort: createBuildStartGitPort({ calls: [] }),
-    settingsConfig: createBuildSettingsConfig(new Set([repoPath])),
+    settingsConfig: createBuildSettingsConfig(),
+    filesystem: createExistingPathsFilesystemTestDouble(new Set([repoPath])),
     systemCommands: createBuildSystemCommands([]),
     workspaceSettingsService: createBuildWorkspaceSettingsService({
       workspaceId: "fairnest",
@@ -60,7 +62,6 @@ test("one workspace keeps mixed-workflow projections and mutations separate in s
     Effect.runPromise(
       service.createTask({
         workspaceId,
-        repoPath,
         task: {
           title: workflow.definition.label,
           issueType: "feature",
@@ -72,7 +73,6 @@ test("one workspace keeps mixed-workflow projections and mutations separate in s
   const submit = (taskId: string, code: string, verdict?: string) => {
     const input: Parameters<typeof service.workflowArtifactSave>[0] = {
       workspaceId,
-      repoPath,
       taskId,
       code,
       markdown: `# ${code}`,
@@ -89,7 +89,7 @@ test("one workspace keeps mixed-workflow projections and mutations separate in s
     const second = await create(beta);
     await submit(first.id, "alpha_draft");
     await submit(second.id, "beta_draft");
-    const tasks = await Effect.runPromise(service.listTasks({ workspaceId, repoPath }));
+    const tasks = await Effect.runPromise(service.listTasks({ workspaceId }));
     expect(tasks.map(({ status }) => status)).toEqual(["shared_review", "shared_review"]);
     expect(tasks.find(({ id }) => id === first.id)).toMatchObject({
       workflow: { id: "alpha", revision: 1 },
@@ -101,11 +101,11 @@ test("one workspace keeps mixed-workflow projections and mutations separate in s
     });
     await expect(
       Effect.runPromise(
-        service.applyTaskEvent({ workspaceId, repoPath, taskId: second.id, eventId: "beta_hold" }),
+        service.applyTaskEvent({ workspaceId, taskId: second.id, eventId: "beta_hold" }),
       ),
     ).rejects.toThrow("No action that sends beta_hold is available");
     const held = await Effect.runPromise(
-      service.applyTaskEvent({ workspaceId, repoPath, taskId: first.id, eventId: "alpha_hold" }),
+      service.applyTaskEvent({ workspaceId, taskId: first.id, eventId: "alpha_hold" }),
     );
     expect(held).toMatchObject({ status: "alpha_hold", workflow: { id: "alpha", revision: 1 } });
     await submit(first.id, "alpha_draft");
@@ -115,7 +115,6 @@ test("one workspace keeps mixed-workflow projections and mutations separate in s
       const result = await Effect.runPromise(
         service.applyTaskEvent({
           workspaceId,
-          repoPath,
           taskId: task.id,
           eventId: `${task.workflow.id}_approve`,
         }),
@@ -123,7 +122,7 @@ test("one workspace keeps mixed-workflow projections and mutations separate in s
       expect(result.status).toBe("closed");
       expect(result.workflow).toEqual(task.workflow);
       const stored = await Effect.runPromise(
-        harness.store.getTask({ workspaceId, repoPath, taskId: task.id }),
+        harness.store.getTask({ workspaceId, taskId: task.id }),
       );
       expect(stored).not.toHaveProperty("workflow");
       expect(stored).not.toHaveProperty("workflowSteps");

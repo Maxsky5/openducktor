@@ -1,21 +1,33 @@
-import { queryOptions } from "@tanstack/react-query";
+import type { LocalImageReadResult, RunnerId } from "@openducktor/contracts";
+import { type QueryKey, queryOptions } from "@tanstack/react-query";
 import { connectionHost } from "@openducktor/frontend-core/connection/client-connection";
+import {
+  SKIPPED_QUERY_KEY_SEGMENT,
+  skippedQueryOptions,
+} from "@openducktor/frontend-core/queries/skipped-query";
 
 const localImageQueryKeys = {
-  image: (path: string) => ["local-image", path] as const,
+  image: (runnerId: RunnerId, path: string) => ["local-image", runnerId, path] as const,
+  skipped: ["local-image", SKIPPED_QUERY_KEY_SEGMENT] as const,
 };
 
 /**
- * An image file of the host, such as an agent screenshot that a reply or a browser card shows.
- * The bytes stay only while a view shows them.
+ * An image file of a runner, such as an agent screenshot that a reply or a browser card shows.
+ * The bytes stay only while a view shows them. A null runner reads nothing.
  */
-export const localImageQueryOptions = (path: string) =>
-  queryOptions({
-    queryKey: localImageQueryKeys.image(path),
-    queryFn: ({ client }) => connectionHost(client).localImageRead({ path }),
-    staleTime: Infinity,
-    gcTime: 0,
-  });
+export const localImageQueryOptions = (runnerId: RunnerId | null, path: string) =>
+  runnerId === null
+    ? skippedQueryOptions<LocalImageReadResult, QueryKey>({
+        queryKey: localImageQueryKeys.skipped,
+        staleTime: Infinity,
+      })
+    : // A plain key type lets a view swap these options for the skipped options.
+      queryOptions<LocalImageReadResult, Error, LocalImageReadResult, QueryKey>({
+        queryKey: localImageQueryKeys.image(runnerId, path),
+        queryFn: ({ client }) => connectionHost(client).localImageRead({ runnerId, path }),
+        staleTime: Infinity,
+        gcTime: 0,
+      });
 
 /** The data URL of a read image. */
 export const localImageDataUrl = (image: { mediaType: string; bytesBase64: string }): string =>

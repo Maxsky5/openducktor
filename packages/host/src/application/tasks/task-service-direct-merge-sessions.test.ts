@@ -1,10 +1,16 @@
+import {
+  createExistingPathsFilesystemTestDouble,
+  noWorktreeOwners,
+} from "../../test-support/service-test-doubles";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
-import { noWorktreeOwners } from "../../test-support/service-test-doubles";
 import { Deferred, Effect, Fiber } from "effect";
-import type { GitPort } from "../../ports/git-port";
+import type { MachineGitPort } from "../../ports/git-port";
 import type { TaskActivityGuardPort } from "../../ports/task-activity-guard-port";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
-import { createTaskSessionLifecycleCoordinator } from "./worktrees/task-session-lifecycle-coordinator";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "./worktrees/task-session-lifecycle-coordinator";
 import {
   createAgentSessionRecord,
   createBuildSettingsConfig,
@@ -19,7 +25,6 @@ import {
 
 const mergeInput = {
   workspaceId: "repo",
-  repoPath: "/repo",
   taskId: "task-1",
   input: {
     removeWorktree: true,
@@ -34,7 +39,7 @@ const mergeInput = {
 
 const createHarness = (
   countLiveSessions: TaskActivityGuardPort["countLiveSessions"],
-  mergeBranch: ReturnType<GitPort["mergeBranch"]> = Effect.succeed({
+  mergeBranch: ReturnType<MachineGitPort["mergeBranch"]> = Effect.succeed({
     outcome: "merged",
     output: "merged",
   }),
@@ -48,7 +53,7 @@ const createHarness = (
   } = {},
 ) => {
   const calls: unknown[] = [];
-  const coordinator = createTaskSessionLifecycleCoordinator();
+  const coordinator = createTaskSessionLifecycleCoordinator(createWorktreeGates());
   let current = task({ status: "ai_review" });
   const service = createTaskService({
     taskWorkflows: builtinTaskWorkflows,
@@ -84,7 +89,8 @@ const createHarness = (
           }).pipe(Effect.andThen(mergeBranch)),
       },
     ),
-    settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+    settingsConfig: createBuildSettingsConfig(),
+    filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
     worktreeOwners: noWorktreeOwners,
     worktreeFiles: createBuildStartWorktreeFiles(calls),
     taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
@@ -170,7 +176,7 @@ describe("direct merge session guard", () => {
     expect(harness.calls.filter((call) => call === "merge")).toHaveLength(1);
     expect(harness.calls.filter((call) => call === "record")).toHaveLength(1);
     await Effect.runPromise(
-      Effect.scoped(harness.coordinator.acquireLifecycle("/repo", ["task-1"], "next operation")),
+      Effect.scoped(harness.coordinator.acquireLifecycle("repo", ["task-1"], "next operation")),
     );
   });
 
@@ -191,7 +197,7 @@ describe("direct merge session guard", () => {
     });
     expect(checked).toEqual([
       {
-        repoPath: "/repo",
+        workspaceId: "repo",
         taskSessions: [
           {
             taskId: "task-1",
@@ -257,7 +263,7 @@ describe("direct merge session guard", () => {
   test.each(["failure", "conflicts"])(
     "releases session exclusion after Git %s",
     async (outcome) => {
-      const merge: ReturnType<GitPort["mergeBranch"]> =
+      const merge: ReturnType<MachineGitPort["mergeBranch"]> =
         outcome === "failure"
           ? Effect.fail(
               new HostOperationError({ operation: "test.merge", message: "Merge failed" }),
@@ -275,7 +281,7 @@ describe("direct merge session guard", () => {
       expect(result._tag).toBe(outcome === "failure" ? "Failure" : "Success");
       expect(calls).not.toContain("record");
       await Effect.runPromise(
-        Effect.scoped(coordinator.acquireLifecycle("/repo", ["task-1"], "start session")),
+        Effect.scoped(coordinator.acquireLifecycle("repo", ["task-1"], "start session")),
       );
     },
   );
@@ -287,7 +293,7 @@ describe("direct merge session guard", () => {
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          yield* coordinator.acquireLifecycle("/repo", ["task-1"], "start session");
+          yield* coordinator.acquireLifecycle("repo", ["task-1"], "start session");
           const result = yield* Effect.result(service.directMerge(mergeInput));
           expect(result._tag).toBe("Failure");
           expect(calls).not.toContain("merge");
@@ -312,16 +318,16 @@ describe("direct merge session guard", () => {
           const merge = yield* Effect.forkScoped(service.directMerge(mergeInput));
           yield* Deferred.await(entered);
           const bootstrap = yield* Effect.result(
-            coordinator.acquireLifecycle("/repo", ["task-1"], "start session"),
+            coordinator.acquireLifecycle("repo", ["task-1"], "start session"),
           );
           const resume = yield* Effect.result(
-            Effect.scoped(coordinator.acquireLifecycle("/repo", ["task-1"], "resume session")),
+            Effect.scoped(coordinator.acquireLifecycle("repo", ["task-1"], "resume session")),
           );
           expect(bootstrap._tag).toBe("Failure");
           expect(resume._tag).toBe("Failure");
           yield* Deferred.succeed(release, undefined);
           yield* Fiber.join(merge);
-          yield* coordinator.acquireLifecycle("/repo", ["task-1"], "start session");
+          yield* coordinator.acquireLifecycle("repo", ["task-1"], "start session");
         }),
       ),
     );

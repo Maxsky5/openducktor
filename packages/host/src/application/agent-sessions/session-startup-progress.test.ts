@@ -3,7 +3,7 @@ import type { StartupOperationSnapshot } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
   createStartupProgressRecorder,
-  CurrentStartupProgress,
+  withStartupProgress,
   startupStep,
 } from "./session-startup-progress";
 
@@ -14,7 +14,6 @@ const createRecorder = () => {
       context: { startupAttemptId: "attempt-1", operationId: "op-1" },
       hostInstanceId: "host-1",
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       scope: { kind: "workspace", draftId: "draft-1" },
     },
     (snapshot) => {
@@ -72,7 +71,7 @@ describe("session-startup-progress", () => {
           details: [result.branch, result.notice],
           warning: result.notice,
         }),
-      ).pipe(Effect.provideService(CurrentStartupProgress, recorder)),
+      ).pipe(withStartupProgress(recorder)),
     );
 
     expect(value.branch).toBe("odt/demo");

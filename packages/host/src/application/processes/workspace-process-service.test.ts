@@ -5,6 +5,8 @@ import { mkdir, mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkspaceProcessStopRequest, WorkspaceRecord } from "@openducktor/contracts";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { createTaskBranchClaimsTestDouble } from "../../test-support/task-store-test-double";
 import { Effect } from "effect";
 import { createGitCliAdapter } from "../../adapters/git/git-cli-adapter";
 import { createDefaultGlobalConfig } from "../../config/global-config";
@@ -25,7 +27,7 @@ import {
 } from "../../test-support/git-repository-fixture";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import {
-  createSettingsConfigTestDouble,
+  createCheckoutSettingsTestDouble,
   createWorkspaceSettingsServiceTestDouble,
 } from "../../test-support/service-test-doubles";
 import { removeTestDirectory } from "../../test-support/temp-directory";
@@ -34,14 +36,17 @@ import {
   createWorkspaceProcessService,
   type WorkspaceProcessService,
 } from "./workspace-process-service";
+import { createTestWorktreeBases } from "../../test-support/worktree-bases";
 
-type StopOneRequest = Omit<WorkspaceProcessStopRequest, "processRefs"> & { processRef: string };
+type StopOneRequest = Omit<WorkspaceProcessStopRequest, "processRefs" | "runnerId"> & {
+  processRef: string;
+};
 
 /** Stops one process and returns its result. */
 const stopOne = (service: WorkspaceProcessService, { processRef, ...request }: StopOneRequest) =>
   Effect.runPromise(
     service
-      .stop({ ...request, processRefs: [processRef] })
+      .stop({ ...request, runnerId: TEST_RUNNER_ID, processRefs: [processRef] })
       .pipe(Effect.map(({ results }) => results[0]?.result)),
   );
 
@@ -155,12 +160,15 @@ const workspace = (): WorkspaceRecord => ({
   workspaceName: "Repo",
   abbreviation: null,
   tileColor: null,
-  repoPath,
   isActive: true,
-  hasConfig: true,
-  configuredWorktreeBasePath: null,
-  defaultWorktreeBasePath: null,
-  effectiveWorktreeBasePath: join(root, "worktrees"),
+  checkout: {
+    runnerId: TEST_RUNNER_ID,
+    repoPath,
+    hasConfig: true,
+    configuredWorktreeBasePath: null,
+    defaultWorktreeBasePath: null,
+    effectiveWorktreeBasePath: join(root, "worktrees"),
+  },
 });
 
 const chat = (): WorktreeOwnershipChat => ({
@@ -190,22 +198,8 @@ const createService = (
 ) =>
   createWorkspaceProcessService({
     git: options.git ?? git,
-    settingsConfig: createSettingsConfigTestDouble({
-      readConfig: () =>
-        Effect.succeed({
-          ...createDefaultGlobalConfig(),
-          workspaces: {
-            repo: repoConfigFixture({
-              repoPath,
-              branchPrefix: "odt",
-              worktreeBasePath: join(root, "worktrees"),
-            }),
-          },
-        }),
-      resolveConfiguredPath: (path: string) => path,
-      join: (...paths: string[]) => join(...paths),
-      // Git prints Windows paths with `/`, so the fake compares paths as the host does.
-      pathExists: (path: string) =>
+    filesystem: {
+      exists: (path: string) =>
         options.unreadablePath !== undefined &&
         pathKey(path, testPathPlatform) === pathKey(options.unreadablePath, testPathPlatform)
           ? Effect.fail(
@@ -216,7 +210,29 @@ const createService = (
               }),
             )
           : Effect.sync(() => existsSync(path)),
+    },
+    settingsConfig: createCheckoutSettingsTestDouble({
+      readConfig: () =>
+        Effect.succeed({
+          ...createDefaultGlobalConfig(),
+          workspaces: {
+            repo: repoConfigFixture({
+              checkout: {
+                runnerId: TEST_RUNNER_ID,
+                repoPath,
+                worktreeBasePath: join(root, "worktrees"),
+              },
+              branchPrefix: "odt",
+            }),
+          },
+        }),
     }),
+    worktreeBases: createTestWorktreeBases({
+      resolveConfiguredPath: (path: string) => path,
+      join: (...paths: string[]) => join(...paths),
+    }),
+    // Git prints Windows paths with `/`, so the fake compares paths as the host does.
+    branchClaims: createTaskBranchClaimsTestDouble(),
     taskOwnership: {
       listTaskDirectoriesForWorktreeOwnership: () =>
         Effect.succeed([
@@ -225,21 +241,18 @@ const createService = (
             taskId: "task-1",
             title: "Add login",
             sessionDirectories: [],
-            branchClaims: [],
           },
           {
             workspaceId: "repo",
             taskId: "task-3",
             title: "Stale task",
             sessionDirectories: [],
-            branchClaims: [],
           },
           {
             workspaceId: "repo",
             taskId: "task-2",
             title: "Closed task",
             sessionDirectories: [join(root, "worktrees", "removed")],
-            branchClaims: [],
           },
         ]),
     },
@@ -812,6 +825,7 @@ describe("workspace process service", () => {
     });
     const response = await Effect.runPromise(
       createService(inspector).stop({
+        runnerId: TEST_RUNNER_ID,
         workspaceId: "repo",
         checkoutPath: taskWorktree,
         processRefs: ["150:150000", "151:151000", "151:999"],

@@ -4,7 +4,7 @@ import type { ClientFeedback } from "../../platform/client-feedback";
 import { summarizeTaskLoadError } from "../task-load-errors";
 
 type TaskToastDedupeRef = {
-  current: { workspaceId: string; repoPath: string; description: string } | null;
+  current: { workspaceId: string; description: string } | null;
 };
 
 type CreateTaskRefreshControllerArgs = {
@@ -42,10 +42,7 @@ export const createTaskRefreshController = ({
     scope: WorkspaceRef,
     refreshTaskData: (scope: WorkspaceRef) => Promise<void>,
   ) => {
-    if (
-      inFlightRefresh?.scope.workspaceId === scope.workspaceId &&
-      inFlightRefresh.scope.repoPath === scope.repoPath
-    ) {
+    if (inFlightRefresh?.scope.workspaceId === scope.workspaceId) {
       return { promise: inFlightRefresh.promise, joinedExisting: true } satisfies {
         promise: Promise<void>;
         joinedExisting: boolean;
@@ -65,32 +62,28 @@ export const createTaskRefreshController = ({
   };
 
   return {
-    refresh: async ({ workspaceId, repoPath, trigger, refreshTaskData }): Promise<void> => {
+    refresh: async ({ workspaceId, trigger, refreshTaskData }): Promise<void> => {
       const isManualRefresh = trigger === "manual";
       const token = isManualRefresh ? ++manualRefreshToken : null;
       if (isManualRefresh) {
         setIsManualLoading(true);
       }
 
-      const { promise, joinedExisting } = getRefreshPromise(
-        { workspaceId, repoPath },
-        refreshTaskData,
-      );
+      const { promise, joinedExisting } = getRefreshPromise({ workspaceId }, refreshTaskData);
       try {
         await promise;
         lastTaskRefreshToastRef.current = null;
       } catch (error) {
         const description = summarizeTaskLoadError({ error });
-        lastTaskLoadErrorToastRef.current = { workspaceId, repoPath, description };
+        lastTaskLoadErrorToastRef.current = { workspaceId, description };
         const lastToast = lastTaskRefreshToastRef.current;
         const shouldDeduplicateToast =
           lastToast?.workspaceId === workspaceId &&
-          lastToast.repoPath === repoPath &&
           lastToast.description === description &&
           (trigger === "scheduled" || joinedExisting);
 
         if (!shouldDeduplicateToast) {
-          lastTaskRefreshToastRef.current = { workspaceId, repoPath, description };
+          lastTaskRefreshToastRef.current = { workspaceId, description };
           feedback.show("error", "Failed to refresh tasks", { description });
         }
       } finally {

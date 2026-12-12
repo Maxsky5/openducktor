@@ -24,7 +24,6 @@ export type LifecycleTimerPort<TimerHandle> = {
 
 type RepositoryLoadInput<TimerHandle> = {
   workspaceId: string;
-  repoPath: string;
   isCurrent: () => boolean;
   refreshBranches: (force?: boolean) => Promise<void>;
   refreshTaskStoreCheckForRepo: (scope: WorkspaceRef, force?: boolean) => Promise<TaskStoreCheck>;
@@ -36,7 +35,6 @@ type RepositoryLoadInput<TimerHandle> = {
 
 export const startRepositoryLoad = <TimerHandle>({
   workspaceId,
-  repoPath,
   isCurrent,
   refreshBranches,
   refreshTaskStoreCheckForRepo,
@@ -45,7 +43,7 @@ export const startRepositoryLoad = <TimerHandle>({
   timers,
   taskStorePreparationToastDelayMs = TASK_STORE_PREPARATION_TOAST_DELAY_MS,
 }: RepositoryLoadInput<TimerHandle>): (() => void) => {
-  const scope = { workspaceId, repoPath };
+  const scope = { workspaceId };
   let disposed = false;
   let taskStorePreparationToastId: ToastId | null = null;
   let hadTaskStorePreparationToast = false;

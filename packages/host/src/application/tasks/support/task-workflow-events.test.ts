@@ -32,6 +32,7 @@ const task = (overrides: Partial<StoredTaskCard> = {}): StoredTaskCard => ({
   priority: 1,
   issueType: "feature",
   removeWorktreeOnClose: null,
+  runnerId: null,
   labels: [],
   artifactSummary: {
     spec: { present: false },

@@ -6,10 +6,12 @@ import {
   compareAgentSessionRecency,
   formatAgentSessionOptionDescription,
 } from "./agent-session-options";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 const createSession = (
   overrides: Partial<AgentSessionOptionSummary> = {},
 ): AgentSessionOptionSummary => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "shared-session",
   runtimeKind: "opencode",
   workingDirectory: "/repo/worktree-a",

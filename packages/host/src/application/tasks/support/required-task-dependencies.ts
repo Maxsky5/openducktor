@@ -5,10 +5,9 @@ import {
   type HostDependencyErrorAggregate,
 } from "../../../effect/host-errors";
 import type { GitPort } from "../../../ports/git-port";
-import type { RuntimeRegistryPort } from "../../../ports/runtime-registry-port";
+import type { TaskGitPort } from "../../../ports/task-git-port";
+import type { RuntimeRegistryCallsPort } from "../../../ports/runtime-registry-port";
 import type { SettingsConfigPort } from "../../../ports/settings-config-port";
-import type { SystemCommandPort } from "../../../ports/system-command-port";
-import type { WorktreeActionRunner } from "../../actions/worktree-action-runner";
 import type { TaskStorePort } from "../../../ports/task-repository-ports";
 import type { WorktreeFilePort } from "../../../ports/worktree-file-port";
 import type { GitProviderResolver } from "../../git/git-provider-resolver";
@@ -60,10 +59,8 @@ export const requireAgentSessionDependencies = (
 export const requireBuildStartDependencies = (
   gitPort: GitPort | undefined,
   runtimeDefinitionsService: RuntimeDefinitionsService | undefined,
-  runtimeRegistry: RuntimeRegistryPort | undefined,
+  runtimeRegistry: RuntimeRegistryCallsPort | undefined,
   settingsConfig: SettingsConfigPort | undefined,
-  worktreeActions: WorktreeActionRunner | undefined,
-  worktreeFiles: WorktreeFilePort | undefined,
   workspaceSettingsService: WorkspaceSettingsService | undefined,
 ) => {
   if (!gitPort) {
@@ -78,12 +75,6 @@ export const requireBuildStartDependencies = (
   if (!settingsConfig) {
     throw missingTaskDependency("Settings config port is required for build_start.");
   }
-  if (!worktreeActions) {
-    throw missingTaskDependency("Worktree action runner is required for build_start.");
-  }
-  if (!worktreeFiles) {
-    throw missingTaskDependency("Worktree file port is required for build_start.");
-  }
   if (!workspaceSettingsService) {
     throw missingTaskDependency("Workspace settings service is required for build_start.");
   }
@@ -92,24 +83,18 @@ export const requireBuildStartDependencies = (
     runtimeDefinitionsService,
     runtimeRegistry,
     settingsConfig,
-    worktreeActions,
-    worktreeFiles,
     workspaceSettingsService,
   } satisfies {
     gitPort: GitPort;
     runtimeDefinitionsService: RuntimeDefinitionsService;
-    runtimeRegistry: RuntimeRegistryPort;
+    runtimeRegistry: RuntimeRegistryCallsPort;
     settingsConfig: SettingsConfigPort;
-    worktreeActions: WorktreeActionRunner;
-    worktreeFiles: WorktreeFilePort;
     workspaceSettingsService: WorkspaceSettingsService;
   };
 };
 type MergedTaskCleanupDependencies = {
   gitPort: GitPort;
   settingsConfig: SettingsConfigPort;
-  /** Runs the before worktree removal script. Only a removal with commands needs it. */
-  systemCommands: SystemCommandPort | undefined;
   taskWorktreeService: TaskWorktreeService;
   terminalService: TaskTerminalCleanupPort;
   workspaceSettingsService: WorkspaceSettingsService;
@@ -122,7 +107,6 @@ export const requireMergedTaskCleanupDependencies = (
   {
     gitPort,
     settingsConfig,
-    systemCommands,
     taskWorktreeService,
     terminalService,
     workspaceSettingsService,
@@ -148,7 +132,6 @@ export const requireMergedTaskCleanupDependencies = (
   const dependencies: MergedTaskCleanupDependencies = {
     gitPort,
     settingsConfig,
-    systemCommands,
     taskWorktreeService,
     terminalService,
     workspaceSettingsService,
@@ -161,7 +144,6 @@ export const requireMergedTaskCleanupDependencies = (
 export const requireDirectMergeDependencies = ({
   gitPort,
   settingsConfig,
-  systemCommands,
   taskWorktreeService,
   terminalService,
   worktreeFiles,
@@ -169,7 +151,6 @@ export const requireDirectMergeDependencies = ({
 }: {
   gitPort: GitPort | undefined;
   settingsConfig: SettingsConfigPort | undefined;
-  systemCommands: SystemCommandPort | undefined;
   taskWorktreeService: TaskWorktreeService | undefined;
   terminalService: TaskTerminalCleanupPort | undefined;
   worktreeFiles: WorktreeFilePort | undefined;
@@ -196,7 +177,6 @@ export const requireDirectMergeDependencies = ({
   return {
     gitPort,
     settingsConfig,
-    systemCommands,
     taskWorktreeService,
     terminalService,
     worktreeFiles,
@@ -206,7 +186,6 @@ export const requireDirectMergeDependencies = ({
 export const requireLinkMergedPullRequestDependencies = ({
   gitPort,
   settingsConfig,
-  systemCommands,
   taskWorktreeService,
   terminalService,
   worktreeFiles,
@@ -214,7 +193,6 @@ export const requireLinkMergedPullRequestDependencies = ({
 }: {
   gitPort: GitPort | undefined;
   settingsConfig: SettingsConfigPort | undefined;
-  systemCommands: SystemCommandPort | undefined;
   taskWorktreeService: TaskWorktreeService | undefined;
   terminalService: TaskTerminalCleanupPort | undefined;
   worktreeFiles: WorktreeFilePort | undefined;
@@ -246,7 +224,6 @@ export const requireLinkMergedPullRequestDependencies = ({
   } = {
     gitPort,
     settingsConfig,
-    systemCommands,
     taskWorktreeService,
     terminalService,
     workspaceSettingsService,
@@ -310,12 +287,14 @@ export const requirePullRequestLinkDependencies = ({
 };
 export const requirePullRequestUpsertDependencies = ({
   gitPort,
+  taskGit,
   gitProviderResolver,
   settingsConfig,
   taskWorktreeService,
   workspaceSettingsService,
 }: {
   gitPort: GitPort | undefined;
+  taskGit: TaskGitPort;
   gitProviderResolver: GitProviderResolver | undefined;
   settingsConfig: SettingsConfigPort | undefined;
   taskWorktreeService: TaskWorktreeService | undefined;
@@ -340,6 +319,7 @@ export const requirePullRequestUpsertDependencies = ({
   }
   return {
     gitPort,
+    taskGit,
     gitProviderResolver,
     settingsConfig,
     taskWorktreeService,

@@ -97,7 +97,8 @@ export class AntigravitySessionRegistry {
     const session = this.sessionsById.get(ref.externalSessionId);
     return session &&
       !session.loading &&
-      session.ref.repoPath === ref.repoPath &&
+      session.ref.runnerId === ref.runnerId &&
+      session.ref.workspaceId === ref.workspaceId &&
       session.ref.workingDirectory === ref.workingDirectory
       ? session
       : null;
@@ -118,7 +119,9 @@ export class AntigravitySessionRegistry {
     const held = this.sessionsById.get(ref.externalSessionId);
     if (
       held &&
-      (held.ref.repoPath !== ref.repoPath || held.ref.workingDirectory !== ref.workingDirectory)
+      (held.ref.runnerId !== ref.runnerId ||
+        held.ref.workspaceId !== ref.workspaceId ||
+        held.ref.workingDirectory !== ref.workingDirectory)
     ) {
       throw new Error(
         `Antigravity session '${ref.externalSessionId}' is already open for another workspace or directory.`,

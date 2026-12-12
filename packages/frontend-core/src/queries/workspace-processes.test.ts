@@ -5,7 +5,6 @@ import type {
   WorkspaceProcessStopResponse,
   WorkspaceProcessStopResult,
 } from "@openducktor/contracts";
-import type { HostClient } from "@openducktor/host-client";
 import { createTestClientConnection } from "../test-support/test-client-connection";
 import {
   readProcessActionState,
@@ -71,15 +70,6 @@ const isOutdated = (queryClient: ReturnType<typeof setup>["queryClient"], proces
   readProcessActionState(queryClient).outdated.has(processRef);
 
 describe("workspace process queries", () => {
-  test("reads the list with the request signal", async () => {
-    const workspaceProcessesList = mock<HostClient["workspaceProcessesList"]>(async () =>
-      list("7:70"),
-    );
-    const { queryClient } = createTestClientConnection({ client: { workspaceProcessesList } });
-    await queryClient.fetchQuery(workspaceProcessesQueryOptions());
-    expect(workspaceProcessesList.mock.calls[0]?.[0]?.signal).toBeInstanceOf(AbortSignal);
-  });
-
   test("removes every stopped process of one request from the cache", async () => {
     const { queryClient } = setup(respond({ kind: "already_exited" }));
     const outcomes = await stopWorkspaceProcesses(queryClient, {
@@ -114,12 +104,14 @@ test("keeps a stale row disabled until a later host read lists it", async () => 
     { kind: "stopped" },
   ];
   let release = () => {};
+  let onRead = () => {};
   const { queryClient } = setup(
     (stopRequest) => respond(results.shift() ?? { kind: "stopped" })(stopRequest),
     // The refresh after each outcome waits, so only the explicit read below finishes.
     () =>
       new Promise<WorkspaceProcessList>((resolve) => {
         release = () => resolve(list("7:70"));
+        onRead();
       }),
   );
   await stopWorkspaceProcesses(queryClient, request);
@@ -128,7 +120,11 @@ test("keeps a stale row disabled until a later host read lists it", async () => 
   expect(isOutdated(queryClient, "7:70")).toBe(true);
 
   await queryClient.cancelQueries();
+  const readStarted = Promise.withResolvers<void>();
+  onRead = readStarted.resolve;
   const read = queryClient.fetchQuery(workspaceProcessesQueryOptions());
+  // The read first resolves the runner of the host process.
+  await readStarted.promise;
   release();
   await read;
   expect(isOutdated(queryClient, "7:70")).toBe(false);

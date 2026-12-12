@@ -1,4 +1,8 @@
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
   type EffectiveRepoConfig,
@@ -19,6 +23,7 @@ import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-supp
 setupTestingLibraryFakeTimers();
 
 const archivedRecord = (index: number): WorkspaceSession => ({
+  runnerId: TEST_RUNNER_ID,
   id: `session-${index}`,
   runtimeKind: "codex",
   externalSessionId: `native-${index}`,
@@ -62,7 +67,14 @@ describe("Workspace Session archive refresh", () => {
       );
       const view = render(
         <ClientConnectionProvider connection={connection}>
-          <WorkspaceSessionHistoryDialog workspaceId="repo" repoPath="/repo" onClose={() => {}} />
+          <WorkspaceSessionHistoryDialog
+            workspace={{
+              workspaceId: "repo",
+              workspaceName: "Workspace",
+              checkout: testWorkspaceRecordCheckout("/repo"),
+            }}
+            onClose={() => {}}
+          />
         </ClientConnectionProvider>,
       );
       try {
@@ -114,7 +126,14 @@ describe("Workspace Session archive refresh", () => {
     });
     const view = render(
       <ClientConnectionProvider connection={connection}>
-        <WorkspaceSessionHistoryDialog workspaceId="A" repoPath="/repo" onClose={() => {}} />
+        <WorkspaceSessionHistoryDialog
+          workspace={{
+            workspaceId: "A",
+            workspaceName: "Workspace",
+            checkout: testWorkspaceRecordCheckout("/repo"),
+          }}
+          onClose={() => {}}
+        />
       </ClientConnectionProvider>,
     );
     try {
@@ -173,7 +192,14 @@ describe("Workspace Session archive refresh", () => {
       });
       const view = render(
         <ClientConnectionProvider connection={connection}>
-          <WorkspaceSessionHistoryDialog workspaceId="A" repoPath="/repo" onClose={() => {}} />
+          <WorkspaceSessionHistoryDialog
+            workspace={{
+              workspaceId: "A",
+              workspaceName: "Workspace",
+              checkout: testWorkspaceRecordCheckout("/repo"),
+            }}
+            onClose={() => {}}
+          />
         </ClientConnectionProvider>,
       );
       try {
@@ -257,7 +283,14 @@ test("an archived chat with a removed worktree picks the target branch that rest
   });
   const view = render(
     <ClientConnectionProvider connection={connection}>
-      <WorkspaceSessionHistoryDialog workspaceId="A" repoPath="/repo" onClose={() => {}} />
+      <WorkspaceSessionHistoryDialog
+        workspace={{
+          workspaceId: "A",
+          workspaceName: "Workspace",
+          checkout: testWorkspaceRecordCheckout("/repo"),
+        }}
+        onClose={() => {}}
+      />
     </ClientConnectionProvider>,
   );
   try {

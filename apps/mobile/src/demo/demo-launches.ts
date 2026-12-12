@@ -24,6 +24,7 @@ import type { DemoTaskStore } from "./demo-tasks";
 import type { DemoTerminals } from "./demo-terminals";
 import {
   DEMO_HOST_INSTANCE_ID,
+  DEMO_RUNNER_ID,
   type DemoWorkspace,
   type DemoWorld,
   findTask,
@@ -113,11 +114,10 @@ export const createDemoLaunches = ({
       actionId: "setup",
       command: setup.command,
       waitBeforeAgentStart: true,
-      terminalId: started.terminalId,
+      terminal: started.terminal,
     };
     const base = {
       workspaceId: workspace.record.workspaceId,
-      repoPath: workspace.record.repoPath,
       scope: input.scope,
       ownership: { state: "not_saved" as const },
     };
@@ -185,7 +185,6 @@ export const createDemoLaunches = ({
           scope,
           terminalContext: {
             workspaceId: workspace.record.workspaceId,
-            repoPath: workspace.record.repoPath,
             taskId: task.record.id,
           },
         });
@@ -251,7 +250,6 @@ export const createDemoLaunches = ({
     const record = engine.taskRecordOf(session);
     const snapshot: StartupSnapshotBody = {
       workspaceId: workspace.record.workspaceId,
-      repoPath: workspace.record.repoPath,
       scope,
       phase: "completed",
       steps,
@@ -271,7 +269,6 @@ export const createDemoLaunches = ({
     const startupProgress = progress(request.startup, snapshot);
     const result: WorkflowLaunchResult = {
       workspaceId: workspace.record.workspaceId,
-      repoPath: workspace.record.repoPath,
       status: "completed",
       session: engine.summaryOf(session),
       model: selectedModelOf(session),
@@ -330,6 +327,7 @@ export const createDemoLaunches = ({
     const model = input.model ?? defaultModel(input.workspace, input.runtimeKind);
     const record: WorkspaceSession = {
       id: `chat-${chatNumber++}`,
+      runnerId: DEMO_RUNNER_ID,
       runtimeKind: input.runtimeKind,
       externalSessionId,
       executionTarget: input.executionTarget,
@@ -380,7 +378,6 @@ export const createDemoLaunches = ({
     const liveStateSequence = engine.upsert(chat);
     return progress(context, {
       workspaceId: chat.workspace.record.workspaceId,
-      repoPath: chat.workspace.record.repoPath,
       scope: { kind: "workspace", sessionId: chat.owner.record.id },
       phase: "completed",
       steps,
@@ -443,7 +440,6 @@ export const createDemoLaunches = ({
       const record = engine.taskRecordOf(fork);
       const startupProgress = progress(input.startup, {
         workspaceId: source.workspace.record.workspaceId,
-        repoPath: source.workspace.record.repoPath,
         scope: { kind: "task", taskId: source.owner.taskId, role: source.owner.role },
         phase: "completed",
         steps: [],
@@ -512,12 +508,15 @@ export const createDemoLaunches = ({
       let executionTarget: WorkspaceSession["executionTarget"];
 
       if (input.location === "local_repo_root") {
-        executionTarget = { kind: "local_repo_root", workingDirectory: workspace.record.repoPath };
+        executionTarget = {
+          kind: "local_repo_root",
+          workingDirectory: workspace.repository.repoPath,
+        };
         steps.push({
           id: "checkout",
           label: "Use current checkout",
           state: "completed",
-          details: [workspace.record.repoPath],
+          details: [workspace.repository.repoPath],
         });
       } else if (input.location === "existing_worktree") {
         const checkout = workspace.repository.findCheckout(input.existingWorktree.workingDirectory);
@@ -622,7 +621,6 @@ export const createDemoLaunches = ({
       );
       const startupProgress = progress(input.startup, {
         workspaceId: workspace.record.workspaceId,
-        repoPath: workspace.record.repoPath,
         scope: { kind: "workspace", sessionId: chat.owner.record.id, draftId: input.draftId },
         phase: "completed",
         steps,
@@ -643,7 +641,6 @@ export const createDemoLaunches = ({
       });
       const result: WorkspaceSessionLaunchResult = {
         workspaceId: workspace.record.workspaceId,
-        repoPath: workspace.record.repoPath,
         status: "completed",
         sessionId: chat.owner.record.id,
         record: chat.owner.record,

@@ -17,11 +17,13 @@ import {
 import { ensureNoDirectMergeEffect } from "../support/direct-merge-block";
 import { requirePullRequestManagement } from "../support/task-workflow-events";
 import type { CreateTaskServiceInput, TaskService } from "../task-service";
+import { gitProviderWorkspaceOf } from "../../git/git-provider-workspace";
 
 type Cases = Pick<TaskService, "linkPullRequest" | "upsertPullRequest" | "unlinkPullRequest">;
 export const createTaskPullRequestManagementUseCases = ({
   taskWorkflows,
   gitPort,
+  taskGit,
   gitProviderResolver,
   taskStore,
   settingsConfig,
@@ -30,7 +32,7 @@ export const createTaskPullRequestManagementUseCases = ({
 }: CreateTaskServiceInput): Cases => ({
   linkPullRequest(input) {
     return Effect.gen(function* () {
-      const { repoPath, taskId, number } = input;
+      const { workspaceId, taskId, number } = input;
       const dependencies = yield* requireDependencies(() =>
         requirePullRequestLinkDependencies({
           gitProviderResolver,
@@ -47,17 +49,18 @@ export const createTaskPullRequestManagementUseCases = ({
         return yield* new HostValidationError({
           field: "number",
           message: `Task ${taskId} already has pull request #${linked.number}. Unlink it in the task details before you link #${number}.`,
-          details: { repoPath, taskId, linkedNumber: linked.number, number },
+          details: { workspaceId, taskId, linkedNumber: linked.number, number },
         });
       }
       yield* ensureNoDirectMergeEffect({
         operation: "link_pull_request",
-        repoPath,
+        workspaceId,
         taskId,
         directMerge: metadata.directMerge,
       });
-      const repoConfig = yield* dependencies.workspaceSettingsService.getLocalRepoConfig(input);
-      const effectiveRepoPath = repoConfig.repoPath;
+      const repoConfig = yield* gitProviderWorkspaceOf(
+        yield* dependencies.workspaceSettingsService.getLocalRepoConfig(input),
+      );
       const provider = yield* dependencies.gitProviderResolver.resolve(repoConfig);
       const selectedProviderId = provider.getDescriptor().id;
       const pullRequests = yield* provider.pullRequests();
@@ -68,7 +71,6 @@ export const createTaskPullRequestManagementUseCases = ({
       });
       yield* taskStore.setPullRequest({
         workspaceId: input.workspaceId,
-        repoPath: effectiveRepoPath,
         taskId,
         pullRequest: pullRequest.record,
       });
@@ -81,6 +83,7 @@ export const createTaskPullRequestManagementUseCases = ({
       const dependencies = yield* requireDependencies(() =>
         requirePullRequestUpsertDependencies({
           gitPort,
+          taskGit,
           gitProviderResolver,
           settingsConfig,
           taskWorktreeService,
@@ -90,14 +93,12 @@ export const createTaskPullRequestManagementUseCases = ({
       const current = yield* taskStore.getTask(input);
       const repoSettings = yield* dependencies.workspaceSettingsService.readRepoSettings(input);
       const repoConfig = yield* requireShared(repoSettings, targetBranchSettings([current]));
-      const effectiveRepoPath = repoConfig.repoPath;
-      const metadata = yield* taskStore.getTaskMetadata({
-        ...input,
-        repoPath: effectiveRepoPath,
-      });
+      const providerWorkspace = yield* gitProviderWorkspaceOf(repoConfig);
+      const effectiveRepoPath = providerWorkspace.repoPath;
+      const metadata = yield* taskStore.getTaskMetadata(input);
       yield* ensureNoDirectMergeEffect({
         operation: "upsert_pull_request",
-        repoPath: effectiveRepoPath,
+        workspaceId: input.workspaceId,
         taskId,
         directMerge: metadata.directMerge,
       });
@@ -129,7 +130,7 @@ export const createTaskPullRequestManagementUseCases = ({
           linkedProviderId: approval.pullRequest.providerId,
         });
       }
-      const remote = yield* pullRequests.resolvePublishRemote({ repoConfig });
+      const remote = yield* pullRequests.resolvePublishRemote({ repoConfig: providerWorkspace });
       const pushResult = yield* dependencies.gitPort.pushBranch(
         approval.workingDirectory,
         approval.sourceBranch,
@@ -155,7 +156,7 @@ export const createTaskPullRequestManagementUseCases = ({
       const writeFailure = pullRequestWriteFailure(pushDetails);
       const pullRequest = yield* pullRequests
         .upsert({
-          repoConfig,
+          repoConfig: providerWorkspace,
           approval,
           title: content.title,
           body: content.body,
@@ -169,7 +170,6 @@ export const createTaskPullRequestManagementUseCases = ({
       yield* taskStore
         .setPullRequest({
           workspaceId: input.workspaceId,
-          repoPath: effectiveRepoPath,
           taskId,
           pullRequest,
         })
@@ -179,19 +179,18 @@ export const createTaskPullRequestManagementUseCases = ({
   },
   unlinkPullRequest(input) {
     return Effect.gen(function* () {
-      const { repoPath, taskId } = input;
+      const { workspaceId, taskId } = input;
       const current = yield* taskStore.getTask(input);
       yield* requirePullRequestManagement(current);
       if (current.pullRequest === undefined) {
         return yield* new HostValidationError({
           field: "taskId",
           message: `Task ${taskId} does not have a linked pull request.`,
-          details: { repoPath, taskId },
+          details: { workspaceId, taskId },
         });
       }
       return yield* taskStore.setPullRequest({
-        workspaceId: input.workspaceId,
-        repoPath,
+        workspaceId,
         taskId,
         pullRequest: null,
       });

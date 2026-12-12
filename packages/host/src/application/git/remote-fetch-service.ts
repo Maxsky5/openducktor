@@ -1,7 +1,7 @@
 import { Clock, type Duration, Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import { createKeyedSharedFlight } from "../../effect/shared-flight";
-import type { GitPort, GitPortError } from "../../ports/git-port";
+import type { GitPortError, MachineGitPort } from "../../ports/git-port";
 
 /** A fetch of the last 5 minutes is current enough for a fetch that nobody asked for. */
 const FRESH_FOR_MS = 5 * 60 * 1000;
@@ -31,7 +31,7 @@ export type RemoteFetchService = {
 };
 
 export const createRemoteFetchService = (
-  gitPort: Pick<GitPort, "fetchRemote">,
+  gitPort: Pick<MachineGitPort, "fetchRemote">,
 ): RemoteFetchService => {
   // The remote branches of a repository are the same for each of its worktrees.
   const fetchedAt = new Map<string, number>();

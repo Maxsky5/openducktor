@@ -6,8 +6,10 @@ import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-or
 import { EMPTY_SELECTED_SESSION_RUNTIME_DATA } from "@openducktor/frontend-core/types/selected-session-runtime-data";
 import type { AgentStudioSelectedSessionState } from "../selected-session/selected-session-state";
 import { deriveAgentStudioSessionActionState } from "./agent-studio-session-action-state";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const selectedSession = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-1",
   runtimeKind: "opencode" as const,
   workingDirectory: "/repo/worktree",
@@ -77,6 +79,7 @@ describe("deriveAgentStudioSessionActionState", () => {
     const state = deriveAgentStudioSessionActionState({
       selectedSession: createSelectedSession({
         identity: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "session-1",
           runtimeKind: "opencode",
           workingDirectory: "/repo/worktree",
@@ -173,6 +176,7 @@ describe("deriveAgentStudioSessionActionState", () => {
     };
     const selectedSessionState = createSelectedSession({
       identity: {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "session-1",
         runtimeKind: "claude",
         workingDirectory: "/repo/worktree",

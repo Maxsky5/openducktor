@@ -11,18 +11,24 @@ import type { SystemCommandPort } from "../../ports/system-command-port";
 import type { TaskActivityGuardPort } from "../../ports/task-activity-guard-port";
 import type { TaskWorktreeOwnerReader } from "../../ports/task-worktree-owner-port";
 import {
+  createFilesystemPortTestDouble,
   createGitPortTestDouble,
-  createSettingsConfigTestDouble,
   createWorkspaceSettingsServiceTestDouble,
   createWorktreeFilePortTestDouble,
   noWorktreeOwners,
+  createSettingsConfigTestDouble,
 } from "../../test-support/service-test-doubles";
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
-import { type CreateTaskServiceInput, createTaskService } from "./task-service";
+import {
+  type CreateTaskServiceInput,
+  createTaskService,
+} from "../../test-support/test-task-service";
 import { createRuntimeTaskActivityGuard } from "./runtime-task-activity-guard";
 import { createRuntimeRegistryPort } from "./test-support/task-workflow-harness";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { runnerCheckoutsOfSettings } from "../../test-support/worktree-bases";
 
 type StoredTaskCard = import("@openducktor/contracts").TaskCard & TaskWorkflowAssignment;
 
@@ -37,6 +43,7 @@ const task = (overrides: Partial<StoredTaskCard> = {}): StoredTaskCard => ({
   priority: 2,
   issueType: "task",
   removeWorktreeOnClose: null,
+  runnerId: null,
   workflow: specPlanBuildReference(),
   workflowSteps: [],
   availableActions: [],
@@ -91,9 +98,22 @@ const createService = ({
   const branches: GitBranch[] = [
     { name: "odt/task-1", isCurrent: false, isRemote: false, worktreePath },
   ];
+  const workspaceSettingsService = createWorkspaceSettingsServiceTestDouble(
+    savedRepoSettingsReads(
+      repoConfigFixture({
+        checkout: {
+          runnerId: TEST_RUNNER_ID,
+          repoPath: "/repo",
+          worktreeBasePath: "/worktrees/repo",
+        },
+        hooks: { beforeWorktreeRemoval },
+      }),
+    ),
+  );
   const serviceInput: CreateTaskServiceInput = {
     taskWorkflows: builtinTaskWorkflows,
     workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
+    runnerId: TEST_RUNNER_ID,
     taskStore: createTaskStoreTestDouble({
       getTask: () => Effect.succeed(current),
       getTaskMetadata: () => Effect.succeed({ artifacts: {}, agentSessions: [], ...metadata }),
@@ -139,24 +159,22 @@ const createService = ({
           calls.push(`delete-branch:${branch}`);
         }),
     }),
-    settingsConfig: createSettingsConfigTestDouble({
-      canonicalizePath: (value: string) => Effect.succeed(value),
-      pathExists: (value: string) => Effect.succeed(existing.has(value)),
+    filesystem: createFilesystemPortTestDouble({
+      canonicalize: (value: string) => Effect.succeed(value),
+      exists: (value: string) => Effect.succeed(existing.has(value)),
+      join: (...parts: string[]) => parts.join("/"),
+    }),
+    settingsConfig: createSettingsConfigTestDouble({}),
+    paths: {
       join: (...parts: string[]) => parts.join("/"),
       resolveConfiguredPath: (value: string) => value,
-    }),
+    },
     taskWorktreeService: {
       getTaskWorktree: () =>
         Effect.succeed(worktreeExists ? { workingDirectory: worktreePath } : null),
     },
-    workspaceSettingsService: createWorkspaceSettingsServiceTestDouble(
-      savedRepoSettingsReads(
-        repoConfigFixture({
-          worktreeBasePath: "/worktrees/repo",
-          hooks: { beforeWorktreeRemoval },
-        }),
-      ),
-    ),
+    workspaceSettingsService,
+    runnerCheckouts: runnerCheckoutsOfSettings(workspaceSettingsService),
     worktreeOwners,
     worktreeFiles: createWorktreeFilePortTestDouble({
       resolveWorktreePath: (_repoPath: string, path: string) => path,
@@ -183,7 +201,7 @@ const createService = ({
   return createTaskService(serviceInput);
 };
 
-const input = { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" };
+const input = { workspaceId: "repo", taskId: "task-1" };
 
 describe("task worktree cleanup impact", () => {
   test("names the worktree, its branches, and its uncommitted files", async () => {
@@ -246,6 +264,7 @@ describe("task worktree cleanup impact", () => {
               startedAt: "2026-10-01T00:00:00.000Z",
               workingDirectory: plannerWorktree,
               selectedModel: null,
+              runnerId: TEST_RUNNER_ID,
             },
           ],
         },
@@ -262,7 +281,7 @@ describe("remove the worktree of a closed task", () => {
     const calls: string[] = [];
     let unresolved = true;
     const taskActivityGuard = createRuntimeTaskActivityGuard({
-      settingsConfig: { pathExists: () => Effect.succeed(true) },
+      runnerId: TEST_RUNNER_ID,
       hasUnresolvedTaskHandoff: ({ workspaceId, taskId }) =>
         unresolved && workspaceId === input.workspaceId && taskId === input.taskId,
       runtimeRegistry: createRuntimeRegistryPort({}),

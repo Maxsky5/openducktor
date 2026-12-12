@@ -1,3 +1,4 @@
+import type { RunnerWorkspaceRef } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
 import type { GitConflict, GitConflictOperation } from "../contracts";
 import { getGitConflictCopy } from "./conflict-copy";
@@ -19,12 +20,12 @@ export type GitConflictAbortResult =
 /** Aborts the Git operation of a conflict in the directory where it stopped. */
 export const abortGitConflict = async (
   host: Pick<HostClient, "gitAbortConflict">,
-  repoPath: string,
+  checkout: RunnerWorkspaceRef,
   conflict: AbortableGitConflict,
 ): Promise<GitConflictAbortResult> => {
   const copy = getGitConflictCopy(conflict.operation);
   try {
-    await host.gitAbortConflict(repoPath, conflict.operation, conflict.workingDir);
+    await host.gitAbortConflict(checkout, conflict.operation, conflict.workingDir);
   } catch (error) {
     return { kind: "failed", title: copy.abortFailureTitle, error };
   }

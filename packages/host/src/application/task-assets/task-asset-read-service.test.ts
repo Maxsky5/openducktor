@@ -42,7 +42,6 @@ describe("task asset read service", () => {
 
     expect(registryInput).toEqual({
       workspaceId: context.workspaceId,
-      repoPath: "/repo",
       taskId: context.taskId,
       scope: "description",
       assetId: context.assetId,

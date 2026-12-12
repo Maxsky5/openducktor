@@ -28,7 +28,7 @@ export type OpenInToolsService = {
   ): Effect.Effect<void, OpenInToolsServiceError>;
   openExternalUrl(input: OpenExternalUrlInput): Effect.Effect<void, OpenInToolsServiceError>;
 };
-export type OpenExternalUrlInput = {
+type OpenExternalUrlInput = {
   url: string;
 };
 type CachedOpenInTools = {

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import "../test-support/dom-environment";
 import { describe, expect, jest, mock, test } from "bun:test";
 import {
@@ -239,6 +240,7 @@ describe("useTerminals", () => {
       act(() =>
         emit({
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: TEST_RUNNER_ID,
           type: "list_removed",
           subscriptionId,
           revision: 6,
@@ -409,6 +411,7 @@ describe("useTerminals", () => {
             );
             emit({
               version: TERMINAL_PROTOCOL_VERSION,
+              runnerId: TEST_RUNNER_ID,
               type: "list_removed",
               subscriptionId,
               revision: 3,
@@ -700,7 +703,7 @@ describe("useTerminals", () => {
       {
         terminalId: "task-terminal",
         label: "Task",
-        context: { workspaceId: "repo", repoPath: "/repo", taskId: "task" },
+        context: { workspaceId: "repo", taskId: "task" },
         initialWorkingDir: "/repo",
         createdAt: "2026-07-19T00:00:00.000Z",
         lifecycle: "running",
@@ -763,12 +766,12 @@ describe("useTerminals", () => {
         {
           scope: sessionId
             ? {
+                runnerId: TEST_RUNNER_ID,
                 key: `workspace-1:${sessionId}`,
                 context: {
                   kind: "workspace_session",
                   workspaceId: "workspace-1",
                   sessionId,
-                  repoPath: "/repo",
                 },
                 workingDirectory: sessionId === "first" ? "/repo" : "/worktree",
                 workingDirectoryError: "Missing chat directory.",
@@ -889,8 +892,9 @@ describe("useTerminals", () => {
       // A second click on the action control cannot run the command again before this start ends.
       expect(view.result.current.startBlockedReason).toBe("A terminal is starting.");
       expect(view.terminalRunAction).toHaveBeenCalledWith({
+        runnerId: TEST_RUNNER_ID,
         workingDir: "/repo",
-        context: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
+        context: { workspaceId: "repo", taskId: "task-1" },
         actionId: "action-test",
       });
       expect(view.terminalCreate).not.toHaveBeenCalled();
@@ -1068,8 +1072,9 @@ describe("useTerminals", () => {
       latest = useTerminals(
         {
           scope: {
+            runnerId: TEST_RUNNER_ID,
             key: scopeKey,
-            context: { workspaceId: "repo", repoPath: "/repo", taskId: scopeKey },
+            context: { workspaceId: "repo", taskId: scopeKey },
             workingDirectory: "/repo",
             workingDirectoryError: "The working directory is unavailable.",
           },
@@ -1117,7 +1122,7 @@ function existingTerminal(): TerminalSummary {
   return {
     terminalId: "existing-terminal",
     label: "Existing shell",
-    context: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
+    context: { workspaceId: "repo", taskId: "task-1" },
     initialWorkingDir: "/repo",
     createdAt: "2026-07-19T00:00:00.000Z",
     lifecycle: "running",
@@ -1157,8 +1162,9 @@ function renderModel(
     {
       initialProps: {
         scope: {
+          runnerId: TEST_RUNNER_ID,
           key: "/repo:task-1",
-          context: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
+          context: { workspaceId: "repo", taskId: "task-1" },
           workingDirectory,
           workingDirectoryError: "Task task-1 has no available worktree.",
         },
@@ -1175,8 +1181,9 @@ function renderModel(
         useTerminals(
           {
             scope: {
+              runnerId: TEST_RUNNER_ID,
               key: "/repo:task-1",
-              context: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
+              context: { workspaceId: "repo", taskId: "task-1" },
               workingDirectory,
               workingDirectoryError: "Task task-1 has no available worktree.",
             },

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type { AutopilotOutcome, WorkflowLaunchResult } from "@openducktor/contracts";
 import { buildAutopilotHeldOutcomeRows } from "./autopilot-outcome-copy";
@@ -5,7 +6,6 @@ import type { AutopilotFailedOutcome } from "./autopilot-recovery";
 
 const fields = {
   workspaceId: "alpha",
-  repoPath: "/repos/alpha",
   task: { id: "task-1", title: "Task" },
   workflowId: "openducktor-spec-plan-build",
   eventId: "taskRejectedByQa" as const,
@@ -14,6 +14,7 @@ const fields = {
   occurredAt: "2026-10-10T00:00:00.000Z",
 };
 const session = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-1",
   runtimeKind: "codex" as const,
   workingDirectory: "/worktrees/task-1",
@@ -22,7 +23,6 @@ const session = {
 };
 const launch = (patch: Partial<WorkflowLaunchResult> = {}): WorkflowLaunchResult => ({
   workspaceId: "alpha",
-  repoPath: "/repos/alpha",
   taskId: "task-1",
   role: "build",
   status: "failed",

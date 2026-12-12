@@ -27,7 +27,6 @@ export type WorkspaceDatabaseScope = WorkspaceSessionStoreScope & {
 };
 export type SqliteTaskRepositoryContext = {
   databasePath: string;
-  repoPath: string;
   session: HostDatabaseSession;
   workspaceId: string;
   taskWorkflows: TaskWorkflowVersionCache;
@@ -93,7 +92,7 @@ type AdmissionGate = {
 };
 
 /**
- * Checks the current registration, repository path, and lifecycle state of each workspace with
+ * Checks the current registration and lifecycle state of each workspace with
  * one query. Run it in the transaction of the operation, because another host can close or
  * remove the workspace.
  */
@@ -105,7 +104,6 @@ const validateScopes = (session: HostDatabaseSession, scopes: readonly Workspace
         db
           .select({
             workspaceId: workspaces.workspaceId,
-            repoPath: workspaces.repoPath,
             closed: workspaces.closed,
             removal: workspaceRemovals.workspaceId,
           })
@@ -181,7 +179,6 @@ export const createSqliteHostDatabaseManager = ({
         Effect.andThen(
           use({
             workspaceId: scope.workspaceId,
-            repoPath: scope.repoPath,
             databasePath,
             session: scopedSession(session, scope),
             taskWorkflows,

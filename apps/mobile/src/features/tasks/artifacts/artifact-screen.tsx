@@ -47,7 +47,7 @@ function ArtifactContent({ owner }: { owner: WorkOwner }): ReactElement {
   }
   return (
     <ArtifactFromLink
-      scope={{ workspaceId: owner.workspace.workspaceId, repoPath: owner.repoPath }}
+      scope={{ workspaceId: owner.workspace.workspaceId }}
       taskId={owner.task.id}
       code={code}
     />

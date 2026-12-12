@@ -24,8 +24,10 @@ export const connection: OpenCodeRuntimeConnection = {
   endpoint: "http://127.0.0.1:4096",
   authentication: { type: "basic", username: "opencode", password: "test-private-password" },
 };
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
 export const ref = {
-  repoPath: "/repo",
+  runnerId: RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "opencode" as const,
   workingDirectory: "/repo",
   externalSessionId: "ses_saved",

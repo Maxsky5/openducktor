@@ -9,7 +9,6 @@ import {
   type SessionMcpOptionsResponse,
   type SessionMcpOptionsTarget,
   type SessionMcpServerOverrides,
-  type WorkspaceRef,
 } from "@openducktor/contracts";
 import type { AgentSessionStartMode, SessionRef } from "@openducktor/core";
 import {
@@ -24,6 +23,7 @@ import { agentAssetMcpConnectionsQueryOptions } from "../agent-assets/agent-asse
 import { agentAssetQueryKeys } from "../agent-assets/agent-asset-query-keys";
 import { connectionHost } from "../connection/client-connection";
 import type { SessionStartModalModel } from "../sessions/start/session-start-modal-model";
+import type { WorkspaceCheckoutRef } from "../workspaces/workspace-runner";
 import { useSessionMcpCapability } from "./session-mcp-capabilities";
 import { compactSessionMcpOverrides } from "./session-mcp-overrides";
 
@@ -36,46 +36,38 @@ export const sessionMcpQueryKeys = {
     [
       "session-mcp",
       "live-servers",
-      ref.repoPath,
+      ref.runnerId,
+      ref.workspaceId,
       ref.runtimeKind,
       ref.workingDirectory,
       ref.externalSessionId,
     ] as const,
 };
 
-const toWorkspaceRef = (workspace: WorkspaceRef): WorkspaceRef => ({
-  workspaceId: workspace.workspaceId,
-  repoPath: workspace.repoPath,
-});
-
+/** The options of a session folder, read by the runner that owns the folder. */
 export const sessionMcpOptionsQueryOptions = ({
-  workspace,
+  runnerId,
+  workspaceId,
   runtimeKind,
   runtimeProfileId,
   target,
 }: {
-  workspace: WorkspaceRef;
+  runnerId: string;
+  workspaceId: string;
   runtimeKind: RuntimeKind;
   runtimeProfileId?: RuntimeProfileId | undefined;
   target: SessionMcpOptionsTarget;
 }) => {
-  const workspaceRef = toWorkspaceRef(workspace);
+  const input: SessionMcpOptionsInput = {
+    runnerId,
+    workspace: { workspaceId },
+    runtimeKind,
+    target,
+  };
+  if (runtimeProfileId) input.runtimeProfileId = runtimeProfileId;
   return queryOptions<SessionMcpOptionsResponse, Error>({
-    queryKey: agentAssetQueryKeys.sessionMcpOptions(
-      runtimeKind,
-      workspaceRef,
-      target,
-      runtimeProfileId,
-    ),
-    queryFn: ({ client }) => {
-      const input: SessionMcpOptionsInput = {
-        workspace: workspaceRef,
-        runtimeKind,
-        target,
-      };
-      if (runtimeProfileId) input.runtimeProfileId = runtimeProfileId;
-      return connectionHost(client).sessionMcpOptions(input);
-    },
+    queryKey: agentAssetQueryKeys.sessionMcpOptions(input),
+    queryFn: ({ client }) => connectionHost(client).sessionMcpOptions(input),
     staleTime: SESSION_MCP_OPTIONS_STALE_TIME_MS,
     placeholderData: keepPreviousData,
     retry: false,
@@ -84,7 +76,8 @@ export const sessionMcpOptionsQueryOptions = ({
 
 export const sessionLiveMcpServersQueryOptions = (ref: SessionRef) => {
   const sessionRef: SessionRef = {
-    repoPath: ref.repoPath,
+    runnerId: ref.runnerId,
+    workspaceId: ref.workspaceId,
     runtimeKind: ref.runtimeKind,
     workingDirectory: ref.workingDirectory,
     externalSessionId: ref.externalSessionId,
@@ -123,7 +116,7 @@ export const useSessionMcpOptions = ({
   enabled = true,
   loadConnections = true,
 }: {
-  workspace: WorkspaceRef | null;
+  workspace: WorkspaceCheckoutRef | null;
   runtimeKind: RuntimeKind | null;
   runtimeProfileId?: RuntimeProfileId | undefined;
   target: SessionMcpOptionsTarget | null;
@@ -136,7 +129,13 @@ export const useSessionMcpOptions = ({
   const optionsQuery = useQuery(
     workspace !== null && runtimeKind !== null && target !== null
       ? {
-          ...sessionMcpOptionsQueryOptions({ workspace, runtimeKind, runtimeProfileId, target }),
+          ...sessionMcpOptionsQueryOptions({
+            runnerId: workspace.runnerId,
+            workspaceId: workspace.workspaceId,
+            runtimeKind,
+            runtimeProfileId,
+            target,
+          }),
           enabled: canQuery,
         }
       : {
@@ -149,13 +148,20 @@ export const useSessionMcpOptions = ({
     workspace !== null && target !== null && "workingDirectory" in target
       ? (target.workingDirectory ?? workspace.repoPath)
       : (optionsQuery.data?.workingDirectory ?? null);
+  const runnerId = workspace?.runnerId ?? null;
+  const workspaceId = workspace?.workspaceId ?? null;
+  const connectionsScope = useMemo(
+    () =>
+      runnerId === null || workspaceId === null ? null : { runnerId, workspace: { workspaceId } },
+    [runnerId, workspaceId],
+  );
   const connectionsQuery = useQuery(
-    workspace !== null &&
+    connectionsScope !== null &&
       runtimeKind !== null &&
       supportsFastPreSessionMcpStatus(runtimeKind) &&
       knownDirectory !== null
       ? {
-          ...agentAssetMcpConnectionsQueryOptions(runtimeKind, workspace, knownDirectory),
+          ...agentAssetMcpConnectionsQueryOptions(runtimeKind, connectionsScope, knownDirectory),
           staleTime: SESSION_MCP_CONNECTIONS_STALE_TIME_MS,
           placeholderData: keepPreviousData,
           enabled: canQuery && loadConnections,
@@ -199,48 +205,43 @@ export const useSessionLiveMcpServers = ({
  * the runtime supports it and falls back to static global config (Antigravity) otherwise.
  */
 export const useReadOnlySessionMcp = ({
-  workspace,
   session,
   enabled,
 }: {
-  workspace: WorkspaceRef | null;
   session: SessionRef;
   enabled: boolean;
 }) => {
   const queryClient = useQueryClient();
   const live = useSessionLiveMcpServers({ session, enabled });
-  const staticTarget = useMemo(
-    () => ({ workingDirectory: session.workingDirectory }),
-    [session.workingDirectory],
+  const { runnerId, workspaceId, runtimeKind, runtimeProfileId, workingDirectory } = session;
+  const staticOptionsQueryOptions = useMemo(
+    () =>
+      sessionMcpOptionsQueryOptions({
+        runnerId,
+        workspaceId,
+        runtimeKind,
+        runtimeProfileId,
+        target: { workingDirectory },
+      }),
+    [runnerId, runtimeKind, runtimeProfileId, workingDirectory, workspaceId],
   );
-  const staticOptions = useSessionMcpOptions({
-    workspace,
-    runtimeKind: session.runtimeKind,
-    runtimeProfileId: session.runtimeProfileId,
-    target: staticTarget,
-    enabled: enabled && !live.supportsMcpStatus,
-    loadConnections: false,
+  const staticQuery = useQuery({
+    ...staticOptionsQueryOptions,
+    enabled: live.supported && enabled && !live.supportsMcpStatus,
   });
   const prefetch = useCallback(() => {
     if (!live.supported) return;
     if (live.supportsMcpStatus) {
       void queryClient.prefetchQuery(sessionLiveMcpServersQueryOptions(session));
-    } else if (workspace) {
-      void queryClient.prefetchQuery(
-        sessionMcpOptionsQueryOptions({
-          workspace,
-          runtimeKind: session.runtimeKind,
-          runtimeProfileId: session.runtimeProfileId,
-          target: staticTarget,
-        }),
-      );
+    } else {
+      void queryClient.prefetchQuery(staticOptionsQueryOptions);
     }
-  }, [live.supported, live.supportsMcpStatus, queryClient, session, staticTarget, workspace]);
+  }, [live.supported, live.supportsMcpStatus, queryClient, session, staticOptionsQueryOptions]);
   return {
     supported: live.supported,
     supportsMcpStatus: live.supportsMcpStatus,
     liveQuery: live.query,
-    staticQuery: staticOptions.optionsQuery,
+    staticQuery,
     prefetch,
   };
 };

@@ -4,12 +4,23 @@ import { saveSettingsSnapshot } from "../../test-support/save-settings-snapshot"
 import { describe, expect, test } from "bun:test";
 import { BUILTIN_WORKFLOW_DESIGNER_ROLE_ID, globalConfigSchema } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { createSettingsConfigTestDouble } from "../../test-support/service-test-doubles";
-import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
+import {
+  createFilesystemPortTestDouble,
+  createSettingsConfigTestDouble,
+} from "../../test-support/service-test-doubles";
+import { createTestRunnerProfileSettings } from "../../test-support/runtime-profile-test-support";
 import { createWorkspaceSettingsService } from "./workspace-settings-service";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import {
+  createRunnerSettingsTestDouble,
+  createWorkspaceCheckoutsTestDouble,
+} from "../../test-support/runner-store-test-doubles";
+import type { ServerConfig } from "../../ports/settings-config-port";
+import { serverConfigOf } from "../../config/server-settings";
 
 const setup = () => {
-  let config = globalConfigSchema.parse({ version: 4 });
+  let config: ServerConfig = serverConfigOf(globalConfigSchema.parse({ version: 4 }));
+  const checkouts = createWorkspaceCheckoutsTestDouble();
   const settingsConfig = createSettingsConfigTestDouble({
     readConfig: () => Effect.sync(() => structuredClone(config)),
     updateConfig: (change) =>
@@ -18,11 +29,19 @@ const setup = () => {
         return config;
       }),
   });
+  // A settings save writes the unchanged runtime profiles of the runner.
+  const runner = createTestRunnerProfileSettings(createRunnerSettingsTestDouble(checkouts));
   const service = createWorkspaceSettingsService(
     settingsConfig,
+    {
+      runnerId: TEST_RUNNER_ID,
+      checkouts,
+      runnerSettings: runner.runnerSettings,
+      filesystem: createFilesystemPortTestDouble({}),
+    },
     testWorkflowSettings(),
     createRepositoryFilesAdapter(),
-    createTestRuntimeProfileService({ settingsConfig }),
+    runner.runtimeProfiles,
   );
   return { service, config: () => config };
 };

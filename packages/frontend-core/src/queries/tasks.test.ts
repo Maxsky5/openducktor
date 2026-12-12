@@ -13,7 +13,7 @@ import {
   type RepoTaskData,
 } from "./tasks";
 
-const scope = workspaceRefFixture("/repo");
+const scope = workspaceRefFixture();
 
 describe("tasks query options", () => {
   test.each([
@@ -74,7 +74,7 @@ describe("tasks query options", () => {
   test("isolates replacement workspaces at the same repository path", async () => {
     const connection = createTestClientConnection();
     const queryClient = connection.queryClient;
-    const replacement = workspaceRefFixture("/repo", "replacement");
+    const replacement = workspaceRefFixture("replacement");
     try {
       queryClient.setQueryData(taskQueryKeys.repoData(scope), { tasks: [] });
       queryClient.setQueryData(taskQueryKeys.repoData(replacement), { tasks: [] });

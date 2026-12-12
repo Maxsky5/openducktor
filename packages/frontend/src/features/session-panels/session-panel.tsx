@@ -377,10 +377,13 @@ function FileTabContent({
   // Kept session views of one task share its file tabs. Only the shown view mounts the editors, so
   // one editor at a time shows the shared state of a file.
   const isViewShown = useSessionViewShown();
-  if (!fileTabs || ownerKey === null || !isViewShown) return null;
+  // A workspace without a checkout on this computer has no files to show.
+  const runnerId = fileTabs?.context.runnerId ?? null;
+  if (!fileTabs || runnerId === null || ownerKey === null || !isViewShown) return null;
   return (
     <Fragment key={`${ownerKey}:${discardCount}`}>
       {fileTabs.renderView({
+        runnerId,
         tab,
         ownerKey,
         isShown: isSelected && model.presence !== "closed",
@@ -423,6 +426,7 @@ function SessionPanelTabStrip({ model, toolTabs }: SessionPanelProps): ReactElem
   const dropGaps = useDropGaps(model.panel, model.tabs);
   const panelName = PANEL_NAMES[model.panel];
   const controller = model.terminals.controller;
+  const terminalRunnerId = model.terminals.runnerId;
   // The strip stays mounted with the hidden view, so the tooltip would show again on return.
   const [isAddTooltipOpen, setAddTooltipOpen] = useState(false);
   useOnSessionViewHide(() => setAddTooltipOpen(false));
@@ -508,10 +512,12 @@ function SessionPanelTabStrip({ model, toolTabs }: SessionPanelProps): ReactElem
         </TooltipContent>
       </Tooltip>
       {controller &&
+        terminalRunnerId &&
         model.tabs.map((tab) =>
           tab.kind === "terminal" && tab.terminal.terminalId ? (
             <TerminalRestartButton
               key={tab.terminal.terminalId}
+              runnerId={terminalRunnerId}
               summary={tab.terminal.summary}
               controller={controller}
               onRestart={hostClient.terminalRestart}

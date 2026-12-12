@@ -1,3 +1,4 @@
+import { runnerIdSchema } from "./runner-id-schemas";
 import { workspaceRefSchema } from "./workspace-id-schemas";
 import { z } from "zod";
 import { workflowReferenceSchema } from "./workflow-reference-schemas";
@@ -86,6 +87,8 @@ export const taskRecordDataSchema = z.object({
     directMergeRecordSchema.optional(),
   ),
   artifactSummary: taskArtifactSummarySchema,
+  /** The runner of the first session or worktree of the task. Null before either exists. */
+  runnerId: runnerIdSchema.nullable(),
   updatedAt: z.string(),
   createdAt: z.string(),
 });

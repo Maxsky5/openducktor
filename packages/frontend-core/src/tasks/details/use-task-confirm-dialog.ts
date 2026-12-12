@@ -4,7 +4,6 @@ import { useTaskStopImpact } from "../../queries/use-task-stop-impact";
 import { useTaskWorktreeOwners } from "../../queries/use-task-worktree-owners";
 import type { TaskConfirmAction } from "../workflow/task-confirm-actions";
 import { buildTaskConfirmImpact } from "./task-cleanup-impact-model";
-import { collectSingleTaskCleanupImpactTaskIds } from "./task-details-sheet-model";
 import { useConfirmedImpact } from "./use-confirmed-impact";
 import { useTaskCleanupImpact } from "./use-task-cleanup-impact";
 import type { TaskConfirmDialogState } from "./task-confirm-dialog-types";
@@ -44,7 +43,8 @@ export function useTaskConfirmDialog<Result>({
   taskWorktreeOwnersHook = useTaskWorktreeOwners,
 }: UseTaskConfirmDialogOptions<Result>): TaskConfirmDialog<Result> {
   const taskId = task?.id ?? null;
-  const impactTaskIds = useMemo(() => collectSingleTaskCleanupImpactTaskIds(task), [task]);
+  const impactTasks = useMemo(() => (task ? [task] : []), [task]);
+  const impactTaskIds = useMemo(() => impactTasks.map(({ id }) => id), [impactTasks]);
   const { openDialog, dialog } = useTaskAsyncConfirmDialog({
     enabled,
     initiallyOpen,
@@ -54,7 +54,7 @@ export function useTaskConfirmDialog<Result>({
     onCommitted,
   });
   const loadImpact = dialog.open && run !== undefined;
-  const cleanup = taskCleanupImpactHook(impactTaskIds, loadImpact);
+  const cleanup = taskCleanupImpactHook(impactTasks, loadImpact);
   const stop = taskStopImpactHook({
     taskIds: impactTaskIds,
     preview: { operation: action },

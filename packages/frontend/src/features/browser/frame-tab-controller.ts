@@ -22,7 +22,7 @@ import type { BrowserFocusRegistry } from "./browser-focus-registry";
 import type { BrowserFrameControls } from "./browser-frame-display";
 import type { BrowserSurfaceRegistry } from "./browser-surface-registry";
 
-export type BrowserFrameState = Omit<BrowserTabFrameStateRequest, "tabId">;
+export type BrowserFrameState = Omit<BrowserTabFrameStateRequest, "runnerId" | "tabId">;
 type FrameState = BrowserFrameState;
 
 /**

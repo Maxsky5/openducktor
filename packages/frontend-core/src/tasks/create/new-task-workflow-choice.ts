@@ -66,7 +66,6 @@ export const adjacentSteps = (
 export const useTaskEditorWorkflow = ({
   task,
   workspaceId,
-  workspaceRepoPath,
   open,
   offerWorkflowChoice = false,
   selectedWorkflowId,
@@ -74,7 +73,6 @@ export const useTaskEditorWorkflow = ({
 }: {
   task: TaskCard | null;
   workspaceId: string | null;
-  workspaceRepoPath: string | null;
   open: boolean;
   offerWorkflowChoice: boolean | undefined;
   selectedWorkflowId: string | null;
@@ -82,7 +80,7 @@ export const useTaskEditorWorkflow = ({
 }) => {
   const workflowRead = useTaskFormWorkflow(
     task,
-    workspaceId && workspaceRepoPath ? { workspaceId, repoPath: workspaceRepoPath } : null,
+    workspaceId ? { workspaceId } : null,
     open,
     offerWorkflowChoice ? selectedWorkflowId : null,
   );

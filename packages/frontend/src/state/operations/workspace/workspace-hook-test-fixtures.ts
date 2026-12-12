@@ -1,19 +1,20 @@
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { createTestHostConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import type { HostClient } from "@openducktor/host-client";
+import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 export const workspace = (repoPath: string, isActive = false): WorkspaceRecord => ({
   workspaceId: repoPath.replace(/^\//, "").replaceAll("/", "-") || "repo",
   workspaceName: repoPath.split("/").filter(Boolean).at(-1) ?? "repo",
   abbreviation: null,
   tileColor: null,
-  repoPath,
   iconDataUrl: null,
   isActive,
-  hasConfig: true,
-  configuredWorktreeBasePath: null,
-  defaultWorktreeBasePath: "/tmp/default-worktrees",
-  effectiveWorktreeBasePath: "/tmp/default-worktrees",
+  checkout: {
+    ...testWorkspaceRecordCheckout(repoPath),
+    defaultWorktreeBasePath: "/tmp/default-worktrees",
+    effectiveWorktreeBasePath: "/tmp/default-worktrees",
+  },
 });
 
 /** A host client that a test changes command by command. Other commands fail. */
@@ -30,15 +31,15 @@ export const createWorkspaceHostClient = (): HostClient =>
       closedWorkspaces: [],
       incompleteRemovals: [],
     }),
-    workspaceClose: async (_workspaceId: string, repoPath: string) => ({
+    workspaceClose: async (workspaceId: string) => ({
       catalogRevision: 0,
       openWorkspaces: [],
-      closedWorkspaces: [workspace(repoPath)],
+      closedWorkspaces: [workspace(`/${workspaceId}`)],
       incompleteRemovals: [],
     }),
-    workspaceReopen: async (_workspaceId: string, repoPath: string) => ({
+    workspaceReopen: async (workspaceId: string) => ({
       catalogRevision: 0,
-      openWorkspaces: [workspace(repoPath, true)],
+      openWorkspaces: [workspace(`/${workspaceId}`, true)],
       closedWorkspaces: [],
       incompleteRemovals: [],
     }),

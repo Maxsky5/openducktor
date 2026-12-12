@@ -46,7 +46,7 @@ export const matchesNotificationSession = (
 
 type NotificationNavigationDependencies = {
   activeWorkspaceId: string | null;
-  workspaces: Array<{ workspaceId: string; repoPath: string }>;
+  workspaces: Array<{ workspaceId: string }>;
   selectWorkspace: (workspaceId: string) => Promise<void>;
   loadTasks: (workspace: WorkspaceRef) => Promise<TaskCard[]>;
   loadTaskSessions: (workspace: WorkspaceRef, taskId: string) => Promise<AgentSessionRecord[]>;
@@ -65,18 +65,9 @@ export const navigateToNotificationTarget = async (
     dependencies.openSettings();
     return;
   }
-  const matches = dependencies.workspaces.filter(
-    (entry) =>
-      entry.repoPath === target.repoPath &&
-      (target.workspaceId === undefined || entry.workspaceId === target.workspaceId),
+  const workspace = dependencies.workspaces.find(
+    (entry) => entry.workspaceId === target.workspaceId,
   );
-  if (matches.length > 1) {
-    dependencies.reportStale(
-      "Several workspaces use this repository. Open this task from its workspace.",
-    );
-    return;
-  }
-  const workspace = matches[0];
   if (!workspace) {
     dependencies.reportStale("The repository is not loaded in OpenDucktor.");
     return;
@@ -162,6 +153,7 @@ export const navigateToNotificationTarget = async (
     taskId,
     role: session.role,
     identity: {
+      runnerId: session.runnerId,
       externalSessionId: session.externalSessionId,
       runtimeKind: session.runtimeKind,
       workingDirectory: session.workingDirectory,

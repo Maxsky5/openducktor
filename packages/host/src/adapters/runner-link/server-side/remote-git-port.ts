@@ -1,0 +1,56 @@
+import type { RemoteFetchService } from "../../../application/git/remote-fetch-service";
+import { GIT_PORT_ERRORS, type GitPort } from "../../../ports/git-port";
+import type { RunnerPort } from "../../../ports/runner-port";
+import { runnerCaller } from "../link-caller";
+
+/** The shared fetch of the runner. Merge detection of the server fetches through it. */
+export const createRemoteFetch = (runner: RunnerPort): RemoteFetchService => ({
+  fetch: (input) => runnerCaller(runner, GIT_PORT_ERRORS)("git.fetchRemoteShared", input),
+});
+
+/**
+ * The Git port of the server. Each method calls the `git.*` operation of the runner, so Git runs
+ * on the machine of the checkout. Callbacks become operation events.
+ */
+export const createRemoteGitPort = (runner: RunnerPort): GitPort => {
+  const call = runnerCaller(runner, GIT_PORT_ERRORS);
+  return {
+    readPublicationTarget: ({ repoPath, sourceRef, remote, targetRef }) =>
+      call("git.readPublicationTarget", { repoPath, sourceRef, remote, targetRef }),
+    // The real path of a folder is a filesystem read, so it uses the filesystem operation.
+    canonicalizePath: (path) => runnerCaller(runner, [])("filesystem.canonicalize", { path }),
+    isGitRepository: (path) => call("git.isGitRepository", { path }),
+    readCheckout: (directory, readContext) => call("git.readCheckout", { directory, readContext }),
+    isRegisteredWorktree: (repoPath, worktreePath, readContext) =>
+      call("git.isRegisteredWorktree", { repoPath, worktreePath, readContext }),
+    listWorktrees: (repoPath) => call("git.listWorktrees", { repoPath }),
+    referenceExists: (workingDir, reference) =>
+      call("git.referenceExists", { workingDir, reference }),
+    listRemotes: (workingDir) => call("git.listRemotes", { workingDir }),
+    listRemoteEndpoints: (workingDir) => call("git.listRemoteEndpoints", { workingDir }),
+    listBranches: (workingDir) => call("git.listBranches", { workingDir }),
+    readBranchRefs: (repoPath) => call("git.readBranchRefs", { repoPath }),
+    getCurrentBranch: (workingDir, readContext) =>
+      call("git.getCurrentBranch", { workingDir, readContext }),
+    getStatus: (workingDir, readContext) => call("git.getStatus", { workingDir, readContext }),
+    mergeBranch: (workingDir, { onWorkIssued, onApplied, ...request }) =>
+      call(
+        "git.mergeBranch",
+        {
+          workingDir,
+          request,
+          reportWorkIssued: onWorkIssued !== undefined,
+          reportApplied: onApplied !== undefined,
+        },
+        onWorkIssued || onApplied
+          ? (event) => {
+              if (event.kind === "workIssued") onWorkIssued?.();
+              else onApplied?.(event.targetOid);
+            }
+          : undefined,
+      ),
+    listRefTips: (repoPath, patterns) => call("git.listRefTips", { repoPath, patterns }),
+    pushBranch: (workingDir, branch, options) =>
+      call("git.pushBranch", { workingDir, branch, options }),
+  };
+};

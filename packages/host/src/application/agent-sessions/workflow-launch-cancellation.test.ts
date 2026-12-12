@@ -1,7 +1,8 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { expect, test } from "bun:test";
 import type { WorkflowLaunchRequest } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
-import { createNodeSessionLaunchControls } from "../../composition/node/node-session-launch-controls";
+import { createNodeSessionLaunchControls } from "../../composition/node/server/node-session-launch-controls";
 import { createLaunchHarness, modelFor, requestFor } from "./test-support/workflow-launch-harness";
 
 const cases = (["fresh", "fork"] as const).flatMap((mode) =>
@@ -81,8 +82,8 @@ test("Stop cancels an Autopilot message before the send starts", async () => {
   });
   h.setTaskStatus("in_progress");
   const source = h.addTaskSession("builder", { live: true });
-  const ref = { repoPath: "/repo", ...source };
-  const { commands } = createNodeSessionLaunchControls(h.commands, [h.service]);
+  const ref = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace", ...source };
+  const { commands } = createNodeSessionLaunchControls(h.commands, [h.service], () => Effect.void);
   await Effect.runPromise(
     Effect.gen(function* () {
       const launch = yield* Effect.forkChild(
@@ -101,7 +102,9 @@ test("Stop cancels an Autopilot message before the send starts", async () => {
     }).pipe(Effect.ensuring(wait.open)),
   );
   expect(h.sends).toEqual([]);
-  expect(h.messageDelivery.listQueues("/repo")).toEqual([]);
+  expect(
+    h.messageDelivery.listQueues({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace" }),
+  ).toEqual([]);
 });
 
 test.each(["queue", "send"] as const)(
@@ -121,7 +124,7 @@ test.each(["queue", "send"] as const)(
       live: true,
       working: stage === "queue",
     });
-    const ref = { repoPath: "/repo", ...source };
+    const ref = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace", ...source };
     if (stage === "queue") {
       await Effect.runPromise(
         h.messageDelivery.submit({
@@ -159,7 +162,7 @@ test.each(["queue", "send"] as const)(
     expect(h.sends).toHaveLength(sendsBefore);
     expect(
       h.messageDelivery
-        .listQueues("/repo")
+        .listQueues({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace" })
         .flatMap((queue) => queue.entries.map((entry) => entry.submissionId)),
     ).toEqual(stage === "queue" ? ["earlier-message"] : []);
   },

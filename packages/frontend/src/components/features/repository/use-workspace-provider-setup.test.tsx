@@ -25,6 +25,7 @@ import {
   emptyWorkspaceProviderDraft,
   parseWorkspaceProviderDraft,
 } from "./workspace-provider-draft";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const github = {
   id: "github",
@@ -64,7 +65,12 @@ function fixture(
     gitlabAccounts?: unknown[] | Error;
   } = {},
 ) {
-  const ref = { setupId: crypto.randomUUID(), revision: 0, repoPath: "/repo" };
+  const ref = {
+    setupId: crypto.randomUUID(),
+    revision: 0,
+    runnerId: TEST_RUNNER_ID,
+    repoPath: "/repo",
+  };
   const selections: WorkspaceProviderSetupSelection[] = [];
   const listeners: WorkspaceProviderSetupUpdateListener[] = [];
   const unsubscribe = mock(() => undefined);
@@ -87,6 +93,8 @@ function fixture(
   };
   const client = createHostClient(async (command, args, schema) => {
     switch (command) {
+      case "runners_list":
+        return schema.parse({ runners: [{ runnerId: TEST_RUNNER_ID, embedded: true }] });
       case "workspace_provider_setup_begin":
         ref.setupId = crypto.randomUUID();
         ref.repoPath = workspaceProviderSetupBeginSchema.parse(args).repoPath;
@@ -133,6 +141,7 @@ function fixture(
           throw new Error("Azure identity required");
         const event = {
           setupId: ref.setupId,
+          runnerId: ref.runnerId,
           repoPath: ref.repoPath,
           revision: ref.revision,
           configurationFingerprint: azureDevOpsConnectionConfigurationFingerprint(

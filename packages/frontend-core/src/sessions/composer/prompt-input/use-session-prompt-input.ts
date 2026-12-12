@@ -1,3 +1,4 @@
+import type { WorkspaceCheckoutRef } from "../../../workspaces/workspace-runner";
 import type { ReusablePrompt, RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -20,7 +21,7 @@ import { useRuntimeGoalAvailability } from "../../goals/use-runtime-goal-availab
  * come from the runtime of the session, in the directory where the session works.
  */
 export function useSessionPromptInput({
-  repoPath,
+  checkout,
   runtimeKind,
   runtimeProfileId,
   workingDirectory,
@@ -28,7 +29,8 @@ export function useSessionPromptInput({
   runtimeReadinessState,
   reusablePrompts,
 }: {
-  repoPath: string;
+  /** The checkout of the workspace, a stable object. Null without a workspace. */
+  checkout: WorkspaceCheckoutRef | null;
   runtimeKind: RuntimeKind | null;
   runtimeProfileId?: RuntimeProfileId | null | undefined;
   workingDirectory: string;
@@ -46,7 +48,7 @@ export function useSessionPromptInput({
       ? { kind: "session", session: identity, runtimeProfileId }
       : { kind: "repo", runtimeKind, runtimeProfileId };
     const resolved = resolveChatComposerPromptInputRuntime({
-      workspaceRepoPath: repoPath,
+      checkout,
       runtimeReadinessState,
       source,
     });
@@ -58,7 +60,7 @@ export function useSessionPromptInput({
         workingDirectory,
       },
     };
-  }, [identity, runtimeProfileId, runtimeReadinessState, repoPath, runtimeKind, workingDirectory]);
+  }, [identity, runtimeProfileId, runtimeReadinessState, checkout, runtimeKind, workingDirectory]);
   const support = resolveRuntimePromptInputSupport({
     runtimeDefinitions: runtime.allRuntimeDefinitions,
     runtimeKind,

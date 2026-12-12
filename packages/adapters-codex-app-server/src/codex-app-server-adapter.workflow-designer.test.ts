@@ -14,6 +14,7 @@ import {
   expectedThreadConfig,
   RecordingTransport,
   testManagedMcpServer,
+  TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 import type { CodexJsonRpcRequest } from "./types";
 
@@ -38,7 +39,8 @@ const designerRef = (
   externalSessionId: string,
   overrides: Partial<PolicyBoundSessionRef> = {},
 ): PolicyBoundSessionRef => ({
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "codex",
   workingDirectory: "/repo",
   externalSessionId,
@@ -49,9 +51,9 @@ const designerRef = (
 });
 
 const designerThreadConfig = async () => {
-  const server = await testManagedMcpServer("/repo");
+  const server = await testManagedMcpServer("repo");
   return {
-    ...expectedThreadConfig("/repo", ODT_MCP_TOOL_NAMES),
+    ...expectedThreadConfig("repo", ODT_MCP_TOOL_NAMES),
     "mcp_servers.openducktor_workflows.command": "odt-mcp",
     "mcp_servers.openducktor_workflows.args": ["--stdio"],
     "mcp_servers.openducktor_workflows.env": {
@@ -90,12 +92,12 @@ const threadCalls = (transport: RecordingTransport) =>
 describe("CodexAppServerAdapter Workflow designer sessions", () => {
   test("binds openducktor_workflows, user review, and the current prompt on start, resume, and fork", async () => {
     const transport = new RecordingTransport(RUNTIME_ID, false);
-    const resolved: Array<{ repoPath: string; workspaceId: string | undefined }> = [];
+    const resolved: string[] = [];
     const { adapter } = createHarness({
       transportFactory: () => transport,
-      resolveManagedMcpServer: async (repoPath, workspaceId) => {
-        resolved.push({ repoPath, workspaceId });
-        return testManagedMcpServer(repoPath);
+      resolveManagedMcpServer: async (workspaceId) => {
+        resolved.push(workspaceId);
+        return testManagedMcpServer(workspaceId);
       },
     });
 
@@ -144,11 +146,7 @@ describe("CodexAppServerAdapter Workflow designer sessions", () => {
     });
     expect(JSON.stringify(turnStart?.params)).toContain(DESIGNER_PROMPT);
     // One managed server read for each thread request gives both servers.
-    expect(resolved).toEqual([
-      { repoPath: "/repo", workspaceId: "workspace-1" },
-      { repoPath: "/repo", workspaceId: "workspace-1" },
-      { repoPath: "/repo", workspaceId: "workspace-1" },
-    ]);
+    expect(resolved).toEqual(["repo", "repo", "repo"]);
     await adapter.releaseRuntime(RUNTIME_ID);
   });
 

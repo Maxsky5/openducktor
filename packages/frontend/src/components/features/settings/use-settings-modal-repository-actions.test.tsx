@@ -7,6 +7,7 @@ import {
 import { useState } from "react";
 import { createHookHarness as createSharedHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import { useSettingsModalRepositoryActions } from "./use-settings-modal-repository-actions";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type HookArgs = {
   selectedWorkspace: WorkspaceRef | null;
@@ -17,7 +18,7 @@ type HookArgs = {
 const createRepoConfig = (): SettingsRepoConfig => ({
   workspaceId: "repo-a",
   workspaceName: "Repo A",
-  repoPath: "/repo-a",
+  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo-a" },
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -97,7 +98,7 @@ describe("useSettingsModalRepositoryActions", () => {
       },
     };
     const harness = createHookHarness({
-      selectedWorkspace: { workspaceId: "repo-a", repoPath: "/repo-a" },
+      selectedWorkspace: { workspaceId: "repo-a" },
       initialRepoConfig,
       detectGithubRepository,
     });
@@ -109,10 +110,7 @@ describe("useSettingsModalRepositoryActions", () => {
       detectedRepositories.push(await state.detectSelectedRepoGithubRepository());
     });
 
-    expect(detectGithubRepository).toHaveBeenCalledWith({
-      workspaceId: "repo-a",
-      repoPath: "/repo-a",
-    });
+    expect(detectGithubRepository).toHaveBeenCalledWith({ workspaceId: "repo-a" });
     const [detectedRepo] = detectedRepositories;
     expect(detectedRepo).not.toBeNull();
     if (!detectedRepo) {
@@ -153,7 +151,7 @@ describe("useSettingsModalRepositoryActions", () => {
       repository: { host: "gitlab.com", owner: "duck", name: "repo" },
     } as const;
     const harness = createHookHarness({
-      selectedWorkspace: { workspaceId: "repo-a", repoPath: "/repo-a" },
+      selectedWorkspace: { workspaceId: "repo-a" },
       initialRepoConfig: {
         ...createRepoConfig(),
         git: { provider: gitlabProvider },

@@ -33,7 +33,7 @@ const LAYOUT_CLASSES = {
 } satisfies Record<RepositoryBranchSwitcherLayout, Record<string, string>>;
 
 type PendingBranchSelection = {
-  repoPath: string;
+  workspaceId: string;
   requestId: number;
   value: string;
 };
@@ -58,7 +58,8 @@ export const RepositoryBranchSwitcher = memo(function RepositoryBranchSwitcher({
     branchSyncDegraded,
     switchBranch,
   } = useWorkspaceBranchState();
-  const workspaceRepoPath = activeWorkspace?.repoPath ?? null;
+  const workspaceId = activeWorkspace?.workspaceId ?? null;
+  const workspaceRepoPath = activeWorkspace?.checkout?.repoPath ?? null;
   const [pendingBranchSelection, setPendingBranchSelection] =
     useState<PendingBranchSelection | null>(null);
   const pendingBranchRequestIdRef = useRef(0);
@@ -66,12 +67,12 @@ export const RepositoryBranchSwitcher = memo(function RepositoryBranchSwitcher({
 
   const branchOptions = useMemo(() => toBranchSelectorOptions(branches), [branches]);
   const activePendingBranchValue =
-    pendingBranchSelection?.repoPath === workspaceRepoPath ? pendingBranchSelection.value : null;
+    pendingBranchSelection?.workspaceId === workspaceId ? pendingBranchSelection.value : null;
   const selectedBranchValue = isSwitchingBranch
     ? (activePendingBranchValue ?? activeBranchValue)
     : activeBranchValue;
 
-  if (!workspaceRepoPath) {
+  if (!workspaceId || !workspaceRepoPath) {
     return null;
   }
 
@@ -102,7 +103,7 @@ export const RepositoryBranchSwitcher = memo(function RepositoryBranchSwitcher({
             () => {
               const requestId = ++pendingBranchRequestIdRef.current;
               setPendingBranchSelection({
-                repoPath: workspaceRepoPath,
+                workspaceId,
                 requestId,
                 value: nextBranch,
               });
@@ -122,7 +123,7 @@ export const RepositoryBranchSwitcher = memo(function RepositoryBranchSwitcher({
                   .finally(() => {
                     resolve(false);
                     setPendingBranchSelection((currentSelection) =>
-                      currentSelection?.repoPath === workspaceRepoPath &&
+                      currentSelection?.workspaceId === workspaceId &&
                       currentSelection.requestId === requestId
                         ? null
                         : currentSelection,

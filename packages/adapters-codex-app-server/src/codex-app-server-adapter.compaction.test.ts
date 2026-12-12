@@ -234,7 +234,7 @@ describe("CodexAppServerAdapter manual compaction", () => {
       codexUserMessageInput({ externalSessionId: "thread-1", parts: [compactPart()] }),
     );
 
-    for (const override of [{ repoPath: "/other" }, { workingDirectory: "/other" }]) {
+    for (const override of [{ workspaceId: "other" }, { workingDirectory: "/other" }]) {
       await expect(
         adapter.sendUserMessage({
           ...codexUserMessageInput({ externalSessionId: "thread-1", parts: [compactPart()] }),

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { describe, expect, mock, test } from "bun:test";
 import type { RunSessionStartWorkflow } from "../../sessions/start/session-start-orchestration";
 import type { SessionStartWorkflowResult } from "../../sessions/start/session-start-workflow";
@@ -5,6 +6,7 @@ import { createTaskCardFixture } from "../../test-support/shared-test-fixtures";
 import { startKanbanSessionFlow } from "./kanban-session-start-actions";
 
 const session = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-1",
   runtimeKind: "opencode" as const,
   workingDirectory: "/repo/worktree",

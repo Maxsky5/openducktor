@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -178,7 +179,8 @@ test.each([
       const history = await Effect.runPromise(
         loadClaudeHistory(
           {
-            repoPath: cwd,
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "repo",
             workingDirectory: cwd,
             externalSessionId: sessionId,
             runtimeKind: "claude",

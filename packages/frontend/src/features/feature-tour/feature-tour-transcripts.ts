@@ -8,7 +8,7 @@ import type {
   AgentChatMessageMeta,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { WorkflowRoleId } from "@openducktor/workflows";
-import { sampleTime, TASKS, WORKSPACES } from "./feature-tour-samples";
+import { FIELDNOTES_PATH, SAMPLE_RUNNER_ID, sampleTime, TASKS } from "./feature-tour-samples";
 
 // The sample transcripts of the tour pictures: the real message shapes of a session, at fixed
 // times before the sample clock, in the rows of the real transcript model.
@@ -82,9 +82,10 @@ const transcriptRows = (
 ): AgentChatTranscriptRow[] =>
   buildAgentChatTranscriptModel(
     {
+      runnerId: SAMPLE_RUNNER_ID,
       externalSessionId,
       runtimeKind: "codex",
-      workingDirectory: WORKSPACES.fieldnotes.repoPath,
+      workingDirectory: FIELDNOTES_PATH,
       activityState: null,
       runtimeStatusMessage: null,
       messages: createSessionMessagesState(externalSessionId, messages),

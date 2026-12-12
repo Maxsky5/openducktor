@@ -19,6 +19,10 @@ import {
   createRuntimeCatalogFixture,
 } from "@/test-utils/shared-test-fixtures";
 import { useSettingsModalCatalogState } from "./use-settings-modal-catalog-state";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type HookArgs = Parameters<typeof useSettingsModalCatalogState>[0];
 
@@ -81,14 +85,16 @@ const createHookHarness = (
   return createSharedHookHarness(useSettingsModalCatalogState, initialProps, { wrapper });
 };
 
+const REPO_CHECKOUT = testWorkspaceCheckout("/repo");
+
 describe("useSettingsModalCatalogState", () => {
-  test("does not fetch catalogs when disabled or missing a repo path", async () => {
+  test("does not fetch catalogs when disabled or missing a checkout", async () => {
     const loadRepoRuntimeCatalog = mock(async () => runtimeCatalog());
 
     const disabledHarness = createHookHarness(
       {
         enabled: false,
-        selectedRepoPath: "/repo",
+        selectedCheckout: REPO_CHECKOUT,
         runtimeKinds: ["opencode"],
       },
       loadRepoRuntimeCatalog,
@@ -102,7 +108,7 @@ describe("useSettingsModalCatalogState", () => {
     const missingRepoHarness = createHookHarness(
       {
         enabled: true,
-        selectedRepoPath: null,
+        selectedCheckout: null,
         runtimeKinds: ["opencode"],
       },
       loadRepoRuntimeCatalog,
@@ -120,7 +126,7 @@ describe("useSettingsModalCatalogState", () => {
     const harness = createHookHarness(
       {
         enabled: true,
-        selectedRepoPath: "/repo",
+        selectedCheckout: REPO_CHECKOUT,
         runtimeKinds: ["opencode"],
       },
       loadRepoRuntimeCatalog,
@@ -130,7 +136,8 @@ describe("useSettingsModalCatalogState", () => {
 
     expect(loadRepoRuntimeCatalog).toHaveBeenCalledTimes(1);
     expect(loadRepoRuntimeCatalog).toHaveBeenCalledWith({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "opencode",
       workingDirectory: "/repo",
     });
@@ -146,7 +153,7 @@ describe("useSettingsModalCatalogState", () => {
     const harness = createHookHarness(
       {
         enabled: true,
-        selectedRepoPath: "/repo",
+        selectedCheckout: REPO_CHECKOUT,
         runtimeKinds: ["opencode", "opencode"],
       },
       loadRepoRuntimeCatalog,
@@ -156,7 +163,8 @@ describe("useSettingsModalCatalogState", () => {
 
     expect(loadRepoRuntimeCatalog).toHaveBeenCalledTimes(1);
     expect(loadRepoRuntimeCatalog).toHaveBeenCalledWith({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "opencode",
       workingDirectory: "/repo",
     });
@@ -171,7 +179,7 @@ describe("useSettingsModalCatalogState", () => {
     const loadingHarness = createHookHarness(
       {
         enabled: true,
-        selectedRepoPath: "/repo",
+        selectedCheckout: REPO_CHECKOUT,
         runtimeKinds: ["opencode"],
       },
       loadRepoRuntimeCatalog,
@@ -196,7 +204,7 @@ describe("useSettingsModalCatalogState", () => {
     const errorHarness = createHookHarness(
       {
         enabled: true,
-        selectedRepoPath: "/repo",
+        selectedCheckout: REPO_CHECKOUT,
         runtimeKinds: ["opencode"],
       },
       failingLoadRepoRuntimeCatalog,

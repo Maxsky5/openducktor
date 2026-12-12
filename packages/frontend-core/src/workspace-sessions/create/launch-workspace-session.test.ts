@@ -8,9 +8,11 @@ import {
   projectWorkspaceSessionResult,
   startWorkspaceSessionRuntime,
 } from "./launch-workspace-session";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const createRecord = (): WorkspaceSession => ({
   id: "saved",
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "codex",
   externalSessionId: "native",
   executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
@@ -30,11 +32,11 @@ test.each([false, true])(
     const record = createRecord();
     const outcome: WorkspaceSessionLaunchResult = {
       workspaceId: "workspace",
-      repoPath: "/repo",
       sessionId: "saved",
       status: "completed",
       record,
       session: {
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "codex",
         externalSessionId: "native",
         workingDirectory: "/repo",
@@ -43,7 +45,7 @@ test.each([false, true])(
       },
     };
     if (command) outcome.acceptedMessage = { type: "command_accepted", commandName: "review" };
-    const store = createAgentSessionsStore("/repo");
+    const store = createAgentSessionsStore("workspace");
     const client = new QueryClient();
     const active = workspaceSessionQueryKeys.list("workspace", false);
     const archived = workspaceSessionQueryKeys.list("workspace", true);
@@ -74,7 +76,7 @@ test.each([false, true])(
 test("starts the runtime of a chat and shows its session at once", async () => {
   const record = createRecord();
   const requests: Array<{ workspaceId: string; sessionId: string }> = [];
-  const store = createAgentSessionsStore("/repo");
+  const store = createAgentSessionsStore("workspace");
   const client = new QueryClient();
   client.setQueryData(workspaceSessionQueryKeys.list("workspace", false), []);
   try {
@@ -85,6 +87,7 @@ test("starts the runtime of a chat and shows its session at once", async () => {
           return {
             session: record,
             runtimeSession: {
+              runnerId: TEST_RUNNER_ID,
               runtimeKind: "codex",
               externalSessionId: "native",
               workingDirectory: "/repo",
@@ -96,7 +99,7 @@ test("starts the runtime of a chat and shows its session at once", async () => {
       },
       store,
       queryClient: client,
-      workspace: { workspaceId: "workspace", repoPath: "/repo" },
+      workspace: { workspaceId: "workspace" },
       sessionId: "saved",
     });
 
@@ -107,6 +110,7 @@ test("starts the runtime of a chat and shows its session at once", async () => {
     ).toEqual([record]);
     expect(
       store.getSessionSnapshot({
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "codex",
         externalSessionId: "native",
         workingDirectory: "/repo",

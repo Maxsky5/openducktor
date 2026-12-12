@@ -82,7 +82,7 @@ export const CHAT_ENTRY = {
 /** The Builder session of the menu task in the sidebar. */
 export const BUILDER = NAV_SESSIONS["menu-build"];
 
-/** The origin of the startup notification of the Builder: the repository and the task. */
+/** The origin of the startup notification of the Builder: the workspace and the task. */
 export const ORIGIN = `${WORKSPACE} · ${taskId(MENU_TASK.id)}`;
 
 /**

@@ -32,7 +32,7 @@ export const TRANSCRIPT_KEEP_DELAY_MS = 500;
 /** The active sessions whose transcripts the keeper builds before the user opens them. */
 type PreparedActiveTranscripts = {
   showThinkingMessages: boolean;
-  repoPaths: readonly string[];
+  workspaceIds: readonly string[];
 };
 
 export type AgentChatTranscriptCacheKeeper = {
@@ -251,9 +251,9 @@ export const createAgentChatTranscriptCacheKeeper = (): AgentChatTranscriptCache
       });
     };
 
-    const prepareActive = ({ showThinkingMessages, repoPaths }: PreparedActiveTranscripts) => {
-      const sessions = repoPaths.flatMap(
-        (repoPath) => sessionStore.getWorkspaceStore(repoPath)?.listSessionSnapshots() ?? [],
+    const prepareActive = ({ showThinkingMessages, workspaceIds }: PreparedActiveTranscripts) => {
+      const sessions = workspaceIds.flatMap(
+        (workspaceId) => sessionStore.getWorkspaceStore(workspaceId)?.listSessionSnapshots() ?? [],
       );
       const active = listActiveRootSessions(sessions).slice(0, MAX_CACHED_TRANSCRIPTS);
       const activeKeys = new Set(

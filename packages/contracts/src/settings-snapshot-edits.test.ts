@@ -14,6 +14,8 @@ import {
   diffSettingsSnapshot,
 } from "./settings-snapshot-edits";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
 describe("settings snapshot edits", () => {
   test("round-trips a change of every editable field through diff and apply", () => {
     const before = settingsSnapshotSchema.parse({
@@ -34,10 +36,9 @@ describe("settings snapshot edits", () => {
         repo: {
           workspaceId: "repo",
           workspaceName: "Repo",
-          repoPath: "/repo",
+          checkout: { runnerId: RUNNER_ID, repoPath: "/repo", worktreeBasePath: "/worktrees" },
           defaultTargetBranch: { remote: "origin", branch: "main" },
           abbreviation: "RE",
-          worktreeBasePath: "/worktrees",
         },
       },
     });
@@ -97,7 +98,7 @@ describe("settings snapshot edits", () => {
     after.workspaces.repo = {
       workspaceId: "repo",
       workspaceName: "Renamed",
-      repoPath: "/moved",
+      checkout: { runnerId: RUNNER_ID, repoPath: "/moved" },
       tileColor: "#f08c00",
       defaultModel: model,
       namingModel: { ...model, variant: "low" },
@@ -148,7 +149,12 @@ describe("settings snapshot edits", () => {
     );
     expect(edits.workspaces?.repo).toMatchObject({
       abbreviation: { type: "clear" },
-      worktreeBasePath: { type: "clear" },
+      checkout: {
+        runnerId: RUNNER_ID,
+        expectedRepoPath: "/repo",
+        repoPath: "/moved",
+        worktreeBasePath: { type: "clear" },
+      },
     });
     expect(applySettingsSnapshotPatch(before, edits, { preferences: true })).toEqual(
       settingsSnapshotSchema.parse(after),
@@ -173,7 +179,7 @@ describe("settings snapshot edits", () => {
         repo: {
           workspaceId: "repo",
           workspaceName: "Repo",
-          repoPath: "/repo",
+          checkout: { runnerId: RUNNER_ID, repoPath: "/repo" },
           defaultTargetBranch: { remote: "origin", branch: "main" },
           defaultModel: {
             runtimeKind: "claude",
@@ -301,7 +307,7 @@ describe("settings snapshot edits", () => {
         repo: {
           workspaceId: "repo",
           workspaceName: "Repo",
-          repoPath: "/repo",
+          checkout: { runnerId: RUNNER_ID, repoPath: "/repo" },
           defaultTargetBranch: { remote: "origin", branch: "main" },
           defaultModel: {
             runtimeKind: "codex",
@@ -341,7 +347,7 @@ describe("settings snapshot edits", () => {
         repo: {
           workspaceId: "repo",
           workspaceName: "Repo",
-          repoPath: "/repo",
+          checkout: { runnerId: RUNNER_ID, repoPath: "/repo" },
           defaultTargetBranch: { remote: "origin", branch: "main" },
           defaultModel: {
             runtimeKind: "codex",
@@ -359,7 +365,6 @@ describe("settings snapshot edits", () => {
       {
         workspaces: {
           repo: {
-            expectedRepoPath: "/repo",
             defaultModel: {
               type: "set",
               value: { runtimeKind: "claude", providerId: "anthropic", modelId: "claude-opus-4" },
@@ -377,7 +382,6 @@ describe("settings snapshot edits", () => {
       {
         workspaces: {
           repo: {
-            expectedRepoPath: "/repo",
             defaultModel: {
               type: "set",
               value: { modelId: "gpt-5.2" },

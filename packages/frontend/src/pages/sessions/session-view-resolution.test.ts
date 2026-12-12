@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionNavigationTarget } from "@openducktor/frontend-core/sessions/navigation/session-navigation-target";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createWorkspaceRecordFixture } from "@/test-utils/shared-test-fixtures";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import {
@@ -13,7 +17,10 @@ import {
 import type { SessionViewScope } from "./session-view-scope";
 
 const alpha = createWorkspaceRecordFixture({ workspaceId: "alpha" });
-const beta = createWorkspaceRecordFixture({ workspaceId: "beta", repoPath: "/beta" });
+const beta = createWorkspaceRecordFixture({
+  workspaceId: "beta",
+  checkout: testWorkspaceRecordCheckout("/beta"),
+});
 const scope: SessionViewScope = [(children) => children];
 const bareTaskSearch = "?workspace=alpha&kind=task";
 const plannerSearch = "?workspace=alpha&kind=task&task=current&session=native&agent=planner";
@@ -22,7 +29,12 @@ const plannerTarget: SessionNavigationTarget = {
   workspaceId: "alpha",
   taskId: "current",
   role: "planner",
-  identity: { externalSessionId: "native", runtimeKind: "opencode", workingDirectory: "/repo" },
+  identity: {
+    runnerId: TEST_RUNNER_ID,
+    externalSessionId: "native",
+    runtimeKind: "opencode",
+    workingDirectory: "/repo",
+  },
 };
 
 const taskView = (id: string, search: string): SessionView => ({

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { AgentSessionRecord } from "@openducktor/contracts";
 import type {
   WorkspaceSessionLiveFacts,
@@ -15,6 +16,7 @@ const record = (
   role: AgentSessionRecord["role"],
   startedAt: string,
 ): AgentSessionRecord => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   role,
   startedAt,

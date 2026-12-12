@@ -44,6 +44,7 @@ import { workspaceSessionIdentity } from "@openducktor/frontend-core/sessions/ag
 import { createWorkspaceSessionChatDraftPersistence } from "@openducktor/frontend-core/sessions/composer/workspace-session-chat-draft";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import type { ActiveWorkspace } from "@/types/state-slices";
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { DraftSubmittedMessageBubble } from "./workspace-session-draft-view";
 import {
   useWorkspaceConflictChatActions,
@@ -83,7 +84,6 @@ function useWorkspaceChatHandoff(workspace: ActiveWorkspace, savedRecord: Worksp
       ? {
           kind: "workspace_session",
           workspaceId: workspace.workspaceId,
-          repoPath: workspace.repoPath,
           sessionId: savedRecord.id,
         }
       : null,
@@ -118,9 +118,10 @@ function useWorkspaceSessionChatSurface({
   decorateOutgoingParts,
 }: WorkspaceSessionChatProps) {
   const { record, handoff } = useWorkspaceChatHandoff(workspace, savedRecord);
+  const checkout = useWorkspaceCheckout(workspace);
   const pullRequestSource = useMemo(
-    () => ({ workspace: { workspaceId: workspace.workspaceId, repoPath: workspace.repoPath } }),
-    [workspace.repoPath, workspace.workspaceId],
+    () => ({ workspace: { workspaceId: workspace.workspaceId } }),
+    [workspace.workspaceId],
   );
   const identity = useStableAgentSessionIdentity(workspaceSessionIdentity(record));
   const session = useAgentSession(identity);
@@ -173,7 +174,7 @@ function useWorkspaceSessionChatSurface({
     ],
   );
   const runtimeData = useSessionRuntimeData({
-    repoPath: workspace.repoPath,
+    workspaceId: workspace.workspaceId,
     selectedSession:
       identity && !isStarting
         ? {
@@ -189,7 +190,7 @@ function useWorkspaceSessionChatSurface({
     readSessionTodos: operations.readSessionTodos,
   });
   const modelTarget = useWorkspaceSessionModelTarget({
-    repoPath: workspace.repoPath,
+    workspaceId: workspace.workspaceId,
     record,
     identity,
     // A draft model that still saves shows over the saved record.
@@ -208,7 +209,7 @@ function useWorkspaceSessionChatSurface({
     session: isStarting ? null : session,
     runtimeReadinessState: runtimeReadiness.state,
   });
-  const picker = useWorkspaceSessionModelPicker(workspace.repoPath, modelTarget);
+  const picker = useWorkspaceSessionModelPicker(workspace.workspaceId, modelTarget);
   const runtimePresentation = useMemo(
     () =>
       resolveAgentChatRuntimePresentation({
@@ -218,7 +219,7 @@ function useWorkspaceSessionChatSurface({
     [runtime.allRuntimeDefinitions, record.runtimeKind],
   );
   const promptInput = useSessionPromptInput({
-    repoPath: workspace.repoPath,
+    checkout,
     runtimeKind: record.runtimeKind,
     runtimeProfileId: record.runtimeProfileId,
     workingDirectory: record.executionTarget.workingDirectory,
@@ -306,12 +307,13 @@ function useWorkspaceSessionChatSurface({
   const { messageDelivery, handoffModelPicker, pendingSendContext } =
     useWorkspaceSessionChatDelivery({
       workspace,
+      checkout,
       record,
       modelPicker: picker.modelPicker,
       handoff,
       send: {
         identity,
-        repoPath: workspace.repoPath,
+        workspaceId: workspace.workspaceId,
         runtimeDescriptor: descriptor,
         modelCatalog,
         messages: session?.messages.items,
@@ -330,12 +332,15 @@ function useWorkspaceSessionChatSurface({
       },
     });
   const goalRow = useSessionGoalRow({
-    repoPath: workspace.repoPath,
+    workspaceId: workspace.workspaceId,
     identity,
     runtimeDescriptor: descriptor,
   });
   const goalRowScope = useSessionGoalRowScope(identity);
-  const backgroundTasks = useSessionBackgroundTasks({ repoPath: workspace.repoPath, identity });
+  const backgroundTasks = useSessionBackgroundTasks({
+    workspaceId: workspace.workspaceId,
+    identity,
+  });
   const fork = useWorkspaceSessionFork({
     workspace,
     record,
@@ -428,7 +433,7 @@ export function WorkspaceSessionChat(props: WorkspaceSessionChatProps): ReactEle
         <InlineStartup
           scope={{
             kind: "workspace",
-            repoPath: workspace.repoPath,
+            workspaceId: workspace.workspaceId,
             sessionId: record.id,
           }}
         />
@@ -437,7 +442,7 @@ export function WorkspaceSessionChat(props: WorkspaceSessionChatProps): ReactEle
         ) : null}
       </>
     ),
-    [pendingSubmittedComposer, record.id, workspace.repoPath],
+    [pendingSubmittedComposer, record.id, workspace.workspaceId],
   );
   const model = useMemo(
     () => ({

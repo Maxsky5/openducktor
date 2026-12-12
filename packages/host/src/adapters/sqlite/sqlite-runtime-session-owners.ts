@@ -54,6 +54,9 @@ export const listRuntimeSessionOwners = (
                 inArray(workspaceSessions.workspaceId, sqliteValues([...workspaceIds])),
                 isNotNull(workspaceSessions.externalSessionId),
                 filter && eq(workspaceSessions.runtimeKind, filter.runtimeKind),
+                filter?.runnerId === undefined
+                  ? undefined
+                  : eq(workspaceSessions.runnerId, filter.runnerId),
                 filter &&
                   inArray(
                     workspaceSessions.externalSessionId,
@@ -77,6 +80,9 @@ export const listRuntimeSessionOwners = (
               and(
                 inArray(taskSessions.workspaceId, sqliteValues([...workspaceIds])),
                 filter && eq(taskSessions.runtimeKind, filter.runtimeKind),
+                filter?.runnerId === undefined
+                  ? undefined
+                  : eq(taskSessions.runnerId, filter.runnerId),
                 filter &&
                   inArray(taskSessions.externalSessionId, sqliteValues(filter.externalSessionIds)),
               ),
@@ -104,6 +110,9 @@ export const listRuntimeSessionOwners = (
               and(
                 inArray(runtimeHandoffs.workspaceId, sqliteValues([...workspaceIds])),
                 filter && eq(runtimeHandoffs.sourceRuntime, filter.runtimeKind),
+                filter?.runnerId === undefined
+                  ? undefined
+                  : eq(runtimeHandoffs.runnerId, filter.runnerId),
                 filter &&
                   inArray(runtimeHandoffs.sourceSessionId, sqliteValues(filter.externalSessionIds)),
               ),

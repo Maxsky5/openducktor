@@ -40,7 +40,6 @@ export type AzureRemoteMappingDraftErrors = {
 
 type AzureConnectionSelection = {
   workspaceId: string;
-  repoPath: string;
   configurationFingerprint: string | null;
   attemptId: string | null;
 };
@@ -50,7 +49,6 @@ export const isAzureDevOpsConnectionEventCurrent = (
   selection: AzureConnectionSelection,
 ): boolean =>
   event.workspaceId === selection.workspaceId &&
-  event.repoPath === selection.repoPath &&
   event.providerId === "azure_devops" &&
   event.configurationFingerprint === selection.configurationFingerprint &&
   event.attemptId === selection.attemptId;

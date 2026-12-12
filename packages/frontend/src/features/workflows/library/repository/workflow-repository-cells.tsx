@@ -339,7 +339,7 @@ export function RepositoryWorkflowsNotices({
                 openSettings({
                   deepLink: {
                     kind: "repository-configuration",
-                    repositoryPath: untrusted.repoPath,
+                    workspaceId: untrusted.workspaceId,
                   },
                 })
               }

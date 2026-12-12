@@ -8,7 +8,7 @@ import { useTaskApprovalMergeCheck } from "./use-task-approval-merge-check";
  */
 export function useTaskApprovalReads(model: TaskApprovalModalModel) {
   const impact = useTaskApprovalImpact({
-    task: { id: model.taskId, title: model.taskTitle },
+    task: { id: model.taskId, title: model.taskTitle, runnerId: model.taskRunnerId },
     enabled: true,
   });
   const readsPending = useTaskCloseReadsPending(impact.close, model.removeWorktree);

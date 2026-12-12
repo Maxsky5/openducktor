@@ -1,6 +1,6 @@
 /* oxlint-disable anti-slop/no-chained-type-assertions, anti-slop/require-safety-comment-for-type-assertion -- These tests use partial MSAL persistence fakes and Bun fetch mocks. */
 import { describe, expect, mock, test } from "bun:test";
-import { repoConfigSchema, type AzureDevOpsRepository } from "@openducktor/contracts";
+import type { AzureDevOpsRepository } from "@openducktor/contracts";
 import type { IPersistence } from "@azure/msal-node-extensions";
 import type { AuthenticationResult, DeviceCodeRequest } from "@azure/msal-node";
 import { Effect, Fiber } from "effect";
@@ -9,7 +9,7 @@ import type { AzureDevOpsProtectedStorage } from "./protected-storage";
 import type { AzureDevOpsCredentialIndex } from "./credential-index";
 import { createAzureDevOpsConnectionAdapter } from "./connection";
 import { azureDevOpsRepositoryKey } from "@openducktor/core";
-import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
+import { providerWorkspaceFixture } from "../provider-workspace.test-support";
 import type { GitProviderFetch } from "../git-provider-fetch";
 import {
   createStalledProviderResponse,
@@ -24,7 +24,7 @@ const repository: AzureDevOpsRepository = {
   project: "Desktop",
   name: "app",
 };
-const repoConfig = repoConfigFixture({
+const repoConfig = providerWorkspaceFixture({
   git: { provider: { id: "azure_devops", enabled: true, repository } },
 });
 const repositoryResponse = (configured: AzureDevOpsRepository = repository) => ({
@@ -49,7 +49,7 @@ describe("Azure DevOps connection", () => {
     });
 
     await Effect.runPromise(
-      connection.removeWorkspaceCredentials(repoConfigSchema.parse({ ...repoConfig, git: {} })),
+      connection.removeWorkspaceCredentials(providerWorkspaceFixture({ ...repoConfig, git: {} })),
     );
 
     expect(open).not.toHaveBeenCalled();
@@ -77,7 +77,7 @@ describe("Azure DevOps connection", () => {
     ).rejects.toThrow();
     expect(scopes.size).toBe(0);
     await Effect.runPromise(
-      connection.removeWorkspaceCredentials(repoConfigSchema.parse({ ...repoConfig, git: {} })),
+      connection.removeWorkspaceCredentials(providerWorkspaceFixture({ ...repoConfig, git: {} })),
     );
     expect(open).toHaveBeenCalledTimes(1);
   });
@@ -107,7 +107,7 @@ describe("Azure DevOps connection", () => {
       ...repository,
       serviceUrl: "HTTP://ADO.Example.test/installation",
     };
-    const httpRepoConfig = repoConfigSchema.parse({
+    const httpRepoConfig = providerWorkspaceFixture({
       ...repoConfig,
       git: { provider: { id: "azure_devops", enabled: true, repository: httpRepository } },
     });
@@ -197,7 +197,7 @@ describe("Azure DevOps connection", () => {
     });
 
     await Effect.runPromise(connection.replacePat(repoConfig, repository, "secret"));
-    const switchedConfig = repoConfigSchema.parse({ ...repoConfig, git: {} });
+    const switchedConfig = providerWorkspaceFixture({ ...repoConfig, git: {} });
     await Effect.runPromise(connection.removeWorkspaceCredentials(switchedConfig));
 
     await expect(Effect.runPromise(connection.getState(repoConfig, repository))).resolves.toEqual({
@@ -267,7 +267,7 @@ describe("Azure DevOps connection", () => {
       project: "Desktop",
       name: "app",
     };
-    const servicesRepoConfig = repoConfigFixture({
+    const servicesRepoConfig = providerWorkspaceFixture({
       git: { provider: { id: "azure_devops", enabled: true, repository: servicesRepository } },
     });
     const records = new Map<string, string>();
@@ -423,7 +423,7 @@ describe("Azure DevOps connection", () => {
       project: "Desktop",
       name: "app",
     };
-    const cloudRepoConfig = repoConfigFixture({
+    const cloudRepoConfig = providerWorkspaceFixture({
       git: { provider: { id: "azure_devops", enabled: true, repository: cloudRepository } },
     });
     const records = new Map<string, string>();
@@ -489,7 +489,7 @@ describe("Azure DevOps connection", () => {
       serviceUrl: "https://dev.azure.com",
       organization: "OpenDucktor",
     };
-    const cloudRepoConfig = repoConfigSchema.parse({
+    const cloudRepoConfig = providerWorkspaceFixture({
       ...repoConfig,
       git: { provider: { id: "azure_devops", enabled: true, repository: cloudRepository } },
     });
@@ -542,7 +542,7 @@ describe("Azure DevOps connection", () => {
       serviceUrl: "https://dev.azure.com",
       organization: "OpenDucktor",
     };
-    const cloudRepoConfig = repoConfigSchema.parse({
+    const cloudRepoConfig = providerWorkspaceFixture({
       ...repoConfig,
       git: { provider: { id: "azure_devops", enabled: true, repository: cloudRepository } },
     });
@@ -656,7 +656,7 @@ describe("Azure DevOps connection", () => {
       project: "Desktop",
       name: "app",
     };
-    const cloudRepoConfig = repoConfigFixture({
+    const cloudRepoConfig = providerWorkspaceFixture({
       git: { provider: { id: "azure_devops", enabled: true, repository: cloudRepository } },
     });
     const records = new Map<string, string>();

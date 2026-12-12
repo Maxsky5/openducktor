@@ -1,0 +1,107 @@
+import { isOdtSessionToolName, isOdtWorkflowDesignerToolName } from "@openducktor/contracts";
+import {
+  type McpToolInvokeInput,
+  odtToolTakesCaller,
+  type RuntimeSessionOwner,
+  type SERVER_REQUESTS,
+} from "@openducktor/contracts/runner-link";
+import { Effect } from "effect";
+import type { JSONType } from "zod";
+import type { SavedOwnerResolver } from "../../../application/agent-sessions/saved-owner-resolver";
+import type { BrowserOwnerAccess } from "../../../application/browser/browser-owner-access";
+import type { OdtMcpBridgeService } from "../../../application/mcp/odt-mcp-bridge-service";
+import type { OdtWorkflowsBridgeService } from "../../../application/mcp/workflows/odt-workflows-bridge-service";
+import { HostValidationError } from "../../../effect/host-errors";
+import type { OperationHandlers } from "../runner-link-operations";
+import {
+  bridgeErrorPayload,
+  errorMessage,
+  type McpHostBridgeError,
+} from "../../../application/mcp/mcp-host-bridge-errors";
+
+/** The server requests of the MCP host bridge of a runner. */
+export type McpServerRequestHandlers = Pick<
+  OperationHandlers<typeof SERVER_REQUESTS>,
+  "mcp.toolInvoke" | "owner.read"
+>;
+
+export type CreateMcpServerRequestHandlersInput = {
+  bridgeService: Pick<
+    OdtMcpBridgeService,
+    "ready" | "listWorkspaces" | "invokeForwarded" | "invokeForwardedSessionTool"
+  >;
+  workflowsService: Pick<OdtWorkflowsBridgeService, "invokeForwarded">;
+  savedOwners: SavedOwnerResolver;
+  browserOwners: Pick<BrowserOwnerAccess, "requireOwner">;
+};
+
+/** The owner fields of the contract, without the workspace of a saved owner. */
+const ownerFields = (owner: RuntimeSessionOwner): RuntimeSessionOwner => {
+  const { runtimeKind, runtimeProfileId, externalSessionId } = owner;
+  const base = { runtimeKind, runtimeProfileId, externalSessionId };
+  return owner.kind === "task"
+    ? { kind: "task", ...base, taskId: owner.taskId, role: owner.role }
+    : {
+        kind: "workspace",
+        ...base,
+        sessionId: owner.sessionId,
+        archived: owner.archived,
+        roleSnapshotId: owner.roleSnapshotId,
+      };
+};
+
+/**
+ * Serves the server requests of the MCP host bridge. The server runs the task, session, and
+ * workflow tools with the caller that the runner sent, and reads saved owners for the browser
+ * tools of the runner. A tool failure becomes the error payload of the bridge, so the runner
+ * answers with the same bytes as one process did.
+ */
+export const createMcpServerRequestHandlers = ({
+  bridgeService,
+  workflowsService,
+  savedOwners,
+  browserOwners,
+}: CreateMcpServerRequestHandlersInput): McpServerRequestHandlers => {
+  const runTool = ({
+    toolName,
+    body,
+    caller,
+  }: McpToolInvokeInput): Effect.Effect<unknown, McpHostBridgeError> => {
+    if (caller !== null && !odtToolTakesCaller(toolName))
+      return Effect.fail(
+        new HostValidationError({
+          field: "caller",
+          message: `${toolName} takes no caller. Update the server and the runner to the same OpenDucktor version.`,
+        }),
+      );
+    if (toolName === "odt_mcp_ready") return bridgeService.ready(body);
+    if (toolName === "odt_list_workspaces") return bridgeService.listWorkspaces(body);
+    if (isOdtSessionToolName(toolName))
+      return bridgeService.invokeForwardedSessionTool(toolName, body, caller);
+    if (isOdtWorkflowDesignerToolName(toolName))
+      return workflowsService.invokeForwarded(toolName, body, caller);
+    return bridgeService.invokeForwarded(toolName, body, caller);
+  };
+  return {
+    "mcp.toolInvoke": (input) =>
+      runTool(input).pipe(
+        Effect.map((payload) => ({
+          status: "ok" as const,
+          // SAFETY: each tool result passed its response schema, which describes a JSON value.
+          payload: payload as JSONType,
+        })),
+        Effect.catch((cause) =>
+          Effect.succeed({
+            status: "error" as const,
+            payload: bridgeErrorPayload(cause, errorMessage(cause)),
+          }),
+        ),
+      ),
+    "owner.read": (input) =>
+      input.subject === "caller"
+        ? savedOwners
+            .resolve({ workspaceId: input.workspaceId, chain: input.caller })
+            .pipe(Effect.map((owner) => ({ owner: ownerFields(owner) })))
+        : browserOwners.requireOwner(input.owner, input.operation).pipe(Effect.as({ owner: null })),
+  };
+};

@@ -16,8 +16,8 @@ import {
   modelFor,
 } from "./test-support/workflow-launch-harness";
 
-test("invalid workspace, repository, and task fail before native session creation", async () => {
-  for (const patch of [{ workspaceId: "unknown" }, { repoPath: "/other" }, { taskId: "missing" }]) {
+test("invalid workspace and task fail before native session creation", async () => {
+  for (const patch of [{ workspaceId: "unknown" }, { taskId: "missing" }]) {
     const h = await createLaunchHarness();
     const result = await Effect.runPromise(
       Effect.result(h.service.launch({ ...requestFor("codex"), ...patch })),

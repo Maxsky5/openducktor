@@ -1,5 +1,6 @@
 import {
   type AppPlatform,
+  type RunnerId,
   type SystemOpenDirectoryInToolRequest,
   type SystemOpenInToolId,
   type SystemOpenInToolInfo,
@@ -14,54 +15,67 @@ import type { HostCommandInvoke, InvokeOptions } from "./invoke-utils";
 
 const systemListOpenInTools = async (
   invokeFn: HostCommandInvoke,
+  runnerId: RunnerId,
   forceRefresh = false,
 ): Promise<SystemOpenInToolInfo[]> => {
-  const request = systemListOpenInToolsRequestSchema.parse({ forceRefresh });
+  const request = systemListOpenInToolsRequestSchema.parse({ runnerId, forceRefresh });
   return invokeFn("system_list_open_in_tools", request);
 };
 
 const systemOpenDirectoryInTool = async (
   invokeFn: HostCommandInvoke,
+  runnerId: RunnerId,
   directoryPath: string,
   toolId: SystemOpenInToolId,
 ): Promise<void> => {
   const request: SystemOpenDirectoryInToolRequest = systemOpenDirectoryInToolRequestSchema.parse({
+    runnerId,
     directoryPath,
     toolId,
   });
   await invokeFn("system_open_directory_in_tool", request);
 };
 
-const systemGetPlatform = async (invokeFn: HostCommandInvoke): Promise<AppPlatform> => {
-  return invokeFn("system_get_platform", undefined);
+const systemGetPlatform = async (
+  invokeFn: HostCommandInvoke,
+  runnerId: RunnerId,
+): Promise<AppPlatform> => {
+  return invokeFn("system_get_platform", { runnerId });
 };
 
 export class HostSystemClient {
   constructor(private readonly invokeFn: HostCommandInvoke) {}
 
-  async systemGetPlatform(): Promise<AppPlatform> {
-    return systemGetPlatform(this.invokeFn);
+  async systemGetPlatform(runnerId: RunnerId): Promise<AppPlatform> {
+    return systemGetPlatform(this.invokeFn, runnerId);
   }
 
-  async systemListOpenInTools(forceRefresh = false): Promise<SystemOpenInToolInfo[]> {
-    return systemListOpenInTools(this.invokeFn, forceRefresh);
+  async systemListOpenInTools(
+    runnerId: RunnerId,
+    forceRefresh = false,
+  ): Promise<SystemOpenInToolInfo[]> {
+    return systemListOpenInTools(this.invokeFn, runnerId, forceRefresh);
   }
 
   async systemOpenDirectoryInTool(
+    runnerId: RunnerId,
     directoryPath: string,
     toolId: SystemOpenInToolId,
   ): Promise<void> {
-    return systemOpenDirectoryInTool(this.invokeFn, directoryPath, toolId);
+    return systemOpenDirectoryInTool(this.invokeFn, runnerId, directoryPath, toolId);
   }
 
-  /** Opens a URL in the system browser of the host machine. Only a local shell may send it. */
-  async openExternalUrl(url: string): Promise<void> {
-    await this.invokeFn("open_external_url", { url });
+  /** Opens a URL in the system browser of the runner machine. Only a local shell may send it. */
+  async openExternalUrl(runnerId: RunnerId, url: string): Promise<void> {
+    await this.invokeFn("open_external_url", { runnerId, url });
   }
 
   /** Lists the processes of the open workspaces. Only a local shell may send it. */
-  async workspaceProcessesList(options?: InvokeOptions): Promise<WorkspaceProcessList> {
-    return this.invokeFn("workspace_processes_list", {}, options);
+  async workspaceProcessesList(
+    runnerId: RunnerId,
+    options?: InvokeOptions,
+  ): Promise<WorkspaceProcessList> {
+    return this.invokeFn("workspace_processes_list", { runnerId }, options);
   }
 
   /** Stops processes after the host checks them again. Only a local shell may send it. */

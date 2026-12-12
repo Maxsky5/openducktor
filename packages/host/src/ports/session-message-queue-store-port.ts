@@ -50,7 +50,6 @@ export type ClearedQueueEntry = { workspaceId: string; submissionId: string };
 
 type RecoveredQueue = PersistedQueueState & {
   target: AgentMessageTarget;
-  closed: boolean;
 };
 
 export type ClearedQueues = {

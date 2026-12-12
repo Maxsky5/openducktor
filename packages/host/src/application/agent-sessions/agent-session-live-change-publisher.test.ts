@@ -6,6 +6,7 @@ import type { AgentSessionLiveAdapterChange } from "../../ports/agent-session-li
 import { createLiveChangePublisher } from "./agent-session-live-change-publisher";
 import { createAgentSessionExecutionEpisodes } from "./agent-session-execution-episodes";
 import { createWorkflowLaunchHold } from "./workflow-launch-hold";
+import { createLiveChangeQueueFeed, type LiveChangeQueueFeed } from "./server-message-queue-live";
 import {
   createHarness,
   foregroundEnd,
@@ -15,6 +16,16 @@ import {
   turnError,
 } from "./test-support/agent-message-delivery-harness";
 import { inMemoryQueuePersistence } from "./test-support/in-memory-queue-persistence";
+
+/** The batch of the runner link: the server queues read the changes of one publisher call. */
+const inQueueBatch =
+  (queueFeed: LiveChangeQueueFeed) =>
+  <A, E>(publications: Effect.Effect<A, E>) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => queueFeed.openBatch()),
+      () => publications,
+      () => queueFeed.closeBatch(),
+    );
 
 const createPublisherHarness = (write: SessionMessageQueueStorePort["write"]) => {
   const queueFailures: HostError[] = [];
@@ -26,17 +37,24 @@ const createPublisherHarness = (write: SessionMessageQueueStorePort["write"]) =>
     }),
   );
   const published: string[] = [];
+  const queueFeed = createLiveChangeQueueFeed(harness.service);
   const publish = createLiveChangePublisher({
     workflowLaunchHold: createWorkflowLaunchHold(),
     executionEpisodes: createAgentSessionExecutionEpisodes(),
     projectSnapshot: (snapshot) => snapshot,
-    observeNotificationInput: undefined,
-    messageQueues: harness.service,
+    batchPublications: inQueueBatch(queueFeed),
+    // The server publishes each change of the runner with its message queues.
     publishEnvelopeResult: (envelope) =>
-      Effect.sync(() => {
-        published.push(envelope.type === "session_upsert" ? envelope.session.title : envelope.type);
-        return null;
-      }),
+      queueFeed
+        .publish(
+          envelope,
+          Effect.sync(() => {
+            published.push(
+              envelope.type === "session_upsert" ? envelope.session.title : envelope.type,
+            );
+          }),
+        )
+        .pipe(Effect.as(null)),
   });
   return { ...harness, publish, published, queueFailures };
 };
@@ -246,7 +264,7 @@ describe("live change publication and queue pauses", () => {
     expect(h.published).toEqual(["transcript_event", "From a later batch"]);
     expect(h.queueFailures).toEqual([]);
     expect(h.sentTexts()).toEqual(["queued:new_turn", "queued:new_turn"]);
-    expect(h.service.listQueues(ref.repoPath)).toEqual([]);
+    expect(h.service.listQueues(ref)).toEqual([]);
   });
 
   test("releases another ready queue when clearing a usage-limit pause fails", async () => {
@@ -311,16 +329,19 @@ describe("live change publication and queue pauses", () => {
         operation: "test.publish",
         message: "Completion publication failed.",
       });
+      const queueFeed = createLiveChangeQueueFeed(harness.service);
       const publish = createLiveChangePublisher({
         workflowLaunchHold: createWorkflowLaunchHold(),
         executionEpisodes: createAgentSessionExecutionEpisodes(),
         projectSnapshot: (snapshot) => snapshot,
-        observeNotificationInput: undefined,
-        messageQueues: harness.service,
+        batchPublications: inQueueBatch(queueFeed),
         publishEnvelopeResult: (envelope) =>
-          envelope.type === "transcript_event"
-            ? Effect.fail(publicationFailure)
-            : Effect.succeed(null),
+          queueFeed
+            .publish(
+              envelope,
+              envelope.type === "transcript_event" ? Effect.fail(publicationFailure) : Effect.void,
+            )
+            .pipe(Effect.as(null)),
       });
       const completion = foregroundEnd(outcome);
       if (completion.type !== "transcript_event") throw new Error("Expected completion.");

@@ -11,6 +11,7 @@ import { createDefaultGlobalConfig } from "../../../config/global-config";
 import { Effect } from "effect";
 import { createTaskEventStream } from "../../../events/task-event-stream";
 import { createTaskSyncService } from "./task-sync-service";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 
 type TaskSyncServiceTestInput = Omit<
   Parameters<typeof createTaskSyncService>[0],
@@ -46,21 +47,24 @@ type TaskSyncServiceTestInput = Omit<
 /** A merge detection pass that finds no candidates. */
 export const noMergeDetection = {
   runPass: (workspace: WorkspaceRef) =>
-    Effect.succeed({ ...workspace, tasks: [], autoCloseFailures: [] }),
+    Effect.succeed({ workspaceId: workspace.workspaceId, tasks: [], autoCloseFailures: [] }),
   recordAutoCloseFailures: () => Effect.succeed([]),
 };
 
 export const syncWorkspace = (repoPath = "/repo", workspaceId = "repo"): WorkspaceRecord => ({
   workspaceId,
   workspaceName: workspaceId,
-  repoPath,
   abbreviation: null,
   tileColor: null,
   isActive: false,
-  hasConfig: true,
-  configuredWorktreeBasePath: null,
-  defaultWorktreeBasePath: null,
-  effectiveWorktreeBasePath: null,
+  checkout: {
+    runnerId: TEST_RUNNER_ID,
+    repoPath,
+    hasConfig: true,
+    configuredWorktreeBasePath: null,
+    defaultWorktreeBasePath: null,
+    effectiveWorktreeBasePath: null,
+  },
 });
 
 export const createTaskSyncServiceForTest = (input: TaskSyncServiceTestInput) => {
@@ -133,6 +137,7 @@ export const task = (
   priority: 2,
   issueType: "task",
   removeWorktreeOnClose: null,
+  runnerId: null,
   workflow: specPlanBuildReference(),
   workflowSteps: [],
   availableActions: [],

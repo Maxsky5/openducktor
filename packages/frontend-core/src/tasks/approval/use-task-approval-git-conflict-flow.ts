@@ -15,6 +15,11 @@ import { errorMessage } from "../../lib/errors";
 import type { TaskApprovalOpenOptions, TaskGitConflictDialogModel } from "./task-approval-types";
 import { askBuilderToResolveTaskApprovalGitConflict } from "./task-approval-flow-git-conflict";
 import { useClientConnection, useHostClient } from "../../connection/client-connection-react";
+import type { ActiveWorkspace } from "../../types/session-slices";
+import {
+  workspaceCheckoutMissingMessage,
+  workspaceCheckoutRef,
+} from "../../workspaces/workspace-runner";
 
 interface TaskApprovalGitConflictState {
   open: boolean;
@@ -33,7 +38,8 @@ type UseTaskApprovalGitConflictFlowArgs = {
   ) => Promise<GitConflictAssistanceResult>;
   openTaskApproval: OpenTaskApproval;
   reset: () => void;
-  workspaceRepoPath: string | null;
+  /** The active workspace. Abort runs on the runner of its checkout. */
+  workspace: ActiveWorkspace | null;
 };
 
 const INITIAL_GIT_CONFLICT_STATE: TaskApprovalGitConflictState = {
@@ -47,7 +53,7 @@ export function useTaskApprovalGitConflictFlow({
   onResolveGitConflict,
   openTaskApproval,
   reset,
-  workspaceRepoPath,
+  workspace,
 }: UseTaskApprovalGitConflictFlowArgs) {
   const host = useHostClient();
   const { feedback } = useClientConnection();
@@ -73,7 +79,7 @@ export function useTaskApprovalGitConflictFlow({
   );
 
   const abortConflict = useCallback((): void => {
-    if (!workspaceRepoPath || !gitConflictState.conflict || reservation.current) {
+    if (!workspace || !gitConflictState.conflict || reservation.current) {
       return;
     }
 
@@ -85,6 +91,13 @@ export function useTaskApprovalGitConflictFlow({
       });
       return;
     }
+    const checkout = workspaceCheckoutRef(workspace);
+    if (!checkout) {
+      feedback.show("error", getGitConflictCopy(conflict.operation).abortFailureTitle, {
+        description: workspaceCheckoutMissingMessage(workspace.workspaceName),
+      });
+      return;
+    }
     reservation.current = true;
     void (async () => {
       setGitConflictState((current) => ({
@@ -92,7 +105,7 @@ export function useTaskApprovalGitConflictFlow({
         conflictAction: "abort",
       }));
       try {
-        const result = await abortGitConflict(host, workspaceRepoPath, conflict);
+        const result = await abortGitConflict(host, checkout, conflict);
         if (result.kind === "failed") {
           feedback.show("error", result.title, { description: errorMessage(result.error) });
           setGitConflictState((current) => ({
@@ -113,7 +126,7 @@ export function useTaskApprovalGitConflictFlow({
         reservation.current = false;
       }
     })();
-  }, [host, feedback, workspaceRepoPath, closeGitConflict, gitConflictState, openTaskApproval]);
+  }, [host, feedback, workspace, closeGitConflict, gitConflictState, openTaskApproval]);
 
   const askBuilderToResolveGitConflict = useCallback((): void => {
     if (!gitConflictState.conflict || !gitConflictState.taskId || reservation.current) {

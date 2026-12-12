@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { RuntimeLifecycleImpact, RuntimeLifecycleSessionImpact } from "@openducktor/contracts";
 import { render, within } from "@testing-library/react";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { RuntimeImpactDialog } from "./runtime-impact-dialog";
 
 const session = (
@@ -8,7 +9,8 @@ const session = (
   overrides: Partial<RuntimeLifecycleSessionImpact> = {},
 ): RuntimeLifecycleSessionImpact => ({
   ref: {
-    repoPath: "/repo-a",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-a",
     runtimeKind: "claude",
     workingDirectory: "/worktrees/task-1",
     externalSessionId,
@@ -22,7 +24,7 @@ const session = (
 const impact = (sessions: RuntimeLifecycleSessionImpact[]): RuntimeLifecycleImpact => ({
   kinds: [],
   workspaces: [
-    { workspaceId: "workspace-a", workspaceName: "Repo A", repoPath: "/repo-a", sessions },
+    { runnerId: TEST_RUNNER_ID, workspaceId: "workspace-a", workspaceName: "Repo A", sessions },
   ],
   confirmation: "confirm-1",
 });

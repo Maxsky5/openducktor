@@ -10,7 +10,7 @@ describe("OpenCode V2 subagent projection and history", () => {
   test("routes background results by session ID", async () => {
     const other = {
       ...ref,
-      repoPath: "/other",
+      workspaceId: "other",
       workingDirectory: "/other",
       externalSessionId: "ses_other",
     };
@@ -37,7 +37,7 @@ describe("OpenCode V2 subagent projection and history", () => {
     const observed = Promise.withResolvers<void>();
     try {
       for (const root of [ref, other]) {
-        const restored = await runtime.connection.readSessionSources(root.repoPath, [
+        const restored = await runtime.connection.readSessionSources(root, [
           { ...root, sessionScope: { kind: "repository", workspaceId: "workspace-1" } },
         ]);
         expect(restored.failures).toEqual([]);
@@ -175,7 +175,7 @@ describe("OpenCode V2 subagent projection and history", () => {
       const observed = Promise.withResolvers<void>();
       const completed = Promise.withResolvers<void>();
       try {
-        await runtime.connection.readSessionSources(ref.repoPath, [
+        await runtime.connection.readSessionSources(ref, [
           { ...ref, sessionScope: { kind: "repository", workspaceId: "workspace-1" } },
         ]);
         await runtime.startForwarding((signal) => {
@@ -368,7 +368,7 @@ describe("OpenCode V2 subagent projection and history", () => {
       let observed = Promise.withResolvers<void>();
       const replay: OpencodeSessionRuntimeSignal[] = [];
       try {
-        await runtime.connection.readSessionSources(ref.repoPath, [
+        await runtime.connection.readSessionSources(ref, [
           { ...ref, sessionScope: { kind: "repository", workspaceId: "workspace-1" } },
         ]);
         await runtime.startForwarding((signal) => {
@@ -533,7 +533,7 @@ describe("OpenCode V2 subagent projection and history", () => {
     });
     const runtime = await fixture.prepare();
     try {
-      await runtime.connection.readSessionSources(ref.repoPath, [
+      await runtime.connection.readSessionSources(ref, [
         { ...ref, sessionScope: { kind: "repository", workspaceId: "workspace-1" } },
       ]);
       await runtime.startForwarding((signal) => {

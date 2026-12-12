@@ -74,7 +74,7 @@ export type AgentChatSendTarget = {
 type UseAgentChatSendArgs = {
   identity: AgentSessionIdentity | null;
   runtimeProfileId?: RuntimeProfileId | null | undefined;
-  repoPath: string | null;
+  workspaceId: string | null;
   runtimeDescriptor: RuntimeDescriptor | null;
   /** Resolves the model of the running turn. */
   modelCatalog: AgentModelCatalog | null;
@@ -109,7 +109,7 @@ const EMPTY_MESSAGES: readonly AgentChatMessage[] = [];
 export function useAgentChatSend({
   identity,
   runtimeProfileId,
-  repoPath,
+  workspaceId,
   runtimeDescriptor,
   modelCatalog,
   messages,
@@ -140,15 +140,16 @@ export function useAgentChatSend({
   const { statusByKind, statusByProfileId } = useHostRuntimeStatusContext();
   const sessionRef = useMemo(
     () =>
-      identity && repoPath
+      identity && workspaceId
         ? {
-            repoPath,
+            runnerId: identity.runnerId,
+            workspaceId,
             runtimeKind: identity.runtimeKind,
             workingDirectory: identity.workingDirectory,
             externalSessionId: identity.externalSessionId,
           }
         : null,
-    [repoPath, identity],
+    [workspaceId, identity],
   );
   const queue = useAgentMessageQueue(sessionRef);
   const resolvedProfileId = identity

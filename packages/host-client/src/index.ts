@@ -22,7 +22,7 @@ export {
   BACKGROUND_OPERATION_EVENT_STREAM_NAME,
   USAGE_EVENT_STREAM_NAME,
   hostEventStreamEventName,
-  agentSessionLiveEnvelopeRepoPath,
+  agentSessionLiveEnvelopeScope,
   liveSessionStreamEventName,
 } from "@openducktor/contracts";
 export { createAgentSessionLiveAttachment } from "./agent-session-live-attachment";
@@ -176,6 +176,7 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
     customAgentRoleUpdate: workspaceClient.customAgentRoleUpdate.bind(workspaceClient),
     customAgentRoleDelete: workspaceClient.customAgentRoleDelete.bind(workspaceClient),
     workspaceList: workspaceClient.workspaceList.bind(workspaceClient),
+    runnersList: workspaceClient.runnersList.bind(workspaceClient),
     workspaceProviderSetupBegin: workspaceClient.workspaceProviderSetupBegin.bind(workspaceClient),
     workspaceProviderSetupSet: workspaceClient.workspaceProviderSetupSet.bind(workspaceClient),
     workspaceProviderSetupDetect:

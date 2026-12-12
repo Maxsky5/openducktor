@@ -157,14 +157,12 @@ const toChatContextUsage = (
 
 function useAgentStudioHandoffTranscript({
   workspace,
-  repoPath,
   taskId,
   role,
   rawTranscriptSession,
   selectedSessionIdentity,
 }: {
   workspace: ReturnType<typeof useActiveWorkspace>;
-  repoPath: string | null;
   taskId: string;
   role: string | null;
   rawTranscriptSession: ReturnType<typeof toAgentStudioTranscriptSession>;
@@ -176,7 +174,6 @@ function useAgentStudioHandoffTranscript({
     workspace && taskId && role
       ? {
           workspaceId: workspace.workspaceId,
-          repoPath: workspace.repoPath,
           taskId,
           role,
         }
@@ -185,7 +182,7 @@ function useAgentStudioHandoffTranscript({
   );
   const handoffTranscript = useRuntimeHandoffTranscript({
     session: rawTranscriptSession,
-    repoPath,
+    workspaceId: workspace?.workspaceId ?? null,
     scope: handoff
       ? {
           kind: "workflow",
@@ -205,7 +202,11 @@ function useAgentStudioHandoffTranscript({
   return {
     handoffTranscript,
     historicalRuntimeReason,
-    draftIdentity: handoff?.chat.first ?? selectedSessionIdentity,
+    // Each session of a handoff runs on the runner of the selected session.
+    draftIdentity:
+      handoff && selectedSessionIdentity
+        ? { ...handoff.chat.first, runnerId: selectedSessionIdentity.runnerId }
+        : selectedSessionIdentity,
   };
 }
 
@@ -275,11 +276,10 @@ function resolvePendingSendOwner(
 
 function resolvePullRequestSource(
   workspaceId: string | null,
-  repoPath: string | null,
   taskId: string,
 ): PullRequestPickerSource | null {
-  if (workspaceId === null || repoPath === null) return null;
-  return { workspace: { workspaceId, repoPath }, taskId: taskId || undefined };
+  if (workspaceId === null) return null;
+  return { workspace: { workspaceId }, taskId: taskId || undefined };
 }
 
 export function useAgentStudioChatModel({
@@ -291,13 +291,13 @@ export function useAgentStudioChatModel({
   composer,
 }: UseAgentStudioChatModelArgs): AgentChatSurfaceModel {
   const activeWorkspace = useActiveWorkspace();
-  const repoPath = activeWorkspace?.repoPath ?? null;
+  const workspaceId = activeWorkspace?.workspaceId ?? null;
   const { loadAgentSessionHistory } = sessionActions;
   const selectedSessionState = selectedSession.selectedSession;
   const { sessionReadModelLoadState, reloadSessionReadModel } = useAgentSessionReadModelState();
   const selectedSessionIdentity = selectedSessionState.identity;
   const goalRow = useSessionGoalRow({
-    repoPath,
+    workspaceId,
     identity: selectedSessionIdentity,
     runtimeDescriptor: selectedSessionIdentity
       ? findRuntimeDefinition(runtimeDefinitions, selectedSessionIdentity.runtimeKind)
@@ -305,7 +305,7 @@ export function useAgentStudioChatModel({
   });
   const goalRowScope = useSessionGoalRowScope(selectedSessionIdentity);
   const backgroundTasks = useSessionBackgroundTasks({
-    repoPath,
+    workspaceId,
     identity: selectedSessionIdentity,
   });
   const selectedSessionRuntimeData = selectedSessionState.runtimeData;
@@ -327,7 +327,6 @@ export function useAgentStudioChatModel({
   const { handoffTranscript, historicalRuntimeReason, draftIdentity } =
     useAgentStudioHandoffTranscript({
       workspace: activeWorkspace,
-      repoPath,
       taskId: selectedSession.taskId,
       role: selectedSession.role,
       rawTranscriptSession,
@@ -417,7 +416,7 @@ export function useAgentStudioChatModel({
     ],
   );
   const transcriptRecovery = useFailedTranscriptAction({
-    scopeKey: `${repoPath}:${selectedSession.taskId}`,
+    scopeKey: `${workspaceId}:${selectedSession.taskId}`,
     transcriptState: selectedSessionTranscriptState,
     identity: selectedSessionIdentity,
     hasLoadedSession: selectedSessionState.loadedSession !== null,
@@ -458,7 +457,7 @@ export function useAgentStudioChatModel({
   const transcript = useMemo(
     () =>
       resolveAgentChatTranscriptPresentation({
-        repoPath,
+        workspaceId,
         sessionKey: selectedSessionKey,
         session: transcriptSession,
         target: transcriptTarget,
@@ -466,7 +465,7 @@ export function useAgentStudioChatModel({
         notice: chatReadiness.transcriptNotice,
       }),
     [
-      repoPath,
+      workspaceId,
       chatReadiness.transcriptNotice,
       selectedSessionKey,
       selectedSessionTranscriptState,
@@ -515,11 +514,10 @@ export function useAgentStudioChatModel({
     ],
   );
   const pendingSendItems = pendingSendContext.pendingSendItems;
-  const workspaceId = activeWorkspace?.workspaceId ?? null;
   const selectedTaskId = selectedSession.taskId;
   const pullRequestSource = useMemo<PullRequestPickerSource | null>(
-    () => resolvePullRequestSource(workspaceId, repoPath, selectedTaskId),
-    [repoPath, selectedTaskId, workspaceId],
+    () => resolvePullRequestSource(workspaceId, selectedTaskId),
+    [selectedTaskId, workspaceId],
   );
 
   const taskClosed = selectedSession.selectedTask?.status === TASK_CLOSED_STATE;
@@ -658,7 +656,6 @@ export function useAgentStudioChatModel({
   ]);
 
   const fork = useTaskSessionFork({
-    repoPath,
     workspaceId: activeWorkspace?.workspaceId ?? null,
     identity: selectedSessionIdentity,
     scope: resolveTaskSessionForkScope(

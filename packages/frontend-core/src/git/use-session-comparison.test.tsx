@@ -1,3 +1,4 @@
+import { testWorkspaceCheckout } from "../test-support/runner-fixture";
 import "../test-support/dom-environment";
 import { expect, mock, test } from "bun:test";
 import type { HostClient } from "@openducktor/host-client";
@@ -13,8 +14,8 @@ setupTestingLibraryFakeTimers();
 
 const initial: SessionComparisonInput = {
   enabled: true,
+  repo: testWorkspaceCheckout("/repo"),
   viewKey: "session-1",
-  repoPath: "/repo",
   workingDirectory: "/repo",
   target: { branch: "main", remote: "origin" },
   targetError: null,
@@ -135,7 +136,7 @@ test("the fetch step fetches the selected remote, and the check finds the moved 
       await step?.fetch(true);
       changed = await step?.check();
     });
-    expect(fetch).toHaveBeenCalledWith("/repo", "refs/remotes/origin/main", {
+    expect(fetch).toHaveBeenCalledWith(testWorkspaceCheckout("/repo"), "refs/remotes/origin/main", {
       force: true,
       workingDir: "/repo",
     });

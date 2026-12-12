@@ -1,3 +1,4 @@
+import { testWorkspaceRecordCheckout } from "../test-support/runner-fixture";
 import { workspaceRefFixture } from "../test-support/workspace-ref-fixture";
 import type { WorkspaceRef } from "@openducktor/contracts";
 import "../test-support/dom-environment";
@@ -13,15 +14,20 @@ import {
 
 type StreamProps = Parameters<typeof useHostTaskStream>[0];
 
-const scope = (repoPath: string) => workspaceRefFixture(repoPath, repoPath.slice(1));
+const scope = (repoPath: string) => workspaceRefFixture(repoPath.slice(1));
 
-const workspaces = (...repoPaths: string[]) => repoPaths.map(scope);
+const workspaces = (...repoPaths: string[]) =>
+  repoPaths.map((repoPath) => ({
+    ...scope(repoPath),
+    workspaceName: repoPath.slice(1),
+    checkout: testWorkspaceRecordCheckout(repoPath),
+  }));
 
 const recordingEvents = (log: string[]): StreamProps["events"] => ({
   onDegraded: (description) => log.push(`degraded: ${description}`),
   onWorkspaceFailures: (description) => log.push(`failures: ${description}`),
   onUnavailable: (cause) => log.push(`unavailable: ${String(cause)}`),
-  onWorkspaceReleased: (repoPath) => log.push(`released event: ${repoPath.repoPath}`),
+  onWorkspaceReleased: (workspace) => log.push(`released event: ${workspace.workspaceId}`),
   trackStart: () => {
     log.push("track");
     return (start: TaskStreamStart) => log.push(`start: ${start}`);
@@ -38,8 +44,8 @@ const fakeFactory = (log: string[], start: () => Promise<void> = async () => {})
       stop: async () => {
         log.push("stop");
       },
-      releaseWorkspace: async (repoPath) => {
-        log.push(`release: ${repoPath.repoPath}`);
+      releaseWorkspace: async (workspace) => {
+        log.push(`release: ${workspace.workspaceId}`);
       },
     };
     return controller;
@@ -62,7 +68,6 @@ describe("useHostTaskStream", () => {
       const next = fakeFactory(log);
       const props: StreamProps = {
         openWorkspaces: workspaces("/repo-a"),
-        activeRepoPath: null,
         activeWorkspaceId: null,
         createController: first.createController,
         events: recordingEvents(log),
@@ -89,7 +94,6 @@ describe("useHostTaskStream", () => {
     const harness = renderStream({
       openWorkspaces: workspaces("/repo-a"),
       activeWorkspaceId: "repo-b",
-      activeRepoPath: "/repo-b",
       createController,
       events: recordingEvents(log),
     });
@@ -97,8 +101,8 @@ describe("useHostTaskStream", () => {
     try {
       expect(harness.getLatest()).toEqual([scope("/repo-a"), scope("/repo-b")]);
       expect(inputs).toHaveLength(1);
-      expect(inputs[0]?.getOpenRepoPaths()).toEqual([scope("/repo-a"), scope("/repo-b")]);
-      expect(inputs[0]?.getActiveRepoPath()).toEqual(scope("/repo-b"));
+      expect(inputs[0]?.getOpenWorkspaces()).toEqual([scope("/repo-a"), scope("/repo-b")]);
+      expect(inputs[0]?.getActiveWorkspace()).toEqual(scope("/repo-b"));
       expect(log).toEqual(["track", "start: started"]);
     } finally {
       await harness.unmount();
@@ -112,7 +116,6 @@ describe("useHostTaskStream", () => {
     const props: StreamProps = {
       openWorkspaces: workspaces("/repo-a", "/repo-b"),
       activeWorkspaceId: "repo-a",
-      activeRepoPath: "/repo-a",
       createController,
       events: recordingEvents(log),
     };
@@ -125,13 +128,8 @@ describe("useHostTaskStream", () => {
         events: recordingEvents(log),
       });
       expect(inputs).toHaveLength(1);
-      expect(inputs[0]?.getOpenRepoPaths()).toEqual([scope("/repo-a")]);
-      expect(log).toEqual([
-        "track",
-        "start: started",
-        "released event: /repo-b",
-        "release: /repo-b",
-      ]);
+      expect(inputs[0]?.getOpenWorkspaces()).toEqual([scope("/repo-a")]);
+      expect(log).toEqual(["track", "start: started", "released event: repo-b", "release: repo-b"]);
     } finally {
       await harness.unmount();
     }
@@ -144,7 +142,6 @@ describe("useHostTaskStream", () => {
     const harness = renderStream({
       openWorkspaces: workspaces("/repo-a"),
       activeWorkspaceId: "workspace-1",
-      activeRepoPath: null,
       createController,
       events: recordingEvents(log),
     });
@@ -163,7 +160,7 @@ describe("useHostTaskStream", () => {
       expect(log).toEqual([
         "track",
         "degraded: Stream gap",
-        "failures: repo-a (/repo-a): Read failed\nrepo-b (/repo-b): Host offline",
+        "failures: repo-a (/repo-a): Read failed\nrepo-b: Host offline",
         "start: unavailable",
         "unavailable: Remote control is off",
       ]);

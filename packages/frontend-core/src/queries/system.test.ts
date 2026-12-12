@@ -7,6 +7,7 @@ import {
   refreshOpenInToolsFromQuery,
   systemQueryKeys,
 } from "./system";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 describe("system queries", () => {
   test("uses a global query key for Open In tool discovery", () => {
@@ -25,12 +26,13 @@ describe("system queries", () => {
     await expect(queryClient.fetchQuery(queryOptions)).resolves.toBe("darwin");
 
     expect(systemGetPlatform).toHaveBeenCalledTimes(1);
+    expect(systemGetPlatform).toHaveBeenCalledWith(TEST_RUNNER_ID);
     queryClient.clear();
   });
 
   test("refreshOpenInToolsFromQuery bypasses the cached discovery result", async () => {
     const systemListOpenInTools = mock(
-      async (forceRefresh = false) =>
+      async (_runnerId: string, forceRefresh = false) =>
         [
           {
             toolId: forceRefresh ? "zed" : "finder",
@@ -47,8 +49,8 @@ describe("system queries", () => {
 
     expect(first[0]?.toolId).toBe("finder");
     expect(refreshed[0]?.toolId).toBe("zed");
-    expect(systemListOpenInTools).toHaveBeenNthCalledWith(1);
-    expect(systemListOpenInTools).toHaveBeenNthCalledWith(2, true);
+    expect(systemListOpenInTools).toHaveBeenNthCalledWith(1, TEST_RUNNER_ID);
+    expect(systemListOpenInTools).toHaveBeenNthCalledWith(2, TEST_RUNNER_ID, true);
     queryClient.clear();
   });
 });

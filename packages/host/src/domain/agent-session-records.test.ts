@@ -3,10 +3,12 @@ import {
   type CompactableAgentSessionRecord,
   compactAgentSessionRecord,
 } from "./agent-session-records";
+import { TEST_RUNNER_ID } from "../test-support/runner-id";
 
 const createSession = (
   overrides: Partial<CompactableAgentSessionRecord> = {},
 ): CompactableAgentSessionRecord => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: " session-1 ",
   role: " build ",
   startedAt: " 2026-06-19T01:00:00.000Z ",
@@ -27,6 +29,7 @@ describe("compactAgentSessionRecord", () => {
     expect(result).toEqual({
       success: true,
       session: {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "session-1",
         role: "build",
         startedAt: "2026-06-19T01:00:00.000Z",

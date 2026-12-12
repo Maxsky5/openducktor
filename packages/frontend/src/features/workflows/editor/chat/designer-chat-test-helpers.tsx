@@ -1,3 +1,8 @@
+import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { CODEX_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import {
   ActiveWorkspaceContext,
@@ -26,7 +31,6 @@ import { WorkspaceStateContext } from "@/state/app-state-contexts";
 import { QueryProvider } from "@/test-utils/query-provider";
 import {
   createHostRuntimeStatusContextValue,
-  createRepoSettingsConfigFixture,
   createRuntimeCatalogFixture,
   createSettingsSnapshotFixture,
   createWorkspaceRecordFixture,
@@ -37,7 +41,7 @@ import { WorkflowDesignerChat } from "./workflow-designer-chat";
 export const DESIGNER_WORKSPACE = createWorkspaceRecordFixture({
   workspaceId: "ws-1",
   workspaceName: "Demo Repo",
-  repoPath: "/repo",
+  checkout: testWorkspaceRecordCheckout("/repo"),
 });
 
 const MODEL_CATALOG = createRuntimeCatalogFixture({
@@ -62,7 +66,10 @@ const MODEL_CATALOG = createRuntimeCatalogFixture({
 export const designerChatClient = (): Partial<HostClient> => ({
   workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
   workspaceGetRepoConfig: async () => ({
-    ...createRepoSettingsConfigFixture(DESIGNER_WORKSPACE.workspaceId, DESIGNER_WORKSPACE.repoPath),
+    ...effectiveRepoConfigFixture({
+      workspaceId: DESIGNER_WORKSPACE.workspaceId,
+      checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+    }),
     workspaceName: DESIGNER_WORKSPACE.workspaceName,
     defaultModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
     defaultTargetBranch: { remote: "origin", branch: "main" },
@@ -101,7 +108,7 @@ export const renderDesignerChat = (
                     value={{
                       sessionReadModelLoadState: {
                         kind: "ready",
-                        workspaceRepoPath: DESIGNER_WORKSPACE.repoPath,
+                        workspaceId: DESIGNER_WORKSPACE.workspaceId,
                       },
                       workspaceSessionRecordsError: null,
                       reloadSessionReadModel: () => {},

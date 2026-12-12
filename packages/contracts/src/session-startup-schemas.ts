@@ -4,7 +4,7 @@ import { agentSessionLiveRefSchema } from "./agent-session-schemas";
 import { agentSessionRecordSchema } from "./session-schemas";
 import { agentSessionControlSummarySchema } from "./agent-session-summary-schemas";
 import { workspaceSessionSchema } from "./workspace-session-schemas";
-import { terminalCommandResultSchema, terminalIdSchema } from "./terminal-schemas";
+import { terminalCommandResultSchema, terminalRefSchema } from "./terminal-schemas";
 import { workflowFailureSchema } from "./workflow-failure-schemas";
 import { startupOperationContextSchema } from "./session-startup-context-schemas";
 
@@ -69,7 +69,8 @@ export const startupStepSchema = z.strictObject({
       actionId: z.string().min(1),
       command: z.string(),
       waitBeforeAgentStart: z.boolean(),
-      terminalId: terminalIdSchema.optional(),
+      /** The terminal that runs the action, on its runner. */
+      terminal: terminalRefSchema.optional(),
       result: terminalCommandResultSchema.optional(),
     })
     .optional(),
@@ -93,7 +94,6 @@ export const startupOperationSnapshotSchema = z.strictObject({
   hostInstanceId: z.string().min(1),
   revision: z.number().int().nonnegative(),
   workspaceId: z.string().min(1),
-  repoPath: z.string().min(1),
   scope: startupScopeSchema,
   phase: z.enum(["waiting", "running", "settling", "completed", "failed", "canceled"]),
   steps: z.array(startupStepSchema),

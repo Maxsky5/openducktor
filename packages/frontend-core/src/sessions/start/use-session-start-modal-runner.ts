@@ -1,3 +1,4 @@
+import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 import { useQueryClient } from "@tanstack/react-query";
 import { repoDefaultModelSelectionFor } from "../session-start-selection";
 import {
@@ -88,16 +89,15 @@ export function useSessionStartModalRunner({
   branches = [],
   favoriteState,
   repoSettings,
-  workspaceRepoPath,
-  scopeKey = workspaceRepoPath,
-  workspaceId = scopeKey,
+  workspaceCheckout,
+  scopeKey = workspaceCheckout?.workspaceId ?? null,
   onBackgroundTransfer,
 }: {
   branches?: GitBranch[];
   favoriteState: SessionStartModalModel["favoriteState"];
   repoSettings: RepoSettingsInput | null;
-  workspaceRepoPath: string | null;
-  workspaceId?: string | null;
+  /** The checkout of the workspace on the runner that runs the session, a stable object. */
+  workspaceCheckout: WorkspaceCheckoutRef | null;
   scopeKey?: string | null;
   onBackgroundTransfer?: ((attemptId: string) => void) | undefined;
 }): SessionStartModalRunnerResult {
@@ -157,7 +157,7 @@ export function useSessionStartModalRunner({
   } = useSessionStartModalCoordinator({
     branches,
     repoSettings,
-    workspaceRepoPath,
+    workspaceCheckout,
   });
 
   const { kickoffPrompt, isKickoffPromptLoading, kickoffPromptError, onRetryKickoffPrompt } =
@@ -202,13 +202,16 @@ export function useSessionStartModalRunner({
     return {
       defaultObjective,
       generation:
-        model && workspaceId && workspaceRepoPath
+        model && workspaceCheckout
           ? {
               kind: "available",
               run: () =>
                 generateSessionStartGoal({
                   queryClient,
-                  workspace: { workspaceId, repoPath: workspaceRepoPath },
+                  workspace: {
+                    runnerId: workspaceCheckout.runnerId,
+                    workspaceId: workspaceCheckout.workspaceId,
+                  },
                   task,
                   taskWorkflow: intent.taskWorkflow,
                   launchActionId: intent.launchActionId,
@@ -220,7 +223,7 @@ export function useSessionStartModalRunner({
           : { kind: "unavailable", reason: GOAL_GENERATION_NEEDS_DEFAULT_MODEL },
       unavailableReason: goalModeUnavailableReason(goalAvailability),
     };
-  }, [goalAvailability, intent, queryClient, repoSettings, workspaceId, workspaceRepoPath]);
+  }, [goalAvailability, intent, queryClient, repoSettings, workspaceCheckout]);
 
   const handleRetryRuntimeDefinitions = useCallback((): void => {
     void retryRuntimeDefinitions().catch((error) => {
@@ -413,13 +416,12 @@ export function useSessionStartModalRunner({
           });
         }
 
-        if (!workspaceRepoPath || !workspaceId)
-          throw new Error("Select a workspace before starting the session.");
+        if (!workspaceCheckout) throw new Error("Select a workspace before starting the session.");
         const roleLabel = requestContext.taskWorkflow.role(requestContext.role).label;
         const attemptId = startupAttempts.begin({
           origin: {
-            workspaceId,
-            repoPath: workspaceRepoPath,
+            workspaceId: workspaceCheckout.workspaceId,
+            runnerId: workspaceCheckout.runnerId,
             scope: { kind: "task", taskId: requestContext.taskId, role: requestContext.role },
           },
           label: requestContext.title ?? `Start ${roleLabel} session`,
@@ -480,8 +482,7 @@ export function useSessionStartModalRunner({
       selection,
       selectedRuntimeDescriptor,
       selectedRuntimeKind,
-      workspaceId,
-      workspaceRepoPath,
+      workspaceCheckout,
       startupAttempts,
       supportsSessionMcp,
       continueRunInBackground,
@@ -509,8 +510,7 @@ export function useSessionStartModalRunner({
         if (pendingRunRef.current) delete pendingRunRef.current.startupAttemptId;
       },
       open: isOpen,
-      workspace:
-        workspaceId && workspaceRepoPath ? { workspaceId, repoPath: workspaceRepoPath } : null,
+      workspace: workspaceCheckout,
       requestId: intent.requestId,
       taskId: intent.taskId,
       role: intent.role,
@@ -614,8 +614,7 @@ export function useSessionStartModalRunner({
     selectedStartMode,
     showTargetBranchSelector,
     selection,
-    workspaceId,
-    workspaceRepoPath,
+    workspaceCheckout,
     initialFreshSpeed,
     isStarting,
     supportsProfiles,

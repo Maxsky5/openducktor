@@ -7,7 +7,9 @@ import {
   type RuntimeKind,
   type UsageLimitAutoResume,
   type WorkflowFailure,
+  type RunnerWorkspaceRef,
 } from "@openducktor/contracts";
+import { isInRunnerWorkspace, runnerWorkspaceScopeOf } from "./runner-workspace-scope";
 import {
   agentSessionRefKey,
   type UsageLimitRecovery,
@@ -96,8 +98,8 @@ export const createUsageLimitStops = (changed: (ref: AgentSessionLiveRef) => voi
   const ended = new Set<string>();
   /** Tokens for in-flight history reads. Membership is cleared on live work or release. */
   const pendingRestores = new Map<string, Set<symbol>>();
-  /** Supported sessions with an active foreground turn, mapped to their repoPath for snapshot reconciliation. */
-  const activeForegroundRepoByKey = new Map<string, string>();
+  /** Supported sessions with an active foreground turn, mapped to their workspace checkout for snapshot reconciliation. */
+  const activeForegroundScopeByKey = new Map<string, RunnerWorkspaceRef>();
 
   const isCurrent = (stop: TrackedUsageLimitStop): boolean =>
     stops.get(agentSessionRefKey(stop.ref)) === stop;
@@ -126,7 +128,7 @@ export const createUsageLimitStops = (changed: (ref: AgentSessionLiveRef) => voi
   };
 
   const noteIdle = (key: string): void => {
-    const wasActive = activeForegroundRepoByKey.delete(key);
+    const wasActive = activeForegroundScopeByKey.delete(key);
     const stop = stops.get(key);
     if (!stop) return;
     if (stop.phase === "due") stop.sawIdleWhileDue = true;
@@ -200,7 +202,7 @@ export const createUsageLimitStops = (changed: (ref: AgentSessionLiveRef) => voi
       noteIdle(key);
       return;
     }
-    activeForegroundRepoByKey.set(key, session.ref.repoPath);
+    activeForegroundScopeByKey.set(key, runnerWorkspaceScopeOf(session.ref));
   };
 
   const observeTranscriptEvent = (
@@ -275,8 +277,8 @@ export const createUsageLimitStops = (changed: (ref: AgentSessionLiveRef) => voi
             }
             observeSession(session);
           }
-          for (const [key, repoPath] of activeForegroundRepoByKey) {
-            if (repoPath === envelope.repoPath && !seen.has(key)) noteIdle(key);
+          for (const [key, scope] of activeForegroundScopeByKey) {
+            if (isInRunnerWorkspace(scope, envelope) && !seen.has(key)) noteIdle(key);
           }
           return null;
         }
@@ -316,7 +318,7 @@ export const createUsageLimitStops = (changed: (ref: AgentSessionLiveRef) => voi
       // The setting is off. The stops become due again when it turns on.
       if (!enabled) return { due, nextDueAt };
       for (const [key, stop] of stops) {
-        if (stop.phase !== "scheduled" || activeForegroundRepoByKey.has(key)) continue;
+        if (stop.phase !== "scheduled" || activeForegroundScopeByKey.has(key)) continue;
         const dueAt = dueAtOf(stop);
         if (dueAt <= now) {
           stop.phase = "due";
@@ -338,11 +340,12 @@ export const createUsageLimitStops = (changed: (ref: AgentSessionLiveRef) => voi
         return false;
       }
       if (check.kind === "active_turn") {
-        if (!current.sawIdleWhileDue) activeForegroundRepoByKey.set(key, stop.ref.repoPath);
+        if (!current.sawIdleWhileDue)
+          activeForegroundScopeByKey.set(key, runnerWorkspaceScopeOf(stop.ref));
         setPhase(current, "scheduled");
         return false;
       }
-      if (activeForegroundRepoByKey.has(key)) {
+      if (activeForegroundScopeByKey.has(key)) {
         setPhase(current, "scheduled");
         return false;
       }
@@ -466,7 +469,7 @@ export const createUsageLimitStops = (changed: (ref: AgentSessionLiveRef) => voi
       stops.clear();
       ended.clear();
       pendingRestores.clear();
-      activeForegroundRepoByKey.clear();
+      activeForegroundScopeByKey.clear();
     },
   };
 };

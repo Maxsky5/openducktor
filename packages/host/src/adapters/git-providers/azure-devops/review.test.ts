@@ -5,6 +5,7 @@ import type {
   PullRequestReviewContext,
   RepoConfig,
 } from "@openducktor/contracts";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { Effect } from "effect";
 import type { GitProviderRepositoryPort } from "../../../ports/git-provider-port";
 import type { AzureDevOpsJson } from "./json";
@@ -21,9 +22,10 @@ const repository: AzureDevOpsRepository = {
   name: "app",
 };
 
-const repoConfig: RepoConfig = {
+const repoConfig: RepoConfig & { repoPath: string } = {
   workspaceId: "workspace-1",
   workspaceName: "OpenDucktor",
+  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
   repoPath: "/repo",
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },

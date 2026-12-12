@@ -6,11 +6,13 @@ import {
   toPromiseHostCommandRouter,
 } from "../router/host-command-router";
 import { createKeyboardShortcutCommandHandlers } from "./keyboard-shortcut-command-handlers";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const createRouter = () => {
   const saved: ShortcutPreferences[] = [];
   const router = toPromiseHostCommandRouter(
     createEffectHostCommandRouter({
+      runnerId: TEST_RUNNER_ID,
       handlers: createKeyboardShortcutCommandHandlers({
         read: () => Effect.succeed({ version: 1, overrides: {} }),
         save: (preferences) =>

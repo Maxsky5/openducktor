@@ -27,6 +27,7 @@ import {
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
 import { createSessionMessagesState } from "../support/messages";
 import { useSessionRuntimeData } from "./use-session-runtime-data";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const cloneRuntimeDescriptor = (descriptor: RuntimeDescriptor): RuntimeDescriptor =>
   structuredClone(descriptor);
@@ -56,6 +57,7 @@ const todoFixture: AgentSessionTodoItem = {
 };
 
 const sessionIdentity = (overrides: Partial<AgentSessionIdentity> = {}): AgentSessionIdentity => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "external-1",
   runtimeKind: "opencode",
   workingDirectory: "/repo",
@@ -138,7 +140,7 @@ describe("useSessionRuntimeData", () => {
     const harness = createHookHarness(
       useSessionRuntimeData,
       {
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         selectedSession: null,
         runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: true }),
         runtimeReadinessState: "ready",
@@ -175,7 +177,7 @@ describe("useSessionRuntimeData", () => {
     const harness = createHookHarness(
       useSessionRuntimeData,
       {
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         selectedSession: sessionTarget(),
         runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: false }),
         runtimeReadinessState: "ready",
@@ -213,7 +215,7 @@ describe("useSessionRuntimeData", () => {
     const harness = createHookHarness(
       useSessionRuntimeData,
       {
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         selectedSession: sessionTarget(),
         runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: true }),
         runtimeReadinessState: "checking",
@@ -248,7 +250,7 @@ describe("useSessionRuntimeData", () => {
     );
     const readSessionTodos = mock(async () => [structuredClone(todoFixture)]);
     const readyProps: Parameters<typeof useSessionRuntimeData>[0] = {
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       selectedSession: sessionTarget(),
       runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: true }),
       runtimeReadinessState: "ready",
@@ -288,7 +290,7 @@ describe("useSessionRuntimeData", () => {
   test("refreshes the selected-session catalog when runtime readiness returns", async () => {
     const loadRuntimeCatalog = mock(async () => availableRuntimeCatalog(emptyCatalog));
     const readyProps: Parameters<typeof useSessionRuntimeData>[0] = {
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       selectedSession: sessionTarget(),
       runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: false }),
       runtimeReadinessState: "ready",
@@ -310,7 +312,8 @@ describe("useSessionRuntimeData", () => {
       await harness.run(({ queryClient }) =>
         queryClient.invalidateQueries({
           queryKey: runtimeCatalogQueryKeys.catalog({
-            repoPath: "/repo",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "workspace-1",
             runtimeKind: "opencode",
             workingDirectory: "/repo",
           }),
@@ -337,7 +340,8 @@ describe("useSessionRuntimeData", () => {
     const harness = createHookHarness(
       useSessionRuntimeData,
       {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         selectedSession: sessionTarget(),
         runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: true }),
         runtimeReadinessState: "ready" as const,
@@ -354,7 +358,8 @@ describe("useSessionRuntimeData", () => {
       expect(readSessionTodos).toHaveBeenCalledTimes(1);
       expect(readSessionTodos).toHaveBeenCalledWith({
         externalSessionId: "external-1",
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         runtimePolicy: { kind: "opencode" },
         sessionScope: {
@@ -377,7 +382,7 @@ describe("useSessionRuntimeData", () => {
     const harness = createHookHarness(
       useSessionRuntimeData,
       {
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         selectedSession: sessionTarget(),
         runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: true }),
         runtimeReadinessState: "ready",
@@ -440,7 +445,7 @@ describe("useSessionRuntimeData", () => {
     const harness = createHookHarness(
       useSessionRuntimeDataWithQueryClient,
       {
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         selectedSession: sessionTarget(),
         runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: false }),
         runtimeReadinessState: "ready",
@@ -457,7 +462,8 @@ describe("useSessionRuntimeData", () => {
       await harness.run(({ queryClient }) => {
         void queryClient.invalidateQueries({
           queryKey: runtimeCatalogQueryKeys.catalog({
-            repoPath: "/repo",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "workspace-1",
             runtimeKind: "opencode",
             workingDirectory: "/repo",
           }),
@@ -468,7 +474,8 @@ describe("useSessionRuntimeData", () => {
       expect(
         harness.getLatest().queryClient.isFetching({
           queryKey: runtimeCatalogQueryKeys.catalog({
-            repoPath: "/repo",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "workspace-1",
             runtimeKind: "opencode",
             workingDirectory: "/repo",
           }),
@@ -510,7 +517,7 @@ describe("useSessionRuntimeData", () => {
     const harness = createHookHarness(
       useSessionRuntimeDataWithQueryClient,
       {
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         selectedSession: sessionTarget(),
         runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: false }),
         runtimeReadinessState: "ready",
@@ -526,7 +533,8 @@ describe("useSessionRuntimeData", () => {
       await harness.run(({ queryClient }) => {
         void queryClient.invalidateQueries({
           queryKey: runtimeCatalogQueryKeys.catalog({
-            repoPath: "/repo",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "workspace-1",
             runtimeKind: "opencode",
             workingDirectory: "/repo",
           }),
@@ -569,7 +577,7 @@ describe("useSessionRuntimeData", () => {
     const harness = createHookHarness(
       useSessionRuntimeDataWithQueryClient,
       {
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         selectedSession: sessionTarget(),
         runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: false }),
         runtimeReadinessState: "ready",
@@ -585,7 +593,8 @@ describe("useSessionRuntimeData", () => {
       await harness.run(({ queryClient }) =>
         queryClient.invalidateQueries({
           queryKey: runtimeCatalogQueryKeys.catalog({
-            repoPath: "/repo",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "workspace-1",
             runtimeKind: "opencode",
             workingDirectory: "/repo",
           }),
@@ -609,7 +618,9 @@ describe("useSessionRuntimeData", () => {
     ) => ({
       ...useSessionRuntimeDataWithQueryClient(args),
       pickerResources: useRuntimeModelCatalogs({
-        repoPath: args.repoPath,
+        checkout: args.workspaceId
+          ? { runnerId: TEST_RUNNER_ID, workspaceId: args.workspaceId, repoPath: "/repo" }
+          : null,
         runtimeKinds: ["opencode"] as const,
         enabledRuntimeKinds: [] as const,
         loadRuntimeCatalog: args.loadRuntimeCatalog,
@@ -618,7 +629,7 @@ describe("useSessionRuntimeData", () => {
     const harness = createHookHarness(
       useSessionChatRuntimeDataAndPicker,
       {
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         selectedSession: sessionTarget(),
         runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: false }),
         runtimeReadinessState: "ready",
@@ -635,7 +646,8 @@ describe("useSessionRuntimeData", () => {
       await harness.run(({ queryClient }) =>
         queryClient.invalidateQueries({
           queryKey: runtimeCatalogQueryKeys.catalog({
-            repoPath: "/repo",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "workspace-1",
             runtimeKind: "opencode",
             workingDirectory: "/repo",
           }),
@@ -669,7 +681,7 @@ describe("useSessionRuntimeData", () => {
     const harness = createHookHarness(
       useSessionRuntimeData,
       {
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         selectedSession: sessionTarget(),
         runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: true }),
         runtimeReadinessState: "ready",
@@ -715,7 +727,7 @@ describe("useSessionRuntimeData", () => {
     const harness = createHookHarness(
       useSessionRuntimeData,
       {
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         selectedSession: sessionTarget(sessionState({ runtimeKind: "codex" })),
         runtimeDefinitions: [CODEX_RUNTIME_DESCRIPTOR],
         runtimeReadinessState: "ready",
@@ -759,7 +771,7 @@ describe("useSessionRuntimeData", () => {
       });
       const readSessionTodos = mock(async () => [todoFixture]);
       const props: Parameters<typeof useSessionRuntimeData>[0] = {
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         selectedSession: sessionTarget(starting),
         sessionState: starting,
         runtimeDefinitions: [CODEX_RUNTIME_DESCRIPTOR],
@@ -813,7 +825,7 @@ describe("useSessionRuntimeData", () => {
     const loadRuntimeCatalog = mock(async () => availableRuntimeCatalog(emptyCatalog));
     const readSessionTodos = mock(async () => [todoFixture]);
     const props: Parameters<typeof useSessionRuntimeData>[0] = {
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       selectedSession: sessionTarget(),
       runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: true }),
       runtimeReadinessState: "ready",
@@ -844,7 +856,7 @@ describe("useSessionRuntimeData", () => {
     const loadRuntimeCatalog = mock(async () => availableRuntimeCatalog(emptyCatalog));
     const readSessionTodos = mock(async () => [todoFixture]);
     const props: Parameters<typeof useSessionRuntimeData>[0] = {
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       selectedSession: sessionTarget(),
       runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: true }),
       runtimeReadinessState: "ready",
@@ -871,13 +883,13 @@ describe("useSessionRuntimeData", () => {
     }
   });
 
-  test("reports missing workspace repo path without querying runtime data", async () => {
+  test("reports a missing workspace without querying runtime data", async () => {
     const loadRuntimeCatalog = mock(async () => availableRuntimeCatalog(emptyCatalog));
     const readSessionTodos = mock(async () => [todoFixture]);
     const harness = createHookHarness(
       useSessionRuntimeData,
       {
-        repoPath: null,
+        workspaceId: null,
         selectedSession: identityTarget(),
         runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: true }),
         runtimeReadinessState: "ready",
@@ -893,7 +905,7 @@ describe("useSessionRuntimeData", () => {
       expect(loadRuntimeCatalog).not.toHaveBeenCalled();
       expect(readSessionTodos).not.toHaveBeenCalled();
       expect(harness.getLatest().contextError).toBe(
-        "Repository path is required to read selected session runtime data.",
+        "A workspace is required to read selected session runtime data.",
       );
     } finally {
       await harness.unmount();
@@ -906,7 +918,7 @@ describe("useSessionRuntimeData", () => {
     const harness = createHookHarness(
       useSessionRuntimeData,
       {
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         selectedSession: sessionTarget(sessionState({ workingDirectory: "" })),
         runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: true }),
         runtimeReadinessState: "ready",

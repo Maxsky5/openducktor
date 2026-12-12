@@ -23,6 +23,7 @@ import {
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 import type { WorkspaceCreationController } from "./use-workspace-creation";
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 
 export type WorkspaceCreationModelSurface = {
   availableRuntimeDefinitions: RuntimeDescriptor[];
@@ -45,11 +46,11 @@ export type WorkspaceCreationModelSurface = {
 const NO_PROFILE_IDS: readonly RuntimeProfileId[] = [];
 
 export function useWorkspaceCreationModels({
-  repoPath,
+  checkout,
   active,
   saveAgentModelFavorites,
 }: {
-  repoPath: string;
+  checkout: WorkspaceCheckoutRef | null;
   active: boolean;
   saveAgentModelFavorites: (favorites: AgentModelFavorite[]) => Promise<AgentModelFavorite[]>;
 }): WorkspaceCreationModelSurface {
@@ -72,7 +73,7 @@ export function useWorkspaceCreationModels({
   );
   const [retryError, setRetryError] = useState<string | null>(null);
   const { resources } = useRuntimeModelCatalogs({
-    repoPath,
+    checkout,
     runtimeProfiles,
     enabledProfileIds,
     agentRuntimes: runtime.agentRuntimes,

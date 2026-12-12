@@ -16,19 +16,23 @@ import { hostMetadata, tasks, taskAssets, taskIssueLinks } from "./sqlite-host-d
 import { replaceTaskSessions } from "./sqlite-task-relations";
 import { insertTaskIfAbsent } from "./sqlite-task-writes";
 import { collectTaskStatusChanges } from "../../ports/task-status-changes";
+import { openHostDatabaseTestConnection } from "./sqlite-task-store-test-support";
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
-const alpha = { workspaceId: "sameprefix-alpha", repoPath: "/repos/alpha" };
-const beta = { workspaceId: "sameprefix-beta", repoPath: "/repos/beta" };
+const alpha = { workspaceId: "sameprefix-alpha" };
+const beta = { workspaceId: "sameprefix-beta" };
+/** The checkout folder of a workspace. */
+const folderOf = ({ workspaceId }: { workspaceId: string }) => `/repos/${workspaceId}`;
 const createHarness = async () => {
   const configDir = await mkdtemp(path.join(tmpdir(), "odt-shared-tasks-"));
   const managers = [0, 1].map(() =>
     createSqliteHostDatabaseManager({
       configDir,
       taskWorkflows: builtinTaskWorkflows,
+      openConnection: openHostDatabaseTestConnection,
     }),
   );
   const first = managers[0]!;
@@ -93,7 +97,7 @@ const createHarness = async () => {
             yield* replaceTaskSessions(transaction, scope.workspaceId, "same-task", [
               createAgentSessionRecord({
                 externalSessionId: "same-session",
-                workingDirectory: scope.repoPath,
+                workingDirectory: folderOf(scope),
               }),
             ]);
             yield* transaction.execute(
@@ -181,7 +185,7 @@ test("task reads and writes keep colliding workspace identities separate", async
     (
       await Effect.runPromise(store.listAgentSessionsForTasks({ ...alpha, taskIds: ["same-task"] }))
     )[0]?.agentSessions[0]?.workingDirectory,
-  ).toBe(alpha.repoPath);
+  ).toBe(folderOf(alpha));
   const assets = createSqliteTaskAssetRegistry({
     contextProvider: first.withDatabase,
   });

@@ -1,5 +1,6 @@
 import { createSqliteSessionMessageQueueStore } from "../../adapters/sqlite/sqlite-session-message-queue-store";
 import { createHostEventBus } from "../../events/host-event-bus";
+import { hostErrorResponse } from "../../interface/router/host-invoke-failure";
 import { afterEach, describe, expect, test } from "bun:test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -32,21 +33,29 @@ import type { TerminalPtyPort } from "../../ports/terminal-pty-port";
 import type { HostLifecycleLogger } from "../host-lifecycle";
 import { createNodeEffectHostCommandRouter } from "./create-node-effect-host-command-router";
 import { createNodeHostCommandRouter } from "./create-node-host-command-router-promise";
-import { findHostStorageStartupError } from "./host-startup-storage-error";
+import { findHostStorageStartupError } from "./shared/host-startup-storage-error";
 import type {
   CreateNodeHostCommandRouterInput,
   EffectNodeHostCommandRouter,
 } from "./node-host-command-router-types";
-import { createLiveSessionFaultLogger } from "./node-host-lifecycle-logger";
+import { createLiveSessionFaultLogger } from "./shared/node-host-lifecycle-logger";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
-import { openHostDatabaseTestConnection } from "../../adapters/sqlite/sqlite-task-store-test-support";
+import {
+  openHostDatabaseTestConnection,
+  toLegacyGlobalConfig,
+} from "../../adapters/sqlite/sqlite-task-store-test-support";
 import { createSqliteHostDatabaseManager } from "../../adapters/sqlite/sqlite-task-repository-context";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { createSqliteWorkspaceSessionStore } from "../../adapters/sqlite/sqlite-workspace-session-store";
 import { createSqliteRuntimeHandoffStore } from "../../adapters/sqlite/sqlite-runtime-handoffs";
 import { handoffChatKey } from "../../application/agent-sessions/runtime-handoff-result";
-import { nativeHandoffAdmission } from "./native-handoff-admission";
+import { nativeHandoffAdmission } from "./server/native-handoff-admission";
 import { workspaceSessionOwnership } from "../../test-support/workspace-session-ownership";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { embeddedRunnerId } from "../../test-support/embedded-runner";
+import { Database } from "bun:sqlite";
+import { resolveRunnerStorePath } from "../../adapters/sqlite/runner-store/sqlite-runner-store-connection";
+import { resolveSqliteHostDatabasePath } from "../../infrastructure/sqlite/sqlite-host-database-path";
 
 const createRuntimeDistribution = () =>
   createSourceRuntimeDistribution(path.resolve(import.meta.dir, "../../../../.."));
@@ -239,9 +248,12 @@ describe("createNodeEffectHostCommandRouter", () => {
   test("Check confirms a committed handoff after archive removes the chat worktree", async () => {
     const repoPath = await realpath(await mkdtemp(path.join(tmpdir(), "odt-archived-handoff-")));
     const configRoot = path.join(repoPath, "config");
-    const workspace = { workspaceId: "workspace", repoPath };
+    const workspace = { workspaceId: "workspace" };
     const config = createDefaultGlobalConfig();
-    config.workspaces[workspace.workspaceId] = repoConfigFixture(workspace);
+    config.workspaces[workspace.workspaceId] = repoConfigFixture({
+      ...workspace,
+      checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+    });
     const fixture = await createSharedSettingsFixture({
       configPath: path.join(configRoot, "config.json"),
       config,
@@ -276,6 +288,7 @@ describe("createNodeEffectHostCommandRouter", () => {
     } as const;
     const to = { ...from, runtimeKind: "codex", externalSessionId: "destination" } as const;
     const link: HandoffLink = {
+      runnerId: TEST_RUNNER_ID,
       from,
       to,
       firstMessageId: nativeHandoffAdmission.create(
@@ -292,6 +305,7 @@ describe("createNodeEffectHostCommandRouter", () => {
           session: {
             id: chat.sessionId,
             runtimeKind: from.runtimeKind,
+            runnerId: TEST_RUNNER_ID,
             externalSessionId: from.externalSessionId,
             executionTarget: worktree,
             roleSnapshot: null,
@@ -383,12 +397,20 @@ describe("createNodeEffectHostCommandRouter", () => {
     const root = await realpath(await mkdtemp(path.join(tmpdir(), "odt-queue-checkout-")));
     routerDirectories.push(root);
     const configRoot = path.join(root, "config");
-    const healthy = { workspaceId: "healthy", repoPath: path.join(root, "healthy") };
-    const missing = { workspaceId: "missing", repoPath: path.join(root, "missing") };
-    await mkdir(healthy.repoPath);
+    const healthyRepoPath = path.join(root, "healthy");
+    const missingRepoPath = path.join(root, "missing");
+    const healthy = { workspaceId: "healthy" };
+    const missing = { workspaceId: "missing" };
+    await mkdir(healthyRepoPath);
     const config = createDefaultGlobalConfig();
-    config.workspaces[healthy.workspaceId] = repoConfigFixture(healthy);
-    config.workspaces[missing.workspaceId] = repoConfigFixture(missing);
+    config.workspaces[healthy.workspaceId] = repoConfigFixture({
+      ...healthy,
+      checkout: { runnerId: TEST_RUNNER_ID, repoPath: healthyRepoPath },
+    });
+    config.workspaces[missing.workspaceId] = repoConfigFixture({
+      ...missing,
+      checkout: { runnerId: TEST_RUNNER_ID, repoPath: missingRepoPath },
+    });
     const fixture = await createSharedSettingsFixture({
       configPath: path.join(configRoot, "config.json"),
       config,
@@ -401,9 +423,10 @@ describe("createNodeEffectHostCommandRouter", () => {
       openConnection: openHostDatabaseTestConnection,
     });
     const target = {
-      repoPath: missing.repoPath,
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: missing.workspaceId,
       runtimeKind: "codex" as const,
-      workingDirectory: missing.repoPath,
+      workingDirectory: missingRepoPath,
       externalSessionId: "missing-chat",
       sessionScope: { kind: "repository" as const, workspaceId: missing.workspaceId },
     };
@@ -417,9 +440,10 @@ describe("createNodeEffectHostCommandRouter", () => {
           ownershipScope: workspaceSessionOwnership(missing),
           session: {
             id: "chat",
+            runnerId: TEST_RUNNER_ID,
             runtimeKind: target.runtimeKind,
             externalSessionId: target.externalSessionId,
-            executionTarget: { kind: "local_repo_root", workingDirectory: missing.repoPath },
+            executionTarget: { kind: "local_repo_root", workingDirectory: missingRepoPath },
             roleSnapshot: null,
             selectedModel: null,
             generatedTitle: null,
@@ -463,14 +487,14 @@ describe("createNodeEffectHostCommandRouter", () => {
       await Effect.runPromise(router.initialize());
       expect(
         await Effect.runPromise(
-          router.invoke("agent_session_live_attach", { repoPath: healthy.repoPath }),
+          router.invoke("agent_session_live_attach", { runnerId: TEST_RUNNER_ID, ...healthy }),
         ),
-      ).toMatchObject({ repoPath: healthy.repoPath, messageQueues: [] });
+      ).toMatchObject({ runnerId: TEST_RUNNER_ID, ...healthy, messageQueues: [] });
 
-      await mkdir(missing.repoPath);
+      await mkdir(missingRepoPath);
       expect(
         await Effect.runPromise(
-          router.invoke("agent_session_live_attach", { repoPath: missing.repoPath }),
+          router.invoke("agent_session_live_attach", { runnerId: TEST_RUNNER_ID, ...missing }),
         ),
       ).toMatchObject({
         sessions: [],
@@ -559,32 +583,35 @@ describe("createNodeEffectHostCommandRouter", () => {
     // Session restoration reads the saved roots and publishes one snapshot for the repository.
     const restored: string[] = [];
     const observations = new Map(
-      [addedRepoPath, closedRepoPath].map((repo) => [repo, Deferred.makeUnsafe<void>()]),
+      ["added", "closed"].map((workspaceId) => [workspaceId, Deferred.makeUnsafe<void>()]),
     );
     const config = createDefaultGlobalConfig();
     config.workspaces = {
       previous: repoConfigFixture({
         workspaceId: "previous",
         workspaceName: "Previous",
-        repoPath: previousRepoPath,
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: previousRepoPath },
         agentStudioState: { openTaskIds: [] },
       }),
       selected: repoConfigFixture({
         workspaceId: "selected",
         workspaceName: "Selected",
-        repoPath,
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath },
         agentStudioState: { openTaskIds: [] },
       }),
       closed: repoConfigFixture({
         workspaceId: "closed",
         workspaceName: "Closed",
-        repoPath: closedRepoPath,
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: closedRepoPath },
         closed: true,
       }),
     };
     config.activeWorkspace = "previous";
     await mkdir(path.join(root, "config"));
-    await writeFile(path.join(root, "config", "config.json"), JSON.stringify(config));
+    await writeFile(
+      path.join(root, "config", "config.json"),
+      JSON.stringify(toLegacyGlobalConfig(config)),
+    );
     const { logger } = createLogger();
     const router = await Effect.runPromise(
       createNodeEffectHostCommandRouter({
@@ -597,8 +624,8 @@ describe("createNodeEffectHostCommandRouter", () => {
               envelope.channel === "openducktor://agent-session-live-event" &&
               envelope.payload.type === "snapshot"
             ) {
-              restored.push(envelope.payload.repoPath);
-              const observed = observations.get(envelope.payload.repoPath);
+              restored.push(envelope.payload.workspaceId);
+              const observed = observations.get(envelope.payload.workspaceId);
               if (observed) Effect.runSync(Deferred.succeed(observed, undefined));
             }
           },
@@ -632,7 +659,7 @@ describe("createNodeEffectHostCommandRouter", () => {
       expect(result).not.toBe("blocked");
       expect(result).toMatchObject({
         _tag: "Success",
-        value: { workspaceId: "selected", repoPath },
+        value: { workspaceId: "selected", checkout: { repoPath } },
       });
       expect(
         parseJson(await readFile(path.join(root, "config", "config.json"), "utf8")),
@@ -643,9 +670,12 @@ describe("createNodeEffectHostCommandRouter", () => {
       );
       await new Promise<void>((resolve) => setImmediate(resolve));
       expect(restored).toEqual([]);
+      const { runners } = await Effect.runPromise(router.invoke("runners_list"));
+      const runnerId = runners.find(({ embedded }) => embedded)?.runnerId;
+      if (!runnerId) throw new Error("Expected the embedded runner.");
       const setup = workspaceProviderSetupSessionSchema.parse(
         await Effect.runPromise(
-          router.invoke("workspace_provider_setup_begin", { repoPath: addedRepoPath }),
+          router.invoke("workspace_provider_setup_begin", { runnerId, repoPath: addedRepoPath }),
         ),
       );
       await Effect.runPromise(
@@ -659,16 +689,11 @@ describe("createNodeEffectHostCommandRouter", () => {
         }),
       );
       await Effect.runPromise(
-        Deferred.await(observations.get(addedRepoPath)!).pipe(Effect.timeout("1 second")),
+        Deferred.await(observations.get("added")!).pipe(Effect.timeout("1 second")),
       );
+      await Effect.runPromise(router.invoke("workspace_reopen", { workspaceId: "closed" }));
       await Effect.runPromise(
-        router.invoke("workspace_reopen", {
-          workspaceId: "closed",
-          expectedRepoPath: closedRepoPath,
-        }),
-      );
-      await Effect.runPromise(
-        Deferred.await(observations.get(closedRepoPath)!).pipe(Effect.timeout("1 second")),
+        Deferred.await(observations.get("closed")!).pipe(Effect.timeout("1 second")),
       );
     } finally {
       clearTimeout(deadline);
@@ -676,7 +701,7 @@ describe("createNodeEffectHostCommandRouter", () => {
       await Effect.runPromise(router.dispose());
       await rm(root, { recursive: true, force: true });
     }
-    expect(restored).toEqual([addedRepoPath, closedRepoPath]);
+    expect(restored).toEqual(["added", "closed"]);
   });
 
   test("tool catalog requests reach the runtime readiness check", async () => {
@@ -686,16 +711,16 @@ describe("createNodeEffectHostCommandRouter", () => {
       const result = await Effect.runPromise(
         router
           .invoke("agent_runtime_claude_tool_catalog", {
+            runnerId: await embeddedRunnerId(router),
             input: { runtimeId: "claude-unavailable" },
           })
           .pipe(Effect.result),
       );
       expect(result._tag).toBe("Failure");
       if (result._tag === "Failure") {
-        expect(result.failure).toMatchObject({
-          _tag: "HostResourceError",
-          resource: "agent_runtime",
-          operation: "runtime.requireReady",
+        // The command runs on the runner, so the client gets the error response of the runner.
+        expect(hostErrorResponse(result.failure)).toEqual({
+          message: "The Claude runtime is disabled. Turn it on in Settings > Agent runtimes.",
         });
       }
     } finally {
@@ -836,14 +861,43 @@ describe("createNodeEffectHostCommandRouter", () => {
     expect(infos).toEqual([]);
   });
 
-  test("disposes the host database connection after every other host resource", async () => {
+  test("registers the runner of the runner store from its runner.hello", async () => {
+    const configRoot = await mkdtemp(path.join(tmpdir(), "odt-router-runner-"));
+    const router = await createRouter({ configRoot, logger: createLogger().logger });
+    const runnerId = await embeddedRunnerId(router);
+    await Effect.runPromise(router.dispose());
+
+    const runnerStore = new Database(resolveRunnerStorePath(configRoot), { readonly: true });
+    const hostDatabase = new Database(resolveSqliteHostDatabasePath(configRoot), {
+      readonly: true,
+    });
+    try {
+      expect(runnerStore.query("SELECT runner_id AS runnerId FROM runner_identity").all()).toEqual([
+        { runnerId },
+      ]);
+      expect(hostDatabase.query("SELECT runner_id AS runnerId FROM runners").all()).toEqual([
+        { runnerId },
+      ]);
+    } finally {
+      runnerStore.close();
+      hostDatabase.close();
+    }
+  });
+
+  test("closes each host resource once, and the host database and the runner store last", async () => {
     const { infos, logger } = createLogger();
 
     const router = await createRouter({ logger });
     await Effect.runPromise(router.dispose());
 
-    expect(infos.at(-2)).toBe("Stopped host database connection");
-    expect(infos.at(-1)).toBe("OpenDucktor host services stopped");
+    const stops = infos.filter((line) => line.startsWith("Stopped"));
+    expect(new Set(stops).size).toBe(stops.length);
+    expect(infos.slice(-4)).toEqual([
+      "Stopped host database connection",
+      "Stopping runner store...",
+      "Stopped runner store",
+      "OpenDucktor host services stopped",
+    ]);
   });
 
   test("stops the task sync loop during host disposal", async () => {
@@ -914,7 +968,12 @@ describe("createNodeEffectHostCommandRouter", () => {
         }),
       });
       await expect(
-        Effect.runPromise(router.invoke("runtime_require", { runtimeKind: "opencode" })),
+        Effect.runPromise(
+          router.invoke("runtime_require", {
+            runnerId: await embeddedRunnerId(router),
+            runtimeKind: "opencode",
+          }),
+        ),
       ).resolves.toMatchObject({ kind: "opencode", runtimeId: "opencode-1" });
     } finally {
       await Effect.runPromise(router.dispose());
@@ -1001,10 +1060,11 @@ const waitForRuntimeState = async (
   kind: string,
   state: string,
 ): Promise<void> => {
+  const runnerId = await embeddedRunnerId(router);
   const deadline = Date.now() + 1_000;
   while (Date.now() < deadline) {
     const snapshot = hostRuntimeSnapshotSchema.parse(
-      await Effect.runPromise(router.invoke("runtime_status")),
+      await Effect.runPromise(router.invoke("runtime_status", { runnerId })),
     );
     if (snapshot.runtimes.some((runtime) => runtime.kind === kind && runtime.state === state)) {
       return;

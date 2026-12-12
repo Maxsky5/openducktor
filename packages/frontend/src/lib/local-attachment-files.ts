@@ -1,4 +1,4 @@
-import { LOCAL_ATTACHMENT_BYTE_LIMIT } from "@openducktor/contracts";
+import { LOCAL_ATTACHMENT_BYTE_LIMIT, type RunnerId } from "@openducktor/contracts";
 import type {
   AttachmentStager,
   DeviceFileReference,
@@ -16,15 +16,19 @@ export const toBrowserFile = (file: DeviceFileReference): File => {
   return file;
 };
 
-/** Stages files that the user picked in this browser on `host`. */
+/** Stages files that the user picked in this browser on the runner that `loadRunnerId` gives. */
 export const createBrowserAttachmentStager =
-  (host: Pick<HostClient, "workspaceStageLocalAttachment">): AttachmentStager =>
+  (
+    host: Pick<HostClient, "workspaceStageLocalAttachment">,
+    loadRunnerId: () => Promise<RunnerId>,
+  ): AttachmentStager =>
   async (deviceFile) => {
     const file = toBrowserFile(deviceFile);
     if (file.size > LOCAL_ATTACHMENT_BYTE_LIMIT) {
       throw new Error("Attachments must total 32 MiB or less.");
     }
     const input: Parameters<HostClient["workspaceStageLocalAttachment"]>[0] = {
+      runnerId: await loadRunnerId(),
       name: file.name,
       base64Data: await readFileAsBase64(file),
     };

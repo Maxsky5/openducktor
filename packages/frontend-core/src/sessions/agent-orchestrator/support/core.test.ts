@@ -4,11 +4,11 @@ import { createRepoStaleGuard } from "./core";
 describe("agent-orchestrator/support/core", () => {
   test("creates a stale-repo guard bound to initial repo epoch", () => {
     const repoEpochRef = { current: 3 };
-    const currentWorkspaceRepoPathRef = { current: "/repo/a" };
+    const currentWorkspaceIdRef = { current: "workspace-1" };
     const isStale = createRepoStaleGuard({
-      repoPath: "/repo/a",
+      workspaceId: "workspace-1",
       repoEpochRef,
-      currentWorkspaceRepoPathRef,
+      currentWorkspaceIdRef,
     });
 
     expect(isStale()).toBe(false);
@@ -16,17 +16,17 @@ describe("agent-orchestrator/support/core", () => {
     expect(isStale()).toBe(true);
   });
 
-  test("uses only the stable current workspace repo path ref", () => {
+  test("uses only the stable current workspace ID ref", () => {
     const repoEpochRef = { current: 1 };
-    const currentWorkspaceRepoPathRef = { current: "/repo/a" };
+    const currentWorkspaceIdRef = { current: "workspace-1" };
     const isStale = createRepoStaleGuard({
-      repoPath: "/repo/a",
+      workspaceId: "workspace-1",
       repoEpochRef,
-      currentWorkspaceRepoPathRef,
+      currentWorkspaceIdRef,
     });
 
     expect(isStale()).toBe(false);
-    currentWorkspaceRepoPathRef.current = "/repo/b";
+    currentWorkspaceIdRef.current = "workspace-2";
     expect(isStale()).toBe(true);
   });
 });

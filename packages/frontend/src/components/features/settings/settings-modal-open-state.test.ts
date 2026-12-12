@@ -20,14 +20,14 @@ describe("getOpenState", () => {
       getOpenState(
         {
           kind: "repository-actions",
-          repositoryPath: "/repo-two",
+          workspaceId: "repo-two",
         },
         INITIAL_NAVIGATION,
       ),
     ).toEqual({
       workspaceSelectionPolicy: {
         kind: "required",
-        repoPath: "/repo-two",
+        workspaceId: "repo-two",
       },
       navigation: {
         ...INITIAL_NAVIGATION,

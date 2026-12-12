@@ -28,7 +28,7 @@ export function BrowserTabPromptBars({
               key={prompt.promptId}
               prompt={prompt}
               onAnswer={(allow) =>
-                answerBrowserPrompt(hostClient, tab.tabId, prompt.promptId, {
+                answerBrowserPrompt(hostClient, tab, prompt.promptId, {
                   kind: "permission",
                   allow,
                 })
@@ -37,14 +37,7 @@ export function BrowserTabPromptBars({
           );
         }
         if (prompt.kind === "file_chooser") {
-          return (
-            <FileChooserBar
-              key={prompt.promptId}
-              tabId={tab.tabId}
-              prompt={prompt}
-              bridge={bridge}
-            />
-          );
+          return <FileChooserBar key={prompt.promptId} tab={tab} prompt={prompt} bridge={bridge} />;
         }
         return null;
       })}
@@ -70,7 +63,7 @@ export function BrowserTabPromptOverlays({ tab }: { tab: BrowserTabSummary }): R
       key={dialog.promptId}
       prompt={dialog}
       pageUrl={tab.url}
-      onAnswer={(answer) => answerBrowserPrompt(hostClient, tab.tabId, dialog.promptId, answer)}
+      onAnswer={(answer) => answerBrowserPrompt(hostClient, tab, dialog.promptId, answer)}
       returnFocus={returnFocus}
     />
   ) : null;
@@ -78,18 +71,18 @@ export function BrowserTabPromptOverlays({ tab }: { tab: BrowserTabSummary }): R
 
 /** Answers a file chooser with the OS file dialog. */
 function FileChooserBar({
-  tabId,
+  tab,
   prompt,
   bridge,
 }: {
-  tabId: string;
+  tab: Pick<BrowserTabSummary, "runnerId" | "tabId">;
   prompt: BrowserPromptOf<"file_chooser">;
   bridge: ElectronBrowserBridge;
 }): ReactElement {
   const action = useBrowserAsyncAction();
   const hostClient = useHostClient();
   const answer = (paths: string[]) =>
-    answerBrowserPrompt(hostClient, tabId, prompt.promptId, { kind: "file_chooser", paths });
+    answerBrowserPrompt(hostClient, tab, prompt.promptId, { kind: "file_chooser", paths });
   return (
     <BrowserFileChooserBar
       prompt={prompt}
@@ -112,7 +105,8 @@ function FileChooserBar({
 
 const answerBrowserPrompt = (
   client: HostClient,
-  tabId: string,
+  tab: Pick<BrowserTabSummary, "runnerId" | "tabId">,
   promptId: string,
   answer: BrowserPromptAnswer,
-): Promise<void> => client.browserPromptAnswer({ tabId, promptId, answer });
+): Promise<void> =>
+  client.browserPromptAnswer({ runnerId: tab.runnerId, tabId: tab.tabId, promptId, answer });

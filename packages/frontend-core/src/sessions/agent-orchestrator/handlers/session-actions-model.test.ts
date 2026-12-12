@@ -8,6 +8,7 @@ import {
   createSessionsRef,
   getSession,
 } from "./session-actions.test-helpers";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 describe("agent-orchestrator/handlers/session-actions model", () => {
   test("keeps an accepted model update when the selected model is unchanged", async () => {
@@ -88,7 +89,8 @@ describe("agent-orchestrator/handlers/session-actions model", () => {
       expect(modelCalls).toHaveLength(1);
       expect(modelCalls[0]).toEqual({
         externalSessionId: "session-1",
-        repoPath: "/tmp/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/tmp/repo/worktree",
         model: {
@@ -147,7 +149,7 @@ describe("agent-orchestrator/handlers/session-actions model", () => {
     const actions = createSessionActions({
       adapter,
       sessionsRef,
-      workspaceRepoPath: "/tmp/active-workspace",
+      workspaceId: "active-workspace",
     });
 
     await actions.updateAgentSessionModel(getSession(sessionsRef), {
@@ -159,7 +161,8 @@ describe("agent-orchestrator/handlers/session-actions model", () => {
     expect(modelCalls).toEqual([
       {
         externalSessionId: "session-1",
-        repoPath: "/tmp/active-workspace",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "active-workspace",
         runtimeKind: "opencode",
         workingDirectory: "/tmp/repo/repository-chat",
         model: {
@@ -336,6 +339,7 @@ describe("agent-orchestrator/handlers/session-actions model", () => {
       await expect(
         actions.updateAgentSessionModel(
           {
+            runnerId: TEST_RUNNER_ID,
             externalSessionId: "missing-session",
             runtimeKind: "opencode",
             workingDirectory: "/repo/worktree",

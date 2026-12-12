@@ -38,13 +38,13 @@ export const forkTaskSession = (
   options: ForkStartupOptions & { workspaceId: string },
 ): Promise<AgentWorkflowSessionForkResult> =>
   getForkRequests(queryClient).run(
-    sessionForkRequestKey(input.repoPath, input, input.forkPoint),
+    sessionForkRequestKey(input.workspaceId, input, input.forkPoint),
     async () => {
       const attempts = connectionOf(queryClient).startupAttempts;
       const id = attempts.begin({
         origin: {
           workspaceId: options.workspaceId,
-          repoPath: input.repoPath,
+          runnerId: input.runnerId,
           scope: { kind: "task", taskId: input.sessionScope.taskId, role: input.sessionScope.role },
         },
         label: "Fork task session",
@@ -52,7 +52,7 @@ export const forkTaskSession = (
       });
       options.onAttempt?.(id);
       try {
-        await observeStartupPreparation(queryClient, input.repoPath, id).catch((cause) => {
+        await observeStartupPreparation(queryClient, input, id).catch((cause) => {
           attempts.rejectBeforeDispatch(id, errorMessage(cause));
           throw cause;
         });
@@ -66,16 +66,13 @@ export const forkTaskSession = (
         try {
           const taskId = input.sessionScope.taskId;
           const records = queryClient.getQueryData<AgentSessionRecord[]>(
-            agentSessionQueryKeys.list(
-              { workspaceId: input.sessionScope.workspaceId, repoPath: input.repoPath },
-              taskId,
-            ),
+            agentSessionQueryKeys.list({ workspaceId: input.sessionScope.workspaceId }, taskId),
           );
           // An individual result cannot establish a complete task list that has never loaded.
           if (records)
             updateAgentSessionListQuery(
               queryClient,
-              { workspaceId: input.sessionScope.workspaceId, repoPath: input.repoPath },
+              { workspaceId: input.sessionScope.workspaceId },
               {
                 taskId,
                 agentSessions: [
@@ -87,7 +84,7 @@ export const forkTaskSession = (
                 ],
               },
             );
-          const workspaceStore = store.getWorkspaceStore(input.repoPath);
+          const workspaceStore = store.getWorkspaceStore(input.workspaceId);
           workspaceStore?.setSessionCollection((projected) =>
             applyWorkflowSessionRecords({
               projected,
@@ -127,19 +124,19 @@ export const forkTaskSession = (
 export const forkWorkspaceSession = (
   queryClient: QueryClient,
   store: AgentSessionsStore,
-  repoPath: string,
   source: AgentSessionIdentity,
   input: WorkspaceSessionForkInput,
   options: ForkStartupOptions = {},
 ): Promise<WorkspaceSessionForkResult> =>
   getForkRequests(queryClient).run(
-    sessionForkRequestKey(repoPath, source, input.forkPoint),
+    sessionForkRequestKey(input.workspaceId, source, input.forkPoint),
     async () => {
       const attempts = connectionOf(queryClient).startupAttempts;
+      const checkout = { runnerId: source.runnerId, workspaceId: input.workspaceId };
       const id = attempts.begin({
         origin: {
           workspaceId: input.workspaceId,
-          repoPath,
+          runnerId: source.runnerId,
           scope: { kind: "workspace", sessionId: input.sessionId },
         },
         label: "Fork workspace session",
@@ -147,7 +144,7 @@ export const forkWorkspaceSession = (
       });
       options.onAttempt?.(id);
       try {
-        await observeStartupPreparation(queryClient, repoPath, id).catch((cause) => {
+        await observeStartupPreparation(queryClient, checkout, id).catch((cause) => {
           attempts.rejectBeforeDispatch(id, errorMessage(cause));
           throw cause;
         });
@@ -164,7 +161,7 @@ export const forkWorkspaceSession = (
         });
         try {
           updateWorkspaceSessionQueries(queryClient, input.workspaceId, result.record);
-          const workspaceStore = store.getWorkspaceStore(repoPath);
+          const workspaceStore = store.getWorkspaceStore(input.workspaceId);
           workspaceStore?.setSessionCollection((projected) =>
             applyWorkspaceSessionRecords(projected, [result.record], input.workspaceId),
           );
@@ -173,7 +170,7 @@ export const forkWorkspaceSession = (
           console.error("Cannot show the forked workspace session.", cause);
         }
         if (input.destination.kind === "new_worktree")
-          void invalidateRepoBranchesQuery(queryClient, repoPath).catch((cause) =>
+          void invalidateRepoBranchesQuery(queryClient, checkout).catch((cause) =>
             console.error("Cannot refresh forked session branches.", cause),
           );
         void invalidateTerminalList(queryClient, {
@@ -201,10 +198,10 @@ export const forkWorkspaceSession = (
   );
 
 export const sessionForkRequestKey = (
-  repoPath: string,
+  workspaceId: string,
   source: AgentSessionIdentity,
   point: AgentSessionForkPoint,
-): string => JSON.stringify([repoPath, agentSessionIdentityKey(source), point.messageId]);
+): string => JSON.stringify([workspaceId, agentSessionIdentityKey(source), point.messageId]);
 
 export const useSessionForkRequests = (queryClient: QueryClient): ReadonlySet<string> => {
   const requests = getForkRequests(queryClient);

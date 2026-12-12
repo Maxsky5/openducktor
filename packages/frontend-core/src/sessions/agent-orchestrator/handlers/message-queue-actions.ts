@@ -9,7 +9,7 @@ import type { UpdateSession } from "../events/session-event-types";
 import {
   type ReadSessionSnapshot,
   requireLoadedSession,
-  requireWorkspaceRepoPath,
+  requireWorkspaceId,
 } from "../support/session-invariants";
 import { toBoundRuntimeSessionRef } from "../support/session-runtime-ref";
 import {
@@ -20,7 +20,7 @@ import {
 
 type MessageQueueActionDependencies = Pick<
   SendAgentMessageDependencies,
-  "currentWorkspaceRepoPathRef" | "repoEpochRef" | "workspaceRepoPath"
+  "currentWorkspaceIdRef" | "repoEpochRef" | "workspaceId"
 > & {
   adapter: Pick<AgentEnginePort, "manageMessageQueue">;
   messageQueues: Pick<AgentMessageQueuesStore, "apply" | "getQueue">;
@@ -31,14 +31,14 @@ type MessageQueueActionDependencies = Pick<
 export const createManageAgentMessageQueue =
   (dependencies: MessageQueueActionDependencies) =>
   async (identity: AgentSessionIdentity, action: AgentMessageQueueAction): Promise<void> => {
-    const repoPath = requireWorkspaceRepoPath(dependencies.workspaceRepoPath);
+    const workspaceId = requireWorkspaceId(dependencies.workspaceId);
     // A recovered queue keeps its target while its session is not loaded.
-    const queued = dependencies.messageQueues.getQueue({ ...identity, repoPath });
+    const queued = dependencies.messageQueues.getQueue({ ...identity, workspaceId });
     const session = dependencies.readSessionSnapshot(identity);
     const target =
       queued?.target ??
       toBoundRuntimeSessionRef(
-        repoPath,
+        workspaceId,
         requireLoadedSession(dependencies.readSessionSnapshot, identity),
         "manage queued messages",
       );

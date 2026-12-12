@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import "../../test-support/dom-environment";
 import { expect, mock, test } from "bun:test";
 import { useQuery } from "@tanstack/react-query";
@@ -21,11 +22,13 @@ import { useWorkflowEventActions } from "./use-workflow-event-actions";
 test("plain workflow events block duplicate taps and leave view updates to the task stream", async () => {
   const { alpha, beta, board, catalog } = createSharedBoardWorkflows();
   const before = createWorkflowTaskCardFixture(alpha, board, {
+    runnerId: TEST_RUNNER_ID,
     id: "task-alpha",
     status: "shared_review",
   });
   const after = toWireTaskCard(
     createWorkflowTaskCardFixture(alpha, board, {
+      runnerId: TEST_RUNNER_ID,
       id: before.id,
       status: "alpha_hold",
     }),
@@ -51,7 +54,7 @@ test("plain workflow events block duplicate taps and leave view updates to the t
     },
   });
   connection.queryClient.setQueryData(
-    taskQueryKeys.unfilteredRepoData({ workspaceId: "workspace", repoPath: "/repo" }),
+    taskQueryKeys.unfilteredRepoData({ workspaceId: "workspace" }),
     {
       tasks: [before],
     },
@@ -59,10 +62,9 @@ test("plain workflow events block duplicate taps and leave view updates to the t
   const harness = createHookHarness(
     () =>
       useWorkflowEventActions(
-        "/repo",
-        useTaskActionTasks({ workspaceId: "workspace", repoPath: "/repo" }, []),
-        launch,
         "workspace",
+        useTaskActionTasks({ workspaceId: "workspace" }, []),
+        launch,
       ),
     undefined,
     {
@@ -78,11 +80,7 @@ test("plain workflow events block duplicate taps and leave view updates to the t
       actions.onApplyEvent(before.id, "alpha_hold", []);
     });
     expect(apply).toHaveBeenCalledTimes(1);
-    expect(apply).toHaveBeenCalledWith(
-      { workspaceId: "workspace", repoPath: "/repo" },
-      before.id,
-      "alpha_hold",
-    );
+    expect(apply).toHaveBeenCalledWith({ workspaceId: "workspace" }, before.id, "alpha_hold");
     expect(feedback.shownOf("info")[0]?.message).toBe("Updating task");
     await harness.run(() => saved.resolve(after));
     await harness.waitFor(() => feedback.dismissed.length === 1);
@@ -106,11 +104,13 @@ test.each([
   async ({ outcome, observed }) => {
     const { alpha, beta, board, catalog } = createSharedBoardWorkflows();
     const before = createWorkflowTaskCardFixture(alpha, board, {
+      runnerId: TEST_RUNNER_ID,
       id: "event-task",
       status: "shared_review",
     });
     const after = toWireTaskCard(
       createWorkflowTaskCardFixture(outcome === "changed_workflow" ? beta : alpha, board, {
+        runnerId: TEST_RUNNER_ID,
         id: before.id,
         status: "shared_review",
       }),
@@ -143,7 +143,7 @@ test.each([
       },
     });
     connection.queryClient.setQueryData(
-      taskQueryKeys.unfilteredRepoData({ workspaceId: "workspace", repoPath: "/repo" }),
+      taskQueryKeys.unfilteredRepoData({ workspaceId: "workspace" }),
       {
         tasks: [before],
       },
@@ -151,10 +151,10 @@ test.each([
     const harness = createHookHarness(
       () => {
         useQuery({
-          ...unfilteredRepoTaskDataQueryOptions({ workspaceId: "workspace", repoPath: "/repo" }),
+          ...unfilteredRepoTaskDataQueryOptions({ workspaceId: "workspace" }),
           enabled: observed,
         });
-        return useWorkflowEventActions("/repo", [before], launch, "workspace");
+        return useWorkflowEventActions("workspace", [before], launch);
       },
       undefined,
       {
@@ -197,6 +197,7 @@ test.each([{ outcome: "terminal" }, { outcome: "nonterminal" }, { outcome: "deni
     const { alpha, beta, board, catalog } = createSharedBoardWorkflows();
     const eventId = outcome === "nonterminal" ? "alpha_hold" : "alpha_approve";
     const before = createWorkflowTaskCardFixture(alpha, board, {
+      runnerId: TEST_RUNNER_ID,
       id: "draft-task",
       status: "alpha_approval",
       artifactSummary: {
@@ -211,6 +212,7 @@ test.each([{ outcome: "terminal" }, { outcome: "nonterminal" }, { outcome: "deni
       }),
     );
     const session = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "writer-session",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo/task",
@@ -252,14 +254,14 @@ test.each([{ outcome: "terminal" }, { outcome: "nonterminal" }, { outcome: "deni
     connection.drafts.chat.set(identity, before.id, draft);
     await connection.drafts.chat.flush(identity);
     const impact = taskStopImpactQueryKeys.get(
-      { workspaceId: "workspace", repoPath: "/repo" },
+      { workspaceId: "workspace" },
       [before.id],
       "close",
       null,
     );
     connection.queryClient.setQueryData(impact, {});
     const harness = createHookHarness(
-      () => useWorkflowEventActions("/repo", [before], () => {}, "workspace"),
+      () => useWorkflowEventActions("workspace", [before], () => {}),
       undefined,
       {
         wrapper: ({ children }: PropsWithChildren) => (

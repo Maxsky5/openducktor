@@ -23,6 +23,7 @@ import {
 import { openWebSocket } from "@openducktor/host-client/remote/socket";
 import type { HostConnectionState } from "./host-connection-state";
 import { isConnectionFailure } from "../lib/command-outcome";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 const SILENCE_DELAY_MS = 45_000;
 const SETUP_DELAY_MS = 10_000;
@@ -89,6 +90,7 @@ const providerSetupEvent = (revision: number): HostEventEnvelope => ({
   channel: "openducktor://workspace-provider-setup-updated",
   payload: {
     setupId: crypto.randomUUID(),
+    runnerId: TEST_RUNNER_ID,
     repoPath: "/repo",
     revision,
     configurationFingerprint: "fingerprint",

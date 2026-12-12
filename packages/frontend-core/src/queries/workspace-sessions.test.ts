@@ -15,9 +15,11 @@ import { workspaceSessionArchivePreviewQueryOptions } from "./workspace-session-
 import { observeWorkspaceSessionRecords } from "./workspace-session-updates";
 import { connectionReconnectedEvent } from "../recovery/connection-control-events";
 import type { WorkspaceSessionUpdateListener } from "../connection/host-connection";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 const session = (id: string, updatedAt = 1000): WorkspaceSession => ({
   id,
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "codex",
   externalSessionId: `native-${id}`,
   executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },

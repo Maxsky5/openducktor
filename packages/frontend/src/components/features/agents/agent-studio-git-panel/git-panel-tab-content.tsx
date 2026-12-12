@@ -32,8 +32,8 @@ export function AgentStudioGitTabContent({
       <GitHistoryView
         contextKey={JSON.stringify([view.contextKey, model.targetBranchSelectionValue ?? null])}
         pending={model.comparisonPending ?? false}
-        repoPath={model.repoPath ?? null}
-        workingDir={model.repoPath ? (model.worktreePath ?? model.repoPath) : null}
+        repo={model.repo ?? null}
+        workingDir={model.repo ? (model.worktreePath ?? model.repo.repoPath) : null}
         checkout={model.checkout ?? null}
         targetReference={model.comparisonReference ?? null}
         targetLabel={model.targetBranch}

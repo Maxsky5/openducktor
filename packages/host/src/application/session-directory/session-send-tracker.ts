@@ -1,6 +1,7 @@
 import type {
   AgentQueuedMessageState,
   AgentSessionLiveEnvelope,
+  AgentSessionLiveRef,
   AgentTurnOutcome,
 } from "@openducktor/contracts";
 
@@ -51,9 +52,10 @@ export type SessionSendTracker = {
   readonly onNextChange: (target: string, listener: () => void) => () => void;
 };
 
-/** The key of a runtime session: its runtime and its native ID. */
-export const sessionSendTargetKey = (runtimeKind: string, externalSessionId: string): string =>
-  `${runtimeKind}:${externalSessionId}`;
+/** The key of a runtime session: its runner, its runtime, and its native ID. */
+export const sessionSendTargetKey = (
+  ref: Pick<AgentSessionLiveRef, "runnerId" | "runtimeKind" | "externalSessionId">,
+): string => `${ref.runnerId}:${ref.runtimeKind}:${ref.externalSessionId}`;
 
 const SESSION_SEND_TRACKER_LIMIT = 500;
 const ACCEPTED: ReadonlySet<TrackedSend["state"]> = new Set(["accepted"]);
@@ -166,10 +168,7 @@ export const createSessionSendTracker = (
   const observeTranscript = (
     event: Extract<AgentSessionLiveEnvelope, { type: "transcript_event" }>["event"],
   ) => {
-    const target = sessionSendTargetKey(
-      event.sessionRef.runtimeKind,
-      event.sessionRef.externalSessionId,
-    );
+    const target = sessionSendTargetKey(event.sessionRef);
     switch (event.type) {
       case "user_message": {
         for (const [sendId, send] of sendsOf(target)) {
@@ -234,7 +233,7 @@ export const createSessionSendTracker = (
 
     if (envelope.type === "message_queue_updated") {
       const { queue } = envelope;
-      const target = sessionSendTargetKey(queue.target.runtimeKind, queue.target.externalSessionId);
+      const target = sessionSendTargetKey(queue.target);
       const queueStates = new Map(
         queue.entries.map(({ submissionId, state }) => [submissionId, state]),
       );
@@ -255,7 +254,7 @@ export const createSessionSendTracker = (
     }
     if (envelope.type === "session_removed") {
       // A session that closes ends the turns of its sends, such as after a Claude stream failure.
-      const target = sessionSendTargetKey(envelope.ref.runtimeKind, envelope.ref.externalSessionId);
+      const target = sessionSendTargetKey(envelope.ref);
       endOpenSends(
         target,
         lastErrors.get(target) ?? "The session closed before its turn ended.",
@@ -266,7 +265,7 @@ export const createSessionSendTracker = (
     }
     if (envelope.type === "session_upsert") {
       const { ref } = envelope.session;
-      notify(sessionSendTargetKey(ref.runtimeKind, ref.externalSessionId));
+      notify(sessionSendTargetKey(ref));
     }
   };
 

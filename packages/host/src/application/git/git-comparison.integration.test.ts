@@ -6,7 +6,7 @@ import path from "node:path";
 import { Effect } from "effect";
 import { createGitCliAdapter } from "../../adapters/git/git-cli-adapter";
 import { gitFixtureCommand, gitFixtureEnv } from "../../test-support/git-repository-fixture";
-import { createGitService } from "./git-service";
+import { createCheckoutGitService, gitTestCheckout } from "./test-support/git-service";
 
 const gitAt = (cwd: string, ...args: string[]): string =>
   execFileSync(
@@ -33,9 +33,11 @@ const createFixtureGit = () =>
 test("keeps exact comparison refs and actual upstream counts independent", async () => {
   const repo = await mkdtemp(path.join(tmpdir(), "git-comparison-"));
   const git = (...args: string[]) => gitAt(repo, ...args);
-  const service = createGitService(createFixtureGit());
+  const service = createCheckoutGitService(createFixtureGit(), () => repo);
   const comparison = (target: { branch: string; remote?: string }) =>
-    Effect.runPromise(service.getComparisonTarget({ repoPath: repo, workingDir: repo, target }));
+    Effect.runPromise(
+      service.getComparisonTarget({ ...gitTestCheckout, workingDir: repo, target }),
+    );
   try {
     git("init", "--initial-branch=main", "--template=");
     await writeFile(path.join(repo, "base.txt"), "base\n");
@@ -58,7 +60,7 @@ test("keeps exact comparison refs and actual upstream counts independent", async
     expect((await comparison({ branch: "@{upstream}" })).kind).toBe("unavailable");
     const untracked = await Effect.runPromise(
       service.getWorktreeStatus({
-        repoPath: repo,
+        ...gitTestCheckout,
         targetBranch: "refs/heads/origin/main",
         diffScope: "target",
       }),
@@ -88,14 +90,22 @@ test("keeps exact comparison refs and actual upstream counts independent", async
       reference: "refs/remotes/custom/main",
     });
     const tracking = await Effect.runPromise(
-      service.getWorktreeStatus({ repoPath: repo, targetBranch: "HEAD", diffScope: "uncommitted" }),
+      service.getWorktreeStatus({
+        ...gitTestCheckout,
+        targetBranch: "HEAD",
+        diffScope: "uncommitted",
+      }),
     );
     expect(tracking.upstreamAheadBehind).toEqual({ outcome: "tracking", ahead: 1, behind: 0 });
     expect(tracking.targetAheadBehind).toEqual({ ahead: 0, behind: 0 });
     git("config", "branch.feature.remote", ".");
     git("config", "branch.feature.merge", "refs/heads/missing");
     const invalidLocalUpstream = await Effect.runPromise(
-      service.getWorktreeStatus({ repoPath: repo, targetBranch: "HEAD", diffScope: "uncommitted" }),
+      service.getWorktreeStatus({
+        ...gitTestCheckout,
+        targetBranch: "HEAD",
+        diffScope: "uncommitted",
+      }),
     );
     expect(invalidLocalUpstream.upstreamAheadBehind.outcome).toBe("error");
   } finally {
@@ -111,7 +121,7 @@ test("keeps an unpublished task worktree usable after fetch prunes its tracking 
   const worktree = path.join(root, "task");
   const git = (...args: string[]) => gitAt(repo, ...args);
   const adapter = createFixtureGit();
-  const service = createGitService(adapter);
+  const service = createCheckoutGitService(adapter, () => repo);
   try {
     await mkdir(repo);
     git("init", "--initial-branch=main", "--template=");
@@ -132,12 +142,12 @@ test("keeps an unpublished task worktree usable after fetch prunes its tracking 
     expect(git("for-each-ref", "--format=%(refname)", trackingRef)).toBe("");
     await writeFile(path.join(worktree, "base.txt"), "changed\n");
     const input = {
-      repoPath: repo,
+      ...gitTestCheckout,
       workingDir: worktree,
       targetBranch: "refs/remotes/origin/main",
       diffScope: "uncommitted" as const,
     };
-    const localChangesInput = { repoPath: repo, workingDir: worktree };
+    const localChangesInput = { ...gitTestCheckout, workingDir: worktree };
     const status = await Effect.runPromise(service.getWorktreeStatus(input));
     expect(status.currentBranch.name).toBe("odt/new-task");
     expect(status.fileDiffs[0]?.file).toBe("base.txt");
@@ -150,7 +160,7 @@ test("keeps an unpublished task worktree usable after fetch prunes its tracking 
     expect(
       await Effect.runPromise(
         service.getComparisonTarget({
-          repoPath: repo,
+          ...gitTestCheckout,
           workingDir: worktree,
           target: { remote: "origin", branch: "main" },
         }),
@@ -165,7 +175,7 @@ test("keeps an unpublished task worktree usable after fetch prunes its tracking 
 test("reads the destination and conflicted file of an apply rebase in Local Changes", async () => {
   const repo = await mkdtemp(path.join(tmpdir(), "git-rebase-target-"));
   const git = (...args: string[]) => gitAt(repo, ...args);
-  const service = createGitService(createFixtureGit());
+  const service = createCheckoutGitService(createFixtureGit(), () => repo);
   try {
     git("init", "--initial-branch=main", "--template=");
     await writeFile(path.join(repo, "conflict.txt"), "base\n");
@@ -179,7 +189,7 @@ test("reads the destination and conflicted file of an apply rebase in Local Chan
     await writeFile(path.join(repo, "conflict.txt"), "feature\n");
     git("commit", "-am", "feature");
     expect(() => git("rebase", "--apply", "main")).toThrow();
-    const changes = await Effect.runPromise(service.getLocalChanges({ repoPath: repo }));
+    const changes = await Effect.runPromise(service.getLocalChanges(gitTestCheckout));
     expect(changes.gitConflict).toMatchObject({
       currentBranch: "feature",
       targetBranch: onto,

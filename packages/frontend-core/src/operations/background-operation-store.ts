@@ -183,7 +183,6 @@ export const createBackgroundOperationStore = (
     if (entry.hostInstanceId !== undefined && progress.hostInstanceId !== entry.hostInstanceId)
       return;
     if (
-      progress.workspace.repoPath !== entry.attempt.workspace.repoPath ||
       targetKey(progress) !== targetKey(entry.attempt) ||
       progress.revision <= (entry.attempt.progress?.revision ?? -1)
     )

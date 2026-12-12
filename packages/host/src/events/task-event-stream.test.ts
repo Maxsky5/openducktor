@@ -18,7 +18,6 @@ const event = (id: string): Extract<ExternalTaskSyncEvent, { kind: "external_tas
   kind: "external_task_created",
   workspaceId: "repo",
   boardChanges: null,
-  repoPath: "/repo",
   taskId: `task-${id}`,
   taskSnapshot: {
     workflow: specPlanBuildReference(),
@@ -319,7 +318,12 @@ describe("createTaskEventStream", () => {
       boardChanges: {
         artifactChanges: [],
         cards: [
-          task({ id: large.taskId, title: "Task", description: "x".repeat(8 * 1024 * 1024) }),
+          task({
+            id: large.taskId,
+            title: "Task",
+            description: "x".repeat(8 * 1024 * 1024),
+            runnerId: null,
+          }),
         ],
         doneVisibleDays: 1,
       },
@@ -403,7 +407,6 @@ describe("createTaskEventStream", () => {
       kind: "tasks_updated",
       workspaceId: "repo",
       boardChanges: null,
-      repoPath: "/repo",
       taskIds: ["task-1"],
       removedTaskIds: [],
       statusChanges: [
@@ -479,7 +482,7 @@ describe("createTaskEventStream", () => {
 
     for (const invalidEvent of [
       { ...event("task-id"), taskId: " task-task-id " },
-      { ...event("repo-path"), repoPath: " /repo" },
+      { ...event("workspace-id"), workspaceId: " repo" },
     ]) {
       expect(() => stream.publish(invalidEvent)).toThrow(
         "Task event stream requires a valid task event.",
@@ -494,16 +497,15 @@ describe("createTaskEventStream", () => {
     await flush();
     acknowledge(stream, subscription.subscriptionId, { epoch, sequence: 0 });
 
-    let repoPathReads = 0;
+    let workspaceIdReads = 0;
     const published: ExternalTaskSyncEvent = {
       eventId: "event-1",
       kind: "external_task_created" as const,
-      workspaceId: "repo",
-      boardChanges: null,
-      get repoPath() {
-        repoPathReads += 1;
-        return repoPathReads === 1 ? "/validated-repo" : "/unchecked-repo";
+      get workspaceId() {
+        workspaceIdReads += 1;
+        return workspaceIdReads === 1 ? "validated-repo" : "unchecked-repo";
       },
+      boardChanges: null,
       taskId: "task-1",
       taskSnapshot: {
         workflow: specPlanBuildReference(),
@@ -521,6 +523,6 @@ describe("createTaskEventStream", () => {
     if (change?.type !== "change" || change.event.kind !== "external_task_created") {
       throw new Error("expected external task created change frame");
     }
-    expect(change.event.repoPath).toBe("/validated-repo");
+    expect(change.event.workspaceId).toBe("validated-repo");
   });
 });

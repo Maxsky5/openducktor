@@ -5,10 +5,12 @@ import { act } from "react";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { createHookHarness as createSharedHookHarness } from "./agent-studio-test-utils";
 import { useAgentStudioHeaderModel } from "./use-agent-studio-page-submodels";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type HookArgs = Parameters<typeof useAgentStudioHeaderModel>[0];
 
 const specSessionSelectorValue = agentSessionIdentityKey({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-1",
   runtimeKind: "opencode",
   workingDirectory: "/repo/worktree",
@@ -58,6 +60,7 @@ const createHookArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
     workflowSessionByRole: {
       spec: {
         role: "spec",
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "session-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktree",

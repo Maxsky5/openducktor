@@ -231,9 +231,9 @@ const useQueryList = (
         }
       };
       const defaultOptionsAt = (index: number): DefaultedListQueryOptions => {
-        const { workspaceId, repoPath, taskId } = targets[index]!;
+        const { workspaceId, taskId } = targets[index]!;
         return queryClient.defaultQueryOptions(
-          agentSessionListQueryOptions({ workspaceId, repoPath }, taskId, readPort),
+          agentSessionListQueryOptions({ workspaceId }, taskId, readPort),
         );
       };
       let defaultedOptions: DefaultedListQueryOptions[] | undefined;
@@ -305,7 +305,6 @@ const useQueryList = (
 
 export const useAgentSessionLists = ({
   workspaceId,
-  repoPath,
   taskIds,
   enabled,
   queryClient,
@@ -316,13 +315,11 @@ export const useAgentSessionLists = ({
     () => (taskIdsKey ? taskIdsKey.split(TARGET_SEPARATOR) : []),
     [taskIdsKey],
   );
-  const shouldReadLists = enabled && repoPath !== null && workspaceId !== null;
+  const shouldReadLists = enabled && workspaceId !== null;
   const targets = useMemo(
     () =>
-      repoPath === null || workspaceId === null
-        ? []
-        : normalizedTaskIds.map((taskId) => ({ workspaceId, repoPath, taskId })),
-    [normalizedTaskIds, repoPath, workspaceId],
+      workspaceId === null ? [] : normalizedTaskIds.map((taskId) => ({ workspaceId, taskId })),
+    [normalizedTaskIds, workspaceId],
   );
   const combine = useCallback(
     (reads: AgentSessionListRead[]): AgentSessionListsState => {
@@ -363,7 +360,6 @@ export type AgentSessionListRead = Pick<AgentSessionListQueryResult, "data" | "e
 
 type UseAgentSessionListsArgs = {
   workspaceId: string | null;
-  repoPath: string | null;
   taskIds: string[];
   enabled: boolean;
   queryClient: QueryClient;
@@ -373,18 +369,17 @@ type UseAgentSessionListsArgs = {
 const TARGET_SEPARATOR = "\u001f";
 export const agentSessionListTargetKey = ({
   workspaceId,
-  repoPath,
   taskId,
-}: AgentSessionListTarget): string => JSON.stringify([workspaceId, repoPath, taskId]);
+}: AgentSessionListTarget): string => JSON.stringify([workspaceId, taskId]);
 
 const toTargetsKey = (targets: readonly AgentSessionListTarget[]): string => {
   const byWorkspace = new Map<string, TargetGroup>();
   for (const target of targets) {
-    const { workspaceId, repoPath, taskId } = target;
+    const { workspaceId, taskId } = target;
     const key = workspaceScopeKey(target);
     const entry = byWorkspace.get(key);
     if (entry) entry.taskIds.push(taskId);
-    else byWorkspace.set(key, { scope: { workspaceId, repoPath }, taskIds: [taskId] });
+    else byWorkspace.set(key, { scope: { workspaceId }, taskIds: [taskId] });
   }
   return JSON.stringify(
     Array.from(byWorkspace.values(), ({ scope, taskIds }) => ({

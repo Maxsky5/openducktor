@@ -1,0 +1,434 @@
+import { testRunnerLiveDeps } from "../../../test-support/runner-live-deps";
+import { afterEach, describe, expect, test } from "bun:test";
+import type {
+  AgentMessageQueueSnapshot,
+  AgentSessionLiveEnvelope,
+  HostEventEnvelope,
+} from "@openducktor/contracts";
+import { Effect, Fiber } from "effect";
+import { createLiveSessionAdapterRegistry } from "../../../adapters/agent-sessions/live-session-adapter-registry";
+import { createRemoteAgentSessionLive } from "../../../adapters/runner-link/server-side/remote-agent-session-live";
+import { createWorkStartGuardRelay } from "../../../adapters/runner-link/server-side/work-start-guard-relay";
+import { createAgentSessionLiveStateService } from "../../../application/agent-sessions/agent-session-live-state-service";
+import type { AgentSessionLiveStateService } from "../../../application/agent-sessions/agent-session-live-state-service";
+import { HostValidationError } from "../../../effect/host-errors";
+import { openRunnerCoreLink } from "../../../test-support/runner-core-link";
+import { lateBound } from "../shared/late-bound";
+import type { RunnerLinkServerSide } from "../../../ports/runner-link-channel-port";
+import { unbatchedPublications } from "../../../test-support/live-publication-test-double";
+import {
+  createRunnerStoreTestPorts,
+  createWorkspaceCheckoutsTestDouble,
+} from "../../../test-support/runner-store-test-doubles";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
+import type { NodeRunnerLiveInputs } from "../../../adapters/runner-link/runner-side/server-live-inputs";
+import {
+  createLiveServerRequests,
+  createRunnerHostEventForwarder,
+  type LiveServerRequestsInput,
+} from "../../../interface/runner-link/server/live-server-requests";
+import { withServerMessageQueues } from "../../../application/agent-sessions/server-message-queue-live";
+import { createInMemoryProcessStartAdmission } from "../../../test-support/in-memory-process-start-admission";
+import {
+  createHarness,
+  foregroundEnd,
+  sessionState,
+} from "../../../application/agent-sessions/test-support/agent-message-delivery-harness";
+
+const links: { close(): void }[] = [];
+
+afterEach(() => {
+  for (const link of links.splice(0)) link.close();
+});
+
+const scope = { runnerId: TEST_RUNNER_ID, workspaceId: "repo" };
+const ref = { ...scope, runtimeKind: "opencode" as const, workingDirectory: "/repo" };
+const queue: AgentMessageQueueSnapshot = {
+  target: {
+    ...ref,
+    externalSessionId: "session-1",
+    sessionScope: { kind: "repository", workspaceId: "repo" },
+  },
+  revision: 1,
+  entries: [],
+  pause: null,
+};
+const removed = (externalSessionId: string): AgentSessionLiveEnvelope => ({
+  type: "session_removed",
+  ref: { ...ref, externalSessionId },
+});
+
+const unserved = (name: string) => () => Effect.die(new Error(`This test does not serve ${name}.`));
+
+const serverInput = (input: Partial<LiveServerRequestsInput>): LiveServerRequestsInput => ({
+  readSessionRootRefs: unserved("session.rootsRead"),
+  workspaceWorkflows: { sessionTaskWorkflow: unserved("session.policyRead") },
+  profiles: { findSessionProfileId: unserved("session.profileRead") },
+  admission: {
+    acquireProcessStart: unserved("admission.processStartHold"),
+    releaseProcessStart: () => {
+      throw new Error("This test does not serve admission.processStartHold.");
+    },
+    checkProcessStart: unserved("admission.processStartCheck"),
+  },
+  promptSettings: unserved("session.policyRead prompt settings"),
+  resumeSession: unserved("session.resume"),
+  readAutoResumeEnabled: unserved("settings.autoResumeRead"),
+  listOpenWorkspaceIds: unserved("workspace.openScopesRead"),
+  ...input,
+});
+
+/**
+ * Opens a link from a test runner core to the live server requests of `input`. The live state of
+ * the runner reads the server data of the live inputs of the core.
+ */
+const openLiveLink = async (
+  input: Partial<LiveServerRequestsInput>,
+  options: {
+    hostEvents?: Pick<RunnerLinkServerSide, "onHostEvent" | "onHostEventBatch">;
+  } = {},
+) => {
+  const runner = lateBound<{
+    inputs: NodeRunnerLiveInputs;
+    live: AgentSessionLiveStateService;
+  }>("The runner core built no live sessions.");
+  const link = await openRunnerCoreLink(
+    {
+      store: createRunnerStoreTestPorts({
+        checkouts: createWorkspaceCheckoutsTestDouble([
+          { workspaceId: "repo", repoPath: "/repo", worktreeBasePath: null },
+        ]),
+      }),
+    },
+    (inputs) => {
+      const live = createAgentSessionLiveStateService({
+        processStartAdmission: createInMemoryProcessStartAdmission(),
+        batchPublications: unbatchedPublications,
+        runtimeAdmission: { admit: (_profileId, effect) => effect },
+        adapterRegistry: createLiveSessionAdapterRegistry(),
+        faultLog: () => Effect.void,
+        publish: () => {},
+        readSessionRootRefs: inputs.readSessionRootRefs,
+        primeRolePolicies: inputs.primeRolePolicies,
+      });
+      runner.bind({ inputs, live });
+      return testRunnerLiveDeps({
+        live,
+        resolveSessionProfileId: () => Effect.succeed(null),
+      });
+    },
+    createLiveServerRequests(serverInput(input)),
+    options.hostEvents,
+  );
+  links.push(link);
+  return { link, ...runner.get(), close: link.close };
+};
+
+describe("live server requests", () => {
+  test("count a process start of the runner on the server until the start ends", async () => {
+    let active = 0;
+    const { inputs } = await openLiveLink({
+      admission: {
+        acquireProcessStart: (workspaceId) =>
+          workspaceId === "closed"
+            ? Effect.fail(
+                new HostValidationError({ field: "workspaceId", message: "The workspace closed." }),
+              )
+            : Effect.sync(() => {
+                active += 1;
+              }),
+        releaseProcessStart: () => {
+          active -= 1;
+        },
+        checkProcessStart: unserved("admission.processStartCheck"),
+      },
+    });
+
+    const during = await Effect.runPromise(
+      inputs.processStartAdmission.run(
+        "repo",
+        Effect.sync(() => active),
+      ),
+    );
+    const refused = await Effect.runPromise(
+      inputs.processStartAdmission.run("closed", Effect.void).pipe(Effect.flip),
+    );
+
+    expect(during).toBe(1);
+    expect(active).toBe(0);
+    expect(refused).toBeInstanceOf(HostValidationError);
+    expect(refused.message).toBe("The workspace closed.");
+  });
+
+  /** Opens a link whose server counts the process starts of `repo` until it releases them. */
+  const openCountingLink = async () => {
+    const counted = { active: 0 };
+    const released = Promise.withResolvers<void>();
+    const opened = await openLiveLink({
+      admission: {
+        acquireProcessStart: () =>
+          Effect.sync(() => {
+            counted.active += 1;
+          }),
+        releaseProcessStart: () => {
+          counted.active -= 1;
+          released.resolve();
+        },
+        checkProcessStart: unserved("admission.processStartCheck"),
+      },
+    });
+    return { ...opened, counted, released: released.promise };
+  };
+
+  test("uncount a process start of the runner when the start is interrupted", async () => {
+    const { inputs, counted, released } = await openCountingLink();
+    const started = Promise.withResolvers<void>();
+
+    const start = Effect.runFork(
+      inputs.processStartAdmission.run(
+        "repo",
+        Effect.sync(() => started.resolve()).pipe(Effect.andThen(Effect.never)),
+      ),
+    );
+    await started.promise;
+    expect(counted.active).toBe(1);
+    await Effect.runPromise(Fiber.interrupt(start));
+    await released;
+
+    expect(counted.active).toBe(0);
+  });
+
+  test("uncount a process start of the runner when the link closes", async () => {
+    const { inputs, counted, released, close } = await openCountingLink();
+    const started = Promise.withResolvers<void>();
+    const closed = Promise.withResolvers<void>();
+
+    const start = Effect.runPromise(
+      inputs.processStartAdmission.run(
+        "repo",
+        Effect.sync(() => started.resolve()).pipe(
+          Effect.andThen(Effect.promise(() => closed.promise)),
+          Effect.as("started"),
+        ),
+      ),
+    );
+    await started.promise;
+    expect(counted.active).toBe(1);
+    close();
+    await released;
+    closed.resolve();
+
+    expect(counted.active).toBe(0);
+    // The start ends as it would without the server.
+    expect(await start).toBe("started");
+  });
+
+  test("pause the queue of a failed turn before the clients see it, in the order of the events", async () => {
+    const steps: string[] = [];
+    const pauseStarted = Promise.withResolvers<void>();
+    const pauseWrite = Promise.withResolvers<void>();
+    const { promise: done, resolve } = Promise.withResolvers<void>();
+    const nameOf = (envelope: AgentSessionLiveEnvelope) =>
+      envelope.type === "transcript_event" ? envelope.event.type : envelope.type;
+    const step = (name: string) => {
+      steps.push(name);
+      if (steps.length === 7) resolve();
+    };
+    const forward = createRunnerHostEventForwarder({
+      publish: (envelope) =>
+        step(
+          envelope.channel === "openducktor://agent-session-live-event"
+            ? `publish ${nameOf(envelope.payload)}`
+            : `publish ${envelope.channel}`,
+        ),
+      messageQueues: {
+        listQueues: () => [],
+        observeChanges: ([envelope]) =>
+          envelope && nameOf(envelope) === "session_turn_finished"
+            ? Effect.sync(() => {
+                step("pause");
+                pauseStarted.resolve();
+              }).pipe(Effect.andThen(Effect.promise(() => pauseWrite.promise)))
+            : Effect.sync(() => step(`observe ${envelope ? nameOf(envelope) : "none"}`)),
+      },
+      observeLive: () => {},
+      reportFailure: (failure) => Effect.die(failure),
+    });
+    const live = (payload: AgentSessionLiveEnvelope): HostEventEnvelope => ({
+      channel: "openducktor://agent-session-live-event",
+      payload,
+    });
+
+    forward.onHostEvent(live(removed("a")));
+    forward.onHostEvent(live(foregroundEnd("failed")));
+    forward.onHostEvent({
+      channel: "openducktor://runtime-changed",
+      payload: { type: "runtime_impact_changed", runtimeKinds: ["opencode"] },
+    });
+    forward.onHostEvent(live(removed("b")));
+    await pauseStarted.promise;
+    await Bun.sleep(5);
+
+    // The later events wait until the queue saved its pause.
+    expect(steps).toEqual(["publish session_removed", "observe session_removed", "pause"]);
+    pauseWrite.resolve();
+    await done;
+
+    expect(steps).toEqual([
+      "publish session_removed",
+      "observe session_removed",
+      "pause",
+      "publish session_turn_finished",
+      "publish openducktor://runtime-changed",
+      "publish session_removed",
+      "observe session_removed",
+    ]);
+  });
+
+  test("pause a queue before a release of the same runner batch, so no queued message starts", async () => {
+    const delivery = createHarness();
+    delivery.outcomes.push("busy");
+    await delivery.submit("queued");
+    delivery.upsertSession({ activity: "running", foregroundTurnActive: true });
+    const published: string[] = [];
+    const { promise: forwarded, resolve } = Promise.withResolvers<void>();
+    const forward = createRunnerHostEventForwarder({
+      publish: (envelope) => {
+        published.push(
+          envelope.channel === "openducktor://agent-session-live-event"
+            ? envelope.payload.type
+            : envelope.channel,
+        );
+        if (envelope.channel === "openducktor://runtime-changed") resolve();
+      },
+      messageQueues: {
+        listQueues: delivery.service.listQueues,
+        // A released queue starts its drain before the next host event.
+        observeChanges: (envelopes) =>
+          delivery.service
+            .observeChanges(envelopes)
+            .pipe(Effect.andThen(Effect.promise(delivery.runBackground))),
+      },
+      observeLive: () => {},
+      reportFailure: (failure) => Effect.die(failure),
+    });
+    const { inputs } = await openLiveLink(
+      { readSessionRootRefs: () => Effect.succeed([]) },
+      { hostEvents: forward },
+    );
+
+    // OpenCode reports an interrupted turn as an idle session and then the turn end.
+    await Effect.runPromise(
+      inputs.batchHostEvents(
+        Effect.sync(() => {
+          inputs.publishHostEvent({
+            channel: "openducktor://agent-session-live-event",
+            payload: { type: "session_upsert", session: sessionState({ activity: "idle" }) },
+          });
+          inputs.publishHostEvent({
+            channel: "openducktor://agent-session-live-event",
+            payload: foregroundEnd("interrupted"),
+          });
+        }),
+      ),
+    );
+    inputs.publishHostEvent({
+      channel: "openducktor://runtime-changed",
+      payload: { type: "runtime_impact_changed", runtimeKinds: ["opencode"] },
+    });
+    await forwarded;
+    await delivery.runBackground();
+
+    expect(published).toEqual([
+      "session_upsert",
+      "transcript_event",
+      "openducktor://runtime-changed",
+    ]);
+    expect(delivery.sentTexts()).toEqual(["queued:new_turn"]);
+    expect(delivery.queueTexts()).toEqual(["queued:queued"]);
+    expect(delivery.pause()).toContain("stopped before it finished");
+  });
+
+  test("forward and report the held host events after a close, and take no later event", async () => {
+    const published: string[] = [];
+    const failures: string[] = [];
+    const { promise: reported, resolve } = Promise.withResolvers<void>();
+    const forward = createRunnerHostEventForwarder({
+      publish: (envelope) =>
+        published.push(
+          envelope.channel === "openducktor://agent-session-live-event"
+            ? envelope.payload.type
+            : envelope.channel,
+        ),
+      messageQueues: {
+        listQueues: () => [],
+        observeChanges: () => Effect.die(new Error("The queue pause failed.")),
+      },
+      observeLive: () => {},
+      reportFailure: (failure) =>
+        Effect.sync(() => {
+          failures.push(failure.message);
+          resolve();
+        }),
+    });
+
+    forward.onHostEvent({
+      channel: "openducktor://runtime-changed",
+      payload: { type: "runtime_impact_changed", runtimeKinds: ["opencode"] },
+    });
+    forward.onHostEvent({
+      channel: "openducktor://agent-session-live-event",
+      payload: foregroundEnd("failed"),
+    });
+    forward.close();
+    forward.onHostEvent({
+      channel: "openducktor://agent-session-live-event",
+      payload: removed("late"),
+    });
+    await reported;
+    await Bun.sleep(5);
+
+    expect(published).toEqual(["openducktor://runtime-changed"]);
+    expect(failures).toEqual([expect.stringContaining("The queue pause failed.")]);
+  });
+
+  test("fill the server message queues in forwarded snapshots and attach results", async () => {
+    const published: HostEventEnvelope[] = [];
+    const observed: string[] = [];
+    const { promise: forwarded, resolve } = Promise.withResolvers<void>();
+    const forward = createRunnerHostEventForwarder({
+      publish: (envelope) => {
+        published.push(envelope);
+        resolve();
+      },
+      messageQueues: { listQueues: () => [queue], observeChanges: () => Effect.void },
+      observeLive: (envelope) => observed.push(envelope.type),
+      reportFailure: (failure) => Effect.die(failure),
+    });
+    const { link, inputs } = await openLiveLink(
+      { readSessionRootRefs: () => Effect.succeed([]) },
+      { hostEvents: forward },
+    );
+
+    inputs.publishHostEvent({
+      channel: "openducktor://agent-session-live-event",
+      payload: { type: "snapshot", ...scope, sessions: [], messageQueues: [] },
+    });
+    await forwarded;
+    const attached = await Effect.runPromise(
+      withServerMessageQueues(
+        createRemoteAgentSessionLive(link.runner, createWorkStartGuardRelay(link.runner)),
+        () => ({ listQueues: () => [queue], observeAttached: () => {} }),
+      ).attach(scope),
+    );
+
+    expect(published).toEqual([
+      {
+        channel: "openducktor://agent-session-live-event",
+        payload: { type: "snapshot", ...scope, sessions: [], messageQueues: [queue] },
+      },
+    ]);
+    expect(observed).toEqual(["snapshot"]);
+    expect(attached.messageQueues).toEqual([queue]);
+  });
+});

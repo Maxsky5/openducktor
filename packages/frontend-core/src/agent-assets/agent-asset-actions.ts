@@ -4,8 +4,8 @@ import type {
   AgentAssetMcpSignInResult,
   AgentAssetSaveInput,
   AgentAssetSaveResult,
+  AgentAssetScope,
   RuntimeKind,
-  WorkspaceRef,
 } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
@@ -18,7 +18,9 @@ import { type AgentAssetCopy, listingRuntime } from "./agent-asset-rows";
 export type AgentAssetDeleteFailure = { copy: AgentAssetCopy; message: string; conflict: boolean };
 
 export type AgentAssetActions = {
-  save: (input: Omit<AgentAssetSaveInput, "workspace">) => Promise<AgentAssetSaveResult>;
+  save: (
+    input: Omit<AgentAssetSaveInput, "runnerId" | "workspace">,
+  ) => Promise<AgentAssetSaveResult>;
   deleteCopies: (copies: readonly AgentAssetCopy[]) => Promise<AgentAssetDeleteFailure[]>;
   setEnabled: (input: {
     definition: Omit<AgentAssetDefinitionRef, "revision">;
@@ -36,14 +38,14 @@ export type AgentAssetActions = {
 
 const deleteEach = async (
   host: HostClient,
-  workspace: WorkspaceRef | null,
+  scope: AgentAssetScope,
   copies: readonly AgentAssetCopy[],
 ): Promise<AgentAssetDeleteFailure[]> => {
   const outcomes = await Promise.all(
     copies.map(async (copy): Promise<AgentAssetDeleteFailure | null> => {
       try {
         const result = await host.agentAssetDelete({
-          workspace,
+          ...scope,
           definition: {
             runtimeKind: listingRuntime(copy),
             id: copy.definition.id,
@@ -64,34 +66,37 @@ const deleteEach = async (
 const createAgentAssetActions = (
   host: HostClient,
   queryClient: QueryClient,
-  workspace: WorkspaceRef | null,
+  scope: AgentAssetScope,
 ): AgentAssetActions => ({
-  save: (input) => host.agentAssetSave({ ...input, workspace }),
+  save: (input) => host.agentAssetSave({ ...input, ...scope }),
   deleteCopies: async (copies) => {
     const kind = copies[0]?.definition.kind;
     if (!kind) return [];
     try {
-      return await deleteEach(host, workspace, copies);
+      return await deleteEach(host, scope, copies);
     } finally {
       await invalidateAgentAssetReads(queryClient, kind);
     }
   },
   setEnabled: async ({ definition, enabled }) => {
-    await host.agentAssetSetEnabled({ workspace, definition, enabled });
+    await host.agentAssetSetEnabled({ ...scope, definition, enabled });
   },
   signIn: async ({ runtimeKind, serverName, openUrl }) => {
-    const start = await host.agentAssetMcpSignIn({ workspace, runtimeKind, serverName });
+    const start = await host.agentAssetMcpSignIn({ ...scope, runtimeKind, serverName });
     await openUrl(start.authorizationUrl);
-    return await host.agentAssetMcpSignInResult({ attemptId: start.attemptId });
+    return await host.agentAssetMcpSignInResult({
+      runnerId: scope.runnerId,
+      attemptId: start.attemptId,
+    });
   },
   invalidateReads: (kind, runtimeKind) => invalidateAgentAssetReads(queryClient, kind, runtimeKind),
 });
 
-export const useAgentAssetActions = (workspace: WorkspaceRef | null): AgentAssetActions => {
+export const useAgentAssetActions = (scope: AgentAssetScope): AgentAssetActions => {
   const host = useHostClient();
   const queryClient = useQueryClient();
   return useMemo(
-    () => createAgentAssetActions(host, queryClient, workspace),
-    [host, queryClient, workspace],
+    () => createAgentAssetActions(host, queryClient, scope),
+    [host, queryClient, scope],
   );
 };

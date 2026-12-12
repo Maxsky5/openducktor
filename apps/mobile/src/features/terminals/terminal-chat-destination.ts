@@ -72,6 +72,7 @@ export const resolveTerminalChatDestination = ({
   return {
     identity: {
       workspaceId: ownerRef.workspaceId,
+      runnerId: session.runnerId,
       externalSessionId: session.externalSessionId,
       runtimeKind: session.runtimeKind,
       workingDirectory: session.workingDirectory,

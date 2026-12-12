@@ -2,8 +2,11 @@ import { expect, test } from "bun:test";
 import type { HostCommandName, WorkspaceSession } from "@openducktor/contracts";
 import { createHostClient } from "./index";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
 test("fork commands return committed records with synchronization warnings", async () => {
   const runtimeSession = {
+    runnerId: RUNNER_ID,
     externalSessionId: "child",
     runtimeKind: "codex" as const,
     workingDirectory: "/repo",
@@ -11,6 +14,7 @@ test("fork commands return committed records with synchronization warnings", asy
     status: "idle" as const,
   };
   const workflowRecord = {
+    runnerId: RUNNER_ID,
     externalSessionId: "child",
     runtimeKind: "codex" as const,
     workingDirectory: "/repo",
@@ -20,6 +24,7 @@ test("fork commands return committed records with synchronization warnings", asy
   };
   const workspaceRecord: WorkspaceSession = {
     id: "fork",
+    runnerId: RUNNER_ID,
     runtimeKind: "codex",
     externalSessionId: "child",
     executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
@@ -43,7 +48,8 @@ test("fork commands return committed records with synchronization warnings", asy
     });
   });
   const workflowInput = {
-    repoPath: "/repo",
+    runnerId: RUNNER_ID,
+    workspaceId: "workspace-1",
     runtimeKind: "codex" as const,
     workingDirectory: "/repo",
     externalSessionId: "source",

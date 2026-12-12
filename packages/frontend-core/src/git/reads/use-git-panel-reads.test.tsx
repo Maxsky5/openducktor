@@ -1,6 +1,12 @@
+import { testWorkspaceCheckout } from "../../test-support/runner-fixture";
 import "../../test-support/dom-environment";
 import { expect, mock, test } from "bun:test";
-import type { GitLocalChanges, GitReadContext, GitWorktreeStatus } from "@openducktor/contracts";
+import type {
+  GitLocalChanges,
+  GitReadContext,
+  GitWorktreeStatus,
+  RunnerWorkspaceRef,
+} from "@openducktor/contracts";
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import { setupTestingLibraryFakeTimers } from "../../test-support/testing-library-fake-timers";
@@ -29,7 +35,7 @@ const status = (file: string, diffScope: "target" | "uncommitted"): GitWorktreeS
 });
 
 const input: GitPanelReadsInput = {
-  repoPath: "/repo",
+  checkout: testWorkspaceCheckout("/repo"),
   workingDir: "/repo",
   comparisonReference: "origin/main",
   cacheKey: "feature",
@@ -40,12 +46,15 @@ const input: GitPanelReadsInput = {
 const renderReads = (
   client: {
     gitGetLocalChanges: (
-      repoPath: string,
+      checkout: RunnerWorkspaceRef,
       workingDir?: string,
       readContext?: GitReadContext,
       signal?: AbortSignal,
     ) => Promise<GitLocalChanges>;
-    gitGetWorktreeStatus?: (repoPath: string, targetBranch: string) => Promise<GitWorktreeStatus>;
+    gitGetWorktreeStatus?: (
+      checkout: RunnerWorkspaceRef,
+      targetBranch: string,
+    ) => Promise<GitWorktreeStatus>;
   },
   initialProps: GitPanelReadsInput = input,
 ) => {
@@ -119,7 +128,7 @@ test("a failed local read rejects its refresh and shows the scope error without 
 });
 
 test("a return to a context shows its cached result without a new read", async () => {
-  const readLocal = mock(async (_repoPath: string, workingDir?: string) =>
+  const readLocal = mock(async (_checkout: RunnerWorkspaceRef, workingDir?: string) =>
     toLocalChanges(status(`${workingDir}/file.ts`, "uncommitted")),
   );
   const { hook, queryClient } = renderReads({ gitGetLocalChanges: readLocal });
@@ -152,7 +161,7 @@ test("a context change aborts its unfinished host read, so a return reads again"
   let reads = 0;
   const readLocal = mock(
     async (
-      _repoPath: string,
+      _checkout: RunnerWorkspaceRef,
       workingDir?: string,
       _readContext?: GitReadContext,
       signal?: AbortSignal,

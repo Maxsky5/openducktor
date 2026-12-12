@@ -27,12 +27,20 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import type { TaskStreamControllerFactory } from "@openducktor/frontend-core/tasks/use-host-task-stream";
 import { useAppLifecycle } from "./use-app-lifecycle";
+import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const lifecycleScope = (repoPath: string): WorkspaceRef =>
   workspaceRefFixture(
-    repoPath,
     repoPath === "/repo" ? "workspace-1" : repoPath.replace("/repo-", "workspace-"),
   );
+
+/** An open workspace with a checkout of `repoPath` on the test runner. */
+const openWorkspace = (workspaceId: string, repoPath: string, isActive: boolean) => ({
+  workspaceId,
+  workspaceName: workspaceId,
+  checkout: testWorkspaceRecordCheckout(repoPath),
+  isActive,
+});
 
 interface FactoryStateContract {
   queryClient: QueryClient | null;
@@ -68,7 +76,7 @@ describe("useAppLifecycle task stream", () => {
       activeWorkspace: {
         workspaceId: "workspace-a",
         workspaceName: "Old name",
-        repoPath: "/repo-a",
+        checkout: testWorkspaceRecordCheckout("/repo-a"),
       },
       refreshBranches,
       refreshTaskStoreCheckForRepo,
@@ -110,7 +118,7 @@ describe("useAppLifecycle task stream", () => {
       activeWorkspace: {
         workspaceId: "workspace-a",
         workspaceName: "Repository A",
-        repoPath: "/repo-a",
+        checkout: testWorkspaceRecordCheckout("/repo-a"),
       },
       loadWorkspaceTasks,
       taskStreamControllerFactory: factory,
@@ -132,7 +140,7 @@ describe("useAppLifecycle task stream", () => {
         activeWorkspace: {
           workspaceId: "workspace-b",
           workspaceName: "Repository B",
-          repoPath: "/repo-b",
+          checkout: testWorkspaceRecordCheckout("/repo-b"),
         },
       });
 
@@ -147,9 +155,9 @@ describe("useAppLifecycle task stream", () => {
 
   test("loads tasks when a repository becomes active after an empty stream snapshot", async () => {
     const loadWorkspaceTasks = mock(async () => {});
-    const factory: TaskStreamControllerFactory = ({ getOpenRepoPaths, onSnapshotStarted }) => ({
+    const factory: TaskStreamControllerFactory = ({ getOpenWorkspaces, onSnapshotStarted }) => ({
       start: async () => {
-        for (const repoPath of getOpenRepoPaths()) onSnapshotStarted(repoPath);
+        for (const workspace of getOpenWorkspaces()) onSnapshotStarted(workspace);
       },
       stop: async () => {},
       releaseWorkspace: async () => {},
@@ -176,7 +184,7 @@ describe("useAppLifecycle task stream", () => {
         activeWorkspace: {
           workspaceId: "workspace-a",
           workspaceName: "Repository A",
-          repoPath: "/repo-a",
+          checkout: testWorkspaceRecordCheckout("/repo-a"),
         },
       });
 
@@ -213,7 +221,7 @@ describe("useAppLifecycle task stream", () => {
     const activeWorkspace = {
       workspaceId: "workspace-a",
       workspaceName: "Repository A",
-      repoPath: "/repo-a",
+      checkout: testWorkspaceRecordCheckout("/repo-a"),
     };
     const initialArgs: Parameters<typeof useAppLifecycle>[0] = {
       ...lifecycleArgs,
@@ -262,7 +270,7 @@ describe("useAppLifecycle task stream", () => {
       activeWorkspace: {
         workspaceId: "workspace-1",
         workspaceName: "Repository",
-        repoPath: "/repo",
+        checkout: testWorkspaceRecordCheckout("/repo"),
       },
       loadWorkspaceTasks,
       refreshTaskStoreCheckForRepo,
@@ -310,7 +318,7 @@ describe("useAppLifecycle task stream", () => {
       ),
     );
     const factory: TaskStreamControllerFactory = ({
-      getOpenRepoPaths,
+      getOpenWorkspaces,
       onDegraded,
       onSnapshotFinished,
       onSnapshotStarted,
@@ -337,7 +345,7 @@ describe("useAppLifecycle task stream", () => {
         taskViewSync: { ...taskViewSync, reconcileStreamSnapshot },
         agentSessionViewSync: {
           admitExternalEvent: async (event) => ({
-            repoPath: { workspaceId: event.workspaceId, repoPath: event.repoPath },
+            workspace: { workspaceId: event.workspaceId },
             changedTaskIds: [],
           }),
           completeExternalEvents: async () => {},
@@ -345,7 +353,7 @@ describe("useAppLifecycle task stream", () => {
           reconcileStreamSnapshot: async () => new Map(),
           releaseWorkspace: async () => {},
         },
-        getOpenRepoPaths,
+        getOpenWorkspaces,
         onDegraded,
         onSnapshotFinished,
         onSnapshotStarted,
@@ -356,7 +364,7 @@ describe("useAppLifecycle task stream", () => {
       activeWorkspace: {
         workspaceId: "workspace-1",
         workspaceName: "Repository",
-        repoPath: "/repo",
+        checkout: testWorkspaceRecordCheckout("/repo"),
       },
       loadWorkspaceTasks,
       refreshTaskStoreCheckForRepo,
@@ -391,7 +399,7 @@ describe("useAppLifecycle task stream", () => {
       activeWorkspace: {
         workspaceId: "workspace-1",
         workspaceName: "Repository",
-        repoPath: "/repo",
+        checkout: testWorkspaceRecordCheckout("/repo"),
       },
       loadWorkspaceTasks,
       taskStreamControllerFactory: factory,
@@ -434,7 +442,7 @@ describe("useAppLifecycle task stream", () => {
     expect(factoryState.queryClient?.getQueryData<string>(["task-stream-factory"])).toBe(
       "isolated",
     );
-    expect(factoryInput?.getOpenRepoPaths()).toEqual([]);
+    expect(factoryInput?.getOpenWorkspaces()).toEqual([]);
     expect(start).toHaveBeenCalledTimes(1);
 
     await harness.unmount();
@@ -484,10 +492,14 @@ describe("useAppLifecycle task stream", () => {
     }));
     const initialArgs: Parameters<typeof useAppLifecycle>[0] = {
       ...lifecycleArgs,
-      activeWorkspace: { workspaceId: "workspace-a", workspaceName: "A", repoPath: "/repo-a" },
+      activeWorkspace: {
+        workspaceId: "workspace-a",
+        workspaceName: "A",
+        checkout: testWorkspaceRecordCheckout("/repo-a"),
+      },
       openWorkspaces: [
-        { workspaceId: "workspace-a", repoPath: "/repo-a", isActive: true },
-        { workspaceId: "workspace-b", repoPath: "/repo-b", isActive: false },
+        openWorkspace("workspace-a", "/repo-a", true),
+        openWorkspace("workspace-b", "/repo-b", false),
       ],
       taskStreamControllerFactory: factory,
     };
@@ -501,21 +513,25 @@ describe("useAppLifecycle task stream", () => {
       await harness.mount();
       const input = factory.mock.calls[0]?.[0];
       if (!input) throw new Error("Expected a task stream controller.");
-      expect(input.getOpenRepoPaths()).toEqual([
+      expect(input.getOpenWorkspaces()).toEqual([
         lifecycleScope("/repo-a"),
         lifecycleScope("/repo-b"),
       ]);
-      expect(input.getActiveRepoPath()).toEqual(lifecycleScope("/repo-a"));
+      expect(input.getActiveWorkspace()).toEqual(lifecycleScope("/repo-a"));
 
       await harness.update({
         ...initialArgs,
-        activeWorkspace: { workspaceId: "workspace-b", workspaceName: "B", repoPath: "/repo-b" },
+        activeWorkspace: {
+          workspaceId: "workspace-b",
+          workspaceName: "B",
+          checkout: testWorkspaceRecordCheckout("/repo-b"),
+        },
         openWorkspaces: [
-          { workspaceId: "workspace-a", repoPath: "/repo-a", isActive: false },
-          { workspaceId: "workspace-b", repoPath: "/repo-b", isActive: true },
+          openWorkspace("workspace-a", "/repo-a", false),
+          openWorkspace("workspace-b", "/repo-b", true),
         ],
       });
-      expect(input.getActiveRepoPath()).toEqual(lifecycleScope("/repo-b"));
+      expect(input.getActiveWorkspace()).toEqual(lifecycleScope("/repo-b"));
     } finally {
       await harness.unmount();
     }
@@ -532,7 +548,16 @@ describe("useAppLifecycle task stream", () => {
     toast.error = toastError;
     const args = {
       ...lifecycleArgs,
-      activeWorkspace: { workspaceId: "workspace-a", workspaceName: "A", repoPath: "/repo-a" },
+      activeWorkspace: {
+        workspaceId: "workspace-a",
+        workspaceName: "A",
+        checkout: testWorkspaceRecordCheckout("/repo-a"),
+      },
+      // The description names an open workspace with its repository folder.
+      openWorkspaces: [
+        openWorkspace("workspace-a", "/repo-a", true),
+        openWorkspace("workspace-b", "/repo-b", false),
+      ],
       taskStreamControllerFactory: factory,
     };
     const harness = createHookHarness(() => useAppLifecycle(args), undefined, {
@@ -567,7 +592,7 @@ describe("useAppLifecycle task stream", () => {
       unsubscribe: ReturnType<typeof mock>;
     }> = [];
     const factory: TaskStreamControllerFactory = ({
-      getOpenRepoPaths,
+      getOpenWorkspaces,
       onDegraded,
       onWorkspaceFailures,
     }) =>
@@ -586,7 +611,7 @@ describe("useAppLifecycle task stream", () => {
         taskViewSync,
         agentSessionViewSync: {
           admitExternalEvent: async (event) => ({
-            repoPath: { workspaceId: event.workspaceId, repoPath: event.repoPath },
+            workspace: { workspaceId: event.workspaceId },
             changedTaskIds: [],
           }),
           completeExternalEvents: async () => {},
@@ -594,7 +619,7 @@ describe("useAppLifecycle task stream", () => {
           reconcileStreamSnapshot: async () => new Map(),
           releaseWorkspace: async () => {},
         },
-        getOpenRepoPaths,
+        getOpenWorkspaces,
         onDegraded,
         onWorkspaceFailures,
       });
@@ -637,8 +662,16 @@ describe("useAppLifecycle task stream", () => {
 });
 
 describe("useAppLifecycle open workspaces", () => {
-  const workspaceA = { workspaceId: "workspace-a", workspaceName: "A", repoPath: "/repo-a" };
-  const workspaceB = { workspaceId: "workspace-b", workspaceName: "B", repoPath: "/repo-b" };
+  const workspaceA = {
+    workspaceId: "workspace-a",
+    workspaceName: "A",
+    checkout: testWorkspaceRecordCheckout("/repo-a"),
+  };
+  const workspaceB = {
+    workspaceId: "workspace-b",
+    workspaceName: "B",
+    checkout: testWorkspaceRecordCheckout("/repo-b"),
+  };
   const idleController: TaskStreamControllerFactory = () => ({
     start: async () => {},
     stop: async () => {},
@@ -664,8 +697,8 @@ describe("useAppLifecycle open workspaces", () => {
     const queryClient = createConnectedQueryClient({
       defaultOptions: { queries: { retry: false, gcTime: 0 } },
     });
-    const tasksList = mock(async ({ repoPath }: WorkspaceRef) => [
-      createTaskCardFixture({ id: `${repoPath}-task`, title: "Before" }),
+    const tasksList = mock(async ({ workspaceId }: WorkspaceRef) => [
+      createTaskCardFixture({ id: `${workspaceId}-task`, title: "Before" }),
     ]);
     const taskViewSync = createTaskViewSync({
       queryClient,
@@ -675,8 +708,8 @@ describe("useAppLifecycle open workspaces", () => {
       },
     });
     // The task store check of the first active workspace does not finish in this test.
-    const refreshTaskStoreCheckForRepo = mock(({ repoPath }: WorkspaceRef) =>
-      repoPath === "/repo-a"
+    const refreshTaskStoreCheckForRepo = mock(({ workspaceId }: WorkspaceRef) =>
+      workspaceId === "workspace-a"
         ? new Promise<TaskStoreCheck>(() => {})
         : Promise.resolve(makeTaskStoreCheck()),
     );
@@ -686,8 +719,8 @@ describe("useAppLifecycle open workspaces", () => {
       ...lifecycleArgs,
       activeWorkspace: workspaceA,
       openWorkspaces: [
-        { workspaceId: "workspace-a", repoPath: "/repo-a", isActive: true },
-        { workspaceId: "workspace-b", repoPath: "/repo-b", isActive: false },
+        openWorkspace("workspace-a", "/repo-a", true),
+        openWorkspace("workspace-b", "/repo-b", false),
       ],
       refreshTaskStoreCheckForRepo,
       loadWorkspaceTasks,
@@ -710,13 +743,16 @@ describe("useAppLifecycle open workspaces", () => {
         .find({ queryKey: taskQueryKeys.repoData(lifecycleScope("/repo-b")), exact: true });
       expect(inactiveList?.getObserversCount()).toBe(1);
       expect(inactiveList?.isActive()).toBe(false);
-      expect(factory.mock.calls[0]?.[0].getOpenRepoPaths()).toEqual([
+      expect(factory.mock.calls[0]?.[0].getOpenWorkspaces()).toEqual([
         lifecycleScope("/repo-a"),
         lifecycleScope("/repo-b"),
       ]);
 
       await new Promise<void>((resolve) => setTimeout(resolve, 5));
-      const changed = createTaskCardFixture({ id: "/repo-b-task", title: "Changed while away" });
+      const changed = createTaskCardFixture({
+        id: "workspace-b-task",
+        title: "Changed while away",
+      });
       await taskViewSync.reconcileExternalEvent(
         boardEvent(lifecycleScope("/repo-b"), [changed]),
         eventCursor(),
@@ -731,8 +767,8 @@ describe("useAppLifecycle open workspaces", () => {
         ...initialArgs,
         activeWorkspace: workspaceB,
         openWorkspaces: [
-          { workspaceId: "workspace-a", repoPath: "/repo-a", isActive: false },
-          { workspaceId: "workspace-b", repoPath: "/repo-b", isActive: true },
+          openWorkspace("workspace-a", "/repo-a", false),
+          openWorkspace("workspace-b", "/repo-b", true),
         ],
       });
       await waitFor(() =>
@@ -776,8 +812,8 @@ describe("useAppLifecycle open workspaces", () => {
       ...lifecycleArgs,
       activeWorkspace: workspaceA,
       openWorkspaces: [
-        { workspaceId: "workspace-a", repoPath: "/repo-a", isActive: true },
-        { workspaceId: "workspace-b", repoPath: "/repo-b", isActive: false },
+        openWorkspace("workspace-a", "/repo-a", true),
+        openWorkspace("workspace-b", "/repo-b", false),
       ],
       taskStreamControllerFactory: factory,
     };
@@ -789,7 +825,7 @@ describe("useAppLifecycle open workspaces", () => {
 
       await harness.update({
         ...initialArgs,
-        openWorkspaces: [{ workspaceId: "workspace-a", repoPath: "/repo-a", isActive: true }],
+        openWorkspaces: [openWorkspace("workspace-a", "/repo-a", true)],
       });
 
       expect(releaseWorkspace.mock.calls).toEqual([[lifecycleScope("/repo-b")]]);
@@ -815,8 +851,8 @@ describe("useAppLifecycle open workspaces", () => {
       ...lifecycleArgs,
       activeWorkspace: workspaceA,
       openWorkspaces: [
-        { workspaceId: "workspace-a", repoPath: "/repo-a", isActive: true },
-        { workspaceId: "workspace-b", repoPath: "/repo-b", isActive: false },
+        openWorkspace("workspace-a", "/repo-a", true),
+        openWorkspace("workspace-b", "/repo-b", false),
       ],
       taskStreamControllerFactory: factory,
     };
@@ -826,7 +862,7 @@ describe("useAppLifecycle open workspaces", () => {
       await harness.mount();
       const closedList = {
         ...initialArgs,
-        openWorkspaces: [{ workspaceId: "workspace-b", repoPath: "/repo-b", isActive: true }],
+        openWorkspaces: [openWorkspace("workspace-b", "/repo-b", true)],
       };
       await harness.update(closedList);
       expect(releaseWorkspace).not.toHaveBeenCalled();
@@ -857,8 +893,8 @@ describe("useAppLifecycle open workspaces", () => {
       ...lifecycleArgs,
       activeWorkspace: workspaceA,
       openWorkspaces: [
-        { workspaceId: "workspace-a", repoPath: "/repo-a", isActive: true },
-        { workspaceId: "workspace-b", repoPath: "/repo-b", isActive: false },
+        openWorkspace("workspace-a", "/repo-a", true),
+        openWorkspace("workspace-b", "/repo-b", false),
       ],
       loadWorkspaceTasks,
       taskStreamControllerFactory: factory,
@@ -893,8 +929,8 @@ describe("useAppLifecycle open workspaces", () => {
       ...lifecycleArgs,
       activeWorkspace: workspaceA,
       openWorkspaces: [
-        { workspaceId: "workspace-a", repoPath: "/repo-a", isActive: true },
-        { workspaceId: "workspace-b", repoPath: "/repo-b", isActive: false },
+        openWorkspace("workspace-a", "/repo-a", true),
+        openWorkspace("workspace-b", "/repo-b", false),
       ],
       loadWorkspaceTasks,
       taskStreamControllerFactory: idleController,
@@ -906,8 +942,8 @@ describe("useAppLifecycle open workspaces", () => {
       await harness.update({
         ...initialArgs,
         openWorkspaces: [
-          { workspaceId: "workspace-a", repoPath: "/repo-a", isActive: true },
-          { workspaceId: "workspace-b", repoPath: "/repo-b", isActive: false },
+          openWorkspace("workspace-a", "/repo-a", true),
+          openWorkspace("workspace-b", "/repo-b", false),
         ],
       });
       await waitFor(() =>
@@ -938,8 +974,8 @@ describe("useAppLifecycle open workspaces", () => {
       ...lifecycleArgs,
       activeWorkspace: workspaceA,
       openWorkspaces: [
-        { workspaceId: "workspace-a", repoPath: "/repo-a", isActive: true },
-        { workspaceId: "workspace-b", repoPath: "/repo-b", isActive: false },
+        openWorkspace("workspace-a", "/repo-a", true),
+        openWorkspace("workspace-b", "/repo-b", false),
       ],
       loadWorkspaceTasks,
       taskStreamControllerFactory: factory,
@@ -975,8 +1011,8 @@ describe("useAppLifecycle open workspaces", () => {
       ...lifecycleArgs,
       activeWorkspace: workspaceA,
       openWorkspaces: [
-        { workspaceId: "workspace-a", repoPath: "/repo-a", isActive: true },
-        { workspaceId: "workspace-b", repoPath: "/repo-b", isActive: false },
+        openWorkspace("workspace-a", "/repo-a", true),
+        openWorkspace("workspace-b", "/repo-b", false),
       ],
       loadWorkspaceTasks,
       taskStreamControllerFactory: factory,
@@ -987,14 +1023,14 @@ describe("useAppLifecycle open workspaces", () => {
       await harness.mount();
       await harness.update({
         ...initialArgs,
-        openWorkspaces: [{ workspaceId: "workspace-a", repoPath: "/repo-a", isActive: true }],
+        openWorkspaces: [openWorkspace("workspace-a", "/repo-a", true)],
       });
       await harness.update({
         ...initialArgs,
         activeWorkspace: workspaceB,
         openWorkspaces: [
-          { workspaceId: "workspace-a", repoPath: "/repo-a", isActive: false },
-          { workspaceId: "workspace-b", repoPath: "/repo-b", isActive: true },
+          openWorkspace("workspace-a", "/repo-a", false),
+          openWorkspace("workspace-b", "/repo-b", true),
         ],
       });
 

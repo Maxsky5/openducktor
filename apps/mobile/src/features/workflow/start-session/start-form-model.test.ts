@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type { SessionStartSourceOption } from "@openducktor/frontend-core/sessions/start/session-start-modal-model";
 import type { ModelPickerValue } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
@@ -13,7 +14,12 @@ import {
 const source: SessionStartSourceOption = {
   value: "b-1",
   label: "Builder session",
-  sourceSession: { externalSessionId: "b-1", runtimeKind: "opencode", workingDirectory: "/wt" },
+  sourceSession: {
+    runnerId: TEST_RUNNER_ID,
+    externalSessionId: "b-1",
+    runtimeKind: "opencode",
+    workingDirectory: "/wt",
+  },
 };
 
 describe("startModeOptions", () => {

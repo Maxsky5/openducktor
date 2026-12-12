@@ -44,6 +44,12 @@ export const sampleTime = (minutesAgo: number, now = SAMPLE_NOW): number =>
 
 const SAMPLE_DATE = new Date(sampleTime(120)).toISOString();
 
+/** The runner of every sample workspace and session. The tour never sends it to a host. */
+export const SAMPLE_RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
+/** The repository folder of a sample workspace. */
+const sampleRepoPath = (name: WorkspaceName): string => `/code/${name}`;
+
 const sampleWorkspace = (name: WorkspaceName): WorkspaceRecord => {
   const workspace = STORY_WORKSPACES.find((entry) => entry.name === name);
   if (!workspace) throw new Error(`The sample has no workspace "${name}".`);
@@ -52,13 +58,16 @@ const sampleWorkspace = (name: WorkspaceName): WorkspaceRecord => {
     workspaceName: name,
     abbreviation: workspace.tile,
     tileColor: null,
-    repoPath: `/code/${name}`,
     iconDataUrl: null,
     isActive: false,
-    hasConfig: true,
-    configuredWorktreeBasePath: null,
-    defaultWorktreeBasePath: null,
-    effectiveWorktreeBasePath: null,
+    checkout: {
+      runnerId: SAMPLE_RUNNER_ID,
+      repoPath: sampleRepoPath(name),
+      hasConfig: true,
+      configuredWorktreeBasePath: null,
+      defaultWorktreeBasePath: null,
+      effectiveWorktreeBasePath: null,
+    },
   };
 };
 
@@ -72,6 +81,9 @@ const { fieldnotes, fableApi, designSystem } = WORKSPACES;
 
 /** The workspaces of the rail, in rail order. */
 export const WORKSPACE_LIST = [fieldnotes, fableApi, designSystem] as const;
+
+/** The repository folder of the Fieldnotes workspace, where its sample sessions work. */
+export const FIELDNOTES_PATH = sampleRepoPath("fieldnotes");
 
 type DocumentCode = "spec" | "plan" | "qaReport";
 
@@ -113,6 +125,7 @@ export const sampleTaskCard = ({
   }
   const task = taskRecordDataSchema.parse({
     ...fields,
+    runnerId: SAMPLE_RUNNER_ID,
     artifactSummary,
     updatedAt: SAMPLE_DATE,
     createdAt: SAMPLE_DATE,
@@ -154,9 +167,10 @@ const sampleChat = (
   hoursAgo: number,
 ): WorkspaceSession => ({
   id,
+  runnerId: SAMPLE_RUNNER_ID,
   runtimeKind,
   externalSessionId: null,
-  executionTarget: { kind: "local_repo_root", workingDirectory: fieldnotes.repoPath },
+  executionTarget: { kind: "local_repo_root", workingDirectory: FIELDNOTES_PATH },
   roleSnapshot: null,
   selectedModel: null,
   generatedTitle: null,
@@ -172,7 +186,7 @@ const sampleChat = (
 const NAVIGATION_WORKSPACE: SessionNavigationEntry["workspace"] = {
   workspaceId: fieldnotes.workspaceId,
   workspaceName: fieldnotes.workspaceName,
-  repoPath: fieldnotes.repoPath,
+  checkout: fieldnotes.checkout,
   abbreviation: fieldnotes.abbreviation,
   tileColor: fieldnotes.tileColor,
   iconDataUrl: fieldnotes.iconDataUrl ?? null,
@@ -207,9 +221,10 @@ const taskSession = (
     taskId: task.id,
     role,
     identity: {
+      runnerId: SAMPLE_RUNNER_ID,
       externalSessionId: `${task.id}-${role}`,
       runtimeKind,
-      workingDirectory: fieldnotes.repoPath,
+      workingDirectory: FIELDNOTES_PATH,
     },
   };
   return {

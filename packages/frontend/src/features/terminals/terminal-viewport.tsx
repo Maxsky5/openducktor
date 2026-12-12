@@ -1,5 +1,10 @@
 import "@xterm/xterm/css/xterm.css";
-import type { AppPlatform, TerminalFailure, TerminalLifecycle } from "@openducktor/contracts";
+import type {
+  AppPlatform,
+  RunnerId,
+  TerminalFailure,
+  TerminalLifecycle,
+} from "@openducktor/contracts";
 import { MessageSquarePlus } from "lucide-react";
 import {
   type ReactElement,
@@ -21,6 +26,8 @@ import type { TerminalTransportController } from "@openducktor/frontend-core/ter
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 
 type TerminalViewportProps = {
+  /** The runner that runs the terminal. */
+  runnerId: RunnerId;
   terminalId: string;
   terminalName: string;
   controller: TerminalTransportController;
@@ -41,6 +48,7 @@ type TerminalSelectionOffer = Readonly<{
 }>;
 
 export function TerminalViewport({
+  runnerId,
   terminalId,
   terminalName,
   controller,
@@ -99,6 +107,7 @@ export function TerminalViewport({
     try {
       mountRef.current = mountTerminalViewport({
         container,
+        runnerId,
         terminalId,
         controller,
         isActive,
@@ -108,6 +117,7 @@ export function TerminalViewport({
         stageFile: stageAttachment,
         preparePathInput: async (paths) => {
           const response = await host.client.terminalPreparePathInput({
+            runnerId,
             terminalId,
             paths: [...paths],
           });
@@ -134,7 +144,7 @@ export function TerminalViewport({
       mountRef.current = null;
       if (interactionToastShown) toast.dismiss(interactionToastId);
     };
-  }, [controller, host, openExternalUrl, stageAttachment, terminalId]);
+  }, [controller, host, openExternalUrl, runnerId, stageAttachment, terminalId]);
 
   useLayoutEffect(() => {
     mountRef.current?.setShown(shown);

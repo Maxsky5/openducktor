@@ -2,9 +2,10 @@ import {
   agentSessionStopTargetSchema,
   type HostMcpBridgeStatus,
   runtimeKindInputSchema,
+  runnerRefSchema,
   runtimeRestartInputSchema,
 } from "@openducktor/contracts";
-import type { HostRuntimeService } from "../../application/runtimes/host-runtime-service";
+import type { RunnerRuntimeService } from "../../application/runtimes/host-runtime-service";
 import type { TaskSessionStopService } from "../../application/tasks/task-session-stop-service";
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
@@ -30,32 +31,37 @@ const parseAgentSessionStopInput = (args: HostCommandArgs) => {
   });
 };
 
-export const createRuntimeCommandHandlers = (
-  taskSessionStopService: TaskSessionStopService,
-  hostRuntimeService: HostRuntimeService,
-  mcpBridgeStatus: () => HostMcpBridgeStatus,
-) =>
+export const createRuntimeCommandHandlers = (taskSessionStopService: TaskSessionStopService) =>
   ({
     agent_session_stop: (args) =>
       taskSessionStopService.agentSessionStop(parseAgentSessionStopInput(args)),
-    runtime_status: () =>
-      hostRuntimeService
+  }) satisfies HostCommandHandlerDefinitions;
+
+/**
+ * Runs the status and the lifecycle commands of the shared runtimes on the runner. The status
+ * includes the MCP host bridge of the runner.
+ */
+export const createRuntimeLifecycleCommandHandlers = (
+  runtime: Pick<RunnerRuntimeService, "snapshot" | "requireRuntime" | "restartImpact" | "restart">,
+  mcpBridge: { status(): HostMcpBridgeStatus },
+) =>
+  ({
+    runtime_status: (args) => {
+      parseCommandInput(runnerRefSchema, args, "runtime_status");
+      return runtime
         .snapshot()
-        .pipe(Effect.map((snapshot) => ({ ...snapshot, mcpBridge: mcpBridgeStatus() }))),
+        .pipe(Effect.map((snapshot) => ({ ...snapshot, mcpBridge: mcpBridge.status() })));
+    },
     runtime_require: (args) => {
       const input = parseCommandInput(runtimeKindInputSchema, args, "runtime_require");
-      return hostRuntimeService.requireRuntime(input.runtimeKind, input.runtimeProfileId);
+      return runtime.requireRuntime(input.runtimeKind, input.runtimeProfileId);
     },
     runtime_restart_impact: (args) => {
       const input = parseCommandInput(runtimeKindInputSchema, args, "runtime_restart_impact");
-      return hostRuntimeService.restartImpact(input.runtimeKind, input.runtimeProfileId);
+      return runtime.restartImpact(input.runtimeKind, input.runtimeProfileId);
     },
     runtime_restart: (args) => {
       const input = parseCommandInput(runtimeRestartInputSchema, args, "runtime_restart");
-      return hostRuntimeService.restart(
-        input.runtimeKind,
-        input.confirmation,
-        input.runtimeProfileId,
-      );
+      return runtime.restart(input.runtimeKind, input.confirmation, input.runtimeProfileId);
     },
   }) satisfies HostCommandHandlerDefinitions;

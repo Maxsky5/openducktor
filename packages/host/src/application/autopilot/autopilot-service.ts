@@ -40,9 +40,8 @@ import { createAutopilotWorkspaceViews } from "./autopilot-workspace-views";
 type Attempt = {
   outcomeId: string;
   workspaceId: string;
-  repoPath: string;
-  /** The workspace path and name that the committed change read, for its notification. */
-  notificationTarget: { workspaceId: string; repoPath: string; repositoryLabel: string };
+  /** The workspace and name that the committed change read, for its notification. */
+  notificationTarget: { workspaceId: string; repositoryLabel: string };
   generation: number;
   sequence: number;
   /** The exact workflow of the committed change. */
@@ -115,7 +114,7 @@ export const createAutopilotService = (deps: AutopilotServiceDependencies) => {
       const closed = workspaceSkip(attempt);
       if (closed) return closed;
       const taskIds = yield* deps.tasks
-        .listTaskIds({ workspaceId: attempt.workspaceId, repoPath: attempt.repoPath })
+        .listTaskIds({ workspaceId: attempt.workspaceId })
         .pipe(Effect.mapError((cause) => toHostOperationError(cause, "autopilot.start-check")));
       const closedDuringRead = workspaceSkip(attempt);
       if (closedDuringRead) return closedDuringRead;
@@ -155,7 +154,6 @@ export const createAutopilotService = (deps: AutopilotServiceDependencies) => {
     const fields = {
       outcomeId: attempt.outcomeId,
       workspaceId: attempt.workspaceId,
-      repoPath: attempt.repoPath,
       task: attempt.task,
       workflowId: attempt.workflow.reference.id,
       eventId: attempt.eventId,
@@ -263,7 +261,6 @@ export const createAutopilotService = (deps: AutopilotServiceDependencies) => {
       const result = yield* Effect.result(
         deps.workflowLaunch.launch({
           workspaceId: attempt.workspaceId,
-          repoPath: attempt.repoPath,
           taskId: attempt.task.id,
           policy: {
             kind: "automatic",
@@ -305,14 +302,7 @@ export const createAutopilotService = (deps: AutopilotServiceDependencies) => {
   };
 
   const dispatchRules = (
-    {
-      workspaceId,
-      repoPath,
-      statusChange,
-      signal,
-      workflow,
-      autopilotSettings,
-    }: CommittedTaskStatusChange,
+    { workspaceId, statusChange, signal, workflow, autopilotSettings }: CommittedTaskStatusChange,
     notificationTarget: Attempt["notificationTarget"],
     generation: number,
     sequence: number,
@@ -328,12 +318,11 @@ export const createAutopilotService = (deps: AutopilotServiceDependencies) => {
         runAttempt({
           outcomeId: crypto.randomUUID(),
           workspaceId,
-          repoPath,
           notificationTarget,
           workflow: taskWorkflow,
           generation,
           sequence,
-          gateKey: repoPath,
+          gateKey: workspaceId,
           task: { id: statusChange.task.id, title: statusChange.task.title },
           eventId,
           actionId,
@@ -354,7 +343,6 @@ export const createAutopilotService = (deps: AutopilotServiceDependencies) => {
         change,
         {
           workspaceId: change.workspaceId,
-          repoPath: change.workspace.repoPath,
           repositoryLabel: change.workspace.workspaceName,
         },
         workspace.generation,

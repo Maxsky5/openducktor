@@ -30,6 +30,10 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import { useSettingsModalController } from "./use-settings-modal-controller";
 import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
+import {
+  TEST_RUNNER_ID,
+  testRunnerWorkspace,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const createSettingsSnapshot = (): SettingsSnapshot =>
   createSettingsSnapshotFixture({
@@ -47,8 +51,7 @@ const createSettingsSnapshot = (): SettingsSnapshot =>
       repo: {
         workspaceId: "repo",
         workspaceName: "Repo",
-        repoPath: "/repo",
-        worktreeBasePath: undefined,
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
         branchPrefix: "odt",
         defaultTargetBranch: { remote: "origin", branch: "main" },
         git: {},
@@ -62,8 +65,7 @@ const createSettingsSnapshot = (): SettingsSnapshot =>
       "repo-two": {
         workspaceId: "repo-two",
         workspaceName: "Repo Two",
-        repoPath: "/repo-two",
-        worktreeBasePath: undefined,
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo-two" },
         branchPrefix: "odt",
         defaultTargetBranch: { remote: "origin", branch: "main" },
         git: {},
@@ -90,24 +92,30 @@ let workspaceRecords: WorkspaceRecord[] = [
     workspaceName: "Repo",
     abbreviation: null,
     tileColor: null,
-    repoPath: "/repo",
     isActive: true,
-    hasConfig: true,
-    configuredWorktreeBasePath: null,
-    defaultWorktreeBasePath: "/Users/dev/.openducktor/worktrees/repo",
-    effectiveWorktreeBasePath: "/Users/dev/.openducktor/worktrees/repo",
+    checkout: {
+      runnerId: TEST_RUNNER_ID,
+      repoPath: "/repo",
+      hasConfig: true,
+      configuredWorktreeBasePath: null,
+      defaultWorktreeBasePath: "/Users/dev/.openducktor/worktrees/repo",
+      effectiveWorktreeBasePath: "/Users/dev/.openducktor/worktrees/repo",
+    },
   },
   {
     workspaceId: "repo-two",
     workspaceName: "Repo Two",
     abbreviation: null,
     tileColor: null,
-    repoPath: "/repo-two",
     isActive: false,
-    hasConfig: true,
-    configuredWorktreeBasePath: null,
-    defaultWorktreeBasePath: "/Users/dev/.openducktor/worktrees/repo-two",
-    effectiveWorktreeBasePath: "/Users/dev/.openducktor/worktrees/repo-two",
+    checkout: {
+      runnerId: TEST_RUNNER_ID,
+      repoPath: "/repo-two",
+      hasConfig: true,
+      configuredWorktreeBasePath: null,
+      defaultWorktreeBasePath: "/Users/dev/.openducktor/worktrees/repo-two",
+      effectiveWorktreeBasePath: "/Users/dev/.openducktor/worktrees/repo-two",
+    },
   },
 ];
 let runtimeDefinitions = [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR];
@@ -121,7 +129,7 @@ const createHookHarness = (
     loadRepoRuntimeCatalog?: (
       runtimeRef: RuntimeWorkingDirectoryRef,
     ) => Promise<AgentRuntimeCatalog>;
-    requiredRepoPath?: string | null;
+    requiredWorkspaceId?: string | null;
     runtimeDefinitionsError?: string | null;
     isLoadingRuntimeDefinitions?: boolean;
     prefillExecutableCheck?: boolean;
@@ -135,8 +143,14 @@ const createHookHarness = (
   const connection = createTestClientConnection({ client });
   const { queryClient } = connection;
   const initialSnapshot = settingsSnapshotFactory();
-  queryClient.setQueryData(repoBranchesQueryOptions("/repo").queryKey, EMPTY_BRANCHES);
-  queryClient.setQueryData(repoBranchesQueryOptions("/repo-two").queryKey, EMPTY_BRANCHES);
+  queryClient.setQueryData(
+    repoBranchesQueryOptions(testRunnerWorkspace("repo")).queryKey,
+    EMPTY_BRANCHES,
+  );
+  queryClient.setQueryData(
+    repoBranchesQueryOptions(testRunnerWorkspace("repo-two")).queryKey,
+    EMPTY_BRANCHES,
+  );
   if (options?.prefillExecutableCheck !== false) {
     for (const kind of knownRuntimeKindValues) {
       const path = initialSnapshot.agentRuntimes[kind].executablePath;
@@ -224,10 +238,10 @@ const createHookHarness = (
         shouldReadSharedFiles: false,
         onRuntimeAvailabilityError: () => {},
       };
-      if (options && "requiredRepoPath" in options) {
+      if (options && "requiredWorkspaceId" in options) {
         hookInput.workspaceSelectionPolicy = {
           kind: "required",
-          repoPath: options.requiredRepoPath ?? null,
+          workspaceId: options.requiredWorkspaceId ?? null,
         };
       }
       return useSettingsModalController(hookInput);
@@ -249,24 +263,30 @@ describe("useSettingsModalController", () => {
         workspaceName: "Repo",
         abbreviation: null,
         tileColor: null,
-        repoPath: "/repo",
         isActive: true,
-        hasConfig: true,
-        configuredWorktreeBasePath: null,
-        defaultWorktreeBasePath: "/Users/dev/.openducktor/worktrees/repo",
-        effectiveWorktreeBasePath: "/Users/dev/.openducktor/worktrees/repo",
+        checkout: {
+          runnerId: TEST_RUNNER_ID,
+          repoPath: "/repo",
+          hasConfig: true,
+          configuredWorktreeBasePath: null,
+          defaultWorktreeBasePath: "/Users/dev/.openducktor/worktrees/repo",
+          effectiveWorktreeBasePath: "/Users/dev/.openducktor/worktrees/repo",
+        },
       },
       {
         workspaceId: "repo-two",
         workspaceName: "Repo Two",
         abbreviation: null,
         tileColor: null,
-        repoPath: "/repo-two",
         isActive: false,
-        hasConfig: true,
-        configuredWorktreeBasePath: null,
-        defaultWorktreeBasePath: "/Users/dev/.openducktor/worktrees/repo-two",
-        effectiveWorktreeBasePath: "/Users/dev/.openducktor/worktrees/repo-two",
+        checkout: {
+          runnerId: TEST_RUNNER_ID,
+          repoPath: "/repo-two",
+          hasConfig: true,
+          configuredWorktreeBasePath: null,
+          defaultWorktreeBasePath: "/Users/dev/.openducktor/worktrees/repo-two",
+          effectiveWorktreeBasePath: "/Users/dev/.openducktor/worktrees/repo-two",
+        },
       },
     ];
     runtimeDefinitions = [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR];
@@ -614,8 +634,8 @@ describe("useSettingsModalController", () => {
 
       expect(didSave).toBe(true);
       expect(savedWorkspaces).toHaveLength(1);
+      expect(savedWorkspaces[0]).not.toHaveProperty("checkout");
       expect(savedWorkspaces[0]).toMatchObject({
-        expectedRepoPath: "/repo",
         abbreviation: { type: "set", value: "iOS" },
         tileColor: { type: "set", value: "#f08c00" },
       });
@@ -871,25 +891,25 @@ describe("useSettingsModalController", () => {
   });
 
   test("selects the exact required repository instead of the active workspace", async () => {
-    const harness = createHookHarness(true, false, { requiredRepoPath: "/repo-two" });
+    const harness = createHookHarness(true, false, { requiredWorkspaceId: "repo-two" });
     await harness.mount();
     await harness.waitFor((state) => state.snapshotDraft !== null);
 
     expect(harness.getLatest().selectedWorkspaceId).toBe("repo-two");
-    expect(harness.getLatest().selectedRepoConfig?.repoPath).toBe("/repo-two");
+    expect(harness.getLatest().selectedRepoConfig?.checkout?.repoPath).toBe("/repo-two");
     expect(harness.getLatest().requiredWorkspaceSelectionUnresolved).toBe(false);
     await harness.unmount();
   });
 
   test("does not fall back to the active workspace when the required repository is null", async () => {
-    const harness = createHookHarness(true, false, { requiredRepoPath: null });
+    const harness = createHookHarness(true, false, { requiredWorkspaceId: null });
     await harness.mount();
     await harness.waitFor((state) => state.snapshotDraft !== null);
 
     expect(harness.getLatest().selectedWorkspaceId).toBeNull();
     expect(harness.getLatest().selectedRepoConfig).toBeNull();
     expect(harness.getLatest().requiredWorkspaceSelectionUnresolved).toBe(true);
-    expect(harness.getLatest().requiredWorkspaceRepoPath).toBeNull();
+    expect(harness.getLatest().requiredWorkspaceId).toBeNull();
 
     await harness.run((state) => state.setSelectedWorkspaceId("repo-two"));
     expect(harness.getLatest().selectedWorkspaceId).toBe("repo-two");
@@ -898,7 +918,7 @@ describe("useSettingsModalController", () => {
   });
 
   test("clears stale selection on close and reapplies the required repository on reopen", async () => {
-    const harness = createHookHarness(true, false, { requiredRepoPath: "/repo-two" });
+    const harness = createHookHarness(true, false, { requiredWorkspaceId: "repo-two" });
     await harness.mount();
     await harness.waitFor((state) => state.snapshotDraft !== null);
 
@@ -909,24 +929,24 @@ describe("useSettingsModalController", () => {
     expect(harness.getLatest().snapshotDraft).toBeNull();
     expect(harness.getLatest().selectedWorkspaceId).toBeNull();
     expect(harness.getLatest().requiredWorkspaceSelectionUnresolved).toBe(false);
-    expect(harness.getLatest().requiredWorkspaceRepoPath).toBe("/repo-two");
+    expect(harness.getLatest().requiredWorkspaceId).toBe("repo-two");
 
     await harness.update({ isOpen: true, shouldLoad: false });
     await harness.waitFor((state) => state.snapshotDraft !== null);
     expect(harness.getLatest().selectedWorkspaceId).toBe("repo-two");
-    expect(harness.getLatest().selectedRepoConfig?.repoPath).toBe("/repo-two");
+    expect(harness.getLatest().selectedRepoConfig?.checkout?.repoPath).toBe("/repo-two");
     await harness.unmount();
   });
 
   test("does not fall back when the required repository is missing", async () => {
-    const harness = createHookHarness(true, false, { requiredRepoPath: "/missing" });
+    const harness = createHookHarness(true, false, { requiredWorkspaceId: "missing" });
     await harness.mount();
     await harness.waitFor((state) => state.snapshotDraft !== null);
 
     expect(harness.getLatest().selectedWorkspaceId).toBeNull();
     expect(harness.getLatest().selectedRepoConfig).toBeNull();
     expect(harness.getLatest().requiredWorkspaceSelectionUnresolved).toBe(true);
-    expect(harness.getLatest().requiredWorkspaceRepoPath).toBe("/missing");
+    expect(harness.getLatest().requiredWorkspaceId).toBe("missing");
 
     await harness.run((state) => state.setSelectedWorkspaceId("repo-two"));
     expect(harness.getLatest().selectedWorkspaceId).toBe("repo-two");
@@ -1008,7 +1028,8 @@ describe("useSettingsModalController", () => {
 
     expect(loadRepoRuntimeCatalog).toHaveBeenCalledTimes(1);
     expect(loadRepoRuntimeCatalog).toHaveBeenCalledWith({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "opencode",
       workingDirectory: "/repo",
     });
@@ -1228,7 +1249,8 @@ describe("useSettingsModalController", () => {
 
     expect(loadRepoRuntimeCatalog).toHaveBeenCalledTimes(1);
     expect(loadRepoRuntimeCatalog).toHaveBeenCalledWith({
-      repoPath: "/repo-two",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo-two",
       runtimeKind: "opencode",
       workingDirectory: "/repo-two",
     });
@@ -1376,7 +1398,11 @@ describe("useSettingsModalController", () => {
   test("a partial save acknowledges a cleared workspace path and retries only preferences", async () => {
     settingsSnapshotFactory = () => {
       const snapshot = createSettingsSnapshot();
-      snapshot.workspaces.repo!.worktreeBasePath = "/custom/worktrees";
+      snapshot.workspaces.repo!.checkout = {
+        runnerId: TEST_RUNNER_ID,
+        repoPath: "/repo",
+        worktreeBasePath: "/custom/worktrees",
+      };
       return snapshot;
     };
     saveSettingsSnapshot = mock(async () => savedSettingsResult()).mockResolvedValueOnce({
@@ -1392,15 +1418,26 @@ describe("useSettingsModalController", () => {
       await harness.mount();
       await harness.waitFor((state) => state.snapshotDraft !== null);
       await harness.run((state) => {
-        state.updateSelectedRepoConfig((repo) => ({ ...repo, worktreeBasePath: "" }));
+        state.updateSelectedRepoConfig((repo) => ({
+          ...repo,
+          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo", worktreeBasePath: "" },
+        }));
         state.updateGlobalChatSettings((chat) => ({ ...chat, showThinkingMessages: true }));
       });
       await harness.run(async (state) => expect(await state.submit()).toBe(false));
       expect(saveSettingsSnapshot.mock.calls[0]?.[0]?.workspaces).toEqual({
-        repo: { expectedRepoPath: "/repo", worktreeBasePath: { type: "clear" } },
+        repo: {
+          checkout: {
+            runnerId: TEST_RUNNER_ID,
+            expectedRepoPath: "/repo",
+            worktreeBasePath: { type: "clear" },
+          },
+        },
       });
       expect(harness.getLatest().saveError).toBeNull();
-      expect(harness.getLatest().snapshotDraft?.workspaces.repo?.worktreeBasePath).toBeUndefined();
+      expect(
+        harness.getLatest().snapshotDraft?.workspaces.repo?.checkout?.worktreeBasePath,
+      ).toBeUndefined();
       expect(harness.getLatest().snapshotDraft?.chat.showThinkingMessages).toBe(true);
       await harness.run(async (state) => expect(await state.submit()).toBe(true));
       expect(saveSettingsSnapshot.mock.calls[1]?.[0]).toEqual({
@@ -1457,14 +1494,16 @@ describe("useSettingsModalController", () => {
       await harness.mount();
       await harness.waitFor((state) => state.snapshotDraft !== null);
 
-      expect(harness.getLatest().selectedRepoConfig?.worktreeBasePath).toBeUndefined();
+      expect(harness.getLatest().selectedRepoConfig?.checkout?.worktreeBasePath).toBeUndefined();
       expect(harness.getLatest().selectedRepoDefaultWorktreeBasePath).toBe(
         "/Users/dev/.openducktor/worktrees/repo",
       );
       expect(harness.getLatest().selectedRepoEffectiveWorktreeBasePath).toBe(
         "/Users/dev/.openducktor/worktrees/repo",
       );
-      expect(harness.getLatest().selectedWorkspace?.configuredWorktreeBasePath).toBeNull();
+      expect(
+        harness.getLatest().selectedWorkspace?.checkout?.configuredWorktreeBasePath,
+      ).toBeNull();
     } finally {
       await harness.unmount();
     }
@@ -1480,7 +1519,11 @@ describe("useSettingsModalController", () => {
       await harness.run(async (state) => {
         state.updateSelectedRepoConfig((repoConfig) => ({
           ...repoConfig,
-          worktreeBasePath: " /tmp/override-worktrees ",
+          checkout: {
+            runnerId: TEST_RUNNER_ID,
+            repoPath: "/repo",
+            worktreeBasePath: " /tmp/override-worktrees ",
+          },
         }));
       });
 

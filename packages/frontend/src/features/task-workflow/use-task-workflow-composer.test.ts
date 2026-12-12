@@ -66,7 +66,7 @@ describe("useTaskWorkflowComposer", () => {
     expect(hook.getLatest().composer).toMatchObject({
       open: true,
       task,
-      destination: { workspaceId: workspaceA.workspaceId, repoPath: workspaceA.repoPath },
+      destination: { workspaceId: workspaceA.workspaceId },
     });
 
     await hook.update(inA);

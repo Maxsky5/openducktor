@@ -45,10 +45,12 @@ import {
   settingsSnapshotSchema,
 } from "./config-schemas";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
 const baseRepoConfigInput = {
   workspaceId: "repo",
   workspaceName: "Repo",
-  repoPath: "/repo",
+  checkout: { runnerId: RUNNER_ID, repoPath: "/repo" },
   defaultTargetBranch: { remote: "origin", branch: "main" },
 };
 
@@ -112,7 +114,7 @@ describe("config-schemas", () => {
         chat: { showThinkingMessages: true },
       },
       workspaces: {
-        repo: { expectedRepoPath: "/repo", defaultTargetBranch: { remote: { type: "clear" } } },
+        repo: { defaultTargetBranch: { remote: { type: "clear" } } },
       },
     });
   });
@@ -175,7 +177,9 @@ describe("config-schemas", () => {
     ).toBe(false);
     expect(
       settingsSnapshotSaveInputSchema.safeParse({
-        workspaces: { repo: { branchPrefix: "changed" } },
+        workspaces: {
+          repo: { checkout: { runnerId: RUNNER_ID, worktreeBasePath: { type: "clear" } } },
+        },
       }).success,
     ).toBe(false);
   });
@@ -485,12 +489,15 @@ describe("config-schemas", () => {
       workspaceName: "Repo",
       abbreviation: null,
       tileColor: null,
-      repoPath: "/repo",
       isActive: true,
-      hasConfig: true,
-      configuredWorktreeBasePath: null,
-      defaultWorktreeBasePath: null,
-      effectiveWorktreeBasePath: null,
+      checkout: {
+        runnerId: RUNNER_ID,
+        repoPath: "/repo",
+        hasConfig: true,
+        configuredWorktreeBasePath: null,
+        defaultWorktreeBasePath: null,
+        effectiveWorktreeBasePath: null,
+      },
     };
 
     expect(workspaceRecordSchema.parse(baseRecord).abbreviation).toBeNull();
@@ -1396,7 +1403,6 @@ describe("config-schemas", () => {
       settingsSnapshotSaveInputSchema.safeParse({
         workspaces: {
           repo: {
-            expectedRepoPath: "/repo",
             namingModel: {
               type: "set",
               value: {
@@ -1415,7 +1421,6 @@ describe("config-schemas", () => {
       settingsSnapshotSaveInputSchema.safeParse({
         workspaces: {
           repo: {
-            expectedRepoPath: "/repo",
             defaultModel: {
               type: "set",
               value: {

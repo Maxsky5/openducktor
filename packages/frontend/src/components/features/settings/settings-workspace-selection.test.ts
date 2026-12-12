@@ -1,13 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import type { SettingsRepoConfig, SettingsSnapshot } from "@openducktor/contracts";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 import { chooseInitialSettingsWorkspaceId } from "./settings-workspace-selection";
 
 const createRepoConfig = (overrides: Partial<SettingsRepoConfig> = {}): SettingsRepoConfig => ({
   workspaceId: "repo-a",
   workspaceName: "Repo A",
-  repoPath: "/repo-a",
-  worktreeBasePath: "  /tmp/worktrees  ",
+  checkout: {
+    runnerId: TEST_RUNNER_ID,
+    repoPath: "/repo-a",
+    worktreeBasePath: "  /tmp/worktrees  ",
+  },
   branchPrefix: "  ",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -26,48 +30,48 @@ const createSnapshot = (workspaces: SettingsSnapshot["workspaces"]): SettingsSna
   createSettingsSnapshotFixture({ workspaces });
 
 describe("settings workspace selection", () => {
-  test("selects initial repo using active repo when available", () => {
+  test("selects initial repo using active workspace when available", () => {
     const snapshot = createSnapshot({
       "repo-b": createRepoConfig({
         workspaceId: "repo-b",
         workspaceName: "Repo B",
-        repoPath: "/repo-b",
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo-b" },
       }),
       "repo-a": createRepoConfig(),
     });
 
     expect(
-      chooseInitialSettingsWorkspaceId(snapshot, { kind: "preferred", repoPath: "/repo-b" }),
+      chooseInitialSettingsWorkspaceId(snapshot, { kind: "preferred", workspaceId: "repo-b" }),
     ).toBe("repo-b");
     expect(
-      chooseInitialSettingsWorkspaceId(snapshot, { kind: "preferred", repoPath: "/missing" }),
+      chooseInitialSettingsWorkspaceId(snapshot, { kind: "preferred", workspaceId: "missing" }),
     ).toBe("repo-a");
     expect(
       chooseInitialSettingsWorkspaceId(createSnapshot({}), {
         kind: "preferred",
-        repoPath: null,
+        workspaceId: null,
       }),
     ).toBeNull();
   });
 
-  test("requires an exact repository match for explicit settings navigation", () => {
+  test("requires an exact workspace match for explicit settings navigation", () => {
     const snapshot = createSnapshot({
       "repo-b": createRepoConfig({
         workspaceId: "repo-b",
         workspaceName: "Repo B",
-        repoPath: "/repo-b",
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo-b" },
       }),
       "repo-a": createRepoConfig(),
     });
 
     expect(
-      chooseInitialSettingsWorkspaceId(snapshot, { kind: "required", repoPath: "/repo-b" }),
+      chooseInitialSettingsWorkspaceId(snapshot, { kind: "required", workspaceId: "repo-b" }),
     ).toBe("repo-b");
     expect(
-      chooseInitialSettingsWorkspaceId(snapshot, { kind: "required", repoPath: "/missing" }),
+      chooseInitialSettingsWorkspaceId(snapshot, { kind: "required", workspaceId: "missing" }),
     ).toBeNull();
     expect(
-      chooseInitialSettingsWorkspaceId(snapshot, { kind: "required", repoPath: null }),
+      chooseInitialSettingsWorkspaceId(snapshot, { kind: "required", workspaceId: null }),
     ).toBeNull();
   });
 });

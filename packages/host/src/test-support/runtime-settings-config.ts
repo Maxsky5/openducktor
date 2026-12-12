@@ -2,6 +2,7 @@ import { withSettingsConfigMutationTestMethods } from "./settings-config-mutatio
 import type { RuntimeKind } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createDefaultGlobalConfig } from "../config/global-config";
+import { serverConfigOf } from "../config/server-settings";
 import { HostValidationError } from "../effect/host-errors";
 import type { SettingsConfigPort } from "../ports/settings-config-port";
 
@@ -30,14 +31,8 @@ const createSettingsConfig = (
     readConfig,
     updateConfig: (change) =>
       readConfig().pipe(
-        Effect.map((current) => change(current, Object.values(current.workspaces))),
+        Effect.map((current) => change(serverConfigOf(current), Object.values(current.workspaces))),
       ),
-    defaultWorktreeBasePath: (workspaceId) => `/tmp/${workspaceId}`,
-    defaultRepoWorktreeBasePath: () => "/tmp/repo",
-    resolveConfiguredPath: (path) => path,
-    canonicalizePath: (path) => Effect.succeed(path),
-    pathExists: () => Effect.succeed(true),
-    join: (...paths) => paths.join("/"),
   });
 };
 

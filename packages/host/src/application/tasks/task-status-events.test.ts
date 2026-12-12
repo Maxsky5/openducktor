@@ -21,10 +21,8 @@ import { createTaskServiceWithMutationProgressTestDouble } from "../../test-supp
 import { createEventPublishingTaskService } from "./event-publishing-task-service";
 import { enrichTask, enrichTasks } from "./support/task-workflow-helpers";
 import { TaskMutationProgressFailure } from "./task-mutation-progress-failure";
-import {
-  createTaskServiceWithMutationProgress,
-  type TaskServiceWithMutationProgress,
-} from "./task-service";
+import { type TaskServiceWithMutationProgress } from "./task-service";
+import { createTaskServiceWithMutationProgress } from "../../test-support/test-task-service";
 
 const transition = (
   store: TaskStorePort,
@@ -118,11 +116,10 @@ test.each([
   "publishes the source role for %s from %s",
   async (operation, previousStatus, sourceRole) => {
     const harness = await createSqliteTaskStoreHarness();
-    const { repoPath, store, workspaceId } = harness;
+    const { store, workspaceId } = harness;
     try {
       const task = await Effect.runPromise(
         store.createTask({
-          repoPath,
           workspaceId,
           status: "open",
           workflow: BUILTIN_TASK_ASSIGNMENT,
@@ -130,7 +127,7 @@ test.each([
         }),
       );
       await Effect.runPromise(
-        transition(store, { workspaceId, repoPath, taskId: task.id, status: previousStatus }),
+        transition(store, { workspaceId, taskId: task.id, status: previousStatus }),
       );
       const { service, events } = createServices(harness, {
         workflowArtifactSave: createTaskServiceWithMutationProgress({
@@ -140,7 +137,6 @@ test.each([
         }).workflowArtifactSave,
         applyAgentEvent: () =>
           transition(store, {
-            repoPath,
             workspaceId,
             taskId: task.id,
             status: "human_review",
@@ -153,7 +149,6 @@ test.each([
               .workflowArtifactSave({
                 sourceTool: "workflow_artifact_save",
                 updatedBy: "user",
-                repoPath,
                 workspaceId,
                 taskId: task.id,
                 markdown: "Approved",
@@ -165,7 +160,6 @@ test.each([
           : service
               .applyAgentEvent({
                 workspaceId,
-                repoPath,
                 taskId: task.id,
                 eventId: "build-completed",
               })
@@ -189,13 +183,12 @@ test.each([false, true])(
   "publishes concurrent mutations in commit order, background sync=%s",
   async (viaSync) => {
     const harness = await createSqliteTaskStoreHarness();
-    const { repoPath, store, workspaceId } = harness;
+    const { store, workspaceId } = harness;
     const committed = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     try {
       const task = await Effect.runPromise(
         store.createTask({
-          repoPath,
           workspaceId,
           status: "open",
           workflow: BUILTIN_TASK_ASSIGNMENT,
@@ -206,7 +199,6 @@ test.each([false, true])(
         repoPullRequestSyncDetailed: () =>
           transition(store, {
             workspaceId,
-            repoPath,
             taskId: task.id,
             status: "ready_for_dev",
           }).pipe(Effect.as({ ran: true, changedTaskIds: [task.id], autoCloseFailures: [] })),
@@ -222,21 +214,21 @@ test.each([false, true])(
           }),
       });
       const first = Effect.runPromise(
-        service.applyTaskEvent({ workspaceId, repoPath, taskId: task.id, eventId: "spec_ready" }),
+        service.applyTaskEvent({ workspaceId, taskId: task.id, eventId: "spec_ready" }),
       );
       await committed.promise;
       const secondStarted = Promise.withResolvers<void>();
       const secondMutation = viaSync
-        ? sync.syncRepoPullRequests(repoPath, workspaceId).pipe(Effect.asVoid)
+        ? sync.syncRepoPullRequests(workspaceId).pipe(Effect.asVoid)
         : service
-            .applyTaskEvent({ workspaceId, repoPath, taskId: task.id, eventId: "ready_for_dev" })
+            .applyTaskEvent({ workspaceId, taskId: task.id, eventId: "ready_for_dev" })
             .pipe(Effect.asVoid);
       const second = Effect.runFork(
         Effect.sync(secondStarted.resolve).pipe(Effect.andThen(secondMutation)),
       );
       await secondStarted.promise;
       expect(events).toEqual([]);
-      expect((await Effect.runPromise(store.listTasks({ workspaceId, repoPath })))[0]?.status).toBe(
+      expect((await Effect.runPromise(store.listTasks({ workspaceId })))[0]?.status).toBe(
         "spec_ready",
       );
       release.resolve();
@@ -261,7 +253,6 @@ test.each([false, true])(
       await Effect.runPromise(
         service.applyTaskEvent({
           workspaceId,
-          repoPath,
           taskId: task.id,
           eventId: "ready_for_dev",
         }),
@@ -278,11 +269,10 @@ test.each([false, true])(
 
 test("publishes committed transitions when the rest of a mutation fails", async () => {
   const harness = await createSqliteTaskStoreHarness();
-  const { repoPath, store, workspaceId } = harness;
+  const { store, workspaceId } = harness;
   try {
     const task = await Effect.runPromise(
       store.createTask({
-        repoPath,
         workspaceId,
         status: "open",
         workflow: BUILTIN_TASK_ASSIGNMENT,
@@ -298,7 +288,6 @@ test("publishes committed transitions when the rest of a mutation fails", async 
         Effect.gen(function* () {
           yield* transition(store, {
             workspaceId: input.workspaceId,
-            repoPath: input.repoPath,
             taskId: input.taskId,
             status: "spec_ready",
           });
@@ -313,7 +302,6 @@ test("publishes committed transitions when the rest of a mutation fails", async 
       Effect.result(
         service.applyTaskEvent({
           workspaceId,
-          repoPath,
           taskId: task.id,
           eventId: "reset-implementation",
         }),
@@ -332,11 +320,10 @@ test("publishes committed transitions when the rest of a mutation fails", async 
 
 test("records QA transitions only after the entire SQLite transaction commits", async () => {
   const harness = await createSqliteTaskStoreHarness();
-  const { repoPath, store, databasePath, workspaceId } = harness;
+  const { store, databasePath, workspaceId } = harness;
   try {
     const task = await Effect.runPromise(
       store.createTask({
-        repoPath,
         workspaceId,
         status: "open",
         workflow: BUILTIN_TASK_ASSIGNMENT,
@@ -350,7 +337,6 @@ test("records QA transitions only after the entire SQLite transaction commits", 
     database.close();
     const input = {
       workspaceId,
-      repoPath,
       taskId: task.id,
       decide: () =>
         Result.succeed({ status: "human_review", workflowId: specPlanBuildWorkflow.definition.id }),
@@ -369,9 +355,9 @@ test("records QA transitions only after the entire SQLite transaction commits", 
     );
     expect(failed.result._tag).toBe("Failure");
     expect(failed.statusChanges).toEqual([]);
-    expect(
-      (await Effect.runPromise(store.getTask({ workspaceId, repoPath, taskId: task.id }))).status,
-    ).toBe("open");
+    expect((await Effect.runPromise(store.getTask({ workspaceId, taskId: task.id }))).status).toBe(
+      "open",
+    );
     const cleanupDatabase = new Database(databasePath);
     cleanupDatabase.run("DROP TRIGGER reject_qa");
     cleanupDatabase.close();
@@ -404,11 +390,10 @@ test("records QA transitions only after the entire SQLite transaction commits", 
 
 test("captures transitions made by pull request synchronization", async () => {
   const harness = await createSqliteTaskStoreHarness();
-  const { repoPath, store, workspaceId } = harness;
+  const { store, workspaceId } = harness;
   try {
     const task = await Effect.runPromise(
       store.createTask({
-        repoPath,
         workspaceId,
         status: "open",
         workflow: BUILTIN_TASK_ASSIGNMENT,
@@ -417,11 +402,11 @@ test("captures transitions made by pull request synchronization", async () => {
     );
     const { sync, events, failures } = createServices(harness, {
       repoPullRequestSyncDetailed: () =>
-        transition(store, { workspaceId, repoPath, taskId: task.id, status: "closed" }).pipe(
+        transition(store, { workspaceId, taskId: task.id, status: "closed" }).pipe(
           Effect.as({ ran: true, changedTaskIds: [task.id], autoCloseFailures: [] }),
         ),
     });
-    await Effect.runPromise(sync.syncRepoPullRequests(repoPath, workspaceId));
+    await Effect.runPromise(sync.syncRepoPullRequests(workspaceId));
     expect(failures).toEqual([]);
     expect(events).toMatchObject([
       { statusChanges: [{ previousStatus: "open", task: { id: task.id, status: "closed" } }] },

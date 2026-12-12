@@ -224,7 +224,6 @@ export const createSqliteIssueImportStore = ({
               session,
               context.workspaceId,
               taskId,
-              input.repoPath,
               context.taskWorkflows,
             );
             return { value: { outcome: "created" as const, task }, taskId };

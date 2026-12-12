@@ -24,9 +24,10 @@ export function AgentSessionTranscriptDialogHost({ children }: PropsWithChildren
   const preview = useTaskExecutionFilePreviewController();
   const { requestContextTransition } = preview;
   const activeWorkspace = useActiveWorkspace();
-  const workspaceRepoPath = activeWorkspace?.repoPath ?? null;
+  const workspaceId = activeWorkspace?.workspaceId ?? null;
+  const workspaceRepoPath = activeWorkspace?.checkout?.repoPath ?? null;
   const [request, setRequest] = useState<OpenAgentSessionTranscriptRequest | null>(null);
-  const fileSaveHandlerRef = useRef<((repoPath: string, taskId: string) => void) | null>(null);
+  const fileSaveHandlerRef = useRef<((workspaceId: string, taskId: string) => void) | null>(null);
   const registerFileSaveHandler = useCallback<
     AgentSessionTranscriptDialogContextValue["registerFileSaveHandler"]
   >((handler) => {
@@ -35,8 +36,8 @@ export function AgentSessionTranscriptDialogHost({ children }: PropsWithChildren
       if (fileSaveHandlerRef.current === handler) fileSaveHandlerRef.current = null;
     };
   }, []);
-  const onFileSaved = useCallback((repoPath: string, taskId: string) => {
-    fileSaveHandlerRef.current?.(repoPath, taskId);
+  const onFileSaved = useCallback((savedWorkspaceId: string, taskId: string) => {
+    fileSaveHandlerRef.current?.(savedWorkspaceId, taskId);
   }, []);
   const open = request !== null;
 
@@ -54,12 +55,12 @@ export function AgentSessionTranscriptDialogHost({ children }: PropsWithChildren
     requestContextTransition(reset);
   }, [reset, requestContextTransition]);
 
-  const previousRepoRef = useRef(workspaceRepoPath);
+  const previousWorkspaceRef = useRef(workspaceId);
   useEffect(() => {
-    if (previousRepoRef.current === workspaceRepoPath) return;
-    previousRepoRef.current = workspaceRepoPath;
+    if (previousWorkspaceRef.current === workspaceId) return;
+    previousWorkspaceRef.current = workspaceId;
     requestContextTransition(reset, { force: true });
-  }, [reset, requestContextTransition, workspaceRepoPath]);
+  }, [reset, requestContextTransition, workspaceId]);
 
   const contextValue = useMemo(
     () => ({
@@ -76,6 +77,7 @@ export function AgentSessionTranscriptDialogHost({ children }: PropsWithChildren
       <AgentSessionTranscriptDialog
         preview={preview}
         onFileSaved={onFileSaved}
+        workspaceId={workspaceId}
         workspaceRepoPath={workspaceRepoPath}
         target={request?.target ?? null}
         open={open}

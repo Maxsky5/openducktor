@@ -28,10 +28,18 @@ import type { SentChatCitation } from "@openducktor/frontend-core/citations/chat
 import { ChatCitationNavigatorContext } from "@/features/chat-citations/chat-citation-navigator";
 import { createCitationNavigator } from "@/features/chat-citations/citation-navigator";
 
-const WORKSPACE = { workspaceId: "ws-1", workspaceName: "Repo", repoPath: "/repo" };
+const WORKSPACE = {
+  workspaceId: "ws-1",
+  workspaceName: "Repo",
+  checkout: testWorkspaceRecordCheckout("/repo"),
+};
 import { createMessageCardElement } from "./agent-chat-message-card-test-harness";
 import { resolveAgentChatRuntimePresentation } from "@openducktor/frontend-core/sessions/send/agent-chat-runtime-presentation";
 import { buildMessage } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const createAssistantMessage = (content: string): AgentChatMessage => ({
   id: "assistant-streaming-markdown",
@@ -151,7 +159,11 @@ You are NO LONGER in Plan mode. The previous Plan restrictions no longer apply. 
       const rendered = render(
         createMessageCardElement({
           message: buildMessage("system", content),
-          sessionIdentity: { runtimeKind: runtime.kind, workingDirectory: "/repo" },
+          sessionIdentity: {
+            runnerId: TEST_RUNNER_ID,
+            runtimeKind: runtime.kind,
+            workingDirectory: "/repo",
+          },
           runtimePresentation: resolveAgentChatRuntimePresentation({
             runtimeDefinitions: [runtime],
             runtimeKind: runtime.kind,
@@ -274,6 +286,7 @@ You are NO LONGER in Plan mode. The previous Plan restrictions no longer apply. 
       workspaceName: "Workspace",
       displayName: "Release plan (renamed)",
       kind: "workspace",
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: "codex",
       externalSessionId: "native-7",
       workingDirectory: "/repo",

@@ -4,7 +4,7 @@ import type { AgentSessionTranscriptTarget } from "./agent-session-transcript-ta
 
 export type ParentSessionRuntimeContext = Pick<
   AgentSessionTranscriptTarget,
-  "runtimeKind" | "workingDirectory" | "sessionScope"
+  "runnerId" | "runtimeKind" | "workingDirectory" | "sessionScope"
 >;
 
 type SubagentSessionReference = {
@@ -26,6 +26,7 @@ export const toSubagentSessionIdentity = ({
   }
 
   return toAgentSessionIdentity({
+    runnerId: session.runnerId,
     externalSessionId: resolvedExternalSessionId,
     runtimeKind: session.runtimeKind,
     workingDirectory,

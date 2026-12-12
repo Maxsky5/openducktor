@@ -23,9 +23,10 @@ const nameOf = (file: RepositoryWorkflowFile): string =>
 /** The workspace of a file, as a badge: "In qa-team-repo", with a shield when it is not trusted. */
 function WorkspaceBadge({ workflow }: { workflow: RepositoryOnlyWorkflow }): ReactElement {
   const { workspace, trusted } = workflow;
+  const folder = workspace.checkout?.repoPath;
   return (
     <span
-      title={trusted ? workspace.repoPath : `${workspace.repoPath}. Not trusted.`}
+      title={trusted ? folder : [folder, "Not trusted."].filter((part) => part).join(". ")}
       className="inline-flex min-w-0 shrink items-center gap-1 rounded-full border border-info-border bg-info-surface py-px pr-1.5 pl-0.5 text-[11px] font-medium text-info-muted"
     >
       <WorkspaceTile

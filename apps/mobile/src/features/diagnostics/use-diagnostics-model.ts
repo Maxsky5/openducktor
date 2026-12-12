@@ -29,7 +29,7 @@ export function useDiagnosticsModel(): DiagnosticsScreenModel {
     activeWorkspace: selectedWorkspace,
     refreshHostRuntimeStatus: runtimeStatus.refresh,
   });
-  const { pathCheck, gitCheck, checksRepoPath, taskStoreCheck } = checks;
+  const { pathCheck, gitCheck, checksWorkspaceId, taskStoreCheck } = checks;
   const model = useMemo(
     () =>
       buildDiagnosticsPanelModel({
@@ -41,12 +41,12 @@ export function useDiagnosticsModel(): DiagnosticsScreenModel {
         pathCheck,
         gitCheck,
         workspace: selectedWorkspace,
-        checksRepoPath,
+        checksWorkspaceId,
         taskStoreCheck,
       }),
     [
       allRuntimeDefinitions,
-      checksRepoPath,
+      checksWorkspaceId,
       connectionLive,
       gitCheck,
       isLoadingRuntimeDefinitions,

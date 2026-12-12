@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionRecord } from "@openducktor/contracts";
@@ -17,6 +18,7 @@ const record = (
   role: AgentSessionRecord["role"],
   startedAt: string,
 ): AgentSessionRecord => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: id,
   role,
   startedAt,
@@ -33,6 +35,7 @@ const summary = (
   waitingOnBackground = false,
 ): AgentSessionSummary => ({
   workspaceId: "ws-1",
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: id,
   runtimeKind: "opencode",
   workingDirectory: "/wt/task-1",
@@ -64,6 +67,7 @@ describe("groupTaskSessions", () => {
           handoff: {
             links: [
               {
+                runnerId: TEST_RUNNER_ID,
                 from: { externalSessionId, runtimeKind, workingDirectory },
                 to: {
                   externalSessionId: next.externalSessionId,
@@ -167,7 +171,7 @@ describe("groupTaskSessions", () => {
     const live = observeAgentSessionSummaries(
       {
         kind: "failed",
-        workspaceRepoPath: "/repo",
+        workspaceId: "ws-1",
         message: "Live stream ended",
         source: "live-stream",
       },
@@ -211,7 +215,7 @@ describe("groupTaskSessions", () => {
     const task = createWorkflowTaskCardFixture(
       workflow,
       resolveWorkspaceBoard([{ workflow, latest: true }]),
-      { id: "TASK-1" },
+      { id: "TASK-1", runnerId: null },
     );
     const groups = groupTaskSessions(
       task,

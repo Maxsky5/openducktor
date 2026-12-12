@@ -8,6 +8,7 @@ import { QueryProvider } from "@/test-utils/query-provider";
 import { restoreAfterTestBody } from "@/test-utils/restore-after-test-body";
 import { createFileEditorStore, type FileEditorStore } from "./file-preview/file-editor-state";
 import { useTaskExecutionFileEditor } from "./use-task-execution-file-editor";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const workspaceSession = { workspaceId: "workspace", sessionId: "chat" };
 const file = { rootPath: "/repo", relativePath: "notes.ts" };
@@ -36,6 +37,7 @@ const renderEditor = (
   return renderHook(
     () =>
       useTaskExecutionFileEditor({
+        runnerId: TEST_RUNNER_ID,
         selectedFile: file,
         readyResult: baseline,
         branch: null,

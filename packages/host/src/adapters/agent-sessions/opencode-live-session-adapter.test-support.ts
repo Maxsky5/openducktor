@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import {
   type CreateOpenCodeLiveSessionAdapterPreparerInput,
   createOpenCodeLiveSessionAdapterPreparer,
@@ -42,7 +43,8 @@ export const runtimeConnection: OpenCodeRuntimeConnection = {
 };
 
 export const ref = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "opencode" as const,
   workingDirectory: "/repo/worktree",
   externalSessionId: "session-1",
@@ -126,7 +128,7 @@ type RuntimeHarness = {
   readonly releaseCalls: string[];
   readonly contextLoadCalls: string[];
   readonly sessionSourceReadCalls: number;
-  readonly sessionSourceReadRepos: string[];
+  readonly sessionSourceReadWorkspaces: string[];
 };
 
 export const createRuntimeHarness = (
@@ -153,7 +155,7 @@ export const createRuntimeHarness = (
   const releaseCalls: string[] = [];
   const contextLoadCalls: string[] = [];
   let sessionSourceReadCalls = 0;
-  const sessionSourceReadRepos: string[] = [];
+  const sessionSourceReadWorkspaces: string[] = [];
 
   const unexpectedAssetCall = async (): Promise<never> => {
     throw new Error("Unexpected OpenCode agent asset call.");
@@ -173,11 +175,11 @@ export const createRuntimeHarness = (
     generateJson: async () => {
       throw new Error("Unexpected JSON generation");
     },
-    readSessionSources: async (repoPath, roots) => {
+    readSessionSources: async (workspace, roots) => {
       sessionSourceReadCalls += 1;
-      sessionSourceReadRepos.push(repoPath);
+      sessionSourceReadWorkspaces.push(workspace.workspaceId);
       if (options.readSessionSources) {
-        return options.readSessionSources(repoPath, roots);
+        return options.readSessionSources(workspace, roots);
       }
       return {
         sources: options.sessionSources ?? [],
@@ -302,7 +304,7 @@ export const createRuntimeHarness = (
     get sessionSourceReadCalls() {
       return sessionSourceReadCalls;
     },
-    sessionSourceReadRepos,
+    sessionSourceReadWorkspaces,
   };
 };
 

@@ -3,7 +3,7 @@ import { getTaskReadLoadingState } from "./task-read-loading-state";
 
 const getLoadingState = (overrides: Partial<Parameters<typeof getTaskReadLoadingState>[0]> = {}) =>
   getTaskReadLoadingState({
-    activeRepoPath: "/repo",
+    activeWorkspaceId: "workspace-1",
     isManualLoadingTasks: false,
     isSettingsLoadingForActiveRepo: false,
     isTaskQueryLoadingForActiveRepo: false,
@@ -85,7 +85,7 @@ describe("task read loading state", () => {
     });
     expect(
       getLoadingState({
-        activeRepoPath: null,
+        activeWorkspaceId: null,
         isManualLoadingTasks: true,
         isSettingsLoadingForActiveRepo: true,
         isTaskQueryLoadingForActiveRepo: true,

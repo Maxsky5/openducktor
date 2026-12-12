@@ -5,6 +5,7 @@ import { createHookHarness } from "../../test-support/react-hook-harness";
 import { TEST_EXTERNAL_SESSION_IDS } from "../../test-support/shared-test-fixtures";
 import type { AgentQuestionRequest, AgentSessionIdentity } from "../../types/agent-orchestrator";
 import { useAgentSessionQuestionActions } from "./use-agent-session-question-actions";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 enableReactActEnvironment();
 
@@ -14,6 +15,7 @@ const sessionIdentity = (
   externalSessionId: string = TEST_EXTERNAL_SESSION_IDS.default,
   runtimeKind: AgentSessionIdentity["runtimeKind"] = "opencode",
 ): AgentSessionIdentity => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   runtimeKind,
   workingDirectory: `/repo/${runtimeKind}/${externalSessionId}`,

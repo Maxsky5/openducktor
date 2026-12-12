@@ -82,7 +82,7 @@ describe("useComposerPolicy", () => {
   test("names the pull request trigger for a composer with a workspace", async () => {
     const policy = await resolve({
       model: model({
-        pullRequestSource: { workspace: { workspaceId: "workspace-1", repoPath: "/repo" } },
+        pullRequestSource: { workspace: { workspaceId: "workspace-1" } },
       }),
       steerShortcutLabel: null,
     });

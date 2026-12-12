@@ -48,7 +48,6 @@ import {
   agentJsonOutputSchema,
   type AgentJsonGenerationInput,
   type AgentJsonOutputSchema,
-  type AgentTextGenerationInput,
   type AgentSessionLivePendingApprovalRequest,
   type AgentSessionLivePendingQuestionRequest,
   type AgentSessionLiveSnapshot,
@@ -220,6 +219,8 @@ import type {
   CodexServerRequestResponder,
   CodexSessionContextUsage,
   CodexSessionState,
+  CodexTextGenerationFolder,
+  CodexTextGenerationInput,
   CodexThreadResumeResult,
   CodexThreadForkParams,
 } from "./types";
@@ -460,8 +461,8 @@ export class CodexAppServerAdapter
       localSessions: this.localSessions,
       subagents: this.subagents,
       prepareRuntime: (runtimeId) => this.prepareRuntime(runtimeId),
-      threadConfig: (repoPath, sessionPolicy, mcpOverrides) =>
-        this.threadConfig(repoPath, sessionPolicy, mcpOverrides),
+      threadConfig: (workspaceId, sessionPolicy, mcpOverrides) =>
+        this.threadConfig(workspaceId, sessionPolicy, mcpOverrides),
       sessionClient: (client, sessionPolicy) => this.sessionClient(client, sessionPolicy),
       clearThreadInventory: (runtimeId) => this.clearThreadInventory(runtimeId),
       resolveWorkflowRolePolicy: this.options.resolveWorkflowRolePolicy,
@@ -539,7 +540,7 @@ export class CodexAppServerAdapter
 
   /** Binds the managed MCP servers and any session MCP overrides to one thread request. */
   private threadConfig(
-    repoPath: string,
+    workspaceId: string,
     sessionPolicy: Pick<
       CodexSessionScopePolicy,
       "enabledTools" | "sessionScope" | "workflowDesigner"
@@ -548,9 +549,8 @@ export class CodexAppServerAdapter
   ): Promise<CodexThreadConfig> {
     return resolveCodexThreadConfig(
       this.options.resolveManagedMcpServer,
-      repoPath,
+      workspaceId,
       sessionPolicy.enabledTools,
-      sessionPolicy.sessionScope.workspaceId,
       sessionPolicy.workflowDesigner,
       mcpOverrides,
     );
@@ -623,7 +623,11 @@ export class CodexAppServerAdapter
         workingDirectory: input.workingDirectory,
       }),
     );
-    const config = await this.threadConfig(input.repoPath, sessionPolicy, input.mcpPlan?.overrides);
+    const config = await this.threadConfig(
+      input.workspaceId,
+      sessionPolicy,
+      input.mcpPlan?.overrides,
+    );
     assertAgentWorkStartCurrent(input);
     const response = await client.threadStart({
       ...codexTransportPolicy(policy),
@@ -670,7 +674,7 @@ export class CodexAppServerAdapter
       const currentRef = codexSessionRef(current);
       if (!agentSessionRefsEqual(currentRef, input)) {
         throw new Error(
-          `Cannot resume Codex session '${input.externalSessionId}' from repo '${input.repoPath}' and working directory '${input.workingDirectory}' because the registered session belongs to repo '${currentRef.repoPath}' and working directory '${currentRef.workingDirectory}'.`,
+          `Cannot resume Codex session '${input.externalSessionId}' from workspace '${input.workspaceId}' and working directory '${input.workingDirectory}' because the registered session belongs to workspace '${currentRef.workspaceId}' and working directory '${currentRef.workingDirectory}'.`,
         );
       }
       assertRuntimeContextCompatibleWithSession(current, input, "resume session");
@@ -703,7 +707,7 @@ export class CodexAppServerAdapter
         );
         await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
         const config = await this.threadConfig(
-          input.repoPath,
+          input.workspaceId,
           sessionPolicy,
           this.resolveInputMcpOverrides(input),
         );
@@ -788,7 +792,7 @@ export class CodexAppServerAdapter
     const threadResumeInput: CodexAppServerThreadResumeParams = {
       ...codexTransportPolicy(policy),
       config: await this.threadConfig(
-        input.repoPath,
+        input.workspaceId,
         sessionPolicy,
         this.resolveInputMcpOverrides(input),
       ),
@@ -849,7 +853,7 @@ export class CodexAppServerAdapter
       if (!agentSessionRefsEqual(currentRef, input)) {
         throw interruptedTurnResumeError({
           reason: "identity_mismatch",
-          message: `Codex session '${input.externalSessionId}' is registered to repo '${currentRef.repoPath}' and working directory '${currentRef.workingDirectory}'.`,
+          message: `Codex session '${input.externalSessionId}' is registered to workspace '${currentRef.workspaceId}' and working directory '${currentRef.workingDirectory}'.`,
         });
       }
       assertRuntimeContextCompatibleWithSession(current, input, "continue Codex turn", (message) =>
@@ -960,7 +964,7 @@ export class CodexAppServerAdapter
       sessionPolicy.preserveNativeSettings && current?.preserveNativeSettings === true;
     // Preserved native settings keep the thread policy, but the managed MCP server is always bound.
     const config = await this.threadConfig(
-      input.repoPath,
+      input.workspaceId,
       sessionPolicy,
       this.resolveInputMcpOverrides(input),
     );
@@ -1052,7 +1056,11 @@ export class CodexAppServerAdapter
         workingDirectory: input.workingDirectory,
       }),
     );
-    const config = await this.threadConfig(input.repoPath, sessionPolicy, input.mcpPlan?.overrides);
+    const config = await this.threadConfig(
+      input.workspaceId,
+      sessionPolicy,
+      input.mcpPlan?.overrides,
+    );
     assertAgentWorkStartCurrent(input);
     const request: CodexThreadForkParams = {
       ...codexTransportPolicy(policy),
@@ -1143,7 +1151,8 @@ export class CodexAppServerAdapter
       throw new Error("The Codex session is not attached. Reopen the chat before sending.");
     const session = await this.policyBoundSession(
       {
-        repoPath: input.repoPath,
+        runnerId: input.runnerId,
+        workspaceId: input.workspaceId,
         runtimeKind: "codex",
         runtimePolicy: { kind: "codex", policy: scopePolicy.runtimePolicy },
         workingDirectory: input.workingDirectory,
@@ -1214,7 +1223,7 @@ export class CodexAppServerAdapter
    */
   async generateText(
     runtimeId: string,
-    input: AgentTextGenerationInput,
+    input: CodexTextGenerationInput,
     signal: AbortSignal,
   ): Promise<string> {
     return this.answerInIsolatedThread(runtimeId, input, null, signal);
@@ -1227,7 +1236,7 @@ export class CodexAppServerAdapter
    */
   async generateJson<Answer>(
     runtimeId: string,
-    input: AgentJsonGenerationInput<Answer>,
+    input: AgentJsonGenerationInput<Answer> & CodexTextGenerationFolder,
     signal: AbortSignal,
   ): Promise<Answer> {
     const text = await this.answerInIsolatedThread(
@@ -1254,7 +1263,7 @@ export class CodexAppServerAdapter
 
   private async answerInIsolatedThread(
     runtimeId: string,
-    input: AgentTextGenerationInput,
+    input: CodexTextGenerationInput,
     outputSchema: AgentJsonOutputSchema | null,
     signal: AbortSignal,
   ): Promise<string> {
@@ -1450,7 +1459,7 @@ export class CodexAppServerAdapter
     const sessionRef = codexSessionRef(session);
     if (!agentSessionRefsEqual(sessionRef, input)) {
       throw new Error(
-        `Cannot ${action} Codex session '${input.externalSessionId}' from repo '${input.repoPath}' and working directory '${input.workingDirectory}' because the registered session belongs to repo '${sessionRef.repoPath}' and working directory '${sessionRef.workingDirectory}'.`,
+        `Cannot ${action} Codex session '${input.externalSessionId}' from workspace '${input.workspaceId}' and working directory '${input.workingDirectory}' because the registered session belongs to workspace '${sessionRef.workspaceId}' and working directory '${sessionRef.workingDirectory}'.`,
       );
     }
     return session;
@@ -1781,7 +1790,8 @@ export class CodexAppServerAdapter
       assertAgentRuntimeQuerySession(
         input,
         {
-          repoPath: owner.retainedSession.repoPath,
+          runnerId: owner.retainedSession.runnerId,
+          workspaceId: owner.retainedSession.workspaceId,
           runtimeKind: "codex",
           workingDirectory: owner.retainedSession.workingDirectory,
           externalSessionId: input.externalSessionId,
@@ -1843,7 +1853,7 @@ export class CodexAppServerAdapter
     await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
     const mcpOverrides = this.resolveInputMcpOverrides(input);
     const threadResumeInput: CodexAppServerThreadResumeParams = {
-      config: await this.threadConfig(input.repoPath, sessionPolicy, mcpOverrides),
+      config: await this.threadConfig(input.workspaceId, sessionPolicy, mcpOverrides),
       threadId: input.externalSessionId,
       excludeTurns: true,
     };
@@ -1980,7 +1990,7 @@ export class CodexAppServerAdapter
 
     const policy = sessionPolicy.runtimePolicy;
     const config = await this.threadConfig(
-      input.repoPath,
+      input.workspaceId,
       sessionPolicy,
       this.resolveInputMcpOverrides(input),
     );
@@ -2076,7 +2086,7 @@ export class CodexAppServerAdapter
       const sessionRef = codexSessionRef(session);
       if (!agentSessionRefsEqual(sessionRef, input)) {
         throw new Error(
-          `Cannot release Codex session '${input.externalSessionId}' from repo '${input.repoPath}' and working directory '${input.workingDirectory}' because the registered session belongs to repo '${sessionRef.repoPath}' and working directory '${sessionRef.workingDirectory}'.`,
+          `Cannot release Codex session '${input.externalSessionId}' from workspace '${input.workspaceId}' and working directory '${input.workingDirectory}' because the registered session belongs to workspace '${sessionRef.workspaceId}' and working directory '${sessionRef.workingDirectory}'.`,
         );
       }
     }
@@ -2135,7 +2145,8 @@ export class CodexAppServerAdapter
     );
     if (
       !caller ||
-      caller.ref.repoPath !== input.repoPath ||
+      caller.ref.runnerId !== input.runnerId ||
+      caller.ref.workspaceId !== input.workspaceId ||
       caller.ref.workingDirectory !== input.workingDirectory ||
       input.runtimeKind !== "codex"
     )
@@ -2148,7 +2159,8 @@ export class CodexAppServerAdapter
     const owner = sessions.find((value) => value.ref.externalSessionId === pending.threadId);
     if (
       !owner ||
-      owner.ref.repoPath !== input.repoPath ||
+      owner.ref.runnerId !== input.runnerId ||
+      owner.ref.workspaceId !== input.workspaceId ||
       owner.ref.workingDirectory !== input.workingDirectory
     )
       throw new Error("The approval owner is not registered in this workspace.");
@@ -2164,7 +2176,8 @@ export class CodexAppServerAdapter
         sessions.find((value) => value.ref.externalSessionId === route.parentExternalSessionId);
       if (
         !parent ||
-        parent.ref.repoPath !== input.repoPath ||
+        parent.ref.runnerId !== input.runnerId ||
+        parent.ref.workspaceId !== input.workspaceId ||
         parent.ref.workingDirectory !== input.workingDirectory
       )
         throw new Error("The approval parent chain is not registered in this workspace.");
@@ -2681,7 +2694,7 @@ export class CodexAppServerAdapter
     const sessionRef = codexSessionRef(session);
     if (!agentSessionRefsEqual(sessionRef, input)) {
       throw new Error(
-        `Cannot stop Codex session '${input.externalSessionId}' from repo '${input.repoPath}' and working directory '${input.workingDirectory}' because the registered session belongs to repo '${sessionRef.repoPath}' and working directory '${sessionRef.workingDirectory}'.`,
+        `Cannot stop Codex session '${input.externalSessionId}' from workspace '${input.workspaceId}' and working directory '${input.workingDirectory}' because the registered session belongs to workspace '${sessionRef.workspaceId}' and working directory '${sessionRef.workingDirectory}'.`,
       );
     }
 

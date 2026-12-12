@@ -52,10 +52,7 @@ function TourSpecPanel(): ReactElement {
     // The panel reads the spec from this cache. The document query sets a stale time of its own,
     // so only the refetch options of the cache keep the seeded spec.
     const queryClient = createTourQueryClient();
-    const ref = {
-      workspaceId: workspace.workspaceId,
-      repoPath: workspace.repoPath,
-    };
+    const ref = { workspaceId: workspace.workspaceId };
     // The panel shows the save time relative to now, as the transcript that saved it.
     const savedAt = new Date(sampleTime(5, now)).toISOString();
     queryClient.setQueryData(artifactQueryKeys.collection(ref, TASK.id), {
@@ -86,7 +83,6 @@ function TourSpecPanel(): ReactElement {
         <QueryClientProvider client={client}>
           <TaskArtifactsView
             workspaceId={workspace.workspaceId}
-            repoPath={workspace.repoPath}
             taskId={TASK.id}
             task={TASK}
             selection={{ kind: "workflow", code: "spec" }}

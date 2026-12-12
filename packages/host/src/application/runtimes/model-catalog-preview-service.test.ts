@@ -2,6 +2,7 @@ import { expect, mock, test } from "bun:test";
 import { OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostOperationError, HostResourceError } from "../../effect/host-errors";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createModelCatalogPreviewService } from "./model-catalog-preview-service";
 
 const catalog = {
@@ -23,9 +24,10 @@ test("reads models for a canonical Git repository without a saved workspace", as
     readModels,
   });
   const result = await Effect.runPromise(
-    service({ repoPath: "/chosen/repo", runtimeKind: "opencode" }),
+    service({ runnerId: TEST_RUNNER_ID, repoPath: "/chosen/repo", runtimeKind: "opencode" }),
   );
   expect(readModels).toHaveBeenCalledWith({
+    runnerId: TEST_RUNNER_ID,
     repoPath: "/canonical/repo",
     runtimeKind: "opencode",
   });
@@ -45,7 +47,9 @@ test("rejects a non-Git folder before starting a catalog reader", async () => {
     readModels,
   });
   const error = await Effect.runPromise(
-    Effect.flip(service({ repoPath: "/not-git", runtimeKind: "opencode" })),
+    Effect.flip(
+      service({ runnerId: TEST_RUNNER_ID, repoPath: "/not-git", runtimeKind: "opencode" }),
+    ),
   );
   expect(error.failure.code).toBe("scope_mismatch");
   expect(readModels).not.toHaveBeenCalled();
@@ -65,7 +69,7 @@ test("rejects an unavailable runtime before starting a catalog reader", async ()
   });
 
   const error = await Effect.runPromise(
-    Effect.flip(service({ repoPath: "/repo", runtimeKind: "opencode" })),
+    Effect.flip(service({ runnerId: TEST_RUNNER_ID, repoPath: "/repo", runtimeKind: "opencode" })),
   );
   expect(error.failure.code).toBe("runtime_unavailable");
   expect(readModels).not.toHaveBeenCalled();
@@ -92,7 +96,7 @@ test("reports native catalog failures and rejects a mismatched runtime", async (
       ),
   });
   const failure = await Effect.runPromise(
-    Effect.flip(failed({ repoPath: "/repo", runtimeKind: "opencode" })),
+    Effect.flip(failed({ runnerId: TEST_RUNNER_ID, repoPath: "/repo", runtimeKind: "opencode" })),
   );
   expect(failure.failure.code).toBe("request_failed");
   expect(failure.message).toContain("could not list providers");
@@ -102,7 +106,9 @@ test("reports native catalog failures and rejects a mismatched runtime", async (
     readModels: () => Effect.succeed({ ...catalog, runtime: undefined }),
   });
   const identity = await Effect.runPromise(
-    Effect.flip(mismatched({ repoPath: "/repo", runtimeKind: "opencode" })),
+    Effect.flip(
+      mismatched({ runnerId: TEST_RUNNER_ID, repoPath: "/repo", runtimeKind: "opencode" }),
+    ),
   );
   expect(identity.failure.code).toBe("invalid_runtime_response");
 });
@@ -135,7 +141,12 @@ test("maps disabled and removed runtime profile errors to runtime_unavailable", 
 
   const failure = await Effect.runPromise(
     Effect.flip(
-      service({ repoPath: "/repo", runtimeKind: "opencode", runtimeProfileId: "opencode-work" }),
+      service({
+        runnerId: TEST_RUNNER_ID,
+        repoPath: "/repo",
+        runtimeKind: "opencode",
+        runtimeProfileId: "opencode-work",
+      }),
     ),
   );
   expect(failure.failure.code).toBe("runtime_unavailable");

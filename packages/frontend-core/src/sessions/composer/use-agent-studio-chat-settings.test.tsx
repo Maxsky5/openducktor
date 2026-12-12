@@ -19,12 +19,12 @@ const createHostConnection = () => createTestClientConnection({ client: hostMock
 enableReactActEnvironment();
 
 type HookArgs = {
-  workspaceRepoPath?: string | null;
+  workspaceName?: string | null;
 };
 
 const useChatSettingsHarness = (props: HookArgs) =>
   useAgentStudioChatSettings({
-    workspaceRepoPath: props.workspaceRepoPath ?? null,
+    workspaceName: props.workspaceName ?? null,
   });
 
 const createSettingsSnapshot = ({
@@ -69,7 +69,7 @@ describe("useAgentStudioChatSettings", () => {
     });
     const harness = createSharedHookHarness(
       useChatSettingsHarness,
-      { workspaceRepoPath: "/repo" },
+      { workspaceName: "Repo" },
       { connection, seedSettingsSnapshot: false },
     );
     try {
@@ -78,7 +78,7 @@ describe("useAgentStudioChatSettings", () => {
       await harness.waitFor((state) => state.chatSettingsLoadError !== null);
       expect(harness.getLatest().chatSettings?.steerMessagesByDefault).toBe(true);
       expect(harness.getLatest().chatSettingsLoadError?.message).toContain("settings read failed");
-      await harness.update({ workspaceRepoPath: "/repo-b" });
+      await harness.update({ workspaceName: "Repo B" });
       expect(harness.getLatest().chatSettings?.steerMessagesByDefault).toBe(true);
     } finally {
       await harness.unmount();
@@ -92,7 +92,7 @@ describe("useAgentStudioChatSettings", () => {
     );
 
     const harness = createHookHarness({
-      workspaceRepoPath: "/repo",
+      workspaceName: "Repo",
     });
 
     await harness.mount();
@@ -130,7 +130,7 @@ describe("useAgentStudioChatSettings", () => {
     );
 
     const harness = createHookHarness({
-      workspaceRepoPath: "/repo",
+      workspaceName: "Repo",
     });
 
     await harness.mount();
@@ -154,7 +154,7 @@ describe("useAgentStudioChatSettings", () => {
     );
 
     const harness = createHookHarness({
-      workspaceRepoPath: "/repo",
+      workspaceName: "Repo",
     });
 
     await harness.mount();
@@ -180,7 +180,7 @@ describe("useAgentStudioChatSettings", () => {
     );
 
     const harness = createHookHarness({
-      workspaceRepoPath: "/repo",
+      workspaceName: "Repo",
     });
 
     await harness.mount();
@@ -209,7 +209,7 @@ describe("useAgentStudioChatSettings", () => {
     );
 
     const harness = createHookHarness({
-      workspaceRepoPath: "/repo",
+      workspaceName: "Repo",
     });
 
     await harness.mount();
@@ -238,7 +238,7 @@ describe("useAgentStudioChatSettings", () => {
     );
 
     const harness = createHookHarness({
-      workspaceRepoPath: "/repo",
+      workspaceName: "Repo",
     });
 
     await harness.mount();
@@ -264,7 +264,7 @@ describe("useAgentStudioChatSettings", () => {
     );
 
     const harness = createHookHarness({
-      workspaceRepoPath: "/repo",
+      workspaceName: "Repo",
     });
 
     await harness.mount();
@@ -274,7 +274,7 @@ describe("useAgentStudioChatSettings", () => {
       showThinkingMessages: true,
     });
 
-    await harness.update({ workspaceRepoPath: null });
+    await harness.update({ workspaceName: null });
 
     expect(harness.getLatest().chatSettings).toBeNull();
     expect(harness.getLatest().reusablePrompts).toEqual([]);

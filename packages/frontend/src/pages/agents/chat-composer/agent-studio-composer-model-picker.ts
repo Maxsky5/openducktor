@@ -38,7 +38,7 @@ export const buildAgentStudioModelPickerRuntimes = ({
   sessionModelCatalog,
   isSessionModelCatalogLoading,
   catalogError,
-  workspaceRepoPath,
+  workspaceId,
   queryClient,
   loadRuntimeCatalog,
 }: {
@@ -53,7 +53,7 @@ export const buildAgentStudioModelPickerRuntimes = ({
   sessionModelCatalog: AgentModelCatalog | null;
   isSessionModelCatalogLoading: boolean;
   catalogError: string | null;
-  workspaceRepoPath: string | null;
+  workspaceId: string | null;
   queryClient: QueryClient;
   loadRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
 }): ModelPickerRuntime[] => {
@@ -78,13 +78,14 @@ export const buildAgentStudioModelPickerRuntimes = ({
     error: catalogError,
     unavailableReason: "The current session model catalog is unavailable.",
     retry: async (): Promise<void> => {
-      if (!workspaceRepoPath || !selectedSessionIdentity) {
+      if (!workspaceId || !selectedSessionIdentity) {
         throw new Error(
-          "A repository path and session are required to refresh the session model catalog.",
+          "A workspace and session are required to refresh the session model catalog.",
         );
       }
       const retryRef: RuntimeCatalogRef = {
-        repoPath: workspaceRepoPath,
+        runnerId: selectedSessionIdentity.runnerId,
+        workspaceId,
         runtimeKind: selectedSessionIdentity.runtimeKind,
         workingDirectory: selectedSessionIdentity.workingDirectory,
       };

@@ -51,6 +51,7 @@ export const encodeWorkspaceSessionRecord = (
     record.runtimeKind,
     record.runtimeProfileId ?? record.selectedModel?.runtimeProfileId,
   ),
+  runnerId: record.runnerId,
   externalSessionId: record.externalSessionId,
   executionKind: record.executionTarget.kind,
   workingDirectory: record.executionTarget.workingDirectory,
@@ -81,6 +82,7 @@ export const decodeRecord = (row: WorkspaceSessionRow) =>
         id: row.id,
         runtimeKind: row.runtimeKind,
         runtimeProfileId: row.runtimeProfileId,
+        runnerId: row.runnerId,
         externalSessionId: row.externalSessionId,
         executionTarget:
           row.executionKind === "local_repo_root"

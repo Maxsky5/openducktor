@@ -15,7 +15,7 @@ import {
 } from "./use-task-mutation-commands";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
-const SCOPE = { ...workspaceRefFixture("/repo"), workspaceName: "Workspace" };
+const SCOPE = { ...workspaceRefFixture(), workspaceName: "Workspace" };
 const tracking = { operationId: "operation-1" };
 
 const createQueryClient = (): QueryClient => createTestClientConnection().queryClient;
@@ -34,7 +34,7 @@ const createRunTaskMutation =
   ): TaskMutationRunner["runTaskMutation"] =>
   async (options) => {
     received.push(options);
-    return options.background ? options.run(tracking) : options.run("/repo");
+    return options.background ? options.run(tracking) : options.run(workspaceRefFixture());
   };
 
 describe("createTaskMutationCommands", () => {
@@ -47,11 +47,10 @@ describe("createTaskMutationCommands", () => {
     const response = new Promise<TaskCard>((resolve) => {
       resolveUpdate = resolve;
     });
-    client.setQueryData(taskQueryKeys.repoData({ workspaceId: "workspace-1", repoPath: "/repo" }), {
+    client.setQueryData(taskQueryKeys.repoData({ workspaceId: "workspace-1" }), {
       tasks: [previous],
     });
     const commands = createTaskMutationCommands({
-      activeRepoPath: "/repo",
       activeWorkspaceId: "workspace-1",
       queryClient: client,
       hostPort: { ...createHostPort(), taskUpdate: () => response },
@@ -60,15 +59,14 @@ describe("createTaskMutationCommands", () => {
     });
     try {
       const mutation = commands.setTaskTargetBranch("task-1", saved.targetBranch);
-      client.setQueryData(
-        taskQueryKeys.repoData({ workspaceId: "workspace-1", repoPath: "/repo" }),
-        { tasks: [latest] },
-      );
+      client.setQueryData(taskQueryKeys.repoData({ workspaceId: "workspace-1" }), {
+        tasks: [latest],
+      });
       resolveUpdate(saved);
       await mutation;
       expect(
         client.getQueryData<{ tasks: TaskCard[] }>(
-          taskQueryKeys.repoData({ workspaceId: "workspace-1", repoPath: "/repo" }),
+          taskQueryKeys.repoData({ workspaceId: "workspace-1" }),
         ),
       ).toEqual({
         tasks: [latest],
@@ -82,7 +80,6 @@ describe("createTaskMutationCommands", () => {
     const received: Parameters<TaskMutationRunner["runTaskMutation"]>[0][] = [];
     const taskCreate = mock(async () => createTaskCardFixture());
     const commands = createTaskMutationCommands({
-      activeRepoPath: "/repo",
       activeWorkspaceId: "workspace-1",
       runTaskMutation: createRunTaskMutation(received),
       hostPort: { ...createHostPort(), taskCreate },
@@ -91,7 +88,7 @@ describe("createTaskMutationCommands", () => {
     });
 
     await commands.createTask(
-      { workspaceId: "workspace-2", workspaceName: "Other workspace", repoPath: "/other-repo" },
+      { workspaceId: "workspace-2", workspaceName: "Other workspace" },
       {
         title: "  Ship the release  ",
         issueType: "task",
@@ -100,7 +97,7 @@ describe("createTaskMutationCommands", () => {
     );
 
     expect(taskCreate).toHaveBeenCalledWith(
-      { workspaceId: "workspace-2", repoPath: "/other-repo" },
+      { workspaceId: "workspace-2" },
       {
         title: "Ship the release",
         issueType: "task",
@@ -120,7 +117,6 @@ describe("createTaskMutationCommands", () => {
     const received: Parameters<TaskMutationRunner["runTaskMutation"]>[0][] = [];
     const taskCreate = mock(async () => createTaskCardFixture());
     const commands = createTaskMutationCommands({
-      activeRepoPath: "/repo",
       activeWorkspaceId: "workspace-1",
       runTaskMutation: createRunTaskMutation(received),
       hostPort: { ...createHostPort(), taskCreate },
@@ -148,7 +144,7 @@ describe("createTaskMutationCommands", () => {
       if (options.background) throw new Error("Unexpected background task creation");
       received.push(options);
       try {
-        const result = await options.run("/repo");
+        const result = await options.run(workspaceRefFixture());
         if (options.successTitle) {
           outcomes.push(`success:${options.successTitle}`);
         }
@@ -159,7 +155,6 @@ describe("createTaskMutationCommands", () => {
       }
     };
     const commands = createTaskMutationCommands({
-      activeRepoPath: "/repo",
       activeWorkspaceId: "workspace-1",
       runTaskMutation,
       hostPort: { ...createHostPort(), taskCreate },
@@ -176,7 +171,7 @@ describe("createTaskMutationCommands", () => {
     ).rejects.toThrow("Create failed");
 
     expect(taskCreate).toHaveBeenCalledWith(
-      { workspaceId: "workspace-1", repoPath: "/repo" },
+      { workspaceId: "workspace-1" },
       {
         title: "Create task",
         issueType: "task",
@@ -192,7 +187,6 @@ describe("createTaskMutationCommands", () => {
     const taskCreate = mock(async () => createTaskCardFixture());
     const taskUpdate = mock(async () => createTaskCardFixture());
     const commands = createTaskMutationCommands({
-      activeRepoPath: "/repo",
       activeWorkspaceId: "workspace-1",
       runTaskMutation: createRunTaskMutation(received),
       hostPort: { ...createHostPort(), taskCreate, taskUpdate },
@@ -215,7 +209,7 @@ describe("createTaskMutationCommands", () => {
     await commands.updateTask("task-1", { description: "Updated" }, assets);
 
     expect(taskCreate).toHaveBeenCalledWith(
-      { workspaceId: "workspace-1", repoPath: "/repo" },
+      { workspaceId: "workspace-1" },
       {
         title: "Create task",
         issueType: "task",
@@ -224,7 +218,7 @@ describe("createTaskMutationCommands", () => {
       assets,
     );
     expect(taskUpdate).toHaveBeenCalledWith(
-      { workspaceId: "workspace-1", repoPath: "/repo" },
+      { workspaceId: "workspace-1" },
       "task-1",
       { description: "Updated" },
       assets,
@@ -235,7 +229,7 @@ describe("createTaskMutationCommands", () => {
     const received: Parameters<TaskMutationRunner["runTaskMutation"]>[0][] = [];
     const taskDelete = mock(async () => ({ ok: true }));
     const queryClient = createQueryClient();
-    const scope = { workspaceId: "workspace-1", repoPath: "/repo" };
+    const scope = { workspaceId: "workspace-1" };
     const sessionsKey = agentSessionQueryKeys.list(scope, "task-1");
     const stopImpactKey = taskStopImpactQueryKeys.repo(scope);
     queryClient.setQueryData(sessionsKey, []);
@@ -248,7 +242,6 @@ describe("createTaskMutationCommands", () => {
       },
     };
     const commands = createTaskMutationCommands({
-      activeRepoPath: "/repo",
       activeWorkspaceId: "workspace-1",
       runTaskMutation: createRunTaskMutation(received),
       hostPort: { ...createHostPort(), taskDelete },
@@ -258,11 +251,7 @@ describe("createTaskMutationCommands", () => {
 
     await commands.deleteTask("task-1");
 
-    expect(taskDelete).toHaveBeenCalledWith(
-      { workspaceId: "workspace-1", repoPath: "/repo" },
-      "task-1",
-      tracking,
-    );
+    expect(taskDelete).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-1", tracking);
     expect(cleanupTaskIds).toEqual([["task-1"]]);
     expect(queryClient.getQueryState(sessionsKey)).toBeUndefined();
     expect(queryClient.getQueryState(stopImpactKey)?.isInvalidated).toBe(true);
@@ -270,24 +259,22 @@ describe("createTaskMutationCommands", () => {
 
   test("invalidates cached issue links for the deleted task's repository", async () => {
     const queryClient = createQueryClient();
-    queryClient.setQueryDefaults(
-      issueItemsQueryKeys.repo({ workspaceId: "workspace-1", repoPath: "/repo" }),
-      { staleTime: 60_000 },
-    );
+    queryClient.setQueryDefaults(issueItemsQueryKeys.repo({ workspaceId: "workspace-1" }), {
+      staleTime: 60_000,
+    });
     const repoIssueKey = [
-      ...issueItemsQueryKeys.repo({ workspaceId: "workspace-1", repoPath: "/repo" }),
+      ...issueItemsQueryKeys.repo({ workspaceId: "workspace-1" }),
       "azure_devops",
       "work-items",
     ];
     const otherRepoIssueKey = [
-      ...issueItemsQueryKeys.repo(workspaceRefFixture("/other")),
+      ...issueItemsQueryKeys.repo(workspaceRefFixture("workspace-other")),
       "azure_devops",
       "work-items",
     ];
     queryClient.setQueryData(repoIssueKey, { items: [{ linkedTaskId: "task-1" }] });
     queryClient.setQueryData(otherRepoIssueKey, { items: [{ linkedTaskId: "other-task" }] });
     const commands = createTaskMutationCommands({
-      activeRepoPath: "/repo",
       activeWorkspaceId: "workspace-1",
       runTaskMutation: createRunTaskMutation([]),
       hostPort: createHostPort(),
@@ -305,7 +292,7 @@ describe("createTaskMutationCommands", () => {
     const calls: string[] = [];
     const hostPort: TaskMutationCommandHostPort = {
       ...createHostPort(),
-      taskClose: async (_repoPath, _taskId, removeWorktree) => {
+      taskClose: async (_workspace, _taskId, removeWorktree) => {
         calls.push(`close:${removeWorktree}`);
         return createTaskCardFixture();
       },
@@ -319,7 +306,6 @@ describe("createTaskMutationCommands", () => {
       },
     };
     const commands = createTaskMutationCommands({
-      activeRepoPath: "/repo",
       activeWorkspaceId: "workspace-1",
       runTaskMutation: createRunTaskMutation([]),
       hostPort,
@@ -336,11 +322,9 @@ describe("createTaskMutationCommands", () => {
     const queryClient = createQueryClient();
     const stopImpactKey = taskStopImpactQueryKeys.repo({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
     });
     queryClient.setQueryData(stopImpactKey, {});
     const commands = createTaskMutationCommands({
-      activeRepoPath: "/repo",
       activeWorkspaceId: "workspace-1",
       runTaskMutation: createRunTaskMutation([]),
       hostPort: {

@@ -4,6 +4,7 @@ import { ShortcutScope, ShortcutButton } from "@/features/shortcuts/shortcut-con
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
 import { Check } from "lucide-react";
 import type {
+  RunnerId,
   WorkspaceFileScope,
   WorkspaceSessionRefInput,
   WorkspaceTextFileReadResult,
@@ -67,6 +68,8 @@ export type TaskExecutionSelectedFilePreviewModel = {
 };
 
 type TaskExecutionSelectedFilePreviewProps = {
+  /** The runner that reads and saves the file. */
+  runnerId: RunnerId;
   selectedFile: TaskExecutionSelectedFile | null;
   /** The view shows the old file until the next file is ready. */
   preservePreviousSnapshot: boolean;
@@ -112,6 +115,7 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
   store,
   focus,
   surface = "card",
+  runnerId,
 }: TaskExecutionSelectedFilePreviewProps): ReactElement | null {
   // The last ready file, which the view keeps while the next file loads.
   const [retainedSnapshot, setRetainedSnapshot] = useState<FilePreviewSnapshot | null>(null);
@@ -130,6 +134,7 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
     isLoading: isFileLoading,
   } = useQuery({
     ...workspaceFilePreviewQueryOptions(
+      runnerId,
       selectedFile?.rootPath ?? "__inactive_file_preview__",
       selectedFile?.relativePath ?? "__inactive_file_preview__",
       fileScope,
@@ -151,6 +156,7 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
   const readyTextResult =
     readyCurrentSnapshot?.result.kind === "text" ? readyCurrentSnapshot.result : null;
   const editor = useTaskExecutionFileEditor({
+    runnerId,
     selectedFile,
     readyResult: readyTextResult,
     branch: selectedFile?.access === "local" ? null : branch,
@@ -285,6 +291,7 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
         />
         <div className="min-h-0 flex-1 overflow-hidden">
           <FilePreviewBody
+            runnerId={runnerId}
             snapshot={visibleSnapshot}
             message={message}
             editor={editor}

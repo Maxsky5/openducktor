@@ -15,6 +15,7 @@ import { DirtyFileTabs } from "@/test-utils/dirty-file-tabs";
 import { SettingsModalProvider } from "@/components/features/settings/settings-modal";
 import { ProcessesProvider } from "@/components/features/processes/processes-context";
 import { QueryProvider } from "@/test-utils/query-provider";
+import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const selectWorkspaceMock = mock(async (_workspaceId: string): Promise<void> => {});
 const reorderWorkspacesMock = mock(async (_workspaceIds: string[]): Promise<void> => {});
@@ -27,13 +28,9 @@ const workspaceRecord = (
   workspaceName: options.workspaceName ?? workspaceId.toUpperCase(),
   abbreviation: options.abbreviation ?? null,
   tileColor: options.tileColor ?? null,
-  repoPath: options.repoPath ?? `/${workspaceId}`,
   iconDataUrl: options.iconDataUrl,
   isActive: options.isActive ?? false,
-  hasConfig: options.hasConfig ?? true,
-  configuredWorktreeBasePath: options.configuredWorktreeBasePath ?? null,
-  defaultWorktreeBasePath: options.defaultWorktreeBasePath ?? null,
-  effectiveWorktreeBasePath: options.effectiveWorktreeBasePath ?? null,
+  checkout: options.checkout ?? testWorkspaceRecordCheckout(`/${workspaceId}`),
 });
 
 let workspaceState: WorkspaceStateContextValue;
@@ -267,22 +264,17 @@ describe("WorkspaceRail", () => {
 
   test("retries an incomplete removal from the rail recovery entry", async () => {
     const removeWorkspace = mock(
-      async (_input: {
-        workspaceId: string;
-        expectedRepoPath: string;
-        removeTaskWorktrees: boolean;
-      }): Promise<void> => {},
+      async (_input: { workspaceId: string; removeTaskWorktrees: boolean }): Promise<void> => {},
     );
     workspaceState.incompleteRemovals = [
       {
         workspace: workspaceRecord("stuck", {
           workspaceName: "Stuck Repo",
-          repoPath: "/stuck",
+          checkout: testWorkspaceRecordCheckout("/stuck"),
         }),
         record: {
           phase: "attachments",
           removeTaskWorktrees: true,
-          pendingWorktreePath: null,
         },
       },
     ];
@@ -297,7 +289,6 @@ describe("WorkspaceRail", () => {
     await waitFor(() =>
       expect(removeWorkspace).toHaveBeenCalledWith({
         workspaceId: "stuck",
-        expectedRepoPath: "/stuck",
         removeTaskWorktrees: true,
       }),
     );
@@ -305,22 +296,17 @@ describe("WorkspaceRail", () => {
 
   test("can retry an incomplete inventory removal without deleting task worktrees", async () => {
     const removeWorkspace = mock(
-      async (_input: {
-        workspaceId: string;
-        expectedRepoPath: string;
-        removeTaskWorktrees: boolean;
-      }): Promise<void> => {},
+      async (_input: { workspaceId: string; removeTaskWorktrees: boolean }): Promise<void> => {},
     );
     workspaceState.incompleteRemovals = [
       {
         workspace: workspaceRecord("stuck", {
           workspaceName: "Stuck Repo",
-          repoPath: "/stuck",
+          checkout: testWorkspaceRecordCheckout("/stuck"),
         }),
         record: {
           phase: "worktrees",
           removeTaskWorktrees: true,
-          pendingWorktreePath: null,
         },
       },
     ];
@@ -335,7 +321,6 @@ describe("WorkspaceRail", () => {
     await waitFor(() =>
       expect(removeWorkspace).toHaveBeenCalledWith({
         workspaceId: "stuck",
-        expectedRepoPath: "/stuck",
         removeTaskWorktrees: false,
       }),
     );

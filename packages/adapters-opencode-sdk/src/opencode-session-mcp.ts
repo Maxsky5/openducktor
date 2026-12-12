@@ -61,7 +61,6 @@ async function isolateSiblingSessionsForMcp(
         detail: latestDetail,
         scope: sibling.scope,
         policySessionId: context.policySessionId(latestDetail),
-        repoPath: sibling.ref.repoPath,
         resolveWorkflowRolePolicy: context.resolveWorkflowRolePolicy,
         mcpDenyRules,
       });

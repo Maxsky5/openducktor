@@ -1,4 +1,5 @@
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createShellBridgeFixture, withShellPlatform } from "@/test-utils/focused-fixture";
 import { workspaceRefFixture } from "@openducktor/frontend-core/test-support/workspace-ref-fixture";
 import { taskWorktreeOwnersQueryOptions } from "@openducktor/frontend-core/queries/task-worktree-owners";
@@ -63,16 +64,18 @@ const createLoadedConnection = () => {
     },
   });
   const { queryClient } = connection;
-  const target = { workspaceId: "workspace-1", repoPath: "/repo", taskId: "TASK-1" };
+  const target = { workspaceId: "workspace-1", taskId: "TASK-1" };
   queryClient.setQueryData(taskWorktreeCleanupImpactQueryOptions(target).queryKey, LOADED_IMPACT);
   queryClient.setQueryData(
-    terminalListByFilterQueryOptions({ filter: { kind: "task", ...target } }).queryKey,
+    terminalListByFilterQueryOptions({
+      runnerId: TEST_RUNNER_ID,
+      filter: { kind: "task", ...target },
+    }).queryKey,
     { hostInstanceId: "host", revision: 1, terminals: [] },
   );
   queryClient.setQueryData(
     taskWorktreeOwnersQueryOptions({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       taskIds: ["TASK-1"],
       preview: { operation: "close" },
     }).queryKey,
@@ -81,15 +84,13 @@ const createLoadedConnection = () => {
   queryClient.setQueryData(
     taskStopImpactQueryOptions({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       taskIds: ["TASK-1"],
       preview: { operation: "close" },
     }).queryKey,
     { stoppableSessionCount: 0 },
   );
-  queryClient.setQueryData(taskMergeStatusQueryOptions(workspaceRefFixture("/repo")).queryKey, {
+  queryClient.setQueryData(taskMergeStatusQueryOptions(workspaceRefFixture()).queryKey, {
     workspaceId: "workspace-1",
-    repoPath: "/repo",
     autoCloseFailures: [],
     tasks: [],
   });
@@ -132,6 +133,7 @@ const createCompletionModel = (
   errorMessage: null,
   errorOutcomeUnknown: false,
   taskTitle: "Task",
+  taskRunnerId: null,
   removeWorktree: true,
   onRemoveWorktreeChange: noop,
   onOpenChange: noop,
@@ -168,6 +170,7 @@ const createApprovalModel = (
   errorMessage: null,
   errorOutcomeUnknown: false,
   taskTitle: "Task",
+  taskRunnerId: null,
   removeWorktree: true,
   onRemoveWorktreeChange: noop,
   onOpenChange: noop,
@@ -192,6 +195,7 @@ const createMissingWorktreeModel = (
   errorMessage: null,
   errorOutcomeUnknown: false,
   taskTitle: "Task",
+  taskRunnerId: null,
   removeWorktree: true,
   onRemoveWorktreeChange: noop,
   onOpenChange: noop,

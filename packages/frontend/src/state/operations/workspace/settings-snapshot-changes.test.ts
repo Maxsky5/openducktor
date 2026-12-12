@@ -42,10 +42,7 @@ describe("diffSettingsSnapshots", () => {
       usageRuntimesChanged: true,
       customAgentRolesChanged: true,
       kanbanDoneVisibleDaysChanged: false,
-      changedGitProviderWorkspaces: [
-        { workspaceId: "repo-a", repoPath: "/repo-a" },
-        { workspaceId: "repo-b", repoPath: "/repo-b" },
-      ],
+      changedGitProviderWorkspaces: [{ workspaceId: "repo-a" }, { workspaceId: "repo-b" }],
     });
   });
 
@@ -90,9 +87,7 @@ describe("diffSettingsSnapshots", () => {
     );
 
     expect(changes.workspacesChanged).toBe(true);
-    expect(changes.changedGitProviderWorkspaces).toEqual([
-      { workspaceId: "repo-b", repoPath: "/same" },
-    ]);
+    expect(changes.changedGitProviderWorkspaces).toEqual([{ workspaceId: "repo-b" }]);
   });
 
   test("reports a workspace change that does not touch the git provider", () => {
@@ -134,9 +129,7 @@ describe("diffSettingsSnapshots", () => {
       createSnapshot({ "repo-a": createRepoSettingsConfigFixture("repo-a", "/repo-a") }),
     );
 
-    expect(changes.changedGitProviderWorkspaces).toEqual([
-      { workspaceId: "repo-a", repoPath: "/repo-a" },
-    ]);
+    expect(changes.changedGitProviderWorkspaces).toEqual([{ workspaceId: "repo-a" }]);
   });
 
   test("reports a repository whose provider was disabled", () => {
@@ -157,21 +150,16 @@ describe("diffSettingsSnapshots", () => {
       }),
     );
 
-    expect(changes.changedGitProviderWorkspaces).toEqual([
-      { workspaceId: "repo-a", repoPath: "/repo-a" },
-    ]);
+    expect(changes.changedGitProviderWorkspaces).toEqual([{ workspaceId: "repo-a" }]);
   });
 
-  test("reports both paths when a repository path changes", () => {
+  test("reports the workspace once when its repository path changes", () => {
     const changes = diffSettingsSnapshots(
       createSnapshot({ "repo-a": createRepoSettingsConfigFixture("repo-a", "/repo-a") }),
       createSnapshot({ "repo-a": createRepoSettingsConfigFixture("repo-a", "/repo-moved") }),
     );
 
-    expect(changes.changedGitProviderWorkspaces).toEqual([
-      { workspaceId: "repo-a", repoPath: "/repo-moved" },
-      { workspaceId: "repo-a", repoPath: "/repo-a" },
-    ]);
+    expect(changes.changedGitProviderWorkspaces).toEqual([{ workspaceId: "repo-a" }]);
   });
 
   test("reports a repository added after the previous snapshot", () => {
@@ -180,9 +168,7 @@ describe("diffSettingsSnapshots", () => {
       createSnapshot({ "repo-a": createRepoSettingsConfigFixture("repo-a", "/repo-a") }),
     );
 
-    expect(changes.changedGitProviderWorkspaces).toEqual([
-      { workspaceId: "repo-a", repoPath: "/repo-a" },
-    ]);
+    expect(changes.changedGitProviderWorkspaces).toEqual([{ workspaceId: "repo-a" }]);
   });
 
   test("reports changed agent runtimes and kanban retention", () => {

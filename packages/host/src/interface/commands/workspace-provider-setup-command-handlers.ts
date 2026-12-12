@@ -22,7 +22,7 @@ export const createWorkspaceProviderSetupCommandHandlers = (
   ({
     workspace_provider_setup_begin: (args) =>
       parseConfig(workspaceProviderSetupBeginSchema, args).pipe(
-        Effect.flatMap(({ repoPath }) => service.begin(repoPath)),
+        Effect.flatMap((input) => service.begin(input)),
       ),
     workspace_provider_setup_set: (args) =>
       parseConfig(workspaceProviderSetupSetSchema, args).pipe(

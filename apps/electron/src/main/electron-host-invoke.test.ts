@@ -17,13 +17,15 @@ import {
   settingsSnapshotSchema,
 } from "@openducktor/contracts";
 import { createEffectHostCommandRouter } from "../../../../packages/host/src/interface/router/host-command-router";
+import { TEST_RUNNER_ID } from "../../../../packages/host/src/test-support/runner-id";
 
 describe("runElectronHostChannelInvoke", () => {
   test("preserves runtime query identity and diagnostics across Electron IPC", async () => {
     const failure = {
       code: "invalid_runtime_response" as const,
       operation: "load session history",
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo/worktree",
       externalSessionId: "thread-1",
@@ -55,7 +57,8 @@ describe("runElectronHostChannelInvoke", () => {
     const error = new AgentSessionMessageAcceptedError(
       {
         sessionRef: {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           runtimeKind: "codex",
           workingDirectory: "/repo",
           externalSessionId: "native",
@@ -264,6 +267,7 @@ test.each(["set_theme", "workspace_get_settings_snapshot"] as const)(
     });
     let failure: HostOperationError | null = null;
     const router = createEffectHostCommandRouter({
+      runnerId: TEST_RUNNER_ID,
       handlers: {
         set_theme: () => (failure ? Effect.fail(failure) : Effect.void),
         workspace_get_settings_snapshot: () =>

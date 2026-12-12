@@ -46,7 +46,6 @@ describe("named chat worktree inputs", () => {
 
   const baseLaunch = {
     workspaceId: "repo",
-    repoPath: "/repo",
     draftId: "draft-1",
     runtimeKind: "codex" as const,
     selectedModel: null,

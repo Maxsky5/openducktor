@@ -84,7 +84,7 @@ test("keeps the tool details open and shows the completed result after a hidden 
           ...completed.thread.transcript.session!,
           messages: store.getSessionSnapshot(source)!.messages,
         }),
-        repoPath: completed.thread.transcript.repoPath,
+        workspaceId: completed.thread.transcript.workspaceId,
       },
     };
     view.rerender(content(completed));
@@ -170,7 +170,7 @@ function model(
             ],
           }),
         ),
-        repoPath,
+        workspaceId: repoPath,
       },
     }),
   };

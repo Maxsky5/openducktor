@@ -1,3 +1,4 @@
+import { createLocalRuntimeQueryService as createAgentRuntimeQueryService } from "../../test-support/local-runtime-query-service";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { createMemoryAgentSessionTurnStore } from "../../ports/agent-session-turn-store.test-support";
@@ -26,31 +27,32 @@ import { z, type JSONType } from "zod";
 import { createLiveSessionAdapterRegistry } from "../../adapters/agent-sessions/live-session-adapter-registry";
 import { createRuntimeQueryAdapter } from "../../adapters/agent-sessions/runtime-query-adapter";
 import { unexpectedRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
-import {
-  createAgentSessionRuntimeAdapterTestDouble,
-  createSettingsConfigTestDouble,
-  createWorkspaceSettingsServiceTestDouble,
-} from "../../test-support/service-test-doubles";
+import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/service-test-doubles";
 import { HostOperationError, HostResourceError } from "../../effect/host-errors";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
+import type { FilesystemPort } from "../../ports/filesystem-port";
 import type { AgentRuntimeQueryAdapterPort } from "../../ports/agent-runtime-query-port";
-import { createTaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
-import { createAgentRuntimeQueryService } from "./agent-runtime-query-service";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "../tasks/worktrees/task-session-lifecycle-coordinator";
+import { createRuntimeQueryAdapters } from "./runtime-query-adapters";
 import { createDeniedToolPartRecords } from "../agent-sessions/denied-tool-part-records";
 import { createSessionCreationPreparation } from "../agent-sessions/session-creation-preparation";
 import { createSessionTurnPreparation } from "../agent-sessions/session-turn-preparation";
 import { taskCardFixture } from "../../test-support/task-card-fixture";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const repoPath = "/remote/repo";
+const workspace = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace" };
 const workingDirectory = "/worktrees/workspace/task";
 const harness = async (
   runtimeKind: RuntimeKind = "opencode",
   options: {
     sessionWorkingDirectory?: string;
     worktreeBasePath?: string | undefined;
-    canonicalizePath?: SettingsConfigPort["canonicalizePath"];
+    canonicalizePath?: FilesystemPort["canonicalize"];
     catalog?: AgentModelCatalog;
     isAcceptedHandoffMember?: Parameters<
       typeof createAgentRuntimeQueryService
@@ -62,6 +64,8 @@ const harness = async (
     readyProfiles?: RuntimeProfileId[];
     savedSessionProfiles?: Record<string, RuntimeProfileId>;
     taskSessionProfileId?: RuntimeProfileId;
+    /** The failure of the task metadata read. */
+    taskReadFailure?: HostOperationError;
   } = {},
 ) => {
   const readyProfiles = options.readyProfiles ?? [runtimeKind];
@@ -86,7 +90,7 @@ const harness = async (
   let beforeModels = async () => {};
   let snapshots: AgentSessionLiveSnapshot[] = [];
   const adapterRegistry = createLiveSessionAdapterRegistry();
-  const worktreeReads = createTaskSessionLifecycleCoordinator();
+  const worktreeReads = createTaskSessionLifecycleCoordinator(createWorktreeGates());
   const deniedToolParts = createDeniedToolPartRecords();
   let primaryAdapter: ReturnType<typeof createAgentSessionRuntimeAdapterTestDouble> | undefined;
   for (const profileId of readyProfiles) {
@@ -147,15 +151,17 @@ const harness = async (
   }
   const adapter = primaryAdapter!;
   const service = createAgentRuntimeQueryService({
-    adapterRegistry,
-    deniedToolParts,
+    adapters: createRuntimeQueryAdapters({
+      adapterRegistry,
+      deniedToolParts,
+      resolveSessionProfileId: options.savedSessionProfiles
+        ? ({ externalSessionId }) =>
+            Effect.succeed(options.savedSessionProfiles![externalSessionId] ?? null)
+        : undefined,
+    }),
     sessionTurns: createMemoryAgentSessionTurnStore().store,
     isAcceptedHandoffMember: options.isAcceptedHandoffMember,
     isStagedHandoffMember: options.isStagedHandoffMember,
-    resolveSessionProfileId: options.savedSessionProfiles
-      ? ({ externalSessionId }) =>
-          Effect.succeed(options.savedSessionProfiles![externalSessionId] ?? null)
-      : undefined,
     runtimeRegistry: {
       requireReady: (profileId) =>
         Effect.suspend(() => {
@@ -178,55 +184,49 @@ const harness = async (
         Effect.succeed(path === repoPath ? { root: path, commonDirectory: `${path}/.git` } : null),
       isRegisteredWorktree: () => Effect.succeed(false),
     },
-    settingsConfig: createSettingsConfigTestDouble({
-      canonicalizePath:
+    filesystem: {
+      canonicalize:
         options.canonicalizePath ??
         ((path) =>
           path === "/missing"
             ? Effect.fail(new HostOperationError({ operation: "realpath", message: "missing" }))
             : Effect.succeed(path)),
+    },
+    paths: {
       defaultWorktreeBasePath: () => "/worktrees/workspace",
       defaultRepoWorktreeBasePath: () => "/legacy/repo",
       resolveConfiguredPath: (path) => path,
-    }),
-    workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-      getLocalRepoConfig: () =>
-        Effect.succeed(
-          repoConfigFixture({
-            workspaceId: "workspace",
-            workspaceName: "Workspace",
-            repoPath,
-            worktreeBasePath: options.worktreeBasePath,
-          }),
-        ),
-      getLocalRepoConfigByRepoPath: () =>
-        Effect.succeed(
-          repoConfigFixture({
-            workspaceId: "workspace",
-            workspaceName: "Workspace",
-            repoPath,
-            worktreeBasePath: options.worktreeBasePath,
-          }),
-        ),
+    },
+    repoConfig: repoConfigFixture({
+      workspaceId: "workspace",
+      workspaceName: "Workspace",
+      checkout: {
+        runnerId: TEST_RUNNER_ID,
+        repoPath,
+        worktreeBasePath: options.worktreeBasePath,
+      },
     }),
     taskReader: {
       getTaskMetadata: () =>
-        Effect.succeed({
-          artifacts: {},
-          agentSessions: [
-            {
-              externalSessionId: "root",
-              runtimeKind,
-              runtimeProfileId: options.taskSessionProfileId,
-              workingDirectory: options.sessionWorkingDirectory ?? workingDirectory,
-              role: "build",
-              startedAt: "2026-09-10T10:00:00.000Z",
-              selectedModel: null,
-            },
-          ],
-        }),
+        options.taskReadFailure
+          ? Effect.fail(options.taskReadFailure)
+          : Effect.succeed({
+              artifacts: {},
+              agentSessions: [
+                {
+                  runnerId: TEST_RUNNER_ID,
+                  externalSessionId: "root",
+                  runtimeKind,
+                  runtimeProfileId: options.taskSessionProfileId,
+                  workingDirectory: options.sessionWorkingDirectory ?? workingDirectory,
+                  role: "build",
+                  startedAt: "2026-09-10T10:00:00.000Z",
+                  selectedModel: null,
+                },
+              ],
+            }),
     },
-    worktreeReads,
+    worktreeGates: worktreeReads,
     worktreeFiles: {
       resolvePathWithinRoot: () => Effect.die("Unexpected removed-worktree history lookup"),
     },
@@ -277,7 +277,7 @@ test("a fresh workflow session reads its catalog before native session ownership
       repoConfigFixture({
         workspaceId: "workspace",
         workspaceName: "Workspace",
-        repoPath,
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath },
       }),
     ),
     taskReader: {
@@ -309,6 +309,7 @@ test("a fresh workflow session reads its catalog before native session ownership
         Effect.sync(() => {
           expect(input.systemPrompt).toContain("Current host task context");
           return {
+            runnerId: TEST_RUNNER_ID,
             externalSessionId: "new-root",
             runtimeKind: input.runtimeKind,
             workingDirectory: input.workingDirectory!,
@@ -320,7 +321,7 @@ test("a fresh workflow session reads its catalog before native session ownership
   });
   const session = await Effect.runPromise(
     creation.startSession({
-      repoPath,
+      ...workspace,
       runtimeKind: "codex",
       workingDirectory,
       sessionScope: { kind: "workflow", workspaceId: "workspace", taskId: "task-1", role: "spec" },
@@ -332,12 +333,12 @@ test("a fresh workflow session reads its catalog before native session ownership
 });
 
 for (const runtimeKind of ["opencode", "claude", "codex"] as const) {
-  test(`${runtimeKind} resolves the registered host adapter for a canonical repository`, async () => {
+  test(`${runtimeKind} resolves the registered host adapter for a workspace`, async () => {
     const h = await harness(runtimeKind);
     await expect(
       Effect.runPromise(
         h.service.loadRuntimeCatalog({
-          repoPath: "/alias",
+          ...workspace,
           runtimeKind,
           workingDirectory: repoPath,
         }),
@@ -348,7 +349,7 @@ for (const runtimeKind of ["opencode", "claude", "codex"] as const) {
         catalog: { models: [], defaultModelsByProvider: {} },
       },
     });
-    expect(h.calls).toEqual([{ repoPath, runtimeKind, workingDirectory: repoPath }]);
+    expect(h.calls).toEqual([{ ...workspace, runtimeKind, workingDirectory: repoPath }]);
   });
 }
 
@@ -357,14 +358,14 @@ for (const directory of [repoPath, `${repoPath}/nested`, workingDirectory, "/leg
     const h = await harness();
     await Effect.runPromise(
       h.service.searchFiles({
-        repoPath,
+        ...workspace,
         runtimeKind: "opencode",
         workingDirectory: directory,
         query: "src",
       }),
     );
     expect(h.calls).toEqual([
-      { repoPath, runtimeKind: "opencode", workingDirectory: directory, query: "src" },
+      { ...workspace, runtimeKind: "opencode", workingDirectory: directory, query: "src" },
     ]);
   });
 }
@@ -375,7 +376,7 @@ for (const directory of ["/missing", "/unrelated", "/remote/repository"]) {
     const failure = await Effect.runPromise(
       Effect.flip(
         h.service.searchFiles({
-          repoPath,
+          ...workspace,
           runtimeKind: "opencode",
           workingDirectory: directory,
           query: "",
@@ -415,7 +416,7 @@ for (const runtime of [
           path === missingBase || path === "/missing"
             ? Effect.fail(
                 new HostOperationError({
-                  operation: "settingsConfig.canonicalizePath",
+                  operation: "filesystem.canonicalize",
                   message: "Worktree base does not exist",
                   cause: Object.assign(new Error("No such directory"), { code: "ENOENT" }),
                 }),
@@ -424,13 +425,13 @@ for (const runtime of [
       });
       const historyInput = {
         ...runtime,
-        repoPath,
+        ...workspace,
         workingDirectory: legacyDirectory,
         externalSessionId: "root",
         sessionScope: { kind: "workflow", workspaceId: "workspace", taskId: "task", role: "build" },
       } as const;
       const searchInput = {
-        repoPath,
+        ...workspace,
         runtimeKind,
         workingDirectory: legacyDirectory,
         query: "src",
@@ -464,7 +465,7 @@ test("rejects a runtime that is not ready or a mismatched binding without starti
     const error = await Effect.runPromise(
       Effect.flip(
         h.service.loadRuntimeCatalog({
-          repoPath,
+          ...workspace,
           runtimeKind: "opencode",
           workingDirectory: repoPath,
         }),
@@ -491,7 +492,7 @@ test("rejects a read that overlaps replacement and resolves the new adapter on t
   const pending = Effect.runPromise(
     Effect.flip(
       h.service.loadRuntimeCatalog({
-        repoPath,
+        ...workspace,
         runtimeKind: "opencode",
         workingDirectory: repoPath,
       }),
@@ -521,7 +522,7 @@ test("rejects a read that overlaps replacement and resolves the new adapter on t
   expect(
     await Effect.runPromise(
       h.service.loadRuntimeCatalog({
-        repoPath,
+        ...workspace,
         runtimeKind: "opencode",
         workingDirectory: repoPath,
       }),
@@ -535,7 +536,7 @@ test("rejects a read that overlaps replacement and resolves the new adapter on t
 });
 
 const historyRef = {
-  repoPath,
+  ...workspace,
   workingDirectory,
   runtimeKind: "opencode",
   externalSessionId: "root",
@@ -768,6 +769,28 @@ test("reads cold history without a live snapshot and requires task ownership whe
     ).toBe("scope_mismatch");
   }
   expect(h.calls).toHaveLength(2);
+});
+
+test("fails a task read whose session records the server cannot read", async () => {
+  const h = await harness("opencode", {
+    taskReadFailure: new HostOperationError({ operation: "task", message: "Task is missing." }),
+  });
+
+  const failure = await Effect.runPromise(
+    Effect.flip(
+      h.service.loadSessionHistory({
+        ...historyRef,
+        sessionScope: { kind: "workflow", workspaceId: "workspace", taskId: "task", role: "build" },
+      }),
+    ),
+  );
+
+  expect(failure.failure).toMatchObject({
+    code: "scope_mismatch",
+    operation: "loadSessionHistory",
+    detail: "Cannot read this task's session ownership records. Reload the task.",
+  });
+  expect(failure.cause).toMatchObject({ message: "Task is missing." });
 });
 
 test("reads an accepted handoff before its owned task record is saved, in its exact scope", async () => {

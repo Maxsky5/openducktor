@@ -1,10 +1,13 @@
 import type { Effect } from "effect";
-import type {
-  HostOperationErrorAggregate,
-  HostValidationErrorAggregate,
+import {
+  HostOperationError,
+  HostValidationError,
+  type ErrorOf,
+  type HostOperationErrorAggregate,
 } from "../effect/host-errors";
 
-export type WorktreeFileError = HostOperationErrorAggregate | HostValidationErrorAggregate;
+export const WORKTREE_FILE_ERRORS = [HostOperationError, HostValidationError] as const;
+export type WorktreeFileError = ErrorOf<typeof WORKTREE_FILE_ERRORS>;
 
 export type ResolvedPathWithinRoot =
   | { canonicalPath: string; cleanupPath: string; isSymlink: boolean; kind: "descendant" }
@@ -14,7 +17,12 @@ type PreparedWorktreeAliasRemoval = {
   remove: Effect.Effect<void, WorktreeFileError>;
 };
 
-export type WorktreeFilePort = {
+/**
+ * The worktree file port of the machine of a checkout. The runner has all of it. Some methods run
+ * only inside the coarse runner operations, so the server port (`WorktreeFilePort`) has none of
+ * them.
+ */
+export type MachineWorktreeFilePort = {
   resolveWorktreeRemovalPath(path: string): Effect.Effect<string, HostOperationErrorAggregate>;
   prepareWorktreeAliasRemoval(
     aliasPath: string,
@@ -34,3 +42,6 @@ export type WorktreeFilePort = {
   ): Effect.Effect<ResolvedPathWithinRoot, HostOperationErrorAggregate>;
   pathIsWithinRoot(root: string, candidate: string): Effect.Effect<boolean, WorktreeFileError>;
 };
+
+/** The worktree file port that the server calls. Each method is one runner operation. */
+export type WorktreeFilePort = Pick<MachineWorktreeFilePort, "resolveWorktreeRemovalPath">;

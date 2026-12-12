@@ -36,7 +36,6 @@ const createHarness = ({
     () => {
       const queryClient = useQueryClient();
       const operations = useTaskResetOperations({
-        activeRepoPath: "/repo",
         activeWorkspaceId: "workspace-1",
         agentSessionReadPort: { agentSessionsListForTasks },
         refreshTaskData,
@@ -76,7 +75,7 @@ describe("useTaskResetOperations", () => {
       });
 
       expect(setup.taskApplyEvent).toHaveBeenCalledWith(
-        { workspaceId: "workspace-1", repoPath: "/repo" },
+        { workspaceId: "workspace-1" },
         "A",
         "reset-implementation",
         { operationId: expect.any(String) },
@@ -85,7 +84,7 @@ describe("useTaskResetOperations", () => {
         {
           kind: "error",
           message: "Implementation reset, but metadata refresh failed",
-          options: { description: "/repo · A: metadata unavailable" },
+          options: { description: "workspace-1 · A: metadata unavailable" },
         },
       ]);
     } finally {
@@ -109,18 +108,16 @@ describe("useTaskResetOperations", () => {
         await operations.resetTask("A");
       });
 
-      expect(setup.taskReset).toHaveBeenCalledWith(
-        { workspaceId: "workspace-1", repoPath: "/repo" },
-        "A",
-        { operationId: expect.any(String) },
-      );
+      expect(setup.taskReset).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "A", {
+        operationId: expect.any(String),
+      });
       expect(setup.feedback.shownOf("error")).toEqual([
         {
           kind: "error",
           message: "Task reset, but metadata refresh failed",
           options: {
             description:
-              "/repo · A: Post-reset metadata refreshes failed: metadata unavailable; task state unavailable",
+              "workspace-1 · A: Post-reset metadata refreshes failed: metadata unavailable; task state unavailable",
           },
         },
       ]);
@@ -137,7 +134,6 @@ describe("useTaskResetOperations", () => {
     });
     const queryKey = taskStopImpactQueryOptions({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       taskIds: ["A"],
       preview: { operation: "reset_implementation", eventId: "reset-implementation" },
     }).queryKey;

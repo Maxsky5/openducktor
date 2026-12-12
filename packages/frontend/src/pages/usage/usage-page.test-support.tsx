@@ -180,6 +180,8 @@ export const flushQueryResult = async () => {
   await act(async () => {});
   // TanStack Query notifies its React subscribers on the next timer tick.
   advanceClock(1);
+  // A read that starts on that tick reads the cached runner first, then calls the host.
+  await act(async () => {});
 };
 
 export const renderAfterInitialRead = async (

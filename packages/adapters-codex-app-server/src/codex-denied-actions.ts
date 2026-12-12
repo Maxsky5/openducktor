@@ -288,7 +288,8 @@ export class CodexDeniedActions {
         throw new Error(`Codex session '${ancestor.threadId}' has no session scope.`);
       }
       await this.deps.ensureSessionState({
-        repoPath: ancestor.repoPath,
+        runnerId: ancestor.runnerId,
+        workspaceId: ancestor.workspaceId,
         runtimeKind: "codex",
         workingDirectory: ancestor.workingDirectory,
         externalSessionId: threadId,

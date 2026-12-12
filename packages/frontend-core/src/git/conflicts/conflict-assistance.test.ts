@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { EMPTY_PROMPT_SETTINGS } from "@openducktor/workflows";
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceSession } from "@openducktor/contracts";
@@ -28,6 +29,7 @@ const conflict: GitConflict = {
 };
 
 const builder = (externalSessionId: string, workingDirectory: string) => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   runtimeKind: "opencode" as const,
   workingDirectory,
@@ -123,6 +125,7 @@ describe("conflict assistance", () => {
   test("blocks a chat that cannot receive a conflict request", () => {
     const record: WorkspaceSession = {
       id: "chat-1",
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: "opencode",
       externalSessionId: "ext-1",
       executionTarget: {

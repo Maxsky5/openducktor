@@ -1,3 +1,7 @@
+import {
+  createExistingPathsFilesystemTestDouble,
+  createWorkspaceSettingsServiceTestDouble,
+} from "../../test-support/service-test-doubles";
 import { requireShared } from "../workspaces/shared-repo-settings-reads";
 import { SHARED_SETTING_NAMES } from "@openducktor/contracts";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
@@ -13,7 +17,6 @@ import {
 } from "../../adapters/sqlite/sqlite-host-settings-store";
 import { tasks } from "../../adapters/sqlite/sqlite-host-database-schema";
 import { createSqliteTaskStoreHarness } from "../../adapters/sqlite/sqlite-task-store-test-support";
-import { createWorkspaceSettingsServiceTestDouble } from "../../test-support/service-test-doubles";
 import { GitProviderCapabilityError } from "../../ports/git-provider-errors";
 import type {
   GitProviderPort,
@@ -59,9 +62,7 @@ test.each(["not_configured", "disabled"] as const)(
       }),
     });
     expect(
-      await Effect.runPromise(
-        service.repoPullRequestSync({ workspaceId: "repo", repoPath: "/repo" }),
-      ),
+      await Effect.runPromise(service.repoPullRequestSync({ workspaceId: "repo" })),
     ).toMatchObject({
       ok: false,
       reason,
@@ -232,7 +233,6 @@ describe("createTaskService Pull Request provider ports", () => {
       const created = await Effect.runPromise(
         harness.store.createTask({
           workspaceId: first.workspaceId,
-          repoPath: "/repo",
           status: "human_review",
           workflow: BUILTIN_TASK_ASSIGNMENT,
           task: { title: "First", issueType: "task", priority: 2 },
@@ -268,7 +268,6 @@ describe("createTaskService Pull Request provider ports", () => {
         await Effect.runPromise(
           harness.store.setPullRequest({
             workspaceId: workspace.workspaceId,
-            repoPath: "/repo",
             taskId: created.id,
             pullRequest: linkedPullRequest("gitea"),
           }),
@@ -297,15 +296,6 @@ describe("createTaskService Pull Request provider ports", () => {
           ),
         ),
       });
-      await expect(
-        Effect.runPromise(
-          service.repoPullRequestSyncDetailed({
-            workspaceId: first.workspaceId,
-            repoPath: "/moved/repo",
-          }),
-        ),
-      ).rejects.toThrow("no longer matches");
-      expect(refreshedWorkspaces).toEqual([]);
       await Effect.runPromise(service.repoPullRequestSyncDetailed(first));
       expect(
         (await Effect.runPromise(harness.store.getTaskMetadata({ ...second, taskId: created.id })))
@@ -352,7 +342,7 @@ describe("createTaskService Pull Request provider ports", () => {
     });
 
     const result = await Effect.runPromise(
-      service.detectPullRequest({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+      service.detectPullRequest({ workspaceId: "repo", taskId: "task-1" }),
     );
 
     expect(result).toEqual({
@@ -399,9 +389,7 @@ describe("createTaskService Pull Request provider ports", () => {
     });
 
     const failure = await Effect.runPromise(
-      service
-        .detectPullRequest({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" })
-        .pipe(Effect.flip),
+      service.detectPullRequest({ workspaceId: "repo", taskId: "task-1" }).pipe(Effect.flip),
     );
 
     expect(failure).toMatchObject({
@@ -437,7 +425,6 @@ describe("createTaskService Pull Request provider ports", () => {
     const result = await Effect.runPromise(
       service.linkPullRequest({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskId: "task-1",
         number: 42,
       }),
@@ -450,7 +437,6 @@ describe("createTaskService Pull Request provider ports", () => {
     });
     expect(setPullRequest).toHaveBeenCalledWith({
       workspaceId: "repo",
-      repoPath: "/repo",
       taskId: "task-1",
       pullRequest: linkedPullRequest("gitea"),
     });
@@ -479,7 +465,7 @@ describe("createTaskService Pull Request provider ports", () => {
 
     const failure = await Effect.runPromise(
       service
-        .linkPullRequest({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1", number: 42 })
+        .linkPullRequest({ workspaceId: "repo", taskId: "task-1", number: 42 })
         .pipe(Effect.flip),
     );
 
@@ -512,9 +498,7 @@ describe("createTaskService Pull Request provider ports", () => {
     });
 
     const failure = await Effect.runPromise(
-      service
-        .repoPullRequestSyncDetailed({ workspaceId: "repo", repoPath: "/repo" })
-        .pipe(Effect.flip),
+      service.repoPullRequestSyncDetailed({ workspaceId: "repo" }).pipe(Effect.flip),
     );
 
     expect(failure).toMatchObject({
@@ -579,7 +563,8 @@ describe("createTaskService Pull Request provider ports", () => {
         taskWorkflows: builtinTaskWorkflows,
         gitPort,
         gitProviderResolver,
-        settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+        settingsConfig: createBuildSettingsConfig(),
+        filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
         taskStore,
         taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
         workspaceSettingsService,
@@ -588,7 +573,6 @@ describe("createTaskService Pull Request provider ports", () => {
       await Effect.runPromise(
         service.upsertPullRequest({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           content: { title: "Task 42", body: "Task body" },
         }),
@@ -629,7 +613,8 @@ describe("createTaskService Pull Request provider ports", () => {
       taskWorkflows: builtinTaskWorkflows,
       gitPort: createDirectMergeGitPort({ calls: [] }),
       gitProviderResolver,
-      settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+      settingsConfig: createBuildSettingsConfig(),
+      filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
       taskStore,
       taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
       workspaceSettingsService,
@@ -639,7 +624,6 @@ describe("createTaskService Pull Request provider ports", () => {
       service
         .linkMergedPullRequest({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           removeWorktree: true,
           pullRequest: mergedPullRequest("github"),
@@ -659,7 +643,6 @@ describe("createTaskService Pull Request provider ports", () => {
     const result = await Effect.runPromise(
       service.linkMergedPullRequest({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskId: "task-1",
         removeWorktree: true,
         pullRequest: mergedPullRequest("gitea"),
@@ -678,7 +661,6 @@ describe("createTaskService Pull Request provider ports", () => {
       service
         .linkMergedPullRequest({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           removeWorktree: true,
           pullRequest: mergedPullRequest("github"),

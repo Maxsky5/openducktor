@@ -7,7 +7,10 @@ import type { PropsWithChildren, ReactElement } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { type AgentAssetFormState, createFormState } from "./agent-asset-form-model";
 import { AgentAssetScopeProvider } from "./agent-asset-scope";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { useAgentAssetForm } from "./use-agent-asset-form";
+
+const USER_SCOPE = { runnerId: TEST_RUNNER_ID, workspace: null };
 
 type Client = NonNullable<Parameters<typeof createTestClientConnection>[0]>["client"];
 
@@ -22,7 +25,9 @@ const renderForm = (result: AgentAssetSaveResult) => {
   const connection = createTestClientConnection({ client });
   const wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <QueryProvider connection={connection}>
-      <AgentAssetScopeProvider workspace={null}>{children}</AgentAssetScopeProvider>
+      <AgentAssetScopeProvider scope={USER_SCOPE} checkout={null}>
+        {children}
+      </AgentAssetScopeProvider>
     </QueryProvider>
   );
   const view = renderHook(

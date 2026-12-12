@@ -71,3 +71,9 @@ export type RuntimeRegistryPort = {
   stopSession(input: RuntimeSessionTarget): Effect.Effect<void, HostError>;
   probeSessionStatus(input: RuntimeSessionTarget): Effect.Effect<RuntimeSessionProbe, HostError>;
 };
+
+/** The calls of host services into the shared runtimes. The server makes them through a runner. */
+export type RuntimeRegistryCallsPort = Pick<
+  RuntimeRegistryPort,
+  "status" | "requireReady" | "probeSessionStatus" | "stopSession"
+>;

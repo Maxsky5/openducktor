@@ -30,6 +30,7 @@ import {
   CODEX_RUNTIME_DESCRIPTOR,
   OPENCODE_RUNTIME_DESCRIPTOR,
 } from "@openducktor/contracts";
+import { TEST_RUNNER_ID, testWorkspaceCheckout } from "../../test-support/runner-fixture";
 
 type HookArgs = Parameters<typeof useSessionStartModalState>[0];
 type HookHarnessArgs = HookArgs & {
@@ -263,7 +264,7 @@ const createHookHarness = (
 };
 
 const createBaseProps = (overrides: Partial<HookHarnessArgs> = {}): HookHarnessArgs => ({
-  workspaceRepoPath: "/repo",
+  workspaceCheckout: testWorkspaceCheckout("/repo"),
   branches: [
     { name: "main", isCurrent: true, isRemote: false },
     { name: "origin/main", isCurrent: false, isRemote: true },
@@ -305,6 +306,7 @@ const createExistingSessionWithModel = ({
 }) => ({
   value,
   sourceSession: {
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: sourceExternalSessionId ?? value,
     runtimeKind,
     workingDirectory: "/repo/worktree",
@@ -473,7 +475,8 @@ describe("useSessionStartModalState", () => {
     await harness.update(props);
 
     expect(loadCatalog).toHaveBeenCalledWith({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "opencode",
       workingDirectory: "/repo",
     });
@@ -1057,6 +1060,7 @@ describe("useSessionStartModalState", () => {
           {
             value: "session-build-1",
             sourceSession: {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: "session-build-1",
               runtimeKind: "opencode",
               workingDirectory: "/repo/worktree",
@@ -1084,6 +1088,7 @@ describe("useSessionStartModalState", () => {
           {
             value: "session-build-pr",
             sourceSession: {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: "session-build-pr",
               runtimeKind: "opencode",
               workingDirectory: "/repo/worktree",
@@ -1319,7 +1324,8 @@ describe("useSessionStartModalState", () => {
       profileId: "spec-agent",
     });
     expect(loadCatalog).toHaveBeenCalledWith({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "opencode",
       workingDirectory: "/repo",
     });
@@ -1373,7 +1379,8 @@ describe("useSessionStartModalState", () => {
         ?.resource.catalog?.models.map((model) => model.modelName),
     ).not.toContain("GPT-5");
     expect(loadCatalog).toHaveBeenCalledWith({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "codex",
       workingDirectory: "/repo",
     });
@@ -1446,7 +1453,8 @@ describe("useSessionStartModalState", () => {
     };
     queryClient.setQueryData(
       runtimeCatalogQueryKeys.catalog({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "claude",
         workingDirectory: "/repo",
       }),
@@ -1492,7 +1500,8 @@ describe("useSessionStartModalState", () => {
     await harness.waitFor((state) => state.selection?.runtimeKind === "claude");
 
     expect(loadCatalog).not.toHaveBeenCalledWith({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "claude",
       workingDirectory: "/repo",
     });
@@ -1508,7 +1517,8 @@ describe("useSessionStartModalState", () => {
     const queryClient = new QueryClient();
     queryClient.setQueryData(
       runtimeCatalogQueryKeys.catalog({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo",
       }),
@@ -1542,7 +1552,8 @@ describe("useSessionStartModalState", () => {
   test("allows a workflow model choice while a stale catalog refreshes", async () => {
     const queryClient = new QueryClient();
     const runtimeRef = {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "opencode" as const,
       workingDirectory: "/repo",
     };
@@ -1598,7 +1609,8 @@ describe("useSessionStartModalState", () => {
   test("keeps a stale workflow catalog usable after its refresh fails", async () => {
     const queryClient = new QueryClient();
     const runtimeRef = {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "opencode" as const,
       workingDirectory: "/repo",
     };
@@ -1723,6 +1735,7 @@ describe("useSessionStartModalState", () => {
           {
             value: "session-2",
             sourceSession: {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: "session-2",
               runtimeKind: "opencode",
               workingDirectory: "/repo/worktree",
@@ -1733,6 +1746,7 @@ describe("useSessionStartModalState", () => {
           {
             value: "session-1",
             sourceSession: {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: "session-1",
               runtimeKind: "opencode",
               workingDirectory: "/repo/worktree",
@@ -1742,6 +1756,7 @@ describe("useSessionStartModalState", () => {
           },
         ],
         initialSourceSession: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "session-1",
           runtimeKind: "opencode",
           workingDirectory: "/repo/worktree",
@@ -1774,6 +1789,7 @@ describe("useSessionStartModalState", () => {
           {
             value: "session-fallback",
             sourceSession: {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: "session-fallback",
               runtimeKind: "opencode",
               workingDirectory: "/repo/worktree",
@@ -1790,6 +1806,7 @@ describe("useSessionStartModalState", () => {
           },
         ],
         initialSourceSession: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "missing-session",
           runtimeKind: "opencode",
           workingDirectory: "/repo/worktree",
@@ -1857,6 +1874,7 @@ describe("useSessionStartModalState", () => {
           {
             value: "session-newer",
             sourceSession: {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: "session-newer",
               runtimeKind: "opencode",
               workingDirectory: "/repo/worktree",
@@ -1874,6 +1892,7 @@ describe("useSessionStartModalState", () => {
           {
             value: "session-older",
             sourceSession: {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: "session-older",
               runtimeKind: "opencode",
               workingDirectory: "/repo/worktree",
@@ -1890,6 +1909,7 @@ describe("useSessionStartModalState", () => {
           },
         ],
         initialSourceSession: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "session-older",
           runtimeKind: "opencode",
           workingDirectory: "/repo/worktree",
@@ -1945,6 +1965,7 @@ describe("useSessionStartModalState", () => {
           {
             value: "session-pr-2",
             sourceSession: {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: "session-pr-2",
               runtimeKind: "opencode",
               workingDirectory: "/repo/worktree",
@@ -1962,6 +1983,7 @@ describe("useSessionStartModalState", () => {
           {
             value: "session-pr-1",
             sourceSession: {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: "session-pr-1",
               runtimeKind: "opencode",
               workingDirectory: "/repo/worktree",
@@ -1978,6 +2000,7 @@ describe("useSessionStartModalState", () => {
           },
         ],
         initialSourceSession: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "session-pr-1",
           runtimeKind: "opencode",
           workingDirectory: "/repo/worktree",
@@ -2221,6 +2244,7 @@ describe("useSessionStartModalState", () => {
           {
             value: "session-with-model",
             sourceSession: {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: "session-with-model",
               runtimeKind: "opencode",
               workingDirectory: "/repo/worktree",
@@ -2238,6 +2262,7 @@ describe("useSessionStartModalState", () => {
           {
             value: "session-without-model",
             sourceSession: {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: "session-without-model",
               runtimeKind: "opencode",
               workingDirectory: "/repo/worktree",
@@ -2248,6 +2273,7 @@ describe("useSessionStartModalState", () => {
           },
         ],
         initialSourceSession: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "session-with-model",
           runtimeKind: "opencode",
           workingDirectory: "/repo/worktree",
@@ -2299,6 +2325,7 @@ describe("useSessionStartModalState", () => {
           {
             value: "claude-session-without-model",
             sourceSession: {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: "claude-session-without-model",
               runtimeKind: "claude",
               workingDirectory: "/repo/worktree",
@@ -2322,7 +2349,8 @@ describe("useSessionStartModalState", () => {
       variant: "low",
     });
     expect(loadCatalog).toHaveBeenCalledWith({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "claude",
       workingDirectory: "/repo",
     });
@@ -2351,6 +2379,7 @@ describe("useSessionStartModalState", () => {
           {
             value: "session-with-stale-model",
             sourceSession: {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: "session-with-stale-model",
               runtimeKind: "opencode",
               workingDirectory: "/repo/worktree",
@@ -2411,6 +2440,7 @@ describe("useSessionStartModalState", () => {
           {
             value: "claude-source-session",
             sourceSession: {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: "claude-source-session",
               runtimeKind: "claude",
               workingDirectory: "/repo/worktree",
@@ -2486,6 +2516,7 @@ describe("useSessionStartModalState", () => {
           {
             value: "session-valid",
             sourceSession: {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: "session-valid",
               runtimeKind: "opencode",
               workingDirectory: "/repo/worktree",

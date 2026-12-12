@@ -1,4 +1,5 @@
 import {
+  hostCommandFailure,
   hostInvokeFailureFromError,
   HostOperationError,
   type HostCommandResult,
@@ -15,7 +16,7 @@ import type { createElectronMainRuntimeBindings } from "./electron-main-runtime-
 import { type NativeThemeSource, nativeThemeSource } from "./native-theme-source";
 
 import { runElectronEffect } from "../effect/electron-boundary";
-import { hostCommandFailure, type HostChannelReply } from "@openducktor/remote-host/host-channel";
+import type { HostChannelReply } from "@openducktor/remote-host/host-channel";
 
 type InvokeFailure =
   ReturnType<EffectNodeHostCommandRouter["invoke"]> extends Effect.Effect<

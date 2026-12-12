@@ -44,9 +44,13 @@ import type { WorkspaceFileSearch } from "../file-search/workspace-file-search";
 import type { ClaudeToolDenialRecord } from "./claude-agent-sdk-tool-denials";
 import type { ClaudeSdkHelpers } from "./claude-sdk-helper-client";
 
+/** Resolves the runner-local checkout folder of one workspace. */
+type ClaudeCheckoutPathResolver = (
+  workspaceId: string,
+) => Effect.Effect<string, HostOperationErrorAggregate>;
+
 export type ClaudeMcpBridgeConnectionResolver = (
-  repoPath: string,
-  workspaceId?: string,
+  workspaceId: string,
 ) => Effect.Effect<OpenDucktorMcpBridgeConnection, HostOperationErrorAggregate>;
 
 export type CreateClaudeAgentSdkServiceInput = {
@@ -64,6 +68,8 @@ export type CreateClaudeAgentSdkServiceInput = {
   onDispose?: () => Effect.Effect<void>;
   historyStorage?: "memory" | "disk";
   resolveMcpBridgeConnection: ClaudeMcpBridgeConnectionResolver;
+  /** Tool paths in the checkout of a worktree session go to the worktree. */
+  resolveCheckoutPath: ClaudeCheckoutPathResolver;
   /** The tools and workspace access of a workflow role in the task workflow of the session task. */
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
   runtimeDistribution: HostRuntimeDistribution;
@@ -200,6 +206,8 @@ export type ClaudeSession = ClaudeBackgroundToolState &
     replyStartedAt?: string;
     externalSessionId: string;
     input: ClaudeSessionInput;
+    /** The runner-local checkout folder of the workspace of the session. */
+    checkoutPath: string;
     lastAssistantTextMessageId?: string;
     lastAssistantText?: string;
     lastAssistantTextFinal?: boolean;

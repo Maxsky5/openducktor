@@ -1,10 +1,15 @@
-import { runtimeKindSchema } from "@openducktor/contracts";
+import {
+  type HandoffLink,
+  type HandoffNativeSession,
+  runnerIdSchema,
+  runtimeKindSchema,
+} from "@openducktor/contracts";
 import { normalizeWorkingDirectory } from "./working-directory";
 import type { AgentSessionIdentity } from "../types/agent-orchestrator";
 
 export type AgentSessionIdentityLike = Pick<
   AgentSessionIdentity,
-  "externalSessionId" | "runtimeKind" | "workingDirectory"
+  "runnerId" | "externalSessionId" | "runtimeKind" | "workingDirectory"
 >;
 
 const SESSION_IDENTITY_KEY_SEPARATOR = "|";
@@ -31,12 +36,14 @@ const encodeWorkingDirectory = (workingDirectory: string): string => {
   return encoded;
 };
 
+/** The key `runnerId|externalSessionId|runtimeKind|workingDirectory` of a session. */
 export const agentSessionIdentityKey = ({
+  runnerId,
   externalSessionId,
   runtimeKind,
   workingDirectory,
 }: AgentSessionIdentityLike): string =>
-  `${encodeSessionIdentityPart(externalSessionId)}${SESSION_IDENTITY_KEY_SEPARATOR}${encodeSessionIdentityPart(runtimeKind)}${SESSION_IDENTITY_KEY_SEPARATOR}${encodeWorkingDirectory(workingDirectory)}`;
+  `${encodeSessionIdentityPart(runnerId)}${SESSION_IDENTITY_KEY_SEPARATOR}${encodeSessionIdentityPart(externalSessionId)}${SESSION_IDENTITY_KEY_SEPARATOR}${encodeSessionIdentityPart(runtimeKind)}${SESSION_IDENTITY_KEY_SEPARATOR}${encodeWorkingDirectory(workingDirectory)}`;
 
 export const matchesAgentSessionIdentity = (
   session: AgentSessionIdentityLike | null | undefined,
@@ -49,10 +56,12 @@ export const matchesAgentSessionIdentity = (
   agentSessionIdentityKey(session) === agentSessionIdentityKey(target);
 
 export const toAgentSessionIdentity = ({
+  runnerId,
   externalSessionId,
   runtimeKind,
   workingDirectory,
 }: AgentSessionIdentityLike): AgentSessionIdentity => ({
+  runnerId,
   externalSessionId,
   runtimeKind,
   workingDirectory,
@@ -66,11 +75,13 @@ export const parseAgentSessionIdentityKey = (
   }
 
   const parts = sessionKey.split(SESSION_IDENTITY_KEY_SEPARATOR);
-  if (parts.length !== 3) {
+  if (parts.length !== 4) {
     return null;
   }
 
-  const [encodedExternalSessionId, encodedRuntimeKind, encodedWorkingDirectory] = parts;
+  const [encodedRunnerId, encodedExternalSessionId, encodedRuntimeKind, encodedWorkingDirectory] =
+    parts;
+  const runnerId = runnerIdSchema.safeParse(decodeSessionIdentityPart(encodedRunnerId ?? ""));
   const externalSessionId = decodeSessionIdentityPart(encodedExternalSessionId ?? "")?.trim();
   const runtimeKind = runtimeKindSchema.safeParse(
     decodeSessionIdentityPart(encodedRuntimeKind ?? "")?.trim(),
@@ -79,13 +90,35 @@ export const parseAgentSessionIdentityKey = (
     decodeSessionIdentityPart(encodedWorkingDirectory ?? "") ?? "",
   );
 
-  if (!externalSessionId || !runtimeKind.success || !workingDirectory) {
+  if (!runnerId.success || !externalSessionId || !runtimeKind.success || !workingDirectory) {
     return null;
   }
 
   return {
+    runnerId: runnerId.data,
     externalSessionId,
     runtimeKind: runtimeKind.data,
     workingDirectory,
   };
 };
+
+/** The session identities of the two ends of a handoff link. Both run on the runner of the link. */
+export const handoffLinkIdentities = ({
+  runnerId,
+  from,
+  to,
+}: Pick<HandoffLink, "runnerId" | "from" | "to">) => ({
+  from: { ...from, runnerId },
+  to: { ...to, runnerId },
+});
+
+/** The native session of an identity, as a handoff names it. The handoff names the runner once. */
+export const handoffNativeSessionOf = ({
+  externalSessionId,
+  runtimeKind,
+  workingDirectory,
+}: AgentSessionIdentityLike): HandoffNativeSession => ({
+  externalSessionId,
+  runtimeKind,
+  workingDirectory,
+});

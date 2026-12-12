@@ -75,12 +75,7 @@ export const diffSettingsSnapshot = (
     if (!previous) continue;
     const { workspaceId: _workspaceId, ...fields } = workspace;
     const edits = diff(workspaceRule, previous, fields);
-    if (edits) {
-      workspaces[id] = {
-        ...asObject(edits),
-        expectedRepoPath: previous.repoPath,
-      };
-    }
+    if (edits) workspaces[id] = withCheckoutBaseline(asObject(edits), previous);
   }
   if (Object.keys(workspaces).length) result.workspaces = workspaces;
   const roles = asObject(
@@ -160,10 +155,11 @@ export const applySettingsSnapshotPatch = (
   const workspaces = { ...asObject(current.workspaces) };
   for (const [id, patch] of Object.entries(input.workspaces ?? {})) {
     const workspace = workspaces[id];
-    const { expectedRepoPath: _expectedRepoPath, ...fields } = patch;
     // A catalog event can remove this workspace before the Save receipt arrives.
     if (workspace)
-      workspaces[id] = asObject(apply(workspaceRule, workspace, fields, "acknowledged"));
+      workspaces[id] = asObject(
+        apply(workspaceRule, workspace, withoutCheckoutBaseline(patch), "acknowledged"),
+      );
   }
   if (runtimeProfiles !== undefined) {
     next.runtimeProfiles = runtimeProfiles;
@@ -186,8 +182,9 @@ export const applyWorkspaceSettingsPatch = (
   current: RepoConfig,
   patch: WorkspaceSettingsPatch,
 ): RepoConfig => {
-  const { expectedRepoPath: _expectedRepoPath, ...fields } = patch;
-  return repoConfigSchema.parse(apply(workspaceRule, current, fields, "request"));
+  return repoConfigSchema.parse(
+    apply(workspaceRule, current, withoutCheckoutBaseline(patch), "request"),
+  );
 };
 
 export const applyCustomAgentRoleEdits = (
@@ -268,7 +265,7 @@ const workspaceRule = object({
   tileColor: optional(),
   defaultModel: optional(modelRule),
   namingModel: optional(namingModelRule),
-  worktreeBasePath: optional(),
+  checkout: object({ worktreeBasePath: optional() }),
   sharedSettingOverrides: optional(),
   defaultTargetBranch: object({ remote: optional() }),
   git: object({
@@ -286,6 +283,34 @@ const workspaceRule = object({
   agentDefaults: keyed(modelRule),
 });
 const rolesRule = keyed(object());
+
+/**
+ * Names the checkout that a checkout edit starts from: its runner and its folder. The host refuses
+ * the edit when the checkout points to another folder now.
+ */
+const withCheckoutBaseline = (edits: SettingsObject, previous: Pick<RepoConfig, "checkout">) => {
+  if (edits.checkout === undefined) return edits;
+  if (previous.checkout === null) {
+    const { checkout: _checkout, ...rest } = edits;
+    return rest;
+  }
+  return {
+    ...edits,
+    checkout: {
+      ...asObject(edits.checkout),
+      runnerId: previous.checkout.runnerId,
+      expectedRepoPath: previous.checkout.repoPath,
+    },
+  };
+};
+
+/** The checkout fields of a patch without the baseline that only the host checks. */
+const withoutCheckoutBaseline = (patch: WorkspaceSettingsPatch) => {
+  const { checkout, ...fields } = patch;
+  if (checkout === undefined) return fields;
+  const { expectedRepoPath: _expectedRepoPath, ...checkoutFields } = checkout;
+  return { ...fields, checkout: checkoutFields };
+};
 
 // SAFETY: The public settings schemas validate all values and patch object shapes.
 const asObject = (value: SettingsValue): SettingsObject => (value ?? {}) as SettingsObject;

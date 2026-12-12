@@ -47,17 +47,15 @@ describe("task artifact queries", () => {
     });
     const client = connection.queryClient;
     try {
-      await client.fetchQuery(
-        taskArtifactsQueryOptions(client, workspaceRefFixture("/repo"), "task-1"),
-      );
+      await client.fetchQuery(taskArtifactsQueryOptions(client, workspaceRefFixture(), "task-1"));
       expect(read).not.toHaveBeenCalled();
       const content = await client.fetchQuery(
-        taskArtifactContentQueryOptions(client, workspaceRefFixture("/repo"), "task-1", "file-1"),
+        taskArtifactContentQueryOptions(client, workspaceRefFixture(), "task-1", "file-1"),
       );
       expect([...content.bytes]).toEqual([0, 1, 2, 255, 4]);
       expect(read).toHaveBeenCalledTimes(1);
       expect(read.mock.calls[0]?.[0]).toEqual({
-        ...workspaceRefFixture("/repo"),
+        ...workspaceRefFixture(),
         taskId: "task-1",
         artifactId: "file-1",
       });
@@ -73,7 +71,7 @@ describe("task artifact queries", () => {
     });
     const client = connection.queryClient;
     const options = {
-      ...taskArtifactContentQueryOptions(client, workspaceRefFixture("/repo"), "task-1", "file-1"),
+      ...taskArtifactContentQueryOptions(client, workspaceRefFixture(), "task-1", "file-1"),
       staleTime: 0,
     };
     try {
@@ -102,7 +100,7 @@ describe("task artifact queries", () => {
     const client = connection.queryClient;
     const options = taskArtifactContentQueryOptions(
       client,
-      workspaceRefFixture("/repo"),
+      workspaceRefFixture(),
       "task-1",
       "file-1",
     );
@@ -136,7 +134,7 @@ describe("task artifact queries", () => {
     });
     const client = connection.queryClient;
     const options = {
-      ...taskArtifactContentQueryOptions(client, workspaceRefFixture("/repo"), "task-1", "file-1"),
+      ...taskArtifactContentQueryOptions(client, workspaceRefFixture(), "task-1", "file-1"),
       staleTime: 0,
     };
     try {
@@ -164,10 +162,10 @@ describe("task artifact queries", () => {
       client: { taskArtifactsList: list, taskArtifactRead: read },
     });
     const client = connection.queryClient;
-    const listOptions = taskArtifactsQueryOptions(client, workspaceRefFixture("/repo"), "task-1");
+    const listOptions = taskArtifactsQueryOptions(client, workspaceRefFixture(), "task-1");
     const readOptions = taskArtifactContentQueryOptions(
       client,
-      workspaceRefFixture("/repo"),
+      workspaceRefFixture(),
       "task-1",
       "file-1",
     );
@@ -185,7 +183,7 @@ describe("task artifact queries", () => {
     try {
       canManageFree = false;
       await sync.reconcileExternalEvent(
-        boardEvent(workspaceRefFixture("/repo"), [
+        boardEvent(workspaceRefFixture(), [
           createTaskCardFixture({ id: "task-1", status: "closed" }),
         ]),
         eventCursor(1),
@@ -221,15 +219,10 @@ describe("task artifact queries", () => {
       },
     });
     const client = connection.queryClient;
-    const taskOptions = repoTaskDataQueryOptions(workspaceRefFixture("/repo"));
-    const listOptions = taskArtifactsQueryOptions(client, workspaceRefFixture("/repo"), "task-1");
+    const taskOptions = repoTaskDataQueryOptions(workspaceRefFixture());
+    const listOptions = taskArtifactsQueryOptions(client, workspaceRefFixture(), "task-1");
     const contentOptions = artifacts.map((item) =>
-      taskArtifactContentQueryOptions(
-        client,
-        workspaceRefFixture("/repo"),
-        "task-1",
-        item.artifactId,
-      ),
+      taskArtifactContentQueryOptions(client, workspaceRefFixture(), "task-1", item.artifactId),
     );
     await Promise.all([
       client.fetchQuery(taskOptions),
@@ -250,7 +243,7 @@ describe("task artifact queries", () => {
     });
     try {
       currentArtifacts = artifacts.filter((item) => item !== removedArtifact);
-      const event = boardEvent(workspaceRefFixture("/repo"), [currentTask]);
+      const event = boardEvent(workspaceRefFixture(), [currentTask]);
       event.boardChanges!.artifactChanges = [
         {
           taskId: "task-1",
@@ -283,7 +276,7 @@ describe("task artifact queries", () => {
     const client = connection.queryClient;
     const options = taskArtifactContentQueryOptions(
       client,
-      workspaceRefFixture("/repo"),
+      workspaceRefFixture(),
       "task-1",
       "file-1",
     );
@@ -298,7 +291,7 @@ describe("task artifact queries", () => {
     });
     try {
       revision = 2;
-      const result = await sync.reconcileStreamSnapshot([workspaceRefFixture("/repo")]);
+      const result = await sync.reconcileStreamSnapshot([workspaceRefFixture()]);
       expect(result.failures.size).toBe(0);
       expect(client.getQueryData(options.queryKey)?.artifact.revision).toBe(2);
       expect(read).toHaveBeenCalledTimes(2);
@@ -323,15 +316,15 @@ describe("task artifact queries", () => {
     });
     const connection = createTestClientConnection({ client: { taskArtifactsList: list } });
     const client = connection.queryClient;
-    const options = taskArtifactsQueryOptions(client, workspaceRefFixture("/repo"), "task-1");
+    const options = taskArtifactsQueryOptions(client, workspaceRefFixture(), "task-1");
     await client.fetchQuery(options);
     const stop = new QueryObserver(client, options).subscribe(() => {});
-    const acceptSave = createArtifactSaveGuard(client, workspaceRefFixture("/repo"), "task-1");
+    const acceptSave = createArtifactSaveGuard(client, workspaceRefFixture(), "task-1");
     try {
       const updatedSecond = { ...second, revision: 2 };
       const earlierRefresh = refreshArtifactQueries(
         client,
-        workspaceRefFixture("/repo"),
+        workspaceRefFixture(),
         [{ taskId: "task-1", artifactIds: [second.artifactId], removedArtifactIds: [] }],
         [],
         eventCursor(1),
@@ -364,12 +357,12 @@ describe("task artifact queries", () => {
       },
     });
     const client = connection.queryClient;
-    const listOptions = taskArtifactsQueryOptions(client, workspaceRefFixture("/repo"), "task-1");
+    const listOptions = taskArtifactsQueryOptions(client, workspaceRefFixture(), "task-1");
     await client.fetchQuery(listOptions);
-    const acceptSave = createArtifactSaveGuard(client, workspaceRefFixture("/repo"), "task-1");
+    const acceptSave = createArtifactSaveGuard(client, workspaceRefFixture(), "task-1");
     const options = taskArtifactContentQueryOptions(
       client,
-      workspaceRefFixture("/repo"),
+      workspaceRefFixture(),
       "task-1",
       "file-1",
     );
@@ -378,7 +371,7 @@ describe("task artifact queries", () => {
     try {
       await refreshArtifactQueries(
         client,
-        workspaceRefFixture("/repo"),
+        workspaceRefFixture(),
         [{ taskId: "task-1", artifactIds: ["file-1"], removedArtifactIds: ["file-1"] }],
         [],
         eventCursor(3),
@@ -390,9 +383,7 @@ describe("task artifact queries", () => {
         "changed after this save",
       );
       expect(
-        client.getQueryData(
-          artifactQueryKeys.content(workspaceRefFixture("/repo"), "task-1", "file-1"),
-        ),
+        client.getQueryData(artifactQueryKeys.content(workspaceRefFixture(), "task-1", "file-1")),
       ).toBeUndefined();
     } finally {
       client.clear();
@@ -412,23 +403,17 @@ describe("task artifact queries", () => {
     const client = connection.queryClient;
     const options = taskArtifactContentQueryOptions(
       client,
-      workspaceRefFixture("/repo"),
+      workspaceRefFixture(),
       "task-1",
       "file-1",
     );
     const change = { taskId: "task-1", artifactIds: ["file-1"], removedArtifactIds: [] };
     try {
       const content = await client.fetchQuery(options);
+      await refreshArtifactQueries(client, workspaceRefFixture(), [change], [], eventCursor(3));
       await refreshArtifactQueries(
         client,
-        workspaceRefFixture("/repo"),
-        [change],
-        [],
-        eventCursor(3),
-      );
-      await refreshArtifactQueries(
-        client,
-        workspaceRefFixture("/repo"),
+        workspaceRefFixture(),
         [{ ...change, removedArtifactIds: ["file-1"] }],
         [],
         cursor,
@@ -445,11 +430,11 @@ describe("task artifact queries", () => {
     const connection = createTestClientConnection({ client: { taskArtifactRead: read } });
     const client = connection.queryClient;
     const options = queryOptions({
-      queryKey: artifactQueryKeys.file(workspaceRefFixture("/repo"), "task-1", "file-1"),
+      queryKey: artifactQueryKeys.file(workspaceRefFixture(), "task-1", "file-1"),
       queryFn: (context) =>
         readTaskArtifact(
           client,
-          { workspaceId: "workspace-1", repoPath: "/repo", taskId: "task-1", artifactId: "file-1" },
+          { workspaceId: "workspace-1", taskId: "task-1", artifactId: "file-1" },
           context,
         ),
     });
@@ -461,11 +446,11 @@ describe("task artifact queries", () => {
     try {
       expect(read).toHaveBeenCalledTimes(1);
       revision = 2;
-      await refreshArtifactQueries(client, workspaceRefFixture("/repo"), change(false));
+      await refreshArtifactQueries(client, workspaceRefFixture(), change(false));
       expect(client.getQueryData(options.queryKey)?.artifact.revision).toBe(2);
       expect(read).toHaveBeenCalledTimes(2);
 
-      await refreshArtifactQueries(client, workspaceRefFixture("/repo"), change(true));
+      await refreshArtifactQueries(client, workspaceRefFixture(), change(true));
       expect(client.getQueryState(options.queryKey)).toBeUndefined();
       expect(read).toHaveBeenCalledTimes(2);
     } finally {

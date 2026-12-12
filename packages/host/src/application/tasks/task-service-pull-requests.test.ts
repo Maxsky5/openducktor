@@ -1,8 +1,11 @@
+import {
+  createExistingPathsFilesystemTestDouble,
+  noWorktreeOwners,
+} from "../../test-support/service-test-doubles";
 import { blockSharedSettings } from "../../test-support/repo-settings-test-doubles";
 import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
 import { createReviewTaskWorkflow } from "@openducktor/workflows/test-support";
 import { builtinTaskWorkflows, reviewTaskWorkflows } from "../../test-support/task-workflows";
-import { noWorktreeOwners } from "../../test-support/service-test-doubles";
 import { Effect } from "effect";
 import { z } from "zod";
 import {
@@ -18,12 +21,12 @@ import { GithubProviderAdapter } from "../../adapters/git-providers/github/provi
 import { createToolDiscoveryAdapter } from "../../adapters/system/tool-discovery";
 import { TaskPolicyError } from "../../domain/task";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
-import type { GitPort } from "../../ports/git-port";
+import type { MachineGitPort } from "../../ports/git-port";
 import type { SystemCommandPort } from "../../ports/system-command-port";
 import { createGitProviderResolver } from "../git/git-provider-resolver";
 import { TaskMutationProgressFailure } from "./task-mutation-progress-failure";
 import { createRuntimeTaskActivityGuard } from "./runtime-task-activity-guard";
-import type { CreateTaskServiceInput } from "./task-service";
+import type { CreateTaskServiceInput } from "../../test-support/test-task-service";
 import {
   createAgentSessionRecord,
   createBuildSettingsConfig,
@@ -46,6 +49,7 @@ import {
   type TaskStorePort,
   task,
 } from "./test-support/task-workflow-harness";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 /** A guard that sees no live session and records which task sessions the closure releases. */
 const createReleasingActivityGuard = (calls: unknown[]): TaskActivityGuardPort => ({
@@ -64,14 +68,11 @@ const createReleasingActivityGuard = (calls: unknown[]): TaskActivityGuardPort =
 });
 
 type GithubTaskDependencies = Required<
-  Pick<
-    CreateTaskServiceInput,
-    "gitPort" | "gitProviderResolver" | "systemCommands" | "toolDiscovery"
-  >
->;
+  Pick<CreateTaskServiceInput, "gitPort" | "gitProviderResolver">
+> & { systemCommands: SystemCommandPort };
 
 const createGithubTaskDependencies = (
-  gitPort: GitPort,
+  gitPort: MachineGitPort,
   systemCommands: SystemCommandPort,
 ): GithubTaskDependencies => {
   const toolDiscovery = createToolDiscoveryAdapter({ systemCommands });
@@ -80,7 +81,7 @@ const createGithubTaskDependencies = (
       new GithubProviderAdapter({ gitPort, systemCommands, toolDiscovery }),
     ]),
   );
-  return { gitPort, gitProviderResolver, systemCommands, toolDiscovery };
+  return { gitPort, gitProviderResolver, systemCommands };
 };
 
 const createGithubTaskService = (
@@ -260,9 +261,7 @@ describe("createTaskService pull requests", () => {
       }),
     });
     await expect(
-      Effect.runPromise(
-        service.detectPullRequest({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
-      ),
+      Effect.runPromise(service.detectPullRequest({ workspaceId: "repo", taskId: "task-1" })),
     ).resolves.toMatchObject({
       outcome: "linked",
       pullRequest: {
@@ -276,7 +275,6 @@ describe("createTaskService pull requests", () => {
       type: "setPullRequest",
       input: {
         workspaceId: "repo",
-        repoPath: "/repo",
         taskId: "task-1",
         pullRequest: expect.objectContaining({ number: 42, state: "open" }),
       },
@@ -323,9 +321,7 @@ describe("createTaskService pull requests", () => {
     });
 
     const error = await Effect.runPromise(
-      Effect.flip(
-        service.detectPullRequest({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
-      ),
+      Effect.flip(service.detectPullRequest({ workspaceId: "repo", taskId: "task-1" })),
     );
 
     expect(error).toBeInstanceOf(TaskPolicyError);
@@ -512,7 +508,6 @@ describe("createTaskService pull requests", () => {
       Effect.runPromise(
         service.linkPullRequest({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           number: 77,
         }),
@@ -527,7 +522,6 @@ describe("createTaskService pull requests", () => {
       type: "setPullRequest",
       input: {
         workspaceId: "repo",
-        repoPath: "/repo",
         taskId: "task-1",
         pullRequest: expect.objectContaining({ number: 77, state: "open" }),
       },
@@ -570,7 +564,6 @@ describe("createTaskService pull requests", () => {
     const link = (calls: unknown[], commands: string[][], number: number) =>
       createLinkedTaskService(calls, commands).linkPullRequest({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskId: "task-1",
         number,
       });
@@ -762,7 +755,7 @@ describe("createTaskService pull requests", () => {
               },
             },
           }),
-        }).detectPullRequest({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+        }).detectPullRequest({ workspaceId: "repo", taskId: "task-1" }),
       ),
     ).resolves.toMatchObject({
       outcome: "merged",
@@ -927,7 +920,7 @@ describe("createTaskService pull requests", () => {
               },
             },
           }),
-        }).detectPullRequest({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+        }).detectPullRequest({ workspaceId: "repo", taskId: "task-1" }),
       ),
     ).resolves.toEqual({
       outcome: "not_found",
@@ -1132,7 +1125,10 @@ describe("createTaskService pull requests", () => {
           },
         },
       ),
-      settingsConfig: createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
+      settingsConfig: createBuildSettingsConfig(),
+      filesystem: createExistingPathsFilesystemTestDouble(
+        new Set(["/repo", "/worktrees/repo/task-1"]),
+      ),
       systemCommands,
       taskStore,
       taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
@@ -1154,7 +1150,6 @@ describe("createTaskService pull requests", () => {
       Effect.runPromise(
         service.upsertPullRequest({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           content: { title: "Create PR", body: "Body" },
         }),
@@ -1192,7 +1187,6 @@ describe("createTaskService pull requests", () => {
       type: "setPullRequest",
       input: {
         workspaceId: "repo",
-        repoPath: "/repo",
         taskId: "task-1",
         pullRequest: expect.objectContaining({ number: 77, state: "open" }),
       },
@@ -1203,7 +1197,6 @@ describe("createTaskService pull requests", () => {
       service
         .upsertPullRequest({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           content: { title: "Create PR", body: "Body" },
         })
@@ -1217,7 +1210,6 @@ describe("createTaskService pull requests", () => {
       service
         .upsertPullRequest({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           content: { title: "Create PR", body: "Body" },
         })
@@ -1408,7 +1400,10 @@ describe("createTaskService pull requests", () => {
               },
             },
           ),
-          settingsConfig: createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
+          settingsConfig: createBuildSettingsConfig(),
+          filesystem: createExistingPathsFilesystemTestDouble(
+            new Set(["/repo", "/worktrees/repo/task-1"]),
+          ),
           systemCommands: createPullRequestUpsertSystemCommands({
             calls,
             payload: githubPullResponsePayload({ number: 42, draft: true }),
@@ -1430,7 +1425,6 @@ describe("createTaskService pull requests", () => {
           }),
         }).upsertPullRequest({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           content: { title: "Updated PR", body: "Body" },
         }),
@@ -1615,7 +1609,10 @@ describe("createTaskService pull requests", () => {
               },
             },
           ),
-          settingsConfig: createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
+          settingsConfig: createBuildSettingsConfig(),
+          filesystem: createExistingPathsFilesystemTestDouble(
+            new Set(["/repo", "/worktrees/repo/task-1"]),
+          ),
           systemCommands: createPullRequestUpsertSystemCommands({
             calls,
             payload: githubPullResponsePayload({ number: 77 }),
@@ -1637,7 +1634,6 @@ describe("createTaskService pull requests", () => {
           }),
         }).upsertPullRequest({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           content: { title: "Create PR", body: "Body" },
         }),
@@ -1762,7 +1758,8 @@ describe("createTaskService pull requests", () => {
           taskWorkflows: builtinTaskWorkflows,
           workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
           gitPort: createDirectMergeGitPort({ calls }),
-          settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+          settingsConfig: createBuildSettingsConfig(),
+          filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
           systemCommands: createPullRequestUpsertSystemCommands({
             calls,
             payload: githubPullResponsePayload({ number: 77 }),
@@ -1776,7 +1773,6 @@ describe("createTaskService pull requests", () => {
           }),
         }).upsertPullRequest({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           content: { title: "Create PR", body: "Body" },
         }),
@@ -1959,7 +1955,10 @@ describe("createTaskService pull requests", () => {
               },
               ancestorResults: { "/repo|odt/task-1|main": true },
             }),
-            settingsConfig: createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
+            settingsConfig: createBuildSettingsConfig(),
+            filesystem: createExistingPathsFilesystemTestDouble(
+              new Set(["/repo", "/worktrees/repo/task-1"]),
+            ),
             systemCommands: createPullRequestSyncSystemCommands({
               calls,
               payload: githubPullResponsePayload({
@@ -1987,14 +1986,13 @@ describe("createTaskService pull requests", () => {
                 },
               },
             }),
-          }).repoPullRequestSync({ workspaceId: "repo", repoPath: "/repo" }),
+          }).repoPullRequestSync({ workspaceId: "repo" }),
         ),
       ).resolves.toEqual({ ok: true });
       expect(calls).toContainEqual({
         type: "setPullRequest",
         input: {
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           pullRequest: expect.objectContaining({ number: 42, state: "merged" }),
         },
@@ -2003,7 +2001,6 @@ describe("createTaskService pull requests", () => {
         type: "transition",
         input: {
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           status: "closed",
           cause: {},
@@ -2044,7 +2041,8 @@ describe("createTaskService pull requests", () => {
       const detached = scenario === "detached checkout";
       const unreadableHead = scenario === "Keep Worktree with unreadable HEAD";
       const sync = scenario === "automatic sync";
-      const ref = { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" };
+      const ref = { workspaceId: "repo", taskId: "task-1" };
+      const repoPath = "/repo";
       const worktreePath = "/worktrees/repo/task-1";
       const merged = {
         ...pullRequest(),
@@ -2064,7 +2062,8 @@ describe("createTaskService pull requests", () => {
         externalSessionId: "destination",
       });
       const sessions = [source];
-      const settingsConfig = createBuildSettingsConfig(new Set([ref.repoPath, worktreePath]));
+      const settingsConfig = createBuildSettingsConfig();
+      const filesystem = createExistingPathsFilesystemTestDouble(new Set([repoPath, worktreePath]));
       const cleanup: string[] = [];
       let unresolved = true;
       const gitPort = createDirectMergeGitPort({
@@ -2073,7 +2072,7 @@ describe("createTaskService pull requests", () => {
           [worktreePath]: detached ? { detached: true } : { name: "odt/task-1", detached: false },
         },
         branches: {
-          [ref.repoPath]: [
+          [repoPath]: [
             { name: "main", isCurrent: true, isRemote: false },
             { name: "odt/task-1", isCurrent: false, isRemote: false },
           ],
@@ -2102,6 +2101,7 @@ describe("createTaskService pull requests", () => {
             }),
         }),
         settingsConfig,
+        filesystem,
         systemCommands: createPullRequestSyncSystemCommands({
           calls: [],
           payload: githubPullResponsePayload({
@@ -2112,7 +2112,7 @@ describe("createTaskService pull requests", () => {
           }),
         }),
         taskActivityGuard: createRuntimeTaskActivityGuard({
-          settingsConfig,
+          runnerId: TEST_RUNNER_ID,
           hasUnresolvedTaskHandoff: ({ workspaceId, taskId }) =>
             unresolved && workspaceId === ref.workspaceId && taskId === ref.taskId,
           readSessionRootRefs: () => Effect.succeed([]),
@@ -2178,7 +2178,7 @@ describe("createTaskService pull requests", () => {
         worktreeFiles: createBuildStartWorktreeFiles([]),
         workspaceSettingsService: createBuildWorkspaceSettingsService({
           workspaceId: ref.workspaceId,
-          repoPath: ref.repoPath,
+          repoPath,
           hooks: { beforeWorktreeRemoval: [] },
           git: {
             provider: {
@@ -2263,7 +2263,10 @@ describe("createTaskService pull requests", () => {
         currentBranches: { "/worktrees/repo/task-1": { name: "odt/task-1", detached: false } },
         branches: { "/repo": [{ name: "main", isCurrent: true, isRemote: false }] },
       }),
-      settingsConfig: createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
+      settingsConfig: createBuildSettingsConfig(),
+      filesystem: createExistingPathsFilesystemTestDouble(
+        new Set(["/repo", "/worktrees/repo/task-1"]),
+      ),
       systemCommands: createPullRequestSyncSystemCommands({
         calls,
         payload: githubPullResponsePayload({
@@ -2310,7 +2313,7 @@ describe("createTaskService pull requests", () => {
     });
 
     const failure = await Effect.runPromise(
-      Effect.flip(service.repoPullRequestSync({ workspaceId: "repo", repoPath: "/repo" })),
+      Effect.flip(service.repoPullRequestSync({ workspaceId: "repo" })),
     );
     expect(failure.message).toContain("Cannot close task task-1 because others still need");
     expect(calls).toContainEqual({ type: "transition", taskId: "task-2" });
@@ -2461,14 +2464,13 @@ describe("createTaskService pull requests", () => {
             }),
           },
           [],
-        ).repoPullRequestSync({ workspaceId: "repo", repoPath: "/repo" }),
+        ).repoPullRequestSync({ workspaceId: "repo" }),
       ),
     ).resolves.toEqual({ ok: true });
     expect(calls).toContainEqual({
       type: "setPullRequest",
       input: {
         workspaceId: "repo",
-        repoPath: "/repo",
         taskId: "task-1",
         pullRequest: expect.objectContaining({
           number: 42,
@@ -2538,9 +2540,7 @@ describe("createTaskService pull requests", () => {
     });
 
     await expect(
-      Effect.runPromise(
-        service.repoPullRequestSyncDetailed({ workspaceId: "repo", repoPath: "/repo" }),
-      ),
+      Effect.runPromise(service.repoPullRequestSyncDetailed({ workspaceId: "repo" })),
     ).resolves.toEqual({ ran: true, changedTaskIds: [], autoCloseFailures: [] });
     expect(setPullRequestCalls).toEqual([]);
   });
@@ -2605,9 +2605,7 @@ describe("createTaskService pull requests", () => {
     });
 
     const failure = await Effect.runPromise(
-      service
-        .repoPullRequestSyncDetailed({ workspaceId: "repo", repoPath: "/repo" })
-        .pipe(Effect.flip),
+      service.repoPullRequestSyncDetailed({ workspaceId: "repo" }).pipe(Effect.flip),
     );
     expect(failure).toBeInstanceOf(TaskMutationProgressFailure);
     expect(failure).toMatchObject({
@@ -2667,9 +2665,7 @@ describe("createTaskService pull requests", () => {
 
     await expect(
       Effect.runPromise(
-        service
-          .repoPullRequestSyncDetailed({ workspaceId: "repo", repoPath: "/repo" })
-          .pipe(Effect.flip),
+        service.repoPullRequestSyncDetailed({ workspaceId: "repo" }).pipe(Effect.flip),
       ),
     ).resolves.toBe(mutationFailure);
   });
@@ -2708,7 +2704,8 @@ describe("createTaskService pull requests", () => {
       };
       const service = createGithubTaskService({
         gitPort: createDirectMergeGitPort({ calls: [] }),
-        settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+        settingsConfig: createBuildSettingsConfig(),
+        filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
         systemCommands: createPullRequestSyncSystemCommands({
           calls: [],
           payload: githubPullResponsePayload({
@@ -2739,9 +2736,7 @@ describe("createTaskService pull requests", () => {
       });
 
       const result = await Effect.runPromise(
-        Effect.result(
-          service.repoPullRequestSyncDetailed({ workspaceId: "repo", repoPath: "/repo" }),
-        ),
+        Effect.result(service.repoPullRequestSyncDetailed({ workspaceId: "repo" })),
       );
       if (closure === "fails validation") {
         // The sync keeps the merged pull request and reports the close failure of the task.
@@ -2794,7 +2789,8 @@ describe("createTaskService pull requests", () => {
           calls: [],
           currentBranches: { "/worktrees/repo/task-1": { name: "odt/task-1", detached: false } },
         }),
-        settingsConfig: createBuildSettingsConfig(
+        settingsConfig: createBuildSettingsConfig(),
+        filesystem: createExistingPathsFilesystemTestDouble(
           new Set(hasWorktree ? ["/repo", "/worktrees/repo/task-1"] : ["/repo"]),
         ),
         systemCommands: createPullRequestSyncSystemCommands({
@@ -2837,7 +2833,7 @@ describe("createTaskService pull requests", () => {
         },
       });
       const result = await Effect.runPromise(
-        service.repoPullRequestSyncDetailed({ workspaceId: "repo", repoPath: "/repo" }),
+        service.repoPullRequestSyncDetailed({ workspaceId: "repo" }),
       );
       // Only a close that removes a worktree runs the shared cleanup commands.
       if (hasWorktree) {
@@ -2998,7 +2994,7 @@ describe("createTaskService pull requests", () => {
               },
             },
           }),
-        }).repoPullRequestSync({ workspaceId: "repo", repoPath: "/repo" }),
+        }).repoPullRequestSync({ workspaceId: "repo" }),
       ),
     ).rejects.toThrow(/GitHub CLI/i);
     expect(calls).toMatchObject([{ type: "resolveCommand", command: "gh" }]);
@@ -3020,7 +3016,7 @@ describe("createTaskService pull requests", () => {
             return true;
           }),
       };
-      const input = { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" };
+      const input = { workspaceId: "repo", taskId: "task-1" };
       expect(
         await Effect.runPromise(
           createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).unlinkPullRequest(
@@ -3145,7 +3141,6 @@ describe("createTaskService pull requests", () => {
       Effect.runPromise(
         createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).unlinkPullRequest({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
         }),
       ),
@@ -3267,7 +3262,6 @@ describe("createTaskService pull requests", () => {
       Effect.runPromise(
         createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).unlinkPullRequest({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
         }),
       ),
@@ -3301,7 +3295,10 @@ describe("createTaskService pull requests", () => {
           "/worktrees/repo/task-1": { name: "odt/task-1", detached: false },
         },
       }),
-      settingsConfig: createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
+      settingsConfig: createBuildSettingsConfig(),
+      filesystem: createExistingPathsFilesystemTestDouble(
+        new Set(["/repo", "/worktrees/repo/task-1"]),
+      ),
       taskStore,
       taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
       workspaceSettingsService: createBuildWorkspaceSettingsService({
@@ -3315,7 +3312,6 @@ describe("createTaskService pull requests", () => {
       service
         .linkMergedPullRequest({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           removeWorktree: true,
           pullRequest: pullRequest(),
@@ -3328,8 +3324,8 @@ describe("createTaskService pull requests", () => {
       message: "Worktree file port is required for git worktree mutation commands.",
     });
     expect(calls).toMatchObject([
-      { type: "list", input: { repoPath: "/repo" } },
-      { type: "metadata", input: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" } },
+      { type: "list", input: { workspaceId: "repo" } },
+      { type: "metadata", input: { workspaceId: "repo", taskId: "task-1" } },
       { type: "currentBranch", workingDir: "/worktrees/repo/task-1" },
     ]);
   });
@@ -3475,7 +3471,10 @@ describe("createTaskService pull requests", () => {
           },
           ancestorResults: { "/repo|odt/task-1|main": true },
         }),
-        settingsConfig: createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
+        settingsConfig: createBuildSettingsConfig(),
+        filesystem: createExistingPathsFilesystemTestDouble(
+          new Set(["/repo", "/worktrees/repo/task-1"]),
+        ),
         taskActivityGuard: createReleasingActivityGuard(calls),
         taskStore,
         taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
@@ -3491,7 +3490,6 @@ describe("createTaskService pull requests", () => {
         Effect.runPromise(
           service.linkMergedPullRequest({
             workspaceId: "repo",
-            repoPath: "/repo",
             taskId: "task-1",
             removeWorktree: true,
             pullRequest: pullRequest(),
@@ -3499,22 +3497,21 @@ describe("createTaskService pull requests", () => {
         ),
       ).resolves.toMatchObject({ id: "task-1", status: "closed" });
       expect(calls).toMatchObject([
-        { type: "list", input: { repoPath: "/repo" } },
-        { type: "metadata", input: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" } },
+        { type: "list", input: { workspaceId: "repo" } },
+        { type: "metadata", input: { workspaceId: "repo", taskId: "task-1" } },
         { type: "currentBranch", workingDir: "/worktrees/repo/task-1" },
         {
           type: "setPullRequest",
           input: {
             workspaceId: "repo",
-            repoPath: "/repo",
             taskId: "task-1",
             pullRequest: pullRequest(),
           },
         },
-        { type: "metadata", input: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" } },
+        { type: "metadata", input: { workspaceId: "repo", taskId: "task-1" } },
         // The confirmed close removes the same targets as a manual close.
         { type: "listBranches", workingDir: "/repo" },
-        { type: "metadata", input: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" } },
+        { type: "metadata", input: { workspaceId: "repo", taskId: "task-1" } },
         { type: "releaseSessions", sessionIds: [buildSession.externalSessionId] },
         {
           type: "removeWorktree",
@@ -3524,12 +3521,11 @@ describe("createTaskService pull requests", () => {
         },
         { type: "removePathIfPresent", path: "/worktrees/repo/task-1" },
         { type: "deleteLocalBranch", repoPath: "/repo", branch: "odt/task-1", force: true },
-        { type: "list", input: { repoPath: "/repo" } },
+        { type: "list", input: { workspaceId: "repo" } },
         {
           type: "transition",
           input: {
             workspaceId: "repo",
-            repoPath: "/repo",
             taskId: "task-1",
             status: "closed",
             cause: {},
@@ -3572,7 +3568,10 @@ describe("createTaskService pull requests", () => {
         },
         ancestorResults: { "/repo|odt/task-1|main": true },
       }),
-      settingsConfig: createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
+      settingsConfig: createBuildSettingsConfig(),
+      filesystem: createExistingPathsFilesystemTestDouble(
+        new Set(["/repo", "/worktrees/repo/task-1"]),
+      ),
       taskStore,
       taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
       worktreeOwners: noWorktreeOwners,
@@ -3588,7 +3587,6 @@ describe("createTaskService pull requests", () => {
       service
         .linkMergedPullRequest({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           removeWorktree: true,
           pullRequest: pullRequest(),
@@ -3624,7 +3622,8 @@ describe("createTaskService pull requests", () => {
         gitPort: extendGitPort(createDirectMergeGitPort({ calls: [] }), {
           getCurrentBranch: () => Effect.fail(failure),
         }),
-        settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+        settingsConfig: createBuildSettingsConfig(),
+        filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
         taskStore: {
           listTasks: () => Effect.succeed([current]),
           getTaskMetadata: () =>
@@ -3647,7 +3646,7 @@ describe("createTaskService pull requests", () => {
           hooks: { beforeWorktreeRemoval: [] },
         }),
       });
-      const workspace = { workspaceId: "repo", repoPath: "/repo" };
+      const workspace = { workspaceId: "repo" };
       const progress = createBackgroundOperationProgress(
         {
           workspace,
@@ -3692,11 +3691,11 @@ describe("createTaskService pull requests", () => {
   test("linkMergedPullRequest rejects a closed task without this pull request", async () => {
     const calls: unknown[] = [];
     const taskStore: TaskStorePort = {
-      listTasks(input: { repoPath: string }) {
+      listTasks(input: { workspaceId: string }) {
         calls.push({ type: "list", input });
         return Effect.succeed([task({ status: "closed" })]);
       },
-      getTaskMetadata(input: { repoPath: string; taskId: string }) {
+      getTaskMetadata(input: { workspaceId: string; taskId: string }) {
         calls.push({ type: "metadata", input });
         return Effect.succeed({
           artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
@@ -3708,7 +3707,8 @@ describe("createTaskService pull requests", () => {
       taskWorkflows: builtinTaskWorkflows,
       workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       gitPort: createDirectMergeGitPort({ calls }),
-      settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+      settingsConfig: createBuildSettingsConfig(),
+      filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
       taskStore,
       taskWorktreeService: createDirectMergeTaskWorktreeService(null),
       workspaceSettingsService: createBuildWorkspaceSettingsService({
@@ -3722,7 +3722,6 @@ describe("createTaskService pull requests", () => {
       Effect.flip(
         service.linkMergedPullRequest({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           removeWorktree: true,
           pullRequest: pullRequest(),
@@ -3734,8 +3733,8 @@ describe("createTaskService pull requests", () => {
     if (!(error instanceof TaskPolicyError)) throw error;
     expect(error.code).toBe("TASK_POLICY_ERROR");
     expect(calls).toMatchObject([
-      { type: "list", input: { repoPath: "/repo" } },
-      { type: "metadata", input: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" } },
+      { type: "list", input: { workspaceId: "repo" } },
+      { type: "metadata", input: { workspaceId: "repo", taskId: "task-1" } },
     ]);
   });
   test("rejects pull request link completion for unmerged pull requests", async () => {
@@ -3841,7 +3840,8 @@ describe("createTaskService pull requests", () => {
           taskWorkflows: builtinTaskWorkflows,
           workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
           gitPort: createDirectMergeGitPort({ calls: [] }),
-          settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+          settingsConfig: createBuildSettingsConfig(),
+          filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
           taskStore,
           taskWorktreeService: createDirectMergeTaskWorktreeService(null),
           workspaceSettingsService: createBuildWorkspaceSettingsService({
@@ -3851,7 +3851,6 @@ describe("createTaskService pull requests", () => {
           }),
         }).linkMergedPullRequest({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           removeWorktree: true,
           pullRequest: { ...pullRequest(), state: "open" },

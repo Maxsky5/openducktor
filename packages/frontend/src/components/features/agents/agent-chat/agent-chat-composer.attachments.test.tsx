@@ -21,6 +21,7 @@ import {
   createMemoryStorage,
   typeIntoComposer,
 } from "./agent-chat-composer-test-helpers";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const render = (element: ReactNode, options?: RenderOptions) =>
   renderView(element, { wrapper: QueryProvider, ...options });
@@ -29,6 +30,7 @@ const sessionIdentity = (
   externalSessionId: string,
   workingDirectory = "/repo",
 ): AgentChatDraftSessionIdentity => ({
+  runnerId: TEST_RUNNER_ID,
   workspaceId: "workspace-repo",
   externalSessionId,
   runtimeKind: "opencode",
@@ -43,7 +45,10 @@ const createDraftStore = (
     throw new Error(`The test draft store cannot stage '${file.name}'.`);
   },
 ): AgentChatDraftStore => {
-  const drafts = createAgentChatDraftStore({ storage, stageAttachment });
+  const drafts = createAgentChatDraftStore({
+    storage,
+    stageAttachment,
+  });
   openDraftStores.add(drafts);
   return drafts;
 };

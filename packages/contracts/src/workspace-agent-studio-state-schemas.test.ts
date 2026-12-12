@@ -6,10 +6,12 @@ import {
 } from "./config-schemas";
 import { workspaceAgentStudioStateSchema } from "./workspace-agent-studio-state-schemas";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
 const baseRepoConfigInput = {
   workspaceId: "repo",
   workspaceName: "Repo",
-  repoPath: "/repo",
+  checkout: { runnerId: RUNNER_ID, repoPath: "/repo" },
   defaultTargetBranch: { remote: "origin", branch: "main" },
 };
 
@@ -69,12 +71,12 @@ describe("workspace Agent Studio state schemas", () => {
       globalPromptAppends: {},
     });
     const saveInput = settingsSnapshotSaveInputSchema.parse({
-      workspaces: { repo: { expectedRepoPath: "/repo", branchPrefix: "new" } },
+      workspaces: { repo: { branchPrefix: "new" } },
     });
     expect(
       settingsSnapshotSaveInputSchema.safeParse({
         workspaces: {
-          repo: { expectedRepoPath: "/repo", agentStudioState: repoConfig.agentStudioState },
+          repo: { agentStudioState: repoConfig.agentStudioState },
         },
       }).success,
     ).toBe(false);

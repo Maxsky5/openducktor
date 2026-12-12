@@ -2,7 +2,7 @@ import { savedRepoSettingsReads } from "../../../test-support/repo-settings-test
 import { specPlanBuildReference } from "@openducktor/workflows/test-support";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { cp, mkdtemp, realpath, stat, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -11,13 +11,17 @@ import {
   type TaskMergeStatusSnapshot,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
+import { createFilesystemAdapter } from "../../../adapters/filesystem/filesystem-adapter";
 import { createGitCliAdapter } from "../../../adapters/git/git-cli-adapter";
 import { gitFixtureCommand, gitFixtureEnv } from "../../../test-support/git-repository-fixture";
-import { createSettingsConfigTestDouble } from "../../../test-support/service-test-doubles";
 import { removeTestDirectory } from "../../../test-support/temp-directory";
 import { createRemoteFetchService } from "../../git/remote-fetch-service";
 import { createTaskMergeDetectionService } from "./task-merge-detection-service";
+import { createLocalTaskMergeGit } from "../../runner-steps/merge-detection/task-merge-git";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
+import { createTaskBranchClaimsTestDouble } from "../../../test-support/task-store-test-double";
+import { createTestWorktreeLocations } from "../../../test-support/worktree-bases";
 
 const run = (cwd: string, ...args: string[]) =>
   execFileSync(
@@ -47,6 +51,7 @@ const taskCard = (id: string): TaskCard => ({
   priority: 2,
   issueType: "task",
   removeWorktreeOnClose: null,
+  runnerId: null,
   workflow: specPlanBuildReference(),
   workflowSteps: [],
   availableActions: [],
@@ -86,29 +91,24 @@ const createService = (tasks: TaskCard[]) => {
   const logs: string[] = [];
   const service = createTaskMergeDetectionService({
     taskStore: {
-      listMergeCandidates: () =>
-        Effect.succeed(tasks.map((task) => ({ ...task, branchClaims: [] }))),
+      listMergeCandidates: () => Effect.succeed(tasks),
       listDirectMergeTaskIds: () => Effect.succeed([]),
     },
-    gitPort,
-    remoteFetch: createRemoteFetchService(gitPort),
-    settingsConfig: createSettingsConfigTestDouble({
-      canonicalizePath: (value: string) => Effect.promise(() => realpath(value)),
-      join: (...parts: string[]) => path.join(...parts),
-      pathExists: (value: string) =>
-        Effect.promise(() =>
-          stat(value).then(
-            () => true,
-            () => false,
-          ),
-        ),
-      resolveConfiguredPath: (value: string) => value,
+    mergeGit: createLocalTaskMergeGit({
+      gitPort,
+      branchClaims: createTaskBranchClaimsTestDouble(),
+      locations: createTestWorktreeLocations({
+        paths: { join: path.join, resolveConfiguredPath: (value: string) => value },
+        checkouts: [{ workspaceId: "repo", repoPath: repo, worktreeBasePath: worktreeBase }],
+        git: gitPort,
+        filesystem: createFilesystemAdapter(),
+      }),
     }),
+    remoteFetch: createRemoteFetchService(gitPort),
     workspaceSettingsService: {
       ...savedRepoSettingsReads(
         repoConfigFixture({
-          repoPath: repo,
-          worktreeBasePath: worktreeBase,
+          checkout: { runnerId: TEST_RUNNER_ID, repoPath: repo, worktreeBasePath: worktreeBase },
         }),
       ),
       getWorkspaceCatalog: () =>
@@ -120,12 +120,15 @@ const createService = (tasks: TaskCard[]) => {
               workspaceName: "Repo",
               abbreviation: null,
               tileColor: null,
-              repoPath: repo,
               isActive: true,
-              hasConfig: true,
-              configuredWorktreeBasePath: null,
-              defaultWorktreeBasePath: null,
-              effectiveWorktreeBasePath: null,
+              checkout: {
+                runnerId: TEST_RUNNER_ID,
+                repoPath: repo,
+                hasConfig: true,
+                configuredWorktreeBasePath: null,
+                defaultWorktreeBasePath: null,
+                effectiveWorktreeBasePath: null,
+              },
             },
           ],
           closedWorkspaces: [],
@@ -210,7 +213,7 @@ describe("merge detection with real Git", () => {
       { ...taskCard("t-cherry"), targetBranch: { remote: "origin", branch: "release" } },
     ];
     const { service, snapshots, logs } = createService(tasks);
-    const first = await Effect.runPromise(service.runPass({ workspaceId: "repo", repoPath: repo }));
+    const first = await Effect.runPromise(service.runPass({ workspaceId: "repo" }));
 
     expect(logs).toEqual([]);
     expect(resultsByTask(first)).toEqual({
@@ -233,18 +236,14 @@ describe("merge detection with real Git", () => {
     run(repo, "checkout", "odt/t-ff");
     await commitFile(repo, "t-ff-more.txt", "more\n");
     run(repo, "checkout", "main");
-    const second = await Effect.runPromise(
-      service.runPass({ workspaceId: "repo", repoPath: repo }),
-    );
+    const second = await Effect.runPromise(service.runPass({ workspaceId: "repo" }));
     expect(resultsByTask(second)).toMatchObject({ "t-ff": "not_merged:1", "t-merge": "merged" });
 
     // `git gc` expires old reflog entries in the same way, and leaves empty reflog files.
     run(repo, "reflog", "expire", "--expire=now", "--all");
 
     const expired = createService(["t-idle", "t-squash", "t-open"].map(taskCard));
-    const snapshot = await Effect.runPromise(
-      expired.service.runPass({ workspaceId: "repo", repoPath: repo }),
-    );
+    const snapshot = await Effect.runPromise(expired.service.runPass({ workspaceId: "repo" }));
 
     expect(expired.logs).toEqual([]);
     expect(snapshot.tasks.every((status) => status.failure === undefined)).toBe(true);
@@ -286,9 +285,7 @@ describe("merge detection with real Git", () => {
     const { service, logs } = createService(
       ["t-reset", "t-partial", "t-pick", "t-restore"].map(taskCard),
     );
-    const snapshot = await Effect.runPromise(
-      service.runPass({ workspaceId: "repo", repoPath: repo }),
-    );
+    const snapshot = await Effect.runPromise(service.runPass({ workspaceId: "repo" }));
 
     expect(logs).toEqual([]);
     expect(resultsByTask(snapshot)).toEqual({
@@ -320,9 +317,7 @@ describe("merge detection with real Git", () => {
     run(repo, "branch", "--force", "odt/t-forward", "origin/main");
 
     const { service, logs } = createService(["t-rebase", "t-forward"].map(taskCard));
-    const snapshot = await Effect.runPromise(
-      service.runPass({ workspaceId: "repo", repoPath: repo }),
-    );
+    const snapshot = await Effect.runPromise(service.runPass({ workspaceId: "repo" }));
 
     expect(logs).toEqual([]);
     expect(resultsByTask(snapshot)).toEqual({
@@ -337,18 +332,14 @@ describe("merge detection with real Git", () => {
     await commitFile(repo, "t-open.txt", "open\n");
     run(repo, "checkout", "main");
     const { service, logs } = createService([taskCard("t-open")]);
-    const first = await Effect.runPromise(service.runPass({ workspaceId: "repo", repoPath: repo }));
+    const first = await Effect.runPromise(service.runPass({ workspaceId: "repo" }));
     expect(first.tasks[0]?.result.kind).toBe("not_merged");
 
     run(repo, "remote", "set-url", "origin", path.join(root, "missing.git"));
     // A scheduled pass reuses the fetch of the first pass, so Check again forces a new one.
-    const scheduled = await Effect.runPromise(
-      service.runPass({ workspaceId: "repo", repoPath: repo }),
-    );
+    const scheduled = await Effect.runPromise(service.runPass({ workspaceId: "repo" }));
     expect(scheduled.tasks[0]?.failure).toBeUndefined();
-    const second = await Effect.runPromise(
-      service.checkWorkspace({ workspaceId: "repo", repoPath: repo }),
-    );
+    const second = await Effect.runPromise(service.checkWorkspace({ workspaceId: "repo" }));
 
     expect(second.tasks[0]).toMatchObject({
       taskId: "t-open",

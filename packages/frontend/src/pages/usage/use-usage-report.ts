@@ -8,7 +8,6 @@ import {
   type SettingsSnapshot,
   type UsageRangeInput,
   type UsageReport,
-  type UsageReportReadInput,
   type UsageSource,
 } from "@openducktor/contracts";
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
@@ -20,6 +19,7 @@ import {
   markUsageReportRefresh,
   pruneUsageReportsForRuntimes,
   sameUsageReportRuntimes,
+  type UsageReportSelection,
   usageReportQueryOptions,
 } from "@openducktor/frontend-core/queries/usage";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -126,8 +126,8 @@ const buildReportReadInput = (
   range: UsageRangeInput,
   runtime: RuntimeKind | null,
   usageSourceId: string | null,
-): UsageReportReadInput => {
-  const input: UsageReportReadInput = { range, runtime };
+): UsageReportSelection => {
+  const input: UsageReportSelection = { range, runtime };
   if (usageSourceId !== null) {
     input.usageSourceId = usageSourceId;
   }

@@ -1,5 +1,9 @@
 import { expect } from "bun:test";
 import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
   agentRoleDefinitionSchema,
   type RepoSharedSettingsReview,
   type WorkflowLibrary,
@@ -139,7 +143,11 @@ export const otherRepoUse: WorkflowTaskUse = {
 };
 
 /** The workspace of the fixture. */
-const FIXTURE_SCOPE: WorkspaceRef = { workspaceId: "workspace-1", repoPath: "/repo" };
+const FIXTURE_SCOPE: WorkspaceRef = { workspaceId: "workspace-1" };
+
+/** The repository folder of each workspace of the fixture. */
+const repoPathOf = (scope: WorkspaceRef): string =>
+  scope.workspaceId === "workspace-2" ? "/team" : "/repo";
 
 /** The review of the shared files of a workspace: no settings file, and `workflows`. */
 const repositoryReview = (
@@ -148,9 +156,10 @@ const repositoryReview = (
   scope: WorkspaceRef = FIXTURE_SCOPE,
 ): RepoSharedSettingsReview => ({
   workspaceId: scope.workspaceId,
-  repoPath: scope.repoPath,
-  settingsPath: `${scope.repoPath}/.openducktor.json`,
-  workflowsPath: `${scope.repoPath}/.openducktor/workflows`,
+  runnerId: TEST_RUNNER_ID,
+  repoPath: repoPathOf(scope),
+  settingsPath: `${repoPathOf(scope)}/.openducktor.json`,
+  workflowsPath: `${repoPathOf(scope)}/.openducktor/workflows`,
   trust,
   reviewRevision: "review-1",
   settings: { state: "missing", revision: "absent" },
@@ -355,11 +364,20 @@ export const closeMenu = () =>
 
 export type WorkflowFile = RepoSharedSettingsReview["workflows"][number];
 
-export const mine = { workspaceId: "workspace-1", repoPath: "/repo" };
-export const team = { workspaceId: "workspace-2", repoPath: "/team" };
+export const mine = { workspaceId: "workspace-1" };
+export const team = { workspaceId: "workspace-2" };
 const workspaces = [
-  createWorkspaceRecordFixture({ ...mine, workspaceName: "OpenDucktor" }),
-  createWorkspaceRecordFixture({ ...team, workspaceName: "Team repo", isActive: false }),
+  createWorkspaceRecordFixture({
+    ...mine,
+    workspaceName: "OpenDucktor",
+    checkout: testWorkspaceRecordCheckout("/repo"),
+  }),
+  createWorkspaceRecordFixture({
+    ...team,
+    workspaceName: "Team repo",
+    isActive: false,
+    checkout: testWorkspaceRecordCheckout("/team"),
+  }),
 ];
 
 /** The file of review flow with a revision: `rev-2` and `rev-1` are its published versions. */

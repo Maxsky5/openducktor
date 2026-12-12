@@ -34,7 +34,8 @@ export const updateClaudeSessionModel = (
       );
       yield* dependencies.attach(
         {
-          repoPath: input.repoPath,
+          runnerId: input.runnerId,
+          workspaceId: input.workspaceId,
           runtimeKind: "claude",
           workingDirectory: input.workingDirectory,
           externalSessionId: input.externalSessionId,

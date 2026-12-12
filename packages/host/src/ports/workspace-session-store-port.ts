@@ -9,10 +9,11 @@ import type {
   WorkspaceSessionActivity,
   WorkspaceSessionExecutionTarget,
 } from "@openducktor/contracts";
+import type { RuntimeSessionOwner } from "@openducktor/contracts/runner-link";
 import type { Effect } from "effect";
 import type { TaskStoreError } from "./task-repository-ports";
 
-export type WorkspaceSessionStoreScope = { repoPath: string; workspaceId: string };
+export type WorkspaceSessionStoreScope = { workspaceId: string };
 export type WorkspaceSessionStoreRef = WorkspaceSessionStoreScope & { sessionId: string };
 export type RuntimeOwnershipScope = {
   catalogRevision: number;
@@ -22,29 +23,15 @@ export type RuntimeOwnershipScope = {
 type WorkspaceSessionStoreScopes = { workspaces: readonly WorkspaceSessionStoreScope[] };
 type Result<A = WorkspaceSession> = Effect.Effect<A, TaskStoreError>;
 
-export type RuntimeSessionOwner = {
-  runtimeKind: RuntimeKind;
-  runtimeProfileId: RuntimeProfileId;
-  externalSessionId: string;
-} & (
-  | {
-      kind: "workspace";
-      sessionId: string;
-      archived: boolean;
-      /**
-       * The saved role snapshot ID, or null without a role. A staged runtime handoff knows only
-       * a built-in role ID, from its session scope, and reads null for a user custom role.
-       */
-      roleSnapshotId: string | null;
-    }
-  | { kind: "task"; taskId: string; role: string }
-);
+export type { RuntimeSessionOwner };
 
 export type WorkspaceRuntimeSessionOwner = RuntimeSessionOwner & { workspaceId: string };
 
 export type RuntimeOwnerFilter = {
   runtimeKind: RuntimeKind;
   externalSessionIds: readonly string[];
+  /** Keeps only the owners whose session rows name this runner. */
+  runnerId?: string;
 };
 
 /** The saved chat columns that decide if a chat needs a worktree. */

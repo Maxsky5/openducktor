@@ -14,7 +14,6 @@ import type { TaskRecord } from "./task-repository-ports";
  * access, so the workspace is open when the change commits.
  */
 type CommittedWorkspaceState = {
-  repoPath: string;
   workspaceName: string;
 };
 

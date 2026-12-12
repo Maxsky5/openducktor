@@ -1,3 +1,4 @@
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type {
   GitChangeGroup,
   GitChangeSelectionRequest,
@@ -33,7 +34,9 @@ type QueuedChange = { id: number; intent: GitChangeIntent; settledAt?: number };
 
 type UseAgentStudioGitChangeActionsArgs = {
   isCurrentContext: () => boolean;
-  repoPath: string | null;
+  /** The key of the Git folder of the actions: its runner, workspace, and folder. */
+  directoryKey: string;
+  checkout: WorkspaceCheckoutRef | null;
   workingDir: string | null;
   localChanges: GitLocalChanges | null;
   /** Why another Git action blocks a change now, such as a running commit or push. */
@@ -77,7 +80,8 @@ const isShownAsPending = (entry: QueuedChange, shown: GitLocalChanges | null): b
  */
 export function useAgentStudioGitChangeActions({
   isCurrentContext,
-  repoPath,
+  directoryKey: scopeKey,
+  checkout,
   workingDir,
   localChanges,
   otherActionReason,
@@ -89,7 +93,6 @@ export function useAgentStudioGitChangeActions({
 }: UseAgentStudioGitChangeActionsArgs) {
   const host = useHostClient();
   const queryClient = useQueryClient();
-  const scopeKey = JSON.stringify([repoPath, workingDir]);
   const [queued, setQueued] = useState<QueuedChange[]>([]);
   const [changingKey, setChangingKey] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingDiscard | null>(null);
@@ -116,19 +119,20 @@ export function useAgentStudioGitChangeActions({
   }, [endQueuedChanges, scopeKey]);
 
   const changeDisabledReason = useMemo((): string | null => {
-    if (!repoPath) return "Cannot change files because no repository is selected.";
+    if (!checkout) return "Cannot change files because no repository is selected.";
     if (activeGitConflict != null) return CONFLICT_LOCK_REASON;
     if (otherActionReason !== null) return otherActionReason;
     if (!localChanges) return UNAVAILABLE_REASON;
     return null;
-  }, [activeGitConflict, localChanges, otherActionReason, repoPath]);
+  }, [activeGitConflict, checkout, localChanges, otherActionReason]);
 
   const buildRequest = useCallback(
     (intent: GitChangeIntent): GitChangeSelectionRequest | null => {
       const changes = latest.current;
-      if (!repoPath || !changes) return null;
+      if (!checkout || !changes) return null;
       const request: GitChangeSelectionRequest = {
-        repoPath,
+        runnerId: checkout.runnerId,
+        workspaceId: checkout.workspaceId,
         expectedBranch: changes.currentBranch,
         snapshots: { unstaged: changes.unstaged.snapshot, staged: changes.staged.snapshot },
         ...intent,
@@ -136,7 +140,7 @@ export function useAgentStudioGitChangeActions({
       if (workingDir) request.workingDir = workingDir;
       return request;
     },
-    [repoPath, workingDir],
+    [checkout, workingDir],
   );
 
   /**
@@ -171,9 +175,12 @@ export function useAgentStudioGitChangeActions({
         await applyLocalChanges(result.localChanges);
         // The index and the files changed, so the Files tab reads its Git markers again.
         // The file views show their own failed read.
-        void refreshWorkspaceFileQueries(queryClient, workingDir ?? request.repoPath).catch(
-          () => undefined,
-        );
+        const rootPath = request.workingDir ?? checkout?.repoPath;
+        if (rootPath) {
+          void refreshWorkspaceFileQueries(queryClient, request.runnerId, rootPath).catch(
+            () => undefined,
+          );
+        }
         if (isCurrentContext()) clearActionErrors();
         if (isCurrentContext() && request.action === "discard") {
           toast.success("Changes discarded", { description: result.affectedPaths.join(", ") });
@@ -205,7 +212,7 @@ export function useAgentStudioGitChangeActions({
       queryClient,
       refreshDiffData,
       setChangeError,
-      workingDir,
+      checkout,
     ],
   );
 

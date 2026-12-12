@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { type GitProviderConfig, repoConfigSchema } from "@openducktor/contracts";
+import { type GitProviderConfig } from "@openducktor/contracts";
+import { providerWorkspaceFixture } from "../provider-workspace.test-support";
 import { Effect } from "effect";
 import type { GitRemoteEndpoint } from "../../../ports/git-port";
 import { createGitPortTestDouble } from "../../../test-support/service-test-doubles";
@@ -27,10 +28,9 @@ const configFor = (remoteName?: string) => {
     },
   };
   if (remoteName !== undefined) provider.settings = { remoteName };
-  return repoConfigSchema.parse({
+  return providerWorkspaceFixture({
     workspaceId: "repo",
     workspaceName: "Repo",
-    repoPath: "/repo",
     defaultTargetBranch: { remote: "origin", branch: "main" },
     git: { provider },
   });

@@ -359,7 +359,7 @@ const createElectronHostCommandRouter = (runtimeDistribution: HostRuntimeDistrib
       report: (failure) =>
         Effect.sync(() =>
           reportElectronNonFatalFailure(
-            `OpenDucktor task event publication failed during '${failure.operation}' for '${failure.repoPath}'.`,
+            `OpenDucktor task event publication failed during '${failure.operation}' for workspace '${failure.workspaceId}'.`,
             failure.cause,
           ),
         ),

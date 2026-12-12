@@ -12,37 +12,41 @@ import {
   worktreeStatusQueryOptions,
 } from "./git";
 import { scheduleWorkspaceRefresh, workspaceReadContext } from "./workspace-refresh";
+import type { RunnerWorkspaceRef } from "@openducktor/contracts";
+import { TEST_RUNNER_ID, testWorkspaceCheckout } from "../test-support/runner-fixture";
+
+const CHECKOUT = testWorkspaceCheckout("/repo");
 
 test("comparison target reads keep the working directory and target in their query keys", async () => {
-  const calls: Array<{ repoPath: string; workingDir: string; branch: string }> = [];
+  const calls: Array<{ checkout: RunnerWorkspaceRef; workingDir: string; branch: string }> = [];
   const { queryClient: client } = createTestClientConnection({
     client: {
       gitGetComparisonTarget: async (
-        repoPath: string,
+        checkout: RunnerWorkspaceRef,
         workingDir: string,
         target: { branch: string },
       ) => {
-        calls.push({ repoPath, workingDir, branch: target.branch });
+        calls.push({ checkout, workingDir, branch: target.branch });
         return { kind: "available" as const, reference: target.branch };
       },
     },
   });
   await client.fetchQuery(
-    gitComparisonTargetQueryOptions("/repo", "/repo", { branch: "@{upstream}" }, "main"),
+    gitComparisonTargetQueryOptions(CHECKOUT, "/repo", { branch: "@{upstream}" }, "main"),
   );
   await client.fetchQuery(
-    gitComparisonTargetQueryOptions("/repo", "/worktree", { branch: "main" }, ""),
+    gitComparisonTargetQueryOptions(CHECKOUT, "/worktree", { branch: "main" }, ""),
   );
   expect(calls).toEqual([
-    { repoPath: "/repo", workingDir: "/repo", branch: "@{upstream}" },
-    { repoPath: "/repo", workingDir: "/worktree", branch: "main" },
+    { checkout: CHECKOUT, workingDir: "/repo", branch: "@{upstream}" },
+    { checkout: CHECKOUT, workingDir: "/worktree", branch: "main" },
   ]);
   const cached: unknown = client.getQueryData(
-    gitComparisonTargetQueryOptions("/repo", "/repo", { branch: "@{upstream}" }, "main").queryKey,
+    gitComparisonTargetQueryOptions(CHECKOUT, "/repo", { branch: "@{upstream}" }, "main").queryKey,
   );
   expect(cached).toEqual({ kind: "available", reference: "@{upstream}" });
   await client.fetchQuery(
-    gitComparisonTargetQueryOptions("/repo", "/repo", { branch: "@{upstream}" }, "feature"),
+    gitComparisonTargetQueryOptions(CHECKOUT, "/repo", { branch: "@{upstream}" }, "feature"),
   );
   expect(calls).toHaveLength(3);
 });
@@ -50,24 +54,24 @@ test("comparison target reads keep the working directory and target in their que
 test("Git invalidation keeps other worktrees fresh", async () => {
   const client = new QueryClient();
   const rootTarget = gitQueryKeys.comparisonTarget(
-    "/repo",
+    CHECKOUT,
     "/repo",
     { branch: "@{upstream}" },
     "main",
   );
   const worktreeTarget = gitQueryKeys.comparisonTarget(
-    "/repo",
+    CHECKOUT,
     "/worktree",
     { branch: "main" },
     "",
   );
-  const rootStatus = gitQueryKeys.worktreeStatus("/repo", "@{upstream}", "/repo");
-  const worktreeStatus = gitQueryKeys.worktreeStatus("/repo", "main", "/worktree");
+  const rootStatus = gitQueryKeys.worktreeStatus(CHECKOUT, "@{upstream}", "/repo");
+  const worktreeStatus = gitQueryKeys.worktreeStatus(CHECKOUT, "main", "/worktree");
   for (const key of [rootTarget, worktreeTarget, rootStatus, worktreeStatus]) {
     client.setQueryData(key, {});
   }
 
-  await invalidateGitWorkingDirectoryQueries(client, "/repo", "/repo");
+  await invalidateGitWorkingDirectoryQueries(client, CHECKOUT, "/repo");
 
   expect(client.getQueryState(rootTarget)?.isInvalidated).toBe(true);
   expect(client.getQueryState(rootStatus)?.isInvalidated).toBe(true);
@@ -84,13 +88,13 @@ test.each(["/repo", "/worktree"])(
     });
     const readBranch = () =>
       directory === "/repo"
-        ? client.fetchQuery({ ...currentBranchQueryOptions("/repo"), staleTime: 0 })
+        ? client.fetchQuery({ ...currentBranchQueryOptions(CHECKOUT), staleTime: 0 })
         : client.fetchQuery({
-            ...worktreeBranchQueryOptions("/repo", directory),
+            ...worktreeBranchQueryOptions(CHECKOUT, directory),
             staleTime: 0,
           });
-    const statusKey = gitQueryKeys.worktreeStatus("/repo", "HEAD", directory, "feature");
-    const otherKey = gitQueryKeys.worktreeStatus("/repo", "HEAD", "/other", "feature");
+    const statusKey = gitQueryKeys.worktreeStatus(CHECKOUT, "HEAD", directory, "feature");
+    const otherKey = gitQueryKeys.worktreeStatus(CHECKOUT, "HEAD", "/other", "feature");
     const pending = Promise.withResolvers<string>();
     try {
       await readBranch();
@@ -139,13 +143,13 @@ test("Git actions invalidate root status cached without an explicit working dire
   });
   const read = () =>
     client.fetchQuery({
-      ...worktreeStatusQueryOptions("/repo", "HEAD", null, "feature"),
+      ...worktreeStatusQueryOptions(CHECKOUT, "HEAD", null, "feature"),
       staleTime: Infinity,
     });
   try {
     await read();
     revision = 2;
-    await invalidateGitWorkingDirectoryQueries(client, "/repo", "/repo");
+    await invalidateGitWorkingDirectoryQueries(client, CHECKOUT, "/repo");
     const status = await read();
     expect(status.targetAheadBehind.ahead).toBe(2);
   } finally {
@@ -157,42 +161,49 @@ test("the reads of one directory refresh send one refresh ID so the host checks 
   const contexts: Record<string, GitReadContext | undefined> = {};
   const { queryClient: client } = createTestClientConnection({
     client: {
-      gitGetCurrentBranch: async (_repoPath, _workingDir, readContext) => {
+      gitGetCurrentBranch: async (_workspace, _workingDir, readContext) => {
         contexts.branch = readContext;
         return { name: "feature", detached: false, revision: "head" };
       },
-      gitGetComparisonTarget: async (_repoPath, _workingDir, target, readContext) => {
+      gitGetComparisonTarget: async (_workspace, _workingDir, target, readContext) => {
         contexts.comparison = readContext;
         return { kind: "available" as const, reference: target.branch };
       },
-      gitGetWorktreeStatus: async (_repoPath, _target, _scope, _workingDir, readContext) => {
+      gitGetWorktreeStatus: async (_workspace, _target, _scope, _workingDir, readContext) => {
         contexts.status = readContext;
         throw new Error("The status is not needed for this check.");
       },
-      gitGetLocalChanges: async (_repoPath, _workingDir, readContext) => {
+      gitGetLocalChanges: async (_workspace, _workingDir, readContext) => {
         contexts.local = readContext;
         throw new Error("The local changes are not needed for this check.");
       },
     },
   });
   let refreshId: string | undefined;
-  await scheduleWorkspaceRefresh(client, "/worktree", "incremental", async () => {}, {
-    consumer: {},
-    context: "worktree",
-    priority: 0,
-    mayFetch: false,
-    run: async () => {
-      refreshId = workspaceReadContext(client, "/worktree")?.refreshId;
-      await client.fetchQuery(worktreeBranchQueryOptions("/repo", "/worktree"));
-      await client.fetchQuery(
-        gitComparisonTargetQueryOptions("/repo", "/worktree", { branch: "main" }, "feature"),
-      );
-      await Promise.allSettled([
-        client.fetchQuery(worktreeStatusQueryOptions("/repo", "main", "/worktree", "feature")),
-        client.fetchQuery(localChangesQueryOptions("/repo", "/worktree", "feature")),
-      ]);
+  await scheduleWorkspaceRefresh(
+    client,
+    TEST_RUNNER_ID,
+    "/worktree",
+    "incremental",
+    async () => {},
+    {
+      consumer: {},
+      context: "worktree",
+      priority: 0,
+      mayFetch: false,
+      run: async () => {
+        refreshId = workspaceReadContext(client, TEST_RUNNER_ID, "/worktree")?.refreshId;
+        await client.fetchQuery(worktreeBranchQueryOptions(CHECKOUT, "/worktree"));
+        await client.fetchQuery(
+          gitComparisonTargetQueryOptions(CHECKOUT, "/worktree", { branch: "main" }, "feature"),
+        );
+        await Promise.allSettled([
+          client.fetchQuery(worktreeStatusQueryOptions(CHECKOUT, "main", "/worktree", "feature")),
+          client.fetchQuery(localChangesQueryOptions(CHECKOUT, "/worktree", "feature")),
+        ]);
+      },
     },
-  });
+  );
   if (!refreshId) throw new Error("The refresh did not set a read context.");
   const context = { refreshId };
   expect(contexts).toEqual({
@@ -202,6 +213,6 @@ test("the reads of one directory refresh send one refresh ID so the host checks 
     local: context,
   });
 
-  await client.fetchQuery({ ...worktreeBranchQueryOptions("/repo", "/worktree"), staleTime: 0 });
+  await client.fetchQuery({ ...worktreeBranchQueryOptions(CHECKOUT, "/worktree"), staleTime: 0 });
   expect(contexts.branch).toBeUndefined();
 });

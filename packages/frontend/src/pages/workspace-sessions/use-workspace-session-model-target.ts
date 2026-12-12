@@ -7,30 +7,31 @@ import type { SessionModelTarget } from "./workspace-session-model-resources";
 
 /** Keeps catalog reads and model writes bound to the saved chat target. */
 export function useWorkspaceSessionModelTarget({
-  repoPath,
+  workspaceId,
   record,
   identity,
   selection,
   updateDraft,
   update,
 }: {
-  repoPath: string;
+  workspaceId: string;
   record: WorkspaceSession;
   identity: SessionModelTarget["identity"];
   selection: SessionModelTarget["selection"];
   updateDraft: NonNullable<SessionModelTarget["updateDraft"]>;
   update: SessionModelTarget["update"];
 }): SessionModelTarget {
+  const runnerId = record.runnerId;
   const runtimeKind = record.runtimeKind;
   const runtimeProfileId = record.runtimeProfileId;
   const workingDirectory = record.executionTarget.workingDirectory;
   const runtimeRef = useMemo<RuntimeCatalogRef>(() => {
-    const ref: RuntimeCatalogRef = { repoPath, runtimeKind, workingDirectory };
+    const ref: RuntimeCatalogRef = { runnerId, workspaceId, runtimeKind, workingDirectory };
     if (runtimeProfileId) {
       ref.runtimeProfileId = runtimeProfileId;
     }
     return ref;
-  }, [repoPath, runtimeKind, runtimeProfileId, workingDirectory]);
+  }, [runnerId, workspaceId, runtimeKind, runtimeProfileId, workingDirectory]);
   const { loadRepoRuntimeCatalog } = useRuntimeAvailabilityContext();
   const { catalog, error, isLoading, retry } = useRuntimeModelCatalogQuery({
     runtimeRef,

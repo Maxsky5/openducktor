@@ -12,7 +12,6 @@ import { type GitlabDraftState, useGitlabDraftEditor } from "./use-gitlab-draft-
 import type { GitProviderState } from "./use-repository-git-section-model";
 
 type GitlabGitProviderFormProps = {
-  selectedRepoPath: string;
   selectedRepoConfig: SettingsRepoConfig;
   providerState: GitProviderState;
   disabled: boolean;
@@ -23,7 +22,6 @@ type GitlabGitProviderFormProps = {
 };
 
 export function GitlabGitProviderForm({
-  selectedRepoPath,
   selectedRepoConfig,
   providerState,
   disabled,
@@ -67,7 +65,6 @@ export function GitlabGitProviderForm({
     detectOrigin: () =>
       connectionHost(queryClient).workspaceDetectGitlabRepository({
         workspaceId: selectedRepoConfig.workspaceId,
-        repoPath: selectedRepoPath,
       }),
   });
 

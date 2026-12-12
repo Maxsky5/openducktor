@@ -2,7 +2,6 @@ import {
   RUNTIME_DESCRIPTORS_BY_KIND,
   type RuntimeKind,
   type SessionMcpOptionsTarget,
-  type WorkspaceRef,
 } from "@openducktor/contracts";
 import type { SessionRef } from "@openducktor/core";
 import { useSessionMcpCapability } from "@openducktor/frontend-core/session-mcp/session-mcp-capabilities";
@@ -14,6 +13,7 @@ import {
   buildContextUsagePresentation,
   type ContextUsageSeverity,
 } from "@openducktor/frontend-core/sessions/composer/context-usage/context-usage-presentation";
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDown,
@@ -122,10 +122,11 @@ const prefetchSessionMcp = (
         .supportsMcpStatus;
     if (supportsLive) {
       void queryClient.prefetchQuery(sessionLiveMcpServersQueryOptions(session));
-    } else if (mcp.workspace) {
+    } else {
       void queryClient.prefetchQuery(
         sessionMcpOptionsQueryOptions({
-          workspace: mcp.workspace,
+          runnerId: session.runnerId,
+          workspaceId: session.workspaceId,
           runtimeKind: session.runtimeKind,
           runtimeProfileId: session.runtimeProfileId,
           target: { workingDirectory: session.workingDirectory },
@@ -134,13 +135,14 @@ const prefetchSessionMcp = (
     }
     return;
   }
-  const workspace: WorkspaceRef | null = mcp.workspace;
+  const workspace: WorkspaceCheckoutRef | null = mcp.workspace;
   const runtimeKind: RuntimeKind | null = mcp.runtimeKind;
   const target: SessionMcpOptionsTarget | null = mcp.target;
   if (workspace && runtimeKind && target) {
     void queryClient.prefetchQuery(
       sessionMcpOptionsQueryOptions({
-        workspace,
+        runnerId: workspace.runnerId,
+        workspaceId: workspace.workspaceId,
         runtimeKind,
         runtimeProfileId: mcp.runtimeProfileId,
         target,

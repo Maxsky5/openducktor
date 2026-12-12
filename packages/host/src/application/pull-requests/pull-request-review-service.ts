@@ -5,6 +5,7 @@ import {
   type PullRequestReviewContext,
   pullRequestReviewContextSchema,
 } from "@openducktor/contracts";
+import { gitProviderWorkspaceOf } from "../git/git-provider-workspace";
 import { Effect } from "effect";
 import { errorMessage, HostValidationError } from "../../effect/host-errors";
 import type { TaskReader } from "../../ports/task-repository-ports";
@@ -37,15 +38,11 @@ export const createPullRequestReviewService = ({
 }): PullRequestReviewService => ({
   getContext(input) {
     return Effect.gen(function* () {
-      const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(input);
+      const localConfig = yield* workspaceSettingsService.getLocalRepoConfig(input);
       let pullRequest: PullRequest | null = null;
       if (input.taskId) {
         const taskResult = yield* Effect.result(
-          taskReader.getTask({
-            workspaceId: input.workspaceId,
-            repoPath: repoConfig.repoPath,
-            taskId: input.taskId,
-          }),
+          taskReader.getTask({ workspaceId: input.workspaceId, taskId: input.taskId }),
         );
         if (taskResult._tag === "Failure") {
           return providerError("unknown", errorMessage(taskResult.failure));
@@ -56,6 +53,7 @@ export const createPullRequestReviewService = ({
       if (!pullRequest) {
         return noPullRequest(input.taskId);
       }
+      const repoConfig = yield* gitProviderWorkspaceOf(localConfig);
 
       const providerId = pullRequest.providerId;
       const providerResult = yield* Effect.result(resolver.resolve(repoConfig));

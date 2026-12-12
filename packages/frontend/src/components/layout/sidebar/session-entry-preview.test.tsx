@@ -4,6 +4,7 @@ import {
   RUNTIME_DESCRIPTORS_BY_KIND,
   type AgentSessionLiveEnvelope,
   type AgentSessionLiveSnapshot,
+  type RunnerWorkspaceRef,
 } from "@openducktor/contracts";
 import { QueryClient } from "@tanstack/react-query";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
@@ -40,9 +41,11 @@ import {
   taskSessionEntry,
   workspaceSessionEntry,
 } from "./session-navigation.test-support";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const ref = {
-  repoPath: betaWorkspace.repoPath,
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: betaWorkspace.workspaceId,
   workingDirectory: "/repos/beta/worktrees/task",
   runtimeKind: "codex" as const,
   externalSessionId: "root",
@@ -136,7 +139,7 @@ const mountSidebar = (
 ) => {
   let listener: ((envelope: AgentSessionLiveEnvelope) => void) | undefined;
   const observe = mock(
-    (_input: { repoPath: string }, onEnvelope: (envelope: AgentSessionLiveEnvelope) => void) => {
+    (_input: RunnerWorkspaceRef, onEnvelope: (envelope: AgentSessionLiveEnvelope) => void) => {
       listener = onEnvelope;
       return () => {};
     },
@@ -150,14 +153,18 @@ const mountSidebar = (
     },
   });
   observers.push(observer);
-  observer.syncWorkspaces([
-    { workspaceId: betaWorkspace.workspaceId, repoPath: betaWorkspace.repoPath },
-  ]);
+  observer.syncWorkspaces([betaWorkspace]);
   const emit = (envelope: AgentSessionLiveEnvelope) => {
     if (!listener) throw new Error("Workspace observer is not attached.");
     listener(envelope);
   };
-  emit({ type: "snapshot", messageQueues: [], repoPath: ref.repoPath, sessions });
+  emit({
+    type: "snapshot",
+    messageQueues: [],
+    runnerId: ref.runnerId,
+    workspaceId: ref.workspaceId,
+    sessions,
+  });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   client.setQueryData(runtimeQueryKeys.definitions(), Object.values(RUNTIME_DESCRIPTORS_BY_KIND));
   const connection = createTestClientConnection({ client: hostClient, queryClient: client });
@@ -296,7 +303,8 @@ describe("Sidebar session previews", () => {
     expect(within(configuration).getByRole("img", { name: "Claude runtime" })).toBeTruthy();
     expect(loadCatalog).toHaveBeenCalledTimes(1);
     expect(loadCatalog.mock.calls[0]?.[0]).toEqual({
-      repoPath: ref.repoPath,
+      runnerId: ref.runnerId,
+      workspaceId: ref.workspaceId,
       runtimeKind: "claude",
       workingDirectory: ref.workingDirectory,
     });
@@ -504,6 +512,7 @@ describe("Sidebar session previews", () => {
       taskId: entry.context.task.id,
       role: "qa",
       identity: {
+        runnerId: latestQa.runnerId,
         externalSessionId: latestQa.externalSessionId,
         runtimeKind: latestQa.runtimeKind,
         workingDirectory: latestQa.workingDirectory,
@@ -740,7 +749,8 @@ describe("Sidebar session previews", () => {
       emit({
         type: "fault",
         ref,
-        repoPath: ref.repoPath,
+        runnerId: ref.runnerId,
+        workspaceId: ref.workspaceId,
         message: "Status could not be read.",
         statusUnavailable: true,
       }),

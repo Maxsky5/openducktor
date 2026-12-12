@@ -1,3 +1,4 @@
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import {
@@ -152,7 +153,8 @@ function TaskDetailsContent({
   const tabBarSpace = useTabBarSpace({ automaticInsets: true });
   const screenEndSpace = useScreenEndSpace(theme.space.huge);
   const endSpace = embedded ? tabBarSpace : screenEndSpace;
-  const { workspaceId, repoPath } = workspace;
+  const { workspaceId } = workspace;
+  const checkout = useWorkspaceCheckout(workspace);
   const {
     refreshTasks,
     unlinkPullRequest,
@@ -161,9 +163,9 @@ function TaskDetailsContent({
     detectingPullRequestTaskIds,
   } = useRequiredContext(TasksStateContext, "TaskDetailsContent");
   // The list that holds the task.
-  const tasks = useRepoTask({ workspaceId: workspaceId, repoPath }, task.id).tasks ?? EMPTY_TASKS;
+  const tasks = useRepoTask({ workspaceId }, task.id).tasks ?? EMPTY_TASKS;
   const scope = useTaskWorkspaceScope(workspaceId, { selectOnFocus: !embedded });
-  const provider = useQuery(repositoryGitProviderContextQueryOptions({ workspaceId, repoPath }));
+  const provider = useQuery(repositoryGitProviderContextQueryOptions({ workspaceId }));
   const providerReadError = gitProviderReadError(provider.error);
   const queryClient = useQueryClient();
   const {
@@ -172,12 +174,12 @@ function TaskDetailsContent({
     records,
     isLoadingHistory,
     historyError,
-  } = useTaskSessionGroups({ workspaceId, repoPath }, task);
+  } = useTaskSessionGroups({ workspaceId }, task);
   const workflowSteps = useMemo(
     () => taskWorkflowSteps(task, sessionGroups),
     [sessionGroups, task],
   );
-  const description = useTaskDescriptionSource(task, workspaceId, repoPath);
+  const description = useTaskDescriptionSource(task, workspaceId);
   // A low window, such as a phone in landscape, keeps the summary in a pane beside the sections,
   // so the workflow and the main action stay in view.
   const split = useCompactHeight() && !embedded;
@@ -185,15 +187,15 @@ function TaskDetailsContent({
   const canPrepareWorktree = scope.ready && !sections.collapsed.has("work");
   const { id: taskId, updatedAt: taskVersion } = task;
   const prepareWorktreeCheckout = useCallback(() => {
-    if (!scope.ready) return;
-    const { queryKey } = taskWorktreeQueryOptions({ workspaceId, repoPath, taskId, taskVersion });
+    if (!scope.ready || !checkout) return;
+    const { queryKey } = taskWorktreeQueryOptions({ workspaceId, taskId, taskVersion });
     const directory = queryClient.getQueryData(queryKey)?.workingDirectory;
-    if (!directory || !isNonRepoWorktreePath(repoPath, directory)) return;
+    if (!directory || !isNonRepoWorktreePath(checkout.repoPath, directory)) return;
     void queryClient.prefetchQuery({
-      ...worktreeBranchQueryOptions(repoPath, directory),
+      ...worktreeBranchQueryOptions(checkout, directory),
       staleTime: Infinity,
     });
-  }, [queryClient, repoPath, scope.ready, taskId, taskVersion, workspaceId]);
+  }, [checkout, queryClient, scope.ready, taskId, taskVersion, workspaceId]);
   useFocusEffect(
     useCallback(() => {
       if (!canPrepareWorktree) return;
@@ -201,7 +203,7 @@ function TaskDetailsContent({
       const handle = requestIdleCallback(
         () => {
           void queryClient
-            .prefetchQuery(taskWorktreeQueryOptions({ workspaceId, repoPath, taskId, taskVersion }))
+            .prefetchQuery(taskWorktreeQueryOptions({ workspaceId, taskId, taskVersion }))
             .then(() => {
               if (!cancelled) prepareWorktreeCheckout();
             });
@@ -216,7 +218,6 @@ function TaskDetailsContent({
       canPrepareWorktree,
       prepareWorktreeCheckout,
       queryClient,
-      repoPath,
       taskId,
       taskVersion,
       workspaceId,
@@ -242,10 +243,10 @@ function TaskDetailsContent({
 
   const refetchHistory = useCallback(
     () =>
-      loadAgentSessionListFromQuery(queryClient, { workspaceId, repoPath }, task.id, {
+      loadAgentSessionListFromQuery(queryClient, { workspaceId }, task.id, {
         forceFresh: true,
       }),
-    [queryClient, workspaceId, repoPath, task.id],
+    [queryClient, workspaceId, task.id],
   );
   const refreshDetails = useCallback(async () => {
     await Promise.all([refreshTasks(), refetchHistory()]);

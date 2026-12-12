@@ -43,7 +43,8 @@ export const resolveOwnedSessionRoot = ({
         );
       const parent = sessions.filter(
         (value) =>
-          value.ref.repoPath === ref.repoPath &&
+          value.ref.runnerId === ref.runnerId &&
+          value.ref.workspaceId === ref.workspaceId &&
           value.ref.runtimeKind === ref.runtimeKind &&
           value.ref.workingDirectory === ref.workingDirectory &&
           value.ref.externalSessionId === session.parentExternalSessionId,

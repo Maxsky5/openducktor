@@ -44,6 +44,7 @@ import type {
   AgentQuestionRequest,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { AgentOperationsContextValue, RepoSettingsInput } from "@/types/state-slices";
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { AgentStudioSessionQuickActionOption } from "@openducktor/frontend-core/sessions/start/agent-studio-quick-actions";
 import type { AgentStudioQueryUpdate as QueryUpdate } from "./query-sync/agent-studio-navigation";
 import type { AgentStudioSelectedSessionState } from "./selected-session/selected-session-state";
@@ -83,7 +84,7 @@ type UseAgentStudioSessionActionsArgs = {
   selectionForNewSession: AgentModelSelection | null;
   reusablePrompts: ReusablePrompt[];
   repoSettings: RepoSettingsInput | null;
-  workspaceRepoPath: string | null;
+  workspaceCheckout: WorkspaceCheckoutRef | null;
   runSessionStartWorkflow: RunSessionStartWorkflow;
   sendAgentMessage: AgentOperationsContextValue["sendAgentMessage"];
   continueInterruptedTurn: AgentOperationsContextValue["continueInterruptedTurn"];
@@ -210,7 +211,7 @@ export function useAgentStudioSessionActions({
   selectionForNewSession,
   reusablePrompts,
   repoSettings,
-  workspaceRepoPath,
+  workspaceCheckout,
   runSessionStartWorkflow,
   sendAgentMessage,
   continueInterruptedTurn,
@@ -252,7 +253,7 @@ export function useAgentStudioSessionActions({
     selectionForNewSession,
     repoSettings,
     workspaceId: activeWorkspaceId,
-    workspaceRepoPath,
+    workspaceCheckout,
     runSessionStartWorkflow,
     scheduleQueryUpdate,
   };
@@ -277,9 +278,7 @@ export function useAgentStudioSessionActions({
     runtimeKind: selectionForNewSession?.runtimeKind ?? null,
   });
   const handoff = useAgentStudioRuntimeHandoff(
-    activeWorkspaceId && workspaceRepoPath
-      ? { workspaceId: activeWorkspaceId, repoPath: workspaceRepoPath, taskId, role }
-      : null,
+    activeWorkspaceId ? { workspaceId: activeWorkspaceId, taskId, role } : null,
     stableSelectedSessionIdentity,
     selectedSession.handoffSource,
     selectAgentStudioSelection,
@@ -310,7 +309,7 @@ export function useAgentStudioSessionActions({
   );
   const messageDelivery = useAgentChatSend({
     identity: stableSelectedSessionIdentity,
-    repoPath: workspaceRepoPath,
+    workspaceId: activeWorkspaceId,
     runtimeDescriptor: sessionState.runtimeDescriptor,
     modelCatalog: selectedSession.runtimeData.modelCatalog,
     messages: loadedSession?.messages.items,

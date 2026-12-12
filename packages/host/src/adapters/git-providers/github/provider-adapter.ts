@@ -15,7 +15,7 @@ import type {
 import type { PullRequestReviewProviderPort } from "../../../ports/pull-request-review-provider-port";
 import type { SystemCommandPort } from "../../../ports/system-command-port";
 import type { ToolDiscoveryPort } from "../../../ports/tool-discovery-port";
-import { createGithubCli } from "./cli";
+import { createGithubCli, type GithubCli } from "./cli";
 import { createGithubProviderHealthPort } from "./health";
 import { createGithubIssueReader } from "./issues";
 import { createGithubPullRequestProviderPort } from "./pull-requests";
@@ -26,7 +26,7 @@ import type { GitProviderWorkspace } from "../../../ports/git-provider-workspace
 export class GithubProviderAdapter implements GitProviderPort {
   private readonly repositoryPort: GitProviderRepositoryPort<GithubGitProviderRepository>;
   private readonly healthPort: GitProviderHealthPort;
-  private readonly pullRequestsPort: PullRequestProviderPort;
+  private readonly githubCli: GithubCli;
   private readonly pullRequestReviewPort: PullRequestReviewProviderPort;
   private readonly issueReaderPort: IssueReaderPort;
 
@@ -51,10 +51,7 @@ export class GithubProviderAdapter implements GitProviderPort {
       githubCli,
       repositoryPort,
     });
-    this.pullRequestsPort = createGithubPullRequestProviderPort({
-      githubCli,
-      repositoryPort,
-    });
+    this.githubCli = githubCli;
     this.pullRequestReviewPort = createGithubPullRequestReviewAdapter({
       githubCli,
       getRepository,
@@ -74,8 +71,17 @@ export class GithubProviderAdapter implements GitProviderPort {
     return this.healthPort;
   }
 
+  /**
+   * Each command gets its own port, which reads the remote mapping of a checkout once. The Git
+   * remotes of the checkout are on the runner, so each read is a runner operation.
+   */
   pullRequests() {
-    return Effect.succeed(this.pullRequestsPort);
+    return Effect.sync((): PullRequestProviderPort =>
+      createGithubPullRequestProviderPort({
+        githubCli: this.githubCli,
+        repositoryPort: withCommandMapping(this.repositoryPort),
+      }),
+    );
   }
 
   pullRequestReview() {
@@ -86,3 +92,28 @@ export class GithubProviderAdapter implements GitProviderPort {
     return Effect.succeed(this.issueReaderPort);
   }
 }
+
+/**
+ * The repository port of one command. Its first successful mapping read of a checkout serves the
+ * later operations of the same command. A failed read is not kept.
+ */
+const withCommandMapping = (
+  repositoryPort: GitProviderRepositoryPort<GithubGitProviderRepository>,
+): GitProviderRepositoryPort<GithubGitProviderRepository> => {
+  const mappings = new Map<
+    string,
+    { repository: GithubGitProviderRepository; remoteName: string }
+  >();
+  return {
+    ...repositoryPort,
+    getMapping: (repoConfig) =>
+      Effect.suspend(() => {
+        const key = JSON.stringify([repoConfig.repoPath, repoConfig.git.provider ?? null]);
+        const known = mappings.get(key);
+        if (known !== undefined) return Effect.succeed(known);
+        return repositoryPort
+          .getMapping(repoConfig)
+          .pipe(Effect.tap((mapping) => Effect.sync(() => mappings.set(key, mapping))));
+      }),
+  };
+};

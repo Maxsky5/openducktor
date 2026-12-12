@@ -1,3 +1,4 @@
+import { testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import { createTaskStoreCheckFixture } from "../../test-support/shared-test-fixtures";
 import {
@@ -5,7 +6,11 @@ import {
   taskCreationBlockedReason,
 } from "./task-creation-availability";
 
-const workspace = { workspaceId: "workspace-repo", workspaceName: "Repo", repoPath: "/repo" };
+const workspace = {
+  workspaceId: "workspace-repo",
+  workspaceName: "Repo",
+  checkout: testWorkspaceRecordCheckout("/repo"),
+};
 
 const unavailableTaskStore = createTaskStoreCheckFixture(
   {},

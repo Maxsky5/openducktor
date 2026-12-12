@@ -7,8 +7,16 @@ import type { SystemWake } from "../platform/system-wake";
 import { createAppVisibilityFake } from "../test-support/app-visibility-fake";
 import { waitForExpectation } from "../test-support/wait-for-expectation";
 import { useRefetchFailedRuntimeQueries } from "./use-refetch-failed-runtime-queries";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
-const todosKey = ["agent-session-todos", "/repo", "claude", "/repo", "session"];
+const todosKey = [
+  "agent-session-todos",
+  TEST_RUNNER_ID,
+  "workspace-1",
+  "claude",
+  "/repo",
+  "session",
+];
 
 const createSystemWakeFake = () => {
   const listeners = new Set<() => void>();

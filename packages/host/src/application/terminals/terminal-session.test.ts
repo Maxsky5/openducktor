@@ -36,6 +36,7 @@ const handle: TerminalPtyHandle = {
 const makeSession = async () => {
   let disposeCalls = 0;
   const session = createTerminalSession({
+    runnerId: "00000000-0000-4000-8000-000000000001",
     summary: summary(),
     titleTracker: {
       consume: () => undefined,

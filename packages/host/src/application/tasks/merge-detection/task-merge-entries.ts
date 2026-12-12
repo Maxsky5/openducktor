@@ -12,30 +12,9 @@ import {
 import type { GitRefTip } from "../../../ports/git-port";
 import type { TaskMergeCandidate } from "../../../ports/task-repository-ports";
 import { findTaskBranch } from "../support/task-branch-tips";
-import type { OwnCommit } from "./task-merge-check";
+import type { Entry, KnownOwnCommit, PendingCheck } from "../../../ports/task-merge-git-port";
 
-/** The task branch and target tips of the last successful check. */
-type CheckedTips = { branchOid: string; targetOid: string };
-
-/** The own commit result of a branch, and the branch tip that it is for. */
-export type KnownOwnCommit = { branchOid: string; kind: OwnCommit };
-
-/** The merge status of one task, and the tips that its result is for. */
-export type Entry = {
-  status: TaskMergeStatus;
-  checkedTips: CheckedTips | null;
-  ownCommit: KnownOwnCommit | null;
-};
-
-/** A task that needs a Git check. */
-export type PendingCheck = {
-  status: TaskMergeStatus & { branch: string; targetBranch: GitTargetBranch };
-  branchOid: string;
-  /** The tips of the last check, when it was for the same branch and target. */
-  lastTips: CheckedTips | null;
-  /** The own commit result of the last check, when it was for the same branch tip. */
-  ownCommit: OwnCommit | null;
-};
+export type { Entry, KnownOwnCommit, PendingCheck };
 
 /** The target branch of the check of one task, or why the task has none. */
 export type TaskTarget =

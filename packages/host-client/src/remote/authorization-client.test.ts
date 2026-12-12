@@ -236,7 +236,7 @@ test("a pending credential save blocks concurrent work and a failed save keeps i
   const work = () =>
     Promise.allSettled([
       remote.client.setTheme("dark"),
-      remote.client.systemGetPlatform(),
+      remote.client.systemGetPlatform("00000000-0000-4000-8000-000000000001"),
       remote.readStagedPreview("/preview", new AbortController().signal),
       remote.connectTerminal(
         new AbortController().signal,
@@ -327,6 +327,26 @@ test("legacy discovery refuses access before reading or sending saved proof", as
     await remote.disconnect();
   }
 });
+
+test.each([
+  { host: "newer", version: REMOTE_PROTOCOL_VERSION + 1, updateSide: "client" },
+  { host: "older", version: REMOTE_PROTOCOL_VERSION - 1, updateSide: "host" },
+])(
+  "a $host host without the client protocol asks for an update of the $updateSide",
+  async ({ version, updateSide }) => {
+    const f = fixture();
+    f.host.protocols = [{ version, capabilities: [...REMOTE_BASELINE_CAPABILITIES] }];
+    const remote = f.create();
+    try {
+      await expect(remote.connect({ pairingCode: "123456" })).rejects.toMatchObject({
+        failure: { code: "protocol_mismatch", updateSide },
+      });
+      expect(f.requests).toHaveLength(1);
+    } finally {
+      await remote.disconnect();
+    }
+  },
+);
 
 test("canceling a pending approval releases its late admission without storing or exposing work", async () => {
   const f = fixture();

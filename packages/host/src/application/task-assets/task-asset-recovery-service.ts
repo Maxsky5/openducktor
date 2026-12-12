@@ -35,11 +35,11 @@ export const createTaskAssetRecoveryService = ({
         if (isWorkspaceBlocked?.(quarantine.workspaceId) === true) {
           continue;
         }
-        const repoPath = yield* resolveRepoPath(quarantine.workspaceId);
+        // The read fails for a workspace that is no longer registered.
+        yield* resolveRepoPath(quarantine.workspaceId);
         if (quarantine.operation === "delete") {
           const taskExists = yield* registry.taskExists({
             workspaceId: quarantine.workspaceId,
-            repoPath,
             taskId: quarantine.taskId,
           });
           if (taskExists) {
@@ -52,7 +52,6 @@ export const createTaskAssetRecoveryService = ({
 
         const registered = yield* registry.listAssets({
           workspaceId: quarantine.workspaceId,
-          repoPath,
           taskId: quarantine.taskId,
           scope: "description",
         });
@@ -99,13 +98,11 @@ export const createTaskAssetRecoveryService = ({
         if (quarantine.operation === "create") {
           const taskExists = yield* registry.taskExists({
             workspaceId: quarantine.workspaceId,
-            repoPath,
             taskId: quarantine.taskId,
           });
           if (taskExists) {
             yield* taskStore.deleteTask({
               workspaceId: quarantine.workspaceId,
-              repoPath,
               taskId: quarantine.taskId,
             });
           }

@@ -1,3 +1,4 @@
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import type { InlineCommentOwner } from "@openducktor/frontend-core/drafts/inline-comment-owner";
 import type {
   GitTargetBranch,
@@ -64,7 +65,7 @@ type BuildAgentsPageDiffModelArgs<GitActions extends object> = {
   onDetectPullRequest: (taskId: string) => void;
   gitProviderContext?: RepositoryGitProviderContext | undefined;
   gitProviderReadError?: string | null;
-  openDirectoryInTool?: (path: string, toolId: SystemOpenInToolId) => Promise<void>;
+  openDirectoryInTool?: ((path: string, toolId: SystemOpenInToolId) => Promise<void>) | undefined;
 };
 
 type BuildAgentsPageDiffOptionalModel = {
@@ -174,8 +175,11 @@ export function useAgentsPageRightPanelModel({
     },
     [selectedTaskId, setTaskTargetBranch],
   );
+  // The files and the Git reads of the task are on the runner of the workspace checkout.
+  const checkout = useWorkspaceCheckout(activeWorkspace);
+  const runnerId = checkout?.runnerId ?? null;
   const taskTargetControl = useSessionComparisonControl({
-    repoPath: activeWorkspace?.repoPath ?? "__no_repo__",
+    checkout,
     target: buildTools.buildToolsSnapshot.comparison?.target ?? null,
     editable:
       buildTools.buildToolsSnapshot.gitPanelContextMode === "worktree" &&
@@ -183,7 +187,6 @@ export function useAgentsPageRightPanelModel({
       !!selectedView.selectedTask,
     applyTarget: applyTaskTarget,
   });
-  const workspaceRepoPath = activeWorkspace?.repoPath ?? null;
   const { buildToolsSnapshot, gitActions } = buildTools;
   const { diffData } = buildToolsSnapshot;
   const { refreshWorktree: refreshBuildToolsWorktree } = buildToolsSnapshot;
@@ -229,14 +232,12 @@ export function useAgentsPageRightPanelModel({
   const ciReviewQueryInput = useMemo<PullRequestReviewContextQueryInput | null>(
     () =>
       activeWorkspace?.workspaceId &&
-      workspaceRepoPath &&
       selectedView.taskId &&
       linkedPullRequestProviderId &&
       linkedPullRequestNumber &&
       pullRequestReviewUnavailableReason === null
         ? {
             workspaceId: activeWorkspace.workspaceId,
-            repoPath: workspaceRepoPath,
             taskId: selectedView.taskId,
             pullRequest: {
               providerId: linkedPullRequestProviderId,
@@ -250,7 +251,6 @@ export function useAgentsPageRightPanelModel({
       linkedPullRequestProviderId,
       pullRequestReviewUnavailableReason,
       selectedView.taskId,
-      workspaceRepoPath,
     ],
   );
   const hasLinkedPullRequest =
@@ -283,12 +283,22 @@ export function useAgentsPageRightPanelModel({
   }, [fileContext.rootPath, openRootPaths]);
   const withFiles = useMemo(
     () =>
-      withFileQueries(
-        queryClient,
-        fileQueryRoots,
-        JSON.stringify([gitPanelSubjectKey, diffData.worktreePath, fileContext.branchKey]),
-      ),
-    [diffData.worktreePath, fileContext.branchKey, fileQueryRoots, gitPanelSubjectKey, queryClient],
+      runnerId === null
+        ? undefined
+        : withFileQueries(
+            queryClient,
+            runnerId,
+            fileQueryRoots,
+            JSON.stringify([gitPanelSubjectKey, diffData.worktreePath, fileContext.branchKey]),
+          ),
+    [
+      diffData.worktreePath,
+      fileContext.branchKey,
+      fileQueryRoots,
+      gitPanelSubjectKey,
+      queryClient,
+      runnerId,
+    ],
   );
   const refreshWorktree = useCallback<GitDiffRefresh>(
     (mode) => refreshBuildToolsWorktree(mode, withFiles),
@@ -312,7 +322,11 @@ export function useAgentsPageRightPanelModel({
       onDetectPullRequest,
       gitProviderContext,
       gitProviderReadError,
-      openDirectoryInTool: hostClient.systemOpenDirectoryInTool,
+      openDirectoryInTool:
+        runnerId === null
+          ? undefined
+          : (path: string, toolId: SystemOpenInToolId) =>
+              hostClient.systemOpenDirectoryInTool(runnerId, path, toolId),
     };
     return {
       ...buildAgentsPageDiffModel(input),
@@ -339,6 +353,7 @@ export function useAgentsPageRightPanelModel({
     gitPanelSubjectKey,
     detectingPullRequestTaskIds,
     hostClient,
+    runnerId,
     selectedView.selectedTask,
   ]);
   useGitCommentDraftValidation(diffModel);

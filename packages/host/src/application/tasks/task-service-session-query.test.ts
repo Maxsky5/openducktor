@@ -9,7 +9,7 @@ import { createSqliteTaskStoreHarness } from "../../adapters/sqlite/sqlite-task-
 import { openSqliteDrizzleConnection } from "../../infrastructure/sqlite/sqlite-drizzle-client";
 import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
-import { createTaskService } from "./task-service";
+import { createTaskService } from "../../test-support/test-task-service";
 
 type LoggedQuery = {
   readonly params: unknown[];
@@ -43,11 +43,9 @@ describe("single-task session queries", () => {
       }),
     });
     const failure = await Effect.runPromise(
-      Effect.flip(
-        service.agentSessionsList({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
-      ),
+      Effect.flip(service.agentSessionsList({ workspaceId: "repo", taskId: "task-1" })),
     );
-    expect(calls).toEqual([{ workspaceId: "repo", repoPath: "/repo", taskIds: ["task-1"] }]);
+    expect(calls).toEqual([{ workspaceId: "repo", taskIds: ["task-1"] }]);
     expect(failure).toMatchObject({
       _tag: "HostInvariantError",
       invariant: "task-agent-sessions-result",
@@ -55,17 +53,17 @@ describe("single-task session queries", () => {
   });
   test("uses scoped task and session reads and preserves full metadata", async () => {
     const harness = await createSqliteTaskStoreHarness();
-    const { repoPath, store } = harness;
+    const { store } = harness;
     try {
       const task = await Effect.runPromise(
         store.createTask({
-          ...harness.scope,
+          workspaceId: harness.workspaceId,
           status: "open",
           workflow: BUILTIN_TASK_ASSIGNMENT,
           task: { title: "Session query", issueType: "task", priority: 2 },
         }),
       );
-      const input = { workspaceId: harness.workspaceId, repoPath, taskId: task.id };
+      const input = { workspaceId: harness.workspaceId, taskId: task.id };
       const markdown = "Unrelated document content.";
       await Effect.runPromise(
         store.saveWorkflowArtifact({
@@ -149,7 +147,7 @@ describe("single-task session queries", () => {
               ...input,
               ownershipScope: {
                 catalogRevision: 0,
-                workspaces: [{ workspaceId: harness.workspaceId, repoPath }],
+                workspaces: [{ workspaceId: harness.workspaceId }],
               },
               session: newer,
             });
@@ -157,7 +155,7 @@ describe("single-task session queries", () => {
               ...input,
               ownershipScope: {
                 catalogRevision: 0,
-                workspaces: [{ workspaceId: harness.workspaceId, repoPath }],
+                workspaces: [{ workspaceId: harness.workspaceId }],
               },
               session: older,
             });
@@ -169,7 +167,6 @@ describe("single-task session queries", () => {
             const failure = yield* Effect.flip(
               service.agentSessionsList({
                 workspaceId: harness.workspaceId,
-                repoPath,
                 taskId: "missing-task",
               }),
             );
@@ -177,7 +174,7 @@ describe("single-task session queries", () => {
               _tag: "HostResourceError",
               resource: "task",
               message: "Task not found: missing-task",
-              details: { repoPath, taskId: "missing-task" },
+              details: { workspaceId: harness.workspaceId, taskId: "missing-task" },
             });
             expectScopedAgentSessionReads(queries, harness.workspaceId, "missing-task");
 

@@ -10,8 +10,10 @@ import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import { useChatSessionPreparation } from "./use-chat-session-preparation";
 import { SessionViewContext } from "../navigation/session-view-context";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const identity: AgentSessionIdentity = {
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "claude",
   workingDirectory: "/repo",
   externalSessionId: "session",
@@ -30,7 +32,7 @@ const setup = (livePresence: "present" | "unobserved" = "present") => {
     store.setSessionCollection((current) =>
       applyAgentSessionLiveDelta({
         current,
-        envelope: { type: "session_removed", ref: { repoPath: "/repo", ...identity } },
+        envelope: { type: "session_removed", ref: { workspaceId: "workspace-1", ...identity } },
       }),
     );
   const attach = () =>

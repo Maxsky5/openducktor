@@ -2,10 +2,11 @@ import { useCallback } from "react";
 import type { GitBranch } from "@openducktor/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { repoBranchesQueryOptions } from "@openducktor/frontend-core/queries/git";
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 
 type UseSettingsModalBranchesStateArgs = {
   open: boolean;
-  selectedRepoPath: string | null;
+  selectedCheckout: WorkspaceCheckoutRef | null;
 };
 
 type SettingsModalBranchesState = {
@@ -17,7 +18,7 @@ type SettingsModalBranchesState = {
 
 export const useSettingsModalBranchesState = ({
   open,
-  selectedRepoPath,
+  selectedCheckout,
 }: UseSettingsModalBranchesStateArgs): SettingsModalBranchesState => {
   const queryClient = useQueryClient();
   const {
@@ -25,28 +26,26 @@ export const useSettingsModalBranchesState = ({
     error,
     isLoading,
   } = useQuery({
-    ...(selectedRepoPath
-      ? repoBranchesQueryOptions(selectedRepoPath)
-      : repoBranchesQueryOptions("")),
-    enabled: open && Boolean(selectedRepoPath),
+    ...repoBranchesQueryOptions(selectedCheckout),
+    enabled: open,
   });
 
   // Stable, so the memoized branch fields of Settings skip the renders of other edits.
   const retrySelectedRepoBranchesLoad = useCallback((): void => {
-    if (!selectedRepoPath) {
+    if (!selectedCheckout) {
       return;
     }
 
     void queryClient.invalidateQueries({
-      queryKey: repoBranchesQueryOptions(selectedRepoPath).queryKey,
+      queryKey: repoBranchesQueryOptions(selectedCheckout).queryKey,
     });
-  }, [queryClient, selectedRepoPath]);
+  }, [queryClient, selectedCheckout]);
 
   return {
-    selectedRepoBranches: open && selectedRepoPath ? selectedRepoBranches : [],
-    isLoadingSelectedRepoBranches: open && selectedRepoPath ? isLoading : false,
+    selectedRepoBranches: open && selectedCheckout ? selectedRepoBranches : [],
+    isLoadingSelectedRepoBranches: open && selectedCheckout ? isLoading : false,
     selectedRepoBranchesError:
-      open && selectedRepoPath && error instanceof Error ? error.message : null,
+      open && selectedCheckout && error instanceof Error ? error.message : null,
     retrySelectedRepoBranchesLoad,
   };
 };

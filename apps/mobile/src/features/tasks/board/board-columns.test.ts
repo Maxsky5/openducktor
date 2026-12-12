@@ -136,6 +136,7 @@ test("mobile lanes use the same explicit shared board for both workflows", () =>
     createWorkflowTaskCardFixture(workflow, board, {
       id: workflow.definition.id,
       status: "shared_review",
+      runnerId: null,
     }),
   );
   const columns = buildBoardColumns({

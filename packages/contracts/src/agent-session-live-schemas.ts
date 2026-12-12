@@ -1,3 +1,5 @@
+import { runnerWorkspaceRefSchema, workspaceIdSchema } from "./workspace-id-schemas";
+import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import { agentMessageQueueSnapshotSchema } from "./agent-message-delivery-schemas";
 import { agentSessionGoalSchema } from "./agent-session-goal-schemas";
@@ -210,7 +212,8 @@ export type AgentSessionLiveReadResult = z.infer<typeof agentSessionLiveReadResu
 
 export const agentSessionLiveScopeSchema = z
   .object({
-    repoPath: nonEmptyStringSchema,
+    runnerId: runnerIdSchema,
+    workspaceId: workspaceIdSchema,
     runtimeKind: runtimeKindSchema,
     workingDirectory: nonEmptyStringSchema.optional(),
   })
@@ -227,9 +230,10 @@ const liveStateSequenceSchema = z.number().int().nonnegative();
 export const agentSessionLiveSnapshotEnvelopeSchema = z
   .object({
     type: z.literal("snapshot"),
-    repoPath: nonEmptyStringSchema,
+    runnerId: runnerIdSchema,
+    workspaceId: workspaceIdSchema,
     sessions: z.array(agentSessionLiveSnapshotSchema),
-    /** Every message queue of the repository, including queues of missing sessions. */
+    /** Every message queue of the checkout, including queues of missing sessions. */
     messageQueues: z.array(agentMessageQueueSnapshotSchema),
     sessionOperations: z.array(sessionOperationObservationSchema).optional(),
     submissionAcknowledgements: z.array(submissionAcknowledgementSchema).optional(),
@@ -279,8 +283,8 @@ export const agentSessionLiveEnvelopeSchema = z.discriminatedUnion("type", [
   taskAgentSessionsSchema
     .extend({
       type: z.literal("task_session_records_updated"),
-      workspaceId: nonEmptyStringSchema,
-      repoPath: nonEmptyStringSchema,
+      runnerId: runnerIdSchema,
+      workspaceId: workspaceIdSchema,
       liveSession: agentSessionLiveSnapshotSchema.optional(),
       sequence: liveStateSequenceSchema.optional(),
     })
@@ -291,6 +295,7 @@ export const agentSessionLiveEnvelopeSchema = z.discriminatedUnion("type", [
       type: z.literal("session_upsert"),
       session: agentSessionLiveSnapshotSchema,
       sequence: liveStateSequenceSchema.optional(),
+      provenance: z.enum(["baseline", "live"]).optional(),
     })
     .strict(),
   z
@@ -333,7 +338,8 @@ export const agentSessionLiveEnvelopeSchema = z.discriminatedUnion("type", [
   z
     .object({
       type: z.literal("fault"),
-      repoPath: nonEmptyStringSchema,
+      runnerId: runnerIdSchema,
+      workspaceId: workspaceIdSchema,
       message: nonEmptyStringSchema,
       operation: nonEmptyStringSchema.optional(),
       ref: agentSessionLiveRefSchema.optional(),
@@ -378,21 +384,13 @@ export const isAgentSessionLiveStateEnvelope = (
   envelope.type === "message_queue_updated" ||
   envelope.type === "usage_limit_auto_resume_updated";
 
-export const agentSessionLiveListInputSchema = z
-  .object({
-    repoPath: nonEmptyStringSchema,
-  })
-  .strict();
+export const agentSessionLiveListInputSchema = runnerWorkspaceRefSchema;
 export type AgentSessionLiveListInput = z.infer<typeof agentSessionLiveListInputSchema>;
 
-export const agentSessionLiveRefreshInputSchema = z
-  .object({ repoPath: nonEmptyStringSchema })
-  .strict();
+export const agentSessionLiveRefreshInputSchema = runnerWorkspaceRefSchema;
 export type AgentSessionLiveRefreshInput = z.infer<typeof agentSessionLiveRefreshInputSchema>;
 
-export const agentSessionLiveAttachInputSchema = z
-  .object({ repoPath: nonEmptyStringSchema })
-  .strict();
+export const agentSessionLiveAttachInputSchema = runnerWorkspaceRefSchema;
 export type AgentSessionLiveAttachInput = z.infer<typeof agentSessionLiveAttachInputSchema>;
 
 export const agentSessionLiveReadInputSchema = agentSessionLiveRefSchema;

@@ -33,7 +33,8 @@ const createSessionHarness = () =>
   createRuntimeHarness({
     sessionSources: [
       {
-        repoPath: ref.repoPath,
+        runnerId: ref.runnerId,
+        workspaceId: ref.workspaceId,
         externalSessionId: ref.externalSessionId,
         workingDirectory: ref.workingDirectory,
         sessionAssociation: sessionScope,
@@ -102,7 +103,11 @@ describe("OpenCode live session background tasks", () => {
       expect(isReadyForTurn(waiting)).toBe(true);
 
       // A session read and a control result rebuild the snapshot but keep the reported work.
-      await Effect.runPromise(adapter.refreshSnapshots!(ref.repoPath, [{ ...ref, sessionScope }]));
+      await Effect.runPromise(
+        adapter.refreshSnapshots!({ runnerId: ref.runnerId, workspaceId: ref.workspaceId }, [
+          { ...ref, sessionScope },
+        ]),
+      );
       await Effect.runPromise(adapter.updateSessionTitle({ ...ref, title: "Renamed" }));
       expect(await readSession(adapter)).toMatchObject({
         activity: "running",
@@ -190,7 +195,11 @@ describe("OpenCode live session background tasks", () => {
         tasks: [devServer],
         resultPending: false,
       });
-      await Effect.runPromise(adapter.refreshSnapshots!(ref.repoPath, [{ ...ref, sessionScope }]));
+      await Effect.runPromise(
+        adapter.refreshSnapshots!({ runnerId: ref.runnerId, workspaceId: ref.workspaceId }, [
+          { ...ref, sessionScope },
+        ]),
+      );
       const unavailable = await readSession(adapter);
       expect(unavailable.statusUnavailableReason).toBe(reason);
       expect(isAgentSessionWaitingOnBackground(unavailable)).toBe(false);
@@ -263,7 +272,8 @@ describe("OpenCode live session background tasks", () => {
       await harness.emit({
         type: "session_source",
         source: {
-          repoPath: ref.repoPath,
+          runnerId: ref.runnerId,
+          workspaceId: ref.workspaceId,
           externalSessionId: childRef.externalSessionId,
           parentExternalSessionId: ref.externalSessionId,
           workingDirectory: ref.workingDirectory,

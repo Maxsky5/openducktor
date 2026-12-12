@@ -1,4 +1,4 @@
-import type { BrowserEngineState } from "@openducktor/contracts";
+import type { BrowserEngineState, RunnerId } from "@openducktor/contracts";
 import {
   createContext,
   type ReactNode,
@@ -15,6 +15,7 @@ import {
   type FrameBrowserBridge,
 } from "@/lib/shell-bridge";
 import { useShellPlatform } from "@/lib/shell-platform";
+import { loadEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
 import { type BrowserChannel, createBrowserChannel } from "./browser-channel";
 import { type BrowserTabRequests, createBrowserTabRequests } from "./browser-tab-requests";
 import {
@@ -67,15 +68,23 @@ export type BrowserRuntime = ElectronBrowserRuntime | FrameBrowserRuntime;
 
 const BrowserRuntimeContext = createContext<BrowserRuntime | null>(null);
 
-const createBrowserRuntime = (host: HostConnection, bridge: BrowserBridge): BrowserRuntime => {
+/**
+ * The browser engine runs on the machine of the host, so every tab command goes to its embedded
+ * runner. `loadRunnerId` gives that runner.
+ */
+const createBrowserRuntime = (
+  host: HostConnection,
+  bridge: BrowserBridge,
+  loadRunnerId: () => Promise<RunnerId>,
+): BrowserRuntime => {
   const hostClient = host.client;
   const hostPage = bridge.surface === "electron";
   // Electron shows host pages. The web runner shows its frame pages: its user tabs. Its agent tabs
   // run in a browser on the host that the user does not watch.
   const store = createBrowserTabsStore({
     shows: (tab) => tab.page === (hostPage ? "host" : "frame"),
-    readTabs: () => hostClient.browserTabsList().then((result) => result.tabs),
-    readEngine: () => hostClient.browserStateRead(),
+    readTabs: async () => (await hostClient.browserTabsList(await loadRunnerId())).tabs,
+    readEngine: async () => hostClient.browserStateRead(await loadRunnerId()),
     subscribe: (listener) => host.subscribeBrowserTabEvents(listener),
   });
   const base: BrowserRuntimeBase = {
@@ -84,10 +93,13 @@ const createBrowserRuntime = (host: HostConnection, bridge: BrowserBridge): Brow
     focus: createBrowserFocusRegistry(),
     requests: createBrowserTabRequests(store, {
       hostPage,
-      open: ({ owner, tabId, address }) =>
-        hostClient.browserTabOpen({ owner, tabId, address }).then(() => undefined),
-      start: (tabId) => hostClient.browserTabStart({ tabId }).then(() => undefined),
-      close: (tabId) => hostClient.browserTabClose({ tabId }),
+      open: async ({ owner, tabId, address }) => {
+        await hostClient.browserTabOpen({ runnerId: await loadRunnerId(), owner, tabId, address });
+      },
+      start: async (tabId) => {
+        await hostClient.browserTabStart({ runnerId: await loadRunnerId(), tabId });
+      },
+      close: async (tabId) => hostClient.browserTabClose({ runnerId: await loadRunnerId(), tabId }),
     }),
     closingTabs: createBrowserClosingTabs(store),
     openingTabs: createBrowserOpeningTabs(store),
@@ -111,9 +123,11 @@ const createBrowserRuntime = (host: HostConnection, bridge: BrowserBridge): Brow
 
 /** Owns the browser tab state and the browser channel for the whole app shell. */
 export function BrowserRuntimeProvider({ children }: { children: ReactNode }) {
-  const { host } = useClientConnection();
+  const { host, queryClient } = useClientConnection();
   const { browser } = useShellPlatform();
-  const [runtime] = useState(() => createBrowserRuntime(host, browser));
+  const [runtime] = useState(() =>
+    createBrowserRuntime(host, browser, () => loadEmbeddedRunnerId(queryClient)),
+  );
   useEffect(() => {
     void runtime.store.start();
     if (runtime.surface === "electron") void runtime.channel.connect();

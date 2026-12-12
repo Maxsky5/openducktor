@@ -1,12 +1,11 @@
 import { type WorkspaceRef, workspaceRefSchema } from "@openducktor/contracts";
 import type { Query } from "@tanstack/react-query";
 
-export const workspaceScopeKey = ({ workspaceId, repoPath }: WorkspaceRef): string =>
-  JSON.stringify([workspaceId, repoPath]);
+export const workspaceScopeKey = ({ workspaceId }: WorkspaceRef): string =>
+  JSON.stringify([workspaceId]);
 
-export const workspaceScopeValue = ({ workspaceId, repoPath }: WorkspaceRef): WorkspaceRef => ({
+export const workspaceScopeValue = ({ workspaceId }: WorkspaceRef): WorkspaceRef => ({
   workspaceId,
-  repoPath,
 });
 
 export const queryWorkspaceScope = (query: Pick<Query, "queryKey">): WorkspaceRef | null => {
@@ -17,9 +16,4 @@ export const queryWorkspaceScope = (query: Pick<Query, "queryKey">): WorkspaceRe
 export const queryMatchesWorkspace = (
   query: Pick<Query, "queryKey">,
   scope: WorkspaceRef,
-): boolean => {
-  const saved = queryWorkspaceScope(query);
-  return (
-    saved !== null && saved.workspaceId === scope.workspaceId && saved.repoPath === scope.repoPath
-  );
-};
+): boolean => queryWorkspaceScope(query)?.workspaceId === scope.workspaceId;

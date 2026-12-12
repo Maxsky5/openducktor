@@ -13,7 +13,7 @@ export type TaskActivityCleanupResult = {
 
 // Callers choose the sessions to check and clean up.
 export type TaskActivityGuardTaskSessions = {
-  repoPath: string;
+  workspaceId: string;
   taskSessions: Array<{
     taskId: string;
     sessions: AgentSessionRecord[];
@@ -29,6 +29,6 @@ export type TaskActivityGuardPort = {
     input: TaskActivityGuardTaskSessions,
   ): Effect.Effect<{ liveSessionCount: number }, TaskActivityGuardError>;
   cleanupTaskSessions(
-    input: TaskActivityGuardTaskSessions & { workspaceId: string },
+    input: TaskActivityGuardTaskSessions,
   ): Effect.Effect<TaskActivityCleanupResult, TaskActivityGuardError>;
 };

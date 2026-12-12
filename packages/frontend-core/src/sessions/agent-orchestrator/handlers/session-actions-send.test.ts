@@ -28,9 +28,11 @@ import {
 } from "./session-actions.test-helpers";
 import { createOpenCodeAgentEngineTestAdapter } from "./opencode-agent-engine.test-support";
 import { acceptedSubmitResult, acceptedUserMessage } from "./session-actions-send.test-support";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const SESSION_REF = {
-  repoPath: "/tmp/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "opencode" as const,
   workingDirectory: "/tmp/repo/worktree",
   externalSessionId: "session-1",
@@ -281,7 +283,8 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       await actions.sendAgentMessage(getSession(sessionsRef), [{ kind: "text", text: "hello" }]);
 
       expect(sendInput).toMatchObject({
-        repoPath: "/tmp/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/tmp/repo/worktree",
         externalSessionId: "session-1",
@@ -447,7 +450,7 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       sessionsRef,
       updateSession: createEventSessionUpdater(sessionsRef),
       externalSessionId: "session-1",
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       resolveTurnDurationMs: () => undefined,
       clearTurnDuration: () => {},
     });
@@ -509,7 +512,7 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       sessionsRef,
       updateSession: createEventSessionUpdater(sessionsRef),
       externalSessionId: "session-1",
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       resolveTurnDurationMs: () => undefined,
       clearTurnDuration: () => {},
     });
@@ -573,7 +576,7 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       sessionsRef,
       updateSession: createEventSessionUpdater(sessionsRef),
       externalSessionId: "session-1",
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       resolveTurnDurationMs: () => undefined,
       clearTurnDuration: () => {},
     });
@@ -863,7 +866,7 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
         sessionsRef,
         updateSession: createEventSessionUpdater(sessionsRef),
         externalSessionId: "session-1",
-        repoPath: "/tmp/repo",
+        workspaceId: "workspace-1",
         resolveTurnDurationMs: () => undefined,
         clearTurnDuration: () => {},
       });

@@ -1,4 +1,3 @@
-import { readRepoSettingsOf, requireShared } from "../workspaces/shared-repo-settings-reads";
 import {
   commitsAheadBehindSchema,
   gitFileDiffSchema,
@@ -13,22 +12,13 @@ import {
   gitRebaseAbortResultSchema,
   gitRebaseBranchResultSchema,
   gitWorktreeStatusSchema,
-  gitWorktreeSummarySchema,
 } from "@openducktor/contracts";
 import { Clock, Effect } from "effect";
-import { HostOperationError, HostValidationError } from "../../effect/host-errors";
-import type { GitPort } from "../../ports/git-port";
+import { HostValidationError } from "../../effect/host-errors";
 import {
   type CreateGitServiceInput,
-  cleanupFailedCreatedWorktree,
-  findRepoConfigByPath,
-  requireRepositoryFiles,
-  normalizeCreateGitServiceInput,
-  requireRemoteFetch,
-  requireSettingsConfig,
-  requireWorktreeFiles,
-  resolveGitWorkingDirectory,
-  validateWorktreePathSegments,
+  type GitScopeInput,
+  readWorkspaceCheckout,
 } from "./git-service-inputs";
 import type { GitService } from "./git-service-types";
 import { createGitLocalChangeMethods, requireCheckout } from "./git-local-change-service";
@@ -42,18 +32,26 @@ import { removeWorktreeAndFilesystemPath } from "./worktree-removal";
 export type { CreateGitServiceInput } from "./git-service-inputs";
 export type { GitService } from "./git-service-types";
 
-export const createGitService = (input: GitPort | CreateGitServiceInput): GitService => {
-  const { gitPort, settingsConfig, worktreeFiles, repositoryFiles, remoteFetch } =
-    normalizeCreateGitServiceInput(input);
+export const createGitService = (ports: CreateGitServiceInput): GitService => {
+  const { gitPort, checkoutReads, filesystem, worktreeBases, worktreeFiles, remoteFetch } = ports;
+  /** The canonical directory of a request: the checkout folder or one of its worktrees. */
+  const resolveDirectory = (scope: GitScopeInput) =>
+    Effect.gen(function* () {
+      const { repoPath } = yield* readWorkspaceCheckout(ports, scope.workspaceId);
+      return yield* checkoutReads.resolveGitDirectory({
+        repoPath,
+        workingDir: scope.workingDir,
+        readContext: scope.readContext,
+      });
+    });
   return {
-    ...createGitLocalChangeMethods(gitPort),
+    ...createGitLocalChangeMethods(gitPort, checkoutReads, resolveDirectory),
     canonicalizePath(input) {
-      return gitPort.canonicalizePath(input.workingDir ?? input.repoPath);
+      return gitPort.canonicalizePath(input.repoPath);
     },
     getBranches(input) {
       return Effect.gen(function* () {
-        const { repoPath } = input;
-        const workingDirectory = yield* resolveGitWorkingDirectory(gitPort, repoPath, undefined);
+        const workingDirectory = yield* resolveDirectory({ workspaceId: input.workspaceId });
         const branches = yield* gitPort.listBranches(workingDirectory);
         return yield* Effect.try({
           try: () => branches.map((branch) => gitBranchSchema.parse(branch)),
@@ -67,13 +65,7 @@ export const createGitService = (input: GitPort | CreateGitServiceInput): GitSer
     },
     getCurrentBranch(input) {
       return Effect.gen(function* () {
-        const { repoPath, workingDir, readContext } = input;
-        const workingDirectory = yield* resolveGitWorkingDirectory(
-          gitPort,
-          repoPath,
-          workingDir,
-          readContext,
-        );
+        const workingDirectory = yield* resolveDirectory(input);
         const currentBranch = yield* gitPort.getCurrentBranch(workingDirectory);
         return yield* Effect.try({
           try: () => gitCurrentBranchSchema.parse(currentBranch),
@@ -86,43 +78,15 @@ export const createGitService = (input: GitPort | CreateGitServiceInput): GitSer
       });
     },
     getComparisonTarget(input) {
-      return Effect.gen(function* () {
-        const workingDirectory = yield* resolveGitWorkingDirectory(
-          gitPort,
-          input.repoPath,
-          input.workingDir,
-          input.readContext,
-        );
-        const currentBranch = yield* gitPort.getCurrentBranch(workingDirectory);
-        const reference =
-          input.target.branch === "@{upstream}"
-            ? yield* gitPort.getTrackedUpstreamReference(workingDirectory)
-            : input.target.remote
-              ? `refs/remotes/${input.target.remote}/${input.target.branch}`
-              : `refs/heads/${input.target.branch}`;
-        // A rebase keeps the upstream of the branch that it rewrites. Another detached HEAD has none.
-        if (!reference) {
-          return {
-            kind: "unavailable" as const,
-            reason:
-              currentBranch.detached || !currentBranch.name
-                ? "Branch comparison is unavailable on a detached HEAD."
-                : `Branch ${currentBranch.name} has no tracked upstream. Choose a comparison branch or set an upstream.`,
-          };
-        }
-        if (!(yield* gitPort.referenceExists(workingDirectory, reference))) {
-          return {
-            kind: "unavailable" as const,
-            reason: `Comparison branch ${reference} is unavailable. Fetch its remote or choose an available branch.`,
-          };
-        }
-        return { kind: "available" as const, reference };
-      });
+      return resolveDirectory(input).pipe(
+        Effect.flatMap((workingDirectory) =>
+          checkoutReads.readComparisonTarget(workingDirectory, input.target),
+        ),
+      );
     },
     getStatus(input) {
       return Effect.gen(function* () {
-        const { repoPath, workingDir } = input;
-        const workingDirectory = yield* resolveGitWorkingDirectory(gitPort, repoPath, workingDir);
+        const workingDirectory = yield* resolveDirectory(input);
         const statuses = yield* gitPort.getStatus(workingDirectory);
         return yield* Effect.try({
           try: () => statuses.map((status) => fileStatusSchema.parse(status)),
@@ -136,8 +100,8 @@ export const createGitService = (input: GitPort | CreateGitServiceInput): GitSer
     },
     getDiff(input) {
       return Effect.gen(function* () {
-        const { repoPath, targetBranch, workingDir } = input;
-        const workingDirectory = yield* resolveGitWorkingDirectory(gitPort, repoPath, workingDir);
+        const { targetBranch } = input;
+        const workingDirectory = yield* resolveDirectory(input);
         const diffs = yield* gitPort.getDiff(workingDirectory, targetBranch);
         return yield* Effect.try({
           try: () => diffs.map((diff) => gitFileDiffSchema.parse(diff)),
@@ -151,13 +115,8 @@ export const createGitService = (input: GitPort | CreateGitServiceInput): GitSer
     },
     getWorktreeStatus(input) {
       return Effect.gen(function* () {
-        const { repoPath, targetBranch, diffScope, workingDir } = input;
-        const workingDirectory = yield* resolveGitWorkingDirectory(
-          gitPort,
-          repoPath,
-          workingDir,
-          input.readContext,
-        );
+        const { targetBranch, diffScope } = input;
+        const workingDirectory = yield* resolveDirectory(input);
         const statusData = yield* gitPort.getWorktreeStatusData(
           workingDirectory,
           targetBranch,
@@ -206,8 +165,8 @@ export const createGitService = (input: GitPort | CreateGitServiceInput): GitSer
     },
     commitsAheadBehind(input) {
       return Effect.gen(function* () {
-        const { repoPath, targetBranch, workingDir } = input;
-        const workingDirectory = yield* resolveGitWorkingDirectory(gitPort, repoPath, workingDir);
+        const { targetBranch } = input;
+        const workingDirectory = yield* resolveDirectory(input);
         const aheadBehind = yield* gitPort.commitsAheadBehind(workingDirectory, targetBranch);
         return yield* Effect.try({
           try: () => commitsAheadBehindSchema.parse(aheadBehind),
@@ -221,8 +180,8 @@ export const createGitService = (input: GitPort | CreateGitServiceInput): GitSer
     },
     switchBranch(input) {
       return Effect.gen(function* () {
-        const { repoPath, branch, create } = input;
-        const workingDirectory = yield* resolveGitWorkingDirectory(gitPort, repoPath, undefined);
+        const { workspaceId, branch, create } = input;
+        const workingDirectory = yield* resolveDirectory({ workspaceId });
         const currentBranch = yield* gitPort.switchBranch(workingDirectory, branch, create);
         return yield* Effect.try({
           try: () => gitCurrentBranchSchema.parse(currentBranch),
@@ -234,71 +193,20 @@ export const createGitService = (input: GitPort | CreateGitServiceInput): GitSer
         });
       });
     },
-    createWorktree(input) {
-      return Effect.gen(function* () {
-        const { repoPath, worktreePath, branch, createBranch } = input;
-        yield* validateWorktreePathSegments(worktreePath);
-        const config = yield* requireSettingsConfig(settingsConfig);
-        const files = yield* requireWorktreeFiles(worktreeFiles);
-        const canonicalRepoPath = yield* resolveGitWorkingDirectory(gitPort, repoPath, undefined);
-        const repoSettings = yield* readRepoSettingsOf(
-          { files: yield* requireRepositoryFiles(repositoryFiles), settingsConfig: config },
-          yield* findRepoConfigByPath(config, canonicalRepoPath),
-        );
-        const repoConfig = yield* requireShared(repoSettings, ["worktreeCopyPaths"]);
-        yield* gitPort.createWorktree(canonicalRepoPath, worktreePath, branch, createBranch);
-        yield* files
-          .copyConfiguredPaths(canonicalRepoPath, worktreePath, repoConfig.worktreeCopyPaths)
-          .pipe(
-            Effect.catch((error) =>
-              Effect.gen(function* () {
-                const cleanupError = yield* cleanupFailedCreatedWorktree(
-                  gitPort,
-                  canonicalRepoPath,
-                  worktreePath,
-                  branch,
-                  createBranch,
-                );
-                return yield* Effect.fail(
-                  new HostOperationError({
-                    operation: "git.create_worktree.copy_configured_paths",
-                    message: `Configured worktree copy failed: ${String(error)}${cleanupError}`,
-                    cause: error,
-                  }),
-                );
-              }),
-            ),
-          );
-        return yield* Effect.try({
-          try: () =>
-            gitWorktreeSummarySchema.parse({
-              branch,
-              worktreePath,
-            }),
-          catch: (cause) =>
-            new HostValidationError({
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause,
-            }),
-        });
-      });
-    },
     removeWorktree(input) {
       return Effect.gen(function* () {
-        const { repoPath, worktreePath, force } = input;
-        const config = yield* requireSettingsConfig(settingsConfig);
-        const files = yield* requireWorktreeFiles(worktreeFiles);
-        const canonicalRepoPath = yield* resolveGitWorkingDirectory(gitPort, repoPath, undefined);
+        const { workspaceId, worktreePath, force } = input;
+        const checkout = yield* readWorkspaceCheckout(ports, workspaceId);
+        const canonicalRepoPath = yield* checkoutReads.resolveGitDirectory({
+          repoPath: checkout.repoPath,
+        });
         yield* removeWorktreeAndFilesystemPath(
-          {
-            gitPort,
-            settingsConfig: config,
-            worktreeFiles: files,
-          },
+          { gitPort, filesystem, worktreeFiles },
           {
             repoPath: canonicalRepoPath,
             worktreePath,
             force,
+            managedWorktreeBasePath: worktreeBases.managedBase(checkout),
             missingOutsideManagedRootPathPolicy: "fail",
           },
         );
@@ -307,9 +215,9 @@ export const createGitService = (input: GitPort | CreateGitServiceInput): GitSer
     },
     fetchRemote(input) {
       return Effect.gen(function* () {
-        const { repoPath, targetBranch, workingDir, force } = input;
-        const fetch = yield* requireRemoteFetch(remoteFetch);
-        const workingDirectory = yield* resolveGitWorkingDirectory(gitPort, repoPath, workingDir);
+        const { workspaceId, targetBranch, workingDir, force } = input;
+        const { repoPath } = yield* readWorkspaceCheckout(ports, workspaceId);
+        const workingDirectory = yield* checkoutReads.resolveGitDirectory({ repoPath, workingDir });
         const remotes = yield* gitPort.resolveFetchRemotes(workingDirectory, targetBranch);
         if (remotes.length === 0) {
           return {
@@ -323,7 +231,7 @@ export const createGitService = (input: GitPort | CreateGitServiceInput): GitSer
         // Each remote has its own shared fetch, so the remotes fetch together.
         const results = yield* Effect.forEach(
           remotes,
-          (remote) => fetch.fetch({ repoPath: fetchRepoPath, remote, force }),
+          (remote) => remoteFetch.fetch({ repoPath: fetchRepoPath, remote, force }),
           { concurrency: "unbounded" },
         );
         const outputs = results.flatMap((result) =>
@@ -340,8 +248,7 @@ export const createGitService = (input: GitPort | CreateGitServiceInput): GitSer
     },
     pullBranch(input) {
       return Effect.gen(function* () {
-        const { repoPath, workingDir } = input;
-        const workingDirectory = yield* resolveGitWorkingDirectory(gitPort, repoPath, workingDir);
+        const workingDirectory = yield* resolveDirectory(input);
         const result = yield* gitPort.pullBranch(workingDirectory);
         return yield* Effect.try({
           try: () => gitPullBranchResultSchema.parse(result),
@@ -355,8 +262,8 @@ export const createGitService = (input: GitPort | CreateGitServiceInput): GitSer
     },
     commitAll(input) {
       return Effect.gen(function* () {
-        const { repoPath, message, workingDir } = input;
-        const workingDirectory = yield* resolveGitWorkingDirectory(gitPort, repoPath, workingDir);
+        const { message } = input;
+        const workingDirectory = yield* resolveDirectory(input);
         if (input.expectedBranch) {
           yield* requireCheckout(gitPort, workingDirectory, input.expectedBranch);
         }
@@ -373,8 +280,8 @@ export const createGitService = (input: GitPort | CreateGitServiceInput): GitSer
     },
     pushBranch(input) {
       return Effect.gen(function* () {
-        const { repoPath, branch, remote, workingDir, setUpstream, forceWithLease } = input;
-        const workingDirectory = yield* resolveGitWorkingDirectory(gitPort, repoPath, workingDir);
+        const { branch, remote, setUpstream, forceWithLease } = input;
+        const workingDirectory = yield* resolveDirectory(input);
         const result = yield* gitPort.pushBranch(workingDirectory, branch, {
           remote,
           setUpstream: setUpstream ?? false,
@@ -392,8 +299,8 @@ export const createGitService = (input: GitPort | CreateGitServiceInput): GitSer
     },
     rebaseBranch(input) {
       return Effect.gen(function* () {
-        const { repoPath, targetBranch, workingDir } = input;
-        const workingDirectory = yield* resolveGitWorkingDirectory(gitPort, repoPath, workingDir);
+        const { targetBranch } = input;
+        const workingDirectory = yield* resolveDirectory(input);
         const result = yield* gitPort.rebaseBranch(workingDirectory, targetBranch);
         return yield* Effect.try({
           try: () => gitRebaseBranchResultSchema.parse(result),
@@ -407,8 +314,7 @@ export const createGitService = (input: GitPort | CreateGitServiceInput): GitSer
     },
     rebaseAbort(input) {
       return Effect.gen(function* () {
-        const { repoPath, workingDir } = input;
-        const workingDirectory = yield* resolveGitWorkingDirectory(gitPort, repoPath, workingDir);
+        const workingDirectory = yield* resolveDirectory(input);
         const result = yield* gitPort.rebaseAbort(workingDirectory);
         return yield* Effect.try({
           try: () => gitRebaseAbortResultSchema.parse(result),
@@ -422,8 +328,8 @@ export const createGitService = (input: GitPort | CreateGitServiceInput): GitSer
     },
     abortConflict(input) {
       return Effect.gen(function* () {
-        const { repoPath, operation, workingDir } = input;
-        const workingDirectory = yield* resolveGitWorkingDirectory(gitPort, repoPath, workingDir);
+        const { operation } = input;
+        const workingDirectory = yield* resolveDirectory(input);
         const result = yield* gitPort.abortConflict(workingDirectory, operation);
         return yield* Effect.try({
           try: () => gitConflictAbortResultSchema.parse(result),

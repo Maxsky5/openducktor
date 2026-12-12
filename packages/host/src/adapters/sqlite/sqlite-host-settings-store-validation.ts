@@ -1,4 +1,5 @@
-import { type GlobalConfig, type JsonValue, jsonValuesEqual } from "@openducktor/contracts";
+import { type JsonValue, jsonValuesEqual } from "@openducktor/contracts";
+import type { ServerConfig } from "../../ports/settings-config-port";
 import { Effect } from "effect";
 import {
   HostValidationError,
@@ -18,8 +19,8 @@ export type HostSettingsChanges = {
 /** Writes one settings group. Without current settings, the group is new. */
 export type HostSettingsWriter = (
   session: HostDatabaseSession,
-  current: GlobalConfig | null,
-  next: GlobalConfig,
+  current: ServerConfig | null,
+  next: ServerConfig,
 ) => Effect.Effect<HostSettingsChanges, HostOperationErrorAggregate | HostValidationErrorAggregate>;
 
 export const settingsGroupChanged = (changed: boolean): HostSettingsChanges => ({

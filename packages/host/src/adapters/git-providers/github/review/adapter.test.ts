@@ -5,7 +5,7 @@ import { HostValidationError } from "../../../../effect/host-errors";
 import { createGithubPullRequestReviewAdapter } from "./adapter";
 import type { GithubPullRequestReviewReader } from "./reader";
 import { createGithubReviewTestCli } from "./test-support";
-import { repoConfigFixture } from "../../../../test-support/repo-config-fixture";
+import { providerWorkspaceFixture } from "../../provider-workspace.test-support";
 
 const loadedContext: PullRequestReviewContext = {
   status: "loaded",
@@ -25,7 +25,7 @@ const loadedContext: PullRequestReviewContext = {
 };
 
 const createRepoConfig = ({ githubEnabled = true }: { githubEnabled?: boolean } = {}) =>
-  repoConfigFixture({
+  providerWorkspaceFixture({
     git: {
       provider: {
         id: "github",

@@ -16,22 +16,20 @@ import { useMemo } from "react";
  */
 export function useTaskQuickActions({
   workspaceId,
-  repoPath,
   task,
   summaries,
 }: {
   workspaceId: string;
-  repoPath: string;
   task: TaskCard | null;
   summaries: readonly AgentSessionSummary[];
 }) {
   const provider = useQuery({
-    ...repositoryGitProviderContextQueryOptions({ workspaceId, repoPath }),
+    ...repositoryGitProviderContextQueryOptions({ workspaceId }),
     enabled: !!task && task.taskWorkflow.pullRequestLaunchAvailable(task),
   });
   const providerError = gitProviderReadError(provider.error);
   const providerContext = provider.data;
-  const mergedTarget = useMergedTaskTarget({ workspaceId, repoPath }, task);
+  const mergedTarget = useMergedTaskTarget({ workspaceId }, task);
   return useMemo(
     () =>
       buildAgentStudioQuickActions({

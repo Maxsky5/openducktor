@@ -116,7 +116,10 @@ export function SessionCardSheet({ session }: { session: SessionKey | null }): R
   const workspace =
     workspaces.data?.find(({ workspaceId }) => workspaceId === session?.workspaceId) ?? null;
   const branch = useQuery({
-    ...worktreeBranchQueryOptions(workspace?.repoPath ?? "", entry?.workingDirectory ?? ""),
+    ...worktreeBranchQueryOptions(
+      entry ? { runnerId: entry.runnerId, workspaceId: entry.address.workspaceId } : null,
+      entry?.workingDirectory ?? null,
+    ),
     enabled: entry !== null && workspace !== null,
   });
   if (entry) {

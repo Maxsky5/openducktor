@@ -8,16 +8,22 @@ type RouteSessionIdentity =
 
 /** Reads the session fields shared by the session, tool call, and work routes. */
 export function readRouteSessionIdentity(params: RawRouteParams): RouteSessionIdentity {
+  const runnerId = routeParam(params.runnerId);
   const externalSessionId = routeParam(params.externalSessionId);
   const workingDirectory = routeParam(params.workingDirectory);
   const runtimeKindText = routeParam(params.runtimeKind);
-  if (externalSessionId === null || workingDirectory === null || runtimeKindText === null) {
+  if (
+    runnerId === null ||
+    externalSessionId === null ||
+    workingDirectory === null ||
+    runtimeKindText === null
+  ) {
     return { ok: false };
   }
   const runtimeKind = runtimeKindSchema.safeParse(runtimeKindText);
   if (!runtimeKind.success) return { ok: false, unknownRuntime: runtimeKindText };
   return {
     ok: true,
-    identity: { externalSessionId, runtimeKind: runtimeKind.data, workingDirectory },
+    identity: { runnerId, externalSessionId, runtimeKind: runtimeKind.data, workingDirectory },
   };
 }

@@ -251,12 +251,12 @@ export const useCodexDangerState = ({
 };
 
 export const useWorkspacePolicy = (
-  activeRepoPath: string | null,
+  activeWorkspaceId: string | null,
   policy: SettingsWorkspaceSelectionPolicy | undefined,
 ): SettingsWorkspaceSelectionPolicy => {
   const kind = policy?.kind ?? "preferred";
-  const repoPath = policy === undefined ? activeRepoPath : policy.repoPath;
-  return useMemo(() => ({ kind, repoPath }), [kind, repoPath]);
+  const workspaceId = policy === undefined ? activeWorkspaceId : policy.workspaceId;
+  return useMemo(() => ({ kind, workspaceId }), [kind, workspaceId]);
 };
 
 type RuntimeValidationHookInput = {

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import { createClaudeSessionSummary, toClaudeDisplayParts } from "./claude-agent-sdk-session-shape";
 describe("createClaudeSessionSummary", () => {
@@ -5,7 +6,8 @@ describe("createClaudeSessionSummary", () => {
     expect(
       createClaudeSessionSummary(
         {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "repo",
           runtimeKind: "claude",
           workingDirectory: "/repo",
           runtimePolicy: { kind: "claude" },

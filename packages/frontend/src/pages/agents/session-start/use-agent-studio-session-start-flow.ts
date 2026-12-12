@@ -40,6 +40,7 @@ import { useAsyncActivityTracker } from "@openducktor/frontend-core/lib/use-asyn
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { buildAgentStudioSessionActivityKey } from "../agent-studio-session-activity-key";
 import { useAgentStudioHumanReviewFeedbackFlow } from "../use-agent-studio-human-review-feedback-flow";
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 
 type CanStartRole = (role: AgentRole) => boolean;
 
@@ -58,7 +59,7 @@ type UseAgentStudioSessionStartFlowArgs = {
   selectionForNewSession: AgentModelSelection | null;
   repoSettings: RepoSettingsInput | null;
   workspaceId: string | null;
-  workspaceRepoPath: string | null;
+  workspaceCheckout: WorkspaceCheckoutRef | null;
   runSessionStartWorkflow: RunSessionStartWorkflow;
   scheduleQueryUpdate: (updates: QueryUpdate) => void;
 };
@@ -81,7 +82,7 @@ export function useAgentStudioSessionStartFlow({
   selectionForNewSession,
   repoSettings,
   workspaceId,
-  workspaceRepoPath,
+  workspaceCheckout,
   runSessionStartWorkflow,
   scheduleQueryUpdate,
 }: UseAgentStudioSessionStartFlowArgs) {
@@ -108,8 +109,7 @@ export function useAgentStudioSessionStartFlow({
       branches,
       favoriteState,
       repoSettings,
-      workspaceRepoPath,
-      workspaceId,
+      workspaceCheckout,
     });
 
   const executeRequestedSessionStart = useCallback(
@@ -291,7 +291,6 @@ export function useAgentStudioSessionStartFlow({
     useAgentStudioHumanReviewFeedbackFlow({
       workspaceId,
       taskId,
-      workspaceRepoPath,
       sessionsForTask,
       selectedTask,
       startSessionRequest,

@@ -9,21 +9,16 @@ import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 const DESCRIPTION_ICON = <CircleHelp className="size-3.5" />;
 type TaskDetailsSheetBodyProps = {
   task: TaskCard;
-  repoPath?: string;
   workspaceId?: string;
 };
 
 export function TaskDetailsSheetBody({
   task,
-  repoPath,
   workspaceId,
 }: TaskDetailsSheetBodyProps): ReactElement {
   return (
     <div className="space-y-2 px-5 py-4">
-      <TaskWorkflowSection
-        task={task}
-        workspace={workspaceId && repoPath ? { workspaceId, repoPath } : null}
-      />
+      <TaskWorkflowSection task={task} workspace={workspaceId ? { workspaceId } : null} />
       <TaskDetailsDocumentSection
         key={`${task.id}:description`}
         icon={DESCRIPTION_ICON}
@@ -33,11 +28,10 @@ export function TaskDetailsSheetBody({
         defaultExpanded
         taskId={task.id}
         stripTaskDescriptionFrontMatter
-        {...(workspaceId && repoPath && task.sourceIssue
+        {...(workspaceId && task.sourceIssue
           ? {
               issueImageContext: {
                 workspaceId,
-                repoPath,
                 sourceId: task.sourceIssue.sourceId,
                 providerId: task.sourceIssue.providerId,
                 taskId: task.id,
@@ -54,10 +48,9 @@ export function TaskDetailsSheetBody({
             }
           : {})}
       />
-      {repoPath && workspaceId ? (
+      {workspaceId ? (
         <TaskArtifactsSection
           task={task}
-          repoPath={repoPath}
           taskId={task.id}
           artifactSummary={task.artifactSummary}
           workspaceId={workspaceId}

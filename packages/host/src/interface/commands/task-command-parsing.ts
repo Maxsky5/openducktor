@@ -87,6 +87,7 @@ export const parseRequiredMarkdown = (
 };
 
 const agentSessionStringKeys = [
+  "runnerId",
   "externalSessionId",
   "runtimeKind",
   "workingDirectory",
@@ -104,6 +105,7 @@ const normalizedAgentSessionInputSchema = z.record(z.string(), z.json()).transfo
 });
 
 const agentSessionIdentitySchema = agentSessionRecordSchema.pick({
+  runnerId: true,
   externalSessionId: true,
   runtimeKind: true,
   workingDirectory: true,

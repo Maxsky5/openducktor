@@ -1,18 +1,29 @@
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { agentAssetQueryKeys } from "./agent-asset-query-keys";
 import { invalidateAgentAssetReads } from "./agent-asset-queries";
 
-const workspace = { workspaceId: "repo", repoPath: "/repo" };
+const workspace = { runnerId: TEST_RUNNER_ID, workspace: { workspaceId: "repo" } };
+const userScope = { runnerId: TEST_RUNNER_ID, workspace: null };
 
 test("an MCP server change invalidates every asset read and every runtime catalog", async () => {
   const client = new QueryClient();
   const keys = [
     agentAssetQueryKeys.list("codex", workspace),
-    agentAssetQueryKeys.mcpConnections("claude", null),
-    ["runtime-catalog", "catalog", "/repo", "opencode", "/repo"],
+    agentAssetQueryKeys.mcpConnections("claude", userScope),
+    ["runtime-catalog", "catalog", "repo", TEST_RUNNER_ID, "opencode", "opencode", "/repo"],
   ];
-  const fileSearch = ["runtime-catalog", "file-search", "/repo", "codex", "/repo", "a"];
+  const fileSearch = [
+    "runtime-catalog",
+    "file-search",
+    "repo",
+    TEST_RUNNER_ID,
+    "codex",
+    "codex",
+    "/repo",
+    "a",
+  ];
   for (const key of [...keys, fileSearch]) client.setQueryData(key, ["cached"]);
 
   await invalidateAgentAssetReads(client, "mcp_server");

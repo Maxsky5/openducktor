@@ -10,7 +10,7 @@ const failure = (occurrenceId: string): NotificationDispatchFailure => ({
   channel: "os",
   kind: "agent.session_started",
   occurrenceId,
-  repoPath: "/repo",
+  workspaceId: "workspace-1",
   message: "Native notifications are unavailable.",
 });
 

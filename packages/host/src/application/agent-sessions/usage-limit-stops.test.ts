@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionLiveEnvelope, AgentSessionLiveRef } from "@openducktor/contracts";
 import { createUsageLimitStops, USAGE_LIMIT_RESUME_GRACE_MS } from "./usage-limit-stops";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const BASE = Date.parse("2026-11-15T00:00:00.000Z");
 const RESET = BASE + 60 * 60_000;
 const ref: AgentSessionLiveRef = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "claude",
   workingDirectory: "/repo/worktree",
   externalSessionId: "session-1",
@@ -264,7 +266,7 @@ describe("usage-limit stops", () => {
   });
 
   test("clears stale active foreground entries when a repo snapshot omits the session", () => {
-    const otherRef: AgentSessionLiveRef = { ...ref, repoPath: "/other-repo" };
+    const otherRef: AgentSessionLiveRef = { ...ref, workspaceId: "other-workspace" };
     const changes: AgentSessionLiveRef[] = [];
     const stops = createUsageLimitStops((changedRef) => changes.push(changedRef));
     stops.setEnabled(true);
@@ -287,11 +289,12 @@ describe("usage-limit stops", () => {
       },
     });
 
-    // An authoritative empty snapshot for /repo clears /repo's active session and wakes its stop.
+    // An authoritative empty snapshot of the workspace clears its active session and wakes its stop.
     changes.length = 0;
     stops.observe({
       type: "snapshot",
-      repoPath: ref.repoPath,
+      runnerId: ref.runnerId,
+      workspaceId: ref.workspaceId,
       sessions: [],
       messageQueues: [],
     });

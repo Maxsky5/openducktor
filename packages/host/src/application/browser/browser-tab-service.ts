@@ -28,6 +28,8 @@ import { createBrowserTabNavigation } from "./browser-tab-navigation";
 import type { BrowserTabRegistry } from "./browser-tab-registry";
 
 export type BrowserTabServiceInput = {
+  /** The runner that shows the tabs. */
+  runnerId: string;
   engine: BrowserEnginePort;
   ownerAccess: BrowserOwnerAccess;
   registry: BrowserTabRegistry;
@@ -47,6 +49,7 @@ type LiveTab = { scope: Scope.Closeable; host: BrowserHostTabSession };
 const ATTACH_TIMEOUT = Duration.seconds(10);
 
 export const createBrowserTabService = ({
+  runnerId,
   engine,
   ownerAccess,
   registry,
@@ -75,6 +78,7 @@ export const createBrowserTabService = ({
     const page = pageOf(input.createdBy);
     return {
       ...input,
+      runnerId,
       revision: 1,
       // Agents cannot reach a frame page, so only a user tab with a host page can be shared.
       shared: input.createdBy === "user" && page === "host" && input.shared,

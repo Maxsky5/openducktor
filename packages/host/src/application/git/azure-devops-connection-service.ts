@@ -13,6 +13,7 @@ import type {
   WorkspaceSettingsError,
   WorkspaceSettingsService,
 } from "../workspaces/workspace-settings-service";
+import { gitProviderWorkspaceOf } from "./git-provider-workspace";
 
 type AzureDevOpsConnectionServiceError = HostError | WorkspaceSettingsError;
 
@@ -82,7 +83,7 @@ export const createAzureDevOpsConnectionService = ({
           }),
         );
       }
-      return repoConfig;
+      return yield* gitProviderWorkspaceOf(repoConfig);
     });
 
   return {

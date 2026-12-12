@@ -1,0 +1,106 @@
+import type {
+  RuntimeQueryAdapterBinding,
+  SESSION_IMPORT_OPERATIONS,
+} from "@openducktor/contracts/runner-link";
+import { Effect } from "effect";
+import { invalidImport } from "../../../application/workspaces/workspace-session-import-target";
+import { HostInvariantError, type HostError } from "../../../effect/host-errors";
+import type { OperationHandlers } from "../runner-link-operations";
+import type {
+  AgentSessionLiveAdapterPort,
+  AgentSessionLiveAdapterRegistryPort,
+} from "../../../ports/agent-session-live-adapter-port";
+import type { RuntimeSessionImportPort } from "../../../ports/runtime-session-import-port";
+
+type Scan = {
+  readonly reader: ReturnType<RuntimeSessionImportPort["scanSessions"]>;
+  readonly controller: AbortController;
+};
+
+const closedScan = () =>
+  new HostInvariantError({
+    invariant: "session_import_scan_open",
+    message: "The server read a session import scan that the runner closed.",
+  });
+
+/**
+ * Runs the native session reads of the Workspace Session imports of the server: the scans of the
+ * root conversations and the read and attach of one conversation. The server keeps the catalogs,
+ * the owner checks, and the saved sessions.
+ */
+export const createSessionImportOperationHandlers = (
+  adapters: Pick<AgentSessionLiveAdapterRegistryPort, "resolveForScope">,
+): OperationHandlers<typeof SESSION_IMPORT_OPERATIONS> => {
+  const scans = new Map<string, Scan>();
+  // The server runs one import at a time, so the runner keeps only the source of the last read.
+  let inspected: { inspectionId: string; attach: Effect.Effect<void, HostError> } | null = null;
+  /** The adapter of the runtime of `binding`. A restarted runtime has another adapter. */
+  const adapterOf = (
+    binding: RuntimeQueryAdapterBinding,
+    scope: { runnerId: string; workspaceId: string },
+  ): Effect.Effect<AgentSessionLiveAdapterPort, HostError> =>
+    adapters
+      .resolveForScope({
+        runnerId: scope.runnerId,
+        workspaceId: scope.workspaceId,
+        runtimeKind: binding.runtimeKind,
+        runtimeProfileId: binding.runtimeProfileId,
+      })
+      .pipe(
+        Effect.filterOrFail(
+          (adapter) => adapter.binding.runtimeId === binding.runtimeId,
+          () => invalidImport("The runtime restarted. Reload sessions."),
+        ),
+      );
+  return {
+    "sessionImport.openScan": ({ adapter, runnerId, workspaceId }) =>
+      adapterOf(adapter, { runnerId, workspaceId }).pipe(
+        Effect.map((current) => {
+          const controller = new AbortController();
+          const reader = current.sessionImport.scanSessions({
+            runnerId,
+            workspaceId,
+            signal: controller.signal,
+          });
+          const scanId = crypto.randomUUID();
+          scans.set(scanId, { reader, controller });
+          return { scanId };
+        }),
+      ),
+    "sessionImport.readScan": ({ scanId }) =>
+      Effect.suspend(() => {
+        const scan = scans.get(scanId);
+        if (scan === undefined) return Effect.fail(closedScan());
+        return scan.reader
+          .next()
+          .pipe(
+            Effect.map((batch) =>
+              batch.done ? { done: true, sessions: [] } : { done: false, sessions: batch.value },
+            ),
+          );
+      }),
+    "sessionImport.closeScan": ({ scanId }) =>
+      Effect.sync(() => {
+        scans.get(scanId)?.controller.abort();
+        scans.delete(scanId);
+        return null;
+      }),
+    "sessionImport.inspect": ({ adapter, request }) =>
+      adapterOf(adapter, request).pipe(
+        Effect.flatMap((current) => current.sessionImport.inspectSession(request)),
+        Effect.map((source) => {
+          const inspectionId = crypto.randomUUID();
+          inspected = { inspectionId, attach: source.attach };
+          return { inspectionId, metadata: source.metadata, selectedModel: source.selectedModel };
+        }),
+      ),
+    "sessionImport.attach": ({ inspectionId }) =>
+      Effect.suspend(() => {
+        const source = inspected;
+        if (source?.inspectionId !== inspectionId)
+          return Effect.fail(invalidImport("The source conversation changed. Reload sessions."));
+        inspected = null;
+        return source.attach;
+      }),
+  };
+};

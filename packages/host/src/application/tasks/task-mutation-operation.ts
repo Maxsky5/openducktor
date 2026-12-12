@@ -29,8 +29,7 @@ export type TaskMutationOperation =
 
 /** One status change that a task mutation committed. */
 export type CommittedTaskStatusChange = {
-  /** The mutation gate key of the mutation. */
-  repoPath: string;
+  /** The workspace of the change, which is also the mutation gate key of the mutation. */
   workspaceId: string;
   operation: TaskMutationOperation;
   statusChange: TaskEventStatusChange;
@@ -40,6 +39,6 @@ export type CommittedTaskStatusChange = {
 
 /**
  * Receives each status change when it commits, in commit order, while the mutation holds its
- * repository mutation gate. It must not fail, block, or wait.
+ * workspace mutation gate. It must not fail, block, or wait.
  */
 export type CommittedTaskStatusChangeObserver = (change: CommittedTaskStatusChange) => void;

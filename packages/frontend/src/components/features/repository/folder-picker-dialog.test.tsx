@@ -4,6 +4,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { createElement, type ReactNode } from "react";
 import { z } from "zod";
 import { directoryListingQueryOptions } from "@openducktor/frontend-core/queries/filesystem";
+import { runnersListQueryOptions } from "@openducktor/frontend-core/queries/runners";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { QueryProvider } from "@/test-utils/query-provider";
 
@@ -76,8 +78,10 @@ describe("FolderPickerDialog", () => {
   /** A first listing that is ready when the dialog opens shows without the minimum loader. */
   const loadedConnection = async (initialPath?: string, includeFiles = false) => {
     const connection = createFolderPickerConnection();
+    // The picker reads the embedded runner first, so a ready listing shows at once.
+    await connection.queryClient.fetchQuery(runnersListQueryOptions());
     await connection.queryClient.fetchQuery(
-      directoryListingQueryOptions(initialPath, includeFiles),
+      directoryListingQueryOptions(TEST_RUNNER_ID, initialPath, includeFiles),
     );
     return connection;
   };

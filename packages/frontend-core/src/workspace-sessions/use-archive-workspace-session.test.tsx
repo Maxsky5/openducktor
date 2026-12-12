@@ -23,13 +23,14 @@ import {
   worktreeExecutionTarget,
 } from "../test-support/workspace-session-fixtures";
 import { useArchiveWorkspaceSession } from "./use-archive-workspace-session";
+import { TEST_RUNNER_ID, testWorkspaceCheckout } from "../test-support/runner-fixture";
 
 const visibility = { isHidden: () => false, subscribe: () => () => {} };
 
 test.each(["event first", "reply first", "dismissed before event"] as const)(
   "clears both checkout paths once for archive success (%s)",
   async (delivery) => {
-    const workspace = { workspaceId: "workspace-1", repoPath: "/repo" };
+    const workspace = { workspaceId: "workspace-1" };
     const path = "/worktrees/chat";
     const alias = "/aliases/chat";
     const target = { kind: "chat", sessionId: "chat" } as const;
@@ -56,8 +57,8 @@ test.each(["event first", "reply first", "dismissed before event"] as const)(
       }),
     });
     const { backgroundOperations, queryClient } = connection;
-    const pathKey = filesystemQueryKeys.tree(path);
-    const aliasKey = filesystemQueryKeys.tree(alias);
+    const pathKey = filesystemQueryKeys.tree(TEST_RUNNER_ID, path);
+    const aliasKey = filesystemQueryKeys.tree(TEST_RUNNER_ID, alias);
     queryClient.setQueryData(pathKey, "cached worktree");
     queryClient.setQueryData(aliasKey, "cached alias");
     const harness = createHookHarness(
@@ -76,6 +77,7 @@ test.each(["event first", "reply first", "dismissed before event"] as const)(
         archived = archive.submit(
           {
             ...workspace,
+            runnerId: TEST_RUNNER_ID,
             sessionId: target.sessionId,
             confirmStop: true,
             removeWorktree: true,
@@ -143,7 +145,8 @@ test.each(["event first", "reply first", "dismissed before event"] as const)(
 test.each(["failure reply", "event after a lost reply"] as const)(
   "clears the removed checkout and its alias after an archive %s",
   async (delivery) => {
-    const workspace = { workspaceId: "workspace-1", repoPath: "/repo" };
+    const workspace = { workspaceId: "workspace-1" };
+    const checkout = testWorkspaceCheckout("/repo", workspace.workspaceId);
     const path = "/worktrees/chat";
     const alias = "/aliases/chat";
     const sessionId = "chat";
@@ -151,7 +154,7 @@ test.each(["failure reply", "event after a lost reply"] as const)(
     const record = workspaceSessionRecord(sessionId, {
       executionTarget: { ...worktreeExecutionTarget(), workingDirectory: alias },
     });
-    const file = workspaceTextFileQueryOptions(alias, "note.txt", {
+    const file = workspaceTextFileQueryOptions(TEST_RUNNER_ID, alias, "note.txt", {
       kind: "chat",
       session: { workspaceId: workspace.workspaceId, sessionId },
     });
@@ -203,21 +206,21 @@ test.each(["failure reply", "event after a lost reply"] as const)(
     });
     const { queryClient } = connection;
     const activeChatsKey = workspaceSessionQueryKeys.list(workspace.workspaceId, false);
-    const removedPathBranch = gitQueryKeys.worktreeBranch(workspace.repoPath, path);
-    const removedPathTree = filesystemQueryKeys.tree(path);
-    const otherBranch = gitQueryKeys.worktreeBranch(workspace.repoPath, "/worktrees/other");
+    const removedPathBranch = gitQueryKeys.worktreeBranch(checkout, path);
+    const removedPathTree = filesystemQueryKeys.tree(TEST_RUNNER_ID, path);
+    const otherBranch = gitQueryKeys.worktreeBranch(checkout, "/worktrees/other");
     queryClient.setQueryData(activeChatsKey, [record]);
     queryClient.setQueryData(removedPathBranch, currentBranch);
     queryClient.setQueryData(removedPathTree, { entries: [] });
     queryClient.setQueryData(otherBranch, { name: "other", detached: false });
-    await queryClient.ensureQueryData(worktreeBranchQueryOptions(workspace.repoPath, alias));
+    await queryClient.ensureQueryData(worktreeBranchQueryOptions(checkout, alias));
     await queryClient.ensureQueryData(file);
 
     const harness = createHookHarness(
       () => ({
         archive: useArchiveWorkspaceSession(workspace.workspaceId, sessionId),
         branch: useWorkspaceSessionBranch({
-          repoPath: workspace.repoPath,
+          repo: checkout,
           workingDirectory: alias,
           isWorktree: true,
           isSwitchingBranch: false,
@@ -243,6 +246,7 @@ test.each(["failure reply", "event after a lost reply"] as const)(
         archive.submit(
           {
             ...workspace,
+            runnerId: TEST_RUNNER_ID,
             sessionId,
             confirmStop: true,
             removeWorktree: true,

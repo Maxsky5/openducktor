@@ -1,5 +1,3 @@
-import { emptyWorktreeOwners } from "@openducktor/core";
-import { Effect } from "effect";
 import type { TaskWorktreeOwnerReader } from "../../ports/task-worktree-owner-port";
 import {
   readWorktreePathOwners,
@@ -13,15 +11,10 @@ import {
 export const createTaskWorktreeOwnerReader = (
   dependencies: WorktreeOwnerDependencies,
 ): TaskWorktreeOwnerReader => ({
-  readOwners: ({ workspaceId, repoPath, taskIds, worktreePaths, history }) =>
-    Effect.gen(function* () {
-      const existing = yield* Effect.filter(worktreePaths, (path) =>
-        dependencies.settingsConfig.pathExists(path),
-      );
-      if (existing.length === 0) return { owners: emptyWorktreeOwners(), historyReadErrors: [] };
-      return yield* readWorktreePathOwners(dependencies, { workspaceId, repoPath }, existing, {
-        source: { kind: "tasks", taskIds },
-        history,
-      });
+  readOwners: ({ workspaceId, taskIds, worktreePaths, history }) =>
+    readWorktreePathOwners(dependencies, { workspaceId }, worktreePaths, {
+      source: { kind: "tasks", taskIds },
+      history,
+      missingSources: "drop",
     }),
 });

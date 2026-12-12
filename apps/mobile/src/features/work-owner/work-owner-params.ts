@@ -35,6 +35,7 @@ export const workOwnerRefKey = (owner: WorkOwnerRef): string =>
     : JSON.stringify([
         "chat",
         owner.workspaceId,
+        owner.runnerId,
         owner.runtimeKind,
         owner.externalSessionId,
         owner.workingDirectory,

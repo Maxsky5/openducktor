@@ -46,6 +46,7 @@ export function TerminalsScreen(): ReactElement {
     <WorkOwnerScreen
       title="Terminals"
       diffs={false}
+      needsCheckout
       background="grouped"
       skeleton={<TerminalsSkeleton />}
     >

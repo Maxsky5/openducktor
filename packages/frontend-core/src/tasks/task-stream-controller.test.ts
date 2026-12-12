@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import type { WorkspaceRef } from "@openducktor/contracts";
 import { workspaceRefFixture } from "../test-support/workspace-ref-fixture";
@@ -35,12 +36,11 @@ import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
 const epoch = "11111111-1111-4111-8111-111111111111";
 const cursor = (sequence: number): TaskEventCursor => ({ epoch, sequence });
-const event = (taskId: string, repoPath = "/repo"): ExternalTaskSyncEvent => ({
+const event = (taskId: string, workspaceId = "workspace-1"): ExternalTaskSyncEvent => ({
   kind: "tasks_updated",
-  workspaceId: "workspace-1",
+  workspaceId,
   boardChanges: null,
   eventId: `event-${taskId}`,
-  repoPath,
   taskIds: [taskId],
   removedTaskIds: [],
   statusChanges: [],
@@ -52,7 +52,7 @@ const event = (taskId: string, repoPath = "/repo"): ExternalTaskSyncEvent => ({
 
 /** The task IDs that a snapshot read in the test workspace. */
 const snapshotOf = (taskIds: string[]): TaskSnapshotResult => ({
-  taskIdsByRepo: new Map([[workspaceRefFixture("/repo"), taskIds]]),
+  taskIdsByRepo: new Map([[workspaceRefFixture(), taskIds]]),
   failures: new Map(),
 });
 
@@ -100,12 +100,12 @@ const createSessionSync = (
 
 const createHarness = ({
   onSubscribe,
-  onSnapshotStarted = mock((_repoPath: WorkspaceRef) => {}),
-  onSnapshotFinished = mock((_repoPath: WorkspaceRef, _succeeded: boolean) => {}),
+  onSnapshotStarted = mock((_workspace: WorkspaceRef) => {}),
+  onSnapshotFinished = mock((_workspace: WorkspaceRef, _succeeded: boolean) => {}),
   onWorkspaceFailures = mock((_failures: ReadonlyMap<WorkspaceRef, unknown>) => {}),
   taskViewSync: taskViewSyncOverrides,
   agentSessionViewSync: agentSessionViewSyncOverride,
-  getOpenRepoPaths = () => [workspaceRefFixture("/repo")],
+  getOpenWorkspaces = () => [workspaceRefFixture()],
 }: {
   onSubscribe?: (record: SubscriptionRecord, index: number) => Promise<TaskStreamSubscription>;
   onSnapshotStarted?: ReturnType<typeof mock<(scope: WorkspaceRef) => void>>;
@@ -115,7 +115,7 @@ const createHarness = ({
   >;
   taskViewSync?: Partial<TaskViewSync>;
   agentSessionViewSync?: AgentSessionViewSync;
-  getOpenRepoPaths?: () => readonly WorkspaceRef[];
+  getOpenWorkspaces?: () => readonly WorkspaceRef[];
 } = {}) => {
   const records: SubscriptionRecord[] = [];
   const taskViewSync: TaskViewSync = {
@@ -125,8 +125,8 @@ const createHarness = ({
     refreshDocumentsForTasks: async () => {},
     reconcileExternalEvent: mock(async () => {}),
     reconcileStreamSnapshot: mock(
-      async (repoPaths: readonly WorkspaceRef[]): Promise<TaskSnapshotResult> => ({
-        taskIdsByRepo: new Map(repoPaths.map((repoPath) => [repoPath, []])),
+      async (workspaces: readonly WorkspaceRef[]): Promise<TaskSnapshotResult> => ({
+        taskIdsByRepo: new Map(workspaces.map((workspace) => [workspace, []])),
         failures: new Map(),
       }),
     ),
@@ -135,7 +135,7 @@ const createHarness = ({
   };
   const agentSessionViewSync: AgentSessionViewSync = agentSessionViewSyncOverride ?? {
     admitExternalEvent: mock(async (sessionEvent: ExternalTaskSyncEvent) => ({
-      repoPath: { workspaceId: sessionEvent.workspaceId, repoPath: sessionEvent.repoPath },
+      workspace: { workspaceId: sessionEvent.workspaceId },
       changedTaskIds: [],
     })),
     completeExternalEvents: mock(async (changes: AdmittedSessionChange[]) => {
@@ -143,7 +143,7 @@ const createHarness = ({
     }),
     cancelReads: mock(() => {}),
     reconcileStreamSnapshot: mock(async () => new Map<WorkspaceRef, unknown>()),
-    releaseWorkspace: mock(async (_repoPath: WorkspaceRef) => {}),
+    releaseWorkspace: mock(async (_workspace: WorkspaceRef) => {}),
   };
   const transport = {
     subscribeNotificationStream: async () => () => {},
@@ -171,7 +171,7 @@ const createHarness = ({
     transport,
     taskViewSync,
     agentSessionViewSync,
-    getOpenRepoPaths,
+    getOpenWorkspaces,
     onDegraded,
     onSnapshotStarted,
     onSnapshotFinished,
@@ -212,37 +212,37 @@ describe("task stream controller recovery", () => {
     harness.emit(0, { type: "snapshot_required", cursor: cursor(7), reason: "buffer_gap" });
     await flush();
 
-    expect(harness.onSnapshotStarted).toHaveBeenCalledWith(workspaceRefFixture("/repo"));
+    expect(harness.onSnapshotStarted).toHaveBeenCalledWith(workspaceRefFixture());
     expect(harness.onSnapshotFinished).not.toHaveBeenCalled();
     snapshotRefresh.resolve();
     await flush();
 
-    expect(harness.onSnapshotFinished).toHaveBeenCalledWith(workspaceRefFixture("/repo"), true);
+    expect(harness.onSnapshotFinished).toHaveBeenCalledWith(workspaceRefFixture(), true);
   });
 
   test("reconciles every open repository and reports the failures of each", async () => {
     const taskIdsByRepo = new Map([
-      [workspaceRefFixture("/repo-a"), ["task-a"]],
-      [workspaceRefFixture("/repo-c"), ["task-c"]],
+      [workspaceRefFixture("workspace-a"), ["task-a"]],
+      [workspaceRefFixture("workspace-c"), ["task-c"]],
     ]);
     const harness = createHarness({
-      getOpenRepoPaths: () => [
-        workspaceRefFixture("/repo-a"),
-        workspaceRefFixture("/repo-b"),
-        workspaceRefFixture("/repo-c"),
+      getOpenWorkspaces: () => [
+        workspaceRefFixture("workspace-a"),
+        workspaceRefFixture("workspace-b"),
+        workspaceRefFixture("workspace-c"),
       ],
       taskViewSync: {
         reconcileStreamSnapshot: mock(async () => ({
           taskIdsByRepo,
           failures: new Map([
-            [workspaceRefFixture("/repo-a"), new Error("spec unavailable")],
-            [workspaceRefFixture("/repo-b"), new Error("task store unavailable")],
+            [workspaceRefFixture("workspace-a"), new Error("spec unavailable")],
+            [workspaceRefFixture("workspace-b"), new Error("task store unavailable")],
           ]),
         })),
       },
     });
     harness.agentSessionViewSync.reconcileStreamSnapshot = mock(
-      async () => new Map([[workspaceRefFixture("/repo-c"), new Error("live refresh failed")]]),
+      async () => new Map([[workspaceRefFixture("workspace-c"), new Error("live refresh failed")]]),
     );
 
     await harness.controller.start();
@@ -250,32 +250,32 @@ describe("task stream controller recovery", () => {
     await flush();
 
     expect(harness.taskViewSync.reconcileStreamSnapshot).toHaveBeenCalledWith([
-      workspaceRefFixture("/repo-a"),
-      workspaceRefFixture("/repo-b"),
-      workspaceRefFixture("/repo-c"),
+      workspaceRefFixture("workspace-a"),
+      workspaceRefFixture("workspace-b"),
+      workspaceRefFixture("workspace-c"),
     ]);
     expect(harness.agentSessionViewSync.reconcileStreamSnapshot).toHaveBeenCalledWith(
       taskIdsByRepo,
       expect.any(Function),
     );
     expect(harness.onSnapshotStarted.mock.calls).toEqual([
-      [workspaceRefFixture("/repo-a")],
-      [workspaceRefFixture("/repo-b")],
-      [workspaceRefFixture("/repo-c")],
+      [workspaceRefFixture("workspace-a")],
+      [workspaceRefFixture("workspace-b")],
+      [workspaceRefFixture("workspace-c")],
     ]);
     // The failed task list keeps its workspace owned, so no task load reads it again. A failed
     // document read does not, because the task list of its workspace is current.
     expect(harness.onSnapshotFinished.mock.calls).toEqual([
-      [workspaceRefFixture("/repo-a"), true],
-      [workspaceRefFixture("/repo-b"), false],
-      [workspaceRefFixture("/repo-c"), true],
+      [workspaceRefFixture("workspace-a"), true],
+      [workspaceRefFixture("workspace-b"), false],
+      [workspaceRefFixture("workspace-c"), true],
     ]);
     expect(harness.onWorkspaceFailures.mock.calls).toEqual([
       [
         new Map([
-          [workspaceRefFixture("/repo-a"), new Error("spec unavailable")],
-          [workspaceRefFixture("/repo-b"), new Error("task store unavailable")],
-          [workspaceRefFixture("/repo-c"), new Error("live refresh failed")],
+          [workspaceRefFixture("workspace-a"), new Error("spec unavailable")],
+          [workspaceRefFixture("workspace-b"), new Error("task store unavailable")],
+          [workspaceRefFixture("workspace-c"), new Error("live refresh failed")],
         ]),
       ],
     ]);
@@ -287,16 +287,16 @@ describe("task stream controller recovery", () => {
   });
 
   test("reports only the repositories that stay open during a snapshot", async () => {
-    let openRepoPaths = [workspaceRefFixture("/repo-a"), workspaceRefFixture("/repo-b")];
+    let openWorkspaces = [workspaceRefFixture("workspace-a"), workspaceRefFixture("workspace-b")];
     const harness = createHarness({
-      getOpenRepoPaths: () => openRepoPaths,
+      getOpenWorkspaces: () => openWorkspaces,
       taskViewSync: {
         reconcileStreamSnapshot: mock(async () => {
-          openRepoPaths = [workspaceRefFixture("/repo-a")];
+          openWorkspaces = [workspaceRefFixture("workspace-a")];
           return {
             taskIdsByRepo: new Map([
-              [workspaceRefFixture("/repo-a"), ["task-a"]],
-              [workspaceRefFixture("/repo-b"), ["task-b"]],
+              [workspaceRefFixture("workspace-a"), ["task-a"]],
+              [workspaceRefFixture("workspace-b"), ["task-b"]],
             ]),
             failures: new Map(),
           };
@@ -308,7 +308,9 @@ describe("task stream controller recovery", () => {
     harness.emit(0, { type: "snapshot_required", cursor: cursor(7), reason: "buffer_gap" });
     await flush();
 
-    expect(harness.onSnapshotFinished.mock.calls).toEqual([[workspaceRefFixture("/repo-a"), true]]);
+    expect(harness.onSnapshotFinished.mock.calls).toEqual([
+      [workspaceRefFixture("workspace-a"), true],
+    ]);
     expect(harness.records[0]?.acknowledge).toHaveBeenCalledWith(cursor(7));
   });
 
@@ -321,29 +323,29 @@ describe("task stream controller recovery", () => {
       queryClient,
       ports: {
         listTasks: async (scope) => {
-          if (scope.repoPath === "/repo-a") return [createTaskCardFixture({ id: "task-a" })];
+          if (scope.workspaceId === "workspace-a") return [createTaskCardFixture({ id: "task-a" })];
           readStarted.resolve();
           return pendingRead.promise;
         },
         loadFreshDocument: async () => ({ markdown: "", updatedAt: null }),
       },
     });
-    let openRepoPaths = [workspaceRefFixture("/repo-a"), workspaceRefFixture("/repo-b")];
-    const harness = createHarness({ getOpenRepoPaths: () => openRepoPaths, taskViewSync });
+    let openWorkspaces = [workspaceRefFixture("workspace-a"), workspaceRefFixture("workspace-b")];
+    const harness = createHarness({ getOpenWorkspaces: () => openWorkspaces, taskViewSync });
 
     try {
       await harness.controller.start();
       harness.emit(0, { type: "snapshot_required", cursor: cursor(7), reason: "buffer_gap" });
       await readStarted.promise;
-      openRepoPaths = [workspaceRefFixture("/repo-a")];
-      await harness.controller.releaseWorkspace(workspaceRefFixture("/repo-b"));
+      openWorkspaces = [workspaceRefFixture("workspace-a")];
+      await harness.controller.releaseWorkspace(workspaceRefFixture("workspace-b"));
       await flush();
 
       expect(harness.records[0]?.acknowledge).toHaveBeenCalledWith(cursor(7));
       expect(harness.onDegraded).not.toHaveBeenCalled();
       expect(harness.onWorkspaceFailures).not.toHaveBeenCalled();
       expect(
-        queryClient.getQueryState(taskQueryKeys.repoData(workspaceRefFixture("/repo-b"))),
+        queryClient.getQueryState(taskQueryKeys.repoData(workspaceRefFixture("workspace-b"))),
       ).toBeUndefined();
     } finally {
       pendingRead.resolve([]);
@@ -374,7 +376,7 @@ describe("task stream controller recovery", () => {
     await flush();
 
     expect(listTasks).toHaveBeenCalledTimes(1);
-    expect(loadSessionBatch).toHaveBeenCalledWith(workspaceRefFixture("/repo"), ["task-1"]);
+    expect(loadSessionBatch).toHaveBeenCalledWith(workspaceRefFixture(), ["task-1"]);
   });
 
   test("applies task and session views before acknowledging a change", async () => {
@@ -411,15 +413,15 @@ describe("task stream controller recovery", () => {
   test("a replacement snapshot cancels the record reads of the replaced stream", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     createTestClientConnection({ queryClient });
-    const listKey = agentSessionQueryKeys.list(workspaceRefFixture("/repo"), "task-1");
+    const listKey = agentSessionQueryKeys.list(workspaceRefFixture(), "task-1");
     const olderRead = deferred<TaskAgentSessions[]>();
     const snapshotPrepared = deferred<string[]>();
-    const loadSessionBatch = mock(async (_repoPath: WorkspaceRef, taskIds: string[]) =>
+    const loadSessionBatch = mock(async (_workspace: WorkspaceRef, taskIds: string[]) =>
       loadSessionBatch.mock.calls.length === 1
         ? olderRead.promise
         : taskIds.map((taskId) => ({ taskId, agentSessions: [] })),
     );
-    const refreshLiveSessions = mock(async (_repoPath: WorkspaceRef) => {});
+    const refreshLiveSessions = mock(async (_workspace: WorkspaceRef) => {});
     const readPort = { agentSessionsListForTasks: loadSessionBatch, taskIdsList: async () => [] };
     const harness = createHarness({
       taskViewSync: { reconcileStreamSnapshot: () => snapshotPrepared.promise.then(snapshotOf) },
@@ -428,7 +430,7 @@ describe("task stream controller recovery", () => {
     queryClient.setQueryData(listKey, []);
     const stopObserving = new QueryObserver(
       queryClient,
-      agentSessionListQueryOptions(workspaceRefFixture("/repo"), "task-1", readPort),
+      agentSessionListQueryOptions(workspaceRefFixture(), "task-1", readPort),
     ).subscribe(() => {});
     try {
       await harness.controller.start();
@@ -442,6 +444,7 @@ describe("task stream controller recovery", () => {
           taskId: "task-1",
           agentSessions: [
             {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: "superseded-old",
               role: "build",
               runtimeKind: "opencode",
@@ -461,7 +464,7 @@ describe("task stream controller recovery", () => {
       snapshotPrepared.resolve(["task-1"]);
       await flush();
 
-      expect(loadSessionBatch.mock.calls[1]).toEqual([workspaceRefFixture("/repo"), ["task-1"]]);
+      expect(loadSessionBatch.mock.calls[1]).toEqual([workspaceRefFixture(), ["task-1"]]);
       expect(refreshLiveSessions).toHaveBeenCalledTimes(1);
       expect(harness.records[0]?.acknowledge.mock.calls).toEqual([[cursor(5)]]);
     } finally {
@@ -474,7 +477,7 @@ describe("task stream controller recovery", () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     createTestClientConnection({ queryClient });
     const busyRead = deferred<TaskAgentSessions[]>();
-    const loadSessionBatch = mock(async (_repoPath: WorkspaceRef, taskIds: string[]) =>
+    const loadSessionBatch = mock(async (_workspace: WorkspaceRef, taskIds: string[]) =>
       taskIds.includes("busy")
         ? busyRead.promise
         : taskIds.map((taskId) => ({ taskId, agentSessions: [] })),
@@ -485,19 +488,16 @@ describe("task stream controller recovery", () => {
     });
     const stops = ["busy", "task-a", "task-b"].map((taskId) => {
       if (taskId !== "busy")
-        queryClient.setQueryData(
-          agentSessionQueryKeys.list(workspaceRefFixture("/repo"), taskId),
-          [],
-        );
+        queryClient.setQueryData(agentSessionQueryKeys.list(workspaceRefFixture(), taskId), []);
       return new QueryObserver(
         queryClient,
-        agentSessionListQueryOptions(workspaceRefFixture("/repo"), taskId, readPort),
+        agentSessionListQueryOptions(workspaceRefFixture(), taskId, readPort),
       ).subscribe(() => {});
     });
     try {
       await harness.controller.start();
       await flush();
-      expect(loadSessionBatch.mock.calls).toEqual([[workspaceRefFixture("/repo"), ["busy"]]]);
+      expect(loadSessionBatch.mock.calls).toEqual([[workspaceRefFixture(), ["busy"]]]);
 
       harness.emit(0, { type: "change", cursor: cursor(0), event: event("task-a") });
       await flush();
@@ -507,8 +507,8 @@ describe("task stream controller recovery", () => {
       await flush();
 
       expect(loadSessionBatch.mock.calls).toEqual([
-        [workspaceRefFixture("/repo"), ["busy"]],
-        [workspaceRefFixture("/repo"), ["task-a", "task-b"]],
+        [workspaceRefFixture(), ["busy"]],
+        [workspaceRefFixture(), ["task-a", "task-b"]],
       ]);
       expect(harness.records[0]?.acknowledge.mock.calls).toEqual([[cursor(0)], [cursor(1)]]);
     } finally {
@@ -521,11 +521,11 @@ describe("task stream controller recovery", () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     createTestClientConnection({ queryClient });
     const olderPreparation = deferred<string[]>();
-    const loadSessionBatch = mock(async (_repoPath: WorkspaceRef, taskIds: string[]) =>
+    const loadSessionBatch = mock(async (_workspace: WorkspaceRef, taskIds: string[]) =>
       taskIds.map((taskId) => ({ taskId, agentSessions: [] })),
     );
-    const refreshLiveSessions = mock(async (_repoPath: WorkspaceRef) => {});
-    const prepareSnapshot = mock(async (_repoPaths: readonly WorkspaceRef[]) =>
+    const refreshLiveSessions = mock(async (_workspace: WorkspaceRef) => {});
+    const prepareSnapshot = mock(async (_workspaces: readonly WorkspaceRef[]) =>
       snapshotOf(
         prepareSnapshot.mock.calls.length === 1 ? await olderPreparation.promise : ["newer"],
       ),
@@ -546,9 +546,9 @@ describe("task stream controller recovery", () => {
       olderPreparation.resolve(["older"]);
       await flush();
 
-      expect(loadSessionBatch.mock.calls).toEqual([[workspaceRefFixture("/repo"), ["newer"]]]);
+      expect(loadSessionBatch.mock.calls).toEqual([[workspaceRefFixture(), ["newer"]]]);
       expect(refreshLiveSessions).toHaveBeenCalledTimes(1);
-      expect(harness.onSnapshotFinished.mock.calls).toEqual([[workspaceRefFixture("/repo"), true]]);
+      expect(harness.onSnapshotFinished.mock.calls).toEqual([[workspaceRefFixture(), true]]);
       expect(harness.records[0]?.acknowledge.mock.calls).toEqual([[cursor(9)]]);
     } finally {
       queryClient.clear();
@@ -556,6 +556,7 @@ describe("task stream controller recovery", () => {
   });
 
   const recordFixture = (externalSessionId: string): AgentSessionRecord => ({
+    runnerId: TEST_RUNNER_ID,
     externalSessionId,
     role: "build",
     runtimeKind: "opencode",
@@ -569,52 +570,49 @@ describe("task stream controller recovery", () => {
     createTestClientConnection({ queryClient });
     const pendingRead = deferred<TaskAgentSessions[]>();
     const readPort = {
-      agentSessionsListForTasks: mock(async ({ repoPath }: WorkspaceRef, taskIds: string[]) =>
-        repoPath === "/repo-a"
+      agentSessionsListForTasks: mock(async ({ workspaceId }: WorkspaceRef, taskIds: string[]) =>
+        workspaceId === "workspace-a"
           ? pendingRead.promise
           : taskIds.map((taskId) => ({ taskId, agentSessions: [recordFixture("b-new")] })),
       ),
       taskIdsList: async () => [],
     };
-    const refreshLiveSessions = mock(async (_repoPath: WorkspaceRef) => {});
-    let openRepoPaths = [workspaceRefFixture("/repo-a"), workspaceRefFixture("/repo-b")];
+    const refreshLiveSessions = mock(async (_workspace: WorkspaceRef) => {});
+    let openWorkspaces = [workspaceRefFixture("workspace-a"), workspaceRefFixture("workspace-b")];
     const harness = createHarness({
-      getOpenRepoPaths: () => openRepoPaths,
+      getOpenWorkspaces: () => openWorkspaces,
       agentSessionViewSync: createSessionSync(queryClient, readPort, {
         refreshLiveSessions,
-        isWorkspaceOpen: (repoPath) =>
-          openRepoPaths.some(
-            (scope) =>
-              scope.workspaceId === repoPath.workspaceId && scope.repoPath === repoPath.repoPath,
-          ),
+        isWorkspaceOpen: (workspace) =>
+          openWorkspaces.some((scope) => scope.workspaceId === workspace.workspaceId),
       }),
     });
     const stopObserving = (
       [
-        [workspaceRefFixture("/repo-a"), "task-a", "a-old"],
-        [workspaceRefFixture("/repo-b"), "task-b", "b-old"],
+        [workspaceRefFixture("workspace-a"), "task-a", "a-old"],
+        [workspaceRefFixture("workspace-b"), "task-b", "b-old"],
       ] as const
-    ).map(([repoPath, taskId, record]) => {
-      queryClient.setQueryData(agentSessionQueryKeys.list(repoPath, taskId), [
+    ).map(([workspace, taskId, record]) => {
+      queryClient.setQueryData(agentSessionQueryKeys.list(workspace, taskId), [
         recordFixture(record),
       ]);
       return new QueryObserver(
         queryClient,
-        agentSessionListQueryOptions(repoPath, taskId, readPort),
+        agentSessionListQueryOptions(workspace, taskId, readPort),
       ).subscribe(() => {});
     });
 
     try {
       await harness.controller.start();
-      harness.emit(0, { type: "change", cursor: cursor(0), event: event("task-a", "/repo-a") });
-      harness.emit(0, { type: "change", cursor: cursor(1), event: event("task-b", "/repo-b") });
+      harness.emit(0, { type: "change", cursor: cursor(0), event: event("task-a", "workspace-a") });
+      harness.emit(0, { type: "change", cursor: cursor(1), event: event("task-b", "workspace-b") });
       await flush();
-      openRepoPaths = [workspaceRefFixture("/repo-a")];
-      await harness.controller.releaseWorkspace(workspaceRefFixture("/repo-b"));
+      openWorkspaces = [workspaceRefFixture("workspace-a")];
+      await harness.controller.releaseWorkspace(workspaceRefFixture("workspace-b"));
       pendingRead.resolve([{ taskId: "task-a", agentSessions: [recordFixture("a-new")] }]);
       await flush();
 
-      expect(refreshLiveSessions.mock.calls).toEqual([[workspaceRefFixture("/repo-a")]]);
+      expect(refreshLiveSessions.mock.calls).toEqual([[workspaceRefFixture("workspace-a")]]);
       expect(harness.records[0]?.acknowledge).toHaveBeenCalledWith(cursor(1));
       expect(harness.onDegraded).not.toHaveBeenCalled();
     } finally {
@@ -628,10 +626,10 @@ describe("task stream controller recovery", () => {
     test(`a snapshot ${microtasks} microtasks after a cold read response keeps its records out`, async () => {
       const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       createTestClientConnection({ queryClient });
-      const listKey = agentSessionQueryKeys.list(workspaceRefFixture("/repo"), "task-1");
+      const listKey = agentSessionQueryKeys.list(workspaceRefFixture(), "task-1");
       const olderRead = deferred<TaskAgentSessions[]>();
       const snapshotPrepared = deferred<string[]>();
-      const loadSessionBatch = mock(async (_repoPath: WorkspaceRef, taskIds: string[]) =>
+      const loadSessionBatch = mock(async (_workspace: WorkspaceRef, taskIds: string[]) =>
         loadSessionBatch.mock.calls.length === 1
           ? olderRead.promise
           : taskIds.map((taskId) => ({ taskId, agentSessions: [] })),
@@ -643,7 +641,7 @@ describe("task stream controller recovery", () => {
       });
       const observer = new QueryObserver(
         queryClient,
-        agentSessionListQueryOptions(workspaceRefFixture("/repo"), "task-1", readPort),
+        agentSessionListQueryOptions(workspaceRefFixture(), "task-1", readPort),
       );
       let snapshotArrived = false;
       const lateRecords: string[] = [];
@@ -688,7 +686,7 @@ describe("task stream controller recovery", () => {
       createTestClientConnection({ queryClient });
       const olderRead = deferred<TaskAgentSessions[]>();
       const currentRead = deferred<TaskAgentSessions[]>();
-      const loadSessionBatch = mock(async (_repoPath: WorkspaceRef, _taskIds: string[]) =>
+      const loadSessionBatch = mock(async (_workspace: WorkspaceRef, _taskIds: string[]) =>
         loadSessionBatch.mock.calls.length === 1 ? olderRead.promise : currentRead.promise,
       );
       const readPort = { agentSessionsListForTasks: loadSessionBatch, taskIdsList: async () => [] };
@@ -699,7 +697,7 @@ describe("task stream controller recovery", () => {
         await harness.controller.start();
         const loading = loadAgentSessionListFromQuery(
           queryClient,
-          workspaceRefFixture("/repo"),
+          workspaceRefFixture(),
           "task-1",
           { readPort },
         );
@@ -735,12 +733,9 @@ describe("task stream controller recovery", () => {
     });
     try {
       await harness.controller.start();
-      const loading = loadAgentSessionListFromQuery(
-        queryClient,
-        workspaceRefFixture("/repo"),
-        "task-1",
-        { readPort },
-      );
+      const loading = loadAgentSessionListFromQuery(queryClient, workspaceRefFixture(), "task-1", {
+        readPort,
+      });
       await flush();
       harness.emit(0, { type: "change", cursor: cursor(0), event: event("task-1") });
       harness.emit(0, {
@@ -751,7 +746,6 @@ describe("task stream controller recovery", () => {
           workspaceId: "workspace-1",
           boardChanges: null,
           eventId: "event-delete",
-          repoPath: "/repo",
           taskIds: ["task-1"],
           removedTaskIds: ["task-1"],
           statusChanges: [],
@@ -776,26 +770,23 @@ describe("task stream controller recovery", () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     createTestClientConnection({ queryClient });
     const busyRead = deferred<TaskAgentSessions[]>();
-    const loadSessionBatch = mock(async (_repoPath: WorkspaceRef, taskIds: string[]) =>
+    const loadSessionBatch = mock(async (_workspace: WorkspaceRef, taskIds: string[]) =>
       taskIds.includes("unrelated")
         ? busyRead.promise
         : taskIds.map((taskId) => ({ taskId, agentSessions: [recordFixture(taskId)] })),
     );
-    const refreshLiveSessions = mock(async (_repoPath: WorkspaceRef) => {});
+    const refreshLiveSessions = mock(async (_workspace: WorkspaceRef) => {});
     const readPort = { agentSessionsListForTasks: loadSessionBatch, taskIdsList: async () => [] };
     const harness = createHarness({
       agentSessionViewSync: createSessionSync(queryClient, readPort, { refreshLiveSessions }),
     });
     const stops = ["unrelated", "task-a", "task-b"].map((taskId) => {
       if (taskId !== "unrelated") {
-        queryClient.setQueryData(
-          agentSessionQueryKeys.list(workspaceRefFixture("/repo"), taskId),
-          [],
-        );
+        queryClient.setQueryData(agentSessionQueryKeys.list(workspaceRefFixture(), taskId), []);
       }
       return new QueryObserver(
         queryClient,
-        agentSessionListQueryOptions(workspaceRefFixture("/repo"), taskId, readPort),
+        agentSessionListQueryOptions(workspaceRefFixture(), taskId, readPort),
       ).subscribe(() => {});
     });
     try {
@@ -809,10 +800,10 @@ describe("task stream controller recovery", () => {
       await flush();
 
       expect(loadSessionBatch.mock.calls).toEqual([
-        [workspaceRefFixture("/repo"), ["unrelated"]],
-        [workspaceRefFixture("/repo"), ["task-a", "task-b"]],
+        [workspaceRefFixture(), ["unrelated"]],
+        [workspaceRefFixture(), ["task-a", "task-b"]],
       ]);
-      expect(refreshLiveSessions.mock.calls).toEqual([[workspaceRefFixture("/repo")]]);
+      expect(refreshLiveSessions.mock.calls).toEqual([[workspaceRefFixture()]]);
       expect(harness.records[0]?.acknowledge.mock.calls).toEqual([[cursor(0)], [cursor(1)]]);
     } finally {
       for (const stop of stops) stop();
@@ -842,7 +833,7 @@ describe("task stream controller recovery", () => {
     createTestClientConnection({ queryClient });
     const heldRead = deferred<TaskAgentSessions[]>();
     const loadSessionBatch = mock(async () => heldRead.promise);
-    const refreshLiveSessions = mock(async (_repoPath: WorkspaceRef) => {});
+    const refreshLiveSessions = mock(async (_workspace: WorkspaceRef) => {});
     const harness = createHarness({
       taskViewSync: { reconcileStreamSnapshot: async () => snapshotOf(["task-1"]) },
       agentSessionViewSync: createSessionSync(
@@ -873,10 +864,10 @@ describe("task stream controller recovery", () => {
     test(`a snapshot ${microtasks} microtasks after a record response keeps a list from a read`, async () => {
       const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       createTestClientConnection({ queryClient });
-      const listKey = agentSessionQueryKeys.list(workspaceRefFixture("/repo"), "task-1");
+      const listKey = agentSessionQueryKeys.list(workspaceRefFixture(), "task-1");
       const olderRead = deferred<TaskAgentSessions[]>();
       const snapshotPrepared = deferred<string[]>();
-      const loadSessionBatch = mock(async (_repoPath: WorkspaceRef, taskIds: string[]) =>
+      const loadSessionBatch = mock(async (_workspace: WorkspaceRef, taskIds: string[]) =>
         loadSessionBatch.mock.calls.length === 2
           ? olderRead.promise
           : taskIds.map((taskId) => ({ taskId, agentSessions: [recordFixture("loaded")] })),
@@ -888,7 +879,7 @@ describe("task stream controller recovery", () => {
       });
       const observer = new QueryObserver(
         queryClient,
-        agentSessionListQueryOptions(workspaceRefFixture("/repo"), "task-1", readPort),
+        agentSessionListQueryOptions(workspaceRefFixture(), "task-1", readPort),
       );
       const stopObserving = observer.subscribe(() => {});
       try {
@@ -924,10 +915,10 @@ describe("task stream controller recovery", () => {
   test("a stopped stream starts no live refresh for its pending changes", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     createTestClientConnection({ queryClient });
-    const listKey = agentSessionQueryKeys.list(workspaceRefFixture("/repo"), "task-1");
+    const listKey = agentSessionQueryKeys.list(workspaceRefFixture(), "task-1");
     const heldRead = deferred<TaskAgentSessions[]>();
     const loadSessionBatch = mock(async () => heldRead.promise);
-    const refreshLiveSessions = mock(async (_repoPath: WorkspaceRef) => {});
+    const refreshLiveSessions = mock(async (_workspace: WorkspaceRef) => {});
     const readPort = { agentSessionsListForTasks: loadSessionBatch, taskIdsList: async () => [] };
     const harness = createHarness({
       agentSessionViewSync: createSessionSync(queryClient, readPort, { refreshLiveSessions }),
@@ -935,7 +926,7 @@ describe("task stream controller recovery", () => {
     queryClient.setQueryData(listKey, []);
     const stopObserving = new QueryObserver(
       queryClient,
-      agentSessionListQueryOptions(workspaceRefFixture("/repo"), "task-1", readPort),
+      agentSessionListQueryOptions(workspaceRefFixture(), "task-1", readPort),
     ).subscribe(() => {});
     try {
       await harness.controller.start();
@@ -963,17 +954,17 @@ describe("task stream controller recovery", () => {
     test(`a snapshot ${microtasks} microtasks after a record response stops the older change`, async () => {
       const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       createTestClientConnection({ queryClient });
-      const listKey = agentSessionQueryKeys.list(workspaceRefFixture("/repo"), "task-1");
+      const listKey = agentSessionQueryKeys.list(workspaceRefFixture(), "task-1");
       const olderRead = deferred<TaskAgentSessions[]>();
       const snapshotPrepared = deferred<string[]>();
-      const loadSessionBatch = mock(async (_repoPath: WorkspaceRef, taskIds: string[]) =>
+      const loadSessionBatch = mock(async (_workspace: WorkspaceRef, taskIds: string[]) =>
         loadSessionBatch.mock.calls.length === 1
           ? olderRead.promise
           : taskIds.map((taskId) => ({ taskId, agentSessions: [] })),
       );
       let snapshotArrived = false;
       const lateWork: string[] = [];
-      const refreshLiveSessions = mock(async (_repoPath: WorkspaceRef) => {
+      const refreshLiveSessions = mock(async (_workspace: WorkspaceRef) => {
         if (snapshotArrived) lateWork.push("live refresh");
       });
       const readPort = { agentSessionsListForTasks: loadSessionBatch, taskIdsList: async () => [] };
@@ -984,7 +975,7 @@ describe("task stream controller recovery", () => {
       queryClient.setQueryData(listKey, []);
       const stopObserving = new QueryObserver(
         queryClient,
-        agentSessionListQueryOptions(workspaceRefFixture("/repo"), "task-1", readPort),
+        agentSessionListQueryOptions(workspaceRefFixture(), "task-1", readPort),
       ).subscribe(() => {});
       const stopWatching = queryClient.getQueryCache().subscribe(() => {
         const data = queryClient.getQueryData<AgentSessionRecord[]>(listKey);
@@ -1001,6 +992,7 @@ describe("task stream controller recovery", () => {
             taskId: "task-1",
             agentSessions: [
               {
+                runnerId: TEST_RUNNER_ID,
                 externalSessionId: "superseded-old",
                 role: "build",
                 runtimeKind: "opencode",
@@ -1162,10 +1154,10 @@ describe("task stream controller recovery", () => {
     await flush();
 
     expect(harness.taskViewSync.reconcileStreamSnapshot).toHaveBeenCalledWith([
-      workspaceRefFixture("/repo"),
+      workspaceRefFixture(),
     ]);
     expect(harness.agentSessionViewSync.reconcileStreamSnapshot).toHaveBeenCalledWith(
-      new Map([[workspaceRefFixture("/repo"), []]]),
+      new Map([[workspaceRefFixture(), []]]),
       expect.any(Function),
     );
     expect(harness.records[1]?.acknowledge.mock.calls).toEqual([[cursor(7)], [cursor(8)]]);
@@ -1284,12 +1276,12 @@ describe("task stream controller recovery", () => {
     const firstRefreshStarted = deferred<void>();
     const secondRefresh = deferred<void>();
     const readPort = {
-      agentSessionsListForTasks: async (_repoPath: WorkspaceRef, taskIds: string[]) =>
+      agentSessionsListForTasks: async (_workspace: WorkspaceRef, taskIds: string[]) =>
         taskIds.map((taskId) => ({ taskId, agentSessions: [recordFixture(taskId)] })),
       taskIdsList: async () => [],
     };
-    const refreshLiveSessions = mock(async ({ repoPath }: WorkspaceRef) => {
-      if (repoPath === "/repo-a") {
+    const refreshLiveSessions = mock(async ({ workspaceId }: WorkspaceRef) => {
+      if (workspaceId === "workspace-a") {
         firstRefreshStarted.resolve();
         await firstRefresh.promise;
       } else {
@@ -1298,18 +1290,21 @@ describe("task stream controller recovery", () => {
     });
     const harness = createHarness({
       agentSessionViewSync: createSessionSync(queryClient, readPort, { refreshLiveSessions }),
-      getOpenRepoPaths: () => [workspaceRefFixture("/repo-a"), workspaceRefFixture("/repo-b")],
+      getOpenWorkspaces: () => [
+        workspaceRefFixture("workspace-a"),
+        workspaceRefFixture("workspace-b"),
+      ],
     });
     const stops = (
       [
-        [workspaceRefFixture("/repo-a"), "task-a"],
-        [workspaceRefFixture("/repo-b"), "task-b"],
+        [workspaceRefFixture("workspace-a"), "task-a"],
+        [workspaceRefFixture("workspace-b"), "task-b"],
       ] as const
-    ).map(([repoPath, taskId]) => {
-      queryClient.setQueryData(agentSessionQueryKeys.list(repoPath, taskId), []);
+    ).map(([workspace, taskId]) => {
+      queryClient.setQueryData(agentSessionQueryKeys.list(workspace, taskId), []);
       return new QueryObserver(
         queryClient,
-        agentSessionListQueryOptions(repoPath, taskId, readPort),
+        agentSessionListQueryOptions(workspace, taskId, readPort),
       ).subscribe(() => {});
     });
     try {
@@ -1319,8 +1314,8 @@ describe("task stream controller recovery", () => {
       expect(harness.records[0]?.acknowledge).toHaveBeenCalledWith(cursor(0));
 
       const changes: TaskStreamFrame[] = [
-        { type: "change", cursor: cursor(1), event: event("task-a", "/repo-a") },
-        { type: "change", cursor: cursor(2), event: event("task-b", "/repo-b") },
+        { type: "change", cursor: cursor(1), event: event("task-a", "workspace-a") },
+        { type: "change", cursor: cursor(2), event: event("task-b", "workspace-b") },
       ];
       for (const change of changes) harness.emit(0, change);
       await firstRefreshStarted.promise;
@@ -1330,14 +1325,14 @@ describe("task stream controller recovery", () => {
 
       for (const change of changes) harness.emit(1, change);
       await flush();
-      expect(refreshLiveSessions.mock.calls).toEqual([[workspaceRefFixture("/repo-a")]]);
+      expect(refreshLiveSessions.mock.calls).toEqual([[workspaceRefFixture("workspace-a")]]);
       expect(harness.records[1]?.acknowledge).not.toHaveBeenCalled();
 
       firstRefresh.resolve();
       await flush();
       expect(refreshLiveSessions.mock.calls).toEqual([
-        [workspaceRefFixture("/repo-a")],
-        [workspaceRefFixture("/repo-b")],
+        [workspaceRefFixture("workspace-a")],
+        [workspaceRefFixture("workspace-b")],
       ]);
       expect(harness.records[1]?.acknowledge).not.toHaveBeenCalled();
 
@@ -1466,7 +1461,7 @@ describe("task stream controller recovery", () => {
     expect(harness.transport.subscribeTaskStream).toHaveBeenCalledTimes(2);
     expect(harness.records[1]?.unsubscribe).toHaveBeenCalledTimes(1);
     expect(harness.onDegraded).toHaveBeenCalledWith(changeFailure);
-    expect(harness.onSnapshotFinished).toHaveBeenCalledWith(workspaceRefFixture("/repo"), false);
+    expect(harness.onSnapshotFinished).toHaveBeenCalledWith(workspaceRefFixture(), false);
   });
 
   test.each(["acquisition", "acknowledgement-success", "acknowledgement-failure"] as const)(

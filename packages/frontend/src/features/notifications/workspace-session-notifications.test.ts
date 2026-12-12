@@ -1,15 +1,18 @@
 import { describe, expect, mock, test } from "bun:test";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import { navigateToNotificationTarget } from "./notification-navigation-logic";
 
 const ref = {
-  repoPath: "/inactive",
+  workspaceId: "inactive",
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "codex",
   workingDirectory: "/inactive/worktree",
   externalSessionId: "native",
 } as const;
 const record = (): WorkspaceSession => ({
   id: "chat",
+  runnerId: ref.runnerId,
   runtimeKind: ref.runtimeKind,
   externalSessionId: ref.externalSessionId,
   executionTarget: {
@@ -33,18 +36,18 @@ describe("Workspace Session notifications", () => {
     const loaded = Promise.withResolvers<void>();
     const navigate = mock(() => {});
     const loadTasks = mock(async () => []);
-    const { repoPath, ...session } = ref;
+    const { workspaceId, ...session } = ref;
     const opening = navigateToNotificationTarget(
       {
         type: "pending_input",
-        repoPath,
+        workspaceId,
         session,
         inputKind: "question",
         requestId: "answer",
       },
       {
         activeWorkspaceId: "active",
-        workspaces: [{ workspaceId: "inactive", repoPath }],
+        workspaces: [{ workspaceId }],
         selectWorkspace: () => selection.promise,
         loadTasks,
         loadTaskSessions: async () => [],

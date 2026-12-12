@@ -36,16 +36,12 @@ const withTimeout = async <T>(
 
 export const taskWorktreeQueryKeys = {
   all: ["task-worktree"] as const,
-  taskWorktree: ({ workspaceId, repoPath, taskId, taskVersion = null }: TaskWorktreeQueryInput) =>
+  taskWorktree: ({ workspaceId, taskId, taskVersion = null }: TaskWorktreeQueryInput) =>
     taskVersion == null
-      ? ([
-          ...taskWorktreeQueryKeys.all,
-          workspaceScopeValue({ workspaceId, repoPath }),
-          taskId,
-        ] as const)
+      ? ([...taskWorktreeQueryKeys.all, workspaceScopeValue({ workspaceId }), taskId] as const)
       : ([
           ...taskWorktreeQueryKeys.all,
-          workspaceScopeValue({ workspaceId, repoPath }),
+          workspaceScopeValue({ workspaceId }),
           taskId,
           taskVersion,
         ] as const),
@@ -53,16 +49,15 @@ export const taskWorktreeQueryKeys = {
 
 export const taskWorktreeQueryOptions = ({
   workspaceId,
-  repoPath,
   taskId,
   scheduleTask: scheduler = scheduleTask,
   taskVersion = null,
 }: TaskWorktreeQueryOptionsInput) =>
   queryOptions({
-    queryKey: taskWorktreeQueryKeys.taskWorktree({ workspaceId, repoPath, taskId, taskVersion }),
+    queryKey: taskWorktreeQueryKeys.taskWorktree({ workspaceId, taskId, taskVersion }),
     queryFn: ({ client }): Promise<TaskWorktreeSummary | null> =>
       withTimeout(
-        connectionHost(client).taskWorktreeGet({ workspaceId, repoPath }, taskId),
+        connectionHost(client).taskWorktreeGet({ workspaceId }, taskId),
         TASK_WORKTREE_TIMEOUT_MS,
         `Timed out after ${TASK_WORKTREE_TIMEOUT_MS}ms while loading task worktree.`,
         scheduler,

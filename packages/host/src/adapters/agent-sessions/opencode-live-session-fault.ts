@@ -35,7 +35,8 @@ export const applyOpenCodeSessionFault = ({
   }
   const fault: Extract<AgentSessionLiveAdapterChange, { type: "fault" }> = {
     type: "fault",
-    repoPath: ref.repoPath,
+    runnerId: ref.runnerId,
+    workspaceId: ref.workspaceId,
     ref,
     operation: "opencode-live-session.observe-session",
     message: signal.message,

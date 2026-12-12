@@ -7,6 +7,7 @@ import {
   toPromiseHostCommandRouter,
 } from "../router/host-command-router";
 import { createWorkspaceSettingsCommandHandlers } from "./workspace-settings-command-handlers";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 test("routes role commands with validated input and rejects client-supplied IDs on create", async () => {
   const role = { id: "role-1", name: "Reviewer", systemPrompt: "Review code." };
@@ -30,6 +31,7 @@ test("routes role commands with validated input and rejects client-supplied IDs 
   });
   const router = toPromiseHostCommandRouter(
     createEffectHostCommandRouter({
+      runnerId: TEST_RUNNER_ID,
       handlers: createWorkspaceSettingsCommandHandlers(
         service,
         createHostRuntimeServiceTestDouble(),

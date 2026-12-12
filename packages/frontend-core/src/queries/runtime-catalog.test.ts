@@ -19,9 +19,11 @@ import {
   runtimeCatalogQueryOptions,
   skippedRuntimeCatalogQueryOptions,
 } from "./runtime-catalog";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 const workingDirectoryRefFixture: RuntimeWorkingDirectoryRef = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "opencode",
   workingDirectory: "/repo/worktree",
 };
@@ -69,7 +71,8 @@ describe("runtime catalog queries", () => {
     expect(runtimeCatalogQueryKeys.catalog(workingDirectoryRefFixture)).toEqual([
       "runtime-catalog",
       "catalog",
-      "/repo",
+      "workspace-1",
+      TEST_RUNNER_ID,
       "opencode",
       "opencode",
       "/repo/worktree",
@@ -79,21 +82,31 @@ describe("runtime catalog queries", () => {
   test("scopes invalidation to one runtime directory or to every directory of a runtime", () => {
     expect(
       runtimeCatalogQueryKeys.runtimeCatalogScope({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktree",
       }),
-    ).toEqual(["runtime-catalog", "catalog", "/repo", "opencode", "opencode", "/repo/worktree"]);
-    expect(
-      runtimeCatalogQueryKeys.runtimeCatalogScope({
-        repoPath: "/repo",
-        runtimeKind: "opencode",
-      }),
-    ).toEqual(["runtime-catalog", "catalog", "/repo", "opencode"]);
-    expect(runtimeCatalogQueryKeys.repoCatalogScope("/repo")).toEqual([
+    ).toEqual([
       "runtime-catalog",
       "catalog",
-      "/repo",
+      "workspace-1",
+      TEST_RUNNER_ID,
+      "opencode",
+      "opencode",
+      "/repo/worktree",
+    ]);
+    expect(
+      runtimeCatalogQueryKeys.runtimeCatalogScope({
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
+        runtimeKind: "opencode",
+      }),
+    ).toEqual(["runtime-catalog", "catalog", "workspace-1", TEST_RUNNER_ID, "opencode"]);
+    expect(runtimeCatalogQueryKeys.repoCatalogScope("workspace-1")).toEqual([
+      "runtime-catalog",
+      "catalog",
+      "workspace-1",
     ]);
   });
 
@@ -161,7 +174,11 @@ describe("runtime catalog queries", () => {
     const skippedOptions = skippedRuntimeCatalogQueryOptions();
     const liveKeys = [
       runtimeCatalogQueryKeys.catalog(workingDirectoryRefFixture),
-      runtimeCatalogQueryKeys.runtimeCatalogScope({ repoPath: "/repo", runtimeKind: "opencode" }),
+      runtimeCatalogQueryKeys.runtimeCatalogScope({
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
+        runtimeKind: "opencode",
+      }),
       runtimeCatalogQueryKeys.repoFileSearch(workingDirectoryRefFixture, "index"),
     ];
 

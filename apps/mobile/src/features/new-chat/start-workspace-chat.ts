@@ -27,7 +27,7 @@ export const startWorkspaceChat = async ({
   host: Pick<HostClient, "workspaceSessionStart">;
   store: AgentSessionsStore;
   queryClient: QueryClient;
-  workspace: { workspaceId: string; repoPath: string };
+  workspace: { workspaceId: string };
   record: WorkspaceSession;
 }): Promise<AgentSessionIdentity> => {
   let result: Awaited<ReturnType<typeof startWorkspaceSessionRuntime>>;

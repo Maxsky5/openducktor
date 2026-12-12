@@ -19,10 +19,12 @@ import { useAgentStudioSelectionState } from "./use-agent-studio-selection-state
 import { useAgentStudioQuerySync } from "../query-sync/use-agent-studio-query-sync";
 import { SessionViewContext } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { QueryProvider } from "@/test-utils/query-provider";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type HookProps = Parameters<typeof useAgentStudioSelectionState>[0];
 
 const session = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-1",
   runtimeKind: "opencode" as const,
   workingDirectory: "/repo/worktrees/session-1",
@@ -32,7 +34,6 @@ const session = {
 
 const baseProps = (overrides: Partial<HookProps> = {}): HookProps => ({
   activeWorkspaceId: "workspace-1",
-  workspaceRepoPath: "/repo",
   isWorkspaceRestorePending: false,
   taskIdParam: "task-1",
   sessionExternalIdParam: null,
@@ -93,7 +94,7 @@ describe("useAgentStudioSelectionState", () => {
       await waitFor(() =>
         expect(
           connection.queryClient.getQueryData(
-            documentQueryKeys.document(workspaceRefFixture("/repo"), "task-1", "spec"),
+            documentQueryKeys.document(workspaceRefFixture(), "task-1", "spec"),
           ),
         ).toEqual({ markdown: "hello", updatedAt: null }),
       );
@@ -116,11 +117,7 @@ describe("useAgentStudioSelectionState", () => {
       const pendingList = Promise.withResolvers<TaskArtifactCollection>();
       const list = mock(() => pendingList.promise);
       const read = mock(
-        async (
-          _scope: { workspaceId: string; repoPath: string },
-          _taskId: string,
-          _code: string,
-        ) => ({
+        async (_scope: { workspaceId: string }, _taskId: string, _code: string) => ({
           markdown: "hello",
           updatedAt: null,
         }),
@@ -146,10 +143,10 @@ describe("useAgentStudioSelectionState", () => {
           scheduleQueryUpdate: () => {
             readStartedBeforeRoute =
               connection.queryClient.isFetching({
-                queryKey: ["tasks", "repo-data", workspaceRefFixture("/repo"), "unfiltered"],
+                queryKey: ["tasks", "repo-data", workspaceRefFixture(), "unfiltered"],
               }) === 1 &&
               connection.queryClient.getQueryState(
-                artifactQueryKeys.collection(workspaceRefFixture("/repo"), "task-2"),
+                artifactQueryKeys.collection(workspaceRefFixture(), "task-2"),
               )?.fetchStatus === "fetching";
           },
         }),
@@ -169,12 +166,12 @@ describe("useAgentStudioSelectionState", () => {
         await waitFor(() =>
           expect(
             connection.queryClient.getQueryData(
-              documentQueryKeys.document(workspaceRefFixture("/repo"), "task-2", section),
+              documentQueryKeys.document(workspaceRefFixture(), "task-2", section),
             ),
           ).toEqual({ markdown: "hello", updatedAt: null }),
         );
         expect(read).toHaveBeenCalledTimes(1);
-        expect(read).toHaveBeenCalledWith(workspaceRefFixture("/repo"), "task-2", section);
+        expect(read).toHaveBeenCalledWith(workspaceRefFixture(), "task-2", section);
         expect(h.getLatest().selection.taskId).toBe("task-1");
       } finally {
         pendingList.resolve({ artifacts: [], canManageFree: true });

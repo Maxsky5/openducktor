@@ -34,7 +34,6 @@ export const resolveAutomaticLaunch = (
   workflow: TaskWorkflow,
   request: WorkflowLaunchAttemptRequest,
   actionId: string,
-  repoPath: string,
 ) =>
   Effect.gen(function* () {
     const automation = yield* Effect.try({
@@ -43,7 +42,6 @@ export const resolveAutomaticLaunch = (
     });
     const records = yield* deps.tasks.agentSessionsList({
       workspaceId: request.workspaceId,
-      repoPath,
       taskId: request.taskId,
     });
     const latest = records
@@ -124,7 +122,6 @@ export const decideAutomaticLaunch = (
       reuse || action.requiresWorktree
         ? yield* deps.worktrees.getTaskWorktree({
             workspaceId: request.workspaceId,
-            repoPath,
             taskId: request.taskId,
           })
         : null;
@@ -177,7 +174,8 @@ const resolveConfiguredDefaultModel = (
     const runtimeKind = savedDefault.runtimeKind;
     const runtimeProfileId = resolveRuntimeProfileId(runtimeKind, savedDefault.runtimeProfileId);
     const { models } = yield* deps.queries.loadRuntimeCatalog({
-      repoPath,
+      runnerId: deps.runnerId,
+      workspaceId,
       runtimeKind,
       runtimeProfileId,
       workingDirectory: repoPath,

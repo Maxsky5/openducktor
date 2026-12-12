@@ -11,13 +11,13 @@ import {
 } from "./browser-notification-bridge";
 
 const occurrence: NotificationOccurrence = {
-  occurrenceId: "workflow.closed:/repo:task-1:event-1",
+  occurrenceId: "workflow.closed:workspace-1:task-1:event-1",
   kind: "workflow.closed",
-  repoPath: "/repo",
+  workspaceId: "workspace-1",
   repositoryLabel: "Repo",
   task: { id: "task-1", title: "Build notifications" },
   status: "Task moved to Closed.",
-  navigationTarget: { type: "kanban_task", repoPath: "/repo", taskId: "task-1" },
+  navigationTarget: { type: "kanban_task", workspaceId: "workspace-1", taskId: "task-1" },
 };
 
 const createCoordinator = () => ({

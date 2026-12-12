@@ -6,6 +6,10 @@ import type {
 } from "@openducktor/core";
 import { expect, mock, spyOn, test } from "bun:test";
 import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
   DEFAULT_AGENT_RUNTIMES,
   DEFAULT_CHAT_SETTINGS,
   CLAUDE_RUNTIME_DESCRIPTOR,
@@ -99,6 +103,7 @@ function preparedChatClient(entry: WorkspaceSession, session: AgentSessionState)
       session: { ...entry, externalSessionId: session.externalSessionId },
       runtimeSession: {
         externalSessionId: session.externalSessionId,
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: session.runtimeKind,
         workingDirectory: session.workingDirectory,
         startedAt: session.startedAt,
@@ -123,7 +128,7 @@ test.each(["local_repo_root", "local_worktree"] as const)(
     const workspace = {
       workspaceId: `comment-chat-${kind}`,
       workspaceName: "Test",
-      repoPath: "/repo",
+      checkout: testWorkspaceRecordCheckout("/repo"),
     };
     const executionTarget: WorkspaceSession["executionTarget"] =
       kind === "local_repo_root"
@@ -137,6 +142,7 @@ test.each(["local_repo_root", "local_worktree"] as const)(
     const entry: WorkspaceSession = {
       id: "draft-comments",
       runtimeKind: "opencode",
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "native-comments",
       executionTarget,
       selectedModel: null,
@@ -156,7 +162,7 @@ test.each(["local_repo_root", "local_worktree"] as const)(
       historyLoadState: "loaded",
       status: "idle",
     });
-    const store = createAgentSessionsStore(workspace.repoPath);
+    const store = createAgentSessionsStore(workspace.workspaceId);
     store.replaceSession(session);
     const sends: Parameters<AgentOperationsContextValue["sendAgentMessage"]>[] = [];
     const ownerKey = toInlineCommentDraftStorageKey({
@@ -342,13 +348,13 @@ const createWorkspaceChatHarness = ({
         scenario === "observation-failure" && phase === "fault"
           ? {
               kind: "failed",
-              workspaceRepoPath: "/repo",
+              workspaceId: workspace.workspaceId,
               source: "live-stream",
               message: "Observation failed",
             }
           : {
               kind: phase === "loading" ? "loading" : "ready",
-              workspaceRepoPath: "/repo",
+              workspaceId: workspace.workspaceId,
             },
       getSessionFault: () =>
         phase === "fault" && scenario === "retry"
@@ -418,10 +424,15 @@ const createPresentationScenario = (
   messages: AgentSessionState["messages"]["items"] = [],
   stageAttachment?: AttachmentStager,
 ) => {
-  const workspace = { workspaceId: "A", workspaceName: "Test", repoPath: "/repo" };
+  const workspace = {
+    workspaceId: "A",
+    workspaceName: "Test",
+    checkout: testWorkspaceRecordCheckout("/repo"),
+  };
   const entry: WorkspaceSession = {
     id: "presentation-session",
     runtimeKind,
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "native-parent",
     executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
     roleSnapshot: null,
@@ -445,7 +456,7 @@ const createPresentationScenario = (
     pendingApprovals: [],
     pendingQuestions: [],
   });
-  const store = createAgentSessionsStore("/repo");
+  const store = createAgentSessionsStore(workspace.workspaceId);
   store.replaceSession(session);
   return {
     workspace,
@@ -545,7 +556,7 @@ test("loads scoped Claude history before preparation completes and keeps Send lo
         value={{
           loadAgentSessionHistory: (identity) =>
             loadSessionHistoryIntoStore({
-              repoPath: workspace.repoPath,
+              workspaceId: workspace.workspaceId,
               identity,
               adapter: { loadSessionHistory: readHistory },
               readSessionSnapshot: store.getSessionSnapshot,
@@ -578,7 +589,8 @@ test("loads scoped Claude history before preparation completes and keeps Send lo
     await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(readHistory).toHaveBeenCalledTimes(1));
     expect(readHistory.mock.calls[0]?.[0]).toMatchObject({
-      repoPath: workspace.repoPath,
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: workspace.workspaceId,
       runtimeKind: "claude",
       workingDirectory: coldSession.workingDirectory,
       externalSessionId: coldSession.externalSessionId,
@@ -877,6 +889,7 @@ test.each(["model", "effort", "profile"] as const)(
         await act(async () => fireEvent.click(resume));
         expect(resumeTurn).toHaveBeenCalledTimes(1);
         expect(resumeTurn).toHaveBeenCalledWith({
+          runnerId: TEST_RUNNER_ID,
           runtimeKind: session.runtimeKind,
           externalSessionId: session.externalSessionId,
           workingDirectory: session.workingDirectory,
@@ -1066,10 +1079,15 @@ test("workspace Recheck disables repeat input and shows pending feedback", async
 }, 5000);
 
 test("a missing workspace session retries observation, keeps failure visible, and restores its own transcript", async () => {
-  const workspace = { workspaceId: "A", workspaceName: "Test", repoPath: "/repo" };
+  const workspace = {
+    workspaceId: "A",
+    workspaceName: "Test",
+    checkout: testWorkspaceRecordCheckout("/repo"),
+  };
   const entry: WorkspaceSession = {
     id: "missing-session",
     runtimeKind: "opencode",
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "missing-native",
     executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
     roleSnapshot: null,
@@ -1096,7 +1114,7 @@ test("a missing workspace session retries observation, keeps failure visible, an
     historyLoadState: "loaded",
     messages: [buildMessage("user", "Unrelated conversation", { id: "unrelated" })],
   });
-  const store = createAgentSessionsStore("/repo");
+  const store = createAgentSessionsStore(workspace.workspaceId);
   store.replaceSession(unrelated);
   const h = createWorkspaceChatHarness({
     workspace,
@@ -1131,10 +1149,15 @@ test("a missing workspace session retries observation, keeps failure visible, an
 });
 
 test("returning to a retained chat expands requests without clearing drafts, while a preview keeps collapse choices", async () => {
-  const workspace = { workspaceId: "A", workspaceName: "Test", repoPath: "/repo" };
+  const workspace = {
+    workspaceId: "A",
+    workspaceName: "Test",
+    checkout: testWorkspaceRecordCheckout("/repo"),
+  };
   const entry: WorkspaceSession = {
     id: "session-1",
     runtimeKind: "opencode",
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "native-1",
     executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
     roleSnapshot: null,
@@ -1161,7 +1184,7 @@ test("returning to a retained chat expands requests without clearing drafts, whi
     ],
     pendingApprovals: [buildApprovalRequest()],
   });
-  const store = createAgentSessionsStore("/repo");
+  const store = createAgentSessionsStore(workspace.workspaceId);
   store.replaceSession(session);
   const { Harness } = createWorkspaceChatHarness({
     workspace,
@@ -1236,10 +1259,15 @@ test("returning to a retained chat expands requests without clearing drafts, whi
 test.each(["retry", "streaming", "record-failure"] as const)(
   "workspace chat %s preserves readiness and completed turns",
   async (scenario) => {
-    const workspace = { workspaceId: "A", workspaceName: "Test", repoPath: "/repo" };
+    const workspace = {
+      workspaceId: "A",
+      workspaceName: "Test",
+      checkout: testWorkspaceRecordCheckout("/repo"),
+    };
     const entry: WorkspaceSession = {
       id: "session-1",
       runtimeKind: "opencode",
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "native-1",
       executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
       roleSnapshot: null,
@@ -1268,7 +1296,7 @@ test.each(["retry", "streaming", "record-failure"] as const)(
       pendingApprovals: [],
       pendingQuestions: [],
     });
-    const store = createAgentSessionsStore("/repo");
+    const store = createAgentSessionsStore(workspace.workspaceId);
     store.replaceSession(session);
     const counters: WorkspaceChatCounters = {
       runtimeReads: 0,
@@ -1374,10 +1402,15 @@ test.each(["retry", "streaming", "record-failure"] as const)(
 );
 
 test("workspace chat reuses its loaded transcript when the view remounts", async () => {
-  const workspace = { workspaceId: "A", workspaceName: "Test", repoPath: "/repo" };
+  const workspace = {
+    workspaceId: "A",
+    workspaceName: "Test",
+    checkout: testWorkspaceRecordCheckout("/repo"),
+  };
   const entry: WorkspaceSession = {
     id: "session-1",
     runtimeKind: "opencode",
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "native-1",
     executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
     roleSnapshot: null,
@@ -1400,7 +1433,7 @@ test("workspace chat reuses its loaded transcript when the view remounts", async
     pendingApprovals: [],
     pendingQuestions: [],
   });
-  const store = createAgentSessionsStore("/repo");
+  const store = createAgentSessionsStore(workspace.workspaceId);
   store.replaceSession(session);
   const counters: WorkspaceChatCounters = {
     runtimeReads: 0,
@@ -1534,7 +1567,7 @@ test.each([CLAUDE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR])(
       startedAt: h.session.startedAt,
       status: h.session.status,
     };
-    const ref = { repoPath: h.workspace.repoPath, ...identity };
+    const ref = { workspaceId: h.workspace.workspaceId, ...identity };
     queryClient.setQueryData(
       settingsSnapshotQueryOptions().queryKey,
       createSettingsSnapshotFixture(),
@@ -1561,13 +1594,16 @@ test.each([CLAUDE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR])(
     ).set({ segments: [createSkillReferenceSegment(reviewSkill)] });
     try {
       const context = { startupAttemptId: "attempt", operationId: "operation" };
-      await observeStartupPreparation(queryClient, ref.repoPath, context.startupAttemptId);
+      await observeStartupPreparation(
+        queryClient,
+        { runnerId: ref.runnerId, workspaceId: ref.workspaceId },
+        context.startupAttemptId,
+      );
       await adoptStartupPreparedHandoff(
         queryClient,
         source.prepared({
           context,
           workspaceId: h.workspace.workspaceId,
-          repoPath: ref.repoPath,
           scope: { kind: "workspace", sessionId: h.entry.id },
           ownership: {
             state: "saved",
@@ -1613,7 +1649,10 @@ test("workspace checks a new blocking question before submitting a staged attach
   const stage = mock(() => staging.promise);
   const h = createPreparationScenario(
     { ...savedModel, variant: "removed" },
-    createBrowserAttachmentStager({ workspaceStageLocalAttachment: stage }),
+    createBrowserAttachmentStager(
+      { workspaceStageLocalAttachment: stage },
+      async () => TEST_RUNNER_ID,
+    ),
   );
   const update = mock(async () => {});
   const send = mock(async () => null);
@@ -1624,10 +1663,11 @@ test("workspace checks a new blocking question before submitting a staged attach
   const view = renderHook(
     () => {
       const actions = useWorkspaceSessionChatActions(h.workspace, h.entry, () => true);
-      const _picker = useWorkspaceSessionModelPicker(h.workspace.repoPath, {
+      const _picker = useWorkspaceSessionModelPicker(h.workspace.workspaceId, {
         identity: h.session,
         runtimeRef: {
-          repoPath: h.workspace.repoPath,
+          runnerId: h.session.runnerId,
+          workspaceId: h.workspace.workspaceId,
           runtimeKind: h.session.runtimeKind,
           workingDirectory: h.session.workingDirectory,
         },

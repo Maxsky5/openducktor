@@ -37,6 +37,7 @@ import {
   leavePolicyOf,
   type TaskExecutionFilePreviewLeavePolicy,
 } from "./file-preview/file-editor-state";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 // Load the real editor before timed test bodies start.
 await Promise.all([
@@ -224,6 +225,7 @@ const renderPreview = (
   return (
     <PreviewTestProviders>
       <TaskExecutionSelectedFilePreview
+        runnerId={TEST_RUNNER_ID}
         selectedFile={model.selectedFile}
         onClose={model.onClose}
         preservePreviousSnapshot={model.preservePreviousSnapshot ?? false}
@@ -277,8 +279,8 @@ const installPreviewFakes = async (): Promise<void> => {
   }));
 
   hostClient = {
-    filesystemResolvePath: async (path) => path,
-    gitCanonicalizePath: async (path) => path,
+    filesystemResolvePath: async (_runnerId, path) => path,
+    gitCanonicalizePath: async (_runnerId, path) => path,
     filesystemReadTextFile: readTextFileMock,
     filesystemWriteTextFile: writeTextFileMock,
   };
@@ -356,8 +358,7 @@ function ChatPreviewHarness(): ReactElement {
   useEffect(() => {
     for (const id of ["a", "b"])
       client.setQueryData(
-        taskWorktreeQueryOptions({ workspaceId: "workspace-1", repoPath: "/repo", taskId: id })
-          .queryKey,
+        taskWorktreeQueryOptions({ workspaceId: "workspace-1", taskId: id }).queryKey,
         () => ({ workingDirectory: `/repo/${id}` }),
       );
   }, [client]);
@@ -369,6 +370,7 @@ function ChatPreviewHarness(): ReactElement {
       <ChatFileLinkProvider
         owner={{
           workspaceId: "workspace-1",
+          runnerId: TEST_RUNNER_ID,
           repoPath: "/repo",
           taskId,
           ownerKey: taskId,
@@ -380,6 +382,7 @@ function ChatPreviewHarness(): ReactElement {
         </div>
       </ChatFileLinkProvider>
       <TaskExecutionSelectedFilePreview
+        runnerId={TEST_RUNNER_ID}
         key={preview.sessionKey}
         {...preview.model}
         store={preview.store}
@@ -399,6 +402,7 @@ function WindowsTranscriptPreview({
   const preview = useTaskExecutionFilePreviewController();
   const common = {
     workspaceId: "workspace-1",
+    runnerId: TEST_RUNNER_ID,
     repoPath: "C:/repo",
     workingDirectory: "C:/repo/task",
     ownerKey: "main",
@@ -412,6 +416,7 @@ function WindowsTranscriptPreview({
         <AgentChatMarkdownRenderer markdown={`[outside file](${href})`} />
       </ChatFileLinkProvider>
       <TaskExecutionSelectedFilePreview
+        runnerId={TEST_RUNNER_ID}
         {...preview.model}
         store={preview.store}
         onFileSaved={() => {}}
@@ -422,6 +427,7 @@ function WindowsTranscriptPreview({
 
 /** The host request for a file that the user opened by path. */
 const localRequest = ({ rootPath, relativePath }: TaskExecutionSelectedFile) => ({
+  runnerId: TEST_RUNNER_ID,
   rootPath,
   relativePath,
   scope: { kind: "local" },
@@ -439,7 +445,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
         access: "local",
       };
       hostClient = {
-        gitCanonicalizePath: async (path) => path.replaceAll("/", "\\"),
+        gitCanonicalizePath: async (_runnerId, path) => path.replaceAll("/", "\\"),
         filesystemResolvePath: async () => String.raw`C:\repo\task`,
         filesystemReadTextFile: readTextFileMock,
         filesystemWriteTextFile: writeTextFileMock,
@@ -468,12 +474,15 @@ describe("TaskExecutionSelectedFilePreview", () => {
         });
         expect(
           latestQueryClient?.getQueryData(
-            filesystemQueryKeys.textFile(rootPath, "a.ts", { kind: "local" }),
+            filesystemQueryKeys.textFile(TEST_RUNNER_ID, rootPath, "a.ts", { kind: "local" }),
           ),
         ).toMatchObject({ rootPath, contents: "after" });
         expect(
           latestQueryClient?.getQueryCache().findAll({
-            queryKey: filesystemQueryKeys.textFileRoot(rootPath.replaceAll("\\", "/")),
+            queryKey: filesystemQueryKeys.textFileRoot(
+              TEST_RUNNER_ID,
+              rootPath.replaceAll("\\", "/"),
+            ),
           }),
         ).toHaveLength(0);
       } finally {
@@ -514,9 +523,14 @@ describe("TaskExecutionSelectedFilePreview", () => {
         await act(async () => view.rerender(content(index)));
         expect(
           client.isFetching({
-            queryKey: filesystemQueryKeys.textFile("/tmp", files[index]!.relativePath, {
-              kind: "local",
-            }),
+            queryKey: filesystemQueryKeys.textFile(
+              TEST_RUNNER_ID,
+              "/tmp",
+              files[index]!.relativePath,
+              {
+                kind: "local",
+              },
+            ),
           }),
         ).toBe(1);
       }
@@ -532,7 +546,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       await waitFor(() =>
         expect(
           client.getQueryCache().findAll({
-            queryKey: filesystemQueryKeys.textFileRoot("/tmp"),
+            queryKey: filesystemQueryKeys.textFileRoot(TEST_RUNNER_ID, "/tmp"),
           }),
         ).toHaveLength(1),
       );
@@ -540,7 +554,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       await waitFor(() =>
         expect(
           client.getQueryCache().findAll({
-            queryKey: filesystemQueryKeys.textFileRoot("/tmp"),
+            queryKey: filesystemQueryKeys.textFileRoot(TEST_RUNNER_ID, "/tmp"),
           }),
         ).toHaveLength(0),
       );
@@ -565,7 +579,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
         access: "local",
       };
       const markdown = "![Diagram](../assets/diagram.png)\n\n![Web](https://example.com/image.png)";
-      const resolvePath = mock<HostClient["filesystemResolvePath"]>(async (path) => {
+      const resolvePath = mock<HostClient["filesystemResolvePath"]>(async (_runnerId, path) => {
         expect(path).toBe("/tmp/docs/../assets/diagram.png");
         return "/tmp/assets/diagram.png";
       });
@@ -598,6 +612,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       const image = await screen.findByRole("img", { name: "Diagram" }, { timeout: 4_000 });
       await waitFor(() => expect(image.getAttribute("src")).toBe("data:image/png;base64,aW1hZ2U="));
       expect(readTextFileMock).toHaveBeenCalledWith({
+        runnerId: TEST_RUNNER_ID,
         rootPath: "/tmp/assets",
         relativePath: "diagram.png",
         scope: { kind: "local" },
@@ -698,13 +713,15 @@ describe("TaskExecutionSelectedFilePreview", () => {
       await waitFor(() =>
         expect(
           latestQueryClient?.getQueryData<WorkspaceTextFileReadResult>(
-            filesystemQueryKeys.image("/repo", "first.png", { kind: "local" }),
+            filesystemQueryKeys.image(TEST_RUNNER_ID, "/repo", "first.png", { kind: "local" }),
           ),
         ).toBe(result),
       );
       await waitFor(() =>
         expect(
-          latestQueryClient?.getQueryData(filesystemQueryKeys.image("/repo", "first.png")),
+          latestQueryClient?.getQueryData(
+            filesystemQueryKeys.image(TEST_RUNNER_ID, "/repo", "first.png"),
+          ),
         ).toBeUndefined(),
       );
       await act(async () =>
@@ -722,6 +739,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       );
       await waitFor(() =>
         expect(readTextFileMock).toHaveBeenCalledWith({
+          runnerId: TEST_RUNNER_ID,
           rootPath: "/repo",
           relativePath: "next.png",
           scope: { kind: "local" },
@@ -1325,6 +1343,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
 
       await waitFor(() => expect(writeTextFileMock).toHaveBeenCalledTimes(1));
       expect(writeTextFileMock).toHaveBeenCalledWith({
+        runnerId: TEST_RUNNER_ID,
         rootPath: "/repo",
         relativePath: "src/first.ts",
         contents: "const first = false;\n",
@@ -1362,6 +1381,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
         );
         await screen.findByText("const first = true;");
         expect(readTextFileMock).toHaveBeenCalledWith({
+          runnerId: TEST_RUNNER_ID,
           rootPath: "/repo",
           relativePath: "src/first.ts",
           scope,
@@ -1374,6 +1394,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
         await dispatchPreviewSaveShortcut();
         await waitForCleanFile();
         expect(writeTextFileMock).toHaveBeenCalledWith({
+          runnerId: TEST_RUNNER_ID,
           rootPath: "/repo",
           relativePath: "src/first.ts",
           contents: "changed",
@@ -1544,6 +1565,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
             owner={{
               kind: "workspace",
               workspaceId: "workspace-1",
+              runnerId: TEST_RUNNER_ID,
               repoPath: "/repo",
               workingDirectory: "/repo-alias",
               ownerKey: "session",
@@ -1552,6 +1574,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
           >
             <AgentChatMarkdownRenderer markdown="[first file](/repo/src/first.ts)" />
             <TaskExecutionSelectedFilePreview
+              runnerId={TEST_RUNNER_ID}
               {...preview.model}
               store={preview.store}
               onFileSaved={() => {}}
@@ -1613,7 +1636,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
     },
   );
 
-  previewTest("blocks workspace Save and Review latest while a branch check runs", async () => {
+  previewTest("saves a draft with its branch while a branch check runs", async () => {
     const model = { selectedFile: firstFile, onClose: mock(() => {}) };
     const view = render(renderPreview(model, "light", undefined, "branch:main", true));
     await screen.findByText("const first = true;");
@@ -1624,30 +1647,15 @@ describe("TaskExecutionSelectedFilePreview", () => {
     await waitForDirtyFile();
 
     view.rerender(renderPreview(model, "light", undefined, null, true));
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save file" }).disabled).toBe(
-      true,
-    );
     // The check gives back the branch in most cases, so the draft shows no error while it runs.
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Review latest version" })).toBeNull();
-    expect((await dispatchPreviewSaveShortcut("metaKey")).defaultPrevented).toBe(true);
-    expect(writeTextFileMock).toHaveBeenCalledTimes(0);
-
-    view.rerender(renderPreview(model, "light", undefined, "branch:feature", true));
-    await runAsyncUiAction(() =>
-      fireEvent.click(screen.getByRole("button", { name: "Review latest version" })),
-    );
-    await screen.findByRole("dialog", { name: "Review latest file" });
-    await runAsyncUiAction(() =>
-      fireEvent.click(screen.getByRole("button", { name: "Allow overwrite on save" })),
-    );
     await runAsyncUiAction(() =>
       fireEvent.click(screen.getByRole("button", { name: "Save file" })),
     );
     await waitFor(() => expect(writeTextFileMock).toHaveBeenCalledTimes(1));
     expect(writeTextFileMock.mock.calls[0]?.[0]).toMatchObject({
       contents: "draft",
-      expectedBranch: "branch:feature",
+      expectedBranch: "branch:main",
     });
   });
 
@@ -2076,7 +2084,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
 
       await act(async () => {
         latestQueryClient?.setQueryData(
-          filesystemQueryKeys.textFile(firstFile.rootPath, firstFile.relativePath),
+          filesystemQueryKeys.textFile(TEST_RUNNER_ID, firstFile.rootPath, firstFile.relativePath),
           textFileResult(firstFile, "draft"),
         );
         await new Promise<void>((resolve) => notifyManager.schedule(resolve));

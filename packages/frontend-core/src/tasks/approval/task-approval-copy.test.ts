@@ -54,6 +54,7 @@ const approvalModel = (
   open: true,
   taskId: "TASK-1",
   taskTitle: "Ship it",
+  taskRunnerId: null,
   isSubmitting: false,
   errorMessage: null,
   errorOutcomeUnknown: false,

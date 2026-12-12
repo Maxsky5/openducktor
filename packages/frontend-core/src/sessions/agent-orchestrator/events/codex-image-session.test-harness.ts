@@ -35,6 +35,7 @@ import {
   nativeImageThread,
   nativeImageTurn,
 } from "./codex-image-runtime.test-fixtures";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 type Deferred<T> = ReturnType<typeof Promise.withResolvers<T>>;
 
@@ -45,6 +46,7 @@ export const createCodexImageSessionHarness = async (runtimeIds = ["runtime-live
   const sessionsRef = createSessionsRef(
     runtimeIds.map((id) =>
       buildSession({
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: imageSessionRef(id).externalSessionId,

@@ -31,7 +31,7 @@ export type UseTaskCloseConfirmDialogResult = {
 };
 
 type UseTaskCloseConfirmDialogOptions = {
-  task: Pick<TaskCard, "id" | "title" | "removeWorktreeOnClose">;
+  task: Pick<TaskCard, "id" | "title" | "removeWorktreeOnClose" | "runnerId">;
   /** The dialog can open only while this is true. The details sheet passes its open state. */
   enabled: boolean;
   initiallyOpen?: boolean;

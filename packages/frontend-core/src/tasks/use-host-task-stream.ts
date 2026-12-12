@@ -37,10 +37,10 @@ type HostTaskStreamEvents = {
   onWorkspaceFailures: (description: string) => void;
   /** The stream could not start. */
   onUnavailable: (cause: unknown) => void;
-  onSnapshotStarted?: (repoPath: WorkspaceRef) => void;
-  onSnapshotFinished?: (repoPath: WorkspaceRef, succeeded: boolean) => void;
+  onSnapshotStarted?: (workspace: WorkspaceRef) => void;
+  onSnapshotFinished?: (workspace: WorkspaceRef, succeeded: boolean) => void;
   /** Runs before the stream releases the task data of a workspace that closed. */
-  onWorkspaceReleased?: (repoPath: WorkspaceRef) => void;
+  onWorkspaceReleased?: (workspace: WorkspaceRef) => void;
   /**
    * Runs before each controller starts. The function that it returns receives how the start of
    * that controller ended.
@@ -48,12 +48,19 @@ type HostTaskStreamEvents = {
   trackStart?: () => (start: TaskStreamStart) => void;
 };
 
-const describeWorkspaceFailures = (failures: ReadonlyMap<WorkspaceRef, unknown>): string =>
+type OpenWorkspace = Pick<WorkspaceRecord, "workspaceId" | "workspaceName" | "checkout">;
+
+const describeWorkspaceFailures = (
+  failures: ReadonlyMap<WorkspaceRef, unknown>,
+  openWorkspaces: readonly OpenWorkspace[],
+): string =>
   [...failures]
-    .map(
-      ([repoPath, error]) =>
-        `${repoPath.workspaceId} (${repoPath.repoPath}): ${summarizeTaskLoadError({ error })}`,
-    )
+    .map(([{ workspaceId }, error]) => {
+      const workspace = openWorkspaces.find((entry) => entry.workspaceId === workspaceId);
+      const location = workspace?.checkout?.repoPath;
+      const name = workspace?.workspaceName ?? workspaceId;
+      return `${location ? `${name} (${location})` : name}: ${summarizeTaskLoadError({ error })}`;
+    })
     .join("\n");
 
 /**
@@ -65,64 +72,62 @@ const describeWorkspaceFailures = (failures: ReadonlyMap<WorkspaceRef, unknown>)
  */
 export function useHostTaskStream({
   openWorkspaces,
-  activeRepoPath,
   activeWorkspaceId,
   createController,
   events,
 }: {
-  openWorkspaces: readonly Pick<WorkspaceRecord, "workspaceId" | "repoPath">[];
-  activeRepoPath: string | null;
+  openWorkspaces: readonly OpenWorkspace[];
   activeWorkspaceId: string | null;
   createController: TaskStreamControllerFactory;
   events: HostTaskStreamEvents;
 }): readonly WorkspaceRef[] {
   const queryClient = useQueryClient();
-  const openRepoPaths = useOpenWorkspaceTaskLists({
+  const openWorkspaceRefs = useOpenWorkspaceTaskLists({
     openWorkspaces,
-    activeRepoPath,
     activeWorkspaceId,
   });
-  const openRepoPathsRef = useRef(openRepoPaths);
-  const activeRepoPathRef = useRef<WorkspaceRef | null>(
-    activeRepoPath && activeWorkspaceId
-      ? { workspaceId: activeWorkspaceId, repoPath: activeRepoPath }
-      : null,
+  const openWorkspaceRefsRef = useRef(openWorkspaceRefs);
+  const openWorkspacesRef = useRef(openWorkspaces);
+  const activeWorkspaceRef = useRef<WorkspaceRef | null>(
+    activeWorkspaceId ? { workspaceId: activeWorkspaceId } : null,
   );
   const eventsRef = useRef(events);
   useLayoutEffect(() => {
-    openRepoPathsRef.current = openRepoPaths;
-    activeRepoPathRef.current =
-      activeRepoPath && activeWorkspaceId
-        ? { workspaceId: activeWorkspaceId, repoPath: activeRepoPath }
-        : null;
+    openWorkspaceRefsRef.current = openWorkspaceRefs;
+    openWorkspacesRef.current = openWorkspaces;
+    activeWorkspaceRef.current = activeWorkspaceId ? { workspaceId: activeWorkspaceId } : null;
     eventsRef.current = events;
-  }, [activeRepoPath, activeWorkspaceId, events, openRepoPaths]);
+  }, [activeWorkspaceId, events, openWorkspaceRefs, openWorkspaces]);
 
   const controllerRef = useRef<TaskStreamController | null>(null);
-  const previousOpenRepoPathsRef = useRef<readonly WorkspaceRef[]>([]);
+  const previousOpenWorkspaceRefsRef = useRef<readonly WorkspaceRef[]>([]);
   useEffect(() => {
-    const open = new Set(openRepoPaths.map(workspaceScopeKey));
-    for (const repoPath of previousOpenRepoPathsRef.current) {
-      if (open.has(workspaceScopeKey(repoPath))) continue;
-      eventsRef.current.onWorkspaceReleased?.(repoPath);
-      void controllerRef.current?.releaseWorkspace(repoPath);
+    const open = new Set(openWorkspaceRefs.map(workspaceScopeKey));
+    for (const workspace of previousOpenWorkspaceRefsRef.current) {
+      if (open.has(workspaceScopeKey(workspace))) continue;
+      eventsRef.current.onWorkspaceReleased?.(workspace);
+      void controllerRef.current?.releaseWorkspace(workspace);
     }
-    previousOpenRepoPathsRef.current = openRepoPaths;
-  }, [openRepoPaths]);
+    previousOpenWorkspaceRefsRef.current = openWorkspaceRefs;
+  }, [openWorkspaceRefs]);
 
   useEffect(() => {
     let active = true;
     const settleStart = eventsRef.current.trackStart?.();
     const controller = createController({
       queryClient,
-      getOpenRepoPaths: () => openRepoPathsRef.current,
-      getActiveRepoPath: () => activeRepoPathRef.current,
+      getOpenWorkspaces: () => openWorkspaceRefsRef.current,
+      getActiveWorkspace: () => activeWorkspaceRef.current,
+      getWorkspace: (workspaceId) =>
+        openWorkspacesRef.current.find((entry) => entry.workspaceId === workspaceId) ?? null,
       onDegraded: (error) => eventsRef.current.onDegraded(summarizeTaskLoadError({ error })),
-      onSnapshotStarted: (repoPath) => eventsRef.current.onSnapshotStarted?.(repoPath),
-      onSnapshotFinished: (repoPath, succeeded) =>
-        eventsRef.current.onSnapshotFinished?.(repoPath, succeeded),
+      onSnapshotStarted: (workspace) => eventsRef.current.onSnapshotStarted?.(workspace),
+      onSnapshotFinished: (workspace, succeeded) =>
+        eventsRef.current.onSnapshotFinished?.(workspace, succeeded),
       onWorkspaceFailures: (failures) =>
-        eventsRef.current.onWorkspaceFailures(describeWorkspaceFailures(failures)),
+        eventsRef.current.onWorkspaceFailures(
+          describeWorkspaceFailures(failures, openWorkspacesRef.current),
+        ),
     });
     controllerRef.current = controller;
     void controller.start().then(
@@ -143,5 +148,5 @@ export function useHostTaskStream({
     };
   }, [createController, queryClient]);
 
-  return openRepoPaths;
+  return openWorkspaceRefs;
 }

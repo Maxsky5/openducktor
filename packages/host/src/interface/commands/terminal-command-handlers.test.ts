@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import { TerminalServiceError } from "../../application/terminals/terminal-service-error";
 import { createTerminalCommandHandlers } from "./terminal-command-handlers";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
-const closeInput = { terminalId: "terminal-1", confirmTerminate: false };
+const closeInput = { runnerId: TEST_RUNNER_ID, terminalId: "terminal-1", confirmTerminate: false };
 
 type TerminalCommandService = Parameters<typeof createTerminalCommandHandlers>[0];
 
@@ -25,7 +26,7 @@ const invokeClose = (service: TerminalCommandService) => {
 };
 
 const invokePreparePathInput = (service: TerminalCommandService) => {
-  const input = { terminalId: "terminal-1", paths: ["/tmp/image.png"] };
+  const input = { runnerId: TEST_RUNNER_ID, terminalId: "terminal-1", paths: ["/tmp/image.png"] };
   const handler = createTerminalCommandHandlers(service).terminal_prepare_path_input;
   if (!handler) throw new Error("Expected the terminal_prepare_path_input handler.");
   return Effect.runPromise(handler(input));

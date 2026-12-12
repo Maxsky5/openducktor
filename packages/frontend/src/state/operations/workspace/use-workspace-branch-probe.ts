@@ -7,6 +7,7 @@ import {
   loadCurrentBranchFromQuery,
   loadRepoBranchesFromQuery,
 } from "@openducktor/frontend-core/queries/git";
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { createProbeGateController } from "./workspace-branch-probe-gate";
 import {
   BRANCH_PROBE_ERROR_TOAST_THROTTLE_MS,
@@ -19,11 +20,12 @@ import {
 } from "./workspace-operations-model";
 
 type UseWorkspaceBranchProbeArgs = {
-  activeRepoPath: string | null;
+  /** The checkout of the active workspace, or null when it has none on this computer. */
+  activeCheckout: WorkspaceCheckoutRef | null;
   isSwitchingWorkspace: boolean;
   isLoadingBranches: boolean;
   isSwitchingBranch: boolean;
-  setBranchSyncDegraded: (repoPath: string, value: boolean) => void;
+  setBranchSyncDegraded: (workspaceId: string, value: boolean) => void;
 };
 
 type ProbeGates = {
@@ -34,12 +36,12 @@ type ProbeGates = {
 
 const refreshBranchListForProbe = async (
   queryClient: QueryClient,
-  repoPath: string,
+  checkout: WorkspaceCheckoutRef,
   isRepoActive: () => boolean,
 ): Promise<BranchProbeOutcome> => {
   try {
-    await invalidateRepoBranchesQuery(queryClient, repoPath);
-    await loadRepoBranchesFromQuery(queryClient, repoPath);
+    await invalidateRepoBranchesQuery(queryClient, checkout);
+    await loadRepoBranchesFromQuery(queryClient, checkout);
   } catch (error) {
     if (error instanceof CancelledError || !isRepoActive()) {
       return { status: "skipped" };
@@ -55,7 +57,7 @@ const refreshBranchListForProbe = async (
 };
 
 export function useWorkspaceBranchProbe({
-  activeRepoPath,
+  activeCheckout,
   isSwitchingWorkspace,
   isLoadingBranches,
   isSwitchingBranch,
@@ -65,7 +67,7 @@ export function useWorkspaceBranchProbe({
   const [probeGate] = useState(createProbeGateController);
   const lastProbeErrorToastAtRef = useRef<number | null>(null);
   const lastProbeErrorSignatureRef = useRef<string | null>(null);
-  const activeRepoPathRef = useRef(activeRepoPath);
+  const activeCheckoutRef = useRef(activeCheckout);
   const probeGatesRef = useRef<ProbeGates>({
     isSwitchingWorkspace,
     isLoadingBranches,
@@ -81,17 +83,17 @@ export function useWorkspaceBranchProbe({
   }, [isLoadingBranches, isSwitchingBranch, isSwitchingWorkspace]);
 
   useLayoutEffect(() => {
-    const previousRepoPath = activeRepoPathRef.current;
-    activeRepoPathRef.current = activeRepoPath;
+    const previousCheckout = activeCheckoutRef.current;
+    activeCheckoutRef.current = activeCheckout;
 
-    if (previousRepoPath === activeRepoPath) {
+    if (previousCheckout === activeCheckout) {
       return;
     }
 
     probeGate.reset();
     lastProbeErrorToastAtRef.current = null;
     lastProbeErrorSignatureRef.current = null;
-  }, [activeRepoPath, probeGate]);
+  }, [activeCheckout, probeGate]);
 
   const reportBranchProbeError = useCallback((error: BranchProbeError): void => {
     const nowMs = Date.now();
@@ -117,15 +119,15 @@ export function useWorkspaceBranchProbe({
   }, []);
 
   const probeExternalBranchChange = useCallback(async (): Promise<BranchProbeOutcome> => {
-    const repoPath = activeRepoPathRef.current;
+    const checkout = activeCheckoutRef.current;
 
-    if (!repoPath) {
+    if (!checkout) {
       return { status: "skipped" };
     }
 
     if (
       !shouldProbeExternalBranchChange({
-        activeWorkspaceRepoPath: repoPath,
+        activeCheckoutWorkspaceId: checkout.workspaceId,
         isSwitchingWorkspace: probeGatesRef.current.isSwitchingWorkspace,
         isSwitchingBranch: probeGatesRef.current.isSwitchingBranch,
         isLoadingBranches: probeGatesRef.current.isLoadingBranches,
@@ -137,24 +139,24 @@ export function useWorkspaceBranchProbe({
 
     const probeToken = probeGate.begin();
     try {
-      await invalidateCurrentBranchQuery(queryClient, repoPath);
+      await invalidateCurrentBranchQuery(queryClient, checkout);
 
-      await loadCurrentBranchFromQuery(queryClient, repoPath);
-      if (activeRepoPathRef.current !== repoPath) {
+      await loadCurrentBranchFromQuery(queryClient, checkout);
+      if (activeCheckoutRef.current !== checkout) {
         return { status: "skipped" };
       }
 
       return refreshBranchListForProbe(
         queryClient,
-        repoPath,
-        () => activeRepoPathRef.current === repoPath,
+        checkout,
+        () => activeCheckoutRef.current === checkout,
       );
     } catch (error) {
       if (error instanceof CancelledError) {
         return { status: "skipped" };
       }
 
-      if (activeRepoPathRef.current !== repoPath) {
+      if (activeCheckoutRef.current !== checkout) {
         return { status: "skipped" };
       }
 
@@ -168,30 +170,30 @@ export function useWorkspaceBranchProbe({
   }, [probeGate, queryClient]);
 
   const syncExternalBranchChange = useCallback(async (): Promise<void> => {
-    const repoPath = activeRepoPathRef.current;
-    if (!repoPath) {
+    const checkout = activeCheckoutRef.current;
+    if (!checkout) {
       return;
     }
 
     const outcome = await probeExternalBranchChange();
 
-    if (activeRepoPathRef.current !== repoPath) {
+    if (activeCheckoutRef.current !== checkout) {
       return;
     }
 
     if (outcome.status === "degraded") {
-      setBranchSyncDegraded(repoPath, true);
+      setBranchSyncDegraded(checkout.workspaceId, true);
       reportBranchProbeError(outcome.error);
       return;
     }
 
     if (outcome.status === "synced" || outcome.status === "unchanged") {
-      setBranchSyncDegraded(repoPath, false);
+      setBranchSyncDegraded(checkout.workspaceId, false);
     }
   }, [probeExternalBranchChange, reportBranchProbeError, setBranchSyncDegraded]);
 
   useEffect(() => {
-    if (!activeRepoPath || globalThis.window === undefined || globalThis.document === undefined) {
+    if (!activeCheckout || globalThis.window === undefined || globalThis.document === undefined) {
       return;
     }
 
@@ -212,5 +214,5 @@ export function useWorkspaceBranchProbe({
       window.removeEventListener("focus", handleFocus);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [activeRepoPath, syncExternalBranchChange]);
+  }, [activeCheckout, syncExternalBranchChange]);
 }

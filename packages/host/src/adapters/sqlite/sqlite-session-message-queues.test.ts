@@ -54,7 +54,7 @@ test.each([false, true])(
         workingDirectory: sampleRef.workingDirectory,
       });
       const owner = { ...scope, taskId: task.id };
-      const ref = { ...sampleRef, repoPath: scope.repoPath };
+      const ref = { ...sampleRef, workspaceId: scope.workspaceId };
       const ownershipScope = { catalogRevision: 0, workspaces: [scope] };
       if (feedback) {
         await run(fixture.store.upsertAgentSession({ ...owner, session: saved, ownershipScope }));
@@ -66,6 +66,7 @@ test.each([false, true])(
             ownershipScope,
             session: {
               id: "saved-chat",
+              runnerId: ref.runnerId,
               runtimeKind: ref.runtimeKind,
               externalSessionId: ref.externalSessionId,
               executionTarget: {
@@ -135,11 +136,9 @@ test.each([false, true])(
               materialize: (parts) =>
                 beforeMaterialize.pipe(Effect.andThen(files.materialize(parts))),
             },
-            canonicalizeRepoPath: Effect.succeed,
             ownsQueue: () => Effect.succeed(true),
             onBackgroundFailure: (failure) => backgroundFailures.push(failure),
           },
-          canonicalizeRepoPath: Effect.succeed,
           prepare: Effect.succeed,
           runOperation: (_target, work) => work,
           prepareQueueResume: () => Effect.void,
@@ -189,7 +188,7 @@ test.each([false, true])(
             );
             service.observeAttached(ref);
           },
-          entries: () => service.listQueues(ref.repoPath).flatMap((queue) => queue.entries),
+          entries: () => service.listQueues(ref).flatMap((queue) => queue.entries),
         };
       };
       const first = await open();
@@ -391,6 +390,7 @@ test("pruning a task session removes its pending queue and reports its entries",
       const fileName = `${session.externalSessionId}.pdf`;
       const target = {
         ...scope,
+        runnerId: session.runnerId,
         runtimeKind: session.runtimeKind,
         workingDirectory: session.workingDirectory,
         externalSessionId: session.externalSessionId,

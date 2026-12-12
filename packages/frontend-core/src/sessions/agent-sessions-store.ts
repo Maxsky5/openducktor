@@ -13,7 +13,7 @@ import type {
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
 import { replaceEqualDeep } from "@tanstack/react-query";
-import { agentSessionIdentityKey } from "../lib/agent-session-identity";
+import { agentSessionIdentityKey, handoffLinkIdentities } from "../lib/agent-session-identity";
 import {
   type AgentSessionCollection,
   type AgentSessionCollectionUpdater,
@@ -91,7 +91,7 @@ type AgentSessionSource = {
 };
 
 export type AgentSessionsStore = {
-  getWorkspaceStore: (repoPath: string) => AgentSessionsStore | null;
+  getWorkspaceStore: (workspaceId: string) => AgentSessionsStore | null;
   getSessionSource: (identity: AgentSessionIdentity) => AgentSessionSource | null;
   subscribe: (listener: Listener) => () => void;
   getActivitySnapshot: () => AgentActivitySessionsSnapshot;
@@ -119,14 +119,14 @@ export type AgentSessionsStore = {
 };
 
 export const createAgentSessionsStore = (
-  workspaceRepoPath: string | null = null,
+  workspaceId: string | null = null,
   historyFreshness?: SessionHistoryFreshnessTracker,
 ): AgentSessionsStore => {
   // Message revisions can repeat when a workspace creates a new collection.
   const lifetime = Symbol();
   const historyProgress = historyFreshness?.createHistoryProgressTracker();
   let sessionCollection: AgentSessionCollection = emptyAgentSessionCollection();
-  let activitySnapshot = createEmptyAgentActivitySnapshot(workspaceRepoPath);
+  let activitySnapshot = createEmptyAgentActivitySnapshot(workspaceId);
   // One entry for each identity, so views of different sessions keep stable snapshots.
   type VisiblePendingInputSnapshots = {
     collection: AgentSessionCollection;
@@ -191,9 +191,9 @@ export const createAgentSessionsStore = (
       );
       const retainedFailures = operationFailures.get(key);
       const receipts =
-        workspaceRepoPath === null
+        workspaceId === null
           ? undefined
-          : acknowledged.get(agentSessionRefKey({ ...session, repoPath: workspaceRepoPath }));
+          : acknowledged.get(agentSessionRefKey({ ...session, workspaceId }));
       let next = session;
       for (const message of session.messages.items) {
         if (message.id.startsWith("host-operation:") && !retainedFailures?.has(message.id))
@@ -310,7 +310,7 @@ export const createAgentSessionsStore = (
     outcome: "accepted" | "queued",
     fromSnapshot = false,
   ) => {
-    if (ref.repoPath !== workspaceRepoPath) return;
+    if (ref.workspaceId !== workspaceId) return;
     noticeUpdates.add(agentSessionIdentityKey(ref));
     const key = agentSessionRefKey(ref);
     const receipts = acknowledged.get(key) ?? new Map<string, SubmissionReceipt>();
@@ -372,7 +372,7 @@ export const createAgentSessionsStore = (
     activitySnapshot = createAgentActivitySnapshot({
       collection: sessionCollection,
       previous: activitySnapshot,
-      workspaceRepoPath,
+      workspaceId,
       pendingHandoffMembers,
     });
     notifyListeners();
@@ -387,7 +387,7 @@ export const createAgentSessionsStore = (
   };
 
   const store: AgentSessionsStore = {
-    getWorkspaceStore: (repoPath) => (repoPath === workspaceRepoPath ? store : null),
+    getWorkspaceStore: (id) => (id === workspaceId ? store : null),
     getHandoffBaseline: () => handoffBaseline,
     getHandoffHostEpoch: () => handoffHostEpoch,
     getHandoffOperation: (identity) => {
@@ -404,7 +404,7 @@ export const createAgentSessionsStore = (
           if (
             link &&
             (!operation.handoff?.committed || operation.failure) &&
-            agentSessionIdentityKey(link.to) === identityKey
+            agentSessionIdentityKey(handoffLinkIdentities(link).to) === identityKey
           )
             return operation;
         }
@@ -415,7 +415,7 @@ export const createAgentSessionsStore = (
       return session ? { session, lifetime } : null;
     },
     listSessionTaskIds: (scope) => {
-      if (scope.repoPath !== workspaceRepoPath) return [];
+      if (scope.workspaceId !== workspaceId) return [];
       const taskIds = new Set<string>();
       for (const session of listAgentSessions(sessionCollection)) {
         const association = session.sessionAssociation;
@@ -425,7 +425,7 @@ export const createAgentSessionsStore = (
       return [...taskIds];
     },
     removeTaskSessions: (scope, taskIds) => {
-      if (scope.repoPath !== workspaceRepoPath || taskIds.length === 0) return;
+      if (scope.workspaceId !== workspaceId || taskIds.length === 0) return;
       setSessionCollection((current) => withoutTasks(current, scope.workspaceId, new Set(taskIds)));
     },
     subscribe: (listener) => {
@@ -453,7 +453,7 @@ export const createAgentSessionsStore = (
     applyLiveSessionEnvelope: (envelope) => {
       switch (envelope.type) {
         case "snapshot": {
-          if (envelope.repoPath !== workspaceRepoPath) return;
+          if (envelope.workspaceId !== workspaceId) return;
           if (envelope.isConnectionSnapshot && historyFreshness) {
             setSessionCollection((current) => {
               let collection = current;
@@ -461,13 +461,13 @@ export const createAgentSessionsStore = (
                 const read = historyProgress?.getVersion(session) ?? null;
                 if (
                   !envelope.historyReplayGap &&
-                  historyFreshness.isCurrent(envelope.repoPath, session, read)
+                  historyFreshness.isCurrent(envelope.workspaceId, session, read)
                 ) {
                   continue;
                 }
                 // In the same stream epoch, the stream recorded a change that the transcript
                 // misses. After a gap, no record exists, so the snapshot settles the transcript.
-                const latest = historyFreshness.getVersion(envelope.repoPath, session);
+                const latest = historyFreshness.getVersion(envelope.workspaceId, session);
                 const missed =
                   !envelope.historyReplayGap &&
                   read !== null &&
@@ -510,11 +510,11 @@ export const createAgentSessionsStore = (
           return;
         }
         case "session_operation_updated":
-          if (envelope.observation.ref.repoPath === workspaceRepoPath)
+          if (envelope.observation.ref.workspaceId === workspaceId)
             retainOperation(envelope.observation);
           return;
         case "usage_limit_auto_resume_updated": {
-          if (envelope.ref.repoPath !== workspaceRepoPath) return;
+          if (envelope.ref.workspaceId !== workspaceId) return;
           const key = agentSessionIdentityKey(envelope.ref);
           noticeUpdates.add(key);
           if (envelope.autoResume) autoResumes.set(key, envelope.autoResume);
@@ -533,11 +533,11 @@ export const createAgentSessionsStore = (
           retainQueueAcknowledgements(envelope.queue);
           return;
         case "session_upsert":
-          if (envelope.session.ref.repoPath !== workspaceRepoPath) return;
+          if (envelope.session.ref.workspaceId !== workspaceId) return;
           retainLiveNotices(envelope.session);
           return;
         case "session_removed":
-          if (envelope.ref.repoPath !== workspaceRepoPath) return;
+          if (envelope.ref.workspaceId !== workspaceId) return;
           noticeUpdates.add(agentSessionIdentityKey(envelope.ref));
           clearLiveNotices(agentSessionIdentityKey(envelope.ref));
       }
@@ -561,13 +561,13 @@ export const createAgentSessionsStore = (
       }
 
       if (
-        workspaceRepoPath &&
+        workspaceId &&
         nextSession.historyLoadState !== current.historyLoadState &&
         (nextSession.historyLoadState === "loading" ||
           nextSession.historyLoadState === "refreshing")
       ) {
         // Pin the full read's starting position, never the rail's position at departure.
-        historyProgress?.captureReadVersion(workspaceRepoPath, nextSession);
+        historyProgress?.captureReadVersion(workspaceId, nextSession);
       }
 
       setSessionCollection((current) =>

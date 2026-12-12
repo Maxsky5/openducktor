@@ -14,6 +14,7 @@ import type { WorkspaceStateContextValue } from "@/types/state-slices";
 import { createMessageCardElement } from "./agent-chat-message-card-test-harness";
 import { WorkspaceActivityContext } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
 import { createWorkspaceActivityObserverStub as createActivityStub } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 /** The sheet links to the workflow of the task and shows its live role lane. */
 const RouterWithActivity = ({ children }: { children: ReactNode }) => (
@@ -46,12 +47,12 @@ function renderTaskCard() {
       workspaceName: "Workspace A",
       abbreviation: null,
       tileColor: null,
-      repoPath: "/repo-a",
       isActive: true,
-      hasConfig: true,
-      configuredWorktreeBasePath: null,
-      defaultWorktreeBasePath: "/tmp/worktrees",
-      effectiveWorktreeBasePath: "/tmp/worktrees",
+      checkout: {
+        ...testWorkspaceRecordCheckout("/repo-a"),
+        defaultWorktreeBasePath: "/tmp/worktrees",
+        effectiveWorktreeBasePath: "/tmp/worktrees",
+      },
     },
     commitWorkspaceProviderSetup: async () => {
       throw new Error("Not used");

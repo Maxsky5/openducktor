@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID, testRunnerWorkspace } from "../test-support/runner-fixture";
 import { savedTestAuthorizationStore } from "../../../host-client/src/remote/test-support/authorization";
 import {
   createFakeHostChannel,
@@ -118,13 +119,15 @@ describe("live sessions across a reconnect", () => {
       message: messageId,
       timestamp: "2026-10-24T08:00:00.000Z",
       sessionRef: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread",
       },
     },
   });
+  const liveScope = testRunnerWorkspace("workspace-1");
   const liveEnvelope = (envelope: AgentSessionLiveEnvelope) =>
     ({ channel: "openducktor://agent-session-live-event", payload: envelope }) as const;
   /** A host whose channel drops once. The second channel replays its missed events with `gaps`. */
@@ -137,7 +140,7 @@ describe("live sessions across a reconnect", () => {
         return {
           result: {
             type: "snapshot",
-            repoPath: "/repo",
+            ...liveScope,
             sessions: [],
             messageQueues: [],
             sequence: attaches,
@@ -151,7 +154,7 @@ describe("live sessions across a reconnect", () => {
           {
             type: "host_event",
             id: request.cursor.hostEventId + 1,
-            name: liveSessionStreamEventName("/repo"),
+            name: liveSessionStreamEventName(liveScope),
           },
           JSON.stringify(liveEnvelope(transcriptEvent("missed", 3))),
         );
@@ -184,12 +187,12 @@ describe("live sessions across a reconnect", () => {
     ["a complete replay keeps the state and delivers the missed changes", [], 1],
     [
       "a gap for another repository keeps this live state",
-      [liveSessionStreamEventName("/other")],
+      [liveSessionStreamEventName({ ...liveScope, workspaceId: "other" })],
       1,
     ],
     [
       "a replay gap replaces the state with a new snapshot",
-      [liveSessionStreamEventName("/repo")],
+      [liveSessionStreamEventName(liveScope)],
       2,
     ],
   ] as const)("%s", async (_name, gaps, attaches) => {
@@ -204,18 +207,18 @@ describe("live sessions across a reconnect", () => {
       const stopProgress = await connection.subscribeStartupProgress((event) => {
         controls.push(event);
       });
-      const stop = await connection.observeAgentSessionLive({ repoPath: "/repo" }, (envelope) =>
+      const stop = await connection.observeAgentSessionLive(liveScope, (envelope) =>
         received.push(envelope),
       );
       host.channel.emit(
         liveEnvelope(transcriptEvent("before", 2)),
-        liveSessionStreamEventName("/repo"),
+        liveSessionStreamEventName(liveScope),
       );
       await waitForExpectation(() => expect(received).toHaveLength(2));
       await reconnectAfterChannelClose(host.channel, connection);
       host.channel.emit(
         liveEnvelope(transcriptEvent("after", 4)),
-        liveSessionStreamEventName("/repo"),
+        liveSessionStreamEventName(liveScope),
       );
       await waitForExpectation(() => expect(received.at(-1)).toEqual(transcriptEvent("after", 4)));
 
@@ -232,7 +235,7 @@ describe("live sessions across a reconnect", () => {
           ? [
               {
                 type: "snapshot",
-                repoPath: "/repo",
+                ...liveScope,
                 sessions: [],
                 messageQueues: [],
                 sequence: 1,
@@ -246,7 +249,7 @@ describe("live sessions across a reconnect", () => {
           : [
               {
                 type: "snapshot",
-                repoPath: "/repo",
+                ...liveScope,
                 sessions: [],
                 messageQueues: [],
                 sequence: 1,
@@ -256,7 +259,7 @@ describe("live sessions across a reconnect", () => {
               transcriptEvent("before", 2),
               {
                 type: "snapshot",
-                repoPath: "/repo",
+                ...liveScope,
                 sessions: [],
                 messageQueues: [],
                 sequence: 2,

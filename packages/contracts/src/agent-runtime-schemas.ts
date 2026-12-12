@@ -1,3 +1,5 @@
+import { runnerIdSchema } from "./runner-id-schemas";
+import { workspaceIdSchema } from "./workspace-id-schemas";
 import { z } from "zod";
 import { runtimeSpeedCapabilitySchema } from "./agent-speed-schemas";
 import {
@@ -801,9 +803,11 @@ export const runtimeInstanceRefSchema = z
   .strict();
 export type RuntimeInstanceRef = z.infer<typeof runtimeInstanceRefSchema>;
 
+/** A runtime kind on the checkout of a workspace on one runner. */
 export const repoRuntimeRefSchema = z
   .object({
-    repoPath: z.string().trim().min(1),
+    runnerId: runnerIdSchema,
+    workspaceId: workspaceIdSchema,
     runtimeKind: runtimeKindSchema,
   })
   .strict();

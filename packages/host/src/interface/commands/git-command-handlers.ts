@@ -1,4 +1,5 @@
 import type { GitService } from "../../application/git/git-service";
+import type { createGitWorktreeCreationService } from "../../application/git/workspace-worktree-creation";
 import type { HostCommandHandlerDefinitions } from "../router/host-command-router";
 import {
   parseGitAbortConflictInput,
@@ -12,6 +13,7 @@ import {
   parseGitDiffInput,
   parseGitHistoryPageInput,
   parseGitLocalChangesInput,
+  parseGitPathInput,
   parseGitPushBranchInput,
   parseGitRebaseBranchInput,
   parseGitRemoveWorktreeInput,
@@ -20,9 +22,10 @@ import {
   parseGitWorktreeStatusInput,
 } from "./git-command-inputs";
 
+/** The Git commands that the runner of the checkout runs with its own data. */
 export const createGitCommandHandlers = (gitService: GitService) =>
   ({
-    git_canonicalize_path: (args) => gitService.canonicalizePath(parseGitScopeInput(args)),
+    git_canonicalize_path: (args) => gitService.canonicalizePath(parseGitPathInput(args)),
     git_abort_conflict: (args) => gitService.abortConflict(parseGitAbortConflictInput(args)),
     git_change_selection: (args) => gitService.changeSelection(parseGitChangeSelectionInput(args)),
     git_commit_all: (args) => gitService.commitAll(parseGitCommitAllInput(args)),
@@ -31,7 +34,6 @@ export const createGitCommandHandlers = (gitService: GitService) =>
       gitService.getComparisonTarget(parseGitComparisonTargetInput(args)),
     git_commits_ahead_behind: (args) =>
       gitService.commitsAheadBehind(parseGitAheadBehindInput(args)),
-    git_create_worktree: (args) => gitService.createWorktree(parseGitCreateWorktreeInput(args)),
     git_fetch_remote: (args) => gitService.fetchRemote(parseGitFetchRemoteInput(args)),
     git_get_branches: (args) => gitService.getBranches(parseGitScopeInput(args)),
     git_get_current_branch: (args) => gitService.getCurrentBranch(parseGitScopeInput(args)),
@@ -47,4 +49,11 @@ export const createGitCommandHandlers = (gitService: GitService) =>
     git_rebase_branch: (args) => gitService.rebaseBranch(parseGitRebaseBranchInput(args)),
     git_remove_worktree: (args) => gitService.removeWorktree(parseGitRemoveWorktreeInput(args)),
     git_switch_branch: (args) => gitService.switchBranch(parseGitSwitchBranchInput(args)),
+  }) satisfies HostCommandHandlerDefinitions;
+
+export const createGitWorktreeCreationCommandHandlers = (
+  service: ReturnType<typeof createGitWorktreeCreationService>,
+) =>
+  ({
+    git_create_worktree: (args) => service.createWorktree(parseGitCreateWorktreeInput(args)),
   }) satisfies HostCommandHandlerDefinitions;

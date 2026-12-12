@@ -12,7 +12,7 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import { TaskWorkflowSection } from "./task-workflow-section";
 
-const workspace = { workspaceId: "workspace-1", repoPath: "/repo" };
+const workspace = { workspaceId: "workspace-1" };
 
 const renderSection = (
   task: ReturnType<typeof createTaskCardFixture>,

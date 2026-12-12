@@ -1,13 +1,14 @@
 import { pathStartsWith } from "@openducktor/path-support";
-import type { AgentSessionScope } from "@openducktor/contracts";
+import type { AgentSessionScope, RepoConfig } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
   hasNestedNodeErrorCode,
   type HostOperationErrorAggregate,
   HostValidationError,
 } from "../../effect/host-errors";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
-import { managedWorktreeRoots } from "../git/managed-worktree-roots";
+import { requireCheckout } from "../../domain/workspace-checkout";
+import type { FilesystemPort } from "../../ports/filesystem-port";
+import type { WorktreeBasesPort } from "../../ports/worktree-bases-port";
 import {
   classifyWorkspaceCheckout,
   type WorkspaceCheckoutGitPort,
@@ -16,57 +17,55 @@ import type { WorkspaceSettingsService } from "../workspaces/workspace-settings-
 
 export type RuntimeWorkingDirectoryDependencies = {
   gitPort: WorkspaceCheckoutGitPort;
-  settingsConfig: Pick<
-    SettingsConfigPort,
-    | "canonicalizePath"
-    | "defaultRepoWorktreeBasePath"
-    | "defaultWorktreeBasePath"
-    | "resolveConfiguredPath"
-  >;
-  workspaceSettingsService: Pick<
-    WorkspaceSettingsService,
-    "getLocalRepoConfig" | "getLocalRepoConfigByRepoPath"
-  >;
+  filesystem: Pick<FilesystemPort, "canonicalize">;
+  /** The worktree folders of the runner. */
+  worktreeBases: Pick<WorktreeBasesPort, "managedRoots">;
+  workspaceSettingsService: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
 };
 export type RuntimeWorkingDirectoryInput = {
-  repoPath: string;
+  runnerId: string;
+  workspaceId: string;
   workingDirectory: string;
   sessionScope?: AgentSessionScope | undefined;
-};
-
-export const resolveRuntimeRepoConfig = (
-  settings: RuntimeWorkingDirectoryDependencies["workspaceSettingsService"],
-  input: Pick<RuntimeWorkingDirectoryInput, "repoPath" | "sessionScope">,
-) => {
-  const workspaceId = input.sessionScope?.workspaceId;
-  return workspaceId === undefined
-    ? settings.getLocalRepoConfigByRepoPath(input.repoPath)
-    : settings.getLocalRepoConfig({ workspaceId, repoPath: input.repoPath });
 };
 
 export const requireRuntimeWorkingDirectory = (
   dependencies: RuntimeWorkingDirectoryDependencies,
   input: RuntimeWorkingDirectoryInput,
 ) =>
+  dependencies.workspaceSettingsService
+    .getLocalRepoConfig(input.workspaceId)
+    .pipe(
+      Effect.flatMap((repoConfig) =>
+        requireRuntimeWorkingDirectoryOf(dependencies, repoConfig, input),
+      ),
+    );
+
+/** Checks a runtime working directory against the checkout of `repoConfig`. */
+export const requireRuntimeWorkingDirectoryOf = (
+  dependencies: Pick<
+    RuntimeWorkingDirectoryDependencies,
+    "filesystem" | "gitPort" | "worktreeBases"
+  >,
+  repoConfig: Pick<RepoConfig, "workspaceId" | "checkout">,
+  input: Pick<RuntimeWorkingDirectoryInput, "workspaceId" | "workingDirectory">,
+) =>
   Effect.gen(function* () {
-    const canonicalRepoPath = yield* dependencies.settingsConfig.canonicalizePath(input.repoPath);
-    const repoConfig = yield* resolveRuntimeRepoConfig(dependencies.workspaceSettingsService, {
-      ...input,
-      repoPath: canonicalRepoPath,
-    });
-    const canonicalWorkingDirectory = yield* dependencies.settingsConfig.canonicalizePath(
+    const repoCheckout = yield* requireCheckout(repoConfig);
+    const { repoPath } = repoCheckout;
+    const canonicalRepoPath = yield* dependencies.filesystem.canonicalize(repoPath);
+    const canonicalWorkingDirectory = yield* dependencies.filesystem.canonicalize(
       input.workingDirectory,
     );
     if (pathStartsWith(canonicalWorkingDirectory, canonicalRepoPath)) {
       return;
     }
 
-    for (const root of managedWorktreeRoots(
-      dependencies.settingsConfig,
-      repoConfig,
+    for (const root of dependencies.worktreeBases.managedRoots(
+      { workspaceId: repoConfig.workspaceId, worktreeBasePath: repoCheckout.worktreeBasePath },
       canonicalRepoPath,
     )) {
-      const canonicalRoot = yield* canonicalizeWorktreeBasePath(dependencies.settingsConfig, root);
+      const canonicalRoot = yield* canonicalizeWorktreeBasePath(dependencies.filesystem, root);
       if (canonicalRoot !== null && pathStartsWith(canonicalWorkingDirectory, canonicalRoot))
         return;
     }
@@ -85,7 +84,7 @@ export const requireRuntimeWorkingDirectory = (
         field: "workingDirectory",
         message: `Working directory '${input.workingDirectory}' is outside the selected workspace.`,
         details: {
-          repoPath: input.repoPath,
+          workspaceId: input.workspaceId,
           workingDirectory: input.workingDirectory,
         },
       }),
@@ -93,12 +92,12 @@ export const requireRuntimeWorkingDirectory = (
   });
 
 function canonicalizeWorktreeBasePath(
-  settingsConfig: RuntimeWorkingDirectoryDependencies["settingsConfig"],
+  filesystem: RuntimeWorkingDirectoryDependencies["filesystem"],
   worktreeBasePath: string,
 ): Effect.Effect<string | null, HostOperationErrorAggregate> {
   // A repository can use its legacy root before the current worktree base exists.
-  return settingsConfig
-    .canonicalizePath(worktreeBasePath)
+  return filesystem
+    .canonicalize(worktreeBasePath)
     .pipe(
       Effect.catchTag("HostOperationError", (error) =>
         hasNestedNodeErrorCode(error, "ENOENT") ? Effect.succeed(null) : Effect.fail(error),

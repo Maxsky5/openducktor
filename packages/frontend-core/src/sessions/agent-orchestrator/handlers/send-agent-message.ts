@@ -37,7 +37,7 @@ import {
 import {
   type ReadSessionSnapshot,
   requireLoadedSession,
-  requireWorkspaceRepoPath,
+  requireWorkspaceId,
 } from "../support/session-invariants";
 import { removeRunningSessionCompactionNotices } from "../support/session-notice-messages";
 import { toBoundRuntimeSessionRef } from "../support/session-runtime-ref";
@@ -68,9 +68,9 @@ const withSendScope = (
 
 export type SendAgentMessageDependencies = {
   feedback: ClientFeedback;
-  workspaceRepoPath: string | null;
+  workspaceId: string | null;
   repoEpochRef: { current: number };
-  currentWorkspaceRepoPathRef: { current: string | null };
+  currentWorkspaceIdRef: { current: string | null };
   adapter: Pick<AgentEnginePort, "submitUserMessage">;
   messageQueues: Pick<AgentMessageQueuesStore, "apply" | "getQueue">;
   readSessionSnapshot: ReadSessionSnapshot;
@@ -229,7 +229,7 @@ export const createSendAgentMessage = (dependencies: SendAgentMessageDependencie
     }
 
     const mode = options?.mode ?? "default";
-    const repoPath = requireWorkspaceRepoPath(dependencies.workspaceRepoPath);
+    const workspaceId = requireWorkspaceId(dependencies.workspaceId);
     const loadedReadySession = dependencies.readSessionSnapshot(currentSession);
     if (!loadedReadySession || isAgentSessionBlockedOnInput(loadedReadySession)) {
       if (!loadedReadySession) {
@@ -247,7 +247,7 @@ export const createSendAgentMessage = (dependencies: SendAgentMessageDependencie
     }
     const readySession = withSendScope(loadedReadySession, options?.sessionScope);
     options?.assertCanSubmit?.(readySession);
-    const runtimeSessionRef = toBoundRuntimeSessionRef(repoPath, readySession, "send message");
+    const runtimeSessionRef = toBoundRuntimeSessionRef(workspaceId, readySession, "send message");
 
     // The host decides if the message starts a turn or waits in the queue. An idle session shows
     // the send as running until the host answers; a queued answer restores the previous state.
@@ -351,7 +351,8 @@ export const createSendAgentMessage = (dependencies: SendAgentMessageDependencie
         sentMessage ??
         (error instanceof HostInvokeError
           ? getAcceptedMessageAfterSendFailure(error, {
-              repoPath,
+              runnerId: readySession.runnerId,
+              workspaceId,
               runtimeKind: readySession.runtimeKind,
               workingDirectory: readySession.workingDirectory,
               externalSessionId,

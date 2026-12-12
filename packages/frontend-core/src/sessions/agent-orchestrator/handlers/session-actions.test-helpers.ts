@@ -21,12 +21,14 @@ import { createSessionTurnState } from "../support/session-turn-state";
 import { createTaskCardFixture } from "../test-utils";
 import { createOpenCodeAgentEngineTestAdapter } from "./opencode-agent-engine.test-support";
 import { createAgentSessionActions } from "./session-actions";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 type BuildSessionOverrides = AgentSessionFixtureOverrides;
 
 export const buildSession = (overrides: BuildSessionOverrides = {}): AgentSessionState => {
   return createAgentSessionFixture(
     {
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: "opencode",
       externalSessionId: "session-1",
       sessionAssociation: {
@@ -102,14 +104,13 @@ export const createSessionActions = (overrides: SessionActionTestOverrides = {})
 
   const dependencies: SessionActionDependencies = {
     feedback: createFeedbackFake(),
-    workspaceRepoPath: "/tmp/repo",
     workspaceId: "workspace-1",
     adapter,
     messageQueues: createAgentMessageQueuesStore(),
     readSessionSnapshot: (identity) => getAgentSession(sessionsRef.current, identity),
     taskRef: { current: [createTaskCardFixture({ id: "task-1" })] },
     repoEpochRef: { current: 1 },
-    currentWorkspaceRepoPathRef: { current: "/tmp/repo" },
+    currentWorkspaceIdRef: { current: "workspace-1" },
 
     sessionTurnState: sessionTurnState.sessionTurnState,
     updateSession: (identity, updater) => {

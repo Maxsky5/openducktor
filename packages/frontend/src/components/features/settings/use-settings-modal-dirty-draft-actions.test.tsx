@@ -6,6 +6,7 @@ import { createHookHarness as createSharedHookHarness } from "@openducktor/front
 import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 import { useSettingsModalDirtyDraftActions } from "./use-settings-modal-dirty-draft-actions";
 import { useSettingsModalDraftActions } from "./use-settings-modal-draft-actions";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type HookArgs = {
   selectedWorkspaceId: string | null;
@@ -18,7 +19,7 @@ const createSnapshot = (): SettingsSnapshot =>
       repo: {
         workspaceId: "repo",
         workspaceName: "Repo",
-        repoPath: "/repo",
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
         branchPrefix: "odt",
         defaultTargetBranch: { remote: "origin", branch: "main" },
         git: {},

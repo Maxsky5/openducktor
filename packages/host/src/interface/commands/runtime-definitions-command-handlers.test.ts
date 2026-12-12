@@ -5,11 +5,12 @@ import {
   createEffectHostCommandRouter,
   toPromiseHostCommandRouter,
 } from "../router/host-command-router";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 import { createRuntimeDefinitionsCommandHandlers } from "./runtime-definitions-command-handlers";
 
-const createHostCommandRouter = (input: CreateHostCommandRouterInput) =>
-  toPromiseHostCommandRouter(createEffectHostCommandRouter(input));
+const createHostCommandRouter = (input: Omit<CreateHostCommandRouterInput, "runnerId">) =>
+  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
 
 describe("createRuntimeDefinitionsCommandHandlers", () => {
   test.each([undefined, {}])("lists runtime definitions with args %p", async (args) => {

@@ -58,10 +58,17 @@ import { applyLoadedSessionHistory } from "../support/session-history-chat-messa
 import { appendSendFailureNotice, createSendAgentMessage } from "../handlers/send-agent-message";
 import type { AgentSessionLiveFrontendPort } from "./use-repo-session-read-model";
 import { useRepoSessionReadModel } from "./use-repo-session-read-model";
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../../test-support/runner-fixture";
 
-const workspaceScope = { workspaceId: "workspace-1", repoPath: "/repo" };
+const workspaceScope = { workspaceId: "workspace-1" };
+const TEST_WORKSPACE = {
+  workspaceId: "workspace-1",
+  workspaceName: "Workspace 1",
+  checkout: testWorkspaceRecordCheckout(),
+};
 
 const record: AgentSessionRecord = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "thread-1",
   role: "build",
   runtimeKind: "codex",
@@ -73,7 +80,7 @@ const record: AgentSessionRecord = {
 const createReadOnlyRepoConfig = (): RepoConfig => ({
   workspaceId: "workspace-1",
   workspaceName: "Repo",
-  repoPath: "/repo",
+  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
   branchPrefix: "odt/",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -99,7 +106,8 @@ type TaskSessionRecordBatch = Array<{
 
 const snapshot = (overrides: Partial<AgentSessionLiveSnapshot> = {}): AgentSessionLiveSnapshot => ({
   ref: {
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-1",
     runtimeKind: "codex",
     workingDirectory: record.workingDirectory,
     externalSessionId: record.externalSessionId,
@@ -126,7 +134,8 @@ const queueTarget = () => ({
 const scopedFault = (ref = snapshot().ref) =>
   ({
     type: "fault",
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-1",
     message: "The runtime lost this session.",
     ref,
   }) as const satisfies AgentSessionLiveEnvelope;
@@ -152,11 +161,12 @@ const createState = (
   createTestClientConnection({ host, queryClient, feedback });
   const records = Array.isArray(taskRecords) ? taskRecords : [taskRecords];
   queryClient.setQueryData(agentSessionQueryKeys.list(workspaceScope, "task-1"), records);
-  const sessionStore = createAgentSessionsStore("/repo");
+  const sessionStore = createAgentSessionsStore("workspace-1");
   const messageQueues = createAgentMessageQueuesStore();
   if (records.length === 0) {
     sessionStore.replaceSession(
       createAgentSessionFixture({
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: record.externalSessionId,
         runtimeKind: record.runtimeKind,
         workingDirectory: record.workingDirectory,
@@ -193,11 +203,10 @@ const createState = (
     close: mock(() => undefined),
   };
   const props: Parameters<typeof useRepoSessionReadModel>[0] = {
-    workspaceRepoPath: "/repo",
-    workspaceId: "workspace-1",
+    workspace: TEST_WORKSPACE,
     taskIds: ["task-1"],
     isLoadingTasks: false,
-    currentWorkspaceRepoPathRef: { current: "/repo" },
+    currentWorkspaceIdRef: { current: "workspace-1" },
     repoEpochRef: { current: 0 },
     commitSessionCollection: sessionStore.commitSessionCollection,
     applyLiveSessionEnvelope: sessionStore.applyLiveSessionEnvelope,
@@ -218,11 +227,13 @@ const createState = (
     replaceSession: sessionStore.replaceSession,
     getSession: () =>
       sessionStore.getSessionSnapshot({
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: record.externalSessionId,
         runtimeKind: record.runtimeKind,
         workingDirectory: record.workingDirectory,
       }),
     getStoredSession: (identity: {
+      runnerId: string;
       externalSessionId: string;
       runtimeKind: AgentSessionRecord["runtimeKind"];
       workingDirectory: string;
@@ -238,11 +249,9 @@ const createState = (
     harness: createHookHarness(useRepoSessionReadModel, props),
     props,
     selectWorkspace: (workspaceId: string) => {
-      props.workspaceId = workspaceId;
-      queryClient.setQueryData(
-        agentSessionQueryKeys.list({ workspaceId, repoPath: "/repo" }, "task-1"),
-        records,
-      );
+      props.workspace = { ...TEST_WORKSPACE, workspaceId };
+      props.currentWorkspaceIdRef.current = workspaceId;
+      queryClient.setQueryData(agentSessionQueryKeys.list({ workspaceId }, "task-1"), records);
     },
     observeAgentSessionLive,
     unsubscribe,
@@ -282,9 +291,9 @@ const createPendingResponseSend = (state: ReturnType<typeof createState>) => {
   const submitted = Promise.withResolvers<AgentMessageSubmitInput>();
   const turn = createSessionTurnState();
   const send = createSendAgentMessage({
-    workspaceRepoPath: "/repo",
+    workspaceId: "workspace-1",
     repoEpochRef: state.props.repoEpochRef,
-    currentWorkspaceRepoPathRef: state.props.currentWorkspaceRepoPathRef,
+    currentWorkspaceIdRef: state.props.currentWorkspaceIdRef,
     readSessionSnapshot: state.getStoredSession,
     updateSession: state.updateSession,
     messageQueues: state.messageQueues,
@@ -324,7 +333,7 @@ describe("useRepoSessionReadModel", () => {
           const ownership = {
             type: "task_session_records_updated" as const,
             workspaceId: "workspace-1",
-            repoPath: "/repo",
+            runnerId: TEST_RUNNER_ID,
             taskId: "task-1",
             agentSessions: [saved],
             liveSession,
@@ -362,7 +371,7 @@ describe("useRepoSessionReadModel", () => {
           state.emit({
             type: "task_session_records_updated",
             workspaceId: "workspace-1",
-            repoPath: "/repo",
+            runnerId: TEST_RUNNER_ID,
             taskId: "task-1",
             agentSessions: [saved],
           });
@@ -432,7 +441,7 @@ describe("useRepoSessionReadModel", () => {
     const suffix = crypto.randomUUID();
     const failed = (taskId: string): TaskCompletionObservation => ({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
       taskId,
       phase: "settled",
       confirmedDestinations: [],
@@ -446,9 +455,9 @@ describe("useRepoSessionReadModel", () => {
     });
     const removed = failed(`reset-${suffix}`);
     const retained = failed(`pending-${suffix}`);
-    const removedId = `task-completion:["workspace-1","/repo"]:${removed.taskId}`;
-    const retainedId = `task-completion:["workspace-1","/repo"]:${retained.taskId}`;
-    const otherRepoId = `task-completion:["workspace-1","/repo/other"]:${removed.taskId}`;
+    const removedId = `task-completion:["workspace-1","${TEST_RUNNER_ID}"]:${removed.taskId}`;
+    const retainedId = `task-completion:["workspace-1","${TEST_RUNNER_ID}"]:${retained.taskId}`;
+    const otherRepoId = `task-completion:["workspace-1","00000000-0000-4000-8000-000000000002"]:${removed.taskId}`;
     const unrelatedId = `unrelated-${suffix}`;
     // Like the app feedback, a message with an ID stays visible until something dismisses that ID.
     const activeMessages = new Map<string, string>();
@@ -507,7 +516,7 @@ describe("useRepoSessionReadModel", () => {
   test("dismisses the completion alert of a reopened workspace that no longer reports it", async () => {
     const observation: TaskCompletionObservation = {
       workspaceId: "workspace-1",
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
       taskId: `closed-${crypto.randomUUID()}`,
       phase: "settled",
       confirmedDestinations: [],
@@ -519,7 +528,7 @@ describe("useRepoSessionReadModel", () => {
         nextAction: "Inspect the worktree.",
       },
     };
-    const alertId = `task-completion:["workspace-1","/repo"]:${observation.taskId}`;
+    const alertId = `task-completion:["workspace-1","${TEST_RUNNER_ID}"]:${observation.taskId}`;
     const activeIds = new Set<string>();
     const feedback: ClientFeedback = {
       show: (_kind, message, options) => {
@@ -560,7 +569,7 @@ describe("useRepoSessionReadModel", () => {
   test("isolates completion alerts across workspaces at the same path and task ID", async () => {
     const observation: TaskCompletionObservation = {
       workspaceId: "workspace-1",
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
       taskId: "shared-task",
       phase: "settled",
       confirmedDestinations: [],
@@ -577,8 +586,8 @@ describe("useRepoSessionReadModel", () => {
       workspaceId: "workspace-2",
       failure: { ...observation.failure!, message: "Second workspace failure" },
     };
-    const firstId = 'task-completion:["workspace-1","/repo"]:shared-task';
-    const secondId = 'task-completion:["workspace-2","/repo"]:shared-task';
+    const firstId = `task-completion:["workspace-1","${TEST_RUNNER_ID}"]:shared-task`;
+    const secondId = `task-completion:["workspace-2","${TEST_RUNNER_ID}"]:shared-task`;
     const alerts = new Map<string, string>();
     const feedback: ClientFeedback = {
       show: (_kind, message, options) => {
@@ -958,7 +967,7 @@ describe("useRepoSessionReadModel", () => {
             ),
           );
         for (const mismatch of [
-          { repoPath: "/other" },
+          { runnerId: TEST_RUNNER_ID, workspaceId: "workspace-other" },
           { runtimeKind: "claude" as const },
           { workingDirectory: "/other/checkout" },
           { externalSessionId: "other-session" },
@@ -1111,7 +1120,12 @@ describe("useRepoSessionReadModel", () => {
         state.updateSession(record, (current) => ({ ...current, historyLoadState: "loaded" }));
       });
       await state.harness.run(() =>
-        state.emit({ type: "fault", repoPath: "/repo", message: "Disconnected" }),
+        state.emit({
+          type: "fault",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
+          message: "Disconnected",
+        }),
       );
       expect(state.harness.getLatest().sessionReadModelLoadState.kind).toBe("failed");
       expect(state.getSession()?.historyLoadState).toBe("stale");
@@ -1317,8 +1331,7 @@ describe("useRepoSessionReadModel", () => {
         },
         { host },
       );
-      state.selectWorkspace("workspace-a");
-      const key = workspaceSessionQueryKeys.list("workspace-a", false);
+      const key = workspaceSessionQueryKeys.list("workspace-1", false);
       if (cached) state.queryClient.setQueryData(key, []);
       try {
         await state.harness.mount();
@@ -1516,6 +1529,7 @@ describe("useRepoSessionReadModel", () => {
     }));
     const entries: WorkspaceSession[] = Array.from({ length: 100 }, (_, index) => ({
       id: `workspace-${index}`,
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: "codex",
       externalSessionId: `workspace-${index}`,
       executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
@@ -1539,7 +1553,7 @@ describe("useRepoSessionReadModel", () => {
         snapshot({
           ref: { ...snapshot().ref, workingDirectory: "/repo", externalSessionId: entry.id },
           activity: "running",
-          repositoryScope: { kind: "repository", workspaceId: "workspace-a" },
+          repositoryScope: { kind: "repository", workspaceId: "workspace-1" },
         }),
       ),
     ];
@@ -1553,7 +1567,6 @@ describe("useRepoSessionReadModel", () => {
       undefined,
       { host },
     );
-    state.selectWorkspace("workspace-a");
     const targets = spyOn(workspaceRecords, "reconcileWorkspaceSessionTargetFaults");
     try {
       await state.harness.mount();
@@ -1572,7 +1585,8 @@ describe("useRepoSessionReadModel", () => {
               delta: `Text ${index}`,
               timestamp: "2026-09-12T10:00:00Z",
               sessionRef: {
-                repoPath: "/repo",
+                runnerId: TEST_RUNNER_ID,
+                workspaceId: "workspace-1",
                 runtimeKind: "codex",
                 workingDirectory: "/repo",
                 externalSessionId: "workspace-0",
@@ -1592,6 +1606,7 @@ describe("useRepoSessionReadModel", () => {
     const loaded = Promise.withResolvers<WorkspaceSession[]>();
     const entry: WorkspaceSession = {
       id: "workspace-session",
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: record.runtimeKind,
       externalSessionId: record.externalSessionId,
       executionTarget: { kind: "local_repo_root", workingDirectory: record.workingDirectory },
@@ -1618,7 +1633,6 @@ describe("useRepoSessionReadModel", () => {
       undefined,
       { host },
     );
-    state.selectWorkspace("workspace-a");
     // A cold store has no task record and no earlier native projection.
     state.clearSessions();
     try {
@@ -1630,7 +1644,7 @@ describe("useRepoSessionReadModel", () => {
       await state.harness.waitFor(() => state.getSession() !== null);
       expect(state.harness.getLatest().sessionReadModelLoadState.kind).toBe("ready");
       expect(state.getSession()).toMatchObject({
-        sessionAssociation: { kind: "repository", workspaceId: "workspace-a" },
+        sessionAssociation: { kind: "repository", workspaceId: "workspace-1" },
         livePresence: "present",
         status: "idle",
         pendingQuestions: [{ requestId: "answer", questions: [] }],
@@ -1647,6 +1661,7 @@ describe("useRepoSessionReadModel", () => {
   test("keeps target faults through transcript events and clears them after a valid snapshot", async () => {
     const entry: WorkspaceSession = {
       id: "workspace-session",
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: record.runtimeKind,
       externalSessionId: record.externalSessionId,
       executionTarget: { kind: "local_repo_root", workingDirectory: record.workingDirectory },
@@ -1660,7 +1675,7 @@ describe("useRepoSessionReadModel", () => {
       archivedAt: null,
     };
     const correct = snapshot({
-      repositoryScope: { kind: "repository", workspaceId: "workspace-a" },
+      repositoryScope: { kind: "repository", workspaceId: "workspace-1" },
     });
     const wrong = { ...correct, ref: { ...correct.ref, workingDirectory: "/wrong" } };
     const host = createTestHostConnection({
@@ -1675,7 +1690,6 @@ describe("useRepoSessionReadModel", () => {
       undefined,
       { host },
     );
-    state.selectWorkspace("workspace-a");
     try {
       await state.harness.mount();
       await state.harness.waitFor(
@@ -1741,7 +1755,7 @@ describe("useRepoSessionReadModel", () => {
         role: "build",
       });
       expect(state.observeAgentSessionLive).toHaveBeenCalledWith(
-        { repoPath: "/repo" },
+        { runnerId: TEST_RUNNER_ID, workspaceId: "workspace-1" },
         expect.any(Function),
       );
     } finally {
@@ -1774,6 +1788,7 @@ describe("useRepoSessionReadModel", () => {
         );
       });
       const refreshedIdentity = {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "thread-refreshed-in",
         runtimeKind: record.runtimeKind,
         workingDirectory: record.workingDirectory,
@@ -1909,6 +1924,7 @@ describe("useRepoSessionReadModel", () => {
         );
       });
       const refreshedIdentity = {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "thread-refreshed-in-gap",
         runtimeKind: record.runtimeKind,
         workingDirectory: record.workingDirectory,
@@ -1941,6 +1957,7 @@ describe("useRepoSessionReadModel", () => {
       [record, historical],
     );
     const historicalIdentity = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: historical.externalSessionId,
       runtimeKind: historical.runtimeKind,
       workingDirectory: historical.workingDirectory,
@@ -2006,6 +2023,7 @@ describe("useRepoSessionReadModel", () => {
         await task2Hydration.promise;
       });
       const threadTwoIdentity = {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: threadTwo.externalSessionId,
         runtimeKind: threadTwo.runtimeKind,
         workingDirectory: threadTwo.workingDirectory,
@@ -2245,7 +2263,7 @@ describe("useRepoSessionReadModel", () => {
     const ownership = {
       type: "task_session_records_updated" as const,
       workspaceId: "workspace-1",
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
       taskId: "task-1",
       agentSessions: [saved],
     };
@@ -2285,7 +2303,7 @@ describe("useRepoSessionReadModel", () => {
         state.emit({
           type: "task_session_records_updated",
           workspaceId: "workspace-1",
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
           taskId: "task-1",
           agentSessions: [saved],
         });
@@ -2318,6 +2336,7 @@ describe("useRepoSessionReadModel", () => {
       },
     );
     const threadThreeIdentity = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "thread-three",
       runtimeKind: record.runtimeKind,
       workingDirectory: record.workingDirectory,
@@ -2374,6 +2393,7 @@ describe("useRepoSessionReadModel", () => {
       emit(createLiveSnapshotEnvelope({ sessions: [snapshot()] }));
     });
     const refreshedIdentity = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "thread-refreshed",
       runtimeKind: record.runtimeKind,
       workingDirectory: record.workingDirectory,
@@ -2386,7 +2406,8 @@ describe("useRepoSessionReadModel", () => {
       await state.harness.run(() => {
         state.emit({
           type: "fault",
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           message: "The observation stream stopped.",
         });
       });
@@ -2467,6 +2488,7 @@ describe("useRepoSessionReadModel", () => {
       await state.harness.waitFor((value) => value.sessionReadModelLoadState.kind === "ready");
       expect(
         state.getStoredSession({
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: threadThree.externalSessionId,
           runtimeKind: threadThree.runtimeKind,
           workingDirectory: threadThree.workingDirectory,
@@ -2498,7 +2520,8 @@ describe("useRepoSessionReadModel", () => {
       await state.harness.run(() => {
         state.emit({
           type: "fault",
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           message: "The observation stream stopped.",
         });
       });
@@ -2575,7 +2598,8 @@ describe("useRepoSessionReadModel", () => {
       await state.harness.run(() => {
         state.emit({
           type: "fault",
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           message: "The observation stream stopped.",
         });
       });
@@ -2589,7 +2613,7 @@ describe("useRepoSessionReadModel", () => {
       expect(state.getSession()?.livePresence).toBe("present");
       expect(state.harness.getLatest().sessionReadModelLoadState).toEqual({
         kind: "loading",
-        workspaceRepoPath: "/repo",
+        workspaceId: "workspace-1",
         liveStreamFailure: expect.stringContaining("The observation stream stopped."),
       });
       expect(isObserved()).toBe(false);
@@ -2647,8 +2671,9 @@ describe("useRepoSessionReadModel", () => {
         ),
       );
     const barProps = {
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       identity: {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: record.externalSessionId,
         runtimeKind: record.runtimeKind,
         workingDirectory: record.workingDirectory,
@@ -2675,7 +2700,8 @@ describe("useRepoSessionReadModel", () => {
       await state.harness.run(() => {
         state.emit({
           type: "fault",
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           message: "The observation stream stopped.",
         });
       });
@@ -2744,7 +2770,8 @@ describe("useRepoSessionReadModel", () => {
       await state.harness.run(() => {
         state.emit({
           type: "fault",
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           message: "The observation stream stopped.",
         });
       });
@@ -2771,6 +2798,7 @@ describe("useRepoSessionReadModel", () => {
     const state = createState(() => undefined);
     const recoveredRecord = { ...record, externalSessionId: "thread-after-recovery" };
     const recoveredIdentity = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: recoveredRecord.externalSessionId,
       runtimeKind: recoveredRecord.runtimeKind,
       workingDirectory: recoveredRecord.workingDirectory,
@@ -2830,7 +2858,8 @@ describe("useRepoSessionReadModel", () => {
       await state.harness.run(() => {
         state.emit({
           type: "fault",
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           message: "The observation stream stopped.",
         });
       });
@@ -2864,6 +2893,7 @@ describe("useRepoSessionReadModel", () => {
       await state.harness.update({ ...state.props, taskIds: ["task-3"] });
       expectLiveStreamFailure();
       const threeIdentity = {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "thread-three",
         runtimeKind: record.runtimeKind,
         workingDirectory: record.workingDirectory,
@@ -2971,9 +3001,9 @@ describe("useRepoSessionReadModel", () => {
       });
       expect(state.harness.getLatest().sessionReadModelLoadState).toEqual({
         kind: "failed",
-        workspaceRepoPath: "/repo",
+        workspaceId: "workspace-1",
         message:
-          "Failed to reconcile task session records for repo '/repo': Cannot reconcile persisted session 'thread-1' because its registered repository scope for workspace 'workspace-1' does not match the incoming workflow scope for task 'task-1' and role 'build'.",
+          "Failed to reconcile task session records for workspace 'workspace-1': Cannot reconcile persisted session 'thread-1' because its registered repository scope for workspace 'workspace-1' does not match the incoming workflow scope for task 'task-1' and role 'build'.",
         source: "task-records",
       });
 
@@ -3029,9 +3059,9 @@ describe("useRepoSessionReadModel", () => {
 
       expect(state.harness.getLatest().sessionReadModelLoadState).toEqual({
         kind: "failed",
-        workspaceRepoPath: "/repo",
+        workspaceId: "workspace-1",
         message:
-          "Failed to reconcile task session records for repo '/repo': Cannot reconcile persisted session 'thread-1' because its registered repository scope for workspace 'workspace-1' does not match the incoming workflow scope for task 'task-1' and role 'build'.",
+          "Failed to reconcile task session records for workspace 'workspace-1': Cannot reconcile persisted session 'thread-1' because its registered repository scope for workspace 'workspace-1' does not match the incoming workflow scope for task 'task-1' and role 'build'.",
         source: "task-records",
       });
       expect(state.observeAgentSessionLive).toHaveBeenCalledTimes(1);
@@ -3202,15 +3232,15 @@ describe("useRepoSessionReadModel", () => {
     const retry = Promise.withResolvers<TaskSessionRecordBatch>();
     const batchList = mock(() => retry.promise);
     const state = createRepositoryConflictRetryState(batchList, (emit, observeIndex) => {
-      const repoPath = observeIndex === 1 ? "/repo" : "/repo-b";
+      const workspaceId = observeIndex === 1 ? "workspace-1" : "workspace-b";
       emit(
         createLiveSnapshotEnvelope({
-          repoPath,
+          workspaceId,
           sessions:
             observeIndex === 1
               ? [
                   snapshot({
-                    ref: { ...snapshot().ref, repoPath },
+                    ref: { ...snapshot().ref, workspaceId },
                     repositoryScope: { kind: "repository", workspaceId: "workspace-1" },
                   }),
                 ]
@@ -3242,22 +3272,22 @@ describe("useRepoSessionReadModel", () => {
         await Promise.resolve();
       });
 
-      state.props.currentWorkspaceRepoPathRef.current = "/repo-b";
+      state.props.currentWorkspaceIdRef.current = "workspace-b";
       state.props.repoEpochRef.current += 1;
       await state.harness.update({
         ...state.props,
-        workspaceRepoPath: "/repo-b",
+        workspace: { ...TEST_WORKSPACE, workspaceId: "workspace-b" },
         taskIds: [],
       });
       await state.harness.waitFor(
         (value) =>
           value.sessionReadModelLoadState.kind === "ready" &&
-          value.sessionReadModelLoadState.workspaceRepoPath === "/repo-b",
+          value.sessionReadModelLoadState.workspaceId === "workspace-b",
       );
 
-      expect(state.observeAgentSessionLive.mock.calls.map(([input]) => input.repoPath)).toEqual([
-        "/repo",
-        "/repo-b",
+      expect(state.observeAgentSessionLive.mock.calls.map(([input]) => input.workspaceId)).toEqual([
+        "workspace-1",
+        "workspace-b",
       ]);
     } finally {
       await state.harness.unmount();
@@ -3296,9 +3326,9 @@ describe("useRepoSessionReadModel", () => {
       });
       expect(state.harness.getLatest().sessionReadModelLoadState).toEqual({
         kind: "failed",
-        workspaceRepoPath: "/repo",
+        workspaceId: "workspace-1",
         message:
-          "Failed to apply initial live-session snapshot for repo '/repo': Cannot apply live snapshot for session 'thread-1' because its registered workflow scope for task 'task-1' and role 'build' does not match the incoming repository scope for workspace 'workspace-1'.",
+          "Failed to apply initial live-session snapshot for workspace 'workspace-1': Cannot apply live snapshot for session 'thread-1' because its registered workflow scope for task 'task-1' and role 'build' does not match the incoming repository scope for workspace 'workspace-1'.",
         source: "live-stream",
       });
     } finally {
@@ -3311,6 +3341,7 @@ describe("useRepoSessionReadModel", () => {
       emit(createLiveSnapshotEnvelope({ sessions: [snapshot()] }));
     });
     const identity = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: record.externalSessionId,
       runtimeKind: record.runtimeKind,
       workingDirectory: record.workingDirectory,
@@ -3441,7 +3472,7 @@ describe("useRepoSessionReadModel", () => {
     const secondUnsubscribe = mock(() => undefined);
     const secondObserveAgentSessionLive = mock(
       async (
-        _input: { repoPath: string },
+        _input: { runnerId: string; workspaceId: string },
         listener: (payload: AgentSessionLiveEnvelope) => void,
       ) => {
         listener(createLiveSnapshotEnvelope({ sessions: [snapshot()] }));
@@ -3465,7 +3496,7 @@ describe("useRepoSessionReadModel", () => {
       expect(secondObserveAgentSessionLive).not.toHaveBeenCalled();
       expect(state.unsubscribe).not.toHaveBeenCalled();
 
-      await state.harness.update({ ...refreshedProps, workspaceRepoPath: null });
+      await state.harness.update({ ...refreshedProps, workspace: null });
       expect(state.unsubscribe).toHaveBeenCalledTimes(1);
 
       await state.harness.update(refreshedProps);
@@ -3575,7 +3606,8 @@ describe("useRepoSessionReadModel", () => {
     const waitingSnapshot = (sessionRecord: AgentSessionRecord): AgentSessionLiveSnapshot =>
       snapshot({
         ref: {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           runtimeKind: sessionRecord.runtimeKind,
           workingDirectory: sessionRecord.workingDirectory,
           externalSessionId: sessionRecord.externalSessionId,
@@ -3644,8 +3676,8 @@ describe("useRepoSessionReadModel", () => {
     const state = createState((emit) => {
       emit(createLiveSnapshotEnvelope({ sessions: [snapshot()] }));
     });
-    const codexKey = ["runtime-catalog", "catalog", "/repo", "codex"];
-    const claudeKey = ["runtime-catalog", "catalog", "/repo", "claude"];
+    const codexKey = ["runtime-catalog", "catalog", "workspace-1", TEST_RUNNER_ID, "codex"];
+    const claudeKey = ["runtime-catalog", "catalog", "workspace-1", TEST_RUNNER_ID, "claude"];
     state.queryClient.setQueryData(codexKey, { models: [] });
     state.queryClient.setQueryData(claudeKey, { models: [] });
 
@@ -3656,7 +3688,8 @@ describe("useRepoSessionReadModel", () => {
         state.emit({
           type: "catalog_invalidated",
           scope: {
-            repoPath: "/repo",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "workspace-1",
             runtimeKind: "codex",
           },
         });
@@ -3673,8 +3706,14 @@ describe("useRepoSessionReadModel", () => {
     const state = createState((emit) => {
       emit(createLiveSnapshotEnvelope({ sessions: [snapshot()] }));
     });
-    const codexKey = agentAssetQueryKeys.list("codex", null);
-    const claudeKey = agentAssetQueryKeys.list("claude", null);
+    const codexKey = agentAssetQueryKeys.list("codex", {
+      runnerId: TEST_RUNNER_ID,
+      workspace: null,
+    });
+    const claudeKey = agentAssetQueryKeys.list("claude", {
+      runnerId: TEST_RUNNER_ID,
+      workspace: null,
+    });
     state.queryClient.setQueryData(codexKey, { runtimeKind: "codex", definitions: [] });
     state.queryClient.setQueryData(claudeKey, { runtimeKind: "claude", definitions: [] });
 
@@ -3684,7 +3723,7 @@ describe("useRepoSessionReadModel", () => {
       await state.harness.run(async () => {
         state.emit({
           type: "catalog_invalidated",
-          scope: { repoPath: "/repo", runtimeKind: "codex" },
+          scope: { runnerId: TEST_RUNNER_ID, workspaceId: "workspace-1", runtimeKind: "codex" },
         });
       });
 
@@ -3709,7 +3748,8 @@ describe("useRepoSessionReadModel", () => {
         state.emit({
           type: "slash_command_catalog_updated",
           scope: {
-            repoPath: "/repo",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "workspace-1",
             runtimeKind: "claude",
             workingDirectory: "/repo/worktree",
           },
@@ -3719,7 +3759,15 @@ describe("useRepoSessionReadModel", () => {
 
       expect(invalidateQueries).toHaveBeenCalledTimes(1);
       expect(invalidateQueries).toHaveBeenNthCalledWith(1, {
-        queryKey: ["runtime-catalog", "catalog", "/repo", "claude", "claude", "/repo/worktree"],
+        queryKey: [
+          "runtime-catalog",
+          "catalog",
+          "workspace-1",
+          TEST_RUNNER_ID,
+          "claude",
+          "claude",
+          "/repo/worktree",
+        ],
       });
     } finally {
       await state.harness.unmount();
@@ -3736,7 +3784,8 @@ describe("useRepoSessionReadModel", () => {
               snapshot(),
               snapshot({
                 ref: {
-                  repoPath: "/repo",
+                  runnerId: TEST_RUNNER_ID,
+                  workspaceId: "workspace-1",
                   runtimeKind: secondRecord.runtimeKind,
                   workingDirectory: secondRecord.workingDirectory,
                   externalSessionId: secondRecord.externalSessionId,
@@ -3755,7 +3804,8 @@ describe("useRepoSessionReadModel", () => {
       await state.harness.run(() => {
         state.emit(
           scopedFault({
-            repoPath: "/repo",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "workspace-1",
             runtimeKind: secondRecord.runtimeKind,
             workingDirectory: secondRecord.workingDirectory,
             externalSessionId: secondRecord.externalSessionId,
@@ -3765,6 +3815,7 @@ describe("useRepoSessionReadModel", () => {
 
       expect(
         state.harness.getLatest().getSessionFault({
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: record.externalSessionId,
           runtimeKind: record.runtimeKind,
           workingDirectory: record.workingDirectory,
@@ -3772,6 +3823,7 @@ describe("useRepoSessionReadModel", () => {
       ).toBeNull();
       expect(
         state.harness.getLatest().getSessionFault({
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: secondRecord.externalSessionId,
           runtimeKind: secondRecord.runtimeKind,
           workingDirectory: secondRecord.workingDirectory,
@@ -3795,7 +3847,8 @@ describe("useRepoSessionReadModel", () => {
       await state.harness.run(() => {
         state.emit({
           type: "fault",
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           ref: snapshot().ref,
           operation: "workspaceSession.title.sync",
           message,
@@ -3804,6 +3857,7 @@ describe("useRepoSessionReadModel", () => {
 
       expect(
         state.harness.getLatest().getSessionFault({
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: record.externalSessionId,
           runtimeKind: record.runtimeKind,
           workingDirectory: record.workingDirectory,
@@ -3827,6 +3881,7 @@ describe("useRepoSessionReadModel", () => {
 
       expect(
         state.harness.getLatest().getSessionFault({
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: record.externalSessionId,
           runtimeKind: record.runtimeKind,
           workingDirectory: record.workingDirectory,
@@ -3837,7 +3892,7 @@ describe("useRepoSessionReadModel", () => {
     }
   });
 
-  test("normalizes repository paths when looking up a scoped fault", async () => {
+  test("normalizes working directories when looking up a scoped fault", async () => {
     const state = createState((emit) => {
       emit(createLiveSnapshotEnvelope({ sessions: [snapshot()] }));
     });
@@ -3846,11 +3901,14 @@ describe("useRepoSessionReadModel", () => {
       await state.harness.mount();
       await state.harness.waitFor((value) => value.sessionReadModelLoadState.kind === "ready");
       await state.harness.run(() => {
-        state.emit(scopedFault({ ...snapshot().ref, repoPath: "/repo/" }));
+        state.emit(
+          scopedFault({ ...snapshot().ref, workingDirectory: `${record.workingDirectory}/` }),
+        );
       });
 
       expect(
         state.harness.getLatest().getSessionFault({
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: record.externalSessionId,
           runtimeKind: record.runtimeKind,
           workingDirectory: record.workingDirectory,
@@ -3870,11 +3928,13 @@ describe("useRepoSessionReadModel", () => {
       [record, secondRecord],
     );
     const firstIdentity = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: record.externalSessionId,
       runtimeKind: record.runtimeKind,
       workingDirectory: record.workingDirectory,
     };
     const secondIdentity = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: secondRecord.externalSessionId,
       runtimeKind: secondRecord.runtimeKind,
       workingDirectory: secondRecord.workingDirectory,
@@ -3887,7 +3947,8 @@ describe("useRepoSessionReadModel", () => {
         state.emit(scopedFault());
         state.emit(
           scopedFault({
-            repoPath: "/repo",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "workspace-1",
             runtimeKind: secondRecord.runtimeKind,
             workingDirectory: secondRecord.workingDirectory,
             externalSessionId: secondRecord.externalSessionId,
@@ -3897,7 +3958,7 @@ describe("useRepoSessionReadModel", () => {
           type: "session_upsert",
           session: snapshot({
             ref: {
-              repoPath: "/repo",
+              workspaceId: "workspace-1",
               ...secondIdentity,
             },
           }),
@@ -3910,7 +3971,10 @@ describe("useRepoSessionReadModel", () => {
       expect(state.harness.getLatest().getSessionFault(secondIdentity)).toBeNull();
 
       await state.harness.run(() => {
-        state.emit({ type: "session_removed", ref: { repoPath: "/repo", ...firstIdentity } });
+        state.emit({
+          type: "session_removed",
+          ref: { workspaceId: "workspace-1", ...firstIdentity },
+        });
       });
       expect(state.harness.getLatest().getSessionFault(firstIdentity)).toBeNull();
     } finally {
@@ -3927,11 +3991,13 @@ describe("useRepoSessionReadModel", () => {
       [record, secondRecord],
     );
     const firstIdentity = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: record.externalSessionId,
       runtimeKind: record.runtimeKind,
       workingDirectory: record.workingDirectory,
     };
     const secondIdentity = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: secondRecord.externalSessionId,
       runtimeKind: secondRecord.runtimeKind,
       workingDirectory: secondRecord.workingDirectory,
@@ -3942,15 +4008,15 @@ describe("useRepoSessionReadModel", () => {
       messageId: "recovered-message",
       message: "The session is streaming again.",
       timestamp: "2026-07-17T14:00:00.000Z",
-      sessionRef: { repoPath: "/repo", ...secondIdentity },
+      sessionRef: { workspaceId: "workspace-1", ...secondIdentity },
     } as const;
 
     try {
       await state.harness.mount();
       await state.harness.waitFor((value) => value.sessionReadModelLoadState.kind === "ready");
       await state.harness.run(() => {
-        state.emit(scopedFault({ repoPath: "/repo", ...firstIdentity }));
-        state.emit(scopedFault({ repoPath: "/repo", ...secondIdentity }));
+        state.emit(scopedFault({ workspaceId: "workspace-1", ...firstIdentity }));
+        state.emit(scopedFault({ workspaceId: "workspace-1", ...secondIdentity }));
         state.emit({ type: "transcript_event", event: transcriptEvent });
       });
 
@@ -4018,7 +4084,8 @@ describe("useRepoSessionReadModel", () => {
     const state = createState((emit) => {
       emit({
         type: "fault",
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         message: "The observation stream stopped.",
       });
     });
@@ -4029,7 +4096,7 @@ describe("useRepoSessionReadModel", () => {
 
       expect(state.harness.getLatest().sessionReadModelLoadState).toEqual({
         kind: "failed",
-        workspaceRepoPath: "/repo",
+        workspaceId: "workspace-1",
         message: "Live-session observation failed: The observation stream stopped.",
         source: "live-stream",
       });
@@ -4053,11 +4120,13 @@ describe("useRepoSessionReadModel", () => {
       },
     );
     const firstIdentity = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: record.externalSessionId,
       runtimeKind: record.runtimeKind,
       workingDirectory: record.workingDirectory,
     };
     const secondIdentity = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: secondRecord.externalSessionId,
       runtimeKind: secondRecord.runtimeKind,
       workingDirectory: secondRecord.workingDirectory,
@@ -4081,7 +4150,8 @@ describe("useRepoSessionReadModel", () => {
         state.emit(scopedFault());
         state.emit(
           scopedFault({
-            repoPath: "/repo",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "workspace-1",
             runtimeKind: secondRecord.runtimeKind,
             workingDirectory: secondRecord.workingDirectory,
             externalSessionId: secondRecord.externalSessionId,

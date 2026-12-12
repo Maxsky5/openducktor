@@ -8,6 +8,7 @@ import type {
 } from "@openducktor/contracts";
 import type { RuntimeReadiness } from "@openducktor/frontend-core/lib/use-runtime-readiness";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { createContext, type PropsWithChildren, type ReactElement, use, useMemo } from "react";
 import type { WorkOwnerParams } from "@/navigation/routes";
 
@@ -20,7 +21,8 @@ export type SessionOwner =
 /** The session that the session screen shows. These values change only when the target changes. */
 export type SessionTarget = {
   workspace: WorkspaceRecord;
-  repoPath: string;
+  /** The checkout of the workspace, or null when the workspace has no repository folder. */
+  checkout: WorkspaceCheckoutRef | null;
   /** A stable identity object. Pass it to store hooks as it is. */
   identity: AgentSessionIdentity;
   runtimeProfileId?: RuntimeProfileId | undefined;

@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { createCodexAppServerClient } from "./app-server-client";
-import { defaultCodexEffectivePolicy } from "./codex-app-server-adapter.test-harness";
+import {
+  defaultCodexEffectivePolicy,
+  TEST_RUNNER_ID,
+} from "./codex-app-server-adapter.test-harness";
 import type { CodexThreadInventory, CodexThreadSnapshot } from "./codex-app-server-threads";
 import { codexThreadStatusSnapshot } from "./codex-app-server-threads";
 import { CodexAsyncQuestionState } from "./codex-async-questions";
@@ -45,7 +48,8 @@ const createSession = (
   },
   systemPrompt: "",
   runtimeId: "runtime-1",
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   threadId: thread.id,
   workingDirectory,
   runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
@@ -107,7 +111,8 @@ describe("Codex session runtime snapshot reader", () => {
 
     await expect(
       listCodexSessionRuntimeSnapshots(deps, {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         directories: ["/repo"],
       }),
@@ -138,7 +143,8 @@ describe("Codex session runtime snapshot reader", () => {
         return true;
       };
       const input = {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex" as const,
         workingDirectory,
         externalSessionId: "child-thread",
@@ -158,7 +164,8 @@ describe("Codex session runtime snapshot reader", () => {
       const child = { ...createChildThread(), cwd: "/other-repo" };
       const deps = createDeps(createInventory(child), registered ? [createSession(child)] : []);
       const input = {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex" as const,
         workingDirectory: "/repo",
         externalSessionId: child.id,
@@ -195,7 +202,8 @@ describe("Codex session runtime snapshot reader", () => {
 
     await expect(
       listCodexSessionRuntimeSnapshots(createDeps(inventory), {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         directories: ["/repo"],
       }),
@@ -220,7 +228,8 @@ describe("Codex session runtime snapshot reader", () => {
 
     await expect(
       listCodexSessionRuntimeSnapshots(deps, {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         directories: [localChild.workingDirectory],
       }),

@@ -242,7 +242,7 @@ function SavedSessionMenuDialogs({
       const archived = archive.submit(
         {
           workspaceId: workspace.workspaceId,
-          repoPath: workspace.repoPath,
+          runnerId: record.runnerId,
           sessionId: record.id,
           confirmStop: true,
           removeWorktree,

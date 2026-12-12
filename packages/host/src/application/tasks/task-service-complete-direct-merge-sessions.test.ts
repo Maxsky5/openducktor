@@ -1,18 +1,20 @@
+import {
+  createExistingPathsFilesystemTestDouble,
+  noWorktreeOwners,
+} from "../../test-support/service-test-doubles";
 import { blockSharedSettings } from "../../test-support/repo-settings-test-doubles";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
-import { noWorktreeOwners } from "../../test-support/service-test-doubles";
 import { Deferred, Effect, Fiber } from "effect";
-import type {
-  AgentSessionRecord,
-  TaskCard,
-  TaskCompletionObservation,
-} from "@openducktor/contracts";
+import type { AgentSessionRecord, TaskCard } from "@openducktor/contracts";
 import { TerminalServiceError } from "../terminals/terminal-service";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
 import type { TaskStoreError } from "../../ports/task-repository-ports";
-import type { GitPort } from "../../ports/git-port";
+import type { MachineGitPort } from "../../ports/git-port";
 import type { TaskActivityGuardPort } from "../../ports/task-activity-guard-port";
-import { createTaskSessionLifecycleCoordinator } from "./worktrees/task-session-lifecycle-coordinator";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "./worktrees/task-session-lifecycle-coordinator";
 import {
   createAgentSessionRecord,
   createBuildSettingsConfig,
@@ -25,8 +27,9 @@ import {
   task,
 } from "./test-support/task-workflow-harness";
 import { SHARED_SETTING_NAMES, type SharedSettingName } from "@openducktor/contracts";
+import type { TaskCompletionProgress } from "./task-completion-state";
 
-const input = { workspaceId: "repo", repoPath: "/repo", taskId: "task-1", removeWorktree: true };
+const input = { workspaceId: "repo", taskId: "task-1", removeWorktree: true };
 /**
  * Blocks shared settings, as a broken trusted file does. `true` blocks every setting; a list
  * blocks only those settings, as local overrides of the others do.
@@ -64,18 +67,18 @@ const createHarness = ({
 }: {
   countLiveSessions?: TaskActivityGuardPort["countLiveSessions"];
   ensureNoUnresolvedHandoff?: TaskActivityGuardPort["ensureNoUnresolvedHandoff"];
-  sync?: ReturnType<GitPort["commitsAheadBehind"]>;
+  sync?: ReturnType<MachineGitPort["commitsAheadBehind"]>;
   cleanup?: Effect.Effect<void, TerminalServiceError>;
   status?: TaskCard["status"];
   role?: AgentSessionRecord["role"];
-  gitOverrides?: Partial<GitPort>;
+  gitOverrides?: Partial<MachineGitPort>;
   closure?: Effect.Effect<void, TaskStoreError>;
   /** A trusted shared settings file that the host cannot parse. */
   brokenSharedSettings?: boolean | readonly SharedSettingName[];
 } = {}) => {
   const calls: unknown[] = [];
-  const observations: TaskCompletionObservation[] = [];
-  const coordinator = createTaskSessionLifecycleCoordinator();
+  const observations: TaskCompletionProgress[] = [];
+  const coordinator = createTaskSessionLifecycleCoordinator(createWorktreeGates());
   let current = task({ status });
   const service = createTaskService({
     taskWorkflows: builtinTaskWorkflows,
@@ -118,7 +121,8 @@ const createHarness = ({
         ...gitOverrides,
       },
     ),
-    settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+    settingsConfig: createBuildSettingsConfig(),
+    filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
     taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
     worktreeOwners: noWorktreeOwners,
     worktreeFiles: createBuildStartWorktreeFiles(calls),
@@ -169,7 +173,7 @@ const createSourceBranch = ({
   const branch = { name: "odt/task-1", oid: "b".repeat(40) };
   let exists = true;
   let restores = 0;
-  const gitOverrides: Partial<GitPort> = {
+  const gitOverrides: Partial<MachineGitPort> = {
     listBranches: () =>
       Effect.sync(() => (exists ? [{ name: branch.name, isCurrent: false, isRemote: false }] : [])),
     isMergeIncluded: () => Effect.sync(() => exists),
@@ -428,7 +432,7 @@ describe("direct merge completion session guard", () => {
     );
     expect(calls).not.toContain("closed");
     await Effect.runPromise(
-      Effect.scoped(coordinator.acquireLifecycle("/repo", ["task-1"], "start session")),
+      Effect.scoped(coordinator.acquireLifecycle("repo", ["task-1"], "start session")),
     );
   });
 
@@ -447,7 +451,7 @@ describe("direct merge completion session guard", () => {
           const completion = yield* Effect.forkScoped(service.completeDirectMerge(input));
           yield* Deferred.await(entered);
           const start = yield* Effect.result(
-            Effect.scoped(coordinator.acquireLifecycle("/repo", ["task-1"], "start session")),
+            Effect.scoped(coordinator.acquireLifecycle("repo", ["task-1"], "start session")),
           );
           const block = yield* Effect.result(
             service.applyAgentEvent({ ...input, eventId: "build-blocked" }),
@@ -456,7 +460,7 @@ describe("direct merge completion session guard", () => {
           expect(block._tag).toBe("Failure");
           yield* Deferred.succeed(release, undefined);
           expect((yield* Fiber.join(completion)).status).toBe("closed");
-          yield* coordinator.acquireLifecycle("/repo", ["task-1"], "start session");
+          yield* coordinator.acquireLifecycle("repo", ["task-1"], "start session");
         }),
       ),
     );

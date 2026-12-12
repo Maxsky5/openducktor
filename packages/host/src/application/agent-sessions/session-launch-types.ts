@@ -29,12 +29,12 @@ export type SessionLaunchContext<Request, Result extends SessionLaunchResult> = 
    * cannot end the first turn before the first instruction arrives.
    */
   createdSession: (
-    repoPath: string,
+    workspaceId: string,
     session: AgentSessionControlSummary,
     options: { hold: boolean },
   ) => Effect.Effect<void, HostError>;
   /** The task or workspace already owns a reused session. */
-  reusedSession: (repoPath: string, session: AgentSessionControlSummary) => void;
+  reusedSession: (workspaceId: string, session: AgentSessionControlSummary) => void;
   ownershipSaved: () => void;
   /** Keeps the first instruction when preparation fails before the send. */
   keepInstruction: (instruction: AgentSessionUserMessagePart[]) => void;

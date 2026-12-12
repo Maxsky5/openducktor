@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import type { WorkflowRolePolicy } from "@openducktor/core";
@@ -6,9 +7,13 @@ import { createReviewTaskWorkflow } from "@openducktor/workflows/test-support";
 import { Effect } from "effect";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
 import { task as harnessTask } from "../tasks/test-support/task-workflow-harness";
-import { createTaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "../tasks/worktrees/task-session-lifecycle-coordinator";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
-import { createSessionRolePolicies } from "./session-role-policies";
+import { createSessionRolePolicies } from "../../test-support/session-role-policies";
+import { sessionRolePolicyOf } from "./session-role-policies";
 import { createTaskSessionOperations } from "./task-session-operations";
 
 const original = createReviewTaskWorkflow();
@@ -27,15 +32,14 @@ describe("task session start role policy", () => {
     let workflow = original;
     let nextSession = 1;
     let startFailure: string | null = null;
-    const policies = createSessionRolePolicies(() => workflow);
+    const policies = createSessionRolePolicies();
     const startPolicies: WorkflowRolePolicy[] = [];
     const operations = createTaskSessionOperations({
       sessionMcp: passthroughSessionMcpService(),
-      prepareRolePolicy: (sessionScope) => policies.prepare(sessionScope, workflow),
+      prepareRolePolicy: (sessionScope) => sessionRolePolicyOf(workflow, sessionScope),
       taskWorkflows: builtinTaskWorkflows,
-      canonicalizeRepoPath: (repoPath) => Effect.succeed(repoPath),
       taskReader: { getTask: () => Effect.die(new Error("unexpected task read")) },
-      taskLifecycle: createTaskSessionLifecycleCoordinator(),
+      taskLifecycle: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
       taskSessionStart: {
         prepare: () =>
           Effect.succeed({
@@ -51,27 +55,34 @@ describe("task session start role policy", () => {
         complete: () => Effect.succeed(undefined),
       },
       runtime: {
-        // The runtime adapter reads the policy before the new session has an identity.
-        startSession: (input) =>
-          Effect.suspend(() => {
-            if (input.sessionScope.kind !== "workflow")
-              return Effect.die(new Error("unexpected repository session"));
-            startPolicies.push(
-              policies.resolve({ ...input.sessionScope, externalSessionId: null }),
-            );
-            if (startFailure)
-              return Effect.fail(
-                new HostOperationError({ operation: "test.start", message: startFailure }),
-              );
-            return Effect.succeed({
-              externalSessionId: `session-${nextSession++}`,
-              runtimeKind: "opencode" as const,
-              workingDirectory: "/repo/worktree",
-              title: "Editor session",
-              startedAt: "2026-11-12T10:00:00.000Z",
-              status: "idle" as const,
-            });
-          }),
+        // The runner binds the policy of the start, and the runtime adapter reads it before the
+        // new session has an identity.
+        startSession: (input) => {
+          const sessionScope = input.sessionScope;
+          if (sessionScope.kind !== "workflow" || !input.rolePolicy)
+            return Effect.die(new Error("unexpected start without a role policy"));
+          const startScope = { ...sessionScope, externalSessionId: null };
+          return policies.bind(
+            startScope,
+            input.rolePolicy,
+            Effect.suspend(() => {
+              startPolicies.push(policies.resolve(startScope));
+              if (startFailure)
+                return Effect.fail(
+                  new HostOperationError({ operation: "test.start", message: startFailure }),
+                );
+              return Effect.succeed({
+                runnerId: input.runnerId,
+                externalSessionId: `session-${nextSession++}`,
+                runtimeKind: "opencode" as const,
+                workingDirectory: "/repo/worktree",
+                title: "Editor session",
+                startedAt: "2026-11-12T10:00:00.000Z",
+                status: "idle" as const,
+              });
+            }),
+          );
+        },
         resumeSession: () => Effect.die(new Error("unexpected resume")),
         forkSession: () => Effect.die(new Error("unexpected fork")),
         releaseSession: () => Effect.die(new Error("unexpected release")),
@@ -86,7 +97,8 @@ describe("task session start role policy", () => {
     const start = () =>
       operations.start(
         {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "repo",
           runtimeKind: "opencode",
           sessionScope: { kind: "workflow", ...scope },
           systemPrompt: "Review the task",
@@ -140,13 +152,14 @@ describe("task session start role policy", () => {
 
 describe("session role policies", () => {
   test("fail with a typed error for a session of a role that the version does not bind", async () => {
-    const policies = createSessionRolePolicies(() => original);
+    const policies = createSessionRolePolicies();
     const unbound = { ...scope, role: "translator", externalSessionId: "old-session" };
     const prepared = await Effect.runPromise(
-      Effect.scoped(policies.prepare(unbound, original)).pipe(Effect.flip),
+      sessionRolePolicyOf(original, unbound).pipe(Effect.flip),
     );
     expect(prepared).toBeInstanceOf(HostValidationError);
     expect(prepared.message).toContain("has no translator role");
+    policies.prime(unbound, original);
     expect(() => policies.resolve(unbound)).toThrow("has no translator role");
   });
 });

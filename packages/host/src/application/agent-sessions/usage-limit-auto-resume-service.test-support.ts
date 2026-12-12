@@ -5,7 +5,6 @@ import {
   type AgentSessionLiveReadResult,
   type AgentSessionLiveRef,
   type AgentSessionResumeIntent,
-  globalConfigSchema,
   type UsageLimitAutoResume,
 } from "@openducktor/contracts";
 import type { UsageLimitRecovery } from "@openducktor/core";
@@ -17,13 +16,15 @@ import {
   createUsageLimitAutoResumeService,
   USAGE_LIMIT_RESUME_GRACE_MS,
 } from "./usage-limit-auto-resume-service";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 export const BASE = Date.parse("2026-11-15T00:00:00.000Z");
 export const RESET = BASE + 60 * 60_000;
 export const DUE = RESET + USAGE_LIMIT_RESUME_GRACE_MS;
 
 export const claudeRef: AgentSessionLiveRef = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "claude",
   workingDirectory: "/repo/worktree",
   externalSessionId: "session-1",
@@ -103,6 +104,7 @@ export const createHarness = (
   const failures: string[] = [];
   const readFailures: string[] = [];
   const summary: AgentSessionControlSummary = {
+    runnerId: claudeRef.runnerId,
     externalSessionId: claudeRef.externalSessionId,
     runtimeKind: "claude",
     workingDirectory: claudeRef.workingDirectory,
@@ -132,17 +134,10 @@ export const createHarness = (
         return state.resume();
       }),
     readRoots: () => Effect.sync(() => state.roots),
-    listRepoPaths: () => Effect.succeed(["/repo"]),
+    listWorkspaceScopes: () =>
+      Effect.succeed([{ runnerId: claudeRef.runnerId, workspaceId: claudeRef.workspaceId }]),
     readUsageLimitRecovery: () => Effect.sync(() => state.recovery),
-    settingsConfig: {
-      readConfig: () =>
-        Effect.succeed(
-          globalConfigSchema.parse({
-            version: 4,
-            chat: { autoResumeAfterUsageLimits: options.enabled ?? true },
-          }),
-        ),
-    },
+    readEnabled: () => Effect.succeed(options.enabled ?? true),
     onBackgroundFailure: (failure) => Effect.sync(() => failures.push(failure.message)),
     logReadFailure: (message) => Effect.sync(() => readFailures.push(message)),
   });

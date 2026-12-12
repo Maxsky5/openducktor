@@ -47,17 +47,17 @@ export const AgentsPageRightPanelRuntime = memo(function AgentsPageRightPanelRun
     useOptionalAgentSessionTranscriptDialog()?.registerFileSaveHandler;
   // The transcript dialog has one save handler, so only the shown view registers.
   const isActive = useSessionViewActive();
-  const repoPath = args.activeWorkspace?.repoPath ?? null;
+  const workspaceId = args.activeWorkspace?.workspaceId ?? null;
   const taskId = args.selectedView.taskId;
   const contextMode = toolsModel.gitModel.contextMode;
   useLayoutEffect(() => {
     if (!isActive) return;
-    return registerFileSaveHandler?.((savedRepoPath, savedTaskId) => {
-      if (savedRepoPath === repoPath && savedTaskId === taskId && contextMode === "worktree")
+    return registerFileSaveHandler?.((savedWorkspaceId, savedTaskId) => {
+      if (savedWorkspaceId === workspaceId && savedTaskId === taskId && contextMode === "worktree")
         // File queries render refresh failures independently from the completed save.
         void refreshWorktree("soft").catch(() => {});
     });
-  }, [isActive, registerFileSaveHandler, repoPath, taskId, contextMode, refreshWorktree]);
+  }, [isActive, registerFileSaveHandler, workspaceId, taskId, contextMode, refreshWorktree]);
 
   useEffect(() => {
     refreshWorktreeRef.current = refreshWorktree;
@@ -95,15 +95,16 @@ export function AgentsPageBuildWorktreeRefreshRuntime({
 
 /** Refreshes the open file tabs after a build session changes files while the Diffs tab is hidden. */
 export function AgentsPageSelectedFileRefreshRuntime({
+  runnerId,
   rootPaths,
   selectedView,
 }: AgentStudioSelectedFileRefreshModel): null {
   const queryClient = useQueryClient();
   const refreshSelectedFile = useCallback<GitDiffRefresh>(async () => {
     await Promise.all(
-      rootPaths.map((rootPath) => refreshWorkspaceFileQueries(queryClient, rootPath)),
+      rootPaths.map((rootPath) => refreshWorkspaceFileQueries(queryClient, runnerId, rootPath)),
     );
-  }, [queryClient, rootPaths]);
+  }, [queryClient, rootPaths, runnerId]);
 
   useAgentStudioBuildWorktreeRefresh({
     selectedView,

@@ -51,7 +51,7 @@ test("keeps edits of a removed workspace by ID while refreshing saved fields", (
 
   expect(rebased.workspaces.removed).toMatchObject({
     workspaceId: "removed",
-    repoPath: "/repos/shared",
+    checkout: { repoPath: "/repos/shared" },
     workspaceName: "",
     branchPrefix: "UNSAVED",
   });
@@ -116,8 +116,8 @@ test("keeps update intent for edited removed records across refreshes", () => {
     create: [localRole],
   });
   expect(edits.workspaces).toEqual({
-    removed: { expectedRepoPath: "/repos/removed", branchPrefix: "unsaved-removed" },
-    current: { expectedRepoPath: "/repos/current", branchPrefix: "unsaved-current" },
+    removed: { branchPrefix: "unsaved-removed" },
+    current: { branchPrefix: "unsaved-current" },
   });
   expect(edits.global).toBeUndefined();
   expect(editBaseline).toEqual({
@@ -213,7 +213,6 @@ test("does not recreate edited nested records removed by a refresh", () => {
   });
   expect(edits.workspaces).toEqual({
     current: {
-      expectedRepoPath: "/repos/current",
       promptOverrides: { update: { [REMOVED_PROMPT]: { template: "Unsaved workspace prompt" } } },
       agentDefaults: { update: { removed: { modelId: "unsaved-model" } } },
     },
@@ -236,10 +235,7 @@ test("does not recreate edited nested records removed by a refresh", () => {
     [{ agentDefaults: edits.workspaces?.current?.agentDefaults }, "removed"],
   ] as const)
     expect(() =>
-      applyWorkspaceSettingsPatch(repoConfigSchema.parse(fresh.workspaces.current), {
-        expectedRepoPath: "/repos/current",
-        ...fields,
-      }),
+      applyWorkspaceSettingsPatch(repoConfigSchema.parse(fresh.workspaces.current), fields),
     ).toThrow(`Settings record ${record} no longer exists`);
   expect(rebased.globalPromptOverrides[CURRENT_PROMPT]).toEqual({
     template: "Unsaved current prompt",

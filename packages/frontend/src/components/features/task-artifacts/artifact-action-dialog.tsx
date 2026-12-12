@@ -44,7 +44,6 @@ const actionLabels = {
 export function ArtifactActionDialog({
   action,
   workspaceId,
-  repoPath,
   taskId,
   canManage,
   open,
@@ -53,7 +52,6 @@ export function ArtifactActionDialog({
 }: {
   action: ArtifactAction;
   workspaceId: string;
-  repoPath: string;
   taskId: string;
   canManage: boolean;
   open: boolean;
@@ -77,9 +75,9 @@ export function ArtifactActionDialog({
     if (!canSubmit) return;
     setIsSaving(true);
     setError(null);
-    const accept = createArtifactSaveGuard(queryClient, { workspaceId, repoPath }, taskId);
+    const accept = createArtifactSaveGuard(queryClient, { workspaceId }, taskId);
     try {
-      await accept(await saveChange(host, { workspaceId, repoPath, taskId }, action, name, file));
+      await accept(await saveChange(host, { workspaceId, taskId }, action, name, file));
       onOpenChange(false);
     } catch (cause) {
       const message =

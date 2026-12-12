@@ -7,7 +7,7 @@ import type {
 import type { AgentSessionTranscriptTarget } from "./agent-session-transcript-target";
 
 type ResolveAgentChatTranscriptPresentationArgs = {
-  repoPath: string | null;
+  workspaceId: string | null;
   sessionKey: string | null;
   session: AgentChatTranscriptSession | null;
   target: AgentSessionTranscriptTarget | null;
@@ -19,7 +19,7 @@ const shouldHideSession = (state: AgentSessionTranscriptState): boolean =>
   state.kind === "empty" || state.kind === "failed" || state.kind === "session_loading";
 
 export const resolveAgentChatTranscriptPresentation = ({
-  repoPath,
+  workspaceId,
   sessionKey,
   session,
   target,
@@ -32,7 +32,7 @@ export const resolveAgentChatTranscriptPresentation = ({
   ) {
     return {
       kind: "session",
-      repoPath,
+      workspaceId,
       session,
       target,
       displayedSessionKey: sessionKey,
@@ -43,7 +43,7 @@ export const resolveAgentChatTranscriptPresentation = ({
 
   return {
     kind: "empty",
-    repoPath,
+    workspaceId,
     session: null,
     target,
     displayedSessionKey: sessionKey,

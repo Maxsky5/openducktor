@@ -7,14 +7,15 @@ import { AgentSessionLiveRegistration } from "../ports/agent-session-live-adapte
 import { emptyWorktreeOwners } from "@openducktor/core";
 import { Effect } from "effect";
 import type { WorkspaceSettingsService } from "../application/workspaces/workspace-settings-service";
-import type { GitPort } from "../ports/git-port";
-import type { SettingsConfigPort } from "../ports/settings-config-port";
-import type { WorktreeFilePort } from "../ports/worktree-file-port";
+import type { FilesystemPort } from "../ports/filesystem-port";
+import type { MachineGitPort } from "../ports/git-port";
+import type { CheckoutSettingsReads, SettingsConfigPort } from "../ports/settings-config-port";
+import type { MachineWorktreeFilePort } from "../ports/worktree-file-port";
 import type {
   ClaudeSessionMetadataPort,
   ClaudeWorkingDirectoryRead,
 } from "../ports/claude-session-metadata-port";
-import type { HostOperationError } from "../effect/host-errors";
+import { HostOperationError } from "../effect/host-errors";
 import type { TaskWorktreeOwnerReader } from "../ports/task-worktree-owner-port";
 import type {
   AgentSessionLiveAdapterBinding,
@@ -24,7 +25,7 @@ import type {
 export const unexpectedEffectCall = (service: string, method: string) => () =>
   Effect.die(new Error(`Unexpected ${service} call: ${method}`));
 
-const unexpectedSyncCall = (service: string, method: string): never => {
+export const unexpectedSyncCall = (service: string, method: string): never => {
   throw new Error(`Unexpected ${service} call: ${method}`);
 };
 
@@ -73,9 +74,9 @@ export const createAgentSessionRuntimeAdapterTestDouble = <
   ...overrides,
 });
 
-export const createGitPortTestDouble = <Overrides extends Partial<GitPort>>(
+export const createGitPortTestDouble = <Overrides extends Partial<MachineGitPort>>(
   overrides: Overrides,
-): GitPort => ({
+): MachineGitPort => ({
   readPublicationTarget: unexpectedEffectCall("Git port", "readPublicationTarget"),
   inspectPublication: unexpectedEffectCall("Git port", "inspectPublication"),
   readCheckout: unexpectedEffectCall("Git port", "readCheckout"),
@@ -139,21 +140,64 @@ export const createGitPortTestDouble = <Overrides extends Partial<GitPort>>(
   ...overrides,
 });
 
-export const createSettingsConfigTestDouble = <Overrides extends Partial<SettingsConfigPort>>(
-  overrides: Overrides,
+export const createFilesystemPortTestDouble = (
+  overrides: Partial<FilesystemPort>,
+): FilesystemPort => ({
+  homeDirectory: () => unexpectedSyncCall("filesystem", "homeDirectory"),
+  canonicalize: unexpectedEffectCall("filesystem", "canonicalize"),
+  readDirectory: unexpectedEffectCall("filesystem", "readDirectory"),
+  readFileBytes: unexpectedEffectCall("filesystem", "readFileBytes"),
+  readFileSnapshot: unexpectedEffectCall("filesystem", "readFileSnapshot"),
+  replaceFileBytes: unexpectedEffectCall("filesystem", "replaceFileBytes"),
+  stat: unexpectedEffectCall("filesystem", "stat"),
+  exists: unexpectedEffectCall("filesystem", "exists"),
+  join: () => unexpectedSyncCall("filesystem", "join"),
+  relative: () => unexpectedSyncCall("filesystem", "relative"),
+  parent: () => unexpectedSyncCall("filesystem", "parent"),
+  extension: () => unexpectedSyncCall("filesystem", "extension"),
+  ...overrides,
+});
+
+/** A filesystem with only `existingPaths`. Each existing path is its own canonical path. */
+export const createExistingPathsFilesystemTestDouble = (
+  existingPaths: ReadonlySet<string>,
+): FilesystemPort =>
+  createFilesystemPortTestDouble({
+    canonicalize: (path: string) =>
+      existingPaths.has(path)
+        ? Effect.succeed(path)
+        : Effect.fail(
+            new HostOperationError({
+              operation: "test.canonicalize",
+              message: `Path does not exist: ${path}`,
+              details: { path },
+            }),
+          ),
+    exists: (path: string) => Effect.succeed(existingPaths.has(path)),
+    join: (...paths: string[]) => paths.join("/").replaceAll(/\/+/g, "/"),
+  });
+
+/** The settings of a test server. A method that the test does not give fails each call. */
+export const createSettingsConfigTestDouble = (
+  overrides: Partial<SettingsConfigPort>,
 ): SettingsConfigPort =>
   withSettingsConfigMutationTestMethods({
-    canonicalizePath: unexpectedEffectCall("settings config", "canonicalizePath"),
-    defaultRepoWorktreeBasePath: () =>
-      unexpectedSyncCall("settings config", "defaultRepoWorktreeBasePath"),
-    defaultWorktreeBasePath: () => unexpectedSyncCall("settings config", "defaultWorktreeBasePath"),
-    join: () => unexpectedSyncCall("settings config", "join"),
-    pathExists: unexpectedEffectCall("settings config", "pathExists"),
     readConfig: unexpectedEffectCall("settings config", "readConfig"),
-    resolveConfiguredPath: () => unexpectedSyncCall("settings config", "resolveConfiguredPath"),
     updateConfig: unexpectedEffectCall("settings config", "updateConfig"),
     ...overrides,
   });
+
+/** Settings reads with the values of the runner, which fail unless given. */
+export const createCheckoutSettingsTestDouble = (
+  overrides: Partial<CheckoutSettingsReads>,
+): CheckoutSettingsReads => ({
+  readConfig: unexpectedEffectCall("checkout settings", "readConfig"),
+  readWorkspaceCatalogSnapshot: unexpectedEffectCall(
+    "checkout settings",
+    "readWorkspaceCatalogSnapshot",
+  ),
+  ...overrides,
+});
 
 export const createWorkspaceSettingsServiceTestDouble = <
   Overrides extends Partial<WorkspaceSettingsService>,
@@ -189,6 +233,10 @@ export const createWorkspaceSettingsServiceTestDouble = <
     "changeSharedFilesTrust",
   ),
   getLocalRepoConfig: unexpectedEffectCall("workspace settings service", "getLocalRepoConfig"),
+  readPendingRemovalWorktree: unexpectedEffectCall(
+    "workspace settings service",
+    "readPendingRemovalWorktree",
+  ),
   getLocalRepoConfigByRepoPath: unexpectedEffectCall(
     "workspace settings service",
     "getLocalRepoConfigByRepoPath",
@@ -249,9 +297,11 @@ export const createWorkspaceSettingsServiceTestDouble = <
   ...overrides,
 });
 
-export const createWorktreeFilePortTestDouble = <Overrides extends Partial<WorktreeFilePort>>(
+export const createWorktreeFilePortTestDouble = <
+  Overrides extends Partial<MachineWorktreeFilePort>,
+>(
   overrides: Overrides,
-): WorktreeFilePort => ({
+): MachineWorktreeFilePort => ({
   copyConfiguredPaths: unexpectedEffectCall("worktree file port", "copyConfiguredPaths"),
   ensureDirectory: unexpectedEffectCall("worktree file port", "ensureDirectory"),
   pathIsWithinRoot: unexpectedEffectCall("worktree file port", "pathIsWithinRoot"),

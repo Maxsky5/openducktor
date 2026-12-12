@@ -27,7 +27,8 @@ const transcript = (): SessionMessageInfo[] => [
   { id: "msg_idle", type: "idle", outcome: "succeeded", time: { created: 4 } },
 ];
 const input = () => ({
-  repoPath: ref.repoPath,
+  runnerId: ref.runnerId,
+  workspaceId: ref.workspaceId,
   runtimeKind: ref.runtimeKind,
   runtimePolicy: { kind: "opencode" as const },
   sessionScope: { kind: "repository" as const, workspaceId: "workspace-1" },

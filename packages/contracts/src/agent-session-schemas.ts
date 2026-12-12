@@ -62,7 +62,7 @@ export type AgentSessionScope = z.infer<typeof agentSessionScopeSchema>;
  * built-in role. This scope never crosses the host boundary.
  */
 export type RuntimeSessionRepositoryScope = AgentSessionRepositoryScope & {
-  readonly builtinRole?: BuiltinWorkspaceSessionRoleId;
+  readonly builtinRole?: BuiltinWorkspaceSessionRoleId | undefined;
 };
 /** The session scope that the host gives a runtime. */
 export type RuntimeSessionScope = AgentSessionWorkflowScope | RuntimeSessionRepositoryScope;

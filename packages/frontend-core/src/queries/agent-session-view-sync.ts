@@ -20,7 +20,7 @@ import { repoTaskIdsQueryOptions } from "./tasks";
 export type AgentSessionViewReadPort = AgentSessionReadPort & Pick<HostClient, "taskIdsList">;
 
 /** The session-list result of one admitted task event. */
-export type AdmittedSessionChange = Promise<{ repoPath: WorkspaceRef; changedTaskIds: string[] }>;
+export type AdmittedSessionChange = Promise<{ workspace: WorkspaceRef; changedTaskIds: string[] }>;
 
 /** A live refresh and the session ownership of the cached lists when it was queued. */
 type LiveRefresh = { done: Promise<void>; ownership: Map<string, string> };
@@ -51,7 +51,7 @@ export type AgentSessionViewSync = {
     isCurrentOwner: () => boolean,
   ) => Promise<ReadonlyMap<WorkspaceRef, unknown>>;
   /** Drop the cached lists and the live refresh state of a workspace that closed. */
-  releaseWorkspace: (repoPath: WorkspaceRef) => Promise<void>;
+  releaseWorkspace: (workspace: WorkspaceRef) => Promise<void>;
 };
 
 export const createAgentSessionViewSync = ({
@@ -66,51 +66,51 @@ export const createAgentSessionViewSync = ({
   queryClient: QueryClient;
   readPort: AgentSessionViewReadPort;
   /** The tasks that own workflow session state, also after their list query expires. */
-  listSessionTaskIds: (repoPath: WorkspaceRef) => string[];
-  removeTaskSessions: (repoPath: WorkspaceRef, taskIds: string[]) => void;
-  refreshLiveSessions: (repoPath: WorkspaceRef) => Promise<void>;
+  listSessionTaskIds: (workspace: WorkspaceRef) => string[];
+  removeTaskSessions: (workspace: WorkspaceRef, taskIds: string[]) => void;
+  refreshLiveSessions: (workspace: WorkspaceRef) => Promise<void>;
   /** Only an open workspace starts session reads or a live refresh. */
-  isWorkspaceOpen: (repoPath: WorkspaceRef) => boolean;
+  isWorkspaceOpen: (workspace: WorkspaceRef) => boolean;
   /** The agent orchestrator reads the lists of the active workspace from the cache. */
-  isWorkspaceActive: (repoPath: WorkspaceRef) => boolean;
+  isWorkspaceActive: (workspace: WorkspaceRef) => boolean;
 }): AgentSessionViewSync => {
   const batch = getAgentSessionListBatch(queryClient);
   const liveRefreshes = new Map<string, LiveRefresh>();
 
   const startLiveRefresh = (
-    repoPath: WorkspaceRef,
+    workspace: WorkspaceRef,
     isCurrentOwner: () => boolean,
   ): Promise<void> => {
     const epoch = batch.epoch();
-    const workspaceEpoch = batch.workspaceEpoch(repoPath);
+    const workspaceEpoch = batch.workspaceEpoch(workspace);
     const ownership = new Map(
-      cachedAgentSessionTaskIds(queryClient, repoPath).map((taskId) => [
+      cachedAgentSessionTaskIds(queryClient, workspace).map((taskId) => [
         taskId,
-        readAgentSessionOwnership(queryClient, repoPath, taskId),
+        readAgentSessionOwnership(queryClient, workspace, taskId),
       ]),
     );
     // The host serializes refreshes. Wait here instead of occupying HTTP connections in its queue.
     const done = (liveRefreshTails.get(queryClient) ?? Promise.resolve()).then(async () => {
       if (
         batch.epoch() !== epoch ||
-        batch.workspaceEpoch(repoPath) !== workspaceEpoch ||
-        !isWorkspaceOpen(repoPath) ||
+        batch.workspaceEpoch(workspace) !== workspaceEpoch ||
+        !isWorkspaceOpen(workspace) ||
         !isCurrentOwner()
       ) {
-        if (liveRefreshes.get(workspaceScopeKey(repoPath)) === refresh)
-          liveRefreshes.delete(workspaceScopeKey(repoPath));
+        if (liveRefreshes.get(workspaceScopeKey(workspace)) === refresh)
+          liveRefreshes.delete(workspaceScopeKey(workspace));
         return;
       }
-      await refreshLiveSessions(repoPath);
+      await refreshLiveSessions(workspace);
     });
     const refresh: LiveRefresh = { done, ownership };
-    liveRefreshes.set(workspaceScopeKey(repoPath), refresh);
+    liveRefreshes.set(workspaceScopeKey(workspace), refresh);
     liveRefreshTails.set(
       queryClient,
       done.catch(() => {
         // A failed refresh does not cover later changes or stop the queue.
-        if (liveRefreshes.get(workspaceScopeKey(repoPath)) === refresh)
-          liveRefreshes.delete(workspaceScopeKey(repoPath));
+        if (liveRefreshes.get(workspaceScopeKey(workspace)) === refresh)
+          liveRefreshes.delete(workspaceScopeKey(workspace));
       }),
     );
     return refresh.done;
@@ -118,16 +118,16 @@ export const createAgentSessionViewSync = ({
 
   /** Share the last live refresh when it already covers the ownership of these tasks. */
   const refreshLiveFor = (
-    repoPath: WorkspaceRef,
+    workspace: WorkspaceRef,
     taskIds: string[],
     isCurrentOwner: () => boolean,
   ): Promise<void> => {
-    const last = liveRefreshes.get(workspaceScopeKey(repoPath));
+    const last = liveRefreshes.get(workspaceScopeKey(workspace));
     const covered = taskIds.every(
       (taskId) =>
-        last?.ownership.get(taskId) === readAgentSessionOwnership(queryClient, repoPath, taskId),
+        last?.ownership.get(taskId) === readAgentSessionOwnership(queryClient, workspace, taskId),
     );
-    return last && covered ? last.done : startLiveRefresh(repoPath, isCurrentOwner);
+    return last && covered ? last.done : startLiveRefresh(workspace, isCurrentOwner);
   };
 
   return {
@@ -155,11 +155,11 @@ export const createAgentSessionViewSync = ({
       ]);
       try {
         const [, changedTaskIds] = await Promise.all([removal, refresh]);
-        return { repoPath: scope, changedTaskIds };
+        return { workspace: scope, changedTaskIds };
       } catch (error) {
         // The release of a workspace that closed cancelled these reads. Their result does not matter.
         if (batch.workspaceEpoch(scope) !== workspaceEpoch) {
-          return { repoPath: scope, changedTaskIds: [] };
+          return { workspace: scope, changedTaskIds: [] };
         }
         throw error;
       }
@@ -169,11 +169,11 @@ export const createAgentSessionViewSync = ({
       // A stopped stream or a replacement snapshot supersedes the work of the older owner.
       if (!isCurrentOwner()) return;
       const changedTaskIdsByRepo = new Map<string, { scope: WorkspaceRef; taskIds: Set<string> }>();
-      for (const { repoPath, changedTaskIds } of results) {
-        if (changedTaskIds.length === 0 || !isWorkspaceOpen(repoPath)) continue;
-        const key = workspaceScopeKey(repoPath);
+      for (const { workspace, changedTaskIds } of results) {
+        if (changedTaskIds.length === 0 || !isWorkspaceOpen(workspace)) continue;
+        const key = workspaceScopeKey(workspace);
         const entry = changedTaskIdsByRepo.get(key) ?? {
-          scope: repoPath,
+          scope: workspace,
           taskIds: new Set<string>(),
         };
         const repoTaskIds = entry.taskIds;
@@ -196,32 +196,32 @@ export const createAgentSessionViewSync = ({
        * Run the work of each open workspace. Keep the workspaces whose work succeeded, and record
        * the cause of each other workspace. A release during the work supersedes its result.
        */
-      const runForOpenRepos = async <Repo extends { repoPath: WorkspaceRef }, Result>(
+      const runForOpenRepos = async <Repo extends { workspace: WorkspaceRef }, Result>(
         repos: Repo[],
         work: (repo: Repo) => Promise<Result>,
       ): Promise<Result[]> => {
         const started = repos
-          .filter(({ repoPath }) => isWorkspaceOpen(repoPath))
-          .map((repo) => ({ repo, workspaceEpoch: batch.workspaceEpoch(repo.repoPath) }));
+          .filter(({ workspace }) => isWorkspaceOpen(workspace))
+          .map((repo) => ({ repo, workspaceEpoch: batch.workspaceEpoch(repo.workspace) }));
         const results = await Promise.allSettled(started.map(({ repo }) => work(repo)));
         return results.flatMap((result, index) => {
           const { repo, workspaceEpoch } = started[index]!;
-          if (batch.workspaceEpoch(repo.repoPath) !== workspaceEpoch) return [];
+          if (batch.workspaceEpoch(repo.workspace) !== workspaceEpoch) return [];
           if (result.status === "fulfilled") return [result.value];
-          failures.set(repo.repoPath, result.reason);
+          failures.set(repo.workspace, result.reason);
           return [];
         });
       };
-      const snapshotRepos = [...taskIdsByRepo].map(([repoPath, taskIds]) => {
+      const snapshotRepos = [...taskIdsByRepo].map(([workspace, taskIds]) => {
         const taskIdSet = new Set(taskIds);
         // The Kanban list hides older done tasks, so a task that it omits can still exist.
         const unlistedTaskIds = [
           ...new Set([
-            ...cachedAgentSessionTaskIds(queryClient, repoPath),
-            ...listSessionTaskIds(repoPath),
+            ...cachedAgentSessionTaskIds(queryClient, workspace),
+            ...listSessionTaskIds(workspace),
           ]),
         ].filter((taskId) => !taskIdSet.has(taskId));
-        return { repoPath, taskIds, unlistedTaskIds };
+        return { workspace, taskIds, unlistedTaskIds };
       });
       liveRefreshes.clear();
       await cancelAgentSessionListReads(queryClient);
@@ -232,7 +232,7 @@ export const createAgentSessionViewSync = ({
         existingTaskIds: new Set(
           repo.unlistedTaskIds.length > 0
             ? await queryClient.fetchQuery({
-                ...repoTaskIdsQueryOptions(repo.repoPath, readPort),
+                ...repoTaskIdsQueryOptions(repo.workspace, readPort),
                 staleTime: 0,
               })
             : [],
@@ -240,12 +240,12 @@ export const createAgentSessionViewSync = ({
       }));
       // A newer snapshot or a stopped stream owns the lists. The stream ignores this result.
       if (batch.epoch() !== epoch || !isCurrentOwner()) return failures;
-      const removals = confirmed.map(({ repoPath, taskIds, unlistedTaskIds, existingTaskIds }) => {
+      const removals = confirmed.map(({ workspace, taskIds, unlistedTaskIds, existingTaskIds }) => {
         const deletedTaskIds = unlistedTaskIds.filter((taskId) => !existingTaskIds.has(taskId));
-        batch.markExisting(repoPath, [...taskIds, ...existingTaskIds]);
+        batch.markExisting(workspace, [...taskIds, ...existingTaskIds]);
         // A mounted view of a deleted task keeps its query and receives the empty list.
-        const removal = removeAgentSessionListQueries(queryClient, repoPath, deletedTaskIds);
-        removeTaskSessions(repoPath, deletedTaskIds);
+        const removal = removeAgentSessionListQueries(queryClient, workspace, deletedTaskIds);
+        removeTaskSessions(workspace, deletedTaskIds);
         return removal;
       });
       // Mounted views keep their queries, which read again in place. Every other list reloads
@@ -266,8 +266,8 @@ export const createAgentSessionViewSync = ({
         ),
         runForOpenRepos(confirmed, async (repo) => {
           // Views read the lists that they observe. The active workspace reads all of its lists.
-          if (isWorkspaceActive(repo.repoPath)) {
-            await loadAgentSessionListsFromQuery(queryClient, repo.repoPath, repo.taskIds, {
+          if (isWorkspaceActive(repo.workspace)) {
+            await loadAgentSessionListsFromQuery(queryClient, repo.workspace, repo.taskIds, {
               forceFresh: true,
               readPort,
             });
@@ -276,13 +276,15 @@ export const createAgentSessionViewSync = ({
         }),
       ]);
       if (batch.epoch() === epoch && isCurrentOwner()) {
-        await runForOpenRepos(loaded, ({ repoPath }) => startLiveRefresh(repoPath, isCurrentOwner));
+        await runForOpenRepos(loaded, ({ workspace }) =>
+          startLiveRefresh(workspace, isCurrentOwner),
+        );
       }
       return failures;
     },
-    releaseWorkspace: (repoPath) => {
-      liveRefreshes.delete(workspaceScopeKey(repoPath));
-      return releaseAgentSessionListQueries(queryClient, repoPath);
+    releaseWorkspace: (workspace) => {
+      liveRefreshes.delete(workspaceScopeKey(workspace));
+      return releaseAgentSessionListQueries(queryClient, workspace);
     },
   };
 };

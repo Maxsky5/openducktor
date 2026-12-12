@@ -23,7 +23,7 @@ test("complete task views keep omitted closed tasks current through events and r
     client: { tasksList: async () => [], tasksListAll: listAll },
   });
   const client = connection.queryClient;
-  const options = unfilteredRepoTaskDataQueryOptions(workspaceRefFixture("/repo"));
+  const options = unfilteredRepoTaskDataQueryOptions(workspaceRefFixture());
   const sync = createTaskViewSync({
     queryClient: client,
     ports: {
@@ -34,41 +34,37 @@ test("complete task views keep omitted closed tasks current through events and r
   const stop = new QueryObserver(client, options).subscribe(() => {});
   try {
     await client.fetchQuery(options);
-    await client.fetchQuery(repoTaskDataQueryOptions(workspaceRefFixture("/repo")));
-    expect(client.getQueryData(taskQueryKeys.repoData(workspaceRefFixture("/repo")))).toEqual({
+    await client.fetchQuery(repoTaskDataQueryOptions(workspaceRefFixture()));
+    expect(client.getQueryData(taskQueryKeys.repoData(workspaceRefFixture()))).toEqual({
       tasks: [],
     });
     expect(wire(client.getQueryData(options.queryKey))).toEqual({ tasks: [closed] });
 
     const unrelated = createWireTaskCardFixture({ id: "other-task" });
     await sync.reconcileExternalEvent(
-      boardEvent(workspaceRefFixture("/repo"), [unrelated]),
+      boardEvent(workspaceRefFixture(), [unrelated]),
       eventCursor(1),
     );
     expect(wire(client.getQueryData(options.queryKey))?.tasks).toContainEqual(closed);
     expect(listAll).toHaveBeenCalledTimes(1);
 
     tasks = [{ ...closed, title: "Edited outside the board" }];
-    await sync.reconcileExternalEvent(
-      boardEvent(workspaceRefFixture("/repo"), tasks),
-      eventCursor(2),
-    );
+    await sync.reconcileExternalEvent(boardEvent(workspaceRefFixture(), tasks), eventCursor(2));
     expect(wire(client.getQueryData(options.queryKey))?.tasks).toContainEqual(tasks[0]);
     expect(
-      wire(client.getQueryData<RepoTaskData>(taskQueryKeys.repoData(workspaceRefFixture("/repo"))))
-        ?.tasks,
+      wire(client.getQueryData<RepoTaskData>(taskQueryKeys.repoData(workspaceRefFixture())))?.tasks,
     ).not.toContainEqual(tasks[0]);
     expect(listAll).toHaveBeenCalledTimes(1);
 
     tasks = [{ ...closed, title: "Edited during a stream gap" }];
-    await sync.reconcileStreamSnapshot([workspaceRefFixture("/repo")]);
+    await sync.reconcileStreamSnapshot([workspaceRefFixture()]);
     expect(wire(client.getQueryData(options.queryKey))).toEqual({ tasks });
 
     tasks = [];
-    await sync.refreshManually(workspaceRefFixture("/repo"));
+    await sync.refreshManually(workspaceRefFixture());
     expect(wire(client.getQueryData(options.queryKey))).toEqual({ tasks: [] });
     expect(listAll).toHaveBeenCalledTimes(3);
-    await sync.releaseWorkspace(workspaceRefFixture("/repo"));
+    await sync.releaseWorkspace(workspaceRefFixture());
     expect(wire(client.getQueryData(options.queryKey))).toBeUndefined();
   } finally {
     stop();
@@ -81,7 +77,7 @@ test("task events patch hidden complete lists without reading them", async () =>
   const listAll = mock(async () => [closed]);
   const connection = createTestClientConnection({ client: { tasksListAll: listAll } });
   const client = connection.queryClient;
-  const options = unfilteredRepoTaskDataQueryOptions(workspaceRefFixture("/repo"));
+  const options = unfilteredRepoTaskDataQueryOptions(workspaceRefFixture());
   const sync = createTaskViewSync({
     queryClient: client,
     ports: {
@@ -92,10 +88,7 @@ test("task events patch hidden complete lists without reading them", async () =>
   try {
     await client.fetchQuery(options);
     const updated = { ...closed, title: "Updated while hidden" };
-    await sync.reconcileExternalEvent(
-      boardEvent(workspaceRefFixture("/repo"), [updated]),
-      eventCursor(1),
-    );
+    await sync.reconcileExternalEvent(boardEvent(workspaceRefFixture(), [updated]), eventCursor(1));
     expect(wire(client.getQueryData(options.queryKey))).toEqual({ tasks: [updated] });
     expect(listAll).toHaveBeenCalledTimes(1);
   } finally {
@@ -111,7 +104,7 @@ test.each([false, true])(
     const listAll = mock(async () => tasks);
     const connection = createTestClientConnection({ client: { tasksListAll: listAll } });
     const client = connection.queryClient;
-    const options = unfilteredRepoTaskDataQueryOptions(workspaceRefFixture("/repo"));
+    const options = unfilteredRepoTaskDataQueryOptions(workspaceRefFixture());
     const sync = createTaskViewSync({
       queryClient: client,
       ports: {
@@ -125,9 +118,9 @@ test.each([false, true])(
     try {
       await client.fetchQuery(options);
       tasks = [{ ...closed, title: "Missed during the gap" }];
-      await sync.reconcileStreamSnapshot([workspaceRefFixture("/repo")]);
+      await sync.reconcileStreamSnapshot([workspaceRefFixture()]);
       await sync.reconcileExternalEvent(
-        boardEvent(workspaceRefFixture("/repo"), [createWireTaskCardFixture({ id: "other-task" })]),
+        boardEvent(workspaceRefFixture(), [createWireTaskCardFixture({ id: "other-task" })]),
         eventCursor(1),
       );
       expect(client.getQueryState(options.queryKey)?.isInvalidated).toBe(true);
@@ -153,7 +146,7 @@ test("a failed complete-list recovery waits for a full read before applying late
     },
   });
   const client = connection.queryClient;
-  const options = unfilteredRepoTaskDataQueryOptions(workspaceRefFixture("/repo"));
+  const options = unfilteredRepoTaskDataQueryOptions(workspaceRefFixture());
   const sync = createTaskViewSync({
     queryClient: client,
     ports: {
@@ -165,16 +158,16 @@ test("a failed complete-list recovery waits for a full read before applying late
   try {
     await client.fetchQuery(options);
     fail = true;
-    const snapshot = await sync.reconcileStreamSnapshot([workspaceRefFixture("/repo")]);
+    const snapshot = await sync.reconcileStreamSnapshot([workspaceRefFixture()]);
     expect([...snapshot.failures.values()][0]).toBe(failure);
     await sync.reconcileExternalEvent(
-      boardEvent(workspaceRefFixture("/repo"), [{ ...closed, title: "Later event" }]),
+      boardEvent(workspaceRefFixture(), [{ ...closed, title: "Later event" }]),
       eventCursor(1),
     );
     expect(client.getQueryState(options.queryKey)?.error).toBe(failure);
     expect(wire(client.getQueryData(options.queryKey))).toEqual({ tasks: [closed] });
     fail = false;
-    await sync.refreshManually(workspaceRefFixture("/repo"));
+    await sync.refreshManually(workspaceRefFixture());
     expect(client.getQueryState(options.queryKey)?.status).toBe("success");
   } finally {
     stop();
@@ -188,7 +181,7 @@ test("a late complete-list read cannot replace a committed task event", async ()
   const listAll = mock(async () => (listAll.mock.calls.length === 1 ? [closed] : pending.promise));
   const connection = createTestClientConnection({ client: { tasksListAll: listAll } });
   const client = connection.queryClient;
-  const options = unfilteredRepoTaskDataQueryOptions(workspaceRefFixture("/repo"));
+  const options = unfilteredRepoTaskDataQueryOptions(workspaceRefFixture());
   const sync = createTaskViewSync({
     queryClient: client,
     ports: {
@@ -200,10 +193,7 @@ test("a late complete-list read cannot replace a committed task event", async ()
     await client.fetchQuery(options);
     const read = client.fetchQuery({ ...options, staleTime: 0 }).catch(() => {});
     const updated = { ...closed, title: "Committed edit" };
-    await sync.reconcileExternalEvent(
-      boardEvent(workspaceRefFixture("/repo"), [updated]),
-      eventCursor(1),
-    );
+    await sync.reconcileExternalEvent(boardEvent(workspaceRefFixture(), [updated]), eventCursor(1));
     pending.resolve([closed]);
     await read;
     expect(wire(client.getQueryData(options.queryKey))).toEqual({ tasks: [updated] });

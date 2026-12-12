@@ -31,7 +31,6 @@ type TaskComposerState =
       kind: "edit";
       workspaceId: string;
       workspaceName: string;
-      repoPath: string;
       taskId: string;
       section: EditTaskSection;
     };
@@ -67,7 +66,6 @@ export function useTaskWorkflowComposer({
   } | null>(null);
   const workspaceId = activeWorkspace?.workspaceId ?? null;
   const workspaceName = activeWorkspace?.workspaceName ?? null;
-  const repoPath = activeWorkspace?.repoPath ?? null;
   const editTaskId = state.kind === "edit" ? state.taskId : null;
   const editingActiveWorkspace = state.kind !== "edit" || state.workspaceId === workspaceId;
   const onOpenChange = useCallback(
@@ -97,30 +95,26 @@ export function useTaskWorkflowComposer({
     (options?: CreateTaskOptions): void => {
       setState({
         kind: "create",
-        destination:
-          workspaceId && workspaceName && repoPath
-            ? { workspaceId, workspaceName, repoPath }
-            : null,
+        destination: workspaceId && workspaceName ? { workspaceId, workspaceName } : null,
         initialTitle: options?.initialTitle ?? "",
         initialWorkflowId: options?.workflowId ?? null,
       });
     },
-    [workspaceId, workspaceName, repoPath],
+    [workspaceId, workspaceName],
   );
   const onEdit = useCallback(
     (taskId: string, section: EditTaskSection = "details"): void => {
       // Without an active workspace there is no task to edit.
-      if (workspaceId !== null && workspaceName !== null && repoPath !== null)
+      if (workspaceId !== null && workspaceName !== null)
         setState({
           kind: "edit",
           workspaceId,
           workspaceName,
-          repoPath,
           taskId,
           section,
         });
     },
-    [workspaceId, workspaceName, repoPath],
+    [workspaceId, workspaceName],
   );
 
   return {
@@ -148,7 +142,6 @@ function taskComposerModel(
           : {
               workspaceId: state.workspaceId,
               workspaceName: state.workspaceName,
-              repoPath: state.repoPath,
             },
     initialTitle: state.kind === "create" ? state.initialTitle : "",
     initialWorkflowId: state.kind === "create" ? state.initialWorkflowId : null,
@@ -162,22 +155,22 @@ function useComposerTasks(
   taskId: string | null,
   tasks: TaskCard[],
 ): TaskCard[] {
-  const repoPath = workspace?.repoPath ?? null;
+  const workspaceId = workspace?.workspaceId ?? null;
   const boardTask = tasks.find((task) => task.id === taskId);
   const taskQuery = useQuery({
-    ...unfilteredRepoTaskDataQueryOptions(workspace ?? { workspaceId: "", repoPath: "" }),
-    enabled: repoPath !== null && taskId !== null && !boardTask,
+    ...unfilteredRepoTaskDataQueryOptions(workspace ?? { workspaceId: "" }),
+    enabled: workspaceId !== null && taskId !== null && !boardTask,
   });
   const composerTasks = boardTask || !taskQuery.isSuccess ? tasks : taskQuery.data.tasks;
   const editTask = composerTasks.find((task) => task.id === taskId);
   useEffect(() => {
     if (!taskId || editTask || taskQuery.isPending || taskQuery.isFetching) return;
     toast.error(taskQuery.isError ? "Could not load the task" : "The task no longer exists", {
-      id: `task-edit-unavailable:${repoPath}:${taskId}`,
+      id: `task-edit-unavailable:${workspaceId}:${taskId}`,
       description: taskQuery.isError
         ? "Reload and open the task again."
         : "The task was removed from this workspace.",
     });
-  }, [editTask, taskId, repoPath, taskQuery.isError, taskQuery.isFetching, taskQuery.isPending]);
+  }, [editTask, taskId, workspaceId, taskQuery.isError, taskQuery.isFetching, taskQuery.isPending]);
   return composerTasks;
 }

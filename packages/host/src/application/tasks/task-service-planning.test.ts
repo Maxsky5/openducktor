@@ -31,7 +31,6 @@ describe("createTaskService workflow artifact saves", () => {
         workspaceId: "repo",
         sourceTool: "workflow_artifact_save",
         updatedBy: "user",
-        repoPath: "/repo",
         taskId: "task-1",
         code: "spec",
         markdown: "# Spec",
@@ -47,7 +46,6 @@ describe("createTaskService workflow artifact saves", () => {
       {
         type: "save",
         input: {
-          repoPath: "/repo",
           sourceTool: "workflow_artifact_save",
           updatedBy: "user",
           taskId: "task-1",
@@ -71,7 +69,6 @@ describe("createTaskService workflow artifact saves", () => {
         workspaceId: "repo",
         sourceTool: "workflow_artifact_save",
         updatedBy: "user",
-        repoPath: "/repo",
         taskId: "task-1",
         code: "plan",
         markdown: "# Plan",
@@ -83,7 +80,6 @@ describe("createTaskService workflow artifact saves", () => {
       {
         type: "save",
         input: {
-          repoPath: "/repo",
           taskId: "task-1",
           code: "plan",
           markdown: "# Plan",
@@ -132,7 +128,6 @@ describe("createTaskService workflow artifact saves", () => {
           workspaceId: "repo",
           sourceTool: "workflow_artifact_save",
           updatedBy: "user",
-          repoPath: "/repo",
           taskId: "task-1",
           code: "qaReport",
           markdown: "# Report",
@@ -145,7 +140,6 @@ describe("createTaskService workflow artifact saves", () => {
         {
           type: "save",
           input: {
-            repoPath: "/repo",
             sourceTool: "workflow_artifact_save",
             updatedBy: "user",
             taskId: "task-1",
@@ -192,7 +186,6 @@ describe("createTaskService workflow artifact saves", () => {
           workspaceId: "repo",
           sourceTool: "workflow_artifact_save",
           updatedBy: "user",
-          repoPath: "/repo",
           taskId: "task-1",
           markdown: "# Text",
           ...input,
@@ -215,7 +208,6 @@ describe("createTaskService workflow artifact saves", () => {
           workspaceId: "repo",
           sourceTool: "workflow_artifact_save",
           updatedBy: "user",
-          repoPath: "/repo",
           taskId: "task-1",
           code: "qaReport",
           markdown: "# Report",

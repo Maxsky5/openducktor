@@ -1,6 +1,7 @@
 import {
   type AgentSessionContextUsage,
   type AgentSessionLiveRef,
+  type RunnerWorkspaceRef,
   OPENCODE_RUNTIME_DESCRIPTOR,
 } from "@openducktor/contracts";
 import { type AgentSessionSummary, toClientRepositoryScope } from "@openducktor/core";
@@ -13,17 +14,29 @@ import {
   parseOpenCodeLiveSnapshot,
 } from "./opencode-live-session-state-policy";
 
+/** The ref of a control summary. A native summary does not name its workspace checkout. */
+export const openCodeControlRef = (
+  scope: RunnerWorkspaceRef,
+  summary: Pick<AgentSessionSummary, "workingDirectory" | "externalSessionId">,
+): AgentSessionLiveRef => ({
+  runnerId: scope.runnerId,
+  workspaceId: scope.workspaceId,
+  runtimeKind: "opencode",
+  workingDirectory: summary.workingDirectory,
+  externalSessionId: summary.externalSessionId,
+});
+
 export const toOpenCodeLiveSession = ({
   runtime,
-  repoPath,
+  scope,
   summary,
   previous,
   contextUsage,
   keepActivity,
 }: {
   runtime: OpenCodeRuntimeInstance;
-  /** The request repository. A native summary does not name it. */
-  repoPath: string;
+  /** The workspace checkout of the request. A native summary does not name it. */
+  scope: RunnerWorkspaceRef;
   summary: AgentSessionSummary;
   previous: OpenCodeLiveSession | undefined;
   contextUsage: AgentSessionContextUsage | undefined;
@@ -36,12 +49,7 @@ export const toOpenCodeLiveSession = ({
       details: { runtimeId: runtime.runtimeId },
     });
   }
-  const ref: AgentSessionLiveRef = {
-    repoPath,
-    runtimeKind: "opencode",
-    workingDirectory: summary.workingDirectory,
-    externalSessionId: summary.externalSessionId,
-  };
+  const ref = openCodeControlRef(scope, summary);
   const summaryActivity =
     summary.status === "starting" || summary.status === "running" ? "running" : "idle";
   // A summary status can be older than the live events. Keep the current activity

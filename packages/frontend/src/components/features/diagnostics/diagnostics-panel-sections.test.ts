@@ -12,6 +12,7 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import { buildDiagnosticsPanelModel } from "@openducktor/frontend-core/diagnostics/diagnostics-panel-model";
 import { DiagnosticsPanelSections } from "./diagnostics-panel-sections";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type ModelInput = Parameters<typeof buildDiagnosticsPanelModel>[0];
 
@@ -36,7 +37,7 @@ const renderSections = (workspace: ModelInput["workspace"], overrides: Partial<M
         pathCheck: createObservedCheckFixture(),
         gitCheck: createObservedCheckFixture(),
         workspace,
-        checksRepoPath: workspace?.repoPath ?? null,
+        checksWorkspaceId: workspace?.workspaceId ?? null,
         taskStoreCheck: createObservedCheckFixture(),
         ...overrides,
       }),
@@ -71,12 +72,15 @@ describe("DiagnosticsPanelSections", () => {
       workspaceName: "Repo A",
       abbreviation: null,
       tileColor: null,
-      repoPath: "/repo-a",
       isActive: true,
-      hasConfig: true,
-      configuredWorktreeBasePath: null,
-      defaultWorktreeBasePath: null,
-      effectiveWorktreeBasePath: "/worktrees",
+      checkout: {
+        runnerId: TEST_RUNNER_ID,
+        repoPath: "/repo-a",
+        hasConfig: true,
+        configuredWorktreeBasePath: null,
+        defaultWorktreeBasePath: null,
+        effectiveWorktreeBasePath: "/worktrees",
+      },
     });
 
     expect(html).toContain("Repo A");

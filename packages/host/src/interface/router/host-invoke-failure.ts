@@ -4,8 +4,10 @@ import {
   workflowNotFoundDetailsSchema,
   type AgentSessionResumeFailure,
   type HostErrorDetails,
+  type HostErrorResponse,
   type HostInvokeFailure,
 } from "@openducktor/contracts";
+import { backgroundOperationFailureProgress } from "../../application/operation-progress/background-operation-progress";
 import { RuntimeQueryError } from "../../ports/runtime-query-error";
 import {
   AgentSessionMessageAcceptedError,
@@ -24,8 +26,10 @@ import {
 import { TaskAssetError, taskAssetErrorToFailure } from "../../effect/task-asset-error";
 import { CodexSessionHistoryError } from "../../ports/codex-session-history-error";
 import {
+  errorMessage,
   HostOperationError,
   HostValidationError,
+  RunnerOperationError,
   readRuntimeOperationFailure,
 } from "../../effect/host-errors";
 import { SessionOperationError } from "../../ports/session-operation-error";
@@ -35,6 +39,17 @@ import { startupFailureProgress } from "../../application/agent-sessions/session
 /** The validation details that clients act on. Other details stay on the host. */
 const clientErrorDetailsSchema = workflowDraftStaleDetailsSchema.or(workflowNotFoundDetailsSchema);
 
+/**
+ * The error response of the other end of a runner link that a failure carries: the failure
+ * itself, or the `HostOperationError` that wraps it. The client gets this response unchanged.
+ */
+const runnerResponseOf = (cause: unknown): HostErrorResponse | undefined => {
+  if (cause instanceof RunnerOperationError) return cause.response;
+  if (cause instanceof HostOperationError && cause.cause instanceof RunnerOperationError)
+    return cause.cause.response;
+  return undefined;
+};
+
 /** The details of a host error that a client acts on, or undefined. */
 export const hostErrorDetailsFromError = (cause: unknown): HostErrorDetails | undefined => {
   if (!(cause instanceof HostValidationError)) return undefined;
@@ -43,6 +58,8 @@ export const hostErrorDetailsFromError = (cause: unknown): HostErrorDetails | un
 };
 
 export const hostInvokeFailureFromError = (cause: unknown): HostInvokeFailure | undefined => {
+  const runnerResponse = runnerResponseOf(cause);
+  if (runnerResponse) return runnerResponse.failure;
   const failure = mapHostInvokeFailure(cause);
   const startupProgress = startupFailureProgress(cause);
   if (!startupProgress) return failure;
@@ -115,3 +132,26 @@ const mapHostInvokeFailure = (cause: unknown): HostInvokeFailure | undefined => 
   }
   return readRuntimeOperationFailure(cause);
 };
+
+/** The error payload of a host command that ran and failed. */
+export const hostErrorResponse = (cause: unknown): HostErrorResponse => {
+  // A runner error goes to the client unchanged.
+  const runnerResponse = runnerResponseOf(cause);
+  if (runnerResponse) return runnerResponse;
+  const response: HostErrorResponse = {};
+  // An error without a message, such as a tagged error with only data fields, sends none.
+  const message = errorMessage(cause);
+  if (message.trim().length > 0) response.message = message;
+  const failure = hostInvokeFailureFromError(cause);
+  if (failure) response.failure = failure;
+  const details = hostErrorDetailsFromError(cause);
+  if (details) response.details = details;
+  const progress = backgroundOperationFailureProgress(cause);
+  if (progress) response.operationProgress = progress;
+  return response;
+};
+
+/** The reply of a command that ran and failed. */
+export const hostCommandFailure = (cause: unknown) => ({
+  error: { kind: "host" as const, response: hostErrorResponse(cause) },
+});

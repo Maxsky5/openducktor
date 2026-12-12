@@ -24,6 +24,11 @@ import {
 import { assertRuntimeSupportsSelectedStartMode } from "./session-start-validation";
 import { observeStartupPreparation } from "../startup/startup-prepared-handoff";
 import { effectiveRepoConfigFixture } from "../../test-support/repo-config-fixture";
+import {
+  TEST_RUNNER_ID,
+  testRunnerWorkspace,
+  testWorkspaceCheckout,
+} from "../../test-support/runner-fixture";
 
 const REQUEST_CONTEXT = {
   launchActionId: "pull_request",
@@ -58,6 +63,7 @@ const CATALOG: AgentModelCatalog = {
 const runtimeCatalogFixture = createRuntimeCatalogFixture({ models: CATALOG });
 
 const sourceSession = (externalSessionId: string, runtimeKind: RuntimeKind = "opencode") => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   runtimeKind,
   workingDirectory: "/repo/worktree",
@@ -278,7 +284,7 @@ describe("useSessionStartModalRunner", () => {
           retryMutation: () => {},
         },
         repoSettings: null,
-        workspaceRepoPath: "/repo",
+        workspaceCheckout: testWorkspaceCheckout("/repo"),
       },
       {
         runtimeDefinitionsContext: createRuntimeDefinitionsContextValue({
@@ -335,7 +341,7 @@ describe("useSessionStartModalRunner", () => {
           retryMutation: () => {},
         },
         repoSettings: null,
-        workspaceRepoPath: "/repo",
+        workspaceCheckout: testWorkspaceCheckout("/repo"),
       },
       {
         runtimeDefinitionsContext: createRuntimeDefinitionsContextValue({
@@ -401,7 +407,7 @@ describe("useSessionStartModalRunner failures", () => {
             retryMutation: () => {},
           },
           repoSettings: null,
-          workspaceRepoPath: "/repo",
+          workspaceCheckout: testWorkspaceCheckout("/repo"),
         },
         {
           connection,
@@ -497,8 +503,7 @@ test.each([
         retryMutation: () => {},
       },
       repoSettings: null,
-      workspaceRepoPath: "/repo",
-      workspaceId: "workspace",
+      workspaceCheckout: testWorkspaceCheckout("/repo", "workspace"),
     },
     {
       connection,
@@ -516,7 +521,11 @@ test.each([
     selectedModel: { ...SELECTED_MODEL, runtimeKind: "opencode" as const },
   };
   const execute = mock(async ({ startupAttemptId }: { startupAttemptId: string }) => {
-    await observeStartupPreparation(connection.queryClient, "/repo", startupAttemptId);
+    await observeStartupPreparation(
+      connection.queryClient,
+      testRunnerWorkspace("workspace"),
+      startupAttemptId,
+    );
     const result = await connection.startupAttempts.operation(
       startupAttemptId,
       async (context) => ({
@@ -524,7 +533,6 @@ test.each([
           ...live.prepared({
             context,
             workspaceId: "workspace",
-            repoPath: "/repo",
             scope: { kind: "task", taskId: "TASK-1", role: "build" },
             ownership: {
               state: "saved",
@@ -732,7 +740,7 @@ test("ignores replaced requests and confirmation holds a synchronous lease", asy
         retryMutation: () => {},
       },
       repoSettings: null,
-      workspaceRepoPath: "/repo",
+      workspaceCheckout: testWorkspaceCheckout("/repo"),
     },
     {
       runtimeDefinitionsContext: createRuntimeDefinitionsContextValue({
@@ -831,7 +839,7 @@ test("blocks confirmation while prompt settings load and uses the current branch
         retryMutation: () => {},
       },
       repoSettings: null,
-      workspaceRepoPath: "/repo",
+      workspaceCheckout: testWorkspaceCheckout("/repo"),
     },
     {
       connection,
@@ -854,6 +862,7 @@ test("blocks confirmation while prompt settings load and uses the current branch
   const config = effectiveRepoConfigFixture({
     workspaceId: "a",
     workspaceName: "A",
+    checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
     branchPrefix: "odt",
   });
   await harness.mount();
@@ -929,7 +938,7 @@ for (const changedScope of ["task", "workspace", "role"] as const) {
         retryMutation: () => {},
       },
       repoSettings: null,
-      workspaceRepoPath: "/repo",
+      workspaceCheckout: testWorkspaceCheckout("/repo"),
       scopeKey: "/repo:TASK-1:build",
     };
     const harness = createHookHarness(useSessionStartModalRunner, props, {
@@ -970,7 +979,10 @@ for (const changedScope of ["task", "workspace", "role"] as const) {
       expect(harness.getLatest().isSessionStarting).toBe(true);
       await harness.update({
         ...props,
-        workspaceRepoPath: changedScope === "workspace" ? "/other" : "/repo",
+        workspaceCheckout:
+          changedScope === "workspace"
+            ? testWorkspaceCheckout("/other", "workspace-2")
+            : testWorkspaceCheckout("/repo"),
         scopeKey:
           changedScope === "workspace"
             ? "/other:TASK-1:build"
@@ -1044,6 +1056,7 @@ test.each(["submit", "continue"] as const)(
       >[0]) => {
         await (request.taskId === "TASK-1" ? first.promise : second.promise);
         return {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: `native-${request.taskId}`,
           runtimeKind: "codex" as const,
           workingDirectory: "/repo/worktree",
@@ -1066,8 +1079,7 @@ test.each(["submit", "continue"] as const)(
           retryMutation: () => {},
         },
         repoSettings: null,
-        workspaceRepoPath: "/repo",
-        workspaceId: "workspace",
+        workspaceCheckout: testWorkspaceCheckout("/repo", "workspace"),
         scopeKey: "workspace",
         onBackgroundTransfer,
       },

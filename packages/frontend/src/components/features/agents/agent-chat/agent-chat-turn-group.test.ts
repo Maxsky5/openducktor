@@ -16,10 +16,12 @@ import {
   areAgentChatTurnGroupPropsEqual,
   isAgentChatTurnRowStreamingAssistant,
 } from "./agent-chat-turn-group-comparator";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const NO_FOLDS = { choices: new Map(), keptHidden: new Map() };
 
 const createSessionIdentity = (): AgentSessionIdentity => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "parent-session",
   runtimeKind: "opencode",
   workingDirectory: "/repo",

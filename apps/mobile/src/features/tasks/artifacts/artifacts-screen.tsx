@@ -67,11 +67,7 @@ function TaskArtifactList({ owner, taskId }: { owner: WorkOwner; taskId: string 
   const theme = useAppTheme();
   const endSpace = useScreenEndSpace(theme.space.xxxl);
   const collection = useQuery(
-    taskArtifactsQueryOptions(
-      queryClient,
-      { workspaceId: owner.workspace.workspaceId, repoPath: owner.repoPath },
-      taskId,
-    ),
+    taskArtifactsQueryOptions(queryClient, { workspaceId: owner.workspace.workspaceId }, taskId),
   );
   const groups = useMemo(
     () =>

@@ -20,21 +20,24 @@ const gitVersionError = (version: string): string | null => {
   return `Git ${minimumMajor}.${minimumMinor} or later is required, and Git ${major}.${minor} is installed. Update Git.`;
 };
 
+/** The checks of the machine that runs the agents. A runner runs them. */
 export type SystemDiagnosticsService = {
   pathCheck(forceRefresh?: boolean): Effect.Effect<PathCheck>;
   gitCheck(): Effect.Effect<GitCheck>;
+};
+
+/** The check of the task store of a workspace. The server runs it. */
+export type TaskStoreDiagnosticsService = {
   taskStoreCheck(workspace: WorkspaceRef): Effect.Effect<TaskStoreCheck, TaskStoreError>;
 };
 
 export const createSystemDiagnosticsService = ({
   systemCommands,
   toolDiscovery,
-  repoStoreDiagnostics,
   userEnvironment,
 }: {
   systemCommands: SystemCommandPort;
   toolDiscovery: ToolDiscoveryPort;
-  repoStoreDiagnostics: RepoStoreDiagnostics;
   userEnvironment: UserEnvironmentPort;
 }): SystemDiagnosticsService => ({
   pathCheck(forceRefresh = false) {
@@ -72,6 +75,11 @@ export const createSystemDiagnosticsService = ({
       return { ok: error === null, executablePath, version: version.success, error };
     });
   },
+});
+
+export const createTaskStoreDiagnosticsService = (
+  repoStoreDiagnostics: RepoStoreDiagnostics,
+): TaskStoreDiagnosticsService => ({
   taskStoreCheck(workspace) {
     return repoStoreDiagnostics.diagnoseRepoStore({ ...workspace, prepare: true }).pipe(
       Effect.map((repoStoreHealth): TaskStoreCheck => ({

@@ -1,8 +1,4 @@
-import type {
-  AgentMessageQueueSnapshot,
-  AgentSessionLiveEnvelope,
-  AgentSessionLiveRef,
-} from "@openducktor/contracts";
+import type { AgentSessionLiveEnvelope, AgentSessionLiveRef } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
   type HostError,
@@ -16,32 +12,6 @@ import type { AgentSessionPersistencePort } from "../../ports/agent-session-pers
 
 export type AgentSessionLiveEnvelopePublisher = (envelope: AgentSessionLiveEnvelope) => void;
 export type AgentSessionLiveFaultLogger = (message: string) => Effect.Effect<void, HostError>;
-
-/** Message queues read published changes in order and join each repository snapshot. */
-export type AgentMessageQueueObserver = {
-  readonly listQueues: (repoPath: string) => AgentMessageQueueSnapshot[];
-  readonly observeChanges: (
-    envelopes: ReadonlyArray<AgentSessionLiveEnvelope>,
-  ) => Effect.Effect<void>;
-  /** A reattach or continuation of the session completed in this host run. */
-  readonly observeAttached: (ref: AgentSessionLiveRef) => void;
-};
-
-type AgentSessionSnapshotEnvelope = Extract<AgentSessionLiveEnvelope, { type: "snapshot" }>;
-
-/** An envelope before publication. A snapshot gets the queues of its repository when published. */
-export type AgentSessionLiveEnvelopeDraft =
-  | Exclude<AgentSessionLiveEnvelope, { type: "snapshot" }>
-  | Omit<AgentSessionSnapshotEnvelope, "messageQueues">;
-
-/** A snapshot resets the renderer projection, so it also carries every queue of its repository. */
-export const withMessageQueues = (
-  observer: AgentMessageQueueObserver,
-  envelope: AgentSessionLiveEnvelopeDraft,
-): AgentSessionLiveEnvelope =>
-  envelope.type === "snapshot"
-    ? { ...envelope, messageQueues: observer.listQueues(envelope.repoPath) }
-    : envelope;
 
 export const createAgentSessionLiveEnvelopePublisher = (
   publish: AgentSessionLiveEnvelopePublisher,
@@ -102,7 +72,8 @@ export const createAgentSessionLiveEnvelopePublisher = (
           if (ref) {
             yield* publishEnvelopeResult({
               type: "fault",
-              repoPath: ref.repoPath,
+              runnerId: ref.runnerId,
+              workspaceId: ref.workspaceId,
               ref,
               operation: "agent-session.persist",
               message: persisted.failure.message,
@@ -120,7 +91,8 @@ type AgentSessionLiveFaultEnvelope = Extract<AgentSessionLiveEnvelope, { type: "
 type AgentSessionLiveFaultRef = NonNullable<AgentSessionLiveFaultEnvelope["ref"]>;
 
 type AgentSessionLiveFaultLogPayload = {
-  repoPath: string;
+  runnerId: string;
+  workspaceId: string;
   message: string;
   operation?: string;
   runtimeKind?: AgentSessionLiveFaultRef["runtimeKind"];
@@ -144,13 +116,18 @@ export const toAgentSessionLiveEnvelope = (
       if (!change.workingDirectory) {
         return {
           type: "catalog_invalidated",
-          scope: { repoPath: change.repoPath, runtimeKind: change.runtimeKind },
+          scope: {
+            runnerId: change.runnerId,
+            workspaceId: change.workspaceId,
+            runtimeKind: change.runtimeKind,
+          },
         };
       }
       return {
         type: "catalog_invalidated",
         scope: {
-          repoPath: change.repoPath,
+          runnerId: change.runnerId,
+          workspaceId: change.workspaceId,
           runtimeKind: change.runtimeKind,
           workingDirectory: change.workingDirectory,
         },
@@ -159,7 +136,8 @@ export const toAgentSessionLiveEnvelope = (
       return {
         type: "slash_command_catalog_updated",
         scope: {
-          repoPath: change.repoPath,
+          runnerId: change.runnerId,
+          workspaceId: change.workspaceId,
           runtimeKind: change.runtimeKind,
           workingDirectory: change.workingDirectory,
         },
@@ -168,13 +146,18 @@ export const toAgentSessionLiveEnvelope = (
     case "runtime_notice":
       return {
         type: "runtime_notice",
-        scope: { repoPath: change.repoPath, runtimeKind: change.runtimeKind },
+        scope: {
+          runnerId: change.runnerId,
+          workspaceId: change.workspaceId,
+          runtimeKind: change.runtimeKind,
+        },
         message: change.message,
       };
     case "fault":
       const envelope: AgentSessionLiveFaultEnvelope = {
         type: "fault",
-        repoPath: change.repoPath,
+        runnerId: change.runnerId,
+        workspaceId: change.workspaceId,
         message: change.message,
       };
       if (change.runtimeOperationFailure)
@@ -194,7 +177,8 @@ export const toAgentSessionLiveEnvelope = (
 
 const formatAgentSessionLiveFaultLog = (envelope: AgentSessionLiveFaultEnvelope): string => {
   const payload: AgentSessionLiveFaultLogPayload = {
-    repoPath: envelope.repoPath,
+    runnerId: envelope.runnerId,
+    workspaceId: envelope.workspaceId,
     message: envelope.message,
   };
   if (envelope.operation) {

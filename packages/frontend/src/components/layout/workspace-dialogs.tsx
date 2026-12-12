@@ -92,8 +92,7 @@ function WorkspaceDialogs({
     <Suspense fallback={null}>
       {dialog?.kind === "archived_chats" ? (
         <WorkspaceSessionHistoryDialog
-          workspaceId={dialog.workspace.workspaceId}
-          repoPath={dialog.workspace.repoPath}
+          workspace={dialog.workspace}
           onClose={onClose}
           onCloseAutoFocus={onCloseAutoFocus}
         />
@@ -115,7 +114,6 @@ function WorkspaceDialogs({
             if (!open) onClose();
           }}
           workspaceId={dialog.workspace.workspaceId}
-          repoPath={dialog.workspace.repoPath}
           provider={dialog.provider}
         />
       ) : null}

@@ -42,6 +42,7 @@ import {
 } from "./task-confirm-dialog-host";
 import type { TaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { createTaskActionRunner } from "@openducktor/frontend-core/tasks/workflow/task-action-runner";
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import {
   type TaskWorkflowTaskComposerModel,
   useTaskWorkflowComposer,
@@ -75,11 +76,8 @@ export function useTaskWorkflowActionsController(): TaskWorkflowActionsControlle
   const { activeWorkspace, branches, saveAgentModelFavorites } = useWorkspaceState();
   const favoriteState = useAgentModelFavorites({ saveAgentModelFavorites });
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
-  const workspaceRepoPath = activeWorkspace?.repoPath ?? null;
-  const { gitProvider, repoSettings } = useWorkspaceRepositorySettings({
-    activeRepoPath: workspaceRepoPath,
-    activeWorkspaceId,
-  });
+  const workspaceCheckout = useWorkspaceCheckout(activeWorkspace);
+  const { gitProvider, repoSettings } = useWorkspaceRepositorySettings({ activeWorkspaceId });
   const allSessions = useAgentSessionSummaries();
   const sessions = useMemo(
     () => allSessions.filter((session) => session.workspaceId === activeWorkspace?.workspaceId),
@@ -100,8 +98,7 @@ export function useTaskWorkflowActionsController(): TaskWorkflowActionsControlle
   const tasks = useTaskActionTasks(activeWorkspace, boardTasks);
   const { sessionStartNotifications } = useNotificationContext();
   const runSessionStartWorkflow = useSessionStartWorkflowRunner({
-    workspaceId: activeWorkspaceId,
-    repoPath: workspaceRepoPath,
+    workspace: activeWorkspace,
     notifications: sessionStartNotifications,
   });
 
@@ -153,16 +150,13 @@ export function useTaskWorkflowActionsController(): TaskWorkflowActionsControlle
     sessions,
     navigate,
     closeTaskDetails,
-    workspaceRepoPath,
+    workspaceCheckout,
     runSessionStartWorkflow,
   });
 
   const workspaceIdentity = useMemo(
-    () =>
-      activeWorkspaceId && workspaceRepoPath
-        ? { workspaceId: activeWorkspaceId, repoPath: workspaceRepoPath }
-        : null,
-    [activeWorkspaceId, workspaceRepoPath],
+    () => (activeWorkspaceId ? { workspaceId: activeWorkspaceId } : null),
+    [activeWorkspaceId],
   );
   const { resetImplementationModal, openResetImplementation } = useTaskResetFlow({
     tasks,
@@ -190,7 +184,6 @@ export function useTaskWorkflowActionsController(): TaskWorkflowActionsControlle
   );
   const handleResolveTaskGitConflict = useTaskGitConflictResolver({
     activeWorkspaceId,
-    workspaceRepoPath,
     tasks,
     sessions,
     startSessionIntent,
@@ -267,12 +260,7 @@ export function useTaskWorkflowActionsController(): TaskWorkflowActionsControlle
     [isSessionStarting, approvingTaskId, requestingChangesTaskId, resettingImplementationTaskId],
   );
 
-  const { onApplyEvent } = useWorkflowEventActions(
-    workspaceRepoPath,
-    tasks,
-    onLaunch,
-    activeWorkspaceId,
-  );
+  const { onApplyEvent } = useWorkflowEventActions(activeWorkspaceId, tasks, onLaunch);
   const runAction = useMemo(
     () =>
       createTaskActionRunner({

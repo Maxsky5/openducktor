@@ -1,63 +1,33 @@
 import { Effect } from "effect";
 import { HostValidationError } from "../effect/host-errors";
-import type {
-  SettingsConfigChange,
-  SettingsConfigPort,
-  SharedFilesTrustRecord,
-} from "../ports/settings-config-port";
-import { composeGlobalConfig, toHostPreferences } from "../config/global-config";
+import type { SettingsConfigChange, SettingsConfigPort } from "../ports/settings-config-port";
+import { composeServerConfig, toHostPreferences } from "../config/global-config";
 import { hostPreferencesSchema } from "../config/global-config";
-import { repoConfigSchema } from "@openducktor/contracts";
+import { serverRepoConfigSchema } from "../config/server-settings";
 
 type DerivedSettingsMethods = Pick<
   SettingsConfigPort,
   | "readGlobalConfig"
   | "readAutopilotSettings"
   | "readRepoConfig"
-  | "readRepoConfigByRepoPath"
   | "readWorkspaceCatalogSnapshot"
   | "applyConfigChange"
   | "updatePreferences"
   | "updateWorkspacePreferences"
-  | "readSharedFilesTrust"
-  | "updateSharedFilesTrust"
+  | "bumpCatalogRevision"
 >;
 type TestSettingsPort = Omit<SettingsConfigPort, keyof DerivedSettingsMethods>;
 
-/** The trust records start empty, so no checkout is trusted until a test trusts it. */
 export const withSettingsConfigMutationTestMethods = <Port extends TestSettingsPort>(
   port: Port,
 ): NoInfer<Port> & DerivedSettingsMethods => {
-  const trust = new Map<string, SharedFilesTrustRecord>();
-  return {
-    readSharedFilesTrust: (workspaceId) => Effect.sync(() => trust.get(workspaceId) ?? null),
-    updateSharedFilesTrust: (scope, change) =>
-      Effect.sync(() => {
-        const next = change(trust.get(scope.workspaceId) ?? null);
-        if (next) trust.set(scope.workspaceId, next);
-        else trust.delete(scope.workspaceId);
-      }),
+  const derived: DerivedSettingsMethods = {
+    bumpCatalogRevision: () => Effect.void,
     readGlobalConfig: () =>
       port.readConfig().pipe(Effect.map(({ workspaces: _workspaces, ...global }) => global)),
     readAutopilotSettings: () => port.readConfig().pipe(Effect.map((config) => config.autopilot)),
     readRepoConfig: (workspaceId) =>
       port.readConfig().pipe(Effect.map((config) => config.workspaces[workspaceId] ?? null)),
-    readRepoConfigByRepoPath: (repoPath) =>
-      port.readConfig().pipe(
-        Effect.flatMap((config) => {
-          const matches = Object.values(config.workspaces).filter(
-            (workspace) => workspace.repoPath === repoPath,
-          );
-          return matches.length > 1
-            ? Effect.fail(
-                new HostValidationError({
-                  field: "repoPath",
-                  message: `More than one workspace uses repository path ${repoPath}. Use a workspace ID.`,
-                }),
-              )
-            : Effect.succeed(matches[0] ?? null);
-        }),
-      ),
     readWorkspaceCatalogSnapshot: () =>
       port.readConfig().pipe(
         Effect.map((config) => ({
@@ -67,8 +37,6 @@ export const withSettingsConfigMutationTestMethods = <Port extends TestSettingsP
             workspaceName: workspace.workspaceName,
             abbreviation: workspace.abbreviation,
             tileColor: workspace.tileColor,
-            repoPath: workspace.repoPath,
-            worktreeBasePath: workspace.worktreeBasePath,
             closed: workspace.closed,
             removal: workspace.removal,
           })),
@@ -87,7 +55,7 @@ export const withSettingsConfigMutationTestMethods = <Port extends TestSettingsP
     updatePreferences: (change) =>
       port
         .updateConfig((current) =>
-          composeGlobalConfig(
+          composeServerConfig(
             current,
             hostPreferencesSchema.parse(change(toHostPreferences(current))),
           ),
@@ -102,13 +70,13 @@ export const withSettingsConfigMutationTestMethods = <Port extends TestSettingsP
               field: "workspaceId",
               message: `Workspace not found in config: ${workspaceId}. Add/select the workspace before updating configuration.`,
             });
-          const next = repoConfigSchema.parse({
+          const next = serverRepoConfigSchema.parse({
             ...workspace,
             agentStudioState: change(workspace),
           });
           return { ...current, workspaces: { ...current.workspaces, [workspaceId]: next } };
         })
-        .pipe(Effect.map((config) => repoConfigSchema.parse(config.workspaces[workspaceId]))),
-    ...port,
+        .pipe(Effect.map((config) => serverRepoConfigSchema.parse(config.workspaces[workspaceId]))),
   };
+  return { ...derived, ...port };
 };

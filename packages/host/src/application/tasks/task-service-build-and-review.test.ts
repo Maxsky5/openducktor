@@ -1,3 +1,4 @@
+import { createExistingPathsFilesystemTestDouble } from "../../test-support/service-test-doubles";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
@@ -39,7 +40,6 @@ describe("createTaskService build and review", () => {
           gitPort: createBuildStartGitPort({ calls: [] }),
         }).applyAgentEvent({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: current.id,
           eventId: "build-blocked",
         }),
@@ -49,7 +49,7 @@ describe("createTaskService build and review", () => {
       expect(transitions).toMatchObject(
         status === "blocked"
           ? []
-          : [{ repoPath: "/repo", taskId: current.id, status: "blocked", cause: {} }],
+          : [{ workspaceId: "repo", taskId: current.id, status: "blocked", cause: {} }],
       );
     },
   );
@@ -73,7 +73,6 @@ describe("createTaskService build and review", () => {
             gitPort: createBuildStartGitPort({ calls: [] }),
           }).applyAgentEvent({
             workspaceId: "repo",
-            repoPath: "/repo",
             taskId: "task-1",
             eventId: "build-blocked",
           }),
@@ -162,18 +161,16 @@ describe("createTaskService build and review", () => {
         gitPort: createBuildStartGitPort({ calls: [] }),
       }).applyAgentEvent({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskId: "task-1",
         eventId: "build-blocked",
       }),
     );
     expect(calls).toMatchObject([
-      { type: "list", input: { repoPath: "/repo" } },
+      { type: "list", input: { workspaceId: "repo" } },
       {
         type: "transition",
         input: {
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           status: "blocked",
           cause: {},
@@ -274,18 +271,16 @@ describe("createTaskService build and review", () => {
     const resumed = await Effect.runPromise(
       createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).applyAgentEvent({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskId: "task-1",
         eventId: "build-resumed",
       }),
     );
     expect(calls).toMatchObject([
-      { type: "get", input: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" } },
+      { type: "get", input: { workspaceId: "repo", taskId: "task-1" } },
       {
         type: "transition",
         input: {
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           status: "in_progress",
           cause: {},
@@ -383,7 +378,6 @@ describe("createTaskService build and review", () => {
       Effect.runPromise(
         createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).applyAgentEvent({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           eventId: "build-resumed",
         }),
@@ -466,7 +460,8 @@ describe("createTaskService build and review", () => {
     const service = createTaskService({
       taskWorkflows: builtinTaskWorkflows,
       taskStore,
-      settingsConfig: createBuildSettingsConfig(existingPaths),
+      settingsConfig: createBuildSettingsConfig(),
+      filesystem: createExistingPathsFilesystemTestDouble(existingPaths),
       systemCommands: createBuildSystemCommands(calls, false),
       workspaceSettingsService: createBuildWorkspaceSettingsService({
         workspaceId: "repo",
@@ -477,7 +472,6 @@ describe("createTaskService build and review", () => {
     const completed = await Effect.runPromise(
       service.applyAgentEvent({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskId: "task-1",
         eventId: "build-completed",
       }),
@@ -486,7 +480,7 @@ describe("createTaskService build and review", () => {
     expect(calls.at(-1)).toMatchObject({
       type: "transition",
       input: {
-        repoPath: "/repo",
+        workspaceId: "repo",
         taskId: "task-1",
         status: "ai_review",
         cause: { signal: "taskProgressedToAiReview" },
@@ -580,7 +574,8 @@ describe("createTaskService build and review", () => {
         createTaskService({
           taskWorkflows: builtinTaskWorkflows,
           taskStore,
-          settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+          settingsConfig: createBuildSettingsConfig(),
+          filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
           systemCommands: createBuildSystemCommands(calls),
           workspaceSettingsService: createBuildWorkspaceSettingsService({
             workspaceId: "repo",
@@ -589,18 +584,17 @@ describe("createTaskService build and review", () => {
           }),
         }).applyAgentEvent({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           eventId: "build-completed",
         }),
       ),
     ).resolves.toMatchObject({ id: "task-1", status: "human_review" });
     expect(calls).toMatchObject([
-      { type: "list", input: { repoPath: "/repo" } },
+      { type: "list", input: { workspaceId: "repo" } },
       {
         type: "transition",
         input: {
-          repoPath: "/repo",
+          workspaceId: "repo",
           taskId: "task-1",
           status: "human_review",
           cause: { signal: "taskProgressedToHumanReview", sourceRole: "build" },
@@ -681,7 +675,8 @@ describe("createTaskService build and review", () => {
         createTaskService({
           taskWorkflows: builtinTaskWorkflows,
           taskStore,
-          settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+          settingsConfig: createBuildSettingsConfig(),
+          filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
           systemCommands: createBuildSystemCommands([]),
           workspaceSettingsService: createBuildWorkspaceSettingsService({
             workspaceId: "repo",
@@ -690,7 +685,6 @@ describe("createTaskService build and review", () => {
           }),
         }).applyAgentEvent({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           eventId: "build-completed",
         }),
@@ -723,7 +717,6 @@ describe("createTaskService build and review", () => {
         Effect.result(
           service.applyTaskEvent({
             workspaceId: "repo",
-            repoPath: "/repo",
             taskId: current.id,
             eventId: "human-request-changes",
           }),
@@ -839,20 +832,18 @@ describe("createTaskService build and review", () => {
     const reopened = await Effect.runPromise(
       createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).applyTaskEvent({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskId: "task-1",
         eventId: "human-request-changes",
       }),
     );
     expect(calls).toMatchObject([
-      { type: "get", input: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" } },
-      { type: "metadata", input: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" } },
-      { type: "get", input: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" } },
+      { type: "get", input: { workspaceId: "repo", taskId: "task-1" } },
+      { type: "metadata", input: { workspaceId: "repo", taskId: "task-1" } },
+      { type: "get", input: { workspaceId: "repo", taskId: "task-1" } },
       {
         type: "transition",
         input: {
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           status: "in_progress",
           cause: {},
@@ -952,7 +943,6 @@ describe("createTaskService build and review", () => {
       Effect.runPromise(
         createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).applyTaskEvent({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           eventId: "human-request-changes",
         }),

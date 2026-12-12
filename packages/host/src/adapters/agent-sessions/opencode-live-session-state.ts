@@ -13,6 +13,7 @@ import {
   type AgentSessionLiveReadResult,
   type AgentSessionLiveRef,
   type AgentSessionLiveSnapshot,
+  type RunnerWorkspaceRef,
   type RuntimeApprovalReplyOutcome,
 } from "@openducktor/contracts";
 import type { AgentEvent, AgentSessionSummary } from "@openducktor/core";
@@ -26,7 +27,7 @@ import {
   createOpenCodePendingRequestRouter,
   type OpenCodePendingRoute,
 } from "./opencode-pending-request-router";
-import { toOpenCodeLiveSession } from "./opencode-live-session-control-summary";
+import { openCodeControlRef, toOpenCodeLiveSession } from "./opencode-live-session-control-summary";
 import { applyOpenCodeSessionSources } from "./opencode-live-session-source-refresh";
 import { applyOpenCodeSessionFault } from "./opencode-live-session-fault";
 import { createOpenCodeSessionGoals } from "./opencode-live-session-goals";
@@ -155,21 +156,15 @@ export const createOpenCodeLiveSessionState = ({
   };
 
   const applyControlSummary = (
-    repoPath: string,
+    scope: RunnerWorkspaceRef,
     summary: AgentSessionSummary,
     options: { readonly keepActivity?: boolean } = {},
   ): AgentSessionLiveAdapterChange[] => {
-    const ref: AgentSessionLiveRef = {
-      repoPath,
-      runtimeKind: "opencode",
-      workingDirectory: summary.workingDirectory,
-      externalSessionId: summary.externalSessionId,
-    };
-    const previous = sessionsByRef.get(liveSessionRefKey(ref));
+    const previous = sessionsByRef.get(liveSessionRefKey(openCodeControlRef(scope, summary)));
     const keepActivity = options.keepActivity === true && previous !== undefined;
     const session = toOpenCodeLiveSession({
       runtime,
-      repoPath,
+      scope,
       summary,
       previous,
       contextUsage: contextUsageBySessionId.get(summary.externalSessionId),
@@ -412,7 +407,7 @@ export const createOpenCodeLiveSessionState = ({
     invalidatePendingRequests: (): void => pendingRequests.clear(),
     admitSource: (source: OpencodeRuntimeSnapshotSource): AgentSessionLiveAdapterChange[] =>
       applyOpenCodeSessionSources({
-        repoPath: source.repoPath,
+        scope: { runnerId: source.runnerId, workspaceId: source.workspaceId },
         runtimeId: runtime.runtimeId,
         sources: [source],
         failures: [],
@@ -431,12 +426,12 @@ export const createOpenCodeLiveSessionState = ({
     applyLoadedContext,
     applyControlSummary,
     applySessionSources: (
-      repoPath: string,
+      scope: RunnerWorkspaceRef,
       read: OpencodeRuntimeSnapshotRead,
       readStart: OpenCodeSessionReadStart,
     ): AgentSessionLiveAdapterChange[] =>
       applyOpenCodeSessionSources({
-        repoPath,
+        scope,
         runtimeId: runtime.runtimeId,
         sources: read.sources,
         failures: read.failures,

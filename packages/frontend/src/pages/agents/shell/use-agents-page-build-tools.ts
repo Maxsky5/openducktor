@@ -1,3 +1,4 @@
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { taskGitConflictLaunch } from "@openducktor/workflows";
 import type { GitCurrentBranch } from "@openducktor/contracts";
 import { useMemo } from "react";
@@ -41,10 +42,9 @@ export function useAgentsPageBuildTools({
   loadRepoSettings: () => Promise<RepoSettingsInput>;
   onResolveGitConflict: Parameters<typeof useAgentStudioGitActions>[0]["onResolveGitConflict"];
 }): AgentsPageBuildTools {
-  const workspaceRepoPath = activeWorkspace?.repoPath ?? null;
+  const workspaceCheckout = useWorkspaceCheckout(activeWorkspace);
   const buildToolsSnapshot = useAgentStudioBuildToolsWorktreeSnapshot({
-    workspaceId: activeWorkspace?.workspaceId ?? null,
-    workspaceRepoPath,
+    workspaceCheckout,
     activeBranch,
     selectedView,
     isGitTabActive: isDiffsActive,
@@ -66,7 +66,7 @@ export function useAgentsPageBuildTools({
   const gitActionInput: Parameters<typeof useAgentStudioGitActions>[0] = {
     contextKey: buildToolsSnapshot.comparison?.contextKey,
     conflictRecipientLabel: conflictRole?.label ?? "agent",
-    repoPath: workspaceRepoPath,
+    checkout: workspaceCheckout,
     workingDir: diffData.worktreePath,
     branch: resolvedGitPanelBranch,
     targetBranch: diffData.comparisonReference ?? "",

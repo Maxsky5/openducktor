@@ -6,10 +6,13 @@ import {
   MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
   RUNTIME_DESCRIPTORS_BY_KIND,
 } from "@openducktor/contracts";
+import { DEMO_RUNNER_ID } from "./demo-world";
 import { createManualTimers } from "../test-support/manual-timers";
 import { createDemoSessionAdapter } from "./demo-session-adapter";
 
-const FIELDNOTES = { workspaceId: "fieldnotes", repoPath: "/Users/sam/code/fieldnotes" };
+const FIELDNOTES = { workspaceId: "fieldnotes" };
+const FIELDNOTES_CHECKOUT = { runnerId: DEMO_RUNNER_ID, workspaceId: "fieldnotes" };
+const FIELDNOTES_REPO = "/Users/sam/code/fieldnotes";
 const lifetimes: AbortController[] = [];
 afterEach(() => {
   for (const lifetime of lifetimes.splice(0)) lifetime.abort();
@@ -26,7 +29,7 @@ type Demo = ReturnType<typeof openDemo>;
 
 const observeLive = async (demo: Demo) => {
   const envelopes: AgentSessionLiveEnvelope[] = [];
-  await demo.adapter.host.observeAgentSessionLive({ repoPath: FIELDNOTES.repoPath }, (envelope) =>
+  await demo.adapter.host.observeAgentSessionLive(FIELDNOTES_CHECKOUT, (envelope) =>
     envelopes.push(envelope),
   );
   await demo.advance(0);
@@ -38,7 +41,7 @@ const chatOf = async (demo: Demo, title: string) => {
   const chat = chats.find((candidate) => candidate.manualTitle === title);
   if (!chat?.externalSessionId) throw new Error(`The sample has no chat "${title}".`);
   const ref = {
-    repoPath: FIELDNOTES.repoPath,
+    ...FIELDNOTES_CHECKOUT,
     runtimeKind: chat.runtimeKind,
     workingDirectory: chat.executionTarget.workingDirectory,
     externalSessionId: chat.externalSessionId,
@@ -85,7 +88,7 @@ describe("demo backend review fixes", () => {
     await observeLive(demo);
     const { chat } = await chatOf(demo, "Why do tags drop on sync?");
     const history = await demo.client.agentRuntimeLoadSessionHistory({
-      repoPath: FIELDNOTES.repoPath,
+      ...FIELDNOTES_CHECKOUT,
       runtimeKind: "claude",
       workingDirectory: chat.executionTarget.workingDirectory,
       externalSessionId: chat.externalSessionId ?? "",
@@ -122,7 +125,7 @@ describe("demo backend review fixes", () => {
     await demo.advance(5_000);
     const result = await forked;
     const status = await demo.client.gitGetWorktreeStatus(
-      FIELDNOTES.repoPath,
+      FIELDNOTES_CHECKOUT,
       "refs/remotes/origin/main",
       "target",
       result.runtimeSession.workingDirectory,
@@ -141,7 +144,7 @@ describe("demo backend review fixes", () => {
     const offline = await taskOf(demo, "Show an error when sync fails offline");
     await demo.client.taskDelete(FIELDNOTES, offline.id);
     await demo.advance(0);
-    const snapshot = await demo.client.agentSessionLiveAttach({ repoPath: FIELDNOTES.repoPath });
+    const snapshot = await demo.client.agentSessionLiveAttach(FIELDNOTES_CHECKOUT);
     expect(snapshot.sessions.some((session) => session.title.includes(offline.title))).toBe(false);
     expect(envelopes.some((envelope) => envelope.type === "session_removed")).toBe(true);
   });
@@ -274,7 +277,6 @@ describe("demo task worktree owners", () => {
     if (!worktree) throw new Error("The task has no worktree.");
     const shared = await demo.client.workspaceSessionLaunch({
       workspaceId: "fieldnotes",
-      repoPath: FIELDNOTES.repoPath,
       draftId: "draft-shared-chat",
       location: "existing_worktree",
       existingWorktree: { workingDirectory: worktree.workingDirectory },
@@ -323,14 +325,19 @@ describe("demo QA fixes", () => {
     if (!worktree) throw new Error("The task has no worktree.");
     const taskTerminals = { kind: "task" as const, ...FIELDNOTES, taskId: reviewed.id };
     await demo.client.terminalCreate({
+      runnerId: DEMO_RUNNER_ID,
       workingDir: worktree.workingDirectory,
       context: { ...FIELDNOTES, taskId: reviewed.id },
     });
     expect(
-      (await demo.client.terminalList({ filter: taskTerminals })).terminals.length,
+      (await demo.client.terminalList({ runnerId: DEMO_RUNNER_ID, filter: taskTerminals }))
+        .terminals.length,
     ).toBeGreaterThan(1);
     await demo.client.taskReset(FIELDNOTES, reviewed.id);
-    expect((await demo.client.terminalList({ filter: taskTerminals })).terminals).toEqual([]);
+    expect(
+      (await demo.client.terminalList({ runnerId: DEMO_RUNNER_ID, filter: taskTerminals }))
+        .terminals,
+    ).toEqual([]);
 
     const ready = await taskOf(demo, "Restore focus after closing search");
     const launch = buildLaunch(demo, ready.id);
@@ -381,7 +388,7 @@ describe("demo QA fixes", () => {
     await launch;
     const worktree = await demo.client.taskWorktreeGet(FIELDNOTES, ready.id);
     const status = await demo.client.gitGetWorktreeStatus(
-      FIELDNOTES.repoPath,
+      FIELDNOTES_CHECKOUT,
       "refs/heads/odt/tags-sync-fix",
       "target",
       worktree?.workingDirectory ?? "",
@@ -394,6 +401,7 @@ describe("demo QA fixes", () => {
     const terminalsOf = async (taskId: string) =>
       (
         await demo.client.terminalList({
+          runnerId: DEMO_RUNNER_ID,
           filter: { kind: "task", ...FIELDNOTES, taskId },
         })
       ).terminals;
@@ -401,7 +409,7 @@ describe("demo QA fixes", () => {
     expect((await terminalsOf(reviewed.id)).length).toBeGreaterThan(0);
     const worktree = await demo.client.taskWorktreeGet(FIELDNOTES, reviewed.id);
     const branch = await demo.client.gitGetCurrentBranch(
-      FIELDNOTES.repoPath,
+      FIELDNOTES_CHECKOUT,
       worktree?.workingDirectory ?? "",
     );
     await demo.client.taskDirectMerge(FIELDNOTES, reviewed.id, {
@@ -418,6 +426,7 @@ describe("demo QA fixes", () => {
     const blocked = await taskOf(demo, "Keep search closed while typing in a note");
     const blockedTree = await demo.client.taskWorktreeGet(FIELDNOTES, blocked.id);
     await demo.client.terminalCreate({
+      runnerId: DEMO_RUNNER_ID,
       workingDir: blockedTree?.workingDirectory ?? "",
       context: { ...FIELDNOTES, taskId: blocked.id },
     });
@@ -452,7 +461,7 @@ describe("demo QA fixes", () => {
 
   test("offers goals on every demo runtime", async () => {
     const demo = openDemo();
-    const { runtimes } = await demo.client.runtimeStatus();
+    const { runtimes } = await demo.client.runtimeStatus(DEMO_RUNNER_ID);
     for (const runtime of runtimes) {
       expect(
         resolveRuntimeGoalAvailability(RUNTIME_DESCRIPTORS_BY_KIND[runtime.kind], runtime.version),
@@ -465,7 +474,7 @@ describe("demo QA fixes", () => {
     await observeLive(demo);
     const ready = await taskOf(demo, "Restore focus after closing search");
     const generated = await demo.client.agentRuntimeGenerateText({
-      repoPath: FIELDNOTES.repoPath,
+      ...FIELDNOTES_CHECKOUT,
       model: { runtimeKind: "opencode", providerId: "vega", modelId: "vega-2-pro" },
       instructions: "Write the goal.",
       prompt: `<task_material>\n\n# Task ${ready.id}: ${ready.title}\n\n</task_material>`,
@@ -479,7 +488,7 @@ describe("demo QA fixes", () => {
       generated.text,
     );
     const live = await demo.client.agentSessionLiveRead({
-      repoPath: FIELDNOTES.repoPath,
+      ...FIELDNOTES_CHECKOUT,
       runtimeKind: session.runtimeKind,
       workingDirectory: session.workingDirectory,
       externalSessionId: session.externalSessionId,
@@ -495,7 +504,7 @@ describe("demo QA fixes", () => {
     const { chat } = await chatOf(demo, "Why do tags drop on sync?");
     const historyOf = (externalSessionId: string) =>
       demo.client.agentRuntimeLoadSessionHistory({
-        repoPath: FIELDNOTES.repoPath,
+        ...FIELDNOTES_CHECKOUT,
         runtimeKind: "claude",
         workingDirectory: chat.executionTarget.workingDirectory,
         externalSessionId,
@@ -514,7 +523,7 @@ describe("demo QA fixes", () => {
     const reviewed = await taskOf(demo, "Open search with a keyboard shortcut");
     const worktree = await demo.client.taskWorktreeGet(FIELDNOTES, reviewed.id);
     const status = await demo.client.gitGetWorktreeStatus(
-      FIELDNOTES.repoPath,
+      FIELDNOTES_CHECKOUT,
       "refs/remotes/origin/main",
       "target",
       worktree?.workingDirectory ?? "",
@@ -531,7 +540,7 @@ describe("demo QA fixes", () => {
     const { session } = await launch;
     if (!session) throw new Error("The launch started no session.");
     const ref = {
-      repoPath: FIELDNOTES.repoPath,
+      ...FIELDNOTES_CHECKOUT,
       runtimeKind: session.runtimeKind,
       workingDirectory: session.workingDirectory,
       externalSessionId: session.externalSessionId,
@@ -575,7 +584,8 @@ describe("demo QA fixes", () => {
       targetBranch: { branch: "odt/missing" },
     });
     const filter = { kind: "task" as const, ...FIELDNOTES, taskId: reviewed.id };
-    const terminals = async () => (await demo.client.terminalList({ filter })).terminals.length;
+    const terminals = async () =>
+      (await demo.client.terminalList({ runnerId: DEMO_RUNNER_ID, filter })).terminals.length;
     const before = await terminals();
     expect(before).toBeGreaterThan(0);
     await expect(
@@ -679,7 +689,6 @@ describe("demo QA fixes", () => {
     const { chat, ref } = await chatOf(demo, "Why do tags drop on sync?");
     await demo.client.workspaceSessionLaunch({
       workspaceId: "fieldnotes",
-      repoPath: FIELDNOTES.repoPath,
       draftId: "draft-shared-archive",
       location: "existing_worktree",
       existingWorktree: { workingDirectory: chat.executionTarget.workingDirectory },
@@ -711,7 +720,6 @@ describe("demo QA fixes", () => {
     const worktree = await demo.client.taskWorktreeGet(FIELDNOTES, reviewed.id);
     await demo.client.workspaceSessionLaunch({
       workspaceId: "fieldnotes",
-      repoPath: FIELDNOTES.repoPath,
       draftId: "draft-on-the-task",
       location: "existing_worktree",
       existingWorktree: { workingDirectory: worktree?.workingDirectory ?? "" },
@@ -739,7 +747,8 @@ describe("demo QA fixes", () => {
     };
     const changelog = async () => {
       const file = await demo.client.filesystemReadTextFile({
-        rootPath: FIELDNOTES.repoPath,
+        runnerId: DEMO_RUNNER_ID,
+        rootPath: FIELDNOTES_REPO,
         relativePath: "CHANGELOG.md",
       });
       return file.kind === "text" ? file.contents : "";
@@ -752,13 +761,17 @@ describe("demo QA fixes", () => {
     const blocked = await taskOf(demo, "Keep search closed while typing in a note");
     const tree = await demo.client.taskWorktreeGet(FIELDNOTES, blocked.id);
     await demo.client.terminalCreate({
+      runnerId: DEMO_RUNNER_ID,
       workingDir: tree?.workingDirectory ?? "",
       context: { ...FIELDNOTES, taskId: blocked.id },
     });
     const filter = { kind: "task" as const, ...FIELDNOTES, taskId: blocked.id };
-    const before = (await demo.client.terminalList({ filter })).terminals.length;
+    const before = (await demo.client.terminalList({ runnerId: DEMO_RUNNER_ID, filter })).terminals
+      .length;
     await expect(merge(blocked.title, "odt/gone")).rejects.toThrow("has no branch odt/gone");
-    expect((await demo.client.terminalList({ filter })).terminals).toHaveLength(before);
+    expect(
+      (await demo.client.terminalList({ runnerId: DEMO_RUNNER_ID, filter })).terminals,
+    ).toHaveLength(before);
     expect((await taskOf(demo, blocked.title)).status).toBe("blocked");
   });
 
@@ -835,6 +848,7 @@ describe("demo QA fixes", () => {
     const { ref, target, chat } = await chatOf(demo, "Why do tags drop on sync?");
     const notes = async () => {
       const file = await demo.client.filesystemReadTextFile({
+        runnerId: DEMO_RUNNER_ID,
         rootPath: chat.executionTarget.workingDirectory,
         relativePath: "docs/agent-notes.md",
       });
@@ -884,12 +898,11 @@ describe("demo QA fixes", () => {
     const reviewed = await taskOf(demo, "Open search with a keyboard shortcut");
     const worktree = await demo.client.taskWorktreeGet(FIELDNOTES, reviewed.id);
     const branch = await demo.client.gitGetCurrentBranch(
-      FIELDNOTES.repoPath,
+      FIELDNOTES_CHECKOUT,
       worktree?.workingDirectory ?? "",
     );
     const created = demo.client.workspaceSessionLaunch({
       workspaceId: "fieldnotes",
-      repoPath: FIELDNOTES.repoPath,
       draftId: "draft-on-shortcut",
       location: "local_worktree",
       worktree: { mode: "from_name", name: "on-shortcut", branchName: null },
@@ -903,7 +916,7 @@ describe("demo QA fixes", () => {
     const { record } = await created;
     if (!record) throw new Error("The launched chat record is missing.");
     const status = await demo.client.gitGetWorktreeStatus(
-      FIELDNOTES.repoPath,
+      FIELDNOTES_CHECKOUT,
       `refs/heads/${branch.name}`,
       "target",
       record.executionTarget.workingDirectory,
@@ -918,7 +931,6 @@ describe("demo QA fixes", () => {
     const { chat } = await chatOf(demo, "Why do tags drop on sync?");
     const secondLaunch = await demo.client.workspaceSessionLaunch({
       workspaceId: "fieldnotes",
-      repoPath: FIELDNOTES.repoPath,
       draftId: "draft-second-chat",
       location: "existing_worktree",
       existingWorktree: { workingDirectory: chat.executionTarget.workingDirectory },
@@ -949,7 +961,7 @@ describe("demo QA fixes", () => {
     await observeLive(demo);
     const { chat } = await chatOf(demo, "Why do tags drop on sync?");
     const history = await demo.client.agentRuntimeLoadSessionHistory({
-      repoPath: FIELDNOTES.repoPath,
+      ...FIELDNOTES_CHECKOUT,
       runtimeKind: "claude",
       workingDirectory: chat.executionTarget.workingDirectory,
       externalSessionId: chat.externalSessionId ?? "",
@@ -965,7 +977,7 @@ describe("demo QA fixes", () => {
     await demo.advance(5_000);
     const { runtimeSession } = await forked;
     const status = await demo.client.gitGetWorktreeStatus(
-      FIELDNOTES.repoPath,
+      FIELDNOTES_CHECKOUT,
       "refs/heads/odt/tags-sync-fix",
       "target",
       runtimeSession.workingDirectory,

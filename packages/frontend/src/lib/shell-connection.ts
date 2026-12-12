@@ -9,6 +9,7 @@ import {
 import { connectedHostConnectionState } from "@openducktor/frontend-core/connection/host-connection-state";
 import { followHostConnection } from "@openducktor/frontend-core/connection/query-online-state";
 import { refetchHostQueriesOnRecovery } from "@openducktor/frontend-core/recovery/state-recovery";
+import { loadEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
 import type { QueryClient } from "@tanstack/react-query";
 import { createBrowserAttachmentStager } from "./local-attachment-files";
 import type { HostTarget } from "./host-location";
@@ -53,7 +54,10 @@ export const createShellConnection = (
         : localStorage,
     saveDraftsOnDispose: target.kind === "local",
     feedback: sonnerFeedback,
-    stageAttachment: createBrowserAttachmentStager(bridge.client),
+    // Staged files live on the machine of the host, so they go to its embedded runner.
+    stageAttachment: createBrowserAttachmentStager(bridge.client, () =>
+      loadEmbeddedRunnerId(queryClient),
+    ),
     releaseHost: async () => {
       stopRefetch();
       stopOnlineState();

@@ -26,11 +26,8 @@ import {
 } from "./workspace-session-record-reader";
 import { runtimeTitle } from "../../domain/workspace-sessions/workspace-session-title";
 import { repositoryScopeForSession } from "../../domain/workspace-sessions/workspace-session-role";
-import {
-  validateWorkspaceSessionTarget,
-  type WorkspaceSessionTargetValidationDependencies,
-} from "./workspace-session-target";
 import { syncsTitleAfterTurn } from "./workspace-session-runtime-title-sync";
+import type { CheckoutReadPort } from "../../ports/checkout-read-port";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import type { RuntimeRegistryPort } from "../../ports/runtime-registry-port";
 import type { SessionMcpService } from "../agent-assets/session-mcp-service";
@@ -43,8 +40,9 @@ import {
 } from "./workspace-session-import-owners";
 
 export type WorkspaceSessionStartDependencies = WorkspaceSessionRecordReaderDependencies &
-  RuntimeOwnershipScopeDependencies &
-  WorkspaceSessionTargetValidationDependencies & {
+  RuntimeOwnershipScopeDependencies & {
+    /** Checks the saved target and reads the ownership scope, each in one runner operation. */
+    checkoutReads: Pick<CheckoutReadPort, "validateSessionTarget" | "readCommonDirectories">;
     store: Pick<WorkspaceSessionStorePort, "bindRuntimeSession" | "setMcpServerOverrides">;
     runtime: Pick<RuntimeRegistryPort, "requireReady">;
     operationGate: Pick<ReturnType<typeof createWorkspaceSessionOperationGate>, "run">;
@@ -69,7 +67,7 @@ const runStartAndBind = (
   preflight: boolean,
   options?: WorkspaceSessionBindOptions,
 ) => {
-  const { store, settings, live, runtime, git, operationGate } = dependencies;
+  const { store, settings, live, runtime, git, operationGate, checkoutReads } = dependencies;
   const { recordFor } = createWorkspaceSessionRecordReader({ settings, git, store });
   return operationGate.run(
     input,
@@ -111,7 +109,7 @@ const runStartAndBind = (
         );
         yield* startupStep(
           checkoutMeta,
-          validateWorkspaceSessionTarget(dependencies, ref.repoPath, session.executionTarget),
+          dependencies.checkoutReads.validateSessionTarget(ref.repoPath, session.executionTarget),
         );
         yield* startupStep(
           { id: "checks", label: "Check runtime availability" },
@@ -123,7 +121,7 @@ const runStartAndBind = (
       let prunedMcpOverrides: { readonly value: SessionMcpServerOverrides | null } | null = null;
       if (mcpPlan === undefined && session.mcpServerOverrides) {
         const resolved = yield* dependencies.sessionMcp.resolveLenient({
-          repoPath: ref.repoPath,
+          workspaceId: ref.workspaceId,
           runtimeKind: session.runtimeKind,
           runtimeProfileId: session.runtimeProfileId,
           sessionDirectory: session.executionTarget.workingDirectory,
@@ -143,7 +141,8 @@ const runStartAndBind = (
           const startInput: WithRuntimeSessionScope<AgentSessionControlStartInput> &
             AgentWorkStartOptions &
             AgentSessionLiveMcpLaunchOptions = {
-            repoPath: ref.repoPath,
+            runnerId: session.runnerId,
+            workspaceId: ref.workspaceId,
             runtimeKind: session.runtimeKind,
             runtimeProfileId,
             workingDirectory: session.executionTarget.workingDirectory,
@@ -184,7 +183,10 @@ const runStartAndBind = (
                   mcpServerOverrides: prunedMcpOverrides.value,
                 });
               }
-              const ownershipScope = yield* resolveRuntimeOwnershipScope({ settings, git }, ref);
+              const ownershipScope = yield* resolveRuntimeOwnershipScope(
+                { settings, checkoutReads },
+                ref,
+              );
               return yield* startupStep(
                 { id: "bind", label: "Save native session identity" },
                 store.bindRuntimeSession({
@@ -207,7 +209,8 @@ const runStartAndBind = (
             }
             if (syncsTitleAfterTurn(session.runtimeKind))
               dependencies.markTitleSyncPending({
-                repoPath: ref.repoPath,
+                runnerId: session.runnerId,
+                workspaceId: ref.workspaceId,
                 runtimeKind: session.runtimeKind,
                 externalSessionId: runtimeSession.externalSessionId,
                 workingDirectory: runtimeSession.workingDirectory,
@@ -219,7 +222,8 @@ const runStartAndBind = (
           }
           const released = yield* Effect.exit(
             live.releaseSession({
-              repoPath: ref.repoPath,
+              runnerId: session.runnerId,
+              workspaceId: ref.workspaceId,
               runtimeKind: runtimeSession.runtimeKind,
               externalSessionId: runtimeSession.externalSessionId,
               workingDirectory: runtimeSession.workingDirectory,

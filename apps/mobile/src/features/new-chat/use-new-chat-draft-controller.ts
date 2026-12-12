@@ -1,3 +1,4 @@
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { WorkspaceRecord, WorkspaceSession } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { type AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
@@ -47,12 +48,15 @@ export type SavedUnboundState = {
 
 export type NewChatDraftViewProps = {
   workspace: WorkspaceRecord;
+  /** The checkout of the workspace on the runner that runs the new session. */
+  checkout: WorkspaceCheckoutRef;
   draft: WorkspaceSessionDraft;
   onSavedUnbound: (recovery: SavedUnboundState) => void;
 };
 
 export function useNewChatDraftController({
   workspace,
+  checkout,
   draft,
   onSavedUnbound,
 }: NewChatDraftViewProps) {
@@ -93,8 +97,7 @@ export function useNewChatDraftController({
     visibility: draftFlushVisibility,
   });
   const core = useWorkspaceSessionDraftCore({
-    workspaceId: workspace.workspaceId,
-    repoPath: workspace.repoPath,
+    checkout,
     draft,
     composer: draftState.draft,
     isHostConnected: gate.open,
@@ -132,8 +135,8 @@ export function useNewChatDraftController({
   );
 
   const pullRequestSource = useMemo(
-    () => ({ workspace: { workspaceId: workspace.workspaceId, repoPath: workspace.repoPath } }),
-    [workspace.repoPath, workspace.workspaceId],
+    () => ({ workspace: { workspaceId: workspace.workspaceId } }),
+    [workspace.workspaceId],
   );
   const isReadOnly = core.startup.showingTranscript;
   const policyModel: ComposerPolicyModel = {

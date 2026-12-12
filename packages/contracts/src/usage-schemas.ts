@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { runtimeKindSchema } from "./agent-runtime-schemas";
+import { runnerIdSchema } from "./runner-id-schemas";
 
 const count = z.number().int().nonnegative();
 
@@ -34,6 +35,8 @@ export const usageRangeInputSchema = z.discriminatedUnion("kind", [
 export type UsageRangeInput = z.infer<typeof usageRangeInputSchema>;
 
 export const usageReportReadInputSchema = z.strictObject({
+  /** The runner whose runtime history the report reads. */
+  runnerId: runnerIdSchema,
   range: usageRangeInputSchema,
   /** `null` selects all runtimes. */
   runtime: runtimeKindSchema.nullable(),

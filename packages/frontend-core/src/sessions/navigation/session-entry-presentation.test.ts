@@ -9,6 +9,7 @@ import {
   sessionEntryTitleTone,
 } from "./session-entry-presentation";
 import type { SessionNavigationEntry } from "./session-navigation-read-model";
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
 
 const chat = workspaceSessionRecord("chat");
 const task = createTaskCardFixture({ id: "task-1" });
@@ -19,7 +20,7 @@ const chatEntry = (overrides: Partial<SessionNavigationEntry> = {}): SessionNavi
   workspace: {
     workspaceId: "alpha",
     workspaceName: "Alpha",
-    repoPath: "/repos/alpha",
+    checkout: testWorkspaceRecordCheckout("/repos/alpha"),
     abbreviation: null,
     tileColor: null,
     iconDataUrl: null,
@@ -43,7 +44,12 @@ const taskSessionEntry = chatEntry({
     workspaceId: "alpha",
     taskId: "task-1",
     role: "build",
-    identity: { externalSessionId: "build", runtimeKind: "codex", workingDirectory: "/wt/build" },
+    identity: {
+      runnerId: TEST_RUNNER_ID,
+      externalSessionId: "build",
+      runtimeKind: "codex",
+      workingDirectory: "/wt/build",
+    },
   },
   workflowTone: "done",
   context: { kind: "task", task, sessions: [] },
@@ -120,13 +126,11 @@ describe("session entry presentation", () => {
     ).toEqual({ workingDirectory: null, externalSessionId: null });
     expect(sessionEntryTerminalContext(chatEntry())).toEqual({
       kind: "workspace_session",
-      repoPath: "/repos/alpha",
       workspaceId: "alpha",
       sessionId: "chat",
     });
     expect(sessionEntryTerminalContext(taskSessionEntry)).toEqual({
       workspaceId: "alpha",
-      repoPath: "/repos/alpha",
       taskId: "task-1",
     });
   });

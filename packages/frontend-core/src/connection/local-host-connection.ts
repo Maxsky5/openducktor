@@ -252,7 +252,7 @@ export const createLocalHostConnection = ({
       let attachGeneration = 0;
       // An attach that lost the connection attaches again after the reconnect.
       let attached = false;
-      const attachment = createAgentSessionLiveAttachment(input.repoPath, listener);
+      const attachment = createAgentSessionLiveAttachment(input, listener);
       const attach = async (generation: number): Promise<void> => {
         const hostEpoch = current().readHostEpoch();
         const snapshot = await client.agentSessionLiveAttach(input);
@@ -270,7 +270,8 @@ export const createLocalHostConnection = ({
           if (!closed && generation === attachGeneration && !isConnectionFailure(cause))
             listener({
               type: "fault",
-              repoPath: input.repoPath,
+              runnerId: input.runnerId,
+              workspaceId: input.workspaceId,
               operation: "agent-session-live.attach",
               message: errorMessage(cause),
             });
@@ -289,7 +290,7 @@ export const createLocalHostConnection = ({
           }
           if (event.channel === AGENT_SESSION_LIVE_EVENT_CHANNEL) attachment.accept(event.payload);
         },
-        liveSessionStreamEventName(input.repoPath),
+        liveSessionStreamEventName(input),
       );
       try {
         // A recovery before the first open can already have started a newer request.

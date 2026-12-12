@@ -159,7 +159,7 @@ describe("resolveRootElement", () => {
   const resolveRoot = (overrides: Partial<Parameters<typeof resolveRootElement>[0]> = {}) =>
     resolveRootElement(
       {
-        createShellBridge: createShellBridgeFixture,
+        createShellBridge: () => createShellBridgeFixture(),
         hosts: {
           localHost: null,
           createRemoteBridge: noRemoteHost,

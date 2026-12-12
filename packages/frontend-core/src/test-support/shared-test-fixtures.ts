@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "./runner-fixture";
 import { specPlanBuildWorkflow, SPEC_PLAN_BUILD_BOARD } from "@openducktor/workflows";
 import {
   type ChatSettings,
@@ -120,6 +121,7 @@ const BASE_TASK_CARD_FIXTURE: TaskCardFixture = {
   workflowSteps: [],
   taskWorkflow: specPlanBuildWorkflow,
   sharedState: SPEC_PLAN_BUILD_BOARD.states[0]!,
+  runnerId: TEST_RUNNER_ID,
   id: "task-1",
   title: "Task",
   description: "",
@@ -152,6 +154,7 @@ export const TEST_EXTERNAL_SESSION_IDS = {
 } as const;
 
 const BASE_AGENT_SESSION_FIXTURE: AgentSessionState = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: TEST_EXTERNAL_SESSION_IDS.default,
   sessionAssociation: {
     kind: "workflow",
@@ -305,7 +308,7 @@ export const createRepoSettingsConfigFixture = (
   settingsRepoConfigSchema.parse({
     workspaceId,
     workspaceName: workspaceId,
-    repoPath,
+    checkout: { runnerId: TEST_RUNNER_ID, repoPath },
     defaultTargetBranch: { remote: "origin", branch: "main" },
     git: provider === undefined ? {} : { provider },
   });
@@ -576,12 +579,8 @@ export const createWorkspaceRecordFixture = (
   workspaceName: "OpenDucktor",
   abbreviation: null,
   tileColor: null,
-  repoPath: "/repo",
   iconDataUrl: undefined,
   isActive: true,
-  hasConfig: true,
-  configuredWorktreeBasePath: null,
-  defaultWorktreeBasePath: null,
-  effectiveWorktreeBasePath: null,
+  checkout: testWorkspaceRecordCheckout("/repo"),
   ...overrides,
 });

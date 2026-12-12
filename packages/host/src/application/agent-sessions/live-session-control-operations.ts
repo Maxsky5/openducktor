@@ -25,7 +25,7 @@ export type LiveSessionControlRunner = <A>(
 ) => Effect.Effect<A, HostError>;
 
 export type ResolvedLiveSessionControlRunner = <A>(
-  scope: Pick<AgentSessionLiveRef, "repoPath" | "runtimeKind">,
+  scope: Pick<AgentSessionLiveRef, "runnerId" | "workspaceId" | "runtimeKind">,
   runtimeProfileId: RuntimeProfileId,
   control: (adapter: AgentSessionRuntimeAdapterPort) => Effect.Effect<A, HostError>,
   isCommitted?: (result: A) => boolean,

@@ -51,7 +51,6 @@ const localChanges = (): GitLocalChanges => ({
 });
 
 const diffData = (overrides: Partial<DiffDataState> = {}): DiffDataState => ({
-  repoPath: "/repo",
   branch: "feature",
   worktreePath: "/repo/wt",
   targetBranch: "origin/main",

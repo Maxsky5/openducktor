@@ -1,3 +1,4 @@
+import { managedCallerStubs } from "../../test-support/managed-caller-stubs";
 import { unexpectedSessionTools } from "../../test-support/unexpected-session-tools";
 import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
@@ -48,9 +49,7 @@ const createBridge = ({
     taskWorkflows: builtinTaskWorkflows,
     workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
     browserAgentTools,
-    managedCallers: {
-      resolve: () => Effect.die(new Error("This tool does not resolve managed callers.")),
-    },
+    ...managedCallerStubs(),
     browserCallers: {
       resolve: (input) => {
         resolved.push(input);

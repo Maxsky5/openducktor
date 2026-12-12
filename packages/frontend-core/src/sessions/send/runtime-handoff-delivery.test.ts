@@ -1,5 +1,5 @@
 import { expect, mock, test } from "bun:test";
-import type { AgentChatHandoffResult } from "@openducktor/contracts";
+import { agentChatHandoffSendSchema, type AgentChatHandoffResult } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
 import {
   acceptedLink,
@@ -19,7 +19,7 @@ import {
 } from "./runtime-handoff-delivery";
 
 const setup = (client: Pick<HostClient, "agentChatHandoffSend" | "agentChatHandoffCheck">) => {
-  const sessions = createAgentSessionsStore(chat.repoPath);
+  const sessions = createAgentSessionsStore(chat.workspaceId);
   attach(sessions, "host-one");
   let state: HandoffDeliveryState = {};
   const delivery = createHandoffDelivery({
@@ -149,4 +149,19 @@ test("a missing same-host receipt leaves the draft pending until a live commit",
   observe(outcome(submissionId, "committed"));
   expect(await result.settled).toBe(true);
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+test("a handoff send names the active session in the shape that the host accepts", async () => {
+  const send = mock<HostClient["agentChatHandoffSend"]>(async ({ submissionId }) =>
+    outcome(submissionId, "committed"),
+  );
+  const { delivery } = setup({
+    agentChatHandoffSend: send,
+    agentChatHandoffCheck: mock(async ({ submissionId }) => outcome(submissionId, "committed")),
+  });
+
+  await delivery.send(destination, [...parts]);
+
+  const [input] = send.mock.calls[0] ?? [];
+  expect(agentChatHandoffSendSchema.safeParse(input).success).toBe(true);
 });

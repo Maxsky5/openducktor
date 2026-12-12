@@ -9,6 +9,7 @@ import {
   resolveRequiredDefaultSessionSelection,
   roleDefaultSelectionFor,
 } from "./session-start-selection";
+import { TEST_RUNNER_ID, testWorkspaceCheckout } from "../test-support/runner-fixture";
 
 const createRepoSettings = (overrides: Partial<RepoSettingsInput> = {}): RepoSettingsInput => ({
   worktreeBasePath: "",
@@ -179,7 +180,7 @@ describe("required session default selection", () => {
         roleLabel: "Builder",
         role: "build",
         repoSettings: settings,
-        repoPath: "/repo",
+        checkout: testWorkspaceCheckout("/repo"),
         loadRepoRuntimeCatalog,
       }),
     ).resolves.toEqual({
@@ -190,7 +191,8 @@ describe("required session default selection", () => {
       profileId: "build-agent",
     });
     expect(loadRepoRuntimeCatalog).toHaveBeenCalledWith({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "opencode",
       workingDirectory: "/repo",
     });
@@ -206,7 +208,7 @@ describe("required session default selection", () => {
         roleLabel: "Builder",
         role: "build",
         repoSettings: createRepoSettings(),
-        repoPath: "/repo",
+        checkout: testWorkspaceCheckout("/repo"),
         loadRepoRuntimeCatalog,
       }),
     ).rejects.toThrow(
@@ -234,7 +236,7 @@ describe("required session default selection", () => {
         roleLabel: "Builder",
         role: "build",
         repoSettings: settings,
-        repoPath: "/repo",
+        checkout: testWorkspaceCheckout("/repo"),
         loadRepoRuntimeCatalog,
       }),
     ).rejects.toThrow(
@@ -261,7 +263,7 @@ describe("required session default selection", () => {
         roleLabel: "Builder",
         role: "build",
         repoSettings: settings,
-        repoPath: "/repo",
+        checkout: testWorkspaceCheckout("/repo"),
         loadRepoRuntimeCatalog,
       }),
     ).rejects.toThrow(
@@ -288,7 +290,7 @@ describe("required session default selection", () => {
         roleLabel: "Builder",
         role: "build",
         repoSettings: settings,
-        repoPath: "/repo",
+        checkout: testWorkspaceCheckout("/repo"),
         loadRepoRuntimeCatalog,
       }),
     ).rejects.toThrow(
@@ -319,7 +321,7 @@ describe("required session default selection", () => {
         roleLabel: "Builder",
         role: "build",
         repoSettings: settings,
-        repoPath: "/repo",
+        checkout: testWorkspaceCheckout("/repo"),
         loadRepoRuntimeCatalog,
       }),
     ).rejects.toThrow(
@@ -346,7 +348,7 @@ describe("required session default selection", () => {
         roleLabel: "Builder",
         role: "build",
         repoSettings: settings,
-        repoPath: "/repo",
+        checkout: testWorkspaceCheckout("/repo"),
         loadRepoRuntimeCatalog,
       }),
     ).resolves.toEqual({
@@ -376,7 +378,7 @@ describe("required session default selection", () => {
         roleLabel: "Builder",
         role: "build",
         repoSettings: settings,
-        repoPath: "/repo",
+        checkout: testWorkspaceCheckout("/repo"),
         loadRepoRuntimeCatalog,
       }),
     ).rejects.toThrow(
@@ -406,7 +408,7 @@ describe("required session default selection", () => {
         roleLabel: "Builder",
         role: "build",
         repoSettings: settings,
-        repoPath: "/repo",
+        checkout: testWorkspaceCheckout("/repo"),
         loadRepoRuntimeCatalog,
       }),
     ).rejects.toThrow(

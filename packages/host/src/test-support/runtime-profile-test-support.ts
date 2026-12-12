@@ -11,7 +11,13 @@ import {
   createRuntimeProfileService,
   type RuntimeProfileService,
 } from "../application/runtimes/runtime-profile-service";
+import { createRunnerRuntimeProfileSettings } from "../application/runtimes/runtime-profile-settings";
 import { createDefaultGlobalConfig } from "../config/global-config";
+import {
+  createRunnerSettingsCommit,
+  type ServerRunnerSettingsPort,
+} from "../application/workspaces/runner-settings-commit";
+import type { RunnerSettingsPort, RunnerSettingsReadPort } from "../ports/runner-settings-port";
 import type {
   RuntimeProfileSecretMap,
   RuntimeProfileSecretStorePort,
@@ -21,7 +27,7 @@ import type {
   RuntimeProfileStorePort,
   StoredRuntimeProfile,
 } from "../ports/runtime-profile-store-port";
-import type { SettingsConfigPort } from "../ports/settings-config-port";
+import { joinAgentRuntimes, serverConfigOf } from "../config/server-settings";
 
 export const defaultRuntimeProfilesFromAgentRuntimes = (
   agentRuntimes: Record<
@@ -80,7 +86,8 @@ const createInMemorySecretStore = (
 export const createTestRuntimeProfileService = (options?: {
   profiles?: readonly (RuntimeProfileSettings | StoredRuntimeProfile)[];
   readAgentRuntimes?: () => AgentRuntimes;
-  settingsConfig?: Pick<SettingsConfigPort, "readGlobalConfig">;
+  /** The runner values whose runtime machine settings the default profiles follow. */
+  runnerValues?: Pick<RunnerSettingsPort, "readValues">;
   readEnv?: () => NodeJS.ProcessEnv;
   secrets?: Record<string, RuntimeProfileSecretMap>;
 }): RuntimeProfileService => {
@@ -104,13 +111,16 @@ export const createTestRuntimeProfileService = (options?: {
           ),
       );
     }
-    if (options?.settingsConfig) {
-      const settingsConfig = options.settingsConfig;
-      return settingsConfig.readGlobalConfig().pipe(
-        Effect.catch(() => Effect.succeed(createDefaultGlobalConfig())),
-        Effect.map((config) => {
+    if (options?.runnerValues) {
+      const runnerValues = options.runnerValues;
+      return runnerValues.readValues().pipe(
+        Effect.map(({ runtimes }) =>
+          joinAgentRuntimes(serverConfigOf(createDefaultGlobalConfig()).agentRuntimes, runtimes),
+        ),
+        Effect.catch(() => Effect.succeed(createDefaultGlobalConfig().agentRuntimes)),
+        Effect.map((agentRuntimes) => {
           const merged = new Map(stored);
-          for (const profile of defaultRuntimeProfilesFromAgentRuntimes(config.agentRuntimes)) {
+          for (const profile of defaultRuntimeProfilesFromAgentRuntimes(agentRuntimes)) {
             const existing = merged.get(profile.id);
             merged.set(
               profile.id,
@@ -172,8 +182,6 @@ export const createTestRuntimeProfileService = (options?: {
         ),
       ),
     getById: (profileId) => loadProfiles().pipe(Effect.map((map) => map.get(profileId) ?? null)),
-    countSavedSessions: () => Effect.succeed({}),
-    findSessionProfileId: () => Effect.succeed(null),
   };
 
   const base = createRuntimeProfileService({
@@ -185,9 +193,29 @@ export const createTestRuntimeProfileService = (options?: {
 
   return {
     ...base,
-    commitWithSecrets: (plan, commitDb) =>
-      base
-        .commitWithSecrets(plan, commitDb)
-        .pipe(Effect.tap(() => Effect.sync(() => applyPlan(plan.dbPlan)))),
+    commitPatch: (input) =>
+      base.commitPatch({
+        ...input,
+        commitDb: (dbPlan) =>
+          input.commitDb(dbPlan).pipe(Effect.tap(() => Effect.sync(() => applyPlan(dbPlan)))),
+      }),
+  };
+};
+
+/**
+ * The runtime profile settings and the runner settings of a test runner, over one test profile
+ * service. The runner settings read the values of `runnerSettings`, and a commit saves to it.
+ */
+export const createTestRunnerProfileSettings = (
+  runnerSettings: RunnerSettingsReadPort & Pick<RunnerSettingsPort, "commitSettings">,
+  options?: Parameters<typeof createTestRuntimeProfileService>[0],
+) => {
+  const service = createTestRuntimeProfileService(options);
+  return {
+    runtimeProfiles: createRunnerRuntimeProfileSettings(service),
+    runnerSettings: {
+      readValues: () => runnerSettings.readValues(),
+      ...createRunnerSettingsCommit(service, runnerSettings),
+    } satisfies ServerRunnerSettingsPort,
   };
 };

@@ -9,7 +9,11 @@ import {
 } from "@openducktor/contracts";
 import { HostInvokeError, type HostClient } from "@openducktor/host-client";
 import { isHostInvocationRefused } from "@openducktor/host-client/channel";
-import { matchesAgentSessionIdentity } from "../../lib/agent-session-identity";
+import {
+  matchesAgentSessionIdentity,
+  handoffLinkIdentities,
+  handoffNativeSessionOf,
+} from "../../lib/agent-session-identity";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import type { AgentSessionsStore } from "../agent-sessions-store";
 import type { PendingHandoffSend } from "./agent-chat-send-result";
@@ -135,7 +139,7 @@ export function observeHandoffCommit(
       !current.handoff?.committed ||
       !current.submissionId ||
       handledSubmissionId === current.submissionId ||
-      !matchesAgentSessionIdentity(link.from, source)
+      !matchesAgentSessionIdentity(handoffLinkIdentities(link).from, source)
     )
       return;
     handledSubmissionId = current.submissionId;
@@ -317,7 +321,7 @@ export function createHandoffDelivery({
       const response = await client.agentChatHandoffSend(
         {
           chat,
-          expectedActive: identity,
+          expectedActive: handoffNativeSessionOf(identity),
           destination,
           submissionId: attempt.id,
           parts,

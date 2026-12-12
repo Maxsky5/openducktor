@@ -12,13 +12,14 @@ import { Deferred, Effect, Result } from "effect";
 import { createSqliteTaskStoreHarness } from "../../adapters/sqlite/sqlite-task-store-test-support";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { createTaskEventStream } from "../../events/task-event-stream";
-import {
-  createTaskServiceWithMutationProgress,
-  type TaskServiceWithMutationProgress,
-} from "./task-service";
+import { type TaskServiceWithMutationProgress } from "./task-service";
+import { createTaskServiceWithMutationProgress } from "../../test-support/test-task-service";
 import { createEventPublishingTaskService } from "./event-publishing-task-service";
 import { noMergeDetection, syncWorkspace } from "./sync/task-sync-service.test-support";
-import { createTaskSessionLifecycleCoordinator } from "./worktrees/task-session-lifecycle-coordinator";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "./worktrees/task-session-lifecycle-coordinator";
 
 const run = Effect.runPromise;
 const file = (text: string) => ({
@@ -31,13 +32,13 @@ const setup = async () => {
   const harness = await createSqliteTaskStoreHarness();
   const task = await run(
     harness.store.createTask({
-      ...harness.scope,
+      workspaceId: harness.workspaceId,
       status: "open",
       workflow: BUILTIN_TASK_ASSIGNMENT,
       task: { title: "Artifacts", issueType: "task", priority: 2 },
     }),
   );
-  const scope = { ...harness.scope, taskId: task.id };
+  const scope = { workspaceId: harness.workspaceId, taskId: task.id };
   const base = createTaskServiceWithMutationProgress({
     taskWorkflows: builtinTaskWorkflows,
     workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
@@ -350,13 +351,13 @@ describe("task artifact service", () => {
 
   test("joins task lifecycle exclusion before a free write", async () => {
     const h = await setup();
-    const coordinator = createTaskSessionLifecycleCoordinator();
+    const coordinator = createTaskSessionLifecycleCoordinator(createWorktreeGates());
     const entered = Deferred.makeUnsafe<void>();
     const release = Deferred.makeUnsafe<void>();
     const locked = run(
       Effect.scoped(
         Effect.gen(function* () {
-          yield* coordinator.acquireLifecycle(h.repoPath, [h.scope.taskId], "reset task");
+          yield* coordinator.acquireLifecycle(h.scope.workspaceId, [h.scope.taskId], "reset task");
           yield* Deferred.succeed(entered, undefined);
           yield* Deferred.await(release);
         }),

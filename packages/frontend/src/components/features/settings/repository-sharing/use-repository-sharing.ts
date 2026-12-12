@@ -168,10 +168,7 @@ export const useRepositorySharing = ({
   updateLocal: UpdateRepoConfig;
 }): RepositorySharing => {
   const available = useHostCapability(REMOTE_SHARED_REPO_FILES_CAPABILITY);
-  const scope =
-    available && open && workspace
-      ? { workspaceId: workspace.workspaceId, repoPath: workspace.repoPath }
-      : null;
+  const scope = available && open && workspace ? { workspaceId: workspace.workspaceId } : null;
   const review = useSharedRepoSettingsReview(readFiles ? scope : null);
   const writes = useSharedRepoSettingsWrites();
   const [drafts, setDrafts] = useState(NO_DRAFTS);

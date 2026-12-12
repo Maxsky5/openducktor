@@ -12,7 +12,8 @@ import {
 
 type TaskBranchRepoConfig = Pick<
   RepoConfig,
-  | "repoPath"
+  | "workspaceId"
+  | "checkout"
   | "branchPrefix"
   | "defaultTargetBranch"
   | "namingModel"
@@ -33,7 +34,6 @@ export const nameTaskBranch = (
   deps: BranchNamingDependencies,
   input: {
     repoConfig: TaskBranchRepoConfig;
-    repoPath: string;
     task: Pick<TaskRecord, "id" | "title" | "description" | "targetBranch">;
   },
 ) =>
@@ -41,7 +41,6 @@ export const nameTaskBranch = (
     const { repoConfig, task } = input;
     const naming = nameBranch(deps, {
       repoConfig,
-      gitDirectory: input.repoPath,
       workText: taskNamingWorkText(task),
       reserved: [targetBranchName(task, repoConfig.defaultTargetBranch)],
       fallback: buildBranchName(repoConfig.branchPrefix, task.id, task.title),

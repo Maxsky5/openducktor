@@ -3,7 +3,7 @@ import type {
   RuntimeProfileId,
   SessionMcpOptionsTarget,
   SessionMcpServerOverrides,
-  WorkspaceRef,
+  WorkspaceRecord,
   WorkspaceSession,
 } from "@openducktor/contracts";
 import { useSessionMcpCapability } from "@openducktor/frontend-core/session-mcp/session-mcp-capabilities";
@@ -16,6 +16,10 @@ import {
 } from "@openducktor/frontend-core/session-mcp/session-mcp-overrides";
 import { useSessionMcpOptions } from "@openducktor/frontend-core/session-mcp/session-mcp-queries";
 import { useSavedDraftMcpOverrides } from "@openducktor/frontend-core/session-mcp/use-saved-draft-mcp-overrides";
+import {
+  type WorkspaceCheckoutRef,
+  workspaceCheckoutRef,
+} from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { type ReactElement, useState } from "react";
 import { View } from "react-native";
 import { useCommandGate } from "@/host-session/active-session-context";
@@ -39,7 +43,7 @@ import {
 export type EditableSessionMcpSheetProps = {
   visible: boolean;
   onClose: () => void;
-  workspace: WorkspaceRef | null;
+  workspace: WorkspaceCheckoutRef | null;
   runtimeKind: RuntimeKind | null;
   runtimeProfileId?: RuntimeProfileId | undefined;
   target: SessionMcpOptionsTarget | null;
@@ -191,7 +195,7 @@ export function SessionMcpFormField({
   disabled = false,
   hint,
 }: {
-  workspace: WorkspaceRef | null;
+  workspace: WorkspaceCheckoutRef | null;
   runtimeKind: RuntimeKind | null;
   runtimeProfileId?: RuntimeProfileId | undefined;
   target: SessionMcpOptionsTarget | null;
@@ -245,7 +249,7 @@ export function SavedUnboundSessionMcpSection({
   record,
   disabled = false,
 }: {
-  workspace: WorkspaceRef;
+  workspace: Pick<WorkspaceRecord, "workspaceId" | "checkout">;
   record: WorkspaceSession;
   disabled?: boolean | undefined;
 }): ReactElement | null {
@@ -261,7 +265,7 @@ export function SavedUnboundSessionMcpSection({
   return (
     <View style={styles.recoveryCard}>
       <SessionMcpFormField
-        workspace={workspace}
+        workspace={workspaceCheckoutRef(workspace)}
         runtimeKind={record.runtimeKind}
         runtimeProfileId={record.runtimeProfileId}
         target={{ workingDirectory: record.executionTarget.workingDirectory }}

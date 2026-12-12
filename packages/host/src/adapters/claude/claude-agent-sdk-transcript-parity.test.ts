@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import type { AgentEvent, AgentUserMessagePart } from "@openducktor/core";
 import { handleClaudeSdkMessage } from "./claude-agent-sdk-events";
@@ -1218,7 +1219,8 @@ describe("Claude live and hydrated transcript parity", () => {
     const accepted = await sendClaudeUserMessage({
       emit: () => {},
       messageInput: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "claude",
         runtimePolicy: { kind: "claude" },
         delivery: "new_turn",

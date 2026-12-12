@@ -1,3 +1,7 @@
+import {
+  testWorkspaceCheckout,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { createHookHarness } from "../agent-studio-test-utils";
 import {
@@ -28,7 +32,11 @@ const gitActionsMock = mock<GitActionsModule["useAgentStudioGitActions"]>(
 const resolveGitConflict = mock(async () => false as const);
 
 const createArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
-  activeWorkspace: { workspaceId: "workspace-repo", workspaceName: "Repo", repoPath: "/repo" },
+  activeWorkspace: {
+    workspaceId: "workspace-repo",
+    workspaceName: "Repo",
+    checkout: testWorkspaceRecordCheckout(),
+  },
   activeBranch: null,
   selectedView: {
     role: "build",
@@ -121,7 +129,7 @@ describe("useAgentsPageBuildTools", () => {
     await harness.mount();
 
     expect(gitActionsMock.mock.calls.at(-1)?.[0]).toMatchObject({
-      repoPath: "/repo",
+      checkout: testWorkspaceCheckout("/repo", "workspace-repo"),
       detectedConflictedFiles: ["src/conflict.ts"],
       onResolveGitConflict: resolveGitConflict,
     });

@@ -6,7 +6,7 @@ import {
 } from "../../test-support/workflow-role-policy";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { commandPreparationFixture } from "./test-support/command-preparation-fixture";
-import { noMessageQueues } from "../../test-support/message-queue-observer-test-double";
+import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { describe, expect, test } from "bun:test";
 import { hostInvokeFailureSchema, type AgentSessionLiveEnvelope } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -24,6 +24,7 @@ import { hostInvokeFailureFromError } from "../../interface/router/host-invoke-f
 import { AgentSessionMessageAcceptedError } from "../../ports/agent-session-send-error";
 import { createAgentSessionCommandService } from "./agent-session-command-service";
 import { createAgentSessionLiveStateService } from "./agent-session-live-state-service";
+import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 
 describe("message acceptance through the command and live adapter modules", () => {
   test.each(["observe", "record", "reject", "invalid", "detach"] as const)(
@@ -39,7 +40,8 @@ describe("message acceptance through the command and live adapter modules", () =
       const runtimeAdmission = createTestRuntimeAdmissionGate();
       runtimeAdmission.open(runtime.kind);
       const live = createAgentSessionLiveStateService({
-        messageQueues: noMessageQueues,
+        processStartAdmission: createInMemoryProcessStartAdmission(),
+        batchPublications: unbatchedPublications,
         adapterRegistry: createLiveSessionAdapterRegistry(),
         runtimeAdmission,
         faultLog: () => Effect.void,
@@ -108,7 +110,6 @@ describe("message acceptance through the command and live adapter modules", () =
           Effect.succeed([
             { ...ref, sessionScope: { kind: "repository" as const, workspaceId: "workspace-1" } },
           ]),
-        approvalPolicy: { reply: live.replyApproval },
         pauseForStop: () => Effect.void,
         runtime: live,
         repositoryPolicy: {
@@ -126,7 +127,6 @@ describe("message acceptance through the command and live adapter modules", () =
           },
           recordAcceptedGoal: () => Effect.die(new Error("unexpected goal record")),
         },
-        canonicalizeRepoPath: Effect.succeed,
         taskReader: { getTask: () => Effect.die(new Error("unexpected task read")) },
         tasks: {
           agentSessionsList: () => Effect.die(new Error("unexpected task session read")),

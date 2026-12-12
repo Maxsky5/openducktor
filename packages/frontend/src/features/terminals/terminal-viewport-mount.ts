@@ -1,6 +1,7 @@
 import {
   TERMINAL_PROTOCOL_MAX_INPUT_BYTES,
   type AppPlatform,
+  type RunnerId,
   type TerminalFailure,
   type TerminalLifecycle,
   type TerminalServerMessage,
@@ -50,6 +51,8 @@ export type TerminalViewportMount = {
 
 type MountTerminalViewportInput = {
   container: HTMLDivElement;
+  /** The runner of the terminal. */
+  runnerId: RunnerId;
   terminalId: string;
   controller: TerminalTransportController;
   isActive: () => boolean;
@@ -71,6 +74,7 @@ type MountTerminalViewportInput = {
 
 export const mountTerminalViewport = ({
   container,
+  runnerId,
   terminalId,
   controller,
   isActive,
@@ -89,6 +93,7 @@ export const mountTerminalViewport = ({
   onInteractionFailure,
   onSelectionOfferChange,
 }: MountTerminalViewportInput): TerminalViewportMount => {
+  const terminalRef = { runnerId, terminalId };
   let disposed = false;
   let shown = isShown();
   let hydrated = false;
@@ -172,7 +177,7 @@ export const mountTerminalViewport = ({
     onConsumed: (sequenceEnd) => {
       if (disposed) return;
       void controller
-        .acknowledge(terminalId, sequenceEnd)
+        .acknowledge(terminalRef, sequenceEnd)
         .catch((cause) => reportFailure("Terminal output sync failed", cause));
     },
     onHydrated: () => {
@@ -184,7 +189,7 @@ export const mountTerminalViewport = ({
   });
   const resizeScheduler = createLatestResizeScheduler((columns, rows) => {
     void controller
-      .resize(terminalId, columns, rows)
+      .resize(terminalRef, columns, rows)
       .catch((cause) => reportFailure("Terminal resize failed", cause));
   });
   const enqueueInput = createTerminalInputSequencer({
@@ -194,7 +199,7 @@ export const mountTerminalViewport = ({
       if (disposed) return;
       fitScheduler.flush();
       resizeScheduler.flush();
-      await controller.write(terminalId, data);
+      await controller.write(terminalRef, data);
     },
     reportFailure: (cause) => reportFailure("Terminal input failed", cause),
   });
@@ -358,7 +363,7 @@ export const mountTerminalViewport = ({
     if (disposed) return;
     const takesOutput = shown || !hydrated;
     if (takesOutput && !detachOutput) {
-      detachOutput = controller.subscribe(terminalId, handleFrame);
+      detachOutput = controller.subscribe(terminalRef, handleFrame);
       return;
     }
     if (!takesOutput && detachOutput) {
@@ -405,7 +410,7 @@ export const mountTerminalViewport = ({
       releaseInput?.();
       releaseInput = null;
       inputGate = null;
-      controller.releaseEmulator(terminalId);
+      controller.releaseEmulator(terminalRef);
       detachOutput?.();
       detachOutput = null;
       observer.disconnect();

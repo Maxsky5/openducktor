@@ -31,6 +31,7 @@ import {
 } from "@openducktor/host-client/remote/test-support/host-channel";
 import { createTaskStreamController } from "@openducktor/frontend-core/tasks/task-stream-controller";
 import type { TaskSnapshotResult } from "@openducktor/frontend-core/queries/task-view-sync";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createTaskEventStream } from "../../../../packages/host/src/events/task-event-stream";
 import type {
   ElectronBrowserPan,
@@ -59,10 +60,11 @@ const useHost = (options: FakeHostChannelOptions = {}): FakeHostChannel => {
   return host;
 };
 
+const liveScope = { runnerId: TEST_RUNNER_ID, workspaceId: "repo" };
 const liveSnapshot: AgentSessionLiveSnapshotEnvelope = {
   type: "snapshot",
   messageQueues: [],
-  repoPath: "/repo",
+  ...liveScope,
   sessions: [],
   sequence: 0,
 };
@@ -85,7 +87,6 @@ const taskStreamEvent = (sequence: number): ExternalTaskSyncEvent => ({
   kind: "external_task_created",
   boardChanges: null,
   workspaceId: "repo",
-  repoPath: "/repo",
   taskId: `task-${sequence}`,
   taskSnapshot: {
     id: `task-${sequence}`,
@@ -302,7 +303,7 @@ describe("electron shell bridge", () => {
 
     const stopRunEvents = await bridge.subscribeRunEvents(runEvents);
     const stopRuntimeChanges = await bridge.subscribeRuntimeChanges(runtimeChanges);
-    const stopLive = await bridge.observeAgentSessionLive({ repoPath: "/repo" }, live);
+    const stopLive = await bridge.observeAgentSessionLive(liveScope, live);
     const runtimeEvent: HostEventEnvelope = {
       channel: "openducktor://runtime-changed",
       payload: { type: "runtime_impact_changed", runtimeKinds: ["codex"] },
@@ -334,7 +335,7 @@ describe("electron shell bridge", () => {
       expect.objectContaining({
         method: "invoke",
         command: "agent_session_live_attach",
-        args: { repoPath: "/repo" },
+        args: liveScope,
       }),
     );
     expect(live).toHaveBeenCalledWith({
@@ -440,16 +441,16 @@ describe("electron shell bridge", () => {
         await finishFirstChange.promise;
       }
     });
-    const workspace: WorkspaceRef = { workspaceId: "repo", repoPath: "/repo" };
+    const workspace: WorkspaceRef = { workspaceId: "repo" };
     const snapshotTaskIds = new Map<WorkspaceRef, string[]>([[workspace, ["task-1"]]]);
     const reconcileStreamSnapshot = mock(
-      async (_openRepoPaths: readonly WorkspaceRef[]): Promise<TaskSnapshotResult> => ({
+      async (_openWorkspaces: readonly WorkspaceRef[]): Promise<TaskSnapshotResult> => ({
         taskIdsByRepo: snapshotTaskIds,
         failures: new Map(),
       }),
     );
     const admitAgentSessionExternalEvent = mock(async (event: ExternalTaskSyncEvent) => ({
-      repoPath: { workspaceId: event.workspaceId, repoPath: event.repoPath },
+      workspace: { workspaceId: event.workspaceId },
       changedTaskIds: [],
     }));
     const reconcileAgentSessionStreamSnapshot = mock(
@@ -488,7 +489,7 @@ describe("electron shell bridge", () => {
         reconcileStreamSnapshot: reconcileAgentSessionStreamSnapshot,
         releaseWorkspace: async () => {},
       },
-      getOpenRepoPaths: () => [workspace],
+      getOpenWorkspaces: () => [workspace],
       onDegraded: (error) => failures.push(error),
       onWorkspaceFailures: (workspaceFailures) => failures.push(...workspaceFailures.values()),
     });
@@ -538,10 +539,10 @@ describe("electron shell bridge", () => {
     const bridge = createElectronShellBridge();
     const listener = mock((_envelope: AgentSessionLiveEnvelope) => {});
 
-    const observing = bridge.observeAgentSessionLive({ repoPath: "/repo" }, listener);
+    const observing = bridge.observeAgentSessionLive(liveScope, listener);
     await attachRequested.promise;
     const sessionRef = {
-      repoPath: "/repo",
+      ...liveScope,
       runtimeKind: "codex",
       workingDirectory: "/repo/worktree",
       externalSessionId: "child-thread",
@@ -560,7 +561,7 @@ describe("electron shell bridge", () => {
     const coveredRemoval = { type: "session_removed", ref: sessionRef, sequence: 4 } as const;
     const newerRemoval = { ...coveredRemoval, sequence: 6 };
     const snapshot: AgentSessionLiveSnapshotEnvelope = { ...liveSnapshot, sequence: 5 };
-    const eventName = liveSessionStreamEventName("/repo");
+    const eventName = liveSessionStreamEventName(liveScope);
 
     for (const payload of [coveredRemoval, transcriptEvent, newerRemoval])
       host.emit({ channel: "openducktor://agent-session-live-event", payload }, eventName);
@@ -700,7 +701,11 @@ describe("electron shell bridge", () => {
     const bridge = createElectronShellBridge();
     let error: unknown;
     try {
-      await bridge.client.terminalCreate({ workingDir: "/repo", context: {} });
+      await bridge.client.terminalCreate({
+        runnerId: TEST_RUNNER_ID,
+        workingDir: "/repo",
+        context: {},
+      });
     } catch (cause) {
       error = cause;
     }
@@ -738,6 +743,7 @@ describe("electron shell bridge", () => {
     let error: unknown;
     try {
       await createElectronShellBridge().client.filesystemWriteTextFile({
+        runnerId: TEST_RUNNER_ID,
         rootPath: "/repo",
         relativePath: "src/file.ts",
         contents: "draft",

@@ -252,11 +252,16 @@ function CompletedImage({
       </>
     );
   if (plan.kind === "metadata") {
-    const input: GeneratedImageMetadataInput = { ref: plan.ref, itemId: plan.itemId };
+    const input: GeneratedImageMetadataInput = {
+      runnerId: plan.ref.runnerId,
+      ref: plan.ref,
+      itemId: plan.itemId,
+    };
     if (plan.turnId !== undefined) input.turnId = plan.turnId;
     return <GeneratedImagePreview key={JSON.stringify(input)} input={input} alt={alt} />;
   }
   const input: AgentGeneratedImageQueryInput = {
+    runnerId: plan.ref.runnerId,
     ref: plan.ref,
     itemId: plan.itemId,
     revision: plan.revision,

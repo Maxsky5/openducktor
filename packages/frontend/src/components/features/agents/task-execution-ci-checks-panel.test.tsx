@@ -26,7 +26,6 @@ import { isBotCommentAuthor } from "@openducktor/frontend-core/review/task-execu
 
 const queryInput = {
   workspaceId: "workspace-1",
-  repoPath: "/repo",
   taskId: "task-12",
 } satisfies PullRequestReviewContextQueryInput;
 

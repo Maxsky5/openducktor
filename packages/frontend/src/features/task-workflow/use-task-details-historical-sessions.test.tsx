@@ -1,4 +1,5 @@
 import { workspaceRefFixture } from "@openducktor/frontend-core/test-support/workspace-ref-fixture";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionRecord } from "@openducktor/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -16,6 +17,7 @@ import { useTaskDetailsHistoricalSessions } from "./use-task-details-historical-
 setupTestingLibraryFakeTimers();
 
 const sessionFixture: AgentSessionRecord = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "external-1",
   role: "build",
   runtimeKind: "opencode",
@@ -41,11 +43,11 @@ const createHarness = (initialProps: HarnessProps, queryClient: QueryClient) =>
 describe("useTaskDetailsHistoricalSessions", () => {
   test("returns the scoped session list for the task", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    queryClient.setQueryData(agentSessionQueryKeys.list(workspaceRefFixture("/repo-a"), "task-1"), [
+    queryClient.setQueryData(agentSessionQueryKeys.list(workspaceRefFixture(), "task-1"), [
       sessionFixture,
     ]);
     const harness = createHarness(
-      { workspaceId: "workspace-1", repoPath: "/repo-a", taskId: "task-1", enabled: true },
+      { workspaceId: "workspace-1", taskId: "task-1", enabled: true },
       queryClient,
     );
 
@@ -60,11 +62,11 @@ describe("useTaskDetailsHistoricalSessions", () => {
 
   test("returns no records when disabled or without a task", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    queryClient.setQueryData(agentSessionQueryKeys.list(workspaceRefFixture("/repo-a"), "task-1"), [
+    queryClient.setQueryData(agentSessionQueryKeys.list(workspaceRefFixture(), "task-1"), [
       sessionFixture,
     ]);
     const harness = createHarness(
-      { workspaceId: "workspace-1", repoPath: "/repo-a", taskId: "task-1", enabled: false },
+      { workspaceId: "workspace-1", taskId: "task-1", enabled: false },
       queryClient,
     );
 
@@ -74,7 +76,6 @@ describe("useTaskDetailsHistoricalSessions", () => {
 
       await harness.update({
         workspaceId: "workspace-1",
-        repoPath: "/repo-a",
         taskId: null,
         enabled: true,
       });
@@ -82,7 +83,6 @@ describe("useTaskDetailsHistoricalSessions", () => {
 
       await harness.update({
         workspaceId: "workspace-1",
-        repoPath: "/repo-a",
         taskId: "task-1",
         enabled: true,
       });
@@ -98,7 +98,6 @@ describe("useTaskDetailsHistoricalSessions", () => {
     const harness = createHarness(
       {
         workspaceId: "workspace-1",
-        repoPath: "/repo-a",
         taskId: "task-1",
         enabled: true,
         readPort: createFailingReadPort(),
@@ -114,7 +113,7 @@ describe("useTaskDetailsHistoricalSessions", () => {
           expect(toastErrorMock).toHaveBeenCalled();
         });
         expect(toastErrorMock).toHaveBeenCalledWith("Failed to load task session history", {
-          id: "task-session-history-error:workspace-1:/repo-a:task-1",
+          id: "task-session-history-error:workspace-1:task-1",
           description: "agent session list unavailable",
         });
       });
@@ -130,7 +129,6 @@ describe("useTaskDetailsHistoricalSessions", () => {
     const harness = createHarness(
       {
         workspaceId: "workspace-1",
-        repoPath: "/repo-a",
         taskId: "task-1",
         enabled: true,
         readPort,
@@ -148,7 +146,6 @@ describe("useTaskDetailsHistoricalSessions", () => {
 
         await harness.update({
           workspaceId: "workspace-1",
-          repoPath: "/repo-a",
           taskId: "task-2",
           enabled: true,
           readPort,
@@ -157,7 +154,7 @@ describe("useTaskDetailsHistoricalSessions", () => {
           expect(toastErrorMock).toHaveBeenCalledTimes(2);
         });
         expect(toastErrorMock).toHaveBeenNthCalledWith(2, "Failed to load task session history", {
-          id: "task-session-history-error:workspace-1:/repo-a:task-2",
+          id: "task-session-history-error:workspace-1:task-2",
           description: "agent session list unavailable",
         });
       });

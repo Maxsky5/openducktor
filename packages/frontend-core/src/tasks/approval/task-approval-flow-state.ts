@@ -6,7 +6,6 @@ export type TaskApprovalMergeMethod = "merge_commit" | "squash" | "rebase";
 
 export type TaskApprovalWorkspaceIdentity = {
   workspaceId: string;
-  repoPath: string;
 };
 
 export type TaskApprovalFlowOpenState = {

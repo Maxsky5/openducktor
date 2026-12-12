@@ -45,6 +45,7 @@ import {
 } from "../startup/startup-prepared-handoff";
 import { startupIsPending } from "../startup/startup-navigation";
 import { startupFailureRows } from "../startup/startup-trace";
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
 
 const createConnection = (client: Partial<HostClient>): ClientConnection => {
   const connection = createTestClientConnection({
@@ -70,14 +71,18 @@ const createWrapper = (
   return wrapper;
 };
 
-const workspace = { workspaceId: "workspace", repoPath: "/repo" };
+const workspace = {
+  workspaceId: "workspace",
+  workspaceName: "Workspace",
+  checkout: testWorkspaceRecordCheckout(),
+};
 
 test("a local launch guard leaves confirmed unsaved feedback without dispatch", async () => {
   const launch = mock(async (): Promise<WorkflowLaunchResult> => {
     throw new Error("Unexpected host dispatch");
   });
   const connection = createConnection({ agentSessionWorkflowLaunch: launch });
-  const view = renderHook(() => useSessionStartWorkflowRunner(workspace), {
+  const view = renderHook(() => useSessionStartWorkflowRunner({ workspace }), {
     wrapper: createWrapper(connection),
   });
   try {
@@ -128,6 +133,7 @@ test.each([
   async ({ outcome, invalidatedAt }) => {
     const requests: WorkflowLaunchRequest[] = [];
     const record = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "saved",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo/worktree",
@@ -160,7 +166,7 @@ test.each([
             },
           };
         const startupProgress = live.prepared({
-          ...workspace,
+          workspaceId: workspace.workspaceId,
           context: request.startup,
           scope: { kind: "task", taskId: "task", role: "build" },
           ownership: { state: "saved", target: { kind: "task", record, runtimeSession: native } },
@@ -174,7 +180,8 @@ test.each([
       async (
         recipient: Parameters<AgentOperationsContextValue["sendAgentMessage"]>[0],
       ): Promise<AgentMessageSendReceipt> => {
-        if (invalidatedAt === "retry") live.remove({ ...recipient, repoPath: workspace.repoPath });
+        if (invalidatedAt === "retry")
+          live.remove({ ...recipient, workspaceId: workspace.workspaceId });
         if (outcome === "queued") return { outcome, recipient };
         if (outcome === "acknowledged")
           return {
@@ -191,7 +198,7 @@ test.each([
         };
       },
     );
-    const view = renderHook(() => useSessionStartWorkflowRunner(workspace), {
+    const view = renderHook(() => useSessionStartWorkflowRunner({ workspace }), {
       wrapper: createWrapper(connection, createAgentOperationsFixture({ sendAgentMessage })),
     });
     try {
@@ -301,7 +308,6 @@ test.each(["completed", "failed", "disconnected"] as const)(
         if (result === "disconnected") throw new Error("Connection closed after worktree creation");
         const base: WorkflowLaunchResult = {
           workspaceId: request.workspaceId,
-          repoPath: request.repoPath,
           taskId: request.taskId,
           role: "build",
           status: result,
@@ -315,6 +321,7 @@ test.each(["completed", "failed", "disconnected"] as const)(
         return {
           ...base,
           session: {
+            runnerId: TEST_RUNNER_ID,
             externalSessionId: "native",
             runtimeKind: "codex",
             workingDirectory: "/repo/task-worktree",
@@ -333,24 +340,31 @@ test.each(["completed", "failed", "disconnected"] as const)(
     const reads = [null, "old-version"].map((taskVersion) =>
       taskWorktreeQueryOptions({
         workspaceId: workspace.workspaceId,
-        repoPath: "/repo",
         taskId: "task",
         taskVersion,
       }),
     );
     const otherReads = [
-      { repoPath: "/repo", taskId: "other-task" },
-      { repoPath: "/other-repo", taskId: "task" },
-    ].map((input) => taskWorktreeQueryOptions({ ...input, workspaceId: workspace.workspaceId }));
-    const terminalKey = terminalQueryKeys.task({ repoPath: "/repo", taskId: "task" });
-    const otherTerminalKey = terminalQueryKeys.task({ repoPath: "/repo", taskId: "other-task" });
+      { workspaceId: workspace.workspaceId, taskId: "other-task" },
+      { workspaceId: "other-workspace", taskId: "task" },
+    ].map((input) => taskWorktreeQueryOptions(input));
+    const terminalKey = terminalQueryKeys.list(TEST_RUNNER_ID, {
+      kind: "task",
+      workspaceId: workspace.workspaceId,
+      taskId: "task",
+    });
+    const otherTerminalKey = terminalQueryKeys.list(TEST_RUNNER_ID, {
+      kind: "task",
+      workspaceId: workspace.workspaceId,
+      taskId: "other-task",
+    });
     for (const key of [terminalKey, otherTerminalKey])
       queryClient.setQueryData(key, { hostInstanceId: "host-1", revision: 1, terminals: [] });
     let unmount: (() => void) | undefined;
     try {
       for (const read of [...reads, ...otherReads])
         expect(await queryClient.fetchQuery(read)).toBeNull();
-      const view = renderHook(() => useSessionStartWorkflowRunner(workspace), {
+      const view = renderHook(() => useSessionStartWorkflowRunner({ workspace }), {
         wrapper,
       });
       unmount = view.unmount;
@@ -394,6 +408,7 @@ test.each(["acknowledged", "uncertain", "refused", "not_sent"] as const)(
   "retains a busy saved-session message retry until it settles as %s",
   async (outcome) => {
     const record = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "native",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo/task-worktree",
@@ -407,7 +422,7 @@ test.each(["acknowledged", "uncertain", "refused", "not_sent"] as const)(
       async (request): Promise<WorkflowLaunchResult> => {
         if (!request.startup) throw new Error("Missing startup context");
         const prepared = live.prepared({
-          ...workspace,
+          workspaceId: workspace.workspaceId,
           context: request.startup,
           scope: { kind: "task", taskId: "task", role: "build" },
           ownership: {
@@ -421,7 +436,6 @@ test.each(["acknowledged", "uncertain", "refused", "not_sent"] as const)(
         });
         return {
           workspaceId: request.workspaceId,
-          repoPath: request.repoPath,
           taskId: request.taskId,
           role: "build",
           status: "failed",
@@ -455,7 +469,7 @@ test.each(["acknowledged", "uncertain", "refused", "not_sent"] as const)(
       }),
     });
     const live = createStartupLiveSourceFake(connection.queryClient);
-    const view = renderHook(() => useSessionStartWorkflowRunner(workspace), {
+    const view = renderHook(() => useSessionStartWorkflowRunner({ workspace }), {
       wrapper: createWrapper(connection, createAgentOperationsFixture({ sendAgentMessage })),
     });
     let retry: void | Promise<void> = undefined;
@@ -651,7 +665,7 @@ test.each([
         effectiveRepoConfigFixture({
           workspaceId: workspace.workspaceId,
           workspaceName: "Workspace",
-          repoPath: workspace.repoPath,
+          checkout: workspace.checkout,
           branchPrefix: "odt",
           promptOverrides: override
             ? {
@@ -668,7 +682,7 @@ test.each([
             : {},
         }),
     });
-    const view = renderHook(() => useSessionStartWorkflowRunner(workspace), {
+    const view = renderHook(() => useSessionStartWorkflowRunner({ workspace }), {
       wrapper: createWrapper(connection),
     });
     try {
@@ -717,12 +731,12 @@ test.each([
   const agentSessionWorkflowLaunch = mock(
     async (request: WorkflowLaunchRequest): Promise<WorkflowLaunchResult> => ({
       workspaceId: request.workspaceId,
-      repoPath: request.repoPath,
       taskId: request.taskId,
       role: "build",
       status: "completed",
       startMode: "fresh",
       session: {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "native",
         runtimeKind: "codex",
         workingDirectory: "/repo/task-worktree",
@@ -739,10 +753,9 @@ test.each([
   };
   const connection = createConnection({ agentSessionWorkflowLaunch });
   const wrapper = createWrapper(connection);
-  const runnerView = renderHook(
-    () => useSessionStartWorkflowRunner({ ...workspace, notifications }),
-    { wrapper },
-  );
+  const runnerView = renderHook(() => useSessionStartWorkflowRunner({ workspace, notifications }), {
+    wrapper,
+  });
   // The start form owns the context, as on mobile, where a background start closes its sheet.
   const owner = renderHook(({ key }) => useSessionStartContext(key), {
     initialProps: { key: workspace.workspaceId },

@@ -12,7 +12,6 @@ import type { Effect } from "effect";
 export type RuntimeWorkspace = {
   readonly workspaceId: string;
   readonly workspaceName: string;
-  readonly repoPath: string;
 };
 
 /** Reads the saved runtime profiles and the configured workspaces. */

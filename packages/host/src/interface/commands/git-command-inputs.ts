@@ -17,6 +17,7 @@ import type {
   GitComparisonTargetInput,
   GitCreateWorktreeInput,
   GitDiffInput,
+  GitPathInput,
   GitPushBranchInput,
   GitRebaseBranchInput,
   GitRemoveWorktreeInput,
@@ -39,15 +40,26 @@ import {
   requireString,
 } from "./command-inputs";
 
+/** A folder of the runner, which has no workspace yet. */
+export const parseGitPathInput = (input: HostCommandArgs): GitPathInput => {
+  const record = requireRecord(commandInputRecordSchema.safeParse(input), "Git path input");
+  return {
+    repoPath: requireString(commandInputStringSchema.safeParse(record.repoPath), "repoPath"),
+  };
+};
+
 export const parseGitScopeInput = (input: HostCommandArgs): GitScopeInput => {
   const record = requireRecord(commandInputRecordSchema.safeParse(input), "Git command input");
-  const repoPath = requireString(commandInputStringSchema.safeParse(record.repoPath), "repoPath");
+  const workspaceId = requireString(
+    commandInputStringSchema.safeParse(record.workspaceId),
+    "workspaceId",
+  );
   const workingDir = optionalString(
     commandInputOptionalStringSchema.safeParse(record.workingDir),
     "workingDir",
   );
 
-  const scope: GitScopeInput = workingDir ? { repoPath, workingDir } : { repoPath };
+  const scope: GitScopeInput = workingDir ? { workspaceId, workingDir } : { workspaceId };
   const readContext = optionalReadContext(record);
   if (readContext) scope.readContext = readContext;
   return scope;
@@ -67,7 +79,10 @@ export const parseGitComparisonTargetInput = (input: HostCommandArgs): GitCompar
 
 export const parseGitAheadBehindInput = (input: HostCommandArgs): GitAheadBehindInput => {
   const record = requireRecord(commandInputRecordSchema.safeParse(input), "Git ahead/behind input");
-  const repoPath = requireString(commandInputStringSchema.safeParse(record.repoPath), "repoPath");
+  const workspaceId = requireString(
+    commandInputStringSchema.safeParse(record.workspaceId),
+    "workspaceId",
+  );
   const targetBranch = requireString(
     commandInputStringSchema.safeParse(record.targetBranch),
     "targetBranch",
@@ -77,7 +92,7 @@ export const parseGitAheadBehindInput = (input: HostCommandArgs): GitAheadBehind
     "workingDir",
   );
 
-  return workingDir ? { repoPath, targetBranch, workingDir } : { repoPath, targetBranch };
+  return workingDir ? { workspaceId, targetBranch, workingDir } : { workspaceId, targetBranch };
 };
 
 export const parseGitSwitchBranchInput = (input: HostCommandArgs): GitSwitchBranchInput => {
@@ -86,7 +101,10 @@ export const parseGitSwitchBranchInput = (input: HostCommandArgs): GitSwitchBran
     "Git switch branch input",
   );
   return {
-    repoPath: requireString(commandInputStringSchema.safeParse(record.repoPath), "repoPath"),
+    workspaceId: requireString(
+      commandInputStringSchema.safeParse(record.workspaceId),
+      "workspaceId",
+    ),
     branch: requireString(commandInputStringSchema.safeParse(record.branch), "branch"),
     create:
       optionalBoolean(commandInputOptionalBooleanSchema.safeParse(record.create), "create") ??
@@ -100,7 +118,10 @@ export const parseGitCreateWorktreeInput = (input: HostCommandArgs): GitCreateWo
     "Git create worktree input",
   );
   return {
-    repoPath: requireString(commandInputStringSchema.safeParse(record.repoPath), "repoPath"),
+    workspaceId: requireString(
+      commandInputStringSchema.safeParse(record.workspaceId),
+      "workspaceId",
+    ),
     worktreePath: requireString(
       commandInputStringSchema.safeParse(record.worktreePath),
       "worktreePath",
@@ -120,7 +141,10 @@ export const parseGitRemoveWorktreeInput = (input: HostCommandArgs): GitRemoveWo
     "Git remove worktree input",
   );
   return {
-    repoPath: requireString(commandInputStringSchema.safeParse(record.repoPath), "repoPath"),
+    workspaceId: requireString(
+      commandInputStringSchema.safeParse(record.workspaceId),
+      "workspaceId",
+    ),
     worktreePath: requireString(
       commandInputStringSchema.safeParse(record.worktreePath),
       "worktreePath",
@@ -132,7 +156,10 @@ export const parseGitRemoveWorktreeInput = (input: HostCommandArgs): GitRemoveWo
 
 export const parseGitCommitAllInput = (input: HostCommandArgs): GitCommitAllInput => {
   const record = requireRecord(commandInputRecordSchema.safeParse(input), "Git commit input");
-  const repoPath = requireString(commandInputStringSchema.safeParse(record.repoPath), "repoPath");
+  const workspaceId = requireString(
+    commandInputStringSchema.safeParse(record.workspaceId),
+    "workspaceId",
+  );
   const message = requireString(commandInputStringSchema.safeParse(record.message), "message");
   const workingDir = optionalString(
     commandInputOptionalStringSchema.safeParse(record.workingDir),
@@ -140,8 +167,8 @@ export const parseGitCommitAllInput = (input: HostCommandArgs): GitCommitAllInpu
   );
 
   const result: GitCommitAllInput = workingDir
-    ? { repoPath, message, workingDir }
-    : { repoPath, message };
+    ? { workspaceId, message, workingDir }
+    : { workspaceId, message };
   if (record.expectedBranch !== undefined && record.expectedBranch !== null) {
     const parsed = gitCurrentBranchSchema.safeParse(record.expectedBranch);
     if (!parsed.success)
@@ -168,7 +195,10 @@ export const parseGitFetchRemoteInput = (input: HostCommandArgs) =>
 
 export const parseGitPushBranchInput = (input: HostCommandArgs): GitPushBranchInput => {
   const record = requireRecord(commandInputRecordSchema.safeParse(input), "Git push input");
-  const repoPath = requireString(commandInputStringSchema.safeParse(record.repoPath), "repoPath");
+  const workspaceId = requireString(
+    commandInputStringSchema.safeParse(record.workspaceId),
+    "workspaceId",
+  );
   const branch = requireString(commandInputStringSchema.safeParse(record.branch), "branch");
   const remote =
     optionalString(commandInputOptionalStringSchema.safeParse(record.remote), "remote") ?? "origin";
@@ -186,7 +216,7 @@ export const parseGitPushBranchInput = (input: HostCommandArgs): GitPushBranchIn
   );
 
   const result: GitPushBranchInput = {
-    repoPath,
+    workspaceId,
     branch,
     remote,
   };
@@ -204,7 +234,10 @@ export const parseGitPushBranchInput = (input: HostCommandArgs): GitPushBranchIn
 
 export const parseGitRebaseBranchInput = (input: HostCommandArgs): GitRebaseBranchInput => {
   const record = requireRecord(commandInputRecordSchema.safeParse(input), "Git rebase input");
-  const repoPath = requireString(commandInputStringSchema.safeParse(record.repoPath), "repoPath");
+  const workspaceId = requireString(
+    commandInputStringSchema.safeParse(record.workspaceId),
+    "workspaceId",
+  );
   const targetBranch = requireString(
     commandInputStringSchema.safeParse(record.targetBranch),
     "targetBranch",
@@ -214,7 +247,7 @@ export const parseGitRebaseBranchInput = (input: HostCommandArgs): GitRebaseBran
     "workingDir",
   );
 
-  return workingDir ? { repoPath, targetBranch, workingDir } : { repoPath, targetBranch };
+  return workingDir ? { workspaceId, targetBranch, workingDir } : { workspaceId, targetBranch };
 };
 
 export const parseGitAbortConflictInput = (input: HostCommandArgs): GitAbortConflictInput => {
@@ -222,19 +255,25 @@ export const parseGitAbortConflictInput = (input: HostCommandArgs): GitAbortConf
     commandInputRecordSchema.safeParse(input),
     "Git conflict abort input",
   );
-  const repoPath = requireString(commandInputStringSchema.safeParse(record.repoPath), "repoPath");
+  const workspaceId = requireString(
+    commandInputStringSchema.safeParse(record.workspaceId),
+    "workspaceId",
+  );
   const operation = gitConflictOperationSchema.parse(record.operation);
   const workingDir = optionalString(
     commandInputOptionalStringSchema.safeParse(record.workingDir),
     "workingDir",
   );
 
-  return workingDir ? { repoPath, operation, workingDir } : { repoPath, operation };
+  return workingDir ? { workspaceId, operation, workingDir } : { workspaceId, operation };
 };
 
 export const parseGitDiffInput = (input: HostCommandArgs): GitDiffInput => {
   const record = requireRecord(commandInputRecordSchema.safeParse(input), "Git diff input");
-  const repoPath = requireString(commandInputStringSchema.safeParse(record.repoPath), "repoPath");
+  const workspaceId = requireString(
+    commandInputStringSchema.safeParse(record.workspaceId),
+    "workspaceId",
+  );
   const targetBranch = optionalString(
     commandInputOptionalStringSchema.safeParse(record.targetBranch),
     "targetBranch",
@@ -244,7 +283,7 @@ export const parseGitDiffInput = (input: HostCommandArgs): GitDiffInput => {
     "workingDir",
   );
 
-  const result: GitDiffInput = { repoPath };
+  const result: GitDiffInput = { workspaceId };
   if (targetBranch) {
     result.targetBranch = targetBranch;
   }
@@ -259,7 +298,10 @@ export const parseGitWorktreeStatusInput = (input: HostCommandArgs): GitWorktree
     commandInputRecordSchema.safeParse(input),
     "Git worktree status input",
   );
-  const repoPath = requireString(commandInputStringSchema.safeParse(record.repoPath), "repoPath");
+  const workspaceId = requireString(
+    commandInputStringSchema.safeParse(record.workspaceId),
+    "workspaceId",
+  );
   const targetBranch = requireString(
     commandInputStringSchema.safeParse(record.targetBranch),
     "targetBranch",
@@ -280,7 +322,7 @@ export const parseGitWorktreeStatusInput = (input: HostCommandArgs): GitWorktree
   );
 
   const result: GitWorktreeStatusInput = {
-    repoPath,
+    workspaceId,
     targetBranch,
     diffScope: diffScope.data,
   };

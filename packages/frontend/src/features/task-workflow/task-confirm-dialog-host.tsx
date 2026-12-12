@@ -14,7 +14,7 @@ import { useLastKnownTask } from "@openducktor/frontend-core/tasks/details/use-l
 import type { TaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
-type TaskConfirmWorkspaceIdentity = { workspaceId: string; repoPath: string };
+type TaskConfirmWorkspaceIdentity = { workspaceId: string };
 
 /**
  * A confirmation for a task of the workspace that opened it. `id` changes with each request, so
@@ -67,9 +67,7 @@ export function useTaskConfirmDialogHost({
   const [request, setRequest] = useState<TaskConfirmRequest | null>(null);
   const nextRequestIdRef = useRef(0);
   const isWorkspaceCurrent =
-    request !== null &&
-    request.workspaceId === workspaceIdentity?.workspaceId &&
-    request.repoPath === workspaceIdentity?.repoPath;
+    request !== null && request.workspaceId === workspaceIdentity?.workspaceId;
   if (request && !isWorkspaceCurrent) setRequest(null);
   const onConfirmTaskAction = useCallback(
     (taskId: string, action: TaskConfirmRequestAction, onCommitted?: OnTaskCommitted): void => {

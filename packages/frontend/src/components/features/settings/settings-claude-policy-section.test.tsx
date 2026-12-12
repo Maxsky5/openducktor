@@ -17,6 +17,7 @@ import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/se
 import { createHostRuntimeStatusContextValue } from "@/test-utils/shared-test-fixtures";
 import { ClaudePolicySection } from "./settings-claude-policy-section";
 import { useSettingsModalClaudePolicy } from "./use-settings-modal-claude-policy";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 afterEach(cleanup);
 
@@ -49,7 +50,7 @@ test("reads the selected native catalog only when tool availability is open", as
     expect(load).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Tool availability" }));
     await waitFor(() => expect(screen.getByRole("switch", { name: "Default Read" })).toBeDefined());
-    expect(load).toHaveBeenCalledWith({ runtimeId: "claude-runtime-1" });
+    expect(load).toHaveBeenCalledWith({ runnerId: TEST_RUNNER_ID, runtimeId: "claude-runtime-1" });
     fireEvent.click(screen.getByRole("button", { name: "Tool availability" }));
     expect(screen.queryByRole("textbox", { name: "Search Claude tools" })).toBeNull();
     expect(load).toHaveBeenCalledTimes(1);

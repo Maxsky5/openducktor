@@ -20,14 +20,14 @@ export function ChatFileLinkProvider({
   children: ReactNode;
 }) {
   const queryClient = useQueryClient();
-  const { workspaceId, repoPath, ownerKey, onSelectFile } = owner;
+  const { workspaceId, runnerId, repoPath, ownerKey, onSelectFile } = owner;
   const taskId = owner.taskId ?? null;
   const workingDirectory = owner.workingDirectory ?? null;
   const isWorkspace = owner.kind === "workspace";
   const generation = useRef(0);
   const identity = useMemo(
-    () => ({ workspaceId, repoPath, taskId, workingDirectory, ownerKey }),
-    [workspaceId, repoPath, taskId, workingDirectory, ownerKey],
+    () => ({ workspaceId, runnerId, repoPath, taskId, workingDirectory, ownerKey }),
+    [workspaceId, runnerId, repoPath, taskId, workingDirectory, ownerKey],
   );
   const activeIdentity = useRef<typeof identity | null>(null);
   useLayoutEffect(() => {
@@ -47,11 +47,14 @@ export function ChatFileLinkProvider({
           const destination = parseChatFileLink(href);
           if (destination.kind === "invalid") throw new Error(destination.message);
           if (destination.kind !== "path") return;
+          if (!runnerId) throw new Error("The workspace directory is unavailable.");
           if (destination.absolute) {
-            const path = await queryClient.fetchQuery(canonicalPathQueryOptions(destination.path));
+            const path = await queryClient.fetchQuery(
+              canonicalPathQueryOptions(runnerId, destination.path),
+            );
             if (request !== generation.current) return;
             const rootPath = workingDirectory
-              ? await queryClient.fetchQuery(resolvedPathQueryOptions(workingDirectory))
+              ? await queryClient.fetchQuery(resolvedPathQueryOptions(runnerId, workingDirectory))
               : null;
             if (request !== generation.current) return;
             const result = resolveChatFileLink(
@@ -70,13 +73,13 @@ export function ChatFileLinkProvider({
             if (!workspaceId || !repoPath || !taskId)
               throw new Error("The Task's Build Worktree is unavailable.");
             const worktree = await queryClient.fetchQuery(
-              taskWorktreeQueryOptions({ workspaceId, repoPath, taskId }),
+              taskWorktreeQueryOptions({ workspaceId, taskId }),
             );
             if (request !== generation.current) return;
             if (!worktree) throw new Error("The Task's Build Worktree is unavailable.");
             root = worktree.workingDirectory;
           }
-          const rootPath = await queryClient.fetchQuery(canonicalPathQueryOptions(root));
+          const rootPath = await queryClient.fetchQuery(canonicalPathQueryOptions(runnerId, root));
           if (request !== generation.current) return;
           let result = resolveChatFileLink(
             destination,
@@ -86,7 +89,7 @@ export function ChatFileLinkProvider({
           if (result.kind === "file" && result.file.access === "local") {
             // A symlink can change both the parent directory and file name.
             const path = await queryClient.fetchQuery(
-              canonicalPathQueryOptions(`${rootPath}/${destination.path}`),
+              canonicalPathQueryOptions(runnerId, `${rootPath}/${destination.path}`),
             );
             if (request !== generation.current) return;
             result = resolveChatFileLink(
@@ -109,6 +112,7 @@ export function ChatFileLinkProvider({
       onSelectFile,
       queryClient,
       workspaceId,
+      runnerId,
       repoPath,
       taskId,
       workingDirectory,

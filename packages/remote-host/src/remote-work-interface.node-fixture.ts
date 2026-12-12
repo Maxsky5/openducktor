@@ -20,6 +20,7 @@ import {
   type HostChannelRequest,
 } from "@openducktor/contracts";
 import { createEffectHostCommandRouter } from "../../host/src/interface/router/host-command-router";
+import { TEST_RUNNER_ID } from "../../host/src/test-support/runner-id";
 import type { TaskAssetReadService } from "../../host/src/application/task-assets/task-asset-read-service";
 import { createTaskEventStream } from "../../host/src/events/task-event-stream";
 import { createNotificationStream } from "../../host/src/application/notifications/notification-stream";
@@ -138,6 +139,7 @@ for (const shell of ["electron", "web"] as const) {
   test(`${shell} serves admitted channel work on Node with retained or stripped prefixes`, async () => {
     const themes: string[] = [];
     const router = createEffectHostCommandRouter({
+      runnerId: TEST_RUNNER_ID,
       handlers: {
         set_theme: (args) =>
           Effect.sync(() => {
@@ -312,7 +314,7 @@ test("closing a channel or a terminal on Node clears the client presence", async
   };
   const work = createRemoteWorkInterface(
     {
-      ...createEffectHostCommandRouter({ handlers: {} }),
+      ...createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, handlers: {} }),
       hostInstanceId: "host-presence-test",
       hostSettings: {
         readRemoteAccessSettings: () => Effect.succeed({ enabled: false, configuration: null }),

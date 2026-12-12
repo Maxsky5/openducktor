@@ -11,7 +11,7 @@ import {
 import { Effect } from "effect";
 import { type HostValidationErrorAggregate } from "../../effect/host-errors";
 import type { FilesystemPort } from "../../ports/filesystem-port";
-import type { GitPort } from "../../ports/git-port";
+import type { MachineGitPort } from "../../ports/git-port";
 import {
   canonicalizeWorkspaceRoot,
   loadWorkspaceFileEntries,
@@ -45,7 +45,7 @@ export type WorkspaceFilesService<Extra = never> = {
 export const createWorkspaceFilesService = (
   filesystem: FilesystemPort,
   gitPort: Pick<
-    GitPort,
+    MachineGitPort,
     | "getFileTreeContext"
     | "listFileRegions"
     | "getCurrentBranch"

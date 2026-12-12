@@ -178,16 +178,18 @@ describe("useTaskDocuments", () => {
     const oldDocument = document("# Old scope spec");
     const nextDocument = document("# Next scope spec");
     const fresh = document("# Reloaded next spec", "2026-05-07T20:05:00.000Z");
-    const read = mock(async ({ repoPath: repo }: WorkspaceRef, taskId: string, section: string) => {
-      const oldScope = repo === REPO && taskId === TASK_ID;
-      if (section !== "spec") {
-        return document(`${section} ${oldScope ? "old" : "next"}`);
-      }
-      if (oldScope) {
-        return oldRead.promise;
-      }
-      return reloading ? fresh : nextRead.promise;
-    });
+    const read = mock(
+      async ({ workspaceId: repo }: WorkspaceRef, taskId: string, section: string) => {
+        const oldScope = repo === REPO && taskId === TASK_ID;
+        if (section !== "spec") {
+          return document(`${section} ${oldScope ? "old" : "next"}`);
+        }
+        if (oldScope) {
+          return oldRead.promise;
+        }
+        return reloading ? fresh : nextRead.promise;
+      },
+    );
     await withDocuments(read, async (view) => {
       await waitForDocuments(view, { plan: { markdown: "plan old" } });
       view.rerender({ repo: next.repo, taskId: next.taskId, open: true });

@@ -16,6 +16,7 @@ import {
   mergeSlashCommands,
   useChatComposerSlashCommands,
 } from "./use-chat-composer-slash-commands";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 enableReactActEnvironment();
 
@@ -25,7 +26,8 @@ const sessionRuntime: ChatComposerPromptInputRuntime = {
   state: "available",
   scope: "session",
   runtimeRef: {
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-1",
     runtimeKind: "opencode",
     workingDirectory: "/repo/worktree",
   },

@@ -7,8 +7,9 @@ import {
   refreshGitWorkingDirectory,
   worktreeBranchQueryOptions,
 } from "./git";
+import { testWorkspaceCheckout } from "../test-support/runner-fixture";
 
-const REPO = "/repo";
+const REPO = testWorkspaceCheckout("/repo");
 const WORKTREE = "/repo/.worktrees/task-1";
 
 /** Local changes that name their read in their only file. */

@@ -36,7 +36,7 @@ export const createGithubProviderHealthPort = ({
         return unhealthy({ reason: errorMessage(commandResult.failure) });
       }
       const command = commandResult.success;
-      const versionResult = yield* Effect.result(command.readVersion({ cwd: repoConfig.repoPath }));
+      const versionResult = yield* Effect.result(command.readVersion());
       if (versionResult._tag === "Failure" || versionResult.success === null) {
         const reason =
           versionResult._tag === "Failure"

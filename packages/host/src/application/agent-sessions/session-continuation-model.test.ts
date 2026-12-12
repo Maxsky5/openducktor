@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import { prepareNoRolePolicy } from "../../test-support/workflow-role-policy";
@@ -14,14 +15,18 @@ import {
 } from "@openducktor/contracts";
 import type { AgentSessionControlContinueInterruptedTurnInput } from "../../ports/agent-session-live-adapter-port";
 import { task } from "../tasks/test-support/task-workflow-harness";
-import { createTaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "../tasks/worktrees/task-session-lifecycle-coordinator";
 import { createAgentSessionCommandService } from "./agent-session-command-service";
 import { createSessionTurnPreparation } from "./session-turn-preparation";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 
 const root = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "codex" as const,
   workingDirectory: "/repo/tree",
   externalSessionId: "root",
@@ -62,13 +67,11 @@ const setup = (
     sessionMcp: passthroughSessionMcpService(),
     prepareRolePolicy: prepareNoRolePolicy,
     taskWorkflows: builtinTaskWorkflows,
-    canonicalizeRepoPath: Effect.succeed,
     taskReader,
-    taskLifecycle: createTaskSessionLifecycleCoordinator(),
+    taskLifecycle: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
     taskSessionStart: { prepare: unexpected, complete: unexpected },
     persistTaskModel: unexpected,
     pauseForStop: () => Effect.void,
-    approvalPolicy: { reply: unexpected },
     readSessionRootRefs: () => Effect.succeed([root]),
     turnPreparation: createSessionTurnPreparation({
       taskWorkflows: builtinTaskWorkflows,
@@ -134,7 +137,6 @@ const setup = (
       sendUserMessage: unexpected,
       loadContext: unexpected,
       loadSessionDiff: unexpected,
-      replyApproval: unexpected,
       replyQuestion: unexpected,
       allowDeniedAction: unexpected,
       updateSessionModel: unexpected,
@@ -143,6 +145,7 @@ const setup = (
       agentSessionsList: () =>
         Effect.succeed([
           {
+            runnerId: TEST_RUNNER_ID,
             externalSessionId: "root",
             runtimeKind: "codex",
             workingDirectory: "/repo/tree",

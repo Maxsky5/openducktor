@@ -27,7 +27,13 @@ import type { DemoRunScript } from "../demo-script";
 import type { DemoSession, DemoSessionEngine } from "../demo-sessions";
 import { taskRecord } from "../demo-tasks";
 import type { DemoTerminalAction, DemoTerminalLine, DemoTerminals } from "../demo-terminals";
-import type { DemoDocument, DemoTask, DemoWorkspace, DemoWorld } from "../demo-world";
+import {
+  DEMO_RUNNER_ID,
+  type DemoDocument,
+  type DemoTask,
+  type DemoWorkspace,
+  type DemoWorld,
+} from "../demo-world";
 import { SEARCH_MOCK_PNG_BASE64 } from "./images";
 import { designSystemFiles, fableApiFiles, fieldnotesFiles } from "./repository-files";
 
@@ -133,13 +139,16 @@ export const seedDemo = ({ world, engine, outcomes, terminals }: DemoSeedModules
       workspaceName: name,
       abbreviation: tile,
       tileColor: null,
-      repoPath,
       iconDataUrl: null,
       isActive,
-      hasConfig: true,
-      configuredWorktreeBasePath: null,
-      defaultWorktreeBasePath: worktreeRootOf(name),
-      effectiveWorktreeBasePath: worktreeRootOf(name),
+      checkout: {
+        runnerId: DEMO_RUNNER_ID,
+        repoPath,
+        hasConfig: true,
+        configuredWorktreeBasePath: null,
+        defaultWorktreeBasePath: worktreeRootOf(name),
+        effectiveWorktreeBasePath: worktreeRootOf(name),
+      },
     };
     const { actions, output } = actionsConfig();
     const defaultTargetBranch = { remote: "origin", branch: "main" };
@@ -149,7 +158,7 @@ export const seedDemo = ({ world, engine, outcomes, terminals }: DemoSeedModules
         workspaceId: name,
         workspaceName: name,
         abbreviation: tile,
-        repoPath,
+        checkout: { runnerId: DEMO_RUNNER_ID, repoPath },
         defaultModel: MODELS.vega,
         defaultTargetBranch,
         actions,
@@ -308,7 +317,7 @@ export const seedDemo = ({ world, engine, outcomes, terminals }: DemoSeedModules
     const runtimeKind = runtimeOf(input.model);
     let executionTarget: WorkspaceSession["executionTarget"] = {
       kind: "local_repo_root",
-      workingDirectory: workspace.record.repoPath,
+      workingDirectory: workspace.repository.repoPath,
     };
     if (input.worktree) {
       const workingDirectory = `${workspace.worktreeRoot}/${input.worktree.name}`;
@@ -325,6 +334,7 @@ export const seedDemo = ({ world, engine, outcomes, terminals }: DemoSeedModules
     const updatedAt = now - input.hoursAgo * HOUR;
     const record: WorkspaceSession = {
       id: `chat-${sessionNumber}`,
+      runnerId: DEMO_RUNNER_ID,
       runtimeKind,
       externalSessionId,
       executionTarget,
@@ -743,7 +753,7 @@ export function copyTags(tags: readonly Tag[], noteId: string): Tag[] {
     promptRun(
       {
         workspace: fieldnotes,
-        checkout: fieldnotes.repository.checkout(fieldnotes.record.repoPath),
+        checkout: fieldnotes.repository.checkout(fieldnotes.repository.repoPath),
         outcomes,
       },
       "What should the 2.0 release notes say?",
@@ -763,7 +773,7 @@ export function copyTags(tags: readonly Tag[], noteId: string): Tag[] {
     promptRun(
       {
         workspace: fieldnotes,
-        checkout: fieldnotes.repository.checkout(fieldnotes.record.repoPath),
+        checkout: fieldnotes.repository.checkout(fieldnotes.repository.repoPath),
         outcomes,
       },
       "How does search rank notes?",
@@ -778,7 +788,6 @@ export function copyTags(tags: readonly Tag[], noteId: string): Tag[] {
       label: shortcut.worktree.workingDirectory,
       context: {
         workspaceId: fieldnotes.record.workspaceId,
-        repoPath: fieldnotes.record.repoPath,
         taskId: shortcut.record.id,
       },
       workingDir: shortcut.worktree.workingDirectory,
@@ -829,7 +838,11 @@ export function copyTags(tags: readonly Tag[], noteId: string): Tag[] {
     fableChat,
     "Which routes need auth?",
     promptRun(
-      { workspace: fable, checkout: fable.repository.checkout(fable.record.repoPath), outcomes },
+      {
+        workspace: fable,
+        checkout: fable.repository.checkout(fable.repository.repoPath),
+        outcomes,
+      },
       "Which routes need auth?",
     ),
     10 * 60,

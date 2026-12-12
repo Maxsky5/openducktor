@@ -66,11 +66,10 @@ export const clearWorkflowArtifacts = (
   session: HostDatabaseSession,
   workspaceId: string,
   taskId: string,
-  repoPath: string,
   codes: readonly string[],
 ): Effect.Effect<string[], SqliteTaskStoreWriteError> =>
   Effect.gen(function* () {
-    yield* requireTaskRow(session, workspaceId, taskId, repoPath);
+    yield* requireTaskRow(session, workspaceId, taskId);
     if (codes.length === 0) return [];
     const deleted = yield* session.execute(
       (database) =>
@@ -94,10 +93,9 @@ export const clearTaskArtifacts = (
   session: HostDatabaseSession,
   workspaceId: string,
   taskId: string,
-  repoPath: string,
 ): Effect.Effect<string[], SqliteTaskStoreWriteError> =>
   Effect.gen(function* () {
-    yield* requireTaskRow(session, workspaceId, taskId, repoPath);
+    yield* requireTaskRow(session, workspaceId, taskId);
     const deleted = yield* session.execute(
       (database) =>
         database

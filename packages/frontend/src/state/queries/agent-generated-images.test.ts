@@ -1,6 +1,7 @@
 import { expect, mock, spyOn, test } from "bun:test";
 import type { AgentGeneratedImageReadInput } from "@openducktor/contracts";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { waitFor } from "@testing-library/react";
 import * as imageWorkerClient from "@/lib/generated-images/image-worker-client";
 import {
@@ -20,8 +21,10 @@ const agentGeneratedImageQueryOptions = (
   });
 
 const input = {
+  runnerId: TEST_RUNNER_ID,
   ref: {
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-1",
     runtimeKind: "codex" as const,
     workingDirectory: "/repo/worktree",
     externalSessionId: "thread",
@@ -45,7 +48,8 @@ const mockDecoding = () =>
 test("keys include every scope and the opaque output revision", () => {
   const key = agentGeneratedImageQueryKeys.image(input);
   for (const ref of [
-    { ...input.ref, repoPath: "/other" },
+    { ...input.ref, runnerId: "00000000-0000-4000-8000-000000000002" },
+    { ...input.ref, workspaceId: "other" },
     { ...input.ref, runtimeKind: "opencode" as const },
     { ...input.ref, workingDirectory: "/other" },
     { ...input.ref, externalSessionId: "other" },
@@ -72,6 +76,7 @@ test("a new output revision fetches new bytes while replay reuses the cached ima
     expect(read.mock.calls).toEqual([
       [
         {
+          runnerId: input.runnerId,
           ref: input.ref,
           itemId: input.itemId,
           turnId: input.turnId,
@@ -81,6 +86,7 @@ test("a new output revision fetches new bytes while replay reuses the cached ima
       ],
       [
         {
+          runnerId: input.runnerId,
           ref: input.ref,
           itemId: input.itemId,
           turnId: input.turnId,
@@ -103,6 +109,7 @@ test("reads identity only and caches a Blob rather than encoded bytes", async ()
   expect(blob.size).toBe(3);
   expect(blob.type).toBe("image/png");
   expect(read).toHaveBeenCalledWith({
+    runnerId: input.runnerId,
     ref: input.ref,
     itemId: "image",
     turnId: "turn",
@@ -119,7 +126,7 @@ test("rejects wrong echoed identity and does not retry errors", async () => {
     { itemId: "other" },
     { turnId: "other" },
     { revision: "other" },
-    { ref: { ...input.ref, repoPath: "/other" } },
+    { ref: { ...input.ref, workspaceId: "other" } },
   ]) {
     const read = mock(async (request: AgentGeneratedImageReadInput) => ({
       ...payload(request),

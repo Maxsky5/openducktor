@@ -328,7 +328,7 @@ export const createSqliteWorkspaceWorkflows = ({
               resource: "task",
               operation: "workspaceWorkflows.sessionTaskWorkflow",
               message: `Task not found: ${scope.taskId}`,
-              details: { repoPath: scope.repoPath, taskId: scope.taskId },
+              details: { workspaceId: scope.workspaceId, taskId: scope.taskId },
             });
           yield* refreshTaskWorkflowRoles(session, cache, task);
           return cache.forTask(task);

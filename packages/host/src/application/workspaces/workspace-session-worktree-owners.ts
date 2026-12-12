@@ -5,11 +5,16 @@ import type {
   TaskWorktreeOwners,
   WorktreeOwners,
 } from "@openducktor/contracts";
-import { describeWorktreeOwners } from "@openducktor/core";
+import { describeWorktreeOwners, emptyWorktreeOwners } from "@openducktor/core";
 import { Effect } from "effect";
 import { normalizePathForComparison } from "../../domain/path-comparison";
 import { displayTitle } from "../../domain/workspace-sessions/workspace-session-title";
-import { type HostError, HostOperationError, HostValidationError } from "../../effect/host-errors";
+import {
+  type HostError,
+  HostInvariantError,
+  HostOperationError,
+  HostValidationError,
+} from "../../effect/host-errors";
 import type { ClaudeSessionMetadataPort } from "../../ports/claude-session-metadata-port";
 import type { TaskOwnershipReader, TaskStoreError } from "../../ports/task-repository-ports";
 import type {
@@ -18,13 +23,15 @@ import type {
   WorktreeOwnershipChat,
 } from "../../ports/workspace-session-store-port";
 import type { HistoryOwnerRead } from "../../ports/task-worktree-owner-port";
-import { managedWorktreeBaseForRepoConfig } from "../git/managed-worktree-roots";
-import type { WorkspaceSessionTargetDependencies } from "./workspace-session-target";
+import type { TaskWorktreeRef, WorktreeOwnerPaths } from "@openducktor/contracts/runner-link";
+import type { WorktreeOwnerPathsPort } from "../../ports/task-cleanup-port";
+import type { CheckoutSettingsReads } from "../../ports/settings-config-port";
 
-export type WorktreeOwnerDependencies = Pick<
-  WorkspaceSessionTargetDependencies,
-  "settingsConfig" | "worktreeFiles"
-> & {
+export type WorktreeOwnerDependencies = {
+  /** The settings with the checkout of each workspace, which can be the source of a worktree. */
+  checkoutSettings: Pick<CheckoutSettingsReads, "readConfig">;
+  /** Resolves the paths of one owner read on the machine of the worktrees, in one call. */
+  ownerPaths: WorktreeOwnerPathsPort;
   store: Pick<WorkspaceSessionStorePort, "listForWorktreeOwnership">;
   claudeSessionMetadata: ClaudeSessionMetadataPort;
   taskOwnership: Pick<TaskOwnershipReader, "listOpenTasksForWorktreeOwnership">;
@@ -93,44 +100,183 @@ export const readWorktreeOwners = (
  * Reads the owners of the source worktrees in every configured workspace: other workspaces that use
  * one as their repository checkout, open tasks, saved chats that work in one, and saved Claude chats
  * whose native history uses one. Paths match after alias resolution, so a symlink path and its real
- * path are the same worktree.
+ * path are the same worktree. The server reads the owner records, then one runner call resolves
+ * every path. `missingSources: "drop"` leaves out the source worktrees that do not exist.
  */
 export const readWorktreePathOwners = (
   dependencies: WorktreeOwnerDependencies,
   scope: WorkspaceSessionStoreScope,
   worktreePaths: readonly string[],
-  options: { source: OwnerReadSource; history: HistoryOwnerRead },
+  options: { source: OwnerReadSource; history: HistoryOwnerRead; missingSources?: "drop" | "keep" },
 ): Effect.Effect<TaskWorktreeOwners, HostError | TaskStoreError> =>
   Effect.gen(function* () {
-    const resolvePath = cachedRemovalPath(dependencies);
-    const sourcePaths = new Set(yield* Effect.forEach(worktreePaths, resolvePath));
-    const config = yield* dependencies.settingsConfig.readConfig();
+    const { source } = options;
+    const config = yield* dependencies.checkoutSettings.readConfig();
     const byId = new Map<string, OwnerWorkspace>([[scope.workspaceId, { scope, config: null }]]);
     for (const [workspaceId, workspace] of Object.entries(config.workspaces)) {
       byId.set(workspaceId, {
-        scope: byId.get(workspaceId)?.scope ?? { workspaceId, repoPath: workspace.repoPath },
+        scope: byId.get(workspaceId)?.scope ?? { workspaceId },
         config: workspace,
       });
     }
     const workspaces = [...byId.values()];
-    const checkoutWorkspaces: string[] = [];
-    for (const { scope: candidate, config: candidateConfig } of workspaces) {
-      if (candidate.workspaceId === scope.workspaceId || !candidateConfig) continue;
-      if (sourcePaths.has(yield* resolvePath(candidateConfig.repoPath)))
-        checkoutWorkspaces.push(candidateConfig.workspaceName);
-    }
-    const context = { ...options, scope, sourcePaths, workspaces, resolvePath };
-    const [{ chats, historyChats, historyReadErrors }, tasks] = yield* Effect.all(
-      [readChatOwners(dependencies, context), readTaskOwners(dependencies, context)],
+    // A task worktree path needs the workspace settings. Without them, no task can own it.
+    const configured = workspaces.flatMap(({ scope: candidate, config: candidateConfig }) =>
+      candidateConfig ? [{ scope: candidate, config: candidateConfig }] : [],
+    );
+    const [sessions, tasks] = yield* Effect.all(
+      [
+        dependencies.store.listForWorktreeOwnership({
+          workspaces: workspaces.map((workspace) => workspace.scope),
+        }),
+        configured.length === 0
+          ? Effect.succeed([])
+          : dependencies.taskOwnership.listOpenTasksForWorktreeOwnership({
+              workspaces: configured.map((workspace) => workspace.scope),
+            }),
+      ],
       { concurrency: 2 },
     );
-    return { owners: { checkoutWorkspaces, tasks, chats, historyChats }, historyReadErrors };
+    const checkouts = configured.flatMap(({ scope: candidate, config: candidateConfig }) =>
+      candidate.workspaceId !== scope.workspaceId && candidateConfig.checkout
+        ? [{ name: candidateConfig.workspaceName, repoPath: candidateConfig.checkout.repoPath }]
+        : [],
+    );
+    const chatSessions = sessions.filter(
+      (session) =>
+        source.kind !== "chat" ||
+        session.workspaceId !== scope.workspaceId ||
+        session.id !== source.sessionId,
+    );
+    const configs = new Map(
+      configured.map(({ scope: candidate, config: candidateConfig }) => [
+        candidate.workspaceId,
+        candidateConfig,
+      ]),
+    );
+    const taskCandidates = tasks.filter(
+      (task) =>
+        configs.has(task.workspaceId) &&
+        !(
+          source.kind === "tasks" &&
+          task.workspaceId === scope.workspaceId &&
+          source.taskIds.includes(task.taskId)
+        ),
+    );
+    // The runner resolves the task worktree of each task in the same call.
+    const resolved = yield* resolveOwnerReadPaths(dependencies.ownerPaths, {
+      sourcePaths: worktreePaths,
+      ownerPaths: [
+        ...checkouts.map((checkout) => checkout.repoPath),
+        ...chatSessions.map((session) => session.workingDirectory),
+        ...taskCandidates.flatMap((task) => task.sessionDirectories),
+      ],
+      taskWorktrees: taskCandidates.map(({ workspaceId, taskId }) => ({ workspaceId, taskId })),
+      missingSources: options.missingSources ?? "keep",
+    });
+    if (resolved.sourcePaths.size === 0)
+      return { owners: emptyWorktreeOwners(), historyReadErrors: [] };
+    const sourcePaths = resolved.sourcePaths;
+    const isSource = (path: string) => resolved.isSource(path);
+    const checkoutWorkspaces = checkouts
+      .filter((checkout) => isSource(checkout.repoPath))
+      .map((checkout) => checkout.name);
+    const names = new Map(
+      workspaces.map(({ scope: candidate, config: candidateConfig }) => [
+        candidate.workspaceId,
+        candidateConfig?.workspaceName ?? candidate.workspaceId,
+      ]),
+    );
+    const chatCandidates = chatSessions.map((session) => ({
+      workspaceName: names.get(session.workspaceId) ?? session.workspaceId,
+      session,
+      executionPath: resolved.pathOf(session.workingDirectory),
+    }));
+    const { chats, historyChats, historyReadErrors } = yield* readChatOwners(dependencies, {
+      history: options.history,
+      sourcePaths,
+      candidates: chatCandidates,
+    });
+    const taskKey = (task: TaskWorktreeRef) => `${task.workspaceId}\0${task.taskId}`;
+    const sourceTaskWorktrees = new Set(
+      resolved.taskWorktrees.filter((task) => isSource(task.worktreePath)).map(taskKey),
+    );
+    const taskOwners = taskCandidates
+      .filter(
+        (task) => sourceTaskWorktrees.has(taskKey(task)) || task.sessionDirectories.some(isSource),
+      )
+      .map((task) => ({
+        workspaceId: task.workspaceId,
+        taskId: task.taskId,
+        title: task.title,
+      }));
+    return {
+      owners: { checkoutWorkspaces, tasks: taskOwners, chats, historyChats },
+      historyReadErrors,
+    };
+  });
+
+/** The resolved paths of one owner read. */
+type ResolvedOwnerReadPaths = {
+  sourcePaths: ReadonlySet<string>;
+  /** The task worktree of each task of the read, as the runner resolved it. */
+  taskWorktrees: WorktreeOwnerPaths["taskWorktrees"];
+  /** The resolved path of an owner path, or null for a path that the read did not resolve. */
+  pathOf: (path: string) => string | null;
+  isSource: (path: string) => boolean;
+};
+
+const resolveOwnerReadPaths = (
+  ownerPaths: WorktreeOwnerPathsPort,
+  input: {
+    sourcePaths: readonly string[];
+    ownerPaths: readonly string[];
+    taskWorktrees: readonly TaskWorktreeRef[];
+    missingSources: "drop" | "keep";
+  },
+): Effect.Effect<ResolvedOwnerReadPaths, HostError | TaskStoreError> =>
+  Effect.gen(function* () {
+    // Sessions of one task or one worktree share directories, so the read resolves each once.
+    const requested = [...new Set(input.ownerPaths)];
+    const result = yield* ownerPaths.resolveOwnerPaths({
+      sourcePaths: [...input.sourcePaths],
+      ownerPaths: requested,
+      taskWorktrees: [...input.taskWorktrees],
+      missingSources: input.missingSources,
+    });
+    const resolved = new Map(
+      result.ownerPaths.map(([path, resolvedPath]) => [
+        path,
+        normalizePathForComparison(resolvedPath),
+      ]),
+    );
+    if (
+      [...requested, ...result.taskWorktrees.map(({ worktreePath }) => worktreePath)].some(
+        (path) => !resolved.has(path),
+      )
+    ) {
+      return yield* new HostInvariantError({
+        invariant: "worktree_owners.resolved_paths",
+        message: "The runner did not resolve every worktree owner path.",
+      });
+    }
+    const sourcePaths = new Set(result.sourcePaths.map(normalizePathForComparison));
+    const pathOf = (path: string) => resolved.get(path) ?? null;
+    return {
+      sourcePaths,
+      taskWorktrees: result.taskWorktrees,
+      pathOf,
+      isSource: (path) => {
+        const resolvedPath = pathOf(path);
+        return resolvedPath !== null && sourcePaths.has(resolvedPath);
+      },
+    };
   });
 
 type ChatCandidate = {
   workspaceName: string;
   session: WorktreeOwnershipChat;
-  executionPath: string;
+  executionPath: string | null;
 };
 
 const chatOwner = ({ session }: ChatCandidate) => ({
@@ -142,44 +288,28 @@ const chatOwner = ({ session }: ChatCandidate) => ({
 /**
  * Reads the saved chats that need a source worktree: a chat that is not archived and works there,
  * or a Claude chat whose native history uses it. One batch reads the native metadata of every
- * other Claude chat.
+ * other Claude chat, and one runner call resolves their history folders.
  */
 const readChatOwners = (
   dependencies: WorktreeOwnerDependencies,
-  { scope, source, history, sourcePaths, workspaces, resolvePath }: OwnerReadContext,
+  {
+    history,
+    sourcePaths,
+    candidates,
+  }: {
+    history: HistoryOwnerRead;
+    sourcePaths: ReadonlySet<string>;
+    candidates: readonly ChatCandidate[];
+  },
 ): Effect.Effect<
   Pick<WorktreeOwners, "chats" | "historyChats"> & { historyReadErrors: string[] },
   HostError | TaskStoreError
 > =>
   Effect.gen(function* () {
-    const sessions = yield* dependencies.store.listForWorktreeOwnership({
-      workspaces: workspaces.map((workspace) => workspace.scope),
-    });
-    const names = new Map(
-      workspaces.map(({ scope: candidate, config }) => [
-        candidate.workspaceId,
-        config?.workspaceName ?? candidate.workspaceId,
-      ]),
-    );
-    const candidates: ChatCandidate[] = yield* Effect.forEach(
-      sessions.filter(
-        (session) =>
-          source.kind !== "chat" ||
-          session.workspaceId !== scope.workspaceId ||
-          session.id !== source.sessionId,
-      ),
-      (session) =>
-        resolvePath(session.workingDirectory).pipe(
-          Effect.map((executionPath) => ({
-            workspaceName: names.get(session.workspaceId) ?? session.workspaceId,
-            session,
-            executionPath,
-          })),
-        ),
-      { concurrency: PATH_READ_CONCURRENCY },
-    );
     const worksThere = (candidate: ChatCandidate) =>
-      candidate.session.archivedAt === null && sourcePaths.has(candidate.executionPath);
+      candidate.session.archivedAt === null &&
+      candidate.executionPath !== null &&
+      sourcePaths.has(candidate.executionPath);
     const chats = candidates.filter(worksThere).map(chatOwner);
     const claudeChats =
       history === "none"
@@ -224,107 +354,36 @@ const readChatOwners = (
     });
     const [firstFailure] = failures;
     if (history === "required" && firstFailure) return yield* firstFailure;
-    const historyChats = yield* Effect.filter(
-      claudeChats,
-      (candidate) =>
-        Effect.gen(function* () {
-          const read = reads.get(candidate.externalSessionId);
-          if (read?.kind !== "read" || read.directory === null) return false;
-          const historyPath = yield* resolvePath(read.directory);
-          // Restore recreates the execution folder of an archived chat, but no other folder.
-          if (candidate.session.archivedAt !== null && historyPath === candidate.executionPath)
-            return false;
-          return sourcePaths.has(historyPath);
-        }),
-      { concurrency: PATH_READ_CONCURRENCY },
-    );
+    const historyReads = claudeChats.flatMap((candidate) => {
+      const read = reads.get(candidate.externalSessionId);
+      return read?.kind === "read" && read.directory !== null
+        ? [{ candidate, directory: read.directory }]
+        : [];
+    });
+    if (historyReads.length === 0)
+      return {
+        chats,
+        historyChats: [],
+        historyReadErrors: failures.map((failure) => failure.message),
+      };
+    const historyPaths = yield* resolveOwnerReadPaths(dependencies.ownerPaths, {
+      sourcePaths: [],
+      ownerPaths: historyReads.map(({ directory }) => directory),
+      taskWorktrees: [],
+      missingSources: "keep",
+    });
+    const historyChats = historyReads.filter(({ candidate, directory }) => {
+      const historyPath = historyPaths.pathOf(directory);
+      // Restore recreates the execution folder of an archived chat, but no other folder.
+      if (candidate.session.archivedAt !== null && historyPath === candidate.executionPath)
+        return false;
+      return historyPath !== null && sourcePaths.has(historyPath);
+    });
     return {
       chats,
-      historyChats: historyChats.map(chatOwner),
+      historyChats: historyChats.map(({ candidate }) => chatOwner(candidate)),
       historyReadErrors: failures.map((failure) => failure.message),
     };
   });
 
-/**
- * Reads the open tasks that need a source worktree. A task needs it when it is the task worktree or
- * a task session works there. Closed tasks keep old session paths after cleanup, so they never
- * reserve a directory.
- */
-const readTaskOwners = (
-  dependencies: WorktreeOwnerDependencies,
-  { scope: sourceScope, source, sourcePaths, workspaces, resolvePath }: OwnerReadContext,
-): Effect.Effect<WorktreeOwners["tasks"], HostError | TaskStoreError> =>
-  Effect.gen(function* () {
-    const { settingsConfig, taskOwnership } = dependencies;
-    // A task worktree path needs the workspace settings. Without them, no task can own it.
-    const configured = workspaces.flatMap(({ scope, config }) =>
-      config ? [{ scope, config }] : [],
-    );
-    if (configured.length === 0) return [];
-    const tasks = yield* taskOwnership.listOpenTasksForWorktreeOwnership({
-      workspaces: configured.map(({ scope }) => scope),
-    });
-    const configs = new Map(configured.map(({ scope, config }) => [scope.workspaceId, config]));
-    const needed = yield* Effect.forEach(
-      tasks,
-      (task) =>
-        Effect.gen(function* () {
-          if (
-            source.kind === "tasks" &&
-            task.workspaceId === sourceScope.workspaceId &&
-            source.taskIds.includes(task.taskId)
-          )
-            return false;
-          // The read returns tasks of the requested workspaces only, so each one has settings.
-          const config = configs.get(task.workspaceId)!;
-          const paths = [
-            settingsConfig.join(
-              managedWorktreeBaseForRepoConfig(settingsConfig, config),
-              task.taskId,
-            ),
-            ...task.sessionDirectories,
-          ];
-          for (const path of paths) {
-            if (sourcePaths.has(yield* resolvePath(path))) return true;
-          }
-          return false;
-        }),
-      { concurrency: PATH_READ_CONCURRENCY },
-    );
-    return tasks
-      .filter((_, index) => needed[index])
-      .map((task) => ({ workspaceId: task.workspaceId, taskId: task.taskId, title: task.title }));
-  });
-
-const PATH_READ_CONCURRENCY = 8;
-
 type OwnerWorkspace = { scope: WorkspaceSessionStoreScope; config: RepoConfig | null };
-
-type OwnerReadContext = {
-  scope: WorkspaceSessionStoreScope;
-  source: OwnerReadSource;
-  history: HistoryOwnerRead;
-  sourcePaths: ReadonlySet<string>;
-  workspaces: OwnerWorkspace[];
-  resolvePath: (path: string) => Effect.Effect<string, HostError>;
-};
-
-/** Sessions of one task or one worktree share directories, so one owner read resolves each once. */
-const cachedRemovalPath = (dependencies: Pick<WorktreeOwnerDependencies, "worktreeFiles">) => {
-  const resolved = new Map<string, string>();
-  return (path: string) => {
-    const known = resolved.get(path);
-    if (known !== undefined) return Effect.succeed(known);
-    return removalPath(dependencies, path).pipe(
-      Effect.tap((value) => Effect.sync(() => resolved.set(path, value))),
-    );
-  };
-};
-
-const removalPath = (
-  dependencies: Pick<WorktreeOwnerDependencies, "worktreeFiles">,
-  path: string,
-) =>
-  dependencies.worktreeFiles
-    .resolveWorktreeRemovalPath(path)
-    .pipe(Effect.map(normalizePathForComparison));

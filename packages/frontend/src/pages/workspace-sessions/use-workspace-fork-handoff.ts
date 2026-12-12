@@ -63,11 +63,7 @@ function ownedForkRecord(
   owner: ForkHandoffOwner,
 ): WorkspaceSession | null {
   if (!owner.open || attempt.presentation !== "dialog") return null;
-  if (
-    attempt.origin.workspaceId !== owner.workspace.workspaceId ||
-    attempt.origin.repoPath !== owner.workspace.repoPath
-  )
-    return null;
+  if (attempt.origin.workspaceId !== owner.workspace.workspaceId) return null;
   if (
     attempt.origin.scope.kind !== "workspace" ||
     attempt.origin.scope.sessionId !== owner.sourceSessionId

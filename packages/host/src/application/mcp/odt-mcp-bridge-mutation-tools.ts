@@ -4,9 +4,13 @@ import {
   ODT_TOOL_SCHEMAS,
   odtCallerSchema,
 } from "@openducktor/contracts";
+import {
+  type OdtForwardedTaskToolName,
+  type OdtRequestCaller,
+} from "@openducktor/contracts/runner-link";
 import { agentEventDenial } from "@openducktor/workflows";
 import { Effect } from "effect";
-import type { JSONType, z } from "zod";
+import { type JSONType, z } from "zod";
 import { TaskPolicyError } from "../../domain/task";
 import { HostValidationError } from "../../effect/host-errors";
 import { executeSetTaskArtifact, executeDeleteTaskArtifact } from "./odt-mcp-artifact-tools";
@@ -20,9 +24,9 @@ import {
 import {
   type OdtMcpBridgeError,
   type OdtMcpMutationToolName,
+  type OdtMcpRunnerToolContext,
   type OdtMcpToolContext,
   resolveTaskCaller,
-  splitBridgeCaller,
 } from "./odt-mcp-bridge-tool-context";
 
 const RESPONSE_SCHEMAS = ODT_HOST_BRIDGE_RESPONSE_SCHEMAS;
@@ -31,17 +35,26 @@ type OdtMcpMutationToolResult = z.output<
   (typeof ODT_HOST_BRIDGE_RESPONSE_SCHEMAS)[OdtMcpMutationToolName]
 >;
 
+/** The mutation tools that the server runs. `odt_publish_html` runs where the files are. */
+export type OdtMcpForwardedMutationToolName = Extract<
+  OdtMcpMutationToolName,
+  OdtForwardedTaskToolName
+>;
+
+/** `caller` is the caller that the runner sent with the call. Only some tools take one. */
 type OdtMcpMutationHandler = (
   context: OdtMcpToolContext,
   input: JSONType,
+  caller: OdtRequestCaller,
 ) => Effect.Effect<OdtMcpMutationToolResult, OdtMcpBridgeError>;
 
 export const executeOdtMcpMutationTool = (
   context: OdtMcpToolContext,
-  toolName: OdtMcpMutationToolName,
+  toolName: OdtMcpForwardedMutationToolName,
   input: JSONType,
+  caller: OdtRequestCaller,
 ): Effect.Effect<OdtMcpMutationToolResult, OdtMcpBridgeError> =>
-  MUTATION_HANDLERS[toolName](context, input);
+  MUTATION_HANDLERS[toolName](context, input, caller);
 
 const executeCreateTask: OdtMcpMutationHandler = (context, input) =>
   Effect.gen(function* () {
@@ -51,10 +64,9 @@ const executeCreateTask: OdtMcpMutationHandler = (context, input) =>
       ODT_TOOL_SCHEMAS.odt_create_task,
       input,
     );
-    const { workspaceId, repoPath } = yield* workspaceScopeForWorkspace(parsed.workspaceId ?? "");
+    const { workspaceId } = yield* workspaceScopeForWorkspace(parsed.workspaceId ?? "");
     const created = yield* taskService.createTask({
       workspaceId,
-      repoPath,
       task: {
         title: parsed.title,
         issueType: parsed.issueType,
@@ -78,7 +90,7 @@ const executeUpdateTask: OdtMcpMutationHandler = (context, input) =>
       ODT_TOOL_SCHEMAS.odt_update_task,
       input,
     );
-    const { workspaceId, repoPath, task } = yield* taskScopeForWorkspace(
+    const { workspaceId, task } = yield* taskScopeForWorkspace(
       parsed.workspaceId ?? "",
       parsed.taskId,
     );
@@ -92,7 +104,6 @@ const executeUpdateTask: OdtMcpMutationHandler = (context, input) =>
     }
     const updated = yield* taskService.updateTask({
       workspaceId,
-      repoPath,
       taskId: task.id,
       patch,
     });
@@ -107,25 +118,20 @@ const executeUpdateTask: OdtMcpMutationHandler = (context, input) =>
  * Sends an agent event of the task workflow. A managed task session may send only the events that
  * its role may send, for its own task. A user client may send every agent event.
  */
-const executeApplyWorkflowEvent: OdtMcpMutationHandler = (context, body) =>
+const executeApplyWorkflowEvent: OdtMcpMutationHandler = (context, input, caller) =>
   Effect.gen(function* () {
-    const { caller: rawCaller, input: toolBody } = yield* splitBridgeCaller(
-      "odt_apply_workflow_event",
-      body,
-    );
     const parsed = yield* parseToolInput(
       "odt_apply_workflow_event",
       ODT_TOOL_SCHEMAS.odt_apply_workflow_event,
-      toolBody,
+      input,
     );
-    const { workspaceId, repoPath, task } = yield* context.taskScopeForWorkspace(
+    const { workspaceId, task } = yield* context.taskScopeForWorkspace(
       parsed.workspaceId ?? "",
       parsed.taskId,
     );
     const owner = yield* resolveTaskCaller(
       context,
-      "odt_apply_workflow_event",
-      rawCaller,
+      caller,
       parsed.workspaceId ?? "",
       task.id,
       "send workflow events",
@@ -154,7 +160,7 @@ const executeApplyWorkflowEvent: OdtMcpMutationHandler = (context, body) =>
         message: `${parsed.eventId} requires a note. Say why you send the event.`,
       });
     }
-    const scope = { workspaceId, repoPath, taskId: task.id };
+    const scope = { workspaceId, taskId: task.id };
     const updated = yield* context.taskService.applyAgentEvent({
       ...scope,
       eventId: parsed.eventId,
@@ -179,13 +185,12 @@ const executeSetPullRequest: OdtMcpMutationHandler = (context, input) =>
       ODT_TOOL_SCHEMAS.odt_set_pull_request,
       input,
     );
-    const { workspaceId, repoPath, task } = yield* taskScopeForWorkspace(
+    const { workspaceId, task } = yield* taskScopeForWorkspace(
       parsed.workspaceId ?? "",
       parsed.taskId,
     );
     const pullRequest = yield* taskService.linkPullRequest({
       workspaceId,
-      repoPath,
       taskId: task.id,
       number: parsed.number,
     });
@@ -196,10 +201,20 @@ const executeSetPullRequest: OdtMcpMutationHandler = (context, input) =>
     });
   });
 
-const executePublishHtml: OdtMcpMutationHandler = (context, body) =>
+const publishHtmlBodySchema = z.record(z.string(), z.json());
+
+/**
+ * Publishes an HTML preview of the calling session. It reads local files, so it runs where the
+ * runtime runs, with the native caller that the MCP server adds to the body.
+ */
+export const executePublishHtml = (
+  context: Pick<OdtMcpRunnerToolContext, "sessionHtmlPreviews">,
+  body: JSONType,
+) =>
   Effect.gen(function* () {
-    const { caller: rawCaller, input: toolBody } = yield* splitBridgeCaller(
+    const { caller: rawCaller, ...toolBody } = yield* parseToolInput(
       "odt_publish_html",
+      publishHtmlBodySchema,
       body,
     );
     const caller = yield* parseToolInput("odt_publish_html", odtCallerSchema, rawCaller ?? null);
@@ -235,5 +250,4 @@ const MUTATION_HANDLERS = {
   odt_update_task: executeUpdateTask,
   odt_apply_workflow_event: executeApplyWorkflowEvent,
   odt_set_pull_request: executeSetPullRequest,
-  odt_publish_html: executePublishHtml,
-} satisfies Record<OdtMcpMutationToolName, OdtMcpMutationHandler>;
+} satisfies Record<OdtMcpForwardedMutationToolName, OdtMcpMutationHandler>;

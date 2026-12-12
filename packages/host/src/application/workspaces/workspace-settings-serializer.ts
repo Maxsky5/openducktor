@@ -13,12 +13,10 @@ export const withSerializedConfigWrites = (
     deleteCustomAgentRole: (id) => serialize(service.deleteCustomAgentRole(id)),
     addWorkspace: (input) => serialize(service.addWorkspace(input)),
     selectWorkspace: (workspaceId) => serialize(service.selectWorkspace(workspaceId)),
-    closeWorkspace: (workspaceId, expectedRepoPath) =>
-      serialize(service.closeWorkspace(workspaceId, expectedRepoPath)),
-    reopenWorkspace: (workspaceId, expectedRepoPath) =>
-      serialize(service.reopenWorkspace(workspaceId, expectedRepoPath)),
-    removeWorkspaceRegistration: (workspaceId, expectedRepoPath) =>
-      serialize(service.removeWorkspaceRegistration(workspaceId, expectedRepoPath)),
+    closeWorkspace: (workspaceId) => serialize(service.closeWorkspace(workspaceId)),
+    reopenWorkspace: (workspaceId) => serialize(service.reopenWorkspace(workspaceId)),
+    removeWorkspaceRegistration: (workspaceId) =>
+      serialize(service.removeWorkspaceRegistration(workspaceId)),
     beginWorkspaceRemoval: (input) => serialize(service.beginWorkspaceRemoval(input)),
     recordWorkspaceRemovalProgress: (input) =>
       serialize(service.recordWorkspaceRemovalProgress(input)),

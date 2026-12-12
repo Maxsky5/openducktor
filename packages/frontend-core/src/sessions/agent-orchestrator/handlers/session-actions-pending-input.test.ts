@@ -22,6 +22,7 @@ import {
   createSessionsRef,
   getSession,
 } from "./session-actions.test-helpers";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const readPendingApproval = (session: ReturnType<typeof getSession>, requestId: string) => {
   const request = session.pendingApprovals.find((approval) => approval.requestId === requestId);
@@ -74,7 +75,7 @@ const createPendingInputActionHarness = (
   const approvalReplies: AgentSessionLiveReplyApprovalInput[] = [];
   const questionReplies: AgentSessionLiveReplyQuestionInput[] = [];
   const actions = createSessionActions({
-    workspaceRepoPath: "/active/repository",
+    workspaceId: "active-repository",
     sessionsRef: createSessionsRef(sessions),
     liveSessionHost: {
       agentSessionLiveAllowDeniedAction: async () => {},
@@ -115,7 +116,8 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
 
     expect(replies).toEqual([
       {
-        repoPath: "/tmp/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         externalSessionId: "session-1",
         runtimeKind: "opencode",
         workingDirectory: "/tmp/repo/worktree",
@@ -144,7 +146,8 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
 
     expect(allowed).toEqual([
       {
-        repoPath: "/tmp/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         externalSessionId: "session-1",
         runtimeKind: "opencode",
         workingDirectory: "/tmp/repo/worktree",
@@ -159,6 +162,7 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
     await expect(
       actions.replyAgentApproval(
         {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "missing-session",
           runtimeKind: "opencode",
           workingDirectory: "/missing/session",
@@ -182,7 +186,7 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
 
     await actions.replyAgentApproval(toAgentSessionIdentity(session), request, "approve_once");
 
-    expect(approvalReplies[0]?.repoPath).toBe("/active/repository");
+    expect(approvalReplies[0]?.workspaceId).toBe("active-repository");
   });
 
   test("routes a mirrored subagent approval to its response session", async () => {
@@ -244,6 +248,7 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
 
   test("routes a subagent approval before its response session is loaded", async () => {
     const childSession = buildSession({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "claude-child",
       runtimeKind: "claude",
       workingDirectory: "/claude/session/repository",
@@ -252,6 +257,7 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
     const request: AgentApprovalRequest = {
       ...approvalRequest("perm-claude-child"),
       responseSession: {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: childSession.externalSessionId,
         runtimeKind: childSession.runtimeKind,
         workingDirectory: childSession.workingDirectory,
@@ -264,6 +270,7 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
       },
     };
     const parentSession = buildSession({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "claude-parent",
       runtimeKind: "claude",
       workingDirectory: "/claude/session/repository",
@@ -279,7 +286,8 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
     );
 
     expect(approvalReplies[0]).toMatchObject({
-      repoPath: "/active/repository",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "active-repository",
       externalSessionId: "claude-child",
       runtimeKind: "claude",
       workingDirectory: "/claude/session/repository",
@@ -308,7 +316,8 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
 
     expect(replies).toEqual([
       {
-        repoPath: "/tmp/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         externalSessionId: "session-1",
         runtimeKind: "opencode",
         workingDirectory: "/tmp/repo/worktree",
@@ -328,7 +337,7 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
     });
     const sessionsRef = createSessionsRef([session]);
     const actions = createSessionActions({
-      workspaceRepoPath: "/active/repository",
+      workspaceId: "active-repository",
       sessionsRef,
       liveSessionHost: {
         agentSessionLiveAllowDeniedAction: async () => {},
@@ -349,6 +358,7 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
       blocking: false as const,
     };
     const responseSession = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "grandchild-session",
       runtimeKind: "codex" as const,
       workingDirectory: "/tmp/repo/worktree",
@@ -394,7 +404,7 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
     });
     const sessionsRef = createSessionsRef([root, child, grandchild]);
     const actions = createSessionActions({
-      workspaceRepoPath: "/active/repository",
+      workspaceId: "active-repository",
       sessionsRef,
       liveSessionHost: {
         agentSessionLiveAllowDeniedAction: async () => {},
@@ -429,7 +439,7 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
       resolvedQuestionRequestIds: [request.requestId],
     };
     const actions = createSessionActions({
-      workspaceRepoPath: "/active/repository",
+      workspaceId: "active-repository",
       sessionsRef,
       liveSessionHost: {
         agentSessionLiveAllowDeniedAction: async () => {},
@@ -442,7 +452,8 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
               stage: "live_update",
               acceptedMessage,
               sessionRef: {
-                repoPath: "/active/repository",
+                runnerId: TEST_RUNNER_ID,
+                workspaceId: "active-repository",
                 runtimeKind: session.runtimeKind,
                 workingDirectory: session.workingDirectory,
                 externalSessionId: session.externalSessionId,
@@ -482,11 +493,12 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
 
     await actions.answerAgentQuestion(toAgentSessionIdentity(session), request, [["yes"]]);
 
-    expect(questionReplies[0]?.repoPath).toBe("/active/repository");
+    expect(questionReplies[0]?.workspaceId).toBe("active-repository");
   });
 
   test("routes a mirrored subagent question to its response session", async () => {
     const childSession = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-child",
       runtimeKind: "opencode" as const,
       workingDirectory: "/tmp/repo/worktree",
@@ -534,6 +546,7 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
 
   test("routes a UI-shaped Claude subagent question through the active workspace", async () => {
     const childSession = buildSession({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "claude-child",
       runtimeKind: "claude",
       workingDirectory: "/claude/session/repository",
@@ -542,6 +555,7 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
     const request: AgentQuestionRequest = {
       ...questionRequest("question-claude-child"),
       responseSession: {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: childSession.externalSessionId,
         runtimeKind: childSession.runtimeKind,
         workingDirectory: childSession.workingDirectory,
@@ -554,6 +568,7 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
       },
     };
     const parentSession = buildSession({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "claude-parent",
       runtimeKind: "claude",
       workingDirectory: "/claude/session/repository",
@@ -568,7 +583,8 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
     await actions.answerAgentQuestion(toAgentSessionIdentity(parentSession), request, [["yes"]]);
 
     expect(questionReplies[0]).toMatchObject({
-      repoPath: "/active/repository",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "active-repository",
       externalSessionId: "claude-child",
       runtimeKind: "claude",
       workingDirectory: "/claude/session/repository",
@@ -577,6 +593,7 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
 
   test("routes a subagent question before its response session is loaded", async () => {
     const childSession = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "claude-child",
       runtimeKind: "claude" as const,
       workingDirectory: "/claude/session/repository",
@@ -592,6 +609,7 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
       },
     };
     const parentSession = buildSession({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "claude-parent",
       runtimeKind: "claude",
       workingDirectory: "/claude/session/repository",
@@ -603,7 +621,8 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
     await actions.answerAgentQuestion(toAgentSessionIdentity(parentSession), request, [["yes"]]);
 
     expect(questionReplies[0]).toMatchObject({
-      repoPath: "/active/repository",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "active-repository",
       externalSessionId: "claude-child",
       runtimeKind: "claude",
       workingDirectory: "/claude/session/repository",

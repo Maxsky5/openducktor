@@ -17,6 +17,7 @@ import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { createRemoteTerminalBridge } from "@openducktor/frontend-core/terminals/remote-terminal-bridge";
 import type { TerminalBridge } from "@openducktor/frontend-core/terminals/terminal-bridge";
 import type { HostClient } from "@openducktor/host-client";
+import type { QueryClient } from "@tanstack/react-query";
 import type {
   RemoteConnectionState,
   RemoteTransport,
@@ -118,6 +119,7 @@ export type HostSessionDependencies = {
   feedback: ClientFeedback;
   createAttachmentStager: (
     client: Pick<HostClient, "workspaceStageLocalAttachment">,
+    queryClient: QueryClient,
   ) => AttachmentStager;
   /** Connects app state and network state to the session that the app shows. */
   startLifecycle: (session: OpenedHostSession) => LifecycleController;
@@ -279,7 +281,7 @@ export const createHostSessionOwner = (deps: HostSessionDependencies): HostSessi
       // a removed host or discarded drafts upload no attachment.
       saveDraftsOnDispose: false,
       feedback: deps.feedback,
-      stageAttachment: deps.createAttachmentStager(remote.client),
+      stageAttachment: deps.createAttachmentStager(remote.client, queryClient),
       releaseHost: () => remote.remote.disconnect(),
     });
     return {
@@ -302,14 +304,15 @@ export const createHostSessionOwner = (deps: HostSessionDependencies): HostSessi
     const adapter = deps.createDemoSession(lifetime.signal);
     const storage = createMemoryClientStorage();
     storage.setItem(SELECTED_WORKSPACE_KEY, adapter.initialWorkspaceId);
+    const queryClient = createClientQueryClient();
     const connection = createClientConnection({
       host: adapter.host,
-      queryClient: createClientQueryClient(),
+      queryClient,
       storage,
       // Demo drafts live in memory and end with the demo.
       saveDraftsOnDispose: false,
       feedback: deps.feedback,
-      stageAttachment: deps.createAttachmentStager(adapter.host.client),
+      stageAttachment: deps.createAttachmentStager(adapter.host.client, queryClient),
       releaseHost: () => adapter.dispose(),
     });
     demoLifetime = lifetime;

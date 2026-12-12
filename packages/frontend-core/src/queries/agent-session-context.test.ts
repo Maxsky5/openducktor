@@ -2,11 +2,13 @@ import { expect, mock, test } from "bun:test";
 import type { AgentSessionLiveLoadContextInput } from "@openducktor/contracts";
 import { QueryClient } from "@tanstack/react-query";
 import { loadAgentSessionContextFromQuery } from "./agent-session-context";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 test("shares concurrent reads for equivalent paths and keeps session scopes separate", async () => {
   const client = new QueryClient();
   const session = {
-    repoPath: "/repo/",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-1",
     runtimeKind: "claude",
     workingDirectory: "/repo/worktree/",
     externalSessionId: "session-1",
@@ -19,7 +21,7 @@ test("shares concurrent reads for equivalent paths and keeps session scopes sepa
 
   const results = await Promise.all([
     read(session),
-    read({ ...session, repoPath: "/repo", workingDirectory: "/repo/worktree" }),
+    read({ ...session, workingDirectory: "/repo/worktree" }),
     read({ ...session, sessionScope: { kind: "repository", workspaceId: "workspace-1" } }),
     read({
       ...session,

@@ -1,3 +1,4 @@
+import { createExistingPathsFilesystemTestDouble } from "../../test-support/service-test-doubles";
 import { describe, expect, test } from "bun:test";
 import type { TaskWorktreeOwners, TaskWorktreeOwnersOperation } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -33,7 +34,8 @@ const createService = (status: "in_progress" | "closed", reads: unknown[]) => {
   return createTaskService({
     taskWorkflows: builtinTaskWorkflows,
     gitPort: createDirectMergeGitPort({ calls: [] }),
-    settingsConfig: createBuildSettingsConfig(new Set(["/repo", worktreePath])),
+    settingsConfig: createBuildSettingsConfig(),
+    filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo", worktreePath])),
     taskStore: {
       getTask: () => Effect.succeed(task({ status })),
       getTaskMetadata: () => Effect.succeed({ artifacts: {}, agentSessions: [] }),
@@ -57,7 +59,6 @@ const readOwners = (
   Effect.runPromise(
     service.getTaskWorktreeOwners({
       workspaceId: "repo",
-      repoPath: "/repo",
       taskIds: ["task-1"],
       operation,
     }),

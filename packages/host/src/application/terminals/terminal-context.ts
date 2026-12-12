@@ -2,7 +2,6 @@ import type { TerminalContext, TerminalListFilter } from "@openducktor/contracts
 
 export type TerminalTaskScope = {
   workspaceId: string;
-  repoPath: string;
   taskIds: readonly string[];
 };
 
@@ -19,7 +18,7 @@ export const isWorkspaceSessionTerminalContext = (
 
 export const terminalContextKey = (context: TerminalContext): string =>
   "taskId" in context
-    ? JSON.stringify(["task", context.workspaceId, context.repoPath, context.taskId])
+    ? JSON.stringify(["task", context.workspaceId, context.taskId])
     : isWorkspaceSessionTerminalContext(context)
       ? terminalWorkspaceSessionKey(context)
       : "__unassociated__";
@@ -41,7 +40,6 @@ export const terminalContextMatchesTaskScope = (
 ): boolean =>
   "taskId" in context &&
   context.workspaceId === scope.workspaceId &&
-  context.repoPath === scope.repoPath &&
   scope.taskIds.includes(context.taskId);
 
 export const terminalContextMatchesFilter = (
@@ -49,12 +47,11 @@ export const terminalContextMatchesFilter = (
   filter: TerminalListFilter,
 ): boolean => {
   if (filter.kind === "all") return true;
-  if (filter.kind === "unassociated") return !("repoPath" in context);
+  if (filter.kind === "unassociated") return !("workspaceId" in context);
   if (filter.kind === "workspace_session")
     return terminalContextMatchesWorkspaceSession(context, filter);
   return terminalContextMatchesTaskScope(context, {
     workspaceId: filter.workspaceId,
-    repoPath: filter.repoPath,
     taskIds: [filter.taskId],
   });
 };
@@ -64,7 +61,6 @@ export const terminalListFilterForContext = (context: TerminalContext): Terminal
     return {
       kind: "task",
       workspaceId: context.workspaceId,
-      repoPath: context.repoPath,
       taskId: context.taskId,
     };
   if (isWorkspaceSessionTerminalContext(context)) return context;

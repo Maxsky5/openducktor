@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import type { AgentRole, AgentSessionScope } from "@openducktor/core";
 import { createClaudeCanUseTool as createClaudeCanUseToolBase } from "./claude-agent-sdk-permissions";
 import { AsyncInputQueue } from "./claude-agent-sdk-queue";
@@ -16,12 +17,14 @@ const createClaudePermissionTestSessionForScope = (
 ): ClaudeSessionContext => ({
   acceptedUserMessages: [],
   transcriptEnvironment: {},
+  checkoutPath: "/repo",
   activeSdkUserTurnCount: 0,
   abortController: new AbortController(),
   activity: "idle",
   externalSessionId: "session-1",
   input: {
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: sessionScope.workspaceId,
     runtimeKind: "claude",
     workingDirectory: "/repo",
     externalSessionId: "session-1",

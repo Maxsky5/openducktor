@@ -16,7 +16,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
-import { runtimeProfiles, runtimeSettingsSchema } from "./sqlite-runtime-settings-schema";
+import { runtimeSettingsSchema } from "./sqlite-runtime-settings-schema";
 import { globalPromptSchema } from "./sqlite-global-prompt-schema";
 import { hostAutopilotAndRolesSchema } from "./sqlite-host-autopilot-schema";
 import { booleanCheck, column, enumCheck } from "./sqlite-schema-sql";
@@ -25,6 +25,11 @@ export * from "./sqlite-runtime-settings-schema";
 export * from "./sqlite-global-prompt-schema";
 export * from "./sqlite-host-autopilot-schema";
 
+/** The runners that the server knows. The embedded runner registers at each start. */
+export const runners = sqliteTable("runners", {
+  runnerId: text("runner_id").primaryKey().notNull(),
+});
+
 export const workspaces = sqliteTable(
   "workspaces",
   {
@@ -32,69 +37,42 @@ export const workspaces = sqliteTable(
     workspaceName: text("workspace_name").notNull(),
     abbreviation: text("abbreviation"),
     tileColor: text("tile_color"),
-    repoPath: text("repo_path").notNull(),
-    worktreeBasePath: text("worktree_base_path"),
     branchPrefix: text("branch_prefix").notNull(),
     defaultTargetRemote: text("default_target_remote"),
     defaultTargetBranch: text("default_target_branch").notNull(),
     /** The local default action. It can name a local action or an action of the settings file. */
     defaultActionId: text("default_action_id"),
     closed: integer("closed", { mode: "boolean" }).notNull(),
-    /** The checkout path that the user trusted for shared files. Trust ends when the path changes. */
-    sharedFilesTrustedRepoPath: text("shared_files_trusted_repo_path"),
-    /** The digest of the shared commands that the user trusted. See `SharedFilesTrustRecord`. */
-    sharedFilesTrustedCommandsDigest: text("shared_files_trusted_commands_digest"),
   },
-  (table) => [
-    index("idx_workspaces_repo_path").on(table.repoPath),
-    check("chk_workspaces_closed", booleanCheck(table.closed)),
-  ],
+  (table) => [check("chk_workspaces_closed", booleanCheck(table.closed))],
 );
 
-export const workspaceDefaultModels = sqliteTable(
-  "workspace_default_models",
-  {
-    workspaceId: text("workspace_id")
-      .primaryKey()
-      .notNull()
-      .references(() => workspaces.workspaceId, { onDelete: "cascade" }),
-    runtimeKind: text("runtime_kind").$type<AgentModelDefault["runtimeKind"]>().notNull(),
-    runtimeProfileId: text("runtime_profile_id").notNull(),
-    providerId: text("provider_id").notNull(),
-    modelId: text("model_id").notNull(),
-    variant: text("variant"),
-    profileId: text("profile_id"),
-    speed: text("speed"),
-  },
-  (table) => [
-    foreignKey({
-      columns: [table.runtimeKind, table.runtimeProfileId],
-      foreignColumns: [runtimeProfiles.runtimeKind, runtimeProfiles.id],
-    }),
-  ],
-);
+export const workspaceDefaultModels = sqliteTable("workspace_default_models", {
+  workspaceId: text("workspace_id")
+    .primaryKey()
+    .notNull()
+    .references(() => workspaces.workspaceId, { onDelete: "cascade" }),
+  runtimeKind: text("runtime_kind").$type<AgentModelDefault["runtimeKind"]>().notNull(),
+  runtimeProfileId: text("runtime_profile_id").notNull(),
+  providerId: text("provider_id").notNull(),
+  modelId: text("model_id").notNull(),
+  variant: text("variant"),
+  profileId: text("profile_id"),
+  speed: text("speed"),
+});
 
 /** The naming model of a workspace, which writes session titles and branch names. */
-export const workspaceNamingModels = sqliteTable(
-  "workspace_naming_models",
-  {
-    workspaceId: text("workspace_id")
-      .primaryKey()
-      .notNull()
-      .references(() => workspaces.workspaceId, { onDelete: "cascade" }),
-    runtimeKind: text("runtime_kind").$type<NamingModel["runtimeKind"]>().notNull(),
-    runtimeProfileId: text("runtime_profile_id").notNull(),
-    providerId: text("provider_id").notNull(),
-    modelId: text("model_id").notNull(),
-    variant: text("variant"),
-  },
-  (table) => [
-    foreignKey({
-      columns: [table.runtimeKind, table.runtimeProfileId],
-      foreignColumns: [runtimeProfiles.runtimeKind, runtimeProfiles.id],
-    }),
-  ],
-);
+export const workspaceNamingModels = sqliteTable("workspace_naming_models", {
+  workspaceId: text("workspace_id")
+    .primaryKey()
+    .notNull()
+    .references(() => workspaces.workspaceId, { onDelete: "cascade" }),
+  runtimeKind: text("runtime_kind").$type<NamingModel["runtimeKind"]>().notNull(),
+  runtimeProfileId: text("runtime_profile_id").notNull(),
+  providerId: text("provider_id").notNull(),
+  modelId: text("model_id").notNull(),
+  variant: text("variant"),
+});
 
 export const workspaceRoleDefaults = sqliteTable(
   "workspace_role_defaults",
@@ -111,13 +89,7 @@ export const workspaceRoleDefaults = sqliteTable(
     profileId: text("profile_id"),
     speed: text("speed"),
   },
-  (table) => [
-    primaryKey({ columns: [table.workspaceId, table.roleId] }),
-    foreignKey({
-      columns: [table.runtimeKind, table.runtimeProfileId],
-      foreignColumns: [runtimeProfiles.runtimeKind, runtimeProfiles.id],
-    }),
-  ],
+  (table) => [primaryKey({ columns: [table.workspaceId, table.roleId] })],
 );
 
 export const workspaceBeforeWorktreeRemovalCommands = sqliteTable(
@@ -234,7 +206,6 @@ export const workspaceRemovals = sqliteTable(
       .references(() => workspaces.workspaceId, { onDelete: "cascade" }),
     removeTaskWorktrees: integer("remove_task_worktrees", { mode: "boolean" }).notNull(),
     phase: text("phase", { enum: ["worktrees", "attachments", "task_store"] }).notNull(),
-    pendingWorktreePath: text("pending_worktree_path"),
   },
   (table) => [
     check("chk_workspace_removals_remove_task_worktrees", booleanCheck(table.removeTaskWorktrees)),
@@ -456,6 +427,7 @@ export const hostSettingsSchema = {
   ...runtimeSettingsSchema,
   ...globalPromptSchema,
   ...hostAutopilotAndRolesSchema,
+  runners,
   workspaces,
   workspaceDefaultModels,
   workspaceRoleDefaults,

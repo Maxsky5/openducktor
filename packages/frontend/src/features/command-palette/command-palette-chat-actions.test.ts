@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import { createWorkspaceRecordFixture } from "@/test-utils/shared-test-fixtures";
 import { paletteChatActions } from "./command-palette-chat-actions";
@@ -7,6 +8,7 @@ import type { PaletteChat } from "./command-palette-types";
 const chatWith = (externalSessionId: string | null): PaletteChat => {
   const session: WorkspaceSession = {
     id: "c-1",
+    runnerId: TEST_RUNNER_ID,
     runtimeKind: "codex",
     externalSessionId,
     executionTarget: {

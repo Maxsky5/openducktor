@@ -4,7 +4,7 @@ import { newSharedDraft, saveSharedDraft } from "./shared-draft-save";
 
 describe("saveSharedDraft", () => {
   test("drops the blank lines of the list settings, as a local save does", async () => {
-    const scope = { workspaceId: "ws", repoPath: "/repo" };
+    const scope = { workspaceId: "ws" };
     const draft = newSharedDraft(scope, { state: "missing", revision: "absent" })!;
     const saved: SharedRepoSettingsSaveInput[] = [];
     await saveSharedDraft(

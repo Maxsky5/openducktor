@@ -5,13 +5,16 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { ODT_HTML_PREVIEW_MAX_STORED_BYTES } from "@openducktor/contracts";
 import { Effect } from "effect";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createNodeHtmlPreviewFilePort } from "../../adapters/node/filesystem-html-preview-file-port";
 import { createNodeSessionHtmlPreviewStore } from "../../adapters/node/filesystem-session-html-preview-store";
 import type { HtmlPreviewFilePort } from "../../ports/html-preview-file-port";
 import type { RuntimeSessionOwner } from "../../ports/workspace-session-store-port";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { inlineLocalHtmlPreviewImages } from "./html-preview-image-inliner";
+import { createSessionHtmlPreviewPublisher } from "./session-html-preview-publisher";
 import { createSessionHtmlPreviewService } from "./session-html-preview-service";
+import { createTestWorktreeBases } from "../../test-support/worktree-bases";
 
 const ONE_PIXEL_PNG = Buffer.from(
   "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000000020001e221bc330000000049454e44ae426082",
@@ -42,35 +45,37 @@ const createHarness = async (owner: RuntimeSessionOwner) => {
 
   const store = createNodeSessionHtmlPreviewStore({ configDir });
   let nextId = 0;
-  const service = createSessionHtmlPreviewService({
+  const previews = createSessionHtmlPreviewService({
     store,
     filePort: createNodeHtmlPreviewFilePort({ blockedRoots: [configDir] }),
-    managedCallers: {
-      resolve: () => Effect.succeed(owner),
-    },
     workspaceSettingsService: {
       getLocalRepoConfig: (workspace) =>
         Effect.succeed(
           repoConfigFixture({
             workspaceId: workspace instanceof Object ? workspace.workspaceId : workspace,
             workspaceName: "Workspace",
-            repoPath: repoDir,
+            checkout: { runnerId: TEST_RUNNER_ID, repoPath: repoDir },
           }),
         ),
     },
-    settingsConfig: {
+    worktreeBases: createTestWorktreeBases({
       resolveConfiguredPath: (value) => value,
       defaultWorktreeBasePath: () => worktreeBase,
-    },
+    }),
     createPreviewId: () => `11111111-1111-4111-8111-${String(++nextId).padStart(12, "0")}`,
   });
+  // The MCP tool checks the caller on the server before the runner publishes.
+  const service = {
+    ...previews,
+    ...createSessionHtmlPreviewPublisher({ resolve: () => Effect.succeed(owner) }, previews),
+  };
 
   return { dir, service, store, configDir, repoDir, worktreeBase, tempRoot, outsideDir };
 };
 
 describe("createSessionHtmlPreviewService", () => {
   test("stores inline HTML in the dedicated preview folder, reads it back, and removes it with the workspace", async () => {
-    const { service, store, configDir, repoDir } = await createHarness({
+    const { service, store, configDir } = await createHarness({
       kind: "task",
       runtimeKind: "opencode",
       runtimeProfileId: "opencode",
@@ -103,13 +108,13 @@ describe("createSessionHtmlPreviewService", () => {
     expect(await readFile(storedPath, "utf8")).toBe(html);
 
     const loaded = await Effect.runPromise(
-      service.read({ workspaceId: "ws-1", repoPath: repoDir, previewId }),
+      service.read({ runnerId: TEST_RUNNER_ID, workspaceId: "ws-1", previewId }),
     );
     expect(loaded).toEqual({ previewId, html, byteSize: expectedSize });
 
     await Effect.runPromise(store.removeWorkspace("ws-1"));
     const afterRemove = await Effect.runPromise(
-      Effect.flip(service.read({ workspaceId: "ws-1", repoPath: repoDir, previewId })),
+      Effect.flip(service.read({ runnerId: TEST_RUNNER_ID, workspaceId: "ws-1", previewId })),
     );
     expect(afterRemove._tag).toBe("HostResourceError");
   });
@@ -150,8 +155,8 @@ describe("createSessionHtmlPreviewService", () => {
     );
     const loaded = await Effect.runPromise(
       service.read({
+        runnerId: TEST_RUNNER_ID,
         workspaceId: "ws-1",
-        repoPath: repoDir,
         previewId: published.htmlPreview.previewId,
       }),
     );
@@ -171,7 +176,7 @@ describe("createSessionHtmlPreviewService", () => {
   test.each(["file document", "file fragment", "inline fragment"] as const)(
     "embeds relative images from %s input",
     async (input) => {
-      const { service, repoDir, tempRoot } = await createHarness({
+      const { service, tempRoot } = await createHarness({
         kind: "workspace",
         runtimeKind: "opencode",
         runtimeProfileId: "opencode",
@@ -200,7 +205,11 @@ describe("createSessionHtmlPreviewService", () => {
         }),
       );
       const loaded = await Effect.runPromise(
-        service.read({ workspaceId: "ws-1", repoPath: repoDir, previewId: htmlPreview.previewId }),
+        service.read({
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "ws-1",
+          previewId: htmlPreview.previewId,
+        }),
       );
       const png = `data:image/png;base64,${ONE_PIXEL_PNG.toString("base64")}`;
       expect(loaded.html).toContain(`background:url(${png})`);
@@ -215,7 +224,7 @@ describe("createSessionHtmlPreviewService", () => {
   test.each(["file path", "inline html with baseDir", "inline html with absolute image"] as const)(
     "publishes a page with its local image from a folder outside the workspace roots (%s)",
     async (input) => {
-      const { service, repoDir, outsideDir } = await createHarness({
+      const { service, outsideDir } = await createHarness({
         kind: "task",
         runtimeKind: "claude",
         runtimeProfileId: "claude",
@@ -243,7 +252,11 @@ describe("createSessionHtmlPreviewService", () => {
         }),
       );
       const loaded = await Effect.runPromise(
-        service.read({ workspaceId: "ws-1", repoPath: repoDir, previewId: htmlPreview.previewId }),
+        service.read({
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "ws-1",
+          previewId: htmlPreview.previewId,
+        }),
       );
 
       expect(loaded.html).toContain(
@@ -305,7 +318,11 @@ describe("createSessionHtmlPreviewService", () => {
       }),
     );
     const loaded = await Effect.runPromise(
-      service.read({ workspaceId: "ws-1", repoPath: repoDir, previewId: htmlPreview.previewId }),
+      service.read({
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "ws-1",
+        previewId: htmlPreview.previewId,
+      }),
     );
     expect(loaded.html).toBe(html);
   });

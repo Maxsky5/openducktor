@@ -32,14 +32,15 @@ import {
   writeWorkspaceCatalogToQuery,
   writeWorkspaceListToQuery,
 } from "@openducktor/frontend-core/queries/workspace";
-import { shouldResetBranchStateForRepoChange } from "./workspace-operations-model";
+import { loadEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
+import { shouldResetBranchStateForWorkspaceChange } from "./workspace-operations-model";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 
 type UseWorkspaceSelectionOperationsArgs = {
   activeWorkspace: ActiveWorkspace | null;
   setActiveWorkspace: (workspace: ActiveWorkspace | null) => void;
   clearTaskData: () => void;
-  clearBranchData: (repoPath?: string | null) => void;
+  clearBranchData: (workspaceId?: string | null) => void;
 };
 
 type UseWorkspaceSelectionOperationsResult = {
@@ -137,9 +138,7 @@ const resolveActiveWorkspaceFromRecords = ({
   }
 
   return (
-    records.find((entry) => entry.workspaceId === activeWorkspace.workspaceId) ??
-    records.find((entry) => entry.repoPath === activeWorkspace.repoPath) ??
-    activeWorkspace
+    records.find((entry) => entry.workspaceId === activeWorkspace.workspaceId) ?? activeWorkspace
   );
 };
 
@@ -202,12 +201,12 @@ export function useWorkspaceSelectionOperations({
 
   const clearStateForWorkspaceTransition = useCallback(
     (nextWorkspace: ActiveWorkspace | WorkspaceRecord | null): void => {
-      const previousRepo = activeWorkspaceRef.current?.repoPath ?? null;
-      const nextRepo = nextWorkspace?.repoPath ?? null;
+      const previousWorkspaceId = activeWorkspaceRef.current?.workspaceId ?? null;
+      const nextWorkspaceId = nextWorkspace?.workspaceId ?? null;
 
       clearTaskData();
-      if (shouldResetBranchStateForRepoChange(previousRepo, nextRepo)) {
-        clearBranchData(nextRepo);
+      if (shouldResetBranchStateForWorkspaceChange(previousWorkspaceId, nextWorkspaceId)) {
+        clearBranchData(nextWorkspaceId);
       }
     },
     [clearBranchData, clearTaskData],
@@ -219,7 +218,7 @@ export function useWorkspaceSelectionOperations({
         records,
         activeWorkspace: activeWorkspaceRef.current,
       });
-      if (selectedWorkspace?.repoPath !== activeWorkspaceRef.current?.repoPath) {
+      if (selectedWorkspace?.workspaceId !== activeWorkspaceRef.current?.workspaceId) {
         clearStateForWorkspaceTransition(selectedWorkspace);
       }
       setActiveWorkspace(selectedWorkspace);
@@ -261,7 +260,7 @@ export function useWorkspaceSelectionOperations({
       });
 
       if (record.isActive) {
-        if (record.repoPath !== activeWorkspaceRef.current?.repoPath) {
+        if (record.workspaceId !== activeWorkspaceRef.current?.workspaceId) {
           clearStateForWorkspaceTransition(record);
         }
         setActiveWorkspace(record);
@@ -275,7 +274,7 @@ export function useWorkspaceSelectionOperations({
       writeWorkspaceCatalogToQuery(queryClient, catalog);
       writeWorkspaceRecords(catalog.openWorkspaces);
       const selected = catalog.openWorkspaces.find((workspace) => workspace.isActive) ?? null;
-      if (selected?.repoPath !== activeWorkspaceRef.current?.repoPath) {
+      if (selected?.workspaceId !== activeWorkspaceRef.current?.workspaceId) {
         clearStateForWorkspaceTransition(selected);
       }
       setActiveWorkspace(selected);
@@ -447,12 +446,9 @@ export function useWorkspaceSelectionOperations({
   const closeWorkspace = useCallback(
     (input: WorkspaceLifecycleTargetInput): Promise<void> =>
       runLifecycleAction(async () => {
-        const catalog = await hostClient.workspaceClose(input.workspaceId, input.expectedRepoPath);
+        const catalog = await hostClient.workspaceClose(input.workspaceId);
         applyLifecycleCatalog(catalog);
-        dropWorkspaceConfigQueries(queryClient, {
-          repoPath: input.expectedRepoPath,
-          workspaceId: input.workspaceId,
-        });
+        dropWorkspaceConfigQueries(queryClient, input.workspaceId);
         return {
           title: "Workspace closed",
           description: "Reopen it from Open a Repository when you need it again.",
@@ -467,10 +463,7 @@ export function useWorkspaceSelectionOperations({
         try {
           const result = await hostClient.workspaceRemove(input);
           applyLifecycleCatalog(result.catalog);
-          dropWorkspaceQueries(queryClient, {
-            repoPath: input.expectedRepoPath,
-            workspaceId: input.workspaceId,
-          });
+          dropWorkspaceQueries(queryClient, input.workspaceId);
           // Removal deletes a GitLab account that only this workspace linked.
           void invalidateGitlabQueries(queryClient);
           const removedWorktreeCount = result.removedWorktrees.length;
@@ -494,17 +487,27 @@ export function useWorkspaceSelectionOperations({
   const reopenWorkspace = useCallback(
     (input: WorkspaceLifecycleTargetInput): Promise<void> =>
       runLifecycleAction(async () => {
-        const catalog = await hostClient.workspaceReopen(input.workspaceId, input.expectedRepoPath);
+        const catalog = await hostClient.workspaceReopen(input.workspaceId);
         applyLifecycleCatalog(catalog);
-        return { title: "Workspace reopened", description: input.expectedRepoPath };
+        const reopened = catalog.openWorkspaces.find(
+          (workspace) => workspace.workspaceId === input.workspaceId,
+        );
+        return {
+          title: "Workspace reopened",
+          description: reopened?.checkout?.repoPath ?? reopened?.workspaceName ?? input.workspaceId,
+        };
       }),
     [applyLifecycleCatalog, hostClient, runLifecycleAction],
   );
 
   const resolveWorkspacePath = useCallback(
-    (repoPath: string): Promise<WorkspacePathResolution> =>
-      hostClient.workspaceResolvePath(repoPath),
-    [hostClient],
+    // The folder pickers of this client browse the machine of the host, so its embedded runner.
+    async (repoPath: string): Promise<WorkspacePathResolution> =>
+      hostClient.workspaceResolvePath({
+        runnerId: await loadEmbeddedRunnerId(queryClient),
+        repoPath,
+      }),
+    [hostClient, queryClient],
   );
 
   return {

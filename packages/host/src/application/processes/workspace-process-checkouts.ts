@@ -8,7 +8,10 @@ import type {
 import { Effect } from "effect";
 import { displayTitle } from "../../domain/workspace-sessions/workspace-session-title";
 import type { HostError } from "../../effect/host-errors";
-import type { GitPort } from "../../ports/git-port";
+import type { MachineGitPort } from "../../ports/git-port";
+import type { CheckoutSettingsReads } from "../../ports/settings-config-port";
+import type { WorktreeBasesPort } from "../../ports/worktree-bases-port";
+import type { TaskBranchClaimsPort } from "../../ports/task-branch-claims-port";
 import type {
   TaskOwnershipReader,
   TaskStoreError,
@@ -18,8 +21,7 @@ import type {
   WorkspaceSessionStorePort,
   WorktreeOwnershipChat,
 } from "../../ports/workspace-session-store-port";
-import { managedWorktreeBaseForRepoConfig } from "../git/managed-worktree-roots";
-import { ownsTaskBranch } from "../tasks/support/task-branch-claims";
+import { ownsTaskBranch } from "../tasks/support/task-branch-ownership";
 import { createGitEntryWalk, type GitEntryWalk } from "./git-entry-walk";
 import { keyContains, pathKey } from "./process-path-keys";
 import {
@@ -34,8 +36,14 @@ import {
 } from "./workspace-checkout-roots";
 
 export type ProcessCheckoutDependencies = CheckoutRootDependencies & {
-  git: Pick<GitPort, "confirmWorktree" | "hasGitEntry">;
+  git: Pick<MachineGitPort, "confirmWorktree" | "hasGitEntry">;
+  /** The saved settings with the checkouts of this runner. */
+  settingsConfig: Pick<CheckoutSettingsReads, "readConfig">;
+  /** The worktree folders of this runner. */
+  worktreeBases: Pick<WorktreeBasesPort, "managedBase" | "taskWorktree">;
   taskOwnership: Pick<TaskOwnershipReader, "listTaskDirectoriesForWorktreeOwnership">;
+  /** The branch claims of the tasks, in the runner store. */
+  branchClaims: Pick<TaskBranchClaimsPort, "list">;
   workspaceSessions: Pick<WorkspaceSessionStorePort, "listForWorktreeOwnership">;
 };
 
@@ -74,7 +82,7 @@ export type ProcessRead = {
 
 /** Git roots from earlier reads, by workspace, with the repository path and time of each read. */
 export type RootsReuse = {
-  cache: Map<string, { repoPath: string; readAt: number; roots: WorkspaceRoots | null }>;
+  cache: Map<string, { repoPath: string | null; readAt: number; roots: WorkspaceRoots | null }>;
   maxAgeMs: number;
   now: () => number;
 };
@@ -93,7 +101,8 @@ export const createProcessRead = (
   const readRoots = (workspace: WorkspaceRecord) => {
     const read = readWorkspaceRoots(dependencies, workspace, context, resolvePath);
     if (!reuse) return read;
-    const { workspaceId, repoPath } = workspace;
+    const { workspaceId } = workspace;
+    const repoPath = workspace.checkout?.repoPath ?? null;
     const cached = reuse.cache.get(workspaceId);
     const startedAt = reuse.now();
     if (cached?.repoPath === repoPath && startedAt - cached.readAt < reuse.maxAgeMs)
@@ -112,9 +121,12 @@ export const createProcessRead = (
   };
 };
 
+/** A task that can own a worktree, with the branches that its worktree setup created. */
+type TaskLink = TaskWorktreeDirectories & { branchClaims: readonly string[] };
+
 type WorkspaceLinks = {
   repoConfig: RepoConfig | undefined;
-  tasks: readonly TaskWorktreeDirectories[];
+  tasks: readonly TaskLink[];
   sessions: readonly WorktreeOwnershipChat[];
 };
 
@@ -163,13 +175,13 @@ const linkOwners = (
   links: WorkspaceLinks,
 ) =>
   Effect.gen(function* () {
-    const { settingsConfig } = dependencies;
+    const { worktreeBases } = dependencies;
     const keyOf = (path: string) => pathKey(path, dependencies.pathPlatform);
     const { workspace } = listed;
     const { repoConfig } = links;
     const issues: WorkspaceProcessIssue[] = [];
     const roots: LinkedRoot[] = listed.worktrees.map((root) => ({ ...root, owners: [] }));
-    const isTaskBranch = (branch: string | null, task: TaskWorktreeDirectories) =>
+    const isTaskBranch = (branch: string | null, task: TaskLink) =>
       repoConfig !== undefined &&
       branch !== null &&
       ownsTaskBranch(repoConfig.branchPrefix, task, branch);
@@ -195,7 +207,10 @@ const linkOwners = (
 
     issues.push(...listed.unreadable);
     const managedBase = repoConfig
-      ? managedWorktreeBaseForRepoConfig(settingsConfig, repoConfig)
+      ? worktreeBases.managedBase({
+          workspaceId: repoConfig.workspaceId,
+          worktreeBasePath: repoConfig.checkout?.worktreeBasePath,
+        })
       : null;
     const taskRoots = yield* Effect.forEach(
       links.tasks,
@@ -203,7 +218,7 @@ const linkOwners = (
         Effect.gen(function* () {
           const linked = new Set<LinkedRoot>();
           if (managedBase !== null) {
-            const managedPath = settingsConfig.join(managedBase, task.taskId);
+            const managedPath = worktreeBases.taskWorktree(managedBase, task.taskId);
             const managed = yield* linkPath(managedPath);
             if (managed) linked.add(managed);
           }
@@ -318,13 +333,10 @@ export const readCheckoutCoverage = (
 ): Effect.Effect<CheckoutCoverage, HostError | TaskStoreError> =>
   Effect.gen(function* () {
     if (workspaces.length === 0) return { checkouts: [], roots: [], issues: [] };
-    const scopes = workspaces.map((workspace) => ({
-      workspaceId: workspace.workspaceId,
-      repoPath: workspace.repoPath,
-    }));
+    const scopes = workspaces.map((workspace) => ({ workspaceId: workspace.workspaceId }));
     // The Git reads and the stored links load at once. The Git reads keep catalog order for
     // shared checkouts.
-    const [reads, config, tasks, sessions] = yield* Effect.all(
+    const [reads, config, tasks, sessions, claims] = yield* Effect.all(
       [
         Effect.forEach(
           workspaces,
@@ -344,6 +356,9 @@ export const readCheckoutCoverage = (
         dependencies.settingsConfig.readConfig(scopes.map((scope) => scope.workspaceId)),
         dependencies.taskOwnership.listTaskDirectoriesForWorktreeOwnership({ workspaces: scopes }),
         dependencies.workspaceSessions.listForWorktreeOwnership({ workspaces: scopes }),
+        Effect.forEach(scopes, (scope) => dependencies.branchClaims.list(scope), {
+          concurrency: 4,
+        }),
       ],
       { concurrency: 4 },
     );
@@ -357,9 +372,16 @@ export const readCheckoutCoverage = (
       readable,
       (roots) => {
         const { workspaceId } = roots.workspace;
+        const workspaceClaims = new Map(
+          (claims[scopes.findIndex((scope) => scope.workspaceId === workspaceId)] ?? []).map(
+            (entry) => [entry.taskId, entry.branchClaims],
+          ),
+        );
         return coverWorkspace(dependencies, read, roots, {
           repoConfig: config.workspaces[workspaceId],
-          tasks: tasks.filter((task) => task.workspaceId === workspaceId),
+          tasks: tasks
+            .filter((task) => task.workspaceId === workspaceId)
+            .map((task) => ({ ...task, branchClaims: workspaceClaims.get(task.taskId) ?? [] })),
           sessions: sessions.filter((session) => session.workspaceId === workspaceId),
         });
       },

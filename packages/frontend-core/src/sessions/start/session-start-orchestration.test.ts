@@ -12,6 +12,7 @@ import {
 } from "../../test-support/shared-test-fixtures";
 import { buildSessionStartModalRequest } from "./session-start-orchestration";
 import type { SessionStartFlowRequest } from "./session-start-types";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const BUILD_SELECTION = {
   runtimeKind: "opencode" as const,
@@ -25,6 +26,7 @@ const sessionIdentity = (
   externalSessionId: string,
   runtimeKind: "opencode" | "codex" = "opencode",
 ) => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   runtimeKind,
   workingDirectory: "/tmp/repo/worktree",
@@ -244,7 +246,10 @@ describe("session-start-orchestration", () => {
     write.availableWhen = { stateIn: ["open", "writing", "paused"] };
     const workflow = createTaskWorkflow(definition, reviewTaskPromptTemplates, reviewTaskRoles);
     const board = resolveWorkspaceBoard([{ workflow, latest: true }]);
-    const selectedTask = createWorkflowTaskCardFixture(workflow, board, { status: "approval" });
+    const selectedTask = createWorkflowTaskCardFixture(workflow, board, {
+      runnerId: TEST_RUNNER_ID,
+      status: "approval",
+    });
     const build = (eventId?: string) => {
       const request: SessionStartFlowRequest = {
         taskId: selectedTask.id,

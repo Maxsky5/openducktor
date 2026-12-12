@@ -6,7 +6,7 @@ import type { AgentSessionOperationPolicy } from "./agent-session-operation-poli
 import type { createSessionOperationOwner } from "./session-operation-owner";
 import type { createSessionTurnPreparation } from "./session-turn-preparation";
 import { savedRootScope } from "./session-saved-scope";
-import type { AgentSessionLiveStateService } from "./agent-session-live-state-service";
+import type { AgentSessionLiveControlPort } from "./agent-session-live-state-service";
 
 export const createSessionCreationPreparation = ({
   runtime,
@@ -14,11 +14,11 @@ export const createSessionCreationPreparation = ({
   resolveRoot,
   policyFor,
 }: {
-  runtime: Pick<AgentSessionLiveStateService, "startSession" | "forkSession">;
+  runtime: Pick<AgentSessionLiveControlPort, "startSession" | "forkSession">;
   turnPreparation: ReturnType<typeof createSessionTurnPreparation>;
   resolveRoot: ReturnType<typeof createSessionOperationOwner>["root"];
   policyFor: (scope: AgentMessageTarget["sessionScope"]) => AgentSessionOperationPolicy;
-}): Pick<AgentSessionLiveStateService, "startSession" | "forkSession"> => ({
+}): Pick<AgentSessionLiveControlPort, "startSession" | "forkSession"> => ({
   startSession: (input) =>
     Effect.gen(function* () {
       if (!input.workingDirectory)

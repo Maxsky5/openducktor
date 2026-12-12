@@ -1,28 +1,56 @@
-import { createRepositoryFilesAdapter } from "../../adapters/filesystem/repository-files-adapter";
+import { createRepositoryFilesAdapter } from "../filesystem/repository-files-adapter";
 import { testWorkflowSettings } from "../../test-support/task-workflows";
 import { withConfigCommit } from "../config/config-commit";
 import { settingsSnapshotSaveInputSchema } from "@openducktor/contracts";
 import { saveSettingsSnapshot } from "../../test-support/save-settings-snapshot";
 import { createSharedSettingsFixture } from "../../test-support/shared-settings-fixture";
-import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
+import { createTestRunnerProfileSettings } from "../../test-support/runtime-profile-test-support";
 import { createWorkspaceSettingsService } from "../../application/workspaces/workspace-settings-service";
 import { createKeyboardShortcutSettingsService } from "../../application/keyboard-shortcuts/keyboard-shortcut-settings-service";
 import { createOpenCodeCreationSettings } from "../../application/workspaces/opencode-creation-settings";
+import { agentRuntimesReaderOf } from "../../ports/agent-runtimes-reader-port";
 import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
+import { serverConfigOf } from "../../config/server-settings";
 import {
   createDefaultGlobalConfig,
+  parsePersistedGlobalConfig,
   toHostPreferences,
   upgradePersistedGlobalConfigV2,
 } from "../../config/global-config";
-import type { SharedSettingsDatabase } from "../../ports/settings-config-port";
+import type { ServerConfig, SharedSettingsDatabase } from "../../ports/settings-config-port";
 import { SettingsFileError } from "../../effect/host-errors";
+import { createFilesystemAdapter } from "../filesystem/filesystem-adapter";
 import { createSettingsConfigAdapter } from "./settings-config-adapter";
 import { loadLegacySettingsConfig, readSettingsConfigFile } from "./settings-config-file";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+
+type SettingsFixture = Awaited<ReturnType<typeof createSharedSettingsFixture>>;
+/** A settings service over `settingsConfig` and the runner store of `fixture`. */
+const settingsServiceOf = (
+  settingsConfig: Parameters<typeof createWorkspaceSettingsService>[0],
+  fixture: SettingsFixture,
+) => {
+  const runner = createTestRunnerProfileSettings(fixture.runnerSettings, {
+    runnerValues: fixture.runnerSettings,
+  });
+  return createWorkspaceSettingsService(
+    settingsConfig,
+    {
+      runnerId: TEST_RUNNER_ID,
+      checkouts: fixture.checkouts,
+      runnerSettings: runner.runnerSettings,
+      filesystem: createFilesystemAdapter(),
+    },
+    testWorkflowSettings(),
+    createRepositoryFilesAdapter(),
+    runner.runtimeProfiles,
+  );
+};
 
 const withTempConfig = async (run: (configPath: string) => Promise<void>): Promise<void> => {
   const root = await mkdtemp(join(tmpdir(), "odt-settings-config-"));
@@ -38,12 +66,7 @@ describe("settings config files", () => {
     await withTempConfig(async (configPath) => {
       const fixture = await createSharedSettingsFixture({ configPath });
       try {
-        const service = createWorkspaceSettingsService(
-          fixture.settingsConfig,
-          testWorkflowSettings(),
-          createRepositoryFilesAdapter(),
-          createTestRuntimeProfileService({ settingsConfig: fixture.settingsConfig }),
-        );
+        const service = settingsServiceOf(fixture.settingsConfig, fixture);
         const shortcuts = createKeyboardShortcutSettingsService({
           settingsConfig: fixture.settingsConfig,
           publish: () => {},
@@ -101,17 +124,15 @@ describe("settings config files", () => {
 
   test("a shared write keeps a preference edit that another host saves during the write", async () => {
     await withTempConfig(async (configPath) => {
-      const shared = createDefaultGlobalConfig();
+      const shared: ServerConfig = serverConfigOf(createDefaultGlobalConfig());
       await writeFile(configPath, JSON.stringify(toHostPreferences(shared)));
       const unexpected = () => Effect.die(new Error("Unexpected shared settings read."));
       const sharedSettings: SharedSettingsDatabase = {
         readGlobalConfig: unexpected,
         readRepoConfig: unexpected,
-        readRepoConfigByRepoPath: unexpected,
         readWorkspaceCatalogSnapshot: unexpected,
         readAutopilotSettings: unexpected,
-        readSharedFilesTrust: unexpected,
-        updateSharedFilesTrust: unexpected,
+        bumpCatalogRevision: unexpected,
         readConfig: unexpected,
         updateConfig: (change) =>
           Effect.promise(async () => {
@@ -121,7 +142,10 @@ describe("settings config files", () => {
             return { current: shared, next: change(shared, []), changed: true };
           }),
       };
-      const adapter = createSettingsConfigAdapter({ configPath, sharedSettings });
+      const adapter = createSettingsConfigAdapter({
+        configPath,
+        sharedSettings,
+      });
 
       const result = await Effect.runPromise(
         adapter.applyConfigChange(
@@ -142,12 +166,7 @@ describe("settings config files", () => {
       const fixture = await createSharedSettingsFixture({ configPath });
       try {
         const adapter = fixture.settingsConfig;
-        const service = createWorkspaceSettingsService(
-          adapter,
-          testWorkflowSettings(),
-          createRepositoryFilesAdapter(),
-          createTestRuntimeProfileService({ settingsConfig: adapter }),
-        );
+        const service = settingsServiceOf(adapter, fixture);
         const draft = await Effect.runPromise(service.getSettingsSnapshot());
         const rules = [
           { permission: "bash", pattern: "*", action: "deny" as const },
@@ -181,15 +200,10 @@ describe("settings config files", () => {
           configPath,
           sharedSettings: fixture.database,
         });
-        const restartedService = createWorkspaceSettingsService(
-          restartedAdapter,
-          testWorkflowSettings(),
-          createRepositoryFilesAdapter(),
-          createTestRuntimeProfileService({ settingsConfig: restartedAdapter }),
-        );
+        const restartedService = settingsServiceOf(restartedAdapter, fixture);
         const loaded = await Effect.runPromise(restartedService.getSettingsSnapshot());
         expect(loaded.agentRuntimes.opencode).toEqual(draft.agentRuntimes.opencode);
-        const resolver = createOpenCodeCreationSettings(restartedAdapter);
+        const resolver = createOpenCodeCreationSettings(agentRuntimesReaderOf(restartedAdapter));
         const qa = await Effect.runPromise(
           resolver.resolve({
             kind: "workflow",
@@ -249,7 +263,7 @@ describe("settings config files", () => {
         config.workspaces[id] = repoConfigFixture({
           workspaceId: id,
           workspaceName: id,
-          repoPath: `/${id}`,
+          checkout: { runnerId: TEST_RUNNER_ID, repoPath: `/${id}` },
           agentStudioState: { openTaskIds: [`${id}-task`] },
         });
       const fixture = await createSharedSettingsFixture({ configPath, config });
@@ -333,7 +347,7 @@ describe("settings config files", () => {
 
   test("discovers runtime paths for a new root import without creating config JSON", async () => {
     await withTempConfig(async (configPath) => {
-      const initialized = createDefaultGlobalConfig();
+      const initialized = parsePersistedGlobalConfig({ version: 4 });
       initialized.agentRuntimes.opencode.executablePath = "/tools/opencode";
       let calls = 0;
       const initializeConfig: Parameters<typeof loadLegacySettingsConfig>[1] = (legacy) => {

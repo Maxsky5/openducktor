@@ -1,4 +1,5 @@
 import { expect, mock, test } from "bun:test";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   CLAUDE_RUNTIME_DESCRIPTOR,
   CODEX_RUNTIME_DESCRIPTOR,
@@ -75,11 +76,17 @@ test("live model picker retains a disabled runtime and refreshes when catalog or
   const update = mock(() => {});
   const target = {
     identity: {
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: "opencode" as const,
       externalSessionId: "native-1",
       workingDirectory: "/repo",
     },
-    runtimeRef: { repoPath: "/repo", runtimeKind: "opencode" as const, workingDirectory: "/repo" },
+    runtimeRef: {
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
+      runtimeKind: "opencode" as const,
+      workingDirectory: "/repo",
+    },
     updateDraft: () => {},
     selection: {
       runtimeKind: "opencode" as const,
@@ -102,7 +109,7 @@ test("live model picker retains a disabled runtime and refreshes when catalog or
     </QueryProvider>
   );
   const harness = createHookHarness(
-    (session: typeof target) => useWorkspaceSessionModelPicker("/repo", session),
+    (session: typeof target) => useWorkspaceSessionModelPicker("workspace-1", session),
     target,
     { wrapper },
   );
@@ -191,7 +198,12 @@ test.each([CLAUDE_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR])(
     const target: Parameters<typeof useWorkspaceSessionModelPicker>[1] = {
       identity: null,
       runtimeKind: descriptor.kind,
-      runtimeRef: { repoPath: "/repo", runtimeKind: descriptor.kind, workingDirectory: "/repo" },
+      runtimeRef: {
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
+        runtimeKind: descriptor.kind,
+        workingDirectory: "/repo",
+      },
       selection: {
         runtimeKind: descriptor.kind,
         providerId: "provider",
@@ -215,7 +227,7 @@ test.each([CLAUDE_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR])(
       </QueryProvider>
     );
     const harness = createHookHarness(
-      (session: typeof target) => useWorkspaceSessionModelPicker("/repo", session),
+      (session: typeof target) => useWorkspaceSessionModelPicker("workspace-1", session),
       target,
       { wrapper },
     );
@@ -232,6 +244,7 @@ test.each([CLAUDE_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR])(
       expect(updateDraft).toHaveBeenCalledWith(expect.objectContaining({ variant: "max" }));
       expect(update).not.toHaveBeenCalled();
       const identity = {
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: descriptor.kind,
         workingDirectory: "/repo",
         externalSessionId: "native-1",
@@ -281,7 +294,8 @@ test("refreshes a stale session catalog when the model picker opens", async () =
     models: catalog,
   });
   const runtimeRef = {
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-1",
     runtimeKind: "opencode" as const,
     workingDirectory: "/repo/worktree",
   };
@@ -309,6 +323,7 @@ test("refreshes a stale session catalog when the model picker opens", async () =
   };
   const target = {
     identity: {
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: "opencode" as const,
       externalSessionId: "native-1",
       workingDirectory: "/repo/worktree",
@@ -337,7 +352,7 @@ test("refreshes a stale session catalog when the model picker opens", async () =
     </ClientConnectionProvider>
   );
   const harness = createHookHarness(
-    (session: typeof target) => useWorkspaceSessionModelPicker("/repo", session),
+    (session: typeof target) => useWorkspaceSessionModelPicker("workspace-1", session),
     target,
     { wrapper },
   );

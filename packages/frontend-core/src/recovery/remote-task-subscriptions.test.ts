@@ -106,7 +106,7 @@ test("restores task delivery after disconnect during acknowledgement and after i
       await Promise.all(changes);
     },
     admitExternalEvent: async (event) => ({
-      repoPath: { workspaceId: event.workspaceId, repoPath: event.repoPath },
+      workspace: { workspaceId: event.workspaceId },
       changedTaskIds: [],
     }),
   };
@@ -114,7 +114,7 @@ test("restores task delivery after disconnect during acknowledgement and after i
     transport: subscriptions,
     taskViewSync,
     agentSessionViewSync,
-    getOpenRepoPaths: () => [],
+    getOpenWorkspaces: () => [],
     onDegraded: () => {},
     onWorkspaceFailures: () => {},
   });
@@ -139,7 +139,6 @@ test("restores task delivery after disconnect during acknowledgement and after i
       workspaceId: "workspace-1",
       eventId: "after-foreground",
       boardChanges: null,
-      repoPath: "/repo",
       taskId: "task",
       taskSnapshot: {
         workflow: specPlanBuildWorkflow.reference,

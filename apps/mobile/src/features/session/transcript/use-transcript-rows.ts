@@ -46,10 +46,11 @@ export const useTranscriptRowsContext = ({
   const { modelCatalog } = useSessionRuntimeInfo();
   const { runtimeDefinitions } = useRuntimeDefinitionsContext();
   const { chatSettings } = useWorkspaceChatSettings({ hasWorkspace: true });
-  const { identity, repoPath, workOwner, owner, sessionScope, workspace } = target;
+  const { identity, workOwner, owner, sessionScope, workspace } = target;
 
   const parentSession = useMemo<ParentSessionRuntimeContext>(() => {
     const context: ParentSessionRuntimeContext = {
+      runnerId: identity.runnerId,
       runtimeKind: identity.runtimeKind,
       workingDirectory: identity.workingDirectory,
     };
@@ -87,7 +88,8 @@ export const useTranscriptRowsContext = ({
       parentSession,
       workspaceId: workspace.workspaceId,
       sessionRef: {
-        repoPath,
+        runnerId: identity.runnerId,
+        workspaceId: workspace.workspaceId,
         runtimeKind: identity.runtimeKind,
         workingDirectory: identity.workingDirectory,
         externalSessionId: identity.externalSessionId,
@@ -121,7 +123,6 @@ export const useTranscriptRowsContext = ({
       openFullView,
       parentSession,
       presentToolCall,
-      repoPath,
       rowState,
       supportsRunningCommandOutput,
       taskId,

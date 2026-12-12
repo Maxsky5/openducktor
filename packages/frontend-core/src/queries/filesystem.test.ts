@@ -15,6 +15,7 @@ import {
   workspaceTextFileQueryOptions,
   workspaceTextFileWriteMutationOptions,
 } from "./filesystem";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 const saveTextFile = (queryClient: QueryClient, input: WorkspaceTextFileWriteInput) =>
   queryClient
@@ -51,9 +52,15 @@ test.each([".png", "nested/.PNG", "nested.png/jpg", "picture.avif"])(
       },
     });
     try {
-      const preview = workspaceFilePreviewQueryOptions(rootPath, relativePath, scope);
+      const preview = workspaceFilePreviewQueryOptions(
+        TEST_RUNNER_ID,
+        rootPath,
+        relativePath,
+        scope,
+      );
       await queryClient.fetchQuery(preview);
       const saved = await saveTextFile(queryClient, {
+        runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath,
         scope,
@@ -97,10 +104,13 @@ describe("workspaceFileTreeQueryOptions", () => {
       },
     });
 
-    await queryClient.fetchQuery(workspaceFileTreeQueryOptions("/repo", "origin/main"));
+    await queryClient.fetchQuery(
+      workspaceFileTreeQueryOptions(TEST_RUNNER_ID, "/repo", "origin/main"),
+    );
 
     expect(inputs).toEqual([
       {
+        runnerId: TEST_RUNNER_ID,
         rootPath: "/repo",
         targetBranch: "origin/main",
         mode: "full",
@@ -123,6 +133,7 @@ describe("workspaceFileTreeQueryOptions", () => {
         },
       });
       const input: WorkspaceTextFileWriteInput = {
+        runnerId: TEST_RUNNER_ID,
         rootPath: "/repo",
         relativePath: "file.txt",
         contents: "saved",
@@ -130,12 +141,13 @@ describe("workspaceFileTreeQueryOptions", () => {
       };
       if (access) input.scope = { kind: access };
       const otherFileKey = filesystemQueryKeys.textFile(
+        TEST_RUNNER_ID,
         "/repo",
         "file.txt",
         access ? undefined : { kind: "local" },
       );
-      const treeKey = filesystemQueryKeys.treeRoot("/repo");
-      const unrelatedKey = filesystemQueryKeys.treeRoot("/other");
+      const treeKey = filesystemQueryKeys.treeRoot(TEST_RUNNER_ID, "/repo");
+      const unrelatedKey = filesystemQueryKeys.treeRoot(TEST_RUNNER_ID, "/other");
       queryClient.setQueryData(treeKey, { rootPath: "/repo", entries: [] });
       queryClient.setQueryData(unrelatedKey, { rootPath: "/other", entries: [] });
       queryClient.setQueryData(otherFileKey, "other access mode");
@@ -144,7 +156,12 @@ describe("workspaceFileTreeQueryOptions", () => {
 
       expect(
         queryClient.getQueryData<WorkspaceTextFileWriteResult>(
-          filesystemQueryKeys.textFile("/repo", "file.txt", access ? { kind: access } : undefined),
+          filesystemQueryKeys.textFile(
+            TEST_RUNNER_ID,
+            "/repo",
+            "file.txt",
+            access ? { kind: access } : undefined,
+          ),
         ),
       ).toEqual(saved);
       expect(queryClient.getQueryState(treeKey)?.isInvalidated).toBe(true);
@@ -154,7 +171,7 @@ describe("workspaceFileTreeQueryOptions", () => {
   }
 
   test("leaves the query cache unchanged when the write fails", async () => {
-    const key = filesystemQueryKeys.textFile("/repo", "file.txt");
+    const key = filesystemQueryKeys.textFile(TEST_RUNNER_ID, "/repo", "file.txt");
     const baseline: WorkspaceTextFileReadResult = {
       kind: "text",
       rootPath: "/repo",
@@ -175,6 +192,7 @@ describe("workspaceFileTreeQueryOptions", () => {
 
     await expect(
       saveTextFile(queryClient, {
+        runnerId: TEST_RUNNER_ID,
         rootPath: "/repo",
         relativePath: "file.txt",
         contents: "draft",
@@ -218,9 +236,9 @@ describe("workspace session file context", () => {
         },
       },
     });
-    const tree = workspaceFileTreeQueryOptions("/worktree", null, undefined, chat);
-    const text = workspaceTextFileQueryOptions("/worktree", "a.ts", chat);
-    const preview = workspaceFilePreviewQueryOptions("/worktree", "b.md", chat);
+    const tree = workspaceFileTreeQueryOptions(TEST_RUNNER_ID, "/worktree", null, undefined, chat);
+    const text = workspaceTextFileQueryOptions(TEST_RUNNER_ID, "/worktree", "a.ts", chat);
+    const preview = workspaceFilePreviewQueryOptions(TEST_RUNNER_ID, "/worktree", "b.md", chat);
 
     await queryClient.fetchQuery(tree);
     await queryClient.fetchQuery(text);
@@ -228,6 +246,7 @@ describe("workspace session file context", () => {
 
     expect(treeInputs).toEqual([
       {
+        runnerId: TEST_RUNNER_ID,
         rootPath: "/worktree",
         scope: chat,
         mode: "full",
@@ -235,13 +254,21 @@ describe("workspace session file context", () => {
       },
     ]);
     expect(readInputs).toEqual([
-      { rootPath: "/worktree", relativePath: "a.ts", scope: chat },
-      { rootPath: "/worktree", relativePath: "b.md", scope: chat },
+      { runnerId: TEST_RUNNER_ID, rootPath: "/worktree", relativePath: "a.ts", scope: chat },
+      { runnerId: TEST_RUNNER_ID, rootPath: "/worktree", relativePath: "b.md", scope: chat },
     ]);
-    expect(tree.queryKey).not.toEqual(workspaceFileTreeQueryOptions("/worktree", null).queryKey);
-    expect(text.queryKey).not.toEqual(filesystemQueryKeys.textFile("/worktree", "a.ts"));
-    expect(tree.queryKey.slice(0, 3)).toEqual([...filesystemQueryKeys.treeRoot("/worktree")]);
-    expect(text.queryKey.slice(0, 3)).toEqual([...filesystemQueryKeys.textFileRoot("/worktree")]);
+    expect(tree.queryKey).not.toEqual(
+      workspaceFileTreeQueryOptions(TEST_RUNNER_ID, "/worktree", null).queryKey,
+    );
+    expect(text.queryKey).not.toEqual(
+      filesystemQueryKeys.textFile(TEST_RUNNER_ID, "/worktree", "a.ts"),
+    );
+    expect(tree.queryKey.slice(0, 4)).toEqual([
+      ...filesystemQueryKeys.treeRoot(TEST_RUNNER_ID, "/worktree"),
+    ]);
+    expect(text.queryKey.slice(0, 4)).toEqual([
+      ...filesystemQueryKeys.textFileRoot(TEST_RUNNER_ID, "/worktree"),
+    ]);
   });
 
   test("a save sends the session and updates the text entry that the chat reads", async () => {
@@ -254,10 +281,11 @@ describe("workspace session file context", () => {
         },
       },
     });
-    const unscopedKey = filesystemQueryKeys.textFile("/worktree", "a.ts");
+    const unscopedKey = filesystemQueryKeys.textFile(TEST_RUNNER_ID, "/worktree", "a.ts");
     queryClient.setQueryData(unscopedKey, "unscoped");
 
     await saveTextFile(queryClient, {
+      runnerId: TEST_RUNNER_ID,
       rootPath: "/worktree",
       relativePath: "a.ts",
       contents: "saved",
@@ -268,7 +296,7 @@ describe("workspace session file context", () => {
     expect(writes[0]?.scope).toEqual(chat);
     expect(
       queryClient.getQueryData<WorkspaceTextFileReadResult>(
-        workspaceTextFileQueryOptions("/worktree", "a.ts", chat).queryKey,
+        workspaceTextFileQueryOptions(TEST_RUNNER_ID, "/worktree", "a.ts", chat).queryKey,
       ),
     ).toMatchObject({ contents: "saved" });
     expect(queryClient.getQueryData(unscopedKey)).toBe("unscoped");

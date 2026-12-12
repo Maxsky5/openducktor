@@ -446,9 +446,7 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
       ),
   );
   const {
-    activeWorkspace,
     workspaces,
-    workspaceRepoPath,
     workspaceId,
     workspaceScope,
     saveWorkspace,
@@ -495,7 +493,6 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
   } = useTaskEditorWorkflow({
     task,
     workspaceId,
-    workspaceRepoPath,
     open,
     offerWorkflowChoice,
     selectedWorkflowId: modalState.selectedWorkflowId,
@@ -530,7 +527,6 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
   } = useTaskDocumentEditorState({
     open,
     taskId,
-    repoPath: activeWorkspace?.repoPath ?? null,
     activeSection: activeDocumentSection,
     documentCodes,
     loadDocument: loadScopedDocument,
@@ -642,12 +638,12 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     removeAssetImages,
     isBusy,
     isRecoveryBlocked,
-    onPick: ({ workspaceId: pickedId, workspaceName, repoPath }) => {
+    onPick: ({ workspaceId: pickedId, workspaceName }) => {
       // The workflows of the open workspaces are usually cached. The picked workspace keeps the
       // choice when it offers the chosen workflow and that workflow takes the type. Else the form
       // asks for the issue type again.
       const next = connection.queryClient.getQueryData<WorkspaceWorkflows>(
-        workflowQueryKeys.workspace({ workspaceId: pickedId, repoPath }),
+        workflowQueryKeys.workspace({ workspaceId: pickedId }),
       );
       const selectedId = modalState.selectedWorkflowId;
       const nextWorkflow =
@@ -811,7 +807,6 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     mode,
     taskId,
     workspaceId,
-    workspaceRepoPath,
     step,
     setStep,
     selectedCreateIssueType,

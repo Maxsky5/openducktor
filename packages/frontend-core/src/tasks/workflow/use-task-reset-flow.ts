@@ -53,7 +53,6 @@ type ResetImplementationOptions = {
 
 type ResetFlowWorkspaceIdentity = {
   workspaceId: string;
-  repoPath: string;
 };
 
 /** The labels of the roles whose session history the reset event clears. */
@@ -111,9 +110,7 @@ export function useTaskResetFlow({
   const submitted = useRef<ResetFlowRequest | null>(null);
 
   const isWorkspaceCurrent =
-    request !== null &&
-    request.workspaceId === workspaceIdentity?.workspaceId &&
-    request.repoPath === workspaceIdentity?.repoPath;
+    request !== null && request.workspaceId === workspaceIdentity?.workspaceId;
   const task = useMemo(
     () =>
       isWorkspaceCurrent && request
@@ -148,7 +145,7 @@ export function useTaskResetFlow({
     terminalCount,
     impactError,
     isLoadingImpact,
-  } = useTaskCleanupImpact(openTaskId ? [openTaskId] : [], open);
+  } = useTaskCleanupImpact(task ? [task] : [], open);
 
   const closeModal = useCallback(() => {
     setRequest(null);
@@ -168,7 +165,6 @@ export function useTaskResetFlow({
         taskId: nextTaskId,
         eventId,
         workspaceId: workspaceIdentity.workspaceId,
-        repoPath: workspaceIdentity.repoPath,
         closeDetailsAfterReset: options?.closeDetailsAfterReset ?? false,
       };
       if (options?.onCommitted) nextRequest.onCommitted = options.onCommitted;

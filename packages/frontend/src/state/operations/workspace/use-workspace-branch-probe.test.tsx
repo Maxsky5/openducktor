@@ -1,9 +1,13 @@
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import type { GitCurrentBranch } from "@openducktor/contracts";
+import type { GitCurrentBranch, RunnerWorkspaceRef } from "@openducktor/contracts";
+import {
+  testRunnerWorkspace,
+  testWorkspaceCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { CancelledError, type QueryClient, useQueryClient } from "@tanstack/react-query";
 import type { PropsWithChildren } from "react";
 import { render } from "@testing-library/react";
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useMemo } from "react";
 import { toast } from "sonner";
 import { gitQueryKeys } from "@openducktor/frontend-core/queries/git";
 import { useWorkspaceBranchProbe } from "./use-workspace-branch-probe";
@@ -26,12 +30,15 @@ const WorkspaceHostWrapper = ({ children }: PropsWithChildren) => (
   <WorkspaceHostProvider host={workspaceHost}>{children}</WorkspaceHostProvider>
 );
 
+const workspaceIdOf = (repoPath: string): string => repoPath.replace(/^\//, "");
+const checkoutOf = (repoPath: string) => testWorkspaceCheckout(repoPath, workspaceIdOf(repoPath));
+
 type ProbeHarnessArgs = {
   activeRepoPath: string | null;
   isSwitchingWorkspace: boolean;
   isLoadingBranches: boolean;
   isSwitchingBranch: boolean;
-  setBranchSyncDegraded: (repoPath: string, value: boolean) => void;
+  setBranchSyncDegraded: (workspaceId: string, value: boolean) => void;
   captureQueryClient?: (queryClient: QueryClient) => void;
 };
 
@@ -49,8 +56,12 @@ const ProbeHarness = ({
     captureQueryClient?.(queryClient);
   }, [captureQueryClient, queryClient]);
 
+  const activeCheckout = useMemo(
+    () => (activeRepoPath === null ? null : checkoutOf(activeRepoPath)),
+    [activeRepoPath],
+  );
   useWorkspaceBranchProbe({
-    activeRepoPath,
+    activeCheckout,
     isSwitchingWorkspace,
     isLoadingBranches,
     isSwitchingBranch,
@@ -68,7 +79,7 @@ describe("use-workspace-branch-probe", () => {
       detached: false,
       revision: "abc123",
     };
-    const setBranchSyncDegraded = mock((_repoPath: string, _value: boolean) => {});
+    const setBranchSyncDegraded = mock((_workspaceId: string, _value: boolean) => {});
     const gitGetBranches = mock(async () => []);
     const queryClientCapture: QueryClientCaptureContract = { current: null };
     workspaceHost.gitGetCurrentBranch = mock(async () => currentBranch);
@@ -94,11 +105,11 @@ describe("use-workspace-branch-probe", () => {
         throw new Error("Query client was not captured");
       }
 
-      queryClient.setQueryData(gitQueryKeys.currentBranch("/repo-a"), currentBranch);
+      queryClient.setQueryData(gitQueryKeys.currentBranch(checkoutOf("/repo-a")), currentBranch);
       await triggerFocus();
 
-      expect(gitGetBranches).toHaveBeenCalledWith("/repo-a");
-      expect(setBranchSyncDegraded).toHaveBeenCalledWith("/repo-a", false);
+      expect(gitGetBranches).toHaveBeenCalledWith(checkoutOf("/repo-a"));
+      expect(setBranchSyncDegraded).toHaveBeenCalledWith("repo-a", false);
     } finally {
       rendered.unmount();
       restoreBrowserGlobals();
@@ -107,7 +118,7 @@ describe("use-workspace-branch-probe", () => {
 
   test("retries a failed branch-list refresh when the branch identity is unchanged", async () => {
     const { triggerFocus, restoreBrowserGlobals } = createBrowserListenerHarness();
-    const setBranchSyncDegraded = mock((_repoPath: string, _value: boolean) => {});
+    const setBranchSyncDegraded = mock((_workspaceId: string, _value: boolean) => {});
     const queryClientCapture: QueryClientCaptureContract = { current: null };
     const gitGetBranches = mock(async () => []);
     gitGetBranches.mockImplementationOnce(async () => {
@@ -139,7 +150,7 @@ describe("use-workspace-branch-probe", () => {
         throw new Error("Query client was not captured");
       }
 
-      queryClient.setQueryData(gitQueryKeys.currentBranch("/repo-a"), {
+      queryClient.setQueryData(gitQueryKeys.currentBranch(checkoutOf("/repo-a")), {
         name: "main",
         detached: false,
       });
@@ -147,8 +158,8 @@ describe("use-workspace-branch-probe", () => {
       await triggerFocus();
 
       expect(gitGetBranches).toHaveBeenCalledTimes(2);
-      expect(setBranchSyncDegraded).toHaveBeenCalledWith("/repo-a", true);
-      expect(setBranchSyncDegraded).toHaveBeenLastCalledWith("/repo-a", false);
+      expect(setBranchSyncDegraded).toHaveBeenCalledWith("repo-a", true);
+      expect(setBranchSyncDegraded).toHaveBeenLastCalledWith("repo-a", false);
     } finally {
       rendered.unmount();
       restoreBrowserGlobals();
@@ -158,7 +169,7 @@ describe("use-workspace-branch-probe", () => {
   test("does not report degradation when a branch switch cancels the current branch probe", async () => {
     const { triggerFocus, restoreBrowserGlobals } = createBrowserListenerHarness();
     const currentBranchDeferred = Promise.withResolvers<GitCurrentBranch>();
-    const setBranchSyncDegraded = mock((_repoPath: string, _value: boolean) => {});
+    const setBranchSyncDegraded = mock((_workspaceId: string, _value: boolean) => {});
     const queryClientCapture: QueryClientCaptureContract = { current: null };
     workspaceHost.gitGetCurrentBranch = mock(async () => currentBranchDeferred.promise);
 
@@ -189,7 +200,7 @@ describe("use-workspace-branch-probe", () => {
       }
 
       await queryClient.cancelQueries(
-        { queryKey: gitQueryKeys.currentBranch("/repo-a"), exact: true },
+        { queryKey: gitQueryKeys.currentBranch(checkoutOf("/repo-a")), exact: true },
         { silent: true },
       );
       await flush();
@@ -206,7 +217,7 @@ describe("use-workspace-branch-probe", () => {
 
   test("does not report degradation when branch refresh is cancelled", async () => {
     const { triggerFocus, restoreBrowserGlobals } = createBrowserListenerHarness();
-    const setBranchSyncDegraded = mock((_repoPath: string, _value: boolean) => {});
+    const setBranchSyncDegraded = mock((_workspaceId: string, _value: boolean) => {});
     const gitGetBranches = mock(async () => {
       throw new CancelledError({ silent: true });
     });
@@ -233,7 +244,7 @@ describe("use-workspace-branch-probe", () => {
     try {
       await triggerFocus();
 
-      expect(gitGetBranches).toHaveBeenCalledWith("/repo-a");
+      expect(gitGetBranches).toHaveBeenCalledWith(checkoutOf("/repo-a"));
       expect(setBranchSyncDegraded).not.toHaveBeenCalled();
       expect(toastError).not.toHaveBeenCalled();
     } finally {
@@ -255,7 +266,7 @@ describe("use-workspace-branch-probe", () => {
       name: "main",
       detached: false,
     }));
-    const setBranchSyncDegraded = mock((_repoPath: string, _value: boolean) => {});
+    const setBranchSyncDegraded = mock((_workspaceId: string, _value: boolean) => {});
 
     const rendered = render(
       <ProbeHarness
@@ -305,7 +316,7 @@ describe("use-workspace-branch-probe", () => {
   test("suppresses stale degraded updates after the active repository changes", async () => {
     const { triggerFocus, restoreBrowserGlobals } = createBrowserListenerHarness();
     const branchProbeDeferred = Promise.withResolvers<GitCurrentBranch>();
-    const setBranchSyncDegraded = mock((_repoPath: string, _value: boolean) => {});
+    const setBranchSyncDegraded = mock((_workspaceId: string, _value: boolean) => {});
 
     workspaceHost.gitGetCurrentBranch = mock(async () => branchProbeDeferred.promise);
 
@@ -346,9 +357,9 @@ describe("use-workspace-branch-probe", () => {
     const { triggerFocus, restoreBrowserGlobals } = createBrowserListenerHarness();
     const repoAProbe = Promise.withResolvers<GitCurrentBranch>();
     const repoBProbe = Promise.withResolvers<GitCurrentBranch>();
-    const setBranchSyncDegraded = mock((_repoPath: string, _value: boolean) => {});
-    const gitGetCurrentBranch = mock(async (repoPath: string) => {
-      if (repoPath === "/repo-a") {
+    const setBranchSyncDegraded = mock((_workspaceId: string, _value: boolean) => {});
+    const gitGetCurrentBranch = mock(async ({ workspaceId }: RunnerWorkspaceRef) => {
+      if (workspaceId === "repo-a") {
         return repoAProbe.promise;
       }
 
@@ -372,7 +383,7 @@ describe("use-workspace-branch-probe", () => {
     try {
       await triggerFocus();
       expect(gitGetCurrentBranch).toHaveBeenCalledTimes(1);
-      expect(gitGetCurrentBranch).toHaveBeenNthCalledWith(1, "/repo-a");
+      expect(gitGetCurrentBranch).toHaveBeenNthCalledWith(1, testRunnerWorkspace("repo-a"));
 
       rendered.rerender(
         <ProbeHarness
@@ -386,7 +397,7 @@ describe("use-workspace-branch-probe", () => {
 
       await triggerFocus();
       expect(gitGetCurrentBranch).toHaveBeenCalledTimes(2);
-      expect(gitGetCurrentBranch).toHaveBeenNthCalledWith(2, "/repo-b");
+      expect(gitGetCurrentBranch).toHaveBeenNthCalledWith(2, testRunnerWorkspace("repo-b"));
 
       repoAProbe.resolve({
         name: "main",
@@ -415,7 +426,7 @@ describe("use-workspace-branch-probe", () => {
   test("ignores stale synced outcomes after the repo changes during branch refresh", async () => {
     const { triggerFocus, restoreBrowserGlobals } = createBrowserListenerHarness();
     const refreshDeferred = Promise.withResolvers<void>();
-    const setBranchSyncDegraded = mock((_repoPath: string, _value: boolean) => {});
+    const setBranchSyncDegraded = mock((_workspaceId: string, _value: boolean) => {});
 
     workspaceHost.gitGetCurrentBranch = mock(async () => ({
       name: "main",
@@ -462,7 +473,7 @@ describe("use-workspace-branch-probe", () => {
   test("ignores stale refresh failures after the repo changes during branch refresh", async () => {
     const { triggerFocus, restoreBrowserGlobals } = createBrowserListenerHarness();
     const refreshDeferred = Promise.withResolvers<void>();
-    const setBranchSyncDegraded = mock((_repoPath: string, _value: boolean) => {});
+    const setBranchSyncDegraded = mock((_workspaceId: string, _value: boolean) => {});
 
     workspaceHost.gitGetCurrentBranch = mock(async () => ({
       name: "main",

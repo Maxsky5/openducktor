@@ -58,10 +58,15 @@ export const createRuntimeImpactTracker = () => {
     if (envelope.type === "session_upsert") put(envelope.session);
     if (envelope.type === "session_removed") drop(envelope.ref);
     if (envelope.type === "snapshot") {
-      // A repository snapshot replaces every session of that repository.
+      // A workspace snapshot replaces every session of that workspace on its runner.
       const listed = new Set(envelope.sessions.map((session) => agentSessionRefKey(session.ref)));
       for (const [key, entry] of reviewed) {
-        if (entry.ref.repoPath === envelope.repoPath && !listed.has(key)) drop(entry.ref);
+        if (
+          entry.ref.runnerId === envelope.runnerId &&
+          entry.ref.workspaceId === envelope.workspaceId &&
+          !listed.has(key)
+        )
+          drop(entry.ref);
       }
       for (const session of envelope.sessions) put(session);
     }

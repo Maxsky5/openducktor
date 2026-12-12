@@ -36,6 +36,7 @@ import {
   type AgentChatMessageQueueComposerModel,
   AgentChatMessageQueuePauseNotice,
 } from "./agent-chat-message-queue";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const render = (element: ReactNode) => renderView(element, { wrapper: QueryProvider });
 
@@ -64,7 +65,8 @@ const queueOf = (
   pause: AgentMessageQueueSnapshot["pause"] = null,
 ): AgentMessageQueueSnapshot => ({
   target: {
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-1",
     runtimeKind: "codex",
     workingDirectory: "/repo",
     externalSessionId: "session-1",

@@ -290,7 +290,6 @@ export const installOpenCodePolicy = async (input: {
   scope: RuntimeSessionScope;
   /** The root session whose role policy the session uses. */
   policySessionId: string;
-  repoPath: string;
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
   creationSettings?: OpenCodeCreationSettings;
   mcpDenyRules?: ReadonlyArray<OpencodePermissionRule>;

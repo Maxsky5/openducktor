@@ -1,0 +1,48 @@
+import type { HostEventEnvelope } from "@openducktor/contracts";
+import type {
+  ServerRequestEvent,
+  ServerRequestInput,
+  ServerRequestName,
+  ServerRequestResult,
+  SessionFact,
+} from "@openducktor/contracts/runner-link";
+import type { Effect } from "effect";
+
+/**
+ * A runner reads server data and reports to the server through this port. It never reaches the
+ * services of the server in another way.
+ */
+export type ServerRequestPort = {
+  /** `onEvent` gets each event of the request, such as an admission, before the result. */
+  request<Name extends ServerRequestName>(
+    name: Name,
+    input: ServerRequestInput<Name>,
+    options?: { onEvent?: ((event: ServerRequestEvent<Name>) => void) | undefined },
+  ): Effect.Effect<ServerRequestResult<Name>, Error>;
+};
+
+/** The session fact journal of a runner. The server applies each fact in cursor order. */
+type SessionFactJournalPort = {
+  /** Journals one fact. A sealed journal refuses it. */
+  append(fact: SessionFact): void;
+  /** The cursor of the last journaled fact. */
+  lastCursor(): number;
+  /** Refuses later facts and returns the cursor of the last fact. */
+  seal(): number;
+};
+
+/** What a runner uses of its runner link. */
+export type ServerLinkPort = {
+  /** The runner calls server requests through this port. */
+  readonly server: ServerRequestPort;
+  /** The runner sends one host event to the server. */
+  publishHostEvent(envelope: HostEventEnvelope): void;
+  /**
+   * Sends the host events that `publication` publishes as one batch. The server gives the live
+   * changes of a batch to its message queues together, so a pause applies before a release of the
+   * same batch. A batch that starts while another batch is open joins it.
+   */
+  batchHostEvents<A, E, R>(publication: Effect.Effect<A, E, R>): Effect.Effect<A, E, R>;
+  /** The session fact journal of the runner. */
+  readonly journal: SessionFactJournalPort;
+};

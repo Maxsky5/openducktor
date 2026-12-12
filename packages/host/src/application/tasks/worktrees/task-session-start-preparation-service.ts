@@ -1,21 +1,21 @@
 import { taskWorktreeSetupSettings } from "../../workspaces/shared-setting-needs";
 import { requireShared, type RepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
-import { resolveTaskSessionStartTarget } from "./task-session-start-target";
 import { startupStep } from "../../agent-sessions/session-startup-progress";
 import { existingCheckoutStepMeta } from "../../agent-sessions/worktree-setup-plan";
 import type { RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 import { normalizePathForComparison } from "../../../domain/path-comparison";
+import { requireCheckout } from "../../../domain/workspace-checkout";
 import type { NamingService } from "../../naming/naming-service";
 import { nameTaskBranch, taskBranchNamingStep } from "./task-branch-naming";
 import { HostOperationError, HostValidationError } from "../../../effect/host-errors";
 import type { GitPort } from "../../../ports/git-port";
-import type { RuntimeRegistryPort } from "../../../ports/runtime-registry-port";
+import type { RuntimeRegistryCallsPort } from "../../../ports/runtime-registry-port";
 import type { SettingsConfigPort } from "../../../ports/settings-config-port";
 import type { TaskStorePort, TaskRecord } from "../../../ports/task-repository-ports";
 import type { TaskWorkflowResolver } from "../../../ports/task-workflow-port";
-import type { WorktreeFilePort } from "../../../ports/worktree-file-port";
-import type { WorktreeActionRunner } from "../../actions/worktree-action-runner";
+import type { WorktreeStartPort } from "../../../ports/worktree-start-port";
+import { taskWorktreeStartPointCandidates } from "../support/task-branches";
 import type { RuntimeDefinitionsService } from "../../runtimes/runtime-definitions-service";
 import type { WorkspaceSettingsService } from "../../workspaces/workspace-settings-service";
 import {
@@ -26,19 +26,17 @@ import { validateTaskSessionWorkflowAvailable } from "../support/task-session-wo
 import { requireNoUnpublishedDirectMerge } from "../support/direct-merge-block";
 import { requireTaskEvent, requireWorkflowRole } from "../support/task-workflow-events";
 import { resolveRuntimeDescriptorForTaskSession } from "../support/task-worktree-cleanup";
-import { failOperationAfterRollback } from "../support/task-worktree-rollback";
+import { failOperationAfterRollback } from "../support/start-rollback-failure";
 import {
   planNewTaskWorktree,
   prepareNewTaskWorktree,
   type PreparedTaskWorktree,
-  validateExistingGitTaskWorktree,
 } from "../support/task-worktree-start";
 import type { TaskServiceError } from "../task-service";
 import type { TaskSessionLifecycleCoordinator } from "./task-session-lifecycle-coordinator";
 
 export type PreparedTaskSessionStart = {
   workspaceId: string;
-  canonicalRepoPath: string;
   rollback: PreparedTaskWorktree["rollback"];
   preparedStatus: string;
   role: string;
@@ -49,7 +47,6 @@ export type PreparedTaskSessionStart = {
 
 export type TaskSessionStartPreparationInput = {
   workspaceId: string;
-  canonicalRepoPath: string;
   taskId: string;
   role: string;
   runtimeKind: string;
@@ -66,13 +63,15 @@ export type TaskSessionStartPreparationService = ReturnType<
 export type TaskSessionStartPreparationDependencies = {
   gitPort?: GitPort;
   taskStore: TaskStorePort;
+  /** The embedded runner. A task gets it with its first worktree. */
+  runnerId: string;
   taskWorkflows: TaskWorkflowResolver;
   settingsConfig?: SettingsConfigPort;
-  worktreeActions?: WorktreeActionRunner;
   workspaceSettingsService?: WorkspaceSettingsService;
   runtimeDefinitionsService?: RuntimeDefinitionsService;
-  runtimeRegistry?: RuntimeRegistryPort;
-  worktreeFiles?: WorktreeFilePort;
+  runtimeRegistry?: RuntimeRegistryCallsPort;
+  /** The coarse steps of a new task worktree, which run on the runner. */
+  worktreeStart: WorktreeStartPort;
   taskSessionLifecycleCoordinator: TaskSessionLifecycleCoordinator;
   /** Names the branch of a new task worktree when the workspace has a naming model. */
   naming: NamingService;
@@ -81,13 +80,13 @@ export type TaskSessionStartPreparationDependencies = {
 export const createTaskSessionStartPreparationService = ({
   gitPort,
   taskStore,
+  runnerId,
   taskWorkflows,
   settingsConfig,
-  worktreeActions,
   workspaceSettingsService,
   runtimeDefinitionsService,
   runtimeRegistry,
-  worktreeFiles,
+  worktreeStart,
   taskSessionLifecycleCoordinator,
   naming,
 }: TaskSessionStartPreparationDependencies) => {
@@ -98,30 +97,9 @@ export const createTaskSessionStartPreparationService = ({
         runtimeDefinitionsService,
         runtimeRegistry,
         settingsConfig,
-        worktreeActions,
-        worktreeFiles,
         workspaceSettingsService,
       ),
     );
-  type StartDependencies = Effect.Success<ReturnType<typeof requireStartDependencies>>;
-
-  /** The task worktree of a fresh start. A target directory must be that worktree. */
-  const resolveTaskWorktree = (
-    dependencies: StartDependencies,
-    repoConfig: RepoSettingsRead["local"],
-    input: TaskSessionStartPreparationInput,
-  ) => {
-    const targetInput: Parameters<typeof resolveTaskSessionStartTarget>[0] = {
-      settingsConfig: dependencies.settingsConfig,
-      gitPort: dependencies.gitPort,
-      repoConfig,
-      taskId: input.taskId,
-      role: input.role,
-    };
-    if (input.targetWorkingDirectory)
-      targetInput.targetWorkingDirectory = input.targetWorkingDirectory;
-    return resolveTaskSessionStartTarget(targetInput);
-  };
 
   /** The settings of a new task worktree. A reused worktree needs no shared setting. */
   const requireNewWorktreeSettings = (repoSettings: RepoSettingsRead, task: TaskRecord) =>
@@ -136,15 +114,17 @@ export const createTaskSessionStartPreparationService = ({
       input: TaskSessionStartPreparationInput & { repoSettings: RepoSettingsRead },
     ): Effect.Effect<void, TaskServiceError> {
       return Effect.gen(function* () {
-        const dependencies = yield* requireStartDependencies();
-        const target = yield* resolveTaskWorktree(dependencies, input.repoSettings.local, input);
-        const exists =
-          target.worktreeExists ??
-          (yield* dependencies.settingsConfig.pathExists(target.worktreePath));
-        if (exists) return;
+        yield* requireStartDependencies();
+        // The runner resolves the task worktree. A target directory must be that worktree.
+        const target = yield* worktreeStart.resolveTaskTarget({
+          workspaceId: input.workspaceId,
+          taskId: input.taskId,
+          role: input.role,
+          targetWorkingDirectory: input.targetWorkingDirectory || null,
+        });
+        if (target.worktreeExists) return;
         const task = yield* taskStore.getTask({
           workspaceId: input.workspaceId,
-          repoPath: input.canonicalRepoPath,
           taskId: input.taskId,
         });
         yield* requireNewWorktreeSettings(input.repoSettings, task);
@@ -154,14 +134,10 @@ export const createTaskSessionStartPreparationService = ({
       input: TaskSessionStartPreparationInput,
     ): Effect.Effect<PreparedTaskSessionStart, TaskServiceError> {
       return Effect.gen(function* () {
-        const { canonicalRepoPath: canonicalInputRepoPath, runtimeKind, taskId, role } = input;
+        const { runtimeKind, taskId, role } = input;
         const dependencies = yield* requireStartDependencies();
         // The caller holds the task lifecycle, so the task stays the same during the preparation.
-        const task = yield* taskStore.getTask({
-          workspaceId: input.workspaceId,
-          repoPath: canonicalInputRepoPath,
-          taskId,
-        });
+        const task = yield* taskStore.getTask({ workspaceId: input.workspaceId, taskId });
         const workflow = taskWorkflows.forTask(task);
         const descriptor = yield* resolveRuntimeDescriptorForTaskSession(
           dependencies.runtimeDefinitionsService,
@@ -175,87 +151,97 @@ export const createTaskSessionStartPreparationService = ({
           input.repoSettings ??
           (yield* dependencies.workspaceSettingsService.readRepoSettings({
             workspaceId: input.workspaceId,
-            repoPath: input.canonicalRepoPath,
           }));
         const repoConfig = repoSettings.local;
-        const canonicalRepoPath = yield* dependencies.gitPort.canonicalizePath(repoConfig.repoPath);
-        if (
-          normalizePathForComparison(canonicalRepoPath) !==
-          normalizePathForComparison(canonicalInputRepoPath)
-        ) {
-          return yield* Effect.fail(
-            new HostValidationError({
-              field: "repoPath",
-              message: `Repository config resolved to a different repository: ${canonicalRepoPath}`,
-              details: { repoPath: canonicalInputRepoPath, configuredRepoPath: canonicalRepoPath },
-            }),
-          );
-        }
-        if (!(yield* dependencies.gitPort.isGitRepository(canonicalRepoPath))) {
-          return yield* Effect.fail(
-            new HostValidationError({
-              field: "repoPath",
-              message: `Not a git repository: ${canonicalRepoPath}`,
-              details: { repoPath: canonicalRepoPath, taskId, role },
-            }),
-          );
-        }
-        const { worktreeBase, worktreePath } = yield* resolveTaskWorktree(
-          dependencies,
-          repoConfig,
-          input,
+        const { repoPath } = yield* requireCheckout(repoConfig);
+        // The runner resolves the task worktree. The inspection checks a target directory after
+        // the repository read, under the worktree lifecycle.
+        const worktreePath = yield* worktreeStart.resolveTaskWorktree({
+          workspaceId: input.workspaceId,
+          taskId,
+        });
+        // The start point references that a new worktree checks, so the runner reads them with the
+        // inspection. A failed plan fails later, at the step that needs it.
+        const startPointPlan = yield* Effect.result(
+          requireNewWorktreeSettings(repoSettings, task).pipe(
+            Effect.flatMap((setupConfig) =>
+              taskWorktreeStartPointCandidates(setupConfig, { repoPath, task }),
+            ),
+          ),
         );
+        const references = Result.isSuccess(startPointPlan)
+          ? startPointPlan.success.candidates.map(({ reference }) => reference)
+          : [];
 
         let rollback: PreparedTaskWorktree["rollback"] = () => Effect.void;
-        const prepared = yield* Effect.result(
+        const prepared = yield* Effect.scoped(
           Effect.gen(function* () {
-            yield* validateTaskSessionWorkflowAvailable(workflow, task, role, canonicalRepoPath);
-            const startEvent = workflow.roleStartEvent(role);
-            if (startEvent !== undefined) {
-              yield* requireTaskEvent(workflow, startEvent, task);
-              yield* requireNoUnpublishedDirectMerge(
-                taskStore,
-                { workspaceId: input.workspaceId, repoPath: canonicalInputRepoPath, taskId },
-                task.status,
+            yield* taskSessionLifecycleCoordinator.acquireWorktreeLifecycle([worktreePath]);
+            // The runner reads the repository and the task worktree in one operation.
+            const inspection = yield* worktreeStart.inspectTask({
+              repoPath,
+              workspaceId: input.workspaceId,
+              taskId,
+              role,
+              targetWorkingDirectory: input.targetWorkingDirectory || null,
+              references,
+            });
+            const { canonicalRepoPath } = inspection;
+            if (inspection.worktree === null) {
+              return yield* Effect.fail(
+                new HostValidationError({
+                  field: "repoPath",
+                  message: `Not a git repository: ${canonicalRepoPath}`,
+                  details: { repoPath: canonicalRepoPath, taskId, role },
+                }),
               );
             }
-            yield* Effect.scoped(
+            const worktreeRead = inspection.worktree;
+            return yield* Effect.result(
               Effect.gen(function* () {
-                yield* taskSessionLifecycleCoordinator.acquireWorktreeLifecycle([worktreePath]);
-                const exists = yield* dependencies.settingsConfig.pathExists(worktreePath);
-                if (exists) {
+                yield* validateTaskSessionWorkflowAvailable(
+                  workflow,
+                  task,
+                  role,
+                  input.workspaceId,
+                );
+                const startEvent = workflow.roleStartEvent(role);
+                if (startEvent !== undefined) {
+                  yield* requireTaskEvent(workflow, startEvent, task);
+                  yield* requireNoUnpublishedDirectMerge(
+                    taskStore,
+                    { workspaceId: input.workspaceId, taskId },
+                    task.status,
+                  );
+                }
+                const worktree = yield* Effect.fromResult(worktreeRead);
+                if (worktree.exists) {
                   const isMainCheckout =
                     normalizePathForComparison(worktreePath) ===
                     normalizePathForComparison(canonicalRepoPath);
                   yield* startupStep(
                     existingCheckoutStepMeta(worktreePath, isMainCheckout, "Reuse task worktree"),
-                    validateExistingGitTaskWorktree(
-                      dependencies,
-                      canonicalRepoPath,
-                      worktreePath,
-                      taskId,
-                    ),
+                    Effect.fromResult(worktree.checkout),
                   );
                 } else {
                   const setupConfig = yield* requireNewWorktreeSettings(repoSettings, task);
                   const startPoint = yield* planNewTaskWorktree(
-                    dependencies,
+                    yield* Effect.fromResult(startPointPlan),
+                    worktree.references,
                     setupConfig,
-                    task,
                     canonicalRepoPath,
                     worktreePath,
                     taskBranchNamingStep(setupConfig),
                   );
                   const branch = yield* nameTaskBranch(
-                    { naming, git: dependencies.gitPort },
-                    { repoConfig: setupConfig, repoPath: canonicalRepoPath, task },
+                    { naming, branchRefs: Effect.fromResult(worktree.branchRefs) },
+                    { repoConfig: setupConfig, task },
                   );
                   const newWorktree = yield* prepareNewTaskWorktree(
-                    { ...dependencies, taskStore },
+                    { taskStore, worktreeStart, runnerId },
                     setupConfig,
                     task,
                     canonicalRepoPath,
-                    worktreeBase,
                     worktreePath,
                     branch,
                     startPoint,
@@ -267,26 +253,25 @@ export const createTaskSessionStartPreparationService = ({
                         .pipe(Effect.andThen(newWorktree.rollback())),
                     );
                 }
-              }),
+                return {
+                  workspaceId: input.workspaceId,
+                  rollback,
+                  preparedStatus: task.status,
+                  role,
+                  runtimeKind: descriptor.kind,
+                  task,
+                  workingDirectory: worktreePath,
+                } satisfies PreparedTaskSessionStart;
+              }).pipe(Effect.onInterrupt(() => rollback().pipe(Effect.orDie))),
             );
-            return {
-              workspaceId: input.workspaceId,
-              canonicalRepoPath,
-              rollback,
-              preparedStatus: task.status,
-              role,
-              runtimeKind: descriptor.kind,
-              task,
-              workingDirectory: worktreePath,
-            } satisfies PreparedTaskSessionStart;
-          }).pipe(Effect.onInterrupt(() => rollback().pipe(Effect.orDie))),
+          }),
         );
         if (prepared._tag === "Success") {
           return prepared.success;
         }
         return yield* failOperationAfterRollback(rollback(), prepared.failure, {
           operation: "task.session_start.prepare",
-          details: { repoPath: canonicalRepoPath, taskId, role, worktreePath },
+          details: { workspaceId: input.workspaceId, taskId, role, worktreePath },
         });
       });
     },
@@ -295,7 +280,6 @@ export const createTaskSessionStartPreparationService = ({
       /** Commits the start event inside the task mutation that publishes it. */
       applyStartEvent: (input: {
         workspaceId: string;
-        repoPath: string;
         taskId: string;
         eventId: string;
       }) => Effect.Effect<unknown, TaskServiceError>,
@@ -303,7 +287,6 @@ export const createTaskSessionStartPreparationService = ({
       return Effect.gen(function* () {
         const task = yield* taskStore.getTask({
           workspaceId: prepared.workspaceId,
-          repoPath: prepared.canonicalRepoPath,
           taskId: prepared.task.id,
         });
         const workflow = taskWorkflows.forTask(task);
@@ -313,7 +296,7 @@ export const createTaskSessionStartPreparationService = ({
             workflow,
             task,
             prepared.role,
-            prepared.canonicalRepoPath,
+            prepared.workspaceId,
           );
           return;
         }
@@ -322,7 +305,7 @@ export const createTaskSessionStartPreparationService = ({
             new HostOperationError({
               operation: "task.session_start.complete",
               message: `Task ${task.id} changed from ${prepared.preparedStatus} to ${task.status} while ${workflow.role(prepared.role).label} startup was in progress.`,
-              details: { repoPath: prepared.canonicalRepoPath, taskId: task.id },
+              details: { workspaceId: prepared.workspaceId, taskId: task.id },
             }),
           );
         }
@@ -330,7 +313,6 @@ export const createTaskSessionStartPreparationService = ({
         if (decision.kind === "transition") {
           yield* applyStartEvent({
             workspaceId: prepared.workspaceId,
-            repoPath: prepared.canonicalRepoPath,
             taskId: task.id,
             eventId: startEvent,
           });

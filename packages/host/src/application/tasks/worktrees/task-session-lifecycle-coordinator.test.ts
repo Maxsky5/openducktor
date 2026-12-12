@@ -1,9 +1,12 @@
 import { expect, test } from "bun:test";
 import { Deferred, Effect, Fiber } from "effect";
-import { createTaskSessionLifecycleCoordinator } from "./task-session-lifecycle-coordinator";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "./task-session-lifecycle-coordinator";
 
 test("worktree reads overlap while lifecycle waits for every reader and then blocks new reads", async () => {
-  const coordinator = createTaskSessionLifecycleCoordinator();
+  const coordinator = createTaskSessionLifecycleCoordinator(createWorktreeGates());
   const events: string[] = [];
   await Effect.runPromise(
     Effect.gen(function* () {
@@ -91,7 +94,7 @@ test("worktree reads overlap while lifecycle waits for every reader and then blo
 test.each(["read", "lifecycle"] as const)(
   "interrupts a waiting worktree %s without retaining a lease",
   async (kind) => {
-    const coordinator = createTaskSessionLifecycleCoordinator();
+    const coordinator = createTaskSessionLifecycleCoordinator(createWorktreeGates());
     const lease = <A, E, R>(mode: typeof kind, effect: Effect.Effect<A, E, R>) =>
       mode === "read"
         ? coordinator.runWorktreeRead("/repo/task-1", effect)
@@ -128,7 +131,7 @@ test.each(["read", "lifecycle"] as const)(
 test.each(["read", "lifecycle"] as const)(
   "interrupting an active worktree %s releases a waiting incompatible lease",
   async (kind) => {
-    const coordinator = createTaskSessionLifecycleCoordinator();
+    const coordinator = createTaskSessionLifecycleCoordinator(createWorktreeGates());
     const lease = <A, E, R>(mode: typeof kind, effect: Effect.Effect<A, E, R>) =>
       mode === "read"
         ? coordinator.runWorktreeRead("/repo/task-1", effect)
@@ -157,7 +160,7 @@ test.each(["read", "lifecycle"] as const)(
 );
 
 test("failed reads and lifecycle work release their leases", async () => {
-  const coordinator = createTaskSessionLifecycleCoordinator();
+  const coordinator = createTaskSessionLifecycleCoordinator(createWorktreeGates());
   await Effect.runPromise(
     Effect.gen(function* () {
       const read = yield* Effect.forkChild(
@@ -184,7 +187,7 @@ test("failed reads and lifecycle work release their leases", async () => {
 });
 
 test("multi-path lifecycle acquires sorted paths and releases partial leases on interruption", async () => {
-  const coordinator = createTaskSessionLifecycleCoordinator();
+  const coordinator = createTaskSessionLifecycleCoordinator(createWorktreeGates());
   await Effect.runPromise(
     Effect.gen(function* () {
       const secondHeld = yield* Deferred.make<void>();
@@ -225,7 +228,7 @@ test("multi-path lifecycle acquires sorted paths and releases partial leases on 
 });
 
 test("task lifecycle guard rejects overlap and releases at scope exit", async () => {
-  const coordinator = createTaskSessionLifecycleCoordinator();
+  const coordinator = createTaskSessionLifecycleCoordinator(createWorktreeGates());
   let overlapFailed = false;
 
   await Effect.runPromise(
@@ -250,7 +253,7 @@ test("task lifecycle guard rejects overlap and releases at scope exit", async ()
 });
 
 test("workspace lifecycle and task lifecycle operations reject overlap", async () => {
-  const coordinator = createTaskSessionLifecycleCoordinator();
+  const coordinator = createTaskSessionLifecycleCoordinator(createWorktreeGates());
 
   await Effect.runPromise(
     Effect.scoped(
@@ -285,7 +288,7 @@ test("workspace lifecycle and task lifecycle operations reject overlap", async (
 });
 
 test("constructing a task lifecycle Effect does not reserve the task", async () => {
-  const coordinator = createTaskSessionLifecycleCoordinator();
+  const coordinator = createTaskSessionLifecycleCoordinator(createWorktreeGates());
   const start = coordinator.acquireLifecycle("/repo", ["task-1"], "start session");
 
   await expect(
@@ -297,7 +300,7 @@ test("constructing a task lifecycle Effect does not reserve the task", async () 
 });
 
 test("each execution of a task lifecycle Effect checks and reserves the task", async () => {
-  const coordinator = createTaskSessionLifecycleCoordinator();
+  const coordinator = createTaskSessionLifecycleCoordinator(createWorktreeGates());
   const start = coordinator.acquireLifecycle("/repo", ["task-1"], "start session");
   await Effect.runPromise(Effect.scoped(start));
 

@@ -1,4 +1,8 @@
 import { expect, test } from "bun:test";
+import {
+  TEST_RUNNER_ID,
+  testRunnerWorkspace,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { AgentSessionControlSummary, StartupOperationSnapshot } from "@openducktor/contracts";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
@@ -29,17 +33,18 @@ async function setup({
 } = {}) {
   const connection = createTestClientConnection({ scheduleTask: () => () => {} });
   const runtimeSession: AgentSessionControlSummary = {
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "native-session",
     runtimeKind: "codex",
     workingDirectory: "/repo/worktree",
     startedAt: "2026-10-27T00:00:00.000Z",
     status: "idle",
   };
-  const workspace = createWorkspaceRecordFixture({ workspaceId: "workspace", repoPath: "/repo" });
+  const workspace = createWorkspaceRecordFixture({ workspaceId: "workspace" });
   const live = createStartupLiveSourceFake(connection.queryClient, { holdPreparedPublication });
   const origin = {
     workspaceId: "workspace",
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
     scope: { kind: "task" as const, taskId: "task", role },
   };
   const id = connection.startupAttempts.begin({
@@ -48,7 +53,7 @@ async function setup({
     roleLabel,
     presentation: "inline",
   });
-  await observeStartupPreparation(connection.queryClient, origin.repoPath, id);
+  await observeStartupPreparation(connection.queryClient, testRunnerWorkspace("workspace"), id);
   await connection.startupAttempts.operation(id, async (context) => ({
     startupProgress: {
       ...live.prepared({
@@ -75,7 +80,7 @@ async function setup({
     paneKey,
   }: { strictMode?: boolean; paneKey?: string } = {}) => {
     const content = (
-      <InlineStartup scope={{ kind: "task", repoPath: "/repo", taskId: "task", role }} />
+      <InlineStartup scope={{ kind: "task", workspaceId: "workspace", taskId: "task", role }} />
     );
     const tree = (
       <MemoryRouter>

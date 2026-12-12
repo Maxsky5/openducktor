@@ -92,17 +92,19 @@ function ElectronTabContent({
   const engine = useBrowserEngineState();
   const overlayHost = useBrowserOverlayHost(runtime.overlays, browserSurfaceKey(entry.tabId));
   const { live } = tab;
-  const picker = useBrowserPicker(channel, entry.tabId, live);
+  const picker = useBrowserPicker(channel, tab.runnerId, entry.tabId, live);
   // A browser tab owner is also the owner of its pending annotations.
   const { ownerKey, annotations } = useBrowserAnnotations(tab.owner);
   const anchors = useBrowserAnchors(channel, entry.tabId, live, tab.url, annotations);
 
   const navigate = (navigation: BrowserNavigation) =>
-    hostClient.browserTabNavigate({ tabId: entry.tabId, navigation });
+    hostClient.browserTabNavigate({ runnerId: tab.runnerId, tabId: entry.tabId, navigation });
   // A saved tab that failed to start tries the start again.
   const reload = () =>
     !tab.started
-      ? hostClient.browserTabStart({ tabId: entry.tabId }).then(() => undefined)
+      ? hostClient
+          .browserTabStart({ runnerId: tab.runnerId, tabId: entry.tabId })
+          .then(() => undefined)
       : navigate({ kind: "reload" });
   const newTabPage = useNewTabPage(tab, navigate);
   const replacement = pageReplacement(hostClient, tab, engine, reload) ?? newTabPage;
@@ -131,14 +133,22 @@ function ElectronTabContent({
               />
             ),
           siteMenuContent: (
-            <BrowserSiteMenuContainer workspaceId={tab.owner.workspaceId} url={tab.url} />
+            <BrowserSiteMenuContainer
+              runnerId={tab.runnerId}
+              workspaceId={tab.owner.workspaceId}
+              url={tab.url}
+            />
           ),
           downloadsContent: tab.downloads.length > 0 ? <DownloadsContent tab={tab} /> : null,
           onTogglePicker: picker.toggle,
           onSetShared: (shared) =>
-            hostClient.browserTabSetShared({ tabId: tab.tabId, shared }).then(() => undefined),
+            hostClient
+              .browserTabSetShared({ runnerId: tab.runnerId, tabId: tab.tabId, shared })
+              .then(() => undefined),
           onSetViewport: (viewport) =>
-            hostClient.browserTabSetViewport({ tabId: tab.tabId, viewport }).then(() => undefined),
+            hostClient
+              .browserTabSetViewport({ runnerId: tab.runnerId, tabId: tab.tabId, viewport })
+              .then(() => undefined),
           devToolsOpen: devToolsSize !== undefined,
           onToggleDevTools: () => useBrowserDevToolsStore.getState().toggle(tab.tabId),
         }}
@@ -146,6 +156,7 @@ function ElectronTabContent({
       <ChannelFailure channel={channel} />
       <BrowserTabPromptBars tab={tab} bridge={runtime.bridge} />
       <BrowserPageArea
+        runnerId={tab.runnerId}
         tabId={entry.tabId}
         devToolsSize={devToolsSize}
         showsDevTools={isShown && live}
@@ -300,7 +311,7 @@ function DownloadsContent({ tab }: { tab: BrowserTabSummary }): ReactElement {
       downloads={tab.downloads}
       onReveal={(downloadId) =>
         void hostClient
-          .browserDownloadReveal({ tabId: tab.tabId, downloadId })
+          .browserDownloadReveal({ runnerId: tab.runnerId, tabId: tab.tabId, downloadId })
           .catch(reportBrowserFailure("Could not show the download"))
       }
     />

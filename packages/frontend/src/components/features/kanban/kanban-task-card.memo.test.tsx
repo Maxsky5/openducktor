@@ -9,6 +9,7 @@ import { fireEvent, render } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { createTaskCardFixture } from "@/pages/agents/agent-studio-test-utils";
 import { KanbanTaskCard as ProductionKanbanTaskCard } from "./kanban-task-card";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const workflowActions = createTaskWorkflowActionsFixture();
 const KanbanTaskCard = ({
@@ -36,6 +37,7 @@ describe("KanbanTaskCard rerender behavior", () => {
     const taskSessions = [
       {
         runtimeKind: "opencode" as const,
+        runnerId: TEST_RUNNER_ID,
         workingDirectory: "/repo/worktrees/build",
         externalSessionId: "session-1",
         role: "build" as const,
@@ -128,6 +130,7 @@ describe("KanbanTaskCard rerender behavior", () => {
           taskSessions={[
             {
               runtimeKind: "opencode",
+              runnerId: TEST_RUNNER_ID,
               workingDirectory: "/repo/worktrees/build",
               externalSessionId: "session-1",
               role: "build",
@@ -149,6 +152,7 @@ describe("KanbanTaskCard rerender behavior", () => {
           taskSessions={[
             {
               runtimeKind: "opencode",
+              runnerId: TEST_RUNNER_ID,
               workingDirectory: "/repo/worktrees/build",
               externalSessionId: "session-1",
               role: "build",
@@ -182,6 +186,7 @@ describe("KanbanTaskCard rerender behavior", () => {
           taskSessions={[
             {
               runtimeKind: "opencode",
+              runnerId: TEST_RUNNER_ID,
               workingDirectory: "/repo/worktrees/build",
               externalSessionId: "session-1",
               role: "build",
@@ -224,6 +229,7 @@ describe("KanbanTaskCard rerender behavior", () => {
           taskSessions={[
             {
               runtimeKind: "opencode",
+              runnerId: TEST_RUNNER_ID,
               workingDirectory: "/repo/worktrees/build-a",
               externalSessionId: "shared-session",
               role: "build",
@@ -247,6 +253,7 @@ describe("KanbanTaskCard rerender behavior", () => {
           taskSessions={[
             {
               runtimeKind: "codex",
+              runnerId: TEST_RUNNER_ID,
               workingDirectory: "/repo/worktrees/build-b",
               externalSessionId: "shared-session",
               role: "build",

@@ -2,13 +2,13 @@ import type { RuntimeSessionScope, OpenCodeCreationSettings } from "@openducktor
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import type { OpenCodeCreationSettingsPort } from "../../ports/opencode-creation-settings-port";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
+import type { AgentRuntimesReaderPort } from "../../ports/agent-runtimes-reader-port";
 
 export const createOpenCodeCreationSettings = (
-  config: SettingsConfigPort,
+  settings: AgentRuntimesReaderPort,
 ): OpenCodeCreationSettingsPort => ({
   resolve: (scope: RuntimeSessionScope) =>
-    config.readGlobalConfig().pipe(
+    settings.readAgentRuntimes().pipe(
       Effect.mapError(
         (cause) =>
           new HostOperationError({
@@ -17,13 +17,13 @@ export const createOpenCodeCreationSettings = (
             cause,
           }),
       ),
-      Effect.map((snapshot): OpenCodeCreationSettings => {
-        const settings = snapshot.agentRuntimes.opencode;
+      Effect.map((agentRuntimes): OpenCodeCreationSettings => {
+        const opencode = agentRuntimes.opencode;
         return {
-          defaults: settings.defaults.rules.map((rule) => ({ ...rule })),
+          defaults: opencode.defaults.rules.map((rule) => ({ ...rule })),
           role:
             scope.kind === "workflow"
-              ? (settings.roleOverrides[scope.role]?.rules ?? []).map((rule) => ({ ...rule }))
+              ? (opencode.roleOverrides[scope.role]?.rules ?? []).map((rule) => ({ ...rule }))
               : [],
         };
       }),

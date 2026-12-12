@@ -5,7 +5,7 @@ import type { ShellBridge } from "./lib/shell-bridge";
 const DEFAULT_ROOT_ID = "root";
 
 export type OpenDucktorShellBootstrapOptions = {
-  createShellBridge: () => ShellBridge;
+  createShellBridge: (queryClient: QueryClient) => ShellBridge;
   hosts: {
     localHost: LocalHost | null;
     defaultEndpoint?: string | undefined;

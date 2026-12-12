@@ -1,3 +1,5 @@
+import { checkoutRuntimeRef } from "../../sessions/agent-orchestrator/support/session-runtime-ref";
+import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 import { resolveRuntimeProfileId, type RuntimeProfileId } from "@openducktor/contracts";
 import {
   type AgentModelSelection,
@@ -29,12 +31,12 @@ const rejectSessionUpdate = (): never => {
 };
 
 const resolveUnsupportedDefaultSpeedKey = ({
-  repoPath,
+  workspaceId,
   draftSelection,
   defaultSelection,
   catalogDefault,
 }: {
-  repoPath: string;
+  workspaceId: string;
   draftSelection: AgentModelSelection | null;
   defaultSelection: AgentModelSelection | null;
   catalogDefault: AgentModelSelection | null;
@@ -48,7 +50,7 @@ const resolveUnsupportedDefaultSpeedKey = ({
   ) {
     return null;
   }
-  return `${repoPath}|${defaultSelection.runtimeKind ?? ""}|${defaultSelection.runtimeProfileId ?? ""}|${defaultSelection.providerId}|${defaultSelection.modelId}|${defaultSelection.speed}`;
+  return `${workspaceId}|${defaultSelection.runtimeKind ?? ""}|${defaultSelection.runtimeProfileId ?? ""}|${defaultSelection.providerId}|${defaultSelection.modelId}|${defaultSelection.speed}`;
 };
 
 const isCatalogLoadingForCreate = (
@@ -70,7 +72,8 @@ const isCatalogLoadingForCreate = (
  * session can use each enabled runtime profile.
  */
 export function useWorkspaceSessionCreateModel(
-  repoPath: string,
+  /** A stable object, such as `useWorkspaceCheckout` gives. */
+  checkout: WorkspaceCheckoutRef,
   defaultSelection: AgentModelSelection | null,
   controlled?: {
     selection: AgentModelSelection | null;
@@ -97,7 +100,7 @@ export function useWorkspaceSessionCreateModel(
     [availableRuntimeDefinitions],
   );
   const { resources } = useRuntimeModelCatalogs({
-    repoPath,
+    checkout,
     runtimeProfiles,
     enabledProfileIds,
     loadRuntimeCatalog: loadRepoRuntimeCatalog,
@@ -120,7 +123,7 @@ export function useWorkspaceSessionCreateModel(
   );
   const notifiedUnsupportedDefaultKey = useRef<string | null>(null);
   const unsupportedDefaultSpeedKey = resolveUnsupportedDefaultSpeedKey({
-    repoPath,
+    workspaceId: checkout.workspaceId,
     draftSelection,
     defaultSelection,
     catalogDefault,
@@ -176,7 +179,7 @@ export function useWorkspaceSessionCreateModel(
   });
   const { handleSelectModelPair, handleSelectSpeed } = actions;
   const speed = useSpeedControl({
-    key: repoPath,
+    key: checkout.workspaceId,
     runtimeKind,
     catalog,
     selection,
@@ -197,14 +200,14 @@ export function useWorkspaceSessionCreateModel(
     const targets =
       runtimeKind && runtimeProfileId ? [{ runtimeKind, runtimeProfileId }] : runtimeProfiles;
     for (const target of targets) {
-      refreshRuntimeCatalog({
-        repoPath,
-        runtimeKind: target.runtimeKind,
-        runtimeProfileId: target.runtimeProfileId,
-        workingDirectory: repoPath,
-      });
+      refreshRuntimeCatalog(
+        checkoutRuntimeRef(checkout, {
+          runtimeKind: target.runtimeKind,
+          runtimeProfileId: target.runtimeProfileId,
+        }),
+      );
     }
-  }, [refreshRuntimeCatalog, repoPath, runtimeKind, runtimeProfileId, runtimeProfiles]);
+  }, [checkout, refreshRuntimeCatalog, runtimeKind, runtimeProfileId, runtimeProfiles]);
   return {
     selection,
     catalog,

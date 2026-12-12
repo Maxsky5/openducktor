@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, onTestFinished, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -13,15 +13,21 @@ import { BUILTIN_ROLES, specPlanBuildWorkflow } from "@openducktor/workflows";
 import { Effect } from "effect";
 import { createRepositoryFilesAdapter } from "../../adapters/filesystem/repository-files-adapter";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
-import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
-import { createSettingsConfigTestDouble } from "../../test-support/service-test-doubles";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import {
+  createRunnerSettingsTestDouble,
+  createWorkspaceCheckoutsTestDouble,
+} from "../../test-support/runner-store-test-doubles";
+import { createTestRunnerProfileSettings } from "../../test-support/runtime-profile-test-support";
+import {
+  createFilesystemPortTestDouble,
+  createGitPortTestDouble,
+  createSettingsConfigTestDouble,
+} from "../../test-support/service-test-doubles";
+import { createTaskBranchClaimsTestDouble } from "../../test-support/task-store-test-double";
+import { claimBranchesUnderPrefix } from "../runner-steps/tasks/task-branch-claims";
 import { createSharedRepoFilesService } from "./shared-repo-files-service";
 import { createWorkspaceSettingsService } from "./workspace-settings-service";
-
-const directories: string[] = [];
-afterEach(async () => {
-  await Promise.all(directories.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
-});
 
 /** A stored version of repository workflow "bug-flow" with its bundled role "triager". */
 const storedBugFlow = {
@@ -34,29 +40,66 @@ const storedBugFlow = {
 
 const setup = async ({ storesBugFlow = false, trusted = false } = {}) => {
   const repoPath = await realpath(await mkdtemp(path.join(tmpdir(), "odt-shared-files-")));
-  directories.push(repoPath);
+  onTestFinished(() => rm(repoPath, { recursive: true, force: true }));
   const config: GlobalConfig = globalConfigSchema.parse({
     version: 4,
-    workspaces: { repo: repoConfigFixture({ repoPath, branchPrefix: "odt" }) },
+    workspaces: {
+      repo: repoConfigFixture({
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+        branchPrefix: "odt",
+      }),
+    },
   });
   const settingsConfig = createSettingsConfigTestDouble({
     readConfig: () => Effect.succeed(config),
-    join: (...parts) => path.join(...parts),
   });
-  const scope = { workspaceId: "repo", repoPath };
+  const scope = { workspaceId: "repo" };
+  const checkouts = createWorkspaceCheckoutsTestDouble([
+    { workspaceId: "repo", repoPath, worktreeBasePath: null },
+  ]);
   if (trusted)
-    await Effect.runPromise(
-      settingsConfig.updateSharedFilesTrust(scope, () => ({ repoPath, commandsDigest: null })),
-    );
+    await Effect.runPromise(checkouts.updateTrust("repo", { kind: "trust", commandsDigest: null }));
   const claims: { taskId: string; branchName: string }[][] = [];
   let libraryEvents = 0;
+  const repositoryFiles = createRepositoryFilesAdapter();
+  const claimPorts = {
+    checkouts,
+    gitPort: createGitPortTestDouble({
+      listBranches: () =>
+        Effect.succeed([
+          { name: "odt/task-1-login", isCurrent: false, isRemote: false },
+          { name: "odt/task-9", isCurrent: false, isRemote: false },
+          { name: "origin/odt/task-1-login", isCurrent: false, isRemote: true },
+          { name: "main", isCurrent: true, isRemote: false },
+        ]),
+    }),
+    branchClaims: createTaskBranchClaimsTestDouble({
+      claim: (input) =>
+        Effect.sync(() => {
+          claims.push([...input.claims]);
+        }),
+    }),
+  };
+  const runner = createTestRunnerProfileSettings({
+    readValues: createRunnerSettingsTestDouble(checkouts).readValues,
+    commitSettings: () => Effect.die(new Error("Shared files commit no runner setting.")),
+  });
   const service = createSharedRepoFilesService({
     settingsConfig,
+    pathText: { join: (...parts) => path.join(...parts) },
+    runnerId: TEST_RUNNER_ID,
+    checkouts,
     settings: createWorkspaceSettingsService(
       settingsConfig,
+      {
+        runnerId: TEST_RUNNER_ID,
+        checkouts,
+        runnerSettings: runner.runnerSettings,
+        filesystem: createFilesystemPortTestDouble({}),
+      },
       () => Effect.die(new Error("unexpected workflow settings read")),
-      createRepositoryFilesAdapter(),
-      createTestRuntimeProfileService({ settingsConfig }),
+      repositoryFiles,
+      runner.runtimeProfiles,
     ),
     workflows: {
       settingsOwners: () =>
@@ -67,7 +110,7 @@ const setup = async ({ storesBugFlow = false, trusted = false } = {}) => {
           roles: storesBugFlow ? [...BUILTIN_ROLES, storedBugFlow.role] : [...BUILTIN_ROLES],
         }),
     },
-    repositoryFiles: createRepositoryFilesAdapter(),
+    repositoryFiles,
     exportLatestVersion: (workflowId) =>
       Effect.succeed({
         fileName: `${workflowId}.workflow.yaml`,
@@ -82,21 +125,12 @@ const setup = async ({ storesBugFlow = false, trusted = false } = {}) => {
     publishLibraryChanged: () => {
       libraryEvents += 1;
     },
-    gitPort: {
-      listBranches: () =>
-        Effect.succeed([
-          { name: "odt/task-1-login", isCurrent: false, isRemote: false },
-          { name: "odt/task-9", isCurrent: false, isRemote: false },
-          { name: "origin/odt/task-1-login", isCurrent: false, isRemote: true },
-          { name: "main", isCurrent: true, isRemote: false },
-        ]),
-    },
     taskStore: {
       listTaskIds: () => Effect.succeed(["task-1"]),
-      claimTaskBranches: (input) =>
-        Effect.sync(() => {
-          claims.push([...input.claims]);
-        }),
+    },
+    branchClaims: {
+      ...claimPorts.branchClaims,
+      claimUnderPrefix: (input) => claimBranchesUnderPrefix(claimPorts, input),
     },
   });
   return {
@@ -104,7 +138,7 @@ const setup = async ({ storesBugFlow = false, trusted = false } = {}) => {
     repoPath,
     scope,
     /** The trust record of the workspace. */
-    trust: () => Effect.runPromise(settingsConfig.readSharedFilesTrust("repo")),
+    trust: () => Effect.runPromise(checkouts.readTrust("repo")),
     claims,
     libraryEvents: () => libraryEvents,
   };
@@ -448,14 +482,5 @@ describe("shared repository files", () => {
       service.removeWorkflow({ scope, path: broken.path, expectedRevision: broken.revision }),
     );
     expect(gone.message).toContain("changed after you opened it");
-  });
-
-  test("a review outside the registered checkout fails before it reads a file", async () => {
-    const { service, repoPath } = await setup();
-    await mkdir(path.join(repoPath, "other"));
-    const error = await failure(
-      service.review({ workspaceId: "repo", repoPath: path.join(repoPath, "other") }),
-    );
-    expect(error.message).toContain("workspace");
   });
 });

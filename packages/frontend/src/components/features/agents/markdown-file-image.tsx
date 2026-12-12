@@ -1,3 +1,4 @@
+import type { RunnerId } from "@openducktor/contracts";
 import { normalizePathSeparators, resolveAgainstWorkingDirectory } from "@openducktor/path-support";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -14,9 +15,10 @@ import {
 import type { TaskExecutionSelectedFile } from "./task-execution-file-explorer-model";
 
 export function MarkdownFileImage({
+  runnerId,
   file,
   ...image
-}: MarkdownImageProps & { file: TaskExecutionSelectedFile }) {
+}: MarkdownImageProps & { runnerId: RunnerId; file: TaskExecutionSelectedFile }) {
   const destination = parseChatFileLink(image.src);
   if (destination.kind !== "path") {
     return (
@@ -34,29 +36,40 @@ export function MarkdownFileImage({
   );
   const directory = filePath.slice(0, filePath.lastIndexOf("/") + 1);
   const path = resolveAgainstWorkingDirectory(directory, destination.path);
-  return <LocalImage key={path} path={path} image={image} />;
+  return <LocalImage key={path} runnerId={runnerId} path={path} image={image} />;
 }
 
-function LocalImage({ path, image }: { path: string; image: MarkdownImageProps }) {
-  const resolved = useQuery(resolvedPathQueryOptions(path));
+function LocalImage({
+  runnerId,
+  path,
+  image,
+}: {
+  runnerId: RunnerId;
+  path: string;
+  image: MarkdownImageProps;
+}) {
+  const resolved = useQuery(resolvedPathQueryOptions(runnerId, path));
   if (resolved.isError) return <ImageState message={errorMessage(resolved.error)} />;
   if (resolved.isPending) return <ImageState message="Loading image..." />;
   if (resolved.data === null) return <ImageState message={`Image file does not exist: ${path}`} />;
   const link = resolveChatFileLink({ kind: "path", path: resolved.data, absolute: true }, null);
   if (link.kind !== "file")
     return <ImageState message="The image path does not name a local file." />;
-  return <ReadImage key={resolved.data} file={link.file} image={image} />;
+  return <ReadImage key={resolved.data} runnerId={runnerId} file={link.file} image={image} />;
 }
 
 function ReadImage({
+  runnerId,
   file,
   image,
 }: {
+  runnerId: RunnerId;
   file: TaskExecutionSelectedFile;
   image: MarkdownImageProps;
 }) {
   const result = useQuery(
     workspaceImageFileQueryOptions(
+      runnerId,
       file.rootPath,
       file.relativePath,
       file.access ? { kind: file.access } : undefined,

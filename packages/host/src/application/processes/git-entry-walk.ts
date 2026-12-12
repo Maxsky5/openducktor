@@ -1,10 +1,10 @@
 import type { CanonicalPathPlatform } from "@openducktor/path-support";
 import { Effect } from "effect";
-import type { GitPort } from "../../ports/git-port";
+import type { MachineGitPort } from "../../ports/git-port";
 import { parentDirectory, pathKey } from "./process-path-keys";
 
 type GitEntryWalkDependencies = {
-  git: Pick<GitPort, "hasGitEntry">;
+  git: Pick<MachineGitPort, "hasGitEntry">;
   pathPlatform: CanonicalPathPlatform;
 };
 

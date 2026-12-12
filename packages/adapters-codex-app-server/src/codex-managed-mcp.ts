@@ -51,15 +51,14 @@ export type CodexThreadConfig = OpenDucktorThreadConfig & Partial<OpenDucktorWor
 
 const resolveServer = async (
   resolve: ManagedMcpServerResolver,
-  repoPath: string,
-  workspaceId: string | undefined,
+  workspaceId: string,
 ): Promise<ManagedMcpServer> => {
   try {
-    return await resolve(repoPath, workspaceId);
+    return await resolve(workspaceId);
   } catch (cause) {
     const reason = cause instanceof Error ? cause.message : String(cause);
     throw new Error(
-      `Cannot configure OpenDucktor workflow tools for repository '${repoPath}': ${reason}`,
+      `Cannot configure OpenDucktor workflow tools for workspace '${workspaceId}': ${reason}`,
       { cause },
     );
   }
@@ -127,13 +126,12 @@ const openDucktorWorkflowsThreadConfig = (
  */
 export const resolveCodexThreadConfig = async (
   resolveManagedMcpServer: ManagedMcpServerResolver,
-  repoPath: string,
+  workspaceId: string,
   enabledTools: readonly string[],
-  workspaceId: string | undefined,
   workflowDesigner: boolean,
   mcpOverrides?: ReadonlyArray<CodexSessionMcpOverride>,
 ): Promise<CodexThreadConfig> => {
-  const server = await resolveServer(resolveManagedMcpServer, repoPath, workspaceId);
+  const server = await resolveServer(resolveManagedMcpServer, workspaceId);
   const config = openDucktorThreadConfig(server, enabledTools, mcpOverrides);
   return workflowDesigner ? { ...config, ...openDucktorWorkflowsThreadConfig(server) } : config;
 };

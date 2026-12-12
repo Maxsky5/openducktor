@@ -1,9 +1,9 @@
 import {
   ODT_SESSION_TOOL_RESPONSE_SCHEMAS,
   ODT_TOOL_SCHEMAS,
-  odtCallerSchema,
   type OdtSessionToolName,
 } from "@openducktor/contracts";
+import type { OdtRequestCaller } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import type { JSONType, z } from "zod";
 import { HostValidationError } from "../../effect/host-errors";
@@ -13,7 +13,7 @@ import { parseResponse, parseToolInput } from "./odt-mcp-bridge-model";
 import {
   type OdtMcpBridgeError,
   type OdtMcpToolContext,
-  splitBridgeCaller,
+  resolveRequestCaller,
 } from "./odt-mcp-bridge-tool-context";
 
 export type OdtMcpSessionToolsError = OdtMcpBridgeError | SessionDirectoryError;
@@ -25,15 +25,15 @@ export type OdtSessionToolResult = z.output<
 /**
  * Runs one session tool in the workspace of the call. The tools have no task lock: every agent can
  * read and message any session of any workspace, which a session link names. A managed caller
- * names its own session as the sender of a message.
+ * names its own session as the sender of a message. `caller` is the caller that the runner sent.
  */
 export const executeOdtMcpSessionTool = (
   context: OdtMcpToolContext,
   toolName: OdtSessionToolName,
-  body: JSONType,
+  rawInput: JSONType,
+  caller: OdtRequestCaller,
 ): Effect.Effect<OdtSessionToolResult, OdtMcpSessionToolsError> =>
   Effect.gen(function* () {
-    const { caller: rawCaller, input: rawInput } = yield* splitBridgeCaller(toolName, body);
     const workspaceIdOf = (workspaceId: string | undefined) =>
       workspaceId === undefined
         ? Effect.fail(
@@ -46,11 +46,9 @@ export const executeOdtMcpSessionTool = (
     const callerOf = (
       workspaceId: string,
     ): Effect.Effect<SessionToolCaller, OdtMcpSessionToolsError> =>
-      rawCaller === undefined
+      caller === null
         ? Effect.succeed(undefined)
-        : parseToolInput(toolName, odtCallerSchema, rawCaller).pipe(
-            Effect.flatMap((caller) => context.managedCallers.resolve({ workspaceId, caller })),
-          );
+        : resolveRequestCaller(context.savedOwners, workspaceId, caller);
     const tools = context.sessionTools;
     switch (toolName) {
       case "odt_list_sessions": {

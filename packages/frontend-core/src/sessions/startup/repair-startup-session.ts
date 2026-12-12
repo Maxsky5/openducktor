@@ -1,4 +1,4 @@
-import type { WorkspaceSessionStartResult } from "@openducktor/contracts";
+import type { RunnerId, WorkspaceSessionStartResult } from "@openducktor/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 import { connectionOf } from "../../connection/client-connection";
 import { errorMessage } from "../../lib/errors";
@@ -15,14 +15,14 @@ async function executeWorkspaceStartupRepair({
   sessions,
   attemptId,
   workspaceId,
-  repoPath,
+  runnerId,
   sessionId,
 }: {
   queryClient: QueryClient;
   sessions: AgentSessionsStore;
   attemptId: string;
   workspaceId: string;
-  repoPath: string;
+  runnerId: RunnerId;
   sessionId: string;
 }): Promise<WorkspaceSessionStartResult> {
   const connection = connectionOf(queryClient);
@@ -37,7 +37,8 @@ async function executeWorkspaceStartupRepair({
         startup,
       }),
     {
-      beforeDispatch: () => observeStartupPreparation(queryClient, repoPath, attemptId),
+      beforeDispatch: () =>
+        observeStartupPreparation(queryClient, { runnerId, workspaceId }, attemptId),
     },
   );
   attempts.setSaved(attemptId, {
@@ -53,7 +54,6 @@ async function executeWorkspaceStartupRepair({
     projectWorkspaceSessionResult(
       {
         workspaceId,
-        repoPath,
         record: result.session,
         session: result.runtimeSession ?? undefined,
       },
@@ -102,7 +102,7 @@ export function installStartupSessionRepair(
               sessions,
               attemptId: id,
               workspaceId: current.origin.workspaceId,
-              repoPath: current.origin.repoPath,
+              runnerId: current.origin.runnerId,
               sessionId: target.record.id,
             });
             if (!result.startupProgress?.prepared)
@@ -115,7 +115,8 @@ export function installStartupSessionRepair(
               id,
               (startup) =>
                 connection.host.client.agentSessionControlResume({
-                  repoPath: current.origin.repoPath,
+                  runnerId: target.record.runnerId,
+                  workspaceId: current.origin.workspaceId,
                   runtimeKind: target.record.runtimeKind,
                   externalSessionId: target.record.externalSessionId,
                   workingDirectory: target.record.workingDirectory,
@@ -130,7 +131,11 @@ export function installStartupSessionRepair(
                 }),
               {
                 beforeDispatch: () =>
-                  observeStartupPreparation(queryClient, current.origin.repoPath, id),
+                  observeStartupPreparation(
+                    queryClient,
+                    { runnerId: target.record.runnerId, workspaceId: current.origin.workspaceId },
+                    id,
+                  ),
               },
             );
             if (!result.startupProgress?.prepared)

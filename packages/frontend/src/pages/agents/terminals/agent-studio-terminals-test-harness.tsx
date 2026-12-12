@@ -16,11 +16,12 @@ import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createUnavailableShellBridge } from "@/lib/shell-bridge";
 import { useAgentStudioTerminals } from "./use-agent-studio-terminals";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 export const summaryForTask = (taskId: string): TerminalSummary => ({
   terminalId: `terminal-${taskId}`,
   label: "Shell 1",
-  context: { workspaceId: "workspace-1", repoPath: "/repo", taskId },
+  context: { workspaceId: "workspace-1", taskId },
   initialWorkingDir: `/repo/worktrees/${taskId}`,
   createdAt: "2026-07-13T00:00:00.000Z",
   lifecycle: "running",
@@ -55,7 +56,7 @@ export const createTerminalTestDependencies = (): TerminalTestDependencies => {
         const taskId = filter.kind === "task" ? filter.taskId : "unassociated";
         return { hostInstanceId: "host-1", revision: 1, terminals: [summaryForTask(taskId)] };
       },
-      taskWorktreeGet: async (_repoPath, taskId) => ({
+      taskWorktreeGet: async (_workspace, taskId) => ({
         workingDirectory: `/repo/worktrees/${taskId}`,
       }),
     },
@@ -75,7 +76,7 @@ export type TaskTerminalPanels = { terminals: TerminalSessionsModel; panels: Ses
 type HarnessProps = {
   workspaceId: string;
   taskId: string;
-  taskVersion: string | null;
+  taskVersion: string;
   mountedTaskIds: readonly string[];
   children?: ((result: TaskTerminalPanels) => ReactNode) | undefined;
 };
@@ -100,7 +101,7 @@ export function renderTaskTerminalPanels(
   let props: HarnessProps = {
     workspaceId: `workspace-${globalThis.crypto.randomUUID()}`,
     taskId: "task-a",
-    taskVersion: null,
+    taskVersion: "version-0",
     mountedTaskIds: [initial.taskId ?? "task-a"],
     ...initial,
   };
@@ -111,10 +112,12 @@ export function renderTaskTerminalPanels(
     children,
     active,
   }: Omit<HarnessProps, "mountedTaskIds"> & { active: boolean }) {
-    const terminals = useAgentStudioTerminals(
-      { workspaceId, repoPath: "/repo", taskId, taskVersion },
-      hookDependencies,
+    const workspace = useMemo(
+      () => ({ workspaceId, checkout: { runnerId: TEST_RUNNER_ID } }),
+      [workspaceId],
     );
+    const task = useMemo(() => ({ runnerId: null, updatedAt: taskVersion }), [taskVersion]);
+    const terminals = useAgentStudioTerminals({ workspace, taskId, task }, hookDependencies);
     const owner = useMemo(
       () => ({ kind: "task" as const, workspaceId, taskId }),
       [taskId, workspaceId],
@@ -199,7 +202,7 @@ export const createdTerminal = (
   terminals = [summary],
   revision = 2,
 ): TerminalCreateResponse => ({
-  ref: { terminalId: summary.terminalId },
+  ref: { runnerId: TEST_RUNNER_ID, terminalId: summary.terminalId },
   summary,
   list: { hostInstanceId: "host-1", revision, terminals },
 });

@@ -7,6 +7,7 @@ import {
   markSessionHistoryUnverified,
   settleUnverifiedSessionHistory,
 } from "./session-history-freshness";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const approval = (requestId: string) => ({
   requestId,
@@ -29,7 +30,8 @@ const liveSnapshot = (
   overrides: Partial<AgentSessionLiveSnapshot> = {},
 ): AgentSessionLiveSnapshot => ({
   ref: {
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-1",
     runtimeKind: session.runtimeKind,
     workingDirectory: session.workingDirectory,
     externalSessionId: session.externalSessionId,

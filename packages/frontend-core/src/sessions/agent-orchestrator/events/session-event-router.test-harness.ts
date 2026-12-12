@@ -51,7 +51,7 @@ const validateEventSessionRef = (
 
   if (!agentSessionRefsShareRuntimeStream(eventSessionRef, streamSessionRef)) {
     throw new Error(
-      `Session event '${event.type}' for '${event.externalSessionId}' belongs to repo '${eventSessionRef.repoPath}' runtime '${eventSessionRef.runtimeKind}' but arrived on repo '${streamSessionRef.repoPath}' runtime '${streamSessionRef.runtimeKind}'.`,
+      `Session event '${event.type}' for '${event.externalSessionId}' belongs to workspace '${eventSessionRef.workspaceId}' runtime '${eventSessionRef.runtimeKind}' but arrived on workspace '${streamSessionRef.workspaceId}' runtime '${streamSessionRef.runtimeKind}'.`,
     );
   }
 

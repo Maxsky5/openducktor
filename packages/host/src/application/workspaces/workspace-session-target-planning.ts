@@ -7,13 +7,13 @@ import { Effect } from "effect";
 import { canonicalTargetBranch, targetBranchRef } from "../../domain/task/task-branch-policy";
 import { HostValidationError } from "../../effect/host-errors";
 import type { GitPort } from "../../ports/git-port";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
+import type { FilesystemPort } from "../../ports/filesystem-port";
 
 export const invalidTargetField = (field: string, message: string) =>
   Effect.fail(new HostValidationError({ message, field }));
 
 export const resolveUniqueManagedWorktreeName = (
-  settingsConfig: Pick<SettingsConfigPort, "join" | "pathExists">,
+  filesystem: Pick<FilesystemPort, "exists" | "join">,
   namespace: string,
   sessionId: string,
 ) =>
@@ -21,7 +21,7 @@ export const resolveUniqueManagedWorktreeName = (
     const base = automaticWorktreeName(sessionId);
     for (let suffix = 1; ; suffix += 1) {
       const candidate = suffix === 1 ? base : `${base}-${suffix}`;
-      if (!(yield* settingsConfig.pathExists(settingsConfig.join(namespace, candidate)))) {
+      if (!(yield* filesystem.exists(filesystem.join(namespace, candidate)))) {
         return candidate;
       }
     }
@@ -62,15 +62,14 @@ export const validateWorktreeBranch = (
     }
   });
 
-/** Validate the selected target before Git writes. A remote target gives the new branch its upstream. */
-export const planNewBranch = (
-  git: Pick<GitPort, "referenceExists">,
-  repoPath: string,
-  targetBranch: GitTargetBranch,
-) =>
+/**
+ * Validate the selected target before Git writes, with the existence of its reference that the
+ * runner read. A remote target gives the new branch its upstream.
+ */
+export const planNewBranch = (startPointExists: boolean, targetBranch: GitTargetBranch) =>
   Effect.gen(function* () {
     const startPoint = targetBranchRef(targetBranch);
-    if (!(yield* git.referenceExists(repoPath, startPoint))) {
+    if (!startPointExists) {
       return yield* invalidTargetField(
         "targetBranch",
         `Target branch ${canonicalTargetBranch(targetBranch)} is unavailable. Fetch it or select another target branch.`,

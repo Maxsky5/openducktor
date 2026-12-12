@@ -7,11 +7,9 @@ type TaskProjection = {
 };
 
 export const createTaskOccurrenceProjector = ({
-  repoPath,
   repositoryLabel,
   taskWorkflows,
 }: {
-  repoPath: string;
   repositoryLabel: string;
   taskWorkflows: TaskWorkflowResolver;
 }) => {
@@ -40,17 +38,15 @@ export const createTaskOccurrenceProjector = ({
       const { kind, status, preferredRole, title, body } = notification;
       const navigationTarget: NotificationOccurrence["navigationTarget"] = {
         ...notification.navigation,
-        repoPath,
         workspaceId: event.workspaceId,
         taskId: current.id,
       };
       const occurrence: NotificationOccurrence = {
-        occurrenceId: `${kind}:${repoPath}:${current.id}:${event.eventId}:${index}`,
+        occurrenceId: `${kind}:${event.workspaceId}:${current.id}:${event.eventId}:${index}`,
         kind,
         workspaceId: event.workspaceId,
         workflow: current.workflow,
         copy: { title, body },
-        repoPath,
         repositoryLabel: currentRepositoryLabel,
         task: { id: current.id, title: current.title },
         status,

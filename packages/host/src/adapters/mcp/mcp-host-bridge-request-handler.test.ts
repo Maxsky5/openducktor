@@ -16,6 +16,7 @@ import { createOdtWorkflowsBridgeService } from "../../application/mcp/workflows
 import type { OdtWorkflowsLibrary } from "../../application/mcp/workflows/odt-workflows-tool-types";
 import { createWorkflowsMcpReadiness } from "../../application/mcp/workflows/workflows-mcp-readiness";
 import { createMcpHostBridgeServer } from "./mcp-host-bridge-server";
+import { testCallerChain } from "../../test-support/managed-caller-stubs";
 import {
   createWorkspaceSettingsService,
   requestJson,
@@ -70,8 +71,9 @@ describe("openducktor_workflows bridge routes", () => {
     designerApprovals: createWorkflowDesignerApprovalLedger(),
     workflowsReadiness,
     workspaceSettingsService: { listWorkspaces: () => Effect.succeed([]) },
-    managedCallers: {
-      resolve: ({ caller }) =>
+    callerChains: { resolve: ({ caller }) => Effect.succeed(testCallerChain(caller)) },
+    savedOwners: {
+      resolve: ({ chain: { nativeCaller: caller } }) =>
         "runtimeSessionId" in caller && caller.runtimeSessionId === designerCaller.runtimeSessionId
           ? Effect.succeed({
               kind: "workspace",
@@ -114,7 +116,7 @@ describe("openducktor_workflows bridge routes", () => {
       },
     });
     try {
-      const connection = await Effect.runPromise(bridge.ensureConnection({ repoPath: "/repo" }));
+      const connection = await Effect.runPromise(bridge.ensureConnection({ workspaceId: "repo" }));
       await run((command, body) =>
         requestJson(`${connection.hostUrl}/invoke/${command}`, {
           method: "POST",

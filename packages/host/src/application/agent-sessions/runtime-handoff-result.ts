@@ -54,25 +54,26 @@ export const keepAcceptedFailure = (
     : later;
 
 const toHandoffLiveRef = (
-  repoPath: string,
+  scope: Pick<AgentSessionLiveRef, "runnerId" | "workspaceId">,
   session: Pick<AgentSessionLiveRef, "runtimeKind" | "workingDirectory" | "externalSessionId">,
 ): AgentSessionLiveRef => ({
-  repoPath,
+  runnerId: scope.runnerId,
+  workspaceId: scope.workspaceId,
   runtimeKind: session.runtimeKind,
   workingDirectory: session.workingDirectory,
   externalSessionId: session.externalSessionId,
 });
 
-export const newHandoffResult = ({
-  chat,
-  destination,
-  expectedActive,
-  submissionId,
-}: Pick<
-  AgentChatHandoffSendInput,
-  "chat" | "destination" | "expectedActive" | "submissionId"
->): HandoffSendResult => ({
-  ref: toHandoffLiveRef(chat.repoPath, expectedActive),
+export const newHandoffResult = (
+  runnerId: string,
+  {
+    chat,
+    destination,
+    expectedActive,
+    submissionId,
+  }: Pick<AgentChatHandoffSendInput, "chat" | "destination" | "expectedActive" | "submissionId">,
+): HandoffSendResult => ({
+  ref: toHandoffLiveRef({ runnerId, workspaceId: chat.workspaceId }, expectedActive),
   kind: "handoff",
   submissionId,
   pending: true,
@@ -108,7 +109,10 @@ export const restoredHandoffResult = (
   const link = links.find(matches);
   if (!link) return null;
   return {
-    ref: toHandoffLiveRef(input.chat.repoPath, link.from),
+    ref: toHandoffLiveRef(
+      { runnerId: link.runnerId, workspaceId: input.chat.workspaceId },
+      link.from,
+    ),
     kind: "handoff",
     submissionId: input.submissionId,
     pending: false,

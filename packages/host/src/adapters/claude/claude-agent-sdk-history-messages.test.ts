@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -16,7 +17,8 @@ describe("Claude SDK history reader", () => {
       await expect(
         Effect.runPromise(
           loadClaudeSessionMessages({
-            repoPath: workingDirectory,
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "repo",
             runtimeKind: "claude",
             workingDirectory,
             externalSessionId: "00000000-0000-4000-8000-000000000001",

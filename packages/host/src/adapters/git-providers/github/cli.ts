@@ -17,6 +17,13 @@ const GITHUB_CLI_MACHINE_ENV = {
   GH_PROMPT_DISABLED: "1",
 };
 
+/**
+ * The options of a `gh` run. `gh` runs without a checkout folder: each command names its host with
+ * `--hostname` or its repository with `--repo`, and uses no `{owner}`, `{repo}`, or `{branch}`
+ * placeholder. Only these placeholders read the repository of the current folder.
+ */
+type GithubCliRunOptions = Omit<SystemCommandRunOptions, "cwd">;
+
 type GithubCliAuth = {
   authenticated: boolean;
   account: string | null;
@@ -27,11 +34,11 @@ export type ResolvedGithubCli = {
   executablePath: string;
   getAuth(host: string): Effect.Effect<GithubCliAuth, HostOperationErrorAggregate>;
   readVersion(
-    options?: SystemCommandRunOptions,
+    options?: GithubCliRunOptions,
   ): Effect.Effect<string | null, HostPathAccessErrorAggregate>;
   run(
     args: string[],
-    options?: SystemCommandRunOptions,
+    options?: GithubCliRunOptions,
   ): ReturnType<SystemCommandPort["runCommandAllowFailure"]>;
 };
 
@@ -88,7 +95,7 @@ export const runGithubApi = (
   Effect.gen(function* () {
     const command = yield* githubCli.resolve();
     const hostArgs = host.trim() ? ["api", "--hostname", host.trim(), ...args.slice(1)] : args;
-    const result = yield* command.run(hostArgs, { cwd: repoPath });
+    const result = yield* command.run(hostArgs);
     if (result.ok) {
       return result.stdout;
     }
@@ -103,17 +110,16 @@ export const runGithubApi = (
 
 export const runGithubRepositoryCommandAllowFailure = (
   githubCli: GithubCli,
-  repoPath: string,
   repository: GithubGitProviderRepository,
   args: string[],
 ) =>
   Effect.gen(function* () {
     const command = yield* githubCli.resolve();
     const repositoryName = `${repository.host.trim()}/${repository.owner.trim()}/${repository.name.trim()}`;
-    return yield* command.run([...args, "--repo", repositoryName], { cwd: repoPath });
+    return yield* command.run([...args, "--repo", repositoryName]);
   });
 
-const commandOptions = (options: SystemCommandRunOptions = {}): SystemCommandRunOptions => ({
+const commandOptions = (options: GithubCliRunOptions = {}): GithubCliRunOptions => ({
   ...options,
   env: {
     ...options.env,

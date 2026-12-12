@@ -15,9 +15,9 @@ for (const scope of ["session", "runtime"] as const) {
     try {
       expect(liveEvents.filter((event) => event.type === "session_error")).toEqual([]);
       expect(adapter.settleGeneratedImages("other-runtime", ref)).toEqual([]);
-      expect(adapter.settleGeneratedImages("runtime-live", { ...ref, repoPath: "/other" })).toEqual(
-        [],
-      );
+      expect(
+        adapter.settleGeneratedImages("runtime-live", { ...ref, workspaceId: "other" }),
+      ).toEqual([]);
       expect(
         adapter.settleGeneratedImages("runtime-live", { ...ref, workingDirectory: "/other" }),
       ).toEqual([]);
@@ -35,7 +35,8 @@ for (const scope of ["session", "runtime"] as const) {
           type: "assistant_part",
           externalSessionId,
           sessionRef: {
-            repoPath: ref.repoPath,
+            runnerId: ref.runnerId,
+            workspaceId: ref.workspaceId,
             workingDirectory: ref.workingDirectory,
             externalSessionId,
           },

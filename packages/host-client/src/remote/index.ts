@@ -30,7 +30,7 @@ import {
 import { createHostClient, HostInvokeError, type HostClient } from "../index";
 import type { InvokeFn } from "../invoke-utils";
 import { adaptRemoteCommandArgs } from "./capability-adapters";
-import { readWire } from "../wire-reader";
+import { readWire } from "@openducktor/contracts/wire-reader";
 import {
   hostChannelInvokeError,
   HostChannelNewerReplyError,

@@ -112,7 +112,6 @@ export class HostTaskClient {
   workspaceWorkflowGet(scope: WorkspaceRef): Promise<WorkspaceWorkflowContext> {
     return this.invokeFn("workspace_workflow_get", {
       workspaceId: scope.workspaceId,
-      repoPath: scope.repoPath,
     });
   }
 
@@ -155,19 +154,19 @@ export class HostTaskClient {
   }
 
   async tasksList(scope: WorkspaceRef, signal?: AbortSignal): Promise<TaskCard[]> {
-    const args: WorkspaceRef = { workspaceId: scope.workspaceId, repoPath: scope.repoPath };
+    const args: WorkspaceRef = { workspaceId: scope.workspaceId };
     return this.invokeFn("tasks_list", args, signal ? { signal } : undefined);
   }
 
   /** Read every task card, including closed tasks outside Kanban retention. */
   async tasksListAll(scope: WorkspaceRef): Promise<TaskCard[]> {
-    const args: WorkspaceRef = { workspaceId: scope.workspaceId, repoPath: scope.repoPath };
+    const args: WorkspaceRef = { workspaceId: scope.workspaceId };
     return this.invokeFn("tasks_list_all", args);
   }
 
   /** The IDs of all tasks of a repository, also closed tasks that the Kanban board hides. */
   async taskIdsList(scope: WorkspaceRef): Promise<string[]> {
-    const args: WorkspaceRef = { workspaceId: scope.workspaceId, repoPath: scope.repoPath };
+    const args: WorkspaceRef = { workspaceId: scope.workspaceId };
     return this.invokeFn("task_ids_list", args);
   }
 
@@ -190,7 +189,6 @@ export class HostTaskClient {
   async azureAreaPathsList(scope: WorkspaceRef): Promise<string[]> {
     return this.invokeFn("azure_area_paths_list", {
       workspaceId: scope.workspaceId,
-      repoPath: scope.repoPath,
     });
   }
 
@@ -205,7 +203,6 @@ export class HostTaskClient {
       : undefined;
     const args: TaskCreateArgs = {
       workspaceId: scope.workspaceId,
-      repoPath: scope.repoPath,
       input: createInput,
     };
     if (assetIntent) {
@@ -229,7 +226,6 @@ export class HostTaskClient {
     }
     const args: TaskUpdateArgs = {
       workspaceId: scope.workspaceId,
-      repoPath: scope.repoPath,
       taskId,
       patch: updatePatch,
     };
@@ -259,7 +255,6 @@ export class HostTaskClient {
       "task_delete",
       {
         workspaceId: scope.workspaceId,
-        repoPath: scope.repoPath,
         taskId,
         ...(tracking && { operationId: tracking.operationId }),
       },
@@ -278,7 +273,6 @@ export class HostTaskClient {
       {
         ...taskCloseInputSchema.parse({
           workspaceId: scope.workspaceId,
-          repoPath: scope.repoPath,
           taskId,
           removeWorktree,
         }),
@@ -294,7 +288,6 @@ export class HostTaskClient {
   ): Promise<TaskWorktreeCleanupImpact> {
     return this.invokeFn("task_worktree_cleanup_impact_get", {
       workspaceId: scope.workspaceId,
-      repoPath: scope.repoPath,
       taskId,
     });
   }
@@ -314,7 +307,6 @@ export class HostTaskClient {
       "task_worktree_remove",
       {
         workspaceId: scope.workspaceId,
-        repoPath: scope.repoPath,
         taskId,
         ...(tracking && { operationId: tracking.operationId }),
       },
@@ -325,7 +317,6 @@ export class HostTaskClient {
   async taskMergeStatusGet(scope: WorkspaceRef): Promise<TaskMergeStatusSnapshot> {
     return this.invokeFn("task_merge_status_get", {
       workspaceId: scope.workspaceId,
-      repoPath: scope.repoPath,
     });
   }
 
@@ -333,7 +324,6 @@ export class HostTaskClient {
   async taskMergeStatusCheck(scope: WorkspaceRef): Promise<TaskMergeStatusSnapshot> {
     return this.invokeFn("task_merge_status_check", {
       workspaceId: scope.workspaceId,
-      repoPath: scope.repoPath,
     });
   }
 
@@ -346,7 +336,6 @@ export class HostTaskClient {
       "task_reset",
       {
         workspaceId: scope.workspaceId,
-        repoPath: scope.repoPath,
         taskId,
         ...(tracking && { operationId: tracking.operationId }),
       },
@@ -365,7 +354,6 @@ export class HostTaskClient {
       "task_apply_event",
       {
         workspaceId: scope.workspaceId,
-        repoPath: scope.repoPath,
         taskId,
         eventId,
         ...(tracking && { operationId: tracking.operationId }),
@@ -381,7 +369,6 @@ export class HostTaskClient {
   ): Promise<WorkflowArtifactReadResult> {
     const artifact = await this.invokeFn("workflow_artifact_get", {
       workspaceId: scope.workspaceId,
-      repoPath: scope.repoPath,
       taskId,
       code,
     });
@@ -399,7 +386,6 @@ export class HostTaskClient {
   async taskMetadataGet(scope: WorkspaceRef, taskId: string): Promise<TaskMetadataPayload> {
     return this.invokeFn("task_metadata_get", {
       workspaceId: scope.workspaceId,
-      repoPath: scope.repoPath,
       taskId,
     });
   }
@@ -407,7 +393,6 @@ export class HostTaskClient {
   async agentSessionsList(scope: WorkspaceRef, taskId: string): Promise<AgentSessionRecord[]> {
     return this.invokeFn("agent_sessions_list", {
       workspaceId: scope.workspaceId,
-      repoPath: scope.repoPath,
       taskId,
     });
   }
@@ -420,7 +405,6 @@ export class HostTaskClient {
   ): Promise<TaskStopImpact> {
     const request: TaskStopImpactRequest = {
       workspaceId: scope.workspaceId,
-      repoPath: scope.repoPath,
       taskIds,
       ...preview,
     };
@@ -433,7 +417,6 @@ export class HostTaskClient {
   ): Promise<TaskAgentSessions[]> {
     return this.invokeFn("agent_sessions_list_for_tasks", {
       workspaceId: scope.workspaceId,
-      repoPath: scope.repoPath,
       taskIds,
     });
   }
@@ -445,7 +428,6 @@ export class HostTaskClient {
   ): Promise<void> {
     await this.invokeFn("agent_session_delete", {
       workspaceId: scope.workspaceId,
-      repoPath: scope.repoPath,
       taskId,
       identity,
     });

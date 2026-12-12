@@ -33,7 +33,6 @@ export const pullRequestReviewContextQueryOptions = (input: PullRequestReviewCon
     queryFn: ({ client }): Promise<PullRequestReviewContext> => {
       const request: Parameters<PullRequestReviewQueryHost["pullRequestReviewContextGet"]>[0] = {
         workspaceId: input.workspaceId,
-        repoPath: input.repoPath,
       };
       if (input.taskId) {
         request.taskId = input.taskId;

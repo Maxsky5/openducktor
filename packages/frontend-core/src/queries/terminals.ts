@@ -1,5 +1,6 @@
 import {
   decodeTerminalListSummary,
+  type RunnerId,
   type TerminalListFilter,
   type TerminalListResponse,
   type TerminalSummary,
@@ -15,39 +16,50 @@ import { skippedQueryOptions } from "./skipped-query";
 import type { TerminalTransportController } from "../terminals/terminal-transport-controller";
 
 type TerminalQueryInput = {
-  repoPath: string;
+  workspaceId: string;
   taskId: string;
 };
 
+/**
+ * Each list key starts with its owner and ends with its runner. Terminal IDs are local to a runner,
+ * so the lists of two runners never share an entry. An owner key matches the lists of every runner.
+ */
 export const terminalQueryKeys = {
   all: ["terminals"] as const,
   skipped: ["terminals", "skipped"] as const,
-  task: ({ repoPath, taskId }: TerminalQueryInput) =>
-    [...terminalQueryKeys.all, repoPath, taskId] as const,
+  task: ({ workspaceId, taskId }: TerminalQueryInput) =>
+    [...terminalQueryKeys.all, "task", workspaceId, taskId] as const,
   workspaceSession: ({ workspaceId, sessionId }: { workspaceId: string; sessionId: string }) =>
     [...terminalQueryKeys.all, "workspace_session", workspaceId, sessionId] as const,
-  filter: (filter: TerminalListFilter) => {
+  /** The terminal lists of one owner on every runner. */
+  owner: (filter: TerminalListFilter) => {
     if (filter.kind === "task") return terminalQueryKeys.task(filter);
     if (filter.kind === "workspace_session") return terminalQueryKeys.workspaceSession(filter);
     return [...terminalQueryKeys.all, filter.kind] as const;
   },
+  /** The terminal list of one owner on one runner. */
+  list: (runnerId: RunnerId, filter: TerminalListFilter) =>
+    [...terminalQueryKeys.owner(filter), runnerId] as const,
 };
 
 export const terminalListByFilterQueryOptions = ({
+  runnerId,
   filter,
   enabled = true,
 }: {
+  /** The runner of the terminals: the task or session runner. */
+  runnerId: RunnerId | null;
   filter: TerminalListFilter | null;
   enabled?: boolean;
 }) =>
-  filter === null
+  runnerId === null || filter === null
     ? skippedQueryOptions<TerminalListResponse, QueryKey>({
         queryKey: terminalQueryKeys.skipped,
         staleTime: 0,
       })
     : queryOptions<TerminalListResponse, Error, TerminalListResponse, QueryKey>({
-        queryKey: terminalQueryKeys.filter(filter),
-        queryFn: ({ client }) => connectionHost(client).terminalList({ filter }),
+        queryKey: terminalQueryKeys.list(runnerId, filter),
+        queryFn: ({ client }) => connectionHost(client).terminalList({ runnerId, filter }),
         enabled,
         retry: false,
         staleTime: 0,
@@ -64,20 +76,21 @@ export const terminalListByFilterQueryOptions = ({
       });
 
 /**
- * Refreshes the terminal list of one owner. Call it after a host command that can open terminals,
- * such as a worktree creation that runs actions.
+ * Refreshes the terminal lists of one owner on every runner. Call it after a host command that can
+ * open terminals, such as a worktree creation that runs actions.
  */
 export const invalidateTerminalList = (
   queryClient: QueryClient,
   filter: TerminalListFilter,
-): Promise<void> => queryClient.invalidateQueries({ queryKey: terminalQueryKeys.filter(filter) });
+): Promise<void> => queryClient.invalidateQueries({ queryKey: terminalQueryKeys.owner(filter) });
 
 const updateTerminalList = (
   queryClient: QueryClient,
+  runnerId: RunnerId,
   filter: TerminalListFilter,
   update: (list: TerminalListResponse | undefined) => TerminalListResponse | undefined,
 ): void => {
-  const queryKey = terminalQueryKeys.filter(filter);
+  const queryKey = terminalQueryKeys.list(runnerId, filter);
   // Cancellation reverts an older read synchronously, before the live update enters the cache.
   void queryClient.cancelQueries({ queryKey });
   queryClient.setQueryData<TerminalListResponse>(queryKey, update);
@@ -95,27 +108,30 @@ const upsertSummary = (
 
 const cacheTerminalSummary = (
   queryClient: QueryClient,
+  runnerId: RunnerId,
   filter: TerminalListFilter,
   summary: TerminalSummary,
   revision: number,
 ): void =>
-  updateTerminalList(queryClient, filter, (list) =>
+  updateTerminalList(queryClient, runnerId, filter, (list) =>
     list && revision > list.revision ? { ...upsertSummary(list, summary), revision } : list,
   );
 
 export const cacheTerminalList = (
   queryClient: QueryClient,
+  runnerId: RunnerId,
   filter: TerminalListFilter,
   list: TerminalListResponse,
-): void => updateTerminalList(queryClient, filter, () => list);
+): void => updateTerminalList(queryClient, runnerId, filter, () => list);
 
 const cacheClosedTerminal = (
   queryClient: QueryClient,
+  runnerId: RunnerId,
   filter: TerminalListFilter,
   terminalId: string,
   revision: number,
 ): void =>
-  updateTerminalList(queryClient, filter, (list) =>
+  updateTerminalList(queryClient, runnerId, filter, (list) =>
     list && revision > list.revision
       ? {
           ...list,
@@ -128,12 +144,13 @@ const cacheClosedTerminal = (
 /** Keep an observed list current without attaching to terminal output or refetching it. */
 export const watchTerminalList = (
   queryClient: QueryClient,
-  controller: TerminalTransportController,
+  controller: Pick<TerminalTransportController, "subscribeList">,
+  runnerId: RunnerId,
   filter: TerminalListFilter,
   onRemoved: (terminalId: string) => void,
 ): (() => void) => {
   let snapshot: TerminalListResponse | null = null;
-  return controller.subscribeList(filter, (message, payload) => {
+  return controller.subscribeList(runnerId, filter, (message, payload) => {
     if (message.type === "list_snapshot_start") {
       snapshot = {
         hostInstanceId: message.hostInstanceId,
@@ -144,11 +161,11 @@ export const watchTerminalList = (
       if (snapshot === null) throw new Error("Terminal list snapshot ended before it started.");
       const complete = snapshot;
       snapshot = null;
-      updateTerminalList(queryClient, filter, () => complete);
+      updateTerminalList(queryClient, runnerId, filter, () => complete);
     } else if (message.type === "list_updated") {
       const summary = decodeTerminalListSummary(payload);
       if (snapshot !== null) snapshot = upsertSummary(snapshot, summary);
-      else cacheTerminalSummary(queryClient, filter, summary, message.revision);
+      else cacheTerminalSummary(queryClient, runnerId, filter, summary, message.revision);
     } else {
       if (snapshot !== null)
         snapshot = {
@@ -157,7 +174,7 @@ export const watchTerminalList = (
             (summary) => summary.terminalId !== message.terminalId,
           ),
         };
-      else cacheClosedTerminal(queryClient, filter, message.terminalId, message.revision);
+      else cacheClosedTerminal(queryClient, runnerId, filter, message.terminalId, message.revision);
       onRemoved(message.terminalId);
     }
   });

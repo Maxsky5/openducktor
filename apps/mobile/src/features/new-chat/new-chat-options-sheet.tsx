@@ -1,3 +1,4 @@
+import { workspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import {
   type GitTargetBranch,
   type RuntimeKind,
@@ -171,7 +172,7 @@ export function NewChatOptionChips({
       workspaces.map((entry) => ({
         value: entry.workspaceId,
         label: entry.workspaceName,
-        detail: entry.repoPath,
+        detail: entry.checkout?.repoPath,
       })),
     [workspaces],
   );
@@ -282,7 +283,7 @@ export function NewChatOptionChips({
         <EditableSessionMcpSheet
           visible={openSheet === "mcp"}
           onClose={closeSheet}
-          workspace={workspace}
+          workspace={workspaceCheckoutRef(workspace)}
           runtimeKind={runtimeKind}
           runtimeProfileId={runtimeProfileId}
           target={mcpTarget}

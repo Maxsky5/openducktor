@@ -6,6 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import { resolveRepoAgentDefaultModelPickerSelection } from "@/components/features/repository/model-defaults/repository-agent-selection";
 import { RepositoryAgentsSection } from "./settings-repository-agents-section";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const codexCatalog: AgentModelCatalog = {
   runtime: CODEX_RUNTIME_DESCRIPTOR,
@@ -26,7 +27,7 @@ const codexCatalog: AgentModelCatalog = {
 const repoConfig: SettingsRepoConfig = {
   workspaceId: "repo",
   workspaceName: "Repo",
-  repoPath: "/repo",
+  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},

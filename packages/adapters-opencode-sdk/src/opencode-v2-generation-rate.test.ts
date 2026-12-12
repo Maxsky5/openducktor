@@ -313,7 +313,7 @@ test.each([
       fixture.channel.push(sequenced);
     };
     try {
-      const baseline = await runtime.connection.readSessionSources(ref.repoPath, [
+      const baseline = await runtime.connection.readSessionSources(ref, [
         { ...ref, sessionScope: { kind: "repository", workspaceId: "workspace-1" } },
       ]);
       expect(baseline.failures).toEqual([]);
@@ -549,7 +549,7 @@ test.each(["settled", "released"])(
     });
     const runtime = await fixture.prepare();
     try {
-      await runtime.connection.readSessionSources(ref.repoPath, [{ ...other, sessionScope }]);
+      await runtime.connection.readSessionSources(ref, [{ ...other, sessionScope }]);
       await runtime.startForwarding((signal) => {
         if (signal.type !== "session_event") return;
         const { event } = signal;
@@ -561,7 +561,7 @@ test.each(["settled", "released"])(
           measured.resolve(rate);
         }
       });
-      const restoring = runtime.connection.readSessionSources(ref.repoPath, [
+      const restoring = runtime.connection.readSessionSources(ref, [
         { ...ref, sessionScope },
         { ...other, sessionScope },
       ]);

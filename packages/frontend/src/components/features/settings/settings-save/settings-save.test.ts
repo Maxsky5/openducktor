@@ -15,11 +15,16 @@ import {
   SPEC_PLAN_BUILD_PROMPT_OVERRIDE_KEYS,
   specPlanBuildPromptKey,
 } from "@openducktor/workflows/test-support";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const createRepoConfig = (overrides: Partial<SettingsRepoConfig> = {}): SettingsRepoConfig => ({
   workspaceId: "repo-a",
   workspaceName: "Repo A",
-  repoPath: "/repo-a",
+  checkout: {
+    runnerId: TEST_RUNNER_ID,
+    repoPath: "/repo-a",
+    worktreeBasePath: "  /tmp/worktrees  ",
+  },
   defaultModel: {
     runtimeKind: "opencode",
     providerId: "openai",
@@ -27,7 +32,6 @@ const createRepoConfig = (overrides: Partial<SettingsRepoConfig> = {}): Settings
     variant: " high ",
     profileId: " build ",
   },
-  worktreeBasePath: "  /tmp/worktrees  ",
   branchPrefix: "  ",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -203,7 +207,7 @@ describe("settings save transforms", () => {
     });
     expect(saveReady.branchPrefix).toBe("odt");
     expect(saveReady.defaultTargetBranch).toEqual({ remote: "origin", branch: "main" });
-    expect(saveReady.worktreeBasePath).toBe("/tmp/worktrees");
+    expect(saveReady.checkout?.worktreeBasePath).toBe("/tmp/worktrees");
     expect(saveReady.hooks).toEqual({ beforeWorktreeRemoval: ["npm test"] });
     expect(saveReady.actions).toEqual(createRepoConfig().actions);
     expect(saveReady.worktreeCopyPaths).toEqual([".env"]);
@@ -487,7 +491,6 @@ describe("settings save transforms", () => {
     };
     const input = prepareSettingsSnapshotForSave(draft, baseline);
     expect(input.workspaces?.["repo-a"]).toEqual({
-      expectedRepoPath: "/repo-a",
       hooks: { beforeWorktreeRemoval: ["bun test"] },
     });
     expect(input.global?.chat).toEqual({ showThinkingMessages: true });

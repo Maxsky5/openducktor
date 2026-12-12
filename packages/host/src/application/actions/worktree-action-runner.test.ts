@@ -1,16 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { RepoAction, RepoActions } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { TestClock } from "effect/testing";
 import type { TerminalCommandResult } from "../terminals/terminal-command";
 import { TerminalServiceError } from "../terminals/terminal-service-error";
-import {
-  createWorktreeActionRunner,
-  type WorktreeActionError,
-  type WorktreeActionTerminals,
-} from "./worktree-action-runner";
+import { createWorktreeActionRunner, type WorktreeActionTerminals } from "./worktree-action-runner";
 
-const context = { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" };
+const context = { workspaceId: "repo", taskId: "task-1" };
 const target = { worktreePath: "/worktrees/task-1", branch: "odt/task-1" };
 
 const action = (id: string, overrides: Partial<RepoAction> = {}): RepoAction => ({
@@ -73,7 +70,7 @@ const makeTerminals = () => {
         };
         return Effect.succeed({
           response: {
-            ref: { terminalId },
+            ref: { runnerId: TEST_RUNNER_ID, terminalId },
             summary,
             list: { hostInstanceId: "host", revision: 1, terminals: [summary] },
           },
@@ -123,12 +120,22 @@ const exited = (exitCode: number, outputTail: string[] = [], signal: string | nu
 const startCalls = (terminals: ReturnType<typeof makeTerminals>) =>
   terminals.calls.filter((call) => call.startsWith("start:"));
 
+/** Stops the terminals that `run` started, as a rollback does. */
+const stopTerminals = (
+  terminals: ReturnType<typeof makeTerminals>,
+  run: ReturnType<ReturnType<typeof createWorktreeActionRunner>["createRun"]>,
+) =>
+  createWorktreeActionRunner(terminals.terminals, TEST_RUNNER_ID).stopTerminals(
+    target,
+    run.terminalIds(),
+  );
+
 const runFailure = async (
   terminals: ReturnType<typeof makeTerminals>,
   actions: RepoActions,
   completeActions: () => void,
-): Promise<WorktreeActionError> => {
-  const run = createWorktreeActionRunner(terminals.terminals).createRun(target);
+) => {
+  const run = createWorktreeActionRunner(terminals.terminals, TEST_RUNNER_ID).createRun(target);
   const fiber = Effect.runFork(Effect.flip(run.run({ context, actions })));
   await Bun.sleep(0);
   completeActions();
@@ -141,7 +148,7 @@ const closeCalls = (terminals: ReturnType<typeof makeTerminals>) =>
 describe("createWorktreeActionRunner", () => {
   test("starts worktree-creation actions in order and waits only for waiting actions", async () => {
     const terminals = makeTerminals();
-    const run = createWorktreeActionRunner(terminals.terminals).createRun(target);
+    const run = createWorktreeActionRunner(terminals.terminals, TEST_RUNNER_ID).createRun(target);
     const owner = JSON.stringify(context);
     const fiber = Effect.runFork(
       run.run({
@@ -173,7 +180,7 @@ describe("createWorktreeActionRunner", () => {
     await Effect.runPromise(Fiber.join(fiber));
     expect(closeCalls(terminals)).toEqual([]);
 
-    await Effect.runPromise(run.stopTerminals());
+    await Effect.runPromise(stopTerminals(terminals, run));
     expect(closeCalls(terminals)).toEqual([
       "close:terminal-build:true",
       "close:terminal-dev:true",
@@ -288,7 +295,7 @@ describe("createWorktreeActionRunner", () => {
   });
 
   const runPastWaitLimit = (terminals: ReturnType<typeof makeTerminals>) => {
-    const run = createWorktreeActionRunner(terminals.terminals).createRun(target);
+    const run = createWorktreeActionRunner(terminals.terminals, TEST_RUNNER_ID).createRun(target);
     const failure = Effect.runPromise(
       Effect.gen(function* () {
         const fiber = yield* Effect.forkChild(
@@ -318,7 +325,7 @@ describe("createWorktreeActionRunner", () => {
       message:
         'Worktree action "install" did not finish within 5 minutes. Startup is stopping its terminal before cleanup.\nLast output:\nstill installing',
     });
-    await Effect.runPromise(run.stopTerminals());
+    await Effect.runPromise(stopTerminals(terminals, run));
     expect(closeCalls(terminals)).toEqual(["close:terminal-install:true"]);
   });
 
@@ -338,7 +345,7 @@ describe("createWorktreeActionRunner", () => {
 
   test("lets a rollback stop every started terminal when the setup is interrupted", async () => {
     const terminals = makeTerminals();
-    const run = createWorktreeActionRunner(terminals.terminals).createRun(target);
+    const run = createWorktreeActionRunner(terminals.terminals, TEST_RUNNER_ID).createRun(target);
     const fiber = Effect.runFork(
       run.run({
         context,
@@ -348,14 +355,14 @@ describe("createWorktreeActionRunner", () => {
     await Bun.sleep(0);
     await Effect.runPromise(Fiber.interrupt(fiber));
 
-    await Effect.runPromise(run.stopTerminals());
+    await Effect.runPromise(stopTerminals(terminals, run));
     expect(closeCalls(terminals)).toEqual([
       "close:terminal-dev:true",
       "close:terminal-install:true",
     ]);
   });
 
-  test("keeps the worktree when a terminal does not stop, and retries only that terminal", async () => {
+  test("keeps the worktree when a terminal does not stop", async () => {
     const terminals = makeTerminals();
     terminals.failClose(
       "terminal-install",
@@ -363,12 +370,12 @@ describe("createWorktreeActionRunner", () => {
     );
     // A terminal that exited after its command is already gone and counts as stopped.
     terminals.failClose("terminal-build", terminalFailure("terminal_not_found", "Not found."));
-    const run = createWorktreeActionRunner(terminals.terminals).createRun(target);
+    const run = createWorktreeActionRunner(terminals.terminals, TEST_RUNNER_ID).createRun(target);
     await Effect.runPromise(
       run.run({ context, actions: actionsOf(action("dev"), action("install"), action("build")) }),
     );
 
-    const failure = await Effect.runPromise(Effect.flip(run.stopTerminals()));
+    const failure = await Effect.runPromise(Effect.flip(stopTerminals(terminals, run)));
     expect(failure).toMatchObject({
       _tag: "WorktreeKeptForRunningActionsError",
       worktreePath: "/worktrees/task-1",
@@ -377,12 +384,9 @@ describe("createWorktreeActionRunner", () => {
       message:
         "Failed to stop worktree action terminals: Failed to terminate terminal terminal-install.\nOpenDucktor kept the worktree at /worktrees/task-1 and the branch odt/task-1, because an action terminal still runs there. Close that terminal or restart OpenDucktor, then remove the worktree and the branch.",
     });
-    terminals.failClose("terminal-install", null);
-    await Effect.runPromise(run.stopTerminals());
     expect(closeCalls(terminals)).toEqual([
       "close:terminal-build:true",
       "close:terminal-dev:true",
-      "close:terminal-install:true",
       "close:terminal-install:true",
     ]);
   });

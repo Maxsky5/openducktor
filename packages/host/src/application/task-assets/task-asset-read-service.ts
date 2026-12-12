@@ -161,11 +161,10 @@ export const createTaskAssetReadService = (input: {
     return missingWorkspace ? new TaskAssetError(fields) : new TaskAssetError({ ...fields, cause });
   };
 
-  const getRegisteredAsset = (repoPath: string, context: TaskAssetRenderContext) =>
+  const getRegisteredAsset = (context: TaskAssetRenderContext) =>
     input.registry
       .getAsset({
         workspaceId: context.workspaceId,
-        repoPath,
         taskId: context.taskId,
         scope: context.scope,
         assetId: context.assetId,
@@ -216,14 +215,15 @@ export const createTaskAssetReadService = (input: {
             message: "Task asset identifiers are invalid.",
           });
         }
-        const repoPath = yield* input
+        // The read fails for a workspace that is no longer registered.
+        yield* input
           .resolveRepoPath(parsed.data.workspaceId)
           .pipe(
             Effect.mapError((cause) =>
               mapWorkspaceError(cause, parsed.data, [parsed.data.assetId]),
             ),
           );
-        const record = yield* getRegisteredAsset(repoPath, parsed.data);
+        const record = yield* getRegisteredAsset(parsed.data);
         if (!record) {
           return null;
         }
@@ -246,12 +246,13 @@ export const createTaskAssetReadService = (input: {
           });
         }
         const { assetIds, ...renderContext } = parsed.data;
-        const repoPath = yield* input
+        // The read fails for a workspace that is no longer registered.
+        yield* input
           .resolveRepoPath(renderContext.workspaceId)
           .pipe(Effect.mapError((cause) => mapWorkspaceError(cause, renderContext, assetIds)));
         const registeredAssets = yield* Effect.forEach(assetIds, (assetId) => {
           const context = { ...renderContext, assetId };
-          return getRegisteredAsset(repoPath, context).pipe(
+          return getRegisteredAsset(context).pipe(
             Effect.map((record) => ({ assetId, context, record })),
           );
         });

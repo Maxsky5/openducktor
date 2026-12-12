@@ -1,3 +1,4 @@
+import { createExistingPathsFilesystemTestDouble } from "../../test-support/service-test-doubles";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { workflowDefinitionSchema } from "@openducktor/contracts";
 import { BUILTIN_ROLES, createTaskWorkflow, specPlanBuildWorkflow } from "@openducktor/workflows";
@@ -44,7 +45,8 @@ const service = () =>
       calls: [],
       branches: { [harness.repoPath]: [{ name: "main", isCurrent: true, isRemote: false }] },
     }),
-    settingsConfig: createBuildSettingsConfig(new Set([harness.repoPath]), harness.repoPath),
+    settingsConfig: createBuildSettingsConfig(harness.repoPath),
+    filesystem: createExistingPathsFilesystemTestDouble(new Set([harness.repoPath])),
     taskActivityGuard: {
       countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
       ensureNoUnresolvedHandoff: () => Effect.void,
@@ -55,7 +57,8 @@ const service = () =>
         }),
     },
     workspaceSettingsService: createBuildWorkspaceSettingsService({
-      ...harness.scope,
+      workspaceId: harness.workspaceId,
+      repoPath: harness.repoPath,
       hooks: { beforeWorktreeRemoval: [] },
     }),
   });
@@ -63,7 +66,7 @@ const service = () =>
 const moveTo = (taskId: string, status: string) =>
   Effect.runPromise(
     harness.store.transitionTask({
-      ...harness.scope,
+      workspaceId: harness.workspaceId,
       taskId,
       decide: () => Result.succeed({ status, workflowId: "openducktor-spec-plan-build" }),
     }),
@@ -71,7 +74,7 @@ const moveTo = (taskId: string, status: string) =>
 
 const save = (taskId: string, code: string, updatedBy: string, verdict?: string) => {
   const input: WorkflowArtifactSaveInput = {
-    ...harness.scope,
+    workspaceId: harness.workspaceId,
     taskId,
     code,
     markdown: `# ${code}`,
@@ -86,9 +89,9 @@ const save = (taskId: string, code: string, updatedBy: string, verdict?: string)
 const linkSession = (taskId: string, role: string) =>
   Effect.runPromise(
     harness.store.upsertAgentSession({
-      ...harness.scope,
+      workspaceId: harness.workspaceId,
       taskId,
-      ownershipScope: { catalogRevision: 0, workspaces: [harness.scope] },
+      ownershipScope: { catalogRevision: 0, workspaces: [{ workspaceId: harness.workspaceId }] },
       session: createAgentSessionRecord({
         externalSessionId: `session-${role}`,
         role,
@@ -101,7 +104,7 @@ const linkSession = (taskId: string, role: string) =>
 const reviewedTask = async (planning: readonly ("spec" | "plan")[]) => {
   const { id } = await Effect.runPromise(
     service().createTask({
-      ...harness.scope,
+      workspaceId: harness.workspaceId,
       task: { title: "Reset me", issueType: "task", priority: 2 },
     }),
   );
@@ -123,11 +126,17 @@ const reviewedTask = async (planning: readonly ("spec" | "plan")[]) => {
 
 const resetImplementation = (taskId: string) =>
   Effect.runPromise(
-    service().applyTaskEvent({ ...harness.scope, taskId, eventId: "reset-implementation" }),
+    service().applyTaskEvent({
+      workspaceId: harness.workspaceId,
+      taskId,
+      eventId: "reset-implementation",
+    }),
   );
 
 const storedState = async (taskId: string) => {
-  const metadata = await Effect.runPromise(service().getTaskMetadata({ ...harness.scope, taskId }));
+  const metadata = await Effect.runPromise(
+    service().getTaskMetadata({ workspaceId: harness.workspaceId, taskId }),
+  );
   return {
     artifacts: Object.keys(metadata.artifacts).sort(),
     sessionRoles: metadata.agentSessions.map(({ role }) => role).sort(),
@@ -217,13 +226,19 @@ describe("reset implementation whose guard needs a review artifact", () => {
     };
 
     const exit = await Effect.runPromiseExit(
-      service().applyTaskEvent({ ...harness.scope, taskId, eventId: "reset-implementation" }),
+      service().applyTaskEvent({
+        workspaceId: harness.workspaceId,
+        taskId,
+        eventId: "reset-implementation",
+      }),
     );
 
     expect(String(exit)).toContain(
       `Another change moved task ${taskId} from human_review to ai_review while reset-implementation ran its host effects, so reset-implementation did not commit. Check the task, then apply reset-implementation again if it still applies.`,
     );
-    const card = await Effect.runPromise(service().findTask({ ...harness.scope, taskId }));
+    const card = await Effect.runPromise(
+      service().findTask({ workspaceId: harness.workspaceId, taskId }),
+    );
     expect(card?.status).toBe("ai_review");
   });
 });

@@ -3,8 +3,10 @@ import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
 import { createSessionMessagesState } from "../agent-orchestrator/support/messages";
 import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
 import { resolveAgentChatTranscriptPresentation } from "./agent-chat-transcript-presentation";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const createSession = (): AgentChatTranscriptSession => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-1",
   runtimeKind: "opencode",
   workingDirectory: "/repo",
@@ -30,7 +32,7 @@ describe("resolveAgentChatTranscriptPresentation", () => {
       messages: createSessionMessagesState(base.externalSessionId, [earlier]),
     };
     const result = resolveAgentChatTranscriptPresentation({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       sessionKey: agentSessionIdentityKey(session),
       session,
       target: session,
@@ -50,6 +52,7 @@ describe("resolveAgentChatTranscriptPresentation", () => {
   test("passes a caller-supplied transcript target through unchanged", () => {
     const session = createSession();
     const target = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "external-route",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo/routed-worktree",
@@ -62,7 +65,7 @@ describe("resolveAgentChatTranscriptPresentation", () => {
     };
 
     const presentation = resolveAgentChatTranscriptPresentation({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       sessionKey: agentSessionIdentityKey(session),
       session,
       target,
@@ -89,7 +92,7 @@ describe("resolveAgentChatTranscriptPresentation", () => {
     };
 
     const presentation = resolveAgentChatTranscriptPresentation({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       sessionKey: agentSessionIdentityKey(session),
       session,
       target: session,
@@ -98,7 +101,7 @@ describe("resolveAgentChatTranscriptPresentation", () => {
     });
 
     expect(presentation).toEqual({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       kind: "empty",
       session: null,
       target: session,
@@ -113,7 +116,7 @@ describe("resolveAgentChatTranscriptPresentation", () => {
 
     expect(
       resolveAgentChatTranscriptPresentation({
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         sessionKey: agentSessionIdentityKey(session),
         session,
         target: session,
@@ -137,7 +140,7 @@ describe("resolveAgentChatTranscriptPresentation", () => {
     ({ state, shouldResetWindow }) => {
       expect(
         resolveAgentChatTranscriptPresentation({
-          repoPath: "/repo",
+          workspaceId: "workspace-1",
           sessionKey: null,
           session: null,
           target: null,
@@ -145,7 +148,7 @@ describe("resolveAgentChatTranscriptPresentation", () => {
           notice: null,
         }),
       ).toEqual({
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         kind: "empty",
         session: null,
         target: null,

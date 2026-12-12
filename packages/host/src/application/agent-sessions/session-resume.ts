@@ -23,7 +23,7 @@ export const resumeAndSaveSession = <Saved, Failure extends Error>({
       if (saved._tag === "Success") return { session, saved: saved.success };
       if (saved.failure instanceof TaskSessionOwnershipCommittedError)
         return yield* Effect.fail(saved.failure);
-      const cleanup = yield* Effect.result(release(toControlSessionRef(ref.repoPath, session)));
+      const cleanup = yield* Effect.result(release(toControlSessionRef(ref.workspaceId, session)));
       if (cleanup._tag === "Failure")
         return yield* new HostOperationError({
           operation: "agent-session.resume",

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { InterruptedTurnResumeError } from "@openducktor/core";
+import type { RuntimeProfileVariableInput } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { z } from "zod";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
@@ -76,9 +77,6 @@ const createFakeProfileStore = (initial: StoredRuntimeProfile[]) => {
           .map(({ id, runtimeKind, name }) => ({ id, runtimeKind, name })),
       ),
     getById: (id) => Effect.succeed(rows.get(id) ?? null),
-    countSavedSessions: (ids) =>
-      Effect.succeed(Object.fromEntries(ids.map((id) => [id, id === "codex-work" ? 3 : 0]))),
-    findSessionProfileId: () => Effect.succeed(null),
   };
   return { store, rows, applyWritePlan };
 };
@@ -128,28 +126,36 @@ describe("runtime-profile-service", () => {
       now: () => 1000,
     });
 
-    const plan = await Effect.runPromise(
-      service.planPatch({
-        patch: {
-          create: [
-            {
-              runtimeKind: "codex",
-              name: "Work",
-              enabled: true,
-              executablePath: "/usr/local/bin/codex",
-              loginFolder: "/Users/me/.codex-work",
-              arguments: ["--strict-config"],
-              environment: [
-                { name: "OPENAI_BASE_URL", secret: false, value: "" },
-                { name: "OPENAI_API_KEY", secret: true, value: "sk-super-secret-123" },
-              ],
-            },
-          ],
-        },
+    const edit = {
+      patch: {
+        create: [
+          {
+            runtimeKind: "codex" as const,
+            name: "Work",
+            enabled: true,
+            executablePath: "/usr/local/bin/codex",
+            loginFolder: "/Users/me/.codex-work",
+            arguments: ["--strict-config"],
+            environment: [
+              { name: "OPENAI_BASE_URL", secret: false as const, value: "" },
+              { name: "OPENAI_API_KEY", secret: true as const, value: "sk-super-secret-123" },
+            ],
+          },
+        ],
+      },
+    };
+    const plan = await Effect.runPromise(service.planPatch(edit));
+    const createdProfileIds = plan.dbPlan.create.map((profile) => profile.id);
+    expect(createdProfileIds).toEqual(["codex-work"]);
+
+    await Effect.runPromise(
+      service.commitPatch({
+        edit,
+        createdProfileIds,
+        check: () => null,
+        commitDb: applyWritePlan,
       }),
     );
-
-    await Effect.runPromise(service.commitWithSecrets(plan, (dbPlan) => applyWritePlan(dbPlan)));
 
     expect(secretRaw.get("codex-work")).toBe(
       JSON.stringify({ OPENAI_API_KEY: "sk-super-secret-123" }),
@@ -182,27 +188,68 @@ describe("runtime-profile-service", () => {
       checkDirectory: () => Effect.succeed({ exists: true, isDirectory: true }),
     });
 
-    const plan = await Effect.runPromise(
-      service.planPatch({
-        patch: {
-          update: [
-            {
-              id: "codex",
-              environment: [{ name: "API_KEY", secret: true, value: "new-secret" }],
-            },
-          ],
-        },
-      }),
-    );
+    const edit = {
+      patch: {
+        update: [
+          {
+            id: "codex",
+            environment: [{ name: "API_KEY", secret: true as const, value: "new-secret" }],
+          },
+        ],
+      },
+    };
 
     const exit = await Effect.runPromise(
       Effect.result(
-        service.commitWithSecrets(plan, () =>
-          Effect.fail(new HostOperationError({ operation: "test.commit", message: "db boom" })),
-        ),
+        service.commitPatch({
+          edit,
+          createdProfileIds: [],
+          check: () => null,
+          commitDb: () =>
+            Effect.fail(new HostOperationError({ operation: "test.commit", message: "db boom" })),
+        }),
       ),
     );
     expect(exit._tag).toBe("Failure");
+    expect(secretRaw.get("codex")).toBe(JSON.stringify({ API_KEY: "old-secret" }));
+  });
+
+  test("a refused plan changes no secret and writes nothing", async () => {
+    const initial = makeDefaultProfiles();
+    initial[0]!.environment = [{ name: "API_KEY", secret: true }];
+    const { store: profileStore } = createFakeProfileStore(initial);
+    const { store: secretStore, raw: secretRaw } = createFakeSecretStore();
+    secretRaw.set("codex", JSON.stringify({ API_KEY: "old-secret" }));
+    const service = createRuntimeProfileService({
+      profileStore,
+      secretStore,
+      readEnv: () => ({}),
+      checkDirectory: () => Effect.succeed({ exists: true, isDirectory: true }),
+    });
+    let writes = 0;
+
+    const refused = await Effect.runPromise(
+      Effect.flip(
+        service.commitPatch({
+          edit: {
+            patch: {
+              update: [
+                {
+                  id: "codex",
+                  environment: [{ name: "API_KEY", secret: true, value: "new-secret" }],
+                },
+              ],
+            },
+          },
+          createdProfileIds: [],
+          check: () => new HostValidationError({ message: "changed during review" }),
+          commitDb: () => Effect.sync(() => void writes++),
+        }),
+      ),
+    );
+
+    expect(refused.message).toBe("changed during review");
+    expect(writes).toBe(0);
     expect(secretRaw.get("codex")).toBe(JSON.stringify({ API_KEY: "old-secret" }));
   });
 
@@ -339,7 +386,7 @@ describe("runtime-profile-service", () => {
     expect(failed.message).toContain("Settings > Agent runtimes");
   });
 
-  test("resolves kept secrets from live secure storage during serialized commit", async () => {
+  test("each commit keeps the secrets that the secure store has at the commit", async () => {
     const initial = makeDefaultProfiles();
     initial[1]!.environment = [
       { name: "SECRET_A", secret: true },
@@ -355,39 +402,26 @@ describe("runtime-profile-service", () => {
       checkDirectory: () => Effect.succeed({ exists: true, isDirectory: true }),
     });
 
-    const planA = await Effect.runPromise(
-      service.planPatch({
-        patch: {
-          update: [
-            {
-              id: "claude",
-              environment: [
-                { name: "SECRET_A", secret: true, value: "new-a" },
-                { name: "SECRET_B", secret: true, keep: true },
-              ],
-            },
-          ],
-        },
-      }),
-    );
-    const planB = await Effect.runPromise(
-      service.planPatch({
-        patch: {
-          update: [
-            {
-              id: "claude",
-              environment: [
-                { name: "SECRET_A", secret: true, keep: true },
-                { name: "SECRET_B", secret: true, value: "new-b" },
-              ],
-            },
-          ],
-        },
-      }),
-    );
+    const commit = (environment: RuntimeProfileVariableInput[]) =>
+      service.commitPatch({
+        edit: { patch: { update: [{ id: "claude", environment }] } },
+        createdProfileIds: [],
+        check: () => null,
+        commitDb: applyWritePlan,
+      });
 
-    await Effect.runPromise(service.commitWithSecrets(planA, applyWritePlan));
-    await Effect.runPromise(service.commitWithSecrets(planB, applyWritePlan));
+    await Effect.runPromise(
+      commit([
+        { name: "SECRET_A", secret: true, value: "new-a" },
+        { name: "SECRET_B", secret: true, keep: true },
+      ]),
+    );
+    await Effect.runPromise(
+      commit([
+        { name: "SECRET_A", secret: true, keep: true },
+        { name: "SECRET_B", secret: true, value: "new-b" },
+      ]),
+    );
 
     expect(await Effect.runPromise(secretStore.read("claude"))).toEqual({
       SECRET_A: "new-a",

@@ -6,6 +6,7 @@ import type { RuntimeHealthPort } from "../../ports/runtime-health-port";
 import type { ToolDiscoveryId, ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 import { createRuntimeDefinitionsService } from "./runtime-definitions-service";
 import { createRuntimeExecutableCheckService } from "./runtime-executable-check-service";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const paths = {
   antigravity: "/tools/agy",
@@ -86,7 +87,9 @@ describe("runtime executable check service", () => {
   });
 
   test("returns one row for every runtime and treats a discovery miss as row data", async () => {
-    const result = await Effect.runPromise(service.check({ mode: "discover" }));
+    const result = await Effect.runPromise(
+      service.check({ runnerId: TEST_RUNNER_ID, mode: "discover" }),
+    );
 
     expect(result.runtimes).toHaveLength(4);
     expect(result.runtimes.find((row) => row.kind === "opencode")).toMatchObject({
@@ -120,6 +123,7 @@ describe("runtime executable check service", () => {
 
     await Effect.runPromise(
       recordingService.check({
+        runnerId: TEST_RUNNER_ID,
         mode: "validate",
         paths: { opencode: "/custom/opencode", codex: "", claude: "/custom/claude" },
       }),
@@ -134,7 +138,11 @@ describe("runtime executable check service", () => {
 
   test("validates only the supplied runtime path", async () => {
     const result = await Effect.runPromise(
-      service.check({ mode: "validate", paths: { codex: "/custom/codex" } }),
+      service.check({
+        runnerId: TEST_RUNNER_ID,
+        mode: "validate",
+        paths: { codex: "/custom/codex" },
+      }),
     );
 
     expect(result.runtimes).toEqual([
@@ -170,7 +178,9 @@ describe("runtime executable check service", () => {
       toolDiscovery,
     });
 
-    const result = await Effect.runPromise(failingService.check({ mode: "discover" }));
+    const result = await Effect.runPromise(
+      failingService.check({ runnerId: TEST_RUNNER_ID, mode: "discover" }),
+    );
 
     expect(result.runtimes.find((row) => row.kind === "opencode")).toMatchObject({ ok: true });
     expect(result.runtimes.find((row) => row.kind === "claude")).toEqual({
@@ -222,7 +232,9 @@ describe("runtime executable check service", () => {
             },
           },
         });
-        const checkFiber = yield* Effect.forkChild(concurrentService.check({ mode: "discover" }));
+        const checkFiber = yield* Effect.forkChild(
+          concurrentService.check({ runnerId: TEST_RUNNER_ID, mode: "discover" }),
+        );
         const startedTogether = yield* Deferred.await(allStarted).pipe(
           Effect.timeoutOption("250 millis"),
         );

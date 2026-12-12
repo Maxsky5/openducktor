@@ -1,4 +1,5 @@
-const workspace = { workspaceId: "workspace-1", repoPath: "/repo" };
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+const workspace = { workspaceId: "workspace-1" };
 import { describe, expect, test } from "bun:test";
 import type { TaskMetadataArtifact, TaskMetadataPayload } from "@openducktor/contracts";
 import { createHostClient } from "./index";
@@ -37,8 +38,8 @@ describe("host client task reads", () => {
       "Spec V2",
     );
     expect(calls).toEqual([
-      { workspaceId: "workspace-1", repoPath: "/repo", taskId: "task-1" },
-      { workspaceId: "workspace-1", repoPath: "/repo", taskId: "task-1" },
+      { workspaceId: "workspace-1", taskId: "task-1" },
+      { workspaceId: "workspace-1", taskId: "task-1" },
     ]);
   });
 
@@ -59,7 +60,6 @@ describe("host client task reads", () => {
     expect(pending.map((read) => read.args)).toEqual(
       ["spec", "plan", "qaReport"].map((code) => ({
         workspaceId: "workspace-1",
-        repoPath: "/repo",
         taskId: "task-1",
         code,
       })),
@@ -87,6 +87,7 @@ describe("host client task reads", () => {
       if (command === "agent_sessions_list") {
         return resultSchema.parse([
           {
+            runnerId: RUNNER_ID,
             externalSessionId: "session-2",
             role: "build",
             startedAt: "2026-07-22T00:00:00Z",
@@ -106,11 +107,11 @@ describe("host client task reads", () => {
     expect(observedCalls).toEqual([
       {
         command: "workflow_artifact_get",
-        args: { workspaceId: "workspace-1", repoPath: "/repo", taskId: "task-1", code: "spec" },
+        args: { workspaceId: "workspace-1", taskId: "task-1", code: "spec" },
       },
       {
         command: "agent_sessions_list",
-        args: { workspaceId: "workspace-1", repoPath: "/repo", taskId: "task-1" },
+        args: { workspaceId: "workspace-1", taskId: "task-1" },
       },
     ]);
 
@@ -155,7 +156,7 @@ describe("host client task reads", () => {
       expect(calls).toEqual(
         Array(3).fill({
           command: "workflow_artifact_get",
-          args: { workspaceId: "workspace-1", repoPath: "/repo", taskId: "task-1", code },
+          args: { workspaceId: "workspace-1", taskId: "task-1", code },
         }),
       );
     },
@@ -184,10 +185,11 @@ describe("host client artifact requests", () => {
       abbreviation: "WS",
       tileColor: "blue",
       iconDataUrl: null,
+      checkout: { runnerId: RUNNER_ID, repoPath: "/repo" },
     };
 
     await client.taskArtifactsList({ ...record, taskId: "task-1" }).catch(() => undefined);
 
-    expect(calls).toEqual([{ workspaceId: "workspace-1", repoPath: "/repo", taskId: "task-1" }]);
+    expect(calls).toEqual([{ workspaceId: "workspace-1", taskId: "task-1" }]);
   });
 });

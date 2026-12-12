@@ -30,11 +30,13 @@ import {
   projectSavedHandoffHistory,
 } from "../../application/agent-sessions/runtime-handoff-history";
 import { workspaces } from "./sqlite-host-settings-schema";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const makeSession = (id = "one", updatedAt = 1): WorkspaceSession => ({
   id,
   runtimeKind: "codex",
   runtimeProfileId: "codex",
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: `runtime-${id}`,
   executionTarget: {
     kind: "local_worktree",
@@ -109,8 +111,18 @@ describe("SQLite Workspace Session store", () => {
     });
     if (!prepared?.prefix || !prepared.receipt) throw new Error("Expected imported context");
     const input = {
-      chat: { ...harness.scope, kind: "workspace_session" as const, sessionId: session.id },
-      link: { from, to, firstMessageId: "first-turn", partialHistory: true },
+      chat: {
+        workspaceId: harness.workspaceId,
+        kind: "workspace_session" as const,
+        sessionId: session.id,
+      },
+      link: {
+        runnerId: TEST_RUNNER_ID,
+        from,
+        to,
+        firstMessageId: "first-turn",
+        partialHistory: true,
+      },
       model: { runtimeKind: "claude" as const, providerId: "claude", modelId: "opus" },
       acceptedAt: 2,
       contextPrefix: prepared.receipt,
@@ -185,7 +197,7 @@ describe("SQLite Workspace Session store", () => {
   test("ownership reads include archived history beyond the UI limit after a closed root disappears", async () => {
     const repoPath = path.join(harness.configDir, "owner-repo");
     await mkdir(repoPath);
-    const ownerRef = { workspaceId: "closed-owner", repoPath };
+    const ownerRef = { workspaceId: "closed-owner" };
     const workspaceScope = {
       ...ownerRef,
       ownershipScope: { catalogRevision: 0, workspaces: [ownerRef] },
@@ -297,7 +309,7 @@ describe("SQLite Workspace Session store", () => {
       ).rejects.toThrow("remove operation is already in progress");
       admission.releaseReservation(workspaceScope.workspaceId);
       const removingDatabase = new Database(harness.databasePath);
-      removingDatabase.run("INSERT INTO workspace_removals VALUES (?, 0, 'attachments', NULL)", [
+      removingDatabase.run("INSERT INTO workspace_removals VALUES (?, 0, 'attachments')", [
         workspaceScope.workspaceId,
       ]);
       removingDatabase.close();
@@ -375,6 +387,20 @@ describe("SQLite Workspace Session store", () => {
         }),
       ),
     ).toEqual([]);
+    // A runner reads only the owners whose session rows name it.
+    const ownerIds = (runnerId: string) =>
+      Effect.runPromise(
+        repository.listRuntimeOwners({
+          ...scope(),
+          filter: {
+            runtimeKind: "codex",
+            externalSessionIds: ["task-owned", "runtime-archived-0"],
+            runnerId,
+          },
+        }),
+      ).then((owners) => owners.map(({ externalSessionId }) => externalSessionId).sort());
+    expect(await ownerIds(TEST_RUNNER_ID)).toEqual(["runtime-archived-0", "task-owned"]);
+    expect(await ownerIds("00000000-0000-4000-8000-000000000002")).toEqual([]);
 
     await expect(
       Effect.runPromise(
@@ -459,7 +485,7 @@ describe("SQLite Workspace Session store", () => {
   test("keeps identical chat identities in unrelated workspaces isolated", async () => {
     const repository = store();
     const first = scope();
-    const secondRef = { workspaceId: "fairnest-other", repoPath: "/repos/Other" };
+    const secondRef = { workspaceId: "fairnest-other" };
     await Effect.runPromise(
       harness.contextProvider(first, "test.registerPeer", ({ session }) =>
         session.execute(
@@ -694,7 +720,7 @@ describe("SQLite Workspace Session store", () => {
     );
     await expect(
       Effect.runPromise(repository.listActive({ ...scope(), workspaceId: "other" })),
-    ).rejects.toThrow("no longer matches");
+    ).rejects.toThrow("no longer registered");
     expect(
       await Effect.runPromise(
         repository.findByRuntimeSession({
@@ -1039,6 +1065,7 @@ describe("SQLite Workspace Session store", () => {
       handoffs.commit({
         chat: { ...harness.scope, kind: "workspace_session", sessionId: "mcp-1" },
         link: {
+          runnerId: TEST_RUNNER_ID,
           from: { runtimeKind: "codex", externalSessionId: "runtime-mcp-1", workingDirectory },
           to: { runtimeKind: "claude", externalSessionId: "claude-handoff-1", workingDirectory },
           firstMessageId: "handoff-msg-1",

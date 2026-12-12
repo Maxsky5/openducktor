@@ -58,6 +58,7 @@ export function BrowserPickerLayer({
       ) : null}
       {shownSelection.length > 0 && ownerKey !== null ? (
         <BrowserSelectionCommentBox
+          runnerId={tab.runnerId}
           tabId={tab.tabId}
           ownerKey={ownerKey}
           selection={shownSelection}

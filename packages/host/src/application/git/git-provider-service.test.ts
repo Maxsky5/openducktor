@@ -96,17 +96,13 @@ describe("GitProviderService", () => {
     });
 
     await expect(
-      Effect.runPromise(
-        service.detectRepository({ workspaceId: "repo", repoPath: "/repo", providerId: "github" }),
-      ),
+      Effect.runPromise(service.detectRepository({ workspaceId: "repo", providerId: "github" })),
     ).resolves.toEqual({
       host: "github.mycorp.com",
       owner: "openai",
       name: "openducktor",
     });
-    await expect(
-      Effect.runPromise(service.getContext({ workspaceId: "repo", repoPath: "/repo" })),
-    ).resolves.toEqual({
+    await expect(Effect.runPromise(service.getContext({ workspaceId: "repo" }))).resolves.toEqual({
       descriptor: GITHUB_PROVIDER_DESCRIPTOR,
       config: contextRepoConfig.git.provider!,
       health: {
@@ -137,7 +133,7 @@ describe("GitProviderService", () => {
     });
 
     await expect(
-      Effect.runPromise(service.getContext({ workspaceId: "repo", repoPath: "/repo" })),
+      Effect.runPromise(service.getContext({ workspaceId: "repo" })),
     ).resolves.toBeNull();
   });
 });

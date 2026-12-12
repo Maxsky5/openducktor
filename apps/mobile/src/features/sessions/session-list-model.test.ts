@@ -1,3 +1,7 @@
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionRecord, WorkspaceSession } from "@openducktor/contracts";
@@ -35,7 +39,7 @@ const minutesAgo = (minutes: number): number => NOW - minutes * 60_000;
 const workspace = (id: string): SessionNavigationWorkspace => ({
   workspaceId: id,
   workspaceName: `Workspace ${id}`,
-  repoPath: `/repos/${id}`,
+  checkout: testWorkspaceRecordCheckout(`/repos/${id}`),
   abbreviation: null,
   tileColor: null,
   iconDataUrl: null,
@@ -52,6 +56,7 @@ const record = (
   externalSessionId: string,
   overrides: Partial<AgentSessionRecord> = {},
 ): AgentSessionRecord => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   role: "build",
   runtimeKind: "codex",
@@ -68,6 +73,7 @@ const chat = (
 ): WorkspaceSession => ({
   id,
   runtimeKind: "claude",
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: `native-${id}`,
   executionTarget: { kind: "local_repo_root", workingDirectory: `/repos/${workspaceId}` },
   roleSnapshot: null,
@@ -96,7 +102,13 @@ const liveKey = (
   externalSessionId: string,
   runtimeKind: "codex" | "claude",
   workingDirectory: string,
-): string => agentSessionIdentityKey({ externalSessionId, runtimeKind, workingDirectory });
+): string =>
+  agentSessionIdentityKey({
+    runnerId: TEST_RUNNER_ID,
+    externalSessionId,
+    runtimeKind,
+    workingDirectory,
+  });
 
 const live = (entries: [string, WorkspaceSessionLiveFacts][]): WorkspaceSessionLiveState => ({
   kind: "ready",
@@ -257,6 +269,7 @@ describe("sessionEntryDestination", () => {
       kind: "session",
       params: {
         workspaceId: "beta",
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "native-asking",
         runtimeKind: "claude",
         workingDirectory: "/repos/beta",
@@ -271,6 +284,7 @@ describe("sessionEntryDestination", () => {
       kind: "session",
       params: {
         workspaceId: "beta",
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "latest",
         runtimeKind: "codex",
         workingDirectory: "/repos/beta",
@@ -293,6 +307,7 @@ describe("sessionEntryDestination", () => {
       kind: "session",
       params: {
         workspaceId: "alpha",
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "build-1",
         runtimeKind: "codex",
         workingDirectory: "/repos/alpha",

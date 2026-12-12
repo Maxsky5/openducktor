@@ -246,11 +246,7 @@ function sameView(left: SessionView, right: SessionView): boolean {
 }
 
 function sameOwner(view: SessionView, workspace: ActiveWorkspace, kind: SessionsPageKind): boolean {
-  return (
-    view.workspace.workspaceId === workspace.workspaceId &&
-    view.workspace.repoPath === workspace.repoPath &&
-    view.kind === kind
-  );
+  return view.workspace.workspaceId === workspace.workspaceId && view.kind === kind;
 }
 
 /** The address names no part of the selection that differs from the view. */

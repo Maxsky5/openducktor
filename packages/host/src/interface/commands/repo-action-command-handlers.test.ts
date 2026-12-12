@@ -6,14 +6,16 @@ import {
   type RepoActionService,
 } from "../../application/actions/repo-action-service";
 import { createRepoActionCommandHandlers } from "./repo-action-command-handlers";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const invokeRunAction = (repoActions: RepoActionService) => {
   const handler = createRepoActionCommandHandlers(repoActions).terminal_run_action;
   return Effect.runPromise(
     Effect.flip(
       handler({
+        runnerId: TEST_RUNNER_ID,
         workingDir: "/repo",
-        context: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
+        context: { workspaceId: "repo", taskId: "task-1" },
         actionId: "dev",
       }),
     ),
@@ -24,7 +26,7 @@ describe("createRepoActionCommandHandlers", () => {
   test("reports action failures with the terminal failure codes", async () => {
     const notFound = new RepoActionNotFoundError({
       actionId: "dev",
-      repoPath: "/repo",
+      workspaceId: "repo",
       message: "This action no longer exists in the repository settings. Select another action.",
     });
     const noCommand = new RepoActionHasNoCommandError({

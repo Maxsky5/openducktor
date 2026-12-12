@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { expect, test } from "bun:test";
 import type { AgentSessionScope, CodexEffectivePolicy } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -12,7 +13,8 @@ const codexPolicy: CodexEffectivePolicy = {
 };
 
 const request = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "codex" as const,
   workingDirectory: "/repo/worktree",
   externalSessionId: "thread-1",

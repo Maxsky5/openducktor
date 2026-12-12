@@ -24,14 +24,15 @@ import { cleanupConfirmedMergeClose } from "../support/task-close-cleanup";
 import { inspectTaskBranches } from "../support/task-branches";
 import { createTaskMutationProgressFailure } from "../task-mutation-progress-failure";
 import type { TaskServiceUseCaseInput, TaskServiceWithMutationProgress } from "../task-service";
+import { requireCheckout } from "../../../domain/workspace-checkout";
 
 export const createTaskLinkMergedPullRequestUseCase = ({
   taskWorkflows,
   gitPort,
   gitProviderResolver,
   taskStore,
+  taskCleanup,
   settingsConfig,
-  systemCommands,
   taskActivityGuard,
   taskSessionLifecycleCoordinator,
   taskWorktreeService,
@@ -42,7 +43,7 @@ export const createTaskLinkMergedPullRequestUseCase = ({
 }: TaskServiceUseCaseInput): Pick<TaskServiceWithMutationProgress, "linkMergedPullRequest"> => ({
   linkMergedPullRequest(input) {
     return Effect.gen(function* () {
-      const { repoPath, taskId, pullRequest, removeWorktree } = input;
+      const { workspaceId, taskId, pullRequest, removeWorktree } = input;
       yield* planBackgroundSteps(
         { id: "pr-link", label: "Link merged pull request" },
         { id: "terminals", label: "Stop task terminals" },
@@ -64,6 +65,7 @@ export const createTaskLinkMergedPullRequestUseCase = ({
       const repoSettings =
         yield* providerDependencies.workspaceSettingsService.readRepoSettings(input);
       const repoConfig = yield* requireShared(repoSettings, closeSettings(removeWorktree, current));
+      const { repoPath } = yield* requireCheckout(repoConfig);
       const provider = yield* providerDependencies.gitProviderResolver.resolve(repoConfig);
       const configuredProviderId = provider.getDescriptor().id;
       yield* requirePullRequestProviderMatch({
@@ -81,21 +83,23 @@ export const createTaskLinkMergedPullRequestUseCase = ({
         return enrichTask(workflow, current);
       }
 
-      const dependencies = yield* requireDependencies(() =>
-        requireLinkMergedPullRequestDependencies({
-          gitPort,
-          settingsConfig,
-          systemCommands,
-          taskWorktreeService,
-          terminalService,
-          worktreeFiles,
-          workspaceSettingsService,
-        }),
-      );
+      const dependencies = {
+        ...(yield* requireDependencies(() =>
+          requireLinkMergedPullRequestDependencies({
+            gitPort,
+            settingsConfig,
+            taskWorktreeService,
+            terminalService,
+            worktreeFiles,
+            workspaceSettingsService,
+          }),
+        )),
+        taskCleanup: taskCleanup,
+      };
       yield* requirePullRequestManagement(current);
       yield* ensureNoDirectMergeEffect({
         operation: "link_merged_pull_request",
-        repoPath,
+        workspaceId,
         taskId,
         directMerge: metadata.directMerge,
       });
@@ -104,7 +108,7 @@ export const createTaskLinkMergedPullRequestUseCase = ({
           new HostValidationError({
             field: "pullRequest",
             message: `Task ${taskId} can only link a merged pull request from detection results.`,
-            details: { repoPath, taskId },
+            details: { workspaceId, taskId },
           }),
         );
       }
@@ -113,7 +117,7 @@ export const createTaskLinkMergedPullRequestUseCase = ({
           new HostValidationError({
             field: "taskId",
             message: `Task ${taskId} already has a linked pull request.`,
-            details: { repoPath, taskId },
+            details: { workspaceId, taskId },
           }),
         );
       }
@@ -148,7 +152,6 @@ export const createTaskLinkMergedPullRequestUseCase = ({
       }
       const save = taskStore.setPullRequest({
         workspaceId: input.workspaceId,
-        repoPath,
         taskId,
         pullRequest,
       });
@@ -172,9 +175,7 @@ export const createTaskLinkMergedPullRequestUseCase = ({
               force: true,
             },
           }),
-          gitPort: dependencies.gitPort,
           operation: "link merged pull request",
-          repoPath,
           decide: coreTaskTransition(taskWorkflows, "close"),
           taskId,
           taskActivityGuard,

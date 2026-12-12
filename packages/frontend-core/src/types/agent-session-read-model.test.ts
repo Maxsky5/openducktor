@@ -6,24 +6,24 @@ import {
 } from "./agent-session-read-model";
 
 describe("currentAgentSessionReadModelLoadState", () => {
-  test("keeps an established repo read model during task refreshes", () => {
+  test("keeps an established workspace read model during task refreshes", () => {
     expect(
       currentAgentSessionReadModelLoadState({
-        workspaceRepoPath: "/repo",
-        state: readyAgentSessionReadModelLoadState("/repo"),
+        workspaceId: "workspace-1",
+        state: readyAgentSessionReadModelLoadState("workspace-1"),
       }),
-    ).toEqual(readyAgentSessionReadModelLoadState("/repo"));
+    ).toEqual(readyAgentSessionReadModelLoadState("workspace-1"));
   });
 
-  test("loads when task data is pending before a repo read model exists", () => {
+  test("loads when task data is pending before a workspace read model exists", () => {
     expect(
       currentAgentSessionReadModelLoadState({
-        workspaceRepoPath: "/repo",
+        workspaceId: "workspace-1",
         state: unavailableAgentSessionReadModelLoadState,
       }),
     ).toEqual({
       kind: "loading",
-      workspaceRepoPath: "/repo",
+      workspaceId: "workspace-1",
     });
   });
 });

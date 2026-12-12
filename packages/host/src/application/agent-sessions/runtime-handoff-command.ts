@@ -1,4 +1,5 @@
 import {
+  type HandoffContextPrefix,
   defaultRuntimeProfileId,
   type AgentChatHandoffCheckInput,
   type AgentChatHandoffSendInput,
@@ -16,7 +17,7 @@ import {
 } from "@openducktor/core";
 import { Effect } from "effect";
 import { createHostOperationWorkers } from "../../effect/host-operation-workers";
-import { HostValidationError } from "../../effect/host-errors";
+import { type HostError, HostValidationError } from "../../effect/host-errors";
 import type { AgentSessionOperationPolicy } from "./agent-session-operation-policy";
 import type { createSessionCreationPreparation } from "./session-creation-preparation";
 import { sendOutcome } from "./agent-message-send-outcome";
@@ -91,6 +92,14 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
     onCommit: (chat) => {
       byChat.delete(handoffChatKey(chat));
     },
+    releaseSource: (ref) =>
+      deps.runtime
+        .read(ref)
+        .pipe(
+          Effect.flatMap((observed) =>
+            observed.type === "live" ? deps.runtime.releaseSession(ref) : Effect.void,
+          ),
+        ),
   });
 
   const runSend = (
@@ -108,7 +117,8 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
         input.destination.runtimeProfileId ??
         defaultRuntimeProfileId(input.destination.runtimeKind);
       const target = {
-        repoPath: source.repoPath,
+        runnerId: source.runnerId,
+        workspaceId: source.workspaceId,
         workingDirectory: source.workingDirectory,
         runtimeKind: input.destination.runtimeKind,
         runtimeProfileId: targetProfileId,
@@ -139,7 +149,8 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
           runtimeProfileId?: RuntimeProfileId | undefined;
         } = {
           ...ref,
-          repoPath: source.repoPath,
+          runnerId: source.runnerId,
+          workspaceId: source.workspaceId,
           sessionScope: owner.scope,
         };
         if (ref.runtimeProfileId) {
@@ -159,7 +170,8 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
       const staged: WithRuntimeSessionScope<AgentMessageTarget> & {
         runtimeProfileId: RuntimeProfileId;
       } = {
-        repoPath: source.repoPath,
+        runnerId: started.runnerId,
+        workspaceId: source.workspaceId,
         workingDirectory: started.workingDirectory,
         runtimeKind: started.runtimeKind,
         runtimeProfileId: targetProfileId,
@@ -234,6 +246,23 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
       return yield* invalid(outcome.error.message);
     });
 
+  const readReceipt = (
+    event: Parameters<Parameters<typeof projectHandoffEnvelope>[1]>[0],
+  ): Effect.Effect<HandoffContextPrefix | null, HostError> =>
+    Effect.gen(function* () {
+      const attempt = [...byChat.values()].find(
+        ({ staged, admissionId }) =>
+          staged &&
+          agentSessionRefsEqual(staged, event.sessionRef) &&
+          admissionId === event.messageId,
+      );
+      if (attempt?.receipt) return attempt.receipt;
+      const own = yield* deps.readPrefix(event.sessionRef);
+      if (own?.firstMessageId === event.messageId) return own.receipt;
+      const candidate = readFramedHandoffReceipt(event.message, deps.digestPrefix);
+      const match = candidate ? yield* deps.readPrefix(event.sessionRef, candidate) : null;
+      return match?.receipt ?? null;
+    });
   return {
     send: (input: AgentChatHandoffSendInput) =>
       workers
@@ -241,7 +270,11 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
           Effect.gen(function* () {
             const owner = yield* deps.resolveOwner(input.chat);
             yield* owner.requireWritable;
-            const ref = { ...input.expectedActive, repoPath: input.chat.repoPath };
+            const ref = {
+              ...input.expectedActive,
+              runnerId: deps.runnerId,
+              workspaceId: input.chat.workspaceId,
+            };
             const source = { ...ref, sessionScope: owner.scope };
             return yield* deps.withRootLock(
               source,
@@ -254,7 +287,13 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
                   if (previous) return previous.result;
                   const current = yield* deps.resolveOwner(input.chat);
                   yield* current.requireWritable;
-                  if (!agentSessionRefsEqual(source, { ...current.active, repoPath: ref.repoPath }))
+                  if (
+                    !agentSessionRefsEqual(source, {
+                      ...current.active,
+                      runnerId: ref.runnerId,
+                      workspaceId: ref.workspaceId,
+                    })
+                  )
                     return yield* invalid(
                       "The active runtime changed. Reopen the chat and confirm the destination before sending.",
                     );
@@ -266,7 +305,7 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
                     ? { ...input.expectedActive, runtimeProfileId: current.active.runtimeProfileId }
                     : input.expectedActive;
                   const attempt: PendingHandoff = {
-                    result: newHandoffResult({ ...input, expectedActive }),
+                    result: newHandoffResult(deps.runnerId, { ...input, expectedActive }),
                   };
                   attempts.set(key, attempt);
                   byChat.set(handoffChatKey(input.chat), attempt);
@@ -304,7 +343,7 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
               const key = operationKey(input);
               const previous = attempts.get(key);
               if (previous) return previous.result;
-              const result = newHandoffResult(input);
+              const result = newHandoffResult(deps.runnerId, input);
               result.pending = false;
               result.failure = failure(
                 "admission",
@@ -327,7 +366,11 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
             );
             if (!restored)
               return yield* unknownHandoffSubmission(
-                { ...owner.active, repoPath: input.chat.repoPath },
+                {
+                  ...owner.active,
+                  runnerId: deps.runnerId,
+                  workspaceId: input.chat.workspaceId,
+                },
                 input.submissionId,
               );
             const publication = yield* Effect.result(deps.publishOwner(input.chat));
@@ -445,26 +488,10 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
         }
       }
     },
+    /** The saved receipt of a handoff user message, which the runner reads before it publishes. */
+    readReceipt,
     projectEvent: (envelope: AgentSessionLiveEnvelope) =>
-      projectHandoffEnvelope(
-        envelope,
-        (event) =>
-          Effect.gen(function* () {
-            const attempt = [...byChat.values()].find(
-              ({ staged, admissionId }) =>
-                staged &&
-                agentSessionRefsEqual(staged, event.sessionRef) &&
-                admissionId === event.messageId,
-            );
-            if (attempt?.receipt) return attempt.receipt;
-            const own = yield* deps.readPrefix(event.sessionRef);
-            if (own?.firstMessageId === event.messageId) return own.receipt;
-            const candidate = readFramedHandoffReceipt(event.message, deps.digestPrefix);
-            const match = candidate ? yield* deps.readPrefix(event.sessionRef, candidate) : null;
-            return match?.receipt ?? null;
-          }),
-        deps.digestPrefix,
-      ),
+      projectHandoffEnvelope(envelope, readReceipt, deps.digestPrefix),
     shutdown: workers.shutdown,
   };
 };

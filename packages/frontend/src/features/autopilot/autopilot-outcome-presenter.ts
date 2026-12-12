@@ -123,10 +123,7 @@ export const createAutopilotOutcomePresenter = (ports: AutopilotOutcomePresenter
       // A failed launch can still create a worktree or a terminal.
       if (outcome.kind !== "skipped")
         void ports
-          .refreshTaskViews(
-            { workspaceId: outcome.workspaceId, repoPath: outcome.repoPath },
-            outcome.task.id,
-          )
+          .refreshTaskViews({ workspaceId: outcome.workspaceId }, outcome.task.id)
           .catch((cause) => console.error("Cannot refresh the Autopilot task views.", cause));
       // The host notification shows a started session.
       if (outcome.kind === "started") return;

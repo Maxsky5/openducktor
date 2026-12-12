@@ -8,12 +8,14 @@ const taskRecordSchema = taskRecordDataSchema;
 
 /**
  * A task card with the workflow projection of its stored fields. It also carries the stored
- * workflow assignment, so it serves as a task record of the store.
+ * workflow assignment, so it serves as a task record of the store. A task has no runner unless the
+ * input sets one.
  */
 export const taskCardFixture = (
-  input: z.input<typeof taskRecordSchema>,
+  input: Omit<z.input<typeof taskRecordSchema>, "runnerId"> &
+    Partial<Pick<z.input<typeof taskRecordSchema>, "runnerId">>,
   workflow: TaskWorkflow = specPlanBuildWorkflow,
 ): TaskCard & TaskWorkflowAssignment => {
-  const record = taskRecordSchema.parse(input);
+  const record = taskRecordSchema.parse({ runnerId: null, ...input });
   return { ...record, ...workflow.project(record), ...assignmentOf(workflow) };
 };

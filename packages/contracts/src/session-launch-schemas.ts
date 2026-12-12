@@ -10,7 +10,6 @@ import { agentSessionModelSelectionSchema } from "./session-schemas";
 /** The settled result of one host launch. */
 export const sessionLaunchResultSchema = z.strictObject({
   workspaceId: z.string(),
-  repoPath: z.string(),
   status: z.enum(["completed", "failed", "skipped", "canceled"]),
   /** The saved session. The host omits it when it did not save session ownership. */
   session: agentSessionControlSummarySchema.optional(),

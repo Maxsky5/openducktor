@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import { createTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import type { TaskSessionGroup, TaskSessionRow } from "./task-sessions-model";
@@ -9,7 +10,12 @@ const row = (
   waitingOnBackground = false,
 ): TaskSessionRow => ({
   key: id,
-  identity: { externalSessionId: id, runtimeKind: "opencode", workingDirectory: "/wt/task-1" },
+  identity: {
+    runnerId: TEST_RUNNER_ID,
+    externalSessionId: id,
+    runtimeKind: "opencode",
+    workingDirectory: "/wt/task-1",
+  },
   label: "Builder #1",
   runtimeLabel: "OpenCode",
   startedAt: "2026-10-01T08:00:00.000Z",

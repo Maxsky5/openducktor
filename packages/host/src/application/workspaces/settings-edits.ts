@@ -29,7 +29,7 @@ export const applySettingsEdits = (
           field: "workspaces",
           message: `Workspace ${id} is no longer open. Reload settings and retry.`,
         });
-      if (existing.repoPath !== patch.expectedRepoPath)
+      if (patch.checkout && existing.checkout?.repoPath !== patch.checkout.expectedRepoPath)
         throw new HostValidationError({
           field: "repoPath",
           message: `Workspace ${id} repository path changed. Reload settings and retry.`,
@@ -37,7 +37,8 @@ export const applySettingsEdits = (
       candidate.workspaces[id] = applyWorkspaceSettingsPatch(existing, patch);
     }
     for (const [id, patch] of Object.entries(input.workspaces ?? {})) {
-      if (patch.repoPath === undefined || patch.repoPath === patch.expectedRepoPath) continue;
+      const repoPath = patch.checkout?.repoPath;
+      if (repoPath === undefined || repoPath === patch.checkout?.expectedRepoPath) continue;
       ensureRepoPathAvailable(
         {
           workspaces: {
@@ -45,7 +46,7 @@ export const applySettingsEdits = (
             ...candidate.workspaces,
           },
         },
-        patch.repoPath,
+        repoPath,
         id,
       );
     }

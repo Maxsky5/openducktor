@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { StartupOperationSnapshot } from "@openducktor/contracts";
 import { act, fireEvent, render, within } from "@testing-library/react";
 import { QueryProvider } from "@/test-utils/query-provider";
@@ -11,7 +12,6 @@ const progress = (): StartupOperationSnapshot => ({
   hostInstanceId: "host",
   revision: 1,
   workspaceId: "workspace",
-  repoPath: "/repo",
   scope: { kind: "task", taskId: "task", role: "build" },
   phase: "running",
   ownership: { state: "not_saved" },
@@ -45,7 +45,7 @@ const attempt = (): StartupAttempt => ({
   id: "start",
   origin: {
     workspaceId: "workspace",
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
     scope: { kind: "task", taskId: "task", role: "build" },
   },
   label: "Start Builder session for task",
@@ -220,6 +220,7 @@ test("keeps cleanup guidance and exact saved draft inspection without a worktree
         kind: "workspace",
         record: {
           id: "saved-draft",
+          runnerId: TEST_RUNNER_ID,
           runtimeKind: "codex",
           externalSessionId: null,
           executionTarget: { kind: "local_repo_root", workingDirectory: "/repo/saved-directory" },

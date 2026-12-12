@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { describe, expect, test } from "bun:test";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
@@ -6,7 +7,9 @@ import { HostValidationError } from "../../effect/host-errors";
 import type { OpenCodeRuntimeInstance } from "./opencode-live-session-normalization";
 import { createOpenCodeLiveSessionState } from "./opencode-live-session-state";
 
-const REPO = "/repo";
+const repoScope = { runnerId: TEST_RUNNER_ID, workspaceId: "repo" } as const;
+
+const REPO = { runnerId: TEST_RUNNER_ID, workspaceId: "repo" };
 
 const runtime: OpenCodeRuntimeInstance = {
   kind: "opencode",
@@ -45,7 +48,7 @@ const applySources = (state: LiveState, sources: SessionSources) =>
   state.applySessionSources(REPO, { sources, failures: [] }, state.readStart());
 
 const statusFailure = (ref: SessionLocation) => ({
-  repoPath: REPO,
+  ...repoScope,
   externalSessionId: ref.externalSessionId,
   workingDirectory: ref.workingDirectory,
   message: "status failed",
@@ -62,7 +65,7 @@ const sourceFor = (
   ref: SessionLocation,
   overrides: Partial<SessionSources[number]> = {},
 ): SessionSources[number] => ({
-  repoPath: REPO,
+  ...repoScope,
   externalSessionId: ref.externalSessionId,
   workingDirectory: ref.workingDirectory,
   sessionAssociation: summary(ref.externalSessionId).sessionAssociation,
@@ -323,7 +326,7 @@ describe("OpenCode host live-session state", () => {
 
     applySources(state, [
       {
-        repoPath: REPO,
+        ...repoScope,
         externalSessionId: "parent",
         workingDirectory: parentRef.workingDirectory,
         sessionAssociation: { kind: "unbound" },
@@ -460,7 +463,7 @@ describe("OpenCode host live-session state", () => {
       },
       {
         type: "fault",
-        repoPath: REPO,
+        ...repoScope,
         ref: parentRef,
         provenance: "baseline",
         operation: "opencode-live-session.refresh-session",
@@ -726,7 +729,7 @@ describe("OpenCode host live-session state", () => {
 
     applySources(state, [
       {
-        repoPath: REPO,
+        ...repoScope,
         externalSessionId: "child",
         parentExternalSessionId: "parent",
         workingDirectory: childRef.workingDirectory,
@@ -755,7 +758,7 @@ describe("OpenCode host live-session state", () => {
     expect(
       applySources(state, [
         {
-          repoPath: REPO,
+          ...repoScope,
           externalSessionId: "parent",
           workingDirectory: parentRef.workingDirectory,
           sessionAssociation: { kind: "unbound" },

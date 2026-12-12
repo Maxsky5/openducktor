@@ -17,7 +17,7 @@ export function useSessionSkills(): readonly AgentSkillReference[] {
   const promptInputRuntime = useMemo(
     () =>
       resolveChatComposerPromptInputRuntime({
-        workspaceRepoPath: target.repoPath,
+        checkout: target.checkout,
         runtimeReadinessState,
         source: {
           kind: "session",
@@ -25,7 +25,7 @@ export function useSessionSkills(): readonly AgentSkillReference[] {
           runtimeProfileId: target.runtimeProfileId,
         },
       }),
-    [runtimeReadinessState, target.identity, target.repoPath, target.runtimeProfileId],
+    [runtimeReadinessState, target.checkout, target.identity, target.runtimeProfileId],
   );
   const support = resolveRuntimePromptInputSupport({
     runtimeDefinitions: allRuntimeDefinitions,

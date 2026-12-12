@@ -34,6 +34,10 @@ import { workspaceSessionQueryKeys } from "@openducktor/frontend-core/queries/wo
 import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import { issueImportListQueryOptions } from "@openducktor/frontend-core/tasks/issue-import/issue-import-model";
 import { SessionCreateSplitAction } from "./session-create-split-action";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 // Load the lazy dialogs before the test timeout starts.
 await import("@/pages/kanban/issue-import-dialog");
@@ -42,7 +46,7 @@ await import("@/pages/workspace-sessions/workspace-session-history-dialog");
 const workspace = createWorkspaceRecordFixture({
   workspaceId: "alpha",
   workspaceName: "openducktor",
-  repoPath: "/repos/alpha",
+  checkout: testWorkspaceRecordCheckout("/repos/alpha"),
 });
 
 const issueProvider = (): NonNullable<RepositoryGitProviderContext> => ({
@@ -66,7 +70,7 @@ const renderSplitAction = ({
   onCreateTask?: () => void;
   listArchived?: HostClient["workspaceSessionListArchived"];
   client?: Partial<HostClient>;
-  refreshTaskData?: ({ repoPath }: WorkspaceRef) => Promise<void>;
+  refreshTaskData?: (scope: WorkspaceRef) => Promise<void>;
   taskStoreCheck?: ChecksStateContextValue["taskStoreCheck"];
 }) => {
   const connection = createTestClientConnection({
@@ -76,7 +80,7 @@ const renderSplitAction = ({
         effectiveRepoConfigSchema.parse({
           workspaceId: workspace.workspaceId,
           workspaceName: workspace.workspaceName,
-          repoPath: workspace.repoPath,
+          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repos/alpha" },
         }),
       workspaceSessionListArchived: listArchived,
       ...client,
@@ -276,7 +280,7 @@ describe("SessionCreateSplitAction", () => {
           createWorkspaceRecordFixture({
             workspaceId: "beta",
             workspaceName: "Second repository",
-            repoPath: "/repos/beta",
+            checkout: testWorkspaceRecordCheckout("/repos/beta"),
           }),
         ),
       );
@@ -339,7 +343,6 @@ describe("SessionCreateSplitAction", () => {
       await connection.queryClient.prefetchQuery(
         issueImportListQueryOptions({
           workspaceId: workspace.workspaceId,
-          repoPath: workspace.repoPath,
           provider: issueProvider(),
           search: "",
           cursor: undefined,

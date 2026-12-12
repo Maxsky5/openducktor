@@ -1,52 +1,35 @@
 import { Effect } from "effect";
 import { canonicalPathsEqual } from "../../domain/path-comparison";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
-import type { GitPort } from "../../ports/git-port";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
-import type { WorktreeFilePort } from "../../ports/worktree-file-port";
-import { findRepoConfigByPath, validateWorktreePathSegments } from "./git-service-inputs";
-import { managedWorktreeBaseForRepoConfig } from "./managed-worktree-roots";
+import type { MachineGitPort } from "../../ports/git-port";
+import type { FilesystemPort } from "../../ports/filesystem-port";
+import type { MachineWorktreeFilePort } from "../../ports/worktree-file-port";
+import { validateWorktreePathSegments } from "./git-service-inputs";
 export type RemoveWorktreeAndFilesystemPathInput = {
   force: boolean;
-  managedWorktreeBasePath?: string;
+  managedWorktreeBasePath: string;
   missingOutsideManagedRootPathPolicy: "fail" | "skip";
   repoPath: string;
   worktreePath: string;
   onGitRemoved?: () => void;
 };
 export type RemoveWorktreeAndFilesystemPathDependencies = {
-  gitPort: Pick<GitPort, "isRegisteredWorktree" | "removeWorktree">;
-  settingsConfig: Pick<
-    SettingsConfigPort,
-    | "canonicalizePath"
-    | "defaultWorktreeBasePath"
-    | "pathExists"
-    | "readRepoConfigByRepoPath"
-    | "resolveConfiguredPath"
-  >;
+  gitPort: Pick<MachineGitPort, "isRegisteredWorktree" | "removeWorktree">;
+  filesystem: Pick<FilesystemPort, "exists">;
   worktreeFiles: Pick<
-    WorktreeFilePort,
+    MachineWorktreeFilePort,
     "pathIsWithinRoot" | "removePathIfPresent" | "resolvePathWithinRoot" | "resolveWorktreePath"
   >;
 };
-const managedWorktreeBasePath = (
-  settingsConfig: RemoveWorktreeAndFilesystemPathDependencies["settingsConfig"],
-  canonicalRepoPath: string,
-) =>
-  Effect.map(findRepoConfigByPath(settingsConfig, canonicalRepoPath), (repoConfig) =>
-    managedWorktreeBaseForRepoConfig(settingsConfig, repoConfig),
-  );
 const inspectFilesystemCleanup = (
-  { settingsConfig, worktreeFiles }: RemoveWorktreeAndFilesystemPathDependencies,
-  input: Pick<RemoveWorktreeAndFilesystemPathInput, "managedWorktreeBasePath" | "repoPath">,
+  { filesystem, worktreeFiles }: RemoveWorktreeAndFilesystemPathDependencies,
+  input: Pick<RemoveWorktreeAndFilesystemPathInput, "managedWorktreeBasePath">,
   effectiveWorktreePath: string,
 ) =>
   Effect.gen(function* () {
-    const managedBase =
-      input.managedWorktreeBasePath ??
-      (yield* managedWorktreeBasePath(settingsConfig, input.repoPath));
+    const managedBase = input.managedWorktreeBasePath;
     const [targetExists, resolvedPath] = yield* Effect.all([
-      settingsConfig.pathExists(effectiveWorktreePath),
+      filesystem.exists(effectiveWorktreePath),
       worktreeFiles.resolvePathWithinRoot(managedBase, effectiveWorktreePath),
     ]);
     return { ...resolvedPath, managedBasePath: managedBase, targetExists };

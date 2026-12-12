@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import type { SystemOpenInToolId, SystemOpenInToolInfo } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
@@ -113,14 +114,14 @@ describe("createOpenInToolsService", () => {
       ],
     });
     const service = createOpenInToolsService(fake.port, { clock: () => 1000 });
-    await expect(Effect.runPromise(service.listOpenInTools({}))).resolves.toEqual([
-      { toolId: "finder", iconDataUrl: null },
-    ]);
-    await expect(Effect.runPromise(service.listOpenInTools({}))).resolves.toEqual([
-      { toolId: "finder", iconDataUrl: null },
-    ]);
     await expect(
-      Effect.runPromise(service.listOpenInTools({ forceRefresh: true })),
+      Effect.runPromise(service.listOpenInTools({ runnerId: TEST_RUNNER_ID })),
+    ).resolves.toEqual([{ toolId: "finder", iconDataUrl: null }]);
+    await expect(
+      Effect.runPromise(service.listOpenInTools({ runnerId: TEST_RUNNER_ID })),
+    ).resolves.toEqual([{ toolId: "finder", iconDataUrl: null }]);
+    await expect(
+      Effect.runPromise(service.listOpenInTools({ runnerId: TEST_RUNNER_ID, forceRefresh: true })),
     ).resolves.toEqual([{ toolId: "ghostty", iconDataUrl: null }]);
     expect(fake.discoveryCount).toBe(2);
   });
@@ -131,7 +132,13 @@ describe("createOpenInToolsService", () => {
     });
     const service = createOpenInToolsService(fake.port);
     await expect(
-      Effect.runPromise(service.openDirectoryInTool({ directoryPath: "/repo", toolId: "vscode" })),
+      Effect.runPromise(
+        service.openDirectoryInTool({
+          runnerId: TEST_RUNNER_ID,
+          directoryPath: "/repo",
+          toolId: "vscode",
+        }),
+      ),
     ).resolves.toBeUndefined();
     expect(fake.launches).toEqual([{ directoryPath: "/canonical/repo", toolId: "vscode" }]);
   });
@@ -140,7 +147,11 @@ describe("createOpenInToolsService", () => {
     const service = createOpenInToolsService(fake.port);
     await expect(
       Effect.runPromise(
-        service.openDirectoryInTool({ directoryPath: "/missing", toolId: "finder" }),
+        service.openDirectoryInTool({
+          runnerId: TEST_RUNNER_ID,
+          directoryPath: "/missing",
+          toolId: "finder",
+        }),
       ),
     ).rejects.toThrow("Directory does not exist: /missing");
     expect(fake.launches).toEqual([]);
@@ -152,7 +163,11 @@ describe("createOpenInToolsService", () => {
     const service = createOpenInToolsService(fake.port);
     await expect(
       Effect.runPromise(
-        service.openDirectoryInTool({ directoryPath: "/file.txt", toolId: "finder" }),
+        service.openDirectoryInTool({
+          runnerId: TEST_RUNNER_ID,
+          directoryPath: "/file.txt",
+          toolId: "finder",
+        }),
       ),
     ).rejects.toThrow("Path is not a directory: /file.txt");
     expect(fake.launches).toEqual([]);

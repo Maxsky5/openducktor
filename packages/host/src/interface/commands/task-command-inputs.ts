@@ -66,7 +66,6 @@ export const parseRepoPathInput = (input: HostCommandArgs, label: string): RepoP
   const record = requireRecord(commandInputRecordSchema.safeParse(input), label);
   return {
     workspaceId: readRequiredString(record, "workspaceId"),
-    repoPath: readRequiredString(record, "repoPath"),
   };
 };
 
@@ -92,7 +91,6 @@ export const parseTaskIdInput = (input: HostCommandArgs, label: string): TaskIdI
   const record = requireRecord(commandInputRecordSchema.safeParse(input), label);
   return {
     workspaceId: readRequiredString(record, "workspaceId"),
-    repoPath: readRequiredString(record, "repoPath"),
     taskId: readRequiredString(record, "taskId"),
   };
 };
@@ -127,7 +125,6 @@ export const parseListAgentSessionsForTasksInput = (
 
   return {
     workspaceId: readRequiredString(record, "workspaceId"),
-    repoPath: readRequiredString(record, "repoPath"),
     taskIds: Array.from(new Set(taskIds)),
   };
 };
@@ -139,7 +136,6 @@ export const parseAgentSessionDeleteInput = (input: HostCommandArgs): AgentSessi
   );
   return {
     workspaceId: readRequiredString(record, "workspaceId"),
-    repoPath: readRequiredString(record, "repoPath"),
     taskId: readRequiredString(record, "taskId"),
     identity: parseAgentSessionIdentity(
       normalizedAgentSessionIdentitySchema.safeParse(record.identity),
@@ -154,7 +150,6 @@ export const parsePullRequestUpsertInput = (input: HostCommandArgs): PullRequest
   );
   return {
     workspaceId: readRequiredString(record, "workspaceId"),
-    repoPath: readRequiredString(record, "repoPath"),
     taskId: readRequiredString(record, "taskId"),
     content: parsePullRequestContent(commandInputRecordSchema.safeParse(record.input)),
   };
@@ -169,7 +164,6 @@ export const parsePullRequestLinkMergedInput = (
   );
   return {
     workspaceId: readRequiredString(record, "workspaceId"),
-    repoPath: readRequiredString(record, "repoPath"),
     taskId: readRequiredString(record, "taskId"),
     pullRequest: parsePullRequest(pullRequestSchema.safeParse(record.pullRequest)),
     removeWorktree: parseRequiredBoolean(
@@ -186,7 +180,6 @@ export const parseDirectMergeInput = (input: HostCommandArgs): DirectMergeInput 
   );
   return {
     workspaceId: readRequiredString(record, "workspaceId"),
-    repoPath: readRequiredString(record, "repoPath"),
     taskId: readRequiredString(record, "taskId"),
     input: parseTaskDirectMergeInput(taskDirectMergeInputSchema.safeParse(record.input)),
   };
@@ -199,7 +192,6 @@ export const parseCreateTaskInput = (input: HostCommandArgs): CreateTaskUseCaseI
   );
   const result: CreateTaskUseCaseInput = {
     workspaceId: readRequiredString(record, "workspaceId"),
-    repoPath: readRequiredString(record, "repoPath"),
     task: parseCreateInput(taskCreateInputSchema.safeParse(record.input)),
   };
   if (descriptionAssets) {
@@ -212,7 +204,6 @@ export const parseDeleteTaskInput = (input: HostCommandArgs): DeleteTaskInput =>
   const record = requireRecord(commandInputRecordSchema.safeParse(input), "task_delete input");
   return {
     workspaceId: readRequiredString(record, "workspaceId"),
-    repoPath: readRequiredString(record, "repoPath"),
     taskId: readRequiredString(record, "taskId"),
   };
 };
@@ -231,7 +222,6 @@ export const parseUpdateTaskInput = (input: HostCommandArgs): UpdateTaskInput =>
   }
   const result: UpdateTaskInput = {
     workspaceId: readRequiredString(record, "workspaceId"),
-    repoPath: readRequiredString(record, "repoPath"),
     taskId: readRequiredString(record, "taskId"),
     patch,
   };
@@ -245,7 +235,6 @@ export const parseApplyTaskEventInput = (input: HostCommandArgs): ApplyTaskEvent
   const record = requireRecord(commandInputRecordSchema.safeParse(input), "task_apply_event input");
   return {
     workspaceId: readRequiredString(record, "workspaceId"),
-    repoPath: readRequiredString(record, "repoPath"),
     taskId: readRequiredString(record, "taskId"),
     eventId: readRequiredString(record, "eventId"),
   };
@@ -258,7 +247,6 @@ export const parseWorkflowArtifactInput = (input: HostCommandArgs): WorkflowArti
   );
   return {
     workspaceId: readRequiredString(record, "workspaceId"),
-    repoPath: readRequiredString(record, "repoPath"),
     taskId: readRequiredString(record, "taskId"),
     code: readRequiredString(record, "code"),
   };
@@ -281,7 +269,6 @@ export const parseWorkflowArtifactSaveInput = (
   }
   const parsed: WorkflowArtifactSaveInput = {
     workspaceId: readRequiredString(record, "workspaceId"),
-    repoPath: readRequiredString(record, "repoPath"),
     taskId: readRequiredString(record, "taskId"),
     code,
     markdown: parseRequiredMarkdown(commandInputStringSchema.safeParse(record.markdown), code),

@@ -12,17 +12,17 @@ type DirectMergeBlockedOperation =
   | "upsert_pull_request"
   | "link_merged_pull_request";
 
-type DirectMergeBlockDetails = { repoPath: string; taskId: string };
+type DirectMergeBlockDetails = { workspaceId: string; taskId: string };
 
 /** A recorded local direct merge blocks other review and publication paths. */
 export const ensureNoDirectMergeEffect = ({
   operation,
-  repoPath,
+  workspaceId,
   taskId,
   directMerge,
 }: {
   operation: DirectMergeBlockedOperation;
-  repoPath: string;
+  workspaceId: string;
   taskId: string;
   directMerge: DirectMergeRecord | undefined;
 }): Effect.Effect<void, HostValidationError<DirectMergeBlockDetails>> =>
@@ -32,7 +32,7 @@ export const ensureNoDirectMergeEffect = ({
         new HostValidationError({
           field: "taskId",
           message: directMergeBlockReason(operation, taskId),
-          details: { repoPath, taskId },
+          details: { workspaceId, taskId },
         }),
       );
 
@@ -55,11 +55,11 @@ const directMergeBlockReason = (operation: DirectMergeBlockedOperation, taskId: 
  * waits, the host rejects workflow events and Reset Task. The publication, Close Task, and Reset
  * Implementation stay available.
  */
-const unpublishedDirectMergeError = (repoPath: string, taskId: string) =>
+const unpublishedDirectMergeError = (workspaceId: string, taskId: string) =>
   new HostValidationError<DirectMergeBlockDetails>({
     field: "taskId",
     message: `Task ${taskId} has a local direct merge that is not published. Publish the merge or close the task in the approval dialog, or reset the implementation, then try again.`,
-    details: { repoPath, taskId },
+    details: { workspaceId, taskId },
   });
 
 const waitsForPublication = (directMerge: DirectMergeRecord | undefined, status: string) =>
@@ -72,14 +72,14 @@ const waitsForPublication = (directMerge: DirectMergeRecord | undefined, status:
 export const blockUnpublishedDirectMerge =
   <Success, Failure>(
     directMerge: DirectMergeRecord | undefined,
-    repoPath: string,
+    workspaceId: string,
     decide: (current: TaskRecord) => Result.Result<Success, Failure>,
   ) =>
   (
     current: TaskRecord,
   ): Result.Result<Success, Failure | HostValidationError<DirectMergeBlockDetails>> =>
     waitsForPublication(directMerge, current.status)
-      ? Result.fail(unpublishedDirectMergeError(repoPath, current.id))
+      ? Result.fail(unpublishedDirectMergeError(workspaceId, current.id))
       : decide(current);
 
 /** Fails while a local direct merge of the task waits for its publication. */
@@ -91,5 +91,5 @@ export const requireNoUnpublishedDirectMerge = (
   Effect.gen(function* () {
     const { directMerge } = yield* taskStore.getTaskDelivery(input);
     if (waitsForPublication(directMerge, status))
-      return yield* unpublishedDirectMergeError(input.repoPath, input.taskId);
+      return yield* unpublishedDirectMergeError(input.workspaceId, input.taskId);
   });

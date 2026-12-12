@@ -18,7 +18,7 @@ export function AgentChatThreads({
   // The pane of a session that loads stays the pane of its rows, so the load shows in one place.
   const key =
     model.threadKey ??
-    JSON.stringify([model.transcript.repoPath, model.transcript.displayedSessionKey]);
+    JSON.stringify([model.transcript.workspaceId, model.transcript.displayedSessionKey]);
   // Keep only inactive sessions in state. Storing the active session's latest committed model in a
   // ref avoids a render-time state update on every streaming token of the active thread.
   const [state, setState] = useState<ThreadState>(() => ({ activeKey: key, retained: [] }));

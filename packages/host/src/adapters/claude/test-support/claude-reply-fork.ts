@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -170,7 +171,8 @@ const model = {
 const source = createClaudeSession({
   externalSessionId: sourceId,
   input: {
-    repoPath: cwd,
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "repo",
     workingDirectory: cwd,
     externalSessionId: sourceId,
     runtimeKind: "claude",
@@ -238,7 +240,8 @@ const serviceOverrides: Parameters<typeof createClaudeServiceFixture>[3] = {
     }),
 };
 const input = {
-  repoPath: cwd,
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   workingDirectory: destination,
   sourceWorkingDirectory: cwd,
   parentExternalSessionId: sourceId,
@@ -258,7 +261,8 @@ const forkChild = async () => {
     const child = store.get(summary.externalSessionId);
     assert.ok(child);
     const childRef = {
-      repoPath: cwd,
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "claude" as const,
       runtimePolicy: { kind: "claude" as const },
       externalSessionId: child.externalSessionId,

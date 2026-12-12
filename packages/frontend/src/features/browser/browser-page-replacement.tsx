@@ -70,7 +70,7 @@ export const pageReplacement = (
         title={tab.title}
         onShowWindow={() =>
           client
-            .browserPopupWindowShow({ tabId: tab.tabId })
+            .browserPopupWindowShow({ runnerId: tab.runnerId, tabId: tab.tabId })
             .catch(reportBrowserFailure("Could not show the popup window"))
         }
       />
@@ -82,6 +82,7 @@ export const pageReplacement = (
   if (certificate) {
     const answer = (proceed: boolean) =>
       client.browserPromptAnswer({
+        runnerId: tab.runnerId,
         tabId: tab.tabId,
         promptId: certificate.promptId,
         answer: { kind: "certificate", proceed },

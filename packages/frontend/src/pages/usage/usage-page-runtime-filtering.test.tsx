@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, jest, mock, test } from "bun:test";
 import type { AgentRuntimes, UsageReport, UsageReportReadInput } from "@openducktor/contracts";
 import { runtimeDefinitionsQueryOptions } from "@openducktor/frontend-core/queries/runtime";
@@ -473,6 +474,7 @@ describe("UsagePage runtime filtering and refresh", () => {
     }
     expect(usageReportRead).toHaveBeenCalledTimes(4);
     expect(usageReportRead.mock.calls[3]?.[0]).toEqual({
+      runnerId: TEST_RUNNER_ID,
       range: { kind: "last_7_days" },
       runtime: null,
     });
@@ -624,6 +626,7 @@ describe("UsagePage runtime filtering and refresh", () => {
       await flushQueryResult();
       advanceClock(SKELETON_MIN_MS);
       expect(usageReportRead.mock.calls[3]?.[0]).toEqual({
+        runnerId: TEST_RUNNER_ID,
         range: { kind: "last_7_days" },
         runtime: null,
       });
@@ -721,8 +724,8 @@ describe("UsagePage runtime filtering and refresh", () => {
       await flushQueryResult();
       expect(screen.queryByText(/Superseded refresh failure\./)).toBeNull();
       expect(usageReportRead.mock.calls.map((call) => call[0])).toEqual([
-        { range: { kind: "last_30_days" }, runtime: null },
-        { range: { kind: "last_7_days" }, runtime: null },
+        { runnerId: TEST_RUNNER_ID, range: { kind: "last_30_days" }, runtime: null },
+        { runnerId: TEST_RUNNER_ID, range: { kind: "last_7_days" }, runtime: null },
       ]);
     } finally {
       jest.useRealTimers();

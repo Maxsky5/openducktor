@@ -24,13 +24,14 @@ import {
 import { tasks } from "../../adapters/sqlite/sqlite-host-database-schema";
 import { HostOperationError } from "../../effect/host-errors";
 import type { RuntimeSessionOwner } from "../../ports/workspace-session-store-port";
-import type { ManagedCallerResolver } from "../agent-sessions/managed-caller-resolver";
+import { managedCallerStubs } from "../../test-support/managed-caller-stubs";
 import {
   createEventPublishingTaskService,
   type EventPublishingTaskService,
 } from "../tasks/event-publishing-task-service";
 import { noMergeDetection, syncWorkspace } from "../tasks/sync/task-sync-service.test-support";
-import { createTaskServiceWithMutationProgress, type TaskService } from "../tasks/task-service";
+import { type TaskService } from "../tasks/task-service";
+import { createTaskServiceWithMutationProgress } from "../../test-support/test-task-service";
 import { createOdtMcpBridgeService } from "./odt-mcp-bridge-service";
 
 import { createTaskEventStream } from "../../events/task-event-stream";
@@ -148,10 +149,7 @@ const bridgeWith = (
     workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
     browserAgentTools: { runAgentTool: () => Effect.die("Unexpected browser call") },
     browserCallers: { resolve: () => Effect.die("Unexpected browser caller") },
-    managedCallers: {
-      resolve: () =>
-        owner === undefined ? Effect.die("Unexpected managed caller") : Effect.succeed(owner),
-    } satisfies ManagedCallerResolver,
+    ...managedCallerStubs(owner),
     taskAssetReadService: { readBatch: () => Effect.die("Unexpected task asset read") },
     sessionHtmlPreviews: { publish: () => Effect.die("Unexpected HTML preview publish") },
     sessionTools: unexpectedSessionTools,
@@ -671,6 +669,42 @@ test.each(taskReads)(
     });
   },
 );
+
+test("refuses a caller inside the forwarded body of a caller tool", async () => {
+  await seedArtifact("notes");
+  const error = await Effect.runPromise(
+    bridgeWith()
+      .invokeForwarded("odt_delete_task_artifact", { ...scope, caller, code: "notes" }, null)
+      .pipe(Effect.flip),
+  );
+  expect(error).toMatchObject({
+    _tag: "HostValidationError",
+    details: { operation: "odt_delete_task_artifact.parse_input" },
+  });
+  expect(error.message).toContain("caller");
+});
+
+test("reports bad tool input before a caller that fails to parse", async () => {
+  const badCaller = { runtime: "cursor", runtimeSessionId: "s-1" };
+  const inputError = await Effect.runPromise(
+    bridgeWith()
+      .invoke("odt_delete_task_artifact", { ...scope, caller: badCaller, code: 5 })
+      .pipe(Effect.flip),
+  );
+  expect(inputError.message).toContain("code");
+  expect(inputError.message).not.toContain("runtime");
+  await seedArtifact("notes");
+  const callerError = await Effect.runPromise(
+    bridgeWith()
+      .invoke("odt_delete_task_artifact", { ...scope, caller: badCaller, code: "notes" })
+      .pipe(Effect.flip),
+  );
+  expect(callerError).toMatchObject({
+    _tag: "HostValidationError",
+    details: { operation: "odt_delete_task_artifact.parse_input" },
+  });
+  expect(callerError.message).toContain("runtime");
+});
 
 test("allows a managed Workspace Session to delete a task artifact", async () => {
   await seedArtifact("notes");

@@ -16,16 +16,19 @@ import { targetBranchSelectionValue } from "../lib/target-branch";
 import {
   continuedCheckoutRead,
   gitComparisonTargetQueryOptions,
+  skippedGitComparisonTargetQueryOptions,
   gitQueryKeys,
   invalidateRepoBranchesQuery,
 } from "../queries/git";
 import { renewWorkspaceReadContext } from "../queries/workspace-refresh";
 import type { GitRefreshComparison } from "./refresh/git-refresh-coordinator";
+import type { WorkspaceCheckoutRef } from "../workspaces/workspace-runner";
 
 export type SessionComparisonInput = {
   enabled: boolean;
   viewKey: string;
-  repoPath: string;
+  /** The checkout, or null before it is known. The comparison waits for it. */
+  repo: WorkspaceCheckoutRef | null;
   workingDirectory: string | null;
   target: GitTargetBranch | null;
   targetError: string | null;
@@ -41,7 +44,9 @@ export function useSessionComparison(input: SessionComparisonInput) {
   const mountId = useId();
   const identity = JSON.stringify([
     input.viewKey,
-    input.repoPath,
+    input.repo?.runnerId ?? null,
+    input.repo?.workspaceId ?? null,
+    input.repo?.repoPath ?? null,
     input.workingDirectory,
     input.branchKey,
     input.target,
@@ -54,12 +59,15 @@ export function useSessionComparison(input: SessionComparisonInput) {
   if (activation.identity !== identity) setActivation({ identity, version });
   const contextKey = JSON.stringify([mountId, version, identity]);
   const queryClient = useQueryClient();
-  const comparisonOptions = gitComparisonTargetQueryOptions(
-    input.repoPath,
-    input.workingDirectory ?? "__missing_directory__",
-    input.target ?? { branch: "HEAD" },
-    input.branchKey,
-  );
+  const comparisonOptions =
+    input.repo === null || input.workingDirectory === null
+      ? skippedGitComparisonTargetQueryOptions()
+      : gitComparisonTargetQueryOptions(
+          input.repo,
+          input.workingDirectory,
+          input.target ?? { branch: "HEAD" },
+          input.branchKey,
+        );
   const comparison = useQuery({
     ...comparisonOptions,
     ...continuedCheckoutRead(comparisonOptions.queryKey, input.checkoutIdentity),
@@ -79,6 +87,7 @@ export function useSessionComparison(input: SessionComparisonInput) {
 
 const canCheck = (input: SessionComparisonInput): boolean =>
   input.branchReady &&
+  input.repo !== null &&
   input.workingDirectory !== null &&
   input.target !== null &&
   input.targetError === null &&
@@ -90,31 +99,39 @@ function comparisonRefreshStep(
   input: SessionComparisonInput,
   resolvedTarget: string | null,
 ): GitRefreshComparison | null {
-  const { repoPath, workingDirectory, target, branchKey } = input;
-  if (!canCheck(input) || workingDirectory === null || target === null) return null;
+  const { repo, workingDirectory, target, branchKey } = input;
+  if (!canCheck(input) || repo === null || workingDirectory === null || target === null) {
+    return null;
+  }
   const targetBranch =
     target.branch === UPSTREAM_TARGET_BRANCH ? target.branch : targetBranchSelectionValue(target);
   return {
     // Fetch also updates the current branch's upstream when the comparison target is fixed.
-    fetchKey: JSON.stringify([repoPath, workingDirectory, targetBranch, branchKey]),
+    fetchKey: JSON.stringify([
+      repo.runnerId,
+      repo.workspaceId,
+      workingDirectory,
+      targetBranch,
+      branchKey,
+    ]),
     fetch: async (force) => {
-      const result = await connectionHost(queryClient).gitFetchRemote(repoPath, targetBranch, {
+      const result = await connectionHost(queryClient).gitFetchRemote(repo, targetBranch, {
         force,
         workingDir: workingDirectory,
       });
-      renewWorkspaceReadContext(queryClient, workingDirectory);
+      renewWorkspaceReadContext(queryClient, repo.runnerId, workingDirectory);
       // A recent host fetch can be newer than the branch list, so only no remote skips the read.
       if (result.outcome === "skipped_no_remote") return;
-      await invalidateRepoBranchesQuery(queryClient, repoPath);
+      await invalidateRepoBranchesQuery(queryClient, repo);
       await queryClient.refetchQueries({
-        queryKey: gitQueryKeys.branches(repoPath),
+        queryKey: gitQueryKeys.branches(repo),
         exact: true,
         type: "active",
       });
     },
     check: async () => {
       const checked = await queryClient.fetchQuery({
-        ...gitComparisonTargetQueryOptions(repoPath, workingDirectory, target, branchKey),
+        ...gitComparisonTargetQueryOptions(repo, workingDirectory, target, branchKey),
         staleTime: 0,
       });
       return (checked.kind === "available" ? checked.reference : null) !== resolvedTarget;

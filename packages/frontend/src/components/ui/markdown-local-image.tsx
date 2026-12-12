@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { useEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
 import { localImageDataUrl, localImageQueryOptions } from "@/state/queries/local-images";
 
 /** A Markdown image of a host file, such as `![Shot](/tmp/shot.png)` in an agent reply. */
@@ -15,7 +16,9 @@ export function MarkdownLocalImage({
   title?: string | undefined;
   className?: string | undefined;
 }): ReactElement {
-  const image = useQuery(localImageQueryOptions(path));
+  // A Markdown file path names a file on the computer of the host, so its runner reads it.
+  const runnerId = useEmbeddedRunnerId();
+  const image = useQuery(localImageQueryOptions(runnerId, path));
   if (image.isPending) {
     return (
       <span className="text-sm text-muted-foreground" data-citation-skip>

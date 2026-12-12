@@ -16,6 +16,7 @@ import {
   agentStudioChatDraftScopeKey,
   createAgentStudioChatDraftPersistence,
 } from "./agent-studio-chat-draft";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const stores: AgentChatDraftStore[] = [];
 
@@ -35,6 +36,7 @@ const createDraftStore = ({
 };
 
 const session = (externalSessionId: string): AgentSessionIdentity => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   runtimeKind: "opencode",
   workingDirectory: "/repo",

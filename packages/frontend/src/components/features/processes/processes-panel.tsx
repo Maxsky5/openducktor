@@ -1,7 +1,10 @@
 import type { WorkspaceProcessIssue, WorkspaceProcessList } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { workspaceProcessQueryKeys } from "@openducktor/frontend-core/queries/workspace-processes";
-import { useQueryClient } from "@tanstack/react-query";
+import {
+  workspaceProcessQueryKeys,
+  workspaceProcessesQueryOptions,
+} from "@openducktor/frontend-core/queries/workspace-processes";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Cpu, Search, SearchX, TriangleAlert, X } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -27,7 +30,6 @@ import { ProcessGroupSection } from "./process-group-section";
 import {
   LIVE_REFRESH_MS,
   PROCESSES_SURFACE,
-  useProcessList,
   useProcessesActions,
   useProcessesViewState,
 } from "./processes-context";
@@ -91,7 +93,8 @@ export const ProcessesPanel = memo(function ProcessesPanel({
     [onFilterChange],
   );
   const queryClient = useQueryClient();
-  const query = useProcessList(wholeList);
+  // The view reads the list when it mounts, so it does not wait for the next timed read.
+  const query = useQuery({ ...workspaceProcessesQueryOptions(), select: wholeList });
   const stops = useProcessStops();
   const list = query.data;
   const openWorkspaceIds = useMemo(
@@ -114,6 +117,9 @@ export const ProcessesPanel = memo(function ProcessesPanel({
   );
   const allViews = useMemo(() => buildGroupViews(openGroups, ""), [openGroups]);
   const failedRead = query.isError;
+  // The cache can be older than the view. The view waits for its own first read before it shows
+  // that the list is empty.
+  const waiting = !failedRead && !query.isFetchedAfterMount;
   const { isOutdated } = stops;
   const isRowOutdated = useCallback(
     (row: Parameters<typeof isOutdated>[0]) => failedRead || isOutdated(row),
@@ -219,7 +225,7 @@ export const ProcessesPanel = memo(function ProcessesPanel({
           {failedRead ? (
             <ReadFailure error={query.error} hasList={list !== undefined} onRetry={retry} />
           ) : null}
-          {query.isPending && !failedRead ? <ListSkeleton /> : null}
+          {waiting && allViews.length === 0 ? <ListSkeleton /> : null}
           {/* Search results change with each key, so they show at once. A refresh still animates. */}
           <CssPresenceList instant={filtering || settling}>
             {views.map((entry) => (
@@ -243,7 +249,7 @@ export const ProcessesPanel = memo(function ProcessesPanel({
             ))}
           </CssPresenceList>
           <EmptyStates
-            list={list}
+            list={waiting ? undefined : list}
             filter={filter}
             hasProcesses={allViews.length > 0}
             hasMatches={views.length > 0}
@@ -301,7 +307,7 @@ function ProcessSummary({
   );
 }
 
-/** The skeleton of the first read. It has the shape of a checkout and its commands. */
+/** The skeleton of the first read of the view. It has the shape of a checkout and its commands. */
 function ListSkeleton(): ReactElement {
   return (
     <div role="status" aria-label="Reading processes" className="flex flex-col">

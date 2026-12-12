@@ -10,12 +10,14 @@ import {
   type TerminalFailure,
   type TerminalListFilter,
   type TerminalListResponse,
+  type TerminalRef,
   type TerminalServerMessage,
   type TerminalSummary,
 } from "@openducktor/contracts";
 import type { TerminalBridge } from "@openducktor/frontend-core/terminals/terminal-bridge";
 import { type HostClient, HostTerminalClientError } from "@openducktor/host-client";
 import type { DemoClock } from "./demo-clock";
+import { DEMO_RUNNER_ID } from "./demo-world";
 
 /** The first line of every demo terminal. */
 export const SIMULATED_TERMINAL_NOTICE = "Simulated terminal. Commands do not run on any computer.";
@@ -94,13 +96,12 @@ const contextMatches = (context: TerminalContext, filter: TerminalListFilter): b
     case "all":
       return true;
     case "unassociated":
-      return !("repoPath" in context);
+      return !("workspaceId" in context);
     case "task":
       return (
         "taskId" in context &&
         context.taskId === filter.taskId &&
-        context.workspaceId === filter.workspaceId &&
-        context.repoPath === filter.repoPath
+        context.workspaceId === filter.workspaceId
       );
     case "workspace_session":
       return (
@@ -149,7 +150,7 @@ export type DemoTerminals = {
     context: TerminalContext;
     workingDir: string;
     delayMs: number;
-  }): { terminalId: string; finished: Promise<readonly string[]> };
+  }): { terminal: TerminalRef; finished: Promise<readonly string[]> };
   /** Closes the terminals of a task, as Reset Task, Close Task, and Delete do on a host. */
   closeTaskTerminals(workspaceId: string, taskId: string): void;
   /** Adds a terminal with earlier output, for the sample data. */
@@ -215,9 +216,15 @@ export const createDemoTerminals = (world: DemoTerminalWorld, clock: DemoClock):
       send(
         connection,
         activity
-          ? { version: TERMINAL_PROTOCOL_VERSION, type: "activity_updated", activity }
+          ? {
+              version: TERMINAL_PROTOCOL_VERSION,
+              runnerId: DEMO_RUNNER_ID,
+              type: "activity_updated",
+              activity,
+            }
           : {
               version: TERMINAL_PROTOCOL_VERSION,
+              runnerId: DEMO_RUNNER_ID,
               type: "activity_removed",
               terminalId: terminal.summary.terminalId,
             },
@@ -236,6 +243,7 @@ export const createDemoTerminals = (world: DemoTerminalWorld, clock: DemoClock):
         connection,
         {
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: DEMO_RUNNER_ID,
           type: "output",
           terminalId: terminal.summary.terminalId,
           sequenceStart,
@@ -386,6 +394,7 @@ export const createDemoTerminals = (world: DemoTerminalWorld, clock: DemoClock):
     if (!terminal) {
       send(connection, {
         version: TERMINAL_PROTOCOL_VERSION,
+        runnerId: DEMO_RUNNER_ID,
         type: "terminal_forgotten",
         terminalId,
       });
@@ -396,6 +405,7 @@ export const createDemoTerminals = (world: DemoTerminalWorld, clock: DemoClock):
     const start = Math.min(lastConsumed ?? 0, end);
     send(connection, {
       version: TERMINAL_PROTOCOL_VERSION,
+      runnerId: DEMO_RUNNER_ID,
       type: "snapshot",
       terminalId,
       earliestRetainedSequence: 0,
@@ -409,6 +419,7 @@ export const createDemoTerminals = (world: DemoTerminalWorld, clock: DemoClock):
         connection,
         {
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: DEMO_RUNNER_ID,
           type: "output",
           terminalId,
           sequenceStart: start,
@@ -462,6 +473,7 @@ export const createDemoTerminals = (world: DemoTerminalWorld, clock: DemoClock):
           if (activity)
             send(connection, {
               version: TERMINAL_PROTOCOL_VERSION,
+              runnerId: DEMO_RUNNER_ID,
               type: "activity_updated",
               activity,
             });
@@ -536,6 +548,7 @@ export const createDemoTerminals = (world: DemoTerminalWorld, clock: DemoClock):
       if (connection.activity && wasRunning)
         send(connection, {
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: DEMO_RUNNER_ID,
           type: "activity_removed",
           terminalId,
         });
@@ -543,6 +556,7 @@ export const createDemoTerminals = (world: DemoTerminalWorld, clock: DemoClock):
         if (!contextMatches(terminal.summary.context, filter)) continue;
         send(connection, {
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: DEMO_RUNNER_ID,
           type: "list_removed",
           subscriptionId,
           revision,
@@ -570,7 +584,7 @@ export const createDemoTerminals = (world: DemoTerminalWorld, clock: DemoClock):
         const terminal = create({ label: workingDir, context, workingDir, startedBy: "user" });
         terminal.output = concat(terminal.output, encoder.encode(prompt(terminal)));
         return {
-          ref: { terminalId: terminal.summary.terminalId },
+          ref: { runnerId: DEMO_RUNNER_ID, terminalId: terminal.summary.terminalId },
           summary: terminal.summary,
           list: listResponse({ kind: "all" }),
         };
@@ -585,7 +599,7 @@ export const createDemoTerminals = (world: DemoTerminalWorld, clock: DemoClock):
         const terminal = create({ label: action.name, context, workingDir, startedBy: "user" });
         void startAction(terminal, action, 900);
         return {
-          ref: { terminalId: terminal.summary.terminalId },
+          ref: { runnerId: DEMO_RUNNER_ID, terminalId: terminal.summary.terminalId },
           summary: terminal.summary,
           list: listResponse({ kind: "all" }),
         };
@@ -625,7 +639,10 @@ export const createDemoTerminals = (world: DemoTerminalWorld, clock: DemoClock):
           reject(new Error(`${action.name} stopped because its terminal closed. Start again.`));
         clock.onEnd(() => reject(new Error("The demo ended. Open the demo again.")));
       });
-      return { terminalId: terminal.summary.terminalId, finished };
+      return {
+        terminal: { runnerId: DEMO_RUNNER_ID, terminalId: terminal.summary.terminalId },
+        finished,
+      };
     },
     closeTaskTerminals: (workspaceId, taskId) => {
       for (const terminal of terminals.values()) {

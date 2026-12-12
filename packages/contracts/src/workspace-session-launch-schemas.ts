@@ -21,7 +21,6 @@ import {
 const workspaceSessionLaunchBaseFields = {
   startup: startupOperationContextSchema.optional(),
   workspaceId: workspaceIdSchema,
-  repoPath: z.string().min(1),
   draftId: z.string().min(1),
   runtimeKind: runtimeKindSchema,
   runtimeProfileId: runtimeProfileIdSchema.optional(),

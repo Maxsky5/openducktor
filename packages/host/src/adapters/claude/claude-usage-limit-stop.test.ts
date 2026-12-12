@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -166,7 +167,13 @@ describe("Claude latest usage-limit stop read", () => {
         Effect.runPromise(
           Effect.result(
             readClaudeLatestUsageLimitStop(
-              { repoPath: root, runtimeKind: "claude", workingDirectory: root, externalSessionId },
+              {
+                runnerId: TEST_RUNNER_ID,
+                workspaceId: "repo",
+                runtimeKind: "claude",
+                workingDirectory: root,
+                externalSessionId,
+              },
               reader,
               { CLAUDE_CONFIG_DIR: root },
             ),

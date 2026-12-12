@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { createTerminalSessionEngine } from "./terminal-session-engine";
@@ -70,6 +71,7 @@ test("closing an Action before readiness prevents late submission", async () => 
 function makeInitial() {
   const pty = makePty();
   const engine = createTerminalSessionEngine({
+    runnerId: TEST_RUNNER_ID,
     hostInstanceId: "test-host",
     now: () => new Date(),
     ptyPort: pty.port,

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { runnersListResultSchema } from "./runner-id-schemas";
 import { AGENT_ASSET_COMMAND_CONTRACTS } from "./agent-asset-schemas";
 import { SESSION_MCP_COMMAND_CONTRACTS } from "./session-mcp-schemas";
 import { AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS } from "./agent-runtime-query-command-contracts";
@@ -339,6 +340,7 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   pull_request_review_context_get: pullRequestReviewContextSchema,
   repo_pull_request_sync: repoPullRequestSyncResponseSchema,
   repo_pull_requests_search: pullRequestsSearchResultSchema,
+  runners_list: runnersListResultSchema,
   runtime_definitions_list: z.array(runtimeDescriptorSchema),
   runtime_executables_check: runtimeExecutableCheckSchema,
   runtime_require: runtimeInstanceSummarySchema,

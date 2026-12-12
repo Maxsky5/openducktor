@@ -5,15 +5,14 @@ import {
   azureDevOpsRepositorySchema,
   azureDevOpsProviderSettingsSchema,
   autopilotSettingsSchema,
-  globalConfigSchema,
-  repoConfigSchema,
   gitProviderConfigSchema,
   gitlabRepositorySchema,
 } from "@openducktor/contracts";
 import { eq, inArray, sql, type SQL } from "drizzle-orm";
 import { Effect } from "effect";
 import { z } from "zod";
-import { HostOperationError, HostValidationError } from "../../effect/host-errors";
+import { HostOperationError } from "../../effect/host-errors";
+import { serverConfigSchema, serverRepoConfigSchema } from "../../config/server-settings";
 import type { SharedRepoConfig } from "../../ports/settings-config-port";
 import type { SqliteDrizzleExecutor } from "../../infrastructure/sqlite/sqlite-drizzle-client";
 import type { HostDatabaseSession, hostDatabaseSchema } from "./sqlite-host-database-schema";
@@ -22,8 +21,8 @@ import { readRuntimePolicies } from "./sqlite-host-settings-store-policies";
 import { validateHostSettings } from "./sqlite-host-settings-store-validation";
 
 const operation = "hostSettings.read";
-const sharedRepoSchema = repoConfigSchema.omit({ agentStudioState: true });
-const globalSettingsSchema = globalConfigSchema.omit({ workspaces: true });
+const sharedRepoSchema = serverRepoConfigSchema.omit({ agentStudioState: true });
+const globalSettingsSchema = serverConfigSchema.omit({ workspaces: true });
 const mappingsSchema = z.array(
   z.strictObject({
     remoteName: z.string().min(1),
@@ -69,7 +68,8 @@ export const readHostAutopilotSettings = (session: HostDatabaseSession) =>
     );
   });
 
-export const readHostGlobalConfig = (session: HostDatabaseSession) =>
+/** The global settings row of the server, before the settings schema reads it. */
+const readHostSettingsInput = (session: HostDatabaseSession) =>
   Effect.gen(function* () {
     const [row] = yield* session.execute(
       (db) =>
@@ -106,36 +106,40 @@ export const readHostGlobalConfig = (session: HostDatabaseSession) =>
     );
     if (!row) return yield* missingHostSettings();
     const { host, listener } = row;
+    return {
+      version: 4,
+      hostId: host.hostId,
+      git: {
+        defaultMergeMethod: host.defaultMergeMethod,
+        removeWorktreeOnClose: host.removeWorktreeOnClose,
+      },
+      customAgentRoles: row.roles,
+      globalPromptOverrides: row.prompts,
+      globalPromptAppends: row.appends,
+      autopilot: {
+        alwaysStartQaReviewsFresh: host.alwaysStartQaReviewsFresh,
+        rules: row.rules,
+      },
+      remoteAccess: {
+        enabled: host.remoteAccessEnabled,
+        configuration: listener
+          ? {
+              listenHost: listener.listenHost,
+              listenPort: listener.listenPort,
+              publicEndpoint: listener.publicEndpoint ?? undefined,
+              webOrigins: listener.webOriginsPresent ? row.origins : undefined,
+            }
+          : null,
+      },
+    };
+  });
+
+export const readHostGlobalConfig = (session: HostDatabaseSession) =>
+  Effect.gen(function* () {
+    const settings = yield* readHostSettingsInput(session);
     const runtimes = yield* readRuntimePolicies(session);
     return yield* validateHostSettings(
-      () =>
-        globalSettingsSchema.parse({
-          version: 4,
-          hostId: host.hostId,
-          git: {
-            defaultMergeMethod: host.defaultMergeMethod,
-            removeWorktreeOnClose: host.removeWorktreeOnClose,
-          },
-          agentRuntimes: runtimes,
-          customAgentRoles: row.roles,
-          globalPromptOverrides: row.prompts,
-          globalPromptAppends: row.appends,
-          autopilot: {
-            alwaysStartQaReviewsFresh: host.alwaysStartQaReviewsFresh,
-            rules: row.rules,
-          },
-          remoteAccess: {
-            enabled: host.remoteAccessEnabled,
-            configuration: listener
-              ? {
-                  listenHost: listener.listenHost,
-                  listenPort: listener.listenPort,
-                  publicEndpoint: listener.publicEndpoint ?? undefined,
-                  webOrigins: listener.webOriginsPresent ? row.origins : undefined,
-                }
-              : null,
-          },
-        }),
+      () => globalSettingsSchema.parse({ ...settings, agentRuntimes: runtimes }),
       "global settings",
     );
   });
@@ -147,19 +151,6 @@ export const readHostRepoConfig = (session: HostDatabaseSession, workspaceId: st
       operation,
     );
     return row ? yield* mapWorkspace(row) : null;
-  });
-
-export const readHostRepoConfigByRepoPath = (session: HostDatabaseSession, repoPath: string) =>
-  Effect.gen(function* () {
-    const rows = yield* session.execute(
-      (db) => workspaceQuery(db, eq(schema.workspaces.repoPath, repoPath)).limit(2),
-      operation,
-    );
-    if (rows.length > 1)
-      return yield* new HostValidationError({
-        message: `Repository path ${repoPath} matches multiple workspaces. Select a workspace by its ID.`,
-      });
-    return rows[0] ? yield* mapWorkspace(rows[0]) : null;
   });
 
 export const readHostSharedConfig = (
@@ -187,7 +178,7 @@ export const readHostSharedConfig = (
       workspaces[config.workspaceId] = config;
     }
     return yield* validateHostSettings(
-      () => globalConfigSchema.parse({ ...global, workspaces }),
+      () => serverConfigSchema.parse({ ...global, workspaces }),
       "global settings",
     );
   });

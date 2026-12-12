@@ -1,4 +1,5 @@
 import { createMemoryClientStorage } from "@openducktor/frontend-core/platform/client-storage";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   TEST_HOST_ID,
   TEST_CONNECTION_TOKEN,
@@ -124,9 +125,11 @@ test.each(["restored", "lost", "failure"])(
       stop();
       const received: TerminalServerMessage[] = [];
       controller = createTerminalTransportController(bridge.terminals, () => {});
-      controller.subscribe("terminal-1", (message) => received.push(message));
+      controller.subscribe({ runnerId: TEST_RUNNER_ID, terminalId: "terminal-1" }, (message) =>
+        received.push(message),
+      );
       await controller.connect();
-      await controller.acknowledge("terminal-1", 2);
+      await controller.acknowledge({ runnerId: TEST_RUNNER_ID, terminalId: "terminal-1" }, 2);
       const retry = connection.retry();
       const outcome = retry.then(
         () => null,
@@ -142,6 +145,7 @@ test.each(["restored", "lost", "failure"])(
       if (result === "restored") {
         emit({
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: TEST_RUNNER_ID,
           type: "snapshot",
           terminalId: "terminal-1",
           snapshotSequenceEnd: 4,
@@ -153,6 +157,7 @@ test.each(["restored", "lost", "failure"])(
         emit(
           {
             version: TERMINAL_PROTOCOL_VERSION,
+            runnerId: TEST_RUNNER_ID,
             type: "output",
             terminalId: "terminal-1",
             sequenceStart: 2,
@@ -163,10 +168,11 @@ test.each(["restored", "lost", "failure"])(
         );
         await Bun.sleep(0);
         expect(connection.readState().status).toBe("synchronizing");
-        await controller.acknowledge("terminal-1", 4);
+        await controller.acknowledge({ runnerId: TEST_RUNNER_ID, terminalId: "terminal-1" }, 4);
       } else {
         emit({
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: TEST_RUNNER_ID,
           type: "protocol_error",
           terminalId: "terminal-1",
           failure: {

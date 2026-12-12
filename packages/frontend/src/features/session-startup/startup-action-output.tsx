@@ -1,4 +1,5 @@
 import "@xterm/xterm/css/xterm.css";
+import type { TerminalRef } from "@openducktor/contracts";
 import { type ReactElement, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStartupTerminalOutput } from "@openducktor/frontend-core/terminals/use-startup-terminal-output";
 import { createTerminalOutputSequencer } from "@openducktor/frontend-core/terminals/terminal-output-sequencer";
@@ -17,10 +18,10 @@ import { cn } from "@/lib/utils";
 import type { StartupPresentation } from "./startup-presentation";
 
 export function StartupActionOutput({
-  terminalId,
+  terminal: { runnerId, terminalId },
   presentation,
 }: {
-  terminalId: string;
+  terminal: TerminalRef;
   presentation: StartupPresentation;
 }): ReactElement {
   const { controller, transportError } = useStartupTerminalOutput(useShellPlatform().terminals);
@@ -41,6 +42,7 @@ export function StartupActionOutput({
   useEffect(() => {
     if (!container.current || !controller) return;
     const element = container.current;
+    const ref = { runnerId, terminalId };
     let disposed = false;
     const report = (cause: unknown) => {
       if (!disposed) setError(errorMessage(cause));
@@ -75,7 +77,7 @@ export function StartupActionOutput({
     const sequencer = createTerminalOutputSequencer({
       write: binding.write,
       onConsumed: (sequenceEnd) => {
-        if (!disposed) void controller.acknowledge(terminalId, sequenceEnd).catch(report);
+        if (!disposed) void controller.acknowledge(ref, sequenceEnd).catch(report);
       },
       onHydrated: () => {
         if (!disposed && element.clientWidth > 0 && element.clientHeight > 0) {
@@ -90,7 +92,7 @@ export function StartupActionOutput({
     });
     // Ignore OSC clipboard writes. Copy remains available through the browser's selection.
     const clipboard = terminal.parser.registerOscHandler(52, () => true);
-    const unsubscribe = controller.subscribe(terminalId, (message, payload) => {
+    const unsubscribe = controller.subscribe(ref, (message, payload) => {
       if (message.type === "snapshot") sequencer.setSnapshotBoundary(message.snapshotSequenceEnd);
       if (message.type === "screen_restore") {
         void sequencer
@@ -137,13 +139,13 @@ export function StartupActionOutput({
       rememberPosition();
       sequencer.dispose();
       unsubscribe();
-      controller.releaseEmulator(terminalId);
+      controller.releaseEmulator(ref);
       clipboard.dispose();
       scrollSubscription.dispose();
       binding.dispose();
       bindingRef.current = null;
     };
-  }, [controller, openExternalUrl, presentation, terminalId]);
+  }, [controller, openExternalUrl, presentation, runnerId, terminalId]);
 
   return (
     <div className="flex min-w-0 max-w-full flex-col overflow-hidden rounded-md border border-border">

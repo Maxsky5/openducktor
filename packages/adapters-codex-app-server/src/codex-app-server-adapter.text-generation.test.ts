@@ -10,10 +10,13 @@ import {
   createHarness,
   createRuntimeStreamSubscription,
   flushCodexAdapterWork,
+  TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 
 const THREAD_ID = "thread/start-runtime-live";
 const input = {
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   repoPath: "/repo",
   model: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5", variant: "medium" },
   instructions: "Write one goal.",

@@ -274,7 +274,7 @@ describe("CodexContextUsageLoader", () => {
         expect.objectContaining({
           method: "thread/resume",
           params: expect.objectContaining({
-            config: expectedThreadConfig("/repo", specPlanBuildWorkflow.role("build").tools),
+            config: expectedThreadConfig("repo", specPlanBuildWorkflow.role("build").tools),
             threadId: "grandchild-thread",
             cwd: "/repo",
             excludeTurns: false,

@@ -14,6 +14,7 @@ import {
   toRoleVariantOptions,
   updateRepoDefaultModel,
 } from "./settings-modal-model";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const catalogFixture: AgentModelCatalog = {
   models: [
@@ -53,7 +54,7 @@ const CODEX_DESCRIPTOR = {
 const createRepoConfig = (overrides: Partial<SettingsRepoConfig> = {}): SettingsRepoConfig => ({
   workspaceId: "repo",
   workspaceName: "Repo",
-  repoPath: "/repo",
+  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
   defaultModel: {
     runtimeKind: "opencode",
     providerId: "openai",
@@ -61,7 +62,6 @@ const createRepoConfig = (overrides: Partial<SettingsRepoConfig> = {}): Settings
     variant: "",
     profileId: "",
   },
-  worktreeBasePath: undefined,
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},

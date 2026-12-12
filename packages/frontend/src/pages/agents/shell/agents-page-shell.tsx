@@ -18,7 +18,7 @@ export function AgentsPageShell({
   workspace,
   modalContent = null,
 }: AgentsPageShellProps): ReactElement {
-  const workspaceRepoPath = activeWorkspace?.repoPath ?? null;
+  const workspaceRepoPath = activeWorkspace?.checkout?.repoPath ?? null;
   if (navigationPersistenceError) {
     return (
       <SessionNavigationError

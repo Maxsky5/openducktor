@@ -117,11 +117,7 @@ export function useCommandPaletteData(workspaces: readonly WorkspaceRecord[]): C
         const read = taskReads[index];
         if (read?.status !== "ready") return [];
         return normalizeAgentSessionTaskIds(read.data.tasks.map((task) => task.id)).map(
-          (taskId) => ({
-            workspaceId: workspace.workspaceId,
-            repoPath: workspace.repoPath,
-            taskId,
-          }),
+          (taskId) => ({ workspaceId: workspace.workspaceId, taskId }),
         );
       }),
     [taskReads, workspaces],
@@ -136,11 +132,7 @@ export function useCommandPaletteData(workspaces: readonly WorkspaceRecord[]): C
     const byKey = new Map<string, SessionNavigationRead<AgentSessionRecord[]>>();
     for (const { workspace, task, key } of tasks) {
       const read = sessionReadsByTarget.get(
-        agentSessionListTargetKey({
-          workspaceId: workspace.workspaceId,
-          repoPath: workspace.repoPath,
-          taskId: task.id,
-        }),
+        agentSessionListTargetKey({ workspaceId: workspace.workspaceId, taskId: task.id }),
       );
       if (read) byKey.set(key, read);
     }

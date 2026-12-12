@@ -1,4 +1,4 @@
-import type { GitCurrentBranch } from "@openducktor/contracts";
+import type { GitCurrentBranch, RunnerWorkspaceRef } from "@openducktor/contracts";
 import { sessionComparisonOptions } from "@openducktor/frontend-core/git/session-comparison-options";
 import {
   targetBranchFromSelection,
@@ -15,20 +15,21 @@ import type { WorkOwnerComparisonChoice } from "@/features/work-owner/work-owner
  * repository branches, the current target, and the tracked upstream where it applies.
  */
 export function ComparisonBranchPicker({
-  repoPath,
+  repo,
   choice,
   checkout,
   visible,
   onClose,
 }: {
-  repoPath: string;
+  /** The workspace checkout whose branches the picker lists. */
+  repo: RunnerWorkspaceRef;
   choice: WorkOwnerComparisonChoice;
   /** The checkout of the compared directory. Its branch is no comparison choice. */
   checkout: GitCurrentBranch | null;
   visible: boolean;
   onClose: () => void;
 }): ReactElement {
-  const branches = useQuery({ ...repoBranchesQueryOptions(repoPath), enabled: visible });
+  const branches = useQuery({ ...repoBranchesQueryOptions(repo), enabled: visible });
   const { target, allowUpstream, apply } = choice;
   const checkoutBranch = checkout && !checkout.detached ? (checkout.name ?? null) : null;
   const choices = useMemo(

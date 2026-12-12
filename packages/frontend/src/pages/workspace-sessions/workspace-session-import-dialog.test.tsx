@@ -1,4 +1,5 @@
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { expect, test } from "bun:test";
 import {
   DEFAULT_AGENT_RUNTIMES,
@@ -42,6 +43,7 @@ const context: ComponentProps<typeof RuntimeDefinitionsContext>["value"] = {
   loadRepoRuntimeFileSearch: async () => [],
 };
 const saved: WorkspaceSession = {
+  runnerId: TEST_RUNNER_ID,
   id: "saved",
   externalSessionId: "native",
   runtimeKind: "opencode",
@@ -56,6 +58,7 @@ const saved: WorkspaceSession = {
   archivedAt: null,
 };
 const row = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "native",
   runtimeKind: "opencode" as const,
   title: "Native title",

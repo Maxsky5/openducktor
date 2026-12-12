@@ -45,6 +45,7 @@ import {
 } from "./claude-session-title-update";
 
 export type CreateClaudeAgentSdkSessionInput = {
+  checkoutPath: string;
   emit: ClaudeLiveEventEmitter;
   input: ClaudeSessionInput;
   now: () => string;
@@ -59,6 +60,7 @@ export type CreateClaudeAgentSdkSessionInput = {
 };
 
 export const createClaudeAgentSdkSession = async ({
+  checkoutPath,
   emit,
   input,
   initialTodos,
@@ -84,6 +86,7 @@ export const createClaudeAgentSdkSession = async ({
     activeSdkUserTurnCount: 0,
     abortController,
     activity: "idle",
+    checkoutPath,
     externalSessionId: sessionInput.externalSessionId,
     input,
     model: input.model,

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceCatalog, WorkspaceRecord } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createWorkspaceSettingsServiceTestDouble } from "../../test-support/service-test-doubles";
 import { createWorkspaceAdmissionService } from "./workspace-admission-service";
 
@@ -13,12 +14,15 @@ const workspaceRecord = (
   workspaceName: workspaceId,
   abbreviation: null,
   tileColor: null,
-  repoPath,
   isActive,
-  hasConfig: true,
-  configuredWorktreeBasePath: null,
-  defaultWorktreeBasePath: `/managed/${workspaceId}`,
-  effectiveWorktreeBasePath: `/managed/${workspaceId}`,
+  checkout: {
+    runnerId: TEST_RUNNER_ID,
+    repoPath,
+    hasConfig: true,
+    configuredWorktreeBasePath: null,
+    defaultWorktreeBasePath: `/managed/${workspaceId}`,
+    effectiveWorktreeBasePath: `/managed/${workspaceId}`,
+  },
 });
 
 const catalog = (overrides: Partial<WorkspaceCatalog> = {}): WorkspaceCatalog => ({
@@ -47,7 +51,6 @@ describe("workspace admission service", () => {
             record: {
               phase: "task_store",
               removeTaskWorktrees: true,
-              pendingWorktreePath: null,
             },
           },
         ],
@@ -69,7 +72,7 @@ describe("workspace admission service", () => {
           closedWorkspaces: [workspaceRecord("closed-ws", "/repos/closed")],
         }),
       );
-      const scope = { workspaceId: "closed-ws", repoPath: "/repos/closed" };
+      const scope = { workspaceId: "closed-ws" };
       const read = () =>
         admission.resolveTaskStoreAccess({
           ...scope,
@@ -86,16 +89,34 @@ describe("workspace admission service", () => {
     },
   );
 
-  test("blocks process starts by repository path for blocked workspaces", async () => {
+  test("blocks process starts for blocked workspaces", async () => {
     const admission = createAdmission(
       catalog({ closedWorkspaces: [workspaceRecord("closed-ws", "/repos/closed")] }),
     );
 
+    await expect(Effect.runPromise(admission.acquireProcessStart("closed-ws"))).rejects.toThrow(
+      "Workspace is closed: closed-ws",
+    );
     await expect(
-      Effect.runPromise(admission.withProcessStartAdmission("/repos/closed", Effect.void)),
-    ).rejects.toThrow("Workspace is closed: closed-ws");
+      Effect.runPromise(admission.acquireProcessStart("open-ws")),
+    ).resolves.toBeUndefined();
+  });
+
+  test("checks a process start with the acquire rule and counts no start", async () => {
+    const admission = createAdmission(
+      catalog({ closedWorkspaces: [workspaceRecord("closed-ws", "/repos/closed")] }),
+    );
+    await Effect.runPromise(admission.reserveWorkspace({ operation: "remove", workspaceId: "ws" }));
+
+    await expect(Effect.runPromise(admission.checkProcessStart("closed-ws"))).rejects.toThrow(
+      "Workspace is closed: closed-ws",
+    );
+    await expect(Effect.runPromise(admission.checkProcessStart("ws"))).rejects.toThrow(
+      "remove operation is already in progress for ws",
+    );
+    await Effect.runPromise(admission.checkProcessStart("open-ws"));
     await expect(
-      Effect.runPromise(admission.withProcessStartAdmission("/repos/open", Effect.void)),
+      Effect.runPromise(admission.reserveWorkspace({ operation: "close", workspaceId: "open-ws" })),
     ).resolves.toBeUndefined();
   });
 
@@ -105,7 +126,6 @@ describe("workspace admission service", () => {
     await Effect.runPromise(
       admission.reserveWorkspace({
         operation: "close",
-        repoPath: "/repos/ws",
         workspaceId: "ws",
       }),
     );
@@ -114,7 +134,6 @@ describe("workspace admission service", () => {
       Effect.runPromise(
         admission.reserveWorkspace({
           operation: "remove",
-          repoPath: "/repos/ws",
           workspaceId: "ws",
         }),
       ),
@@ -124,7 +143,6 @@ describe("workspace admission service", () => {
       Effect.runPromise(
         admission.reserveWorkspace({
           operation: "remove",
-          repoPath: "/repos/ws",
           workspaceId: "ws",
         }),
       ),
@@ -137,20 +155,18 @@ describe("workspace admission service", () => {
     await Effect.runPromise(
       admission.reserveWorkspace({
         operation: "close",
-        repoPath: "/repos/ws",
         workspaceId: "ws",
       }),
     );
 
-    await expect(
-      Effect.runPromise(admission.withProcessStartAdmission("/repos/ws", Effect.void)),
-    ).rejects.toThrow("already in progress for ws");
+    await expect(Effect.runPromise(admission.acquireProcessStart("ws"))).rejects.toThrow(
+      "already in progress for ws",
+    );
     await expect(
       Effect.runPromise(
         admission.resolveTaskStoreAccess({
           access: "open",
           operation: "sqliteTaskRepository.listTasks",
-          repoPath: "/repos/ws",
           workspaceId: "ws",
         }),
       ),
@@ -160,7 +176,6 @@ describe("workspace admission service", () => {
         admission.resolveTaskStoreAccess({
           access: "open",
           operation: "sqliteTaskRepository.updateTask",
-          repoPath: "/repos/ws",
           workspaceId: "ws",
         }),
       ),
@@ -170,7 +185,6 @@ describe("workspace admission service", () => {
     await Effect.runPromise(
       admission.reserveWorkspace({
         operation: "remove",
-        repoPath: "/repos/ws",
         workspaceId: "ws",
       }),
     );
@@ -179,7 +193,6 @@ describe("workspace admission service", () => {
         admission.resolveTaskStoreAccess({
           access: "open",
           operation: "sqliteTaskRepository.listTasks",
-          repoPath: "/repos/ws",
           workspaceId: "ws",
         }),
       ),
@@ -189,42 +202,16 @@ describe("workspace admission service", () => {
   test("rejects a lifecycle reservation while a process start is active", async () => {
     const admission = createAdmission(catalog());
 
-    await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const started = yield* Deferred.make<void>();
-          const release = yield* Deferred.make<void>();
-          const fiber = yield* Effect.forkChild(
-            admission.withProcessStartAdmission(
-              "/repos/ws",
-              Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(release))),
-            ),
-          );
-          yield* Deferred.await(started);
+    await Effect.runPromise(admission.acquireProcessStart("ws"));
+    await expect(
+      Effect.runPromise(admission.reserveWorkspace({ operation: "close", workspaceId: "ws" })),
+    ).rejects.toThrow("A process is starting for ws. Wait for it to finish and retry.");
 
-          const reservation = yield* Effect.result(
-            admission.reserveWorkspace({
-              operation: "close",
-              repoPath: "/repos/ws",
-              workspaceId: "ws",
-            }),
-          );
-          expect(reservation).toMatchObject({
-            _tag: "Failure",
-            failure: { message: "A process is starting for ws. Wait for it to finish and retry." },
-          });
-
-          yield* Deferred.succeed(release, undefined);
-          yield* Fiber.join(fiber);
-        }),
-      ),
-    );
-
+    admission.releaseProcessStart("ws");
     await expect(
       Effect.runPromise(
         admission.reserveWorkspace({
           operation: "close",
-          repoPath: "/repos/ws",
           workspaceId: "ws",
         }),
       ),
@@ -239,7 +226,6 @@ describe("workspace admission service", () => {
     await Effect.runPromise(
       admission.reserveWorkspace({
         workspaceId: "closed-ws",
-        repoPath: "/repos/closed",
         operation: "close",
       }),
     );
@@ -258,7 +244,6 @@ describe("workspace admission service", () => {
                   admission.resolveTaskStoreAccess({
                     access: "open",
                     operation: "sqliteTaskRepository.listTasks",
-                    repoPath: "/repos/closed",
                     workspaceId: "closed-ws",
                   }),
                 ),
@@ -271,7 +256,6 @@ describe("workspace admission service", () => {
             admission.resolveTaskStoreAccess({
               access: "open",
               operation: "sqliteTaskRepository.listTasks",
-              repoPath: "/repos/closed",
               workspaceId: "closed-ws",
             }),
           );
@@ -291,21 +275,18 @@ describe("workspace admission service", () => {
     const access = {
       access: "open" as const,
       operation: "sqliteTaskRepository.listTasks",
-      repoPath: "/repos/closed",
       workspaceId: "closed-ws",
     };
 
     await Effect.runPromise(
       admission.reserveWorkspace({
         workspaceId: "closed-ws",
-        repoPath: "/repos/closed",
         operation: "close",
       }),
     );
     await Effect.runPromise(
       otherAdmission.reserveWorkspace({
         workspaceId: "closed-ws",
-        repoPath: "/repos/closed",
         operation: "close",
       }),
     );
@@ -330,7 +311,6 @@ describe("workspace admission service", () => {
     await Effect.runPromise(admission.initialize());
     admission.blockWorkspace({
       reason: "closed",
-      repoPath: "/repos/new-closed",
       workspaceId: "new-closed",
     });
     expect(admission.isWorkspaceBlocked("new-closed")).toBe(true);
@@ -340,7 +320,6 @@ describe("workspace admission service", () => {
 
     admission.blockWorkspace({
       reason: "removal",
-      repoPath: "/repos/removed",
       workspaceId: "removed",
     });
     admission.forgetWorkspace("removed");

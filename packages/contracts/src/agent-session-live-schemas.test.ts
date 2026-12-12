@@ -10,8 +10,11 @@ import {
 } from "./agent-session-live-schemas";
 import type { AgentSessionLiveRef } from "./agent-session-schemas";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
 const ref = {
-  repoPath: "/repo",
+  runnerId: RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "codex",
   workingDirectory: "/repo/worktree",
   externalSessionId: "thread-1",
@@ -98,19 +101,24 @@ describe("agent-session live contracts", () => {
     ).toBe(false);
   });
 
-  test("accepts only the repository path for live refresh", () => {
-    expect(agentSessionLiveRefreshInputSchema.parse({ repoPath: "/repo" })).toEqual({
-      repoPath: "/repo",
+  test("accepts only the runner workspace for live refresh", () => {
+    expect(
+      agentSessionLiveRefreshInputSchema.parse({ runnerId: RUNNER_ID, workspaceId: "repo" }),
+    ).toEqual({
+      runnerId: RUNNER_ID,
+      workspaceId: "repo",
     });
     expect(
       agentSessionLiveRefreshInputSchema.safeParse({
-        repoPath: "/repo",
+        runnerId: RUNNER_ID,
+        workspaceId: "repo",
         registeredSessionRefs: [ref],
       }).success,
     ).toBe(false);
     expect(
       agentSessionLiveRefreshInputSchema.safeParse({
-        repoPath: "/repo",
+        runnerId: RUNNER_ID,
+        workspaceId: "repo",
         runtimeId: "runtime-private",
       }).success,
     ).toBe(false);
@@ -190,12 +198,12 @@ describe("agent-session live contracts", () => {
     ).toBe(false);
   });
 
-  test("routes ordered envelope variants by repository without attachment identity", () => {
+  test("routes ordered envelope variants by runner workspace without attachment identity", () => {
     const variants = [
       {
         type: "task_session_records_updated",
-        workspaceId: "repo",
-        repoPath: ref.repoPath,
+        runnerId: ref.runnerId,
+        workspaceId: ref.workspaceId,
         taskId: "task-1",
         agentSessions: [],
         liveSession: snapshot,
@@ -204,14 +212,16 @@ describe("agent-session live contracts", () => {
       {
         type: "snapshot",
         messageQueues: [],
-        repoPath: ref.repoPath,
+        runnerId: ref.runnerId,
+        workspaceId: ref.workspaceId,
         sessions: [snapshot],
         sequence: 0,
       },
       {
         type: "snapshot",
         messageQueues: [],
-        repoPath: ref.repoPath,
+        runnerId: ref.runnerId,
+        workspaceId: ref.workspaceId,
         sessions: [],
         usageLimitAutoResumes: [
           { ref, stopId: "msg-limit", resumeAtEpochMs: 1_800_000_000_000, state: "scheduled" },
@@ -252,7 +262,8 @@ describe("agent-session live contracts", () => {
       {
         type: "catalog_invalidated",
         scope: {
-          repoPath: ref.repoPath,
+          runnerId: ref.runnerId,
+          workspaceId: ref.workspaceId,
           runtimeKind: ref.runtimeKind,
           workingDirectory: ref.workingDirectory,
         },
@@ -260,7 +271,8 @@ describe("agent-session live contracts", () => {
       {
         type: "slash_command_catalog_updated",
         scope: {
-          repoPath: ref.repoPath,
+          runnerId: ref.runnerId,
+          workspaceId: ref.workspaceId,
           runtimeKind: "claude",
           workingDirectory: ref.workingDirectory,
         },
@@ -278,14 +290,16 @@ describe("agent-session live contracts", () => {
       },
       {
         type: "fault",
-        repoPath: ref.repoPath,
+        runnerId: ref.runnerId,
+        workspaceId: ref.workspaceId,
         message: "Runtime disconnected",
         operation: "agentSessionLive.observe",
         ref,
       },
       {
         type: "fault",
-        repoPath: ref.repoPath,
+        runnerId: ref.runnerId,
+        workspaceId: ref.workspaceId,
         message: "Session status read failed",
         operation: "opencode-live-session.refresh-session",
         ref,
@@ -305,7 +319,8 @@ describe("agent-session live contracts", () => {
     expect(
       agentSessionLiveEnvelopeSchema.safeParse({
         type: "fault",
-        repoPath: ref.repoPath,
+        runnerId: ref.runnerId,
+        workspaceId: ref.workspaceId,
         message: "Session status read failed",
         statusUnavailable: false,
       }).success,

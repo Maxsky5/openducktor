@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { createClaudeServiceFixture as createService } from "./claude-agent-sdk-service.test-support";
 import * as todos from "./claude-agent-sdk-todos";
@@ -30,11 +31,17 @@ import {
 import { createClaudeAgentSdkSessionStore } from "./claude-agent-sdk-session-store";
 import type { ClaudeSession } from "./claude-agent-sdk-types";
 
+const claudeRepoScope = {
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
+  runtimeKind: "claude",
+} as const;
+const repoScope = { runnerId: TEST_RUNNER_ID, workspaceId: "repo" } as const;
+
 const createSession = (overrides: Partial<ClaudeSession> = {}): ClaudeSession =>
   createClaudeSession({
     input: {
-      repoPath: "/repo/",
-      runtimeKind: "claude",
+      ...claudeRepoScope,
       workingDirectory: "/repo/worktree/",
       externalSessionId: "session-1",
       runtimePolicy: { kind: "claude" },
@@ -62,8 +69,7 @@ describe("createClaudeAgentSdkService", () => {
   for (const operation of ["start", "fork", "resume"] as const) {
     test(`${operation} applies OpenDucktor settings only to new sessions`, async () => {
       const request = {
-        repoPath: "/repo/",
-        runtimeKind: "claude" as const,
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree/",
         runtimePolicy: { kind: "claude" as const },
         sessionScope: {
@@ -96,6 +102,7 @@ describe("createClaudeAgentSdkService", () => {
       const loadTodos = spyOn(todos, "loadClaudeTodos").mockReturnValue(Effect.succeed([]));
       const service = createService(null, undefined, undefined, {
         launchPolicy: { resolve },
+        resolveCheckoutPath: () => Effect.succeed("/repo"),
         resolveMcpBridgeConnection: () =>
           Effect.succeed({
             workspaceId: "workspace-1",
@@ -127,8 +134,7 @@ describe("createClaudeAgentSdkService", () => {
 
   test("imports a saved conversation only when live registration runs", async () => {
     const ref = {
-      repoPath: "/repo/",
-      runtimeKind: "claude" as const,
+      ...claudeRepoScope,
       workingDirectory: "/repo/worktree/",
       externalSessionId: "session-1",
     };
@@ -166,6 +172,7 @@ describe("createClaudeAgentSdkService", () => {
       },
     );
     const service = createService(null, undefined, store, {
+      resolveCheckoutPath: () => Effect.succeed("/repo"),
       resolveMcpBridgeConnection: () =>
         Effect.succeed({
           workspaceId: "workspace-1",
@@ -196,8 +203,7 @@ describe("createClaudeAgentSdkService", () => {
     const emit = mock(() => {});
     const service = createService(null, emit);
     const ref = {
-      repoPath: "/repo",
-      runtimeKind: "claude" as const,
+      ...claudeRepoScope,
       workingDirectory: "/repo",
       externalSessionId: "root::claude-subagent::child",
     };
@@ -214,8 +220,7 @@ describe("createClaudeAgentSdkService", () => {
     ]);
     const repositorySession = createSession({
       input: {
-        repoPath: "/repo/",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree/",
         externalSessionId: "session-1",
         runtimePolicy: { kind: "claude" },
@@ -242,8 +247,7 @@ describe("createClaudeAgentSdkService", () => {
       Effect.runPromise(
         service.resumeSession(
           {
-            repoPath: "/repo/",
-            runtimeKind: "claude",
+            ...claudeRepoScope,
             workingDirectory: "/repo/worktree/",
             externalSessionId: "session-1",
             runtimePolicy: { kind: "claude" },
@@ -257,8 +261,7 @@ describe("createClaudeAgentSdkService", () => {
       Effect.runPromise(
         service.sendUserMessage(
           {
-            repoPath: "/repo/",
-            runtimeKind: "claude",
+            ...claudeRepoScope,
             workingDirectory: "/repo/worktree/",
             externalSessionId: "session-1",
             runtimePolicy: { kind: "claude" },
@@ -273,8 +276,7 @@ describe("createClaudeAgentSdkService", () => {
     await expect(
       Effect.runPromise(
         service.loadSessionContextUsage({
-          repoPath: "/repo/",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree/",
           externalSessionId: "session-1",
           runtimePolicy: { kind: "claude" },
@@ -305,6 +307,7 @@ describe("createClaudeAgentSdkService", () => {
       },
     );
     const service = createService(null, undefined, store, {
+      resolveCheckoutPath: () => Effect.succeed("/repo"),
       resolveMcpBridgeConnection: () =>
         Effect.succeed({
           workspaceId: "workspace-1",
@@ -316,8 +319,7 @@ describe("createClaudeAgentSdkService", () => {
       await Effect.runPromise(
         service.resumeSession(
           {
-            repoPath: "/repo/",
-            runtimeKind: "claude",
+            ...claudeRepoScope,
             workingDirectory: "/repo/worktree/",
             externalSessionId: "session-1",
             runtimePolicy: { kind: "claude" },
@@ -343,8 +345,7 @@ describe("createClaudeAgentSdkService", () => {
     );
     const session = createSession({
       input: {
-        repoPath: "/repo/",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree/",
         externalSessionId: "session-1",
         runtimePolicy: { kind: "claude" },
@@ -367,8 +368,7 @@ describe("createClaudeAgentSdkService", () => {
       await Effect.runPromise(
         service.resumeSession(
           {
-            repoPath: "/repo/",
-            runtimeKind: "claude",
+            ...claudeRepoScope,
             workingDirectory: "/repo/worktree/",
             externalSessionId: "session-1",
             runtimePolicy: { kind: "claude" },
@@ -394,8 +394,7 @@ describe("createClaudeAgentSdkService", () => {
     });
     const session = createSession({
       input: {
-        repoPath: "/repo/",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree/",
         externalSessionId: "session-1",
         runtimePolicy: { kind: "claude" },
@@ -418,8 +417,7 @@ describe("createClaudeAgentSdkService", () => {
       await Effect.runPromise(
         service.resumeSession(
           {
-            repoPath: "/repo/",
-            runtimeKind: "claude",
+            ...claudeRepoScope,
             workingDirectory: "/repo/worktree/",
             externalSessionId: "session-1",
             runtimePolicy: { kind: "claude" },
@@ -445,8 +443,7 @@ describe("createClaudeAgentSdkService", () => {
     const service = createService(
       createSession({
         input: {
-          repoPath: "/repo/",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree/",
           externalSessionId: "session-1",
           runtimePolicy: { kind: "claude" },
@@ -468,8 +465,7 @@ describe("createClaudeAgentSdkService", () => {
       Effect.runPromise(
         service.resumeSession(
           {
-            repoPath: "/repo/",
-            runtimeKind: "claude",
+            ...claudeRepoScope,
             workingDirectory: "/repo/worktree/",
             externalSessionId: "session-1",
             runtimePolicy: { kind: "claude" },
@@ -492,8 +488,7 @@ describe("createClaudeAgentSdkService", () => {
     const resumedSession = createSession();
     const forkedSession = createSession({
       input: {
-        repoPath: "/repo/",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree/",
         runtimePolicy: { kind: "claude" },
         sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -506,8 +501,7 @@ describe("createClaudeAgentSdkService", () => {
       await expect(
         Effect.runPromise(
           createService(session).loadSessionHistory({
-            repoPath: "/repo/",
-            runtimeKind: "claude",
+            ...claudeRepoScope,
             workingDirectory: "/repo/worktree/",
             externalSessionId: session.externalSessionId,
             runtimePolicy: { kind: "claude" },
@@ -530,8 +524,7 @@ describe("createClaudeAgentSdkService", () => {
         },
       ],
       input: {
-        repoPath: "/repo/",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree/",
         runtimePolicy: { kind: "claude" },
         sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -542,8 +535,7 @@ describe("createClaudeAgentSdkService", () => {
     await expect(
       Effect.runPromise(
         createService(session).loadSessionHistory({
-          repoPath: "/repo/",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree/",
           externalSessionId: "session-1",
           runtimePolicy: { kind: "claude" },
@@ -567,8 +559,7 @@ describe("createClaudeAgentSdkService", () => {
 
     expect(() =>
       service.loadSessionHistory({
-        repoPath: "/repo/",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/other-worktree/",
         externalSessionId: "session-1",
         runtimePolicy: { kind: "claude" },
@@ -580,8 +571,7 @@ describe("createClaudeAgentSdkService", () => {
     const service = createService(createSession());
     const childExternalSessionId = "session-1::claude-subagent::child-1";
     const ref = {
-      repoPath: "/repo/",
-      runtimeKind: "claude" as const,
+      ...claudeRepoScope,
       workingDirectory: "/repo/other-worktree/",
       externalSessionId: childExternalSessionId,
       runtimePolicy: { kind: "claude" as const },
@@ -620,6 +610,7 @@ describe("createClaudeAgentSdkService", () => {
         },
         onBackgroundFailure: () => Effect.void,
         processEnv: { HOME: "/home/user" },
+        resolveCheckoutPath: () => Effect.succeed("/repo"),
         resolveMcpBridgeConnection: () => {
           throw new Error("unused");
         },
@@ -650,8 +641,7 @@ describe("createClaudeAgentSdkService", () => {
     await expect(
       Effect.runPromise(
         service.loadSessionContextUsage({
-          repoPath: "/repo/",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree/",
           externalSessionId: "session-1::claude-subagent::task-1",
           runtimePolicy: { kind: "claude" },
@@ -665,8 +655,7 @@ describe("createClaudeAgentSdkService", () => {
     await expect(
       Effect.runPromise(
         service.loadSessionContextUsage({
-          repoPath: "/repo/",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree/",
           externalSessionId: "session-1",
           runtimePolicy: { kind: "claude" },
@@ -698,8 +687,7 @@ describe("createClaudeAgentSdkService", () => {
     await expect(
       Effect.runPromise(
         service.loadSessionContextUsage({
-          repoPath: "/repo/",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree/",
           externalSessionId: "session-1::claude-subagent::task-1",
           runtimePolicy: { kind: "claude" },
@@ -725,8 +713,7 @@ describe("createClaudeAgentSdkService", () => {
     await expect(
       Effect.runPromise(
         service.loadSessionContextUsage({
-          repoPath: "/repo/",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree/",
           externalSessionId: "session-1",
           runtimePolicy: { kind: "claude" },
@@ -758,8 +745,7 @@ describe("createClaudeAgentSdkService", () => {
     let released = false;
     const releasePromise = Effect.runPromise(
       createService(session).releaseSession({
-        repoPath: "/repo/",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree/",
         externalSessionId: "session-1",
       }),
@@ -802,8 +788,7 @@ describe("createClaudeAgentSdkService", () => {
     let released = false;
     const releasing = Effect.runPromise(
       service.releaseSession({
-        repoPath: "/repo/",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree/",
         externalSessionId: session.externalSessionId,
       }),
@@ -835,8 +820,7 @@ describe("createClaudeAgentSdkService", () => {
     await expect(
       Effect.runPromise(
         service.loadSessionTodos({
-          repoPath: "/repo/",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree/",
           externalSessionId: "session-1",
           runtimePolicy: { kind: "claude" },
@@ -859,6 +843,7 @@ describe("createClaudeAgentSdkService", () => {
         release: () => {},
         search: async () => [],
       },
+      resolveCheckoutPath: () => Effect.succeed("/repo"),
       resolveMcpBridgeConnection: () =>
         Effect.succeed({
           workspaceId: "workspace-1",
@@ -871,8 +856,7 @@ describe("createClaudeAgentSdkService", () => {
       Effect.runPromise(
         service.startSession(
           {
-            repoPath: "/repo/",
-            runtimeKind: "claude",
+            ...claudeRepoScope,
             workingDirectory: "/repo/worktree/",
             runtimePolicy: { kind: "claude" },
             sessionScope: {
@@ -927,7 +911,8 @@ describe("createClaudeAgentSdkService", () => {
       Effect.runPromise(
         service.resumeSession(
           {
-            repoPath: "/other-repo",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "other-repo",
             runtimeKind: "claude",
             workingDirectory: "/repo/worktree",
             externalSessionId: "session-1",
@@ -944,7 +929,7 @@ describe("createClaudeAgentSdkService", () => {
         ),
       ),
     ).rejects.toThrow(
-      "Cannot resume Claude session 'session-1' from repo '/other-repo' and working directory '/repo/worktree'",
+      "Cannot resume Claude session 'session-1' from workspace 'other-repo' and working directory '/repo/worktree'",
     );
   });
 
@@ -954,8 +939,7 @@ describe("createClaudeAgentSdkService", () => {
       Effect.result(
         service.sendUserMessage(
           {
-            repoPath: "/repo/",
-            runtimeKind: "claude",
+            ...claudeRepoScope,
             workingDirectory: "/repo/other/",
             externalSessionId: "session-1",
             runtimePolicy: { kind: "claude" },
@@ -1007,8 +991,7 @@ describe("createClaudeAgentSdkService", () => {
               taskId: "task-1",
               role: "build",
             },
-            repoPath: "/repo/",
-            runtimeKind: "claude",
+            ...claudeRepoScope,
             workingDirectory: "/repo/worktree/",
             externalSessionId: "session-1",
             model: {
@@ -1052,8 +1035,7 @@ describe("createClaudeAgentSdkService", () => {
               taskId: "task-1",
               role: "build",
             },
-            repoPath: "/repo/",
-            runtimeKind: "claude",
+            ...claudeRepoScope,
             workingDirectory: "/repo/worktree/",
             externalSessionId: "session-1",
             model,
@@ -1081,8 +1063,7 @@ describe("createClaudeAgentSdkService", () => {
       renameSession,
     );
     const ref = {
-      repoPath: "/repo/",
-      runtimeKind: "claude" as const,
+      ...claudeRepoScope,
       workingDirectory: "/repo/worktree/",
       externalSessionId: "session-1",
     };
@@ -1138,8 +1119,7 @@ describe("createClaudeAgentSdkService", () => {
 
     const result = await Effect.runPromise(
       service.updateSessionTitle({
-        repoPath: "/repo/",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree/",
         externalSessionId: "session-1",
         title: "Renamed",
@@ -1170,8 +1150,7 @@ describe("createClaudeAgentSdkService", () => {
       service.updateSessionModel(
         {
           sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-          repoPath: "/repo/",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree/",
           externalSessionId: "session-1",
           model: {
@@ -1216,7 +1195,7 @@ describe("createClaudeAgentSdkService", () => {
                 role: "build" as const,
               };
       const ref = {
-        repoPath: "/repo/",
+        ...repoScope,
         workingDirectory: "/repo/worktree/",
         runtimeKind: "claude" as const,
         externalSessionId: "session-1",
@@ -1265,6 +1244,7 @@ describe("createClaudeAgentSdkService", () => {
         },
       );
       const service = createService(null, undefined, store, {
+        resolveCheckoutPath: () => Effect.succeed("/repo"),
         resolveMcpBridgeConnection: () =>
           Effect.succeed({
             workspaceId: "workspace-1",
@@ -1310,7 +1290,7 @@ describe("createClaudeAgentSdkService", () => {
     "rejects a cold model update when native %s fails",
     async (stage) => {
       const ref = {
-        repoPath: "/repo/",
+        ...repoScope,
         workingDirectory: "/repo/worktree/",
         runtimeKind: "claude" as const,
         externalSessionId: "session-1",
@@ -1328,6 +1308,7 @@ describe("createClaudeAgentSdkService", () => {
         new Error("Native attachment refused"),
       );
       const service = createService(null, undefined, store, {
+        resolveCheckoutPath: () => Effect.succeed("/repo"),
         resolveMcpBridgeConnection: () =>
           Effect.succeed({
             workspaceId: "workspace-1",
@@ -1397,8 +1378,7 @@ describe("createClaudeAgentSdkService", () => {
 
     const resolution = await Effect.runPromise(
       service.prepareQuestionReply({
-        repoPath: "/repo/",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree/",
         externalSessionId: "session-1",
         runtimePolicy: { kind: "claude" },
@@ -1447,8 +1427,7 @@ describe("createClaudeAgentSdkService", () => {
     const service = createService(session);
     const resolution = await Effect.runPromise(
       service.prepareApprovalReply({
-        repoPath: "/repo/",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree/",
         externalSessionId: "session-1",
         runtimePolicy: { kind: "claude" },
@@ -1502,8 +1481,7 @@ describe("createClaudeAgentSdkService", () => {
     const service = createService(session);
     const resolution = await Effect.runPromise(
       service.prepareApprovalReply({
-        repoPath: "/repo/",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree/",
         externalSessionId: childExternalSessionId,
         runtimePolicy: { kind: "claude" },
@@ -1554,8 +1532,7 @@ describe("createClaudeAgentSdkService", () => {
     await expect(
       Effect.runPromise(
         service.prepareApprovalReply({
-          repoPath: "/repo/",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree/",
           externalSessionId: "session-1",
           runtimePolicy: { kind: "claude" },
@@ -1602,8 +1579,7 @@ describe("createClaudeAgentSdkService", () => {
     });
     const service = createService(session);
     const input = {
-      repoPath: "/repo/",
-      runtimeKind: "claude" as const,
+      ...claudeRepoScope,
       workingDirectory: "/repo/worktree/",
       externalSessionId: "session-1",
       runtimePolicy: { kind: "claude" as const },
@@ -1639,8 +1615,7 @@ describe("createClaudeAgentSdkService", () => {
 describe("continueInterruptedTurn eligibility", () => {
   const unexpectedTranscriptReader = { read: () => Effect.die("Unexpected transcript read") };
   const continuationInput = {
-    repoPath: "/repo/",
-    runtimeKind: "claude" as const,
+    ...claudeRepoScope,
     workingDirectory: "/repo/worktree/",
     externalSessionId: "session-1",
     runtimePolicy: { kind: "claude" as const },
@@ -1709,8 +1684,7 @@ describe("continueInterruptedTurn eligibility", () => {
     const service = createService(
       createSession({
         input: {
-          repoPath: "/repo/",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/other-worktree/",
           externalSessionId: "session-1",
           runtimePolicy: { kind: "claude" },
@@ -1781,8 +1755,7 @@ describe("continueInterruptedTurn eligibility", () => {
     const service = createService(
       createSession({
         input: {
-          repoPath: "/repo/",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree/",
           runtimePolicy: { kind: "claude" },
           sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -1838,6 +1811,7 @@ describe("continueInterruptedTurn eligibility", () => {
       {
         launchPolicy: { resolve: resolvePolicy },
         randomId: () => "00000000-0000-4000-8000-000000000001",
+        resolveCheckoutPath: () => Effect.succeed("/repo"),
         resolveMcpBridgeConnection: () =>
           Effect.succeed({
             workspaceId: "workspace-1",
@@ -1911,7 +1885,7 @@ describe("continueInterruptedTurn eligibility", () => {
         const sessionId = randomUUID();
         const request = {
           ...continuationInput,
-          repoPath: cwd,
+          ...repoScope,
           workingDirectory: cwd,
           externalSessionId: sessionId,
         };

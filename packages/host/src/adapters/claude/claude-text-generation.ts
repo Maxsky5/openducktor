@@ -15,7 +15,10 @@ import {
 import { Effect } from "effect";
 import { redactError } from "../../domain/runtimes/secret-redaction";
 import { toHostOperationError } from "../../effect/host-errors";
-import type { AgentTextGenerationPort } from "../../ports/agent-text-generation-port";
+import type {
+  AgentTextGenerationFolder,
+  AgentTextGenerationPort,
+} from "../../ports/agent-text-generation-port";
 import { buildClaudeAgentSdkBaseOptions } from "./claude-agent-sdk-options";
 import { formatClaudeAuthErrorMessage } from "./claude-auth-error";
 import { toClaudeEffort } from "./claude-effort";
@@ -42,7 +45,7 @@ type ClaudeTextRuntime = {
  * constrains the answer to it and returns the value as `structured_output`.
  */
 const answerClaude = async (
-  input: AgentTextGenerationInput,
+  input: AgentTextGenerationInput & AgentTextGenerationFolder,
   outputSchema: AgentJsonOutputSchema | null,
   {
     claudeExecutablePath,
@@ -105,14 +108,14 @@ const answerClaude = async (
 
 /** The final text of one Claude answer. */
 export const generateClaudeText = async (
-  input: AgentTextGenerationInput,
+  input: AgentTextGenerationInput & AgentTextGenerationFolder,
   runtime: ClaudeTextRuntime,
   signal: AbortSignal,
 ): Promise<string> => (await answerClaude(input, null, runtime, signal)).result;
 
 /** One Claude answer of `answerSchema`, which Claude constrains to its JSON Schema. */
 export const generateClaudeJson = async <Answer>(
-  input: AgentJsonGenerationInput<Answer>,
+  input: AgentJsonGenerationInput<Answer> & AgentTextGenerationFolder,
   runtime: ClaudeTextRuntime,
   signal: AbortSignal,
 ): Promise<Answer> => {
@@ -140,7 +143,7 @@ export const createClaudeTextGeneration = (runtime: ClaudeTextRuntime): AgentTex
         try: (signal) => generateClaudeText(input, runtime, signal),
         catch: (cause) => toRedactedOperationError(cause, "claudeRuntime.generateText"),
       }),
-    generateJson: <Answer>(input: AgentJsonGenerationInput<Answer>) =>
+    generateJson: <Answer>(input: AgentJsonGenerationInput<Answer> & AgentTextGenerationFolder) =>
       Effect.tryPromise({
         try: (signal) => generateClaudeJson(input, runtime, signal),
         catch: (cause) => toRedactedOperationError(cause, "claudeRuntime.generateJson"),

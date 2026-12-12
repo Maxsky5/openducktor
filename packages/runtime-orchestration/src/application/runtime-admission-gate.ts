@@ -29,8 +29,8 @@ type AdmissionEntry = {
   unavailable: RuntimeUnavailability;
   /** Each admitted control runs in its own fiber, so the gate can cancel it alone. */
   controls: Set<Control>;
-  /** Controls that the gate cancelled, with the reason their callers receive. */
-  cancelled: WeakMap<Control, string>;
+  /** Controls that the gate cancelled, with the error that their callers receive. */
+  cancelled: WeakMap<Control, RuntimeUnavailableError>;
   /** Set while a drain waits. The last control to leave resolves it. */
   drained: Deferred.Deferred<void> | null;
 };
@@ -43,6 +43,17 @@ export type RuntimeAdmissionGate = {
   admit<A, E, R>(
     runtimeProfileId: RuntimeProfileId,
     effect: Effect.Effect<A, E, R>,
+    runtimeKind?: RuntimeKind,
+  ): Effect.Effect<A, E | RuntimeUnavailableError, R>;
+  /**
+   * Admits a control like `admit`. `control` gets `cancelled`, which fails with the error of a
+   * cancel after the gate cancelled the control, and else succeeds. A control that a holder in
+   * another process owns reads it when the cancel interrupts it, so it can report the error to the
+   * holder before it ends.
+   */
+  admitWithCancel<A, E, R>(
+    runtimeProfileId: RuntimeProfileId,
+    control: (cancelled: Effect.Effect<void, RuntimeUnavailableError>) => Effect.Effect<A, E, R>,
     runtimeKind?: RuntimeKind,
   ): Effect.Effect<A, E | RuntimeUnavailableError, R>;
   open(runtimeProfileId: RuntimeProfileId, runtimeKind?: RuntimeKind): void;
@@ -127,47 +138,61 @@ export const createRuntimeAdmissionGate = (
     );
   };
 
-  return {
-    admit: <A, E, R>(
-      runtimeProfileId: RuntimeProfileId,
-      effect: Effect.Effect<A, E, R>,
-      runtimeKind?: RuntimeKind,
-    ) =>
-      Effect.uninterruptibleMask((restore): Effect.Effect<A, E | RuntimeUnavailableError, R> =>
-        Effect.gen(function* () {
-          const context = yield* Effect.context<R>();
-          // Check the gate and register the control in one synchronous step. A fiber can yield
-          // between operations, and a lifecycle action must never drain without this control.
-          const admission = yield* Effect.sync(() => {
-            const entry = entries.get(runtimeProfileId);
-            if (!entry) return { status: "missing" as const };
-            if (runtimeKind) entry.runtimeKind = runtimeKind;
-            if (!entry.open) return { status: "closed" as const, entry };
-            // The control keeps the caller's services, references, and interruptibility: `restore`
-            // makes the fiber interruptible only when the caller was.
-            const started = Effect.runForkWith(context)(restore(effect), { uninterruptible: true });
-            entry.controls.add(started);
-            return { status: "admitted" as const, entry, control: started };
+  const admitWithCancel = <A, E, R>(
+    runtimeProfileId: RuntimeProfileId,
+    control: (cancelled: Effect.Effect<void, RuntimeUnavailableError>) => Effect.Effect<A, E, R>,
+    runtimeKind?: RuntimeKind,
+  ) =>
+    Effect.uninterruptibleMask((restore): Effect.Effect<A, E | RuntimeUnavailableError, R> =>
+      Effect.gen(function* () {
+        const context = yield* Effect.context<R>();
+        // Check the gate and register the control in one synchronous step. A fiber can yield
+        // between operations, and a lifecycle action must never drain without this control.
+        const admission = yield* Effect.sync(() => {
+          const entry = entries.get(runtimeProfileId);
+          if (!entry) return { status: "missing" as const };
+          if (runtimeKind) entry.runtimeKind = runtimeKind;
+          if (!entry.open) return { status: "closed" as const, entry };
+          // The fork can run the control before it returns the fiber, so `cancelled` reads the
+          // fiber when the control runs it.
+          let registered: Control | undefined;
+          const cancelled = Effect.suspend(() => {
+            const error = registered && entry.cancelled.get(registered);
+            return error === undefined ? Effect.void : Effect.fail(error);
           });
-          if (admission.status === "missing") {
-            return yield* unknownUnavailableError(runtimeProfileId, runtimeKind);
-          }
-          if (admission.status === "closed") {
-            return yield* unavailableError(admission.entry);
-          }
-          const { entry, control } = admission;
-          const exit = yield* restore(Fiber.await(control)).pipe(
-            // An interrupted caller interrupts its control.
-            Effect.onInterrupt(() => Fiber.interrupt(control)),
-            Effect.ensuring(leave(entry, control)),
-          );
-          const reason = entry.cancelled.get(control);
-          if (Exit.hasInterrupts(exit) && reason !== undefined) {
-            return yield* unavailableError(entry, reason);
-          }
-          return yield* exit;
-        }),
-      ),
+          // The control keeps the caller's services, references, and interruptibility: `restore`
+          // makes the fiber interruptible only when the caller was.
+          const started = Effect.runForkWith(context)(restore(control(cancelled)), {
+            uninterruptible: true,
+          });
+          registered = started;
+          entry.controls.add(started);
+          return { status: "admitted" as const, entry, control: started };
+        });
+        if (admission.status === "missing") {
+          return yield* unknownUnavailableError(runtimeProfileId, runtimeKind);
+        }
+        if (admission.status === "closed") {
+          return yield* unavailableError(admission.entry);
+        }
+        const { entry, control: started } = admission;
+        const exit = yield* restore(Fiber.await(started)).pipe(
+          // An interrupted caller interrupts its control.
+          Effect.onInterrupt(() => Fiber.interrupt(started)),
+          Effect.ensuring(leave(entry, started)),
+        );
+        const cancelError = entry.cancelled.get(started);
+        if (Exit.hasInterrupts(exit) && cancelError !== undefined) {
+          return yield* cancelError;
+        }
+        return yield* exit;
+      }),
+    );
+
+  return {
+    admit: (runtimeProfileId, effect, runtimeKind) =>
+      admitWithCancel(runtimeProfileId, () => effect, runtimeKind),
+    admitWithCancel,
     open(runtimeProfileId, runtimeKind) {
       entryFor(runtimeProfileId, runtimeKind).open = true;
     },
@@ -195,7 +220,8 @@ export const createRuntimeAdmissionGate = (
         const entry = entries.get(runtimeProfileId);
         if (!entry) return Effect.void;
         const controls = [...entry.controls];
-        for (const control of controls) entry.cancelled.set(control, reason);
+        const error = unavailableError(entry, reason);
+        for (const control of controls) entry.cancelled.set(control, error);
         return Fiber.interruptAll(controls);
       });
     },

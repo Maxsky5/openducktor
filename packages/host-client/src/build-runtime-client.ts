@@ -1,4 +1,5 @@
 import {
+  type RunnerId,
   type WorkspaceRef,
   repoPullRequestSyncRequestSchema,
   type RepoPullRequestSyncResponse,
@@ -39,11 +40,7 @@ const taskStoreCheck = async (
   scope: WorkspaceRef,
   options?: InvokeOptions,
 ): Promise<TaskStoreCheck> => {
-  return invokeFn(
-    "task_store_check",
-    { workspaceId: scope.workspaceId, repoPath: scope.repoPath },
-    options,
-  );
+  return invokeFn("task_store_check", { workspaceId: scope.workspaceId }, options);
 };
 
 const runtimeDefinitionsList = async (
@@ -56,8 +53,7 @@ const runtimeExecutablesCheck = async (
   invokeFn: HostCommandInvoke,
   input: RuntimeExecutableCheckInput,
 ): Promise<RuntimeExecutableCheck> => {
-  const parsedInput = runtimeExecutableCheckInputSchema.parse(input);
-  return invokeFn("runtime_executables_check", parsedInput);
+  return invokeFn("runtime_executables_check", runtimeExecutableCheckInputSchema.parse(input));
 };
 
 const taskWorktreeGet = async (
@@ -67,21 +63,25 @@ const taskWorktreeGet = async (
 ): Promise<TaskWorktreeSummary | null> => {
   return invokeFn("task_worktree_get", {
     workspaceId: scope.workspaceId,
-    repoPath: scope.repoPath,
     taskId,
   });
 };
 
-const runtimeStatus = async (invokeFn: HostCommandInvoke): Promise<HostRuntimeSnapshot> => {
-  return invokeFn("runtime_status", {});
+const runtimeStatus = async (
+  invokeFn: HostCommandInvoke,
+  runnerId: RunnerId,
+): Promise<HostRuntimeSnapshot> => {
+  return invokeFn("runtime_status", { runnerId });
 };
 
 const runtimeRestartImpact = async (
   invokeFn: HostCommandInvoke,
+  runnerId: RunnerId,
   runtimeKind: RuntimeKind,
   runtimeProfileId?: RuntimeProfileId,
 ): Promise<RuntimeLifecycleImpact> => {
   return invokeFn("runtime_restart_impact", {
+    runnerId,
     runtimeKind,
     ...(runtimeProfileId && { runtimeProfileId }),
   });
@@ -89,11 +89,13 @@ const runtimeRestartImpact = async (
 
 const runtimeRestart = async (
   invokeFn: HostCommandInvoke,
+  runnerId: RunnerId,
   runtimeKind: RuntimeKind,
   confirmation: string,
   runtimeProfileId?: RuntimeProfileId,
 ): Promise<RuntimeRestartResult> => {
   return invokeFn("runtime_restart", {
+    runnerId,
     runtimeKind,
     confirmation,
     ...(runtimeProfileId && { runtimeProfileId }),
@@ -107,7 +109,6 @@ const taskApprovalContextGet = async (
 ): Promise<TaskApprovalContextLoadResult> => {
   return invokeFn("task_approval_context_get", {
     workspaceId: scope.workspaceId,
-    repoPath: scope.repoPath,
     taskId,
   });
 };
@@ -121,7 +122,6 @@ const taskDirectMerge = async (
   const parsedInput = taskDirectMergeInputSchema.parse(input);
   return invokeFn("task_direct_merge", {
     workspaceId: scope.workspaceId,
-    repoPath: scope.repoPath,
     taskId,
     input: parsedInput,
   });
@@ -138,7 +138,6 @@ const taskDirectMergeComplete = async (
     "task_direct_merge_complete",
     taskDirectMergeCompleteIntentSchema.parse({
       workspaceId: scope.workspaceId,
-      repoPath: scope.repoPath,
       taskId,
       removeWorktree,
       publicationConsent,
@@ -155,7 +154,6 @@ const taskPullRequestUpsert = async (
 ) => {
   return invokeFn("task_pull_request_upsert", {
     workspaceId: scope.workspaceId,
-    repoPath: scope.repoPath,
     taskId,
     input: { title, body },
   });
@@ -168,7 +166,6 @@ const taskPullRequestUnlink = async (
 ): Promise<{ ok: boolean }> => {
   const payload = await invokeFn("task_pull_request_unlink", {
     workspaceId: scope.workspaceId,
-    repoPath: scope.repoPath,
     taskId,
   });
   return { ok: payload };
@@ -181,7 +178,6 @@ const taskPullRequestDetect = async (
 ) => {
   return invokeFn("task_pull_request_detect", {
     workspaceId: scope.workspaceId,
-    repoPath: scope.repoPath,
     taskId,
   });
 };
@@ -198,7 +194,6 @@ const taskPullRequestLinkMerged = async (
     "task_pull_request_link_merged",
     {
       workspaceId: scope.workspaceId,
-      repoPath: scope.repoPath,
       taskId,
       pullRequest,
       removeWorktree,
@@ -216,7 +211,6 @@ const repoPullRequestSync = async (
     "repo_pull_request_sync",
     repoPullRequestSyncRequestSchema.parse({
       workspaceId: scope.workspaceId,
-      repoPath: scope.repoPath,
     }),
   );
 };
@@ -225,20 +219,19 @@ const agentSessionStop = async (
   invokeFn: HostCommandInvoke,
   target: AgentSessionStopTarget,
 ): Promise<{ ok: boolean }> => {
-  return invokeFn("agent_session_stop", { request: agentSessionStopTargetSchema.parse(target) });
+  const request = agentSessionStopTargetSchema.parse(target);
+  return invokeFn("agent_session_stop", { runnerId: request.runnerId, request });
 };
 
 export class HostAgentClient {
   constructor(private readonly invokeFn: HostCommandInvoke) {}
 
-  async pathCheck(force = false, options?: InvokeOptions): Promise<PathCheck> {
-    const invoke = this.invokeFn;
-    return invoke("path_check", { force }, options);
+  async pathCheck(runnerId: RunnerId, force = false, options?: InvokeOptions): Promise<PathCheck> {
+    return this.invokeFn("path_check", { runnerId, force }, options);
   }
 
-  async gitCheck(options?: InvokeOptions): Promise<GitCheck> {
-    const invoke = this.invokeFn;
-    return invoke("git_check", {}, options);
+  async gitCheck(runnerId: RunnerId, options?: InvokeOptions): Promise<GitCheck> {
+    return this.invokeFn("git_check", { runnerId }, options);
   }
 
   async taskStoreCheck(scope: WorkspaceRef, options?: InvokeOptions): Promise<TaskStoreCheck> {
@@ -259,23 +252,25 @@ export class HostAgentClient {
     return taskWorktreeGet(this.invokeFn, scope, taskId);
   }
 
-  async runtimeStatus(): Promise<HostRuntimeSnapshot> {
-    return runtimeStatus(this.invokeFn);
+  async runtimeStatus(runnerId: RunnerId): Promise<HostRuntimeSnapshot> {
+    return runtimeStatus(this.invokeFn, runnerId);
   }
 
   async runtimeRestartImpact(
+    runnerId: RunnerId,
     runtimeKind: RuntimeKind,
     runtimeProfileId?: RuntimeProfileId,
   ): Promise<RuntimeLifecycleImpact> {
-    return runtimeRestartImpact(this.invokeFn, runtimeKind, runtimeProfileId);
+    return runtimeRestartImpact(this.invokeFn, runnerId, runtimeKind, runtimeProfileId);
   }
 
   async runtimeRestart(
+    runnerId: RunnerId,
     runtimeKind: RuntimeKind,
     confirmation: string,
     runtimeProfileId?: RuntimeProfileId,
   ): Promise<RuntimeRestartResult> {
-    return runtimeRestart(this.invokeFn, runtimeKind, confirmation, runtimeProfileId);
+    return runtimeRestart(this.invokeFn, runnerId, runtimeKind, confirmation, runtimeProfileId);
   }
 
   async taskApprovalContextGet(

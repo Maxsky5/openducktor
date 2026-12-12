@@ -21,11 +21,9 @@ import type {
   GitRebaseAbortResult,
   GitRebaseBranchResult,
   GitWorktreeStatus,
-  GitWorktreeSummary,
 } from "@openducktor/contracts";
 import type { Effect } from "effect";
 import type {
-  HostDependencyErrorAggregate,
   HostOperationErrorAggregate,
   HostValidationErrorAggregate,
 } from "../../effect/host-errors";
@@ -37,8 +35,8 @@ import type {
   GitAheadBehindInput,
   GitCommitAllInput,
   GitComparisonTargetInput,
-  GitCreateWorktreeInput,
   GitDiffInput,
+  GitPathInput,
   GitPushBranchInput,
   GitRebaseBranchInput,
   GitRemoveWorktreeInput,
@@ -47,16 +45,15 @@ import type {
   GitWorktreeStatusInput,
 } from "./git-service-inputs";
 
-type GitServiceError =
+export type GitServiceError =
   | GitPortError
-  | HostDependencyErrorAggregate
   | HostOperationErrorAggregate
   | HostValidationErrorAggregate
   | SettingsConfigError
   | WorktreeFileError;
 
 export type GitService = {
-  canonicalizePath(input: GitScopeInput): Effect.Effect<string, GitServiceError>;
+  canonicalizePath(input: GitPathInput): Effect.Effect<string, GitServiceError>;
   getBranches(input: GitScopeInput): Effect.Effect<GitBranch[], GitServiceError>;
   getCurrentBranch(input: GitScopeInput): Effect.Effect<GitCurrentBranch, GitServiceError>;
   getComparisonTarget(
@@ -73,7 +70,6 @@ export type GitService = {
   ): Effect.Effect<GitChangeSelectionResult, GitServiceError>;
   commitStaged(input: GitCommitStagedRequest): Effect.Effect<GitCommitAllResult, GitServiceError>;
   getHistoryPage(input: GitHistoryPageRequest): Effect.Effect<GitHistoryPage, GitServiceError>;
-  createWorktree(input: GitCreateWorktreeInput): Effect.Effect<GitWorktreeSummary, GitServiceError>;
   removeWorktree(input: GitRemoveWorktreeInput): Effect.Effect<
     {
       ok: boolean;

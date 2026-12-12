@@ -100,7 +100,11 @@ export const taskRecord = (
   fields: Pick<TaskRecordData, "id" | "title" | "issueType" | "status"> &
     Partial<Omit<TaskRecordData, "id" | "title" | "issueType" | "status">>,
 ): TaskRecordData =>
-  taskRecordDataSchema.parse({ artifactSummary: workflow.emptyArtifactSummary(), ...fields });
+  taskRecordDataSchema.parse({
+    artifactSummary: workflow.emptyArtifactSummary(),
+    runnerId: null,
+    ...fields,
+  });
 
 const snapshotOf = (task: DemoTask) => ({
   id: task.record.id,
@@ -143,7 +147,6 @@ export const createDemoTaskStore = (
       kind: "tasks_updated",
       eventId: demoUuid(0x7a5c00000 + eventNumber++),
       workspaceId: workspace.record.workspaceId,
-      repoPath: workspace.record.repoPath,
       taskIds: change.taskIds,
       removedTaskIds: removed,
       taskSnapshots: changed.map(snapshotOf),
@@ -399,7 +402,6 @@ export const createDemoTaskStore = (
       kind: "external_task_created",
       eventId: demoUuid(0x7a5c00000 + eventNumber++),
       workspaceId: workspace.record.workspaceId,
-      repoPath: workspace.record.repoPath,
       taskId: id,
       taskSnapshot: snapshotOf(task),
       boardChanges: {
@@ -674,13 +676,11 @@ export const createDemoTaskStore = (
     }),
     taskMergeStatusGet: async (scope) => ({
       workspaceId: scope.workspaceId,
-      repoPath: scope.repoPath,
       tasks: [],
       autoCloseFailures: [],
     }),
     taskMergeStatusCheck: async (scope) => ({
       workspaceId: scope.workspaceId,
-      repoPath: scope.repoPath,
       tasks: [],
       autoCloseFailures: [],
     }),

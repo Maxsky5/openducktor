@@ -1,4 +1,5 @@
 import type {
+  RunnerId,
   StartupOperationContext,
   StartupOperationSnapshot,
   StartupOwnership,
@@ -33,7 +34,8 @@ export type StartupPresentation = "dialog" | "inline" | "notification";
 
 export type StartupAttempt = {
   id: string;
-  origin: { workspaceId: string; repoPath: string; scope: StartupScope };
+  /** The workspace and the runner of its checkout, which runs the session. */
+  origin: { workspaceId: string; runnerId: RunnerId; scope: StartupScope };
   label: string;
   roleLabel?: string;
   status: StartupAttemptStatus;
@@ -128,11 +130,7 @@ export const createStartupAttemptStore = (
     if (disposed) return;
     const entry = entries.get(progress.context.startupAttemptId);
     if (!entry || !entry.operationIds.includes(progress.context.operationId)) return;
-    if (
-      progress.workspaceId !== entry.attempt.origin.workspaceId ||
-      progress.repoPath !== entry.attempt.origin.repoPath
-    )
-      return;
+    if (progress.workspaceId !== entry.attempt.origin.workspaceId) return;
     const old = entry.attempt.operations.find(
       (operation) => operation.context.operationId === progress.context.operationId,
     );

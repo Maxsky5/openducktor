@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { createWorkflowDesignerApprovalLedger } from "../../application/mcp/workflows/designer-approval-ledger";
 import { describe, expect, test } from "bun:test";
@@ -13,8 +14,9 @@ import {
   testAgentAssets,
 } from "./opencode-live-session-adapter.test-support";
 
-const repoA = "/repo-a";
-const repoB = "/repo-b";
+const repoA = { runnerId: TEST_RUNNER_ID, workspaceId: "repo-a" };
+const repoB = { runnerId: TEST_RUNNER_ID, workspaceId: "repo-b" };
+type Workspace = typeof repoA;
 const workflowScope = {
   kind: "workflow",
   workspaceId: "repo",
@@ -22,17 +24,22 @@ const workflowScope = {
   role: "build",
 } as const;
 
-const sessionRef = (repoPath: string, externalSessionId: string) => ({
-  repoPath,
+const sessionRef = (workspace: Workspace, externalSessionId: string) => ({
+  runnerId: workspace.runnerId,
+  workspaceId: workspace.workspaceId,
   runtimeKind: "opencode" as const,
-  workingDirectory: `${repoPath}/worktree`,
+  workingDirectory: `/${workspace.workspaceId}/worktree`,
   externalSessionId,
 });
 
-const source = (repoPath: string, externalSessionId: string): OpencodeRuntimeSnapshotSource => ({
-  repoPath,
+const source = (
+  workspace: Workspace,
+  externalSessionId: string,
+): OpencodeRuntimeSnapshotSource => ({
+  runnerId: workspace.runnerId,
+  workspaceId: workspace.workspaceId,
   externalSessionId,
-  workingDirectory: `${repoPath}/worktree`,
+  workingDirectory: `/${workspace.workspaceId}/worktree`,
   sessionAssociation: workflowScope,
   title: `Session ${externalSessionId}`,
   startedAt: "2026-07-16T10:00:00.000Z",
@@ -68,12 +75,12 @@ const prepareAdapter = (
 describe("OpenCode live sessions on one shared runtime", () => {
   test("refreshing one repository keeps the sessions of another repository", async () => {
     const sourcesByRepo = new Map([
-      [repoA, [source(repoA, "session-a")]],
-      [repoB, [source(repoB, "session-b")]],
+      [repoA.workspaceId, [source(repoA, "session-a")]],
+      [repoB.workspaceId, [source(repoB, "session-b")]],
     ]);
     const harness = createRuntimeHarness({
-      readSessionSources: async (repoPath) => ({
-        sources: sourcesByRepo.get(repoPath) ?? [],
+      readSessionSources: async (workspace) => ({
+        sources: sourcesByRepo.get(workspace.workspaceId) ?? [],
         failures: [],
       }),
     });
@@ -84,11 +91,15 @@ describe("OpenCode live sessions on one shared runtime", () => {
 
     await Effect.runPromise(refresh(repoA));
     await Effect.runPromise(refresh(repoB));
-    sourcesByRepo.set(repoA, []);
+    sourcesByRepo.set(repoA.workspaceId, []);
     changes.length = 0;
     await Effect.runPromise(refresh(repoA));
 
-    expect(harness.sessionSourceReadRepos).toEqual([repoA, repoB, repoA]);
+    expect(harness.sessionSourceReadWorkspaces).toEqual([
+      repoA.workspaceId,
+      repoB.workspaceId,
+      repoA.workspaceId,
+    ]);
     expect(changes).toEqual([
       { type: "session_removed", ref: sessionRef(repoA, "session-a"), provenance: "baseline" },
     ]);
@@ -151,7 +162,8 @@ describe("OpenCode live sessions on one shared runtime", () => {
         sessionRef(repoB, "session-b"),
       ].map((ref) => ({
         type: "fault",
-        repoPath: ref.repoPath,
+        runnerId: ref.runnerId,
+        workspaceId: ref.workspaceId,
         ref,
         statusUnavailable: true,
         operation: "opencode-live-session.observe-runtime",

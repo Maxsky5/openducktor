@@ -1,36 +1,14 @@
-import type { AgentSessionRecord, RepoConfig } from "@openducktor/contracts";
+import type { AgentSessionRecord } from "@openducktor/contracts";
+import type { ResetSessionsRequest } from "@openducktor/contracts/runner-link";
 import type { TaskWorkflow } from "@openducktor/workflows";
 import { Effect } from "effect";
-import { collectRelatedTaskBranches, type TaskCheckoutReaders } from "./task-branch-tips";
-import { normalizePathForComparison } from "../../../domain/path-comparison";
-import { checkoutBranch } from "../../../domain/task";
 import { HostDependencyError, HostValidationError } from "../../../effect/host-errors";
-import type { GitPort } from "../../../ports/git-port";
-import type { SettingsConfigPort } from "../../../ports/settings-config-port";
 import type { TaskActivityGuardPort } from "../../../ports/task-activity-guard-port";
 import {
   appendTaskCleanupProgress,
   stopTaskSessionsWithProgress,
   type TaskCleanupProgressState,
 } from "./task-cleanup-progress";
-import { managedWorktreeBaseForRepoConfig } from "../../git/managed-worktree-roots";
-import {
-  collectResetWorktreePaths,
-  collectSessionsUsingCanonicalWorktree,
-} from "./task-cleanup-worktree-paths";
-import {
-  loadTaskTargetBranch,
-  resolveTaskWorktreeStartPoint,
-  type TaskTargetSettings,
-} from "./task-branches";
-import type { BranchOwnershipConfig } from "../../workspaces/shared-setting-needs";
-import type { TaskRecord } from "../../../ports/task-repository-ports";
-
-type CanonicalImplementationResetTarget = {
-  branch: string;
-  restoreReference: string;
-  worktreePath: string;
-};
 
 export const appendImplementationResetCleanupProgress = <E>(
   error: E,
@@ -60,38 +38,36 @@ export const previewResetRoles = (workflow: TaskWorkflow, taskId: string, eventI
       );
 };
 
-// Reset and its preview must use the same worktree session list.
-export const collectImplementationResetSessionState = (
-  dependencies: { gitPort: GitPort; settingsConfig: SettingsConfigPort },
+/**
+ * The sessions of a Reset Implementation read. The reset and its previews send the same session
+ * list, so the runner stops the same sessions that the previews count. The runner resolves the
+ * task worktree of the task.
+ */
+export const implementationResetSessions = (
+  workspaceId: string,
+  taskId: string,
   /** The roles whose sessions the `worktree.reset` effect clears. */
   resetRoles: readonly string[],
-  repoConfig: Pick<RepoConfig, "workspaceId" | "worktreeBasePath">,
-  taskId: string,
-  sessions: AgentSessionRecord[],
-) =>
-  Effect.gen(function* () {
-    const managedWorktreeBasePath = managedWorktreeBaseForRepoConfig(
-      dependencies.settingsConfig,
-      repoConfig,
-    );
-    const canonicalWorktree = dependencies.settingsConfig.join(managedWorktreeBasePath, taskId);
-    return {
-      managedWorktreeBasePath,
-      canonicalWorktree,
-      sessionState: yield* collectSessionsUsingCanonicalWorktree(
-        dependencies.gitPort,
-        dependencies.settingsConfig,
-        resetRoles,
-        sessions,
-        canonicalWorktree,
-      ),
-    };
-  });
+  sessions: readonly AgentSessionRecord[],
+): ResetSessionsRequest => ({
+  workspaceId,
+  taskId,
+  resetRoles: [...resetRoles],
+  sessions: sessions.map(({ role, workingDirectory }) => ({ role, workingDirectory })),
+});
+
+/** The sessions that the runner named by their index in the session list. */
+export const sessionsAt = (
+  sessions: readonly AgentSessionRecord[],
+  indexes: readonly number[],
+): AgentSessionRecord[] => {
+  const picked = new Set(indexes);
+  return sessions.filter((_session, index) => picked.has(index));
+};
 
 type ImplementationResetActivity = {
   taskActivityGuard: TaskActivityGuardPort | undefined;
   workspaceId: string;
-  repoPath: string;
   taskId: string;
   sessions: AgentSessionRecord[];
 };
@@ -106,7 +82,7 @@ export const requireImplementationResetActivityGuard = (activity: Implementation
       operation: "worktree_reset",
       message:
         "worktree.reset requires runtime session activity checks for task sessions that may use the canonical worktree.",
-      details: { repoPath: activity.repoPath, taskId: activity.taskId },
+      details: { workspaceId: activity.workspaceId, taskId: activity.taskId },
     }),
   );
 };
@@ -124,161 +100,7 @@ export const cleanupImplementationResetActivity = (
       progress,
       activityGuard.cleanupTaskSessions({
         workspaceId: activity.workspaceId,
-        repoPath: activity.repoPath,
         taskSessions: [{ taskId: activity.taskId, sessions: activity.sessions }],
       }),
-    );
-  });
-
-const resolveCanonicalImplementationResetTarget = (
-  gitPort: GitPort,
-  config: TaskTargetSettings,
-  task: TaskRecord,
-  repoPath: string,
-  canonicalWorktreePath: string,
-) =>
-  Effect.gen(function* () {
-    const worktreePath = yield* gitPort.canonicalizePath(canonicalWorktreePath);
-    const currentBranch = yield* gitPort.getCurrentBranch(worktreePath);
-    const branch = currentBranch.name?.trim();
-    if (!branch || currentBranch.detached) {
-      return yield* Effect.fail(
-        new HostValidationError({
-          field: "taskId",
-          message: `Cannot reset implementation because canonical worktree ${canonicalWorktreePath} is detached or has no active branch.`,
-          details: { repoPath, taskId: task.id, canonicalWorktreePath },
-        }),
-      );
-    }
-    const { branch: targetBranch } = yield* loadTaskTargetBranch(config, { task, repoPath });
-    // The reset keeps this worktree and hard-resets its branch, so the branch must not be the
-    // target branch. The branch of the task worktree is the task branch, whatever its name.
-    if (branch === checkoutBranch(targetBranch)) {
-      return yield* Effect.fail(
-        new HostValidationError({
-          field: "taskId",
-          message: `Cannot reset implementation because canonical worktree ${canonicalWorktreePath} is on the target branch ${branch}. Check out the task branch or reset the task.`,
-          details: { repoPath, taskId: task.id, canonicalWorktreePath, actualBranch: branch },
-        }),
-      );
-    }
-    const { reference: restoreReference } = yield* resolveTaskWorktreeStartPoint(gitPort, config, {
-      task,
-      repoPath,
-    });
-    return { branch, restoreReference, worktreePath };
-  });
-
-/** The worktree paths without the canonical worktree, which Reset Implementation keeps. */
-const withoutWorktree = (worktreePaths: string[], keptWorktree: string): string[] => {
-  const kept = normalizePathForComparison(keptWorktree);
-  return worktreePaths.filter((path) => normalizePathForComparison(path) !== kept);
-};
-
-const excludeCanonicalImplementationTargets = (
-  worktreePaths: string[],
-  branchNames: string[],
-  canonicalTarget: CanonicalImplementationResetTarget | null,
-) => {
-  if (!canonicalTarget) {
-    return { branchNames, worktreePaths };
-  }
-  return {
-    branchNames: branchNames.filter((branch) => branch !== canonicalTarget.branch),
-    worktreePaths: withoutWorktree(worktreePaths, canonicalTarget.worktreePath),
-  };
-};
-
-/** Every worktree of the reset roles, including an existing canonical worktree. */
-const collectImplementationResetWorktreePaths = (
-  dependencies: { gitPort: GitPort; settingsConfig: SettingsConfigPort },
-  input: {
-    repoPath: string;
-    managedWorktreeBasePath: string;
-    taskId: string;
-    sessions: AgentSessionRecord[];
-    resetRoles: readonly string[];
-  },
-) =>
-  collectResetWorktreePaths(
-    dependencies,
-    input.repoPath,
-    input.managedWorktreeBasePath,
-    input.taskId,
-    input.sessions,
-    new Set(input.resetRoles),
-    "reset implementation",
-  );
-
-/**
- * Collects the worktrees and branches of Reset Implementation. `worktreePaths` lists every task
- * worktree, including an existing canonical worktree. The reset keeps that worktree and returns it
- * to its start point, so `cleanupTargets` lists only what the reset removes.
- */
-export const collectImplementationResetTargets = (
-  dependencies: TaskCheckoutReaders,
-  input: {
-    workspaceId: string;
-    repoPath: string;
-    repoConfig: BranchOwnershipConfig;
-    managedWorktreeBasePath: string;
-    /** The existing canonical worktree, or null when it does not exist. */
-    canonicalWorktree: string | null;
-    task: TaskRecord;
-    sessions: AgentSessionRecord[];
-    resetRoles: readonly string[];
-  },
-) =>
-  Effect.gen(function* () {
-    const { repoPath, repoConfig, task } = input;
-    const worktreePaths = yield* collectImplementationResetWorktreePaths(dependencies, {
-      ...input,
-      taskId: task.id,
-    });
-    const relatedBranches = yield* collectRelatedTaskBranches(
-      dependencies,
-      repoConfig,
-      repoPath,
-      task,
-      worktreePaths,
-      "reset implementation",
-    );
-    const canonicalTarget = input.canonicalWorktree
-      ? yield* resolveCanonicalImplementationResetTarget(
-          dependencies.gitPort,
-          repoConfig,
-          task,
-          repoPath,
-          input.canonicalWorktree,
-        )
-      : null;
-    const cleanupTargets = excludeCanonicalImplementationTargets(
-      worktreePaths,
-      relatedBranches,
-      canonicalTarget,
-    );
-    return { worktreePaths, canonicalTarget, cleanupTargets };
-  });
-
-/**
- * The worktrees that Reset Implementation removes, for its confirmation. It keeps the canonical
- * worktree, so this read needs no branch check of that worktree.
- */
-export const collectImplementationResetRemovedPaths = (
-  dependencies: { gitPort: GitPort; settingsConfig: SettingsConfigPort },
-  repoPath: string,
-  target: { taskId: string; sessions: AgentSessionRecord[]; resetRoles: readonly string[] },
-  state: Effect.Success<ReturnType<typeof collectImplementationResetSessionState>>,
-) =>
-  Effect.gen(function* () {
-    const worktreePaths = yield* collectImplementationResetWorktreePaths(dependencies, {
-      ...target,
-      repoPath,
-      managedWorktreeBasePath: state.managedWorktreeBasePath,
-    });
-    if (!state.sessionState.canonicalExists) return worktreePaths;
-    return withoutWorktree(
-      worktreePaths,
-      yield* dependencies.gitPort.canonicalizePath(state.canonicalWorktree),
     );
   });

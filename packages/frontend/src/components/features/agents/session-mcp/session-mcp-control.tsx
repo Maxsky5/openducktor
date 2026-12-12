@@ -7,7 +7,6 @@ import type {
   SessionMcpOptionsTarget,
   SessionMcpServerOption,
   SessionMcpServerOverrides,
-  WorkspaceRef,
 } from "@openducktor/contracts";
 import type { SessionRef } from "@openducktor/core";
 import { useSessionMcpCapability } from "@openducktor/frontend-core/session-mcp/session-mcp-capabilities";
@@ -23,6 +22,7 @@ import {
   useSessionMcpOptions,
 } from "@openducktor/frontend-core/session-mcp/session-mcp-queries";
 import { readTerminalText } from "@openducktor/frontend-core/sessions/messages/terminal-text";
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import {
   AlertCircle,
   ArrowUpRight,
@@ -53,7 +53,8 @@ type SessionMcpTriggerVariant = "bar" | "header";
 
 type EditableSessionMcpControlProps = {
   mode: "editable";
-  workspace: WorkspaceRef | null;
+  /** The checkout of the workspace on the runner that runs the session. */
+  workspace: WorkspaceCheckoutRef | null;
   runtimeKind: RuntimeKind | null;
   runtimeProfileId?: RuntimeProfileId | undefined;
   target: SessionMcpOptionsTarget | null;
@@ -69,7 +70,6 @@ type EditableSessionMcpControlProps = {
 
 type ReadOnlySessionMcpControlProps = {
   mode: "readonly";
-  workspace: WorkspaceRef | null;
   session: SessionRef;
   mcpNotices?: readonly SessionMcpNotice[] | undefined;
   variant?: SessionMcpTriggerVariant;
@@ -860,7 +860,6 @@ function EditableSessionMcpInlineSection({
 }
 
 function ReadOnlySessionMcpInlineSection({
-  workspace,
   session,
   mcpNotices,
   open,
@@ -872,7 +871,6 @@ function ReadOnlySessionMcpInlineSection({
   const navigate = useNavigate();
   const [expanded, setExpanded] = useState(false);
   const { supportsMcpStatus, liveQuery, staticQuery } = useReadOnlySessionMcp({
-    workspace,
     session,
     enabled: open,
   });
@@ -968,7 +966,6 @@ const renderReadOnlyMcpTrigger = ({
 };
 
 function ReadOnlySessionMcpControl({
-  workspace,
   session,
   mcpNotices,
   variant = "header",
@@ -978,7 +975,6 @@ function ReadOnlySessionMcpControl({
 }: ReadOnlySessionMcpControlProps): ReactElement {
   const [open, setOpen] = useState(false);
   const { supportsMcpStatus, liveQuery, staticQuery, prefetch } = useReadOnlySessionMcp({
-    workspace,
     session,
     enabled: open,
   });

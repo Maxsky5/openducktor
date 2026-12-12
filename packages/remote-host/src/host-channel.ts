@@ -1,16 +1,13 @@
 import {
   type HostCommandInputRecord,
-  encodeHostChannelBytesFrame,
   encodeHostChannelFrame,
   hostChannelClientMessageSchema,
   isHostReadCommand,
+  remoteFailure,
   HOST_CHANNEL_HEARTBEAT_INTERVAL_MS,
-  HOST_CHANNEL_RESULT_PART_BYTES,
-  type HostChannelError,
   type HostChannelClientMessage,
   type HostChannelMessage,
   type HostChannelRequestMessage,
-  type HostErrorResponse,
   type CompactTaskList,
   type HostEventsOpened,
   type RemoteAccessState,
@@ -18,10 +15,11 @@ import {
   type TaskEventLease as TaskEventLeaseResult,
 } from "@openducktor/contracts";
 import {
-  hostErrorDetailsFromError,
-  hostInvokeFailureFromError,
-  backgroundOperationFailureProgress,
+  createHostChannelResponder,
   type EffectNodeHostCommandRouter,
+  type HostChannelReply as HostChannelReplyOf,
+  type HostChannelResponder,
+  type HostChannelResponderOptions,
   type HostCommandResult,
 } from "@openducktor/host";
 import { Effect, Fiber, Stream } from "effect";
@@ -34,17 +32,6 @@ import type {
   TaskEventLeaseManager,
 } from "./task-event-leases";
 
-/** Frames of at least this size use per-message deflate when the client negotiated it. */
-const COMPRESS_MIN_BYTES = 1024;
-/** Task frames wait while the socket buffers this many bytes, and resume on drain. */
-const TASK_FRAME_BUFFER_BYTES = 1024 * 1024;
-/** A client that lets this many bytes of events queue up cannot keep up, so its channel closes. */
-const EVENT_BUFFER_LIMIT_BYTES = 64 * 1024 * 1024;
-
-/** The reply of a command: its result, or why it has none. */
-export type HostChannelReply =
-  | { result: HostCommandResult | CompactTaskList }
-  | { error: HostChannelError };
 /** A value that the host sends as the body of a result frame. */
 type HostChannelResult =
   | HostCommandResult
@@ -52,6 +39,15 @@ type HostChannelResult =
   | HostEventsOpened
   | TaskEventLeaseResult
   | null;
+/** The reply of a command: its result, or why it has none. */
+export type HostChannelReply = HostChannelReplyOf<HostCommandResult | CompactTaskList>;
+
+/** Frames of at least this size use per-message deflate when the client negotiated it. */
+const COMPRESS_MIN_BYTES = 1024;
+/** Task frames wait while the socket buffers this many bytes, and resume on drain. */
+const TASK_FRAME_BUFFER_BYTES = 1024 * 1024;
+/** A client that lets this many bytes of events queue up cannot keep up, so its channel closes. */
+const EVENT_BUFFER_LIMIT_BYTES = 64 * 1024 * 1024;
 
 export type HostChannelOptions = {
   hostEvents: BufferedHostEventStream;
@@ -82,9 +78,6 @@ export type HostChannelOptions = {
   reportFailure(cause: unknown): void;
 };
 
-/** A result body that goes out in parts. `sent` counts the bytes in the parts sent so far. */
-type PartedResult = { id: number; body: Uint8Array; sent: number };
-
 export type HostChannelSocketData = {
   kind: "channel";
   options: HostChannelOptions;
@@ -94,10 +87,8 @@ export type HostChannelSocketData = {
   leases: Map<string, number>;
   stops: Set<() => void>;
   remoteAccess: (() => void) | null;
-  /** The running host reads that a cancel or a socket close interrupts. */
-  reads: Map<number, AbortController>;
-  /** Large results in send order. A part goes out only while the socket buffers nothing. */
-  partedResults: PartedResult[];
+  /** Answers the requests of this socket. `open` creates it, before the first message. */
+  responder: HostChannelResponder<HostChannelResult> | null;
 };
 
 export type HostChannelSocket = NodeServerSocket<HostChannelSocketData>;
@@ -112,31 +103,7 @@ export const createHostChannelSocketData = (
   leases: new Map(),
   stops: new Set(),
   remoteAccess: null,
-  reads: new Map(),
-  partedResults: [],
-});
-
-export const remoteFailure = (
-  code: RemoteFailure["code"],
-  message: string,
-  nextAction: string,
-): RemoteFailure => ({ code, message, nextAction });
-
-/** The error payload of a host command that ran and failed. */
-export const hostErrorResponse = (cause: unknown): HostErrorResponse => {
-  const response: HostErrorResponse = { message: errorMessage(cause) };
-  const failure = hostInvokeFailureFromError(cause);
-  if (failure) response.failure = failure;
-  const details = hostErrorDetailsFromError(cause);
-  if (details) response.details = details;
-  const progress = backgroundOperationFailureProgress(cause);
-  if (progress) response.operationProgress = progress;
-  return response;
-};
-
-/** The reply of a command that ran and failed. */
-export const hostCommandFailure = (cause: unknown): HostChannelReply => ({
-  error: { kind: "host", response: hostErrorResponse(cause) },
+  responder: null,
 });
 
 const HEARTBEAT_FRAME = encodeHostChannelFrame({ type: "heartbeat" });
@@ -147,10 +114,13 @@ const closeChannel = (socket: HostChannelSocket, code: number, reason: string): 
   socket.close(code, reason);
 };
 
+/** Sends one frame. Returns false when the socket cannot take it. */
+const sendOnSocket = (socket: HostChannelSocket, frame: Uint8Array): boolean =>
+  socket.send(frame, frame.byteLength >= COMPRESS_MIN_BYTES) !== 0;
+
 const sendFrame = (socket: HostChannelSocket, frame: Uint8Array): void => {
   if (socket.data.closed) return;
-  if (socket.send(frame, frame.byteLength >= COMPRESS_MIN_BYTES) === 0)
-    closeChannel(socket, 1011, "Host channel could not send data.");
+  if (!sendOnSocket(socket, frame)) closeChannel(socket, 1011, "Host channel could not send data.");
 };
 
 const send = (socket: HostChannelSocket, header: HostChannelMessage, body?: string): void =>
@@ -165,50 +135,35 @@ const sendEvent = (socket: HostChannelSocket, frame: Uint8Array): void => {
   sendFrame(socket, frame);
 };
 
-const sendError = (socket: HostChannelSocket, id: number, error: HostChannelError): void =>
-  send(socket, { type: "error", id, error });
-
-const refuse = (
-  socket: HostChannelSocket,
-  id: number,
-  code: RemoteFailure["code"],
-  message: string,
-  nextAction: string,
-): void =>
-  sendError(socket, id, { kind: "refused", failure: remoteFailure(code, message, nextAction) });
-
-/**
- * Sends the next parts of the large results. A part waits while the socket buffers data, so on a
- * slow link the heartbeat and other messages pass between the parts. The drain sends the next part.
- */
-const sendResultParts = (socket: HostChannelSocket): void => {
-  const queue = socket.data.partedResults;
-  while (!socket.data.closed && socket.bufferedAmount() === 0) {
-    const [next] = queue;
-    if (!next) return;
-    const end = Math.min(next.sent + HOST_CHANNEL_RESULT_PART_BYTES, next.body.byteLength);
-    const last = end === next.body.byteLength;
-    const header: HostChannelMessage = { type: last ? "result" : "result_part", id: next.id };
-    sendFrame(socket, encodeHostChannelBytesFrame(header, next.body.subarray(next.sent, end)));
-    next.sent = end;
-    if (last) queue.shift();
-  }
+const createResponder = (socket: HostChannelSocket): HostChannelResponder<HostChannelResult> => {
+  const { options } = socket.data;
+  const responderOptions: HostChannelResponderOptions<HostChannelResult> = {
+    invoke: (command, args, signal) => options.invoke(command, args, signal),
+    isCancellable: isHostReadCommand,
+    refusal: () => options.refusal(),
+    reportFailure: (cause) => options.reportFailure(cause),
+  };
+  if (options.maxReplyBytes !== undefined) responderOptions.maxReplyBytes = options.maxReplyBytes;
+  return createHostChannelResponder(
+    {
+      send: (frame) => socket.data.closed || sendOnSocket(socket, frame),
+      bufferedAmount: () => socket.bufferedAmount(),
+      isClosed: () => socket.data.closed,
+      fail: (reason) => closeChannel(socket, 1011, reason),
+    },
+    responderOptions,
+  );
 };
 
-const sendResult = (socket: HostChannelSocket, id: number, result: HostChannelResult): void => {
-  const body = Buffer.from(JSON.stringify(result ?? null));
-  const limit = socket.data.options.maxReplyBytes;
-  if (limit !== undefined && body.byteLength > limit) {
-    sendError(socket, id, { kind: "reply_too_large", limitBytes: limit });
-    return;
-  }
-  if (body.byteLength <= HOST_CHANNEL_RESULT_PART_BYTES) {
-    sendFrame(socket, encodeHostChannelBytesFrame({ type: "result", id }, body));
-    return;
-  }
-  socket.data.partedResults.push({ id, body, sent: 0 });
-  sendResultParts(socket);
+/** The responder of an open socket. */
+const responderOf = (socket: HostChannelSocket): HostChannelResponder<HostChannelResult> => {
+  const { responder } = socket.data;
+  if (!responder) throw new Error("The host channel got a message before it opened.");
+  return responder;
 };
+
+const sendResult = (socket: HostChannelSocket, id: number, result: HostChannelResult): void =>
+  responderOf(socket).sendResult(id, result);
 
 /** Starts a fiber that the socket stops when it closes. */
 const forkUntilClose = <A>(
@@ -237,12 +192,13 @@ const openEvents = (
 ): void => {
   const { hostEvents, notifications, refusal, reportFailure } = socket.data.options;
   if (socket.data.eventsOpened) {
-    refuse(
-      socket,
+    responderOf(socket).refuse(
       request.id,
-      "invalid_protocol",
-      "Host events are already open on this channel.",
-      "Open host events once per channel.",
+      remoteFailure(
+        "invalid_protocol",
+        "Host events are already open on this channel.",
+        "Open host events once per channel.",
+      ),
     );
     return;
   }
@@ -303,12 +259,13 @@ const attachLease = (socket: HostChannelSocket, lease: TaskEventLease): void => 
 const ownedLease = (socket: HostChannelSocket, id: number, subscriptionId: string) => {
   const lease = socket.data.options.leases.get(subscriptionId);
   if (!lease) {
-    refuse(
-      socket,
+    responderOf(socket).refuse(
       id,
-      "connection_expired",
-      "Task subscription is expired or belongs to another connection.",
-      "Create a task subscription on this connection.",
+      remoteFailure(
+        "connection_expired",
+        "Task subscription is expired or belongs to another connection.",
+        "Create a task subscription on this connection.",
+      ),
     );
   }
   return lease;
@@ -321,16 +278,17 @@ const subscribeTaskEvents = (
   const { leases, maxLeases, refusal } = socket.data.options;
   const refused = refusal();
   if (refused) {
-    sendError(socket, request.id, { kind: "refused", failure: refused });
+    responderOf(socket).refuse(request.id, refused);
     return;
   }
   if (maxLeases !== undefined && leases.size >= maxLeases) {
-    refuse(
-      socket,
+    responderOf(socket).refuse(
       request.id,
-      "consumer_overflow",
-      "Task subscription limit reached.",
-      "Close unused subscriptions before retrying.",
+      remoteFailure(
+        "consumer_overflow",
+        "Task subscription limit reached.",
+        "Close unused subscriptions before retrying.",
+      ),
     );
     return;
   }
@@ -348,12 +306,13 @@ const subscribeTaskEvents = (
 const observeRemoteAccess = (socket: HostChannelSocket, id: number): void => {
   const states = socket.data.options.remoteAccessStates;
   if (!states) {
-    refuse(
-      socket,
+    responderOf(socket).refuse(
       id,
-      "function_unavailable",
-      "Remote control status is available only to the local operator.",
-      "Open the local operator URL.",
+      remoteFailure(
+        "function_unavailable",
+        "Remote control status is available only to the local operator.",
+        "Open the local operator URL.",
+      ),
     );
     return;
   }
@@ -370,34 +329,6 @@ const observeRemoteAccess = (socket: HostChannelSocket, id: number): void => {
   );
 };
 
-/** A command that only reads host state can stop at once. Other accepted work keeps running. */
-const NEVER_CANCELLED = new AbortController().signal;
-
-const runInvoke = async (
-  socket: HostChannelSocket,
-  request: Extract<HostChannelRequestMessage, { method: "invoke" }>,
-): Promise<void> => {
-  const refused = socket.data.options.refusal();
-  if (refused) {
-    sendError(socket, request.id, { kind: "refused", failure: refused });
-    return;
-  }
-  const cancel = isHostReadCommand(request.command) ? new AbortController() : null;
-  if (cancel) socket.data.reads.set(request.id, cancel);
-  try {
-    const reply = await socket.data.options.invoke(
-      request.command,
-      request.args,
-      cancel?.signal ?? NEVER_CANCELLED,
-    );
-    if (cancel?.signal.aborted) return;
-    if ("error" in reply) sendError(socket, request.id, reply.error);
-    else sendResult(socket, request.id, reply.result);
-  } finally {
-    if (cancel) socket.data.reads.delete(request.id);
-  }
-};
-
 const handleRequest = (socket: HostChannelSocket, request: HostChannelRequestMessage): void => {
   const { leases } = socket.data.options;
   switch (request.method) {
@@ -405,10 +336,7 @@ const handleRequest = (socket: HostChannelSocket, request: HostChannelRequestMes
       openEvents(socket, request);
       return;
     case "invoke":
-      runInvoke(socket, request).catch((cause: unknown) => {
-        socket.data.options.reportFailure(cause);
-        closeChannel(socket, 1011, "Host command delivery failed.");
-      });
+      responderOf(socket).invoke(request);
       return;
     case "task_events.subscribe":
       subscribeTaskEvents(socket, request);
@@ -426,12 +354,13 @@ const handleRequest = (socket: HostChannelSocket, request: HostChannelRequestMes
       try {
         leases.acknowledge(lease, request.cursor);
       } catch (cause) {
-        refuse(
-          socket,
+        responderOf(socket).refuse(
           request.id,
-          "invalid_protocol",
-          `Task event acknowledgement was rejected: ${errorMessage(cause)}`,
-          "Subscribe again from the last applied cursor.",
+          remoteFailure(
+            "invalid_protocol",
+            `Task event acknowledgement was rejected: ${errorMessage(cause)}`,
+            "Subscribe again from the last applied cursor.",
+          ),
         );
         return;
       }
@@ -468,6 +397,7 @@ const parseMessage = (raw: string | Buffer): HostChannelClientMessage | null => 
 
 export const hostChannelWebSocketHandler = {
   open(socket: HostChannelSocket): void {
+    socket.data.responder = createResponder(socket);
     const heartbeat = setInterval(
       () => sendFrame(socket, HEARTBEAT_FRAME),
       HOST_CHANNEL_HEARTBEAT_INTERVAL_MS,
@@ -489,17 +419,13 @@ export const hostChannelWebSocketHandler = {
       return;
     }
     if (message.type === "cancel") {
-      socket.data.reads.get(message.id)?.abort(new Error("The client cancelled the request."));
-      // The client no longer reads this result, so its remaining parts stay unsent.
-      const queue = socket.data.partedResults;
-      const parted = queue.findIndex((result) => result.id === message.id);
-      if (parted >= 0) queue.splice(parted, 1);
+      responderOf(socket).cancel(message.id);
       return;
     }
     handleRequest(socket, message);
   },
   drain(socket: HostChannelSocket): void {
-    sendResultParts(socket);
+    socket.data.responder?.drain();
     const { leases } = socket.data.options;
     for (const [subscriptionId, generation] of socket.data.leases) {
       const lease = leases.get(subscriptionId);
@@ -508,10 +434,7 @@ export const hostChannelWebSocketHandler = {
   },
   close(socket: HostChannelSocket): void {
     socket.data.closed = true;
-    for (const read of socket.data.reads.values())
-      read.abort(new Error("The host channel closed."));
-    socket.data.reads.clear();
-    socket.data.partedResults = [];
+    socket.data.responder?.close();
     // Each stop deletes itself, which a Set iteration allows.
     for (const stop of socket.data.stops) stop();
     socket.data.remoteAccess = null;

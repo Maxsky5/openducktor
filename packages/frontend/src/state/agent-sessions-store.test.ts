@@ -14,6 +14,10 @@ import {
   getSessionMessageCount,
 } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
 import { createLiveSnapshotEnvelope } from "@openducktor/frontend-core/test-support/agent-session-live-fixture";
+import {
+  TEST_RUNNER_ID,
+  testRunnerWorkspace,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const replaceStoreSessions = (
   store: ReturnType<typeof createAgentSessionsStore>,
@@ -56,7 +60,7 @@ describe("toAgentSessionSummary", () => {
 
 describe("createAgentSessionsStore session snapshots", () => {
   test("does not inspect an unchanged transcript when another session updates", () => {
-    const store = createAgentSessionsStore("/repo");
+    const store = createAgentSessionsStore("workspace-1");
     let messageReads = 0;
     const dormant = createAgentSessionFixture({ externalSessionId: "dormant" });
     const messages = Array.from({ length: 10_000 }, (_, index) => ({
@@ -86,14 +90,15 @@ describe("createAgentSessionsStore session snapshots", () => {
     (change) => {
       const queryClient = new QueryClient();
       const freshnessTracker = getSessionHistoryFreshnessTracker(queryClient);
-      const observation = freshnessTracker.observeWorkspace("/repo");
+      const observation = freshnessTracker.observeWorkspace(testRunnerWorkspace());
       const session = createAgentSessionFixture({
         workingDirectory: "/repo",
         historyLoadState: "loaded",
       });
       const root: AgentSessionLiveSnapshot = {
         ref: {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           runtimeKind: session.runtimeKind,
           workingDirectory: session.workingDirectory,
           externalSessionId: session.externalSessionId,
@@ -111,7 +116,7 @@ describe("createAgentSessionsStore session snapshots", () => {
         parentExternalSessionId: session.externalSessionId,
       };
       observation.recordEvent(createLiveSnapshotEnvelope({ sessions: [root, child] }));
-      const store = createAgentSessionsStore("/repo", freshnessTracker);
+      const store = createAgentSessionsStore("workspace-1", freshnessTracker);
       store.replaceSession({ ...session, historyLoadState: "not_requested" });
       store.updateSession(session, (current) => ({ ...current, historyLoadState: "loading" }));
       store.updateSession(session, () => session);
@@ -155,7 +160,7 @@ describe("createAgentSessionsStore session snapshots", () => {
   test.each(["removed", "snapshot"] as const)(
     "clears unregistered policy feedback after %s and keeps runtime identities separate",
     (cleanup) => {
-      const store = createAgentSessionsStore("/repo");
+      const store = createAgentSessionsStore("workspace-1");
       const session = createAgentSessionFixture({
         externalSessionId: "session-1",
         runtimeKind: "claude",
@@ -163,7 +168,8 @@ describe("createAgentSessionsStore session snapshots", () => {
       });
       const snapshot: AgentSessionLiveSnapshot = {
         ref: {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           externalSessionId: session.externalSessionId,
           runtimeKind: session.runtimeKind,
           workingDirectory: session.workingDirectory,
@@ -200,7 +206,7 @@ describe("createAgentSessionsStore session snapshots", () => {
   );
 
   test("shows a launch failure from a fresh snapshot in time order until the snapshot clears it", () => {
-    const store = createAgentSessionsStore("/repo");
+    const store = createAgentSessionsStore("workspace-1");
     const session = createAgentSessionFixture({
       externalSessionId: "session-1",
       runtimeKind: "codex",
@@ -213,7 +219,8 @@ describe("createAgentSessionsStore session snapshots", () => {
     };
     const snapshot: AgentSessionLiveSnapshot = {
       ref: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         externalSessionId: session.externalSessionId,
         runtimeKind: session.runtimeKind,
         workingDirectory: session.workingDirectory,
@@ -256,7 +263,7 @@ describe("createAgentSessionsStore session snapshots", () => {
   });
 
   test("publishes repository activity and pending input without leaking it into workflow summaries", () => {
-    const store = createAgentSessionsStore("/repo");
+    const store = createAgentSessionsStore("workspace-1");
     const session = createAgentSessionFixture({
       externalSessionId: "chat-1",
       sessionAssociation: { kind: "repository", workspaceId: "workspace-1" },
@@ -361,6 +368,7 @@ describe("createAgentSessionsStore session snapshots", () => {
 
     expect(
       store.getSessionSnapshot({
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "session-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktree/",
@@ -368,6 +376,7 @@ describe("createAgentSessionsStore session snapshots", () => {
     ).toBe(session);
     expect(
       store.getSessionSnapshot({
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "session-1",
         runtimeKind: "codex",
         workingDirectory: "/repo/worktree",
@@ -417,6 +426,7 @@ describe("createAgentSessionsStore session snapshots", () => {
   test("notifies subscribers for consecutive loading and loaded transcript commits", () => {
     const store = createAgentSessionsStore();
     const identity = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-1",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo/worktree",
@@ -727,7 +737,7 @@ describe("createAgentSessionsStore activity snapshots", () => {
 });
 
 test("lists and removes task owners only in its bound workspace", () => {
-  const store = createAgentSessionsStore("/a");
+  const store = createAgentSessionsStore("workspace-1");
   replaceStoreSessions(store, [
     createAgentSessionFixture({
       externalSessionId: "build",
@@ -770,25 +780,22 @@ test("lists and removes task owners only in its bound workspace", () => {
       },
     }),
   ]);
-  expect(store.listSessionTaskIds({ workspaceId: "workspace-1", repoPath: "/a" }).sort()).toEqual([
+  expect(store.listSessionTaskIds({ workspaceId: "workspace-1" }).sort()).toEqual([
     "task-1",
     "task-2",
   ]);
 
-  store.removeTaskSessions({ workspaceId: "workspace-1", repoPath: "/b" }, ["task-1"]);
-  expect(store.listSessionTaskIds({ workspaceId: "workspace-1", repoPath: "/a" }).sort()).toEqual([
+  store.removeTaskSessions({ workspaceId: "foreign-workspace" }, ["task-1"]);
+  expect(store.listSessionTaskIds({ workspaceId: "workspace-1" }).sort()).toEqual([
     "task-1",
     "task-2",
   ]);
-  store.removeTaskSessions({ workspaceId: "workspace-1", repoPath: "/a" }, ["task-2"]);
+  store.removeTaskSessions({ workspaceId: "workspace-1" }, ["task-2"]);
 
-  expect(store.listSessionTaskIds({ workspaceId: "workspace-1", repoPath: "/a" })).toEqual([
-    "task-1",
-  ]);
-  expect(store.listSessionTaskIds({ workspaceId: "workspace-1", repoPath: "/b" })).toEqual([]);
-  expect(store.listSessionTaskIds({ workspaceId: "foreign-workspace", repoPath: "/a" })).toEqual([
-    "task-2",
-  ]);
+  expect(store.listSessionTaskIds({ workspaceId: "workspace-1" })).toEqual(["task-1"]);
+  expect(store.listSessionTaskIds({ workspaceId: "other-workspace" })).toEqual([]);
+  // The store holds the sessions of its bound workspace only.
+  expect(store.listSessionTaskIds({ workspaceId: "foreign-workspace" })).toEqual([]);
   expect(
     store.listSessionSnapshots().some(({ externalSessionId }) => externalSessionId === "foreign"),
   ).toBe(true);
@@ -797,7 +804,7 @@ test("lists and removes task owners only in its bound workspace", () => {
 test.each(["idle", "running"] as const)(
   "a late conclusive refusal settles only its optimistic input and keeps native %s activity",
   (activity) => {
-    const store = createAgentSessionsStore("/repo");
+    const store = createAgentSessionsStore("workspace-1");
     const session = createAgentSessionFixture({
       externalSessionId: "session-1",
       workingDirectory: "/repo/tree",
@@ -808,7 +815,8 @@ test.each(["idle", "running"] as const)(
     });
     replaceStoreSessions(store, [session]);
     const ref = {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       workingDirectory: session.workingDirectory,
       runtimeKind: session.runtimeKind,
       externalSessionId: session.externalSessionId,

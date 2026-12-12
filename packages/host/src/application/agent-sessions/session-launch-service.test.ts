@@ -14,6 +14,7 @@ import {
 import type { AgentSessionSendOptions } from "../../ports/agent-session-live-adapter-port";
 import type { SessionLaunchRuntimePort } from "../../ports/session-launch-runtime-port";
 import { createSessionLaunchService } from "./session-launch-service";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 type Request = {
   key: string;
@@ -24,7 +25,8 @@ type Request = {
 };
 
 const refFor = (sessionId: string): AgentSessionLiveRef => ({
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace",
   runtimeKind: "codex",
   workingDirectory: "/repo",
   externalSessionId: sessionId,
@@ -104,15 +106,15 @@ const fixture = (accepted?: AcceptedAgentInput) => {
   };
   const service = createSessionLaunchService<Request, SessionLaunchResult>({
     runtime,
-    initial: () =>
-      Effect.succeed({ workspaceId: "workspace", repoPath: "/repo", status: "completed" as const }),
+    initial: () => Effect.succeed({ workspaceId: "workspace", status: "completed" as const }),
     key: (request) => request.key,
     run: (attempt) =>
       Effect.gen(function* () {
         const { sessionId, entered, gate } = attempt.request;
         yield* attempt.createdSession(
-          "/repo",
+          "workspace",
           {
+            runnerId: TEST_RUNNER_ID,
             externalSessionId: sessionId,
             runtimeKind: "codex",
             workingDirectory: "/repo",

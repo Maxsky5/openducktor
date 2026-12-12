@@ -8,6 +8,7 @@ import {
   createReadonlyTranscriptSession,
   mergeReadonlyRuntimeHistory,
 } from "./readonly-transcript-session";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 type SystemHistoryMessage = Extract<AgentSessionHistoryMessage, { role: "system" }>;
 
@@ -31,6 +32,7 @@ describe("createReadonlyTranscriptSession", () => {
     };
 
     const session = createReadonlyTranscriptSession({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-1",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo",
@@ -50,6 +52,7 @@ describe("createReadonlyTranscriptSession", () => {
       parts: [],
     };
     const compacted = createReadonlyTranscriptSession({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-1",
       runtimeKind: "codex",
       workingDirectory: "/repo",
@@ -65,6 +68,7 @@ describe("createReadonlyTranscriptSession", () => {
       ],
     });
     const forked = createReadonlyTranscriptSession({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-1",
       runtimeKind: "codex",
       workingDirectory: "/repo",
@@ -86,6 +90,7 @@ describe("createReadonlyTranscriptSession", () => {
 
   test("maps a running compaction from runtime history to a compaction row", () => {
     const session = createReadonlyTranscriptSession({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-1",
       runtimeKind: "opencode",
       workingDirectory: "/repo",
@@ -115,12 +120,14 @@ describe("createReadonlyTranscriptSession", () => {
 
   test("versions readonly transcripts when timestamp accuracy changes", () => {
     const exact = createReadonlyTranscriptSession({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-1",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       history: [createHistoryMessage()],
     });
     const approximate = createReadonlyTranscriptSession({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-1",
       runtimeKind: "codex",
       workingDirectory: "/repo",
@@ -133,6 +140,7 @@ describe("createReadonlyTranscriptSession", () => {
   test("versions system context messages without a notice", () => {
     expect(() =>
       createReadonlyTranscriptSession({
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "session-1",
         runtimeKind: "codex",
         workingDirectory: "/repo",
@@ -151,6 +159,7 @@ describe("createReadonlyTranscriptSession", () => {
 
   test("merges runtime and history subagent rows by child session identity", () => {
     const emptySession = createAgentSessionFixture({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "parent-thread",
       runtimeKind: "codex",
       workingDirectory: "/repo",
@@ -222,6 +231,7 @@ describe("createReadonlyTranscriptSession", () => {
       ],
     };
     const session = createReadonlyTranscriptSession({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-1",
       runtimeKind: "codex",
       workingDirectory: "/repo",
@@ -257,6 +267,7 @@ describe("createReadonlyTranscriptSession", () => {
       ],
     };
     const session = createAgentSessionFixture({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-1",
       runtimeKind: "codex",
       workingDirectory: "/repo",
@@ -296,6 +307,7 @@ describe("createReadonlyTranscriptSession", () => {
       ],
     };
     const atReadStart = createAgentSessionFixture({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-1",
       runtimeKind: "codex",
       workingDirectory: "/repo",

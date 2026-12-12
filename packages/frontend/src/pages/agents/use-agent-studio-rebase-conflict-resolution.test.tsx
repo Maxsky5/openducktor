@@ -22,6 +22,7 @@ import {
   createTaskCardFixture,
 } from "./agent-studio-test-utils";
 import { useAgentStudioRebaseConflictResolution } from "./use-agent-studio-rebase-conflict-resolution";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type HookArgs = Parameters<typeof useAgentStudioRebaseConflictResolution>[0];
 
@@ -29,11 +30,13 @@ const createHookHarness = (initialProps: HookArgs) =>
   createSharedHookHarness(useAgentStudioRebaseConflictResolution, initialProps);
 
 const sessionWorkflowResult = (externalSessionId: string) => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   runtimeKind: "opencode" as const,
   workingDirectory: `/repo/worktrees/${externalSessionId}`,
   postStartActionError: null,
   postStartMessageReceipt: createAgentMessageSendReceipt({
+    runnerId: TEST_RUNNER_ID,
     externalSessionId,
     runtimeKind: "opencode",
     workingDirectory: `/repo/worktrees/${externalSessionId}`,
@@ -96,6 +99,7 @@ const createConflict = (overrides: GitConflictOverrides = {}) => ({
 
 const createBaseArgs = (overrides: Partial<HookArgs> = {}): HookArgs => {
   const builderSession = buildSession({
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "build-1",
     workingDirectory: "/repo/worktrees/task-1",
     selectedModel: {
@@ -327,6 +331,7 @@ describe("useAgentStudioRebaseConflictResolution", () => {
           postStartAction: "send_message",
           initialStartMode: "reuse",
           initialSourceSession: {
+            runnerId: TEST_RUNNER_ID,
             externalSessionId: "build-1",
             runtimeKind: "opencode",
             workingDirectory: "/repo/worktrees/task-1",
@@ -379,6 +384,7 @@ describe("useAgentStudioRebaseConflictResolution", () => {
             expect.objectContaining({
               value: agentSessionIdentityKey(matchingBuilderSession),
               sourceSession: {
+                runnerId: TEST_RUNNER_ID,
                 externalSessionId: "build-1",
                 runtimeKind: "opencode",
                 workingDirectory: "/repo/worktrees/task-1",
@@ -386,6 +392,7 @@ describe("useAgentStudioRebaseConflictResolution", () => {
             }),
           ],
           initialSourceSession: {
+            runnerId: TEST_RUNNER_ID,
             externalSessionId: "build-1",
             runtimeKind: "opencode",
             workingDirectory: "/repo/worktrees/task-1",
@@ -428,6 +435,7 @@ describe("useAgentStudioRebaseConflictResolution", () => {
         expect.objectContaining({
           initialStartMode: "reuse",
           initialSourceSession: {
+            runnerId: TEST_RUNNER_ID,
             externalSessionId: "build-1",
             runtimeKind: "opencode",
             workingDirectory: "/repo/worktrees/task-1",
@@ -568,6 +576,7 @@ describe("useAgentStudioRebaseConflictResolution", () => {
         expect.objectContaining({
           initialStartMode: "reuse",
           initialSourceSession: {
+            runnerId: TEST_RUNNER_ID,
             externalSessionId: "build-live-1",
             runtimeKind: "opencode",
             workingDirectory: "/repo/worktrees/task-1",
@@ -635,6 +644,7 @@ function createRetryHarness(
     selection: { view: { ...base.selection.view, sessionsForTask: [] } },
     startSessionRequest: async (request) => {
       const builder = createAgentSessionFixture({
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: `build-new-${workflows.length + 1}`,
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktrees/task-1",
@@ -650,7 +660,6 @@ function createRetryHarness(
       const parts: AgentUserMessagePart[] = [{ kind: "text", text: request.message ?? "" }];
       const workflow = await startSessionWorkflow({
         workspaceId: args.workspaceId!,
-        repoPath: "/repo",
         request,
         decision: {
           startMode: "fresh",
@@ -661,7 +670,6 @@ function createRetryHarness(
             expect(launch.instruction).toEqual({ kind: "message", parts });
             const result: WorkflowLaunchResult = {
               workspaceId: launch.workspaceId,
-              repoPath: launch.repoPath,
               taskId: launch.taskId,
               role: "build",
               status: "completed",

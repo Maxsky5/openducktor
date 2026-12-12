@@ -1,3 +1,5 @@
+import { workspaceIdSchema } from "./workspace-id-schemas";
+import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import { runtimeKindSchema } from "./agent-runtime-schemas";
 
@@ -19,7 +21,8 @@ export type OpenCodeMigrationObservation = z.infer<typeof openCodeMigrationObser
 export const runtimeOperationFailureSchema = z.strictObject({
   runtimeKind: runtimeKindSchema,
   operation: z.string().min(1),
-  repoPath: z.string().min(1),
+  runnerId: runnerIdSchema,
+  workspaceId: workspaceIdSchema,
   workingDirectory: z.string().optional(),
   externalSessionId: z.string().optional(),
   code: z.enum([

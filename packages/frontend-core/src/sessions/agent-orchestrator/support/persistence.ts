@@ -58,6 +58,7 @@ export const toPersistedSessionRecord = (session: AgentSessionState): AgentSessi
   const record: AgentSessionRecord = {
     externalSessionId: session.externalSessionId,
     role: session.sessionAssociation.role,
+    runnerId: session.runnerId,
     startedAt: session.startedAt,
     runtimeKind,
     runtimeProfileId,
@@ -77,6 +78,7 @@ export type PersistedTaskSessionRecord = {
 };
 
 export const toPersistedSessionIdentity = (record: AgentSessionRecord): AgentSessionIdentity => ({
+  runnerId: record.runnerId,
   externalSessionId: record.externalSessionId,
   runtimeKind: readPersistedSessionRuntimeKind(record),
   workingDirectory: requireSessionWorkingDirectory(
@@ -116,6 +118,7 @@ export const fromPersistedSessionRecord = ({
   }
 
   const state: AgentSessionState = {
+    runnerId: identity.runnerId,
     externalSessionId: identity.externalSessionId,
     title: formatWorkflowAgentSessionTitle(record.role, taskId),
     sessionAssociation: { kind: "workflow", workspaceId, taskId, role: record.role },

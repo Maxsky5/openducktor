@@ -38,7 +38,7 @@ import {
   type TerminalWorkspaceActivity,
 } from "./terminal-session-engine";
 import type { TerminalTitleSettlementScheduler } from "./terminal-title-settler";
-import type { WithProcessStartAdmission } from "../workspaces/workspace-admission-service";
+import type { ProcessStartAdmissionPort } from "../../ports/process-start-admission-port";
 import { createTerminalTargetResolver, type TerminalTargetServices } from "./terminal-target";
 
 const DEFAULT_GRID: TerminalGrid = { columns: 80, rows: 24 };
@@ -54,6 +54,8 @@ export type TerminalListObserver = {
 type TerminalCloseByTaskResult = { closedTerminalIds: string[] };
 
 export type TerminalService = {
+  /** The runner that runs the terminals. Each terminal frame of a client names it. */
+  readonly runnerId: string;
   readonly hostInstanceId: string;
   create(input: TerminalCreateRequest): Effect.Effect<TerminalCreateResponse, TerminalServiceError>;
   list(filter: TerminalListFilter): Effect.Effect<TerminalListResponse, TerminalServiceError>;
@@ -63,7 +65,7 @@ export type TerminalService = {
     observer: TerminalListObserver,
   ): Effect.Effect<() => void, TerminalServiceError>;
   inspectWorkspaceActivity(
-    canonicalRepoPath: string,
+    workspaceId: string,
   ): Effect.Effect<TerminalWorkspaceActivity, TerminalServiceError>;
   preparePathInput(
     input: TerminalPreparePathInputRequest,
@@ -94,7 +96,10 @@ export type TerminalService = {
 };
 
 type CreateTerminalServiceInput = TerminalTargetServices & {
-  withProcessStartAdmission?: WithProcessStartAdmission;
+  /** The runner that runs the terminals: the embedded runner. */
+  runnerId: string;
+  /** The workspace admission of each terminal start and write. */
+  processStartAdmission: ProcessStartAdmissionPort;
   ptyPort: TerminalPtyPort;
   launchEnvironment: TerminalLaunchEnvironmentPort;
   now?: () => Date;
@@ -104,7 +109,8 @@ type CreateTerminalServiceInput = TerminalTargetServices & {
 };
 
 export const createTerminalService = ({
-  withProcessStartAdmission,
+  runnerId,
+  processStartAdmission,
   filesystem,
   git,
   taskWorktrees,
@@ -119,6 +125,7 @@ export const createTerminalService = ({
   Effect.sync(() => {
     const hostInstanceId = hostInstanceIdFactory();
     const engineInput: Parameters<typeof createTerminalSessionEngine>[0] = {
+      runnerId,
       hostInstanceId,
       now,
       ptyPort,
@@ -138,22 +145,10 @@ export const createTerminalService = ({
       taskWorktrees,
       workspaceSessions,
     });
-    const canonicalizeRepositoryPath = target.canonicalizeRepositoryPath;
-    const canonicalizeListFilter = (rawFilter: TerminalListFilter) =>
-      Effect.gen(function* () {
-        const filter = terminalListFilterSchema.parse(rawFilter);
-        return filter.kind === "task"
-          ? { ...filter, repoPath: yield* canonicalizeRepositoryPath(filter.repoPath, "list") }
-          : filter;
-      });
-    const canonicalizeTaskScope = (
-      scope: TerminalTaskScope,
-    ): Effect.Effect<TerminalTaskScope, TerminalServiceError> =>
-      canonicalizeRepositoryPath(scope.repoPath, "close_by_task").pipe(
-        Effect.map((repoPath) => ({ ...scope, repoPath })),
-      );
+    const parseListFilter = (rawFilter: TerminalListFilter) =>
+      Effect.sync(() => terminalListFilterSchema.parse(rawFilter));
 
-    // Task contexts bind after target resolution gives their canonical repository path.
+    // Task contexts bind after target resolution finds their worktree.
     const withCreationReservation = <A>(
       context: TerminalContext,
       use: (reservation: TerminalAdmissionReservation) => Effect.Effect<A, TerminalServiceError>,
@@ -180,14 +175,14 @@ export const createTerminalService = ({
       startedBy,
     });
 
-    // A repository owner starts processes only while its workspace accepts them.
+    // A workspace owner starts processes only while its workspace accepts them.
     const withRepositoryAdmission = <A>(
       context: TerminalContext,
       operation: "create" | "start_command" | "restart",
       start: Effect.Effect<A, TerminalServiceError>,
     ): Effect.Effect<A, TerminalServiceError> => {
-      if (!("repoPath" in context) || !withProcessStartAdmission) return start;
-      return withProcessStartAdmission(context.repoPath, start).pipe(
+      if (!("workspaceId" in context)) return start;
+      return processStartAdmission.run(context.workspaceId, start).pipe(
         Effect.mapError((cause) =>
           cause instanceof TerminalServiceError
             ? cause
@@ -196,7 +191,6 @@ export const createTerminalService = ({
                 operation,
                 message: cause.message,
                 cause,
-                workingDir: context.repoPath,
               }),
         ),
       );
@@ -212,7 +206,7 @@ export const createTerminalService = ({
         "create",
         Effect.gen(function* () {
           yield* reservation.bind(context);
-          const plan = yield* launch.shell({ workingDir, context }, DEFAULT_GRID);
+          const plan = yield* launch.shell({ runnerId, workingDir, context }, DEFAULT_GRID);
           return yield* engine.startShell(newSummary(context, plan.cwd, plan.cwd, "user"), plan);
         }),
       );
@@ -236,6 +230,7 @@ export const createTerminalService = ({
       );
 
     const service: TerminalService & TerminalCommandService = {
+      runnerId,
       hostInstanceId,
       create: (rawInput) =>
         Effect.gen(function* () {
@@ -261,13 +256,13 @@ export const createTerminalService = ({
       readOutputTail: engine.readOutputTail,
       list: (rawFilter) =>
         Effect.gen(function* () {
-          const canonicalFilter = yield* canonicalizeListFilter(rawFilter);
-          return { hostInstanceId, ...engine.listSnapshot(canonicalFilter) };
+          const filter = yield* parseListFilter(rawFilter);
+          return { hostInstanceId, ...engine.listSnapshot(filter) };
         }),
       observeActivity: (listener) => Effect.sync(() => engine.observeActivity(listener)),
       observeList: (rawFilter, observer) =>
         Effect.gen(function* () {
-          const filter = yield* canonicalizeListFilter(rawFilter);
+          const filter = yield* parseListFilter(rawFilter);
           return engine.observeList(filter, {
             ...observer,
             snapshot: (list) => observer.snapshot({ hostInstanceId, ...list }),
@@ -284,24 +279,21 @@ export const createTerminalService = ({
       write: (terminalId, data) =>
         Effect.gen(function* () {
           const context = engine.getContext(terminalId);
-          const write = engine.write(terminalId, data);
-          if (!context || !("repoPath" in context) || !withProcessStartAdmission) {
-            return yield* write;
-          }
-          yield* withProcessStartAdmission(context.repoPath, write).pipe(
-            Effect.mapError((cause) =>
-              cause instanceof TerminalServiceError
-                ? cause
-                : new TerminalServiceError({
+          if (context && "workspaceId" in context) {
+            yield* processStartAdmission.check(context.workspaceId).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new TerminalServiceError({
                     code: "invalid_input",
                     operation: "write",
                     message: cause.message,
                     cause,
                     terminalId,
-                    workingDir: context.repoPath,
                   }),
-            ),
-          );
+              ),
+            );
+          }
+          return yield* engine.write(terminalId, data);
         }),
       restart: (rawInput) =>
         Effect.gen(function* () {
@@ -322,8 +314,7 @@ export const createTerminalService = ({
         }),
       closeByTaskScope: (scope) =>
         Effect.gen(function* () {
-          const canonicalScope = yield* canonicalizeTaskScope(scope);
-          const closedTerminalIds = yield* engine.closeByTaskScope(canonicalScope);
+          const closedTerminalIds = yield* engine.closeByTaskScope(scope);
           return { closedTerminalIds };
         }),
       acquireTaskCleanup: (scope) =>
@@ -331,20 +322,13 @@ export const createTerminalService = ({
           const cleanupLease = yield* Effect.acquireRelease(
             Effect.acquireUseRelease(
               admission.beginTaskCleanupPreparation(),
-              () =>
-                canonicalizeTaskScope(scope).pipe(
-                  Effect.flatMap((canonicalScope) =>
-                    admission
-                      .acquireTaskCleanupLease(canonicalScope)
-                      .pipe(Effect.map((lease) => ({ canonicalScope, lease }))),
-                  ),
-                ),
+              () => admission.acquireTaskCleanupLease(scope),
               (preparation) => Effect.sync(() => preparation.release()),
             ),
-            ({ lease }) => Effect.sync(() => lease.release()),
+            (lease) => Effect.sync(() => lease.release()),
           );
-          yield* cleanupLease.lease.awaitPending;
-          const closedTerminalIds = yield* engine.closeByTaskScope(cleanupLease.canonicalScope);
+          yield* cleanupLease.awaitPending;
+          const closedTerminalIds = yield* engine.closeByTaskScope(scope);
           return { closedTerminalIds };
         }),
       acquireWorkspaceSessionCleanup: (scope) =>

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type { NotificationOccurrence } from "@openducktor/contracts";
 import { prepareNotificationOccurrence } from "./notification-occurrence";
@@ -5,15 +6,16 @@ import { prepareNotificationOccurrence } from "./notification-occurrence";
 const occurrence = (overrides: Partial<NotificationOccurrence> = {}): NotificationOccurrence => ({
   occurrenceId: "occurrence-1",
   kind: "agent.session_idle",
-  repoPath: "/repo",
+  workspaceId: "workspace-1",
   repositoryLabel: "Repo",
   task: { id: "task-1", title: "Task" },
   sessionLabel: "Agent Session",
   status: "Agent Session is idle.",
   navigationTarget: {
     type: "agent_session",
-    repoPath: "/repo",
+    workspaceId: "workspace-1",
     session: {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-1",
       runtimeKind: "codex",
       workingDirectory: "/repo/worktree",

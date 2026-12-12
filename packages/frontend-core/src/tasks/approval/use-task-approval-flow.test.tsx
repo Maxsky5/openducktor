@@ -1,3 +1,8 @@
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+  testRunnerWorkspace,
+} from "../../test-support/runner-fixture";
 import { createWireTaskCardFixture } from "../../test-support/shared-test-fixtures";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import "../../test-support/dom-environment";
@@ -51,7 +56,7 @@ const createTaskCardFixture = (overrides: Partial<TaskCard> = {}): TaskCard =>
   );
 
 const defaultTaskApprovalContextGet = async (
-  _repoPath: import("@openducktor/contracts").WorkspaceRef,
+  _workspace: import("@openducktor/contracts").WorkspaceRef,
   _taskId: string,
 ): Promise<TaskApprovalContextLoadResult> => {
   throw new Error("not configured");
@@ -87,6 +92,7 @@ const defaultCloseTask = async (taskId: string, _options: { removeWorktree: bool
 const defaultOpenResetImplementation = (_taskId: string) => true;
 const createDefaultAgentSessions = (): Awaited<ReturnType<HostClient["agentSessionsList"]>> => [
   {
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "builder-session-old",
     role: "build",
     runtimeKind: "opencode",
@@ -95,6 +101,7 @@ const createDefaultAgentSessions = (): Awaited<ReturnType<HostClient["agentSessi
     selectedModel: null,
   },
   {
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "builder-session",
     role: "build",
     runtimeKind: "opencode",
@@ -170,6 +177,7 @@ const writeTestDraft = (
 };
 
 const createDraftIdentity = (externalSessionId: string): AgentChatDraftSessionIdentity => ({
+  runnerId: TEST_RUNNER_ID,
   workspaceId: "workspace-repo",
   externalSessionId,
   runtimeKind: "opencode",
@@ -194,7 +202,7 @@ const registerDependencySpies = (): void => {
       workspaceId: "workspace-repo",
       blockedSharedSettings: null,
       workspaceName: "Repo",
-      repoPath: "/repo",
+      checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
       branchPrefix: "odt/",
       defaultTargetBranch: { remote: "origin", branch: "main" },
       git: {},
@@ -319,7 +327,7 @@ const createUseTaskApprovalFlowArgs = (
   activeWorkspace: {
     workspaceId: "workspace-repo",
     workspaceName: "Repo",
-    repoPath: "/repo",
+    checkout: testWorkspaceRecordCheckout("/repo"),
   },
   tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
   gitProviderContext: null,
@@ -342,7 +350,7 @@ const mountApprovalFlow = (getArgs: () => Parameters<typeof useTaskApprovalFlow>
 const createWorkspace = (suffix: "a" | "b") => ({
   workspaceId: `workspace-${suffix}`,
   workspaceName: `Repository ${suffix.toUpperCase()}`,
-  repoPath: `/repo-${suffix}`,
+  checkout: testWorkspaceRecordCheckout(`/repo-${suffix}`),
 });
 
 const expectApprovalModal = (): TaskApprovalApprovalModalModel => {
@@ -442,7 +450,7 @@ describe("useTaskApprovalFlow", () => {
     });
 
     expect(taskApprovalContextGetMock).toHaveBeenCalledWith(
-      { workspaceId: "workspace-repo", repoPath: "/repo" },
+      { workspaceId: "workspace-repo" },
       "TASK-1",
     );
     expect(expectApprovalModal().isLoading).toBe(true);
@@ -653,7 +661,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [
             createTaskCardFixture({
@@ -675,7 +683,7 @@ describe("useTaskApprovalFlow", () => {
     });
 
     expect(taskApprovalContextGetMock).toHaveBeenCalledWith(
-      { workspaceId: "workspace-repo", repoPath: "/repo" },
+      { workspaceId: "workspace-repo" },
       "TASK-1",
     );
     expect(latestHarnessValue?.taskApprovalModal?.open).toBe(true);
@@ -719,7 +727,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [
             createTaskCardFixture({
@@ -775,7 +783,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [
             createTaskCardFixture({
@@ -1002,7 +1010,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1034,7 +1042,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1072,7 +1080,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1133,7 +1141,7 @@ describe("useTaskApprovalFlow", () => {
     const resetTask = Promise.withResolvers<void>();
     const runningReset = harness.connection.backgroundOperations.run(
       {
-        workspace: { workspaceId: "workspace-repo", repoPath: "/repo" },
+        workspace: { workspaceId: "workspace-repo" },
         target: { kind: "task", taskId: "TASK-1" },
         action: "Reset task",
       },
@@ -1183,7 +1191,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1226,7 +1234,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1267,7 +1275,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [
             createTaskCardFixture({
@@ -1332,7 +1340,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1376,7 +1384,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1433,7 +1441,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1487,7 +1495,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [
             createTaskCardFixture({ id: "TASK-1", title: "Task 1" }),
@@ -1572,7 +1580,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1610,23 +1618,19 @@ describe("useTaskApprovalFlow", () => {
       await Promise.resolve();
     });
 
-    expect(taskDirectMergeMock).toHaveBeenCalledWith(
-      { workspaceId: "workspace-repo", repoPath: "/repo" },
-      "TASK-1",
-      {
-        expected: {
-          taskStatus: "human_review",
-          sourceBranch: "odt/TASK-1",
-          targetBranch: { remote: "upstream", branch: "main" },
-        },
-        mergeMethod: "squash",
-        squashCommitMessage: "feat: merged task",
-        removeWorktree: true,
+    expect(taskDirectMergeMock).toHaveBeenCalledWith({ workspaceId: "workspace-repo" }, "TASK-1", {
+      expected: {
+        taskStatus: "human_review",
+        sourceBranch: "odt/TASK-1",
+        targetBranch: { remote: "upstream", branch: "main" },
       },
-    );
+      mergeMethod: "squash",
+      squashCommitMessage: "feat: merged task",
+      removeWorktree: true,
+    });
     expect(gitPushBranchMock).not.toHaveBeenCalled();
     expect(taskDirectMergeCompleteMock).toHaveBeenCalledWith(
-      { workspaceId: "workspace-repo", repoPath: "/repo" },
+      { workspaceId: "workspace-repo" },
       "TASK-1",
       true,
       expect.objectContaining({
@@ -1662,7 +1666,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1684,20 +1688,16 @@ describe("useTaskApprovalFlow", () => {
       await Promise.resolve();
     });
 
-    expect(taskDirectMergeMock).toHaveBeenCalledWith(
-      { workspaceId: "workspace-repo", repoPath: "/repo" },
-      "TASK-1",
-      {
-        expected: {
-          taskStatus: "human_review",
-          sourceBranch: "odt/TASK-1",
-          targetBranch: { branch: "release/2026.03" },
-        },
-        mergeMethod: "merge_commit",
-        squashCommitMessage: undefined,
-        removeWorktree: true,
+    expect(taskDirectMergeMock).toHaveBeenCalledWith({ workspaceId: "workspace-repo" }, "TASK-1", {
+      expected: {
+        taskStatus: "human_review",
+        sourceBranch: "odt/TASK-1",
+        targetBranch: { branch: "release/2026.03" },
       },
-    );
+      mergeMethod: "merge_commit",
+      squashCommitMessage: undefined,
+      removeWorktree: true,
+    });
     expect(gitPushBranchMock).not.toHaveBeenCalled();
     expect(taskDirectMergeCompleteMock).not.toHaveBeenCalled();
     expect(storage.getItem(toAgentChatDraftStorageKey(draftIdentity))).toBeNull();
@@ -1723,7 +1723,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1745,24 +1745,19 @@ describe("useTaskApprovalFlow", () => {
       await Promise.resolve();
     });
 
-    expect(agentSessionsListForTasksMock).toHaveBeenCalledWith(
-      { workspaceId: "workspace-repo", repoPath: "/repo" },
-      ["TASK-1"],
-    );
-    expect(taskDirectMergeMock).toHaveBeenCalledWith(
-      { workspaceId: "workspace-repo", repoPath: "/repo" },
+    expect(agentSessionsListForTasksMock).toHaveBeenCalledWith({ workspaceId: "workspace-repo" }, [
       "TASK-1",
-      {
-        expected: {
-          taskStatus: "human_review",
-          sourceBranch: "odt/TASK-1",
-          targetBranch: { remote: "origin", branch: "main" },
-        },
-        mergeMethod: "merge_commit",
-        squashCommitMessage: undefined,
-        removeWorktree: true,
+    ]);
+    expect(taskDirectMergeMock).toHaveBeenCalledWith({ workspaceId: "workspace-repo" }, "TASK-1", {
+      expected: {
+        taskStatus: "human_review",
+        sourceBranch: "odt/TASK-1",
+        targetBranch: { remote: "origin", branch: "main" },
       },
-    );
+      mergeMethod: "merge_commit",
+      squashCommitMessage: undefined,
+      removeWorktree: true,
+    });
     await waitForTaskApprovalModalClosed();
     expect(toastErrorMock).toHaveBeenCalledWith("Task updated, but message draft cleanup failed", {
       description: "session lookup failed",
@@ -1795,7 +1790,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1818,13 +1813,12 @@ describe("useTaskApprovalFlow", () => {
       await Promise.resolve();
     });
 
-    expect(agentSessionsListForTasksMock).toHaveBeenCalledWith(
-      { workspaceId: "workspace-repo", repoPath: "/repo" },
-      ["TASK-1"],
-    );
+    expect(agentSessionsListForTasksMock).toHaveBeenCalledWith({ workspaceId: "workspace-repo" }, [
+      "TASK-1",
+    ]);
     expect(gitPushBranchMock).not.toHaveBeenCalled();
     expect(taskDirectMergeCompleteMock).toHaveBeenCalledWith(
-      { workspaceId: "workspace-repo", repoPath: "/repo" },
+      { workspaceId: "workspace-repo" },
       "TASK-1",
       true,
       expect.any(Object),
@@ -1851,7 +1845,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1901,7 +1895,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1953,7 +1947,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -1982,7 +1976,7 @@ describe("useTaskApprovalFlow", () => {
     await waitForTaskApprovalModalLoaded();
 
     expect(gitAbortConflictMock).toHaveBeenCalledWith(
-      "/repo",
+      expect.objectContaining(testRunnerWorkspace("workspace-repo")),
       "direct_merge_merge_commit",
       "/repo/.worktrees/task-1",
     );
@@ -2012,7 +2006,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -2066,6 +2060,7 @@ describe("useTaskApprovalFlow", () => {
     const onResolveGitConflictMock = mock(async () => ({
       outcome: "uncertain" as const,
       recipient: {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "builder-1",
         runtimeKind: "opencode" as const,
         workingDirectory: "/repo/.worktrees/task-1",
@@ -2079,7 +2074,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -2142,7 +2137,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -2194,7 +2189,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [
             createTaskCardFixture({
@@ -2232,7 +2227,7 @@ describe("useTaskApprovalFlow", () => {
 
     await waitForTaskApprovalModalClosed();
     expect(taskPullRequestUpsertMock).toHaveBeenCalledWith(
-      { workspaceId: "workspace-repo", repoPath: "/repo" },
+      { workspaceId: "workspace-repo" },
       "TASK-1",
       "Ship approval flow",
       "Task description",
@@ -2263,7 +2258,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: requestPullRequestGenerationMock,
@@ -2320,7 +2315,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: requestPullRequestGenerationMock,
@@ -2369,7 +2364,7 @@ describe("useTaskApprovalFlow", () => {
     const secondApprovalContext = Promise.withResolvers<TaskApprovalContextLoadResult>();
 
     taskApprovalContextGetMock.mockImplementation(
-      async (_repoPath: import("@openducktor/contracts").WorkspaceRef, taskId: string) => {
+      async (_workspace: import("@openducktor/contracts").WorkspaceRef, taskId: string) => {
         if (taskId === "TASK-1") {
           return createReadyTaskApprovalContextResult({
             taskId,
@@ -2387,7 +2382,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [
             createTaskCardFixture({ id: "TASK-1", title: "Task 1" }),
@@ -2473,7 +2468,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: requestPullRequestGenerationMock,
@@ -2536,7 +2531,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,
@@ -2600,7 +2595,7 @@ describe("useTaskApprovalFlow", () => {
           activeWorkspace: {
             workspaceId: "workspace-repo",
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
           requestPullRequestGeneration: async () => undefined,

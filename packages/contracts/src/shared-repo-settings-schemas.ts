@@ -1,3 +1,4 @@
+import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import {
   namingModelSchema,
@@ -288,6 +289,8 @@ export type SharedCommandsReview = z.infer<typeof sharedCommandsReviewSchema>;
 /** The review of the shared files of a checkout, for Repository Settings. */
 export const repoSharedSettingsReviewSchema = z.strictObject({
   workspaceId: z.string().min(1),
+  /** The runner of the checkout. The trust of the shared files belongs to this checkout. */
+  runnerId: runnerIdSchema,
   repoPath: z.string().min(1),
   settingsPath: z.string().min(1),
   workflowsPath: z.string().min(1),

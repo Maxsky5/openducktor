@@ -109,7 +109,6 @@ export function useIssueImportSubmission({
   selectedItems,
   reviews,
   workspaceId,
-  repoPath,
   providerId,
   providerScope,
   onComplete,
@@ -118,7 +117,6 @@ export function useIssueImportSubmission({
   selectedItems: SourceIssue[];
   reviews: Map<string, IssueReview>;
   workspaceId: string;
-  repoPath: string;
   providerId: string;
   providerScope: NonNullable<RepositoryGitProviderContext>["config"];
   onComplete: (createdCount: number) => void;
@@ -146,7 +144,7 @@ export function useIssueImportSubmission({
   const pendingItems = selectedItems.filter(
     (item) => !item.linkedTaskId && outcomes.get(item.sourceId)?.outcome !== "created",
   );
-  const workflowRead = useTaskFormWorkflow(null, { workspaceId, repoPath }, true);
+  const workflowRead = useTaskFormWorkflow(null, { workspaceId }, true);
   const choices = issueTypeChoices(workflowRead.taskWorkflow);
   const reviewIssueType = (review: IssueReview | undefined) =>
     review?.issueType ?? defaultIssueType(workflowRead.taskWorkflow);
@@ -167,7 +165,6 @@ export function useIssueImportSubmission({
         throw new Error("Select a declared issue type for each item before importing.");
       const result = await host.issueItemsImport({
         workspaceId,
-        repoPath,
         items: pendingItems.map((item) => {
           const review = reviews.get(item.sourceId) ?? initialReview(item);
           return {
@@ -185,7 +182,7 @@ export function useIssueImportSubmission({
       ]);
       setOutcomes(nextOutcomes);
       if (result.results.some((item) => item.outcome === "created")) {
-        void invalidateRepoIssueItemsQueries(queryClient, { workspaceId, repoPath });
+        void invalidateRepoIssueItemsQueries(queryClient, { workspaceId });
       }
       if (
         selectedItems.length > 0 &&
@@ -212,9 +209,8 @@ export function useIssueImportSubmission({
     setRefreshingId(sourceId);
     try {
       const item = await queryClient.fetchQuery({
-        queryKey: ["issue-item", providerId, { workspaceId, repoPath }, providerScope, sourceId],
-        queryFn: ({ client }) =>
-          connectionHost(client).issueItemGet({ workspaceId, repoPath, sourceId }),
+        queryKey: ["issue-item", providerId, { workspaceId }, providerScope, sourceId],
+        queryFn: ({ client }) => connectionHost(client).issueItemGet({ workspaceId, sourceId }),
         staleTime: 0,
       });
       onRefreshed(item);

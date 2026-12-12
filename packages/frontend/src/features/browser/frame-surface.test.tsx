@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { BrowserFrameMessage, BrowserFrameSource } from "@openducktor/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -94,6 +95,7 @@ test("lets a page run scripts without letting it navigate the app", () => {
         frames={{ source: async () => PREVIEW_SOURCE }}
         focus={createBrowserFocusRegistry()}
         controls={createBrowserSurfaceRegistry<BrowserFrameControls>()}
+        runnerId={TEST_RUNNER_ID}
         tabId={TAB_ID}
         initialUrl="about:blank"
       />

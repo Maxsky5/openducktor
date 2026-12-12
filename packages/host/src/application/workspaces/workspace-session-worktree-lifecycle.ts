@@ -1,7 +1,3 @@
-import {
-  backgroundStep,
-  updateBackgroundOperation,
-} from "../operation-progress/background-operation-progress";
 import type {
   GitTargetBranch,
   RepoConfig,
@@ -15,43 +11,28 @@ import {
   checkoutBranch,
   targetBranchRef,
 } from "../../domain/task/task-branch-policy";
-import { type HostError, HostOperationError, HostValidationError } from "../../effect/host-errors";
-import {
-  validateWorkspaceSessionTarget,
-  type WorkspaceSessionTargetDependencies,
-} from "./workspace-session-target";
-import {
-  runWorkspaceSessionWorktreeActions,
-  stopWorktreeActionTerminals,
-} from "./workspace-session-worktree-actions";
+import { type HostError, HostValidationError } from "../../effect/host-errors";
+import { type WorkspaceSessionTargetDependencies } from "./workspace-session-target";
+import { validateRemovableBranch } from "./workspace-session-branch-protection";
 
 type WorktreeTarget = Extract<WorkspaceSessionExecutionTarget, { kind: "local_worktree" }>;
 
-/** The settings of an archive that removes a worktree: the default target is protected. */
-type ArchiveConfig = Pick<RepoConfig, "repoPath" | "defaultTargetBranch">;
+/**
+ * The settings of an archive that removes a worktree: the default target is protected.
+ * `repoPath` is the canonical checkout folder of the workspace.
+ */
+type ArchiveConfig = Pick<RepoConfig, "defaultTargetBranch"> & { repoPath: string };
 /** The settings of a worktree that a restore creates again. A failed restore removes it again. */
 type RestoreConfig = ArchiveConfig & Pick<RepoConfig, "worktreeCopyPaths" | "actions">;
 
 /** The archive preview of the worktree itself. The caller adds the owners. */
 type WorktreeArchivePreview = Omit<WorkspaceSessionArchivePreview, "sharedWith" | "taskOwners">;
 
-const validateRemovableBranch = (
-  { git }: WorkspaceSessionTargetDependencies,
-  config: ArchiveConfig,
-  branchName: string | null,
-): Effect.Effect<void, HostError> =>
-  Effect.gen(function* () {
-    const checkout = yield* git.getCurrentBranch(config.repoPath);
-    if (
-      branchName !== null &&
-      (branchName === checkoutBranch(config.defaultTargetBranch) || branchName === checkout.name)
-    ) {
-      return yield* new HostValidationError({
-        field: "removeWorktree",
-        message: `Cannot delete protected branch ${branchName}. Turn off worktree removal to archive this session.`,
-      });
-    }
-  });
+/** The branch that an archive or a failed restore must not delete. */
+const protectedBranchOf = (config: ArchiveConfig) => ({
+  repoPath: config.repoPath,
+  protectedBranch: checkoutBranch(config.defaultTargetBranch),
+});
 
 export const readWorkspaceSessionArchivePreview = (
   dependencies: WorkspaceSessionTargetDependencies,
@@ -59,23 +40,23 @@ export const readWorkspaceSessionArchivePreview = (
   target: WorktreeTarget,
 ): Effect.Effect<WorktreeArchivePreview, HostError> =>
   Effect.gen(function* () {
-    const { git, settingsConfig } = dependencies;
+    const { git, filesystem } = dependencies;
     if (target.workingDirectory === config.repoPath) {
       return yield* new HostValidationError({
         field: "workingDirectory",
         message: "Cannot remove the repository checkout as a session worktree.",
       });
     }
-    const worktreeExists = yield* settingsConfig.pathExists(target.workingDirectory);
+    const worktreeExists = yield* filesystem.exists(target.workingDirectory);
     if (!worktreeExists) {
-      yield* validateRemovableBranch(dependencies, config, target.branchName);
+      yield* validateRemovableBranch(git, protectedBranchOf(config), target.branchName);
       return {
         branchName: target.branchName,
         worktreeExists: false,
         hasUncommittedChanges: false,
       };
     }
-    yield* validateWorkspaceSessionTarget(dependencies, config.repoPath, target);
+    yield* dependencies.checkoutReads.validateSessionTarget(config.repoPath, target);
     const current = yield* git.getCurrentBranch(target.workingDirectory);
     if (current.detached || !current.name) {
       return yield* new HostValidationError({
@@ -84,7 +65,7 @@ export const readWorkspaceSessionArchivePreview = (
           "This worktree has detached HEAD. Turn off worktree removal to archive this session.",
       });
     }
-    yield* validateRemovableBranch(dependencies, config, current.name);
+    yield* validateRemovableBranch(git, protectedBranchOf(config), current.name);
     const changes = yield* git.getStatus(target.workingDirectory);
     return {
       branchName: current.name,
@@ -93,6 +74,10 @@ export const readWorkspaceSessionArchivePreview = (
     };
   });
 
+/**
+ * Removes the worktree of a session and its branch. The runner of the checkout runs the removal in
+ * one operation.
+ */
 export const removeWorkspaceSessionWorktree = (
   dependencies: WorkspaceSessionTargetDependencies,
   config: ArchiveConfig,
@@ -100,56 +85,25 @@ export const removeWorkspaceSessionWorktree = (
   worktreePath: string,
 ) =>
   Effect.gen(function* () {
-    const { git } = dependencies;
-    const { repoPath } = config;
     if (target.branchName === null)
       return yield* new HostValidationError({
         field: "branchName",
         message: "Cannot remove a detached worktree. Turn off worktree removal.",
       });
-    yield* validateRemovableBranch(dependencies, config, target.branchName);
-    const aliasRemoval =
-      target.workingDirectory === worktreePath
-        ? null
-        : yield* dependencies.worktreeFiles.prepareWorktreeAliasRemoval(
-            target.workingDirectory,
-            worktreePath,
-          );
-    // An explicit archive retry can finish a previous partial cleanup.
-    const registered = yield* git.isRegisteredWorktree(repoPath, worktreePath);
-    if (registered || aliasRemoval) {
-      yield* backgroundStep(
-        { id: "worktrees", label: "Remove worktree" },
-        Effect.gen(function* () {
-          if (registered) {
-            const current = yield* git.getCurrentBranch(worktreePath);
-            if (current.detached || current.name !== target.branchName)
-              return yield* new HostValidationError({
-                field: "branchName",
-                message: "The worktree branch changed. Reopen Archive session to confirm it.",
-              });
-            yield* git.removeWorktree(repoPath, worktreePath, true);
-            yield* updateBackgroundOperation((progress) =>
-              progress.addResource("worktrees", {
-                kind: "worktree",
-                value: worktreePath,
-                state: "removed",
-              }),
-            );
-          }
-          if (aliasRemoval) yield* aliasRemoval.remove;
-        }),
-      );
-    }
-    if (yield* git.referenceExists(repoPath, `refs/heads/${target.branchName}`)) {
-      yield* backgroundStep(
-        { id: "branches", label: "Delete local branch" },
-        git.deleteLocalBranch(repoPath, target.branchName, true),
-      );
-    }
+    yield* dependencies.sessionWorktrees.removeSessionWorktree({
+      ...protectedBranchOf(config),
+      workingDirectory: target.workingDirectory,
+      worktreePath,
+      branchName: target.branchName,
+    });
     return { ...target, worktreeState: "removed" as const };
   });
 
+/**
+ * Restores the removed worktree of a session, then runs `use` with it. The runner checks, creates,
+ * and sets up the worktree in one operation, and it removes the worktree again after its own
+ * failure. When `use` fails, the runner removes the worktree again in one more operation.
+ */
 export const withRestoredWorkspaceSessionWorktree = <A, E>(
   dependencies: WorkspaceSessionTargetDependencies,
   owner: WorkspaceSessionRefInput,
@@ -160,90 +114,35 @@ export const withRestoredWorkspaceSessionWorktree = <A, E>(
 ): Effect.Effect<A, E | HostError> =>
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
-      const { git, settingsConfig, worktreeFiles } = dependencies;
-      const { repoPath } = config;
       const branchName = target.branchName;
       if (branchName === null)
         return yield* new HostValidationError({
           field: "branchName",
           message: "Cannot restore a removed worktree without a branch.",
         });
-      if (
-        (yield* settingsConfig.pathExists(target.workingDirectory)) ||
-        (yield* git.isRegisteredWorktree(repoPath, target.workingDirectory))
-      ) {
-        return yield* new HostValidationError({
-          field: "workingDirectory",
-          message: `Cannot restore into an existing worktree or directory: ${target.workingDirectory}. Move it before retrying.`,
-        });
-      }
-      if (yield* git.referenceExists(repoPath, `refs/heads/${target.branchName}`)) {
-        return yield* new HostValidationError({
-          field: "branchName",
-          message: `Cannot restore because branch ${target.branchName} already exists. Rename it before retrying.`,
-        });
-      }
-      const startPoint = targetBranchRef(targetBranch);
-      if (!(yield* git.referenceExists(repoPath, startPoint))) {
-        return yield* new HostValidationError({
-          field: "targetBranch",
-          message: `Target branch ${canonicalTargetBranch(targetBranch)} is unavailable. Fetch it, or choose another target branch for this session.`,
-        });
-      }
-      let acquired = false;
-      const actionRun = dependencies.worktreeActions.createRun({
-        worktreePath: target.workingDirectory,
+      const worktree = {
+        ...protectedBranchOf(config),
+        workingDirectory: target.workingDirectory,
         branch: branchName,
-      });
-      const result = yield* Effect.exit(
-        Effect.gen(function* () {
-          yield* git
-            .createWorktree(repoPath, target.workingDirectory, branchName, true, startPoint)
-            .pipe(
-              Effect.mapError(
-                (cause) =>
-                  new HostOperationError({
-                    operation: "workspaceSession.restore.acquire",
-                    message: `Git did not confirm worktree creation at ${target.workingDirectory} for branch ${target.branchName}. Inspect the directory and branch before retrying. No automatic cleanup ran.\n${cause.message}`,
-                    cause,
-                  }),
-              ),
-            );
-          acquired = true;
-          yield* restore(
-            Effect.gen(function* () {
-              yield* worktreeFiles.copyConfiguredPaths(
-                repoPath,
-                target.workingDirectory,
-                config.worktreeCopyPaths,
-              );
-              yield* runWorkspaceSessionWorktreeActions(actionRun, {
-                owner,
-                repoPath,
-                actions: config.actions,
-              });
-              yield* validateWorkspaceSessionTarget(dependencies, repoPath, target);
-            }),
-          );
-          return yield* use({ ...target, worktreeState: "present" });
+      };
+      const restored = yield* restore(
+        dependencies.worktreeStart.restoreWorkspace({
+          ...worktree,
+          workspaceId: owner.workspaceId,
+          sessionId: owner.sessionId,
+          startPoint: targetBranchRef(targetBranch),
+          targetBranchName: canonicalTargetBranch(targetBranch),
+          copyPaths: config.worktreeCopyPaths,
+          actions: config.actions,
         }),
       );
+      const result = yield* Effect.exit(use({ ...target, worktreeState: "present" }));
       if (Exit.isSuccess(result)) return result.value;
-      if (!acquired) return yield* Effect.failCause(result.cause);
-      yield* stopWorktreeActionTerminals(actionRun, {
-        operation: "workspaceSession.restore.cleanup",
-        message: `Workspace Session restore failed: ${Cause.pretty(result.cause)}`,
+      yield* dependencies.worktreeStart.rollbackRestoredWorkspace({
+        ...worktree,
+        terminalIds: restored.terminalIds,
+        startFailure: Cause.pretty(result.cause),
       });
-      const cleanup = yield* Effect.exit(
-        removeWorkspaceSessionWorktree(dependencies, config, target, target.workingDirectory),
-      );
-      if (Exit.isFailure(cleanup)) {
-        return yield* new HostOperationError({
-          operation: "workspaceSession.restore.cleanup",
-          message: `Workspace Session restore failed: ${Cause.pretty(result.cause)}\nGit cleanup also failed: ${Cause.pretty(cleanup.cause)}`,
-          cause: { restore: result.cause, cleanup: cleanup.cause },
-        });
-      }
       return yield* Effect.failCause(result.cause);
     }),
   );

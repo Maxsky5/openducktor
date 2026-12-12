@@ -177,7 +177,7 @@ export function RuntimeModelFields({
  * `model` option picks a Claude model. Antigravity has fixed tiers.
  */
 export const useModelCatalogs = (form: SectionProps["form"]) => {
-  const { workspace } = useAgentAssetScope();
+  const { checkout } = useAgentAssetScope();
   const { loadRepoRuntimeCatalog } = useRuntimeDefinitionsContext();
   const { kind, runtimes } = form.state;
   const catalogRuntimes = useMemo(() => {
@@ -185,7 +185,7 @@ export const useModelCatalogs = (form: SectionProps["form"]) => {
     return kind === "skill" && runtimes.includes("claude") ? (["claude"] as const) : [];
   }, [kind, runtimes]);
   const { resources } = useRuntimeModelCatalogs({
-    repoPath: workspace?.repoPath ?? null,
+    checkout,
     runtimeKinds: catalogRuntimes,
     enabledRuntimeKinds: catalogRuntimes,
     loadRuntimeCatalog: loadRepoRuntimeCatalog,

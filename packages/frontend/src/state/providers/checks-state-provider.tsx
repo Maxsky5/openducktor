@@ -17,7 +17,7 @@ export function ChecksStateProvider({ children }: ChecksStateProviderProps): Rea
   const {
     pathCheck,
     gitCheck,
-    checksRepoPath,
+    checksWorkspaceId,
     taskStoreCheck,
     isRefreshingChecks,
     refreshTaskStoreCheckForRepo,
@@ -32,12 +32,12 @@ export function ChecksStateProvider({ children }: ChecksStateProviderProps): Rea
       buildChecksStateValue({
         pathCheck,
         gitCheck,
-        checksRepoPath,
+        checksWorkspaceId,
         taskStoreCheck,
         isRefreshingChecks,
         refreshChecks,
       }),
-    [pathCheck, checksRepoPath, isRefreshingChecks, refreshChecks, gitCheck, taskStoreCheck],
+    [pathCheck, checksWorkspaceId, isRefreshingChecks, refreshChecks, gitCheck, taskStoreCheck],
   );
 
   const checksOperationsValue = useMemo<ChecksOperationsContextValue>(

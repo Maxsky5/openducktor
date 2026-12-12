@@ -1,9 +1,12 @@
+import {
+  createExistingPathsFilesystemTestDouble,
+  createWorkspaceSettingsServiceTestDouble,
+} from "../../test-support/service-test-doubles";
 import { blockSharedSettings } from "../../test-support/repo-settings-test-doubles";
 import { SHARED_SETTING_NAMES } from "@openducktor/contracts";
 import { localRepoSettingsRead } from "../workspaces/shared-repo-settings-reads";
 import { builtinTaskWorkflows, reviewTaskWorkflows } from "../../test-support/task-workflows";
 import { Effect } from "effect";
-import { createWorkspaceSettingsServiceTestDouble } from "../../test-support/service-test-doubles";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { HostOperationError } from "../../effect/host-errors";
@@ -187,19 +190,19 @@ describe("createTaskService approval context", () => {
           },
         },
       ),
-      settingsConfig: extendSettingsConfigPort(
-        createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
-        {
-          readConfig() {
-            return Effect.sync(() => {
-              return {
-                ...createDefaultGlobalConfig(),
-                git: { defaultMergeMethod: "squash", removeWorktreeOnClose: true },
-              };
-            });
-          },
-        },
+      filesystem: createExistingPathsFilesystemTestDouble(
+        new Set(["/repo", "/worktrees/repo/task-1"]),
       ),
+      settingsConfig: extendSettingsConfigPort(createBuildSettingsConfig(), {
+        readConfig() {
+          return Effect.sync(() => {
+            return {
+              ...createDefaultGlobalConfig(),
+              git: { defaultMergeMethod: "squash", removeWorktreeOnClose: true },
+            };
+          });
+        },
+      }),
       systemCommands: createApprovalSystemCommands(),
       taskStore,
       taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
@@ -218,7 +221,7 @@ describe("createTaskService approval context", () => {
       }),
     });
     const result = await Effect.runPromise(
-      service.getApprovalContext({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+      service.getApprovalContext({ workspaceId: "repo", taskId: "task-1" }),
     );
     expect(result).toEqual({
       outcome: "ready",
@@ -368,7 +371,10 @@ describe("createTaskService approval context", () => {
               "/worktrees/repo/task-1": { name: "odt/task-1", detached: false },
             },
           }),
-          settingsConfig: createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
+          settingsConfig: createBuildSettingsConfig(),
+          filesystem: createExistingPathsFilesystemTestDouble(
+            new Set(["/repo", "/worktrees/repo/task-1"]),
+          ),
           systemCommands: createApprovalSystemCommands(),
           taskStore,
           taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
@@ -377,7 +383,7 @@ describe("createTaskService approval context", () => {
             repoPath: "/repo",
             hooks: { beforeWorktreeRemoval: [] },
           }),
-        }).getApprovalContext({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+        }).getApprovalContext({ workspaceId: "repo", taskId: "task-1" }),
       ),
     ).resolves.toMatchObject({
       outcome: "ready",
@@ -442,7 +448,8 @@ describe("approval preparation", () => {
       workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
         readRepoSettings: () => read("repo", localRepoSettingsRead(repoConfig)),
       }),
-      settingsConfig: extendSettingsConfigPort(createBuildSettingsConfig(new Set(["/repo"])), {
+      filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
+      settingsConfig: extendSettingsConfigPort(createBuildSettingsConfig(), {
         readConfig: () => read("default", createDefaultGlobalConfig()),
       }),
       taskWorktreeService: {
@@ -469,7 +476,7 @@ describe("approval preparation", () => {
         suggestedSquashCommitMessage: () => read("message", undefined),
       }),
     });
-    const input = { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" };
+    const input = { workspaceId: "repo", taskId: "task-1" };
     const run = <A, E>(operation: Effect.Effect<A, E>) => {
       expect(calls).toEqual([]);
       return Effect.runPromise(Effect.result(operation));
@@ -498,8 +505,14 @@ describe("approval preparation", () => {
       return;
     }
     if (result._tag !== "Failure") throw new Error("Expected approval preparation failure");
-    if (["repo", "default", "branch", "status", "message"].includes(scenario)) {
+    if (["repo", "default"].includes(scenario)) {
       expect(result.failure).toBe(failure);
+    } else if (["branch", "status", "message"].includes(scenario)) {
+      // The runner reads Git, so its failure crosses the runner link.
+      expect(result.failure).toMatchObject({
+        _tag: "HostOperationError",
+        message: failure.message,
+      });
     } else if (scenario === "workflow") {
       expect(result.failure).toMatchObject({
         _tag: "HostValidationError",
@@ -511,7 +524,7 @@ describe("approval preparation", () => {
         field: "taskId",
         message:
           "Human approval requires a task worktree for task task-1. Start an agent session of the task first.",
-        details: { repoPath: "/repo", taskId: "task-1" },
+        details: { workspaceId: "repo", taskId: "task-1" },
       });
     } else if (scenario === "targetError") {
       expect(result.failure).toMatchObject({
@@ -558,7 +571,8 @@ test.each([
         getTask: () => Effect.succeed(task({ status, issueType, artifactSummary })),
         getTaskMetadata: () => Effect.succeed({ artifacts: {}, agentSessions: [] }),
       },
-      settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+      settingsConfig: createBuildSettingsConfig(),
+      filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
       workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
         readRepoSettings: (workspace) =>
           Effect.sync(() => {
@@ -573,7 +587,9 @@ test.each([
       gitPort: extendGitPort(
         createDirectMergeGitPort({
           calls,
-          currentBranches: { "/worktrees/repo/task-1": { name: " odt/task-1 ", detached: false } },
+          currentBranches: {
+            "/worktrees/repo/task-1": { name: " odt/task-1 ", detached: false },
+          },
         }),
         {
           getWorktreeStatusSummaryData: (workingDirectory, targetBranch, diffScope) =>
@@ -598,7 +614,6 @@ test.each([
     const result = await Effect.runPromise(
       service.getApprovalContext({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskId: "task-1",
       }),
     );
@@ -646,7 +661,8 @@ test("approval context with a saved task target needs no shared setting", async 
         ),
       getTaskMetadata: () => Effect.succeed({ artifacts: {}, agentSessions: [] }),
     },
-    settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+    settingsConfig: createBuildSettingsConfig(),
+    filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
     workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
       readRepoSettings: () => {
         const read = localRepoSettingsRead(repoConfig);
@@ -673,7 +689,7 @@ test("approval context with a saved task target needs no shared setting", async 
     ),
   });
   const result = await Effect.runPromise(
-    service.getApprovalContext({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+    service.getApprovalContext({ workspaceId: "repo", taskId: "task-1" }),
   );
   expect(result).toMatchObject({
     outcome: "ready",

@@ -24,7 +24,7 @@ test("imports a conversation beside a workspace session of the same directory", 
     });
     await source.attach();
 
-    const read = await runtime.connection.readSessionSources(ref.repoPath);
+    const read = await runtime.connection.readSessionSources(ref);
     expect(
       read.sources.map((source) => [source.externalSessionId, source.sessionAssociation]),
     ).toEqual([

@@ -1,3 +1,5 @@
+import { createLocalRuntimeQueryService as createAgentRuntimeQueryService } from "../../test-support/local-runtime-query-service";
+import { createMachinePathsTestDouble } from "../../test-support/worktree-bases";
 import { afterEach, expect, test } from "bun:test";
 import { createMemoryAgentSessionTurnStore } from "../../ports/agent-session-turn-store.test-support";
 import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
@@ -10,15 +12,15 @@ import { createWorktreeFileAdapter } from "../../adapters/filesystem/worktree-fi
 import { HostOperationError, toHostOperationError } from "../../effect/host-errors";
 import type { RuntimeQueryError } from "../../ports/runtime-query-error";
 import { unexpectedRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
+import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/service-test-doubles";
 import {
-  createAgentSessionRuntimeAdapterTestDouble,
-  createSettingsConfigTestDouble,
-  createWorkspaceSettingsServiceTestDouble,
-} from "../../test-support/service-test-doubles";
-import { createTaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
-import { createAgentRuntimeQueryService } from "./agent-runtime-query-service";
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "../tasks/worktrees/task-session-lifecycle-coordinator";
+import { createRuntimeQueryAdapters } from "./runtime-query-adapters";
 import { createDeniedToolPartRecords } from "../agent-sessions/denied-tool-part-records";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const temporaryRoots: string[] = [];
 afterEach(async () => {
@@ -34,26 +36,29 @@ const historyHarness = async (
   temporaryRoots.push(root);
   const repoPath = path.join(root, "repo");
   await mkdir(repoPath);
-  const settingsConfig = createSettingsConfigTestDouble({
-    canonicalizePath: (inputPath) =>
+  const filesystem = {
+    canonicalize: (inputPath: string) =>
       Effect.tryPromise({
         try: () => realpath(inputPath),
-        catch: (cause) => toHostOperationError(cause, "test.canonicalizePath"),
+        catch: (cause) => toHostOperationError(cause, "test.canonicalize"),
       }),
+  };
+  const paths = createMachinePathsTestDouble({
     defaultWorktreeBasePath: (workspaceId) => path.join(root, "worktrees", workspaceId),
     defaultRepoWorktreeBasePath: () => path.join(root, "legacy-worktrees"),
     resolveConfiguredPath: (inputPath) => inputPath,
   });
   const managedRoot =
     rootKind === "legacy"
-      ? settingsConfig.defaultRepoWorktreeBasePath(repoPath)
+      ? paths.defaultRepoWorktreeBasePath(repoPath)
       : rootKind === "default"
-        ? settingsConfig.defaultWorktreeBasePath("workspace")
+        ? paths.defaultWorktreeBasePath("workspace")
         : path.join(root, rootKind);
   const workingDirectory = path.join(managedRoot, "task");
   await mkdir(workingDirectory, { recursive: true });
   const input = {
-    repoPath,
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace",
     runtimeKind: "codex",
     runtimePolicy: {
       kind: "codex",
@@ -98,35 +103,28 @@ const historyHarness = async (
     ),
   );
   const dependencies = {
-    adapterRegistry,
+    adapters: createRuntimeQueryAdapters({
+      adapterRegistry,
+      deniedToolParts: createDeniedToolPartRecords(),
+    }),
     runtimeRegistry: { requireReady: () => Effect.succeed(runtime) },
     gitPort: {
-      canonicalizePath: settingsConfig.canonicalizePath,
+      canonicalizePath: filesystem.canonicalize,
       isGitRepository: () => Effect.succeed(true),
       readCheckout: (path: string) =>
         Effect.succeed({ root: path, commonDirectory: `${path}/.git` }),
       isRegisteredWorktree: () => Effect.succeed(false),
     },
-    settingsConfig,
-    workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-      getLocalRepoConfig: () =>
-        Effect.succeed(
-          repoConfigFixture({
-            workspaceId: "workspace",
-            workspaceName: "Workspace",
-            repoPath,
-            worktreeBasePath: rootKind === "configured" ? managedRoot : undefined,
-          }),
-        ),
-      getLocalRepoConfigByRepoPath: () =>
-        Effect.succeed(
-          repoConfigFixture({
-            workspaceId: "workspace",
-            workspaceName: "Workspace",
-            repoPath,
-            worktreeBasePath: rootKind === "configured" ? managedRoot : undefined,
-          }),
-        ),
+    filesystem,
+    paths,
+    repoConfig: repoConfigFixture({
+      workspaceId: "workspace",
+      workspaceName: "Workspace",
+      checkout: {
+        runnerId: TEST_RUNNER_ID,
+        repoPath,
+        worktreeBasePath: rootKind === "configured" ? managedRoot : undefined,
+      },
     }),
     taskReader: {
       getTaskMetadata: ({ taskId }: { taskId: string }) =>
@@ -136,6 +134,7 @@ const historyHarness = async (
             taskId === "task"
               ? [
                   {
+                    runnerId: TEST_RUNNER_ID,
                     externalSessionId: input.externalSessionId,
                     runtimeKind: input.runtimeKind,
                     workingDirectory,
@@ -147,13 +146,13 @@ const historyHarness = async (
               : [],
         }),
     },
-    worktreeReads: createTaskSessionLifecycleCoordinator(),
+    worktreeGates: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
     worktreeFiles: createWorktreeFileAdapter(),
-    deniedToolParts: createDeniedToolPartRecords(),
     sessionTurns: createMemoryAgentSessionTurnStore().store,
   };
   return {
     root,
+    repoPath,
     managedRoot,
     input,
     dependencies,
@@ -224,18 +223,17 @@ for (const code of ["EACCES", "EIO", "ENOTDIR"]) {
   test(`preserves ${code} when reading a recorded session directory`, async () => {
     const h = await historyHarness();
     const error = new HostOperationError({
-      operation: "settingsConfig.canonicalizePath",
+      operation: "filesystem.canonicalize",
       message: "Cannot resolve the session directory",
       cause: Object.assign(new Error(code), { code }),
     });
     const service = createAgentRuntimeQueryService({
       ...h.dependencies,
-      settingsConfig: {
-        ...h.dependencies.settingsConfig,
-        canonicalizePath: (inputPath) =>
+      filesystem: {
+        canonicalize: (inputPath) =>
           inputPath === h.input.workingDirectory
             ? Effect.fail(error)
-            : h.dependencies.settingsConfig.canonicalizePath(inputPath),
+            : h.dependencies.filesystem.canonicalize(inputPath),
       },
     });
     const failure = await Effect.runPromise(Effect.flip(service.loadSessionHistory(h.input)));
@@ -266,7 +264,7 @@ test("propagates path resolution failures from the managed worktree root", async
 test("rejects removed-worktree history when the repository is also missing", async () => {
   const h = await historyHarness();
   await rm(h.input.workingDirectory, { recursive: true });
-  await rm(h.input.repoPath, { recursive: true });
+  await rm(h.repoPath, { recursive: true });
   const failure = await Effect.runPromise(Effect.flip(h.service.loadSessionHistory(h.input)));
   expect(failure.failure.code).toBe("scope_mismatch");
   expect(h.calls).toEqual([]);

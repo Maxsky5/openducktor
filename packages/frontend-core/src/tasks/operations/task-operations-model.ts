@@ -1,21 +1,19 @@
-import type { TaskUpdatePatch, WorkspaceRef } from "@openducktor/contracts";
+import type { TaskUpdatePatch, WorkspaceRecord, WorkspaceRef } from "@openducktor/contracts";
+import type { QueryClient } from "@tanstack/react-query";
+import { workspaceQueryKeys } from "../../queries/workspace";
 
 export const WORKSPACE_REQUIRED_ERROR = "Select a workspace first.";
 
-export const requireActiveRepo = (activeRepo: string | null): string => {
-  if (!activeRepo) {
-    throw new Error(WORKSPACE_REQUIRED_ERROR);
-  }
-  return activeRepo;
+export const requireWorkspaceRef = (workspaceId: string | null): WorkspaceRef => {
+  if (!workspaceId) throw new Error(WORKSPACE_REQUIRED_ERROR);
+  return { workspaceId };
 };
 
-export const requireWorkspaceRef = (
-  repoPath: string | null,
-  workspaceId: string | null,
-): WorkspaceRef => {
-  if (!repoPath || !workspaceId) throw new Error(WORKSPACE_REQUIRED_ERROR);
-  return { workspaceId, repoPath };
-};
+/** The name of an open workspace for a message, or its ID when the list does not hold it. */
+export const workspaceLabel = (queryClient: QueryClient, workspaceId: string): string =>
+  queryClient
+    .getQueryData<WorkspaceRecord[]>(workspaceQueryKeys.list())
+    ?.find((workspace) => workspace.workspaceId === workspaceId)?.workspaceName ?? workspaceId;
 
 export const toNormalizedTitle = (title: string): string => title.trim();
 

@@ -6,9 +6,11 @@ import type {
   SessionOperationObservation,
   SubmissionAcknowledgement,
   TaskCompletionObservation,
+  RunnerWorkspaceRef,
   UsageLimitAutoResume,
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
+import { isInRunnerWorkspace } from "./runner-workspace-scope";
 
 type OperationEnvelope = Extract<
   AgentSessionLiveEnvelope,
@@ -50,8 +52,8 @@ export const createLiveWorkflowObservations = () => {
       } else {
         const observation = envelope.observation;
         const key = JSON.stringify([
+          observation.runnerId,
           observation.workspaceId,
-          observation.repoPath,
           observation.taskId,
         ]);
         if (
@@ -67,16 +69,18 @@ export const createLiveWorkflowObservations = () => {
         else completions.set(key, structuredClone(observation));
       }
     },
-    snapshot: (repoPath: string) => ({
-      sessionOperations: [...operations.values()].filter(
-        (value) => value.ref.repoPath === repoPath,
+    snapshot: (scope: RunnerWorkspaceRef) => ({
+      sessionOperations: [...operations.values()].filter((value) =>
+        isInRunnerWorkspace(value.ref, scope),
       ),
-      submissionAcknowledgements: [...acknowledgements.values()].filter(
-        (value) => value.ref.repoPath === repoPath,
+      submissionAcknowledgements: [...acknowledgements.values()].filter((value) =>
+        isInRunnerWorkspace(value.ref, scope),
       ),
-      taskCompletions: [...completions.values()].filter((value) => value.repoPath === repoPath),
-      usageLimitAutoResumes: [...autoResumes.values()].filter(
-        (value) => value.ref.repoPath === repoPath,
+      taskCompletions: [...completions.values()].filter((value) =>
+        isInRunnerWorkspace(value, scope),
+      ),
+      usageLimitAutoResumes: [...autoResumes.values()].filter((value) =>
+        isInRunnerWorkspace(value.ref, scope),
       ),
     }),
     hasScheduledAutoResume: (key: string) => {

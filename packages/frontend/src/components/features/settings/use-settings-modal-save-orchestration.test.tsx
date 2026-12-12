@@ -20,6 +20,7 @@ import {
   type RuntimeImpactReviewState,
 } from "@/components/features/runtimes/runtime-impact-review";
 import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type HookArgs = Parameters<typeof useSettingsModalSaveOrchestration>[0];
 
@@ -39,7 +40,7 @@ const createSnapshot = (): SettingsSnapshot =>
       repo: {
         workspaceId: "repo",
         workspaceName: "Repo",
-        repoPath: "/repo",
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
         branchPrefix: "odt",
         defaultTargetBranch: { remote: "origin", branch: "main" },
         git: {},
@@ -638,11 +639,12 @@ describe("useSettingsModalSaveOrchestration runtime review", () => {
         : [
             {
               workspaceId: "repo",
+              runnerId: TEST_RUNNER_ID,
               workspaceName: "Repo",
-              repoPath: "/repo",
               sessions: Array.from({ length: sessions }, (_, index) => ({
                 ref: {
-                  repoPath: "/repo",
+                  runnerId: TEST_RUNNER_ID,
+                  workspaceId: "repo",
                   runtimeKind: "opencode" as const,
                   workingDirectory: "/repo",
                   externalSessionId: `session-${index}`,

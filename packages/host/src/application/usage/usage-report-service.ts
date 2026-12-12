@@ -21,10 +21,10 @@ import {
   HostValidationError,
   type HostValidationErrorAggregate,
 } from "../../effect/host-errors";
-import { managedWorktreeBaseForRepoConfig } from "../git/managed-worktree-roots";
 import type { RuntimeProfileService } from "../runtimes/runtime-profile-service";
-import type { SettingsConfigError, SettingsConfigPort } from "../../ports/settings-config-port";
+import type { CheckoutSettingsReads, SettingsConfigError } from "../../ports/settings-config-port";
 import type { TaskOwnershipReader, TaskStoreError } from "../../ports/task-repository-ports";
+import type { WorktreeBasesPort } from "../../ports/worktree-bases-port";
 import {
   toPublicUsageSource,
   type UsageIndexPort,
@@ -35,10 +35,9 @@ import {
 
 export type UsageReportServiceDependencies = {
   index: UsageIndexPort;
-  settingsConfig: Pick<
-    SettingsConfigPort,
-    "readWorkspaceCatalogSnapshot" | "defaultWorktreeBasePath" | "resolveConfiguredPath" | "join"
-  >;
+  settingsConfig: Pick<CheckoutSettingsReads, "readWorkspaceCatalogSnapshot">;
+  /** The worktree folders of the runner. */
+  worktreeBases: Pick<WorktreeBasesPort, "managedBase" | "taskWorktree">;
   runtimeProfileService: Pick<RuntimeProfileService, "listActiveProfiles">;
   /** The tasks of workspaces in any state. They own their worktrees in a shared folder. */
   taskOwnership: Pick<TaskOwnershipReader, "listTaskDirectoriesForWorktreeOwnership">;
@@ -49,6 +48,7 @@ export type UsageReportServiceDependencies = {
 /** Reads the workspaces and, for shared worktree folders, the tasks that own their worktrees. */
 const workspaceFoldersOf = ({
   settingsConfig,
+  worktreeBases,
   taskOwnership,
 }: UsageReportServiceDependencies): Effect.Effect<
   UsageWorkspaceFolders,
@@ -56,19 +56,29 @@ const workspaceFoldersOf = ({
 > =>
   Effect.gen(function* () {
     const catalog = yield* settingsConfig.readWorkspaceCatalogSnapshot();
-    const workspaces = catalog.workspaces.map((workspace) => ({
-      workspaceId: workspace.workspaceId,
-      name: workspace.workspaceName,
-      repoPath: workspace.repoPath,
-      worktreeBase: managedWorktreeBaseForRepoConfig(settingsConfig, workspace),
-    }));
+    // A workspace without a checkout has no folder on this runner, so no usage can match it.
+    const workspaces = catalog.workspaces.flatMap((workspace) =>
+      workspace.checkout
+        ? [
+            {
+              workspaceId: workspace.workspaceId,
+              name: workspace.workspaceName,
+              repoPath: workspace.checkout.repoPath,
+              worktreeBase: worktreeBases.managedBase({
+                workspaceId: workspace.workspaceId,
+                worktreeBasePath: workspace.checkout.worktreeBasePath,
+              }),
+            },
+          ]
+        : [],
+    );
     const sharing = workspacesWithSharedWorktrees(workspaces);
     // The administrative read admits every workspace and task state, also a closed workspace.
     const tasks =
       sharing.length === 0
         ? []
         : yield* taskOwnership.listTaskDirectoriesForWorktreeOwnership({ workspaces: sharing });
-    return usageWorkspaceFolders(workspaces, tasks, settingsConfig.join);
+    return usageWorkspaceFolders(workspaces, tasks, worktreeBases.taskWorktree);
   });
 
 /** Builds the usage report of one selection from the usage index. */
@@ -124,20 +134,20 @@ export const createUsageReportService = (dependencies: UsageReportServiceDepende
     });
 
   return {
+    /** Sets the sources of committed profiles, when `isLatestCommit` still holds after they resolve. */
     syncCommittedProfiles: (
       profiles: readonly RuntimeProfileSettings[],
-      isLatestCommit: () => boolean,
+      isLatestCommit: Effect.Effect<boolean, HostOperationErrorAggregate>,
     ): Effect.Effect<void, HostOperationErrorAggregate> =>
-      Effect.flatMap(dependencies.index.resolveSources(profiles), (sources) =>
-        Effect.suspend(() => {
-          if (!isLatestCommit()) return Effect.void;
-          const runtimes = [...new Set(sources.map((source) => source.runtimeKind))];
-          return dependencies.index.setEnabledRuntimes(
-            runtimes,
-            sources.map((source) => source.id),
-          );
-        }),
-      ),
+      Effect.gen(function* () {
+        const sources = yield* dependencies.index.resolveSources(profiles);
+        if (!(yield* isLatestCommit)) return;
+        const runtimes = [...new Set(sources.map((source) => source.runtimeKind))];
+        yield* dependencies.index.setEnabledRuntimes(
+          runtimes,
+          sources.map((source) => source.id),
+        );
+      }),
     read: (
       input: UsageReportReadInput,
     ): Effect.Effect<

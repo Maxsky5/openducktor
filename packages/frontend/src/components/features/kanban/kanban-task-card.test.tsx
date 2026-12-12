@@ -7,6 +7,7 @@ import { MemoryRouter } from "react-router";
 import { createTaskCardFixture } from "@/pages/agents/agent-studio-test-utils";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { KanbanTaskCard } from "./kanban-task-card";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const renderCardMarkup = (element: Parameters<typeof renderToStaticMarkup>[0]): string =>
   renderToStaticMarkup(
@@ -32,6 +33,7 @@ describe("KanbanTaskCard active sessions", () => {
         role: "spec" as const,
         startedAt: "2026-01-10T10:00:00.000Z",
         runtimeKind: "opencode" as const,
+        runnerId: TEST_RUNNER_ID,
         workingDirectory: "/repo/worktrees/spec",
         selectedModel: null,
       },
@@ -50,6 +52,7 @@ describe("KanbanTaskCard active sessions", () => {
           taskSessions: [
             {
               runtimeKind: "opencode",
+              runnerId: TEST_RUNNER_ID,
               workingDirectory: "/repo/worktrees/build",
               externalSessionId: "session-build",
               role: "build",
@@ -57,6 +60,7 @@ describe("KanbanTaskCard active sessions", () => {
             },
             {
               runtimeKind: "opencode",
+              runnerId: TEST_RUNNER_ID,
               workingDirectory: "/repo/worktrees/qa",
               externalSessionId: "session-qa",
               role: "qa",
@@ -102,6 +106,7 @@ describe("KanbanTaskCard active sessions", () => {
           taskSessions: [
             {
               runtimeKind: "claude",
+              runnerId: TEST_RUNNER_ID,
               workingDirectory: "/repo/worktrees/build",
               externalSessionId: "session-build",
               role: "build",
@@ -137,6 +142,7 @@ describe("KanbanTaskCard active sessions", () => {
         role: "planner" as const,
         startedAt: "2026-01-11T10:00:00.000Z",
         runtimeKind: "opencode" as const,
+        runnerId: TEST_RUNNER_ID,
         workingDirectory: "/repo/worktrees/planner",
         selectedModel: null,
       },
@@ -145,6 +151,7 @@ describe("KanbanTaskCard active sessions", () => {
         role: "spec" as const,
         startedAt: "2026-01-10T10:00:00.000Z",
         runtimeKind: "opencode" as const,
+        runnerId: TEST_RUNNER_ID,
         workingDirectory: "/repo/worktrees/spec",
         selectedModel: null,
       },
@@ -183,6 +190,7 @@ describe("KanbanTaskCard active sessions", () => {
         role: "spec" as const,
         startedAt: "2026-01-10T10:00:00.000Z",
         runtimeKind: "opencode" as const,
+        runnerId: TEST_RUNNER_ID,
         workingDirectory: "/repo/worktrees/spec",
         selectedModel: null,
       },
@@ -191,6 +199,7 @@ describe("KanbanTaskCard active sessions", () => {
         role: "build" as const,
         startedAt: "2026-01-11T10:00:00.000Z",
         runtimeKind: "opencode" as const,
+        runnerId: TEST_RUNNER_ID,
         workingDirectory: "/repo/worktrees/build",
         selectedModel: null,
       },
@@ -233,6 +242,7 @@ describe("KanbanTaskCard active sessions", () => {
           taskSessions: [
             {
               runtimeKind: "opencode",
+              runnerId: TEST_RUNNER_ID,
               workingDirectory: "/repo/worktrees/build",
               externalSessionId: "session-build",
               role: "build",
@@ -240,6 +250,7 @@ describe("KanbanTaskCard active sessions", () => {
             },
             {
               runtimeKind: "opencode",
+              runnerId: TEST_RUNNER_ID,
               workingDirectory: "/repo/worktrees/qa",
               externalSessionId: "session-qa",
               role: "qa",

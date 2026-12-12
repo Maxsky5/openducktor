@@ -14,7 +14,6 @@ type TaskDocument = { markdown: string; updatedAt: string | null };
 export type DocumentOperationsHost = Pick<HostClient, "workflowArtifactSave">;
 
 export type CreateDocumentOperationsArgs = {
-  activeRepoPath: string | null;
   activeWorkspaceId: string | null;
   host: DocumentOperationsHost;
   queryClient: QueryClient;
@@ -23,16 +22,15 @@ export type CreateDocumentOperationsArgs = {
 
 /** A save keeps the workflow status. It sends no workflow event. */
 export const createDocumentOperations = ({
-  activeRepoPath,
   activeWorkspaceId,
   host,
   queryClient,
   loadDocument,
 }: CreateDocumentOperationsArgs): DocumentStateContextValue => ({
   loadDocument: async (taskId, code) =>
-    loadDocument(requireWorkspaceRef(activeRepoPath, activeWorkspaceId), taskId, code),
+    loadDocument(requireWorkspaceRef(activeWorkspaceId), taskId, code),
   saveDocument: async (taskId, code, markdown) => {
-    const scope = requireWorkspaceRef(activeRepoPath, activeWorkspaceId);
+    const scope = requireWorkspaceRef(activeWorkspaceId);
     const acceptSave = createDocumentSaveGuard(queryClient, scope, taskId, code);
     const saved = await host.workflowArtifactSave({
       ...scope,
@@ -60,18 +58,17 @@ export function useDocumentOperations({
 }): DocumentStateContextValue {
   const queryClient = useQueryClient();
   const host = useHostClient();
-  const activeRepoPath = activeWorkspace?.repoPath ?? null;
+  const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
 
   return useMemo(
     () =>
       createDocumentOperations({
-        activeRepoPath,
-        activeWorkspaceId: activeWorkspace?.workspaceId ?? null,
+        activeWorkspaceId,
         host,
         queryClient,
-        loadDocument: (repoPath, taskId, code) =>
-          loadTaskDocumentFromQuery(queryClient, repoPath, taskId, code),
+        loadDocument: (scope, taskId, code) =>
+          loadTaskDocumentFromQuery(queryClient, scope, taskId, code),
       }),
-    [activeRepoPath, activeWorkspace?.workspaceId, host, queryClient],
+    [activeWorkspaceId, host, queryClient],
   );
 }

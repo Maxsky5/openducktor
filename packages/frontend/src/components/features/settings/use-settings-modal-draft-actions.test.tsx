@@ -5,6 +5,7 @@ import { useState } from "react";
 import { createHookHarness as createSharedHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 import { useSettingsModalDraftActions } from "./use-settings-modal-draft-actions";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type HarnessArgs = {
   selectedWorkspaceId: string | null;
@@ -17,8 +18,7 @@ const createInitialSnapshot = (): SettingsSnapshot =>
       "repo-a": {
         workspaceId: "repo-a",
         workspaceName: "Repo A",
-        repoPath: "/repo-a",
-        worktreeBasePath: "/tmp/a",
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo-a", worktreeBasePath: "/tmp/a" },
         branchPrefix: "obp",
         defaultModel: {
           runtimeKind: "opencode",

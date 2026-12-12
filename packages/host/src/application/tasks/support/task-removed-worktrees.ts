@@ -4,21 +4,14 @@ import type {
   RepoConfig,
   TaskWorktreeOwnersOperation,
 } from "@openducktor/contracts";
+import type { RemovedWorktree } from "@openducktor/contracts/runner-link";
 import type { TaskWorkflow } from "@openducktor/workflows";
 import { Effect } from "effect";
 import { normalizePathForComparison } from "../../../domain/path-comparison";
-import type { GitPort } from "../../../ports/git-port";
+import type { TaskCleanupPort } from "../../../ports/task-cleanup-port";
 import type { TaskRecord } from "../../../ports/task-repository-ports";
-import type { SettingsConfigPort } from "../../../ports/settings-config-port";
-import type { WorkspaceSettingsService } from "../../workspaces/workspace-settings-service";
 import type { TaskWorktreeService } from "../worktrees/task-worktree-service";
-import { collectCloseWorktreePaths } from "./task-close-cleanup";
-import { managedWorktreeBaseForRepoConfig } from "../../git/managed-worktree-roots";
-import {
-  collectDeleteWorktreePaths,
-  collectResetWorktreePaths,
-  taskCleanupRoles,
-} from "./task-cleanup-worktree-paths";
+import { cleanupSessionDirectories, taskCleanupRoles } from "./task-cleanup-roles";
 
 export type RemovedWorktreeOperation = Exclude<TaskWorktreeOwnersOperation, "reset_implementation">;
 
@@ -30,82 +23,66 @@ export type RemovedWorktreeTarget = {
 };
 
 type RemovedWorktreeDependencies = {
-  gitPort: GitPort;
-  settingsConfig: SettingsConfigPort;
+  taskCleanup: Pick<TaskCleanupPort, "previewRemovedWorktrees">;
   taskWorktreeService: TaskWorktreeService | undefined;
-  workspaceSettingsService: WorkspaceSettingsService;
 };
 
+const sessionDirectories = (sessions: readonly AgentSessionRecord[]) =>
+  sessions.map(({ workingDirectory }) => workingDirectory);
+
 // Keep these path lists in step with Close, Delete, Reset Task, and Remove worktree.
-export const collectRemovedWorktreePaths = (
-  { taskWorktreeService, ...dependencies }: RemovedWorktreeDependencies,
+/**
+ * Lists the worktrees that a task operation removes, with whether each one exists. The runner of
+ * the checkout resolves the task worktrees and reads them in one call.
+ */
+export const collectRemovedWorktrees = (
+  { taskCleanup, taskWorktreeService }: RemovedWorktreeDependencies,
   operation: RemovedWorktreeOperation,
-  repoConfig: Pick<RepoConfig, "workspaceId" | "worktreeBasePath">,
+  repoConfig: Pick<RepoConfig, "workspaceId">,
   repoPath: string,
   targets: RemovedWorktreeTarget[],
 ) =>
   Effect.gen(function* () {
-    const managedWorktreeBasePath = managedWorktreeBaseForRepoConfig(
-      dependencies.settingsConfig,
-      repoConfig,
-    );
-    if (operation === "delete") {
-      return yield* collectDeleteWorktreePaths(
-        dependencies,
+    const { workspaceId } = repoConfig;
+    const managed = ({ taskId, sessions, workflow }: RemovedWorktreeTarget) => ({
+      taskId,
+      sessionDirectories: cleanupSessionDirectories(sessions, taskCleanupRoles(workflow, sessions)),
+    });
+    if (operation === "delete" || operation === "reset_task") {
+      return yield* taskCleanup.previewRemovedWorktrees({
+        workspaceId,
         repoPath,
-        managedWorktreeBasePath,
-        targets,
-      );
+        removal: { kind: operation, tasks: targets.map(managed) },
+      });
     }
-    if (operation === "reset_task") {
-      const paths = yield* Effect.forEach(targets, ({ taskId, sessions, workflow }) =>
-        collectResetWorktreePaths(
-          dependencies,
-          repoPath,
-          managedWorktreeBasePath,
-          taskId,
-          sessions,
-          taskCleanupRoles(workflow, sessions),
-          "reset task",
-        ),
-      );
-      return paths.flat();
-    }
-    const closeDependencies = taskWorktreeService
-      ? { ...dependencies, taskWorktreeService }
-      : dependencies;
     // Close returns early for a closed task, so it removes nothing there. Remove worktree runs
     // only for a closed task, and removes the same worktrees as a close.
-    const paths = yield* Effect.forEach(
-      operation === "remove_worktree"
-        ? targets
-        : targets.filter(({ task }) => task.status !== TASK_CLOSED_STATE),
-      ({ task, sessions }) =>
-        collectCloseWorktreePaths(
-          closeDependencies,
-          repoPath,
-          task,
-          sessions,
-          repoConfig.workspaceId,
-        ),
-    );
-    return paths.flat();
+    const closed = operation === "remove_worktree";
+    const tasks = targets
+      .filter(({ task }) => closed || task.status !== TASK_CLOSED_STATE)
+      .map(({ task, sessions }) => ({
+        taskId: task.id,
+        readTaskWorktree: taskWorktreeService !== undefined,
+        sessionDirectories: sessionDirectories(sessions),
+      }));
+    return yield* taskCleanup.previewRemovedWorktrees({
+      workspaceId,
+      repoPath,
+      removal: { kind: "close", tasks },
+    });
   });
+
+/** The paths of the worktrees that a task operation removes. */
+export const collectRemovedWorktreePaths = (...args: Parameters<typeof collectRemovedWorktrees>) =>
+  collectRemovedWorktrees(...args).pipe(
+    Effect.map((worktrees) => worktrees.map(({ path }) => path)),
+  );
 
 /**
  * Counts the existing task worktrees of a cleanup. A worktree that the workflow or the user
  * already removed does not count.
  */
-export const countExistingWorktrees = (
-  settingsConfig: Pick<SettingsConfigPort, "pathExists">,
-  paths: readonly string[],
-) =>
-  Effect.gen(function* () {
-    const existing = new Set<string>();
-    for (const path of paths) {
-      if (yield* settingsConfig.pathExists(path)) {
-        existing.add(normalizePathForComparison(path));
-      }
-    }
-    return existing.size;
-  });
+export const countExistingWorktrees = (worktrees: readonly RemovedWorktree[]): number =>
+  new Set(
+    worktrees.filter(({ exists }) => exists).map(({ path }) => normalizePathForComparison(path)),
+  ).size;

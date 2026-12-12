@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -174,7 +175,8 @@ describeOnPosix("createAntigravityRuntimeStarter", () => {
       failure = await Effect.runPromise(
         Effect.flip(
           adapter.startSession({
-            repoPath: "/repo",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "workspace-1",
             runtimeKind: "antigravity",
             workingDirectory: "/repo/worktree",
             sessionScope: { kind: "repository", workspaceId: "workspace-1" },

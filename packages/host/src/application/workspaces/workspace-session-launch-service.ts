@@ -14,12 +14,10 @@ import {
 import { type AgentSessionMcpLaunchPlan, goalCommandBlockedReason } from "@openducktor/core";
 import { chatNamingWorkText, resolveBuiltinWorkspaceSessionRole } from "@openducktor/workflows";
 import { Clock, Effect } from "effect";
-import { normalizePathForComparison } from "../../domain/path-comparison";
 import { checkoutBranch } from "../../domain/task/task-branch-policy";
 import { visibleMessageText } from "../../domain/workspace-sessions/workspace-session-title";
 import { repositoryScopeForSession } from "../../domain/workspace-sessions/workspace-session-role";
 import { HostResourceError, HostValidationError } from "../../effect/host-errors";
-import type { GitPort } from "../../ports/git-port";
 import type { RuntimeRegistryPort } from "../../ports/runtime-registry-port";
 import type { SessionLaunchRuntimePort } from "../../ports/session-launch-runtime-port";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
@@ -59,8 +57,7 @@ import { workspaceSessionDestinationSettings } from "./shared-setting-needs";
 export type WorkspaceSessionLaunchDependencies = WorkspaceSessionStartDependencies &
   WorkspaceSessionTargetCreationDependencies & {
     git: WorkspaceSessionStartDependencies["git"] &
-      WorkspaceSessionTargetCreationDependencies["git"] &
-      Pick<GitPort, "listRefNames" | "listRemoteNames">;
+      WorkspaceSessionTargetCreationDependencies["git"];
     store: WorkspaceSessionStartDependencies["store"] & Pick<WorkspaceSessionStorePort, "create">;
     settings: WorkspaceSessionStartDependencies["settings"] &
       Pick<WorkspaceSettingsService, "readRepoSettings" | "listCustomAgentRoles">;
@@ -75,6 +72,8 @@ export type WorkspaceSessionLaunchDependencies = WorkspaceSessionStartDependenci
       Pick<SessionLaunchRuntimePort, "holdWorkflowLaunch" | "stopSession" | "reportLaunchFailure">;
     sessionMcp: Pick<SessionMcpService, "resolveStrict" | "resolveLenient">;
     publishUpdated: WorkspaceSessionUpdatedPublisher;
+    /** The embedded runner, which runs the new sessions. */
+    runnerId: string;
   };
 
 const MAX_SAVED_DRAFT_SESSION_ENTRIES = 500;
@@ -101,7 +100,6 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
     initial: (request) =>
       Effect.succeed({
         workspaceId: request.workspaceId,
-        repoPath: request.repoPath,
         status: "completed" as const,
       }),
     key: (request) => JSON.stringify([request.workspaceId, "draft", request.draftId]),
@@ -140,11 +138,6 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
           yield* deps.settings.readRepoSettings(request.workspaceId),
           workspaceSessionDestinationSettings(request),
         );
-        const repoPath = yield* deps.git.canonicalizePath(config.repoPath);
-        const assertedRepoPath = yield* deps.git.canonicalizePath(request.repoPath);
-        if (normalizePathForComparison(repoPath) !== normalizePathForComparison(assertedRepoPath)) {
-          return yield* invalid("Workspace and repository do not match.");
-        }
         const builtinRole = resolveBuiltinWorkspaceSessionRole(request.customAgentRoleId);
         const roles =
           request.customAgentRoleId === null || builtinRole
@@ -206,7 +199,7 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
                 id: "naming",
                 label: "Choose branch name",
               },
-              resolve: (canonicalRepoPath) => {
+              resolve: (branchRefs) => {
                 const step = branchNamingStep(namingConfig, true) ?? {
                   id: "naming",
                   label: "Choose branch name",
@@ -214,10 +207,9 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
                 return startupStep(
                   step,
                   nameBranch(
-                    { naming: deps.naming, git: deps.git },
+                    { naming: deps.naming, branchRefs },
                     {
                       repoConfig: namingConfig,
-                      gitDirectory: canonicalRepoPath,
                       workText: chatNamingWorkText(messageText),
                       reserved: [checkoutBranch(request.targetBranch)],
                       fallback: fallbackWorkspaceSessionBranch(config.branchPrefix, messageText),
@@ -244,6 +236,7 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
             const now = yield* Clock.currentTimeMillis;
             const session: WorkspaceSession = {
               id: sessionId,
+              runnerId: deps.runnerId,
               runtimeKind: request.runtimeKind,
               runtimeProfileId,
               externalSessionId: null,
@@ -267,7 +260,6 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
               deps.store
                 .create({
                   workspaceId: request.workspaceId,
-                  repoPath,
                   session,
                 })
                 .pipe(
@@ -281,7 +273,7 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
         const targetInput: Parameters<typeof withWorkspaceSessionTarget>[1] = {
           owner: { workspaceId: request.workspaceId, sessionId },
           destination,
-          repoConfig: { ...config, repoPath },
+          repoConfig: config,
           targetBranch: request.targetBranch,
           tailSteps: SESSION_TAIL_STEPS,
         };
@@ -297,7 +289,7 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
               yield* attempt.checkCanceled();
               const resolvedMcp = request.mcpServerOverrides
                 ? yield* deps.sessionMcp.resolveStrict({
-                    repoPath,
+                    workspaceId: request.workspaceId,
                     runtimeKind: request.runtimeKind,
                     runtimeProfileId: request.runtimeProfileId,
                     sessionDirectory: executionTarget.workingDirectory,
@@ -341,7 +333,7 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
             if (boundRecord.selectedModel) {
               attempt.setResultFields({ model: boundRecord.selectedModel });
             }
-            return attempt.createdSession(repoPath, summary, { hold: true });
+            return attempt.createdSession(request.workspaceId, summary, { hold: true });
           },
           workStartGuard: { assertCurrent: attempt.assertCurrent },
         };
@@ -357,7 +349,8 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
           return yield* invalid("The host did not save a runtime session identity.");
         }
         const ref = {
-          repoPath,
+          runnerId: boundRecord.runnerId,
+          workspaceId: request.workspaceId,
           runtimeKind: boundRecord.runtimeKind,
           workingDirectory: boundRecord.executionTarget.workingDirectory,
           externalSessionId: boundRecord.externalSessionId,

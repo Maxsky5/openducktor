@@ -9,14 +9,15 @@ import {
 
 const sessionRef = (overrides: Partial<SessionRef> = {}): SessionRef => ({
   externalSessionId: "session-1",
-  repoPath: "/repo",
+  runnerId: "00000000-0000-4000-8000-000000000001",
+  workspaceId: "workspace-1",
   runtimeKind: "opencode",
   workingDirectory: "/repo/worktree",
   ...overrides,
 });
 
 describe("agent-session-ref-key", () => {
-  test("keys include repo, runtime, working directory, and external session", () => {
+  test("keys include runner, workspace, runtime, working directory, and external session", () => {
     expect(agentSessionRefKey(sessionRef())).not.toBe(
       agentSessionRefKey(sessionRef({ workingDirectory: "/repo/other-worktree" })),
     );
@@ -25,19 +26,31 @@ describe("agent-session-ref-key", () => {
   test("normalizes trailing path separators when comparing full session refs", () => {
     expect(
       agentSessionRefsEqual(
-        sessionRef({ repoPath: "/repo/", workingDirectory: "/repo/worktree/" }),
-        sessionRef({ repoPath: "/repo", workingDirectory: "/repo/worktree" }),
+        sessionRef({ workingDirectory: "/repo/worktree/" }),
+        sessionRef({ workingDirectory: "/repo/worktree" }),
       ),
     ).toBe(true);
   });
 
-  test("matches runtime streams across worktrees in the same repo and runtime", () => {
+  test("matches runtime streams across worktrees in the same workspace and runtime", () => {
     expect(
       agentSessionRefsShareRuntimeStream(
         sessionRef({ workingDirectory: "/repo" }),
         sessionRef({ workingDirectory: "/repo/worktrees/session-1" }),
       ),
     ).toBe(true);
+  });
+
+  test("separates runtime streams of other workspaces and runners", () => {
+    expect(
+      agentSessionRefsShareRuntimeStream(sessionRef(), sessionRef({ workspaceId: "workspace-2" })),
+    ).toBe(false);
+    expect(
+      agentSessionRefsShareRuntimeStream(
+        sessionRef(),
+        sessionRef({ runnerId: "00000000-0000-4000-8000-000000000002" }),
+      ),
+    ).toBe(false);
   });
 
   test("attaches a full session ref to agent events", () => {

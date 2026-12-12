@@ -116,7 +116,7 @@ export const createDemoHostConnection = (client: HostClient, clock: DemoClock) =
     subscribeNotificationStream: noEvents,
     observeAgentSessionLive: async (input, listener) => {
       // Subscribe first, then install the snapshot, as the host connection does.
-      const attachment = createAgentSessionLiveAttachment(input.repoPath, listener);
+      const attachment = createAgentSessionLiveAttachment(input, listener);
       const stop = live.add((envelope) => attachment.accept(envelope));
       try {
         attachment.install(await client.agentSessionLiveAttach(input));

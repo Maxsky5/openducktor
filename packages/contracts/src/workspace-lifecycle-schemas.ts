@@ -1,3 +1,4 @@
+import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import { workspaceRecordSchema } from "./git-schemas";
 
@@ -5,7 +6,6 @@ const requiredWorkspaceInputStringSchema = z.string().trim().min(1);
 
 export const workspaceLifecycleTargetInputSchema = z.object({
   workspaceId: requiredWorkspaceInputStringSchema,
-  expectedRepoPath: requiredWorkspaceInputStringSchema,
 });
 export type WorkspaceLifecycleTargetInput = z.infer<typeof workspaceLifecycleTargetInputSchema>;
 
@@ -14,7 +14,9 @@ export const workspaceRemovalInputSchema = workspaceLifecycleTargetInputSchema.e
 });
 export type WorkspaceRemovalInput = z.infer<typeof workspaceRemovalInputSchema>;
 
+/** Resolves a folder of a runner to its workspace. */
 export const workspaceResolvePathInputSchema = z.object({
+  runnerId: runnerIdSchema,
   repoPath: requiredWorkspaceInputStringSchema,
 });
 export type WorkspaceResolvePathInput = z.infer<typeof workspaceResolvePathInputSchema>;
@@ -25,7 +27,6 @@ export type WorkspaceRemovalPhase = z.infer<typeof workspaceRemovalPhaseSchema>;
 export const workspaceRemovalRecordSchema = z.object({
   removeTaskWorktrees: z.boolean(),
   phase: workspaceRemovalPhaseSchema,
-  pendingWorktreePath: z.string().nullable().default(null),
 });
 export type WorkspaceRemovalRecord = z.infer<typeof workspaceRemovalRecordSchema>;
 

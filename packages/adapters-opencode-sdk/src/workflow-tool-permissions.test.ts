@@ -12,7 +12,7 @@ import {
 import { BUILTIN_ROLE_IDS } from "@openducktor/workflows/test-support";
 import { testWorkflowRolePolicy } from "./opencode-v2.test-support";
 
-const rolePolicy = (role: string) => testWorkflowRolePolicy({ repoPath: "/repo", role });
+const rolePolicy = (role: string) => testWorkflowRolePolicy({ workspaceId: "repo", role });
 
 type PermissionRule = ReturnType<typeof buildRoleScopedPermissionRules>[number];
 

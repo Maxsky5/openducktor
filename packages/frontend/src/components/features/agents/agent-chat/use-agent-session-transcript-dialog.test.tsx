@@ -65,6 +65,11 @@ import {
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import { AgentSessionTranscriptDialogHost } from "./use-agent-session-transcript-dialog";
 
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
+
 setupTestingLibraryFakeTimers();
 
 function AgentSessionTranscriptDialog(
@@ -75,6 +80,7 @@ function AgentSessionTranscriptDialog(
 }
 
 const transcriptTarget: AgentSessionTranscriptTarget = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-child-1",
   runtimeKind: "opencode",
   workingDirectory: "/repo-a",
@@ -89,7 +95,7 @@ const createThreadModel = (overrides: Partial<AgentChatThreadModel> = {}): Agent
       kind: "session",
       session,
       target: session,
-      repoPath: "/repo",
+      workspaceId: "workspace-a",
       displayedSessionKey: agentSessionIdentityKey(session),
       shouldResetWindow: false,
       notice: null,
@@ -195,7 +201,7 @@ const createTranscriptProviders = (
               >
                 <AgentSessionReadModelStateContext
                   value={{
-                    sessionReadModelLoadState: { kind: "ready", workspaceRepoPath: "/repo-a" },
+                    sessionReadModelLoadState: { kind: "ready", workspaceId: "workspace-a" },
                     reloadSessionReadModel: () => {},
                     getSessionFault: () => null,
                     workspaceSessionRecordsError: null,
@@ -242,7 +248,7 @@ describe("AgentSessionTranscriptDialogHost", () => {
       sessionStore.replaceSession(childSession);
       const connection = createTestClientConnection({
         client: {
-          gitCanonicalizePath: async (path) => path,
+          gitCanonicalizePath: async (_runnerId, path) => path,
           filesystemReadTextFile: async (file) => ({
             kind: "unsupported",
             ...file,
@@ -309,7 +315,7 @@ describe("AgentSessionTranscriptDialogHost", () => {
                   >
                     <AgentSessionReadModelStateContext
                       value={{
-                        sessionReadModelLoadState: { kind: "ready", workspaceRepoPath: "/repo-a" },
+                        sessionReadModelLoadState: { kind: "ready", workspaceId: "workspace-a" },
                         reloadSessionReadModel: () => {},
                         getSessionFault: () => null,
                         workspaceSessionRecordsError: null,
@@ -327,7 +333,6 @@ describe("AgentSessionTranscriptDialogHost", () => {
       queryClient.setQueryData(
         taskWorktreeQueryOptions({
           workspaceId: "workspace-1",
-          repoPath: "/repo-a",
           taskId: "task-1",
         }).queryKey,
         () => ({ workingDirectory: "/repo-a/task-worktree" }),
@@ -338,6 +343,7 @@ describe("AgentSessionTranscriptDialogHost", () => {
       const rendered = render(
         <ThemeProvider>
           <AgentSessionTranscriptDialog
+            workspaceId="workspace-a"
             workspaceRepoPath="/repo-a"
             target={target}
             open
@@ -400,6 +406,7 @@ describe("AgentSessionTranscriptDialogHost", () => {
     });
     const rendered = render(
       <AgentSessionTranscriptDialog
+        workspaceId="workspace-a"
         workspaceRepoPath="/repo-a"
         target={transcriptTarget}
         open
@@ -489,7 +496,7 @@ describe("AgentSessionTranscriptDialogHost", () => {
                 >
                   <AgentSessionReadModelStateContext
                     value={{
-                      sessionReadModelLoadState: { kind: "ready", workspaceRepoPath: "/repo-a" },
+                      sessionReadModelLoadState: { kind: "ready", workspaceId: "workspace-a" },
                       reloadSessionReadModel: () => {},
                       getSessionFault: () => null,
                       workspaceSessionRecordsError: null,
@@ -506,6 +513,7 @@ describe("AgentSessionTranscriptDialogHost", () => {
     );
     const rendered = render(
       <AgentSessionTranscriptDialog
+        workspaceId="workspace-a"
         workspaceRepoPath="/repo-a"
         target={{ ...transcriptTarget, runtimeKind: "claude" }}
         open
@@ -538,7 +546,7 @@ describe("AgentSessionTranscriptDialogHost", () => {
         activeWorkspace: {
           workspaceId: "workspace-a",
           workspaceName: "Workspace A",
-          repoPath: "/repo-a",
+          checkout: testWorkspaceRecordCheckout("/repo-a"),
         },
         setActiveWorkspace: () => undefined,
       }}
@@ -637,6 +645,7 @@ describe("AgentSessionTranscriptDialogHost", () => {
           },
         })}
         sessionIdentity={{
+          runnerId: TEST_RUNNER_ID,
           runtimeKind: "opencode",
           workingDirectory: "/repo-a",
         }}
@@ -724,7 +733,7 @@ describe("AgentSessionTranscriptDialogHost", () => {
             kind: "session",
             session: plannerSession,
             target: plannerTranscriptTarget,
-            repoPath: "/repo",
+            workspaceId: "workspace-a",
             displayedSessionKey: agentSessionIdentityKey(plannerSession),
             shouldResetWindow: false,
             notice: null,

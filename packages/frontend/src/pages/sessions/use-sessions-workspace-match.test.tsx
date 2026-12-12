@@ -1,4 +1,5 @@
 import { expect, mock, test } from "bun:test";
+import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, startTransition, useRef, useState } from "react";
@@ -15,20 +16,20 @@ const alpha = createWorkspaceRecordFixture({ workspaceId: "alpha", workspaceName
 const beta = createWorkspaceRecordFixture({
   workspaceId: "beta",
   workspaceName: "Beta",
-  repoPath: "/beta",
+  checkout: testWorkspaceRecordCheckout("/beta"),
   isActive: false,
 });
 const gamma = createWorkspaceRecordFixture({
   workspaceId: "gamma",
   workspaceName: "Gamma",
-  repoPath: "/gamma",
+  checkout: testWorkspaceRecordCheckout("/gamma"),
   isActive: false,
 });
 const recordsById = new Map([alpha, beta, gamma].map((record) => [record.workspaceId, record]));
 const closed = createWorkspaceRecordFixture({
   workspaceId: "closed",
   workspaceName: "Closed",
-  repoPath: "/closed",
+  checkout: testWorkspaceRecordCheckout("/closed"),
   isActive: false,
 });
 

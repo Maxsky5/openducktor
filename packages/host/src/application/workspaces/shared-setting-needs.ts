@@ -56,9 +56,6 @@ export const cleanupSettings = (tasks: readonly TargetBranchOwner[]) => [
   "beforeWorktreeRemoval" as const,
 ];
 
-/** The settings of the branch ownership rule. */
-export type BranchOwnershipConfig = RepoConfigFor<ReturnType<typeof branchOwnershipSettings>>;
-
 /** The settings of the cleanup of a task. */
 export type CleanupConfig = RepoConfigFor<ReturnType<typeof cleanupSettings>>;
 

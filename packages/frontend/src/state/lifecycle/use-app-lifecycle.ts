@@ -19,7 +19,10 @@ import { lifecycleNotifications } from "./lifecycle-notifications";
 
 type UseAppLifecycleArgs = {
   activeWorkspace: ActiveWorkspace | null;
-  openWorkspaces: readonly Pick<WorkspaceRecord, "workspaceId" | "repoPath" | "isActive">[];
+  openWorkspaces: readonly Pick<
+    WorkspaceRecord,
+    "workspaceId" | "workspaceName" | "checkout" | "isActive"
+  >[];
   refreshBranches: (force?: boolean) => Promise<void>;
   refreshTaskStoreCheckForRepo: (scope: WorkspaceRef, force?: boolean) => Promise<TaskStoreCheck>;
   loadWorkspaceTasks: (scope: WorkspaceRef) => Promise<void>;
@@ -48,20 +51,15 @@ export function useAppLifecycle({
   const streamStartRef = useRef<PromiseWithResolvers<TaskStreamStart> | null>(null);
   // A running snapshot owns the read of a repository. A failed one keeps it, so no load retries it.
   const streamOwnedReposRef = useRef(new Set<string>());
-  const openRepoPathsRef = useRef<readonly WorkspaceRef[]>([]);
-  const activeRepoPath = activeWorkspace?.repoPath ?? null;
+  const openWorkspacesRef = useRef<readonly WorkspaceRef[]>([]);
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
   const activeScope = useMemo(
-    () =>
-      activeRepoPath && activeWorkspaceId
-        ? { workspaceId: activeWorkspaceId, repoPath: activeRepoPath }
-        : null,
-    [activeRepoPath, activeWorkspaceId],
+    () => (activeWorkspaceId ? { workspaceId: activeWorkspaceId } : null),
+    [activeWorkspaceId],
   );
-  const openRepoPaths = useHostTaskStream({
+  const openWorkspaceRefs = useHostTaskStream({
     openWorkspaces,
-    activeRepoPath,
-    activeWorkspaceId: activeWorkspace?.workspaceId ?? null,
+    activeWorkspaceId,
     createController: taskStreamControllerFactory,
     events: {
       onDegraded: (description) => {
@@ -73,15 +71,15 @@ export function useAppLifecycle({
       onUnavailable: (cause) => {
         toast.error("Task stream unavailable", { description: errorMessage(cause) });
       },
-      onSnapshotStarted: (repoPath) => {
-        streamOwnedReposRef.current.add(workspaceScopeKey(repoPath));
+      onSnapshotStarted: (scope) => {
+        streamOwnedReposRef.current.add(workspaceScopeKey(scope));
       },
-      onSnapshotFinished: (repoPath, succeeded) => {
-        if (succeeded) streamOwnedReposRef.current.delete(workspaceScopeKey(repoPath));
+      onSnapshotFinished: (scope, succeeded) => {
+        if (succeeded) streamOwnedReposRef.current.delete(workspaceScopeKey(scope));
       },
-      onWorkspaceReleased: (repoPath) => {
+      onWorkspaceReleased: (scope) => {
         // A workspace that opens again loads without the snapshot state of this visit.
-        streamOwnedReposRef.current.delete(workspaceScopeKey(repoPath));
+        streamOwnedReposRef.current.delete(workspaceScopeKey(scope));
       },
       trackStart: () => {
         streamOwnedReposRef.current = new Set();
@@ -98,23 +96,23 @@ export function useAppLifecycle({
   useLayoutEffect(() => {
     activeWorkspaceRef.current = activeWorkspace;
     loadWorkspaceTasksRef.current = loadWorkspaceTasks;
-    openRepoPathsRef.current = openRepoPaths;
-  }, [activeWorkspace, loadWorkspaceTasks, openRepoPaths]);
+    openWorkspacesRef.current = openWorkspaceRefs;
+  }, [activeWorkspace, loadWorkspaceTasks, openWorkspaceRefs]);
 
   /** Load a list unless a stream snapshot reads it now, or a failed snapshot already tried. */
   const loadUnlessStreamOwnsRepo = useCallback(
     async (
-      repoPath: WorkspaceRef,
+      scope: WorkspaceRef,
       streamStart: Promise<TaskStreamStart>,
       isCurrent: () => boolean,
     ) => {
       const streamUnavailable = (await streamStart) === "unavailable";
-      const taskQueryState = queryClient.getQueryState(taskQueryKeys.repoData(repoPath));
-      const streamOwnsRepo = streamOwnedReposRef.current.has(workspaceScopeKey(repoPath));
+      const taskQueryState = queryClient.getQueryState(taskQueryKeys.repoData(scope));
+      const streamOwnsRepo = streamOwnedReposRef.current.has(workspaceScopeKey(scope));
       const queryOwnsRepo =
         taskQueryState?.status === "success" || taskQueryState?.fetchStatus === "fetching";
       if ((streamUnavailable || (!streamOwnsRepo && !queryOwnsRepo)) && isCurrent()) {
-        await loadWorkspaceTasksRef.current(workspaceScopeValue(repoPath));
+        await loadWorkspaceTasksRef.current(workspaceScopeValue(scope));
       }
     },
     [queryClient],
@@ -125,7 +123,7 @@ export function useAppLifecycle({
     // render as the list, while the active workspace state follows in a later transition.
     const streamStart = currentStreamStart(streamStartRef).promise;
     const isOpenAndInactive = (scope: WorkspaceRef): boolean =>
-      openRepoPathsRef.current.some(
+      openWorkspacesRef.current.some(
         (open) => workspaceScopeKey(open) === workspaceScopeKey(scope),
       ) && activeWorkspaceRef.current?.workspaceId !== scope.workspaceId;
     // A workspace that lost focus before its first load as the active workspace is unread too.
@@ -147,11 +145,9 @@ export function useAppLifecycle({
     const streamStart = currentStreamStart(streamStartRef).promise;
     const isCurrent = () =>
       repoLoadVersionRef.current === loadVersion &&
-      activeWorkspaceRef.current?.workspaceId === activeScope.workspaceId &&
-      activeWorkspaceRef.current.repoPath === activeScope.repoPath;
+      activeWorkspaceRef.current?.workspaceId === activeScope.workspaceId;
     return startRepositoryLoad({
       workspaceId: activeScope.workspaceId,
-      repoPath: activeScope.repoPath,
       isCurrent,
       refreshBranches,
       refreshTaskStoreCheckForRepo,
@@ -180,8 +176,8 @@ const currentStreamStart = (
 };
 
 /** True when no read stored data or a failure and none runs now. A failed list counts as read. */
-const isUnread = (queryClient: QueryClient, repoPath: WorkspaceRef): boolean => {
-  const state = queryClient.getQueryState(taskQueryKeys.repoData(repoPath));
+const isUnread = (queryClient: QueryClient, scope: WorkspaceRef): boolean => {
+  const state = queryClient.getQueryState(taskQueryKeys.repoData(scope));
   return state === undefined || (state.status === "pending" && state.fetchStatus === "idle");
 };
 

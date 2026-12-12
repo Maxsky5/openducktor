@@ -5,7 +5,6 @@ import {
 } from "@openducktor/contracts";
 import { worktreeBranchQueryOptions } from "@openducktor/frontend-core/queries/git";
 import { sessionEntryQueryOptions } from "@openducktor/frontend-core/queries/session-directory";
-import { workspaceListQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { type ReactElement, useEffect, useState } from "react";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
@@ -37,12 +36,11 @@ const readCard = async (
 ): Promise<OpenCard | null> => {
   const entry = await queryClient.fetchQuery(sessionEntryQueryOptions(queryClient, key));
   if (!entry) return null;
-  const workspaces = await queryClient.fetchQuery(workspaceListQueryOptions());
-  const repoPath =
-    workspaces.find(({ workspaceId }) => workspaceId === key.workspaceId)?.repoPath ?? null;
-  if (repoPath === null) return { anchor: chip, entry, branch: null };
   const branch = await queryClient.fetchQuery(
-    worktreeBranchQueryOptions(repoPath, entry.workingDirectory),
+    worktreeBranchQueryOptions(
+      { runnerId: entry.runnerId, workspaceId: key.workspaceId },
+      entry.workingDirectory,
+    ),
   );
   return { anchor: chip, entry, branch: branch.name ?? null };
 };

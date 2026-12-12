@@ -1,14 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import {
-  azureDevOpsRepositorySchema,
-  repoConfigSchema,
-  type AzureDevOpsRepository,
-} from "@openducktor/contracts";
+import { azureDevOpsRepositorySchema, type AzureDevOpsRepository } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { GitProviderRepositoryPort } from "../../../ports/git-provider-port";
 import { createAzureDevOpsAreaPathsReader, createAzureDevOpsIssueReader } from "./issues";
 import type { AzureDevOpsRequest, AzureDevOpsRestClient } from "./rest-client";
-import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
+import { providerWorkspaceFixture } from "../provider-workspace.test-support";
 
 const repository = azureDevOpsRepositorySchema.parse({
   providerId: "azure_devops",
@@ -18,7 +14,7 @@ const repository = azureDevOpsRepositorySchema.parse({
   project: "Desktop App",
   name: "app",
 });
-const repoConfig = repoConfigFixture({
+const repoConfig = providerWorkspaceFixture({
   git: {
     provider: {
       id: "azure_devops",
@@ -165,11 +161,14 @@ describe("Azure DevOps issue reader", () => {
     const { reader, requests } = fixture(Array.from({ length: 21 }, (_, index) => index + 1));
     const first = await Effect.runPromise(reader.list({ repoConfig, search: "", page: 1 }));
     if (!first.snapshot) throw new Error("Expected a WIQL snapshot");
-    const changedConfig = repoConfigSchema.parse({
-      ...repoConfig,
+    const changedConfig = providerWorkspaceFixture({
       git: {
-        ...repoConfig.git,
-        provider: { ...repoConfig.git.provider, settings: { areaPath: "Desktop App" } },
+        provider: {
+          id: "azure_devops",
+          enabled: true,
+          repository,
+          settings: { areaPath: "Desktop App" },
+        },
       },
     });
 

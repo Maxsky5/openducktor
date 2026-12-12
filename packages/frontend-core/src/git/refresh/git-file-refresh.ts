@@ -1,3 +1,4 @@
+import type { RunnerId } from "@openducktor/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 import { gitRefreshPriority } from "./git-refresh-priority";
 import { refreshWorkspaceFileQueries } from "../../queries/filesystem";
@@ -12,7 +13,12 @@ const GIT_PANEL_FILE_JOB = {};
  * batch, so the Git and file reads share one read context.
  */
 export const withFileQueries =
-  (queryClient: QueryClient, roots: readonly string[], context: string): GitFileRefresh =>
+  (
+    queryClient: QueryClient,
+    runnerId: RunnerId,
+    roots: readonly string[],
+    context: string,
+  ): GitFileRefresh =>
   async (mode, readGit) => {
     if (roots.length === 0) {
       await readGit();
@@ -23,7 +29,9 @@ export const withFileQueries =
         await readGit();
       } finally {
         for (const root of roots) {
-          void refreshWorkspaceFileQueries(queryClient, root, "full").catch(() => undefined);
+          void refreshWorkspaceFileQueries(queryClient, runnerId, root, "full").catch(
+            () => undefined,
+          );
         }
       }
       return;
@@ -32,6 +40,7 @@ export const withFileQueries =
       roots.map((root, index) =>
         refreshWorkspaceFileQueries(
           queryClient,
+          runnerId,
           root,
           "incremental",
           index === 0

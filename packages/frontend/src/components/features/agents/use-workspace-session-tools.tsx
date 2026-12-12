@@ -1,4 +1,4 @@
-import type { GitTargetBranch, WorkspaceSessionRefInput } from "@openducktor/contracts";
+import type { GitTargetBranch, RunnerId, WorkspaceSessionRefInput } from "@openducktor/contracts";
 import type { ReactNode } from "react";
 import { useMemo } from "react";
 import type { ResolveGitConflict } from "@openducktor/frontend-core/git/conflicts/conflict-assistance";
@@ -17,6 +17,7 @@ import type {
 import { TaskExecutionFileExplorerPanel } from "./task-execution-file-explorer-panel";
 import { WorkspaceSessionGitTools } from "./workspace-session-git-tools";
 import type { SessionFileContext } from "@/features/file-tabs/session-file-tabs-context";
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 
 const missingWorkingDirectoryReason = "The selected working directory is unavailable.";
 
@@ -25,7 +26,8 @@ type WorkspaceSessionToolsProps = {
   onResolveGitConflict?: ResolveGitConflict;
   conflictAssistanceBlockedReason?: string | null;
   conflictAssistanceIsStarting?: boolean;
-  repoPath: string;
+  /** The checkout of the workspace of the session. */
+  checkout: WorkspaceCheckoutRef;
   workspaceSession: WorkspaceSessionRefInput;
   contextMode: "repository" | "worktree";
   /** The session directory, branch, and target from `useWorkspaceSessionGit`. */
@@ -45,7 +47,7 @@ export function useWorkspaceSessionTools({
   onResolveGitConflict,
   conflictAssistanceBlockedReason,
   conflictAssistanceIsStarting,
-  repoPath,
+  checkout,
   workspaceSession,
   contextMode,
   git,
@@ -54,14 +56,14 @@ export function useWorkspaceSessionTools({
   onSelectFile,
   repositoryBranchControl,
 }: WorkspaceSessionToolsProps) {
-  const { workspaceId, sessionId } = workspaceSession;
+  const { sessionId } = workspaceSession;
   const { workingDirectory, target } = git;
   const { branchKey, branchReady } = git.branch;
   const {
     sessionKey,
     commentOwner,
     comparison,
-    readsRepoPath,
+    readsRepo,
     diffData,
     unavailableReason,
     resolvedTarget: markerTarget,
@@ -71,14 +73,13 @@ export function useWorkspaceSessionTools({
     refreshTools,
   } = useWorkspaceSessionGitPanel({
     isVisible,
-    repoPath,
-    workspaceId,
+    repo: checkout,
     sessionId,
     git,
     visibility: windowReturnVisibility,
   });
   const control = useSessionComparisonControl({
-    repoPath,
+    checkout,
     target,
     editable: isVisible,
     allowUpstream: contextMode === "repository",
@@ -95,7 +96,7 @@ export function useWorkspaceSessionTools({
     conflictRecipientLabel: "agent",
     conflictAssistanceBlockedReason,
     conflictAssistanceIsStarting,
-    repoPath: readsRepoPath,
+    checkout: readsRepo,
     workingDir: workingDirectory,
     branch: branchReady ? diffData.branch : null,
     contextKey: comparison.contextKey,
@@ -110,6 +111,7 @@ export function useWorkspaceSessionTools({
   });
   const fileModel = {
     ...workspaceFileModel({
+      runnerId: checkout.runnerId,
       workingDirectory,
       workspaceSession,
       resolvedTarget: markerTarget,
@@ -121,7 +123,7 @@ export function useWorkspaceSessionTools({
   };
   const diffsContent = (
     <WorkspaceSessionGitTools
-      key={JSON.stringify([repoPath, workingDirectory])}
+      key={JSON.stringify([checkout.runnerId, checkout.workspaceId, workingDirectory])}
       commentOwner={commentOwner}
       actions={actions}
       diffData={diffData}
@@ -137,16 +139,17 @@ export function useWorkspaceSessionTools({
     />
   );
   const filesContent = <TaskExecutionFileExplorerPanel model={fileModel} />;
-  const { rootPath, targetBranch, unavailableReason: fileUnavailableReason } = fileModel;
+  const { runnerId, rootPath, targetBranch, unavailableReason: fileUnavailableReason } = fileModel;
   const fileContext = useMemo<SessionFileContext>(
     () => ({
+      runnerId,
       rootPath,
       targetBranch,
       branchKey,
       workspaceSession,
       unavailableReason: fileUnavailableReason,
     }),
-    [branchKey, fileUnavailableReason, rootPath, targetBranch, workspaceSession],
+    [branchKey, fileUnavailableReason, rootPath, runnerId, targetBranch, workspaceSession],
   );
   return {
     diffsContent,
@@ -158,6 +161,7 @@ export function useWorkspaceSessionTools({
 }
 
 function workspaceFileModel({
+  runnerId,
   workingDirectory,
   workspaceSession,
   resolvedTarget,
@@ -165,6 +169,7 @@ function workspaceFileModel({
   isFilesActive,
   onOpenFile,
 }: {
+  runnerId: RunnerId;
   workingDirectory: string | null;
   workspaceSession: WorkspaceSessionRefInput;
   resolvedTarget: string | null;
@@ -179,6 +184,7 @@ function workspaceFileModel({
     unavailableReason = "Checking branch...";
   }
   return {
+    runnerId,
     rootPath: workingDirectory,
     workspaceSession,
     targetBranch: resolvedTarget,

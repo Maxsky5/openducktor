@@ -21,6 +21,7 @@ export type TerminalRouteParams = (
   | {
       workspaceId: string;
       taskId: string;
+      originRunnerId?: string;
       originExternalSessionId?: string;
       originRuntimeKind?: AgentSessionIdentity["runtimeKind"];
       originWorkingDirectory?: string;
@@ -30,6 +31,7 @@ export type TerminalRouteParams = (
 
 export const readTerminalRouteContext = (raw: RawRouteParams): TerminalRouteContext => {
   const parsedOrigin = readRouteSessionIdentity({
+    runnerId: raw["originRunnerId"],
     externalSessionId: raw["originExternalSessionId"],
     runtimeKind: raw["originRuntimeKind"],
     workingDirectory: raw["originWorkingDirectory"],
@@ -45,6 +47,7 @@ export const readTerminalRouteContext = (raw: RawRouteParams): TerminalRouteCont
  * `useLocalSearchParams()` object does not invalidate downstream memos on every render.
  */
 export const useTerminalRouteContext = (raw: RawRouteParams): TerminalRouteContext => {
+  const originRunnerId = routeParam(raw["originRunnerId"]);
   const originExternalSessionId = routeParam(raw["originExternalSessionId"]);
   const originRuntimeKind = routeParam(raw["originRuntimeKind"]);
   const originWorkingDirectory = routeParam(raw["originWorkingDirectory"]);
@@ -52,12 +55,13 @@ export const useTerminalRouteContext = (raw: RawRouteParams): TerminalRouteConte
   return useMemo(
     () =>
       readTerminalRouteContext({
+        originRunnerId: originRunnerId ?? undefined,
         originExternalSessionId: originExternalSessionId ?? undefined,
         originRuntimeKind: originRuntimeKind ?? undefined,
         originWorkingDirectory: originWorkingDirectory ?? undefined,
         readOnly: readOnly ?? undefined,
       }),
-    [originExternalSessionId, originRuntimeKind, originWorkingDirectory, readOnly],
+    [originRunnerId, originExternalSessionId, originRuntimeKind, originWorkingDirectory, readOnly],
   );
 };
 
@@ -76,6 +80,7 @@ export const buildTerminalRouteParams = (
     };
     const origin = context?.originSession;
     if (origin) {
+      params.originRunnerId = origin.runnerId;
       params.originExternalSessionId = origin.externalSessionId;
       params.originRuntimeKind = origin.runtimeKind;
       params.originWorkingDirectory = origin.workingDirectory;

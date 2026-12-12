@@ -1,3 +1,4 @@
+import { createExistingPathsFilesystemTestDouble } from "../../test-support/service-test-doubles";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
@@ -76,7 +77,8 @@ const createService = (
   });
   const input = {
     gitPort: createDirectMergeGitPort({ calls: [] }),
-    settingsConfig: createBuildSettingsConfig(existingPaths),
+    settingsConfig: createBuildSettingsConfig(),
+    filesystem: createExistingPathsFilesystemTestDouble(existingPaths),
     taskStore: createStopImpactTaskStore(sessionsByTaskId, tasks),
     taskWorktreeService: {
       getTaskWorktree: ({ taskId }: { taskId: string }) =>
@@ -110,7 +112,6 @@ describe("getTaskStopImpact", () => {
     const result = await Effect.runPromise(
       service.getTaskStopImpact({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskIds: ["task-1"],
         operation: "close",
       }),
@@ -125,7 +126,6 @@ describe("getTaskStopImpact", () => {
     const result = await Effect.runPromise(
       service.getTaskStopImpact({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskIds: ["task-1"],
         operation: "delete",
       }),
@@ -157,7 +157,6 @@ describe("getTaskStopImpact", () => {
     const result = await Effect.runPromise(
       service.getTaskStopImpact({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskIds: ["task-1"],
         operation: "reset_task",
       }),
@@ -196,7 +195,6 @@ describe("getTaskStopImpact", () => {
     const result = await Effect.runPromise(
       service.getTaskStopImpact({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskIds: ["task-1"],
         operation: "reset_implementation",
         eventId: "reset-implementation",
@@ -236,7 +234,6 @@ describe("getTaskStopImpact", () => {
     const result = await Effect.runPromise(
       service.getTaskStopImpact({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskIds: ["task-1"],
         operation: "reset_implementation",
         eventId: "reset-implementation",
@@ -260,7 +257,6 @@ describe("getTaskStopImpact", () => {
     const result = await Effect.runPromise(
       service.getTaskStopImpact({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskIds: ["task-1", "task-1"],
         operation: "delete",
       }),
@@ -293,7 +289,6 @@ describe("getTaskStopImpact", () => {
     const result = await Effect.runPromise(
       service.getTaskStopImpact({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskIds: ["task-1"],
         operation: "close",
       }),
@@ -331,7 +326,6 @@ describe("getTaskStopImpact", () => {
     const result = await Effect.runPromise(
       service.getTaskStopImpact({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskIds: ["task-1"],
         operation: "delete",
       }),
@@ -350,7 +344,6 @@ describe("getTaskStopImpact", () => {
     const result = await Effect.runPromise(
       service.getTaskStopImpact({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskIds: ["task-1"],
         operation: "close",
       }),
@@ -368,7 +361,6 @@ describe("getTaskStopImpact", () => {
       Effect.runPromise(
         service.getTaskStopImpact({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskIds: ["task-1"],
           operation: "delete",
         }),
@@ -390,7 +382,6 @@ describe("getTaskStopImpact", () => {
     const result = await Effect.runPromise(
       service.getTaskStopImpact({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskIds: ["task-1"],
         operation: "reset_implementation",
         eventId: "reset-implementation",

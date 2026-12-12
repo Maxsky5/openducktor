@@ -2,11 +2,14 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   type ListWorkspacesResult,
   isOdtBrowserToolName,
+  type OdtBrowserToolName,
   isOdtSessionToolName,
+  type OdtSessionToolName,
   isOdtWorkflowDesignerToolName,
   type OdtBrowserToolResult,
   type OdtHostBridgeReady,
   type OdtToolErrorPayload,
+  type OdtWorkflowDesignerToolName,
   type OdtWorkflowDesignerToolResults,
   type OdtWorkflowsHostBridgeReady,
   ODT_WORKFLOWS_MCP_CONNECTED_COMMAND,
@@ -14,13 +17,12 @@ import {
   ODT_WORKSPACE_SCOPED_TOOL_NAMES,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
+import type { JSONType } from "zod";
 import type {
-  OdtMcpBridgeService,
   OdtMcpTaskToolName,
   OdtSessionToolResult,
   WorkspaceScopedOdtToolResult,
 } from "../../application/mcp/odt-mcp-bridge-service";
-import type { OdtWorkflowsBridgeService } from "../../application/mcp/workflows/odt-workflows-bridge-service";
 import { readMcpBridgeRequestBody } from "./mcp-bridge-request-body";
 import {
   bridgeErrorPayload,
@@ -28,13 +30,14 @@ import {
   errorMessage,
   type McpHostBridgeError,
   toMcpHostBridgeError,
-} from "./mcp-host-bridge-errors";
+} from "../../application/mcp/mcp-host-bridge-errors";
 
 type BridgeHttpResponse = {
   readonly body: string | undefined;
   readonly statusCode: number;
 };
 
+/** A tool result of this process, or the payload that the server sent for a forwarded tool. */
 type BridgeHttpPayload =
   | { readonly ok: true }
   | ListWorkspacesResult
@@ -44,7 +47,26 @@ type BridgeHttpPayload =
   | OdtSessionToolResult
   | OdtWorkflowsHostBridgeReady
   | OdtWorkflowDesignerToolResults[keyof OdtWorkflowDesignerToolResults]
-  | WorkspaceScopedOdtToolResult;
+  | WorkspaceScopedOdtToolResult
+  | JSONType;
+
+type BridgeCall = Effect.Effect<BridgeHttpPayload, McpHostBridgeError>;
+
+/** The ODT tools that the HTTP bridge runs with the bodies of its requests. */
+export type McpHostBridgeService = {
+  ready(body: JSONType): BridgeCall;
+  listWorkspaces(body: JSONType): BridgeCall;
+  invoke(toolName: OdtMcpTaskToolName, body: JSONType): BridgeCall;
+  invokeBrowserTool(toolName: OdtBrowserToolName, body: JSONType): BridgeCall;
+  invokeSessionTool(toolName: OdtSessionToolName, body: JSONType): BridgeCall;
+};
+
+/** The `openducktor_workflows` commands and tools that the HTTP bridge runs. */
+export type McpHostWorkflowsService = {
+  ready(body: JSONType): BridgeCall;
+  connected(body: JSONType): BridgeCall;
+  invoke(toolName: OdtWorkflowDesignerToolName, body: JSONType): BridgeCall;
+};
 
 const APP_TOKEN_HEADER = "x-openducktor-app-token";
 
@@ -77,11 +99,7 @@ const sendJson = (response: ServerResponse, { body, statusCode }: BridgeHttpResp
 
 /** Serves `/health` and the `/invoke/<command>` routes of the MCP host bridge. */
 export const createBridgeRequestHandler =
-  (
-    bridgeService: OdtMcpBridgeService,
-    workflowsService: OdtWorkflowsBridgeService,
-    token: string,
-  ) =>
+  (bridgeService: McpHostBridgeService, workflowsService: McpHostWorkflowsService, token: string) =>
   (request: IncomingMessage, response: ServerResponse): void => {
     const handle = Effect.gen(function* () {
       if (request.method === "GET" && request.url === "/health") {

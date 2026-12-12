@@ -1,13 +1,13 @@
 import {
   RUNTIME_DESCRIPTORS_BY_KIND,
-  globalConfigSchema,
+  persistedGlobalConfigV4Schema,
   knownRuntimeKindValues,
   type PersistedGlobalConfigV2,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
   createDefaultGlobalConfig,
-  type LoadedGlobalConfig,
+  type LegacyGlobalConfig,
   upgradePersistedGlobalConfigV2,
 } from "../../config/global-config";
 import { parseConfig } from "../../config/parse-config";
@@ -21,7 +21,7 @@ import {
 export type RuntimeConfigInitializer = (
   legacyConfig: PersistedGlobalConfigV2 | null,
 ) => Effect.Effect<
-  LoadedGlobalConfig,
+  LegacyGlobalConfig,
   HostOperationError<ToolDiscoveryDetails> | HostValidationError<ToolDiscoveryDetails>
 >;
 
@@ -72,5 +72,5 @@ export const createRuntimeConfigInitializer =
         }),
       );
       const payload = { ...config, agentRuntimes };
-      return yield* parseConfig(globalConfigSchema, payload);
+      return yield* parseConfig(persistedGlobalConfigV4Schema, payload);
     });

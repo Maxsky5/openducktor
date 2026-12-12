@@ -1,3 +1,8 @@
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceCheckout,
+  testRunnerWorkspace,
+} from "../../test-support/runner-fixture";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import "../../test-support/dom-environment";
 import { describe, expect, mock, test } from "bun:test";
@@ -51,7 +56,7 @@ const createArgs = (overrides: Partial<Args> = {}): Args => ({
   tasks: [createTaskCardFixture({}, { id: "TASK-1", status: "in_progress" }) satisfies TaskCard],
   sessions: [],
   openTaskView: mock<OpenTaskView>(() => {}),
-  workspaceRepoPath: "/repo",
+  workspaceCheckout: testWorkspaceCheckout("/repo"),
   runSessionStartWorkflow: mock<RunSessionStartWorkflow>(async () => {
     throw new Error("The test starts no session.");
   }),
@@ -80,12 +85,13 @@ describe("useTaskSessionStartFlow", () => {
           taskId: "TASK-1",
           role: "build",
           identity: {
+            runnerId: TEST_RUNNER_ID,
             externalSessionId: "builder-1",
             runtimeKind: "opencode",
             workingDirectory: "/repo/worktrees/builder-1",
           },
         },
-        { repoPath: "/repo" },
+        { workspaceId: "workspace-1" },
       );
     } finally {
       await harness.unmount();
@@ -96,7 +102,7 @@ describe("useTaskSessionStartFlow", () => {
     const openTaskView = mock<OpenTaskView>(() => {});
     const session = builderSession("builder-1", "2026-02-22T10:00:00.000Z");
     const { feedback, harness } = createHarness(
-      createArgs({ openTaskView, activeWorkspaceId: null, workspaceRepoPath: null }),
+      createArgs({ openTaskView, activeWorkspaceId: null, workspaceCheckout: null }),
     );
     await harness.mount();
     try {
@@ -133,6 +139,7 @@ describe("useTaskSessionStartFlow", () => {
             taskId: "TASK-1",
             role: "build",
             identity: {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: "builder-new",
               runtimeKind: "opencode",
               workingDirectory: "/repo/worktrees/builder-new",
@@ -185,13 +192,16 @@ describe("useTaskSessionStartFlow", () => {
       const runSessionStartWorkflow = mock<RunSessionStartWorkflow>(async (input) => {
         const id = input.startupAttemptId;
         if (!id) throw new Error("The launch must name its startup attempt.");
-        await observeStartupPreparation(connection.queryClient, "/repo", id);
+        await observeStartupPreparation(
+          connection.queryClient,
+          testRunnerWorkspace("workspace-1"),
+          id,
+        );
         await pending.promise;
         await connection.startupAttempts.operation(id, async (context) => ({
           startupProgress: live.prepared({
             context,
             workspaceId: "workspace-1",
-            repoPath: "/repo",
             scope: { kind: "task", taskId: "TASK-1", role: "build" },
             ownership: {
               state: "saved",
@@ -217,6 +227,7 @@ describe("useTaskSessionStartFlow", () => {
             effectiveRepoConfigFixture({
               workspaceId: "workspace-1",
               workspaceName: "Workspace",
+              checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
               agentStudioState: { openTaskIds: [] },
             }),
         },

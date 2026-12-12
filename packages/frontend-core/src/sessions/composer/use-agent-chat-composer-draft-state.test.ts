@@ -19,6 +19,7 @@ import { createMemoryClientStorage } from "../../platform/client-storage";
 import { toAgentChatDraftStorageKey } from "../../drafts/agent-chat-draft-storage";
 import { useAgentChatComposerDraftState } from "./use-agent-chat-composer-draft-state";
 import { createWorkspaceSessionChatDraftPersistence } from "./workspace-session-chat-draft";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 type HookArgs = Omit<Parameters<typeof useAgentChatComposerDraftState>[0], "visibility">;
 type HookResult = ReturnType<typeof useAgentChatComposerDraftState>;
@@ -632,6 +633,7 @@ test.each([false, true])(
   "restores the cleared store version unless another adapter writes: %s",
   async (newerWrite) => {
     const identity = {
+      runnerId: TEST_RUNNER_ID,
       workspaceId: "draft-recovery-test",
       externalSessionId: crypto.randomUUID(),
       runtimeKind: "opencode" as const,
@@ -725,6 +727,7 @@ test("restores terminal excerpts on failed send and prevents stale recovery from
     workspaceId: "ws-1",
     taskId: "task-1",
     session: {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "sess-1",
       runtimeKind: "opencode",
       workingDirectory: "/repo/worktree",

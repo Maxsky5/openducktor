@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { runnerIdSchema } from "./runner-id-schemas";
 
 export const WORKSPACE_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -11,8 +12,15 @@ export const workspaceIdSchema = z
     "Workspace ID must contain only lowercase letters, digits, and single dashes.",
   );
 
+/** A workspace on the server. */
 export const workspaceRefSchema = z.strictObject({
   workspaceId: workspaceIdSchema,
-  repoPath: z.string().trim().min(1),
 });
 export type WorkspaceRef = z.infer<typeof workspaceRefSchema>;
+
+/** The checkout of a workspace on one runner. */
+export const runnerWorkspaceRefSchema = z.strictObject({
+  runnerId: runnerIdSchema,
+  workspaceId: workspaceIdSchema,
+});
+export type RunnerWorkspaceRef = z.infer<typeof runnerWorkspaceRefSchema>;

@@ -32,12 +32,14 @@ import {
 import type { AgentSessionState } from "../../types/agent-orchestrator";
 import type { AgentOperationsContextValue } from "../../types/session-slices";
 import { useRuntimeTranscriptSessionHistory } from "./use-runtime-transcript-session-history";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const readyRuntimeStatus = createHostRuntimeStatusContextValue();
 
 const session = (overrides: AgentSessionFixtureOverrides = {}): AgentSessionState =>
   createAgentSessionFixture(
     {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "thread-1",
       sessionAssociation: { kind: "unbound" },
 
@@ -92,7 +94,7 @@ const HistoryOwner = ({ children }: PropsWithChildren) => {
     <AgentSessionHistoryLoadContext.Provider value={{ loadAgentSessionHistory }}>
       <AgentSessionReadModelStateContext.Provider
         value={{
-          sessionReadModelLoadState: { kind: "ready", workspaceRepoPath: "/repo" },
+          sessionReadModelLoadState: { kind: "ready", workspaceId: "workspace-1" },
           reloadSessionReadModel: () => {},
           getSessionFault: () => null,
           workspaceSessionRecordsError: null,
@@ -125,6 +127,7 @@ const createHarness = (
     </IsolatedQueryWrapper>
   );
   const target: Parameters<typeof useRuntimeTranscriptSessionHistory>[0]["target"] = {
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: liveSession.externalSessionId,
     runtimeKind: liveSession.runtimeKind,
     workingDirectory: liveSession.workingDirectory,
@@ -136,7 +139,7 @@ const createHarness = (
     useRuntimeTranscriptSessionHistory,
     {
       isOpen: true,
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       target,
       runtimeReadinessState: "ready" as const,
       liveSession,
@@ -209,6 +212,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
     try {
       await harness.mount();
       expect(loadAgentSessionHistory).toHaveBeenCalledWith({
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: live.externalSessionId,
         runtimeKind: live.runtimeKind,
         workingDirectory: live.workingDirectory,
@@ -216,7 +220,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
       expect(readSessionHistory).not.toHaveBeenCalled();
       await harness.update({
         isOpen: true,
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         target: { ...live, sessionScope: workflowScope },
         runtimeReadinessState: "ready",
         liveSession: { ...live, historyLoadState: "loaded" },
@@ -283,8 +287,9 @@ describe("useRuntimeTranscriptSessionHistory", () => {
       useRuntimeTranscriptSessionHistory,
       {
         isOpen: true,
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         target: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "repository-thread",
           runtimeKind: "opencode",
           workingDirectory: "/repo/worktree",
@@ -301,7 +306,8 @@ describe("useRuntimeTranscriptSessionHistory", () => {
       await harness.waitFor(() => readSessionHistory.mock.calls.length === 1);
 
       expect(readSessionHistory).toHaveBeenCalledWith({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktree",
         externalSessionId: "repository-thread",
@@ -341,8 +347,9 @@ describe("useRuntimeTranscriptSessionHistory", () => {
       useRuntimeTranscriptSessionHistory,
       {
         isOpen: true,
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         target: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "child-thread",
           runtimeKind: "opencode",
           workingDirectory: "/repo/worktree",
@@ -358,7 +365,8 @@ describe("useRuntimeTranscriptSessionHistory", () => {
       await harness.waitFor((state) => state.session !== null);
 
       expect(readSessionHistory).toHaveBeenCalledWith({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktree",
         externalSessionId: "child-thread",
@@ -398,8 +406,9 @@ describe("useRuntimeTranscriptSessionHistory", () => {
       useRuntimeTranscriptSessionHistory,
       {
         isOpen: true,
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         target: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "child-thread",
           runtimeKind: "codex",
           workingDirectory: "/repo/worktree",
@@ -416,7 +425,8 @@ describe("useRuntimeTranscriptSessionHistory", () => {
 
       expect(readSessionHistory).toHaveBeenCalledWith(
         expect.objectContaining({
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           runtimeKind: "codex",
           workingDirectory: "/repo/worktree",
           externalSessionId: "child-thread",
@@ -477,8 +487,9 @@ describe("useRuntimeTranscriptSessionHistory", () => {
       await harness.waitFor(() => readSessionHistory.mock.calls.length === 1);
       await harness.update({
         isOpen: true,
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         target: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "thread-1",
           runtimeKind: "opencode",
           workingDirectory: "/repo/worktree",
@@ -542,8 +553,9 @@ describe("useRuntimeTranscriptSessionHistory", () => {
       useRuntimeTranscriptSessionHistory,
       {
         isOpen: true,
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         target: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "claude-thread",
           runtimeKind: "claude",
           workingDirectory: "/repo/worktree",
@@ -559,7 +571,8 @@ describe("useRuntimeTranscriptSessionHistory", () => {
       await harness.waitFor((state) => state.session !== null);
       await harness.waitFor(() => loadRepoRuntimeCatalog.mock.calls.length === 1);
       expect(loadRepoRuntimeCatalog).toHaveBeenCalledWith({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "claude",
         workingDirectory: "/repo/worktree",
       });
@@ -634,8 +647,9 @@ describe("useRuntimeTranscriptSessionHistory", () => {
       useRuntimeTranscriptSessionHistory,
       {
         isOpen: true,
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         target: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "claude-thread",
           runtimeKind: "claude",
           workingDirectory: "/repo/worktree",
@@ -696,8 +710,9 @@ describe("useRuntimeTranscriptSessionHistory", () => {
     );
     const props: Parameters<typeof useRuntimeTranscriptSessionHistory>[0] = {
       isOpen: true,
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       target: {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "claude-thread",
         runtimeKind: "claude",
         workingDirectory: "/repo/worktree",
@@ -778,8 +793,9 @@ describe("useRuntimeTranscriptSessionHistory", () => {
       useRuntimeTranscriptSessionHistory,
       {
         isOpen: true,
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         target: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "claude-thread",
           runtimeKind: "claude",
           workingDirectory: "/repo/worktree",
@@ -790,7 +806,8 @@ describe("useRuntimeTranscriptSessionHistory", () => {
       { wrapper },
     );
     const catalogKey = runtimeCatalogQueryKeys.catalog({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "claude",
       workingDirectory: "/repo/worktree",
     });

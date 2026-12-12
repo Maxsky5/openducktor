@@ -20,6 +20,7 @@ import {
   createReviewTaskWorkflow,
   createWorkflowTaskCardFixture,
 } from "@openducktor/workflows/test-support";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 enableReactActEnvironment();
 
@@ -27,8 +28,8 @@ type HookArgs = Parameters<typeof useTaskResetFlow>[0];
 
 const task = createTaskCardFixture({}, { id: "task-1", title: "Task 1" });
 
-const workspaceA = { workspaceId: "workspace-a", repoPath: "/repo-a" };
-const workspaceB = { workspaceId: "workspace-b", repoPath: "/repo-b" };
+const workspaceA = { workspaceId: "workspace-a" };
+const workspaceB = { workspaceId: "workspace-b" };
 
 const impactSpies: Array<{ mockRestore(): void }> = [];
 
@@ -102,6 +103,7 @@ describe("useTaskResetFlow", () => {
     const workflow = createReviewTaskWorkflow();
     const board = resolveWorkspaceBoard([{ workflow, latest: true }]);
     const review = createWorkflowTaskCardFixture(workflow, board, {
+      runnerId: TEST_RUNNER_ID,
       id: "task-1",
       status: "approval",
     });

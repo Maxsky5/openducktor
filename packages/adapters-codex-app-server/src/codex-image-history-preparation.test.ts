@@ -71,7 +71,8 @@ test("renderer history waits for prepared images and maps them without hashing a
           turnId: "turn",
           turnStatus: "completed",
           ref: {
-            repoPath: ref.repoPath,
+            runnerId: ref.runnerId,
+            workspaceId: ref.workspaceId,
             workingDirectory: ref.workingDirectory,
             externalSessionId: ref.externalSessionId,
             runtimeKind: ref.runtimeKind,

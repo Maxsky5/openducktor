@@ -4,7 +4,7 @@ export function resolveFolderPickerInitialPath(
   selectedRepoConfig: SettingsRepoConfig,
   selectedRepoEffectiveWorktreeBasePath: string | null,
 ): string | undefined {
-  const configuredPath = selectedRepoConfig.worktreeBasePath?.trim();
+  const configuredPath = selectedRepoConfig.checkout?.worktreeBasePath?.trim();
   if (configuredPath) {
     return configuredPath;
   }

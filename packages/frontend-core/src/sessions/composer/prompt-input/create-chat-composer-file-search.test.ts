@@ -3,6 +3,7 @@ import type { AgentFileSearchResult } from "@openducktor/core";
 import { QueryClient } from "@tanstack/react-query";
 import type { ChatComposerPromptInputRuntime } from "./chat-composer-prompt-input-runtime";
 import { createChatComposerFileSearch } from "./create-chat-composer-file-search";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const makeFileSearchResults = (): AgentFileSearchResult[] => [
   {
@@ -28,7 +29,8 @@ const sessionTarget = (
   state: "available",
   scope: "session",
   runtimeRef: {
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-1",
     runtimeKind,
     workingDirectory: "/repo/worktree",
   },
@@ -40,7 +42,8 @@ const repoTarget = (
   state: "available",
   scope: "repo",
   runtimeRef: {
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-1",
     runtimeKind,
     workingDirectory: "/repo",
   },
@@ -151,7 +154,8 @@ describe("createChatComposerFileSearch", () => {
     await expect(searchFiles("")).resolves.toEqual(makeFileSearchResults());
     expect(loadFileSearchForRepo).toHaveBeenCalledWith(
       {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "codex",
         workingDirectory: "/repo",
       },
@@ -171,7 +175,8 @@ describe("createChatComposerFileSearch", () => {
     await expect(searchFiles("src")).resolves.toEqual(makeFileSearchResults());
     expect(loadFileSearchForRepo).toHaveBeenCalledWith(
       {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "codex",
         workingDirectory: "/repo/worktree",
       },

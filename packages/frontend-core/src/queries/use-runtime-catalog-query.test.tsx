@@ -14,9 +14,11 @@ import {
 import type { HostRuntimeStatusContextValue } from "../types/session-slices";
 import { runtimeCatalogQueryKeys } from "./runtime-catalog";
 import { useRefreshStaleRuntimeCatalog, useRuntimeCatalogQuery } from "./use-runtime-catalog-query";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 const runtimeRef: RuntimeWorkingDirectoryRef = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "opencode",
   workingDirectory: "/repo/worktree",
 };

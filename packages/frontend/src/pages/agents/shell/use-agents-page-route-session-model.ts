@@ -121,12 +121,11 @@ export function useAgentsPageRouteSessionModel({
     const state = notificationRouteStateSchema.safeParse(locationState);
     return notificationRouteSessionIdentity(
       state.success ? state.data.notificationTarget : null,
-      workspaceRepoPath,
+      activeWorkspaceId,
       taskIdParam,
       sessionExternalIdParam,
-      activeWorkspaceId,
     );
-  }, [locationState, workspaceRepoPath, taskIdParam, sessionExternalIdParam, activeWorkspaceId]);
+  }, [locationState, taskIdParam, sessionExternalIdParam, activeWorkspaceId]);
 
   // The selection asks the file tabs of the task that it shows, which the selection gives below.
   const leaveTransition = useRef<FileTabsLeaveController["requestContextTransition"] | null>(null);
@@ -144,7 +143,6 @@ export function useAgentsPageRouteSessionModel({
     selectAgentStudioSelection: applyAgentStudioSelection,
   } = useAgentStudioSelectionState({
     activeWorkspaceId,
-    workspaceRepoPath,
     routeSessionIdentity,
     keepSessionlessParam,
     isNavigationPending,
@@ -159,7 +157,6 @@ export function useAgentsPageRouteSessionModel({
   const selectAgentStudioSelection: SelectAgentStudioSelection = applyAgentStudioSelection;
   const selection = useAgentStudioSelectionController({
     activeWorkspaceId,
-    workspaceRepoPath,
     isWorkspaceRestorePending,
     tasks,
     isLoadingTasks: isForegroundLoadingTasks,

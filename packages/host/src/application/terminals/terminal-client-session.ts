@@ -12,6 +12,11 @@ import { TerminalServiceError, terminalServiceErrorToFailure } from "./terminal-
 import { createSerialLane } from "../../effect/serial-gate";
 import { TERMINAL_LIMITS } from "./terminal-limits";
 
+const operationOf = (
+  message: TerminalClientMessage,
+): ConstructorParameters<typeof TerminalServiceError>[0]["operation"] =>
+  "terminalId" in message ? (message.type === "input" ? "write" : message.type) : "list";
+
 export type TerminalClientSession = {
   handle(message: TerminalClientMessage, payload: Uint8Array): Effect.Effect<void>;
   close(): Effect.Effect<void, TerminalServiceError>;
@@ -53,6 +58,7 @@ export const createTerminalClientSession = ({
         },
       };
       if ("terminalId" in message) {
+        response.runnerId = message.runnerId;
         response.terminalId = message.terminalId;
         response.failure.terminalId = message.terminalId;
       }
@@ -65,8 +71,7 @@ export const createTerminalClientSession = ({
     if (closed) {
       const failure: ConstructorParameters<typeof TerminalServiceError>[0] = {
         code: "protocol_error",
-        operation:
-          "terminalId" in message ? (message.type === "input" ? "write" : message.type) : "list",
+        operation: operationOf(message),
         message: "Terminal client connection is closed. Reconnect before sending terminal frames.",
       };
       return sendFailure(
@@ -105,7 +110,7 @@ export const createTerminalClientSession = ({
           message,
         );
       return Effect.gen(function* () {
-        const { subscriptionId, filter } = message;
+        const { subscriptionId, runnerId, filter } = message;
         listObservers.get(subscriptionId)?.();
         listObservers.delete(subscriptionId);
         let failed = false;
@@ -160,6 +165,7 @@ export const createTerminalClientSession = ({
               version: TERMINAL_PROTOCOL_VERSION,
               type: "list_removed",
               subscriptionId,
+              runnerId,
               terminalId,
               revision,
             }),

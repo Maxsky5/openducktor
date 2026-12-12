@@ -12,8 +12,10 @@ import type { AgentSessionState } from "../../../types/agent-orchestrator";
 import type { AgentSessionReadModelLoadState } from "../../../types/agent-session-read-model";
 import type { AgentSessionHistoryLoadContextValue } from "../../../types/session-slices";
 import { useSelectedSessionHistoryLoad } from "./use-selected-session-history-load";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const identity = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-1",
   runtimeKind: "claude" as const,
   workingDirectory: "/repo/worktree",
@@ -26,7 +28,7 @@ const createHarness = (
   session: AgentSessionState | null,
   loadAgentSessionHistory: AgentSessionHistoryLoadContextValue["loadAgentSessionHistory"],
   readiness: { current: AgentSessionReadModelLoadState } = {
-    current: { kind: "ready", workspaceRepoPath: "/repo" },
+    current: { kind: "ready", workspaceId: "workspace-1" },
   },
   runtimeReadinessState: RuntimeReadinessState = "ready",
 ) =>
@@ -93,7 +95,7 @@ describe("selected session history", () => {
     let observerReady = false;
     const readiness = {
       get current(): AgentSessionReadModelLoadState {
-        return { kind: observerReady ? "ready" : "loading", workspaceRepoPath: "/repo" };
+        return { kind: observerReady ? "ready" : "loading", workspaceId: "workspace-1" };
       },
     };
     const harness = createHarness(current, load, readiness, "checking");

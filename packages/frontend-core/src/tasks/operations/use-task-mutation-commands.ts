@@ -21,7 +21,6 @@ import {
 } from "./task-chat-draft-cleanup";
 import type { TaskMutationRunner } from "./task-mutation-runner";
 import {
-  requireActiveRepo,
   requireWorkspaceRef,
   toNormalizedTitle,
   toUpdateSuccessDescription,
@@ -34,7 +33,6 @@ import type { TaskCreateWorkspace, TaskMutationCommands } from "../../types/stat
 export type { TaskMutationCommands } from "../../types/state-slices";
 
 type UseTaskMutationCommandsArgs = {
-  activeRepoPath: string | null;
   activeWorkspaceId: string | null;
   runTaskMutation: TaskMutationRunner["runTaskMutation"];
   agentSessionReadPort: AgentSessionReadPort;
@@ -46,7 +44,6 @@ export type TaskMutationCommandHostPort = Pick<
 >;
 
 type CreateTaskMutationCommandsArgs = {
-  activeRepoPath: string | null;
   activeWorkspaceId: string | null;
   runTaskMutation: TaskMutationRunner["runTaskMutation"];
   hostPort: TaskMutationCommandHostPort;
@@ -55,16 +52,14 @@ type CreateTaskMutationCommandsArgs = {
 };
 
 export const createTaskMutationCommands = ({
-  activeRepoPath,
   activeWorkspaceId,
   runTaskMutation,
   hostPort,
   queryClient,
   taskChatDraftCleanup,
 }: CreateTaskMutationCommandsArgs): TaskMutationCommands => {
-  const scopeFor = (repoPath: string) => requireWorkspaceRef(repoPath, activeWorkspaceId);
   const createTask = async (
-    { workspaceId, workspaceName, repoPath }: TaskCreateWorkspace,
+    { workspaceId, workspaceName }: TaskCreateWorkspace,
     input: TaskCreateInput,
     assets?: TaskAssetDescriptionMutation,
   ): Promise<void> => {
@@ -73,7 +68,7 @@ export const createTaskMutationCommands = ({
 
     await runTaskMutation({
       run: async () => {
-        await hostPort.taskCreate({ workspaceId, repoPath }, { ...input, title }, assets);
+        await hostPort.taskCreate({ workspaceId }, { ...input, title }, assets);
       },
       // A task in another workspace does not show on the board, so the message names its workspace.
       successTitle:
@@ -89,8 +84,8 @@ export const createTaskMutationCommands = ({
     assets?: TaskAssetDescriptionMutation,
   ): Promise<void> => {
     await runTaskMutation({
-      run: async (repoPath) => {
-        await hostPort.taskUpdate(scopeFor(repoPath), taskId, patch, assets);
+      run: async (workspace) => {
+        await hostPort.taskUpdate(workspace, taskId, patch, assets);
       },
       successTitle: "Task updated",
       successDescription: toUpdateSuccessDescription(taskId, patch),
@@ -103,8 +98,8 @@ export const createTaskMutationCommands = ({
     targetBranch: GitTargetBranch,
   ): Promise<void> => {
     await runTaskMutation({
-      run: async (repoPath) => {
-        await hostPort.taskUpdate(scopeFor(repoPath), taskId, { targetBranch });
+      run: async (workspace) => {
+        await hostPort.taskUpdate(workspace, taskId, { targetBranch });
       },
       successDescription: taskId,
       failureTitle: "Failed to update task target branch",
@@ -112,7 +107,7 @@ export const createTaskMutationCommands = ({
   };
 
   const deleteTask = async (taskId: string): Promise<void> => {
-    const workspace = scopeFor(requireActiveRepo(activeRepoPath));
+    const workspace = requireWorkspaceRef(activeWorkspaceId);
     await runTaskMutation({
       background: {
         workspace,
@@ -122,7 +117,6 @@ export const createTaskMutationCommands = ({
       run: async (tracking: BackgroundOperationInvocation) => {
         await taskChatDraftCleanup.runMutation({
           queryClient,
-          repoPath: workspace.repoPath,
           workspaceId: workspace.workspaceId,
           taskIds: [taskId],
           mutation: async () => {
@@ -145,7 +139,7 @@ export const createTaskMutationCommands = ({
     taskId: string,
     { removeWorktree }: CloseTaskOptions,
   ): Promise<TaskCard> => {
-    const workspace = scopeFor(requireActiveRepo(activeRepoPath));
+    const workspace = requireWorkspaceRef(activeWorkspaceId);
     return runTaskMutation({
       background: {
         workspace,
@@ -155,7 +149,6 @@ export const createTaskMutationCommands = ({
       run: (tracking: BackgroundOperationInvocation) =>
         taskChatDraftCleanup.runMutation({
           queryClient,
-          repoPath: workspace.repoPath,
           workspaceId: workspace.workspaceId,
           taskIds: [taskId],
           mutation: async () => {
@@ -170,7 +163,7 @@ export const createTaskMutationCommands = ({
   };
 
   const removeTaskWorktree = async (taskId: string): Promise<void> => {
-    const workspace = scopeFor(requireActiveRepo(activeRepoPath));
+    const workspace = requireWorkspaceRef(activeWorkspaceId);
     await runTaskMutation({
       background: {
         workspace,
@@ -193,7 +186,6 @@ export const createTaskMutationCommands = ({
 };
 
 export function useTaskMutationCommands({
-  activeRepoPath,
   activeWorkspaceId,
   runTaskMutation,
   agentSessionReadPort,
@@ -208,14 +200,13 @@ export function useTaskMutationCommands({
   return useMemo(
     () =>
       createTaskMutationCommands({
-        activeRepoPath,
         activeWorkspaceId,
         runTaskMutation,
         hostPort: host,
         queryClient,
         taskChatDraftCleanup,
       }),
-    [activeRepoPath, activeWorkspaceId, host, runTaskMutation, taskChatDraftCleanup, queryClient],
+    [activeWorkspaceId, host, runTaskMutation, taskChatDraftCleanup, queryClient],
   );
 }
 

@@ -1,5 +1,5 @@
 import type { RepoConfig, StartupStep } from "@openducktor/contracts";
-import type { WorktreeFilePort } from "../../ports/worktree-file-port";
+import type { MachineWorktreeFilePort } from "../../ports/worktree-file-port";
 import { plannedWorktreeActionSteps } from "../actions/worktree-action-runner";
 import { startupStep, updateStartup } from "./session-startup-progress";
 
@@ -18,7 +18,7 @@ export const existingCheckoutStepMeta = (
       };
 
 export const copyWorktreeConfiguredFiles = (
-  worktreeFiles: Pick<WorktreeFilePort, "copyConfiguredPaths">,
+  worktreeFiles: Pick<MachineWorktreeFilePort, "copyConfiguredPaths">,
   repoPath: string,
   worktreePath: string,
   copyPaths: string[],

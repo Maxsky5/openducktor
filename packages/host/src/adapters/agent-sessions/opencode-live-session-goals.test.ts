@@ -74,7 +74,8 @@ describe("OpenCode live session goals", () => {
     const harness = createRuntimeHarness({
       sessionSources: [
         {
-          repoPath: ref.repoPath,
+          runnerId: ref.runnerId,
+          workspaceId: ref.workspaceId,
           externalSessionId: ref.externalSessionId,
           workingDirectory: ref.workingDirectory,
           sessionAssociation: sessionScope,
@@ -89,7 +90,11 @@ describe("OpenCode live session goals", () => {
     });
     const { adapter } = await prepareAdapter(harness);
     try {
-      await Effect.runPromise(adapter.refreshSnapshots!(ref.repoPath, [{ ...ref, sessionScope }]));
+      await Effect.runPromise(
+        adapter.refreshSnapshots!({ runnerId: ref.runnerId, workspaceId: ref.workspaceId }, [
+          { ...ref, sessionScope },
+        ]),
+      );
       expect(await readGoal(adapter)).toEqual(paused);
     } finally {
       await Effect.runPromise(adapter.releaseRuntime());

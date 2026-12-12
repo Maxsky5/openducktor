@@ -1,6 +1,7 @@
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { describe, expect, test } from "bun:test";
 import { type RepoAction } from "@openducktor/contracts";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { Effect } from "effect";
 import type { TerminalCommandService } from "../terminals/terminal-command";
 import { actionCommandLines } from "./repo-action-command";
@@ -18,8 +19,9 @@ const action = (overrides: Partial<RepoAction> = {}): RepoAction => ({
 });
 
 const request = {
+  runnerId: TEST_RUNNER_ID,
   workingDir: "/repo",
-  context: { workspaceId: "workspace-1", repoPath: "/repo", taskId: "task-1" },
+  context: { workspaceId: "workspace-1", taskId: "task-1" },
   actionId: "checks",
 };
 
@@ -49,7 +51,7 @@ const makeService = (actions: RepoAction[]) => {
           };
           return {
             response: {
-              ref: { terminalId: "terminal-1" },
+              ref: { runnerId: TEST_RUNNER_ID, terminalId: "terminal-1" },
               summary,
               list: { hostInstanceId: "host", revision: 1, terminals: [summary] },
             },
@@ -90,6 +92,7 @@ describe("createRepoActionService", () => {
     expect(response.summary.label).toBe("Checks");
     expect(started).toEqual([
       {
+        runnerId: TEST_RUNNER_ID,
         context: request.context,
         workingDir: "/repo",
         label: "Checks",
@@ -105,7 +108,7 @@ describe("createRepoActionService", () => {
     expect(await Effect.runPromise(Effect.flip(service.run(request)))).toMatchObject({
       _tag: "RepoActionNotFoundError",
       actionId: "checks",
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
     });
     expect(started).toEqual([]);
   });

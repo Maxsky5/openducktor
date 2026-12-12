@@ -23,6 +23,11 @@ import {
   setupAgentStudioGitPanelTests,
   toFileDiff,
 } from "./agent-studio-git-panel.test-support";
+import {
+  TEST_RUNNER_ID,
+  testRunnerWorkspace,
+  testWorkspaceCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type DomTestNode = {
   readonly element: Element;
@@ -1133,7 +1138,7 @@ describe("AgentStudioGitPanel", () => {
               remote: "origin",
               branch: "feature/task-11",
               output: "non-fast-forward",
-              repoPath: "/repo",
+              repo: testRunnerWorkspace(),
               workingDir: "/tmp/worktree",
             },
             pendingPullRebase: {
@@ -1875,7 +1880,7 @@ describe("AgentStudioGitPanel", () => {
             createElement(AgentStudioGitPanel, {
               model: baseModel({
                 diffScope: "uncommitted",
-                repoPath: "/repo",
+                repo: testWorkspaceCheckout(),
                 comparisonReference: "origin/main",
                 checkout: { name: "feature/task-11", detached: false },
               }),
@@ -1901,7 +1906,8 @@ describe("AgentStudioGitPanel", () => {
 
       expect(historyTab.getAttribute("aria-selected")).toBe("true");
       expect(readHistory).toHaveBeenCalledWith({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         workingDir: "/tmp/worktree",
         targetReference: "origin/main",
         expectedBranch: { name: "feature/task-11", detached: false },

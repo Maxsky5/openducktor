@@ -15,6 +15,7 @@ import type { AgentChatComposerModel } from "./agent-chat.types";
 import type { AgentChatMessageQueueModel } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import { AgentChatComposer } from "./agent-chat-composer-test-helpers";
 import { buildModelSelection } from "./agent-chat-test-fixtures";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const render = (element: ReactElement) => renderView(element, { wrapper: QueryProvider });
 
@@ -144,7 +145,8 @@ const buildModel = () => ({
 const queuedFollowUp: AgentChatMessageQueueModel = {
   queue: {
     target: {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "opencode",
       workingDirectory: "/repo",
       externalSessionId: "session-1",

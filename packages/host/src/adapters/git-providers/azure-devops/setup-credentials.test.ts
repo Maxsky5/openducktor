@@ -5,14 +5,14 @@ import {
   type AuthenticationResult,
 } from "@azure/msal-node";
 import type { IPersistence } from "@azure/msal-node-extensions";
-import { repoConfigSchema, type AzureDevOpsRepository } from "@openducktor/contracts";
+import type { AzureDevOpsRepository } from "@openducktor/contracts";
 import { Effect, Fiber } from "effect";
 import { HostOperationError } from "../../../effect/host-errors";
 import type { AzureDevOpsCredentialIndex, AzureDevOpsCredentialScope } from "./credential-index";
 import type { AzureDevOpsProtectedStorage } from "./protected-storage";
 import { connectionScope } from "./connection";
 import { createWorkspaceProviderSetupCredentials } from "./setup-credentials";
-import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
+import { providerWorkspaceFixture } from "../provider-workspace.test-support";
 
 const repository: AzureDevOpsRepository = {
   providerId: "azure_devops",
@@ -22,12 +22,12 @@ const repository: AzureDevOpsRepository = {
   project: "project",
   name: "repo",
 };
-const source = repoConfigFixture({
+const source = providerWorkspaceFixture({
   workspaceId: "setup",
   workspaceName: "Setup",
   git: { provider: { id: "azure_devops", enabled: true, repository } },
 });
-const destination = repoConfigSchema.parse({ ...source, workspaceId: "repo" });
+const destination = providerWorkspaceFixture({ ...source, workspaceId: "repo" });
 const logger = new PublicClientApplication({ auth: { clientId: "client" } }).getLogger();
 function harness() {
   const records = new Map<string, string>();
@@ -132,11 +132,11 @@ describe("workspace setup credentials", () => {
       serviceUrl: "https://dev.azure.com",
       organization: "org",
     };
-    const config = repoConfigSchema.parse({
+    const config = providerWorkspaceFixture({
       ...source,
-      git: { provider: { ...source.git.provider, repository: cloudRepository } },
+      git: { provider: { id: "azure_devops", enabled: true, repository: cloudRepository } },
     });
-    const target = repoConfigSchema.parse({ ...config, workspaceId: "repo" });
+    const target = providerWorkspaceFixture({ ...config, workspaceId: "repo" });
     const result: AuthenticationResult = {
       authority: "https://login.microsoftonline.com/common",
       uniqueId: "local",
@@ -235,9 +235,9 @@ describe("workspace setup credentials", () => {
       serviceUrl: "https://dev.azure.com",
       organization: "org",
     };
-    const config = repoConfigSchema.parse({
+    const config = providerWorkspaceFixture({
       ...source,
-      git: { provider: { ...source.git.provider, repository: cloudRepository } },
+      git: { provider: { id: "azure_devops", enabled: true, repository: cloudRepository } },
     });
     const entered = Promise.withResolvers<void>();
     const completion = Promise.withResolvers<null>();
@@ -323,11 +323,12 @@ describe("workspace setup credentials", () => {
   test("requires collection-specific HTTP consent before sending a PAT", async () => {
     const h = harness();
     const httpRepository = { ...repository, serviceUrl: "http://ado.example.test/tfs" };
-    const config = repoConfigSchema.parse({
+    const config = providerWorkspaceFixture({
       ...source,
       git: {
         provider: {
-          ...source.git.provider,
+          id: "azure_devops",
+          enabled: true,
           repository: httpRepository,
           settings: { httpConsentCollectionUrl: "http://ado.example.test/tfs/other" },
         },
@@ -347,9 +348,9 @@ describe("workspace setup credentials", () => {
       serviceUrl: "https://dev.azure.com",
       organization: "org",
     };
-    const config = repoConfigSchema.parse({
+    const config = providerWorkspaceFixture({
       ...source,
-      git: { provider: { ...source.git.provider, repository: cloudRepository } },
+      git: { provider: { id: "azure_devops", enabled: true, repository: cloudRepository } },
     });
     const requests: DeviceCodeRequest[] = [];
     const completion = Promise.withResolvers<null>();

@@ -112,8 +112,8 @@ export const createCodexLiveSessionAdapterPreparer = ({
             resolveWorkflowRolePolicy,
             runtime,
             // Effect.runPromise rejects with the typed failure.
-            resolveManagedMcpServer: (repoPath, workspaceId) =>
-              Effect.runPromise(resolveMcpServerConfig(repoPath, workspaceId)),
+            resolveManagedMcpServer: (workspaceId) =>
+              Effect.runPromise(resolveMcpServerConfig(workspaceId)),
             transportFactory: (runtimeId) =>
               wrapCodexAuthTransport(
                 createCodexRuntimeTransport(codexAppServer, runtimeId),
@@ -229,7 +229,7 @@ export const createCodexLiveSessionAdapterPreparer = ({
       });
       const queries = createRuntimeQueryAdapter(controller, controller);
       const loadRuntimeCatalog: typeof queries.loadRuntimeCatalog = (input) => {
-        projection.recordCatalogRepository(input.repoPath);
+        projection.recordCatalogWorkspace(input);
         return queries.loadRuntimeCatalog(input);
       };
       const adapter: AgentSessionRuntimeAdapterPort = {
@@ -295,7 +295,8 @@ export const createCodexLiveSessionAdapterPreparer = ({
                       return yield* Effect.tryPromise({
                         try: () =>
                           controller.loadSessionContextUsage({
-                            repoPath: input.repoPath,
+                            runnerId: input.runnerId,
+                            workspaceId: input.workspaceId,
                             runtimeKind: "codex",
                             workingDirectory: input.workingDirectory,
                             externalSessionId: input.externalSessionId,
@@ -318,7 +319,8 @@ export const createCodexLiveSessionAdapterPreparer = ({
               }),
         loadSessionDiff: (input) => {
           const request: Parameters<typeof controller.loadSessionDiff>[0] = {
-            repoPath: input.repoPath,
+            runnerId: input.runnerId,
+            workspaceId: input.workspaceId,
             runtimeKind: input.runtimeKind,
             workingDirectory: input.workingDirectory,
             externalSessionId: input.externalSessionId,
@@ -366,6 +368,7 @@ export const createCodexLiveSessionAdapterPreparer = ({
               }
               return runSummary(
                 "codex-live-session.start-session",
+                input.runnerId,
                 () => controller.startSession(request),
                 input,
               );
@@ -380,7 +383,7 @@ export const createCodexLiveSessionAdapterPreparer = ({
               if (systemPrompt !== undefined) {
                 request.systemPrompt = systemPrompt;
               }
-              return runSummary("codex-live-session.resume-session", () =>
+              return runSummary("codex-live-session.resume-session", input.runnerId, () =>
                 controller.resumeSession(request),
               );
             }),
@@ -397,8 +400,10 @@ export const createCodexLiveSessionAdapterPreparer = ({
               if (systemPrompt !== undefined) {
                 request.systemPrompt = systemPrompt;
               }
-              return runSummary("codex-live-session.continue-interrupted-turn", () =>
-                controller.continueInterruptedTurn(request),
+              return runSummary(
+                "codex-live-session.continue-interrupted-turn",
+                input.runnerId,
+                () => controller.continueInterruptedTurn(request),
               );
             }),
             Effect.mapError((cause) =>
@@ -416,6 +421,7 @@ export const createCodexLiveSessionAdapterPreparer = ({
               return withForkedSessionCleanup(input, adapter, (capture) =>
                 runSummary(
                   "codex-live-session.fork-session",
+                  input.runnerId,
                   () => controller.forkSession(request).then(capture),
                   input,
                 ),
@@ -448,7 +454,8 @@ export const createCodexLiveSessionAdapterPreparer = ({
             try: async () => {
               const policy = await Effect.runPromise(resolveRuntimePolicy(input));
               return controller.updateSessionModel(input, {
-                repoPath: input.repoPath,
+                runnerId: input.runnerId,
+                workspaceId: input.workspaceId,
                 runtimeKind: "codex",
                 workingDirectory: input.workingDirectory,
                 externalSessionId: input.externalSessionId,

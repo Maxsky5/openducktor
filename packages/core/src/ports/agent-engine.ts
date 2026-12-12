@@ -152,11 +152,12 @@ export type AgentWorkStartOptions = {
   onWorkIssued?: (() => void) | undefined;
   onWorkAccepted?: (() => void) | undefined;
 };
-export const assertAgentWorkStartCurrent = (input: AgentWorkStartOptions & { repoPath: string }) =>
-  input.workStartGuard?.assertCurrent();
-export const markAgentWorkIssued = (input: AgentWorkStartOptions & { repoPath: string }) =>
+export const assertAgentWorkStartCurrent = (
+  input: AgentWorkStartOptions & { workspaceId: string },
+) => input.workStartGuard?.assertCurrent();
+export const markAgentWorkIssued = (input: AgentWorkStartOptions & { workspaceId: string }) =>
   input.onWorkIssued?.();
-export const markAgentWorkAccepted = (input: AgentWorkStartOptions & { repoPath: string }) =>
+export const markAgentWorkAccepted = (input: AgentWorkStartOptions & { workspaceId: string }) =>
   input.onWorkAccepted?.();
 
 type AgentSessionMcpNativeValue =

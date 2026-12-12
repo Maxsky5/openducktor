@@ -3,8 +3,10 @@ import type { RuntimeKind } from "@openducktor/contracts";
 import type { AgentSessionIdentity } from "../../../types/agent-orchestrator";
 import type { ChatComposerPromptInputRuntimeSource } from "./chat-composer-prompt-input-runtime";
 import { resolveChatComposerPromptInputRuntime } from "./chat-composer-prompt-input-runtime";
+import { TEST_RUNNER_ID, testWorkspaceCheckout } from "../../../test-support/runner-fixture";
 
 const sessionIdentity = (runtimeKind: RuntimeKind = "codex"): AgentSessionIdentity => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-1",
   runtimeKind,
   workingDirectory: "/repo/worktree",
@@ -21,7 +23,7 @@ const repoSource = (
 describe("resolveChatComposerPromptInputRuntime", () => {
   test("uses the loaded session working directory for session-scoped prompt inputs", () => {
     const runtime = resolveChatComposerPromptInputRuntime({
-      workspaceRepoPath: "/repo",
+      checkout: testWorkspaceCheckout("/repo"),
       runtimeReadinessState: "ready",
       source: sessionSource(),
     });
@@ -30,7 +32,8 @@ describe("resolveChatComposerPromptInputRuntime", () => {
       state: "available",
       scope: "session",
       runtimeRef: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "codex",
         workingDirectory: "/repo/worktree",
       },
@@ -39,12 +42,12 @@ describe("resolveChatComposerPromptInputRuntime", () => {
 
   test("waits for selected-session prompt inputs until the selected runtime is ready", () => {
     const checkingRuntime = resolveChatComposerPromptInputRuntime({
-      workspaceRepoPath: "/repo",
+      checkout: testWorkspaceCheckout("/repo"),
       runtimeReadinessState: "checking",
       source: sessionSource(),
     });
     const blockedRuntime = resolveChatComposerPromptInputRuntime({
-      workspaceRepoPath: "/repo",
+      checkout: testWorkspaceCheckout("/repo"),
       runtimeReadinessState: "blocked",
       source: sessionSource(),
     });
@@ -63,7 +66,7 @@ describe("resolveChatComposerPromptInputRuntime", () => {
 
   test("reports invalid selected session runtime context as unavailable", () => {
     const runtime = resolveChatComposerPromptInputRuntime({
-      workspaceRepoPath: null,
+      checkout: null,
       runtimeReadinessState: "ready",
       source: sessionSource(),
     });
@@ -71,14 +74,14 @@ describe("resolveChatComposerPromptInputRuntime", () => {
     expect(runtime).toEqual({
       state: "unavailable",
       runtimeKind: "codex",
-      error: "Repository path is required to read selected session runtime data.",
+      error: "A workspace is required to read selected session runtime data.",
     });
   });
 
   test("fails fast when a selected session has an invalid working directory", () => {
     expect(() =>
       resolveChatComposerPromptInputRuntime({
-        workspaceRepoPath: "/repo",
+        checkout: testWorkspaceCheckout("/repo"),
         runtimeReadinessState: "ready",
         source: sessionSource({
           ...sessionIdentity(),
@@ -90,7 +93,7 @@ describe("resolveChatComposerPromptInputRuntime", () => {
 
   test("uses repo runtime inputs before a session exists", () => {
     const runtime = resolveChatComposerPromptInputRuntime({
-      workspaceRepoPath: "/repo",
+      checkout: testWorkspaceCheckout("/repo"),
       runtimeReadinessState: "ready",
       source: repoSource(),
     });
@@ -99,7 +102,8 @@ describe("resolveChatComposerPromptInputRuntime", () => {
       state: "available",
       scope: "repo",
       runtimeRef: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo",
       },
@@ -108,7 +112,7 @@ describe("resolveChatComposerPromptInputRuntime", () => {
 
   test("waits for repo-scoped prompt inputs until the selected runtime is ready", () => {
     const runtime = resolveChatComposerPromptInputRuntime({
-      workspaceRepoPath: "/repo",
+      checkout: testWorkspaceCheckout("/repo"),
       runtimeReadinessState: "checking",
       source: repoSource(),
     });
@@ -122,12 +126,12 @@ describe("resolveChatComposerPromptInputRuntime", () => {
 
   test("reports missing repo and runtime as unavailable runtime input", () => {
     const missingRepoRuntime = resolveChatComposerPromptInputRuntime({
-      workspaceRepoPath: null,
+      checkout: null,
       runtimeReadinessState: "ready",
       source: repoSource(),
     });
     const missingRuntime = resolveChatComposerPromptInputRuntime({
-      workspaceRepoPath: "/repo",
+      checkout: testWorkspaceCheckout("/repo"),
       runtimeReadinessState: "ready",
       source: repoSource(null),
     });

@@ -21,13 +21,11 @@ import { useSessionViewActive } from "@openducktor/frontend-core/sessions/naviga
 type TaskForkOwner = { active: boolean; attempts: Map<string, () => void> };
 
 export function useTaskSessionFork({
-  repoPath,
   workspaceId,
   identity: inputIdentity,
   scope,
   disabledReason,
 }: {
-  repoPath: string | null;
   workspaceId: string | null;
   identity: AgentSessionIdentity | null;
   scope: AgentSessionWorkflowScope | null;
@@ -60,20 +58,14 @@ export function useTaskSessionFork({
   }, [active, connection, location.key, ownerKey]);
   const [failure, setFailure] = useState<{ ownerKey: string; message: string } | null>(null);
   const actions = useMemo<AgentChatForkActions | null>(() => {
-    if (
-      !repoPath ||
-      !workspaceId ||
-      !identity ||
-      !taskId ||
-      !role ||
-      scope?.workspaceId !== workspaceId
-    )
+    if (!workspaceId || !identity || !taskId || !role || scope?.workspaceId !== workspaceId)
       return null;
     return {
       disabledReason,
-      isPending: (point) => pending.has(sessionForkRequestKey(repoPath, identity, point)),
+      isPending: (point) => pending.has(sessionForkRequestKey(workspaceId, identity, point)),
       onFork: (point: AgentSessionForkPoint) => {
-        if (disabledReason || pending.has(sessionForkRequestKey(repoPath, identity, point))) return;
+        if (disabledReason || pending.has(sessionForkRequestKey(workspaceId, identity, point)))
+          return;
         const open = captureNavigation();
         const owner = forkOwner.current;
         let registered = false;
@@ -83,7 +75,7 @@ export function useTaskSessionFork({
           store,
           {
             ...identity,
-            repoPath,
+            workspaceId,
             sessionScope: { kind: "workflow", workspaceId, taskId, role },
             forkPoint: point,
           },
@@ -101,7 +93,6 @@ export function useTaskSessionFork({
       },
     };
   }, [
-    repoPath,
     workspaceId,
     identity,
     disabledReason,
@@ -149,7 +140,7 @@ function observeTaskFork(
     if (target?.kind !== "task_session") return;
     stop();
     owner.attempts.delete(id);
-    if (owner.active && open(target, attempt.origin.repoPath))
+    if (owner.active && open(target, attempt.origin.workspaceId))
       connection.startupAttempts.handoff(id);
     else connection.startupAttempts.continueInBackground(id);
   });

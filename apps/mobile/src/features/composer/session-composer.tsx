@@ -410,6 +410,7 @@ function ComposerControls({
     router.push(
       routes.composerOptions({
         workspaceId: target.workspace.workspaceId,
+        runnerId: target.identity.runnerId,
         externalSessionId: target.identity.externalSessionId,
         runtimeKind: target.identity.runtimeKind,
         workingDirectory: target.identity.workingDirectory,

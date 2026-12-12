@@ -16,6 +16,7 @@ import type { RunSessionStartWorkflow } from "@openducktor/frontend-core/session
 import { useWorkspaceStateContext } from "@/state/app-state-contexts";
 import { useAgentModelFavorites } from "@openducktor/frontend-core/sessions/model-selection/use-agent-model-favorites";
 import type { AgentOperationsContextValue, RepoSettingsInput } from "@/types/state-slices";
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { roleOptionsForTask } from "@/lib/agent-role-presentation";
 import { buildRoleLabelByRole } from "./agents-page-view-model";
 import { useAgentStudioChatComposer } from "./chat-composer/use-agent-studio-chat-composer";
@@ -60,7 +61,8 @@ type UseAgentStudioOrchestrationControllerArgs = {
   repoSettings: RepoSettingsInput | null;
   gitProviderContext: RepositoryGitProviderContext | undefined;
   gitProviderReadError: string | null;
-  workspaceRepoPath: string | null;
+  workspaceName: string | null;
+  workspaceCheckout: WorkspaceCheckoutRef | null;
   selection: AgentStudioOrchestrationSelectionContext;
   composer: AgentStudioOrchestrationComposerContext;
   actions: AgentStudioOrchestrationActionsContext;
@@ -171,7 +173,8 @@ export function useAgentStudioOrchestrationController({
   repoSettings,
   gitProviderContext,
   gitProviderReadError,
-  workspaceRepoPath,
+  workspaceName,
+  workspaceCheckout,
   selection,
   composer,
   actions,
@@ -180,9 +183,7 @@ export function useAgentStudioOrchestrationController({
   const agentModelFavoriteState = useAgentModelFavorites({ saveAgentModelFavorites });
   const { view } = selection;
   useAgentStudioArtifacts(
-    activeWorkspaceId && workspaceRepoPath
-      ? { workspaceId: activeWorkspaceId, repoPath: workspaceRepoPath }
-      : null,
+    activeWorkspaceId ? { workspaceId: activeWorkspaceId } : null,
     view.selectedTask,
   );
   const { sessionReadModelLoadState } = useAgentSessionReadModelStateContext();
@@ -199,7 +200,7 @@ export function useAgentStudioOrchestrationController({
     selectAgentStudioSelection,
   } = actions;
   const { chatSettings, reusablePrompts, chatSettingsLoadError, retryChatSettingsLoad } =
-    useAgentStudioChatSettings({ workspaceRepoPath });
+    useAgentStudioChatSettings({ workspaceName });
 
   const {
     runtimeReadiness,
@@ -239,7 +240,7 @@ export function useAgentStudioOrchestrationController({
     handleSelectAgentProfile,
     handleSelectVariant,
   } = useAgentStudioChatComposer({
-    workspaceRepoPath,
+    workspaceCheckout,
     selectedSession: view.selectedSession,
     role: view.role,
     reusablePrompts,
@@ -322,7 +323,7 @@ export function useAgentStudioOrchestrationController({
     selectionForNewSession,
     reusablePrompts,
     repoSettings,
-    workspaceRepoPath,
+    workspaceCheckout,
     runSessionStartWorkflow,
     sendAgentMessage,
     continueInterruptedTurn,
@@ -333,15 +334,17 @@ export function useAgentStudioOrchestrationController({
     selectAgentStudioSelection,
   });
 
-  const handoffModelPicker = useHandoffModelPicker(modelPicker, messageDelivery.handoff);
+  const handoffModelPicker = useHandoffModelPicker(
+    modelPicker,
+    messageDelivery.handoff,
+    workspaceCheckout,
+  );
   const roleLabelByRole = useMemo(
     () => buildRoleLabelByRole(roleOptionsForTask(view.selectedTask)),
     [view.selectedTask],
   );
   const mergedTarget = useMergedTaskTarget(
-    activeWorkspaceId && workspaceRepoPath
-      ? { workspaceId: activeWorkspaceId, repoPath: workspaceRepoPath }
-      : null,
+    activeWorkspaceId ? { workspaceId: activeWorkspaceId } : null,
     view.selectedTask,
   );
   const selectedSessionContext = useMemo(
@@ -450,8 +453,8 @@ export function useAgentStudioOrchestrationController({
   });
 
   const artifactScope: Parameters<typeof useAgentStudioPageModels>[0]["artifactScope"] =
-    activeWorkspaceId && workspaceRepoPath && view.taskId
-      ? { workspaceId: activeWorkspaceId, repoPath: workspaceRepoPath, taskId: view.taskId }
+    activeWorkspaceId && view.taskId
+      ? { workspaceId: activeWorkspaceId, taskId: view.taskId }
       : null;
   if (artifactScope && activeWorkspaceId) artifactScope.workspaceId = activeWorkspaceId;
   if (artifactScope && view.selectedTask)

@@ -14,10 +14,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { Deferred, Effect } from "effect";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { createTaskBranchClaimsTestDouble } from "../../test-support/task-store-test-double";
 import { createGitCliAdapter } from "../../adapters/git/git-cli-adapter";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { HostPathAccessError } from "../../effect/host-errors";
-import type { GitPort } from "../../ports/git-port";
+import type { MachineGitPort } from "../../ports/git-port";
 import {
   addGitWorktree,
   gitFixtureCommand,
@@ -25,7 +27,7 @@ import {
   initGitRepository,
 } from "../../test-support/git-repository-fixture";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
-import { createSettingsConfigTestDouble } from "../../test-support/service-test-doubles";
+import { createCheckoutSettingsTestDouble } from "../../test-support/service-test-doubles";
 import { removeTestDirectory } from "../../test-support/temp-directory";
 import {
   createProcessRead,
@@ -33,6 +35,7 @@ import {
   type ProcessCheckoutDependencies,
   readCheckoutCoverage,
 } from "./workspace-process-checkouts";
+import { createTestWorktreeBases } from "../../test-support/worktree-bases";
 
 const git = createGitCliAdapter({
   readEnv: () => gitFixtureEnv,
@@ -68,12 +71,15 @@ const workspace = (workspaceId: string, path: string): WorkspaceRecord => ({
   workspaceName: workspaceId,
   abbreviation: null,
   tileColor: null,
-  repoPath: path,
   isActive: false,
-  hasConfig: true,
-  configuredWorktreeBasePath: null,
-  defaultWorktreeBasePath: null,
-  effectiveWorktreeBasePath: null,
+  checkout: {
+    runnerId: TEST_RUNNER_ID,
+    repoPath: path,
+    hasConfig: true,
+    configuredWorktreeBasePath: null,
+    defaultWorktreeBasePath: null,
+    effectiveWorktreeBasePath: null,
+  },
 });
 
 /** Like the settings adapter: a missing path is false, and any other failure stays a failure. */
@@ -94,7 +100,7 @@ const pathExists = (path: string) =>
 type CoverageOptions = {
   taskADirectories?: string[];
   sessionDirectory?: string | null;
-  git?: GitPort;
+  git?: MachineGitPort;
 };
 
 const checkoutCoverageFixture = (
@@ -103,7 +109,8 @@ const checkoutCoverageFixture = (
 ) => {
   const dependencies: ProcessCheckoutDependencies = {
     git: port,
-    settingsConfig: createSettingsConfigTestDouble({
+    filesystem: { exists: pathExists },
+    settingsConfig: createCheckoutSettingsTestDouble({
       readConfig: () =>
         Effect.succeed({
           ...createDefaultGlobalConfig(),
@@ -112,17 +119,19 @@ const checkoutCoverageFixture = (
               entry.workspaceId,
               repoConfigFixture({
                 workspaceId: entry.workspaceId,
-                repoPath,
+                checkout: { runnerId: TEST_RUNNER_ID, repoPath },
                 branchPrefix: "odt",
               }),
             ]),
           ),
         }),
+    }),
+    worktreeBases: createTestWorktreeBases({
       resolveConfiguredPath: (path: string) => path,
       defaultWorktreeBasePath: () => join(root, "unused"),
       join: (...paths: string[]) => join(...paths),
-      pathExists,
     }),
+    branchClaims: createTaskBranchClaimsTestDouble(),
     taskOwnership: {
       listTaskDirectoriesForWorktreeOwnership: () =>
         Effect.succeed(
@@ -132,14 +141,12 @@ const checkoutCoverageFixture = (
               taskId: "task-a",
               title: "Task A",
               sessionDirectories: taskADirectories,
-              branchClaims: [],
             },
             {
               workspaceId: entry.workspaceId,
               taskId: "task-b",
               title: "Task B",
               sessionDirectories: [],
-              branchClaims: [],
             },
           ]),
         ),
@@ -299,7 +306,7 @@ test("reads each workspace with one checkout read and one worktree list", async 
     addGitWorktree(repo, join(base, "task-b"), "odt/task-b-feature");
     await mkdir(join(taskA, "packages", "web"), { recursive: true });
     const calls: string[] = [];
-    const counted: GitPort = {
+    const counted: MachineGitPort = {
       ...git,
       readCheckout: (...args) => {
         calls.push("readCheckout");

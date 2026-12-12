@@ -52,11 +52,11 @@ const withoutEndedRequests = (
  * task that ends by itself shows no error.
  */
 export const useBackgroundTaskStops = ({
-  repoPath,
+  workspaceId,
   identity,
   tasks,
 }: {
-  repoPath: string | null;
+  workspaceId: string | null;
   identity: AgentSessionIdentity | null;
   tasks: AgentSessionState["backgroundTasks"];
 }): SessionBackgroundTasksModel | null => {
@@ -75,7 +75,7 @@ export const useBackgroundTaskStops = ({
 
   const onStop = useCallback(
     (taskId: string) => {
-      if (!identity || !repoPath) return;
+      if (!identity || !workspaceId) return;
       if (!runningTasksRef.current?.some((task) => task.taskId === taskId)) return;
       const key = agentSessionIdentityKey(identity);
       // Each request has its own object, so a late answer changes only its own row.
@@ -91,7 +91,7 @@ export const useBackgroundTaskStops = ({
       void (async () => {
         try {
           await host.agentSessionBackgroundTaskStop({
-            ...toRuntimeSessionRef(repoPath, identity),
+            ...toRuntimeSessionRef(workspaceId, identity),
             taskId,
           });
         } catch (cause) {
@@ -107,7 +107,7 @@ export const useBackgroundTaskStops = ({
         }
       })();
     },
-    [host, identity, repoPath],
+    [host, identity, workspaceId],
   );
 
   return useMemo(
@@ -142,10 +142,10 @@ const useObservedBackgroundTasks = (
 
 /** The background task bar model of the session of a composer. */
 export const useSessionBackgroundTasks = ({
-  repoPath,
+  workspaceId,
   identity,
 }: {
-  repoPath: string | null;
+  workspaceId: string | null;
   identity: AgentSessionIdentity | null;
 }): SessionBackgroundTasksModel | null =>
-  useBackgroundTaskStops({ repoPath, identity, tasks: useObservedBackgroundTasks(identity) });
+  useBackgroundTaskStops({ workspaceId, identity, tasks: useObservedBackgroundTasks(identity) });

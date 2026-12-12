@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
+  ODT_MCP_BRIDGE_VERSION,
   ODT_WORKFLOW_DESIGNER_TOOL_NAMES,
   type OdtCaller,
   type OdtWorkflowDesignerToolName,
@@ -32,7 +33,10 @@ const readyBridge = (options: { failReady?: boolean; failConnected?: boolean } =
     workflowsReady: async () => {
       bridge.readyCalls += 1;
       if (options.failReady) throw new Error("Host bridge has no workflows tools.");
-      return { bridgeVersion: 4 as const, toolNames: [...ODT_WORKFLOW_DESIGNER_TOOL_NAMES] };
+      return {
+        bridgeVersion: ODT_MCP_BRIDGE_VERSION,
+        toolNames: [...ODT_WORKFLOW_DESIGNER_TOOL_NAMES],
+      };
     },
     workflowsConnected: async (connectedCaller: typeof binding) => {
       bridge.connectedCallers.push(connectedCaller);

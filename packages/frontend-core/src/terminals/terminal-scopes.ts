@@ -1,17 +1,20 @@
-import type { WorkspaceSession } from "@openducktor/contracts";
+import type { RunnerId, WorkspaceSession } from "@openducktor/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { taskWorktreeQueryOptions } from "../queries/build-runtime";
+import { taskRunnerId } from "../workspaces/workspace-runner";
 import type { TerminalScope } from "./use-terminals";
 
 export type TaskTerminalScopeInput = {
   /** The key of the scope in the client, such as its panel owner key. */
   key: string | null;
-  workspaceId: string | null;
-  repoPath: string | null;
+  workspace: { workspaceId: string; checkout: { runnerId: RunnerId } | null } | null;
   taskId: string | null;
-  /** The task version, so a task change reads its worktree again. */
-  taskVersion: string | null;
+  /**
+   * The loaded card of the task, or null while it loads. A task change reads its worktree again.
+   * The scope stays while the card loads.
+   */
+  task: { runnerId: RunnerId | null; updatedAt: string } | null;
 };
 
 export type TaskTerminalScope = {
@@ -25,20 +28,24 @@ export type TaskTerminalScope = {
   retryScope: () => void;
 };
 
-/** The terminal scope of a task. Its terminals start in the task worktree. */
+/**
+ * The terminal scope of a task. Its terminals run on the runner of the task and start in the task
+ * worktree.
+ */
 export const useTaskTerminalScope = ({
   key,
-  workspaceId,
-  repoPath,
+  workspace,
   taskId,
-  taskVersion,
+  task,
 }: TaskTerminalScopeInput): TaskTerminalScope => {
-  const enabled = key !== null && workspaceId !== null && repoPath !== null && taskId !== null;
+  const workspaceId = workspace?.workspaceId ?? null;
+  const runnerId = taskRunnerId(task, workspace);
+  const taskVersion = task?.updatedAt ?? null;
+  const enabled = key !== null && workspaceId !== null && runnerId !== null && taskId !== null;
   const worktreeOptions = enabled
-    ? taskWorktreeQueryOptions({ workspaceId, repoPath, taskId, taskVersion })
+    ? taskWorktreeQueryOptions({ workspaceId, taskId, taskVersion })
     : taskWorktreeQueryOptions({
         workspaceId: "disabled",
-        repoPath: "disabled",
         taskId: "disabled",
       });
   const worktreeQuery = useQuery({ ...worktreeOptions, enabled });
@@ -49,14 +56,15 @@ export const useTaskTerminalScope = ({
       ? `Could not read the worktree of task ${taskId}: ${worktreeQuery.error.message}`
       : null;
   const scope = useMemo((): TerminalScope | null => {
-    if (key === null || workspaceId === null || repoPath === null || taskId === null) return null;
+    if (key === null || workspaceId === null || runnerId === null || taskId === null) return null;
     return {
       key,
-      context: { workspaceId, repoPath, taskId },
+      runnerId,
+      context: { workspaceId, taskId },
       workingDirectory,
       workingDirectoryError: scopeError ?? `Task ${taskId} has no available worktree.`,
     };
-  }, [key, workspaceId, repoPath, scopeError, taskId, workingDirectory]);
+  }, [key, workspaceId, runnerId, scopeError, taskId, workingDirectory]);
   const { refetch } = worktreeQuery;
   const retryScope = useCallback((): void => {
     if (enabled) void refetch();
@@ -68,16 +76,15 @@ export const useTaskTerminalScope = ({
 export const workspaceSessionTerminalScope = ({
   key,
   workspaceId,
-  repoPath,
   record,
 }: {
   key: string;
   workspaceId: string;
-  repoPath: string;
   record: WorkspaceSession;
 }): TerminalScope => ({
   key,
-  context: { kind: "workspace_session", workspaceId, sessionId: record.id, repoPath },
+  runnerId: record.runnerId,
+  context: { kind: "workspace_session", workspaceId, sessionId: record.id },
   ...chatWorkingDirectory(record),
 });
 

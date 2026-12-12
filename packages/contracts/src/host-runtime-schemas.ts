@@ -1,3 +1,5 @@
+import { workspaceIdSchema } from "./workspace-id-schemas";
+import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import { runtimeKindSchema } from "./agent-runtime-schemas";
 import { agentSessionLiveRefSchema } from "./agent-session-schemas";
@@ -171,9 +173,9 @@ export type RuntimeLifecycleSessionImpact = z.infer<typeof runtimeLifecycleSessi
 
 export const runtimeLifecycleWorkspaceImpactSchema = z
   .object({
-    workspaceId: z.string().nullable(),
+    runnerId: runnerIdSchema,
+    workspaceId: workspaceIdSchema,
     workspaceName: z.string().nullable(),
-    repoPath: nonEmptyStringSchema,
     sessions: z.array(runtimeLifecycleSessionImpactSchema),
   })
   .strict();
@@ -191,6 +193,7 @@ export type RuntimeLifecycleImpact = z.infer<typeof runtimeLifecycleImpactSchema
 
 export const runtimeKindInputSchema = z
   .object({
+    runnerId: runnerIdSchema,
     runtimeKind: runtimeKindSchema,
     runtimeProfileId: runtimeProfileIdSchema.optional(),
   })
@@ -199,6 +202,7 @@ export type RuntimeKindInput = z.infer<typeof runtimeKindInputSchema>;
 
 export const runtimeRestartInputSchema = z
   .object({
+    runnerId: runnerIdSchema,
     runtimeKind: runtimeKindSchema,
     runtimeProfileId: runtimeProfileIdSchema.optional(),
     confirmation: nonEmptyStringSchema,

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type { AutopilotFailedOutcome } from "@openducktor/frontend-core/autopilot/autopilot-recovery";
 import { buildAutopilotHeldOutcomeRows } from "@openducktor/frontend-core/autopilot/autopilot-outcome-copy";
@@ -13,7 +14,6 @@ const failed = ({
     kind: "failed",
     outcomeId,
     workspaceId: "ws-1",
-    repoPath: "/repo",
     task: { id: taskId, title: "Export" },
     workflowId: "openducktor-spec-plan-build",
     eventId: "taskRejectedByQa",
@@ -25,11 +25,11 @@ const failed = ({
   if (recoverable) {
     outcome.launch = {
       workspaceId: "ws-1",
-      repoPath: "/repo",
       taskId,
       role: "build",
       status: "failed",
       session: {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "s-1",
         runtimeKind: "opencode",
         workingDirectory: "/wt/task-1",

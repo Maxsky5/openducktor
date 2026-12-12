@@ -1,3 +1,4 @@
+import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import { gitReadContextSchema } from "./git-schemas";
 import { workspaceSessionRefInputSchema } from "./workspace-session-ref-schemas";
@@ -11,12 +12,15 @@ export const directoryEntrySchema = z.object({
 export type DirectoryEntry = z.infer<typeof directoryEntrySchema>;
 
 export const filesystemListDirectoryInputSchema = z.object({
+  runnerId: runnerIdSchema,
   path: z.string().min(1).optional(),
   includeFiles: z.boolean().optional(),
 });
 export type FilesystemListDirectoryInput = z.infer<typeof filesystemListDirectoryInputSchema>;
 
-export const filesystemResolvePathInputSchema = z.object({ path: z.string().min(1) }).strict();
+export const filesystemResolvePathInputSchema = z
+  .object({ runnerId: runnerIdSchema, path: z.string().min(1) })
+  .strict();
 export const filesystemResolvedPathSchema = z.string().min(1).nullable();
 
 export const directoryListingSchema = z.object({
@@ -53,6 +57,14 @@ export const workspaceFileTreeSchema = z.object({
 });
 export type WorkspaceFileTree = z.infer<typeof workspaceFileTreeSchema>;
 
+/** A full tree read. A `targetBranch` marks the files that differ from that branch. */
+export const workspaceFileTreeInputSchema = z.object({
+  runnerId: runnerIdSchema,
+  rootPath: z.string().min(1),
+  targetBranch: z.string().nullable().optional(),
+});
+export type WorkspaceFileTreeInput = z.infer<typeof workspaceFileTreeInputSchema>;
+
 const chatFileScopeSchema = z.strictObject({
   kind: z.literal("chat"),
   session: workspaceSessionRefInputSchema,
@@ -73,6 +85,7 @@ export type ChatFileScope = z.infer<typeof chatFileScopeSchema>;
 /** A read during a directory refresh sends its read context to share the Git reads of that refresh. */
 export const workspaceTextFileReadInputSchema = z
   .object({
+    runnerId: runnerIdSchema,
     rootPath: z.string().min(1),
     relativePath: z.string().min(1),
     scope: workspaceFileScopeSchema.optional(),
@@ -125,6 +138,7 @@ export type WorkspaceTextFileReadResult = z.infer<typeof workspaceTextFileReadRe
 
 export const workspaceTextFileWriteInputSchema = z
   .object({
+    runnerId: runnerIdSchema,
     rootPath: z.string().min(1),
     relativePath: z.string().min(1),
     contents: z.string(),
@@ -182,6 +196,7 @@ export const workspaceFileTreeContextSchema = z
   .strict();
 export type WorkspaceFileTreeContext = z.infer<typeof workspaceFileTreeContextSchema>;
 const refreshInputFields = {
+  runnerId: runnerIdSchema,
   scope: chatFileScopeSchema.optional(),
   rootPath: z.string().min(1),
   targetBranch: z.string().min(1).optional(),
@@ -241,3 +256,17 @@ export const stagedLocalAttachmentSchema = z.object({
   path: z.string().refine((path) => path.trim().length > 0),
 });
 export type StagedLocalAttachment = z.output<typeof stagedLocalAttachmentSchema>;
+
+/** A file that a client copies to a runner, so an agent of that runner can read it. */
+export const localAttachmentStageInputSchema = z.strictObject({
+  runnerId: runnerIdSchema,
+  name: z.string(),
+  mime: z.string().optional(),
+  base64Data: z.string(),
+});
+
+/** A file of a runner that an agent message names. */
+export const localAttachmentPathInputSchema = z.strictObject({
+  runnerId: runnerIdSchema,
+  path: z.string(),
+});

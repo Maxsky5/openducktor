@@ -1,3 +1,4 @@
+import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import { withMaxUtf16Length } from "./string-schemas";
 
@@ -9,14 +10,12 @@ export const terminalIdSchema = withMaxUtf16Length(
   TERMINAL_ID_MAX_LENGTH,
 );
 export const terminalTaskIdSchema = z.string().trim().min(1);
-const terminalRepoPathSchema = z.string().trim().min(1);
 const terminalWorkspaceIdSchema = z.string().trim().min(1);
 const terminalSessionIdSchema = z.string().trim().min(1);
 
 const taskTerminalContextSchema = z
   .object({
     workspaceId: terminalWorkspaceIdSchema,
-    repoPath: terminalRepoPathSchema,
     taskId: terminalTaskIdSchema,
   })
   .strict();
@@ -25,7 +24,6 @@ const workspaceSessionTerminalContextSchema = z
     kind: z.literal("workspace_session"),
     workspaceId: terminalWorkspaceIdSchema,
     sessionId: terminalSessionIdSchema,
-    repoPath: terminalRepoPathSchema,
   })
   .strict();
 
@@ -44,6 +42,8 @@ export type TerminalOwnedContext = z.infer<typeof terminalOwnedContextSchema>;
 
 export const terminalLaunchSpecSchema = z
   .object({
+    /** The runner that runs the terminal. */
+    runnerId: runnerIdSchema,
     workingDir: z.string().trim().min(1),
     context: terminalContextSchema,
   })
@@ -55,7 +55,10 @@ const terminalOwnedLaunchSpecSchema = terminalLaunchSpecSchema.extend({
 });
 export type TerminalOwnedLaunchSpec = z.infer<typeof terminalOwnedLaunchSpecSchema>;
 
-export const terminalRefSchema = z.object({ terminalId: terminalIdSchema }).strict();
+/** A terminal of one runner. */
+export const terminalRefSchema = z
+  .object({ runnerId: runnerIdSchema, terminalId: terminalIdSchema })
+  .strict();
 export type TerminalRef = z.infer<typeof terminalRefSchema>;
 
 export const terminalLifecycleSchema = z.enum([
@@ -182,7 +185,6 @@ export const terminalListFilterSchema = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("task"),
       workspaceId: terminalWorkspaceIdSchema,
-      repoPath: terminalRepoPathSchema,
       taskId: terminalTaskIdSchema,
     })
     .strict(),
@@ -197,7 +199,9 @@ export const terminalListFilterSchema = z.discriminatedUnion("kind", [
 ]);
 export type TerminalListFilter = z.infer<typeof terminalListFilterSchema>;
 
-export const terminalListRequestSchema = z.object({ filter: terminalListFilterSchema }).strict();
+export const terminalListRequestSchema = z
+  .object({ runnerId: runnerIdSchema, filter: terminalListFilterSchema })
+  .strict();
 export type TerminalListRequest = z.infer<typeof terminalListRequestSchema>;
 
 export const terminalListResponseSchema = z
@@ -220,6 +224,7 @@ export type TerminalCreateResponse = z.infer<typeof terminalCreateResponseSchema
 
 export const terminalPreparePathInputRequestSchema = z
   .object({
+    runnerId: runnerIdSchema,
     terminalId: terminalIdSchema,
     paths: z
       .array(withMaxUtf16Length(z.string().min(1), 32_768))
@@ -238,6 +243,7 @@ export type TerminalPreparePathInputResponse = z.infer<
 
 export const terminalCloseRequestSchema = z
   .object({
+    runnerId: runnerIdSchema,
     terminalId: terminalIdSchema,
     confirmTerminate: z.boolean(),
   })
@@ -252,6 +258,7 @@ export type TerminalCloseResponse = z.infer<typeof terminalCloseResponseSchema>;
 
 export const terminalRestartRequestSchema = z
   .object({
+    runnerId: runnerIdSchema,
     terminalId: terminalIdSchema,
     expectedCommand: withMaxUtf16Length(z.string().min(1), 1024),
   })

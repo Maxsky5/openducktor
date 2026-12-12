@@ -5,6 +5,8 @@ import {
   runtimeHealthSchema,
 } from "./run-schemas";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
 describe("run schemas", () => {
   test("keeps executable paths separate from runtime versions", () => {
     expect(
@@ -22,11 +24,12 @@ describe("run schemas", () => {
   });
 
   test("accepts discover and exact-path validation inputs", () => {
-    expect(runtimeExecutableCheckInputSchema.parse({ mode: "discover" })).toEqual({
-      mode: "discover",
-    });
+    expect(
+      runtimeExecutableCheckInputSchema.parse({ runnerId: RUNNER_ID, mode: "discover" }),
+    ).toEqual({ runnerId: RUNNER_ID, mode: "discover" });
     expect(
       runtimeExecutableCheckInputSchema.parse({
+        runnerId: RUNNER_ID,
         mode: "validate",
         paths: { opencode: "/bin/opencode", codex: "", claude: "/bin/claude" },
       }),
@@ -36,13 +39,18 @@ describe("run schemas", () => {
   test("accepts a focused exact-path validation input and rejects an empty request", () => {
     expect(
       runtimeExecutableCheckInputSchema.parse({
+        runnerId: RUNNER_ID,
         mode: "validate",
         paths: { codex: "/bin/codex" },
       }),
-    ).toEqual({ mode: "validate", paths: { codex: "/bin/codex" } });
+    ).toEqual({ runnerId: RUNNER_ID, mode: "validate", paths: { codex: "/bin/codex" } });
 
     expect(
-      runtimeExecutableCheckInputSchema.safeParse({ mode: "validate", paths: {} }).success,
+      runtimeExecutableCheckInputSchema.safeParse({
+        runnerId: RUNNER_ID,
+        mode: "validate",
+        paths: {},
+      }).success,
     ).toBe(false);
   });
 

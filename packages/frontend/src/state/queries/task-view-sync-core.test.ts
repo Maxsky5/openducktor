@@ -81,12 +81,12 @@ describe("TaskViewSync", () => {
       const loadFreshDocument = mock(async () => payload);
       const listTasks = mock(async () => [card]);
       const { queryClient, sync } = createSync(createPorts({ listTasks, loadFreshDocument }));
-      queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("/repo")), {
+      queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("repo")), {
         tasks: [card],
       });
       const options = taskDocumentQueryOptions(
         queryClient,
-        workspaceRefFixture("/repo"),
+        workspaceRefFixture("repo"),
         card.id,
         section,
         loadFreshDocument,
@@ -97,7 +97,7 @@ describe("TaskViewSync", () => {
       });
       const unsubscribe = new QueryObserver(queryClient, options).subscribe(() => {});
       try {
-        const event = boardEvent(workspaceRefFixture("/repo"), [card]);
+        const event = boardEvent(workspaceRefFixture("repo"), [card]);
         event.boardChanges!.artifactChanges = [
           {
             taskId: card.id,
@@ -117,9 +117,9 @@ describe("TaskViewSync", () => {
     },
   );
 
-  test.each(["/repo", "/inactive"])(
+  test.each(["repo", "inactive"])(
     "patches complete cards in %s without board or unchanged document reads",
-    async (repoPath) => {
+    async (workspaceId) => {
       const card = createTaskCardFixture({
         id: "task-1",
         description: "New description",
@@ -129,11 +129,11 @@ describe("TaskViewSync", () => {
       const listTasks = mock(async () => []);
       const loadFreshDocument = mock(async () => ({ markdown: "", updatedAt: null }));
       const { queryClient, sync } = createSync(createPorts({ listTasks, loadFreshDocument }));
-      queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture(repoPath)), {
+      queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture(workspaceId)), {
         tasks: [createTaskCardFixture({ id: "task-1" }), other],
       });
       queryClient.setQueryData(
-        documentQueryKeys.document(workspaceRefFixture(repoPath), "task-1", "spec"),
+        documentQueryKeys.document(workspaceRefFixture(workspaceId), "task-1", "spec"),
         {
           markdown: "",
           updatedAt: null,
@@ -141,17 +141,17 @@ describe("TaskViewSync", () => {
       );
       const readObservedTasks = mock(async () => ({ tasks: [] }));
       const unsubscribe = new QueryObserver(queryClient, {
-        queryKey: taskQueryKeys.repoData(workspaceRefFixture(repoPath)),
+        queryKey: taskQueryKeys.repoData(workspaceRefFixture(workspaceId)),
         queryFn: readObservedTasks,
         staleTime: Infinity,
       }).subscribe(() => {});
       try {
         await sync.reconcileExternalEvent(
-          boardEvent(workspaceRefFixture(repoPath), [card]),
+          boardEvent(workspaceRefFixture(workspaceId), [card]),
           eventCursor(),
         );
         const data = queryClient.getQueryData<RepoTaskData>(
-          taskQueryKeys.repoData(workspaceRefFixture(repoPath)),
+          taskQueryKeys.repoData(workspaceRefFixture(workspaceId)),
         )!;
         expect(data.tasks.map(toWireTaskCard)).toContainEqual(toWireTaskCard(card));
         expect(data.tasks).toContainEqual(other);
@@ -181,25 +181,25 @@ describe("TaskViewSync", () => {
       }),
     );
     const { queryClient, sync } = createSync(createPorts({ loadFreshDocument }));
-    const specKey = documentQueryKeys.document(workspaceRefFixture("/repo"), "task-1", "spec");
-    const planKey = documentQueryKeys.document(workspaceRefFixture("/repo"), "task-1", "plan");
+    const specKey = documentQueryKeys.document(workspaceRefFixture("repo"), "task-1", "spec");
+    const planKey = documentQueryKeys.document(workspaceRefFixture("repo"), "task-1", "plan");
     queryClient.setQueryData(specKey, { markdown: "# Old", updatedAt: null });
     queryClient.setQueryData(planKey, { markdown: "# Old", updatedAt: null });
     const unsubscribe = observeDocument(queryClient, specKey);
     try {
       await sync.reconcileExternalEvent(
-        boardEvent(workspaceRefFixture("/repo"), [card]),
+        boardEvent(workspaceRefFixture("repo"), [card]),
         eventCursor(),
       );
       expect(loadFreshDocument.mock.calls).toEqual([
-        [workspaceRefFixture("/repo"), "task-1", "spec"],
+        [workspaceRefFixture("repo"), "task-1", "spec"],
       ]);
       expect(
         queryClient.getQueryData<{ markdown: string; updatedAt: string | null }>(specKey),
       ).toEqual({ markdown: "# Fresh", updatedAt });
       expect(queryClient.getQueryState(planKey)?.isInvalidated).toBe(true);
       await sync.reconcileExternalEvent(
-        boardEvent(workspaceRefFixture("/repo"), [card]),
+        boardEvent(workspaceRefFixture("repo"), [card]),
         eventCursor(),
       );
       expect(loadFreshDocument).toHaveBeenCalledTimes(1);
@@ -213,15 +213,15 @@ describe("TaskViewSync", () => {
     const loadFreshDocument = mock(async () => ({ markdown: "", updatedAt: null }));
     const { queryClient, sync } = createSync(createPorts({ listTasks, loadFreshDocument }));
     const card = createTaskCardFixture({ id: "task-1" });
-    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("/repo")), {
+    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("repo")), {
       tasks: [card],
     });
     await sync.reconcileExternalEvent(
-      { ...boardEvent(workspaceRefFixture("/repo"), [card]), boardChanges: null },
+      { ...boardEvent(workspaceRefFixture("repo"), [card]), boardChanges: null },
       eventCursor(),
     );
     expect(
-      queryClient.getQueryData<RepoTaskData>(taskQueryKeys.repoData(workspaceRefFixture("/repo"))),
+      queryClient.getQueryData<RepoTaskData>(taskQueryKeys.repoData(workspaceRefFixture("repo"))),
     ).toEqual({
       tasks: [card],
     });
@@ -232,13 +232,13 @@ describe("TaskViewSync", () => {
   test("an older reset event does not reread a newer local document save", async () => {
     const loadFreshDocument = mock(async () => ({ markdown: "", updatedAt: null }));
     const { queryClient, sync } = createSync(createPorts({ loadFreshDocument }));
-    const key = documentQueryKeys.document(workspaceRefFixture("/repo"), "task-1", "spec");
+    const key = documentQueryKeys.document(workspaceRefFixture("repo"), "task-1", "spec");
     const saved = { markdown: "# Saved after reset", updatedAt: "2026-04-10T13:11:00.000Z" };
     queryClient.setQueryData(key, saved);
     const unsubscribe = observeDocument(queryClient, key);
     try {
       await sync.reconcileExternalEvent(
-        boardEvent(workspaceRefFixture("/repo"), [createTaskCardFixture({ id: "task-1" })]),
+        boardEvent(workspaceRefFixture("repo"), [createTaskCardFixture({ id: "task-1" })]),
         eventCursor(),
       );
       expect(queryClient.getQueryData<typeof saved>(key)).toEqual(saved);
@@ -261,7 +261,7 @@ describe("TaskViewSync", () => {
       status: "closed",
       updatedAt: "2026-04-10T13:09:00Z",
     });
-    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("/repo")), {
+    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("repo")), {
       tasks: [
         expired,
         createTaskCardFixture({ id: "deleted" }),
@@ -269,15 +269,15 @@ describe("TaskViewSync", () => {
         closed,
       ],
     });
-    queryClient.setQueryData(taskQueryKeys.ids(workspaceRefFixture("/repo")), [
+    queryClient.setQueryData(taskQueryKeys.ids(workspaceRefFixture("repo")), [
       "expired",
       "deleted",
       "updated",
       "closed",
     ]);
-    const removedKey = documentQueryKeys.document(workspaceRefFixture("/repo"), "deleted", "spec");
+    const removedKey = documentQueryKeys.document(workspaceRefFixture("repo"), "deleted", "spec");
     queryClient.setQueryData(removedKey, { markdown: "# Old", updatedAt: null });
-    const event = boardEvent(workspaceRefFixture("/repo"), [updated]);
+    const event = boardEvent(workspaceRefFixture("repo"), [updated]);
     if (event.kind !== "tasks_updated") throw new Error("Expected update");
     await sync.reconcileExternalEvent(
       { ...event, taskIds: ["updated", "deleted"], removedTaskIds: ["deleted"] },
@@ -285,11 +285,11 @@ describe("TaskViewSync", () => {
     );
     expect(
       queryClient
-        .getQueryData<RepoTaskData>(taskQueryKeys.repoData(workspaceRefFixture("/repo")))
+        .getQueryData<RepoTaskData>(taskQueryKeys.repoData(workspaceRefFixture("repo")))
         ?.tasks.map(toWireTaskCard),
     ).toEqual([updated, closed].map(toWireTaskCard));
     expect(
-      queryClient.getQueryData<string[]>(taskQueryKeys.ids(workspaceRefFixture("/repo"))),
+      queryClient.getQueryData<string[]>(taskQueryKeys.ids(workspaceRefFixture("repo"))),
     ).toEqual(["expired", "updated", "closed"]);
     expect(queryClient.getQueryState(removedKey)).toBeUndefined();
   });
@@ -297,11 +297,11 @@ describe("TaskViewSync", () => {
   test("does not seed an unread board with a partial event", async () => {
     const { queryClient, sync } = createSync(createPorts());
     await sync.reconcileExternalEvent(
-      boardEvent(workspaceRefFixture("/repo"), [createTaskCardFixture({ id: "task-1" })]),
+      boardEvent(workspaceRefFixture("repo"), [createTaskCardFixture({ id: "task-1" })]),
       eventCursor(),
     );
     expect(
-      queryClient.getQueryState(taskQueryKeys.repoData(workspaceRefFixture("/repo"))),
+      queryClient.getQueryState(taskQueryKeys.repoData(workspaceRefFixture("repo"))),
     ).toBeUndefined();
   });
 
@@ -309,18 +309,18 @@ describe("TaskViewSync", () => {
     const result = Promise.withResolvers<{ markdown: string; updatedAt: string | null }>();
     const loadFreshDocument = mock(async () => ({ markdown: "", updatedAt: null }));
     const { queryClient, sync } = createSync(createPorts({ loadFreshDocument }));
-    const key = documentQueryKeys.document(workspaceRefFixture("/repo"), "task-1", "spec");
+    const key = documentQueryKeys.document(workspaceRefFixture("repo"), "task-1", "spec");
     const read = queryClient.fetchQuery(
       taskDocumentQueryOptions(
         queryClient,
-        workspaceRefFixture("/repo"),
+        workspaceRefFixture("repo"),
         "task-1",
         "spec",
         () => result.promise,
       ),
     );
     await sync.reconcileExternalEvent(
-      boardEvent(workspaceRefFixture("/repo"), [createTaskCardFixture({ id: "task-1" })]),
+      boardEvent(workspaceRefFixture("repo"), [createTaskCardFixture({ id: "task-1" })]),
       eventCursor(),
     );
     result.resolve({ markdown: "# Removed spec", updatedAt: "2026-04-10T13:09:00.000Z" });
@@ -337,12 +337,12 @@ describe("TaskViewSync", () => {
     const restored = { markdown: "# Restored", updatedAt: "2026-04-10T13:11:00.000Z" };
     const loadFreshDocument = mock(async () => restored);
     const { queryClient, sync } = createSync(createPorts({ loadFreshDocument }));
-    const key = documentQueryKeys.document(workspaceRefFixture("/repo"), "task-1", "spec");
+    const key = documentQueryKeys.document(workspaceRefFixture("repo"), "task-1", "spec");
     const read = queryClient
       .fetchQuery(
         taskDocumentQueryOptions(
           queryClient,
-          workspaceRefFixture("/repo"),
+          workspaceRefFixture("repo"),
           "task-1",
           "spec",
           () => oldRead.promise,
@@ -352,7 +352,7 @@ describe("TaskViewSync", () => {
     const unsubscribe = observeDocument(queryClient, key);
     try {
       await sync.reconcileExternalEvent(
-        boardEvent(workspaceRefFixture("/repo"), [createTaskCardFixture()]),
+        boardEvent(workspaceRefFixture("repo"), [createTaskCardFixture()]),
         eventCursor(),
       );
       const card = createTaskCardFixture({
@@ -363,7 +363,7 @@ describe("TaskViewSync", () => {
         },
       });
       await sync.reconcileExternalEvent(
-        { ...boardEvent(workspaceRefFixture("/repo"), [card]), emittedAt: restored.updatedAt },
+        { ...boardEvent(workspaceRefFixture("repo"), [card]), emittedAt: restored.updatedAt },
         eventCursor(),
       );
       oldRead.resolve({ markdown: "# Removed", updatedAt: "2026-04-10T13:09:00.000Z" });
@@ -379,18 +379,18 @@ describe("TaskViewSync", () => {
   test("a save after a pending reset reaches the cache and the imperative reader", async () => {
     const oldRead = Promise.withResolvers<{ markdown: string; updatedAt: string | null }>();
     const { queryClient, sync } = createSync(createPorts());
-    const key = documentQueryKeys.document(workspaceRefFixture("/repo"), "task-1", "spec");
+    const key = documentQueryKeys.document(workspaceRefFixture("repo"), "task-1", "spec");
     const read = queryClient.fetchQuery(
       taskDocumentQueryOptions(
         queryClient,
-        workspaceRefFixture("/repo"),
+        workspaceRefFixture("repo"),
         "task-1",
         "spec",
         () => oldRead.promise,
       ),
     );
     await sync.reconcileExternalEvent(
-      boardEvent(workspaceRefFixture("/repo"), [createTaskCardFixture()]),
+      boardEvent(workspaceRefFixture("repo"), [createTaskCardFixture()]),
       eventCursor(),
     );
     const saved = { markdown: "# Saved", updatedAt: "2026-04-10T13:11:00.000Z" };
@@ -421,7 +421,7 @@ describe("TaskViewSync", () => {
         const loadFreshDocument = mock(() => result.promise);
         const listTasks = mock(() => boardResult.promise);
         const { queryClient, sync } = createSync(createPorts({ listTasks, loadFreshDocument }));
-        const boardKey = taskQueryKeys.repoData(workspaceRefFixture("/repo"));
+        const boardKey = taskQueryKeys.repoData(workspaceRefFixture("repo"));
         if (baseline === "cached") queryClient.setQueryData(boardKey, { tasks: [card, other] });
         const boardRead =
           baseline === "pending"
@@ -432,7 +432,7 @@ describe("TaskViewSync", () => {
             : undefined;
         const options = taskDocumentQueryOptions(
           queryClient,
-          workspaceRefFixture("/repo"),
+          workspaceRefFixture("repo"),
           card.id,
           section,
           loadFreshDocument,
@@ -444,7 +444,7 @@ describe("TaskViewSync", () => {
         const unsubscribe = new QueryObserver(queryClient, options).subscribe(() => {});
         try {
           const reconciliation = sync.reconcileExternalEvent(
-            boardEvent(workspaceRefFixture("/repo"), [changed]),
+            boardEvent(workspaceRefFixture("repo"), [changed]),
             eventCursor(),
           );
           // Let the event reach the pending document before releasing its first read.
@@ -502,14 +502,14 @@ describe("TaskViewSync", () => {
         ).mockImplementationOnce(() => firstRead);
         const listTasks = mock(() => boardResult.promise);
         const { queryClient, sync } = createSync(createPorts({ listTasks, loadFreshDocument }));
-        const boardKey = taskQueryKeys.repoData(workspaceRefFixture("/repo"));
+        const boardKey = taskQueryKeys.repoData(workspaceRefFixture("repo"));
         const boardRead = queryClient.fetchQuery({
           queryKey: boardKey,
           queryFn: async () => ({ tasks: await listTasks() }),
         });
         const options = taskDocumentQueryOptions(
           queryClient,
-          workspaceRefFixture("/repo"),
+          workspaceRefFixture("repo"),
           "task-1",
           section,
           loadFreshDocument,
@@ -529,7 +529,7 @@ describe("TaskViewSync", () => {
         });
         const error = new Error("document read unavailable");
         const completion = sync
-          .reconcileExternalEvent(boardEvent(workspaceRefFixture("/repo"), [card]), eventCursor())
+          .reconcileExternalEvent(boardEvent(workspaceRefFixture("repo"), [card]), eventCursor())
           .then(
             () => null,
             (error: Error) => error,
@@ -596,7 +596,7 @@ describe("TaskViewSync", () => {
       }),
     );
 
-    await expect(sync.refreshManually(workspaceRefFixture("/repo"))).rejects.toThrow(
+    await expect(sync.refreshManually(workspaceRefFixture("repo"))).rejects.toThrow(
       "task list unavailable",
     );
   });
@@ -613,8 +613,8 @@ describe("TaskViewSync", () => {
       }),
     ).rejects.toThrow("settings unavailable");
 
-    await expect(sync.refreshManually(workspaceRefFixture("/repo"))).resolves.toBeUndefined();
-    expect(listTasks).toHaveBeenCalledWith(workspaceRefFixture("/repo"));
+    await expect(sync.refreshManually(workspaceRefFixture("repo"))).resolves.toBeUndefined();
+    expect(listTasks).toHaveBeenCalledWith(workspaceRefFixture("repo"));
   });
 
   test("loads repository tasks when the settings query fails", async () => {
@@ -629,8 +629,8 @@ describe("TaskViewSync", () => {
       }),
     ).rejects.toThrow("settings unavailable");
 
-    await expect(sync.loadWorkspace(workspaceRefFixture("/repo"))).resolves.toBeUndefined();
-    expect(listTasks).toHaveBeenCalledWith(workspaceRefFixture("/repo"));
+    await expect(sync.loadWorkspace(workspaceRefFixture("repo"))).resolves.toBeUndefined();
+    expect(listTasks).toHaveBeenCalledWith(workspaceRefFixture("repo"));
   });
 
   test("reconciles snapshots without fetching cached documents that may be deleted", async () => {
@@ -639,22 +639,22 @@ describe("TaskViewSync", () => {
       throw new Error("task no longer exists");
     });
     const { queryClient, sync } = createSync(createPorts({ listTasks, loadFreshDocument }));
-    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("/repo")), { tasks: [] });
+    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("repo")), { tasks: [] });
     queryClient.setQueryData(
-      documentQueryKeys.document(workspaceRefFixture("/repo"), "deleted-task", "spec"),
+      documentQueryKeys.document(workspaceRefFixture("repo"), "deleted-task", "spec"),
       {
         markdown: "# Stale",
         updatedAt: null,
       },
     );
 
-    await sync.reconcileStreamSnapshot([workspaceRefFixture("/repo")]);
+    await sync.reconcileStreamSnapshot([workspaceRefFixture("repo")]);
 
     expect(loadFreshDocument).not.toHaveBeenCalled();
-    expect(listTasks).toHaveBeenCalledWith(workspaceRefFixture("/repo"));
+    expect(listTasks).toHaveBeenCalledWith(workspaceRefFixture("repo"));
     expect(
       queryClient.getQueryState(
-        documentQueryKeys.document(workspaceRefFixture("/repo"), "deleted-task", "spec"),
+        documentQueryKeys.document(workspaceRefFixture("repo"), "deleted-task", "spec"),
       )?.isInvalidated,
     ).toBe(true);
   });
@@ -666,17 +666,17 @@ describe("TaskViewSync", () => {
       updatedAt: "2026-04-10T13:10:00.000Z",
     }));
     const { queryClient, sync } = createSync(createPorts({ listTasks, loadFreshDocument }));
-    const documentKey = documentQueryKeys.document(workspaceRefFixture("/repo"), "task-1", "spec");
+    const documentKey = documentQueryKeys.document(workspaceRefFixture("repo"), "task-1", "spec");
     queryClient.setQueryData(documentKey, { markdown: "# Stale", updatedAt: null });
     const unsubscribe = observeDocument(queryClient, documentKey);
 
     try {
-      await expect(sync.reconcileStreamSnapshot([workspaceRefFixture("/repo")])).resolves.toEqual({
-        taskIdsByRepo: new Map([[workspaceRefFixture("/repo"), []]]),
+      await expect(sync.reconcileStreamSnapshot([workspaceRefFixture("repo")])).resolves.toEqual({
+        taskIdsByRepo: new Map([[workspaceRefFixture("repo"), []]]),
         failures: new Map(),
       });
 
-      expect(listTasks).toHaveBeenCalledWith(workspaceRefFixture("/repo"));
+      expect(listTasks).toHaveBeenCalledWith(workspaceRefFixture("repo"));
       expect(listTasks).toHaveBeenCalledTimes(1);
       expect(loadFreshDocument).toHaveBeenCalledTimes(1);
       expect(queryClient.getQueryData(documentKey)).toEqual({
@@ -691,7 +691,7 @@ describe("TaskViewSync", () => {
   test("waits for fresh spec, plan, and QA documents while leaving inactive documents invalidated", async () => {
     const freshDocument = Promise.withResolvers<{ markdown: string; updatedAt: string | null }>();
     const freshDocumentStarted = Promise.withResolvers<void>();
-    const loadFreshDocument = mock(async (_repoPath, taskId, section) => {
+    const loadFreshDocument = mock(async (_workspace, taskId, section) => {
       freshDocumentStarted.resolve();
       return freshDocument.promise.then(() => ({
         markdown: `# ${taskId} ${section}`,
@@ -700,12 +700,12 @@ describe("TaskViewSync", () => {
     });
     const { queryClient, sync } = createSync(createPorts({ loadFreshDocument }));
     const activeDocuments = [
-      ["spec", documentQueryKeys.document(workspaceRefFixture("/repo"), "task-1", "spec")],
-      ["plan", documentQueryKeys.document(workspaceRefFixture("/repo"), "task-1", "plan")],
-      ["qaReport", documentQueryKeys.document(workspaceRefFixture("/repo"), "task-1", "qaReport")],
+      ["spec", documentQueryKeys.document(workspaceRefFixture("repo"), "task-1", "spec")],
+      ["plan", documentQueryKeys.document(workspaceRefFixture("repo"), "task-1", "plan")],
+      ["qaReport", documentQueryKeys.document(workspaceRefFixture("repo"), "task-1", "qaReport")],
     ] as const;
     const inactiveDocumentKey = documentQueryKeys.document(
-      workspaceRefFixture("/repo"),
+      workspaceRefFixture("repo"),
       "task-2",
       "spec",
     );
@@ -717,17 +717,13 @@ describe("TaskViewSync", () => {
     let settled = false;
 
     try {
-      const snapshot = sync.reconcileStreamSnapshot([workspaceRefFixture("/repo")]).then(() => {
+      const snapshot = sync.reconcileStreamSnapshot([workspaceRefFixture("repo")]).then(() => {
         settled = true;
       });
       await freshDocumentStarted.promise;
 
       expect(settled).toBe(false);
-      expect(loadFreshDocument).toHaveBeenCalledWith(
-        workspaceRefFixture("/repo"),
-        "task-1",
-        "spec",
-      );
+      expect(loadFreshDocument).toHaveBeenCalledWith(workspaceRefFixture("repo"), "task-1", "spec");
       expect(queryClient.getQueryState(inactiveDocumentKey)?.isInvalidated).toBe(true);
 
       freshDocument.resolve({ markdown: "# Fresh", updatedAt: "2026-04-10T13:10:00.000Z" });
@@ -737,7 +733,7 @@ describe("TaskViewSync", () => {
       expect(loadFreshDocument).toHaveBeenCalledTimes(3);
       for (const [section, key] of activeDocuments) {
         expect(loadFreshDocument).toHaveBeenCalledWith(
-          workspaceRefFixture("/repo"),
+          workspaceRefFixture("repo"),
           "task-1",
           section,
         );
@@ -750,7 +746,7 @@ describe("TaskViewSync", () => {
         expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
       }
       expect(loadFreshDocument).not.toHaveBeenCalledWith(
-        workspaceRefFixture("/repo"),
+        workspaceRefFixture("repo"),
         "task-2",
         "spec",
       );
@@ -765,15 +761,15 @@ describe("TaskViewSync", () => {
     const planStarted = Promise.withResolvers<void>();
     const readFailure = new Error("spec unavailable");
     const loadFreshDocument = mock(
-      async (_repoPath: WorkspaceRef, _taskId: string, section: string) => {
+      async (_workspace: WorkspaceRef, _taskId: string, section: string) => {
         if (section === "spec") throw readFailure;
         planStarted.resolve();
         return pendingPlan.promise;
       },
     );
     const { queryClient, sync } = createSync(createPorts({ loadFreshDocument }));
-    const specKey = documentQueryKeys.document(workspaceRefFixture("/repo"), "task-1", "spec");
-    const planKey = documentQueryKeys.document(workspaceRefFixture("/repo"), "task-1", "plan");
+    const specKey = documentQueryKeys.document(workspaceRefFixture("repo"), "task-1", "spec");
+    const planKey = documentQueryKeys.document(workspaceRefFixture("repo"), "task-1", "plan");
     for (const key of [specKey, planKey]) {
       queryClient.setQueryData(key, { markdown: "# Stale", updatedAt: null });
     }
@@ -782,7 +778,7 @@ describe("TaskViewSync", () => {
 
     try {
       const snapshot = sync
-        .reconcileStreamSnapshot([workspaceRefFixture("/repo")])
+        .reconcileStreamSnapshot([workspaceRefFixture("repo")])
         .then((result) => {
           settled = true;
           return result;
@@ -795,8 +791,8 @@ describe("TaskViewSync", () => {
       pendingPlan.resolve(fresh);
       // The task IDs still reconcile the sessions. The notification names the workspace.
       expect(await snapshot).toEqual({
-        taskIdsByRepo: new Map([[workspaceRefFixture("/repo"), ["task-1"]]]),
-        failures: new Map([[workspaceRefFixture("/repo"), readFailure]]),
+        taskIdsByRepo: new Map([[workspaceRefFixture("repo"), ["task-1"]]]),
+        failures: new Map([[workspaceRefFixture("repo"), readFailure]]),
       });
       expect(queryClient.getQueryState(specKey)).toMatchObject({
         status: "error",
@@ -814,23 +810,23 @@ describe("TaskViewSync", () => {
     const listTasks = mock(async () => []);
     const loadFreshDocument = mock(async () => ({ markdown: "# Snapshot", updatedAt: null }));
     const { queryClient, sync } = createSync(createPorts({ listTasks, loadFreshDocument }));
-    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("/repo")), { tasks: [] });
+    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("repo")), { tasks: [] });
     queryClient.setQueryData(
-      documentQueryKeys.document(workspaceRefFixture("/inactive"), "task-1", "plan"),
+      documentQueryKeys.document(workspaceRefFixture("inactive"), "task-1", "plan"),
       {
         markdown: "# Stale",
         updatedAt: null,
       },
     );
 
-    await sync.reconcileStreamSnapshot([workspaceRefFixture("/repo")]);
+    await sync.reconcileStreamSnapshot([workspaceRefFixture("repo")]);
 
-    expect(listTasks).toHaveBeenCalledWith(workspaceRefFixture("/repo"));
-    expect(listTasks).not.toHaveBeenCalledWith(workspaceRefFixture("/inactive"));
+    expect(listTasks).toHaveBeenCalledWith(workspaceRefFixture("repo"));
+    expect(listTasks).not.toHaveBeenCalledWith(workspaceRefFixture("inactive"));
     expect(loadFreshDocument).not.toHaveBeenCalled();
     expect(
       queryClient.getQueryState(
-        documentQueryKeys.document(workspaceRefFixture("/inactive"), "task-1", "plan"),
+        documentQueryKeys.document(workspaceRefFixture("inactive"), "task-1", "plan"),
       )?.isInvalidated,
     ).toBe(true);
   });
@@ -838,44 +834,44 @@ describe("TaskViewSync", () => {
   test("cancels snapshot document and closed workspace task queries before invalidating", async () => {
     const { queryClient, sync } = createSync(createPorts());
     const calls = recordQueryOperations(queryClient);
-    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("/repo")), { tasks: [] });
-    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("/inactive")), {
+    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("repo")), { tasks: [] });
+    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("inactive")), {
       tasks: [],
     });
     queryClient.setQueryData(
-      documentQueryKeys.document(workspaceRefFixture("/repo"), "task-1", "spec"),
+      documentQueryKeys.document(workspaceRefFixture("repo"), "task-1", "spec"),
       {
         markdown: "# Active stale",
         updatedAt: null,
       },
     );
     queryClient.setQueryData(
-      documentQueryKeys.document(workspaceRefFixture("/inactive"), "task-1", "spec"),
+      documentQueryKeys.document(workspaceRefFixture("inactive"), "task-1", "spec"),
       {
         markdown: "# Inactive stale",
         updatedAt: null,
       },
     );
 
-    await sync.reconcileStreamSnapshot([workspaceRefFixture("/repo")]);
+    await sync.reconcileStreamSnapshot([workspaceRefFixture("repo")]);
 
     expect(calls.indexOf("cancel:documents")).toBeLessThan(calls.indexOf("invalidate:documents"));
     expect(calls.indexOf("cancel:tasks")).toBeLessThan(calls.indexOf("invalidate:tasks"));
   });
 
   test("reconciles the task list and observed documents of every open workspace", async () => {
-    const listTasks = mock(async ({ repoPath }: WorkspaceRef) => [
-      createTaskCardFixture({ id: `${repoPath}-task` }),
+    const listTasks = mock(async ({ workspaceId }: WorkspaceRef) => [
+      createTaskCardFixture({ id: `${workspaceId}-task` }),
     ]);
     const loadFreshDocument = mock(async () => ({
       markdown: "# Fresh",
       updatedAt: "2026-04-10T13:10:00.000Z",
     }));
     const { queryClient, sync } = createSync(createPorts({ listTasks, loadFreshDocument }));
-    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("/repo-b")), { tasks: [] });
+    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("repo-b")), { tasks: [] });
     const documentKey = documentQueryKeys.document(
-      workspaceRefFixture("/repo-b"),
-      "/repo-b-task",
+      workspaceRefFixture("repo-b"),
+      "repo-b-task",
       "spec",
     );
     queryClient.setQueryData(documentKey, { markdown: "# Stale", updatedAt: null });
@@ -884,29 +880,29 @@ describe("TaskViewSync", () => {
     try {
       await expect(
         sync.reconcileStreamSnapshot([
-          workspaceRefFixture("/repo-a"),
-          workspaceRefFixture("/repo-b"),
+          workspaceRefFixture("repo-a"),
+          workspaceRefFixture("repo-b"),
         ]),
       ).resolves.toEqual({
         taskIdsByRepo: new Map([
-          [workspaceRefFixture("/repo-a"), ["/repo-a-task"]],
-          [workspaceRefFixture("/repo-b"), ["/repo-b-task"]],
+          [workspaceRefFixture("repo-a"), ["repo-a-task"]],
+          [workspaceRefFixture("repo-b"), ["repo-b-task"]],
         ]),
         failures: new Map(),
       });
 
       expect(listTasks.mock.calls).toEqual([
-        [workspaceRefFixture("/repo-a")],
-        [workspaceRefFixture("/repo-b")],
+        [workspaceRefFixture("repo-a")],
+        [workspaceRefFixture("repo-b")],
       ]);
       expect(
         queryClient.getQueryData<RepoTaskData>(
-          taskQueryKeys.repoData(workspaceRefFixture("/repo-b")),
+          taskQueryKeys.repoData(workspaceRefFixture("repo-b")),
         )?.tasks,
-      ).toEqual([createTaskCardFixture({ id: "/repo-b-task" })]);
+      ).toEqual([createTaskCardFixture({ id: "repo-b-task" })]);
       expect(loadFreshDocument).toHaveBeenCalledWith(
-        workspaceRefFixture("/repo-b"),
-        "/repo-b-task",
+        workspaceRefFixture("repo-b"),
+        "repo-b-task",
         "spec",
       );
     } finally {
@@ -916,33 +912,30 @@ describe("TaskViewSync", () => {
 
   test("keeps a failed snapshot task read in its own workspace through later events", async () => {
     const readFailure = new Error("task store unavailable");
-    const listTasks = mock(async ({ repoPath }: WorkspaceRef) => {
-      if (repoPath === "/repo-b") throw readFailure;
+    const listTasks = mock(async ({ workspaceId }: WorkspaceRef) => {
+      if (workspaceId === "repo-b") throw readFailure;
       return [createTaskCardFixture({ id: "task-a" })];
     });
     const { queryClient, sync } = createSync(createPorts({ listTasks }));
     const beforeGap = [createTaskCardFixture({ id: "deleted-during-gap" })];
-    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("/repo-b")), {
+    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("repo-b")), {
       tasks: beforeGap,
     });
 
     await expect(
-      sync.reconcileStreamSnapshot([
-        workspaceRefFixture("/repo-a"),
-        workspaceRefFixture("/repo-b"),
-      ]),
+      sync.reconcileStreamSnapshot([workspaceRefFixture("repo-a"), workspaceRefFixture("repo-b")]),
     ).resolves.toEqual({
-      taskIdsByRepo: new Map([[workspaceRefFixture("/repo-a"), ["task-a"]]]),
-      failures: new Map([[workspaceRefFixture("/repo-b"), readFailure]]),
+      taskIdsByRepo: new Map([[workspaceRefFixture("repo-a"), ["task-a"]]]),
+      failures: new Map([[workspaceRefFixture("repo-b"), readFailure]]),
     });
     // The list from before the gap cannot take a later change as current.
     await sync.reconcileExternalEvent(
-      boardEvent(workspaceRefFixture("/repo-b"), [createTaskCardFixture({ id: "task-b" })]),
+      boardEvent(workspaceRefFixture("repo-b"), [createTaskCardFixture({ id: "task-b" })]),
       eventCursor(),
     );
 
     expect(
-      queryClient.getQueryState(taskQueryKeys.repoData(workspaceRefFixture("/repo-b"))),
+      queryClient.getQueryState(taskQueryKeys.repoData(workspaceRefFixture("repo-b"))),
     ).toMatchObject({
       status: "error",
       error: readFailure,
@@ -958,94 +951,94 @@ describe("TaskViewSync", () => {
         },
       }),
     );
-    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("/repo")), {
+    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("repo")), {
       tasks: [createTaskCardFixture({ id: "task-1", title: "Before" })],
     });
-    await expect(sync.refreshManually(workspaceRefFixture("/repo"))).rejects.toThrow(
+    await expect(sync.refreshManually(workspaceRefFixture("repo"))).rejects.toThrow(
       "task store busy",
     );
 
     const changed = createTaskCardFixture({ id: "task-1", title: "Changed" });
     await sync.reconcileExternalEvent(
-      boardEvent(workspaceRefFixture("/repo"), [changed]),
+      boardEvent(workspaceRefFixture("repo"), [changed]),
       eventCursor(),
     );
 
     expect(
       queryClient
-        .getQueryData<RepoTaskData>(taskQueryKeys.repoData(workspaceRefFixture("/repo")))
+        .getQueryData<RepoTaskData>(taskQueryKeys.repoData(workspaceRefFixture("repo")))
         ?.tasks.map(toWireTaskCard),
     ).toEqual([toWireTaskCard(changed)]);
   });
 
   test("reads the lists of every open workspace again after a retention change", async () => {
-    const listTasks = mock(async ({ repoPath }: WorkspaceRef) => [
-      createTaskCardFixture({ id: `${repoPath}-task` }),
+    const listTasks = mock(async ({ workspaceId }: WorkspaceRef) => [
+      createTaskCardFixture({ id: `${workspaceId}-task` }),
     ]);
     const { queryClient, sync } = createSync(createPorts({ listTasks }));
-    for (const repoPath of ["/repo-a", "/repo-b", "/closed"]) {
-      queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture(repoPath)), {
+    for (const workspaceId of ["repo-a", "repo-b", "closed"]) {
+      queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture(workspaceId)), {
         tasks: [],
       });
     }
 
     await sync.refreshAfterTaskRetentionChange([
-      workspaceRefFixture("/repo-a"),
-      workspaceRefFixture("/repo-b"),
+      workspaceRefFixture("repo-a"),
+      workspaceRefFixture("repo-b"),
     ]);
 
     expect(listTasks.mock.calls).toEqual([
-      [workspaceRefFixture("/repo-a")],
-      [workspaceRefFixture("/repo-b")],
+      [workspaceRefFixture("repo-a")],
+      [workspaceRefFixture("repo-b")],
     ]);
     expect(
-      queryClient.getQueryData<RepoTaskData>(taskQueryKeys.repoData(workspaceRefFixture("/repo-b")))
+      queryClient.getQueryData<RepoTaskData>(taskQueryKeys.repoData(workspaceRefFixture("repo-b")))
         ?.tasks,
-    ).toEqual([createTaskCardFixture({ id: "/repo-b-task" })]);
+    ).toEqual([createTaskCardFixture({ id: "repo-b-task" })]);
     expect(
-      queryClient.getQueryState(taskQueryKeys.repoData(workspaceRefFixture("/closed")))
+      queryClient.getQueryState(taskQueryKeys.repoData(workspaceRefFixture("closed")))
         ?.isInvalidated,
     ).toBe(true);
   });
 
   test("drops the task lists and documents of a released workspace", async () => {
     const { queryClient, sync } = createSync(createPorts());
-    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("/closed")), { tasks: [] });
-    queryClient.setQueryData(taskQueryKeys.ids(workspaceRefFixture("/closed")), ["task-1"]);
+    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("closed")), { tasks: [] });
+    queryClient.setQueryData(taskQueryKeys.ids(workspaceRefFixture("closed")), ["task-1"]);
     queryClient.setQueryData(
-      documentQueryKeys.document(workspaceRefFixture("/closed"), "task-1", "plan"),
+      documentQueryKeys.document(workspaceRefFixture("closed"), "task-1", "plan"),
       {
         markdown: "# Plan",
         updatedAt: null,
       },
     );
-    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("/open")), { tasks: [] });
+    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("open")), { tasks: [] });
 
-    await sync.releaseWorkspace(workspaceRefFixture("/closed"));
+    await sync.releaseWorkspace(workspaceRefFixture("closed"));
 
     expect(
-      queryClient.getQueryState(taskQueryKeys.repoData(workspaceRefFixture("/closed"))),
+      queryClient.getQueryState(taskQueryKeys.repoData(workspaceRefFixture("closed"))),
     ).toBeUndefined();
     expect(
-      queryClient.getQueryState(taskQueryKeys.ids(workspaceRefFixture("/closed"))),
+      queryClient.getQueryState(taskQueryKeys.ids(workspaceRefFixture("closed"))),
     ).toBeUndefined();
     expect(
       queryClient.getQueryState(
-        documentQueryKeys.document(workspaceRefFixture("/closed"), "task-1", "plan"),
+        documentQueryKeys.document(workspaceRefFixture("closed"), "task-1", "plan"),
       ),
     ).toBeUndefined();
     expect(
-      queryClient.getQueryData<RepoTaskData>(taskQueryKeys.repoData(workspaceRefFixture("/open"))),
+      queryClient.getQueryData<RepoTaskData>(taskQueryKeys.repoData(workspaceRefFixture("open"))),
     ).toEqual({
       tasks: [],
     });
 
     await sync.reconcileExternalEvent(
-      boardEvent(workspaceRefFixture("/closed"), [createTaskCardFixture({ id: "task-1" })]),
+      boardEvent(workspaceRefFixture("closed"), [createTaskCardFixture({ id: "task-1" })]),
       eventCursor(),
     );
     expect(
-      queryClient.getQueryState(taskQueryKeys.repoData(workspaceRefFixture("/closed"))),
+      queryClient.getQueryState(taskQueryKeys.repoData(workspaceRefFixture("closed"))),
     ).toBeUndefined();
   });
 
@@ -1057,18 +1050,18 @@ describe("TaskViewSync", () => {
       return pendingRead.promise;
     });
     const { queryClient, sync } = createSync(createPorts({ listTasks }));
-    const load = sync.loadWorkspace(workspaceRefFixture("/closed")).then(
+    const load = sync.loadWorkspace(workspaceRefFixture("closed")).then(
       () => null,
       (error: Error) => error,
     );
     await readStarted.promise;
     // Queued behind the pending read.
-    const snapshot = sync.reconcileStreamSnapshot([workspaceRefFixture("/closed")]);
+    const snapshot = sync.reconcileStreamSnapshot([workspaceRefFixture("closed")]);
 
-    await sync.releaseWorkspace(workspaceRefFixture("/closed"));
+    await sync.releaseWorkspace(workspaceRefFixture("closed"));
 
     expect(
-      queryClient.getQueryState(taskQueryKeys.repoData(workspaceRefFixture("/closed"))),
+      queryClient.getQueryState(taskQueryKeys.repoData(workspaceRefFixture("closed"))),
     ).toBeUndefined();
     expect(await load).toBeInstanceOf(CancelledError);
     // The release superseded the queued snapshot read, so it reports neither tasks nor a failure.
@@ -1078,11 +1071,11 @@ describe("TaskViewSync", () => {
     await Promise.resolve();
     expect(listTasks).toHaveBeenCalledTimes(1);
     expect(
-      queryClient.getQueryState(taskQueryKeys.repoData(workspaceRefFixture("/closed"))),
+      queryClient.getQueryState(taskQueryKeys.repoData(workspaceRefFixture("closed"))),
     ).toBeUndefined();
 
     // A load requested after the release reads the workspace again.
-    await sync.loadWorkspace(workspaceRefFixture("/closed"));
+    await sync.loadWorkspace(workspaceRefFixture("closed"));
     expect(listTasks).toHaveBeenCalledTimes(2);
   });
 
@@ -1094,27 +1087,27 @@ describe("TaskViewSync", () => {
       return tasks;
     });
     const { queryClient, sync } = createSync(createPorts({ listTasks }));
-    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("/repo")), { tasks });
+    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("repo")), { tasks });
 
-    await sync.refreshAfterTaskRetentionChange([workspaceRefFixture("/repo")]);
+    await sync.refreshAfterTaskRetentionChange([workspaceRefFixture("repo")]);
     failReads = false;
     await sync.reconcileExternalEvent(
-      boardEvent(workspaceRefFixture("/repo"), [
+      boardEvent(workspaceRefFixture("repo"), [
         createTaskCardFixture({ id: "open-task", title: "Edited" }),
       ]),
       eventCursor(),
     );
 
     expect(
-      queryClient.getQueryState(taskQueryKeys.repoData(workspaceRefFixture("/repo"))),
+      queryClient.getQueryState(taskQueryKeys.repoData(workspaceRefFixture("repo"))),
     ).toMatchObject({
       status: "error",
       data: { tasks },
     });
-    await sync.loadWorkspace(workspaceRefFixture("/repo"));
+    await sync.loadWorkspace(workspaceRefFixture("repo"));
     expect(listTasks).toHaveBeenCalledTimes(2);
     expect(
-      queryClient.getQueryState(taskQueryKeys.repoData(workspaceRefFixture("/repo")))?.status,
+      queryClient.getQueryState(taskQueryKeys.repoData(workspaceRefFixture("repo")))?.status,
     ).toBe("success");
   });
 });

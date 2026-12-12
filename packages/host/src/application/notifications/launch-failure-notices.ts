@@ -1,13 +1,14 @@
-import type { NotificationOccurrence } from "@openducktor/contracts";
+import type { SessionNotificationOccurrence } from "./session-notification-builder";
 import { normalizeSessionErrorMessage } from "@openducktor/core";
 import {
-  type createSessionNotificationBuilder,
   type SessionNotificationSource,
+  sessionOccurrence,
+  sessionTarget,
   toNotificationStatus,
 } from "./session-notification-builder";
 
 type LaunchFailureSource = SessionNotificationSource & {
-  unownedTerminals: Map<string, NotificationOccurrence>;
+  unownedTerminals: Map<string, SessionNotificationOccurrence>;
 };
 
 const NOTIFIED_LIMIT = 256;
@@ -17,15 +18,9 @@ const NOTIFIED_LIMIT = 256;
  * comes back does not notify its old failure again. A launch failure does not end the turn, so it
  * keeps the idle and error episode state of the session.
  */
-export const createLaunchFailureNotices = ({
-  sessionOccurrence,
-  sessionTarget,
-}: Pick<
-  ReturnType<typeof createSessionNotificationBuilder>,
-  "sessionOccurrence" | "sessionTarget"
->) => {
+export const createLaunchFailureNotices = () => {
   const notified = new Set<string>();
-  return (projection: LaunchFailureSource | undefined): NotificationOccurrence[] => {
+  return (projection: LaunchFailureSource | undefined): SessionNotificationOccurrence[] => {
     const failure = projection?.snapshot.launchFailure;
     if (!projection || !failure || notified.has(failure.messageId)) return [];
     if (projection.snapshot.parentExternalSessionId !== undefined) return [];

@@ -1,3 +1,7 @@
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, mock, test } from "bun:test";
 import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { createHookHarness as createSharedHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
@@ -77,7 +81,7 @@ const createArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
   activeWorkspace: {
     workspaceId: "workspace-repo",
     workspaceName: "Repo",
-    repoPath: "/repo",
+    checkout: testWorkspaceRecordCheckout(),
   },
   buildTools: createBuildToolsFixture(),
   selection: {
@@ -86,7 +90,12 @@ const createArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
   panel: createPanelState(),
   pullRequestReviewUnavailableReason: null,
   documentsModel: null,
-  fileContext: { rootPath: "/repo", targetBranch: null, unavailableReason: null },
+  fileContext: {
+    runnerId: TEST_RUNNER_ID,
+    rootPath: "/repo",
+    targetBranch: null,
+    unavailableReason: null,
+  },
   files: { open: mock(() => {}), openFiles: [], openRootPaths: [] },
   setTaskTargetBranch: mock(async () => undefined),
   detectingPullRequestTaskIds: new Set<string>(),
@@ -195,6 +204,7 @@ describe("useAgentStudioRightPanelBridge", () => {
       const state = harness.getLatest();
       expect(state.rightPanelBridge?.buildWorktreeRefresh.isPanelOpen).toBe(false);
       expect(state.selectedFileRefresh).toEqual({
+        runnerId: TEST_RUNNER_ID,
         rootPaths: [selectedFile.rootPath],
         selectedView: {
           role: "build",

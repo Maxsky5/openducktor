@@ -12,8 +12,10 @@ import {
 } from "./agent-chat-test-fixtures";
 import type { AgentChatComposerConfig } from "./use-agent-chat-composer-model";
 import { invokeStopAgentSession, useAgentChatSurfaceModel } from "./use-agent-chat-surface-model";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const sessionIdentity = (externalSessionId: string): AgentSessionIdentity => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   runtimeKind: "opencode",
   workingDirectory: `/repo/worktrees/${externalSessionId}`,
@@ -79,7 +81,7 @@ describe("useAgentChatSurfaceModel", () => {
       kind: "session" as const,
       session,
       target: transcriptTarget,
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       displayedSessionKey: "standalone-session",
       shouldResetWindow: false as const,
       notice: null,

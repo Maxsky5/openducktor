@@ -1,8 +1,10 @@
 import type { AgentSessionRecord, TaskWorktreeSummary } from "@openducktor/contracts";
+import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { normalizePathForComparison } from "@openducktor/path-support";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useActiveWorkspaceContext } from "../../app-state/app-state-contexts";
+import { taskRunnerId } from "../../workspaces/workspace-runner";
 import { agentSessionListQueryOptions } from "../../queries/agent-sessions";
 import { taskWorktreeQueryOptions } from "../../queries/build-runtime";
 import { terminalListByFilterQueryOptions } from "../../queries/terminals";
@@ -152,19 +154,20 @@ export const getTaskCleanupImpactFromSessionQueries = (
   };
 };
 
-export function useTaskCleanupImpact(taskIds: string[], enabled: boolean): TaskCleanupImpact {
+/** The cleanup impact of the tasks. The terminals of each task run on the runner of that task. */
+export function useTaskCleanupImpact(
+  tasks: ReadonlyArray<Pick<TaskCard, "id" | "runnerId">>,
+  enabled: boolean,
+): TaskCleanupImpact {
   const { activeWorkspace } = useActiveWorkspaceContext();
+  const taskIds = useMemo(() => tasks.map((task) => task.id), [tasks]);
   const queryClient = useQueryClient();
-  const workspaceRepoPath = activeWorkspace?.repoPath ?? null;
-  const queryRepoPath = workspaceRepoPath ?? "";
-  const queryScope = {
-    workspaceId: activeWorkspace?.workspaceId ?? "disabled",
-    repoPath: queryRepoPath,
-  };
+  // The repository folder tells task worktrees from the checkout itself.
+  const workspaceRepoPath = activeWorkspace?.checkout?.repoPath ?? null;
+  const queryScope = { workspaceId: activeWorkspace?.workspaceId ?? "disabled" };
   const shouldLoadImpact = enabled && Boolean(workspaceRepoPath);
   const sessionLists = useAgentSessionLists({
     workspaceId: activeWorkspace?.workspaceId ?? null,
-    repoPath: workspaceRepoPath,
     taskIds,
     enabled: shouldLoadImpact,
     queryClient,
@@ -190,13 +193,13 @@ export function useTaskCleanupImpact(taskIds: string[], enabled: boolean): TaskC
   );
   const terminalQueries = useQueries(
     {
-      queries: taskIds.map((taskId) =>
+      queries: tasks.map((task) =>
         terminalListByFilterQueryOptions({
+          runnerId: taskRunnerId(task, activeWorkspace),
           filter: {
             kind: "task",
             workspaceId: queryScope.workspaceId,
-            repoPath: queryRepoPath,
-            taskId,
+            taskId: task.id,
           },
           enabled: shouldLoadImpact,
         }),

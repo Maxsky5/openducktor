@@ -98,7 +98,6 @@ export const useAzureDevOpsGitProviderForm = ({
   const connectionInput: AzureDevOpsConnectionInput | null = parsedRepository
     ? {
         workspaceId: selectedRepoConfig.workspaceId,
-        repoPath: selectedRepoPath,
         repository: parsedRepository,
       }
     : null;
@@ -116,7 +115,6 @@ export const useAzureDevOpsGitProviderForm = ({
     connectionController.connectionState.status === "connected";
   const areaController = useAzureDevOpsAreaPaths({
     selectedRepoConfig,
-    selectedRepoPath,
     parsedRepository,
     configurationFingerprint,
     providerEnabled,
@@ -229,7 +227,6 @@ export const useAzureDevOpsGitProviderForm = ({
       try {
         const repository = await host.workspaceDetectAzureDevOpsRepository({
           workspaceId: selectedRepoConfig.workspaceId,
-          repoPath: selectedRepoPath,
         });
         if (!repository || !isAzureDevOpsRepository(repository)) return false;
         const currentRepository = configuredRepositoryRef.current;
@@ -245,7 +242,6 @@ export const useAzureDevOpsGitProviderForm = ({
         );
         onUpdateSelectedRepoConfig((repoConfig) =>
           repoConfig.workspaceId !== selectedRepoConfig.workspaceId ||
-          repoConfig.repoPath !== selectedRepoPath ||
           repoConfig.git.provider?.id !== "azure_devops"
             ? repoConfig
             : {
@@ -307,17 +303,13 @@ export const useAzureDevOpsGitProviderForm = ({
 
 const useAzureDevOpsAreaPaths = ({
   selectedRepoConfig,
-  selectedRepoPath,
   parsedRepository,
   configurationFingerprint,
   providerEnabled,
   canManageConnection,
   hasConnectedAccount,
   onUpdateSelectedRepoConfig,
-}: Pick<
-  UseAzureDevOpsGitProviderFormInput,
-  "selectedRepoConfig" | "selectedRepoPath" | "onUpdateSelectedRepoConfig"
-> & {
+}: Pick<UseAzureDevOpsGitProviderFormInput, "selectedRepoConfig" | "onUpdateSelectedRepoConfig"> & {
   parsedRepository: AzureDevOpsRepository | undefined;
   configurationFingerprint: string | null;
   providerEnabled: boolean;
@@ -330,7 +322,12 @@ const useAzureDevOpsAreaPaths = ({
       .provider?.settings?.areaPath ?? "";
   const canLoadAreaPaths = canManageConnection && providerEnabled && hasConnectedAccount;
   const areasQuery = useQuery({
-    queryKey: ["azure-devops", "area-paths", selectedRepoPath, configurationFingerprint],
+    queryKey: [
+      "azure-devops",
+      "area-paths",
+      selectedRepoConfig.workspaceId,
+      configurationFingerprint,
+    ],
     enabled: canLoadAreaPaths && parsedRepository !== undefined,
     queryFn: async ({ client }) => {
       if (!parsedRepository)
@@ -341,10 +338,7 @@ const useAzureDevOpsAreaPaths = ({
       if (!savedRepository || !sameAzureProject(savedRepository, parsedRepository)) {
         throw new Error("Save the Azure DevOps project settings, then load its area paths.");
       }
-      return host.azureAreaPathsList({
-        workspaceId: selectedRepoConfig.workspaceId,
-        repoPath: selectedRepoPath,
-      });
+      return host.azureAreaPathsList({ workspaceId: selectedRepoConfig.workspaceId });
     },
   });
 

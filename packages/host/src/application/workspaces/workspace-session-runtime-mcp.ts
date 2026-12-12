@@ -11,7 +11,7 @@ import type { SessionMcpService } from "../agent-assets/session-mcp-service";
 
 export const buildPreparedWorkspaceResume = <
   Prepared extends {
-    repoPath: string;
+    workspaceId: string;
     runtimeKind: WorkspaceSession["runtimeKind"];
     workingDirectory: string;
     externalSessionId: string;
@@ -43,7 +43,7 @@ export const buildPreparedWorkspaceResume = <
   Effect.gen(function* () {
     const resolvedMcp = known?.session.mcpServerOverrides
       ? yield* sessionMcp.resolveLenient({
-          repoPath: known.ref.repoPath,
+          workspaceId: known.ref.workspaceId,
           runtimeKind: known.session.runtimeKind,
           runtimeProfileId: known.session.runtimeProfileId,
           sessionDirectory: known.session.executionTarget.workingDirectory,

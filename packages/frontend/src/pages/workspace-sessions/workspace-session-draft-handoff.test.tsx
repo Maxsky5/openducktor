@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
 import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
   type AgentSessionControlSummary,
   CODEX_RUNTIME_DESCRIPTOR,
   type GitBranch,
@@ -60,10 +64,12 @@ import {
   createWorkspaceStateFixture,
 } from "@/test-utils/shared-test-fixtures";
 
+const REPO_PATH = "/repo";
+
 const WORKSPACE = createWorkspaceRecordFixture({
   workspaceId: "ws-1",
   workspaceName: "Demo Repo",
-  repoPath: "/repo",
+  checkout: testWorkspaceRecordCheckout(REPO_PATH),
 });
 
 const BRANCHES: GitBranch[] = [
@@ -95,8 +101,9 @@ const makeSessionRecord = (
 ): WorkspaceSession => ({
   id,
   runtimeKind: "codex",
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: null,
-  executionTarget: { kind: "local_repo_root", workingDirectory: WORKSPACE.repoPath },
+  executionTarget: { kind: "local_repo_root", workingDirectory: REPO_PATH },
   roleSnapshot: null,
   selectedModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
   generatedTitle: null,
@@ -109,9 +116,10 @@ const makeSessionRecord = (
 });
 
 const makeRuntimeSession = (externalSessionId: string): AgentSessionControlSummary => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   runtimeKind: "codex",
-  workingDirectory: WORKSPACE.repoPath,
+  workingDirectory: REPO_PATH,
   startedAt: "2026-10-27T00:00:00.000Z",
   status: "idle",
 });
@@ -149,7 +157,7 @@ function renderHandoffApp({
   const hostClient: Partial<HostClient> = {
     workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
     workspaceGetRepoConfig: async () => ({
-      ...createRepoSettingsConfigFixture(WORKSPACE.workspaceId, WORKSPACE.repoPath),
+      ...createRepoSettingsConfigFixture(WORKSPACE.workspaceId, REPO_PATH),
       blockedSharedSettings: null,
       workspaceName: WORKSPACE.workspaceName,
       defaultModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
@@ -185,7 +193,7 @@ function renderHandoffApp({
     initialRecords,
   );
   const live = createStartupLiveSourceFake(connection.queryClient);
-  const sessions = createAgentSessionsStore(WORKSPACE.repoPath);
+  const sessions = createAgentSessionsStore(WORKSPACE.workspaceId);
   const queues = createAgentMessageQueuesStore();
   const entry =
     initialEntry?.(connection) ??
@@ -245,7 +253,7 @@ function renderHandoffApp({
                                       value={{
                                         sessionReadModelLoadState: {
                                           kind: "ready",
-                                          workspaceRepoPath: WORKSPACE.repoPath,
+                                          workspaceId: WORKSPACE.workspaceId,
                                         },
                                         workspaceSessionRecordsError: null,
                                         getSessionFault: () => null,
@@ -327,7 +335,6 @@ function renderHandoffApp({
         operationId: context.operationId,
       },
       workspaceId: WORKSPACE.workspaceId,
-      repoPath: WORKSPACE.repoPath,
       scope: {
         kind: "workspace",
         sessionId: boundRecord.id,
@@ -349,7 +356,6 @@ function renderHandoffApp({
           hostInstanceId: preparedSnapshot.hostInstanceId,
           revision: 1,
           workspaceId: WORKSPACE.workspaceId,
-          repoPath: WORKSPACE.repoPath,
           scope: {
             kind: "workspace",
             sessionId: unboundRecord.id,
@@ -390,7 +396,6 @@ function renderHandoffApp({
     await act(async () => {
       resolveLaunch({
         workspaceId: WORKSPACE.workspaceId,
-        repoPath: WORKSPACE.repoPath,
         status: "completed",
         sessionId: boundRecord.id,
         record: boundRecord,

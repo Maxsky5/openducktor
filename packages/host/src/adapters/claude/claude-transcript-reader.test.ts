@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { Effect } from "effect";
 import { describe, expect, test } from "bun:test";
 import { appendFile, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
@@ -38,7 +39,8 @@ const withTranscript = async (run: (fixture: Fixture) => Promise<void>): Promise
     const base = { sessionId, cwd, timestamp, parent_tool_use_id: null };
     await run({
       input: {
-        repoPath: cwd,
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         workingDirectory: cwd,
         externalSessionId: sessionId,
         runtimeKind: "claude",

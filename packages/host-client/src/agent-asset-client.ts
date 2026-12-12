@@ -17,41 +17,49 @@ export class HostAgentAssetClient {
 
   agentAssetsList(input: AgentAssetRuntimeInput) {
     const contract = AGENT_ASSET_COMMAND_CONTRACTS.list;
-    return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
+    const parsed = contract.inputSchema.parse(input);
+    return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
   }
 
   agentAssetsMcpConnections(input: AgentAssetMcpConnectionsInput) {
     const contract = AGENT_ASSET_COMMAND_CONTRACTS.mcpConnections;
-    return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
+    const parsed = contract.inputSchema.parse(input);
+    return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
   }
 
   sessionMcpOptions(input: SessionMcpOptionsInput) {
     const contract = SESSION_MCP_COMMAND_CONTRACTS.options;
-    return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
+    const parsed = contract.inputSchema.parse(input);
+    return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
   }
 
   agentAssetSave(input: AgentAssetSaveInput) {
     const contract = AGENT_ASSET_COMMAND_CONTRACTS.save;
-    return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
+    const parsed = contract.inputSchema.parse(input);
+    return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
   }
 
   agentAssetDelete(input: AgentAssetDeleteInput) {
     const contract = AGENT_ASSET_COMMAND_CONTRACTS.delete;
-    return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
+    const parsed = contract.inputSchema.parse(input);
+    return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
   }
 
   agentAssetSetEnabled(input: AgentAssetSetEnabledInput) {
     const contract = AGENT_ASSET_COMMAND_CONTRACTS.setEnabled;
-    return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
+    const parsed = contract.inputSchema.parse(input);
+    return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
   }
 
   agentAssetMcpSignIn(input: AgentAssetMcpSignInInput) {
     const contract = AGENT_ASSET_COMMAND_CONTRACTS.mcpSignIn;
-    return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
+    const parsed = contract.inputSchema.parse(input);
+    return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
   }
 
   agentAssetMcpSignInResult(input: AgentAssetMcpSignInResultInput) {
     const contract = AGENT_ASSET_COMMAND_CONTRACTS.mcpSignInResult;
-    return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
+    const parsed = contract.inputSchema.parse(input);
+    return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
   }
 }

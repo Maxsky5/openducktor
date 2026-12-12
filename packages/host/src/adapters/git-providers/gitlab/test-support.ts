@@ -4,6 +4,7 @@ import type { GitlabConnectionPort } from "../../../ports/gitlab-connection-port
 import type { GitProviderFetch } from "../git-provider-fetch";
 import { createGitlabHttp } from "./http";
 import { createGitlabRestClient, type GitlabRestClient } from "./rest-client";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 
 export const INSTANCE_URL = "https://gitlab.example.com";
 export const PROJECT_ID = 42;
@@ -17,9 +18,10 @@ export const gitlabTestRepository: GitlabRepository = {
   projectPath: PROJECT_PATH,
 };
 
-export const gitlabTestRepoConfig: RepoConfig = {
+export const gitlabTestRepoConfig: RepoConfig & { repoPath: string } = {
   workspaceId: "workspace-1",
   workspaceName: "OpenDucktor",
+  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
   repoPath: "/repo",
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },

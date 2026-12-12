@@ -1,3 +1,4 @@
+import { workspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useSessionStartMcpState } from "@openducktor/frontend-core/session-mcp/session-mcp-queries";
 import {
   type SessionStartGoalDraft,
@@ -311,7 +312,7 @@ export function SessionStartForm({
           </FormField>
         ) : null}
         <SessionMcpFormField
-          workspace={selectedWorkspace}
+          workspace={selectedWorkspace ? workspaceCheckoutRef(selectedWorkspace) : null}
           runtimeKind={model.selectedRuntimeKind}
           runtimeProfileId={model.selectedModelSelection?.runtimeProfileId}
           target={mcpTarget}

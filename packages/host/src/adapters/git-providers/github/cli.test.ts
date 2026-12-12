@@ -118,7 +118,6 @@ describe("createGithubCli", () => {
 
     await Effect.runPromise(
       command.run(["api", "repos/openai/openducktor/pulls"], {
-        cwd: "/repo",
         env: { FORCE_COLOR: "1", CLICOLOR_FORCE: "1", CUSTOM_TOKEN: "kept" },
         timeoutMs: 1234,
       }),
@@ -128,7 +127,6 @@ describe("createGithubCli", () => {
       command: "gh",
       args: ["api", "repos/openai/openducktor/pulls"],
       options: {
-        cwd: "/repo",
         env: {
           CUSTOM_TOKEN: "kept",
           GH_PROMPT_DISABLED: "1",

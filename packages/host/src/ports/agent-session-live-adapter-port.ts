@@ -37,6 +37,7 @@ import type {
   AgentSessionTranscriptEvent,
   FileDiff,
   RuntimeKind,
+  RunnerWorkspaceRef,
   RuntimeProfileId,
   SessionMcpNotice,
   SlashCommandCatalog,
@@ -70,7 +71,8 @@ export type ApprovalReplyOptions = {
 };
 
 type AgentSessionCatalogInvalidation = {
-  readonly repoPath: string;
+  readonly runnerId: string;
+  readonly workspaceId: string;
   readonly runtimeKind: RuntimeKind;
   readonly workingDirectory?: string;
 };
@@ -91,21 +93,24 @@ export type AgentSessionLiveAdapterChange = { readonly provenance?: "baseline" |
   | ({ readonly type: "catalog_invalidated" } & AgentSessionCatalogInvalidation)
   | {
       readonly type: "slash_command_catalog_updated";
-      readonly repoPath: string;
+      readonly runnerId: string;
+      readonly workspaceId: string;
       readonly runtimeKind: RuntimeKind;
       readonly workingDirectory: string;
       readonly catalog: SlashCommandCatalog;
     }
   | {
       readonly type: "runtime_notice";
-      readonly repoPath: string;
+      readonly runnerId: string;
+      readonly workspaceId: string;
       readonly runtimeKind: RuntimeKind;
       readonly message: string;
     }
   | {
       readonly type: "fault";
       readonly runtimeOperationFailure?: RuntimeOperationFailure;
-      readonly repoPath: string;
+      readonly runnerId: string;
+      readonly workspaceId: string;
       readonly message: string;
       readonly operation?: string;
       readonly ref?: AgentSessionLiveRef;
@@ -148,8 +153,11 @@ export class AgentSessionLiveRegistration implements AgentSessionLiveAdapterBind
   readonly runMutation: RunLiveMutation = (mutation) => this.#run(mutation);
 }
 
-/** The repository identifies the caller. The resolved profile selects the runtime. */
-export type AgentSessionLiveAdapterScope = Pick<AgentSessionLiveRef, "repoPath" | "runtimeKind"> & {
+/** The workspace identifies the caller. The resolved profile selects the runtime. */
+export type AgentSessionLiveAdapterScope = Pick<
+  AgentSessionLiveRef,
+  "runnerId" | "workspaceId" | "runtimeKind"
+> & {
   readonly runtimeProfileId: RuntimeProfileId;
 };
 
@@ -182,9 +190,9 @@ type AgentSessionLiveAdapterBase = {
     input: AgentGeneratedImageReadInput,
   ) => Effect.Effect<AgentGeneratedImageSource, HostError>;
   readonly binding: AgentSessionLiveRegistration;
-  /** Reads the sessions of one repository again. Sessions of other repositories stay unchanged. */
+  /** Reads the sessions of one workspace checkout again. Sessions of other checkouts stay unchanged. */
   readonly refreshSnapshots?: (
-    repoPath: string,
+    scope: RunnerWorkspaceRef,
     roots?: AgentSessionAuthorizedRoot[],
   ) => Effect.Effect<void, HostError>;
   /**
@@ -194,7 +202,7 @@ type AgentSessionLiveAdapterBase = {
   readonly resolveCallerBinding?: (
     callerBindingId: string,
   ) => Effect.Effect<AgentSessionLiveRef | null, HostError>;
-  /** Lists every live session of this runtime, across all repositories. */
+  /** Lists every live session of this runtime, across all workspaces. */
   readonly listSnapshots: () => Effect.Effect<ReadonlyArray<AgentSessionLiveSnapshot>, HostError>;
   readonly readSnapshot: (
     ref: AgentSessionLiveRef,

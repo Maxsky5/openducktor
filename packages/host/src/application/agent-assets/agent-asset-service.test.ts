@@ -23,6 +23,7 @@ import type {
 } from "@openducktor/contracts";
 import { AGENT_ASSET_COMMAND_CONTRACTS } from "@openducktor/contracts";
 import { Effect } from "effect";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { resolveRuntimeAssetHomes } from "../../adapters/agent-assets/agent-asset-locations";
 import { locateAntigravityStores } from "../../adapters/agent-assets/antigravity-agent-asset-behavior";
 import { locateClaudeStores } from "../../adapters/agent-assets/claude-agent-asset-behavior";
@@ -163,7 +164,8 @@ const setup = async (
             ),
     },
     settings: {
-      getLocalRepoConfig: ({ workspaceId }) => Effect.succeed({ workspaceId, repoPath: repo }),
+      getLocalRepoConfig: ({ workspaceId }) =>
+        Effect.succeed({ workspaceId, checkout: { runnerId: TEST_RUNNER_ID, repoPath: repo } }),
     },
     git: {
       listTrackedPaths: (repoPath, paths) =>
@@ -181,11 +183,16 @@ const setup = async (
     homeDirectory: () => home,
     runInBackground: (effect) => Effect.runFork(effect),
   });
-  const workspace = { workspaceId: "repo", repoPath: repo };
+  const workspace = { workspaceId: "repo" };
   return { home, repo, homes, service, workspace };
 };
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
+const listInput = (runtimeKind: RuntimeKind) => ({
+  runnerId: TEST_RUNNER_ID,
+  workspace: { workspaceId: "repo" },
+  runtimeKind,
+});
 
 /** A save target of one runtime, as the tests write it. */
 type SaveTarget = {
@@ -211,6 +218,7 @@ const saveTargets = (service: AgentAssetService, { targets, ...input }: TargetSa
       const { runtimeKind, nativeText, options, model, update } = target;
       if (update) {
         const definition = (yield* service.list({
+          runnerId: TEST_RUNNER_ID,
           workspace: input.workspace,
           runtimeKind,
         })).definitions.find((item) => item.id === update.id);
@@ -231,7 +239,7 @@ const saveTargets = (service: AgentAssetService, { targets, ...input }: TargetSa
       }
       const reached = [...readers.values()].flat();
       const listed = yield* Effect.result(
-        service.list({ workspace: input.workspace, runtimeKind }),
+        service.list({ runnerId: TEST_RUNNER_ID, workspace: input.workspace, runtimeKind }),
       );
       const creatable = (listed._tag === "Success" ? listed.success.creatable : [])
         .filter((item) => item.kind === input.draft.kind && item.level === input.level)
@@ -264,9 +272,10 @@ const checkSave = (service: AgentAssetService, input: TargetSaveInput) =>
   );
 
 const skillSave = (
-  workspace: { workspaceId: string; repoPath: string } | null,
+  workspace: { workspaceId: string } | null,
   overrides: Partial<TargetSaveInput> = {},
 ): TargetSaveInput => ({
+  runnerId: TEST_RUNNER_ID,
   workspace,
   level: "user",
   draft: {
@@ -308,8 +317,8 @@ describe("agent asset service", () => {
       "description: Reviews code",
     );
 
-    const claude = await run(service.list({ workspace, runtimeKind: "claude" }));
-    const opencode = await run(service.list({ workspace, runtimeKind: "opencode" }));
+    const claude = await run(service.list(listInput("claude")));
+    const opencode = await run(service.list(listInput("opencode")));
     const claudeSkill = claude.definitions.find((definition) => definition.name === "review");
     const openCodeSkills = opencode.definitions.filter(
       (definition) => definition.name === "review",
@@ -323,11 +332,13 @@ describe("agent asset service", () => {
   });
 
   test("lists where each runtime can create a definition in the scope, with its format", async () => {
-    const { service, workspace } = await setup();
+    const { service } = await setup();
 
-    const claude = await run(service.list({ workspace, runtimeKind: "claude" }));
-    const codex = await run(service.list({ workspace, runtimeKind: "codex" }));
-    const userOnly = await run(service.list({ workspace: null, runtimeKind: "claude" }));
+    const claude = await run(service.list(listInput("claude")));
+    const codex = await run(service.list(listInput("codex")));
+    const userOnly = await run(
+      service.list({ runnerId: TEST_RUNNER_ID, workspace: null, runtimeKind: "claude" }),
+    );
 
     expect(claude.creatable).toContainEqual(
       expect.objectContaining({ kind: "mcp_server", level: "repository", nativeFormat: "json" }),
@@ -347,7 +358,7 @@ describe("agent asset service", () => {
     await mkdir(join(home, ".claude"), { recursive: true });
     await symlink(join(home, ".agents", "skills"), join(home, ".claude", "skills"));
     const locationOf = async (runtimeKind: "claude" | "codex") =>
-      (await run(service.list({ workspace, runtimeKind }))).creatable.find(
+      (await run(service.list(listInput(runtimeKind)))).creatable.find(
         (target) => target.kind === "skill" && target.level === "user",
       )?.location;
 
@@ -375,6 +386,7 @@ describe("agent asset service", () => {
 
     const result = await run(
       saveTargets(service, {
+        runnerId: TEST_RUNNER_ID,
         workspace,
         level: "user",
         draft: {
@@ -407,6 +419,7 @@ describe("agent asset service", () => {
       const save = (name: string) =>
         run(
           saveTargets(service, {
+            runnerId: TEST_RUNNER_ID,
             workspace,
             level: "user",
             draft: {
@@ -468,6 +481,7 @@ describe("agent asset service", () => {
     await symlink(join(home, ".claude.json"), join(repo, "opencode.json"));
     const checked = await run(
       checkSave(service, {
+        runnerId: TEST_RUNNER_ID,
         workspace,
         level: "repository",
         draft: {
@@ -495,7 +509,7 @@ describe("agent asset service", () => {
     await mkdir(join(repo, ".claude", "skills", "review"), { recursive: true });
     await writeFile(join(home, "outside.md"), "---\nname: review\ndescription: A\n---\nBody\n");
     await symlink(join(home, "outside.md"), join(repo, ".claude", "skills", "review", "SKILL.md"));
-    const claude = (await run(service.list({ workspace, runtimeKind: "claude" }))).definitions;
+    const claude = (await run(service.list(listInput("claude")))).definitions;
     const review = claude.find((definition) => definition.name === "review")!;
     const checked = await run(
       checkSave(
@@ -524,10 +538,11 @@ describe("agent asset service", () => {
     await mkdir(join(repo, ".claude", "skills", "review"), { recursive: true });
     await writeFile(join(home, "outside.md"), "---\nname: review\ndescription: A\n---\nBody\n");
     await symlink(join(home, "outside.md"), join(repo, ".claude", "skills", "review", "SKILL.md"));
-    const claude = (await run(service.list({ workspace, runtimeKind: "claude" }))).definitions;
+    const claude = (await run(service.list(listInput("claude")))).definitions;
     const review = claude.find((definition) => definition.name === "review")!;
     const checked = await run(
       checkSave(service, {
+        runnerId: TEST_RUNNER_ID,
         workspace,
         level: "repository",
         draft: {
@@ -564,10 +579,11 @@ describe("agent asset service", () => {
     await symlink("../docs/review.md", join(repo, "shared", "review", "SKILL.md"));
     await mkdir(join(repo, ".claude", "skills"), { recursive: true });
     await symlink(join(repo, "shared", "review"), join(repo, ".claude", "skills", "review"));
-    const claude = (await run(service.list({ workspace, runtimeKind: "claude" }))).definitions;
+    const claude = (await run(service.list(listInput("claude")))).definitions;
     const review = claude.find((definition) => definition.name === "review")!;
     const checked = await run(
       checkSave(service, {
+        runnerId: TEST_RUNNER_ID,
         workspace,
         level: "repository",
         draft: {
@@ -601,10 +617,11 @@ describe("agent asset service", () => {
       "---\nname: review\ndescription: A\n---\nBody\n",
     );
     await symlink(join(repo, "docs", "review.md"), join(folder, "SKILL.md"));
-    const claude = (await run(service.list({ workspace, runtimeKind: "claude" }))).definitions;
+    const claude = (await run(service.list(listInput("claude")))).definitions;
     const review = claude.find((definition) => definition.name === "review")!;
     const checked = await run(
       checkSave(service, {
+        runnerId: TEST_RUNNER_ID,
         workspace,
         level: "repository",
         draft: {
@@ -631,16 +648,17 @@ describe("agent asset service", () => {
   test("a rename keeps a copy off when the runtime keeps its off state outside the file", async () => {
     const { service, workspace } = await setup();
     await run(saveTargets(service, skillSave(workspace)));
-    const codex = (await run(service.list({ workspace, runtimeKind: "codex" }))).definitions;
+    const codex = (await run(service.list(listInput("codex")))).definitions;
     const review = codex.find((definition) => definition.name === "review")!;
     await run(
       service.setEnabled({
+        runnerId: TEST_RUNNER_ID,
         workspace,
         definition: { runtimeKind: "codex", id: review.id },
         enabled: false,
       }),
     );
-    const off = (await run(service.list({ workspace, runtimeKind: "codex" }))).definitions;
+    const off = (await run(service.list(listInput("codex")))).definitions;
     const current = off.find((definition) => definition.name === "review")!;
     expect(current.enabled).toBe(false);
 
@@ -668,7 +686,7 @@ describe("agent asset service", () => {
       ),
     );
 
-    const renamed = (await run(service.list({ workspace, runtimeKind: "codex" }))).definitions;
+    const renamed = (await run(service.list(listInput("codex")))).definitions;
     expect(renamed.find((definition) => definition.name === "code-review")?.enabled).toBe(false);
     expect([...offNames]).toEqual(["codex:code-review"]);
   });
@@ -684,7 +702,7 @@ describe("agent asset service", () => {
       );
     await skill(join(home, ".agents", "skills"), "beta");
     const listed = async (runtimeKind: RuntimeKind) =>
-      (await run(service.list({ workspace, runtimeKind }))).definitions;
+      (await run(service.list(listInput(runtimeKind)))).definitions;
     const target = (runtimeKind: RuntimeKind, id: string, revision: string) => ({
       runtimeKind,
       nativeText: "",
@@ -695,6 +713,7 @@ describe("agent asset service", () => {
     const check = (name: string, targets: TargetSaveInput["targets"]) =>
       run(
         checkSave(service, {
+          runnerId: TEST_RUNNER_ID,
           workspace,
           level: "user",
           draft: {
@@ -728,14 +747,15 @@ describe("agent asset service", () => {
       join(home, ".codex", "config.toml"),
       '[mcp_servers.docs]\ncommand = "a"\n\n[mcp_servers.renamed]\ncommand = "b"\n',
     );
-    const claude = (await run(service.list({ workspace, runtimeKind: "claude" }))).definitions;
-    const codex = (await run(service.list({ workspace, runtimeKind: "codex" }))).definitions;
+    const claude = (await run(service.list(listInput("claude")))).definitions;
+    const codex = (await run(service.list(listInput("codex")))).definitions;
     const ref = (definitions: typeof claude, runtimeKind: "claude" | "codex") => {
       const docs = definitions.find((definition) => definition.name === "docs")!;
       return { runtimeKind, id: docs.id, revision: docs.revision };
     };
     const result = await run(
       saveTargets(service, {
+        runnerId: TEST_RUNNER_ID,
         workspace,
         level: "user",
         draft: {
@@ -788,13 +808,14 @@ describe("agent asset service", () => {
       join(repo, ".opencode", "opencode.jsonc"),
       '{\n  // agents\n  "agents": { "helper": { "description": "Helps", "system": "Help." } },\n  "mcp": { "servers": { "extra": { "type": "remote", "url": "https://b" } } }\n}\n',
     );
-    const listed = (await run(service.list({ workspace, runtimeKind: "opencode" }))).definitions;
+    const listed = (await run(service.list(listInput("opencode")))).definitions;
     expect(listed.map((definition) => definition.name).sort()).toEqual(["base", "extra", "helper"]);
     const helper = listed.find((definition) => definition.name === "helper")!;
     expect(helper).toMatchObject({ kind: "subagent", actions: { edit: true } });
 
     const result = await run(
       saveTargets(service, {
+        runnerId: TEST_RUNNER_ID,
         workspace,
         level: "repository",
         draft: {
@@ -824,12 +845,12 @@ describe("agent asset service", () => {
   });
 
   test("returns a list that the strict list contract accepts, without host data or secret values", async () => {
-    const { home, service, workspace } = await setup();
+    const { home, service } = await setup();
     await writeFile(
       join(home, ".claude.json"),
       JSON.stringify({ mcpServers: { docs: { command: "npx", env: { TOKEN: "s3cret-token" } } } }),
     );
-    const listed = await run(service.list({ workspace, runtimeKind: "claude" }));
+    const listed = await run(service.list(listInput("claude")));
 
     const parsed = AGENT_ASSET_COMMAND_CONTRACTS.list.responseSchema.parse(listed);
     expect(
@@ -842,6 +863,7 @@ describe("agent asset service", () => {
     const { home, service, workspace } = await setup();
     const result = await run(
       saveTargets(service, {
+        runnerId: TEST_RUNNER_ID,
         workspace,
         level: "user",
         draft: {
@@ -874,13 +896,14 @@ describe("agent asset service", () => {
       join(home, ".claude.json"),
       JSON.stringify({ mcpServers: { docs: { command: "npx", env: { TOKEN: "s3cret-token" } } } }),
     );
-    const claude = await run(service.list({ workspace, runtimeKind: "claude" }));
+    const claude = await run(service.list(listInput("claude")));
     const docs = claude.definitions.find((definition) => definition.name === "docs")!;
     expect(docs.content).toMatchObject({ env: [{ key: "TOKEN" }] });
     expect(JSON.stringify(claude)).not.toContain("s3cret-token");
 
     const save = await run(
       saveTargets(service, {
+        runnerId: TEST_RUNNER_ID,
         workspace,
         level: "user",
         draft: {
@@ -915,10 +938,10 @@ describe("agent asset service", () => {
       join(home, ".claude.json"),
       JSON.stringify({ mcpServers: { docs: { command: "npx", env: { TOKEN: "s3cret-token" } } } }),
     );
-    const docs = (await run(service.list({ workspace, runtimeKind: "claude" }))).definitions.find(
+    const docs = (await run(service.list(listInput("claude")))).definitions.find(
       (definition) => definition.name === "docs",
     )!;
-    const codex = (await run(service.list({ workspace, runtimeKind: "codex" }))).creatable.find(
+    const codex = (await run(service.list(listInput("codex")))).creatable.find(
       (item) => item.kind === "mcp_server" && item.level === "user",
     )!;
     const draft = {
@@ -940,12 +963,13 @@ describe("agent asset service", () => {
     };
 
     const withoutSource = await run(
-      service.save({ workspace, level: "user", draft, files: [file] }),
+      service.save({ runnerId: TEST_RUNNER_ID, workspace, level: "user", draft, files: [file] }),
     );
     expect(withoutSource.status).toBe("rejected");
 
     const save = await run(
       service.save({
+        runnerId: TEST_RUNNER_ID,
         workspace,
         level: "user",
         draft,
@@ -963,15 +987,16 @@ describe("agent asset service", () => {
     await mkdir(join(folder, "scripts"), { recursive: true });
     await writeFile(join(folder, "SKILL.md"), "---\nname: lint\ndescription: Lint\n---\nRun it.\n");
     await writeFile(join(folder, "scripts", "check.py"), "print('ok')\n");
-    const lint = (await run(service.list({ workspace, runtimeKind: "claude" }))).definitions.find(
+    const lint = (await run(service.list(listInput("claude")))).definitions.find(
       (definition) => definition.name === "lint",
     )!;
-    const codex = (await run(service.list({ workspace, runtimeKind: "codex" }))).creatable.find(
+    const codex = (await run(service.list(listInput("codex")))).creatable.find(
       (item) => item.kind === "skill" && item.level === "user" && item.readers.join() === "codex",
     )!;
 
     const save = await run(
       service.save({
+        runnerId: TEST_RUNNER_ID,
         workspace,
         level: "user",
         draft: {
@@ -1007,16 +1032,17 @@ describe("agent asset service", () => {
     await mkdir(join(folder, "scripts"), { recursive: true });
     await writeFile(join(folder, "SKILL.md"), "---\nname: lint\ndescription: Lint\n---\nRun it.\n");
     await writeFile(join(folder, "scripts", "check.py"), "print('ok')\n");
-    const lint = (await run(service.list({ workspace, runtimeKind: "claude" }))).definitions.find(
+    const lint = (await run(service.list(listInput("claude")))).definitions.find(
       (definition) => definition.name === "lint",
     )!;
-    const codex = (await run(service.list({ workspace, runtimeKind: "codex" }))).creatable.find(
+    const codex = (await run(service.list(listInput("codex")))).creatable.find(
       (item) => item.kind === "skill" && item.level === "user" && item.readers.join() === "codex",
     )!;
     const file = { nativeText: "", options: {}, model: null };
 
     const save = await run(
       service.save({
+        runnerId: TEST_RUNNER_ID,
         workspace,
         level: "user",
         draft: {
@@ -1057,7 +1083,7 @@ describe("agent asset service", () => {
       '[mcp_servers.docs]\ncommand = "npx"\nenv = { TOKEN = "codex-token" }\n',
     );
     const copyOf = async (runtimeKind: "claude" | "codex") => {
-      const list = await run(service.list({ workspace, runtimeKind }));
+      const list = await run(service.list(listInput(runtimeKind)));
       const docs = list.definitions.find((definition) => definition.name === "docs")!;
       return { runtimeKind, id: docs.id, revision: docs.revision };
     };
@@ -1065,6 +1091,7 @@ describe("agent asset service", () => {
 
     const save = await run(
       saveTargets(service, {
+        runnerId: TEST_RUNNER_ID,
         workspace,
         level: "user",
         draft: {
@@ -1096,7 +1123,7 @@ describe("agent asset service", () => {
       join(repo, ".mcp.json"),
       JSON.stringify({ mcpServers: { docs: { command: "a" } } }),
     );
-    const claude = await run(service.list({ workspace, runtimeKind: "claude" }));
+    const claude = await run(service.list(listInput("claude")));
     const docs = claude.definitions.find((definition) => definition.name === "docs")!;
     expect(docs.gitTracked).toBe(true);
     await writeFile(
@@ -1106,6 +1133,7 @@ describe("agent asset service", () => {
 
     const result = await run(
       saveTargets(service, {
+        runnerId: TEST_RUNNER_ID,
         workspace,
         level: "repository",
         draft: {
@@ -1137,6 +1165,7 @@ describe("agent asset service", () => {
 
     const deleted = await run(
       service.delete({
+        runnerId: TEST_RUNNER_ID,
         workspace,
         definition: { runtimeKind: "claude", id: docs.id, revision: docs.revision },
       }),
@@ -1156,22 +1185,35 @@ describe("agent asset service", () => {
 
   test("leaves out the OpenDucktor MCP server and settles sign-in attempts", async () => {
     const { service, workspace } = await setup();
-    const connections = await run(service.mcpConnections({ workspace, runtimeKind: "codex" }));
+    const connections = await run(
+      service.mcpConnections({ runnerId: TEST_RUNNER_ID, workspace, runtimeKind: "codex" }),
+    );
     expect(connections.servers.map((server) => server.name)).toEqual(["docs", "failing"]);
     expect(connections.servers[1]?.error).toBe(
       "The runtime could not connect to this server (HTTP 401). The runtime log has the full error.",
     );
     const start = await run(
-      service.startMcpSignIn({ workspace, runtimeKind: "codex", serverName: "docs" }),
+      service.startMcpSignIn({
+        runnerId: TEST_RUNNER_ID,
+        workspace,
+        runtimeKind: "codex",
+        serverName: "docs",
+      }),
     );
     expect(start.authorizationUrl).toBe("https://auth.example/start");
-    expect(await run(service.mcpSignInResult({ attemptId: start.attemptId }))).toEqual({
+    expect(
+      await run(service.mcpSignInResult({ runnerId: TEST_RUNNER_ID, attemptId: start.attemptId })),
+    ).toEqual({
       outcome: "completed",
     });
-    expect(await run(service.mcpSignInResult({ attemptId: start.attemptId }))).toEqual({
+    expect(
+      await run(service.mcpSignInResult({ runnerId: TEST_RUNNER_ID, attemptId: start.attemptId })),
+    ).toEqual({
       outcome: "completed",
     });
-    const unknown = await Effect.runPromiseExit(service.mcpSignInResult({ attemptId: "missing" }));
+    const unknown = await Effect.runPromiseExit(
+      service.mcpSignInResult({ runnerId: TEST_RUNNER_ID, attemptId: "missing" }),
+    );
     expect(unknown._tag).toBe("Failure");
   });
 
@@ -1180,9 +1222,16 @@ describe("agent asset service", () => {
     const { service, workspace } = await setup({
       signInCompletion: Effect.never.pipe(Effect.ensuring(Effect.sync(() => released++))),
     });
-    const input = { workspace, runtimeKind: "codex", serverName: "docs" } as const;
+    const input = {
+      runnerId: TEST_RUNNER_ID,
+      workspace,
+      runtimeKind: "codex",
+      serverName: "docs",
+    } as const;
     const first = await run(service.startMcpSignIn(input));
-    const firstResult = run(service.mcpSignInResult({ attemptId: first.attemptId }));
+    const firstResult = run(
+      service.mcpSignInResult({ runnerId: TEST_RUNNER_ID, attemptId: first.attemptId }),
+    );
     await run(service.startMcpSignIn(input));
 
     expect(await firstResult).toEqual({
@@ -1190,7 +1239,9 @@ describe("agent asset service", () => {
       message: "A newer sign-in of this server replaced this one.",
     });
     expect(released).toBe(1);
-    expect(await run(service.mcpSignInResult({ attemptId: first.attemptId }))).toEqual({
+    expect(
+      await run(service.mcpSignInResult({ runnerId: TEST_RUNNER_ID, attemptId: first.attemptId })),
+    ).toEqual({
       outcome: "failed",
       message: "A newer sign-in of this server replaced this one.",
     });

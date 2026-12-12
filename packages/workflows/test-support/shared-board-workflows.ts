@@ -311,6 +311,7 @@ export const createWorkflowTaskCardFixture = (
     status: TASK_OPEN_STATE,
     labels: [],
     removeWorktreeOnClose: null,
+    runnerId: null,
     artifactSummary: workflow.emptyArtifactSummary(),
     createdAt: "2026-10-01T00:00:00.000Z",
     updatedAt: "2026-10-02T00:00:00.000Z",

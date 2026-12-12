@@ -1,5 +1,6 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
-import type { BrowserBox, BrowserViewport } from "@openducktor/contracts";
+import type { BrowserBox, BrowserTabOwner, BrowserViewport } from "@openducktor/contracts";
 import { Duration, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { BrowserEngineError } from "../../ports/browser-engine-port";
@@ -12,6 +13,13 @@ import {
   taskOwner,
   waitUntil,
 } from "./test-support/browser-service-harness";
+
+const openInput = (owner: BrowserTabOwner, index: number) => ({
+  runnerId: TEST_RUNNER_ID,
+  owner,
+  tabId: tabId(index),
+  address: null,
+});
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 const failure = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(Effect.flip(effect));
@@ -69,7 +77,7 @@ describe("browser tab viewport", () => {
     const agentTab = harness.engine.created[0] ?? "";
     harness.engine.emit({ type: "tab_attached", tabId: agentTab });
     await opened;
-    await run(harness.service.openTab({ owner: taskOwner, tabId: tabId(2), address: null }));
+    await run(harness.service.openTab(openInput(taskOwner, 2)));
 
     expect(harness.engine.viewports.get(agentTab)).toEqual(DESKTOP);
     expect((await summaryOf(harness, agentTab))?.viewport).toEqual(DESKTOP);
@@ -85,7 +93,9 @@ describe("browser tab viewport", () => {
     expect((await summaryOf(harness, tabId(1)))?.viewport).toEqual(DESKTOP);
     expect((await summaryOf(harness, tabId(2)))?.viewport).toBeNull();
 
-    await run(harness.service.setViewport({ tabId: tabId(2), viewport: DESKTOP }));
+    await run(
+      harness.service.setViewport({ runnerId: TEST_RUNNER_ID, tabId: tabId(2), viewport: DESKTOP }),
+    );
     // A saved tab that did not start gets the size when it starts.
     expect(harness.engine.viewports.has(tabId(2))).toBe(false);
     await waitUntil(() => harness.tabFile.current.tabs.length === 2);
@@ -96,7 +106,7 @@ describe("browser tab viewport", () => {
 
   test("a popup tab gets the viewport that the engine gave its page", async () => {
     const harness = createBrowserServiceHarness();
-    await run(harness.service.openTab({ owner: taskOwner, tabId: tabId(1), address: null }));
+    await run(harness.service.openTab(openInput(taskOwner, 1)));
     const popup = (id: string, surface: "panel" | "popup_window") =>
       harness.engine.emit({
         type: "popup_opened",
@@ -117,7 +127,7 @@ describe("browser tab viewport", () => {
     expect((await summaryOf(harness, tabId(2)))?.viewport).toEqual({ width: 390, height: 844 });
     expect((await summaryOf(harness, tabId(3)))?.viewport).toBeNull();
     const refused = await failure(
-      harness.service.setViewport({ tabId: tabId(3), viewport: DESKTOP }),
+      harness.service.setViewport({ runnerId: TEST_RUNNER_ID, tabId: tabId(3), viewport: DESKTOP }),
     );
     expect(refused).toMatchObject({ code: "browser_unsupported" });
     expect(refused.message).toContain("popup window");
@@ -137,10 +147,10 @@ describe("browser tab viewport", () => {
           ),
       },
     });
-    await run(harness.service.openTab({ owner: taskOwner, tabId: tabId(1), address: null }));
+    await run(harness.service.openTab(openInput(taskOwner, 1)));
 
     const failed = await failure(
-      harness.service.setViewport({ tabId: tabId(1), viewport: DESKTOP }),
+      harness.service.setViewport({ runnerId: TEST_RUNNER_ID, tabId: tabId(1), viewport: DESKTOP }),
     );
 
     expect(failed.message).toContain("The page is gone.");
@@ -188,8 +198,10 @@ describe("browser tab viewport", () => {
     const harness = createBrowserServiceHarness({
       engine: { openSession: () => Effect.succeed(page.session) },
     });
-    await run(harness.service.openTab({ owner: taskOwner, tabId: tabId(1), address: null }));
-    await run(harness.service.setShared({ tabId: tabId(1), shared: true }));
+    await run(harness.service.openTab(openInput(taskOwner, 1)));
+    await run(
+      harness.service.setShared({ runnerId: TEST_RUNNER_ID, tabId: tabId(1), shared: true }),
+    );
     harness.engine.emit({ type: "tab_attached", tabId: tabId(1) });
     await waitUntil(() => Effect.runSync(harness.service.listTabs()).some((tab) => tab.live));
 
@@ -273,7 +285,7 @@ describe("annotation reveal", () => {
         },
       },
     });
-    await run(harness.service.openTab({ owner: taskOwner, tabId: tabId(1), address: null }));
+    await run(harness.service.openTab(openInput(taskOwner, 1)));
     harness.engine.emit({ type: "tab_attached", tabId: tabId(1) });
     await waitUntil(() => Effect.runSync(harness.service.listTabs()).some((tab) => tab.live));
 

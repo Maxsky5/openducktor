@@ -12,7 +12,6 @@ const createController = () => {
   const feedback = createFeedbackFake();
   const lastTaskRefreshToastRef = createRef<{
     workspaceId: string;
-    repoPath: string;
     description: string;
   }>();
   const lastTaskLoadErrorToastRef: Parameters<
@@ -47,13 +46,11 @@ describe("task refresh flow", () => {
 
     const scheduled = controller.refresh({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       trigger: "scheduled",
       refreshTaskData,
     });
     const manual = controller.refresh({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       trigger: "manual",
       refreshTaskData,
     });
@@ -70,13 +67,11 @@ describe("task refresh flow", () => {
 
     const scheduled = controller.refresh({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       trigger: "scheduled",
       refreshTaskData,
     });
     const manual = controller.refresh({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       trigger: "manual",
       refreshTaskData,
     });
@@ -97,14 +92,12 @@ describe("task refresh flow", () => {
     const refreshTaskData = async () => reads[readIndex++]?.promise;
 
     const earlier = controller.refresh({
-      workspaceId: "workspace-1",
-      repoPath: "/repo-a",
+      workspaceId: "workspace-a",
       trigger: "manual",
       refreshTaskData,
     });
     const later = controller.refresh({
-      workspaceId: "workspace-1",
-      repoPath: "/repo-b",
+      workspaceId: "workspace-b",
       trigger: "manual",
       refreshTaskData,
     });
@@ -123,25 +116,21 @@ describe("task refresh flow", () => {
 
     await controller.refresh({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       trigger: "scheduled",
       refreshTaskData: fail,
     });
     await controller.refresh({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       trigger: "scheduled",
       refreshTaskData: fail,
     });
     await controller.refresh({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       trigger: "scheduled",
       refreshTaskData: async () => {},
     });
     await controller.refresh({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       trigger: "scheduled",
       refreshTaskData: fail,
     });
@@ -157,14 +146,12 @@ describe("task refresh flow", () => {
 
     await controller.refresh({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       trigger: "manual",
       refreshTaskData: async () => Promise.reject(new Error("task read failed")),
     });
 
     expect(lastTaskLoadErrorToastRef.current).toEqual({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       description: "task read failed",
     });
     expect(errors()).toEqual([
@@ -178,7 +165,6 @@ describe("task refresh flow", () => {
 
     await controller.refresh({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       trigger: "manual",
       refreshTaskData: async () => {
         refreshCount += 1;
@@ -194,7 +180,6 @@ describe("task refresh flow", () => {
       useTaskRefreshFlow,
       {
         activeWorkspaceId: null,
-        activeRepoPath: null,
         refreshTaskData: async () => {
           refreshCount += 1;
         },

@@ -1,20 +1,32 @@
 import { Effect, Fiber } from "effect";
 import { LOCAL_BRANCH_REF_PREFIX } from "../../domain/task";
 import { HostValidationError } from "../../effect/host-errors";
-import type { GitPort, GitPortError } from "../../ports/git-port";
+import type { MachineGitPort, GitPortError } from "../../ports/git-port";
+import type { BranchRefNames } from "../../ports/worktree-start-port";
 import { namingFailureNotice, type NamingRepoConfig, type NamingService } from "./naming-service";
 
 const REMOTE_REF_PREFIX = "refs/remotes/";
 
 export type BranchNamingDependencies = {
   naming: NamingService;
-  git: Pick<GitPort, "listRefNames" | "listRemoteNames">;
+  /** Reads the branch refs of the repository, while the naming model writes the name. */
+  branchRefs: Effect.Effect<BranchRefNames, GitPortError>;
 };
+
+/** The refs that `readBranchRefNames` lists: every local branch and every remote-tracking ref. */
+const BRANCH_REF_PATTERNS = [LOCAL_BRANCH_REF_PREFIX, REMOTE_REF_PREFIX];
+
+/** Lists the branch refs and the remote names of the checkout `repoPath`, in two parallel calls. */
+export const readBranchRefNames = (
+  git: Pick<MachineGitPort, "listRefNames" | "listRemoteNames">,
+  repoPath: string,
+): Effect.Effect<BranchRefNames, GitPortError> =>
+  Effect.all([git.listRefNames(repoPath, BRANCH_REF_PATTERNS), git.listRemoteNames(repoPath)], {
+    concurrency: "unbounded",
+  }).pipe(Effect.map(([refs, remotes]) => ({ refs, remotes })));
 
 export type BranchNamingRequest = {
   repoConfig: NamingRepoConfig;
-  /** A checkout of the repository, where Git lists the branches. */
-  gitDirectory: string;
   workText: string;
   /** Names that the branch must not take besides the existing branches, such as the target branch. */
   reserved: readonly string[];
@@ -53,12 +65,12 @@ export const branchNamingStep = (
  * is the fallback and a branch blocks it as a folder.
  */
 export const nameBranch = (
-  { naming, git }: BranchNamingDependencies,
+  { naming, branchRefs }: BranchNamingDependencies,
   request: BranchNamingRequest,
 ): Effect.Effect<NamedBranch, GitPortError | HostValidationError> =>
   Effect.gen(function* () {
     const listing = yield* Effect.forkChild(
-      readTakenBranchNames(git, request.gitDirectory, request.reserved),
+      branchRefs.pipe(Effect.map((names) => takenBranchNames(names, request.reserved))),
     );
     const outcome = yield* naming.generate({
       repoConfig: request.repoConfig,
@@ -116,31 +128,22 @@ const remoteBranchNames = (ref: string, remotes: readonly string[]): string[] =>
 };
 
 /**
- * Reads the names that a new branch must not take, in one ref listing: every local branch, every
+ * The names that a new branch must not take, from one ref listing: every local branch, every
  * branch of a configured remote, and `reserved`. A remote branch counts because the new branch
  * would track it as its upstream, and a push would then update it.
  */
-const readTakenBranchNames = (
-  git: BranchNamingDependencies["git"],
-  repoPath: string,
+const takenBranchNames = (
+  { refs, remotes }: BranchRefNames,
   reserved: readonly string[],
-): Effect.Effect<TakenBranchNames, GitPortError> =>
-  Effect.gen(function* () {
-    const [refs, remotes] = yield* Effect.all(
-      [
-        git.listRefNames(repoPath, [LOCAL_BRANCH_REF_PREFIX, REMOTE_REF_PREFIX]),
-        git.listRemoteNames(repoPath),
-      ],
-      { concurrency: "unbounded" },
-    );
-    const taken = new Set(reserved);
-    for (const ref of refs) {
-      if (ref.startsWith(LOCAL_BRANCH_REF_PREFIX))
-        taken.add(ref.slice(LOCAL_BRANCH_REF_PREFIX.length));
-      else for (const name of remoteBranchNames(ref, remotes)) taken.add(name);
-    }
-    return taken;
-  });
+): TakenBranchNames => {
+  const taken = new Set(reserved);
+  for (const ref of refs) {
+    if (ref.startsWith(LOCAL_BRANCH_REF_PREFIX))
+      taken.add(ref.slice(LOCAL_BRANCH_REF_PREFIX.length));
+    else for (const name of remoteBranchNames(ref, remotes)) taken.add(name);
+  }
+  return taken;
+};
 
 /**
  * The first free name of a new branch: `branch`, then `branch-2`, `branch-3`, and so on. Git keeps

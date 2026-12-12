@@ -18,6 +18,7 @@ import { toAgentStudioSessionSelection } from "./shell/agent-studio-selection-st
 import { useAgentStudioSelectionState } from "./shell/use-agent-studio-selection-state";
 import { buildAgentStudioStateLoad } from "./agent-studio-workspace-state-load-model";
 import { useAgentStudioWorkspaceStateLoad } from "./use-agent-studio-workspace-state-load";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type LoadHookArgs = Parameters<typeof useAgentStudioWorkspaceStateLoad>[0];
 
@@ -25,7 +26,7 @@ const createRepoConfig = (agentStudioState: WorkspaceAgentStudioState): Effectiv
   workspaceId: "repo-a",
   blockedSharedSettings: null,
   workspaceName: "Repo A",
-  repoPath: "/repo-a",
+  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo-a" },
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -80,7 +81,6 @@ const useWorkspaceRestoreWithSelection = (
   });
   const selection = useAgentStudioSelectionState({
     activeWorkspaceId: args.activeWorkspaceId,
-    workspaceRepoPath: "/repo",
     isWorkspaceRestorePending: navigation.isWorkspaceRestorePending,
     taskIdParam: navigation.taskIdParam,
     sessionExternalIdParam: navigation.sessionExternalIdParam,
@@ -252,7 +252,7 @@ describe("useAgentStudioWorkspaceStateLoad", () => {
         ...createRepoConfig(repoBState),
         workspaceId: "repo-b",
         workspaceName: "Repo B",
-        repoPath: "/repo-b",
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo-b" },
       });
       await repoBRead.promise;
     });
@@ -276,6 +276,7 @@ describe("useAgentStudioWorkspaceStateLoad", () => {
       return repoBRead.promise;
     });
     const selectedSession = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-1",
       runtimeKind: "opencode" as const,
       workingDirectory: "/repo-a/worktrees/session-1",

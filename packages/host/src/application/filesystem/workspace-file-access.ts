@@ -2,7 +2,7 @@ import type { GitReadContext } from "@openducktor/contracts";
 import { Data, Effect } from "effect";
 import { type HostErrorDetails, HostValidationError } from "../../effect/host-errors";
 import type { FilesystemPort } from "../../ports/filesystem-port";
-import type { GitFileListOptions, GitPort } from "../../ports/git-port";
+import type { GitFileListOptions, MachineGitPort } from "../../ports/git-port";
 import { isContainedPath } from "./workspace-files-paths";
 
 export const workspaceFileValidationError = <Details extends object>(
@@ -62,7 +62,7 @@ type FileListRead = {
 };
 
 export const loadWorkspaceFileEntries = (
-  gitPort: Pick<GitPort, "readCheckout" | "listFiles">,
+  gitPort: Pick<MachineGitPort, "readCheckout" | "listFiles">,
   canonicalRoot: string,
   { relativePath, options, readContext }: FileListRead = {},
 ) =>
@@ -98,7 +98,7 @@ export const loadWorkspaceFileEntries = (
   });
 
 export const loadWorkspaceFilePaths = (
-  gitPort: Pick<GitPort, "readCheckout" | "listFiles">,
+  gitPort: Pick<MachineGitPort, "readCheckout" | "listFiles">,
   canonicalRoot: string,
   read: FileListRead = {},
 ) =>

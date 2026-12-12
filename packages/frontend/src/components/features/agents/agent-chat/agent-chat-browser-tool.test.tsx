@@ -5,6 +5,7 @@ import { createTestClientConnection } from "@openducktor/frontend-core/test-supp
 import { QueryProvider } from "@/test-utils/query-provider";
 import { BrowserToolMessage } from "./agent-chat-browser-tool";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const screenshotCall: ToolMeta = {
   kind: "tool",
@@ -21,6 +22,7 @@ const renderCall = (localImageRead: () => Promise<LocalImageReadResult>) =>
   render(
     <QueryProvider connection={createTestClientConnection({ client: { localImageRead } })}>
       <BrowserToolMessage
+        runnerId={TEST_RUNNER_ID}
         meta={screenshotCall}
         action="screenshot"
         messageTimestamp="2026-10-21T20:00:00.000Z"
@@ -42,7 +44,10 @@ describe("BrowserToolMessage", () => {
       fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
 
       const image = await screen.findByAltText("Browser screenshot 1");
-      expect(localImageRead).toHaveBeenCalledWith({ path: "/tmp/shot.png" });
+      expect(localImageRead).toHaveBeenCalledWith({
+        runnerId: TEST_RUNNER_ID,
+        path: "/tmp/shot.png",
+      });
       expect(image.getAttribute("src")).toBe("data:image/png;base64,iVBORw0KGgo=");
     } finally {
       view.unmount();
@@ -73,6 +78,7 @@ describe("BrowserToolMessage", () => {
     const view = render(
       <QueryProvider connection={createTestClientConnection()}>
         <BrowserToolMessage
+          runnerId={TEST_RUNNER_ID}
           meta={{ ...failedCall, status: "error", error: envelope }}
           action="screenshot"
           messageTimestamp="2026-10-21T20:00:00.000Z"

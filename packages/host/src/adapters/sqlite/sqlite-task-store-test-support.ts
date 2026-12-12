@@ -1,4 +1,4 @@
-import { agentSessionRecordSchema } from "@openducktor/contracts";
+import { agentSessionRecordSchema, type GlobalConfig } from "@openducktor/contracts";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import type { TaskWorkflowVersionCache } from "../../ports/task-workflow-port";
 import { Database } from "bun:sqlite";
@@ -21,14 +21,20 @@ import {
 } from "./sqlite-task-repository-context";
 import type { OpenHostDatabaseConnection } from "./sqlite-host-database-connection";
 import { ensureSchema } from "./sqlite-host-database-migrations";
+import {
+  openRunnerStoreConnection,
+  resolveRunnerStorePath,
+} from "./runner-store/sqlite-runner-store-connection";
+import { runnerIdentity } from "./runner-store/sqlite-runner-store-schema";
 import { legacyMigrationsFolder } from "./sqlite-migration-assets";
 import { createSqliteTaskOwnershipReader } from "./sqlite-workspace-ownership-reads";
-import { createDefaultGlobalConfig } from "../../config/global-config";
+import { createDefaultGlobalConfig, type LegacyGlobalConfig } from "../../config/global-config";
 import { importHostSharedConfig } from "./sqlite-host-settings-store";
 import { hostSettings } from "./sqlite-host-settings-schema";
 import { hostMetadata } from "./sqlite-host-database-schema";
 import { hostDatabaseSchema } from "./sqlite-host-database-schema";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 type BunSqliteStatement = ReturnType<Database["prepare"]>;
 const artifactCountRowSchema = z.object({ count: z.number() });
@@ -62,6 +68,41 @@ const createClock = (): (() => Date) => {
   };
 };
 
+/** The legacy shape of `config` that the host database import reads: each workspace has its folder. */
+export const toLegacyGlobalConfig = ({
+  workspaces,
+  ...config
+}: GlobalConfig): LegacyGlobalConfig => ({
+  ...config,
+  workspaces: Object.fromEntries(
+    Object.entries(workspaces).map(([workspaceId, { checkout, removal, ...workspace }]) => {
+      if (!checkout) throw new Error(`Test workspace ${workspaceId} needs a checkout.`);
+      const legacy: LegacyGlobalConfig["workspaces"][string] = {
+        ...workspace,
+        repoPath: checkout.repoPath,
+      };
+      if (checkout.worktreeBasePath !== undefined)
+        legacy.worktreeBasePath = checkout.worktreeBasePath;
+      if (removal) legacy.removal = { ...removal, pendingWorktreePath: null };
+      return [workspaceId, legacy];
+    }),
+  ),
+});
+
+/** Prepares the runner store of a test config root with the fixed test runner ID. */
+export const prepareTestRunnerStore = (storePath: string) =>
+  Effect.acquireUseRelease(
+    openRunnerStoreConnection(storePath),
+    ({ session, runnerId }) =>
+      runnerId === TEST_RUNNER_ID
+        ? Effect.void
+        : session.execute(
+            (db) => db.update(runnerIdentity).set({ runnerId: TEST_RUNNER_ID }),
+            "test.setRunnerId",
+          ),
+    (connection) => connection.release.pipe(Effect.orDie),
+  );
+
 export const openHostDatabaseTestConnection: OpenHostDatabaseConnection = (databasePath) =>
   Effect.gen(function* () {
     yield* Effect.tryPromise({
@@ -85,7 +126,9 @@ export const openHostDatabaseTestConnection: OpenHostDatabaseConnection = (datab
         (database) => database.run(sql`PRAGMA journal_mode = WAL`),
         "test.configureSqliteWal",
       );
-      yield* ensureSchema(connection.session, databasePath);
+      const runnerStorePath = resolveRunnerStorePath(path.dirname(databasePath));
+      yield* prepareTestRunnerStore(runnerStorePath);
+      yield* ensureSchema(connection.session, databasePath, runnerStorePath);
       return {
         release: connection.close.pipe(Effect.ensuring(Scope.close(scope, Exit.void))),
         session: connection.session,
@@ -125,7 +168,7 @@ export type SqliteTaskStoreTestHarness = {
   readonly cleanup: () => Promise<void>;
   readonly configDir: string;
   readonly workspaceId: string;
-  readonly scope: { workspaceId: string; repoPath: string };
+  readonly scope: { workspaceId: string };
   readonly contextProvider: SqliteTaskRepositoryContextProvider;
   readonly withHostDatabase: SqliteHostDatabaseProvider;
   readonly workspacesProvider: SqliteWorkspacesReadProvider;
@@ -166,7 +209,7 @@ export const createSqliteTaskStoreHarness = async ({
               config.hostId = "8d2dd770-fb8c-4da7-a4d9-23df3169982f";
               config.workspaces[workspaceId] = repoConfigFixture({
                 workspaceId,
-                repoPath,
+                checkout: { runnerId: TEST_RUNNER_ID, repoPath },
                 workspaceName: workspaceId,
               });
               yield* session.transaction("test.seedHostConfig", (transaction) =>
@@ -200,7 +243,7 @@ export const createSqliteTaskStoreHarness = async ({
     },
     configDir,
     workspaceId,
-    scope: { workspaceId, repoPath },
+    scope: { workspaceId },
     contextProvider,
     withHostDatabase: contextManager.withHostDatabase,
     databasePath,
@@ -289,26 +332,29 @@ export const insertRawTask = ({
   issueType = "task",
   status = "open",
   taskId,
+  workspaceId = "fairnest",
 }: {
   readonly databasePath: string;
   readonly agentSessionsJson?: string;
   readonly issueType?: string;
   readonly status?: string;
   readonly taskId: string;
+  readonly workspaceId?: string;
 }): void => {
   const database = new Database(databasePath);
   try {
     const timestampMs = Date.parse("2026-06-10T10:00:00.000Z");
     database.run(
-      "insert into tasks (workspace_id,id,title,description,status,issue_type,priority,created_at_ms,updated_at_ms) values ('fairnest',?,'Task','',?,?,2,?,?)",
-      [taskId, status, issueType, timestampMs, timestampMs],
+      "insert into tasks (workspace_id,id,title,description,status,issue_type,priority,created_at_ms,updated_at_ms) values (?,?,'Task','',?,?,2,?,?)",
+      [workspaceId, taskId, status, issueType, timestampMs, timestampMs],
     );
     const sessions = agentSessionRecordSchema.array().parse(JSON.parse(agentSessionsJson));
     for (const [position, session] of sessions.entries()) {
       const model = session.selectedModel;
       database.run(
-        "insert into task_sessions (workspace_id,task_id,position,external_session_id,role,started_at_ms,last_activity_at_ms,runtime_kind,runtime_profile_id,working_directory,model_runtime_kind,model_provider_id,model_id,model_variant,model_profile_id,model_speed) values ('fairnest',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "insert into task_sessions (workspace_id,task_id,position,external_session_id,role,started_at_ms,last_activity_at_ms,runtime_kind,runtime_profile_id,runner_id,working_directory,model_runtime_kind,model_provider_id,model_id,model_variant,model_profile_id,model_speed) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [
+          workspaceId,
           taskId,
           position,
           session.externalSessionId,
@@ -317,6 +363,7 @@ export const insertRawTask = ({
           session.lastActivityAt ?? null,
           session.runtimeKind,
           session.runtimeProfileId ?? session.runtimeKind,
+          session.runnerId,
           session.workingDirectory,
           model?.runtimeKind ?? null,
           model?.providerId ?? null,

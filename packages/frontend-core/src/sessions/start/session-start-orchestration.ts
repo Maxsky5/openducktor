@@ -24,6 +24,7 @@ import type { SessionStartModalOpenRequest } from "./use-session-start-modal-coo
 export type SessionStartLaunchRequest = SessionStartFlowRequest;
 
 type SessionStartContextSession = {
+  runnerId: AgentSessionSummary["runnerId"];
   externalSessionId: string;
   runtimeKind: AgentSessionSummary["runtimeKind"];
   workingDirectory: string;
@@ -117,7 +118,6 @@ const publishSessionStartError = async (
 
 type CreateSessionStartWorkflowRunnerArgs = {
   workspaceId: string | null;
-  repoPath: string | null;
   client: WorkflowLaunchClient;
   sendAgentMessage: SendAgentMessage;
   notifications?: SessionStartNotificationPublisher | undefined;
@@ -131,7 +131,6 @@ type CreateSessionStartWorkflowRunnerArgs = {
 
 export const createSessionStartWorkflowRunner = ({
   workspaceId,
-  repoPath,
   client,
   sendAgentMessage,
   notifications,
@@ -168,14 +167,12 @@ export const createSessionStartWorkflowRunner = ({
     try {
       if (input.isCurrent && !input.isCurrent())
         throw new Error("The session start context changed. Start again in the current workspace.");
-      if (!workspaceId || !repoPath)
-        throw new Error("Session start requires an explicit workspace and repository.");
+      if (!workspaceId) throw new Error("Session start requires an explicit workspace.");
       const request = prepareRequest ? await prepareRequest(input) : input.request;
       result = await startSessionWorkflow({
         request,
         decision: input.decision,
         workspaceId,
-        repoPath,
         client,
         sendAgentMessage,
       });

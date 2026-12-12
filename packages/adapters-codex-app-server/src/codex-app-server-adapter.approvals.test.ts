@@ -16,6 +16,7 @@ import {
   createHarness,
   RecordingTransport,
   waitForEvent,
+  TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 import type { CodexJsonRpcRequest } from "./index";
 
@@ -684,7 +685,8 @@ describe("CodexAppServerAdapter approvals", () => {
     const approval = await waitForEvent(replayedEvents, isApprovalRequiredEvent);
 
     const snapshot = await adapter.readSessionRuntimeSnapshot({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread/start-runtime-live",
@@ -763,7 +765,8 @@ describe("CodexAppServerAdapter approvals", () => {
     const question = await waitForEvent(events, isQuestionRequiredEvent);
 
     const snapshot = await adapter.readSessionRuntimeSnapshot({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread/start-runtime-live",

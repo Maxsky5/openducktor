@@ -3,7 +3,6 @@ import {
   type RuntimeKind,
   type RuntimeProfileId,
   type SessionMcpServerOverrides,
-  type WorkspaceRef,
 } from "@openducktor/contracts";
 import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 import {
@@ -24,6 +23,7 @@ import type {
 } from "../model-selection/model-picker-model";
 import type { SpeedControlModel } from "../model-selection/use-speed-control";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
+import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 
 /** A session that a reuse or fork can start from. */
 export type SessionStartSourceOption = SelectOption & {
@@ -73,7 +73,8 @@ export type SessionStartModalModel = {
   onContinueInBackground: () => void;
   onEditChoices: () => void;
   open: boolean;
-  workspace?: WorkspaceRef | null | undefined;
+  /** The checkout of the workspace on the runner that runs the session. */
+  workspace?: WorkspaceCheckoutRef | null | undefined;
   requestId?: string | undefined;
   taskId?: string | undefined;
   role?: AgentRole | undefined;

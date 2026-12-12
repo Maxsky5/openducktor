@@ -11,6 +11,7 @@ import {
   loadCurrentBranchFromQuery,
   worktreeBranchQueryOptions,
 } from "../../queries/git";
+import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 
 /**
  * The checkout of a workspace session directory. A worktree reads its own branch. The repository
@@ -18,14 +19,14 @@ import {
  * branch again.
  */
 export function useWorkspaceSessionBranch({
-  repoPath,
+  repo,
   workingDirectory,
   isWorktree,
   isSwitchingBranch,
   activeBranch,
   visibility,
 }: {
-  repoPath: string;
+  repo: WorkspaceCheckoutRef;
   workingDirectory: string | null;
   isWorktree: boolean;
   isSwitchingBranch: boolean;
@@ -33,9 +34,9 @@ export function useWorkspaceSessionBranch({
   visibility: AppVisibility;
 }) {
   const queryClient = useQueryClient();
-  const rootBranch = useQuery({ ...currentBranchQueryOptions(repoPath), enabled: false });
+  const rootBranch = useQuery({ ...currentBranchQueryOptions(repo), enabled: false });
   const worktreeBranch = useQuery({
-    ...worktreeBranchQueryOptions(repoPath, workingDirectory ?? ""),
+    ...worktreeBranchQueryOptions(repo, workingDirectory),
     enabled: isWorktree && workingDirectory !== null,
     staleTime: Infinity,
     refetchOnMount: false,
@@ -56,38 +57,38 @@ export function useWorkspaceSessionBranch({
     if (lastBranch.current === key) return;
     lastBranch.current = key;
     // File queries render their own refresh errors.
-    void invalidateWorkspaceFileQueries(queryClient, workingDirectory).catch(() => {});
-  }, [isSwitchingBranch, isWorktree, previewBranch, queryClient, workingDirectory]);
+    void invalidateWorkspaceFileQueries(queryClient, repo.runnerId, workingDirectory).catch(
+      () => {},
+    );
+  }, [isSwitchingBranch, isWorktree, previewBranch, queryClient, repo.runnerId, workingDirectory]);
 
   const refreshBranch = useCallback(() => {
     if (isWorktree) {
       if (!workingDirectory) return;
       void queryClient.invalidateQueries({
-        queryKey: gitQueryKeys.worktreeBranch(repoPath, workingDirectory),
+        queryKey: gitQueryKeys.worktreeBranch(repo, workingDirectory),
         exact: true,
       });
       return;
     }
-    void invalidateCurrentBranchQuery(queryClient, repoPath);
+    void invalidateCurrentBranchQuery(queryClient, repo);
     // The query holds the error so the preview can show a retry action.
-    void loadCurrentBranchFromQuery(queryClient, repoPath).catch(() => {});
-  }, [isWorktree, queryClient, repoPath, workingDirectory]);
+    void loadCurrentBranchFromQuery(queryClient, repo).catch(() => {});
+  }, [isWorktree, queryClient, repo, workingDirectory]);
   const readBranch = useCallback(async (): Promise<string> => {
     if (isWorktree) {
       if (!workingDirectory) return "unknown";
       await queryClient.invalidateQueries({
-        queryKey: gitQueryKeys.worktreeBranch(repoPath, workingDirectory),
+        queryKey: gitQueryKeys.worktreeBranch(repo, workingDirectory),
         exact: true,
         refetchType: "none",
       });
-      const next = await queryClient.fetchQuery(
-        worktreeBranchQueryOptions(repoPath, workingDirectory),
-      );
+      const next = await queryClient.fetchQuery(worktreeBranchQueryOptions(repo, workingDirectory));
       return branchKeyFor(next, true);
     }
-    await invalidateCurrentBranchQuery(queryClient, repoPath);
-    return branchKeyFor(await loadCurrentBranchFromQuery(queryClient, repoPath), false);
-  }, [isWorktree, queryClient, repoPath, workingDirectory]);
+    await invalidateCurrentBranchQuery(queryClient, repo);
+    return branchKeyFor(await loadCurrentBranchFromQuery(queryClient, repo), false);
+  }, [isWorktree, queryClient, repo, workingDirectory]);
   const refreshOnFocus = useEffectEvent(() => {
     if (!visibility.isHidden()) refreshBranch();
   });

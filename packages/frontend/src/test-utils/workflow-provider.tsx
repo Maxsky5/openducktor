@@ -13,6 +13,7 @@ import {
 } from "@openducktor/frontend-core/test-support/workflow-fixtures";
 import { workflowQueryKeys } from "@openducktor/frontend-core/queries/workflows";
 import { taskQueryKeys } from "@openducktor/frontend-core/queries/tasks";
+import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 /**
  * A host workflow for component tests that do not exercise metadata loading. A test can give
@@ -29,11 +30,11 @@ export function WorkflowTestProvider({
     });
     connection.queryClient.setQueryData(workflowQueryKeys.catalog, catalog);
     connection.queryClient.setQueryData(
-      workflowQueryKeys.workspace({ workspaceId: "workspace-1", repoPath: "/repo" }),
+      workflowQueryKeys.workspace({ workspaceId: "workspace-1" }),
       builtinWorkspaceWorkflowsFixture,
     );
     connection.queryClient.setQueryData(
-      taskQueryKeys.unfilteredRepoData({ workspaceId: "workspace-1", repoPath: "/repo" }),
+      taskQueryKeys.unfilteredRepoData({ workspaceId: "workspace-1" }),
       {
         tasks: [task],
       },
@@ -47,7 +48,7 @@ export function WorkflowTestProvider({
           activeWorkspace: {
             workspaceId: "workspace-1",
             workspaceName: "Workspace",
-            repoPath: "/repo",
+            checkout: testWorkspaceRecordCheckout("/repo"),
           },
           setActiveWorkspace: () => {},
         }}

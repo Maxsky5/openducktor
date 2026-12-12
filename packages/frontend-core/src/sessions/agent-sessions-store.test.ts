@@ -1,15 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { createAgentSessionFixture } from "../test-support/shared-test-fixtures";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { createAgentSessionsStore } from "./agent-sessions-store";
 
 test("keeps a staged task destination visible in chat while navigation uses the saved source", () => {
-  const store = createAgentSessionsStore("/repo");
-  const first = {
+  const store = createAgentSessionsStore("workspace");
+  const firstNative = {
     externalSessionId: "source",
     runtimeKind: "opencode",
     workingDirectory: "/repo",
   } as const;
-  const to = { ...first, externalSessionId: "dest", runtimeKind: "codex" } as const;
+  const toNative = { ...firstNative, externalSessionId: "dest", runtimeKind: "codex" } as const;
+  const first = { ...firstNative, runnerId: TEST_RUNNER_ID } as const;
+  const to = { ...toNative, runnerId: TEST_RUNNER_ID } as const;
   const scope = { workspaceId: "workspace", taskId: "task", role: "build" } as const;
   store.replaceSession(
     createAgentSessionFixture({
@@ -20,7 +23,7 @@ test("keeps a staged task destination visible in chat while navigation uses the 
   store.applyLiveSessionEnvelope({
     type: "session_upsert",
     session: {
-      ref: { ...to, repoPath: "/repo" },
+      ref: { ...to, workspaceId: "workspace" },
       title: "Builder",
       activity: "idle",
       startedAt: "2026-01-01T00:00:00Z",
@@ -35,15 +38,21 @@ test("keeps a staged task destination visible in chat while navigation uses the 
     type: "session_operation_updated",
     observation: {
       kind: "handoff",
-      ref: { ...first, repoPath: "/repo" },
+      ref: { ...first, workspaceId: "workspace" },
       submissionId: "handoff",
       pending: false,
       nativeOutcome: "accepted",
       handoff: {
-        chat: { ...scope, kind: "task_session", repoPath: "/repo", first },
+        chat: { ...scope, kind: "task_session", first: firstNative },
         destination: { runtimeKind: "codex", providerId: "openai", modelId: "model" },
-        expectedActive: first,
-        acceptedLink: { from: first, to, firstMessageId: "dest-message", partialHistory: false },
+        expectedActive: firstNative,
+        acceptedLink: {
+          runnerId: TEST_RUNNER_ID,
+          from: firstNative,
+          to: toNative,
+          firstMessageId: "dest-message",
+          partialHistory: false,
+        },
       },
     },
   });
@@ -56,7 +65,8 @@ test("keeps a staged task destination visible in chat while navigation uses the 
   store.applyLiveSessionEnvelope({
     type: "snapshot",
     isConnectionSnapshot: true,
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace",
     sessions: [],
     messageQueues: [],
   });
@@ -77,6 +87,7 @@ const sessionWithApproval = (externalSessionId: string) =>
   });
 
 const identityOf = (session: ReturnType<typeof createAgentSessionFixture>) => ({
+  runnerId: session.runnerId,
   externalSessionId: session.externalSessionId,
   runtimeKind: session.runtimeKind,
   workingDirectory: session.workingDirectory,
@@ -106,6 +117,7 @@ const createSubagentApprovalFixture = ({
 describe("agent sessions store visible pending input", () => {
   test("returns parent-mirrored subagent pending input for the child session identity", () => {
     const childSession = createAgentSessionFixture({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "child-session",
       runtimeKind: "opencode",
       workingDirectory: "/repo-a",
@@ -120,13 +132,14 @@ describe("agent sessions store visible pending input", () => {
       responseSession: childSession,
     };
     const parentSession = createAgentSessionFixture({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "parent-session",
       runtimeKind: "opencode",
       workingDirectory: "/repo-a",
       pendingApprovals: [mirroredApproval],
       pendingQuestions: [],
     });
-    const store = createAgentSessionsStore("/repo-a");
+    const store = createAgentSessionsStore("workspace-1");
     store.replaceSession(parentSession);
 
     expect(store.getVisiblePendingInputSnapshot(identityOf(childSession))).toEqual({
@@ -145,6 +158,7 @@ describe("agent sessions store visible pending input", () => {
       requestInstanceId: "runtime-b\u0000approval-1",
     };
     const childSession = createAgentSessionFixture({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "child-session",
       runtimeKind: "opencode",
       workingDirectory: "/repo-a",
@@ -152,6 +166,7 @@ describe("agent sessions store visible pending input", () => {
       pendingQuestions: [],
     });
     const parentSession = createAgentSessionFixture({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "parent-session",
       runtimeKind: "opencode",
       workingDirectory: "/repo-a",
@@ -164,7 +179,7 @@ describe("agent sessions store visible pending input", () => {
       ],
       pendingQuestions: [],
     });
-    const store = createAgentSessionsStore("/repo-a");
+    const store = createAgentSessionsStore("workspace-1");
     store.replaceSession(parentSession);
     store.replaceSession(childSession);
 
@@ -174,7 +189,7 @@ describe("agent sessions store visible pending input", () => {
   });
 
   test("keeps one stable snapshot for each session while views of two sessions read in turn", () => {
-    const store = createAgentSessionsStore("/repo");
+    const store = createAgentSessionsStore("workspace-1");
     const first = sessionWithApproval("first");
     const second = sessionWithApproval("second");
     store.replaceSession(first);
@@ -191,7 +206,7 @@ describe("agent sessions store visible pending input", () => {
   });
 
   test("reads the pending input again after the session collection changes", () => {
-    const store = createAgentSessionsStore("/repo");
+    const store = createAgentSessionsStore("workspace-1");
     const session = sessionWithApproval("first");
     store.replaceSession(session);
     const before = store.getVisiblePendingInputSnapshot(identityOf(session));
@@ -206,10 +221,10 @@ describe("agent sessions store visible pending input", () => {
 
 describe("agent sessions store usage-limit auto-resume", () => {
   test("projects the host entry of a session, and a snapshot replaces every entry", () => {
-    const store = createAgentSessionsStore("/repo");
+    const store = createAgentSessionsStore("workspace-1");
     const session = createAgentSessionFixture({ externalSessionId: "limited" });
     store.replaceSession(session);
-    const ref = { repoPath: "/repo", ...identityOf(session) };
+    const ref = { workspaceId: "workspace-1", ...identityOf(session) };
     const entry = {
       ref,
       stopId: "limit-1",
@@ -227,7 +242,8 @@ describe("agent sessions store usage-limit auto-resume", () => {
 
     store.applyLiveSessionEnvelope({
       type: "snapshot",
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       sessions: [],
       messageQueues: [],
       usageLimitAutoResumes: [],
@@ -237,8 +253,8 @@ describe("agent sessions store usage-limit auto-resume", () => {
 
     store.applyLiveSessionEnvelope({
       type: "usage_limit_auto_resume_updated",
-      ref: { ...ref, repoPath: "/other" },
-      autoResume: { ...entry, ref: { ...ref, repoPath: "/other" } },
+      ref: { ...ref, workspaceId: "workspace-2" },
+      autoResume: { ...entry, ref: { ...ref, workspaceId: "workspace-2" } },
     });
     store.setSessionCollection((current) => current);
     expect(store.getSessionSnapshot(identityOf(session))?.usageLimitAutoResume).toBeUndefined();

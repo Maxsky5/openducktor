@@ -6,13 +6,16 @@ import type {
 import type { CanonicalPathPlatform } from "@openducktor/path-support";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
-import type { GitPort } from "../../ports/git-port";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
+import type { MachineGitPort } from "../../ports/git-port";
+import type { FilesystemPort } from "../../ports/filesystem-port";
 import { pathKey } from "./process-path-keys";
 
 export type CheckoutRootDependencies = {
-  git: Pick<GitPort, "canonicalizePath" | "getCurrentBranch" | "listWorktrees" | "readCheckout">;
-  settingsConfig: SettingsConfigPort;
+  git: Pick<
+    MachineGitPort,
+    "canonicalizePath" | "getCurrentBranch" | "listWorktrees" | "readCheckout"
+  >;
+  filesystem: Pick<FilesystemPort, "exists">;
   pathPlatform: CanonicalPathPlatform;
 };
 
@@ -53,12 +56,12 @@ export type PathResolver = (path: string) => Effect.Effect<ResolvedPath>;
 
 /** A resolver for one read. Tasks and sessions often save the same path, so it reads each once. */
 export const createPathResolver = (
-  dependencies: Pick<CheckoutRootDependencies, "git" | "settingsConfig">,
+  dependencies: Pick<CheckoutRootDependencies, "filesystem" | "git">,
 ): PathResolver => {
   const resolved = new Map<string, ResolvedPath>();
   const read = (path: string): Effect.Effect<ResolvedPath> =>
     Effect.gen(function* () {
-      const exists = yield* dependencies.settingsConfig.pathExists(path).pipe(Effect.result);
+      const exists = yield* dependencies.filesystem.exists(path).pipe(Effect.result);
       if (exists._tag === "Failure") return { kind: "failed", message: exists.failure.message };
       if (!exists.success) return { kind: "missing" };
       const canonical = yield* dependencies.git.canonicalizePath(path).pipe(Effect.result);
@@ -112,7 +115,8 @@ const listedRoot = (
 
 /**
  * Reads the repository of a workspace and every root that Git lists for it. Null when the
- * repository folder no longer exists: no process can run in it, so it is not a partial read.
+ * workspace has no checkout or its folder no longer exists: no process can run in it, so it is not
+ * a partial read.
  */
 export const readWorkspaceRoots = (
   dependencies: CheckoutRootDependencies,
@@ -122,8 +126,10 @@ export const readWorkspaceRoots = (
 ) =>
   Effect.gen(function* () {
     const keyOf = (path: string) => pathKey(path, dependencies.pathPlatform);
-    if (!(yield* dependencies.settingsConfig.pathExists(workspace.repoPath))) return null;
-    const repoPath = yield* dependencies.git.canonicalizePath(workspace.repoPath);
+    // A workspace without a checkout has no folder on this runner, so no process runs in it.
+    if (!workspace.checkout) return null;
+    if (!(yield* dependencies.filesystem.exists(workspace.checkout.repoPath))) return null;
+    const repoPath = yield* dependencies.git.canonicalizePath(workspace.checkout.repoPath);
     const repository = yield* dependencies.git.readCheckout(repoPath, readContext);
     if (!repository || keyOf(repository.root) !== keyOf(repoPath))
       return yield* new HostOperationError({

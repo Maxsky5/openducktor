@@ -34,8 +34,9 @@ export const createCodexControlRunner = ({
 }) => ({
   runSummary: (
     operation: string,
+    runnerId: string,
     run: () => Promise<AgentSessionSummary>,
-    creation?: Pick<AgentSessionAuthorizedRoot, "repoPath" | "sessionScope">,
+    creation?: Pick<AgentSessionAuthorizedRoot, "runnerId" | "workspaceId" | "sessionScope">,
   ): Effect.Effect<AgentSessionControlSummary, HostError> =>
     Effect.tryPromise({
       try: run,
@@ -52,7 +53,11 @@ export const createCodexControlRunner = ({
               snapshot.ref.externalSessionId === summary.externalSessionId &&
               snapshot.ref.workingDirectory === summary.workingDirectory,
           )?.model;
-        return toAgentSessionControlSummary(model ? { ...summary, model } : summary, operation);
+        return toAgentSessionControlSummary(
+          model ? { ...summary, model } : summary,
+          runnerId,
+          operation,
+        );
       }),
     ),
   runTitleUpdate: (
@@ -79,7 +84,7 @@ const refreshCodexSummary = (
   operation: string,
   runtimeId: string,
   refreshProjection: (admittedRoot?: AgentSessionAuthorizedRoot) => Effect.Effect<void, HostError>,
-  creation?: Pick<AgentSessionAuthorizedRoot, "repoPath" | "sessionScope">,
+  creation?: Pick<AgentSessionAuthorizedRoot, "runnerId" | "workspaceId" | "sessionScope">,
 ): Effect.Effect<AgentSessionSummary, HostError> =>
   summary.runtimeKind === "codex"
     ? refreshProjection(creation ? toStartedSessionRoot(creation, summary) : undefined).pipe(

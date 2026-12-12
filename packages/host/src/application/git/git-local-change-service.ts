@@ -10,9 +10,10 @@ import {
 } from "@openducktor/contracts";
 import { Clock, Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
-import type { GitHistoryPageInput, GitPort } from "../../ports/git-port";
-import { resolveGitWorkingDirectory } from "./git-service-inputs";
-import type { GitService } from "./git-service-types";
+import type { MachineCheckoutReadPort } from "../../ports/checkout-read-port";
+import type { MachineGitPort } from "../../ports/git-port";
+import type { GitScopeInput } from "./git-service-inputs";
+import type { GitService, GitServiceError } from "./git-service-types";
 import {
   createWorktreeSnapshot,
   hashLocalGroupSnapshot,
@@ -42,7 +43,7 @@ const toValidationError = (cause: unknown) =>
 
 /** Writes fail before they change content when the checkout moved after the user reviewed it. */
 export const requireCheckout = (
-  gitPort: GitPort,
+  gitPort: MachineGitPort,
   workingDirectory: string,
   expected: GitCurrentBranch,
 ) =>
@@ -52,29 +53,9 @@ export const requireCheckout = (
     return actual;
   });
 
-const branchChangedError = () =>
-  new HostValidationError({
-    field: "expectedBranch",
-    message: "The branch changed. Refresh to read its History.",
-  });
-
-/**
- * A read of the branch that the panel shows. A commit after the panel read the branch keeps the
- * same branch, so the read uses the newest commit. Another branch, or a detached HEAD instead of
- * a branch, fails the read. Writes use `requireCheckout`, which also checks the commit.
- */
-const requireBranch = (gitPort: GitPort, workingDirectory: string, expected: GitCurrentBranch) =>
-  Effect.gen(function* () {
-    const actual = yield* gitPort.getCurrentBranch(workingDirectory);
-    if (expected.detached !== actual.detached || expected.name !== actual.name) {
-      return yield* Effect.fail(branchChangedError());
-    }
-    return actual;
-  });
-
 /** Reads both groups of a working directory with the snapshots that check a later change. */
 const readLocalChanges = (
-  gitPort: GitPort,
+  gitPort: MachineGitPort,
   workingDirectory: string,
   readContext?: GitReadContext,
 ) =>
@@ -125,16 +106,16 @@ const readLocalChanges = (
  * the expected one, and each reviewed group still has the snapshot that the panel showed.
  */
 const readReviewedChanges = (
-  gitPort: GitPort,
-  input: { repoPath: string; workingDir?: string | undefined; expectedBranch: GitCurrentBranch },
+  gitPort: MachineGitPort,
+  resolveDirectory: GitDirectoryResolver,
+  input: GitScopeInput & { expectedBranch: GitCurrentBranch },
   reviewed: { group: GitChangeGroup; snapshot: GitResetSnapshot }[],
 ) =>
   Effect.gen(function* () {
-    const workingDirectory = yield* resolveGitWorkingDirectory(
-      gitPort,
-      input.repoPath,
-      input.workingDir,
-    );
+    const workingDirectory = yield* resolveDirectory({
+      workspaceId: input.workspaceId,
+      workingDir: input.workingDir,
+    });
     const changes = yield* gitPort.getLocalChanges(workingDirectory);
     if (!sameCheckout(input.expectedBranch, changes.currentBranch)) {
       return yield* Effect.fail(checkoutChangedError());
@@ -152,27 +133,32 @@ const readReviewedChanges = (
     return { workingDirectory, changes };
   });
 
+/** Resolves the canonical directory of a request in the checkout of its workspace. */
+type GitDirectoryResolver = (scope: GitScopeInput) => Effect.Effect<string, GitServiceError>;
+
 /** Staged and unstaged groups, their writes, the staged commit, and branch History. */
 export const createGitLocalChangeMethods = (
-  gitPort: GitPort,
+  gitPort: MachineGitPort,
+  checkoutReads: Pick<MachineCheckoutReadPort, "readHistoryPage">,
+  resolveDirectory: GitDirectoryResolver,
 ): Pick<GitService, "getLocalChanges" | "changeSelection" | "commitStaged" | "getHistoryPage"> => ({
   getLocalChanges(input) {
     return Effect.gen(function* () {
-      const workingDirectory = yield* resolveGitWorkingDirectory(
-        gitPort,
-        input.repoPath,
-        input.workingDir,
-        input.readContext,
-      );
+      const workingDirectory = yield* resolveDirectory(input);
       return yield* readLocalChanges(gitPort, workingDirectory, input.readContext);
     });
   },
   changeSelection(input) {
     return Effect.gen(function* () {
-      const { workingDirectory, changes } = yield* readReviewedChanges(gitPort, input, [
-        { group: "unstaged", snapshot: input.snapshots.unstaged },
-        { group: "staged", snapshot: input.snapshots.staged },
-      ]);
+      const { workingDirectory, changes } = yield* readReviewedChanges(
+        gitPort,
+        resolveDirectory,
+        input,
+        [
+          { group: "unstaged", snapshot: input.snapshots.unstaged },
+          { group: "staged", snapshot: input.snapshots.staged },
+        ],
+      );
       const result = yield* gitPort.changeSelection(workingDirectory, changes, {
         action: input.action,
         group: input.group,
@@ -189,7 +175,7 @@ export const createGitLocalChangeMethods = (
   commitStaged(input) {
     return Effect.gen(function* () {
       // A commit must not record staged content that the user did not review.
-      const { workingDirectory } = yield* readReviewedChanges(gitPort, input, [
+      const { workingDirectory } = yield* readReviewedChanges(gitPort, resolveDirectory, input, [
         { group: "staged", snapshot: input.stagedSnapshot },
       ]);
       const result = yield* gitPort.commitStaged(workingDirectory, input.message);
@@ -201,18 +187,8 @@ export const createGitLocalChangeMethods = (
   },
   getHistoryPage(input) {
     return Effect.gen(function* () {
-      const workingDirectory = yield* resolveGitWorkingDirectory(
-        gitPort,
-        input.repoPath,
-        input.workingDir,
-      );
-      const currentBranch = yield* requireBranch(gitPort, workingDirectory, input.expectedBranch);
-      const pageInput: GitHistoryPageInput = {
-        currentBranch,
-        targetReference: input.targetReference,
-      };
-      if (input.page) pageInput.page = input.page;
-      const page = yield* gitPort.getHistoryPage(workingDirectory, pageInput);
+      const workingDirectory = yield* resolveDirectory(input);
+      const page = yield* checkoutReads.readHistoryPage(workingDirectory, input);
       return yield* Effect.try({
         try: () => gitHistoryPageSchema.parse(page),
         catch: toValidationError,

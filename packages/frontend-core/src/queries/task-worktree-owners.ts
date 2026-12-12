@@ -30,7 +30,6 @@ const taskWorktreeOwnersQueryKeys = {
 /** The others that need a worktree that a task action removes. Only a confirmation reads them. */
 export const taskWorktreeOwnersQueryOptions = ({
   workspaceId,
-  repoPath,
   taskIds,
   preview,
 }: WorkspaceRef & {
@@ -41,7 +40,7 @@ export const taskWorktreeOwnersQueryOptions = ({
   const normalizedTaskIds = normalizeAgentSessionTaskIds(taskIds);
   return queryOptions({
     queryKey: taskWorktreeOwnersQueryKeys.get(
-      { workspaceId, repoPath },
+      { workspaceId },
       normalizedTaskIds,
       preview?.operation ?? null,
       previewEventId(preview),
@@ -52,7 +51,6 @@ export const taskWorktreeOwnersQueryOptions = ({
         : ({ client }) =>
             connectionHost(client).taskWorktreeOwnersGet({
               workspaceId,
-              repoPath,
               taskIds: normalizedTaskIds,
               ...preview,
             }),

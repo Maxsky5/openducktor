@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { EMPTY_PROMPT_SETTINGS } from "@openducktor/workflows";
 import "../../test-support/dom-environment";
 import { createAgentMessageSendReceipt } from "../../test-support/agent-message-send-fixture";
@@ -29,6 +30,7 @@ const buildSession = (
   return toAgentSessionSummary(
     createAgentSessionFixture(
       {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: `external-${externalSessionId}`,
         sessionAssociation: {
           kind: "workflow",
@@ -54,11 +56,13 @@ const sessionIdentity = (
   externalSessionId: string,
   workingDirectory = "/repo/worktrees/task-1",
 ) => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   runtimeKind: "opencode" as const,
   workingDirectory,
   postStartActionError: null,
   postStartMessageReceipt: createAgentMessageSendReceipt({
+    runnerId: TEST_RUNNER_ID,
     externalSessionId,
     runtimeKind: "opencode",
     workingDirectory,
@@ -170,6 +174,7 @@ describe("useGitConflictResolution", () => {
             expect.objectContaining({
               value: agentSessionIdentityKey(matchingWorktreeSession),
               sourceSession: {
+                runnerId: TEST_RUNNER_ID,
                 externalSessionId: "external-build-1",
                 runtimeKind: "opencode",
                 workingDirectory: "/repo/worktrees/task-1",
@@ -178,6 +183,7 @@ describe("useGitConflictResolution", () => {
           ],
           initialStartMode: "reuse",
           initialSourceSession: {
+            runnerId: TEST_RUNNER_ID,
             externalSessionId: "external-build-1",
             runtimeKind: "opencode",
             workingDirectory: "/repo/worktrees/task-1",
@@ -226,6 +232,7 @@ describe("useGitConflictResolution", () => {
         expect.objectContaining({
           initialStartMode: "reuse",
           initialSourceSession: {
+            runnerId: TEST_RUNNER_ID,
             externalSessionId: "external-build-1",
             runtimeKind: "opencode",
             workingDirectory: "/repo/worktrees/task-1",
@@ -344,6 +351,7 @@ describe("useGitConflictResolution", () => {
 
 describe("toConflictResolutionStartRequest", () => {
   const source = {
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "builder-1",
     runtimeKind: "opencode" as const,
     workingDirectory: "/repo/worktrees/task-1",

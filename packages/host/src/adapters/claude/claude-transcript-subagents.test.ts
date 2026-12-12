@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { expect, test } from "bun:test";
 import { appendFile, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -253,7 +254,8 @@ test.each(cases)("restores saved subagent state for $name", async (scenario) => 
     const load = Effect.runPromise(
       loadClaudeHistory(
         {
-          repoPath: cwd,
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "repo",
           workingDirectory: cwd,
           externalSessionId: sessionId,
           runtimeKind: "claude",
@@ -376,7 +378,8 @@ test.each(["Agent", "Task"])(
         }),
       ]);
       const input = {
-        repoPath: cwd,
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         workingDirectory: cwd,
         externalSessionId: sessionId,
         runtimeKind: "claude" as const,

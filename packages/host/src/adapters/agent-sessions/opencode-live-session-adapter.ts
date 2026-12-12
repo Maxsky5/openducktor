@@ -1,4 +1,5 @@
 import { liveSessionRefKey, toLiveSessionRef } from "./live-session-ref";
+import { runnerWorkspaceScopeOf } from "../../application/agent-sessions/runner-workspace-scope";
 import { createRuntimeSessionImportAdapter } from "./runtime-session-import-adapter";
 import { createRuntimeQueryAdapter } from "./runtime-query-adapter";
 import {
@@ -10,9 +11,11 @@ import {
   type AgentSessionContextUsage,
   type AgentSessionLiveLoadContextInput,
   type AgentSessionAuthorizedRoot,
+  type RunnerWorkspaceRef,
   agentSessionTranscriptEventSchema,
   isAgentSessionTranscriptEventType,
 } from "@openducktor/contracts";
+import { runnerWorkspaceKey } from "@openducktor/core";
 import { Effect } from "effect";
 import { redactError } from "../../domain/runtimes/secret-redaction";
 import { type HostError, HostOperationError, toHostOperationError } from "../../effect/host-errors";
@@ -94,7 +97,10 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
       });
       const serializeRuntime = runtimeLane.run;
       const contextLoads = new Map<string, Promise<AgentSessionContextUsage | null>>();
-      const catalogDirectories = new Map<string, Set<string>>();
+      const catalogDirectories = new Map<
+        string,
+        { readonly scope: RunnerWorkspaceRef; readonly directories: Set<string> }
+      >();
       let released = false;
       const approvals = createOpenCodeDesignerApprovals(designerApprovals);
 
@@ -133,24 +139,25 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
       });
 
       const refreshSnapshots = (
-        repoPath: string,
+        scope: RunnerWorkspaceRef,
         roots?: AgentSessionAuthorizedRoot[],
       ): Effect.Effect<void, HostError> =>
         Effect.gen(function* () {
           const readStart = state.readStart();
           const readEffect = Effect.tryPromise({
-            try: () => prepared.connection.readSessionSources(repoPath, roots),
+            try: () => prepared.connection.readSessionSources(scope, roots),
             catch: (cause) =>
               toHostOperationError(cause, "opencode-live-session.refresh-snapshots", {
                 runtimeId: runtime.runtimeId,
-                repoPath,
+                runnerId: scope.runnerId,
+                workspaceId: scope.workspaceId,
               }),
           });
           const read = yield* roots ? serializeRuntime(readEffect) : readEffect;
           yield* serializeRuntime(
             commit("opencode-live-session.commit-refreshed-snapshots", () => ({
               value: undefined,
-              changes: state.applySessionSources(repoPath, read, readStart),
+              changes: state.applySessionSources(scope, read, readStart),
             })),
           );
         });
@@ -238,7 +245,8 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
                 changes: state.listSnapshots().map(({ ref }) => {
                   const change = {
                     type: "fault" as const,
-                    repoPath: ref.repoPath,
+                    runnerId: ref.runnerId,
+                    workspaceId: ref.workspaceId,
                     ref,
                     statusUnavailable: true as const,
                     operation: "opencode-live-session.observe-runtime",
@@ -299,9 +307,11 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
       const queries = createRuntimeQueryAdapter(prepared.queries);
       const loadRuntimeCatalog: typeof queries.loadRuntimeCatalog = (input) =>
         Effect.sync(() => {
-          const directories = catalogDirectories.get(input.repoPath) ?? new Set<string>();
-          directories.add(input.workingDirectory);
-          catalogDirectories.set(input.repoPath, directories);
+          const scope = runnerWorkspaceScopeOf(input);
+          const key = runnerWorkspaceKey(scope);
+          const entry = catalogDirectories.get(key) ?? { scope, directories: new Set<string>() };
+          entry.directories.add(input.workingDirectory);
+          catalogDirectories.set(key, entry);
         }).pipe(Effect.andThen(queries.loadRuntimeCatalog(input)));
       const agentAssetsOptions = options?.processEnv
         ? { readEnv: () => options.processEnv! }
@@ -318,7 +328,7 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
               ...source,
               attach: async () => {
                 await source.attach();
-                await Effect.runPromise(refreshSnapshots(ref.repoPath));
+                await Effect.runPromise(refreshSnapshots(runnerWorkspaceScopeOf(ref)));
               },
             };
           },

@@ -15,10 +15,14 @@ import {
   createEffectHostCommandRouter,
   toPromiseHostCommandRouter,
 } from "../router/host-command-router";
-import { createRuntimeCommandHandlers } from "./runtime-command-handlers";
+import {
+  createRuntimeCommandHandlers,
+  createRuntimeLifecycleCommandHandlers,
+} from "./runtime-command-handlers";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
-const createHostCommandRouter = (input: CreateHostCommandRouterInput) =>
-  toPromiseHostCommandRouter(createEffectHostCommandRouter(input));
+const createHostCommandRouter = (input: Omit<CreateHostCommandRouterInput, "runnerId">) =>
+  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
 
 const runtime = {
   kind: "opencode",
@@ -103,7 +107,11 @@ const createHarness = () => {
       }),
   });
   const router = createHostCommandRouter({
-    handlers: createRuntimeCommandHandlers(orchestrator, hostRuntimeService, () => mcpBridge),
+    handlers: {
+      ...createRuntimeCommandHandlers(orchestrator),
+      // The runner adds the status of its MCP host bridge to the runtime snapshot.
+      ...createRuntimeLifecycleCommandHandlers(hostRuntimeService, { status: () => mcpBridge }),
+    },
   });
   return { calls, router };
 };
@@ -113,7 +121,7 @@ describe("createRuntimeCommandHandlers", () => {
     const { calls, router } = createHarness();
     const stopRequest = {
       workspaceId: "repo",
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
       taskId: "task-1",
       externalSessionId: "external-session-1",
       runtimeKind: "opencode",
@@ -122,15 +130,21 @@ describe("createRuntimeCommandHandlers", () => {
     await expect(router.invoke("agent_session_stop", { request: stopRequest })).resolves.toEqual({
       ok: true,
     });
-    await expect(router.invoke("runtime_status")).resolves.toEqual(snapshot);
-    await expect(router.invoke("runtime_require", { runtimeKind: "opencode" })).resolves.toEqual(
-      runtime,
+    await expect(router.invoke("runtime_status", { runnerId: TEST_RUNNER_ID })).resolves.toEqual(
+      snapshot,
     );
     await expect(
-      router.invoke("runtime_restart_impact", { runtimeKind: "opencode" }),
+      router.invoke("runtime_require", { runnerId: TEST_RUNNER_ID, runtimeKind: "opencode" }),
+    ).resolves.toEqual(runtime);
+    await expect(
+      router.invoke("runtime_restart_impact", {
+        runnerId: TEST_RUNNER_ID,
+        runtimeKind: "opencode",
+      }),
     ).resolves.toEqual(impact);
     await expect(
       router.invoke("runtime_restart", {
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "opencode",
         confirmation: "confirmation-1",
       }),
@@ -147,16 +161,24 @@ describe("createRuntimeCommandHandlers", () => {
   test("rejects invalid lifecycle input before it reaches the service", async () => {
     const { calls, router } = createHarness();
     await expect(
-      router.invoke("runtime_require", { runtimeKind: "opencode", repoPath: "/repo" }),
+      router.invoke("runtime_require", {
+        runnerId: TEST_RUNNER_ID,
+        runtimeKind: "opencode",
+        repoPath: "/repo",
+      }),
     ).rejects.toThrow("runtime_require input is invalid");
-    await expect(router.invoke("runtime_restart_impact", { runtimeKind: "other" })).rejects.toThrow(
-      "runtime_restart_impact input is invalid",
-    );
-    await expect(router.invoke("runtime_restart", { runtimeKind: "opencode" })).rejects.toThrow(
-      "runtime_restart input is invalid",
-    );
     await expect(
-      router.invoke("runtime_restart", { runtimeKind: "opencode", confirmation: " " }),
+      router.invoke("runtime_restart_impact", { runnerId: TEST_RUNNER_ID, runtimeKind: "other" }),
+    ).rejects.toThrow("runtime_restart_impact input is invalid");
+    await expect(
+      router.invoke("runtime_restart", { runnerId: TEST_RUNNER_ID, runtimeKind: "opencode" }),
+    ).rejects.toThrow("runtime_restart input is invalid");
+    await expect(
+      router.invoke("runtime_restart", {
+        runnerId: TEST_RUNNER_ID,
+        runtimeKind: "opencode",
+        confirmation: " ",
+      }),
     ).rejects.toThrow("runtime_restart input is invalid");
     expect(calls).toEqual([]);
   });

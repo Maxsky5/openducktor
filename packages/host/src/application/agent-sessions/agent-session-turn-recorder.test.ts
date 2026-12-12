@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
-import type { AgentSessionTranscriptEvent } from "@openducktor/contracts";
-import { Effect } from "effect";
-import { createMemoryAgentSessionTurnStore } from "../../ports/agent-session-turn-store.test-support";
+import { isAcceptedUserMessage, type AgentSessionTranscriptEvent } from "@openducktor/contracts";
+import { type SessionFact } from "@openducktor/contracts/runner-link";
 import { agentSessionMessageFingerprint } from "../../domain/agent-session-message-fingerprint";
 import { createAgentSessionTurnRecorder } from "./agent-session-turn-recorder";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const ref = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "codex" as const,
   workingDirectory: "/repo",
   externalSessionId: "session-1",
@@ -20,9 +21,9 @@ type TranscriptEventInput = AgentSessionTranscriptEvent extends infer Event
     : never
   : never;
 
-const setup = (workspaceId: string | null = "workspace-1") => {
-  const memory = createMemoryAgentSessionTurnStore();
-  const recorder = createAgentSessionTurnRecorder(memory.store);
+const setup = () => {
+  const facts: SessionFact[] = [];
+  const recorder = createAgentSessionTurnRecorder((fact) => facts.push(fact));
   const send = (input: TranscriptEventInput, seconds: number) => {
     const event: AgentSessionTranscriptEvent = {
       ...input,
@@ -30,98 +31,87 @@ const setup = (workspaceId: string | null = "workspace-1") => {
       sessionRef: ref,
       timestamp: new Date(seconds * 1000).toISOString(),
     };
-    return Effect.runPromise(
-      event.type === "user_message" ? recorder.start(event, workspaceId) : recorder.observe(event),
-    );
+    if (isAcceptedUserMessage(event)) recorder.start(event);
+    else recorder.observe(event);
   };
-  const turns = () => Effect.runPromise(memory.store.listTurns(ref));
-  return { send, turns, recorder };
+  const ends = () => facts.filter((fact) => fact.kind === "turn_ended");
+  return { send, facts, ends };
 };
 
-test("saves each accepted message and the end of the run on its last message", async () => {
-  const { send, turns } = setup();
-  await send(
+test("reports each accepted message and the end of the run on its last message", () => {
+  const { send, facts, ends } = setup();
+  send(
     { type: "user_message", messageId: "u1", message: "Hi", parts: [], state: "read", model },
     2,
   );
-  await send({ type: "user_message", messageId: "u1", message: "Hi", parts: [], state: "read" }, 3);
-  await send(
+  send({ type: "user_message", messageId: "u1", message: "Hi", parts: [], state: "read" }, 3);
+  send(
     { type: "user_message", messageId: "u2", message: "Also", parts: [], state: "read", model },
     4,
   );
-  await send({ type: "assistant_message", messageId: "a1", message: "Done" }, 9);
-  await send({ type: "session_idle", turnOutcome: "completed" }, 9);
+  send({ type: "assistant_message", messageId: "a1", message: "Done" }, 9);
+  send({ type: "session_idle", turnOutcome: "completed" }, 9);
 
-  expect(await turns()).toEqual([
+  expect(facts[0]).toEqual({
+    kind: "user_message_accepted",
+    ref,
+    userMessageId: "u1",
+    userMessageHash: agentSessionMessageFingerprint("Hi"),
+    startedAtMs: 2000,
+    model,
+    titleText: "",
+  });
+  // The server keeps the first start of a repeated user message.
+  expect(
+    facts.slice(0, 3).map((fact) => fact.kind === "user_message_accepted" && fact.userMessageId),
+  ).toEqual(["u1", "u1", "u2"]);
+  expect(ends()).toEqual([
     {
-      runtimeKind: "codex",
-      externalSessionId: "session-1",
-      userMessageId: "u1",
-      userMessageHash: agentSessionMessageFingerprint("Hi"),
-      startedAt: new Date(2000).toISOString(),
-      model,
-    },
-    {
-      runtimeKind: "codex",
-      externalSessionId: "session-1",
-      userMessageId: "u2",
-      userMessageHash: agentSessionMessageFingerprint("Also"),
-      startedAt: new Date(4000).toISOString(),
-      model,
-      end: {
-        completedAt: new Date(9000).toISOString(),
-        outcome: "completed",
-        durationMs: 7000,
-        finalMessageId: "a1",
-        interruption: undefined,
-      },
+      kind: "turn_ended",
+      ref,
+      completedAtMs: 9000,
+      outcome: "completed",
+      turn: { userMessageId: "u2", durationMs: 7000, finalMessageId: "a1", interruption: null },
     },
   ]);
 });
 
-test("ends the running turn on its own message while a later message waits in the inbox", async () => {
-  const { send, turns } = setup();
-  await send({ type: "user_message", messageId: "u1", message: "Hi", parts: [], state: "read" }, 2);
+test("ends the running turn on its own message while a later message waits in the inbox", () => {
+  const { send, ends } = setup();
+  send({ type: "user_message", messageId: "u1", message: "Hi", parts: [], state: "read" }, 2);
   // The user cancels this queued message before the runtime reads it.
-  await send(
-    { type: "user_message", messageId: "u2", message: "Later", parts: [], state: "queued" },
-    3,
-  );
-  await send({ type: "transcript_retracted", messageIds: ["u2"] }, 4);
-  await send({ type: "assistant_message", messageId: "a1", message: "Done" }, 6);
-  await send({ type: "session_idle", turnOutcome: "completed" }, 6);
+  send({ type: "user_message", messageId: "u2", message: "Later", parts: [], state: "queued" }, 3);
+  send({ type: "transcript_retracted", messageIds: ["u2"] }, 4);
+  send({ type: "assistant_message", messageId: "a1", message: "Done" }, 6);
+  send({ type: "session_idle", turnOutcome: "completed" }, 6);
 
-  expect(await turns()).toMatchObject([
-    { userMessageId: "u1", end: { outcome: "completed", durationMs: 4000 } },
-    { userMessageId: "u2", startedAt: new Date(3000).toISOString() },
-  ]);
-  expect((await turns())[1]).not.toHaveProperty("end");
+  expect(ends()).toMatchObject([{ turn: { userMessageId: "u1", durationMs: 4000 } }]);
 });
 
-test("saves the stop notice of a stopped run with no final reply", async () => {
-  const { send, turns } = setup();
-  await send({ type: "user_message", messageId: "u1", message: "Hi", parts: [], state: "read" }, 2);
-  await send({ type: "assistant_message", messageId: "a1", message: "Wor" }, 3);
+test("reports the stop notice of a stopped run with no final reply", () => {
+  const { send, ends } = setup();
+  send({ type: "user_message", messageId: "u1", message: "Hi", parts: [], state: "read" }, 2);
+  send({ type: "assistant_message", messageId: "a1", message: "Wor" }, 3);
   const interruption = { messageId: "stop-1", message: "Session stopped at your request." };
-  await send({ type: "session_idle", turnOutcome: "interrupted", interruption }, 5);
+  send({ type: "session_idle", turnOutcome: "interrupted", interruption }, 5);
 
-  expect(await turns()).toMatchObject([
+  expect(ends()).toEqual([
     {
-      userMessageId: "u1",
-      end: {
-        completedAt: new Date(3000).toISOString(),
-        outcome: "interrupted",
-        finalMessageId: undefined,
-        interruption,
-      },
+      kind: "turn_ended",
+      ref,
+      completedAtMs: 3000,
+      outcome: "interrupted",
+      turn: { userMessageId: "u1", durationMs: 1000, finalMessageId: null, interruption },
     },
   ]);
 });
 
-test("saves no turn for a session with no open workspace", async () => {
-  const { send, turns } = setup(null);
-  await send({ type: "user_message", messageId: "u1", message: "Hi", parts: [], state: "read" }, 2);
-  await send({ type: "session_idle", turnOutcome: "completed" }, 3);
+test("reports a turn end without a turn when no accepted message started the run", () => {
+  const { send, ends } = setup();
+  send({ type: "session_idle", turnOutcome: "failed" }, 3);
+  send({ type: "session_idle" }, 4);
 
-  expect(await turns()).toEqual([]);
+  expect(ends()).toEqual([
+    { kind: "turn_ended", ref, completedAtMs: 3000, outcome: "failed", turn: null },
+  ]);
 });

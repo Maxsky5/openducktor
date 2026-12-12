@@ -1,4 +1,5 @@
 import { beforeEach, expect, test } from "bun:test";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import { act, renderHook } from "@testing-library/react";
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
@@ -45,6 +46,7 @@ const wrapper = ({ children }: { children: ReactNode }) => (
 const record = (id: string): WorkspaceSession => ({
   id,
   runtimeKind: "opencode",
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: `native-${id}`,
   executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
   roleSnapshot: null,

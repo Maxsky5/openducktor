@@ -7,6 +7,7 @@ import {
   type SettingsRepoConfig,
 } from "@openducktor/contracts";
 import type { ReactElement } from "react";
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import {
   type GitProviderState,
   useRepositoryGitSectionModel,
@@ -17,7 +18,8 @@ import { GitlabGitProviderForm } from "./gitlab-git-provider-form";
 import { GitProviderSelector, type GitProviderSelection } from "./git-provider-selector";
 
 type RepositoryGitSectionProps = {
-  selectedRepoPath: string | null;
+  /** The checkout of the selected workspace, or null when it has none on this computer. */
+  selectedCheckout: WorkspaceCheckoutRef | null;
   selectedRepoConfig: SettingsRepoConfig | null;
   /** The saved provider of the repository. A switch back to it restores its saved settings. */
   savedGitProvider?: GitProviderConfig | null;
@@ -35,7 +37,7 @@ const ignoreValidationChange = (): void => undefined;
 const ignoreSaveSettings = async (): Promise<boolean> => false;
 
 export function RepositoryGitSection({
-  selectedRepoPath,
+  selectedCheckout,
   selectedRepoConfig,
   savedGitProvider = null,
   providerState,
@@ -51,7 +53,7 @@ export function RepositoryGitSection({
     onUpdateSelectedRepoConfig,
     providerState,
     selectedRepoConfig,
-    selectedRepoPath,
+    selectedWorkspaceId: selectedCheckout?.workspaceId ?? null,
   });
 
   if (!selectedRepoConfig) {
@@ -106,7 +108,7 @@ export function RepositoryGitSection({
         {providerSelection}
         <AzureDevOpsGitProviderForm
           key={selectedRepoConfig.workspaceId}
-          selectedRepoPath={selectedRepoPath ?? ""}
+          selectedRepoPath={selectedCheckout?.repoPath ?? ""}
           selectedRepoConfig={selectedRepoConfig}
           providerState={providerState}
           disabled={disabled}
@@ -124,7 +126,6 @@ export function RepositoryGitSection({
         {providerSelection}
         <GitlabGitProviderForm
           key={selectedRepoConfig.workspaceId}
-          selectedRepoPath={selectedRepoPath ?? ""}
           selectedRepoConfig={selectedRepoConfig}
           providerState={providerState}
           disabled={disabled}

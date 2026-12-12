@@ -18,7 +18,7 @@ const directoryOf = (path: string): string | null => {
 export function FileScreen(): ReactElement {
   const { path } = useLocalSearchParams<{ path?: string }>();
   return (
-    <WorkOwnerScreen title={path ? fileName(path) : "File"} diffs={false}>
+    <WorkOwnerScreen title={path ? fileName(path) : "File"} diffs={false} needsCheckout>
       {(owner) => {
         if (!path) {
           return (
@@ -79,6 +79,7 @@ export function FileScreen(): ReactElement {
               }}
             />
             <FileViewer
+              runnerId={owner.checkout.runnerId}
               rootPath={rootPath}
               relativePath={relativePath}
               scope={fileScopeOf(owner)}

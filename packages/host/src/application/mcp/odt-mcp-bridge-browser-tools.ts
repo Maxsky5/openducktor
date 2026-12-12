@@ -11,7 +11,7 @@ import { HostValidationError } from "../../effect/host-errors";
 import type { BrowserCallerResolverError } from "../browser/browser-caller-resolver";
 import type { BrowserServiceError } from "../browser/browser-service-error";
 import { parseResponse, parseToolInput } from "./odt-mcp-bridge-model";
-import type { OdtMcpBridgeError, OdtMcpToolContext } from "./odt-mcp-bridge-tool-context";
+import type { OdtMcpBridgeError, OdtMcpRunnerToolContext } from "./odt-mcp-bridge-tool-context";
 
 export type OdtMcpBrowserBridgeError =
   | OdtMcpBridgeError
@@ -26,7 +26,7 @@ const browserBridgeBodySchema = z.record(z.string(), z.json());
  * the owner.
  */
 export const executeOdtMcpBrowserTool = (
-  context: OdtMcpToolContext,
+  context: Pick<OdtMcpRunnerToolContext, "browserAgentTools" | "browserCallers">,
   toolName: OdtBrowserToolName,
   body: JSONType,
 ): Effect.Effect<OdtBrowserToolResult, OdtMcpBrowserBridgeError> =>

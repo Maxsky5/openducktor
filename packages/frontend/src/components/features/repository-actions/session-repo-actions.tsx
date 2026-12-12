@@ -12,7 +12,7 @@ import type { ActiveWorkspace } from "@/types/state-slices";
 import { RepoActionsSplitButton } from "./repo-actions-split-button";
 
 type Props = {
-  workspace: Pick<ActiveWorkspace, "workspaceId" | "repoPath">;
+  workspace: Pick<ActiveWorkspace, "workspaceId">;
   terminal: { startBlockedReason: string | null; onRunAction: (action: RepoAction) => void };
 };
 
@@ -22,7 +22,7 @@ export function SessionRepoActions({ workspace, terminal }: Props): ReactElement
   const { data: repoConfig, error } = useQuery(repoConfigQueryOptions(workspace.workspaceId));
   const { openSettings } = useSettingsModal();
   const manageActions = (): void =>
-    openSettings({ deepLink: { kind: "repository-actions", repositoryPath: workspace.repoPath } });
+    openSettings({ deepLink: { kind: "repository-actions", workspaceId: workspace.workspaceId } });
   if (!repoConfig)
     return error ? (
       <ActionsUnavailable message={`Could not load repository actions: ${errorMessage(error)}`} />

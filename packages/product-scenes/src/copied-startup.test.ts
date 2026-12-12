@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { CONTINUE_IN_BACKGROUND, STARTUP_PHASES } from "./replicas/mobile/StartupTrace";
 import { STARTING_ACTIVITY, startupToastTitles } from "./replicas/shell/StartupToast";
-import { REPOSITORY_PATH } from "./sample/workspace";
+import { WORKSPACE } from "./sample/workspace";
 import { ORIGIN, STEPS } from "./scenes/chat/sample";
 import { STARTUP_STEPS } from "./scenes/mobile-start-builder/sample";
 import { PLANNER_ORIGIN } from "./scenes/palette/sample";
@@ -17,7 +17,7 @@ type Step = {
 };
 type Attempt = {
   id: string;
-  origin: { repoPath: string; scope: { kind: "task"; taskId: string } };
+  origin: { workspaceId: string; scope: { kind: "task"; taskId: string } };
   roleLabel: string;
   status: { phase: Phase };
   operations: { context: { operationId: string }; steps: Step[] }[];
@@ -37,7 +37,7 @@ const { startupTraceRows } = await importProduct<{
 /** A start of the task `task` in the background, with the steps of `steps`. */
 const attempt = (role: string, task: string, phase: Phase, steps: Step[] = []): Attempt => ({
   id: "attempt",
-  origin: { repoPath: REPOSITORY_PATH, scope: { kind: "task", taskId: task } },
+  origin: { workspaceId: WORKSPACE, scope: { kind: "task", taskId: task } },
   roleLabel: role,
   status: { phase },
   operations: steps.length > 0 ? [{ context: { operationId: "build" }, steps }] : [],
@@ -66,7 +66,7 @@ describe("the startup notification copied from the app", () => {
     expect(summary.startupTitle(attempt("Builder", "fieldnotes-w5j3", "ready"))).toBe(titles.ready);
   });
 
-  test("the origin names the repository and the task", () => {
+  test("the origin names the workspace and the task", () => {
     expect(summary.startupOrigin(attempt("Builder", "fieldnotes-w5j3", "running"))).toBe(ORIGIN);
     expect(summary.startupOrigin(attempt("Planner", "fieldnotes-h5w3", "running"))).toBe(
       PLANNER_ORIGIN,

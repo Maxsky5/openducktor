@@ -8,6 +8,7 @@ import type {
   GitComparisonTarget,
   GitTargetBranch,
   GitWorktreeStatus,
+  RunnerWorkspaceRef,
   WorkspaceFileTree,
   WorkspaceFileTreeRefreshInput,
   WorkspaceFileTreeRefreshResult,
@@ -39,6 +40,10 @@ import { useGitPanelViewStore } from "./agent-studio-git-panel/git-panel-view-st
 import type { TaskExecutionSelectedFile } from "./task-execution-file-explorer-model";
 import { workspaceSessionGitSource } from "@/test-utils/workspace-session-git-source";
 import { useWorkspaceSessionTools } from "./use-workspace-session-tools";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 setupTestingLibraryFakeTimers();
 
@@ -70,8 +75,8 @@ const withLocalChanges = (client: Partial<HostClient>): Partial<HostClient> => {
   const readStatus = client.gitGetWorktreeStatus;
   if (!readStatus) return client;
   return {
-    gitGetLocalChanges: async (repoPath, workingDir) =>
-      toLocalChanges(await readStatus(repoPath, "HEAD", "uncommitted", workingDir)),
+    gitGetLocalChanges: async (workspace, workingDir) =>
+      toLocalChanges(await readStatus(workspace, "HEAD", "uncommitted", workingDir)),
     ...client,
   };
 };
@@ -139,7 +144,7 @@ function PanelHarness({
   const { diffsContent, filesContent } = useWorkspaceSessionTools({
     isVisible,
     applyTarget: async () => {},
-    repoPath: "/repo",
+    checkout: testWorkspaceCheckout(),
     workspaceSession: { workspaceId: "workspace-1", sessionId },
     contextMode: contextMode,
     git: workspaceSessionGitSource({
@@ -217,8 +222,11 @@ test("reuses checked Git data when workspace sessions share a directory and comp
     reference: targetReference,
   }));
   const status = mock(
-    async (_repo: string, target: string, scope: "target" | "uncommitted" = "uncommitted") =>
-      worktreeStatus(target, scope),
+    async (
+      _repo: RunnerWorkspaceRef,
+      target: string,
+      scope: "target" | "uncommitted" = "uncommitted",
+    ) => worktreeStatus(target, scope),
   );
   const toolsHost: Partial<HostClient> = withLocalChanges({
     gitGetComparisonTarget: comparison,
@@ -323,7 +331,7 @@ test.each([
   const statusTargets: string[] = [];
   const toolsHost: Partial<HostClient> = withLocalChanges({
     gitGetComparisonTarget: comparison,
-    gitGetWorktreeStatus: async (_repoPath, targetBranch) => {
+    gitGetWorktreeStatus: async (_workspace, targetBranch) => {
       statusTargets.push(targetBranch);
       return worktreeStatus(targetBranch);
     },
@@ -393,7 +401,7 @@ test.each(["available", "unavailable", "error"] as const)(
     const treeReads: WorkspaceFileTreeRefreshInput[] = [];
     const toolsHost: Partial<HostClient> = withLocalChanges({
       gitGetComparisonTarget: comparison,
-      gitGetWorktreeStatus: async (_repoPath, targetBranch) => worktreeStatus(targetBranch),
+      gitGetWorktreeStatus: async (_workspace, targetBranch) => worktreeStatus(targetBranch),
       gitGetBranches: async () => [],
       filesystemRefreshTree: async (input) => {
         treeReads.push(input);
@@ -443,7 +451,7 @@ test("reads local changes when the comparison lookup fails", async () => {
   const statusTargets: string[] = [];
   const toolsHost: Partial<HostClient> = withLocalChanges({
     gitGetComparisonTarget: comparison,
-    gitGetWorktreeStatus: async (_repoPath: string, targetBranch: string) => {
+    gitGetWorktreeStatus: async (_workspace: RunnerWorkspaceRef, targetBranch: string) => {
       statusTargets.push(targetBranch);
       return worktreeStatus(targetBranch);
     },
@@ -493,7 +501,7 @@ test("manual refresh recovers after a failed repository settings retry", async (
   const toolsHost: Partial<HostClient> = withLocalChanges({
     gitGetComparisonTarget: comparison,
     gitFetchRemote: fetchRemote,
-    gitGetWorktreeStatus: async (_repoPath: string, targetBranch: string) => {
+    gitGetWorktreeStatus: async (_workspace: RunnerWorkspaceRef, targetBranch: string) => {
       statusTargets.push(targetBranch);
       return worktreeStatus(targetBranch);
     },
@@ -519,8 +527,8 @@ test("manual refresh recovers after a failed repository settings retry", async (
   }
   const connection = createToolsConnection(toolsHost, undefined, feedback);
   const queryClient = connection.queryClient;
-  const treeKey = filesystemQueryKeys.tree("/repo", null, "feature");
-  const textKey = filesystemQueryKeys.textFile("/repo", "draft.txt");
+  const treeKey = filesystemQueryKeys.tree(TEST_RUNNER_ID, "/repo", null, "feature");
+  const textKey = filesystemQueryKeys.textFile(TEST_RUNNER_ID, "/repo", "draft.txt");
   const view = render(
     <ClientConnectionProvider connection={connection}>
       <ThemeProvider>
@@ -594,7 +602,7 @@ test("rechecks a root chat target when its branch changes", async () => {
   const statusTargets: string[] = [];
   const toolsHost: Partial<HostClient> = withLocalChanges({
     gitGetComparisonTarget: comparison,
-    gitGetWorktreeStatus: async (_repoPath: string, targetBranch: string) => {
+    gitGetWorktreeStatus: async (_workspace: RunnerWorkspaceRef, targetBranch: string) => {
       statusTargets.push(targetBranch);
       return worktreeStatus(targetBranch);
     },
@@ -645,7 +653,7 @@ function createHeldFetchHost() {
       reads.push("local");
       return toLocalChanges(worktreeStatus("HEAD"));
     },
-    gitGetWorktreeStatus: async (_repoPath, targetBranch, diffScope = "uncommitted") => {
+    gitGetWorktreeStatus: async (_workspace, targetBranch, diffScope = "uncommitted") => {
       reads.push(`status:${diffScope}`);
       return worktreeStatus(targetBranch, diffScope);
     },
@@ -725,7 +733,7 @@ test("manual refresh retains data when branch and comparison identity stay uncha
     gitGetCurrentBranch: readBranch,
     gitGetComparisonTarget: async () => ({ kind: "available", reference: targetReference }),
     gitFetchRemote: async () => ({ outcome: "skipped_no_remote" as const, output: "" }),
-    gitGetWorktreeStatus: async (_repoPath, targetBranch) => {
+    gitGetWorktreeStatus: async (_workspace, targetBranch) => {
       if (holdNextStatusRead) {
         holdNextStatusRead = false;
         statusReadHeld = true;
@@ -753,7 +761,7 @@ test("manual refresh retains data when branch and comparison identity stay uncha
       branchReady,
       readBranch: refreshBranch,
     } = useWorkspaceSessionBranch({
-      repoPath: "/repo",
+      repo: testWorkspaceCheckout(),
       workingDirectory: "/repo",
       isWorktree: false,
       isSwitchingBranch: false,
@@ -821,7 +829,7 @@ test("manual refresh waits for the fetch after a new branch and keeps its failur
       await fetchGate.promise;
       throw new Error("Remote authentication failed");
     },
-    gitGetWorktreeStatus: async (_repoPath, targetBranch) => worktreeStatus(targetBranch),
+    gitGetWorktreeStatus: async (_workspace, targetBranch) => worktreeStatus(targetBranch),
     gitGetBranches: async () => [],
   });
   function BranchPanel() {
@@ -874,7 +882,7 @@ test("a failed branch read stays with its own session after another session open
   const read = mock(() => new Promise<string>((_resolve, reject) => (failRead = reject)));
   const toolsHost: Partial<HostClient> = withLocalChanges({
     gitGetComparisonTarget: async () => ({ kind: "available", reference: targetReference }),
-    gitGetWorktreeStatus: async (_repoPath, targetBranch) => worktreeStatus(targetBranch),
+    gitGetWorktreeStatus: async (_workspace, targetBranch) => worktreeStatus(targetBranch),
     gitGetBranches: async () => [],
   });
   let openSession!: (session: "a" | "b") => void;
@@ -928,7 +936,7 @@ test("a target change in one session starts its own Refresh and hides the old fa
   const read = mock(() => new Promise<string>((_resolve, reject) => reads.push({ reject })));
   const toolsHost: Partial<HostClient> = withLocalChanges({
     gitGetComparisonTarget: async () => ({ kind: "available", reference: targetReference }),
-    gitGetWorktreeStatus: async (_repoPath, targetBranch) => worktreeStatus(targetBranch),
+    gitGetWorktreeStatus: async (_workspace, targetBranch) => worktreeStatus(targetBranch),
     gitGetBranches: async () => [],
   });
   let chooseTarget!: (branch: string) => void;
@@ -990,7 +998,7 @@ test.each([
     const read = mock(() => new Promise<string>((_resolve, reject) => (failRead = reject)));
     const toolsHost: Partial<HostClient> = withLocalChanges({
       gitGetComparisonTarget: async () => ({ kind: "available", reference: targetReference }),
-      gitGetWorktreeStatus: async (_repoPath, targetBranch) => worktreeStatus(targetBranch),
+      gitGetWorktreeStatus: async (_workspace, targetBranch) => worktreeStatus(targetBranch),
       gitGetBranches: async () => [],
     });
     let checkout!: (branch: string) => void;
@@ -1042,7 +1050,7 @@ test("manual refresh waits for the fetch after recovered settings and keeps its 
       await fetchGate.promise;
       throw new Error("Remote authentication failed");
     },
-    gitGetWorktreeStatus: async (_repoPath, targetBranch) => worktreeStatus(targetBranch),
+    gitGetWorktreeStatus: async (_workspace, targetBranch) => worktreeStatus(targetBranch),
     gitGetBranches: async () => [],
   });
   function RetryPanel() {
@@ -1104,7 +1112,7 @@ test("manual refresh reads a new branch before refreshing its comparison", async
       calls.push("fetch");
       return { outcome: "skipped_no_remote", output: "" };
     },
-    gitGetWorktreeStatus: async (_repoPath, targetBranch) => worktreeStatus(targetBranch),
+    gitGetWorktreeStatus: async (_workspace, targetBranch) => worktreeStatus(targetBranch),
     gitGetBranches: async () => [],
   });
   function BranchPanel() {
@@ -1295,7 +1303,7 @@ test("a missing comparison keeps local changes usable and recovers on the next f
   const toolsHost: Partial<HostClient> = withLocalChanges({
     gitGetComparisonTarget: comparison,
     gitFetchRemote: fetchRemote,
-    gitGetWorktreeStatus: async (_repoPath: string, targetBranch: string) => {
+    gitGetWorktreeStatus: async (_workspace: RunnerWorkspaceRef, targetBranch: string) => {
       statusTargets.push(targetBranch);
       return worktreeStatus(targetBranch);
     },
@@ -1303,7 +1311,7 @@ test("a missing comparison keeps local changes usable and recovers on the next f
   });
   const connection = createToolsConnection(toolsHost, undefined, feedback);
   const queryClient = connection.queryClient;
-  const treeKey = filesystemQueryKeys.tree("/repo", null, "feature");
+  const treeKey = filesystemQueryKeys.tree(TEST_RUNNER_ID, "/repo", null, "feature");
   queryClient.setQueryData(treeKey, { rootPath: "/repo", entries: [] });
   const view = render(
     <ClientConnectionProvider connection={connection}>
@@ -1358,13 +1366,13 @@ test("returning to the app rechecks the target and file tree", async () => {
   const toolsHost: Partial<HostClient> = withLocalChanges({
     gitGetComparisonTarget: comparison,
     gitFetchRemote: async () => ({ outcome: "skipped_no_remote", output: "" }),
-    gitGetWorktreeStatus: async (_repoPath: string, targetBranch: string) =>
+    gitGetWorktreeStatus: async (_workspace: RunnerWorkspaceRef, targetBranch: string) =>
       worktreeStatus(targetBranch),
     gitGetBranches: async () => [],
   });
   const connection = createToolsConnection(toolsHost);
   const queryClient = connection.queryClient;
-  const treeKey = filesystemQueryKeys.tree("/repo", targetReference, "feature");
+  const treeKey = filesystemQueryKeys.tree(TEST_RUNNER_ID, "/repo", targetReference, "feature");
   queryClient.setQueryData(treeKey, { rootPath: "/repo", entries: [] });
   const view = render(
     <ClientConnectionProvider connection={connection}>
@@ -1405,7 +1413,7 @@ test("a focus refresh that lost the host keeps the panel without an error", asyn
           if (!reachable) throw unreachable();
           return { outcome: "skipped_no_remote", output: "" };
         },
-        gitGetWorktreeStatus: async (_repoPath: string, targetBranch: string) => {
+        gitGetWorktreeStatus: async (_workspace: RunnerWorkspaceRef, targetBranch: string) => {
           if (!reachable) throw unreachable();
           return worktreeStatus(targetBranch);
         },
@@ -1460,7 +1468,7 @@ test("a manual refresh reports a lost host with the shared message, and the reco
         gitFetchRemote: async () => {
           throw new HostUnreachableError(new TypeError("Failed to fetch"));
         },
-        gitGetWorktreeStatus: async (_repoPath: string, targetBranch: string) =>
+        gitGetWorktreeStatus: async (_workspace: RunnerWorkspaceRef, targetBranch: string) =>
           worktreeStatus(targetBranch),
         gitGetBranches: async () => [],
       }),
@@ -1510,7 +1518,11 @@ test("refresh recovers local Git and file reads when the comparison target disap
   const statusTargets: string[] = [];
   const fileTreeTargets: Array<string | undefined> = [];
   const gitGetWorktreeStatus = mock(
-    async (_repoPath: string, targetBranch: string, diffScope?: "target" | "uncommitted") => {
+    async (
+      _workspace: RunnerWorkspaceRef,
+      targetBranch: string,
+      diffScope?: "target" | "uncommitted",
+    ) => {
       statusTargets.push(targetBranch);
       if (!targetAvailable && targetBranch !== "HEAD") {
         throw new Error("Git status used the removed target");
@@ -1586,7 +1598,7 @@ test("refresh recovers local Git and file reads when the comparison target disap
     await waitFor(() =>
       expect(
         queryClient.getQueryData<WorkspaceFileTree>(
-          filesystemQueryKeys.tree("/repo", null, "feature", {
+          filesystemQueryKeys.tree(TEST_RUNNER_ID, "/repo", null, "feature", {
             kind: "chat",
             session: chatSession,
           }),
@@ -1627,7 +1639,7 @@ test.each(["commit", "push", "rebase", "discard"] as const)(
       await completed.promise;
       throw new Error(`${kind} write failed`);
     });
-    const readStatus = mock(async (_repo: string, target: string) => ({
+    const readStatus = mock(async (_repo: RunnerWorkspaceRef, target: string) => ({
       ...worktreeStatus(target),
       targetAheadBehind: { ahead: 0, behind: 2 },
       upstreamAheadBehind: { outcome: "tracking" as const, ahead: 2, behind: 0 },
@@ -1812,7 +1824,7 @@ test("retains a force-push confirmation when the rejected push finishes with too
       fireEvent.click(screen.getByTestId("agent-studio-git-confirm-force-push-button")),
     );
     await waitFor(() => expect(push).toHaveBeenCalledTimes(2));
-    expect(push).toHaveBeenLastCalledWith("/repo", "feature", {
+    expect(push).toHaveBeenLastCalledWith(testWorkspaceCheckout(), "feature", {
       setUpstream: true,
       forceWithLease: true,
       workingDir: "/repo",
@@ -1831,7 +1843,7 @@ test("invalidates a completed hidden commit without reading Git until tools reop
     return { outcome: "committed" as const, commitHash: "abc123", output: "committed" };
   });
   // Commit takes the staged group, so the local fixture has a staged file.
-  const readStatus = mock(async (_repo: string, target: string) => ({
+  const readStatus = mock(async (_repo: RunnerWorkspaceRef, target: string) => ({
     ...worktreeStatus(target),
     fileStatuses: [{ path: "draft.txt", status: "M", staged: true }],
   }));

@@ -22,13 +22,15 @@ import { useSessionTranscriptSurfaceModel } from "./readonly-transcript/use-sess
 
 type AgentSessionTranscriptDialogProps = {
   preview: UseTaskExecutionFilePreviewControllerResult;
+  workspaceId: string | null;
+  /** The repository folder of the workspace, or null when the workspace has no checkout. */
   workspaceRepoPath: string | null;
   target: AgentSessionTranscriptTarget | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
   description: string;
-  onFileSaved: (repoPath: string, taskId: string) => void;
+  onFileSaved: (workspaceId: string, taskId: string) => void;
 };
 
 type TranscriptContentProps = Omit<
@@ -38,6 +40,7 @@ type TranscriptContentProps = Omit<
 
 export function AgentSessionTranscriptDialog({
   preview,
+  workspaceId,
   workspaceRepoPath,
   target,
   open,
@@ -64,6 +67,7 @@ export function AgentSessionTranscriptDialog({
             // Another session gets its own content, with its own reads and its own focus return.
             key={agentSessionIdentityKey(target)}
             preview={preview}
+            workspaceId={workspaceId}
             workspaceRepoPath={workspaceRepoPath}
             target={target}
             title={title}
@@ -80,6 +84,7 @@ export function AgentSessionTranscriptDialog({
 
 function TranscriptContent({
   preview,
+  workspaceId,
   workspaceRepoPath,
   target,
   title,
@@ -89,7 +94,7 @@ function TranscriptContent({
   // The transcript shows its own load: a skeleton after a short delay, then its rows.
   const model = useSessionTranscriptSurfaceModel({
     isOpen: true,
-    workspaceRepoPath,
+    workspaceId,
     target,
   });
   const linkRef = useRef<HTMLElement | null>(null);
@@ -104,21 +109,17 @@ function TranscriptContent({
     title,
     model.thread.transcript.session?.title,
   );
-  const mcpWorkspace =
-    workspaceRepoPath && target.sessionScope
-      ? { workspaceId: target.sessionScope.workspaceId, repoPath: workspaceRepoPath }
-      : null;
   const transcriptSession = model.thread.transcript.session;
-  const headerActions = workspaceRepoPath ? (
+  const headerActions = workspaceId ? (
     <SessionDetailsOverlay
       workingDirectory={target.workingDirectory}
       subagents={extractSessionSubagents(transcriptSession?.messages.items)}
       externalSessionId={target.externalSessionId}
       mcp={{
         mode: "readonly",
-        workspace: mcpWorkspace,
         session: {
-          repoPath: workspaceRepoPath,
+          runnerId: target.runnerId,
+          workspaceId,
           runtimeKind: target.runtimeKind,
           workingDirectory: target.workingDirectory,
           externalSessionId: target.externalSessionId,
@@ -142,6 +143,7 @@ function TranscriptContent({
               owner={{
                 workspaceId:
                   target.sessionScope?.kind === "workflow" ? target.sessionScope.workspaceId : null,
+                runnerId: target.runnerId,
                 repoPath: workspaceRepoPath,
                 taskId:
                   target.sessionScope?.kind === "workflow" ? target.sessionScope.taskId : null,
@@ -161,11 +163,12 @@ function TranscriptContent({
               <div className="absolute inset-0 min-h-0 bg-background">
                 <TaskExecutionSelectedFilePreview
                   key={preview.sessionKey}
+                  runnerId={target.runnerId}
                   {...preview.model}
                   store={preview.store}
                   onFileSaved={() => {
-                    if (workspaceRepoPath && target.sessionScope?.kind === "workflow")
-                      onFileSaved(workspaceRepoPath, target.sessionScope.taskId);
+                    if (target.sessionScope?.kind === "workflow")
+                      onFileSaved(target.sessionScope.workspaceId, target.sessionScope.taskId);
                   }}
                 />
               </div>

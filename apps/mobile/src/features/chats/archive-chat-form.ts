@@ -78,7 +78,7 @@ export const archiveChatInput = ({
   wantsWorktreeRemoval,
   preview,
 }: {
-  workspace: Pick<WorkspaceRecord, "workspaceId" | "repoPath">;
+  workspace: Pick<WorkspaceRecord, "workspaceId">;
   record: WorkspaceSession;
   wantsWorktreeRemoval: boolean;
   preview: WorkspaceSessionArchivePreviewRead;
@@ -89,7 +89,7 @@ export const archiveChatInput = ({
     effectiveWorktreeRemoval(wantsWorktreeRemoval, preview);
   return {
     workspaceId: workspace.workspaceId,
-    repoPath: workspace.repoPath,
+    runnerId: record.runnerId,
     sessionId: record.id,
     confirmStop: true,
     removeWorktree: removes,

@@ -175,7 +175,7 @@ describe("OpenCode V2 live observation", () => {
     );
     const runtime = await fixture.prepare();
     try {
-      const read = await runtime.connection.readSessionSources(ref.repoPath, [
+      const read = await runtime.connection.readSessionSources(ref, [
         { ...ref, sessionScope: { kind: "repository", workspaceId: "repo" } },
       ]);
       expect(read.sources).toMatchObject([
@@ -193,7 +193,7 @@ describe("OpenCode V2 live observation", () => {
       const runtime = await fixture.prepare();
       const failed = Promise.withResolvers<OpencodeSessionRuntimeSignal>();
       try {
-        await runtime.connection.readSessionSources(ref.repoPath, [
+        await runtime.connection.readSessionSources(ref, [
           { ...ref, sessionScope: { kind: "repository", workspaceId: "repo" } },
         ]);
         await runtime.startForwarding((signal) => {
@@ -311,7 +311,7 @@ describe("OpenCode V2 live observation", () => {
       };
       if (scoped) updated.location = { directory: ref.workingDirectory };
       try {
-        const restored = await runtime.connection.readSessionSources(ref.repoPath, [
+        const restored = await runtime.connection.readSessionSources(ref, [
           { ...ref, sessionScope: { kind: "repository", workspaceId: "repo" } },
         ]);
         expect(restored.failures).toEqual([]);
@@ -398,7 +398,7 @@ describe("OpenCode V2 live observation", () => {
   ])("isolates approval location $label to its session", async ({ code, reason, malformed }) => {
     const other = {
       ...ref,
-      repoPath: "/other",
+      workspaceId: "other",
       workingDirectory: "/other",
       externalSessionId: "ses_other",
     };
@@ -441,8 +441,8 @@ describe("OpenCode V2 live observation", () => {
     };
     try {
       for (const identity of [ref, other])
-        await runtime.connection.readSessionSources(identity.repoPath, [
-          { ...identity, sessionScope: { kind: "repository", workspaceId: "repo" } },
+        await runtime.connection.readSessionSources(identity, [
+          { ...identity, sessionScope: { kind: "repository", workspaceId: identity.workspaceId } },
         ]);
       expect(
         await runtime.connection.updateSessionTitle({ ...other, title: "Before failure" }),
@@ -575,7 +575,7 @@ describe("OpenCode V2 live observation", () => {
         role,
       };
       try {
-        await runtime.connection.readSessionSources(ref.repoPath, [{ ...ref, sessionScope }]);
+        await runtime.connection.readSessionSources(ref, [{ ...ref, sessionScope }]);
         await runtime.startForwarding((signal) => {
           if (signal.type === "session_source" && admitted.has(signal.source.externalSessionId)) {
             sources.push(signal);
@@ -649,7 +649,7 @@ describe("OpenCode V2 live observation", () => {
   test("keeps other workspaces observable and controllable after a child permission update fails", async () => {
     const other = {
       ...ref,
-      repoPath: "/other",
+      workspaceId: "other",
       workingDirectory: "/other",
       externalSessionId: "ses_other",
     };
@@ -686,7 +686,7 @@ describe("OpenCode V2 live observation", () => {
     const failed = Promise.withResolvers<OpencodeSessionRuntimeSignal>();
     const observed = Promise.withResolvers<void>();
     try {
-      await runtime.connection.readSessionSources(ref.repoPath, [
+      await runtime.connection.readSessionSources(ref, [
         {
           ...ref,
           sessionScope: {
@@ -697,8 +697,8 @@ describe("OpenCode V2 live observation", () => {
           },
         },
       ]);
-      await runtime.connection.readSessionSources(other.repoPath, [
-        { ...other, sessionScope: { kind: "repository", workspaceId: "repo" } },
+      await runtime.connection.readSessionSources(other, [
+        { ...other, sessionScope: { kind: "repository", workspaceId: other.workspaceId } },
       ]);
       attachingChild = true;
       await runtime.startForwarding((signal) => {
@@ -726,7 +726,8 @@ describe("OpenCode V2 live observation", () => {
         externalSessionId: ref.externalSessionId,
         runtimeOperationFailure: {
           runtimeKind: "opencode",
-          repoPath: ref.repoPath,
+          runnerId: ref.runnerId,
+          workspaceId: ref.workspaceId,
           workingDirectory: ref.workingDirectory,
           code: "request_failed",
           operation: "install child session controls",
@@ -745,7 +746,7 @@ describe("OpenCode V2 live observation", () => {
       const resumed = await runtime.connection.resumeSession({
         ...other,
         runtimePolicy: { kind: "opencode" },
-        sessionScope: { kind: "repository", workspaceId: "repo" },
+        sessionScope: { kind: "repository", workspaceId: other.workspaceId },
       });
       expect(resumed).toMatchObject({ externalSessionId: other.externalSessionId });
       expect(signals.some((signal) => signal.type === "fault")).toBe(false);
@@ -784,7 +785,7 @@ describe("OpenCode V2 live observation", () => {
     const notices: OpencodeSessionRuntimeSignal[] = [];
     const restored = Promise.withResolvers<void>();
     try {
-      await runtime.connection.readSessionSources(ref.repoPath, [
+      await runtime.connection.readSessionSources(ref, [
         {
           ...ref,
           sessionScope: {
@@ -891,9 +892,9 @@ describe("OpenCode V2 live observation", () => {
         ).rejects.toThrow("UnexpectedStatus: 503");
         expect(statuses).toEqual(["busy", activity === "running" ? "busy" : "idle"]);
         expect(sends).toBe(rejection === "instructions" ? 0 : 1);
-        expect(
-          (await runtime.connection.readSessionSources(ref.repoPath)).sources[0]?.runtimeActivity,
-        ).toBe(activity);
+        expect((await runtime.connection.readSessionSources(ref)).sources[0]?.runtimeActivity).toBe(
+          activity,
+        );
         expect(fixture.requests.some(({ url }) => /\/(prompt|command)$/.test(url.pathname))).toBe(
           rejection !== "instructions",
         );
@@ -1067,7 +1068,8 @@ describe("OpenCode V2 live observation", () => {
       try {
         const iterator = runtime.sessionImport
           .scanSessions({
-            repoPath: ref.repoPath,
+            runnerId: ref.runnerId,
+            workspaceId: ref.workspaceId,
             signal: new AbortController().signal,
           })
           [Symbol.asyncIterator]();
@@ -1092,7 +1094,8 @@ describe("OpenCode V2 live observation", () => {
           kind: "runtime_operation",
           runtimeOperationFailure: {
             runtimeKind: "opencode",
-            repoPath: ref.repoPath,
+            runnerId: ref.runnerId,
+            workspaceId: ref.workspaceId,
             operation: "list native conversations",
             code,
             nativeReason: expect.stringContaining(reason),
@@ -1162,16 +1165,17 @@ describe("OpenCode V2 live observation", () => {
         { ...ref, sessionScope: { kind: "repository" as const, workspaceId: "repo" } },
       ];
       try {
-        const initial = await runtime.connection.readSessionSources(ref.repoPath, roots);
+        const initial = await runtime.connection.readSessionSources(ref, roots);
         expect(initial.failures).toEqual([]);
         await runtime.startForwarding((signal) => {
           if (signal.type === "session_fault" || signal.type === "fault") failed.resolve(signal);
         });
         reconnect = true;
-        const restored = await runtime.connection.readSessionSources(ref.repoPath, roots);
+        const restored = await runtime.connection.readSessionSources(ref, roots);
         expect(restored.failures).toMatchObject([
           {
-            repoPath: ref.repoPath,
+            runnerId: ref.runnerId,
+            workspaceId: ref.workspaceId,
             workingDirectory: ref.workingDirectory,
             externalSessionId: ref.externalSessionId,
             runtimeOperationFailure: {
@@ -1280,9 +1284,9 @@ describe("OpenCode V2 live observation", () => {
               : [{ kind: "text", text: "Verify startup" }],
         });
         await submitted.promise;
-        expect(
-          (await runtime.connection.readSessionSources(ref.repoPath)).sources[0]?.runtimeActivity,
-        ).toBe("running");
+        expect((await runtime.connection.readSessionSources(ref)).sources[0]?.runtimeActivity).toBe(
+          "running",
+        );
         queued = true;
         accepted.resolve(
           response({
@@ -1303,9 +1307,9 @@ describe("OpenCode V2 live observation", () => {
         await expect(runtime.connection.resumeSession(sessionInput)).resolves.toMatchObject({
           status: "running",
         });
-        expect(
-          (await runtime.connection.readSessionSources(ref.repoPath)).sources[0]?.runtimeActivity,
-        ).toBe("running");
+        expect((await runtime.connection.readSessionSources(ref)).sources[0]?.runtimeActivity).toBe(
+          "running",
+        );
         fixture.channel.push({ id: "connected-2", type: "server.connected", data: {} });
         expect(await restored.promise).toMatchObject({
           type: "session_source",
@@ -1326,7 +1330,7 @@ describe("OpenCode V2 live observation", () => {
           });
           await started.promise;
         } else {
-          await runtime.connection.readSessionSources(ref.repoPath);
+          await runtime.connection.readSessionSources(ref);
         }
         expect(statuses).not.toContain("idle");
         if (terminal.type === "stopSession") {
@@ -1348,9 +1352,9 @@ describe("OpenCode V2 live observation", () => {
           });
         }
         await completed.promise;
-        expect(
-          (await runtime.connection.readSessionSources(ref.repoPath)).sources[0]?.runtimeActivity,
-        ).toBe("idle");
+        expect((await runtime.connection.readSessionSources(ref)).sources[0]?.runtimeActivity).toBe(
+          "idle",
+        );
         expect(statuses.at(-1)).toBe("idle");
       } finally {
         accepted.resolve(Response.json({ message: "Cancelled verification" }, { status: 503 }));
@@ -1583,9 +1587,7 @@ describe("OpenCode V2 live observation", () => {
               : { sessionID: ref.externalSessionId },
         });
         expect(statuses).not.toContain("idle");
-        expect(
-          (await runtime.connection.readSessionSources(ref.repoPath)).sources[0],
-        ).toMatchObject({
+        expect((await runtime.connection.readSessionSources(ref)).sources[0]).toMatchObject({
           runtimeActivity: "running",
           queuedMessages:
             submission === "compact"
@@ -1602,9 +1604,7 @@ describe("OpenCode V2 live observation", () => {
         });
         if (stop) {
           await runtime.connection.stopSession(sessionInput);
-          expect(
-            (await runtime.connection.readSessionSources(ref.repoPath)).sources[0],
-          ).toMatchObject({
+          expect((await runtime.connection.readSessionSources(ref)).sources[0]).toMatchObject({
             runtimeActivity: "idle",
             queuedMessages:
               submission === "compact"
@@ -1639,9 +1639,7 @@ describe("OpenCode V2 live observation", () => {
           data: { sessionID: ref.externalSessionId },
         });
         expect(statuses).not.toContain("idle");
-        expect(
-          (await runtime.connection.readSessionSources(ref.repoPath)).sources[0],
-        ).toMatchObject({
+        expect((await runtime.connection.readSessionSources(ref)).sources[0]).toMatchObject({
           runtimeActivity: "running",
           queuedMessages: submission === "compact" ? [] : [{ messageId: "msg_followup_2" }],
         });
@@ -1654,9 +1652,7 @@ describe("OpenCode V2 live observation", () => {
           data: { sessionID: ref.externalSessionId, inboxID: "msg_followup_2" },
         });
         expect(statuses.at(-1)).toBe("idle");
-        expect(
-          (await runtime.connection.readSessionSources(ref.repoPath)).sources[0],
-        ).toMatchObject({
+        expect((await runtime.connection.readSessionSources(ref)).sources[0]).toMatchObject({
           runtimeActivity: "idle",
           queuedMessages: [],
         });
@@ -1840,7 +1836,7 @@ describe("OpenCode V2 live observation", () => {
       });
       await receiptObserved.promise;
       expect(statuses.at(-1)).toBe("idle");
-      expect((await runtime.connection.readSessionSources(ref.repoPath)).sources[0]).toMatchObject({
+      expect((await runtime.connection.readSessionSources(ref)).sources[0]).toMatchObject({
         runtimeActivity: "idle",
         queuedMessages: [],
       });
@@ -1872,7 +1868,7 @@ describe("OpenCode V2 live observation", () => {
     });
     const runtime = await fixture.prepare();
     try {
-      const read = await runtime.connection.readSessionSources(ref.repoPath, [
+      const read = await runtime.connection.readSessionSources(ref, [
         {
           ...ref,
           sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "spec" },
@@ -1885,7 +1881,8 @@ describe("OpenCode V2 live observation", () => {
         channel: "openducktor://agent-session-live-event",
         payload: {
           type: "fault",
-          repoPath: failure.repoPath,
+          runnerId: failure.runnerId,
+          workspaceId: failure.workspaceId,
           ref: { ...ref, runtimeKind: "opencode" },
           operation: "opencode-live-session.refresh-session",
           message: failure.message,
@@ -1898,7 +1895,8 @@ describe("OpenCode V2 live observation", () => {
           runtimeOperationFailure: {
             code,
             runtimeKind: "opencode",
-            repoPath: ref.repoPath,
+            runnerId: ref.runnerId,
+            workspaceId: ref.workspaceId,
             workingDirectory: ref.workingDirectory,
             externalSessionId: ref.externalSessionId,
             nativeReason: expect.any(String),
@@ -1943,7 +1941,7 @@ describe("OpenCode V2 live observation", () => {
       };
       const input = { ...ref, runtimePolicy: { kind: "opencode" as const }, sessionScope };
       try {
-        const read = await runtime.connection.readSessionSources(ref.repoPath, [input]);
+        const read = await runtime.connection.readSessionSources(ref, [input]);
         expect(read.failures).toEqual([]);
         expect(read.sources).toMatchObject([
           { externalSessionId: "ses_saved", sessionAssociation: sessionScope },
@@ -2038,7 +2036,7 @@ describe("OpenCode V2 live observation", () => {
         expect(fixture.requests.slice(readStart).every(({ method }) => method === "GET")).toBe(
           true,
         );
-        const read = await runtime.connection.readSessionSources(ref.repoPath, [
+        const read = await runtime.connection.readSessionSources(ref, [
           { ...ref, sessionScope: { kind: "repository", workspaceId: "repo" } },
         ]);
         expect(read.failures).toEqual([]);
@@ -2188,17 +2186,14 @@ describe("OpenCode V2 live observation", () => {
   });
 
   test("keeps workspace MCP bindings and source reads separate on a shared runtime", async () => {
-    const roots = ["/repo-a", "/repo-b"].map((repoPath, index) => ({
+    const roots = (["workspace-a", "workspace-b"] as const).map((workspaceId, index) => ({
       ...ref,
-      repoPath,
-      workingDirectory: `${repoPath}/worktree`,
+      workspaceId,
+      workingDirectory: `/${workspaceId}/worktree`,
       externalSessionId: `ses_${index}`,
-      sessionScope: {
-        kind: "repository" as const,
-        workspaceId: index === 0 ? "workspace-a" : "workspace-b",
-      },
+      sessionScope: { kind: "repository" as const, workspaceId },
     }));
-    const resolved: Array<[string, string | undefined]> = [];
+    const resolved: string[] = [];
     const fixture = prepareFixture(
       ({ url, method }) => {
         const root = roots.find(
@@ -2215,30 +2210,27 @@ describe("OpenCode V2 live observation", () => {
           });
         return undefined;
       },
-      async (repoPath, workspaceId) => {
-        resolved.push([repoPath, workspaceId]);
+      async (workspaceId) => {
+        resolved.push(workspaceId);
         return {
           command: ["odt-mcp"],
-          environment: { OPENDUCKTOR_WORKSPACE_ID: workspaceId ?? "missing-workspace" },
+          environment: { OPENDUCKTOR_WORKSPACE_ID: workspaceId },
         };
       },
     );
     const runtime = await fixture.prepare();
     try {
       for (const root of roots) {
-        const read = await runtime.connection.readSessionSources(root.repoPath, [root]);
+        const read = await runtime.connection.readSessionSources(root, [root]);
         expect(read.failures).toEqual([]);
-        expect(read.sources.map((source) => source.repoPath)).toEqual([root.repoPath]);
+        expect(read.sources.map((source) => source.workspaceId)).toEqual([root.workspaceId]);
       }
       expect(resolved).toEqual([]);
       expect(fixture.requests.every(({ method }) => method === "GET")).toBe(true);
       for (const root of roots) {
         await runtime.connection.resumeSession({ ...root, runtimePolicy: { kind: "opencode" } });
       }
-      expect(resolved).toEqual([
-        ["/repo-a", "workspace-a"],
-        ["/repo-b", "workspace-b"],
-      ]);
+      expect(resolved).toEqual(["workspace-a", "workspace-b"]);
       const installs = fixture.requests.filter(
         ({ url }) => url.pathname === "/api/experimental/mcp/openducktor",
       );
@@ -2259,18 +2251,15 @@ describe("OpenCode V2 live observation", () => {
         })),
       );
       expect(
-        (await runtime.connection.readSessionSources(roots[0]!.repoPath)).sources.map(
+        (await runtime.connection.readSessionSources(roots[0]!)).sources.map(
           (source) => source.externalSessionId,
         ),
       ).toEqual([roots[0]!.externalSessionId]);
-      const foreign = { ...roots[0]!, repoPath: "/foreign" };
-      const rejected = await runtime.connection.readSessionSources(foreign.repoPath, [foreign]);
+      const foreign = { ...roots[0]!, workspaceId: "foreign" as const };
+      const rejected = await runtime.connection.readSessionSources(foreign, [foreign]);
       expect(rejected.sources).toEqual([]);
       expect(rejected.failures[0]?.runtimeOperationFailure?.code).toBe("identity_mismatch");
-      expect(resolved).toEqual([
-        ["/repo-a", "workspace-a"],
-        ["/repo-b", "workspace-b"],
-      ]);
+      expect(resolved).toEqual(["workspace-a", "workspace-b"]);
       expect(
         fixture.requests.filter(({ url }) => url.pathname === "/api/experimental/mcp/openducktor"),
       ).toHaveLength(2);
@@ -2318,14 +2307,14 @@ describe("OpenCode V2 live observation", () => {
         { ...ref, sessionScope: { kind: "repository" as const, workspaceId: "repo" } },
       ];
       if (externalSessionId !== ref.externalSessionId) {
-        const attached = await runtime.connection.readSessionSources(ref.repoPath, roots);
+        const attached = await runtime.connection.readSessionSources(ref, roots);
         expect(attached.failures).toEqual([]);
         expect(attached.sources.map((source) => source.externalSessionId)).toContain(
           externalSessionId,
         );
         deferRead = true;
       }
-      const reading = runtime.connection.readSessionSources(ref.repoPath, [
+      const reading = runtime.connection.readSessionSources(ref, [
         { ...ref, sessionScope: { kind: "repository", workspaceId: "repo" } },
       ]);
       await Promise.race([
@@ -2355,7 +2344,7 @@ describe("OpenCode V2 live observation", () => {
         expect(rejection).toMatchObject({
           message: expect.stringContaining("before this input was submitted"),
         });
-        const afterCancellation = await runtime.connection.readSessionSources(ref.repoPath);
+        const afterCancellation = await runtime.connection.readSessionSources(ref);
         expect(afterCancellation.failures).toEqual([]);
         expect(afterCancellation.sources).toHaveLength(operation === "stopSession" ? 1 : 0);
         if (operation === "stopSession")
@@ -2441,7 +2430,8 @@ describe("OpenCode V2 live observation", () => {
   });
   describe("text generation", () => {
     const naming = {
-      repoPath: ref.repoPath,
+      runnerId: ref.runnerId,
+      workspaceId: ref.workspaceId,
       model: { runtimeKind: "opencode", providerId: model.providerID, modelId: model.id },
       instructions: "Name the branch.",
       prompt: "Fix login",
@@ -2615,14 +2605,14 @@ describe("OpenCode V2 live observation", () => {
     const fixture = prepareFixture();
     const runtime = await fixture.prepare();
     try {
-      expect(await runtime.connection.readSessionSources(ref.repoPath, [])).toEqual({
+      expect(await runtime.connection.readSessionSources(ref, [])).toEqual({
         sources: [],
         failures: [],
       });
       expect(fixture.requests.some((request) => request.url.pathname === "/api/session")).toBe(
         false,
       );
-      const sources = await runtime.connection.readSessionSources(ref.repoPath, [
+      const sources = await runtime.connection.readSessionSources(ref, [
         { ...ref, sessionScope: { kind: "repository", workspaceId: "repo" } },
       ]);
       expect(fixture.requests.every(({ method }) => method === "GET")).toBe(true);
@@ -2710,7 +2700,7 @@ describe("OpenCode V2 live observation", () => {
     );
     const runtime = await fixture.prepare();
     try {
-      const read = await runtime.connection.readSessionSources(ref.repoPath, [
+      const read = await runtime.connection.readSessionSources(ref, [
         { ...ref, sessionScope: { kind: "repository", workspaceId: "repo" } },
       ]);
       expect(read.sources[0]?.queuedMessages).toMatchObject([
@@ -2827,7 +2817,7 @@ describe("OpenCode V2 live observation", () => {
     ];
     const otherRef = {
       ...ref,
-      repoPath: "/other",
+      workspaceId: "other",
       workingDirectory: "/other",
       externalSessionId: "ses_other",
     };
@@ -2863,15 +2853,15 @@ describe("OpenCode V2 live observation", () => {
     const observed = Promise.withResolvers<void>();
     const roots = [{ ...ref, sessionScope: { kind: "repository" as const, workspaceId: "repo" } }];
     try {
-      const attached = await runtime.connection.readSessionSources(ref.repoPath, roots);
+      const attached = await runtime.connection.readSessionSources(ref, roots);
       expect(attached.failures).toEqual([]);
       expect(attached.sources.map((source) => source.externalSessionId)).toEqual([
         ref.externalSessionId,
         "ses_child",
         "ses_grandchild",
       ]);
-      const otherAttached = await runtime.connection.readSessionSources(otherRef.repoPath, [
-        { ...otherRef, sessionScope: { kind: "repository", workspaceId: "repo" } },
+      const otherAttached = await runtime.connection.readSessionSources(otherRef, [
+        { ...otherRef, sessionScope: { kind: "repository", workspaceId: otherRef.workspaceId } },
       ]);
       expect(otherAttached.failures).toEqual([]);
       await expect(
@@ -2879,7 +2869,7 @@ describe("OpenCode V2 live observation", () => {
       ).rejects.toMatchObject({
         failure: { runtimeOperationFailure: { code: "identity_mismatch" } },
       });
-      const retained = await runtime.connection.readSessionSources(ref.repoPath);
+      const retained = await runtime.connection.readSessionSources(ref);
       expect(retained.sources.map((source) => source.externalSessionId)).toEqual(
         attached.sources.map((source) => source.externalSessionId),
       );
@@ -2890,7 +2880,7 @@ describe("OpenCode V2 live observation", () => {
           observed.reject(new Error(signal.message));
       });
       await runtime.connection.releaseSession(ref);
-      expect((await runtime.connection.readSessionSources(ref.repoPath)).sources).toEqual([]);
+      expect((await runtime.connection.readSessionSources(ref)).sources).toEqual([]);
       fixture.channel.push(sessionCreated(orphan));
       fixture.channel.push(sessionCreated(otherChild));
       fixture.channel.push({
@@ -2940,7 +2930,7 @@ describe("OpenCode V2 live observation", () => {
       try {
         expect(
           (
-            await runtime.connection.readSessionSources(ref.repoPath, [
+            await runtime.connection.readSessionSources(ref, [
               { ...ref, sessionScope: { kind: "repository", workspaceId: "repo" } },
             ])
           ).failures,
@@ -3006,7 +2996,7 @@ describe("OpenCode V2 live observation", () => {
         { ...ref, sessionScope: { kind: "repository" as const, workspaceId: "repo" } },
       ];
       try {
-        const initial = await runtime.connection.readSessionSources(ref.repoPath, roots);
+        const initial = await runtime.connection.readSessionSources(ref, roots);
         expect(initial.failures).toEqual([]);
         expect(
           initial.sources.find((source) => source.externalSessionId === externalSessionId)
@@ -3035,7 +3025,7 @@ describe("OpenCode V2 live observation", () => {
             time: { created: 4 },
           },
         ];
-        const restored = await runtime.connection.readSessionSources(ref.repoPath, roots);
+        const restored = await runtime.connection.readSessionSources(ref, roots);
         expect(restored.failures).toEqual([]);
         expect(
           restored.sources.find((source) => source.externalSessionId === externalSessionId)
@@ -3127,7 +3117,7 @@ describe("OpenCode V2 live observation", () => {
     const runtime = await fixture.prepare();
     const signals: OpencodeSessionRuntimeSignal[] = [];
     try {
-      await runtime.connection.readSessionSources(ref.repoPath, [
+      await runtime.connection.readSessionSources(ref, [
         { ...ref, sessionScope: { kind: "repository", workspaceId: "repo" } },
       ]);
       await runtime.startForwarding((signal) => {
@@ -3300,7 +3290,7 @@ describe("OpenCode V2 live observation", () => {
       const prepared = Promise.withResolvers<void>();
       const restored = Promise.withResolvers<OpencodeSessionRuntimeSignal>();
       try {
-        await runtime.connection.readSessionSources(ref.repoPath, [
+        await runtime.connection.readSessionSources(ref, [
           { ...ref, sessionScope: { kind: "repository", workspaceId: "repo" } },
         ]);
         await runtime.startForwarding((signal) => {
@@ -3398,7 +3388,7 @@ describe("OpenCode V2 live observation", () => {
     const signals: OpencodeSessionRuntimeSignal[] = [];
     const completed = Promise.withResolvers<void>();
     try {
-      await runtime.connection.readSessionSources(ref.repoPath, [
+      await runtime.connection.readSessionSources(ref, [
         { ...ref, sessionScope: { kind: "repository", workspaceId: "repo" } },
       ]);
       await runtime.startForwarding((signal) => {
@@ -3506,7 +3496,7 @@ describe("OpenCode V2 live observation", () => {
     };
     try {
       const sessionScope = { kind: "repository" as const, workspaceId: "repo" };
-      await runtime.connection.readSessionSources(ref.repoPath, [
+      await runtime.connection.readSessionSources(ref, [
         { ...ref, sessionScope },
         { ...other, sessionScope },
       ]);
@@ -3556,7 +3546,7 @@ describe("OpenCode V2 live observation", () => {
         ),
       ).toEqual([other.externalSessionId]);
       // A read of the conversation observes it again.
-      const read = await runtime.connection.readSessionSources(ref.repoPath);
+      const read = await runtime.connection.readSessionSources(ref);
       expect(read.failures).toEqual([]);
       signals.length = 0;
       fixture.channel.push(executionStarted("evt_faulted_again", ref.externalSessionId));
@@ -3581,7 +3571,7 @@ describe("OpenCode V2 live observation", () => {
     const faulted = Promise.withResolvers<void>();
     const removed = Promise.withResolvers<void>();
     try {
-      await runtime.connection.readSessionSources(ref.repoPath, [
+      await runtime.connection.readSessionSources(ref, [
         { ...ref, sessionScope: { kind: "repository", workspaceId: "repo" } },
       ]);
       await runtime.startForwarding((signal) => {
@@ -3624,7 +3614,7 @@ describe("OpenCode V2 live observation", () => {
       const fixture = prepareFixture();
       const runtime = await fixture.prepare();
       const signals: OpencodeSessionRuntimeSignal[] = [];
-      await runtime.connection.readSessionSources(ref.repoPath, [
+      await runtime.connection.readSessionSources(ref, [
         { ...ref, sessionScope: { kind: "repository", workspaceId: "repo" } },
       ]);
       let resolveNotice!: () => void;
@@ -3724,7 +3714,7 @@ describe("OpenCode V2 live observation", () => {
       data: { message, variant: "warning" },
     });
     try {
-      await runtime.connection.readSessionSources(ref.repoPath, [
+      await runtime.connection.readSessionSources(ref, [
         { ...ref, sessionScope: { kind: "repository", workspaceId: "repo" } },
       ]);
       await runtime.startForwarding((signal) => {
@@ -4565,7 +4555,7 @@ describe("OpenCode V2 live observation", () => {
       });
     });
     const runtime = await fixture.prepare();
-    const reading = runtime.connection.readSessionSources(ref.repoPath, [
+    const reading = runtime.connection.readSessionSources(ref, [
       { ...ref, sessionScope: { kind: "repository", workspaceId: "repo" } },
     ]);
     await started.promise;

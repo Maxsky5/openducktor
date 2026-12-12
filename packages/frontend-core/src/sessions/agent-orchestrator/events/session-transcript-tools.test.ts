@@ -39,7 +39,7 @@ describe("agent-orchestrator session transcript events", () => {
     try {
       await listenToAgentSessionEvents({
         adapter,
-        repoPath: "/tmp/repo",
+        workspaceId: "workspace-1",
         externalSessionId: "session-1",
         sessionsRef,
         updateSession,
@@ -157,7 +157,7 @@ describe("agent-orchestrator session transcript events", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession,
@@ -239,7 +239,7 @@ describe("agent-orchestrator session transcript events", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession,
@@ -312,7 +312,7 @@ describe("agent-orchestrator session transcript events", () => {
     const sessionsRef = createSessionsRef([buildSession({ status: "running" })]);
     const unsubscribe = await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       eventBatchWindowMs: 0,
       sessionsRef,
@@ -406,7 +406,7 @@ describe("agent-orchestrator session transcript events", () => {
     ]);
     const unsubscribe = await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       eventBatchWindowMs: 0,
       sessionsRef,
@@ -461,7 +461,7 @@ describe("agent-orchestrator session transcript events", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession,
@@ -521,7 +521,7 @@ describe("agent-orchestrator session transcript events", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       eventBatchWindowMs: 0,
       sessionsRef,
@@ -608,7 +608,7 @@ describe("agent-orchestrator session transcript events", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession: () => null,

@@ -47,6 +47,7 @@ type CommandPhase = {
 };
 
 export const createTerminalSessionProducer = ({
+  runnerId,
   hostInstanceId,
   sessions,
   ptyPort,
@@ -54,6 +55,8 @@ export const createTerminalSessionProducer = ({
   metadata,
   scheduleTitleSettlement,
 }: {
+  /** The runner that runs the terminals. */
+  runnerId: string;
   hostInstanceId: string;
   sessions: Map<string, TerminalSession>;
   ptyPort: TerminalPtyPort;
@@ -72,7 +75,7 @@ export const createTerminalSessionProducer = ({
       session.output.publish({
         version: TERMINAL_PROTOCOL_VERSION,
         type: "title",
-        terminalId: session.summary.terminalId,
+        ...session.ref,
         title,
       }),
     );
@@ -235,6 +238,7 @@ export const createTerminalSessionProducer = ({
           scheduleTitleSettlement,
         );
         session = createTerminalSession({
+          runnerId,
           summary,
           titleTracker,
           operations: createSerialLane(),
@@ -408,7 +412,7 @@ export const createTerminalSessionProducer = ({
     );
 
   const createResponse = (session: TerminalSession): TerminalCreateResponse => ({
-    ref: { terminalId: session.summary.terminalId },
+    ref: { runnerId, terminalId: session.summary.terminalId },
     summary: copyTerminalSummary(session),
     list: {
       hostInstanceId,

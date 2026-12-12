@@ -1,10 +1,11 @@
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { GlobalConfig, PersistedGlobalConfigV2 } from "@openducktor/contracts";
+import type { PersistedGlobalConfigV2 } from "@openducktor/contracts";
 import { Clock, Effect } from "effect";
 import { z } from "zod";
 import {
   type HostPreferences,
+  type LegacyGlobalConfig,
   hostPreferencesSchema,
   parseHostPreferences,
   parsePersistedGlobalConfig,
@@ -98,8 +99,8 @@ export const loadLegacySettingsConfig = (
   configPath: string,
   initializeConfig: (
     legacyConfig: PersistedGlobalConfigV2 | null,
-  ) => Effect.Effect<GlobalConfig, SettingsConfigError>,
-): Effect.Effect<GlobalConfig, SettingsConfigError> =>
+  ) => Effect.Effect<LegacyGlobalConfig, SettingsConfigError>,
+): Effect.Effect<LegacyGlobalConfig, SettingsConfigError> =>
   readSettingsConfigFile(configPath).pipe(
     Effect.flatMap((config) => {
       if (config === null || config.version === 2) return initializeConfig(config);
@@ -131,7 +132,7 @@ export const readHostPreferences = (configPath: string) =>
 export const readSettingsConfigFile = (
   configPath: string,
 ): Effect.Effect<
-  GlobalConfig | PersistedGlobalConfigV2 | HostPreferences | null,
+  LegacyGlobalConfig | PersistedGlobalConfigV2 | HostPreferences | null,
   SettingsConfigError
 > =>
   readSettingsJson(configPath).pipe(

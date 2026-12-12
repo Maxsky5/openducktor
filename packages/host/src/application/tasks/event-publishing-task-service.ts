@@ -73,7 +73,7 @@ export const createEventPublishingTaskService = ({
                 updated: result.success,
                 publish: taskSyncService
                   .runMutation(
-                    input.repoPath,
+                    input.workspaceId,
                     taskSyncService.publishTasksUpdated(
                       input,
                       changeForTask(input.taskId),
@@ -104,7 +104,7 @@ export const createEventPublishingTaskService = ({
     getTaskWorktreeOwners: (input) => taskService.getTaskWorktreeOwners(input),
     // The task record does not change, so no task event follows.
     removeTaskWorktree: (input) =>
-      taskSyncService.runMutation(input.repoPath, taskService.removeTaskWorktree(input)),
+      taskSyncService.runMutation(input.workspaceId, taskService.removeTaskWorktree(input)),
     getTaskMetadata: (input) => taskService.getTaskMetadata(input),
     agentSessionsList: (input) => taskService.agentSessionsList(input),
     agentSessionsListForTasks: (input) => taskService.agentSessionsListForTasks(input),
@@ -120,7 +120,7 @@ export const createEventPublishingTaskService = ({
                 task: result.success,
                 publish: taskSyncService
                   .runMutation(
-                    input.repoPath,
+                    input.workspaceId,
                     taskSyncService.publishTasksUpdated(
                       input,
                       changeForTask(input.taskId),
@@ -133,12 +133,12 @@ export const createEventPublishingTaskService = ({
       ),
     agentSessionUpsertDeferredPublication: (input) =>
       taskSyncService.runMutation(
-        input.repoPath,
+        input.workspaceId,
         taskService.agentSessionUpsert(input).pipe(
           Effect.map(() => ({
             publish: taskSyncService
               .runMutation(
-                input.repoPath,
+                input.workspaceId,
                 taskSyncService.publishTasksUpdated(
                   input,
                   changeForTask(input.taskId),
@@ -152,7 +152,7 @@ export const createEventPublishingTaskService = ({
       ),
     agentSessionUpsert: (input) =>
       taskSyncService.runMutation(
-        input.repoPath,
+        input.workspaceId,
         taskService.agentSessionUpsert(input).pipe(
           Effect.tap(() =>
             taskSyncService
@@ -312,7 +312,7 @@ export const createEventPublishingTaskService = ({
       ),
     repoPullRequestSync: (input) =>
       taskSyncService
-        .syncRepoPullRequests(input.repoPath, input.workspaceId)
+        .syncRepoPullRequests(input.workspaceId)
         .pipe(
           Effect.map((result) =>
             result.ran

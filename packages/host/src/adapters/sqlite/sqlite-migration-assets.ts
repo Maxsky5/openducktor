@@ -4,12 +4,14 @@ import { fileURLToPath } from "node:url";
 const migrationDirectories = {
   legacy: "drizzle",
   host: "drizzle-host",
+  runner: "drizzle-runner",
 } as const;
 
 const assetDirectory = dirname(fileURLToPath(import.meta.url));
 
 export const legacyMigrationsFolder = join(assetDirectory, migrationDirectories.legacy);
 export const hostMigrationsFolder = join(assetDirectory, migrationDirectories.host);
+export const runnerMigrationsFolder = join(assetDirectory, migrationDirectories.runner);
 
 export type SqliteMigrationCopyPlan = {
   sourceDirectory: string;

@@ -1,0 +1,382 @@
+import type { RelayedRunnerCommandName } from "@openducktor/contracts";
+import { RUNNER_OPERATIONS } from "@openducktor/contracts/runner-link";
+import { Effect } from "effect";
+import type { RunnerLinkResponder } from "../../../ports/runner-link-channel-port";
+import type { ServerLinkPort } from "../../../ports/server-request-port";
+import {
+  operationResponder,
+  type OperationHandlers,
+} from "../../../interface/runner-link/runner-link-operations";
+import { ownedRunnerCommandHandlers } from "../../../interface/runner-link/runner-command-owners";
+import { createRunnerCommandRunner } from "../../../interface/runner-link/runner/runner-command-runner";
+import type { FilesystemPort } from "../../../ports/filesystem-port";
+import type { MachineGitPort } from "../../../ports/git-port";
+import type { MachineRepositoryFilesPort } from "../../../ports/repository-files-port";
+import type { MachinePathsPort } from "../../../ports/machine-paths-port";
+import {
+  createWorktreeBases,
+  createWorktreeLocations,
+} from "../../../application/runner-steps/worktrees/worktree-locations";
+import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
+import {
+  createFilesystemOperationHandlers,
+  createRepositoryFileOperationHandlers,
+  createWorktreeFileOperationHandlers,
+} from "../../../interface/runner-link/runner/file-operation-handlers";
+import { createTaskCleanupOperationHandlers } from "../../../interface/runner-link/runner/task-cleanup-operation-handlers";
+import { createWorktreeHooks } from "../../../application/runner-steps/tasks/workflow-hooks";
+import { createWorktreeStartOperationHandlers } from "../../../interface/runner-link/runner/worktree-start-operation-handlers";
+import { createWorktreeActionRunner } from "../../../application/actions/worktree-action-runner";
+import { createTaskGitOperationHandlers } from "../../../interface/runner-link/runner/task-git-operation-handlers";
+import { createCheckoutReads } from "../../../application/runner-steps/git/checkout-reads";
+import { createWorktreeStart } from "../../../application/runner-steps/git/worktree-start";
+import { createLocalTaskMergeGit } from "../../../application/runner-steps/merge-detection/task-merge-git";
+import { createLocalTaskCleanup } from "../../../application/runner-steps/tasks/task-cleanup-machine";
+import { createLocalTaskGit } from "../../../application/runner-steps/tasks/task-git";
+import { createLocalSessionWorktreeRemoval } from "../../../application/runner-steps/workspaces/workspace-session-worktree-removal";
+import {
+  createLocalToolRunnerCommandHandlers,
+  type NodeRunnerLocalTools,
+} from "./local-tool-runner-commands";
+import {
+  type HostLifecycleLogger,
+  type HostShutdownStep,
+  reportShutdownSteps,
+} from "../../host-lifecycle";
+import {
+  createLiveOperationHandlers,
+  type NodeRunnerLiveDeps,
+} from "../../../interface/runner-link/runner/live-operation-handlers";
+import { createRunnerWorkStartGuards } from "../../../interface/runner-link/runner/live-work-starts";
+import { createRolePolicyOperationHandlers } from "../../../interface/runner-link/runner/role-policy-operation-handlers";
+import {
+  createRuntimeOperationHandlers,
+  createRuntimeQueryOperationHandlers,
+  createWorktreeGateOperationHandlers,
+} from "../../../interface/runner-link/runner/runtime-operation-handlers";
+import { createSessionAutomationRunnerCommands } from "../../../interface/runner-link/runner/session-automation-operation-handlers";
+import { createWorktreeGates } from "../../../application/tasks/worktrees/task-session-lifecycle-coordinator";
+import { createRuntimeQueryReads } from "../../../application/runner-steps/runtimes/runtime-query-reads";
+import {
+  createRunnerStoreOperationHandlers,
+  type NodeRunnerStorePorts,
+} from "../../../interface/runner-link/runner/runner-store-operation-handlers";
+import { createRunnerSettingsOperationHandlers } from "../../../interface/runner-link/runner/runner-settings-operation-handlers";
+import {
+  createRunnerLiveInputs,
+  type NodeRunnerLiveInputs,
+} from "../../../adapters/runner-link/runner-side/server-live-inputs";
+import { createNodeRunnerLive, type NodeRunnerLiveFactory } from "./runner-live-composition";
+import { createNodeRunnerMachinePorts, type NodeRunnerInput } from "./node-runner-input";
+import {
+  createRuntimeHostOperationHandlers,
+  createRuntimeHostRunnerCommands,
+} from "../../../interface/runner-link/runner/runtime-host-operation-handlers";
+import {
+  createRuntimeSettingsRunnerServices,
+  type NodeRunnerRuntimeSettingsTools,
+} from "./runtime-settings-runner-services";
+import {
+  createWorkspaceToolRunnerServices,
+  type NodeRunnerWorkspaceToolPorts,
+} from "./workspace-tool-runner-services";
+import type { TerminalService } from "../../../application/terminals/terminal-service";
+import type { BrowserService } from "../../../application/browser/browser-service-types";
+import {
+  createBrowserRunnerServices,
+  type NodeRunnerBrowserPorts,
+} from "./browser-runner-services";
+import { createWorkspaceFileRunnerServices } from "./workspace-file-runner-services";
+import { createGitRunnerServices } from "./git-runner-services";
+import { createSessionFactRunnerServices } from "./session-fact-runner-services";
+import {
+  createSessionToolRunnerServices,
+  type NodeRunnerSessionToolPorts,
+} from "./session-tool-runner-services";
+import {
+  createMcpBridgeRunnerServices,
+  type NodeRunnerMcpBridgePorts,
+} from "./mcp-bridge-runner-services";
+import { lateBound } from "../shared/late-bound";
+import { createRunnerSessionRolePolicies } from "../../../application/agent-sessions/session-role-policies";
+import type { HostError, HostOperationErrorAggregate } from "../../../effect/host-errors";
+
+export type { NodeRunnerLiveDeps, NodeRunnerLiveInputs };
+
+/** The machine ports that the runner owns. The server reaches them only through runner operations. */
+export type NodeRunnerMachinePorts = {
+  git: MachineGitPort;
+  worktreeFiles: MachineWorktreeFilePort;
+  repositoryFiles: MachineRepositoryFilesPort;
+  filesystem: FilesystemPort;
+  paths: MachinePathsPort;
+  localTools: NodeRunnerLocalTools;
+  /** The runner store adapters: checkouts, runner settings, and branch claims. */
+  store: NodeRunnerStorePorts;
+  /** The PTY of the terminals and the staged files of the local attachments. */
+  workspaceTools: NodeRunnerWorkspaceToolPorts;
+  /** The runtime profiles, the Usage index, and the runtime checks. */
+  runtimeSettings: NodeRunnerRuntimeSettingsTools;
+  /** The browser engine and the config root of the browser files and the HTML previews. */
+  browser: NodeRunnerBrowserPorts;
+  /** The discovery file and the logs of the MCP host bridge. */
+  mcpBridge: NodeRunnerMcpBridgePorts;
+  /** The files of the generated images and the native Claude metadata. */
+  sessionTools: NodeRunnerSessionToolPorts;
+  /** The lifecycle log, and the process resources that the runner stops in its stop phases. */
+  lifecycle: NodeRunnerLifecyclePorts;
+};
+
+/** The lifecycle log of the runner, and the resources that the process root opened for it. */
+export type NodeRunnerLifecyclePorts = {
+  logger: HostLifecycleLogger;
+  stopImageWorkers: () => Effect.Effect<void, HostError>;
+  closeStore: () => Effect.Effect<void, HostOperationErrorAggregate>;
+};
+
+/** The parts of the embedded runner that the composition keeps. */
+export type NodeRunnerCore = {
+  /** Runs the runner operations and the relayed client commands of the server. */
+  responder: RunnerLinkResponder;
+  /** The terminals of the runner. The transports attach their streams to them directly. */
+  terminalService: TerminalService;
+  /** The browser of the runner. The transports connect its clients and DevTools directly. */
+  browserService: BrowserService;
+  dispose(): Effect.Effect<void>;
+};
+
+/**
+ * The composition root of the embedded runner. It owns the machine work of the host process and
+ * reaches server data only through `link.server`.
+ */
+export const createNodeRunnerCore = (
+  link: ServerLinkPort,
+  machinePorts: NodeRunnerMachinePorts,
+  /** Builds the live sessions and the shared runtimes of the runner from its parts. */
+  createLive: NodeRunnerLiveFactory,
+  runnerId: string,
+  reportFailure: (failure: HostOperationErrorAggregate) => Effect.Effect<void>,
+): NodeRunnerCore => {
+  // Each part of the runner uses the same worktree bases and worktree locations.
+  const worktreeBases = createWorktreeBases(machinePorts.paths);
+  const machine = {
+    ...machinePorts,
+    worktreeBases,
+    locations: createWorktreeLocations({
+      checkouts: machinePorts.store.checkouts,
+      bases: worktreeBases,
+      git: machinePorts.git,
+      filesystem: machinePorts.filesystem,
+    }),
+  };
+  const rolePolicies = createRunnerSessionRolePolicies();
+  const liveSessions = lateBound<NodeRunnerLiveDeps>("The runner live sessions are not ready.");
+  const worktreeGates = createWorktreeGates();
+  // The live sessions come later: `createLive` needs `sessionFacts.inputs`.
+  const sessionFacts = createSessionFactRunnerServices(link, () => liveSessions.get().live);
+  const liveInputs = createRunnerLiveInputs(
+    link,
+    rolePolicies,
+    sessionFacts.inputs,
+    machine.store.checkouts,
+  );
+  const workspaceTools = createWorkspaceToolRunnerServices(
+    link,
+    machine,
+    runnerId,
+    liveInputs.processStartAdmission,
+  );
+  const runtimeSettings = createRuntimeSettingsRunnerServices(link, machine);
+  const browser = createBrowserRunnerServices(link, machine, runnerId, workspaceTools.attachments);
+  const mcpBridge = createMcpBridgeRunnerServices({
+    link,
+    ports: machine.mcpBridge,
+    settings: machine,
+    runnerId,
+    // The live sessions come later: `createLive` needs `mcpBridge.runtimeParts`.
+    liveSessions: { list: () => liveSessions.get().adapterRegistry.list() },
+    browser: browser.browserService,
+    previews: browser.previews,
+  });
+  const live = liveSessions.bind(
+    createLive({
+      link,
+      inputs: liveInputs,
+      worktreeGates,
+      runtimeInputs: runtimeSettings.runtimeInputs,
+      machine,
+      mcpBridge: mcpBridge.runtimeParts,
+      reportFailure,
+    }),
+  );
+  const branchClaims = machine.store.taskBranchClaims;
+  const checkoutReads = createCheckoutReads({
+    git: machine.git,
+    filesystem: machine.filesystem,
+    worktreeBases,
+    checkouts: machine.store.checkouts,
+  });
+  const worktreeStart = createWorktreeStart({
+    git: machine.git,
+    filesystem: machine.filesystem,
+    worktreeFiles: machine.worktreeFiles,
+    branchClaims,
+    worktreeActions: createWorktreeActionRunner(workspaceTools.terminalService, runnerId),
+    locations: machine.locations,
+  });
+  const workspaceFiles = createWorkspaceFileRunnerServices(link.server, machine, worktreeGates);
+  const sessionTools = createSessionToolRunnerServices(
+    link,
+    machine,
+    worktreeStart,
+    live,
+    reportFailure,
+  );
+  const git = createGitRunnerServices(link.server, machine, checkoutReads, runnerId);
+  const runtimeQueryReads = createRuntimeQueryReads({
+    checkouts: machine.store.checkouts,
+    checkoutReads,
+    worktreeGates,
+    runtimeRegistry: live.runtimeRegistry,
+    adapters: live.queryAdapters,
+    managedWorktrees: {
+      filesystem: machine.filesystem,
+      worktreeBases,
+      worktreeFiles: machine.worktreeFiles,
+    },
+  });
+  /**
+   * A stop phase of the runner. The server calls each phase at its place in the host shutdown. It
+   * stops its parts in order, logs each part, goes on after a failed part, and reports each failed
+   * part to the server.
+   */
+  const stopPhase = (steps: HostShutdownStep[]) => () =>
+    reportShutdownSteps(steps, machine.lifecycle.logger).pipe(
+      Effect.map(({ failedSteps, loggingFailure }) => ({
+        failedSteps,
+        loggingFailure: loggingFailure?.message ?? null,
+      })),
+    );
+  let runtimesStarted = false;
+  // The families of runner commands add their handlers here when their services move.
+  const commands = createRunnerCommandRunner({
+    runnerId,
+    handlers: ownedRunnerCommandHandlers<RelayedRunnerCommandName>()({
+      ...createLocalToolRunnerCommandHandlers(link.server, machine),
+      ...git.commands,
+      ...createSessionAutomationRunnerCommands(live),
+      ...workspaceTools.commands,
+      ...runtimeSettings.commands,
+      ...createRuntimeHostRunnerCommands(live, mcpBridge.bridge),
+      ...browser.commands,
+      ...workspaceFiles.commands,
+      ...sessionTools.commands,
+    }),
+  });
+  const operations: OperationHandlers<typeof RUNNER_OPERATIONS> = {
+    "runner.ping": () => Effect.succeed(null),
+    ...git.operations,
+    ...createTaskCleanupOperationHandlers(
+      createLocalTaskCleanup({
+        gitPort: machine.git,
+        filesystem: machine.filesystem,
+        worktreeFiles: machine.worktreeFiles,
+        worktreeHooks: createWorktreeHooks(machine.localTools.systemCommands),
+        branchClaims,
+        locations: machine.locations,
+      }),
+    ),
+    ...createTaskGitOperationHandlers(
+      createLocalTaskGit(machine.git),
+      createLocalTaskMergeGit({ gitPort: machine.git, branchClaims, locations: machine.locations }),
+    ),
+    ...createWorktreeStartOperationHandlers({
+      checkoutReads,
+      worktreeStart,
+      sessionWorktrees: createLocalSessionWorktreeRemoval(machine),
+    }),
+    ...createWorktreeFileOperationHandlers(machine.worktreeFiles),
+    ...createRepositoryFileOperationHandlers(machine.repositoryFiles),
+    ...createFilesystemOperationHandlers(machine.filesystem),
+    ...createLiveOperationHandlers(live, createRunnerWorkStartGuards(), rolePolicies),
+    ...createRolePolicyOperationHandlers(rolePolicies),
+    ...createRunnerStoreOperationHandlers(machine.store, machine.git),
+    ...createRunnerSettingsOperationHandlers({
+      runnerSettings: machine.store.runnerSettings,
+      commit: runtimeSettings.runnerSettingsCommit,
+      worktreeBases,
+      usageIndex: runtimeSettings.usageIndex,
+      autoResume: live.autoResume,
+    }),
+    ...createRuntimeOperationHandlers(live),
+    ...createRuntimeQueryOperationHandlers(live, runtimeQueryReads),
+    ...createWorktreeGateOperationHandlers(worktreeGates),
+    ...workspaceTools.operations,
+    ...runtimeSettings.operations,
+    ...createRuntimeHostOperationHandlers(live),
+    ...browser.operations,
+    ...sessionTools.operations,
+    ...sessionFacts.operations,
+    "lifecycle.start": () =>
+      Effect.gen(function* () {
+        // The rebuild of pending resumes starts when each runtime registers.
+        yield* live.autoResume.initialize();
+        // The MCP host bridge has independent readiness. A start failure stays visible in the
+        // bridge status and blocks only the work that needs the bridge.
+        yield* mcpBridge.start();
+        // The shared runtimes start once, also when the server starts the host again.
+        if (runtimesStarted) return;
+        runtimesStarted = true;
+        yield* live.runtimeHost.runtime.initialize();
+      }),
+    // The work that gives results to the server. It stops after Autopilot. A stopped approval
+    // policy approves nothing, so a pending request stays for the user.
+    "lifecycle.quiesce": stopPhase([
+      { label: "workspace file reads", run: workspaceFiles.dispose },
+      // Auto-resume stops before the session commands and runtimes that it uses.
+      { label: "usage limit auto-resume", run: () => live.autoResume.dispose() },
+      { label: "workflow approval policy", run: () => live.approval.shutdown() },
+    ]),
+    // The other work. It stops after the server stopped the session launches and the work that
+    // reads the runner. The runner interrupts each worktree preparation without an outcome, and
+    // the preparation rolls back before the terminals stop. The image workers stop before the
+    // runtimes, as before the host split. The Git read captures go last, after the server stopped
+    // its Git reads.
+    "lifecycle.stop": stopPhase([
+      { label: "worktree preparations", run: worktreeStart.stopPreparations },
+      { label: "image workers", run: machine.lifecycle.stopImageWorkers },
+      { label: "usage index", run: runtimeSettings.shutdownUsageIndex },
+      { label: "interactive terminals", run: () => workspaceTools.terminalService.dispose() },
+      { label: "browser tabs", run: browser.shutdown },
+      {
+        label: "active agent runtimes",
+        run: () => sessionTools.shutdown().pipe(Effect.andThen(live.stopRuntimes())),
+      },
+      { label: "MCP host bridge", run: mcpBridge.shutdown },
+      { label: "Git read captures", run: () => machine.git.releaseReadCaptures() },
+    ]),
+    // The runner store closes after the server applied the session facts of the stopped runtimes
+    // and closed the task store, because the server reads the runner store until then.
+    "lifecycle.close": stopPhase([{ label: "runner store", run: machine.lifecycle.closeStore }]),
+  };
+  return {
+    responder: operationResponder(RUNNER_OPERATIONS, operations, commands.invokeCommand),
+    terminalService: workspaceTools.terminalService,
+    browserService: browser.browserService,
+    // A failed host start ends the runner without the shutdown steps.
+    dispose: () => machine.git.releaseReadCaptures(),
+  };
+};
+
+/**
+ * The embedded runner of the host process. It gives each part of the runner core what it needs
+ * from the environment and the machine adapters of the process.
+ */
+export const createNodeRunner = (link: ServerLinkPort, input: NodeRunnerInput): NodeRunnerCore =>
+  createNodeRunnerCore(
+    link,
+    createNodeRunnerMachinePorts(input),
+    createNodeRunnerLive(input),
+    input.runnerId,
+    input.reportFailure,
+  );

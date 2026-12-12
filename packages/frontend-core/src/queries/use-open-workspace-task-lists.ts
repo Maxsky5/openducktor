@@ -10,36 +10,33 @@ import { repoTaskDataQueryOptions } from "./tasks";
  */
 export function useOpenWorkspaceTaskLists({
   openWorkspaces,
-  activeRepoPath,
   activeWorkspaceId,
 }: {
-  openWorkspaces: readonly Pick<WorkspaceRecord, "workspaceId" | "repoPath">[];
-  activeRepoPath: string | null;
+  openWorkspaces: readonly Pick<WorkspaceRecord, "workspaceId">[];
   activeWorkspaceId: string | null;
 }): readonly WorkspaceRef[] {
   // The active workspace stays open until the next one becomes active, also after it closes.
-  const openRepoPaths = useMemo(() => {
+  const openWorkspaceRefs = useMemo(() => {
     const scopes = new Map(
       openWorkspaces.map((workspace) => [
         workspace.workspaceId,
-        { workspaceId: workspace.workspaceId, repoPath: workspace.repoPath },
+        { workspaceId: workspace.workspaceId },
       ]),
     );
-    if (activeRepoPath && activeWorkspaceId)
-      scopes.set(activeWorkspaceId, { workspaceId: activeWorkspaceId, repoPath: activeRepoPath });
+    if (activeWorkspaceId) scopes.set(activeWorkspaceId, { workspaceId: activeWorkspaceId });
     return [...scopes.values()];
-  }, [activeRepoPath, activeWorkspaceId, openWorkspaces]);
+  }, [activeWorkspaceId, openWorkspaces]);
 
   // Disabled observers do not read, so they do not join the reads of the active queries.
   useQueries({
-    queries: openRepoPaths.map((repoPath) => ({
-      ...repoTaskDataQueryOptions(repoPath),
+    queries: openWorkspaceRefs.map((workspace) => ({
+      ...repoTaskDataQueryOptions(workspace),
       enabled: false,
     })),
     combine: ignoreQueryResults,
   });
 
-  return openRepoPaths;
+  return openWorkspaceRefs;
 }
 
 // The observers only keep the lists cached, so a list change does not render the caller.

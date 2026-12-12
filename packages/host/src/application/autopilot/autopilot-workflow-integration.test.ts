@@ -15,23 +15,27 @@ import { createSqliteTaskStoreHarness } from "../../adapters/sqlite/sqlite-task-
 import { HostOperationError } from "../../effect/host-errors";
 import { createTaskEventStream } from "../../events/task-event-stream";
 import {
+  createFilesystemPortTestDouble,
   createSettingsConfigTestDouble,
   createWorkspaceSettingsServiceTestDouble,
 } from "../../test-support/service-test-doubles";
 import { createEventPublishingTaskService } from "../tasks/event-publishing-task-service";
 
-import { noMergeDetection, syncWorkspace } from "../tasks/sync/task-sync-service.test-support";
+import { noMergeDetection } from "../tasks/sync/task-sync-service.test-support";
 import {
   applyHostSharedConfigEdits,
   readHostSharedConfig,
 } from "../../adapters/sqlite/sqlite-host-settings-store";
 import type { WorkflowArtifactSaveInput } from "../tasks/task-inputs";
 import type { CommittedTaskStatusChange } from "../tasks/task-mutation-operation";
-import { createTaskServiceWithMutationProgress } from "../tasks/task-service";
+import { createTaskServiceWithMutationProgress } from "../../test-support/test-task-service";
 import type { TaskWorkflowVersionCache } from "../../ports/task-workflow-port";
 import { BUILTIN_TASK_ASSIGNMENT } from "../tasks/task-workflows";
 import { createAutopilotService, type AutopilotService } from "./autopilot-service";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { serverConfigOf } from "../../config/server-settings";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { workspaceRecordFixture } from "../../test-support/workspace-record-fixture";
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -416,7 +420,7 @@ const createWorkflowHarness = async ({
   const repo = repoConfigFixture({
     workspaceId: "workflow",
     workspaceName: "Workflow",
-    repoPath,
+    checkout: { runnerId: TEST_RUNNER_ID, repoPath },
     hooks: { beforeWorktreeRemoval: [] },
   });
   const config = globalConfigSchema.parse({
@@ -434,16 +438,17 @@ const createWorkflowHarness = async ({
       session.transaction("test.config", (transaction) =>
         Effect.gen(function* () {
           const current = yield* readHostSharedConfig(transaction);
-          yield* applyHostSharedConfigEdits(transaction, current, config);
+          yield* applyHostSharedConfigEdits(transaction, current, serverConfigOf(config));
         }),
       ),
     ),
   );
   const settingsConfig = createSettingsConfigTestDouble({
     readConfig: () => Effect.succeed(config),
-    pathExists: () => Effect.succeed(true),
-    canonicalizePath: (path) => Effect.succeed(path),
-    defaultWorktreeBasePath: () => "/worktrees/workflow",
+  });
+  const filesystem = createFilesystemPortTestDouble({
+    exists: () => Effect.succeed(true),
+    canonicalize: (path) => Effect.succeed(path),
     join: (...parts) => parts.join("/"),
   });
   let publicationGate: Effect.Effect<void, HostOperationError> = Effect.void;
@@ -453,7 +458,13 @@ const createWorkflowHarness = async ({
     getWorkspaceCatalog: () =>
       Effect.succeed({
         catalogRevision: 0,
-        openWorkspaces: [syncWorkspace(repoPath, "workflow")],
+        openWorkspaces: [
+          workspaceRecordFixture({
+            workspaceId: "workflow",
+            workspaceName: "workflow",
+            isActive: false,
+          }),
+        ],
         closedWorkspaces: [],
         incompleteRemovals: [],
       }),
@@ -462,7 +473,12 @@ const createWorkflowHarness = async ({
     taskWorkflows,
     workspaceWorkflows: testWorkspaceWorkflows(taskWorkflows),
     taskStore: store,
+    filesystem,
     settingsConfig,
+    paths: {
+      defaultWorktreeBasePath: () => "/worktrees/workflow",
+      join: (...parts) => parts.join("/"),
+    },
     workspaceSettingsService,
   });
   const events: ExternalTaskSyncEvent[] = [];
@@ -514,7 +530,6 @@ const createWorkflowHarness = async ({
           if (policy.kind !== "automatic") return yield* Effect.die(new Error("Manual launch"));
           const result = {
             workspaceId: request.workspaceId,
-            repoPath: request.repoPath,
             taskId: request.taskId,
             role: taskWorkflows.forTask(BUILTIN_TASK_ASSIGNMENT).automation(policy.actionId)
               .roles[0]!,
@@ -553,11 +568,10 @@ const createWorkflowHarness = async ({
       const task = await run(
         tasks.createTask({
           workspaceId: "workflow",
-          repoPath,
           task: { title: "Workflow", issueType, priority: 2 },
         }),
       );
-      return { workspaceId: "workflow", repoPath, taskId: task.id };
+      return { workspaceId: "workflow", taskId: task.id };
     },
     waitForOutcomes: async (count: number) => {
       for (let turn = 0; turn < 500; turn++) {

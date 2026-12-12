@@ -8,14 +8,22 @@ import { Effect } from "effect";
 import { type HostError } from "../../effect/host-errors";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
-import type { RuntimeAdmissionPort } from "../../ports/runtime-admission-port";
+import type { RunnerRuntimeAdmissionPort } from "../../ports/runtime-admission-port";
 import type { RuntimeRegistryPort } from "../../ports/runtime-registry-port";
 import { mapRuntimeShutdown, mapRuntimeUnavailable } from "./runtime-orchestration-errors";
 import type { RuntimeProfileService } from "./runtime-profile-service";
 
 /** Admits host controls through the runtime admission gate, with host errors. */
-export const createRuntimeAdmissionPort = (gate: RuntimeAdmissionGate): RuntimeAdmissionPort => ({
+export const createRuntimeAdmissionPort = (
+  gate: RuntimeAdmissionGate,
+): RunnerRuntimeAdmissionPort => ({
   admit: (runtimeProfileId, effect) => mapRuntimeUnavailable(gate.admit(runtimeProfileId, effect)),
+  admitWithCancel: (runtimeProfileId, control) =>
+    mapRuntimeUnavailable(
+      gate.admitWithCancel(runtimeProfileId, (cancelled) =>
+        control(mapRuntimeUnavailable(cancelled)),
+      ),
+    ),
 });
 
 /** Gives host services the shared runtimes of the orchestrator, with host errors. */

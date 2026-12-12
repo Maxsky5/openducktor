@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, mock, test } from "bun:test";
 import type { WorkspaceFileTree } from "@openducktor/contracts";
 import { filesystemQueryKeys } from "@openducktor/frontend-core/queries/filesystem";
@@ -27,7 +28,12 @@ const ROOT = "/repo";
 const OWNER = "owner";
 
 const fileTabs = (renderView: SessionFileTabs["renderView"] = () => null): SessionFileTabs => ({
-  context: { rootPath: ROOT, targetBranch: null, unavailableReason: null },
+  context: {
+    runnerId: TEST_RUNNER_ID,
+    rootPath: ROOT,
+    targetBranch: null,
+    unavailableReason: null,
+  },
   renderView,
 });
 
@@ -48,7 +54,7 @@ const renderPanel = (
       gitStatus: null,
     })),
   };
-  connection.queryClient.setQueryData(filesystemQueryKeys.tree(ROOT, null), tree);
+  connection.queryClient.setQueryData(filesystemQueryKeys.tree(TEST_RUNNER_ID, ROOT, null), tree);
   const ui = (next: SessionPanelModel): ReactElement => (
     <QueryProvider connection={connection}>
       <SessionFileTabsContext value={tabs}>

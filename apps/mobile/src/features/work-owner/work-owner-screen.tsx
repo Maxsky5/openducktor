@@ -3,9 +3,16 @@ import type { ReactElement, ReactNode } from "react";
 import { Screen } from "@/ui/screen";
 import { EmptyState, ErrorState, LoadingState } from "@/ui/states";
 import { useWorkOwnerRef } from "./use-work-owner-ref";
-import { type WorkOwner, WorkOwnerProvider, useWorkOwner } from "./work-owner-context";
+import { hasWorkspaceCheckout } from "./work-owner-model";
+import {
+  type CheckedOutWorkOwner,
+  type WorkOwner,
+  WorkOwnerProvider,
+  useWorkOwner,
+} from "./work-owner-context";
+import { WorkspaceCheckoutMissingState } from "@/features/workspaces/no-open-workspace";
 
-export type WorkOwnerScreenProps = {
+type WorkOwnerScreenBaseProps = {
   /** The header title while the owner loads. */
   title: string;
   /** True when the screen shows changes. See `WorkOwnerProvider`. */
@@ -17,20 +24,26 @@ export type WorkOwnerScreenProps = {
    * its own content loads. Without it, the screen shows a delayed spinner.
    */
   skeleton?: ReactElement | undefined;
-  children: (owner: WorkOwner) => ReactNode;
 };
+
+export type WorkOwnerScreenProps = WorkOwnerScreenBaseProps &
+  (
+    | { needsCheckout?: false; children: (owner: WorkOwner) => ReactNode }
+    | {
+        /** The views read the repository folder, so a workspace without one shows a failure. */
+        needsCheckout: true;
+        children: (owner: CheckedOutWorkOwner) => ReactNode;
+      }
+  );
+
+type OwnerContent = (owner: WorkOwner) => ReactNode;
 
 /**
  * A work view screen. It reads the owner from the route, shows the loading and error states of
  * the owner, and renders `children` with the ready owner. The connection banner stays on top.
  */
-export function WorkOwnerScreen({
-  title,
-  diffs,
-  background = "plain",
-  skeleton,
-  children,
-}: WorkOwnerScreenProps): ReactElement {
+export function WorkOwnerScreen(props: WorkOwnerScreenProps): ReactElement {
+  const { title, diffs, background = "plain", skeleton } = props;
   const ownerRef = useWorkOwnerRef();
   if (!ownerRef) {
     return (
@@ -47,11 +60,23 @@ export function WorkOwnerScreen({
   return (
     <WorkOwnerProvider ownerRef={ownerRef} diffs={diffs}>
       <WorkOwnerStates title={title} background={background} skeleton={skeleton}>
-        {children}
+        {props.needsCheckout ? checkedOutContent(title, props.children) : props.children}
       </WorkOwnerStates>
     </WorkOwnerProvider>
   );
 }
+
+const checkedOutContent =
+  (title: string, children: (owner: CheckedOutWorkOwner) => ReactNode): OwnerContent =>
+  (owner) => {
+    if (hasWorkspaceCheckout(owner)) return children(owner);
+    return (
+      <>
+        <Stack.Screen options={{ title }} />
+        <WorkspaceCheckoutMissingState workspace={owner.workspace} />
+      </>
+    );
+  };
 
 function WorkOwnerStates({
   title,
@@ -62,7 +87,7 @@ function WorkOwnerStates({
   title: string;
   background: "plain" | "grouped";
   skeleton: ReactElement | undefined;
-  children: (owner: WorkOwner) => ReactNode;
+  children: OwnerContent;
 }): ReactElement {
   const state = useWorkOwner();
   if (state.status === "ready")

@@ -87,7 +87,9 @@ export const listCodexSessionRuntimeSnapshots = async (
 ): Promise<AgentSessionRuntimeSnapshot[]> => {
   const directories = directoriesFromInput(input.directories);
   const localSessions = [...deps.sessions.values()]
-    .filter((session) => session.repoPath === input.repoPath)
+    .filter(
+      (session) => session.runnerId === input.runnerId && session.workspaceId === input.workspaceId,
+    )
     .filter((session) => directories.size === 0 || directories.has(session.workingDirectory));
   const inventoryByRuntimeId = new Map<string, Promise<CodexThreadInventory>>();
   const localSnapshots = await Promise.all(

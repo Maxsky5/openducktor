@@ -1,3 +1,4 @@
+import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 import {
   type WorkflowLaunchActionId as SessionLaunchActionId,
   type WorkflowRoleId as AgentRole,
@@ -48,7 +49,7 @@ type UseSessionStartModalCoordinatorArgs = {
   branches?: GitBranch[];
   repoSettings: RepoSettingsInput | null;
   initialCatalog?: AgentModelCatalog | null;
-  workspaceRepoPath: string | null;
+  workspaceCheckout: WorkspaceCheckoutRef | null;
 };
 
 type UseSessionStartModalCoordinatorResult = Omit<
@@ -62,12 +63,12 @@ export function useSessionStartModalCoordinator({
   branches = [],
   repoSettings,
   initialCatalog,
-  workspaceRepoPath,
+  workspaceCheckout,
 }: UseSessionStartModalCoordinatorArgs): UseSessionStartModalCoordinatorResult {
   const modalStateArgs: Parameters<typeof useSessionStartModalState>[0] = {
     branches,
     repoSettings,
-    workspaceRepoPath,
+    workspaceCheckout,
   };
 
   if (initialCatalog !== undefined) {

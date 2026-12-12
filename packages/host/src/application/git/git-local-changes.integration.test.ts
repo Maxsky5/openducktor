@@ -9,16 +9,17 @@ import { createGitCliAdapter } from "../../adapters/git/git-cli-adapter";
 import { createDefaultGitRunner } from "../../infrastructure/git/git-command-runner";
 import { STALE_SELECTION_MESSAGE } from "../../infrastructure/git/git-local-changes";
 import { gitFixtureCommand, gitFixtureEnv } from "../../test-support/git-repository-fixture";
-import { createGitService } from "./git-service";
+import { createCheckoutGitService, gitTestCheckout } from "./test-support/git-service";
 
 // These tests start real Git processes, because index and patch behavior belongs to Git.
 // Real Git processes start slowly on Windows runners, so each test gets more time.
 const GIT_TEST_TIMEOUT_MS = 30_000;
-const service = createGitService(
+const service = createCheckoutGitService(
   createGitCliAdapter({
     resolveCommand: () => Effect.succeed(gitFixtureCommand),
     readEnv: () => gitFixtureEnv,
   }),
+  () => repo,
 );
 
 let repo = "";
@@ -37,7 +38,7 @@ const lines = (count: number, replace: Record<number, string> = {}) =>
 const accentedName = "\u00e9.txt";
 const submoduleCommitText = `Subproject commit ${"0332".padEnd(40, "0")}`;
 
-const localChanges = () => Effect.runPromise(service.getLocalChanges({ repoPath: repo }));
+const localChanges = () => Effect.runPromise(service.getLocalChanges(gitTestCheckout));
 
 const change = async (
   changes: GitLocalChanges,
@@ -45,7 +46,7 @@ const change = async (
 ) =>
   Effect.runPromise(
     service.changeSelection({
-      repoPath: repo,
+      ...gitTestCheckout,
       expectedBranch: changes.currentBranch,
       snapshots: { unstaged: changes.unstaged.snapshot, staged: changes.staged.snapshot },
       ...request,
@@ -211,7 +212,7 @@ describe("local changes", () => {
       const changes = await localChanges();
       const live = createDefaultGitRunner(() => gitFixtureEnv, { command: gitFixtureCommand });
       // Another writer replaces the edit after the snapshot check and before the chunk read.
-      const racing = createGitService(
+      const racing = createCheckoutGitService(
         createGitCliAdapter({
           runner: (directory, args, options) =>
             args[0] === "diff" && args.at(-1) === ":(top,literal)app.txt"
@@ -220,12 +221,13 @@ describe("local changes", () => {
                 )
               : live(directory, args, options),
         }),
+        () => repo,
       );
 
       const message = await failure(
         Effect.runPromise(
           racing.changeSelection({
-            repoPath: repo,
+            ...gitTestCheckout,
             expectedBranch: changes.currentBranch,
             snapshots: { unstaged: changes.unstaged.snapshot, staged: changes.staged.snapshot },
             action: "discard",
@@ -763,7 +765,7 @@ describe("local changes", () => {
 
       const result = await Effect.runPromise(
         service.commitStaged({
-          repoPath: repo,
+          ...gitTestCheckout,
           message: "first commit",
           expectedBranch: staged.currentBranch,
           stagedSnapshot: staged.staged.snapshot,
@@ -787,7 +789,7 @@ describe("local changes", () => {
       const commit = () =>
         Effect.runPromise(
           service.commitStaged({
-            repoPath: repo,
+            ...gitTestCheckout,
             message: "reviewed only",
             expectedBranch: reviewed.currentBranch,
             stagedSnapshot: reviewed.staged.snapshot,
@@ -808,7 +810,7 @@ describe("local changes", () => {
       const after = await localChanges();
       const empty = await Effect.runPromise(
         service.commitStaged({
-          repoPath: repo,
+          ...gitTestCheckout,
           message: "nothing",
           expectedBranch: after.currentBranch,
           stagedSnapshot: after.staged.snapshot,
@@ -852,7 +854,7 @@ describe("local changes", () => {
         await failure(
           Effect.runPromise(
             service.commitAll({
-              repoPath: repo,
+              ...gitTestCheckout,
               message: "would resolve the conflict",
               expectedBranch: changes.currentBranch,
             }),

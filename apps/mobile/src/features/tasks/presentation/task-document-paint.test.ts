@@ -18,7 +18,7 @@ describe("taskDescriptionForReading", () => {
 describe("taskReviewVerdicts", () => {
   test("uses the declared review artifact and verdict instead of a built-in code", () => {
     const { alpha, board } = createSharedBoardWorkflows();
-    const task = createWorkflowTaskCardFixture(alpha, board);
+    const task = createWorkflowTaskCardFixture(alpha, board, { runnerId: null });
     expect(taskReviewVerdicts(task)[0]?.label).toBe("Not reviewed");
     task.artifactSummary.alpha_review = { present: true, verdict: "revise" };
     expect(taskReviewVerdicts(task)).toEqual([

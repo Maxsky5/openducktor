@@ -36,7 +36,8 @@ export const resolveOpenCodePendingApproval = (
     const parent = findParent(parentId);
     if (
       !parent ||
-      parent.repoPath !== route.ref.repoPath ||
+      parent.runnerId !== route.ref.runnerId ||
+      parent.workspaceId !== route.ref.workspaceId ||
       parent.workingDirectory !== route.ref.workingDirectory
     )
       throw new HostValidationError({

@@ -81,6 +81,7 @@ export const workspaceSessionRoute = (
 export const sessionDirectoryEntryRoute = (entry: SessionDirectoryEntry) =>
   routes.session({
     ...sessionParams(entry.address.workspaceId, {
+      runnerId: entry.runnerId,
       externalSessionId: entry.externalSessionId,
       runtimeKind: entry.runtimeKind,
       workingDirectory: entry.workingDirectory,

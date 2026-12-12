@@ -15,7 +15,9 @@ import type {
   WorkspaceSettingsError,
   WorkspaceSettingsService,
 } from "../workspaces/workspace-settings-service";
+import { requireCheckout } from "../../domain/workspace-checkout";
 import type { GitProviderResolver } from "./git-provider-resolver";
+import { gitProviderWorkspaceOf } from "./git-provider-workspace";
 
 type GitProviderServiceError =
   | GitProviderRepositoryError
@@ -44,17 +46,19 @@ export const createGitProviderService = ({
   detectRepository(input) {
     return Effect.gen(function* () {
       const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(input);
+      const { repoPath } = yield* requireCheckout(repoConfig);
       const provider = yield* resolver.resolve(detectionConfig(repoConfig, input.providerId));
-      return yield* provider.repository().detectRepository(repoConfig.repoPath);
+      return yield* provider.repository().detectRepository(repoPath);
     });
   },
   getContext(input) {
     return Effect.gen(function* () {
-      const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(input);
-      const config = repoConfig.git.provider;
+      const localConfig = yield* workspaceSettingsService.getLocalRepoConfig(input);
+      const config = localConfig.git.provider;
       if (!config) {
         return null;
       }
+      const repoConfig = yield* gitProviderWorkspaceOf(localConfig);
       const provider = yield* resolver.resolveConfigured(repoConfig);
       const health = yield* provider.health().getStatus(repoConfig);
       return {

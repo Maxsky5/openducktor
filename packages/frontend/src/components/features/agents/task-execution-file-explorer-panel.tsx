@@ -182,6 +182,7 @@ function FileExplorerRootPathHeader({ rootPath }: { rootPath: string }): ReactEl
 
 export function TaskExecutionFileExplorerPanel({
   model: {
+    runnerId,
     rootPath: requestedRootPath,
     workspaceSession,
     targetBranch,
@@ -200,12 +201,13 @@ export function TaskExecutionFileExplorerPanel({
     isLoading: isTreeLoading,
   } = useQuery({
     ...workspaceFileTreeQueryOptions(
-      requestedRootPath ?? "__inactive_file_tree__",
+      runnerId,
+      requestedRootPath,
       targetBranch,
       branchKey,
       workspaceSession ? { kind: "chat", session: workspaceSession } : undefined,
     ),
-    enabled: isActive && requestedRootPath !== null,
+    enabled: isActive,
   });
   const resolvedRootPath = treeData?.rootPath ?? null;
   const rootPath = resolvedRootPath ?? requestedRootPath;

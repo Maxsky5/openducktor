@@ -13,7 +13,6 @@ export type ShownArtifact = Exclude<ArtifactSelection, { kind: "collection" }>;
 
 export type ChatArtifactLinkOwner = {
   workspaceId: string;
-  repoPath: string;
   taskId: string;
   ownerKey: string;
   /** Selects the artifact in the Artifacts tab, and opens the tab. */

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import { formatMessageContextText, type ReusablePrompt } from "@openducktor/contracts";
 import { normalizeAgentUserMessageParts } from "@openducktor/core";
@@ -428,6 +429,7 @@ describe("terminal excerpt storage persistence and atomic external updates", () 
     });
     const studioIdentity = {
       workspaceId: "ws-1",
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "sess-1",
       runtimeKind: "opencode" as const,
       workingDirectory: "/repo/worktree",

@@ -145,7 +145,6 @@ export function SessionCreateSplitAction({ compact = false }: { compact?: boolea
   const openNewWorkspaceSession = useOpenNewWorkspaceSession();
   const { gitProvider } = useWorkspaceRepositorySettings({
     activeWorkspaceId: workspace?.workspaceId ?? null,
-    activeRepoPath: workspace?.repoPath ?? null,
   });
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);

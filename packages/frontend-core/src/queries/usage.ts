@@ -5,6 +5,7 @@ import {
 } from "@openducktor/contracts";
 import { hashKey, type QueryClient, queryOptions } from "@tanstack/react-query";
 import { connectionHost } from "../connection/client-connection";
+import { loadEmbeddedRunnerId } from "./runners";
 
 /**
  * The usage report of one selection. It stays until Refresh or an enabled-runtime change, which
@@ -26,8 +27,11 @@ const canonicalUsageRuntimes = (enabledRuntimes: readonly RuntimeKind[]): Runtim
   return knownRuntimeKindValues.filter((runtime) => enabled.has(runtime));
 };
 
+/** A Usage report read of the embedded runner. */
+export type UsageReportSelection = Omit<UsageReportReadInput, "runnerId">;
+
 const usageReportQueryKey = (
-  input: UsageReportReadInput,
+  input: UsageReportSelection,
   enabledRuntimes: readonly RuntimeKind[],
   sourceScopeKey = "",
 ) =>
@@ -56,7 +60,7 @@ export const sameUsageReportRuntimes = (
 /** Marks the next read of this selection and enabled runtime set as an explicit refresh. */
 export const markUsageReportRefresh = (
   queryClient: QueryClient,
-  input: UsageReportReadInput,
+  input: UsageReportSelection,
   enabledRuntimes: readonly RuntimeKind[],
   sourceScopeKey = "",
 ): void => {
@@ -73,7 +77,7 @@ export const clearPendingUsageRefresh = (queryClient: QueryClient): void => {
 };
 
 export const usageReportQueryOptions = (
-  input: UsageReportReadInput,
+  input: UsageReportSelection,
   enabledRuntimes: readonly RuntimeKind[] = [],
   sourceScopeKey = "",
 ) =>
@@ -86,8 +90,9 @@ export const usageReportQueryOptions = (
       const keyHash = hashKey(queryKey);
       const forced = pendingRefreshKeys.get(client)?.keyHash === keyHash;
       const shouldRefresh = client.getQueryData(queryKey) !== undefined || forced;
+      const runnerId = await loadEmbeddedRunnerId(client);
       const result = await connectionHost(client).usageReportRead(
-        shouldRefresh ? { ...input, refresh: true } : input,
+        shouldRefresh ? { ...input, runnerId, refresh: true } : { ...input, runnerId },
         signal,
       );
       if (forced && pendingRefreshKeys.get(client)?.keyHash === keyHash) {

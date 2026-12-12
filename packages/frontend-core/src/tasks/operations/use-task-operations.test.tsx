@@ -1,3 +1,4 @@
+import { testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
 import type { BackgroundOperationInvocation } from "@openducktor/host-client";
 import { HostChannelRequestError, hostChannelInvokeError } from "@openducktor/host-client/channel";
 import { QueryObserver } from "@tanstack/react-query";
@@ -59,7 +60,7 @@ describe("useTaskOperations", () => {
       await harness.update({
         activeWorkspace: createWorkspaceRecordFixture({
           workspaceId: "workspace-2",
-          repoPath: "/other-repo",
+          checkout: testWorkspaceRecordCheckout("/other-repo"),
         }),
       });
       await harness.run((operations) => operations.clearTaskData());
@@ -123,15 +124,13 @@ describe("useTaskOperations", () => {
     });
     const refreshTaskData = mock(async () => undefined);
     const agentSessionReadPort: AgentSessionReadPort = {
-      agentSessionsListForTasks: mock(
-        async (_scope: { workspaceId: string; repoPath: string }, ids: string[]) =>
-          ids.map((taskId) => ({ taskId, agentSessions: [] })),
+      agentSessionsListForTasks: mock(async (_scope: { workspaceId: string }, ids: string[]) =>
+        ids.map((taskId) => ({ taskId, agentSessions: [] })),
       ),
     };
     const harness = createHookHarness(
       () =>
         useTaskResetOperations({
-          activeRepoPath: "/repo",
           activeWorkspaceId: "workspace-1",
           agentSessionReadPort,
           refreshTaskData,
@@ -154,24 +153,16 @@ describe("useTaskOperations", () => {
       });
 
       expect(taskApplyEvent).toHaveBeenCalledWith(
-        { workspaceId: "workspace-1", repoPath: "/repo" },
+        { workspaceId: "workspace-1" },
         "task-1",
         "reset-implementation",
         { operationId: expect.any(String) },
       );
-      expect(taskReset).toHaveBeenCalledWith(
-        { workspaceId: "workspace-1", repoPath: "/repo" },
-        "task-2",
-        { operationId: expect.any(String) },
-      );
-      expect(refreshTaskData).toHaveBeenCalledWith(
-        { workspaceId: "workspace-1", repoPath: "/repo" },
-        "task-1",
-      );
-      expect(refreshTaskData).toHaveBeenCalledWith(
-        { workspaceId: "workspace-1", repoPath: "/repo" },
-        "task-2",
-      );
+      expect(taskReset).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-2", {
+        operationId: expect.any(String),
+      });
+      expect(refreshTaskData).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-1");
+      expect(refreshTaskData).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-2");
       expect(feedback.shownOf("success")).toEqual([]);
       expect(connection.backgroundOperations.getSnapshot()).toMatchObject([
         { action: "Reset implementation", phase: "succeeded" },
@@ -200,7 +191,6 @@ describe("useTaskOperations", () => {
     const harness = createHookHarness(
       () =>
         useTaskResetOperations({
-          activeRepoPath: "/repo",
           activeWorkspaceId: "workspace-1",
           agentSessionReadPort: { agentSessionsListForTasks: mock(async () => []) },
           refreshTaskData,
@@ -297,9 +287,12 @@ test.each([
     const { queryClient } = connection;
     const workspace = createWorkspaceRecordFixture({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
+      checkout: testWorkspaceRecordCheckout("/repo"),
     });
-    const other = createWorkspaceRecordFixture({ workspaceId: "workspace-2", repoPath: "/other" });
+    const other = createWorkspaceRecordFixture({
+      workspaceId: "workspace-2",
+      checkout: testWorkspaceRecordCheckout("/other"),
+    });
     const taskId = "task-1";
     const originalKey = taskWorktreeQueryKeys.taskWorktree({
       ...workspace,
@@ -349,7 +342,7 @@ test.each([
         const snapshot = {
           operationId,
           hostInstanceId: "host",
-          workspace: { workspaceId: workspace.workspaceId, repoPath: workspace.repoPath },
+          workspace: { workspaceId: workspace.workspaceId },
           target: { kind: "task", taskId },
           revision: 4,
           steps: [

@@ -21,6 +21,7 @@ import {
   RecordingTransport,
   requestThreadId,
   waitForEvent,
+  TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 import {
   CodexQuestionHistory,
@@ -522,7 +523,8 @@ describe("CodexAppServerAdapter history loading", () => {
       },
     });
     const ref = {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo",
       externalSessionId: "child",
@@ -592,7 +594,8 @@ describe("CodexAppServerAdapter history loading", () => {
     const adapter = createAdapterWithTransport(transport);
 
     const history = await adapter.loadSessionHistory({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "parent-thread",
@@ -723,7 +726,8 @@ describe("CodexAppServerAdapter history loading", () => {
     const adapter = createAdapterWithTransport(transport);
 
     const history = await adapter.loadSessionHistory({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/fork-worktree",
       externalSessionId: "child-thread",
@@ -822,7 +826,8 @@ describe("CodexAppServerAdapter history loading", () => {
     };
 
     const history = await createAdapterWithTransport(transport).loadSessionHistory({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "child-thread",
@@ -912,7 +917,8 @@ describe("CodexAppServerAdapter history loading", () => {
     const adapter = createAdapterWithTransport(transport);
 
     const history = await adapter.loadSessionHistory({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "child-thread",
@@ -974,7 +980,8 @@ describe("CodexAppServerAdapter history loading", () => {
     const adapter = createAdapterWithTransport(transport);
 
     const history = await adapter.loadSessionHistory({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "child-thread",
@@ -986,7 +993,8 @@ describe("CodexAppServerAdapter history loading", () => {
     parentReadError = "parent turn lookup failed";
     await expect(
       adapter.loadSessionHistory({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "child-thread",
@@ -1059,7 +1067,8 @@ describe("CodexAppServerAdapter history loading", () => {
 
     await expect(
       adapter.loadSessionHistory({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "child-thread",
@@ -1072,7 +1081,8 @@ describe("CodexAppServerAdapter history loading", () => {
     const { adapter } = createHarness();
 
     await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -1082,7 +1092,8 @@ describe("CodexAppServerAdapter history loading", () => {
     });
     const unsubscribe = await adapter.subscribeEvents(
       {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread/start-runtime-live",
@@ -1093,7 +1104,8 @@ describe("CodexAppServerAdapter history loading", () => {
     );
 
     const history = await adapter.loadSessionHistory({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread/start-runtime-live",
@@ -1130,7 +1142,8 @@ describe("CodexAppServerAdapter history loading", () => {
     const adapter = createAdapterWithTransport(transport);
 
     await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -1140,7 +1153,8 @@ describe("CodexAppServerAdapter history loading", () => {
     });
 
     const history = await adapter.loadSessionHistory({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread/start-runtime-live",
@@ -1641,7 +1655,8 @@ describe("CodexAppServerAdapter history loading", () => {
     const { adapter } = createHarness();
 
     const history = await adapter.loadSessionHistory({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread-saved",
@@ -1788,7 +1803,8 @@ describe("CodexAppServerAdapter history loading", () => {
     const adapter = createAdapterWithTransport(transport);
 
     const history = await adapter.loadSessionHistory({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread-search",
@@ -1875,7 +1891,8 @@ describe("CodexAppServerAdapter history loading", () => {
     const adapter = createAdapterWithTransport(transport);
 
     const history = await adapter.loadSessionHistory({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread-skill",
@@ -1959,7 +1976,8 @@ describe("CodexAppServerAdapter history loading", () => {
     const adapter = createAdapterWithTransport(transport);
 
     const history = await adapter.loadSessionHistory({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread-unloaded-idle",
@@ -2021,7 +2039,8 @@ describe("CodexAppServerAdapter history loading", () => {
     const adapter = createAdapterWithTransport(transport);
 
     const history = await adapter.loadSessionHistory({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread-unloaded",
@@ -2114,7 +2133,8 @@ describe("CodexAppServerAdapter history loading", () => {
     const adapter = createAdapterWithTransport(transport);
 
     const history = await adapter.loadSessionHistory({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread-contract",
@@ -2249,7 +2269,8 @@ describe("CodexAppServerAdapter history loading", () => {
     const adapter = createAdapterWithTransport(transport);
 
     const history = await adapter.loadSessionHistory({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread-command-actions",
@@ -2330,7 +2351,8 @@ describe("CodexAppServerAdapter history loading", () => {
 
     await expect(
       adapter.loadSessionHistory({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "missing-thread",
@@ -2390,7 +2412,8 @@ describe("CodexAppServerAdapter history loading", () => {
     const adapter = createAdapterWithTransport(transport);
 
     const todos = await adapter.loadSessionTodos({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread-todos",
@@ -2460,7 +2483,8 @@ describe("CodexAppServerAdapter history loading", () => {
     const adapter = createAdapterWithTransport(transport);
 
     const history = await adapter.loadSessionHistory({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread-history-todos",
@@ -2480,7 +2504,8 @@ describe("CodexAppServerAdapter history loading", () => {
 
     await expect(
       adapter.loadSessionTodos({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-history-todos",
@@ -2547,7 +2572,8 @@ describe("CodexAppServerAdapter history loading", () => {
     const adapter = createAdapterWithTransport(transport);
 
     await adapter.loadSessionHistory({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread-history-todos",
@@ -2558,7 +2584,8 @@ describe("CodexAppServerAdapter history loading", () => {
 
     await expect(
       adapter.loadSessionTodos({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-history-todos",
@@ -2623,7 +2650,8 @@ describe("CodexAppServerAdapter history loading", () => {
     const adapter = createAdapterWithTransport(transport);
 
     await adapter.loadSessionHistory({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread-empty-todos",
@@ -2633,7 +2661,8 @@ describe("CodexAppServerAdapter history loading", () => {
     calls.length = 0;
 
     const todos = await adapter.loadSessionTodos({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread-empty-todos",
@@ -2700,7 +2729,8 @@ describe("CodexAppServerAdapter history loading", () => {
     const adapter = createAdapterWithTransport(transport);
 
     const history = await adapter.loadSessionHistory({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread-final-message",
@@ -2758,7 +2788,8 @@ describe("CodexAppServerAdapter history loading", () => {
 
     await expect(
       adapter.loadSessionTodos({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-plan-todos",
@@ -2823,7 +2854,8 @@ describe("CodexAppServerAdapter history loading", () => {
 
     await expect(
       adapter.loadSessionTodos({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-plan-text-todos",
@@ -2886,7 +2918,8 @@ describe("CodexAppServerAdapter history loading", () => {
 
     await expect(
       adapter.loadSessionTodos({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-named-todos",
@@ -2946,7 +2979,8 @@ describe("CodexAppServerAdapter history loading", () => {
 
     await expect(
       adapter.loadSessionTodos({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-json-todos",
@@ -3011,7 +3045,8 @@ describe("CodexAppServerAdapter history loading", () => {
 
     await expect(
       adapter.loadSessionTodos({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-bad-todos",

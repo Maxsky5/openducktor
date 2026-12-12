@@ -23,16 +23,16 @@ const EMPTY_TODOS = Object.freeze(new Array<AgentSessionTodoItem>());
 
 type UseSessionTranscriptSurfaceModelArgs = {
   isOpen: boolean;
-  workspaceRepoPath: string | null;
+  workspaceId: string | null;
   target: AgentSessionTranscriptTarget | null;
 };
 
 export function useSessionTranscriptSurfaceModel({
   isOpen,
-  workspaceRepoPath,
+  workspaceId,
   target,
 }: UseSessionTranscriptSurfaceModelArgs) {
-  const hasWorkspace = workspaceRepoPath !== null;
+  const hasWorkspace = workspaceId !== null;
   const liveSession = useAgentSession(isOpen ? target : null);
   const visiblePendingInput = useAgentSessionVisiblePendingInput(isOpen ? target : null);
   const { loadRepoRuntimeCatalog, runtimeDefinitions } = useRuntimeDefinitionsContext();
@@ -48,7 +48,7 @@ export function useSessionTranscriptSurfaceModel({
 
   const sessionHistory = useRuntimeTranscriptSessionHistory({
     isOpen,
-    repoPath: workspaceRepoPath,
+    workspaceId,
     target,
     runtimeReadinessState: runtimeReadiness.state,
     liveSession,
@@ -70,9 +70,10 @@ export function useSessionTranscriptSurfaceModel({
   });
   const sessionKey = target ? agentSessionIdentityKey(target) : null;
   const runtimeRef =
-    workspaceRepoPath && target
+    workspaceId && target
       ? {
-          repoPath: workspaceRepoPath,
+          runnerId: target.runnerId,
+          workspaceId,
           runtimeKind: target.runtimeKind,
           workingDirectory: target.workingDirectory,
         }
@@ -155,7 +156,7 @@ export function useSessionTranscriptSurfaceModel({
   const transcript = useMemo(
     () =>
       resolveAgentChatTranscriptPresentation({
-        repoPath: workspaceRepoPath,
+        workspaceId,
         sessionKey,
         session: sessionHistory.session,
         target,
@@ -163,7 +164,7 @@ export function useSessionTranscriptSurfaceModel({
         notice: chatReadiness.transcriptNotice,
       }),
     [
-      workspaceRepoPath,
+      workspaceId,
       chatReadiness.transcriptNotice,
       sessionHistory.session,
       sessionHistory.transcriptState,

@@ -62,7 +62,7 @@ const toRepoAgentDefaultInput = (
 
 export const toRepoSettingsInput = (config: RepoConfig): RepoSettingsInput => ({
   defaultModel: toRepoAgentDefaultInput(config.defaultModel),
-  worktreeBasePath: config.worktreeBasePath ?? "",
+  worktreeBasePath: config.checkout?.worktreeBasePath ?? "",
   branchPrefix: config.branchPrefix,
   defaultTargetBranch: normalizeTargetBranch(config.defaultTargetBranch),
   beforeWorktreeRemovalHooks: config.hooks.beforeWorktreeRemoval,
@@ -201,33 +201,24 @@ const sharedWorkspaceQueryKeys = new Set([
   JSON.stringify(workspaceQueryKeys.catalog()),
 ]);
 
-export const dropWorkspaceQueries = (
-  queryClient: QueryClient,
-  identity: { repoPath: string; workspaceId: string },
-): void => {
-  dropWorkspaceConfigQueries(queryClient, identity);
+export const dropWorkspaceQueries = (queryClient: QueryClient, workspaceId: string): void => {
+  dropWorkspaceConfigQueries(queryClient, workspaceId);
   const matchesRemovedWorkspace = (query: { queryKey: readonly unknown[] }): boolean => {
     const serializedKey = JSON.stringify(query.queryKey);
     if (sharedWorkspaceQueryKeys.has(serializedKey)) {
       return false;
     }
 
-    return (
-      queryKeyHasIdentity(query.queryKey, identity.workspaceId) ||
-      queryKeyHasIdentity(query.queryKey, identity.repoPath)
-    );
+    return queryKeyHasIdentity(query.queryKey, workspaceId);
   };
   void queryClient.cancelQueries({ predicate: matchesRemovedWorkspace }, { revert: false });
   queryClient.removeQueries({ predicate: matchesRemovedWorkspace });
 };
 
-export const dropWorkspaceConfigQueries = (
-  queryClient: QueryClient,
-  identity: { repoPath: string; workspaceId: string },
-): void => {
+export const dropWorkspaceConfigQueries = (queryClient: QueryClient, workspaceId: string): void => {
   const filters: QueryFilters[] = [
-    { queryKey: runtimeCatalogQueryKeys.repoCatalogScope(identity.repoPath) },
-    { queryKey: workspaceQueryKeys.repoConfig(identity.workspaceId), exact: true },
+    { queryKey: runtimeCatalogQueryKeys.repoCatalogScope(workspaceId) },
+    { queryKey: workspaceQueryKeys.repoConfig(workspaceId), exact: true },
   ];
   for (const filter of filters) {
     void queryClient.cancelQueries(filter, { revert: false });
@@ -243,10 +234,7 @@ export const pruneWorkspaceConfigQueries = (
     predicate: ({ queryKey }) =>
       (queryKey[0] === runtimeCatalogQueryKeys.all[0] &&
         queryKey[1] === "catalog" &&
-        !openWorkspaces.some(
-          (workspace) =>
-            runtimeCatalogQueryKeys.repoCatalogScope(workspace.repoPath)[2] === queryKey[2],
-        )) ||
+        !openWorkspaces.some((workspace) => workspace.workspaceId === queryKey[2])) ||
       (queryKey[0] === workspaceQueryKeys.all[0] &&
         queryKey[1] === "repo-config" &&
         !openWorkspaces.some((workspace) => workspace.workspaceId === queryKey[2])),

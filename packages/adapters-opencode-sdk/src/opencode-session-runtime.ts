@@ -1,6 +1,7 @@
 import type {
   AgentSessionBackgroundTaskStopInput,
   AgentToolDenialSource,
+  RunnerWorkspaceRef,
 } from "@openducktor/contracts";
 import {
   AgentSessionMessageAcceptanceUnknownError,
@@ -9,6 +10,7 @@ import {
   agentSessionRefsEqual,
   goalCommandStartsWork,
   resolveRuntimeGoalAvailability,
+  runnerWorkspaceKey,
 } from "@openducktor/core";
 import type { SessionInfo, SessionMessageInfo, V2Event, OpenCodeClient } from "@opencode/client";
 import {
@@ -127,7 +129,7 @@ export type OpencodeSessionRuntimeConnection = Pick<
     options?: { onSent?: (() => void) | undefined },
   ) => Promise<void>;
   readSessionSources: (
-    repoPath: string,
+    workspace: RunnerWorkspaceRef,
     roots?: AgentSessionAuthorizedRoot[],
   ) => Promise<OpencodeRuntimeSnapshotRead>;
   loadContextUsage: (ref: SessionRef) => Promise<OpencodeSessionContextUsage | null>;
@@ -188,12 +190,13 @@ export const createPrepareOpencodeSessionRuntime =
       input.connection.endpoint !== input.runtimeEndpoint
     )
       throw operationError(
-        { repoPath: "OpenCode runtime" },
+        {},
         "connect to the runtime",
         "identity_mismatch",
         "The private connection does not match the selected runtime route.",
       );
-    const runtimeIdentity = { repoPath: "OpenCode runtime" };
+    // A runtime operation has no workspace.
+    const runtimeIdentity = {};
     const runtimeConnection = input.connection;
     const toRedactedFault = (cause: unknown) => {
       const error = requester.redactError(cause);
@@ -201,7 +204,7 @@ export const createPrepareOpencodeSessionRuntime =
         ? {
             error,
             message: error.message,
-            runtimeOperationFailure: error.failure.runtimeOperationFailure,
+            runtimeOperationFailure: error.failure?.runtimeOperationFailure,
           }
         : { error, message: error.message, runtimeOperationFailure: undefined };
     };
@@ -303,7 +306,6 @@ export const createPrepareOpencodeSessionRuntime =
     const mcpBridge = createOpenCodeMcpBridge({
       client: () => controller.client,
       resolveMcpServerConfig: options.resolveMcpServerConfig,
-      runtimeIdentity,
       // The bridge installs a server only after the connection verified the server below.
       serverVersion: () => info.version,
       isClosed,
@@ -542,7 +544,8 @@ export const createPrepareOpencodeSessionRuntime =
             },
           });
         const snapshot: OpencodeRuntimeSnapshotSource = {
-          repoPath: binding.ref.repoPath,
+          runnerId: binding.ref.runnerId,
+          workspaceId: binding.ref.workspaceId,
           externalSessionId: binding.detail.id,
           workingDirectory: binding.ref.workingDirectory,
           sessionAssociation: binding.scope,
@@ -565,33 +568,34 @@ export const createPrepareOpencodeSessionRuntime =
         if (rateCandidates?.size) readRateEvidence(binding, projector, messages, rateCandidates);
         return snapshot;
       });
-    const authorizedByRepo = new Map<string, AgentSessionAuthorizedRoot[]>();
+    /** The authorized roots of each workspace, by `runnerWorkspaceKey`. */
+    const authorizedByWorkspace = new Map<string, AgentSessionAuthorizedRoot[]>();
     const admittedRoots = new Map<string, AgentSessionAuthorizedRoot>();
     const restoreSources = async (
-      repoPath?: string,
+      workspace?: RunnerWorkspaceRef,
       roots?: AgentSessionAuthorizedRoot[],
     ): Promise<OpencodeRuntimeSnapshotRead> => {
       if (released)
         throw requester.operationError(
-          runtimeIdentity,
+          workspace ?? runtimeIdentity,
           "read live conversations",
           "runtime_unavailable",
           "The owned runtime was released.",
         );
-      if (roots) {
-        if (roots.some((root) => root.repoPath !== repoPath))
-          throw new Error("The requested OpenCode roots belong to another repository.");
-        authorizedByRepo.set(repoPath!, [...roots]);
+      const workspaceKey = workspace ? runnerWorkspaceKey(workspace) : undefined;
+      const inWorkspace = (root: AgentSessionAuthorizedRoot) =>
+        workspaceKey === undefined || runnerWorkspaceKey(root) === workspaceKey;
+      if (workspaceKey !== undefined && roots) {
+        if (!roots.every(inWorkspace))
+          throw new Error("The requested OpenCode roots belong to another workspace.");
+        authorizedByWorkspace.set(workspaceKey, [...roots]);
       }
-      const authorized = [...authorizedByRepo.values()]
-        .flat()
-        .filter((root) => repoPath === undefined || root.repoPath === repoPath);
+      const authorized = [...authorizedByWorkspace.values()].flat().filter(inWorkspace);
       const selected = new Map<string, AgentSessionAuthorizedRoot>(
         authorized.map((root) => [root.externalSessionId, root]),
       );
       for (const root of admittedRoots.values())
-        if (repoPath === undefined || root.repoPath === repoPath)
-          selected.set(root.externalSessionId, root);
+        if (inWorkspace(root)) selected.set(root.externalSessionId, root);
       const result: OpencodeRuntimeSnapshotRead = { sources: [], failures: [] };
       const seen = new Set<string>();
       const visit = async (
@@ -632,7 +636,8 @@ export const createPrepareOpencodeSessionRuntime =
         } catch (cause) {
           const redacted = toRedactedFault(cause);
           const failure: OpencodeRuntimeSnapshotFailure = {
-            repoPath: ref.repoPath,
+            runnerId: ref.runnerId,
+            workspaceId: ref.workspaceId,
             externalSessionId: ref.externalSessionId,
             workingDirectory: ref.workingDirectory,
             message: redacted.message,
@@ -647,10 +652,11 @@ export const createPrepareOpencodeSessionRuntime =
     };
     const attachTails = new Map<string, Promise<void>>();
     const pendingSends = new Set<{ ref: SessionRef; controller: AbortController }>();
-    const setAttachTail = (repoPath: string, tail: Promise<void>): void => {
-      attachTails.set(repoPath, tail);
+    /** The last attach or send of each workspace, by `runnerWorkspaceKey`. */
+    const setAttachTail = (workspaceKey: string, tail: Promise<void>): void => {
+      attachTails.set(workspaceKey, tail);
       void tail.then(() => {
-        if (attachTails.get(repoPath) === tail) attachTails.delete(repoPath);
+        if (attachTails.get(workspaceKey) === tail) attachTails.delete(workspaceKey);
       });
     };
     const cancelPendingSends = (ref: SessionRef): void => {
@@ -666,12 +672,13 @@ export const createPrepareOpencodeSessionRuntime =
           );
     };
     const readSessionSources = (
-      repoPath: string,
+      workspace: RunnerWorkspaceRef,
       roots?: AgentSessionAuthorizedRoot[],
     ): Promise<OpencodeRuntimeSnapshotRead> => {
+      const workspaceKey = runnerWorkspaceKey(workspace);
       // Snapshots and native changes share the same observation lane.
-      const read = (attachTails.get(repoPath) ?? Promise.resolve()).then(() => {
-        const reading = processing.then(() => restoreSources(repoPath, roots));
+      const read = (attachTails.get(workspaceKey) ?? Promise.resolve()).then(() => {
+        const reading = processing.then(() => restoreSources(workspace, roots));
         processing = reading.then(
           () => undefined,
           () => undefined,
@@ -679,7 +686,7 @@ export const createPrepareOpencodeSessionRuntime =
         return reading;
       });
       setAttachTail(
-        repoPath,
+        workspaceKey,
         read.then(
           () => undefined,
           () => undefined,
@@ -840,7 +847,6 @@ export const createPrepareOpencodeSessionRuntime =
               detail,
               scope: parent.scope,
               policySessionId: controller.policySessionId(parent.detail),
-              repoPath: ref.repoPath,
               resolveWorkflowRolePolicy: options.resolveWorkflowRolePolicy,
               mcpDenyRules,
             });
@@ -1263,7 +1269,8 @@ export const createPrepareOpencodeSessionRuntime =
         const sent = new Promise<void>((resolve) => {
           markSent = resolve;
         });
-        const sending = (attachTails.get(messageInput.repoPath) ?? Promise.resolve()).then(() => {
+        const workspaceKey = runnerWorkspaceKey(messageInput);
+        const sending = (attachTails.get(workspaceKey) ?? Promise.resolve()).then(() => {
           signal.throwIfAborted();
           const sessionID = messageInput.externalSessionId;
           // An input to an idle session joins a waiting steer, such as a kept task result.
@@ -1286,7 +1293,7 @@ export const createPrepareOpencodeSessionRuntime =
           });
         });
         setAttachTail(
-          messageInput.repoPath,
+          workspaceKey,
           Promise.race([
             sent,
             sending.then(
@@ -1380,7 +1387,7 @@ export const createPrepareOpencodeSessionRuntime =
           reportActivity(goalInput);
         }
         try {
-          await (attachTails.get(goalInput.repoPath) ?? Promise.resolve());
+          await (attachTails.get(runnerWorkspaceKey(goalInput)) ?? Promise.resolve());
           await controller.controlGoal(goalInput, {
             delivery: working ? "steer" : "queue",
             onSent: () => {
@@ -1442,10 +1449,11 @@ export const createPrepareOpencodeSessionRuntime =
           nativeRunning.delete(releasedRef.externalSessionId);
           sequence.delete(releasedRef.externalSessionId);
           admittedRoots.delete(releasedRef.externalSessionId);
-          const roots = authorizedByRepo.get(releasedRef.repoPath);
+          const releasedWorkspaceKey = runnerWorkspaceKey(releasedRef);
+          const roots = authorizedByWorkspace.get(releasedWorkspaceKey);
           if (roots)
-            authorizedByRepo.set(
-              releasedRef.repoPath,
+            authorizedByWorkspace.set(
+              releasedWorkspaceKey,
               roots.filter((root) => root.externalSessionId !== releasedRef.externalSessionId),
             );
         }
@@ -1502,14 +1510,15 @@ export const createPrepareOpencodeSessionRuntime =
       },
     };
     const sessionImport: RuntimeSessionImportPort = {
-      async *scanSessions({ repoPath, signal }) {
-        await requester.request({ repoPath }, "list native conversations", () =>
-          requester.readMigration({ repoPath }, "list native conversations"),
+      async *scanSessions({ runnerId, workspaceId, signal }) {
+        const identity = { runnerId, workspaceId };
+        await requester.request(identity, "list native conversations", () =>
+          requester.readMigration(identity, "list native conversations"),
         );
         let cursor: string | undefined;
         const cursors = new Set<string>();
         do {
-          const page = await requester.request({ repoPath }, "list native conversations", () =>
+          const page = await requester.request(identity, "list native conversations", () =>
             client.session.list(
               { parentID: null, limit: 100, ...(cursor ? { cursor } : { order: "desc" }) },
               { signal },
@@ -1599,7 +1608,7 @@ export const createPrepareOpencodeSessionRuntime =
         mcpBridge.close();
         mcpActivations.close();
         admittedRoots.clear();
-        authorizedByRepo.clear();
+        authorizedByWorkspace.clear();
       },
     };
   };

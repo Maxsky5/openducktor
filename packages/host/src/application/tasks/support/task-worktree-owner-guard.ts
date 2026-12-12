@@ -16,16 +16,13 @@ import type { TaskSessionLifecycleCoordinator } from "../worktrees/task-session-
 declare const ownerChecked: unique symbol;
 /**
  * Worktree paths that passed the owner check under their lifecycle lock. Only
- * `acquireRemovableWorktrees` makes them, and `runTaskLocalCleanup` removes only these paths.
+ * `acquireRemovableWorktrees` makes them, and `runTaskCleanup` removes only these paths.
  */
 export type OwnerCheckedWorktreePaths = readonly string[] & { readonly [ownerChecked]: true };
 
 const markChecked = (paths: readonly string[]): OwnerCheckedWorktreePaths =>
-  // SAFETY: callers pass paths that no other owner needs, or an empty list that removes nothing.
+  // SAFETY: callers pass paths that no other owner needs.
   paths as OwnerCheckedWorktreePaths;
-
-/** A cleanup that keeps every worktree has nothing to check. */
-export const noRemovedWorktrees = markChecked([]);
 
 /**
  * Reads the others that need the worktrees, other than the tasks themselves. See

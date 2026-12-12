@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { act, render } from "@testing-library/react";
 import { memo, type ReactElement } from "react";
@@ -40,6 +41,7 @@ const renderView = (isPreview: boolean, onKeep: () => void = () => {}) => {
     <QueryProvider>
       <Probe />
       <FileTabView
+        runnerId={TEST_RUNNER_ID}
         key={key}
         tab={fileTabEntry(file, isPreview)}
         ownerKey={OWNER}
@@ -99,6 +101,7 @@ test("a preview tab that shows another file edits the state of that file", () =>
     <QueryProvider>
       <Probe />
       <FileTabView
+        runnerId={TEST_RUNNER_ID}
         tab={fileTabEntry(shown, true)}
         ownerKey={OWNER}
         isShown

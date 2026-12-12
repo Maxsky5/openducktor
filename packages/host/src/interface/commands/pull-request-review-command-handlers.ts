@@ -26,10 +26,6 @@ const parsePullRequestReviewContextInput = (
       commandInputStringSchema.safeParse(record.workspaceId),
       "workspaceId",
     ),
-    repoPath: requireStringPreservingWhitespace(
-      commandInputStringSchema.safeParse(record.repoPath),
-      "repoPath",
-    ),
   };
   if (taskId) {
     input.taskId = taskId;

@@ -25,6 +25,7 @@ import {
 import { openHostDatabaseConnection } from "./sqlite-host-database-connection";
 import { hostMigrationsFolder } from "./sqlite-migration-assets";
 import { createSqliteRuntimeHandoffStore } from "./sqlite-runtime-handoffs";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const cleanups = new Set<() => Promise<void>>();
 
@@ -44,13 +45,15 @@ afterEach(async () => {
 
 describe("createSqliteTaskRepository SQLite integration", () => {
   test("keeps the task handoff chain on its first session and protects linked records", async () => {
-    const { contextProvider, databasePath, store, scope } = await createRepositoryHarness();
+    const { contextProvider, databasePath, repoPath, store, scope } =
+      await createRepositoryHarness();
     const taskId = "fairnest-handoff";
     const first = {
       runtimeKind: "codex",
       runtimeProfileId: "codex",
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "codex-first",
-      workingDirectory: scope.repoPath,
+      workingDirectory: repoPath,
     } as const;
     const second = {
       ...first,
@@ -67,19 +70,30 @@ describe("createSqliteTaskRepository SQLite integration", () => {
     insertRawTask({ databasePath, taskId, agentSessionsJson });
     insertRawTask({ databasePath, taskId: otherTaskId, agentSessionsJson });
     const handoffs = createSqliteRuntimeHandoffStore(contextProvider);
+    const { runnerId: _firstRunner, ...firstNative } = first;
+    const { runnerId: _secondRunner, ...secondNative } = second;
+    const { runnerId: _thirdRunner, ...thirdNative } = third;
     const base = {
-      chat: { ...scope, kind: "task_session", taskId, first, role } as const,
+      chat: {
+        workspaceId: scope.workspaceId,
+        kind: "task_session",
+        taskId,
+        first: firstNative,
+        role,
+      } as const,
       contextPrefix: null,
     };
     const firstLink = {
-      from: first,
-      to: second,
+      runnerId: TEST_RUNNER_ID,
+      from: firstNative,
+      to: secondNative,
       firstMessageId: "message-1",
       partialHistory: false,
     };
     const secondLink = {
-      from: second,
-      to: third,
+      runnerId: TEST_RUNNER_ID,
+      from: secondNative,
+      to: thirdNative,
       firstMessageId: "message-2",
       partialHistory: false,
     };
@@ -193,9 +207,9 @@ describe("createSqliteTaskRepository SQLite integration", () => {
         "__drizzle_migrations",
         "agent_session_turns",
         "repository_workflow_versions",
+        "runners",
         "runtime_handoffs",
         "task_artifacts",
-        "task_branch_claims",
         "task_assets",
         "tasks",
         "workspace_sessions",
@@ -203,6 +217,9 @@ describe("createSqliteTaskRepository SQLite integration", () => {
     );
     expect(tableNames).not.toContain("task_store_schema_migrations");
     expect(tableNames).not.toContain("task_documents");
+    // The runner store keeps the branch claims and runtime profiles.
+    expect(tableNames).not.toContain("task_branch_claims");
+    expect(tableNames).not.toContain("runtime_profiles");
   });
 
   test("shares directory and schema initialization across concurrent first operations", async () => {
@@ -663,7 +680,7 @@ describe("createSqliteTaskRepository SQLite integration", () => {
       externalSessionId: "task-mcp-1",
       role: "build",
       runtimeKind: "claude",
-      workingDirectory: scope.repoPath,
+      workingDirectory: "/repo",
     });
     session.mcpServerOverrides = { github: false, linear: true };
     await Effect.runPromise(

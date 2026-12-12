@@ -106,7 +106,7 @@ export const resolveAgentSessionRuntimePolicyFromSnapshot = ({
 };
 
 export const resolveRuntimeSessionContextRef = async (
-  repoPath: string,
+  workspaceId: string,
   session: RuntimeSessionContextSource,
   loadSettingsSnapshot: LoadSettingsSnapshotForRuntimePolicy,
   loadWorkflowRole?: LoadWorkflowRoleForRuntimePolicy,
@@ -121,7 +121,7 @@ export const resolveRuntimeSessionContextRef = async (
   const runtimePolicy = await resolveAgentSessionRuntimePolicy(policyInput);
   const sessionRef: PolicyBoundSessionRef = {
     ...toRuntimeSessionRefWithPolicy(
-      repoPath,
+      workspaceId,
       { ...session.identity, selectedModel: session.selectedModel },
       runtimePolicy,
     ),

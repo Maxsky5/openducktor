@@ -12,6 +12,7 @@ import {
 import { causeToHostBoundaryError, HostOperationError } from "../../effect/host-errors";
 import type { SystemCommandRunOptions } from "../../ports/system-command-port";
 import { createSystemCommandRunner } from "./system-command-runner";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const withTempDir = async (run: (root: string) => Promise<void>): Promise<void> => {
   const root = await mkdtemp(join(tmpdir(), "odt-system-command-"));
@@ -219,6 +220,7 @@ describe("createSystemCommandRunner", () => {
         };
         if (failurePath === "overflow") options.maxStdoutBytes = 8;
         const effectRouter = createEffectHostCommandRouter({
+          runnerId: TEST_RUNNER_ID,
           handlers: {
             system_get_platform: () =>
               createSystemCommandRunner()

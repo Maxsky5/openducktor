@@ -1,3 +1,7 @@
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceSession, WorkspaceSessionArchivePreview } from "@openducktor/contracts";
 import { archiveChatForm, archiveChatInput } from "./archive-chat-form";
@@ -14,7 +18,7 @@ const minutesAgo = (minutes: number): number => NOW - minutes * 60_000;
 const workspace = {
   workspaceId: "alpha",
   workspaceName: "Alpha",
-  repoPath: "/repos/alpha",
+  checkout: testWorkspaceRecordCheckout("/repos/alpha"),
   abbreviation: null,
   tileColor: null,
   iconDataUrl: null,
@@ -23,6 +27,7 @@ const workspace = {
 const chat = (id: string, overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => ({
   id,
   runtimeKind: "codex",
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: `native-${id}`,
   executionTarget: { kind: "local_repo_root", workingDirectory: "/repos/alpha" },
   roleSnapshot: null,
@@ -125,7 +130,7 @@ describe("archive consent", () => {
       archiveChatInput({ workspace, record, wantsWorktreeRemoval: true, preview: loading }),
     ).toEqual({
       workspaceId: "alpha",
-      repoPath: "/repos/alpha",
+      runnerId: TEST_RUNNER_ID,
       sessionId: "plain",
       confirmStop: true,
       removeWorktree: false,
@@ -167,7 +172,7 @@ describe("archive consent", () => {
       }),
     ).toEqual({
       workspaceId: "alpha",
-      repoPath: "/repos/alpha",
+      runnerId: TEST_RUNNER_ID,
       sessionId: "tree",
       confirmStop: true,
       removeWorktree: true,

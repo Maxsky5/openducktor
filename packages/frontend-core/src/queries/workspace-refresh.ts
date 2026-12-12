@@ -1,4 +1,4 @@
-import type { GitReadContext } from "@openducktor/contracts";
+import type { GitReadContext, RunnerId } from "@openducktor/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 
 type Mode = "full" | "incremental";
@@ -17,15 +17,19 @@ type Scheduler = {
   mode: Mode;
 };
 const schedulers = new WeakMap<QueryClient, Map<string, Scheduler>>();
+const rootKey = (runnerId: RunnerId, root: string): string => JSON.stringify([runnerId, root]);
+
 /** Share pending signals per root and run one more batch for signals received during a read. */
 export const scheduleWorkspaceRefresh = (
   client: QueryClient,
+  runnerId: RunnerId,
   root: string,
   mode: Mode,
   refreshFiles: () => Promise<void>,
   refreshGit?: WorkspaceGitRefresh,
 ): Promise<void> => {
-  const scheduler = schedulerFor(client, root);
+  const key = rootKey(runnerId, root);
+  const scheduler = schedulerFor(client, key);
   if (!scheduler.pending) scheduler.pending = { mode, git: [] };
   if (mode === "full") {
     scheduler.pending.mode = mode;
@@ -73,7 +77,7 @@ export const scheduleWorkspaceRefresh = (
       scheduler.readContext = undefined;
       scheduler.mode = "incremental";
       // Clear the scheduler before yielding so the next signal cannot join a finished batch.
-      schedulers.get(client)?.delete(root);
+      schedulers.get(client)?.delete(key);
     }
   });
   scheduler.promise = promise;
@@ -82,26 +86,31 @@ export const scheduleWorkspaceRefresh = (
 
 export const workspaceReadContext = (
   client: QueryClient,
+  runnerId: RunnerId,
   root: string,
-): GitReadContext | undefined => schedulers.get(client)?.get(root)?.readContext;
-export const workspaceRefreshMode = (client: QueryClient, root: string): Mode =>
-  schedulers.get(client)?.get(root)?.mode ?? "incremental";
+): GitReadContext | undefined => schedulers.get(client)?.get(rootKey(runnerId, root))?.readContext;
+export const workspaceRefreshMode = (client: QueryClient, runnerId: RunnerId, root: string): Mode =>
+  schedulers.get(client)?.get(rootKey(runnerId, root))?.mode ?? "incremental";
 
-export const renewWorkspaceReadContext = (client: QueryClient, root: string): void => {
-  const scheduler = schedulers.get(client)?.get(root);
+export const renewWorkspaceReadContext = (
+  client: QueryClient,
+  runnerId: RunnerId,
+  root: string,
+): void => {
+  const scheduler = schedulers.get(client)?.get(rootKey(runnerId, root));
   if (scheduler?.readContext) scheduler.readContext = { refreshId: crypto.randomUUID() };
 };
 
-const schedulerFor = (client: QueryClient, root: string): Scheduler => {
+const schedulerFor = (client: QueryClient, key: string): Scheduler => {
   let roots = schedulers.get(client);
   if (!roots) {
     roots = new Map();
     schedulers.set(client, roots);
   }
-  let scheduler = roots.get(root);
+  let scheduler = roots.get(key);
   if (!scheduler) {
     scheduler = { pending: null, promise: null, readContext: undefined, mode: "incremental" };
-    roots.set(root, scheduler);
+    roots.set(key, scheduler);
   }
   return scheduler;
 };

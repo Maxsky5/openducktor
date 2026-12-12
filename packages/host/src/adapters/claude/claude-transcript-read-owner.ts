@@ -42,7 +42,8 @@ export const createClaudeTranscriptReadOwner = (
               "The Claude transcript reader is closed. Reload the runtime before reading this session.",
           });
         const key = JSON.stringify([
-          input.repoPath,
+          input.runnerId,
+          input.workspaceId,
           input.workingDirectory,
           input.externalSessionId,
         ]);

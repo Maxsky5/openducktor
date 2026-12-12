@@ -9,6 +9,7 @@ import {
   failureOf,
   foregroundEnd,
   ref,
+  scope,
   sessionState,
   target,
   turnEnd,
@@ -163,7 +164,7 @@ describe("agent message delivery: submit and drain", () => {
     Effect.runSync(h.service.observeChanges([foregroundEnd("failed")]));
     h.upsertSession({ activity: "running", foregroundTurnActive: false });
     expect(await h.submit("later")).toMatchObject({ kind: "accepted" });
-    expect(h.service.listQueues("/repo")).toEqual([]);
+    expect(h.service.listQueues(scope)).toEqual([]);
   });
 
   test("starts a turn at once when the session is idle and has no queue", async () => {
@@ -174,10 +175,10 @@ describe("agent message delivery: submit and drain", () => {
     expect(result).toMatchObject({ kind: "accepted", acceptedMessage: { message: "first" } });
     expect(harness.calls).toEqual([
       {
-        input: expect.objectContaining({ repoPath: "/repo", delivery: "new_turn" }),
+        input: expect.objectContaining({ ...scope, delivery: "new_turn" }),
       },
     ]);
-    expect(harness.service.listQueues("/repo")).toEqual([]);
+    expect(harness.service.listQueues(scope)).toEqual([]);
     expect(harness.envelopes).toEqual([]);
   });
 
@@ -224,7 +225,7 @@ describe("agent message delivery: submit and drain", () => {
     await harness.runBackground();
 
     expect(harness.sentTexts()).toEqual(["first:new_turn", "first:new_turn", "second:new_turn"]);
-    expect(harness.service.listQueues("/repo")).toEqual([]);
+    expect(harness.service.listQueues(scope)).toEqual([]);
   });
 
   test("delivers the next message at once after a command that ends no turn", async () => {
@@ -249,7 +250,7 @@ describe("agent message delivery: submit and drain", () => {
       "/goal:new_turn",
       "second:new_turn",
     ]);
-    expect(harness.service.listQueues("/repo")).toEqual([]);
+    expect(harness.service.listQueues(scope)).toEqual([]);
   });
 
   test("holds messages while a goal drives the work, but applies a goal command at once", async () => {
@@ -299,7 +300,7 @@ describe("agent message delivery: submit and drain", () => {
     await harness.runBackground();
 
     expect(harness.sentTexts()).toEqual(["first:new_turn", "first:new_turn", "first:new_turn"]);
-    expect(harness.service.listQueues("/repo")).toEqual([]);
+    expect(harness.service.listQueues(scope)).toEqual([]);
   });
 
   test("delivers the next message when the turn ends while a send still waits for its answer", async () => {
@@ -315,7 +316,7 @@ describe("agent message delivery: submit and drain", () => {
     await harness.runBackground();
 
     expect(harness.sentTexts()).toEqual(["first:new_turn", "second:new_turn"]);
-    expect(harness.service.listQueues("/repo")).toEqual([]);
+    expect(harness.service.listQueues(scope)).toEqual([]);
   });
 
   test("keeps a message paused when the agent stops while its send waits for an answer", async () => {
@@ -345,7 +346,7 @@ describe("agent message delivery: submit and drain", () => {
 
     await failureOf(harness.submit("first"));
 
-    expect(harness.service.listQueues("/repo")).toEqual([]);
+    expect(harness.service.listQueues(scope)).toEqual([]);
   });
 
   test.each([
@@ -379,7 +380,7 @@ describe("agent message delivery: submit and drain", () => {
     await harness.runBackground();
 
     expect(harness.sentTexts()).toEqual(["first:new_turn", "first:new_turn"]);
-    expect(harness.service.listQueues("/repo")).toEqual([]);
+    expect(harness.service.listQueues(scope)).toEqual([]);
   });
 
   test("pauses a waiting queue when the host shuts down during its turn", async () => {
@@ -425,7 +426,7 @@ describe("agent message delivery: submit and drain", () => {
 
     expect(h.pause()).toBe("Cannot read queued attachments: plan.pdf.");
     expect(failures).toEqual([]);
-    expect(h.service.listQueues("/repo")[0]?.entries[0]).toMatchObject({
+    expect(h.service.listQueues(scope)[0]?.entries[0]).toMatchObject({
       state: "queued",
       unavailableAttachmentIds: ["plan"],
     });
@@ -436,8 +437,8 @@ describe("agent message delivery: submit and drain", () => {
     harness.outcomes.push("busy");
     await harness.submit("first");
 
-    // The stop names the repository through a link to it.
-    harness.stop({ ...ref, repoPath: "/repo-link" });
+    // The stop names the session by its own copy of the runner and workspace ref.
+    harness.stop({ ...scope, ...ref });
     harness.idle();
     await harness.runBackground();
     await harness.submit("second");
@@ -459,7 +460,7 @@ describe("agent message delivery: submit and drain", () => {
     harness.idle();
     await harness.runBackground();
 
-    expect(harness.service.listQueues("/repo")[0]?.entries[0]).toMatchObject({
+    expect(harness.service.listQueues(scope)[0]?.entries[0]).toMatchObject({
       submissionId: "submission-first",
       state: "queued",
       error: detail,
@@ -523,16 +524,16 @@ describe("agent message delivery: submit and drain", () => {
     const failure = await failureOf(harness.submit("first"));
 
     expect(failure).toMatchObject({ message: "Offline." });
-    expect(harness.service.listQueues("/repo")).toEqual([]);
+    expect(harness.service.listQueues(scope)).toEqual([]);
     expect(harness.envelopes).toEqual([]);
   });
 
   test.each<[string, AgentSessionLiveEnvelope]>([
     ["a removal", { type: "session_removed", ref }],
-    // A repository snapshot lists every live session, so it also reports a lost session.
+    // A workspace snapshot lists every live session, so it also reports a lost session.
     [
-      "a repository snapshot without it",
-      { type: "snapshot", repoPath: "/repo", messageQueues: [], sessions: [] },
+      "a workspace snapshot without it",
+      { type: "snapshot", ...scope, messageQueues: [], sessions: [] },
     ],
   ])("pauses a queue whose session left the runtime, reported by %s", async (_, change) => {
     const harness = createHarness();
@@ -619,7 +620,7 @@ describe("agent message delivery: submit and drain", () => {
       harness.service.observeChanges([
         {
           type: "snapshot",
-          repoPath: "/repo",
+          ...scope,
           messageQueues: [],
           sessions: [sessionState({ activity: "idle" })],
         },
@@ -667,7 +668,7 @@ describe("agent message delivery: usage-limit stops", () => {
     await harness.runBackground();
 
     expect(harness.sentTexts()).toEqual(["first:new_turn", "first:new_turn"]);
-    expect(harness.service.listQueues("/repo")).toEqual([]);
+    expect(harness.service.listQueues(scope)).toEqual([]);
   });
 
   test("a failed resume keeps the queue paused with the new cause", async () => {

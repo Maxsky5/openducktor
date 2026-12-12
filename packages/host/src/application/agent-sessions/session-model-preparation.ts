@@ -6,6 +6,7 @@ import type {
   AgentSessionLiveRef,
   AgentSessionLiveEnvelope,
 } from "@openducktor/contracts";
+import { isInRunnerWorkspace } from "./runner-workspace-scope";
 import { agentSessionRefKey } from "@openducktor/core";
 import { Deferred, Effect, Exit } from "effect";
 import { type HostError, HostOperationError, HostValidationError } from "../../effect/host-errors";
@@ -44,24 +45,26 @@ export const createSessionModelPreparation = ({
       yield* assertCurrent;
       const waiter = Deferred.makeUnsafe<void, HostError>();
       waiters.set(key, { ref, waiter });
-      const { repoPath, runtimeKind, workingDirectory, externalSessionId } = ref;
-      yield* runtime.read({ repoPath, runtimeKind, workingDirectory, externalSessionId }).pipe(
-        Effect.flatMap((live) => {
-          if (live.type !== "live")
-            return new HostValidationError({
-              field: "externalSessionId",
-              message: "The session is not attached. Reopen it before changing its settings.",
-            });
-          if (live.session.statusUnavailableReason)
-            return new HostOperationError({
-              operation: "session.prepare-model",
-              message: live.session.statusUnavailableReason,
-            });
-          return isReadyForTurn(live.session) ? Effect.void : Deferred.await(waiter);
-        }),
-        Effect.andThen(assertCurrent),
-        Effect.ensuring(Effect.sync(() => waiters.delete(key))),
-      );
+      const { runnerId, workspaceId, runtimeKind, workingDirectory, externalSessionId } = ref;
+      yield* runtime
+        .read({ runnerId, workspaceId, runtimeKind, workingDirectory, externalSessionId })
+        .pipe(
+          Effect.flatMap((live) => {
+            if (live.type !== "live")
+              return new HostValidationError({
+                field: "externalSessionId",
+                message: "The session is not attached. Reopen it before changing its settings.",
+              });
+            if (live.session.statusUnavailableReason)
+              return new HostOperationError({
+                operation: "session.prepare-model",
+                message: live.session.statusUnavailableReason,
+              });
+            return isReadyForTurn(live.session) ? Effect.void : Deferred.await(waiter);
+          }),
+          Effect.andThen(assertCurrent),
+          Effect.ensuring(Effect.sync(() => waiters.delete(key))),
+        );
     });
   const cancel = (ref: AgentSessionLiveRef): void => {
     const waiter = waiters.get(agentSessionRefKey(ref))?.waiter;
@@ -97,7 +100,7 @@ export const createSessionModelPreparation = ({
         change.sessions.map((session) => [agentSessionRefKey(session.ref), session]),
       );
       for (const [key, pending] of waiters) {
-        if (pending.ref.repoPath !== change.repoPath) continue;
+        if (!isInRunnerWorkspace(pending.ref, change)) continue;
         const session = sessions.get(key);
         if (session) observe({ type: "session_upsert", session });
         else observe({ type: "session_removed", ref: pending.ref });

@@ -148,7 +148,6 @@ describe("resolveStoreContext", () => {
             {
               workspaceId: "repo",
               name: "Repo",
-              repoPath: "/repo",
             },
           ],
         });
@@ -263,7 +262,6 @@ describe("resolveStoreContext", () => {
             {
               workspaceId: "repo",
               name: "Repo",
-              repoPath: "/repo",
             },
           ],
         });
@@ -363,7 +361,6 @@ describe("resolveStoreContext", () => {
             {
               workspaceId: "repo",
               name: "Repo",
-              repoPath: "/repo",
             },
           ],
         });
@@ -552,7 +549,6 @@ describe("resolveStoreContext", () => {
             {
               workspaceId: "repo",
               name: "Repo",
-              repoPath: "/repo",
             },
           ],
         });

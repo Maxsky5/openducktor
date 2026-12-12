@@ -23,6 +23,10 @@ export const azureDevOpsRepositoryKey = (repository: AzureDevOpsRepository): str
   ].join("::");
 };
 
+/**
+ * The fingerprint of an Azure DevOps sign-in. It keeps the checkout folder of the workspace, so the
+ * sign-ins that the host saved before runners stay valid.
+ */
 export const azureDevOpsConnectionConfigurationFingerprint = (
   workspaceId: string,
   repoPath: string,

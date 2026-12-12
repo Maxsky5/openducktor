@@ -16,7 +16,6 @@ import type { TaskSessionStartPreparationService } from "../tasks/worktrees/task
 import {
   createTaskSessionOperations,
   type TaskSessionProgress,
-  type CanonicalizeRepoPath,
   type RuntimeControl,
   type TaskLifecycle,
   type PrepareRolePolicy,
@@ -39,7 +38,6 @@ export type TaskSessionModelPersistence = (
 ) => Effect.Effect<{ updated: boolean; publish: Effect.Effect<void, HostError> }, HostError>;
 
 export const createTaskWorkflowSessionPolicy = ({
-  canonicalizeRepoPath,
   runtime,
   taskReader,
   taskWorkflows,
@@ -52,7 +50,6 @@ export const createTaskWorkflowSessionPolicy = ({
   sessionMcp,
 }: {
   prepareRolePolicy: PrepareRolePolicy;
-  canonicalizeRepoPath: CanonicalizeRepoPath;
   runtime: RuntimeControl;
   taskReader: TaskReader;
   taskWorkflows: TaskWorkflowResolver;
@@ -72,7 +69,6 @@ export const createTaskWorkflowSessionPolicy = ({
     stop: runtime.stopSession,
   };
   const operations = createTaskSessionOperations({
-    canonicalizeRepoPath,
     runtime,
     tasks,
     taskReader,
@@ -140,7 +136,7 @@ export const createTaskWorkflowSessionPolicy = ({
       ): Effect.Effect<A, E | HostError, R> =>
         Effect.scoped(
           Effect.gen(function* () {
-            yield* taskLifecycle.acquireLifecycle(ref.repoPath, [scope.taskId], operation);
+            yield* taskLifecycle.acquireLifecycle(scope.workspaceId, [scope.taskId], operation);
             return yield* effect;
           }),
         );
@@ -154,7 +150,7 @@ export const createTaskWorkflowSessionPolicy = ({
             const isRoot = input.externalSessionId === stored.externalSessionId;
             const resolvedMcp = stored.mcpServerOverrides
               ? yield* sessionMcp.resolveLenient({
-                  repoPath: input.repoPath,
+                  workspaceId: scope.workspaceId,
                   runtimeKind: stored.runtimeKind,
                   runtimeProfileId: stored.runtimeProfileId,
                   sessionDirectory: stored.workingDirectory,
@@ -183,7 +179,6 @@ export const createTaskWorkflowSessionPolicy = ({
                     }
                   : stored.selectedModel;
                 return storeWorkflowSession(tasks.agentSessionUpsert, {
-                  repoPath: input.repoPath,
                   sessionScope: scope,
                   model: selectedModel ?? undefined,
                   selectedModel,
@@ -205,7 +200,6 @@ export const createTaskWorkflowSessionPolicy = ({
                 return tasks
                   .agentSessionUpsert({
                     workspaceId: scope.workspaceId,
-                    repoPath: input.repoPath,
                     taskId: scope.taskId,
                     session: updatedSession,
                   })
@@ -254,9 +248,9 @@ export const createTaskWorkflowSessionPolicy = ({
               save: Effect.suspend(() =>
                 persistTaskModel({
                   workspaceId: scope.workspaceId,
-                  repoPath: input.repoPath,
                   taskId: scope.taskId,
                   identity: {
+                    runnerId: stored.runnerId,
                     externalSessionId: stored.externalSessionId,
                     runtimeKind: stored.runtimeKind,
                     workingDirectory: stored.workingDirectory,
@@ -272,7 +266,7 @@ export const createTaskWorkflowSessionPolicy = ({
                           operation: "task-workflow-session.update-model",
                           message: `Task '${scope.taskId}' did not update session '${stored.externalSessionId}'.`,
                           details: {
-                            repoPath: input.repoPath,
+                            workspaceId: scope.workspaceId,
                             taskId: scope.taskId,
                             externalSessionId: stored.externalSessionId,
                           },

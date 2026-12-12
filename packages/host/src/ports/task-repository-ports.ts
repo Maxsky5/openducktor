@@ -16,35 +16,37 @@ import type {
   TaskUpdatePatch,
 } from "@openducktor/contracts";
 import type { Effect, Result } from "effect";
-import type {
-  HostDependencyErrorAggregate,
-  HostInvariantErrorAggregate,
-  HostOperationErrorAggregate,
-  HostPathAccessErrorAggregate,
-  HostPathNotFoundErrorAggregate,
-  HostResourceErrorAggregate,
-  HostValidationErrorAggregate,
+import {
+  HostDependencyError,
+  HostInvariantError,
+  HostOperationError,
+  HostPathAccessError,
+  HostPathNotFoundError,
+  HostResourceError,
+  HostValidationError,
   SettingsFileError,
+  type ErrorOf,
 } from "../effect/host-errors";
-import type { TaskAssetError } from "../effect/task-asset-error";
+import { TaskAssetError } from "../effect/task-asset-error";
 import type { RuntimeOwnershipScope } from "./workspace-session-store-port";
 import type { TaskWorkflowAssignment } from "./task-workflow-port";
 import type { TransitionCause } from "@openducktor/workflows";
 
-export type TaskStoreError =
-  | TaskAssetError
-  | HostDependencyErrorAggregate
-  | HostInvariantErrorAggregate
-  | HostOperationErrorAggregate
-  | HostPathAccessErrorAggregate
-  | HostPathNotFoundErrorAggregate
-  | HostResourceErrorAggregate
-  | HostValidationErrorAggregate
-  | SettingsFileError;
+export const TASK_STORE_ERRORS = [
+  TaskAssetError,
+  HostDependencyError,
+  HostInvariantError,
+  HostOperationError,
+  HostPathAccessError,
+  HostPathNotFoundError,
+  HostResourceError,
+  HostValidationError,
+  SettingsFileError,
+] as const;
+export type TaskStoreError = ErrorOf<typeof TASK_STORE_ERRORS>;
 
 export type TaskStoreListTasksInput = {
   workspaceId: string;
-  repoPath: string;
   doneVisibleDays?: number;
   /** Read these tasks for a committed change event. */
   taskIds?: readonly string[];
@@ -59,10 +61,7 @@ type PullRequestSyncCandidate = {
 export type TaskMergeCandidate = Pick<
   TaskRecord,
   "id" | "status" | "targetBranch" | "targetBranchError"
-> & {
-  /** The exact local branches that the worktree setup of the task created. */
-  readonly branchClaims: readonly string[];
-};
+>;
 export type TaskReference = Pick<TaskCard, "id" | "title">;
 /**
  * A stored task with its workflow assignment. The response drops the assignment and adds the
@@ -71,7 +70,6 @@ export type TaskReference = Pick<TaskCard, "id" | "title">;
 export type TaskRecord = TaskRecordData & TaskWorkflowAssignment;
 export type TaskSearchInput = {
   workspaceId: string;
-  repoPath: string;
   priority?: number | undefined;
   issueType?: string | undefined;
   status?: string | undefined;
@@ -83,41 +81,32 @@ export type TaskReader = {
   /** The tasks in a state whose workflow declares `mergeDetection`. */
   listMergeCandidates(input: {
     workspaceId: string;
-    repoPath: string;
   }): Effect.Effect<TaskMergeCandidate[], TaskStoreError>;
   searchTasks(
     input: TaskSearchInput,
   ): Effect.Effect<{ tasks: TaskRecord[]; totalCount: number }, TaskStoreError>;
   findTask(input: {
     workspaceId: string;
-    repoPath: string;
     taskId: string;
   }): Effect.Effect<TaskRecord | null, TaskStoreError>;
   /** Read IDs and titles in listTasks order without loading cards. */
   listTaskReferences(input: {
     workspaceId: string;
-    repoPath: string;
   }): Effect.Effect<TaskReference[], TaskStoreError>;
   getTask(input: {
     workspaceId: string;
-    repoPath: string;
     taskId: string;
   }): Effect.Effect<TaskRecord, TaskStoreError>;
   getTaskMetadata(input: {
     workspaceId: string;
-    repoPath: string;
     taskId: string;
   }): Effect.Effect<TaskMetadataPayload, TaskStoreError>;
   getTaskDelivery(input: {
     workspaceId: string;
-    repoPath: string;
     taskId: string;
   }): Effect.Effect<Pick<TaskMetadataPayload, "directMerge" | "pullRequest">, TaskStoreError>;
   /** Read every task ID in listTasks order, including all closed tasks. */
-  listTaskIds(input: {
-    workspaceId: string;
-    repoPath: string;
-  }): Effect.Effect<string[], TaskStoreError>;
+  listTaskIds(input: { workspaceId: string }): Effect.Effect<string[], TaskStoreError>;
   listTasks(input: TaskStoreListTasksInput): Effect.Effect<TaskRecord[], TaskStoreError>;
 };
 export type DecideTaskTransition<E> = (
@@ -126,7 +115,6 @@ export type DecideTaskTransition<E> = (
 
 export type AtomicTaskTransition<E> = {
   workspaceId: string;
-  repoPath: string;
   taskId: string;
   decide: DecideTaskTransition<E>;
   enqueueMessage?: QueueWrite;
@@ -138,7 +126,6 @@ export type AtomicWorkflowArtifactWrite<E> = WorkflowArtifactWrite & {
 type TaskWriter = {
   createTask(input: {
     workspaceId: string;
-    repoPath: string;
     task: TaskCreateInput;
     /** The workflow that the new task follows. */
     workflow: TaskWorkflowAssignment;
@@ -148,13 +135,11 @@ type TaskWriter = {
   }): Effect.Effect<TaskRecord, TaskStoreError>;
   deleteTask(input: {
     workspaceId: string;
-    repoPath: string;
     taskId: string;
   }): Effect.Effect<boolean, TaskStoreError>;
   transitionTask<E>(input: AtomicTaskTransition<E>): Effect.Effect<TaskRecord, TaskStoreError | E>;
   updateTask(input: {
     workspaceId: string;
-    repoPath: string;
     taskId: string;
     patch: TaskUpdatePatch;
     descriptionAssets?: TaskAssetDescriptionMutation;
@@ -163,20 +148,17 @@ type TaskWriter = {
 type WorkflowArtifactRepository = {
   getWorkflowArtifact(input: {
     workspaceId: string;
-    repoPath: string;
     taskId: string;
     code: string;
   }): Effect.Effect<TaskMetadataArtifact, TaskStoreError>;
   /** Deletes every revision of these workflow artifacts. */
   clearWorkflowArtifacts(input: {
     workspaceId: string;
-    repoPath: string;
     taskId: string;
     codes: readonly string[];
   }): Effect.Effect<boolean, TaskStoreError>;
   clearTaskArtifacts(input: {
     workspaceId: string;
-    repoPath: string;
     taskId: string;
   }): Effect.Effect<boolean, TaskStoreError>;
   /** Saves a new revision. A status commits in the same transaction. */
@@ -186,7 +168,6 @@ type WorkflowArtifactRepository = {
 };
 export type WorkflowArtifactWrite = {
   workspaceId: string;
-  repoPath: string;
   taskId: string;
   code: string;
   markdown: string;
@@ -197,7 +178,7 @@ export type WorkflowArtifactWrite = {
   verdict?: string;
 };
 export type WorkflowArtifactSaveResult = { task: TaskRecord; artifact: TaskMetadataArtifact };
-export type ArtifactStoreScope = { workspaceId: string; repoPath: string; taskId: string };
+export type ArtifactStoreScope = { workspaceId: string; taskId: string };
 export type ArtifactStoreReference = ArtifactStoreScope & { artifactId: string };
 export type ArtifactStoreContent = {
   content: Uint8Array;
@@ -227,38 +208,32 @@ type TaskArtifactRepository = {
 export type AgentSessionRepository = {
   recordAgentSessionActivity(input: {
     workspaceId: string;
-    repoPath: string;
     identity: AgentSessionIdentity;
     occurredAt: number;
   }): Effect.Effect<(TaskAgentSessions & { workspaceId: string }) | null, TaskStoreError>;
   listAgentSessionsForTasks(input: {
     workspaceId: string;
-    repoPath: string;
     taskIds: string[];
   }): Effect.Effect<TaskAgentSessions[], TaskStoreError>;
   clearAgentSessionsByRoles(input: {
     workspaceId: string;
-    repoPath: string;
     taskId: string;
     roles: string[];
   }): Effect.Effect<boolean, TaskStoreError>;
   upsertAgentSession(input: {
     workspaceId: string;
-    repoPath: string;
     taskId: string;
     session: AgentSessionRecord;
     ownershipScope?: RuntimeOwnershipScope;
   }): Effect.Effect<boolean, TaskStoreError>;
   updateAgentSessionModel(input: {
     workspaceId: string;
-    repoPath: string;
     taskId: string;
     identity: AgentSessionIdentity;
     selectedModel: AgentSessionRecord["selectedModel"];
   }): Effect.Effect<boolean, TaskStoreError>;
   deleteAgentSession(input: {
     workspaceId: string;
-    repoPath: string;
     taskId: string;
     identity: AgentSessionIdentity;
   }): Effect.Effect<boolean, TaskStoreError>;
@@ -266,72 +241,40 @@ export type AgentSessionRepository = {
 type PullRequestRepository = {
   listPullRequestSyncCandidates(input: {
     workspaceId: string;
-    repoPath: string;
   }): Effect.Effect<PullRequestSyncCandidate[], TaskStoreError>;
   setPullRequest(input: {
     workspaceId: string;
-    repoPath: string;
     taskId: string;
     pullRequest: PullRequest | null;
   }): Effect.Effect<boolean, TaskStoreError>;
 };
 type DirectMergeRepository = {
   /** Read the IDs of the tasks that have a recorded direct merge, without loading metadata. */
-  listDirectMergeTaskIds(input: {
+  listDirectMergeTaskIds(input: { workspaceId: string }): Effect.Effect<string[], TaskStoreError>;
+  /**
+   * Sets the runner of a task that has none yet: the runner of its first session or worktree. A
+   * task with a runner keeps it. Returns the runner of the task after the call.
+   */
+  assignTaskRunner(input: {
     workspaceId: string;
-    repoPath: string;
-  }): Effect.Effect<string[], TaskStoreError>;
+    taskId: string;
+    runnerId: string;
+  }): Effect.Effect<string, TaskStoreError>;
   setDirectMerge(input: {
     workspaceId: string;
-    repoPath: string;
     taskId: string;
     directMerge: DirectMergeRecord | null;
   }): Effect.Effect<boolean, TaskStoreError>;
 };
-/** A task and the exact local branches that its worktree setup created. */
-export type TaskBranchClaims = {
-  readonly taskId: string;
-  readonly branchClaims: readonly string[];
-};
-/** The exact local branches that the worktree setup of each task created. */
-type TaskBranchClaimRepository = {
-  /**
-   * Records that each task owns its branch. A branch has one owner: a new claim of a name takes it
-   * from the task that claimed it before, because Git created the branch again after the earlier
-   * branch of that name was deleted.
-   */
-  claimTaskBranches(input: {
-    workspaceId: string;
-    repoPath: string;
-    claims: readonly { readonly taskId: string; readonly branchName: string }[];
-  }): Effect.Effect<void, TaskStoreError>;
-  /** Removes the claims of branches that OpenDucktor deleted, for every task of the workspace. */
-  releaseTaskBranchClaims(input: {
-    workspaceId: string;
-    repoPath: string;
-    branchNames: readonly string[];
-  }): Effect.Effect<void, TaskStoreError>;
-  /** The claimed branches of one task. */
-  readTaskBranchClaims(input: {
-    workspaceId: string;
-    repoPath: string;
-    taskId: string;
-  }): Effect.Effect<readonly string[], TaskStoreError>;
-  /** Every task of the workspace, closed tasks too, in `listTaskIds` order, with its claims. */
-  listTaskBranchClaims(input: {
-    workspaceId: string;
-    repoPath: string;
-  }): Effect.Effect<TaskBranchClaims[], TaskStoreError>;
-};
 export type RepoStoreDiagnostics = {
   diagnoseRepoStore(input: {
     workspaceId: string;
-    repoPath: string;
     prepare?: boolean;
   }): Effect.Effect<RepoStoreHealth, TaskStoreError>;
 };
 /** A task and the working directories of its sessions. */
-export type TaskWorktreeDirectories = TaskBranchClaims & {
+export type TaskWorktreeDirectories = {
+  taskId: string;
   title: string;
   /** Trimmed, with empty directories left out. */
   sessionDirectories: string[];
@@ -341,17 +284,16 @@ export type TaskWorktreeDirectories = TaskBranchClaims & {
 export type TaskOwnershipReader = {
   /** Reads every task, open or closed, with administrative access for workspace removal. */
   listTaskDirectoriesForWorktreeOwnership(input: {
-    workspaces: readonly { workspaceId: string; repoPath: string }[];
+    workspaces: readonly { workspaceId: string }[];
   }): Effect.Effect<(TaskWorktreeDirectories & { workspaceId: string })[], TaskStoreError>;
   listOpenTasksForWorktreeOwnership(input: {
-    workspaces: readonly { workspaceId: string; repoPath: string }[];
+    workspaces: readonly { workspaceId: string }[];
   }): Effect.Effect<(TaskWorktreeDirectories & { workspaceId: string })[], TaskStoreError>;
 };
 
 export type TaskStorePort = AgentSessionRepository &
   TaskArtifactRepository &
   DirectMergeRepository &
-  TaskBranchClaimRepository &
   PullRequestRepository &
   RepoStoreDiagnostics &
   TaskReader &

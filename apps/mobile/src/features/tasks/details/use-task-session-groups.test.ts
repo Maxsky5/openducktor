@@ -1,4 +1,5 @@
 import "@openducktor/frontend-core/test-support/dom-environment";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { expect, mock, test } from "bun:test";
 import type { TaskAgentSessions } from "@openducktor/contracts";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
@@ -19,7 +20,7 @@ import { useTaskSessionGroups } from "./use-task-session-groups";
 setupTestingLibraryFakeTimers();
 
 test("shows the known task's saved sessions when the complete task list is unavailable", async () => {
-  const workspace = workspaceRefFixture("/repo");
+  const workspace = workspaceRefFixture();
   const task = createTaskCardFixture();
   const listAll = mock(async () => {
     throw new Error("Complete task list unavailable");
@@ -28,7 +29,7 @@ test("shows the known task's saved sessions when the complete task list is unava
   const connection = createTestClientConnection({
     client: { tasksListAll: listAll, agentSessionsListForTasks: () => history.promise },
   });
-  const sessions = createAgentSessionsStore(workspace.repoPath);
+  const sessions = createAgentSessionsStore(workspace.workspaceId);
   const state = {
     sessionReadModelLoadState: unavailableAgentSessionReadModelLoadState,
     workspaceSessionRecordsError: null,
@@ -55,6 +56,7 @@ test("shows the known task's saved sessions when the complete task list is unava
           taskId: task.id,
           agentSessions: [
             {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: "saved-build",
               runtimeKind: "opencode",
               workingDirectory: "/wt/task",

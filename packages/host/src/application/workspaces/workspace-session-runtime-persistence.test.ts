@@ -1,12 +1,19 @@
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
+import { createTestRunnerPorts } from "../../test-support/test-runner-ports";
 import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import { workspaceSessionSystemPrompt } from "@openducktor/workflows";
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
-import { workspaceSessionCatalog } from "../../test-support/workspace-session-ownership";
 import { createDefaultGlobalConfig } from "../../config/global-config";
-import { createTaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "../tasks/worktrees/task-session-lifecycle-coordinator";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { AgentSessionLiveRef, WorkspaceSession } from "@openducktor/contracts";
+import type {
+  AgentSessionLiveEnvelope,
+  AgentSessionLiveRef,
+  WorkspaceSession,
+} from "@openducktor/contracts";
 import { workspaceSessionStartResultSchema } from "@openducktor/contracts";
 import { BUILTIN_WORKFLOW_DESIGNER_ROLE_ID, hostInvokeFailureSchema } from "@openducktor/contracts";
 import { BUILTIN_WORKFLOW_DESIGNER_ROLE } from "@openducktor/workflows";
@@ -16,11 +23,10 @@ import {
   createSqliteTaskStoreHarness,
   type SqliteTaskStoreTestHarness,
 } from "../../adapters/sqlite/sqlite-task-store-test-support";
-import { runtimeProfiles } from "../../adapters/sqlite/sqlite-runtime-settings-schema";
 import {
   createClaudeSessionMetadataTestDouble,
+  createFilesystemPortTestDouble,
   createGitPortTestDouble,
-  createSettingsConfigTestDouble,
   createWorktreeFilePortTestDouble,
 } from "../../test-support/service-test-doubles";
 import {
@@ -30,7 +36,7 @@ import {
 import { createWorkspaceSessionService } from "./workspace-session-service";
 import { HostOperationError, toHostOperationError } from "../../effect/host-errors";
 import { hostInvokeFailureFromError } from "../../interface/router/host-invoke-failure";
-import { createNodeSessionStartupTracker } from "../../composition/node/node-session-startup-progress";
+import { createNodeSessionStartupTracker } from "../../composition/node/server/node-session-startup-progress";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { createWorkspaceSessionCommandHandlers } from "../../interface/commands/workspace-session-command-handlers";
 import {
@@ -38,6 +44,7 @@ import {
   toPromiseHostCommandRouter,
 } from "../../interface/router/host-command-router";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const ORIGINAL_PROMPT_WITH_GUIDANCE = workspaceSessionSystemPrompt("Original instructions.");
 
@@ -60,7 +67,7 @@ describe("Workspace Session persistence through the shared command module", () =
       const config = repoConfigFixture({
         workspaceId: "fairnest",
         workspaceName: "Fairnest",
-        repoPath: database.repoPath,
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: database.repoPath },
       });
       const failure = () =>
         new HostOperationError({
@@ -69,6 +76,7 @@ describe("Workspace Session persistence through the shared command module", () =
         });
       const router = toPromiseHostCommandRouter(
         createEffectHostCommandRouter({
+          runnerId: TEST_RUNNER_ID,
           handlers: createWorkspaceSessionCommandHandlers(h.workspaceService(), () =>
             fail && failureStage === "publication" ? Effect.fail(failure()) : Effect.void,
           ),
@@ -132,9 +140,7 @@ describe("Workspace Session persistence through the shared command module", () =
           }),
         ]);
         expect(
-          await Effect.runPromise(
-            h.store.listActive({ workspaceId: "fairnest", repoPath: database.repoPath }),
-          ),
+          await Effect.runPromise(h.store.listActive({ workspaceId: "fairnest" })),
         ).toHaveLength(1);
       } finally {
         await Effect.runPromise(h.live.shutdownOperations());
@@ -174,29 +180,6 @@ describe("Workspace Session persistence through the shared command module", () =
   });
 
   test("preserves a named runtime profile when resuming and updating model without model.runtimeProfileId", async () => {
-    await Effect.runPromise(
-      database.contextProvider(
-        { workspaceId: "fairnest", repoPath: database.repoPath },
-        "test.insertRuntimeProfile",
-        (context) =>
-          context.session.execute(
-            (db) =>
-              db.insert(runtimeProfiles).values({
-                id: "opencode:fast",
-                runtimeKind: "opencode",
-                name: "Fast",
-                enabled: true,
-                executablePath: "opencode",
-                loginFolder: null,
-                argumentsJson: "[]",
-                environmentJson: "[]",
-                createdAt: 1,
-                removedAt: null,
-              }),
-            "test.insertRuntimeProfile",
-          ),
-      ),
-    );
     const h = await createPersistenceHarness(
       database,
       "opencode",
@@ -470,6 +453,25 @@ describe("Workspace Session persistence through the shared command module", () =
     expect((await h.get()).generatedTitle).toBe("First accepted prompt");
   });
 
+  // The server applies the session facts of the runner one at a time, and the runtime rename is a
+  // runner operation, so the apply of an accepted message must not wait for it.
+  test("observes an accepted message without waiting for the runtime title update", async () => {
+    const h = await setup();
+    const renameStarted = Deferred.makeUnsafe<void>();
+    const releaseRename = Deferred.makeUnsafe<void>();
+    h.state.beforeTitle = Deferred.succeed(renameStarted, undefined).pipe(
+      Effect.andThen(Deferred.await(releaseRename)),
+    );
+
+    await h.emit({ ...h.accepted(), sessionRef: h.ref });
+    await Effect.runPromise(Deferred.await(renameStarted));
+    expect(h.titleAttempts).toEqual([]);
+
+    await Effect.runPromise(Deferred.succeed(releaseRename, undefined));
+    await waitFor(() => h.titleAttempts.length === 1);
+    expect(h.titleAttempts).toEqual(["First accepted prompt"]);
+  });
+
   test("shutdown waits for the title save after a background runtime rename", async () => {
     const h = await setup();
     const saveStarted = Deferred.makeUnsafe<void>();
@@ -524,16 +526,6 @@ describe("Workspace Session persistence through the shared command module", () =
     expect(saved.generatedTitle).toBeNull();
     expect(saved.updatedAt).toBe(Date.parse(h.accepted().timestamp));
     expect(h.titleAttempts).toEqual(["First accepted prompt"]);
-  });
-
-  test("fails the observation and keeps both titles unchanged when the activity write fails", async () => {
-    const h = await setup();
-    h.state.failActivity = true;
-    await expect(h.emit({ ...h.accepted(), sessionRef: h.ref })).rejects.toThrow(
-      "activity write failed",
-    );
-    expect(h.titleAttempts).toEqual([]);
-    expect(await h.get()).toEqual(h.record);
   });
 
   test("reports the durable title failure after the runtime rename in a send", async () => {
@@ -628,8 +620,10 @@ describe("Workspace Session persistence through the shared command module", () =
     h.state.beforeTitle = Effect.sync(() => {
       h.state.failPublish = false;
     });
-    await expect(h.emit({ ...h.accepted(), sessionRef: h.ref })).rejects.toThrow(
-      "publication failed",
+    // The live publication does not wait for the save, so the failure is a fault of the session.
+    await h.emit({ ...h.accepted(), sessionRef: h.ref });
+    expect(h.events).toContainEqual(
+      expect.objectContaining({ type: "fault", message: "publication failed" }),
     );
     await waitFor(() => h.titleAttempts.length === 1);
     await waitFor(async () => (await h.get()).generatedTitle === "First accepted prompt");
@@ -716,11 +710,9 @@ describe("Workspace Session persistence through the shared command module", () =
       _tag: "Failure",
       failure: { message: expect.stringContaining("earlier operation with uncertain acceptance") },
     });
-    expect(
-      await Effect.runPromise(
-        h.store.listActive({ workspaceId: "fairnest", repoPath: h.ref.repoPath }),
-      ),
-    ).toHaveLength(1);
+    expect(await Effect.runPromise(h.store.listActive({ workspaceId: "fairnest" }))).toHaveLength(
+      1,
+    );
   });
 
   test("does not roll back a saved model when publication fails", async () => {
@@ -1003,52 +995,9 @@ describe("Workspace Session persistence through the shared command module", () =
     const config = repoConfigFixture({
       workspaceId: "fairnest",
       workspaceName: "Fairnest",
-      repoPath: database.repoPath,
+      checkout: { runnerId: TEST_RUNNER_ID, repoPath: database.repoPath },
     });
-    const workspace = createWorkspaceSessionService({
-      sessionMcp: passthroughSessionMcpService(),
-      taskOwnership: database.taskOwnership,
-      claudeSessionMetadata: createClaudeSessionMetadataTestDouble(),
-      runtimeAdmission: { admit: (_kind, work) => work },
-      runForkSourceOperation: h.live.runForkSourceOperation,
-      browserTabs: { closeOwnerTabs: () => Effect.succeed(false) },
-      terminalService: {
-        acquireWorkspaceSessionCleanup: () => Effect.succeed({ closedTerminalIds: [] }),
-      },
-      lifecycle: createTaskSessionLifecycleCoordinator(),
-      operationGate: h.operationGate,
-      hasUnresolvedHandoff: () => false,
-      sessionTitleGate: h.sessionTitleGate,
-      isTitleSyncPending: h.persistence.isTitleSyncPending,
-      markTitleSyncPending: h.persistence.markTitleSyncPending,
-      store: h.store,
-      settings: {
-        ...savedRepoSettingsReads(config),
-        getWorkspaceCatalog: () => Effect.succeed(workspaceSessionCatalog(config)),
-        listCustomAgentRoles: () => Effect.succeed([]),
-      },
-      runtime: { requireReady: () => Effect.die(new Error("unexpected runtime readiness check")) },
-      live: {
-        ...h.live,
-        read: () =>
-          (first === "archive" ? pause : Effect.void).pipe(
-            Effect.map(() => {
-              archiveReads++;
-              return {
-                type: "live" as const,
-                session: {
-                  ref: h.ref,
-                  activity: h.state.active ? ("running" as const) : ("idle" as const),
-                  title: "Session",
-                  startedAt: "2026-09-07T10:00:00Z",
-                  pendingApprovals: [],
-                  pendingQuestions: [],
-                  contextUsage: null,
-                },
-              };
-            }),
-          ),
-      },
+    const machine = {
       git: createGitPortTestDouble({
         canonicalizePath: (value) => Effect.succeed(value),
         isGitRepository: () => Effect.succeed(true),
@@ -1068,18 +1017,66 @@ describe("Workspace Session persistence through the shared command module", () =
             h.state.registered = false;
           }),
       }),
-      settingsConfig: createSettingsConfigTestDouble({
-        readConfig: () => Effect.succeed(createDefaultGlobalConfig()),
-        pathExists: () => Effect.succeed(true),
-      }),
+      filesystem: createFilesystemPortTestDouble({ exists: () => Effect.succeed(true) }),
       worktreeFiles: createWorktreeFilePortTestDouble({
         resolveWorktreeRemovalPath: (value) => Effect.succeed(value),
       }),
-      worktreeActions: {
-        createRun: () => {
-          throw new Error("unused");
-        },
+    };
+    const runner = createTestRunnerPorts({
+      ...machine,
+    });
+    const workspace = createWorkspaceSessionService({
+      sessionMcp: passthroughSessionMcpService(),
+      taskOwnership: database.taskOwnership,
+      claudeSessionMetadata: createClaudeSessionMetadataTestDouble(),
+      runtimeAdmission: { admit: (_kind, work) => work },
+      runForkSourceOperation: h.live.runForkSourceOperation,
+      browserTabs: { closeOwnerTabs: () => Effect.succeed(false) },
+      terminalService: {
+        acquireWorkspaceSessionCleanup: () => Effect.succeed({ closedTerminalIds: [] }),
       },
+      lifecycle: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
+      operationGate: h.operationGate,
+      hasUnresolvedHandoff: () => false,
+      sessionTitleGate: h.sessionTitleGate,
+      isTitleSyncPending: h.persistence.isTitleSyncPending,
+      markTitleSyncPending: h.persistence.markTitleSyncPending,
+      store: h.store,
+      settings: {
+        ...savedRepoSettingsReads(config),
+        getWorkspaceCatalog: () => Effect.succeed(h.catalog),
+        listCustomAgentRoles: () => Effect.succeed([]),
+      },
+      runtime: {
+        requireReady: () => Effect.die(new Error("unexpected runtime readiness check")),
+      },
+      live: {
+        ...h.workspaceLive,
+        read: () =>
+          (first === "archive" ? pause : Effect.void).pipe(
+            Effect.map(() => {
+              archiveReads++;
+              return {
+                type: "live" as const,
+                session: {
+                  ref: h.ref,
+                  activity: h.state.active ? ("running" as const) : ("idle" as const),
+                  title: "Session",
+                  startedAt: "2026-09-07T10:00:00Z",
+                  pendingApprovals: [],
+                  pendingQuestions: [],
+                  contextUsage: null,
+                },
+              };
+            }),
+          ),
+      },
+      ...machine,
+      checkoutReads: runner.checkoutReads,
+      worktreeStart: runner.worktreeStart,
+      sessionWorktrees: runner.sessionWorktrees,
+      ownerPaths: runner.taskCleanup,
+      checkoutSettings: { readConfig: () => Effect.succeed(createDefaultGlobalConfig()) },
     });
     const command = () => {
       if (operation === "open") return workspace.start(h.storeRef).pipe(Effect.asVoid);
@@ -1267,22 +1264,27 @@ describe("Workspace Session persistence through the shared command module", () =
     expect(h.updates).toEqual([]);
   });
 
-  test("publishes the transcript and a scoped error when metadata persistence fails", async () => {
+  test("publishes the transcript and a scoped error for each failed save", async () => {
     const h = await setup();
     h.state.failActivity = true;
     const event = { ...h.accepted(), sessionRef: h.ref };
-    await expect(h.emit(event)).rejects.toThrow("activity write failed");
+    await h.emit(event);
+    const fault: AgentSessionLiveEnvelope = {
+      type: "fault",
+      runnerId: h.ref.runnerId,
+      workspaceId: h.ref.workspaceId,
+      ref: h.ref,
+      operation: "agent-session.persist",
+      message: "activity write failed",
+    };
+    // The accepted message and the session activity are two facts. Each failed save is a fault.
     expect(h.events).toEqual([
       { type: "transcript_event", event, sequence: expect.any(Number) },
-      {
-        type: "fault",
-        repoPath: h.ref.repoPath,
-        ref: h.ref,
-        operation: "agent-session.persist",
-        message: "activity write failed",
-      },
+      fault,
+      fault,
     ]);
     expect(await h.get()).toEqual(h.record);
+    expect(h.titleAttempts).toEqual([]);
     expect(h.updates).toEqual([]);
   });
 });

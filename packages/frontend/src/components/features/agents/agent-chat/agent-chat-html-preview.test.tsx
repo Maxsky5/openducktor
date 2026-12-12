@@ -16,6 +16,7 @@ import { createUnavailableShellBridge } from "@/lib/shell-bridge";
 import { ShellPlatformContext } from "@/lib/shell-platform";
 import { createIntersectionObserverTestDriver } from "@/test-utils/intersection-observer-test-driver";
 import { AgentChatHtmlPreview } from "./agent-chat-html-preview";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 enableReactActEnvironment();
 const intersections = createIntersectionObserverTestDriver();
@@ -29,7 +30,8 @@ const environment: ArtifactPreviewEnvironment = {
 };
 
 const session = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "ws-1",
   runtimeKind: "opencode" as const,
   workingDirectory: "/repo",
   externalSessionId: "sess-1",

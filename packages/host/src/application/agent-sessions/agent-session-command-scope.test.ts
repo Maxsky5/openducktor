@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import {
@@ -10,12 +11,16 @@ import { HostOperationError } from "../../effect/host-errors";
 import { allowAllGoalCommands } from "../../test-support/service-test-doubles";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { prepareNoRolePolicy } from "../../test-support/workflow-role-policy";
-import { createTaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "../tasks/worktrees/task-session-lifecycle-coordinator";
 import { createAgentSessionCommandService } from "./agent-session-command-service";
 import { commandPreparationFixture } from "./test-support/command-preparation-fixture";
 
 const ref = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "fairnest",
   runtimeKind: "codex" as const,
   workingDirectory: "/repo/tree",
   externalSessionId: "designer",
@@ -50,13 +55,11 @@ const setup = (
     sessionMcp: passthroughSessionMcpService(),
     prepareRolePolicy: prepareNoRolePolicy,
     taskWorkflows: builtinTaskWorkflows,
-    canonicalizeRepoPath: Effect.succeed,
     taskReader: { getTask: unexpected },
-    taskLifecycle: createTaskSessionLifecycleCoordinator(),
+    taskLifecycle: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
     taskSessionStart: { prepare: unexpected, complete: unexpected },
     persistTaskModel: unexpected,
     pauseForStop: stop.pauseForStop ?? (() => Effect.void),
-    approvalPolicy: { reply: unexpected },
     readSessionRootRefs: () => Effect.succeed([{ ...ref, sessionScope: rootScope }]),
     turnPreparation: commandPreparationFixture,
     goalRules: allowAllGoalCommands,
@@ -97,7 +100,6 @@ const setup = (
           return null;
         }),
       loadSessionDiff: unexpected,
-      replyApproval: unexpected,
       replyQuestion: (input) =>
         Effect.sync(() => {
           received.push({ operation: "question", sessionScope: input.sessionScope });
@@ -217,7 +219,8 @@ describe("agent session commands take the session scope from the saved root", ()
     const h = setup();
     await run(h, (commands) =>
       commands.prepareSessionCreation.forkSession({
-        repoPath: ref.repoPath,
+        runnerId: ref.runnerId,
+        workspaceId: ref.workspaceId,
         runtimeKind: "codex",
         workingDirectory: ref.workingDirectory,
         parentExternalSessionId: ref.externalSessionId,

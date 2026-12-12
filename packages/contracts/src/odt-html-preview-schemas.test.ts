@@ -18,6 +18,7 @@ import {
 } from "@openducktor/contracts";
 
 const PREVIEW_ID = "11111111-1111-4111-8111-111111111111";
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
 
 describe("HTML preview contracts", () => {
   test("accepts exactly one of html or path and rejects blank values", () => {
@@ -85,13 +86,13 @@ describe("HTML preview contracts", () => {
     });
     expect(
       sessionHtmlPreviewReadRequestSchema.parse({
+        runnerId: RUNNER_ID,
         workspaceId: "ws-1",
-        repoPath: "/repo",
         previewId: PREVIEW_ID,
       }),
     ).toEqual({
+      runnerId: RUNNER_ID,
       workspaceId: "ws-1",
-      repoPath: "/repo",
       previewId: PREVIEW_ID,
     });
     expect(

@@ -211,10 +211,14 @@ export const createGithubIssueReader = ({
           input.scope ?? (yield* repositoryScope(githubCli, input.repoConfig, repository));
         const query = `query { repository(owner: ${JSON.stringify(repository.owner)}, name: ${JSON.stringify(repository.name)}) { issue(number: ${issueNumber}) { number title body state updatedAt url author { login } labels(first: 100) { nodes { name } } } } }`;
         const command = yield* githubCli.resolve();
-        const result = yield* command.run(
-          ["api", "--hostname", repository.host, "graphql", "-f", `query=${query}`],
-          { cwd: input.repoConfig.repoPath },
-        );
+        const result = yield* command.run([
+          "api",
+          "--hostname",
+          repository.host,
+          "graphql",
+          "-f",
+          `query=${query}`,
+        ]);
         if (!result.ok && !result.stdout.trim().startsWith("{")) {
           return yield* new HostValidationError({
             field: "gh",
@@ -388,7 +392,6 @@ export const createGithubIssueReader = ({
       }
       const command = yield* githubCli.resolve();
       const result = yield* command.run(["api", "--hostname", repository.host, input.url], {
-        cwd: input.repoConfig.repoPath,
         stdoutEncoding: "base64",
         maxStdoutBytes: TASK_ASSET_MAX_FILE_BYTES,
       });

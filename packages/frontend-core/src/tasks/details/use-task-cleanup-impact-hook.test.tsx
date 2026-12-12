@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import type { WorkspaceRef } from "@openducktor/contracts";
 import "../../test-support/dom-environment";
 import { describe, expect, mock, test } from "bun:test";
@@ -17,6 +18,7 @@ import { createTestClientConnection } from "../../test-support/test-client-conne
 import { useTaskCleanupImpact } from "./use-task-cleanup-impact";
 
 const createSessionFixture = (): AgentSessionRecord => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-1",
   role: "build",
   runtimeKind: "opencode",
@@ -28,16 +30,20 @@ const createSessionFixture = (): AgentSessionRecord => ({
 const createHost = () => {
   const sessionFixture = createSessionFixture();
   const agentSessionsList = mock(async () => [sessionFixture]);
-  const agentSessionsListForTasks = mock(async (_repoPath: WorkspaceRef, taskIds: string[]) =>
+  const agentSessionsListForTasks = mock(async (_workspace: WorkspaceRef, taskIds: string[]) =>
     taskIds.map((taskId) => ({
       taskId,
       agentSessions: taskId === "task-1" ? [sessionFixture] : [],
     })),
   );
-  const taskWorktreeGet = mock(async (_repoPath: WorkspaceRef, taskId: string) => ({
+  const taskWorktreeGet = mock(async (_workspace: WorkspaceRef, taskId: string) => ({
     workingDirectory: `/worktrees/${taskId}`,
   }));
-  const terminalList = mock(async () => ({ hostInstanceId: "host-1", revision: 1, terminals: [] }));
+  const terminalList = mock(async (_input: { runnerId: string; filter: unknown }) => ({
+    hostInstanceId: "host-1",
+    revision: 1,
+    terminals: [],
+  }));
 
   return {
     calls: {
@@ -55,14 +61,14 @@ const createHost = () => {
 
 type HarnessProps = {
   enabled: boolean;
-  taskIds: string[];
+  tasks: Array<{ id: string; runnerId: string | null }>;
 };
 
 const createHarness = (initialProps: HarnessProps, connection: ClientConnection) =>
   createHookHarness(
     (props: HarnessProps) => {
       const queryClient = useQueryClient();
-      const impact = useTaskCleanupImpact(props.taskIds, props.enabled);
+      const impact = useTaskCleanupImpact(props.tasks, props.enabled);
       return { impact, queryClient };
     },
     initialProps,
@@ -72,7 +78,10 @@ const createHarness = (initialProps: HarnessProps, connection: ClientConnection)
 describe("useTaskCleanupImpact", () => {
   test("issues no cleanup commands while disabled", async () => {
     const { calls, connection } = createHost();
-    const harness = createHarness({ enabled: false, taskIds: ["task-1"] }, connection);
+    const harness = createHarness(
+      { enabled: false, tasks: [{ id: "task-1", runnerId: null }] },
+      connection,
+    );
 
     try {
       await harness.mount();
@@ -101,7 +110,16 @@ describe("useTaskCleanupImpact", () => {
         connectedHostConnectionState,
       );
       window.dispatchEvent(new Event(browserState));
-      const harness = createHarness({ enabled: true, taskIds: ["task-2", "task-1"] }, connection);
+      const harness = createHarness(
+        {
+          enabled: true,
+          tasks: [
+            { id: "task-2", runnerId: null },
+            { id: "task-1", runnerId: null },
+          ],
+        },
+        connection,
+      );
 
       try {
         await harness.mount();
@@ -110,7 +128,6 @@ describe("useTaskCleanupImpact", () => {
         expect(calls.agentSessionsListForTasks).toHaveBeenCalledWith(
           {
             workspaceId: TEST_ACTIVE_WORKSPACE.workspaceId,
-            repoPath: TEST_ACTIVE_WORKSPACE.repoPath,
           },
           ["task-1", "task-2"],
         );
@@ -130,7 +147,7 @@ describe("useTaskCleanupImpact", () => {
 
   test("reuses warm session and worktree cache entries", async () => {
     const { calls, connection, sessionFixture } = createHost();
-    const initialProps = { enabled: false, taskIds: ["task-1"] };
+    const initialProps = { enabled: false, tasks: [{ id: "task-1", runnerId: null }] };
     const harness = createHarness(initialProps, connection);
 
     try {
@@ -142,7 +159,6 @@ describe("useTaskCleanupImpact", () => {
       queryClient.setQueryData(
         taskWorktreeQueryKeys.taskWorktree({
           workspaceId: TEST_ACTIVE_WORKSPACE.workspaceId,
-          repoPath: "/repo",
           taskId: "task-1",
         }),
         { workingDirectory: "/worktrees/task-1" },
@@ -165,7 +181,7 @@ describe("useTaskCleanupImpact", () => {
     calls.agentSessionsListForTasks.mockImplementation(async (_repo, ids) =>
       Promise.all(ids.map(async (taskId) => ({ taskId, agentSessions: await refresh.promise }))),
     );
-    const initialProps = { enabled: false, taskIds: ["task-1"] };
+    const initialProps = { enabled: false, tasks: [{ id: "task-1", runnerId: null }] };
     const harness = createHarness(initialProps, connection);
 
     try {
@@ -190,7 +206,6 @@ describe("useTaskCleanupImpact", () => {
       expect(calls.agentSessionsListForTasks).toHaveBeenCalledWith(
         {
           workspaceId: TEST_ACTIVE_WORKSPACE.workspaceId,
-          repoPath: TEST_ACTIVE_WORKSPACE.repoPath,
         },
         ["task-1"],
       );
@@ -212,11 +227,17 @@ describe("useTaskCleanupImpact", () => {
       calls.agentSessionsListForTasks.mockImplementation(async () => {
         throw new Error("batch session read failed");
       });
-      const harness = createHarness({ enabled: true, taskIds: ["task-1"] }, connection);
+      const harness = createHarness(
+        { enabled: true, tasks: [{ id: "task-1", runnerId: null }] },
+        connection,
+      );
 
       try {
         await harness.mount();
-        await harness.waitFor(({ impact }) => impact.impactError !== null, 500);
+        await harness.waitFor(
+          ({ impact }) => impact.impactError !== null && !impact.isLoadingImpact,
+          500,
+        );
         expect(harness.getLatest().impact).toMatchObject({
           impactError: "Unable to load linked worktree cleanup impact.",
           isLoadingImpact: false,

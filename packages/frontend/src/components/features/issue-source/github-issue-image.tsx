@@ -5,7 +5,6 @@ import { connectionHost } from "@openducktor/frontend-core/connection/client-con
 
 export type IssueImageContext = {
   workspaceId: string;
-  repoPath: string;
   sourceId: string;
   providerId: string;
   taskId?: string | undefined;
@@ -30,7 +29,7 @@ export function GithubIssueImage({
     queryKey: [
       "issue-image",
       context.providerId,
-      { workspaceId: context.workspaceId, repoPath: context.repoPath },
+      context.workspaceId,
       context.taskId ?? context.sourceId,
       src,
     ],
@@ -39,13 +38,11 @@ export function GithubIssueImage({
         context.taskId
           ? {
               workspaceId: context.workspaceId,
-              repoPath: context.repoPath,
               taskId: context.taskId,
               url: src,
             }
           : {
               workspaceId: context.workspaceId,
-              repoPath: context.repoPath,
               sourceId: context.sourceId,
               url: src,
             },

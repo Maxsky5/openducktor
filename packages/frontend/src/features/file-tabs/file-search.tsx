@@ -133,15 +133,17 @@ const useFileSearchResults = (
   isActive: boolean,
   query: string,
 ): FileSearchResults => {
-  const { rootPath, targetBranch, branchKey, workspaceSession, unavailableReason } = context;
+  const { runnerId, rootPath, targetBranch, branchKey, workspaceSession, unavailableReason } =
+    context;
   const tree = useQuery({
     ...workspaceFileTreeQueryOptions(
-      rootPath ?? "__inactive_file_tree__",
+      runnerId,
+      rootPath,
       targetBranch,
       branchKey,
       workspaceSession ? { kind: "chat", session: workspaceSession } : undefined,
     ),
-    enabled: isActive && rootPath !== null && unavailableReason === null,
+    enabled: isActive && unavailableReason === null,
   });
   const entries = tree.data?.entries;
   const index = useMemo(() => buildFilePathIndex(entries), [entries]);

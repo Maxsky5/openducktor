@@ -13,6 +13,7 @@ export type SessionTargetOptions = {
 };
 
 type PrimarySessionOrderingCandidate = {
+  runnerId: AgentSessionIdentity["runnerId"];
   externalSessionId: string;
   runtimeKind: AgentSessionIdentity["runtimeKind"];
   workingDirectory: AgentSessionIdentity["workingDirectory"];

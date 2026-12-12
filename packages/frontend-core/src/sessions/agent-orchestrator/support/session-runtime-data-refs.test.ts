@@ -3,6 +3,7 @@ import { OPENCODE_RUNTIME_DESCRIPTOR, type RuntimeDescriptor } from "@openduckto
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
 import { createSessionMessagesState } from "./messages";
 import { resolveSessionRuntimeDataRefs } from "./session-runtime-data-refs";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const cloneRuntimeDescriptor = (descriptor: RuntimeDescriptor): RuntimeDescriptor =>
   structuredClone(descriptor);
@@ -14,6 +15,7 @@ const createRuntimeDefinitions = ({ supportsTodos }: { supportsTodos: boolean })
 };
 
 const sessionIdentity = (overrides: Partial<AgentSessionIdentity> = {}): AgentSessionIdentity => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "external-1",
   runtimeKind: "opencode",
   workingDirectory: "/repo",
@@ -54,7 +56,7 @@ describe("resolveSessionRuntimeDataRefs", () => {
   test("returns no refs without a selected session", () => {
     expect(
       resolveSessionRuntimeDataRefs({
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         selectedSession: null,
         runtimePolicy: null,
         runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: true }),
@@ -64,24 +66,24 @@ describe("resolveSessionRuntimeDataRefs", () => {
     });
   });
 
-  test("reports missing repository path without runtime refs", () => {
+  test("reports a missing workspace without runtime refs", () => {
     expect(
       resolveSessionRuntimeDataRefs({
-        repoPath: null,
+        workspaceId: null,
         selectedSession: stateTarget(),
         runtimePolicy: { kind: "opencode" },
         runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: true }),
       }),
     ).toEqual({
       kind: "unavailable",
-      error: "Repository path is required to read selected session runtime data.",
+      error: "A workspace is required to read selected session runtime data.",
     });
   });
 
   test("returns stable refs without depending on runtime readiness", () => {
     expect(
       resolveSessionRuntimeDataRefs({
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         selectedSession: stateTarget(),
         runtimePolicy: { kind: "opencode" },
         runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: true }),
@@ -89,12 +91,14 @@ describe("resolveSessionRuntimeDataRefs", () => {
     ).toEqual({
       kind: "available",
       catalogRef: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo",
       },
       todosRef: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo",
         externalSessionId: "external-1",
@@ -112,7 +116,7 @@ describe("resolveSessionRuntimeDataRefs", () => {
   test("returns only the catalog ref when todos are unsupported", () => {
     expect(
       resolveSessionRuntimeDataRefs({
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         selectedSession: identityTarget(),
         runtimePolicy: { kind: "opencode" },
         runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: false }),
@@ -120,7 +124,8 @@ describe("resolveSessionRuntimeDataRefs", () => {
     ).toEqual({
       kind: "available",
       catalogRef: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo",
       },
@@ -131,7 +136,7 @@ describe("resolveSessionRuntimeDataRefs", () => {
   test("returns todo refs for a plain selected-session identity", () => {
     expect(
       resolveSessionRuntimeDataRefs({
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         selectedSession: identityTarget(),
         runtimePolicy: { kind: "opencode" },
         runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: true }),
@@ -139,12 +144,14 @@ describe("resolveSessionRuntimeDataRefs", () => {
     ).toEqual({
       kind: "available",
       catalogRef: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo",
       },
       todosRef: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo",
         externalSessionId: "external-1",
@@ -156,7 +163,7 @@ describe("resolveSessionRuntimeDataRefs", () => {
   test("forwards repository scope from the selected session association", () => {
     expect(
       resolveSessionRuntimeDataRefs({
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         selectedSession: {
           ...identityTarget(),
           sessionAssociation: { kind: "repository", workspaceId: "workspace-1" },
@@ -167,12 +174,14 @@ describe("resolveSessionRuntimeDataRefs", () => {
     ).toEqual({
       kind: "available",
       catalogRef: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo",
       },
       todosRef: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo",
         externalSessionId: "external-1",
@@ -185,7 +194,7 @@ describe("resolveSessionRuntimeDataRefs", () => {
   test("returns unscoped todo refs for an unbound session", () => {
     expect(
       resolveSessionRuntimeDataRefs({
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         selectedSession: stateTarget(sessionState({ sessionAssociation: { kind: "unbound" } })),
         runtimePolicy: { kind: "opencode" },
         runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: true }),
@@ -193,12 +202,14 @@ describe("resolveSessionRuntimeDataRefs", () => {
     ).toEqual({
       kind: "available",
       catalogRef: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo",
       },
       todosRef: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo",
         externalSessionId: "external-1",
@@ -210,7 +221,7 @@ describe("resolveSessionRuntimeDataRefs", () => {
   test("fails fast on invalid selected-session runtime context", () => {
     expect(() =>
       resolveSessionRuntimeDataRefs({
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         selectedSession: stateTarget(sessionState({ workingDirectory: "" })),
         runtimePolicy: { kind: "opencode" },
         runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: true }),

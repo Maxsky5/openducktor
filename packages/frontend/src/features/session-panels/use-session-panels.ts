@@ -255,6 +255,7 @@ const placeMountedTerminals = (
     mounts[found?.panel ?? "bottom"].push({
       key: mountKey(mounted.scopeKey, mounted.tab.tabId),
       scopeKey: mounted.scopeKey,
+      runnerId: mounted.runnerId,
       tab: mounted.tab,
       value: isOwner && found ? found.entry.id : null,
     });

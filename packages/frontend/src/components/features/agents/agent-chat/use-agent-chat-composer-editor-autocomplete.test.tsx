@@ -7,6 +7,7 @@ import { createTextSegment } from "@openducktor/frontend-core/drafts/agent-chat-
 import type { SessionDirectoryEntry } from "@openducktor/contracts";
 import { buildFileSearchResult } from "./agent-chat-test-fixtures";
 import { useAgentChatComposerEditorAutocomplete } from "./use-agent-chat-composer-editor-autocomplete";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -391,6 +392,7 @@ describe("useAgentChatComposerEditorAutocomplete", () => {
     workspaceName: "Workspace",
     displayName: "Login decision",
     kind: "workspace",
+    runnerId: TEST_RUNNER_ID,
     runtimeKind: "codex",
     externalSessionId: "native-1",
     workingDirectory: "/repo",

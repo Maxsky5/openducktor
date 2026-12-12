@@ -1,10 +1,7 @@
-import type {
-  WorkspaceProcessGroup,
-  WorkspaceProcessRow,
-  WorkspaceProcessStopRequest,
-} from "@openducktor/contracts";
+import type { WorkspaceProcessGroup, WorkspaceProcessRow } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import {
+  type EmbeddedRunnerProcessStopRequest,
   readProcessActionState,
   stopWorkspaceProcesses,
   subscribeProcessActionState,
@@ -40,8 +37,8 @@ const reportOutcomes = (label: string, outcomes: WorkspaceProcessStopOutcomes): 
 const stopRequest = (
   group: WorkspaceProcessGroup,
   rows: readonly WorkspaceProcessRow[],
-): WorkspaceProcessStopRequest => {
-  const request: WorkspaceProcessStopRequest = {
+): EmbeddedRunnerProcessStopRequest => {
+  const request: EmbeddedRunnerProcessStopRequest = {
     workspaceId: group.workspaceId,
     checkoutPath: group.checkoutPath,
     processRefs: rows.map((row) => row.processRef),

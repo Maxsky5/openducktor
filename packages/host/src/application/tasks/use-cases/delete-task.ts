@@ -2,7 +2,7 @@ import { planBackgroundSteps } from "../../operation-progress/background-operati
 import { requireShared } from "../../workspaces/shared-repo-settings-reads";
 import { cleanupSettings } from "../../workspaces/shared-setting-needs";
 import { Effect } from "effect";
-import { collectRelatedTaskBranches } from "../support/task-branch-tips";
+import { requireCheckout } from "../../../domain/workspace-checkout";
 import { HostDependencyError } from "../../../effect/host-errors";
 import { TaskAssetError } from "../../../effect/task-asset-error";
 import { requireDependencies } from "../support/required-task-dependencies";
@@ -12,27 +12,22 @@ import {
   createTaskCleanupProgressState,
   stopTaskSessionsWithProgress,
 } from "../support/task-cleanup-progress";
-import { managedWorktreeBaseForRepoConfig } from "../../git/managed-worktree-roots";
-import { collectDeleteWorktreePaths } from "../support/task-cleanup-worktree-paths";
-import {
-  readTaskSessionRecords,
-  runTaskBrowserTabCleanup,
-  runTaskLocalCleanup,
-} from "../support/task-cleanup-support";
-import { acquireRemovableWorktrees } from "../support/task-worktree-owner-guard";
+import { cleanupSessionDirectories, taskCleanupRoles } from "../support/task-cleanup-roles";
+import { planTaskCleanup, runTaskCleanup } from "../support/task-cleanup-plan";
+import { readTaskSessionRecords, runTaskBrowserTabCleanup } from "../support/task-cleanup-support";
 import { TaskMutationProgressFailure } from "../task-mutation-progress-failure";
 import type { TaskServiceUseCaseInput, TaskServiceWithMutationProgress } from "../task-service";
 
 export const createTaskDeleteUseCase = ({
   gitPort,
   taskStore,
+  taskBranchClaims,
+  taskCleanup,
   taskWorkflows,
   taskActivityGuard,
   settingsConfig,
-  systemCommands,
   terminalService,
   browserTabs,
-  worktreeFiles,
   workspaceSettingsService,
   worktreeOwners,
   taskSessionLifecycleCoordinator,
@@ -45,13 +40,12 @@ export const createTaskDeleteUseCase = ({
         { id: "browser-tabs", label: "Close task browser tabs" },
         { id: "task-delete", label: "Delete task" },
       );
-      const { repoPath, taskId } = input;
+      const { workspaceId, taskId } = input;
       const dependencies = yield* requireDependencies(() =>
         requireTaskDeleteDependencies(gitPort, settingsConfig, workspaceSettingsService),
       );
-      const canonicalInputRepo = yield* dependencies.gitPort.canonicalizePath(repoPath);
       yield* taskSessionLifecycleCoordinator.acquireLifecycle(
-        canonicalInputRepo,
+        workspaceId,
         [taskId],
         "delete tasks",
       );
@@ -63,10 +57,9 @@ export const createTaskDeleteUseCase = ({
         yield* dependencies.workspaceSettingsService.readRepoSettings(input),
         cleanupSettings([task]),
       );
-      const effectiveRepoPath = yield* dependencies.gitPort.canonicalizePath(repoConfig.repoPath);
+      const { repoPath: checkoutRepoPath } = yield* requireCheckout(repoConfig);
       const targetTaskSessions = yield* readTaskSessionRecords(
         taskStore,
-        repoPath,
         targetTaskIds,
         input.workspaceId,
       );
@@ -79,38 +72,29 @@ export const createTaskDeleteUseCase = ({
             operation: "task_delete",
             message:
               "task_delete requires runtime session activity checks for tasks with workflow sessions.",
-            details: { repoPath, taskId },
+            details: { workspaceId, taskId },
           }),
         );
       }
-      const managedWorktreeBasePath = managedWorktreeBaseForRepoConfig(
-        dependencies.settingsConfig,
-        repoConfig,
-      );
-      const worktreePaths = yield* collectDeleteWorktreePaths(
-        dependencies,
-        effectiveRepoPath,
-        managedWorktreeBasePath,
-        targetTaskSessions.map((entry) => ({ ...entry, workflow })),
-      );
-      const checkedWorktreePaths = yield* acquireRemovableWorktrees(
-        { lifecycle: taskSessionLifecycleCoordinator, worktreeOwners },
+      const plan = yield* planTaskCleanup(
         {
-          workspaceId: input.workspaceId,
-          repoPath: effectiveRepoPath,
-          taskId,
-          operationLabel: "delete",
-          lockedPaths: worktreePaths,
-          confirmed: true,
+          taskCleanup,
+          lifecycle: taskSessionLifecycleCoordinator,
+          worktreeOwners,
         },
-      );
-      const branchNames = yield* collectRelatedTaskBranches(
-        { ...dependencies, taskStore },
-        repoConfig,
-        effectiveRepoPath,
-        task,
-        worktreePaths,
-        "delete",
+        {
+          repoConfig,
+          checkoutRepoPath,
+          task,
+          worktrees: {
+            kind: "managed",
+            operationLabel: "delete",
+            sessionDirectories: targetTaskSessions.flatMap(({ sessions }) =>
+              cleanupSessionDirectories(sessions, taskCleanupRoles(workflow, sessions)),
+            ),
+          },
+          operationLabel: "delete",
+        },
       );
       const cleanupProgress = createTaskCleanupProgressState();
       if (hasWorkflowSessions && activityGuard) {
@@ -118,32 +102,16 @@ export const createTaskDeleteUseCase = ({
           cleanupProgress,
           activityGuard.cleanupTaskSessions({
             workspaceId: input.workspaceId,
-            repoPath: effectiveRepoPath,
             taskSessions: targetTaskSessions,
           }),
         );
       }
       let durableDeleteCommitted = false;
       return yield* Effect.gen(function* () {
-        yield* runTaskLocalCleanup({
-          taskStore,
-          beforeWorktreeRemoval: {
-            commands: repoConfig.hooks.beforeWorktreeRemoval,
-            systemCommands,
-          },
-          workspaceId: input.workspaceId,
-          branchNames,
-          gitPort: dependencies.gitPort,
-          managedWorktreeBasePath,
-          progress: cleanupProgress,
-          repoPath: effectiveRepoPath,
-          settingsConfig: dependencies.settingsConfig,
-          taskIds: targetTaskIds,
-          terminalService,
-          worktreeCleanupOperation: "task_delete",
-          worktreeFiles,
-          worktreePaths: checkedWorktreePaths,
-        });
+        yield* runTaskCleanup(
+          { taskCleanup, terminalService },
+          { plan, progress: cleanupProgress, operation: "task_delete" },
+        );
         yield* runTaskBrowserTabCleanup({
           browserTabs,
           progress: cleanupProgress,
@@ -151,11 +119,7 @@ export const createTaskDeleteUseCase = ({
           workspaceId: repoConfig.workspaceId,
         });
         const deletion = yield* Effect.result(
-          taskStore.deleteTask({
-            workspaceId: input.workspaceId,
-            repoPath: effectiveRepoPath,
-            taskId,
-          }),
+          taskStore.deleteTask({ workspaceId: input.workspaceId, taskId }),
         );
         durableDeleteCommitted =
           deletion._tag === "Success" ||
@@ -163,16 +127,15 @@ export const createTaskDeleteUseCase = ({
             deletion.failure.durableState === "committed_cleanup_pending");
         if (!durableDeleteCommitted && deletion._tag === "Failure")
           return yield* Effect.fail(deletion.failure);
+        // The runner store keeps no claims of a deleted task.
+        const forgotten = yield* Effect.result(
+          taskBranchClaims.forgetTasks({ workspaceId: input.workspaceId, taskIds: targetTaskIds }),
+        );
         const discarded = yield* Effect.forEach(targetTaskIds, (id) =>
-          Effect.result(
-            completionState.discard({
-              workspaceId: input.workspaceId,
-              repoPath: effectiveRepoPath,
-              taskId: id,
-            }),
-          ),
+          Effect.result(completionState.discard({ workspaceId: input.workspaceId, taskId: id })),
         );
         if (deletion._tag === "Failure") return yield* Effect.fail(deletion.failure);
+        if (forgotten._tag === "Failure") return yield* Effect.fail(forgotten.failure);
         for (const result of discarded)
           if (result._tag === "Failure") return yield* Effect.fail(result.failure);
         return {

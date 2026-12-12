@@ -16,6 +16,7 @@ import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures
 import type { SessionStartModalModel } from "@openducktor/frontend-core/sessions/start/session-start-modal-model";
 import { SessionStartModal } from "./session-start-modal";
 import { CLAUDE_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 /** The modal reads its connection for feedback, as in the app. */
 const render = (ui: ReactElement) => renderWithoutConnection(ui, { wrapper: QueryProvider });
@@ -24,6 +25,7 @@ const noop = () => {};
 const existingSessionOption = (externalSessionId: string) => ({
   value: `opencode\u0000${externalSessionId}\u0000/repo/worktree`,
   sourceSession: {
+    runnerId: TEST_RUNNER_ID,
     externalSessionId,
     runtimeKind: "opencode" as const,
     workingDirectory: "/repo/worktree",
@@ -148,7 +150,7 @@ describe("SessionStartModal", () => {
     const startupAttemptId = connection.startupAttempts.begin({
       origin: {
         workspaceId: "workspace",
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
         scope: { kind: "task", taskId: "task", role: "build" },
       },
       label: "Start Builder session",
@@ -195,7 +197,6 @@ describe("SessionStartModal", () => {
             hostInstanceId: "host",
             revision: 1,
             workspaceId: "workspace",
-            repoPath: "/repo",
             scope: { kind: "task", taskId: "task", role: "build" },
             phase: "running",
             ownership: { state: "not_saved" },
@@ -229,7 +230,7 @@ describe("SessionStartModal", () => {
     const startupAttemptId = connection.startupAttempts.begin({
       origin: {
         workspaceId: "workspace",
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
         scope: { kind: "task", taskId: "task", role: "build" },
       },
       label: "Start Builder session",
@@ -259,7 +260,6 @@ describe("SessionStartModal", () => {
             hostInstanceId: "host",
             revision: 1,
             workspaceId: "workspace",
-            repoPath: "/repo",
             scope: { kind: "task", taskId: "task", role: "build" },
             phase: "running",
             ownership: { state: "not_saved" },
@@ -282,7 +282,7 @@ describe("SessionStartModal", () => {
     const startupAttemptId = connection.startupAttempts.begin({
       origin: {
         workspaceId: "workspace",
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
         scope: { kind: "task", taskId: "task", role: "build" },
       },
       label: "Start Builder session",

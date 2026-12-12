@@ -16,7 +16,7 @@ import {
 } from "./agent-chat-transcript-model-cache";
 import { toAgentChatTranscriptSession } from "./agent-chat-transcript-session";
 
-const REPO = "/repo";
+const WORKSPACE_ID = "workspace-1";
 
 const withMessages = (
   externalSessionId: string,
@@ -59,7 +59,7 @@ const cacheKeyOf = (session: AgentSessionState): string =>
   transcriptModelCacheKey(agentSessionIdentityKey(session), true);
 
 const setup = (sessions: AgentSessionState[]) => {
-  const store = createAgentSessionsStore(REPO);
+  const store = createAgentSessionsStore(WORKSPACE_ID);
   for (const session of sessions) store.replaceSession(session);
   const keeper = createAgentChatTranscriptCacheKeeper();
   // The rows that a chat leaves in the cache when it closes.
@@ -185,7 +185,7 @@ describe("createAgentChatTranscriptCacheKeeper", () => {
     const { store, keeper, cachedContents } = setup([working, idle, unread]);
     const stop = keeper.follow({
       sessionStore: store,
-      prepare: { showThinkingMessages: true, repoPaths: [REPO] },
+      prepare: { showThinkingMessages: true, workspaceIds: [WORKSPACE_ID] },
     });
 
     jest.runAllTimers();
@@ -210,7 +210,7 @@ describe("createAgentChatTranscriptCacheKeeper", () => {
     const hide = keeper.show(agentSessionIdentityKey(shownSession));
     const stop = keeper.follow({
       sessionStore: store,
-      prepare: { showThinkingMessages: true, repoPaths: [REPO] },
+      prepare: { showThinkingMessages: true, workspaceIds: [WORKSPACE_ID] },
     });
 
     jest.runAllTimers();

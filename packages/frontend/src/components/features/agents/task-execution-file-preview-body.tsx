@@ -1,4 +1,4 @@
-import type { WorkspaceTextFileReadResult } from "@openducktor/contracts";
+import type { RunnerId, WorkspaceTextFileReadResult } from "@openducktor/contracts";
 import type { EditorFocus } from "@/types/editor-focus";
 import { type ReactElement, type RefObject, useCallback, useMemo, useState } from "react";
 import TaskDescriptionEditor from "../task-description-editor/task-description-editor";
@@ -24,6 +24,7 @@ export type FilePreviewSnapshot = {
 };
 
 type FilePreviewBodyProps = {
+  runnerId: RunnerId;
   snapshot: FilePreviewSnapshot | null;
   message: string | null;
   editor: Pick<
@@ -37,6 +38,7 @@ type FilePreviewBodyProps = {
 };
 
 export function FilePreviewBody({
+  runnerId,
   snapshot,
   message,
   editor,
@@ -59,6 +61,7 @@ export function FilePreviewBody({
       <MarkdownFileEditor
         key={`${fileId}:${snapshot.result.revision}`}
         contents={editable ? editor.draftContents : snapshot.result.contents}
+        runnerId={runnerId}
         file={snapshot.selectedFile}
         disabled={!editable || hasPendingDiscard || editor.isSaving}
         onChange={editor.onContentsChange}
@@ -109,6 +112,7 @@ function ImageFilePreview({
 }
 
 function MarkdownFileEditor({
+  runnerId,
   contents,
   file,
   disabled,
@@ -116,6 +120,7 @@ function MarkdownFileEditor({
   editorRef,
   takeFocusOnOpen,
 }: {
+  runnerId: RunnerId;
   contents: string;
   file: TaskExecutionSelectedFile;
   disabled: boolean;
@@ -135,6 +140,7 @@ function MarkdownFileEditor({
       handles: isChatLocalDestination,
       Image: ({ src, alt, title }) => (
         <MarkdownFileImage
+          runnerId={runnerId}
           file={file}
           src={src}
           alt={alt}
@@ -143,7 +149,7 @@ function MarkdownFileEditor({
         />
       ),
     }),
-    [file],
+    [file, runnerId],
   );
   return (
     <div className="h-full overflow-auto p-4">

@@ -44,7 +44,8 @@ export const createAntigravityLiveSessionProjection = ({
 
   const catalogUpdated = (ref: AgentSessionLiveRef): AgentSessionLiveAdapterChange => ({
     type: "slash_command_catalog_updated",
-    repoPath: ref.repoPath,
+    runnerId: ref.runnerId,
+    workspaceId: ref.workspaceId,
     runtimeKind: "antigravity",
     workingDirectory: ref.workingDirectory,
     catalog: directorySlashCommands(ref.workingDirectory),
@@ -90,7 +91,8 @@ export const createAntigravityLiveSessionProjection = ({
           value: undefined,
           changes: refs.map((ref): AgentSessionLiveAdapterChange => ({
             type: "fault",
-            repoPath: ref.repoPath,
+            runnerId: ref.runnerId,
+            workspaceId: ref.workspaceId,
             ref,
             operation: failure.operation,
             message: failure.message,

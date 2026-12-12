@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionRecord } from "@openducktor/contracts";
 import { createTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
@@ -47,6 +48,7 @@ describe("resolveTaskDetailsActions", () => {
       availableActions: ["open_builder", "reset_implementation"],
     });
     const builder: AgentSessionRecord = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "build-1",
       role: "build",
       startedAt: "2026-10-02T10:00:00.000Z",

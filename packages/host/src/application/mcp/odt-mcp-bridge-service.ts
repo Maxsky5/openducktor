@@ -8,17 +8,24 @@ import {
   type OdtBrowserToolName,
   type OdtBrowserToolResult,
   type OdtHostBridgeReady,
+  ODT_HTML_PREVIEW_TOOL_NAME,
   type OdtSessionToolName,
   type WorkflowDescriptor,
 } from "@openducktor/contracts";
+import {
+  type OdtForwardedTaskToolName,
+  type OdtRequestCaller,
+} from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import type { JSONType, z } from "zod";
+import type { HostError } from "../../effect/host-errors";
+import type { CallerChainResolver } from "../agent-sessions/caller-chain-resolver";
 import {
   executeOdtMcpBrowserTool,
   type OdtMcpBrowserBridgeError,
 } from "./odt-mcp-bridge-browser-tools";
 import { parseResponse, parseToolInput } from "./odt-mcp-bridge-model";
-import { executeOdtMcpMutationTool } from "./odt-mcp-bridge-mutation-tools";
+import { executeOdtMcpMutationTool, executePublishHtml } from "./odt-mcp-bridge-mutation-tools";
 import { executeOdtMcpReadTool } from "./odt-mcp-bridge-read-tools";
 import {
   executeOdtMcpSessionTool,
@@ -31,8 +38,10 @@ import {
   ODT_MCP_READ_TOOL_NAMES,
   type OdtMcpBridgeError,
   type OdtMcpReadToolName,
+  type OdtMcpRunnerToolContext,
   type OdtMcpTaskToolName,
 } from "./odt-mcp-bridge-tool-context";
+import { toForwardedToolCall } from "./odt-mcp-tool-forwarding";
 
 export type { OdtMcpBrowserBridgeError } from "./odt-mcp-bridge-browser-tools";
 export type { OdtMcpSessionToolsError, OdtSessionToolResult } from "./odt-mcp-bridge-session-tools";
@@ -45,10 +54,36 @@ export type WorkspaceScopedOdtToolResult = z.output<
 export type OdtMcpBridgeService = {
   ready(input?: JSONType): Effect.Effect<OdtHostBridgeReady, OdtMcpBridgeError>;
   listWorkspaces(input?: JSONType): Effect.Effect<ListWorkspacesResult, OdtMcpBridgeError>;
+  /**
+   * Runs one task tool on the server. `body` is the tool input plus `workspaceId`; `caller` is the
+   * caller that the runner sent. Only artifact writes and workflow events take a caller.
+   */
+  invokeForwarded(
+    toolName: OdtForwardedTaskToolName,
+    body: JSONType,
+    caller: OdtRequestCaller,
+  ): Effect.Effect<WorkspaceScopedOdtToolResult, OdtMcpBridgeError>;
+  /**
+   * Runs one task tool for the bridge of this process. `body` can also have the native `caller`,
+   * which the runner part reads into a caller chain before the server part runs the tool.
+   */
+  /**
+   * Runs one session tool on the server. `body` is the tool input plus `workspaceId`; `caller` is
+   * the caller that the runner sent. Only a send uses it.
+   */
+  invokeForwardedSessionTool(
+    toolName: OdtSessionToolName,
+    body: JSONType,
+    caller: OdtRequestCaller,
+  ): Effect.Effect<OdtSessionToolResult, OdtMcpSessionToolsError>;
+  /**
+   * Runs one task tool for the bridge of this process. `body` can also have the native `caller`,
+   * which the runner part reads into a caller chain before the server part runs the tool.
+   */
   invoke(
     toolName: OdtMcpTaskToolName,
-    input: JSONType,
-  ): Effect.Effect<WorkspaceScopedOdtToolResult, OdtMcpBridgeError>;
+    body: JSONType,
+  ): Effect.Effect<WorkspaceScopedOdtToolResult, OdtMcpBridgeError | HostError>;
   /** `input` is the tool input plus `workspaceId` and the calling runtime session. */
   invokeBrowserTool(
     toolName: OdtBrowserToolName,
@@ -58,11 +93,15 @@ export type OdtMcpBridgeService = {
   invokeSessionTool(
     toolName: OdtSessionToolName,
     input: JSONType,
-  ): Effect.Effect<OdtSessionToolResult, OdtMcpSessionToolsError>;
+  ): Effect.Effect<OdtSessionToolResult, OdtMcpSessionToolsError | HostError>;
 };
-export const createOdtMcpBridgeService = (
-  input: CreateOdtMcpToolContextInput,
-): OdtMcpBridgeService => {
+/** The ODT tools that the server runs for the bridge of a runner. */
+export type OdtMcpServerTools = Pick<
+  OdtMcpBridgeService,
+  "ready" | "listWorkspaces" | "invokeForwarded" | "invokeForwardedSessionTool"
+>;
+
+export const createOdtMcpServerTools = (input: CreateOdtMcpToolContextInput): OdtMcpServerTools => {
   const context = createOdtMcpToolContext(input);
   return {
     ready() {
@@ -85,28 +124,60 @@ export const createOdtMcpBridgeService = (
         );
         return yield* parseResponse("odt_list_workspaces", RESPONSE_SCHEMAS.odt_list_workspaces, {
           workspaces: (yield* context.workspaceSettingsService.listWorkspaces()).map(
-            ({ workspaceId, workspaceName, repoPath }) => ({
+            ({ workspaceId, workspaceName }) => ({
               workspaceId,
               name: workspaceName,
-              repoPath,
             }),
           ),
         });
       });
     },
-    invoke(toolName, input) {
-      return Effect.gen(function* () {
-        if (isOdtMcpReadToolName(toolName)) {
-          return yield* executeOdtMcpReadTool(context, toolName, input);
-        }
-        return yield* executeOdtMcpMutationTool(context, toolName, input);
-      });
+    invokeForwarded: (toolName, body, caller) =>
+      isOdtMcpReadToolName(toolName)
+        ? executeOdtMcpReadTool(context, toolName, body)
+        : executeOdtMcpMutationTool(context, toolName, body, caller),
+    invokeForwardedSessionTool: (toolName, body, caller) =>
+      executeOdtMcpSessionTool(context, toolName, body, caller),
+  };
+};
+
+export type CreateOdtMcpBridgeServiceInput = CreateOdtMcpToolContextInput &
+  OdtMcpRunnerToolContext & {
+    /** The runner part of the caller resolution: the caller chain of a native caller. */
+    callerChains: CallerChainResolver;
+  };
+
+/**
+ * The runner part and the server part of the ODT tools in one process, for tests. The runner
+ * composition runs the same parts with the runner link between them.
+ */
+export const createOdtMcpBridgeService = ({
+  callerChains,
+  browserAgentTools,
+  browserCallers,
+  sessionHtmlPreviews,
+  ...server
+}: CreateOdtMcpBridgeServiceInput): OdtMcpBridgeService => {
+  const tools = createOdtMcpServerTools(server);
+  const local = { browserAgentTools, browserCallers, sessionHtmlPreviews };
+  return {
+    ...tools,
+    invoke(toolName, body) {
+      // HTML previews read local files, so they run where the runtime runs.
+      if (toolName === ODT_HTML_PREVIEW_TOOL_NAME) return executePublishHtml(local, body);
+      return toForwardedToolCall(callerChains, toolName, body).pipe(
+        Effect.flatMap((call) => tools.invokeForwarded(toolName, call.body, call.caller)),
+      );
     },
     invokeBrowserTool(toolName, input) {
-      return executeOdtMcpBrowserTool(context, toolName, input);
+      return executeOdtMcpBrowserTool(local, toolName, input);
     },
-    invokeSessionTool(toolName, input) {
-      return executeOdtMcpSessionTool(context, toolName, input);
+    invokeSessionTool(toolName, body) {
+      return toForwardedToolCall(callerChains, toolName, body).pipe(
+        Effect.flatMap((call) =>
+          tools.invokeForwardedSessionTool(toolName, call.body, call.caller),
+        ),
+      );
     },
   };
 };
@@ -124,5 +195,5 @@ const hostActiveStatuses = (workflows: readonly WorkflowDescriptor[]): string[] 
 
 const READ_TOOL_NAMES: ReadonlySet<OdtMcpTaskToolName> = new Set(ODT_MCP_READ_TOOL_NAMES);
 
-const isOdtMcpReadToolName = (toolName: OdtMcpTaskToolName): toolName is OdtMcpReadToolName =>
+const isOdtMcpReadToolName = (toolName: OdtForwardedTaskToolName): toolName is OdtMcpReadToolName =>
   READ_TOOL_NAMES.has(toolName);

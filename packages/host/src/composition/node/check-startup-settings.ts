@@ -6,7 +6,7 @@ import {
   type OpenDucktorConfigDirScope,
 } from "../../config/openducktor-config-dir";
 import { isHostError, toHostOperationError } from "../../effect/host-errors";
-import { toHostStorageStartupError } from "./host-startup-storage-error";
+import { toHostStorageStartupError } from "./shared/host-startup-storage-error";
 
 export const checkStartupSettingsEffect = (
   scope: OpenDucktorConfigDirScope,

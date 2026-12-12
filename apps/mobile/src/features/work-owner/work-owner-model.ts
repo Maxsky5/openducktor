@@ -5,6 +5,7 @@ import type { InlineCommentOwner } from "@openducktor/frontend-core/drafts/inlin
 import {
   type AgentSessionIdentityLike,
   matchesAgentSessionIdentity,
+  handoffLinkIdentities,
 } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { normalizeWorkingDirectory } from "@openducktor/frontend-core/lib/working-directory";
@@ -12,7 +13,13 @@ import {
   workspaceSessionIdentity,
   workspaceSessionTitle,
 } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
+import {
+  type WorkspaceCheckoutRef,
+  workspaceCheckoutRef,
+} from "@openducktor/frontend-core/workspaces/workspace-runner";
+import { workspaceCheckoutMissingFailure } from "@/features/workspaces/workspace-checkout-missing";
 import type { SessionRouteParams } from "@/navigation/routes";
+import type { CheckedOutWorkOwner, WorkOwner } from "./work-owner-context";
 import type { WorkOwnerRef } from "./work-owner-params";
 
 /** The session that receives Send feedback, or why no session can receive it. */
@@ -48,6 +55,8 @@ export type ResolvedTaskOwner = {
 export type ResolvedChatOwner = {
   kind: "chat";
   workspace: WorkspaceRecord;
+  /** The Git views of a chat read the workspace checkout, so a chat owner needs one. */
+  checkout: WorkspaceCheckoutRef;
   record: WorkspaceSession;
   commentOwner: InlineCommentOwner;
 };
@@ -78,6 +87,15 @@ const workspaceResolution = (
   }
   return { status: "ready", owner: workspace };
 };
+
+/** The work views that need the repository folder of a workspace show this failure without it. */
+const checkoutMissingResolution = (
+  workspace: Pick<WorkspaceRecord, "workspaceName">,
+): PendingOwnerResolution => ({
+  status: "error",
+  ...workspaceCheckoutMissingFailure(workspace.workspaceName),
+  canRetry: true,
+});
 
 /** Finds the workspace and task of a task owner. */
 export const resolveTaskOwner = (
@@ -129,7 +147,9 @@ export const findChatRecord = (
   records?.find(
     (record) =>
       matchesAgentSessionIdentity(workspaceSessionIdentity(record), identity) ||
-      record.handoff?.links.some(({ from }) => matchesAgentSessionIdentity(from, identity)),
+      record.handoff?.links.some((link) =>
+        matchesAgentSessionIdentity(handoffLinkIdentities(link).from, identity),
+      ),
   ) ?? null;
 
 /** Finds the workspace and saved chat of a chat owner. */
@@ -160,11 +180,14 @@ export const resolveChatOwner = (
       canRetry: true,
     };
   }
+  const checkout = workspaceCheckoutRef(workspace.owner);
+  if (!checkout) return checkoutMissingResolution(workspace.owner);
   return {
     status: "ready",
     owner: {
       kind: "chat",
       workspace: workspace.owner,
+      checkout,
       record,
       commentOwner: {
         kind: "workspace_session",
@@ -237,6 +260,7 @@ export const taskFeedbackTarget = (
   return {
     session: {
       workspaceId,
+      runnerId: builder.runnerId,
       externalSessionId: builder.externalSessionId,
       runtimeKind: builder.runtimeKind,
       workingDirectory: builder.workingDirectory,
@@ -252,6 +276,7 @@ export const chatFeedbackTarget = (
 ): WorkOwnerFeedbackTarget => ({
   session: {
     workspaceId: ref.workspaceId,
+    runnerId: ref.runnerId,
     externalSessionId: ref.externalSessionId,
     runtimeKind: ref.runtimeKind,
     workingDirectory: ref.workingDirectory,
@@ -263,3 +288,6 @@ export const chatFeedbackTarget = (
 /** The title that the work views show for their owner. */
 export const workOwnerTitle = (owner: ResolvedTaskOwner | ResolvedChatOwner): string =>
   owner.kind === "task" ? owner.task.title : workspaceSessionTitle(owner.record);
+
+export const hasWorkspaceCheckout = (owner: WorkOwner): owner is CheckedOutWorkOwner =>
+  owner.checkout !== null;

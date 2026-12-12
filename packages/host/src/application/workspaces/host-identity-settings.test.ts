@@ -1,3 +1,4 @@
+import { createFilesystemAdapter } from "../../adapters/filesystem/filesystem-adapter";
 import { createRepositoryFilesAdapter } from "../../adapters/filesystem/repository-files-adapter";
 import { testWorkflowSettings } from "../../test-support/task-workflows";
 import { describe, expect, test } from "bun:test";
@@ -7,32 +8,46 @@ import path from "node:path";
 import { Effect } from "effect";
 import { createSettingsConfigAdapter } from "../../adapters/settings/settings-config-adapter";
 import { hostPreferencesSchema } from "../../config/global-config";
-import type { SharedSettingsDatabase } from "../../ports/settings-config-port";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createSharedSettingsFixture } from "../../test-support/shared-settings-fixture";
-import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
+import { createTestRunnerProfileSettings } from "../../test-support/runtime-profile-test-support";
 import { createWorkspaceSettingsService } from "./workspace-settings-service";
 
+type SharedSettingsFixture = Awaited<ReturnType<typeof createSharedSettingsFixture>>;
+
 const withConfigFile = async (
-  run: (configPath: string, sharedSettings: SharedSettingsDatabase) => Promise<void>,
+  run: (configPath: string, fixture: SharedSettingsFixture) => Promise<void>,
 ) => {
   const tempDir = await mkdtemp(path.join(tmpdir(), "odt-host-identity-"));
   const configPath = path.join(tempDir, "config.json");
   const fixture = await createSharedSettingsFixture({ configPath });
   try {
-    await run(configPath, fixture.database);
+    await run(configPath, fixture);
   } finally {
     await fixture.cleanup();
     await rm(tempDir, { recursive: true, force: true });
   }
 };
 
-const startHost = (configPath: string, sharedSettings: SharedSettingsDatabase) => {
-  const settingsConfig = createSettingsConfigAdapter({ configPath, sharedSettings });
+const startHost = (configPath: string, fixture: SharedSettingsFixture) => {
+  const settingsConfig = createSettingsConfigAdapter({
+    configPath,
+    sharedSettings: fixture.database,
+  });
+  const runner = createTestRunnerProfileSettings(fixture.runnerSettings, {
+    runnerValues: fixture.runnerSettings,
+  });
   return createWorkspaceSettingsService(
     settingsConfig,
+    {
+      runnerId: TEST_RUNNER_ID,
+      checkouts: fixture.checkouts,
+      runnerSettings: runner.runnerSettings,
+      filesystem: createFilesystemAdapter(),
+    },
     testWorkflowSettings(),
     createRepositoryFilesAdapter(),
-    createTestRuntimeProfileService({ settingsConfig }),
+    runner.runtimeProfiles,
   );
 };
 
@@ -41,9 +56,9 @@ const readFileConfig = async (configPath: string) =>
 
 describe("host remote control settings", () => {
   test("keeps remote control settings after a restart", async () => {
-    await withConfigFile(async (configPath, sharedSettings) => {
+    await withConfigFile(async (configPath, fixture) => {
       expect(
-        await Effect.runPromise(startHost(configPath, sharedSettings).readRemoteAccessSettings()),
+        await Effect.runPromise(startHost(configPath, fixture).readRemoteAccessSettings()),
       ).toEqual({
         enabled: false,
         configuration: null,
@@ -52,21 +67,19 @@ describe("host remote control settings", () => {
         enabled: true,
         configuration: { listenHost: "192.168.1.9", listenPort: 14328 },
       };
-      await Effect.runPromise(
-        startHost(configPath, sharedSettings).saveRemoteAccessSettings(settings),
-      );
+      await Effect.runPromise(startHost(configPath, fixture).saveRemoteAccessSettings(settings));
       expect(
-        await Effect.runPromise(startHost(configPath, sharedSettings).readRemoteAccessSettings()),
+        await Effect.runPromise(startHost(configPath, fixture).readRemoteAccessSettings()),
       ).toEqual(settings);
-      expect((await Effect.runPromise(sharedSettings.readConfig()))?.remoteAccess).toEqual(
+      expect((await Effect.runPromise(fixture.database.readConfig()))?.remoteAccess).toEqual(
         settings,
       );
     });
   });
 
   test("keeps the other settings when it saves remote control", async () => {
-    await withConfigFile(async (configPath, sharedSettings) => {
-      const service = startHost(configPath, sharedSettings);
+    await withConfigFile(async (configPath, fixture) => {
+      const service = startHost(configPath, fixture);
       await Effect.runPromise(service.setTheme("dark"));
       await Effect.runPromise(
         service.saveRemoteAccessSettings({
@@ -80,8 +93,8 @@ describe("host remote control settings", () => {
   });
 
   test("refuses a saved listener without a fixed port", async () => {
-    await withConfigFile(async (configPath, sharedSettings) => {
-      const service = startHost(configPath, sharedSettings);
+    await withConfigFile(async (configPath, fixture) => {
+      const service = startHost(configPath, fixture);
       const result = await Effect.runPromise(
         Effect.result(
           service.saveRemoteAccessSettings({

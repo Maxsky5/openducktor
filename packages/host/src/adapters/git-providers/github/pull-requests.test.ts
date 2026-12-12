@@ -12,7 +12,7 @@ import type { ToolDiscoveryPort } from "../../../ports/tool-discovery-port";
 import { createGithubCli, type GithubCli } from "./cli";
 import { parseGithubPullListResponse, parseGithubPullResponse } from "./pull-request-model";
 import { createGithubPullRequestProviderPort } from "./pull-requests";
-import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
+import { providerWorkspaceFixture } from "../provider-workspace.test-support";
 
 const githubPullResponse = {
   number: 42,
@@ -46,7 +46,7 @@ const githubCliForPayload = (payload: string, calls: string[][] = []) =>
     },
   });
 
-const repoConfig = repoConfigFixture({
+const repoConfig = providerWorkspaceFixture({
   git: {
     provider: {
       id: "github",

@@ -22,7 +22,7 @@ import {
 import { createSqliteTaskStoreHarness } from "./sqlite-task-store-test-support";
 import { taskRowFixture } from "./sqlite-task-row-test-fixtures";
 import { pullRequestRowValues } from "./sqlite-task-delivery-rows";
-import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { serverRepoConfigFixture } from "../../test-support/repo-config-fixture";
 
 test("search keeps Unicode matches, exact counts, limits, and update-time ordering", async () => {
   const harness = await createSqliteTaskStoreHarness();
@@ -112,11 +112,7 @@ for (const input of [
           ...config,
           workspaces: {
             ...config.workspaces,
-            other: repoConfigFixture({
-              workspaceId: "other",
-              workspaceName: "Other",
-              repoPath: "/repos/Other",
-            }),
+            other: serverRepoConfigFixture({ workspaceId: "other", workspaceName: "Other" }),
           },
         })),
       );
@@ -154,12 +150,7 @@ for (const input of [
       const result = await Effect.runPromise(
         harness.withHostDatabase("test.readArtifacts", (session) =>
           Effect.gen(function* () {
-            const row = yield* requireTaskRow(
-              session,
-              harness.workspaceId,
-              task.id,
-              harness.repoPath,
-            );
+            const row = yield* requireTaskRow(session, harness.workspaceId, task.id);
             yield* session.execute(
               (database) => database.insert(tasks).values({ ...row, workspaceId: "other" }),
               "test.seedOtherTask",
@@ -242,18 +233,11 @@ for (const input of [
             return {
               metadata: yield* measure(
                 Effect.gen(function* () {
-                  const current = yield* requireTaskRow(
-                    counted,
-                    harness.workspaceId,
-                    task.id,
-                    harness.repoPath,
-                  );
+                  const current = yield* requireTaskRow(counted, harness.workspaceId, task.id);
                   return yield* taskMetadata(counted, current, input.workflow);
                 }),
               ),
-              card: yield* measure(
-                getTaskRecord(counted, harness.workspaceId, task.id, harness.repoPath, workflows),
-              ),
+              card: yield* measure(getTaskRecord(counted, harness.workspaceId, task.id, workflows)),
               cards: yield* measure(
                 listTasksInDatabase(
                   counted,

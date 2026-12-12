@@ -11,7 +11,8 @@ import { createSessionProfileResolver } from "./session-profile-resolver";
 import type { createStartedSessionRoots } from "./started-session-roots";
 
 export type LiveSessionProfileResolutionInput = {
-  repoPath: string;
+  runnerId: string;
+  workspaceId: string;
   runtimeKind: RuntimeKind;
   runtimeProfileId?: RuntimeProfileId | undefined;
   externalSessionId?: string | undefined;
@@ -46,7 +47,8 @@ export const createLiveSessionProfileResolver = ({
       if (sessionId) {
         const ownerProfileId = yield* resolver.findOwnerProfileId(
           {
-            repoPath: input.repoPath,
+            runnerId: input.runnerId,
+            workspaceId: input.workspaceId,
             runtimeKind: input.runtimeKind,
             externalSessionId: sessionId,
             workingDirectory: input.workingDirectory,

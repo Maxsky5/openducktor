@@ -25,14 +25,13 @@ describe("classifyImageSource", () => {
     const context = {
       workspaceId: "w",
       taskId: "t",
-      issue: { repoPath: "/repo", providerId: "github" },
+      issue: { providerId: "github" },
     };
     expect(classifyImageSource(url, context)).toEqual({ kind: "issue_image", url });
     expect(classifyImageSource(url, { ...context, issue: null }).kind).toBe("remote");
-    expect(
-      classifyImageSource(url, { ...context, issue: { repoPath: "/repo", providerId: "azure" } })
-        .kind,
-    ).toBe("remote");
+    expect(classifyImageSource(url, { ...context, issue: { providerId: "azure" } }).kind).toBe(
+      "remote",
+    );
   });
 
   test("loads GitLab project uploads through the host for a task from a GitLab issue", () => {
@@ -40,13 +39,12 @@ describe("classifyImageSource", () => {
     const context = {
       workspaceId: "w",
       taskId: "t",
-      issue: { repoPath: "/repo", providerId: "gitlab" },
+      issue: { providerId: "gitlab" },
     };
     expect(classifyImageSource(url, context)).toEqual({ kind: "issue_image", url });
-    expect(
-      classifyImageSource(url, { ...context, issue: { repoPath: "/repo", providerId: "github" } })
-        .kind,
-    ).toBe("remote");
+    expect(classifyImageSource(url, { ...context, issue: { providerId: "github" } }).kind).toBe(
+      "remote",
+    );
   });
 
   test.each(["data:image/png;base64,AAAA", "file:///tmp/a.png", "images/a.png", "javascript:x"])(

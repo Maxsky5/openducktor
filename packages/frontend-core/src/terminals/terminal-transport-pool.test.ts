@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { describe, expect, mock, test } from "bun:test";
 import type { TerminalFailure } from "@openducktor/contracts";
 import type { TerminalBridge } from "./terminal-bridge";
@@ -24,7 +25,7 @@ describe("terminal transport ownership", () => {
     expect(bridge.connect).toHaveBeenCalledTimes(1);
     shell.release();
     expect(close).not.toHaveBeenCalled();
-    await output.controller.resize("dev-output", 100, 30);
+    await output.controller.resize({ runnerId: TEST_RUNNER_ID, terminalId: "dev-output" }, 100, 30);
     expect(send).toHaveBeenCalledTimes(1);
     output.release();
     await settle();

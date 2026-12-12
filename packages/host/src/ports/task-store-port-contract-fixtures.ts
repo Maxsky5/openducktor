@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../test-support/runner-id";
 import { expect } from "bun:test";
 import type { AgentSessionRecord, DirectMergeRecord, PullRequest } from "@openducktor/contracts";
 import { Cause, Effect, Exit } from "effect";
@@ -40,6 +41,7 @@ export const createAgentSessionRecord = (
     startedAt: "2026-06-10T10:00:00.000Z",
     runtimeKind,
     runtimeProfileId: runtimeKind,
+    runnerId: TEST_RUNNER_ID,
     workingDirectory: "/repos/fairnest/worktrees/session-1",
     selectedModel: null,
     ...overrides,

@@ -311,7 +311,7 @@ export const handleSessionTodosUpdated = (
   }));
 
   context.todos.updateSessionTodos(
-    { ...context.session.identity, repoPath: context.session.repoPath },
+    { ...context.session.identity, workspaceId: context.session.workspaceId },
     (todos) => mergeTodoListPreservingOrder(todos, event.todos),
   );
 };

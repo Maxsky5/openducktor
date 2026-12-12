@@ -1,12 +1,21 @@
 import { expect, test } from "bun:test";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import { renderHook } from "@testing-library/react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { useWorkspaceSessionTerminals } from "./use-workspace-session-terminals";
 
-const workspace = { workspaceId: "workspace-1", workspaceName: "Repo", repoPath: "/repo" };
+const workspace = {
+  workspaceId: "workspace-1",
+  workspaceName: "Repo",
+  checkout: testWorkspaceRecordCheckout("/repo"),
+};
 
 const chat = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => ({
+  runnerId: TEST_RUNNER_ID,
   id: "chat-1",
   runtimeKind: "opencode",
   externalSessionId: "native-chat-1",

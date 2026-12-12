@@ -34,7 +34,7 @@ import { resolveSessionRuntimeScope } from "../support/session-runtime-scope";
 const UNBOUND_ASSOCIATION: AgentSessionAssociation = { kind: "unbound" };
 
 type UseSessionRuntimeDataArgs = {
-  repoPath: string | null;
+  workspaceId: string | null;
   selectedSession: SessionRuntimeDataTarget | null;
   sessionState?: AgentSessionState | null;
   runtimeDefinitions: RuntimeDescriptor[];
@@ -44,7 +44,7 @@ type UseSessionRuntimeDataArgs = {
 };
 
 export const useSessionRuntimeData = ({
-  repoPath,
+  workspaceId,
   selectedSession,
   sessionState,
   runtimeDefinitions,
@@ -84,19 +84,18 @@ export const useSessionRuntimeData = ({
   const workflowScope = stableSelectedScope?.kind === "workflow" ? stableSelectedScope : null;
   const { runtimePolicy, runtimePolicyError } = useWorkflowSessionRuntimePolicy(
     stableSelectedScope?.workspaceId ?? null,
-    repoPath,
     workflowScope?.taskId ?? null,
     workflowScope?.role ?? null,
     runtimePolicyTarget,
   );
   const runtimeDataRefs = useMemo(() => {
     return resolveSessionRuntimeDataRefs({
-      repoPath,
+      workspaceId,
       selectedSession: stableSelectedSession,
       runtimePolicy,
       runtimeDefinitions,
     });
-  }, [repoPath, runtimeDefinitions, runtimePolicy, stableSelectedSession]);
+  }, [workspaceId, runtimeDefinitions, runtimePolicy, stableSelectedSession]);
   const isRuntimeReady = runtimeReadinessState === "ready";
   const catalogRef = runtimeDataRefs.kind === "available" ? runtimeDataRefs.catalogRef : null;
   const todosRef = runtimeDataRefs.kind === "available" ? runtimeDataRefs.todosRef : null;
@@ -148,7 +147,6 @@ export const useSessionRuntimeData = ({
 
 function useWorkflowSessionRuntimePolicy(
   selectedWorkspaceId: string | null,
-  repoPath: string | null,
   selectedTaskId: string | null,
   selectedRole: string | null,
   runtimePolicyTarget: {
@@ -161,9 +159,9 @@ function useWorkflowSessionRuntimePolicy(
     enabled: runtimePolicyTarget?.runtimeKind === "codex",
   });
   const taskQuery = useTaskWorkflowContextQuery(
-    selectedWorkspaceId && repoPath ? { workspaceId: selectedWorkspaceId, repoPath } : null,
+    selectedWorkspaceId ? { workspaceId: selectedWorkspaceId } : null,
     selectedTaskId ?? "",
-    runtimePolicyTarget?.runtimeKind === "codex" && !!repoPath && !!selectedTaskId,
+    runtimePolicyTarget?.runtimeKind === "codex" && !!selectedWorkspaceId && !!selectedTaskId,
   );
   const runtimePolicyResult = useMemo(() => {
     if (!runtimePolicyTarget) {

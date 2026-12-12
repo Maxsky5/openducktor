@@ -21,7 +21,8 @@ export const sessionToolPartQueryOptions = (
   queryOptions<AgentToolPart>({
     queryKey: [
       "agent-session-tool-part",
-      normalizeWorkingDirectory(session.repoPath),
+      session.runnerId,
+      session.workspaceId,
       session.runtimeKind,
       normalizeWorkingDirectory(session.workingDirectory),
       session.externalSessionId,

@@ -11,7 +11,6 @@ const createPendingController = (): ConnectionController => ({
   canManageConnection: true,
   cancelSignIn: mock(() => {}),
   connectionInput: {
-    repoPath: "/repo",
     repository: {
       providerId: "azure_devops",
       name: "repository",

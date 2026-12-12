@@ -131,7 +131,6 @@ describe("Issue import dialog", () => {
             workspaceId="workspace-1"
             open
             onOpenChange={() => {}}
-            repoPath="/repo"
             provider={{
               ...provider,
               health: {
@@ -186,7 +185,6 @@ describe("Issue import dialog", () => {
               workspaceId="workspace-1"
               open
               onOpenChange={onOpenChange}
-              repoPath="/repo"
               provider={provider}
             />
           </SettingsModalProvider>
@@ -228,7 +226,6 @@ describe("Issue import dialog", () => {
               workspaceId="workspace-1"
               open
               onOpenChange={onOpenChange}
-              repoPath="/repo"
               provider={provider}
             />
           </SettingsModalProvider>
@@ -239,7 +236,7 @@ describe("Issue import dialog", () => {
       linked = true;
       await act(async () => {
         await queryClient.invalidateQueries({
-          queryKey: issueItemsQueryKeys.repo(workspaceRefFixture("/repo")),
+          queryKey: issueItemsQueryKeys.repo(workspaceRefFixture()),
         });
       });
       fireEvent.click(screen.getByRole("button", { name: "Review tasks" }));
@@ -275,7 +272,6 @@ describe("Issue import dialog", () => {
             workspaceId="workspace-1"
             open
             onOpenChange={() => {}}
-            repoPath="/repo"
             provider={provider}
           />
         </SettingsModalProvider>
@@ -297,7 +293,6 @@ describe("Issue import dialog", () => {
     );
     expect(imageGet).toHaveBeenCalledWith({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       sourceId: "132",
       url,
     });
@@ -328,7 +323,6 @@ describe("Issue import dialog", () => {
             workspaceId="workspace-1"
             open
             onOpenChange={() => {}}
-            repoPath="/repo"
             provider={browseProvider}
           />
         </SettingsModalProvider>
@@ -355,7 +349,6 @@ describe("Issue import dialog", () => {
             workspaceId="workspace-1"
             open
             onOpenChange={() => {}}
-            repoPath="/repo"
             provider={provider}
           />
         </SettingsModalProvider>
@@ -383,7 +376,6 @@ describe("Issue import dialog", () => {
             workspaceId="workspace-1"
             open
             onOpenChange={() => {}}
-            repoPath="/repo"
             provider={provider}
           />
         </SettingsModalProvider>
@@ -426,7 +418,6 @@ describe("Issue import dialog", () => {
             workspaceId="workspace-1"
             open
             onOpenChange={() => {}}
-            repoPath="/repo"
             provider={provider}
           />
         </SettingsModalProvider>
@@ -479,7 +470,6 @@ describe("Issue import dialog", () => {
               key={JSON.stringify(current.config)}
               open
               onOpenChange={() => {}}
-              repoPath="/repo"
               provider={current}
             />
           </SettingsModalProvider>
@@ -514,7 +504,6 @@ describe("Issue import dialog", () => {
             workspaceId="workspace-1"
             open
             onOpenChange={() => {}}
-            repoPath="/repo"
             provider={provider}
           />
         </SettingsModalProvider>
@@ -559,7 +548,6 @@ describe("Issue import dialog", () => {
             workspaceId="workspace-1"
             open
             onOpenChange={() => {}}
-            repoPath="/repo"
             provider={provider}
           />
         </SettingsModalProvider>
@@ -594,7 +582,6 @@ describe("Issue import dialog", () => {
             workspaceId="workspace-1"
             open
             onOpenChange={() => {}}
-            repoPath="/repo"
             provider={provider}
           />
         </SettingsModalProvider>
@@ -646,7 +633,6 @@ describe("Issue import dialog", () => {
               workspaceId="workspace-1"
               open
               onOpenChange={() => {}}
-              repoPath="/repo"
               provider={provider}
             />
           </SettingsModalProvider>
@@ -689,7 +675,6 @@ describe("Issue import dialog", () => {
             workspaceId="workspace-1"
             open={open}
             onOpenChange={() => {}}
-            repoPath="/repo"
             provider={provider}
           />
         </SettingsModalProvider>
@@ -734,7 +719,6 @@ describe("Issue import dialog", () => {
             workspaceId="workspace-1"
             open
             onOpenChange={() => {}}
-            repoPath="/repo"
             provider={provider}
           />
         </SettingsModalProvider>
@@ -784,7 +768,6 @@ describe("Issue import dialog", () => {
             workspaceId="workspace-1"
             open
             onOpenChange={() => {}}
-            repoPath="/repo"
             provider={provider}
           />
         </SettingsModalProvider>
@@ -816,7 +799,6 @@ describe("Issue import dialog", () => {
             workspaceId="workspace-1"
             open
             onOpenChange={() => {}}
-            repoPath="/repo"
             provider={provider}
           />
         </SettingsModalProvider>
@@ -861,7 +843,6 @@ describe("Issue import dialog", () => {
             workspaceId="workspace-1"
             open
             onOpenChange={onOpenChange}
-            repoPath="/repo"
             provider={provider}
           />
         </SettingsModalProvider>
@@ -936,7 +917,6 @@ describe("Issue import dialog", () => {
             workspaceId="workspace-1"
             open
             onOpenChange={() => {}}
-            repoPath="/repo"
             provider={provider}
           />
         </SettingsModalProvider>
@@ -970,7 +950,6 @@ describe("Issue import dialog", () => {
     await screen.findByText("Created Task TASK-1");
     expect(get).toHaveBeenCalledWith({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       sourceId: "1",
     });
     expect(importItems.mock.calls[1]?.[0].items).toMatchObject([
@@ -999,7 +978,6 @@ describe("Issue import dialog", () => {
             workspaceId="workspace-1"
             open
             onOpenChange={() => {}}
-            repoPath="/repo"
             provider={provider}
           />
         </SettingsModalProvider>
@@ -1037,7 +1015,6 @@ describe("Issue import dialog", () => {
             workspaceId="workspace-1"
             open
             onOpenChange={() => {}}
-            repoPath="/repo"
             provider={provider}
           />
         </SettingsModalProvider>
@@ -1047,7 +1024,7 @@ describe("Issue import dialog", () => {
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select Issue 1" }));
     linked = true;
     await queryClient.invalidateQueries({
-      queryKey: issueItemsQueryKeys.repo(workspaceRefFixture("/repo")),
+      queryKey: issueItemsQueryKeys.repo(workspaceRefFixture()),
     });
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Review tasks" }).hasAttribute("disabled")).toBe(
@@ -1082,7 +1059,6 @@ describe("Issue import dialog", () => {
             workspaceId="workspace-1"
             open={open}
             onOpenChange={() => {}}
-            repoPath="/repo"
             provider={azureProvider}
           />
         </SettingsModalProvider>
@@ -1093,7 +1069,7 @@ describe("Issue import dialog", () => {
     view.rerender(dialog(false));
 
     linked = false;
-    await invalidateRepoIssueItemsQueries(queryClient, workspaceRefFixture("/repo"));
+    await invalidateRepoIssueItemsQueries(queryClient, workspaceRefFixture());
     view.rerender(dialog(true));
 
     const checkbox = await screen.findByRole("checkbox", { name: "Select Issue 1" });

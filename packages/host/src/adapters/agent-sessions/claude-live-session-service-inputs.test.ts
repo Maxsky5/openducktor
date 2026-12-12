@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import {
@@ -5,6 +6,12 @@ import {
   toClaudeSendInput,
   toClaudeStartInput,
 } from "./claude-live-session-service-inputs";
+
+const claudeRepoScope = {
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
+  runtimeKind: "claude",
+} as const;
 
 describe("Claude live-session service inputs", () => {
   test("rejects control inputs routed to a different runtime", async () => {
@@ -15,8 +22,7 @@ describe("Claude live-session service inputs", () => {
 
   test("maps public inputs without leaking present undefined optional fields", () => {
     const startInput = toClaudeStartInput({
-      repoPath: "/repo",
-      runtimeKind: "claude",
+      ...claudeRepoScope,
       workingDirectory: "/repo/worktree",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
       systemPrompt: "Build",
@@ -24,8 +30,7 @@ describe("Claude live-session service inputs", () => {
     });
     const sendInput = toClaudeSendInput({
       delivery: "new_turn",
-      repoPath: "/repo",
-      runtimeKind: "claude",
+      ...claudeRepoScope,
       workingDirectory: "/repo/worktree",
       externalSessionId: "session-1",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -45,16 +50,14 @@ describe("Claude live-session service inputs", () => {
     });
 
     expect(startInput).toEqual({
-      repoPath: "/repo",
-      runtimeKind: "claude",
+      ...claudeRepoScope,
       runtimePolicy: { kind: "claude" },
       workingDirectory: "/repo/worktree",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
       systemPrompt: "Build",
     });
     expect(sendInput).toEqual({
-      repoPath: "/repo",
-      runtimeKind: "claude",
+      ...claudeRepoScope,
       runtimePolicy: { kind: "claude" },
       delivery: "new_turn",
       workingDirectory: "/repo/worktree",

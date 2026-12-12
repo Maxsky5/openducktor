@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createShortcutLabelStore } from "@/features/shortcuts/shortcut-label-store";
 import { ShortcutLabels } from "@/test-utils/shortcut-labels";
 import { Command } from "lucide-react";
@@ -44,7 +45,7 @@ const terminal: TerminalTab = {
   summary: {
     terminalId: "terminal-1",
     label: "bun run dev",
-    context: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
+    context: { workspaceId: "repo", taskId: "task-1" },
     initialWorkingDir: "/repo",
     createdAt: "2026-10-09T00:00:00.000Z",
     lifecycle: "running",
@@ -396,6 +397,7 @@ describe("SessionPanel", () => {
       { version: TERMINAL_PROTOCOL_VERSION, type: "activity_snapshot_end" },
       {
         version: TERMINAL_PROTOCOL_VERSION,
+        runnerId: TEST_RUNNER_ID,
         type: "activity_updated",
         activity: { summary: terminal.summary, command: "bun dev", restartable: true },
       },

@@ -25,13 +25,16 @@ import {
   AgentSessionBusyError,
   AgentSessionMessageAcceptedError,
 } from "../../../ports/agent-session-send-error";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import {
   createAgentMessageDeliveryService,
   type AgentMessageDeliveryDependencies,
 } from "../agent-message-delivery-service";
 
+/** The workspace checkout of the harness session. */
+export const scope = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace-1" };
 export const ref = {
-  repoPath: "/repo",
+  ...scope,
   runtimeKind: "codex" as const,
   workingDirectory: "/repo",
   externalSessionId: "session-1",
@@ -192,9 +195,6 @@ export const createHarness = (
   const service = createAgentMessageDeliveryService({
     persistence,
     submissionFingerprint: JSON.stringify,
-    // A configured path can name the repository through a link, like `/repo-link`.
-    canonicalizeRepoPath: (repoPath) =>
-      Effect.succeed(repoPath === "/repo-link" ? "/repo" : repoPath.replace(/\/$/, "")),
     runOperation: (_target, effect) => effect,
     commitQueueResume: (commit) => Effect.sync(commit),
     prepareQueueResume: () => Effect.void,
@@ -222,7 +222,6 @@ export const createHarness = (
     Effect.runPromise(
       service.submit({
         ...target,
-        repoPath: "/repo/",
         submissionId,
         mode,
         parts,
@@ -284,13 +283,13 @@ export const createHarness = (
     },
     queueTexts: () =>
       service
-        .listQueues("/repo")
+        .listQueues(scope)
         .flatMap((queue) =>
           queue.entries.map((entry) =>
             entry.parts[0]?.kind === "text" ? `${entry.parts[0].text}:${entry.state}` : "",
           ),
         ),
-    pause: () => service.listQueues("/repo")[0]?.pause?.message ?? null,
+    pause: () => service.listQueues(scope)[0]?.pause?.message ?? null,
     sentTexts: () =>
       calls.map(({ input }) =>
         input.parts[0]?.kind === "text"

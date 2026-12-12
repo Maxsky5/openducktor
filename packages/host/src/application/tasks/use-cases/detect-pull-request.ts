@@ -11,6 +11,7 @@ import { ensureNoDirectMergeEffect } from "../support/direct-merge-block";
 import { requirePullRequestManagement } from "../support/task-workflow-events";
 import { requireTaskBranches } from "../support/task-branches";
 import type { CreateTaskServiceInput, TaskService } from "../task-service";
+import { gitProviderWorkspaceOf } from "../../git/git-provider-workspace";
 
 export const createTaskPullRequestDetectionUseCase = ({
   gitPort,
@@ -21,7 +22,7 @@ export const createTaskPullRequestDetectionUseCase = ({
 }: CreateTaskServiceInput): Pick<TaskService, "detectPullRequest"> => ({
   detectPullRequest(input) {
     return Effect.gen(function* () {
-      const { repoPath, taskId } = input;
+      const { workspaceId, taskId } = input;
       const dependencies = yield* requireDependencies(() =>
         requirePullRequestDetectionDependencies({
           gitPort,
@@ -38,13 +39,13 @@ export const createTaskPullRequestDetectionUseCase = ({
           new HostValidationError({
             field: "taskId",
             message: `Task ${taskId} already has a linked pull request.`,
-            details: { repoPath, taskId },
+            details: { workspaceId, taskId },
           }),
         );
       }
       yield* ensureNoDirectMergeEffect({
         operation: "detect_pull_request",
-        repoPath,
+        workspaceId,
         taskId,
         directMerge: metadata.directMerge,
       });
@@ -53,10 +54,10 @@ export const createTaskPullRequestDetectionUseCase = ({
         yield* dependencies.workspaceSettingsService.readRepoSettings(input),
         targetBranchSettings([current]),
       );
-      const effectiveRepoPath = repoConfig.repoPath;
+      const providerWorkspace = yield* gitProviderWorkspaceOf(repoConfig);
       const taskContext = yield* requireTaskBranches(dependencies, {
         workspaceId: input.workspaceId,
-        repoPath: effectiveRepoPath,
+        repoPath: providerWorkspace.repoPath,
         task: current,
         operationLabel: "Pull request detection",
         config: repoConfig,
@@ -64,7 +65,7 @@ export const createTaskPullRequestDetectionUseCase = ({
       const provider = yield* dependencies.gitProviderResolver.resolve(repoConfig);
       const pullRequests = yield* provider.pullRequests();
       const openPullRequest = yield* pullRequests.findOpenForSourceBranch({
-        repoConfig,
+        repoConfig: providerWorkspace,
         sourceBranch: taskContext.sourceBranch,
       });
       if (openPullRequest !== undefined) {
@@ -74,7 +75,6 @@ export const createTaskPullRequestDetectionUseCase = ({
         });
         yield* taskStore.setPullRequest({
           workspaceId: input.workspaceId,
-          repoPath: effectiveRepoPath,
           taskId,
           pullRequest: openPullRequest.record,
         });
@@ -85,7 +85,7 @@ export const createTaskPullRequestDetectionUseCase = ({
       }
 
       const pullRequest = yield* pullRequests.findLatestMergedForSourceBranch({
-        repoConfig,
+        repoConfig: providerWorkspace,
         sourceBranch: taskContext.sourceBranch,
       });
       if (pullRequest !== undefined) {

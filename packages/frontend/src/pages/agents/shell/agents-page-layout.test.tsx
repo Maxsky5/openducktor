@@ -30,7 +30,12 @@ const render = (element: ReactElement) => {
 };
 
 const FILE_TABS = {
-  context: { rootPath: null, targetBranch: null, unavailableReason: "No repository is selected." },
+  context: {
+    runnerId: null,
+    rootPath: null,
+    targetBranch: null,
+    unavailableReason: "No repository is selected.",
+  },
   renderView: () => null,
 };
 

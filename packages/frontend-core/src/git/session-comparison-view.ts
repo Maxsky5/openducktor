@@ -5,10 +5,11 @@ import type { DiffDataState } from "./contracts";
 import { toStatusSnapshotKey } from "./model/scope-state";
 import type { GitPanelReads } from "./reads/use-git-panel-reads";
 import type { useSessionComparison } from "./use-session-comparison";
+import type { WorkspaceCheckoutRef } from "../workspaces/workspace-runner";
 
 type ComparisonViewInput = {
-  /** The repository that the reads use, or null while reads are blocked. */
-  repoPath: string | null;
+  /** The checkout that the reads use, or null while reads are blocked. */
+  repo: WorkspaceCheckoutRef | null;
   worktreePath: string | null;
   label: string;
   checkout: GitCurrentBranch | null;
@@ -25,14 +26,14 @@ export function useComparisonView(
 ): DiffDataState {
   const { scopeStatesByScope, loadedScopesByScope, isLoading } = reads;
   const { target, resolvedTarget, isPending, unavailableReason } = comparison;
-  const { repoPath, worktreePath, label, checkout } = input;
+  const { repo, worktreePath, label, checkout } = input;
   // A stable view keeps the memoized Git panel from drawing again for an unrelated render.
   return useMemo(
     () =>
       buildComparisonView(
         { scopeStatesByScope, loadedScopesByScope, isLoading },
         { target, resolvedTarget, isPending, unavailableReason },
-        { repoPath, worktreePath, label, checkout },
+        { repo, worktreePath, label, checkout },
       ),
     [
       checkout,
@@ -40,7 +41,7 @@ export function useComparisonView(
       isPending,
       label,
       loadedScopesByScope,
-      repoPath,
+      repo,
       resolvedTarget,
       scopeStatesByScope,
       target,
@@ -56,7 +57,7 @@ function buildComparisonView(
     ReturnType<typeof useSessionComparison>,
     "target" | "resolvedTarget" | "isPending" | "unavailableReason"
   >,
-  { repoPath, worktreePath, label, checkout }: ComparisonViewInput,
+  { repo, worktreePath, label, checkout }: ComparisonViewInput,
 ): DiffDataState {
   const { scopeStatesByScope, loadedScopesByScope } = reads;
   const local = scopeStatesByScope.uncommitted;
@@ -77,7 +78,7 @@ function buildComparisonView(
     (scopesLoading ? `Loading comparison ${targetLabel}...` : null);
   const reference = unavailableReason ? null : comparison.resolvedTarget;
   return {
-    repoPath,
+    repo,
     branch: checkout?.name ?? null,
     branchKnown: checkout !== null,
     checkout,

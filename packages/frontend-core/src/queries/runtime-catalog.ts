@@ -30,26 +30,33 @@ export const runtimeCatalogQueryKeys = {
   skipped: [...runtimeCatalogKey, SKIPPED_QUERY_KEY_SEGMENT] as const,
   allCatalogs: [...runtimeCatalogKey, "catalog"] as const,
   // Exact key for one runtime profile working directory read.
-  catalog: ({ repoPath, runtimeKind, runtimeProfileId, workingDirectory }: RuntimeCatalogRef) =>
+  catalog: ({
+    runnerId,
+    workspaceId,
+    runtimeKind,
+    runtimeProfileId,
+    workingDirectory,
+  }: RuntimeCatalogRef) =>
     [
-      ...runtimeCatalogQueryKeys.all,
-      "catalog",
-      normalizeWorkingDirectory(repoPath),
+      ...runtimeCatalogQueryKeys.repoCatalogScope(workspaceId),
+      runnerId,
       runtimeKind,
       resolveRuntimeProfileId(runtimeKind, runtimeProfileId),
       normalizeWorkingDirectory(workingDirectory),
     ] as const,
   /** True for a catalog key of this runtime kind in any workspace or directory. */
   matchesCatalogRuntimeKind: (key: QueryKey, runtimeKind: RuntimeKind): boolean =>
-    key[0] === runtimeCatalogKey[0] && key[1] === "catalog" && key[3] === runtimeKind,
+    key[0] === runtimeCatalogKey[0] && key[1] === "catalog" && key[4] === runtimeKind,
   /** True for a catalog key of this runtime profile in any workspace or directory. */
   matchesCatalogRuntimeProfile: (key: QueryKey, runtimeProfileId: RuntimeProfileId): boolean =>
-    key[0] === runtimeCatalogKey[0] && key[1] === "catalog" && key[4] === runtimeProfileId,
-  repoCatalogScope: (repoPath: string) =>
-    [...runtimeCatalogQueryKeys.all, "catalog", normalizeWorkingDirectory(repoPath)] as const,
+    key[0] === runtimeCatalogKey[0] && key[1] === "catalog" && key[5] === runtimeProfileId,
+  /** Prefix key of the catalogs of one workspace on every runner. */
+  repoCatalogScope: (workspaceId: string) =>
+    [...runtimeCatalogQueryKeys.all, "catalog", workspaceId] as const,
   // Prefix key for invalidation. Omit workingDirectory to cover all directories of the profile.
   runtimeCatalogScope: ({
-    repoPath,
+    runnerId,
+    workspaceId,
     runtimeKind,
     runtimeProfileId,
     workingDirectory,
@@ -58,7 +65,8 @@ export const runtimeCatalogQueryKeys = {
     workingDirectory?: string | undefined;
   }) =>
     [
-      ...runtimeCatalogQueryKeys.repoCatalogScope(repoPath),
+      ...runtimeCatalogQueryKeys.repoCatalogScope(workspaceId),
+      runnerId,
       runtimeKind,
       ...(runtimeProfileId !== undefined || workingDirectory !== undefined
         ? [resolveRuntimeProfileId(runtimeKind, runtimeProfileId)]
@@ -66,13 +74,14 @@ export const runtimeCatalogQueryKeys = {
       ...(workingDirectory !== undefined ? [normalizeWorkingDirectory(workingDirectory)] : []),
     ] as const,
   repoFileSearch: (
-    { repoPath, runtimeKind, runtimeProfileId, workingDirectory }: RuntimeCatalogRef,
+    { runnerId, workspaceId, runtimeKind, runtimeProfileId, workingDirectory }: RuntimeCatalogRef,
     query: string,
   ) =>
     [
       ...runtimeCatalogQueryKeys.all,
       "file-search",
-      normalizeWorkingDirectory(repoPath),
+      workspaceId,
+      runnerId,
       runtimeKind,
       resolveRuntimeProfileId(runtimeKind, runtimeProfileId),
       normalizeWorkingDirectory(workingDirectory),

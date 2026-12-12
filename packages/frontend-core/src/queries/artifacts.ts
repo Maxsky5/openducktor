@@ -23,13 +23,13 @@ import { taskDocumentQueryOptions } from "./documents";
 
 export const artifactQueryKeys = {
   all: ["task-artifacts"] as const,
-  collection: (repoPath: WorkspaceRef, taskId: string) =>
-    ["task-artifacts", "collection", workspaceScopeValue(repoPath), taskId] as const,
-  content: (repoPath: WorkspaceRef, taskId: string, artifactId: string) =>
-    ["task-artifacts", "content", workspaceScopeValue(repoPath), taskId, artifactId] as const,
+  collection: (workspace: WorkspaceRef, taskId: string) =>
+    ["task-artifacts", "collection", workspaceScopeValue(workspace), taskId] as const,
+  content: (workspace: WorkspaceRef, taskId: string, artifactId: string) =>
+    ["task-artifacts", "content", workspaceScopeValue(workspace), taskId, artifactId] as const,
   /** A read that keeps the bytes outside the query cache, such as in a device file. */
-  file: (repoPath: WorkspaceRef, taskId: string, artifactId: string) =>
-    ["task-artifacts", "file", workspaceScopeValue(repoPath), taskId, artifactId] as const,
+  file: (workspace: WorkspaceRef, taskId: string, artifactId: string) =>
+    ["task-artifacts", "file", workspaceScopeValue(workspace), taskId, artifactId] as const,
 };
 
 export type TaskArtifactContent = { artifact: TaskArtifact; bytes: Uint8Array };
@@ -38,25 +38,25 @@ const saveOwners = new WeakMap<object, symbol>();
 
 export const taskArtifactsQueryOptions = (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskId: string,
 ) =>
   queryOptions({
-    queryKey: artifactQueryKeys.collection(repoPath, taskId),
-    queryFn: () => connectionHost(queryClient).taskArtifactsList({ ...repoPath, taskId }),
+    queryKey: artifactQueryKeys.collection(workspace, taskId),
+    queryFn: () => connectionHost(queryClient).taskArtifactsList({ ...workspace, taskId }),
   });
 
 /** Start the selected workflow read before navigation renders the session. */
 export const prefetchTaskArtifacts = async (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskId: string,
   role: AgentRole | null,
 ): Promise<void> => {
   const refresh = queryClient.prefetchQuery(
-    taskArtifactsQueryOptions(queryClient, repoPath, taskId),
+    taskArtifactsQueryOptions(queryClient, workspace, taskId),
   );
-  const options = unfilteredRepoTaskDataQueryOptions(repoPath);
+  const options = unfilteredRepoTaskDataQueryOptions(workspace);
   // A warm task cache lets the document read start at once.
   if (!queryClient.getQueryData(options.queryKey)) await queryClient.prefetchQuery(options);
   // The destination query owns workflow errors; this read only warms its cache.
@@ -67,7 +67,7 @@ export const prefetchTaskArtifacts = async (
   }
   const code = role ? roleFocusArtifact(role, task.taskWorkflow) : undefined;
   const read = code
-    ? queryClient.prefetchQuery(taskDocumentQueryOptions(queryClient, repoPath, taskId, code))
+    ? queryClient.prefetchQuery(taskDocumentQueryOptions(queryClient, workspace, taskId, code))
     : undefined;
   await Promise.all([refresh, read]);
 };
@@ -85,16 +85,16 @@ export const readTaskArtifact = async (
 
 export const taskArtifactContentQueryOptions = (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskId: string,
   artifactId: string,
 ) =>
   queryOptions({
-    queryKey: artifactQueryKeys.content(repoPath, taskId, artifactId),
+    queryKey: artifactQueryKeys.content(workspace, taskId, artifactId),
     queryFn: async (context): Promise<TaskArtifactContent> => {
       const result = await readTaskArtifact(
         queryClient,
-        { ...repoPath, taskId, artifactId },
+        { ...workspace, taskId, artifactId },
         context,
       );
       return { artifact: result.artifact, bytes: decodeBase64(result.dataBase64) };
@@ -120,12 +120,12 @@ const equalBytes = (first: Uint8Array, second: Uint8Array): boolean => {
 
 export const refreshArtifactQueries = async (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   changes?: readonly TaskArtifactChange[],
   permissionTaskIds: readonly string[] = [],
   cursor?: TaskEventCursor,
 ): Promise<void> => {
-  const queries = queryClient.getQueryCache().findAll(scopeFilter(repoPath));
+  const queries = queryClient.getQueryCache().findAll(scopeFilter(workspace));
   const changesByTask = new Map(changes?.map((change) => [change.taskId, change]));
   const permissionTasks = new Set(permissionTaskIds);
   await Promise.all(
@@ -184,10 +184,10 @@ export const resetArtifactSaveOwners = (queryClient: QueryClient): void => {
 
 export const removeArtifactQueries = async (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskIds?: readonly string[],
 ): Promise<void> => {
-  const filter = scopeFilter(repoPath, taskIds);
+  const filter = scopeFilter(workspace, taskIds);
   const cancelled = queryClient.cancelQueries(filter, { silent: true });
   queryClient.removeQueries(filter);
   await cancelled;
@@ -196,10 +196,10 @@ export const removeArtifactQueries = async (
 /** A receipt cannot restore metadata after a newer event, snapshot, or workspace release. */
 export const createArtifactSaveGuard = (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskId: string,
 ) => {
-  const queryKey = artifactQueryKeys.collection(repoPath, taskId);
+  const queryKey = artifactQueryKeys.collection(workspace, taskId);
   const query: object = queryClient.getQueryCache().build(queryClient, { queryKey });
   const owner = saveOwners.get(query);
   return async (receipt: ArtifactSaveResult | ArtifactDeleteResult): Promise<void> => {
@@ -230,7 +230,7 @@ export const createArtifactSaveGuard = (
     });
     await refreshArtifactQueries(
       queryClient,
-      repoPath,
+      workspace,
       [
         {
           taskId,
@@ -244,10 +244,10 @@ export const createArtifactSaveGuard = (
   };
 };
 
-const scopeFilter = (repoPath: WorkspaceRef, taskIds?: readonly string[]) => ({
+const scopeFilter = (workspace: WorkspaceRef, taskIds?: readonly string[]) => ({
   queryKey: artifactQueryKeys.all,
   predicate: (query: { queryKey: readonly unknown[] }) =>
-    queryMatchesWorkspace(query, repoPath) &&
+    queryMatchesWorkspace(query, workspace) &&
     (!taskIds || taskIds.includes(String(query.queryKey[3]))),
 });
 

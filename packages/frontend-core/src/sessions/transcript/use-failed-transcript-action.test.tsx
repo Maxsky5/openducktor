@@ -2,6 +2,7 @@ import "../../test-support/dom-environment";
 import { expect, mock, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
 import { useFailedTranscriptAction } from "./use-failed-transcript-action";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 type Input = Parameters<typeof useFailedTranscriptAction>[0];
 const historyFailure = {
@@ -11,7 +12,12 @@ const historyFailure = {
 };
 const input = (overrides: Partial<Input> = {}): Input => ({
   scopeKey: "/repo:task-1",
-  identity: { runtimeKind: "opencode", externalSessionId: "native-1", workingDirectory: "/repo" },
+  identity: {
+    runnerId: TEST_RUNNER_ID,
+    runtimeKind: "opencode",
+    externalSessionId: "native-1",
+    workingDirectory: "/repo",
+  },
   transcriptState: { kind: "failed", message: "Observation failed" },
   hasLoadedSession: false,
   observationFailed: true,

@@ -1,5 +1,6 @@
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { useRuntimeModelCatalogs } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { useDeferredValue, useMemo } from "react";
 import { useMobileWorkspaces } from "./workspace-selection";
 
@@ -14,10 +15,10 @@ export function WorkspaceModelCatalogs(): null {
     () => availableRuntimeDefinitions.map((definition) => definition.kind),
     [availableRuntimeDefinitions],
   );
-  const repoPath = selectedWorkspace?.repoPath ?? null;
-  const deferredRepoPath = useDeferredValue(repoPath);
+  const checkout = useWorkspaceCheckout(selectedWorkspace);
+  const deferredCheckout = useDeferredValue(checkout);
   useRuntimeModelCatalogs({
-    repoPath: deferredRepoPath === repoPath ? repoPath : null,
+    checkout: deferredCheckout === checkout ? checkout : null,
     runtimeKinds,
     enabledRuntimeKinds: runtimeKinds,
     loadRuntimeCatalog: loadRepoRuntimeCatalog,

@@ -1,10 +1,11 @@
 import {
   type AgentAssetKind,
+  type AgentAssetScope,
   REMOTE_AGENT_ASSETS_CAPABILITY,
-  type WorkspaceRef,
 } from "@openducktor/contracts";
 import {
   refreshAgentAssetReads,
+  useAgentAssetScope,
   useAgentAssetSnapshots,
 } from "@openducktor/frontend-core/agent-assets/agent-asset-queries";
 import {
@@ -17,6 +18,7 @@ import {
 } from "@openducktor/frontend-core/agent-assets/agent-asset-rows";
 import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import { useSharedValue } from "@openducktor/frontend-core/lib/use-shared-value";
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { useQueryClient } from "@tanstack/react-query";
 import { Plus, RefreshCcw } from "lucide-react";
 import {
@@ -36,12 +38,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { useActiveWorkspace } from "@/state/app-state-provider";
+import type { ActiveWorkspace } from "@/types/state-slices";
 import { AgentAssetDeleteDialog } from "./agent-asset-delete-dialog";
 import { AgentAssetFormDialog } from "./agent-asset-form-dialog";
 import { AgentAssetRuntimeStatus } from "./agent-asset-runtime-status";
 import { type AgentAssetFormState, createFormState, editFormState } from "./agent-asset-form-model";
 import { KIND_LABELS, LEVEL_LABELS, runtimeLabel } from "./agent-asset-labels";
 import {
+  AgentAssetCheckoutMissing,
   AgentAssetLoadFailed,
   AgentAssetNoAssets,
   AgentAssetNoMatches,
@@ -70,17 +74,28 @@ export function AgentAssetsPage(): ReactElement {
   return available ? <AgentAssetsContent /> : <AgentAssetsUnavailable />;
 }
 
-function AgentAssetsContent(): ReactElement {
+function AgentAssetsContent(): ReactElement | null {
   const activeWorkspace = useActiveWorkspace();
-  const workspace = useMemo<WorkspaceRef | null>(
-    () =>
-      activeWorkspace
-        ? { workspaceId: activeWorkspace.workspaceId, repoPath: activeWorkspace.repoPath }
-        : null,
-    [activeWorkspace],
-  );
+  const scope = useAgentAssetScope(activeWorkspace);
+  if (activeWorkspace && activeWorkspace.checkout === null) {
+    return <AgentAssetCheckoutMissing workspaceName={activeWorkspace.workspaceName} />;
+  }
+  // The scope is null only while the runner list loads.
+  return scope ? (
+    <AgentAssetsScopedContent scope={scope} activeWorkspace={activeWorkspace} />
+  ) : null;
+}
+
+function AgentAssetsScopedContent({
+  scope,
+  activeWorkspace,
+}: {
+  scope: AgentAssetScope;
+  activeWorkspace: ActiveWorkspace | null;
+}): ReactElement {
+  const checkout = useWorkspaceCheckout(activeWorkspace);
   const queryClient = useQueryClient();
-  const snapshots = useAgentAssetSnapshots(workspace);
+  const snapshots = useAgentAssetSnapshots(scope);
   const creatable = useSharedValue(useMemo(() => creatableOfSnapshots(snapshots), [snapshots]));
   const targets = useMemo(() => agentAssetTargets(creatable), [creatable]);
   const [tab, setTab] = useState<AgentAssetKind>("mcp_server");
@@ -215,7 +230,7 @@ function AgentAssetsContent(): ReactElement {
   );
 
   return (
-    <AgentAssetScopeProvider workspace={workspace}>
+    <AgentAssetScopeProvider scope={scope} checkout={checkout}>
       <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
         <Tabs
           value={tab}

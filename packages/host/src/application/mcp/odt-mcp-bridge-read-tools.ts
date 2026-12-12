@@ -161,7 +161,7 @@ const executeReadTaskAssets: OdtMcpReadToolHandler = (context, input) =>
 
 const executeReadTask: OdtMcpReadToolHandler = (context, input) =>
   Effect.gen(function* () {
-    const { workspaceId, repoPath, task } = yield* readTaskInput(
+    const { workspaceId, task } = yield* readTaskInput(
       context,
       "odt_read_task",
       ODT_TOOL_SCHEMAS.odt_read_task,
@@ -169,7 +169,6 @@ const executeReadTask: OdtMcpReadToolHandler = (context, input) =>
     );
     const collection = yield* context.taskService.listTaskArtifacts({
       workspaceId,
-      repoPath,
       taskId: task.id,
     });
     return yield* parseResponse("odt_read_task", RESPONSE_SCHEMAS.odt_read_task, {
@@ -183,7 +182,7 @@ const executeReadTask: OdtMcpReadToolHandler = (context, input) =>
 
 const executeReadTaskArtifacts: OdtMcpReadToolHandler = (context, input) =>
   Effect.gen(function* () {
-    const { parsed, workspaceId, repoPath, task } = yield* readTaskInput(
+    const { parsed, workspaceId, task } = yield* readTaskInput(
       context,
       "odt_read_task_artifacts",
       ODT_TOOL_SCHEMAS.odt_read_task_artifacts,
@@ -191,8 +190,7 @@ const executeReadTaskArtifacts: OdtMcpReadToolHandler = (context, input) =>
     );
     const workflow = context.taskWorkflows.forReference(task.workflow);
     const listedArtifacts = parsed.codes.some((code) => !workflow.artifact(code))
-      ? (yield* context.taskService.listTaskArtifacts({ workspaceId, repoPath, taskId: task.id }))
-          .artifacts
+      ? (yield* context.taskService.listTaskArtifacts({ workspaceId, taskId: task.id })).artifacts
       : [];
     const selections = [];
     for (const code of parsed.codes) {
@@ -209,7 +207,6 @@ const executeReadTaskArtifacts: OdtMcpReadToolHandler = (context, input) =>
       (artifactId) => {
         const request: ArtifactReadRequest = {
           workspaceId,
-          repoPath,
           taskId: task.id,
           artifactId,
         };

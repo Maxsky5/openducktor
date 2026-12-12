@@ -2,6 +2,7 @@ import type { PullRequest } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostOperationError } from "../../../effect/host-errors";
 import type { TaskActivityGuardPort } from "../../../ports/task-activity-guard-port";
+import type { TaskCleanupPort } from "../../../ports/task-cleanup-port";
 import type { TaskStorePort } from "../../../ports/task-repository-ports";
 import type { TaskWorkflowResolver } from "../../../ports/task-workflow-port";
 import type { TaskWorktreeOwnerReader } from "../../../ports/task-worktree-owner-port";
@@ -29,6 +30,7 @@ export const closeSyncedMergedTask = (
     taskActivityGuard: TaskActivityGuardPort | undefined;
     taskSessionLifecycleCoordinator: TaskSessionLifecycleCoordinator;
     worktreeOwners: TaskWorktreeOwnerReader | undefined;
+    taskCleanup: TaskCleanupPort;
   },
   input: {
     workspaceId: string;
@@ -43,7 +45,7 @@ export const closeSyncedMergedTask = (
   Effect.gen(function* () {
     const { taskStore, taskWorkflows, taskSessionLifecycleCoordinator } = services;
     const { workspaceId, repoPath, taskId } = input;
-    const current = yield* taskStore.getTask({ workspaceId, repoPath, taskId });
+    const current = yield* taskStore.getTask({ workspaceId, taskId });
     const decision = yield* Effect.fromResult(decideCoreTaskAction("close", current));
     if (decision.kind === "unchanged") return;
     yield* completeTaskClosure({
@@ -58,9 +60,7 @@ export const closeSyncedMergedTask = (
         input.cleanup,
         workspaceId,
       ),
-      gitPort: services.gitPort,
       operation: "sync merged pull request",
-      repoPath,
       decide: coreTaskTransition(taskWorkflows, "close"),
       taskId,
       taskActivityGuard: services.taskActivityGuard,
@@ -94,7 +94,6 @@ export const syncMergedPullRequest = (
     );
     yield* services.taskStore.setPullRequest({
       workspaceId: input.workspaceId,
-      repoPath: input.repoPath,
       taskId: input.taskId,
       pullRequest: input.pullRequest,
     });

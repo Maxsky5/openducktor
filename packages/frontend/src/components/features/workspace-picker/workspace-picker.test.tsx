@@ -3,21 +3,22 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { act } from "react";
 import { createWorkspaceRecordFixture } from "@/test-utils/shared-test-fixtures";
 import { WorkspacePicker } from "./workspace-picker";
+import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const fieldnotes = createWorkspaceRecordFixture({
   workspaceId: "fieldnotes",
   workspaceName: "fieldnotes",
-  repoPath: "/work/fieldnotes",
+  checkout: testWorkspaceRecordCheckout("/work/fieldnotes"),
 });
 const emptyQa = createWorkspaceRecordFixture({
   workspaceId: "empty-qa",
   workspaceName: "odt37-empty-qa",
-  repoPath: "/private/tmp/odt37-empty-qa",
+  checkout: testWorkspaceRecordCheckout("/private/tmp/odt37-empty-qa"),
 });
 const layoutQa = createWorkspaceRecordFixture({
   workspaceId: "layout-qa",
   workspaceName: "odt37-ios-layout-qa",
-  repoPath: "/private/tmp/odt37-ios-layout-qa",
+  checkout: testWorkspaceRecordCheckout("/private/tmp/odt37-ios-layout-qa"),
 });
 
 const openPicker = async (name: string): Promise<void> => {
@@ -79,7 +80,7 @@ describe("WorkspacePicker", () => {
     const fork = createWorkspaceRecordFixture({
       workspaceId: "fieldnotes-fork",
       workspaceName: "fieldnotes",
-      repoPath: "/forks/fieldnotes",
+      checkout: testWorkspaceRecordCheckout("/forks/fieldnotes"),
     });
     render(
       <WorkspacePicker

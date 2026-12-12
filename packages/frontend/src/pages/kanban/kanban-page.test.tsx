@@ -12,6 +12,10 @@ import {
 
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
   type AppPlatform,
   DEFAULT_AGENT_RUNTIMES,
   OPENCODE_RUNTIME_DESCRIPTOR,
@@ -102,6 +106,7 @@ import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-su
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
 const sessionIdentity = (externalSessionId: string): AgentSessionIdentity => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   runtimeKind: "opencode",
   workingDirectory: `/repo/worktrees/${externalSessionId}`,
@@ -326,12 +331,12 @@ const activeWorkspaceFixture: WorkspaceRecord = {
   workspaceName: "Repo",
   abbreviation: null,
   tileColor: null,
-  repoPath: "/repo",
   isActive: true,
-  hasConfig: true,
-  configuredWorktreeBasePath: null,
-  defaultWorktreeBasePath: "/tmp/default-worktrees",
-  effectiveWorktreeBasePath: "/tmp/default-worktrees",
+  checkout: {
+    ...testWorkspaceRecordCheckout("/repo"),
+    defaultWorktreeBasePath: "/tmp/default-worktrees",
+    effectiveWorktreeBasePath: "/tmp/default-worktrees",
+  },
 };
 
 const createWorkspaceStateValue = (): WorkspaceStateContextValue => ({
@@ -423,7 +428,7 @@ const createTasksStateValue = (
 const createChecksStateValue = (): ChecksStateContextValue => ({
   pathCheck: createObservedCheckFixture(),
   gitCheck: createObservedCheckFixture(),
-  checksRepoPath: null,
+  checksWorkspaceId: null,
   taskStoreCheck: createObservedCheckFixture({
     data: createTaskStoreCheckFixture(
       {},
@@ -449,8 +454,7 @@ function createRepoConfigFixture(promptOverrides: RepoPromptOverrides = {}): Eff
     workspaceId: "repo",
     blockedSharedSettings: null,
     workspaceName: "Repo",
-    repoPath: "/repo",
-    worktreeBasePath: undefined,
+    checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo", worktreeBasePath: undefined },
     branchPrefix: "codex/",
     defaultTargetBranch: { remote: "origin", branch: "main" },
     git: {},
@@ -589,7 +593,8 @@ const renderPage = async (
   const queryClient = connection.queryClient;
   queryClient.setQueryData(
     runtimeCatalogQueryKeys.catalog({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "opencode",
       workingDirectory: "/repo",
     }),
@@ -597,7 +602,7 @@ const renderPage = async (
   );
   queryClient.setQueryData(workflowQueryKeys.catalog, builtinCompiledCatalogFixture);
   queryClient.setQueryData(
-    workflowQueryKeys.workspace({ workspaceId: "repo", repoPath: "/repo" }),
+    workflowQueryKeys.workspace({ workspaceId: "repo" }),
     builtinWorkspaceWorkflowsFixture,
   );
   const checksStateValue = createChecksStateValue();
@@ -606,7 +611,7 @@ const renderPage = async (
     queryClient.setQueryData(workspaceQueryKeys.settingsSnapshot(), renderState.settingsSnapshot);
   }
   queryClient.setQueryData(
-    repositoryGitProviderContextQueryKeys.repo({ workspaceId: "repo", repoPath: "/repo" }),
+    repositoryGitProviderContextQueryKeys.repo({ workspaceId: "repo" }),
     null,
   );
   // The scrollbar default reads this device's platform.
@@ -617,7 +622,7 @@ const renderPage = async (
   if (options.seedAgentSessionLists !== false) {
     for (const task of renderState.tasks) {
       queryClient.setQueryData(
-        agentSessionQueryKeys.list(workspaceRefFixture("/repo", "repo"), task.id),
+        agentSessionQueryKeys.list(workspaceRefFixture("repo"), task.id),
         [],
       );
     }
@@ -1898,6 +1903,7 @@ describe("KanbanPage session start modal flow", () => {
     currentPendingMergedPullRequest = {
       taskId: "TASK-123",
       taskTitle: "Keep workspace results",
+      taskRunnerId: null,
       taskRemoveWorktreeOnClose: null,
       pullRequest: {
         providerId: "github",
@@ -1932,6 +1938,7 @@ describe("KanbanPage session start modal flow", () => {
     currentPendingMergedPullRequest = {
       taskId: "TASK-123",
       taskTitle: "Keep workspace results",
+      taskRunnerId: null,
       taskRemoveWorktreeOnClose: null,
       pullRequest: {
         providerId: "github",

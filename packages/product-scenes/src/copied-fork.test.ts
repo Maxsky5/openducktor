@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { FORK_TEXT } from "./replicas/studio/ForkDialog";
-import { REPOSITORY_PATH } from "./sample/workspace";
+import { WORKSPACE } from "./sample/workspace";
 import {
   BRANCH_PREFIX,
   FORK_BOUNDARY,
@@ -46,7 +46,7 @@ const { DEFAULT_BRANCH_PREFIX, WORKSPACE_SESSION_MANUAL_TITLE_LIMIT } = await im
 // SAFETY: startup-summary.ts exports this function, and a missing export fails the test.
 const { startupOrigin } = await importProduct<{
   startupOrigin: (attempt: {
-    origin: { repoPath: string; scope: { kind: "workspace" } };
+    origin: { workspaceId: string; scope: { kind: "workspace" } };
   }) => string;
 }>("packages/frontend/src/features/session-startup/startup-summary.ts");
 
@@ -99,9 +99,9 @@ describe("the fork copied from the app", () => {
     expect(FORK_TITLE.length).toBeLessThanOrEqual(WORKSPACE_SESSION_MANUAL_TITLE_LIMIT);
   });
 
-  test("the startup progress names the repository and the scope", () => {
+  test("the startup progress names the workspace and the scope", () => {
     const attempt = {
-      origin: { repoPath: REPOSITORY_PATH, scope: { kind: "workspace" } },
+      origin: { workspaceId: WORKSPACE, scope: { kind: "workspace" } },
     } as const;
     expect(startupOrigin(attempt)).toBe(ORIGIN);
   });

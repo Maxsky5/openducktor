@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { isValidElement, type ReactNode } from "react";
-import { type RouteObject, RouterProvider } from "react-router";
+import type { RouteObject } from "react-router";
+import { RouterProvider } from "react-router/dom";
 import { App } from "./App";
 import { SessionsPage } from "./pages/sessions/sessions-page";
 
@@ -16,7 +17,7 @@ function findRouteElement(routes: RouteObject[], path: string): ReactNode {
 function appRoutes(): RouteObject[] {
   const app = App({});
   if (!isValidElement<{ router: { routes: RouteObject[] } }>(app) || app.type !== RouterProvider) {
-    throw new Error("App must provide its router");
+    throw new Error("App must provide its router through the DOM RouterProvider");
   }
   return app.props.router.routes;
 }

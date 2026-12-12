@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import {
   BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
   MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
@@ -31,7 +32,8 @@ const workflowScope = (role: "build" | "qa"): AgentSessionScope => ({
 
 const startBuildSession = async (harness: Harness, role: "build" | "qa" = "build") => {
   const summary = await harness.controller.startSession({
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-1",
     workingDirectory: "/repo/worktree",
     sessionScope: workflowScope(role),
     systemPrompt: "Build the task.",
@@ -45,7 +47,8 @@ const startBuildSession = async (harness: Harness, role: "build" | "qa" = "build
   return {
     summary,
     ref: {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "antigravity" as const,
       workingDirectory: "/repo/worktree",
       externalSessionId: summary.externalSessionId,
@@ -66,7 +69,8 @@ const startWorkspaceSession = async (
   mode: "auto" | "bypass-permissions" = "auto",
 ) => {
   const summary = await harness.controller.startSession({
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-1",
     workingDirectory: "/repo",
     sessionScope: workspaceScope(designer),
     systemPrompt: "Design workflows.",
@@ -75,7 +79,8 @@ const startWorkspaceSession = async (
   return {
     summary,
     ref: {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "antigravity" as const,
       workingDirectory: "/repo",
       externalSessionId: summary.externalSessionId,
@@ -353,7 +358,8 @@ describe("AntigravitySessionController", () => {
 
     const failure = await harness.controller
       .startSession({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         workingDirectory: "/repo/worktree",
         sessionScope: workflowScope("build"),
         systemPrompt: "Build the task.",
@@ -397,12 +403,18 @@ describe("AntigravitySessionController", () => {
   test("restores the native model of an opened session when the selection rolls back to none", async () => {
     const harness = await createConnectedController();
     const summary = await harness.controller.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       workingDirectory: "/repo/worktree",
       sessionScope: workflowScope("build"),
       systemPrompt: "Build the task.",
     });
-    const ref = { ...summary, repoPath: "/repo", runtimeKind: "antigravity" as const };
+    const ref = {
+      ...summary,
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
+      runtimeKind: "antigravity" as const,
+    };
     const selection = {
       runtimeKind: "antigravity" as const,
       providerId: "antigravity",
@@ -457,12 +469,18 @@ describe("AntigravitySessionController", () => {
     const harness = await createConnectedController();
     harness.fake.settings.omitOpenConfigOptions = true;
     const summary = await harness.controller.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       workingDirectory: "/repo/worktree",
       sessionScope: workflowScope("build"),
       systemPrompt: "Build the task.",
     });
-    const ref = { ...summary, repoPath: "/repo", runtimeKind: "antigravity" as const };
+    const ref = {
+      ...summary,
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
+      runtimeKind: "antigravity" as const,
+    };
 
     const failure = await harness.controller
       .updateModel(ref, {
@@ -792,7 +810,8 @@ describe("AntigravitySessionController", () => {
     harness.fake.sessions.push({ sessionId: "saved-1", cwd: "/repo", title: "Saved" });
 
     await harness.controller.reattachSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "antigravity",
       workingDirectory: "/repo",
       externalSessionId: "saved-1",
@@ -877,7 +896,8 @@ describe("AntigravitySessionController", () => {
     reattach: async (harness: Harness) => {
       harness.fake.sessions.push({ sessionId: "saved-1", cwd: "/repo", title: "Saved" });
       await harness.controller.reattachSession({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "antigravity",
         workingDirectory: "/repo",
         externalSessionId: "saved-1",
@@ -1240,7 +1260,8 @@ describe("AntigravitySessionController", () => {
     ]);
 
     const history = await harness.controller.loadHistory({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "antigravity",
       workingDirectory: "/repo/worktree",
       externalSessionId: "saved-1",
@@ -1271,7 +1292,8 @@ describe("AntigravitySessionController", () => {
     });
 
     await harness.controller.reattachSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "antigravity",
       workingDirectory: "/repo/worktree",
       externalSessionId: "saved-1",
@@ -1292,7 +1314,8 @@ describe("AntigravitySessionController", () => {
 
     const failure = await harness.controller
       .reattachSession({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "antigravity",
         workingDirectory: "/repo/worktree",
         externalSessionId: "saved-1",
@@ -1321,7 +1344,8 @@ describe("AntigravitySessionController", () => {
     ]);
 
     await harness.controller.reattachSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "antigravity",
       workingDirectory: "/repo/worktree",
       externalSessionId: "saved-1",
@@ -1348,7 +1372,8 @@ describe("AntigravitySessionController", () => {
     ]);
 
     const summary = await harness.controller.reattachSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "antigravity",
       workingDirectory: "/repo/worktree",
       externalSessionId: "saved-1",
@@ -1372,7 +1397,12 @@ describe("AntigravitySessionController", () => {
     ]);
     const sent = sendText(
       harness,
-      { ...summary, repoPath: "/repo", runtimeKind: "antigravity" },
+      {
+        ...summary,
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
+        runtimeKind: "antigravity",
+      },
       "Next",
     );
     const prompt = await harness.fake.waitForPrompts(1);
@@ -1389,7 +1419,8 @@ describe("AntigravitySessionController", () => {
     const harness = await createConnectedController();
     const generated = harness.controller.generateText(
       {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         model: {
           runtimeKind: "antigravity",
           providerId: "antigravity",
@@ -1427,7 +1458,8 @@ describe("AntigravitySessionController", () => {
     const harness = await createConnectedController();
     const generated = harness.controller.generateText(
       {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         model: {
           runtimeKind: "antigravity",
           providerId: "antigravity",

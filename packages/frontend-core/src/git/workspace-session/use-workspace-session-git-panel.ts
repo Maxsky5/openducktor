@@ -12,6 +12,7 @@ import { useGitRefresh } from "../refresh/use-git-refresh";
 import { useComparisonView } from "../session-comparison-view";
 import { useGitCommentDraftValidation } from "../use-git-comment-draft-validation";
 import { useSessionComparison } from "../use-session-comparison";
+import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 
 /** The session directory, branch, and target that `useWorkspaceSessionGit` returns. */
 export type WorkspaceSessionGitSource = {
@@ -36,8 +37,8 @@ export type WorkspaceSessionGitSource = {
 export type WorkspaceSessionGitPanelInput = {
   /** True while a Git view shows. Reads and refreshes run only then. */
   isVisible: boolean;
-  repoPath: string;
-  workspaceId: string;
+  /** The checkout of the workspace. Its workspace ID names the session owner. */
+  repo: WorkspaceCheckoutRef;
   sessionId: string;
   /** The result of `useWorkspaceSessionGit` for the session. */
   git: WorkspaceSessionGitSource;
@@ -51,12 +52,12 @@ export type WorkspaceSessionGitPanelInput = {
  */
 export function useWorkspaceSessionGitPanel({
   isVisible,
-  repoPath,
-  workspaceId,
+  repo,
   sessionId,
   git,
   visibility,
 }: WorkspaceSessionGitPanelInput) {
+  const { workspaceId } = repo;
   const { workingDirectory, branchError, target, savedTarget, targetError, retryTarget } = git;
   const { branchKey, currentBranch, branchReady, readBranch } = git.branch;
   const sessionKey = JSON.stringify([workspaceId, sessionId]);
@@ -68,7 +69,7 @@ export function useWorkspaceSessionGitPanel({
   const comparison = useSessionComparison({
     enabled: isVisible,
     viewKey: sessionKey,
-    repoPath,
+    repo,
     workingDirectory,
     target,
     targetError,
@@ -77,9 +78,9 @@ export function useWorkspaceSessionGitPanel({
     branchReady,
     branchError,
   });
-  const readsRepoPath = workingDirectory ? repoPath : null;
+  const readsRepo = workingDirectory ? repo : null;
   const reads = useGitPanelReads({
-    repoPath: readsRepoPath,
+    checkout: readsRepo,
     workingDir: workingDirectory,
     comparisonReference: comparison.resolvedTarget,
     cacheKey: comparison.cacheKey,
@@ -87,7 +88,7 @@ export function useWorkspaceSessionGitPanel({
     enabled: isVisible && workingDirectory !== null && branchReady,
   });
   const diffData = useComparisonView(reads, comparison, {
-    repoPath: readsRepoPath,
+    repo: readsRepo,
     worktreePath: workingDirectory,
     label: target ? canonicalTargetBranch(target) : "Default target pending",
     checkout: currentBranch,
@@ -103,7 +104,7 @@ export function useWorkspaceSessionGitPanel({
   });
   const gitRefresh = useWorkspaceGitRefresh({
     sessionKey,
-    repoPath,
+    repo,
     workingDirectory,
     savedTarget,
     branchKey,
@@ -119,8 +120,8 @@ export function useWorkspaceSessionGitPanel({
     sessionKey,
     commentOwner,
     comparison,
-    /** The repository that the reads use, or null while the directory is unavailable. */
-    readsRepoPath,
+    /** The checkout that the reads use, or null while the directory is unavailable. */
+    readsRepo,
     diffData,
     unavailableReason,
     /** The checked comparison reference. Branch changes and file markers use it. */
@@ -139,7 +140,7 @@ export function useWorkspaceSessionGitPanel({
  */
 function useWorkspaceGitRefresh({
   sessionKey,
-  repoPath,
+  repo,
   workingDirectory,
   savedTarget,
   branchKey,
@@ -152,7 +153,7 @@ function useWorkspaceGitRefresh({
   visibility,
 }: {
   sessionKey: string;
-  repoPath: string;
+  repo: WorkspaceCheckoutRef;
   workingDirectory: string | null;
   savedTarget: GitTargetBranch | null;
   branchKey: string;
@@ -165,15 +166,23 @@ function useWorkspaceGitRefresh({
   visibility: AppVisibility;
 }) {
   const queryClient = useQueryClient();
-  const scopeKey = JSON.stringify([sessionKey, repoPath, workingDirectory, savedTarget ?? null]);
+  const scopeKey = JSON.stringify([
+    sessionKey,
+    repo.runnerId,
+    repo.repoPath,
+    workingDirectory,
+    savedTarget ?? null,
+  ]);
+  const { runnerId } = repo;
   const withFiles = useMemo(
     () =>
       withFileQueries(
         queryClient,
+        runnerId,
         workingDirectory ? [workingDirectory] : [],
         JSON.stringify([scopeKey, branchKey]),
       ),
-    [branchKey, queryClient, scopeKey, workingDirectory],
+    [branchKey, queryClient, runnerId, scopeKey, workingDirectory],
   );
   const shown = visible && workingDirectory !== null;
   const gitRefresh = useGitRefresh({

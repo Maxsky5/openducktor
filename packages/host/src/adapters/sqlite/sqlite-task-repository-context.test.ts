@@ -17,12 +17,13 @@ import { workspaceSessions } from "./sqlite-workspace-session-schema";
 import { taskSessions } from "./sqlite-host-database-schema";
 import { workspaces, workspaceRemovals } from "./sqlite-host-settings-schema";
 import { tasks, taskAssets, taskArtifacts } from "./sqlite-host-database-schema";
+import { openHostDatabaseTestConnection } from "./sqlite-task-store-test-support";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const temporaryDirectories = new Set<string>();
-const workspace = (workspaceId: string, repoPath = `/repos/${workspaceId}`) => ({
+const workspace = (workspaceId: string) => ({
   workspaceId,
   workspaceName: workspaceId,
-  repoPath,
   branchPrefix: "task",
   defaultTargetBranch: "main",
   closed: false,
@@ -43,6 +44,7 @@ const createHarness = async () => {
   const manager = createSqliteHostDatabaseManager({
     configDir,
     taskWorkflows: builtinTaskWorkflows,
+    openConnection: openHostDatabaseTestConnection,
   });
   await Effect.runPromise(
     manager.withHostDatabase("test.seed", (session) =>
@@ -69,27 +71,18 @@ test("nested repository operations share one cross-workspace transaction", async
         manager.withHostDatabase("test.outer", (session) =>
           session.transaction("test.outer", () =>
             Effect.gen(function* () {
-              yield* manager.withDatabase(
-                { workspaceId: "alpha", repoPath: "/repos/alpha" },
-                "test.alpha",
-                ({ session }) =>
-                  session.transaction("test.alpha", (transaction) =>
-                    transaction.execute(
-                      (db) => db.insert(tasks).values(task("alpha")),
-                      "test.insert",
-                    ),
+              yield* manager.withDatabase({ workspaceId: "alpha" }, "test.alpha", ({ session }) =>
+                session.transaction("test.alpha", (transaction) =>
+                  transaction.execute(
+                    (db) => db.insert(tasks).values(task("alpha")),
+                    "test.insert",
                   ),
+                ),
               );
-              yield* manager.withDatabase(
-                { workspaceId: "beta", repoPath: "/repos/beta" },
-                "test.beta",
-                ({ session }) =>
-                  session.transaction("test.beta", (transaction) =>
-                    transaction.execute(
-                      (db) => db.insert(tasks).values(task("beta")),
-                      "test.insert",
-                    ),
-                  ),
+              yield* manager.withDatabase({ workspaceId: "beta" }, "test.beta", ({ session }) =>
+                session.transaction("test.beta", (transaction) =>
+                  transaction.execute((db) => db.insert(tasks).values(task("beta")), "test.insert"),
+                ),
               );
               return yield* Effect.fail("reject both");
             }),
@@ -123,17 +116,13 @@ test("current registration and lifecycle reject stale workspace access", async (
     );
     const closed = await Effect.runPromise(
       Effect.result(
-        manager.withDatabase(
-          { workspaceId: "alpha", repoPath: "/repos/alpha" },
-          "test.closed",
-          () => Effect.void,
-        ),
+        manager.withDatabase({ workspaceId: "alpha" }, "test.closed", () => Effect.void),
       ),
     );
     expect(closed._tag).toBe("Failure");
     const administrative = await Effect.runPromise(
       manager.withDatabase(
-        { workspaceId: "alpha", repoPath: "/repos/alpha", access: "administrative" },
+        { workspaceId: "alpha", access: "administrative" },
         "test.admin",
         ({ workspaceId }) => Effect.succeed(workspaceId),
       ),
@@ -148,7 +137,7 @@ test("current registration and lifecycle reject stale workspace access", async (
               "test.delete",
             );
             yield* transaction.execute(
-              (db) => db.insert(workspaces).values(workspace("replacement", "/repos/alpha")),
+              (db) => db.insert(workspaces).values(workspace("replacement")),
               "test.replace",
             );
           }),
@@ -157,11 +146,7 @@ test("current registration and lifecycle reject stale workspace access", async (
     );
     const stale = await Effect.runPromise(
       Effect.result(
-        manager.withDatabase(
-          { workspaceId: "alpha", repoPath: "/repos/alpha" },
-          "test.stale",
-          () => Effect.void,
-        ),
+        manager.withDatabase({ workspaceId: "alpha" }, "test.stale", () => Effect.void),
       ),
     );
     expect(stale._tag).toBe("Failure");
@@ -192,13 +177,10 @@ test("a write transaction rejects a workspace that another connection closed", a
     );
     const failure = await Effect.runPromise(
       manager
-        .withDatabase(
-          { workspaceId: "alpha", repoPath: "/repos/alpha" },
-          "test.write",
-          ({ session }) =>
-            Effect.promise(() => Effect.runPromise(closeAlpha)).pipe(
-              Effect.andThen(session.transaction("test.write", () => Effect.void)),
-            ),
+        .withDatabase({ workspaceId: "alpha" }, "test.write", ({ session }) =>
+          Effect.promise(() => Effect.runPromise(closeAlpha)).pipe(
+            Effect.andThen(session.transaction("test.write", () => Effect.void)),
+          ),
         )
         .pipe(Effect.flip),
     );
@@ -212,7 +194,7 @@ test("a write transaction rejects a workspace that another connection closed", a
 
 test("cleanup claims retain closed tasks in a closed workspace with incomplete removal", async () => {
   const manager = await createHarness();
-  const scope = { workspaceId: "alpha", repoPath: "/repos/alpha" };
+  const scope = { workspaceId: "alpha" };
   try {
     await Effect.runPromise(
       manager.withHostDatabase("test.removalClaims", (session) =>
@@ -252,7 +234,6 @@ test("cleanup claims retain closed tasks in a closed workspace with incomplete r
         taskId: "same-task",
         title: "alpha",
         sessionDirectories: [],
-        branchClaims: [],
       },
     ]);
     await expect(
@@ -261,31 +242,29 @@ test("cleanup claims retain closed tasks in a closed workspace with incomplete r
     await expect(
       Effect.runPromise(
         ownership.listTaskDirectoriesForWorktreeOwnership({
-          workspaces: [{ ...scope, repoPath: "/replacement" }],
+          workspaces: [{ workspaceId: "missing" }],
         }),
       ),
-    ).rejects.toThrow("no longer matches");
+    ).rejects.toThrow("no longer registered");
   } finally {
     await Effect.runPromise(manager.dispose());
   }
 });
 
-test("full workspace identity selects one of the workspaces at the same path", async () => {
+test("the workspace ID selects one of the workspaces that share a folder", async () => {
   const manager = await createHarness();
   try {
     await Effect.runPromise(
       manager.withHostDatabase("test.duplicate", (session) =>
         session.execute(
-          (db) => db.insert(workspaces).values(workspace("duplicate", "/repos/alpha")),
+          (db) => db.insert(workspaces).values(workspace("duplicate")),
           "test.duplicate",
         ),
       ),
     );
     const explicit = await Effect.runPromise(
-      manager.withDatabase(
-        { workspaceId: "alpha", repoPath: "/repos/alpha" },
-        "test.explicit",
-        ({ workspaceId }) => Effect.succeed(workspaceId),
+      manager.withDatabase({ workspaceId: "alpha" }, "test.explicit", ({ workspaceId }) =>
+        Effect.succeed(workspaceId),
       ),
     );
     expect(explicit).toBe("alpha");
@@ -363,8 +342,8 @@ test("workspace cascades preserve identical task artifact and asset IDs elsewher
 
 test("workspace access applies one lifecycle policy in the operation transaction", async () => {
   const manager = await createHarness();
-  const alpha = { workspaceId: "alpha", repoPath: "/repos/alpha" };
-  const beta = { workspaceId: "beta", repoPath: "/repos/beta" };
+  const alpha = { workspaceId: "alpha" };
+  const beta = { workspaceId: "beta" };
   const read = (scopes: Parameters<SqliteWorkspacesReadProvider>[0]) =>
     Effect.runPromise(manager.readWorkspaces(scopes, "test.read", () => Effect.succeed("read")));
   try {
@@ -407,9 +386,9 @@ test("workspace access applies one lifecycle policy in the operation transaction
         { ...beta, access: "administrative" },
       ]),
     ).toBe("read");
-    await expect(
-      read([{ ...beta, repoPath: "/repos/alpha", access: "administrative" }]),
-    ).rejects.toThrow("no longer matches");
+    await expect(read([{ workspaceId: "missing", access: "administrative" }])).rejects.toThrow(
+      "no longer registered",
+    );
   } finally {
     await Effect.runPromise(manager.dispose());
   }
@@ -417,12 +396,13 @@ test("workspace access applies one lifecycle policy in the operation transaction
 
 test("cross-workspace ownership reads keep same-path workspaces and same task IDs apart with a fixed query count", async () => {
   const manager = await createHarness();
-  // Both workspaces register one repository path and use the same task and chat IDs.
-  const alpha = { workspaceId: "alpha", repoPath: "/repos/alpha" };
-  const twin = { workspaceId: "twin", repoPath: "/repos/alpha" };
+  // Both workspaces use the same task and chat IDs.
+  const alpha = { workspaceId: "alpha" };
+  const twin = { workspaceId: "twin" };
   const chat = (externalSessionId: string) => ({
     id: "same-chat",
     runtimeKind: "codex" as const,
+    runnerId: TEST_RUNNER_ID,
     externalSessionId,
     executionTarget: {
       kind: "local_repo_root" as const,
@@ -446,6 +426,7 @@ test("cross-workspace ownership reads keep same-path workspaces and same task ID
     startedAt: 0,
     runtimeKind: "codex",
     runtimeProfileId: "codex",
+    runnerId: TEST_RUNNER_ID,
     workingDirectory: `/trees/${workspaceId}-task`,
   });
   try {
@@ -454,7 +435,7 @@ test("cross-workspace ownership reads keep same-path workspaces and same task ID
         session.transaction("test.seedTwins", (transaction) =>
           Effect.gen(function* () {
             yield* transaction.execute(
-              (db) => db.insert(workspaces).values(workspace("twin", "/repos/alpha")),
+              (db) => db.insert(workspaces).values(workspace("twin")),
               "test.twin",
             );
             yield* transaction.execute(
@@ -535,14 +516,12 @@ test("cross-workspace ownership reads keep same-path workspaces and same task ID
         taskId: "same-task",
         title: "alpha",
         sessionDirectories: ["/trees/alpha-task"],
-        branchClaims: [],
       },
       {
         workspaceId: "twin",
         taskId: "same-task",
         title: "twin",
         sessionDirectories: ["/trees/twin-task"],
-        branchClaims: [],
       },
     ]);
     expect(queries).toBe(2);

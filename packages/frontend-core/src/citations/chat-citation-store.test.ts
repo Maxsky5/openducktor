@@ -3,8 +3,10 @@ import { createMemoryClientStorage } from "../platform/client-storage";
 import { CHAT_CITATION_STORAGE_MAX_BYTES } from "./chat-citation-storage";
 import { createChatCitationStore, toChatCitationOwnerKey } from "./chat-citation-store";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
 const OWNER = toChatCitationOwnerKey({
   workspaceId: "workspace:1",
+  runnerId: RUNNER_ID,
   externalSessionId: "session/1",
   runtimeKind: "opencode",
   workingDirectory: "/repo",
@@ -13,7 +15,10 @@ const SOURCE = { kind: "reply", messageId: "msg_1", textIndex: 0 } as const;
 const noSchedule = () => () => {};
 
 const createStore = (storage = createMemoryClientStorage()) =>
-  createChatCitationStore({ storage, scheduleTask: noSchedule });
+  createChatCitationStore({
+    storage,
+    scheduleTask: noSchedule,
+  });
 
 describe("chat citation store", () => {
   test("keeps quote and source and changes only the comment", () => {
@@ -69,6 +74,42 @@ describe("chat citation store", () => {
         .getPendingCitations(OWNER)
         .map((citation) => citation.id),
     ).toEqual([laterId]);
+  });
+
+  test("restores citations of the old key of its session on hydrate", () => {
+    const storage = createMemoryClientStorage();
+    const legacyKey = "openducktor:chat-citations:v1:workspace%3A1:session%2F1|opencode|%2Frepo";
+    storage.setItem(
+      legacyKey,
+      JSON.stringify({
+        version: 1,
+        workspaceId: "workspace:1",
+        session: {
+          externalSessionId: "session/1",
+          runtimeKind: "opencode",
+          workingDirectory: "/repo",
+        },
+        updatedAt: new Date().toISOString(),
+        citations: [
+          {
+            id: "citation-1",
+            source: SOURCE,
+            selector: { quote: "Step one.", occurrence: 0 },
+            markdown: "Step one.",
+            comment: "Why?",
+            createdAt: "2026-07-01T10:00:00.000Z",
+          },
+        ],
+      }),
+    );
+    const store = createStore(storage);
+
+    store.getState().hydrate(OWNER);
+
+    expect(store.getState().getPendingCitations(OWNER)).toEqual([
+      expect.objectContaining({ id: "citation-1", comment: "Why?" }),
+    ]);
+    expect(storage.getItem(legacyKey)).toBeNull();
   });
 
   test("restores saved citations for the same owner only", () => {

@@ -8,7 +8,7 @@ type OpenRepositoryChoicesProps = {
   disabled: boolean;
   error: string | null;
   onChooseNew: () => void;
-  onReopen: (workspaceId: string, repoPath: string) => void;
+  onReopen: (workspaceId: string) => void;
 };
 
 export function OpenRepositoryChoices({
@@ -56,13 +56,13 @@ export function OpenRepositoryChoices({
                 variant="outline"
                 className="h-auto w-full justify-start gap-3 overflow-hidden p-3 text-left"
                 disabled={disabled}
-                onClick={() => onReopen(workspace.workspaceId, workspace.repoPath)}
+                onClick={() => onReopen(workspace.workspaceId)}
               >
                 <FolderOpen className="size-4 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{workspace.workspaceName}</span>
                   <span className="block truncate text-xs text-muted-foreground">
-                    {workspace.repoPath}
+                    {workspace.checkout?.repoPath}
                   </span>
                 </span>
                 <ArrowRight className="size-4 shrink-0 text-muted-foreground" />

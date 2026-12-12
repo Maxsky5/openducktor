@@ -15,22 +15,18 @@ import { taskStopImpactQueryKeys } from "../../queries/task-stop-impact";
  * stream applies the committed change to every task view.
  */
 export function useWorkflowEventActions(
-  repoPath: string | null,
+  workspaceId: string | null,
   tasks: readonly ResolvedTaskCard[],
   onLaunch: (taskId: string, launchActionId: string, committedTask?: ResolvedTaskCard) => void,
-  workspaceId: string | null,
 ) {
-  const scope = useMemo(
-    () => (workspaceId && repoPath ? { workspaceId, repoPath } : null),
-    [workspaceId, repoPath],
-  );
+  const scope = useMemo(() => (workspaceId ? { workspaceId } : null), [workspaceId]);
   const continueTaskWorkflow = useTaskWorkflowContinuation(scope, onLaunch);
   const queryClient = useQueryClient();
   const { host, feedback } = useClientConnection();
   const inFlight = useRef(new Set<string>());
   const run = useCallback(
     (taskId: string, operation: () => Promise<void>) => {
-      const id = `workflow-action:${JSON.stringify([repoPath, taskId])}`;
+      const id = `workflow-action:${JSON.stringify([workspaceId, taskId])}`;
       if (inFlight.current.has(id)) return;
       inFlight.current.add(id);
       feedback.show("info", "Updating task", { id, duration: Infinity });
@@ -45,7 +41,7 @@ export function useWorkflowEventActions(
           feedback.dismiss(id);
         });
     },
-    [feedback, repoPath],
+    [feedback, workspaceId],
   );
   const onApplyEvent = useCallback(
     (taskId: string, eventId: string, launchActionIds: readonly string[]) =>
@@ -62,7 +58,6 @@ export function useWorkflowEventActions(
           invalidateStopImpact: () =>
             queryClient.invalidateQueries({ queryKey: taskStopImpactQueryKeys.repo(scope) }),
           queryClient,
-          repoPath: scope.repoPath,
           workspaceId: scope.workspaceId,
           taskIds: [taskId],
           mutation: () => host.client.taskApplyEvent(scope, taskId, eventId),

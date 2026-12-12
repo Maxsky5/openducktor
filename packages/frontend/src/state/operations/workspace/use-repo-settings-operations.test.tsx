@@ -45,6 +45,7 @@ import {
 } from "@openducktor/frontend-core/queries/workspace";
 import { customAgentRolesQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { useRepoSettingsOperations } from "./use-repo-settings-operations";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { SPEC_PLAN_BUILD_PROMPT_OVERRIDE_KEYS } from "@openducktor/workflows/test-support";
 
 /**
@@ -131,13 +132,19 @@ const createWorkspaceRecord = (path = "/repo-a") => ({
   workspaceName: path.split("/").filter(Boolean).at(-1) ?? "repo",
   abbreviation: null,
   tileColor: null,
-  repoPath: path,
   isActive: true,
-  hasConfig: true,
-  configuredWorktreeBasePath: "/tmp/worktrees",
-  defaultWorktreeBasePath: "/tmp/default-worktrees",
-  effectiveWorktreeBasePath: "/tmp/worktrees",
+  checkout: {
+    runnerId: TEST_RUNNER_ID,
+    repoPath: path,
+    hasConfig: true,
+    configuredWorktreeBasePath: "/tmp/worktrees",
+    defaultWorktreeBasePath: "/tmp/default-worktrees",
+    effectiveWorktreeBasePath: "/tmp/worktrees",
+  },
 });
+
+/** The workspace ID of a test repository folder, as `createWorkspaceRecord` names it. */
+const workspaceIdOf = (path: string): string => path.replace(/^\//, "").replaceAll("/", "-");
 
 const createSettingsSnapshot = (): SettingsSnapshot => createSettingsSnapshotFixture();
 
@@ -150,7 +157,7 @@ const isRepositoryGitProviderContextRepoFilter = (
   return (
     filters.queryKey[0] === repositoryGitProviderContextQueryKeys.all[0] &&
     scope.success &&
-    scope.data.repoPath === repoPath
+    scope.data.workspaceId === workspaceIdOf(repoPath)
   );
 };
 
@@ -252,7 +259,7 @@ const createRepoConfig = (): Awaited<ReturnType<typeof host.workspaceGetRepoConf
   workspaceId: "repo-a",
   blockedSharedSettings: null,
   workspaceName: "repo-a",
-  repoPath: "/repo-a",
+  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo-a" },
   branchPrefix: "codex/",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -502,7 +509,7 @@ describe("use-repo-settings-operations", () => {
       workspaces: {
         "repo-a": {
           ...createRepoConfig(),
-          repoPath: "/canonical-repo-a",
+          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/canonical-repo-a" },
         },
       },
     };
@@ -538,7 +545,7 @@ describe("use-repo-settings-operations", () => {
       workspaces: {
         "repo-a": {
           ...createRepoConfig(),
-          repoPath: "/repo-a-link",
+          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo-a-link" },
         },
       },
     };
@@ -575,7 +582,7 @@ describe("use-repo-settings-operations", () => {
           .alwaysStartQaReviewsFresh,
       ).toBe(true);
       expect(workspaceGetSettingsSnapshot).toHaveBeenCalledTimes(1);
-      expect(tasksList).toHaveBeenCalledWith({ workspaceId: "repo-a", repoPath: "/repo-a" });
+      expect(tasksList).toHaveBeenCalledWith({ workspaceId: "repo-a" });
       expect(
         harness
           .getQueryClient()
@@ -940,8 +947,8 @@ describe("use-repo-settings-operations", () => {
       ).resolves.toMatchObject({ type: "saved" });
 
       expect(tasksList.mock.calls).toEqual([
-        [{ workspaceId: "repo-a", repoPath: "/repo-a" }],
-        [{ workspaceId: "repo-b", repoPath: "/repo-b" }],
+        [{ workspaceId: "repo-a" }],
+        [{ workspaceId: "repo-b" }],
       ]);
       expect(
         queryClient.getQueryState(taskQueryKeys.repoData(createWorkspaceRecord("/repo-b"))),
@@ -969,7 +976,7 @@ describe("use-repo-settings-operations", () => {
       workspaces: {
         "repo-a": {
           ...createRepoConfig(),
-          repoPath: reboundWorkspace.repoPath,
+          checkout: { runnerId: TEST_RUNNER_ID, repoPath: reboundWorkspace.checkout.repoPath },
         },
       },
     });
@@ -1006,7 +1013,7 @@ describe("use-repo-settings-operations", () => {
       ).resolves.toMatchObject({ type: "saved" });
 
       expect(tasksList).toHaveBeenCalledTimes(1);
-      expect(tasksList).toHaveBeenCalledWith({ workspaceId: "repo-a", repoPath: "/repo-b" });
+      expect(tasksList).toHaveBeenCalledWith({ workspaceId: "repo-a" });
       expect(queryClient.getQueryState(taskQueryKeys.repoData(reboundWorkspace))).toMatchObject({
         error: taskRefreshFailure,
         status: "error",
@@ -1325,8 +1332,11 @@ describe("use-repo-settings-operations", () => {
         "repo-a": {
           workspaceId: "repo-a",
           workspaceName: "repo-a",
-          repoPath: "/repo-a",
-          worktreeBasePath: "/tmp/worktrees",
+          checkout: {
+            runnerId: TEST_RUNNER_ID,
+            repoPath: "/repo-a",
+            worktreeBasePath: "/tmp/worktrees",
+          },
           branchPrefix: "odt",
           defaultTargetBranch: { remote: "origin", branch: "main" },
           git: {},
@@ -1389,16 +1399,13 @@ describe("use-repo-settings-operations", () => {
     try {
       await harness.mount();
       await expect(
-        harness.getLatest().detectGithubRepository({ workspaceId: "repo-a", repoPath: "/repo-a" }),
+        harness.getLatest().detectGithubRepository({ workspaceId: "repo-a" }),
       ).resolves.toEqual({
         host: "github.com",
         owner: "openai",
         name: "openducktor",
       });
-      expect(workspaceDetectGithubRepository).toHaveBeenCalledWith({
-        workspaceId: "repo-a",
-        repoPath: "/repo-a",
-      });
+      expect(workspaceDetectGithubRepository).toHaveBeenCalledWith({ workspaceId: "repo-a" });
     } finally {
       await harness.unmount();
       host.workspaceDetectGithubRepository = original.workspaceDetectGithubRepository;

@@ -12,6 +12,7 @@ import { createSqliteTaskRepository } from "./sqlite-task-repository";
 import { createSqliteTaskStoreHarness, insertRawTask } from "./sqlite-task-store-test-support";
 import { tasks, taskSessions } from "./sqlite-host-database-schema";
 import { workspaces } from "./sqlite-host-settings-schema";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 describeTaskStorePortContract("SQLite TaskStorePort contract", createSqliteTaskStoreHarness);
 
@@ -26,9 +27,7 @@ describe("SQLite task agent session batches", () => {
     });
 
     await expect(
-      Effect.runPromise(
-        store.listAgentSessionsForTasks({ workspaceId: "test", repoPath: "/repo", taskIds: [] }),
-      ),
+      Effect.runPromise(store.listAgentSessionsForTasks({ workspaceId: "test", taskIds: [] })),
     ).resolves.toEqual([]);
     expect(contextCalls).toBe(0);
   });
@@ -158,7 +157,6 @@ const createSessionRows = async (records: AgentSessionRecord[]) => {
               database.insert(workspaces).values({
                 workspaceId,
                 workspaceName: "Other",
-                repoPath: "/repos/other",
                 branchPrefix: "task",
                 defaultTargetBranch: "main",
                 closed: false,
@@ -524,6 +522,7 @@ describe("SQLite task session batches with nullable optional selection fields", 
       role: "build",
       startedAt: "2026-06-10T10:00:00.000Z",
       runtimeKind: "codex",
+      runnerId: TEST_RUNNER_ID,
       workingDirectory: "/repos/fairnest/worktrees/legacy-session",
       selectedModel: {
         runtimeKind: "codex",
@@ -538,6 +537,7 @@ describe("SQLite task session batches with nullable optional selection fields", 
       role: "qa",
       startedAt: "2026-06-10T11:00:00.000Z",
       runtimeKind: "codex",
+      runnerId: TEST_RUNNER_ID,
       workingDirectory: "/repos/fairnest/worktrees/target-session",
       selectedModel: null,
     },
@@ -546,6 +546,7 @@ describe("SQLite task session batches with nullable optional selection fields", 
   const targetIdentity = {
     externalSessionId: "target-session",
     runtimeKind: "codex",
+    runnerId: TEST_RUNNER_ID,
     workingDirectory: "/repos/fairnest/worktrees/target-session",
   } as const;
 
@@ -563,7 +564,7 @@ describe("SQLite task session batches with nullable optional selection fields", 
 
   const readSessions = async (
     store: TaskStorePort,
-    scope: { workspaceId: string; repoPath: string },
+    scope: { workspaceId: string },
     taskId: string,
   ): Promise<AgentSessionRecord[]> => {
     const metadata = await Effect.runPromise(store.getTaskMetadata({ ...scope, taskId }));

@@ -34,11 +34,11 @@ export const workflowClosedOccurrence = (suffix: string): NotificationOccurrence
   occurrenceId: `workflow.closed:/repo:task-1:${suffix}`,
   kind: "workflow.closed",
   ...builtinNotificationPresentation("workflow.closed"),
-  repoPath: "/repo",
+  workspaceId: "workspace-1",
   repositoryLabel: "Repo",
   task: { id: "task-1", title: "Build notifications" },
   status: "Task moved to Closed.",
-  navigationTarget: { type: "kanban_task", repoPath: "/repo", taskId: "task-1" },
+  navigationTarget: { type: "kanban_task", workspaceId: "workspace-1", taskId: "task-1" },
 });
 
 export const createDeliveryAdapters = () => {

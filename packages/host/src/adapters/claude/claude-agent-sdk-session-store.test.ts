@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, mock, test } from "bun:test";
 import { Effect } from "effect";
 import { scheduleClaudeLiveContextUsageRefresh } from "./claude-agent-sdk-context-usage";
@@ -13,12 +14,14 @@ import type { ClaudeSession } from "./claude-agent-sdk-types";
 const createSession = (overrides: Partial<ClaudeSession> = {}): ClaudeSession => ({
   acceptedUserMessages: [],
   transcriptEnvironment: {},
+  checkoutPath: "/repo",
   activeSdkUserTurnCount: 0,
   abortController: new AbortController(),
   activity: "idle",
   externalSessionId: "session-1",
   input: {
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "repo",
     runtimeKind: "claude",
     workingDirectory: "/repo",
     runtimePolicy: { kind: "claude" },
@@ -576,7 +579,12 @@ describe("createClaudeAgentSdkSessionStore", () => {
       const base = createSession();
       return createSession({
         externalSessionId: "session-2",
-        input: { ...base.input, repoPath: "/other-repo", workingDirectory: "/other-repo/wt" },
+        input: {
+          ...base.input,
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "other-repo",
+          workingDirectory: "/other-repo/wt",
+        },
         summary: {
           ...base.summary,
           externalSessionId: "session-2",
@@ -592,7 +600,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
       const store = createClaudeAgentSdkSessionStore({
         emit: (session, event) => {
           if (event.type === "session_finished") {
-            finished.push(`${session.input.repoPath}:${event.externalSessionId}`);
+            finished.push(`${session.input.workspaceId}:${event.externalSessionId}`);
           }
         },
       });
@@ -616,7 +624,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
       });
       await Effect.runPromise(store.stopSession(otherTarget));
 
-      expect(finished).toEqual(["/other-repo:session-2"]);
+      expect(finished).toEqual(["other-repo:session-2"]);
       expect(store.get("session-2")).toBeUndefined();
       expect(store.get("session-1")).toBe(repoSession);
       expect(repoSession.query.close).not.toHaveBeenCalled();
@@ -648,7 +656,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
       const store = createClaudeAgentSdkSessionStore({
         emit: (session, event) => {
           if (event.type === "session_finished") {
-            finished.push(`${session.input.repoPath}:${event.externalSessionId}`);
+            finished.push(`${session.input.workspaceId}:${event.externalSessionId}`);
           }
         },
       });
@@ -677,7 +685,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
 
       await Effect.runPromise(store.stopSessionsForRuntime("runtime-1"));
 
-      expect(finished).toEqual(["/repo:session-1", "/other-repo:session-2"]);
+      expect(finished).toEqual(["repo:session-1", "other-repo:session-2"]);
       expect(denied).toEqual(["deny"]);
       expect(otherSession.pendingApprovals.size).toBe(0);
       expect([...store.values()]).toEqual([replacementSession]);

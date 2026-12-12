@@ -13,7 +13,10 @@ import type {
   UserEnvironmentResolution,
 } from "../../ports/user-environment-port";
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
-import { createSystemDiagnosticsService } from "./system-diagnostics-service";
+import {
+  createSystemDiagnosticsService,
+  createTaskStoreDiagnosticsService,
+} from "./system-diagnostics-service";
 
 const createSystemCommandPort = ({
   missingCommands = [],
@@ -132,7 +135,6 @@ describe("createSystemDiagnosticsService", () => {
         versionCalls: calls,
         versionForCommand: () => "git version 2.41.0",
       }),
-      repoStoreDiagnostics: createTaskStore(),
     });
     expect(await Effect.runPromise(service.gitCheck())).toEqual({
       ok: true,
@@ -153,7 +155,6 @@ describe("createSystemDiagnosticsService", () => {
   ])("Git reports whether %s meets the minimum version", async (version, error) => {
     const service = createSystemDiagnosticsServiceForTest({
       systemCommands: createSystemCommandPort({ versionForCommand: () => version }),
-      repoStoreDiagnostics: createTaskStore(),
     });
     expect(await Effect.runPromise(service.gitCheck())).toEqual({
       ok: error === null,
@@ -171,7 +172,6 @@ describe("createSystemDiagnosticsService", () => {
     const service = createSystemDiagnosticsServiceForTest({
       systemCommands: createSystemCommandPort({ versionCalls: calls }),
       toolDiscovery: createToolDiscoveryPort({ missingCommands: ["git"] }),
-      repoStoreDiagnostics: createTaskStore(),
     });
     const check = await Effect.runPromise(service.gitCheck());
     expect(check).toMatchObject({ ok: false, executablePath: null, version: null });
@@ -195,7 +195,6 @@ describe("createSystemDiagnosticsService", () => {
                   }),
                 ),
         },
-        repoStoreDiagnostics: createTaskStore(),
       });
       const check = await Effect.runPromise(service.gitCheck());
       expect(check).toMatchObject({ ok: false, executablePath: "git", version: null });
@@ -218,7 +217,6 @@ describe("createSystemDiagnosticsService", () => {
       systemCommands,
       userEnvironment,
       toolDiscovery,
-      repoStoreDiagnostics: createTaskStore(),
     });
     // Prime the normal tool cache. Diagnostics must still discover Git again after PATH changes.
     await Effect.runPromise(toolDiscovery.resolveTool("git"));
@@ -239,7 +237,6 @@ describe("createSystemDiagnosticsService", () => {
     ]);
     const service = createSystemDiagnosticsServiceForTest({
       systemCommands: createSystemCommandPort(),
-      repoStoreDiagnostics: createTaskStore(),
       userEnvironment,
     });
     await Effect.runPromise(service.pathCheck());
@@ -257,18 +254,13 @@ describe("createSystemDiagnosticsService", () => {
       detail: "SQLite task store database is unavailable",
     };
     const calls: Parameters<TaskStorePort["diagnoseRepoStore"]>[0][] = [];
-    const service = createSystemDiagnosticsServiceForTest({
-      systemCommands: createSystemCommandPort(),
-      repoStoreDiagnostics: createTaskStore(health, calls),
-    });
-    expect(
-      await Effect.runPromise(service.taskStoreCheck({ workspaceId: "repo", repoPath: "/repo" })),
-    ).toEqual({
+    const service = createTaskStoreDiagnosticsService(createTaskStore(health, calls));
+    expect(await Effect.runPromise(service.taskStoreCheck({ workspaceId: "repo" }))).toEqual({
       repoStoreHealth: health,
       taskStoreOk: false,
       taskStorePath: health.databasePath,
       taskStoreError: health.detail,
     });
-    expect(calls).toEqual([{ workspaceId: "repo", repoPath: "/repo", prepare: true }]);
+    expect(calls).toEqual([{ workspaceId: "repo", prepare: true }]);
   });
 });

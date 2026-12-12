@@ -11,7 +11,8 @@ const SESSION_CONTEXT_STALE_TIME_MS = 0;
 export const agentSessionContextQueryKeys = {
   all: ["agent-session-context"] as const,
   usage: ({
-    repoPath,
+    runnerId,
+    workspaceId,
     runtimeKind,
     workingDirectory,
     externalSessionId,
@@ -19,7 +20,8 @@ export const agentSessionContextQueryKeys = {
   }: AgentSessionLiveLoadContextInput) =>
     [
       ...agentSessionContextQueryKeys.all,
-      normalizeWorkingDirectory(repoPath),
+      runnerId,
+      workspaceId,
       runtimeKind,
       normalizeWorkingDirectory(workingDirectory),
       externalSessionId,
@@ -29,7 +31,7 @@ export const agentSessionContextQueryKeys = {
     ] as const,
   /** True for a context usage key of this runtime kind in any workspace or directory. */
   matchesRuntimeKind: (key: QueryKey, runtimeKind: RuntimeKind): boolean =>
-    key[0] === agentSessionContextQueryKeys.all[0] && key[2] === runtimeKind,
+    key[0] === agentSessionContextQueryKeys.all[0] && key[3] === runtimeKind,
 };
 
 type LoadAgentSessionContext = (

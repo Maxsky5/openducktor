@@ -1,4 +1,4 @@
-import type { AppPlatform, TerminalLifecycle } from "@openducktor/contracts";
+import type { AppPlatform, RunnerId, TerminalLifecycle } from "@openducktor/contracts";
 import {
   lazy,
   memo,
@@ -27,6 +27,8 @@ import type { TerminalChatTarget } from "@openducktor/frontend-core/terminals/te
 export type MountedTerminal = {
   key: string;
   scopeKey: string;
+  /** The runner that runs the terminal. */
+  runnerId: RunnerId;
   tab: TerminalTab;
   /** The value of its panel tab, or null for a terminal of another scope that has no tab here. */
   value: string | null;
@@ -89,6 +91,7 @@ export function TerminalLayer({
         const viewport = (
           <TerminalViewport
             scopeKey={mount.scopeKey}
+            runnerId={mount.runnerId}
             tab={mount.tab}
             controller={terminals.controller}
             focusRequest={canInteract ? focusRequest : 0}
@@ -195,6 +198,7 @@ const LazyTerminalViewport = lazy(async () => {
 
 const TerminalViewport = memo(function TerminalViewport({
   scopeKey,
+  runnerId,
   tab,
   controller,
   focusRequest,
@@ -208,6 +212,7 @@ const TerminalViewport = memo(function TerminalViewport({
   onTitleChange,
 }: {
   scopeKey: string;
+  runnerId: RunnerId;
   tab: TerminalTab;
   controller: TerminalSessionsModel["controller"];
   focusRequest: number;
@@ -285,6 +290,7 @@ const TerminalViewport = memo(function TerminalViewport({
           }
         >
           <LazyTerminalViewport
+            runnerId={runnerId}
             terminalId={tab.terminalId}
             terminalName={terminalTabLabel(tab)}
             controller={controller}

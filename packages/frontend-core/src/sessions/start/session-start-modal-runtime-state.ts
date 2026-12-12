@@ -1,3 +1,4 @@
+import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 import {
   resolveRuntimeProfileId,
   type RuntimeDescriptor,
@@ -33,7 +34,7 @@ type UseSessionStartModalRuntimeStateArgs = {
   loadRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
   runtimeDefinitions: RuntimeDescriptor[];
   selectedStartMode: AgentSessionStartMode;
-  workspaceRepoPath: string | null;
+  workspaceCheckout: WorkspaceCheckoutRef | null;
 };
 
 type UseSessionStartModalRuntimeStateResult = {
@@ -178,7 +179,7 @@ export function useSessionStartModalRuntimeState({
   loadRuntimeCatalog,
   runtimeDefinitions,
   selectedStartMode,
-  workspaceRepoPath,
+  workspaceCheckout,
 }: UseSessionStartModalRuntimeStateArgs): UseSessionStartModalRuntimeStateResult {
   const [requestedRuntimeKind, setRequestedRuntimeKind] = useState<RuntimeKind | null>(null);
   const [requestedRuntimeProfileId, setRequestedRuntimeProfileId] =
@@ -270,7 +271,7 @@ export function useSessionStartModalRuntimeState({
     ],
   );
   const { resources } = useRuntimeModelCatalogs({
-    repoPath: workspaceRepoPath,
+    checkout: workspaceCheckout,
     runtimeProfiles: eligibleRuntimeProfiles,
     enabledProfileIds,
     loadRuntimeCatalog,

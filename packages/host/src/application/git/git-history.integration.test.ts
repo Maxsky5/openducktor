@@ -8,16 +8,17 @@ import { Effect } from "effect";
 import { createGitCliAdapter } from "../../adapters/git/git-cli-adapter";
 import { GIT_HISTORY_PAGE_SIZE } from "../../infrastructure/git/git-history";
 import { gitFixtureCommand, gitFixtureEnv } from "../../test-support/git-repository-fixture";
-import { createGitService } from "./git-service";
+import { createCheckoutGitService, gitTestCheckout } from "./test-support/git-service";
 
 // These tests start real Git processes, because the commit graph belongs to Git.
 // Real Git processes start slowly on Windows runners, so each test gets more time.
 const GIT_TEST_TIMEOUT_MS = 30_000;
-const service = createGitService(
+const service = createCheckoutGitService(
   createGitCliAdapter({
     resolveCommand: () => Effect.succeed(gitFixtureCommand),
     readEnv: () => gitFixtureEnv,
   }),
+  () => repo,
 );
 
 let repo = "";
@@ -57,7 +58,7 @@ const history = (
   expectedBranch: GitHistoryPageRequest["expectedBranch"],
   page?: GitHistoryPageRequest["page"],
 ): Promise<GitHistoryPage> => {
-  const request: GitHistoryPageRequest = { repoPath: repo, targetReference, expectedBranch };
+  const request: GitHistoryPageRequest = { ...gitTestCheckout, targetReference, expectedBranch };
   if (page) request.page = page;
   return Effect.runPromise(service.getHistoryPage(request));
 };
@@ -239,7 +240,7 @@ describe("branch history", () => {
 
       const status = await Effect.runPromise(
         service.getWorktreeStatus({
-          repoPath: repo,
+          ...gitTestCheckout,
           targetBranch: "HEAD",
           diffScope: "uncommitted",
         }),
@@ -253,7 +254,7 @@ describe("branch history", () => {
       // Tracked upstream keeps the upstream of the branch that the rebase rewrites.
       await expect(
         Effect.runPromise(
-          service.getComparisonTarget({ repoPath: repo, target: { branch: "@{upstream}" } }),
+          service.getComparisonTarget({ ...gitTestCheckout, target: { branch: "@{upstream}" } }),
         ),
       ).resolves.toEqual({ kind: "available", reference: "refs/heads/main" });
 

@@ -4,6 +4,8 @@ import {
   parseHostEventEnvelope,
 } from "./host-event-schemas";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
 describe("host event contracts", () => {
   test("parses redacted Azure DevOps connection updates", () => {
     expect(
@@ -11,7 +13,6 @@ describe("host event contracts", () => {
         channel: "openducktor://azure-devops-connection-updated",
         payload: {
           workspaceId: "workspace-1",
-          repoPath: "/repo",
           providerId: "azure_devops",
           configurationFingerprint: "workspace-1\n/repo\nazure_devops\nrepository-key",
           attemptId: "8f7c9548-59a8-4f0e-a788-370a060d3f4f",
@@ -22,7 +23,6 @@ describe("host event contracts", () => {
       channel: "openducktor://azure-devops-connection-updated",
       payload: {
         workspaceId: "workspace-1",
-        repoPath: "/repo",
         providerId: "azure_devops",
         configurationFingerprint: "workspace-1\n/repo\nazure_devops\nrepository-key",
         attemptId: "8f7c9548-59a8-4f0e-a788-370a060d3f4f",
@@ -33,12 +33,24 @@ describe("host event contracts", () => {
   test("parses each channel payload through its envelope branch", () => {
     const envelope = parseHostEventEnvelope({
       channel: "openducktor://agent-session-live-event",
-      payload: { type: "snapshot", messageQueues: [], repoPath: "/repo", sessions: [] },
+      payload: {
+        type: "snapshot",
+        messageQueues: [],
+        runnerId: RUNNER_ID,
+        workspaceId: "repo",
+        sessions: [],
+      },
     });
 
     expect(envelope).toEqual({
       channel: "openducktor://agent-session-live-event",
-      payload: { type: "snapshot", messageQueues: [], repoPath: "/repo", sessions: [] },
+      payload: {
+        type: "snapshot",
+        messageQueues: [],
+        runnerId: RUNNER_ID,
+        workspaceId: "repo",
+        sessions: [],
+      },
     });
     expect(
       hostEventEnvelopeSchema.safeParse({

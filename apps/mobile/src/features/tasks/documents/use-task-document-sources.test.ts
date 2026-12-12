@@ -14,9 +14,7 @@ test("resolves terminal reference links one description row at a time", () => {
   );
   const description = [...paragraphs, `[guide]: ${url}`].join("\n\n");
   const task = createTaskCardFixture({ description });
-  const { result, unmount } = renderHook(() =>
-    useTaskDescriptionSource(task, "workspace", "/repo"),
-  );
+  const { result, unmount } = renderHook(() => useTaskDescriptionSource(task, "workspace"));
 
   const rows = buildDocumentRows([result.current]);
   unmount();

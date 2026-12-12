@@ -9,6 +9,8 @@ import {
 } from "../queries/runtime-catalog";
 import { useSessionDirectoryEntry } from "../queries/session-directory";
 import { workspaceListQueryOptions } from "../queries/workspace";
+import { workspaceCheckoutRef } from "../workspaces/workspace-runner";
+import { checkoutRuntimeRef } from "./agent-orchestrator/support/session-runtime-ref";
 
 /** The agent of a session: its runtime, and the name of its model when its record names one. */
 export type SessionAgent = { runtimeKind: RuntimeKind; modelName: string | null };
@@ -24,18 +26,17 @@ export const useSessionAgent = (address: SessionKey | null): SessionAgent | null
   const entry = lookup.status === "available" ? lookup.entry : null;
   // The directory entry read already loaded the workspace list.
   const workspaces = useQuery({ ...workspaceListQueryOptions(), enabled: entry !== null });
-  const repoPath =
-    workspaces.data?.find((workspace) => workspace.workspaceId === address?.workspaceId)
-      ?.repoPath ?? null;
+  const workspace = workspaces.data?.find(
+    (candidate) => candidate.workspaceId === address?.workspaceId,
+  );
+  const checkout = workspace ? workspaceCheckoutRef(workspace) : null;
   const { data } = useQuery({
-    ...(entry && repoPath
+    ...(entry && checkout
       ? runtimeCatalogQueryOptions(
-          {
-            repoPath,
+          checkoutRuntimeRef(checkout, {
             runtimeKind: entry.runtimeKind,
             runtimeProfileId: entry.runtimeProfileId,
-            workingDirectory: repoPath,
-          },
+          }),
           (runtimeRef) => connectionHost(queryClient).agentRuntimeLoadCatalog(runtimeRef),
         )
       : skippedRuntimeCatalogQueryOptions()),

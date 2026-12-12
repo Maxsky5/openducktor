@@ -13,12 +13,20 @@ import type { Effect } from "effect";
 import type {
   createWorkflowLaunchCommandHandlers,
   createAgentSessionLiveCommandHandlers,
-  createUsageLimitAutoResumeCommandHandlers,
+  createAgentSessionLiveReadCommandHandlers,
+  createSessionAutomationCommandHandlers,
 } from "../commands/agent-session-live-command-handlers";
-import type { createAgentRuntimeQueryCommandHandlers } from "../commands/agent-runtime-query-command-handlers";
+import type {
+  createAgentRuntimePreviewModelsCommandHandlers,
+  createAgentRuntimeQueryCommandHandlers,
+  createAgentRuntimeToolCommandHandlers,
+} from "../commands/agent-runtime-query-command-handlers";
 import type { createAgentAssetCommandHandlers } from "../commands/agent-asset-command-handlers";
 import type { createFilesystemCommandHandlers } from "../commands/filesystem-command-handlers";
-import type { createGitCommandHandlers } from "../commands/git-command-handlers";
+import type {
+  createGitCommandHandlers,
+  createGitWorktreeCreationCommandHandlers,
+} from "../commands/git-command-handlers";
 import type { createGitProviderCommandHandlers } from "../commands/git-provider-command-handlers";
 import type { createIssueImportCommandHandlers } from "../commands/issue-import-command-handlers";
 import type { createAzureDevOpsConnectionCommandHandlers } from "../commands/azure-devops-connection-command-handlers";
@@ -30,11 +38,15 @@ import type { createPullRequestReviewCommandHandlers } from "../commands/pull-re
 import type { createPullRequestSearchCommandHandlers } from "../commands/pull-request-search-command-handlers";
 import type { createRuntimeDefinitionsCommandHandlers } from "../commands/runtime-definitions-command-handlers";
 import type { createRuntimeExecutableCommandHandlers } from "../commands/runtime-executable-command-handlers";
-import type { createRuntimeCommandHandlers } from "../commands/runtime-command-handlers";
+import type {
+  createRuntimeCommandHandlers,
+  createRuntimeLifecycleCommandHandlers,
+} from "../commands/runtime-command-handlers";
 import type { createSessionHtmlPreviewCommandHandlers } from "../commands/session-html-preview-command-handlers";
 import type { createSessionDirectoryCommandHandlers } from "../commands/session-directory-command-handlers";
 import type { createSystemDiagnosticsCommandHandlers } from "../commands/system-diagnostics-command-handlers";
 import type { createSystemPlatformCommandHandlers } from "../commands/system-platform-command-handlers";
+import type { createTaskStoreCheckCommandHandlers } from "../commands/task-store-check-command-handlers";
 import type { createTaskAssetCommandHandlers } from "../commands/task-asset-command-handlers";
 import type { createTaskCommandHandlers } from "../commands/task-command-handlers";
 import type { createTaskMergeStatusCommandHandlers } from "../commands/task-merge-status-command-handlers";
@@ -47,6 +59,7 @@ import type { createWorkspaceSettingsCommandHandlers } from "../commands/workspa
 import type { createWorkspaceSessionCommandHandlers } from "../commands/workspace-session-command-handlers";
 import type { createWorkspaceProcessCommandHandlers } from "../commands/workspace-process-command-handlers";
 import type { createUsageCommandHandlers } from "../commands/usage-command-handlers";
+import type { createRunnerCommandHandlers } from "../commands/runner-command-handlers";
 import type { HostCommandName } from "../commands/host-command-registry";
 
 type AllHostCommandHandlers = ReturnType<typeof createWorkflowReadCommandHandlers> &
@@ -59,14 +72,18 @@ type AllHostCommandHandlers = ReturnType<typeof createWorkflowReadCommandHandler
   ReturnType<typeof createGeneratedImageCommandHandlers> &
   ReturnType<typeof createWorkspaceProviderSetupCommandHandlers> &
   ReturnType<typeof createAgentSessionLiveCommandHandlers> &
+  ReturnType<typeof createAgentSessionLiveReadCommandHandlers> &
   ReturnType<typeof createWorkflowLaunchCommandHandlers> &
-  ReturnType<typeof createUsageLimitAutoResumeCommandHandlers> &
+  ReturnType<typeof createSessionAutomationCommandHandlers> &
   ReturnType<typeof createAgentRuntimeQueryCommandHandlers> &
+  ReturnType<typeof createAgentRuntimeToolCommandHandlers> &
+  ReturnType<typeof createAgentRuntimePreviewModelsCommandHandlers> &
   ReturnType<typeof createAgentAssetCommandHandlers> &
   ReturnType<typeof createWorkspaceSessionImportCommandHandlers> &
   ReturnType<typeof createWorkspaceSessionCommandHandlers> &
   ReturnType<typeof createFilesystemCommandHandlers> &
   ReturnType<typeof createGitCommandHandlers> &
+  ReturnType<typeof createGitWorktreeCreationCommandHandlers> &
   ReturnType<typeof createGitProviderCommandHandlers> &
   ReturnType<typeof createIssueImportCommandHandlers> &
   ReturnType<typeof createAzureAreaPathsCommandHandlers> &
@@ -79,10 +96,12 @@ type AllHostCommandHandlers = ReturnType<typeof createWorkflowReadCommandHandler
   ReturnType<typeof createRuntimeDefinitionsCommandHandlers> &
   ReturnType<typeof createRuntimeExecutableCommandHandlers> &
   ReturnType<typeof createRuntimeCommandHandlers> &
+  ReturnType<typeof createRuntimeLifecycleCommandHandlers> &
   ReturnType<typeof createSessionHtmlPreviewCommandHandlers> &
   ReturnType<typeof createSessionDirectoryCommandHandlers> &
   ReturnType<typeof createSystemDiagnosticsCommandHandlers> &
   ReturnType<typeof createSystemPlatformCommandHandlers> &
+  ReturnType<typeof createTaskStoreCheckCommandHandlers> &
   ReturnType<typeof createTaskAssetCommandHandlers> &
   ReturnType<typeof createTaskCommandHandlers> &
   ReturnType<typeof createTaskMergeStatusCommandHandlers> &
@@ -94,7 +113,8 @@ type AllHostCommandHandlers = ReturnType<typeof createWorkflowReadCommandHandler
   ReturnType<typeof createWorkspaceSettingsCommandHandlers> &
   ReturnType<typeof createSharedRepoFilesCommandHandlers> &
   ReturnType<typeof createWorkspaceProcessCommandHandlers> &
-  ReturnType<typeof createUsageCommandHandlers>;
+  ReturnType<typeof createUsageCommandHandlers> &
+  ReturnType<typeof createRunnerCommandHandlers>;
 
 type CompleteHostCommandHandlers<Handlers> =
   Exclude<keyof Handlers, HostCommandName> extends never

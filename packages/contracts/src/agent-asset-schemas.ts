@@ -1,3 +1,4 @@
+import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import type { SchemaCommandContract } from "./schema-command-contract";
 import { type RuntimeKind, runtimeKindSchema } from "./agent-runtime-schemas";
@@ -39,7 +40,11 @@ export const AGENT_ASSET_RUNTIME_KINDS: readonly RuntimeKind[] = [
 export const RESERVED_AGENT_ASSET_MCP_NAME = "openducktor";
 
 /** `null` reads only user-level assets. */
-const agentAssetScopeSchema = z.strictObject({ workspace: workspaceRefSchema.nullable() });
+/** The native runtime config of one runner, for all workspaces or for the checkout of one. */
+const agentAssetScopeSchema = z.strictObject({
+  runnerId: runnerIdSchema,
+  workspace: workspaceRefSchema.nullable(),
+});
 export type AgentAssetScope = z.infer<typeof agentAssetScopeSchema>;
 
 const agentAssetDefinitionKeySchema = z.strictObject({
@@ -449,7 +454,10 @@ const agentAssetMcpSignInResultSchema = z.discriminatedUnion("outcome", [
 ]);
 export type AgentAssetMcpSignInResult = z.infer<typeof agentAssetMcpSignInResultSchema>;
 
-const agentAssetMcpSignInResultInputSchema = z.strictObject({ attemptId: z.string().min(1) });
+const agentAssetMcpSignInResultInputSchema = z.strictObject({
+  runnerId: runnerIdSchema,
+  attemptId: z.string().min(1),
+});
 export type AgentAssetMcpSignInResultInput = z.infer<typeof agentAssetMcpSignInResultInputSchema>;
 
 export const AGENT_ASSET_COMMAND_CONTRACTS = {

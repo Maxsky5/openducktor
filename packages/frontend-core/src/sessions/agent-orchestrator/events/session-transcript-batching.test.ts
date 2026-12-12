@@ -85,7 +85,7 @@ describe("agent-orchestrator session transcript events", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       eventBatchWindowMs: 25,
       sessionsRef,
@@ -180,7 +180,7 @@ describe("agent-orchestrator session transcript events", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       eventBatchWindowMs: 25,
       sessionsRef,
@@ -290,7 +290,7 @@ describe("agent-orchestrator session transcript events", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       eventBatchWindowMs: 25,
       sessionsRef,

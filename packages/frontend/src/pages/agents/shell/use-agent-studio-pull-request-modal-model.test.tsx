@@ -7,6 +7,7 @@ type HookArgs = Parameters<typeof useAgentStudioPullRequestModalModel>[0];
 const createPendingPullRequest = (): NonNullable<HookArgs["pendingMergedPullRequest"]> => ({
   taskId: "task-1",
   taskTitle: "Original task",
+  taskRunnerId: null,
   taskRemoveWorktreeOnClose: null,
   pullRequest: {
     providerId: "github",

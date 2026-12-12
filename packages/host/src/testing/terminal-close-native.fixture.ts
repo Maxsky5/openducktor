@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { TEST_RUNNER_ID } from "../test-support/runner-id";
 import { Effect } from "effect";
 import { createNodePtyPort } from "../adapters/node/pty-process-adapter";
 import { createTerminalSessionEngine } from "../application/terminals/terminal-session-engine";
@@ -15,6 +16,7 @@ export async function checkClose({
 }: TerminalNativeFixture) {
   let rejectClose = true;
   const engine = createTerminalSessionEngine({
+    runnerId: TEST_RUNNER_ID,
     hostInstanceId: "native-test-host",
     now: () => new Date(),
     ptyPort: createNodePtyPort({
@@ -61,7 +63,7 @@ export async function checkClose({
         {
           terminalId: "close",
           label: "close",
-          context: { workspaceId: "repo", repoPath: root, taskId: "close" },
+          context: { workspaceId: "repo", taskId: "close" },
           initialWorkingDir: root,
           createdAt: new Date().toISOString(),
           lifecycle: "starting",
@@ -100,7 +102,7 @@ export async function checkClose({
     await Effect.runPromise(engine.write("close", new TextEncoder().encode("answer\r")));
     await wait(() => output.includes("COMMAND_DONE\r\n") && output.includes("\u001b]633;D;0;"));
     assert.deepEqual(
-      (await Effect.runPromise(engine.inspectWorkspaceActivity(root))).activeTerminalIds,
+      (await Effect.runPromise(engine.inspectWorkspaceActivity("repo"))).activeTerminalIds,
       [],
     );
     await Effect.runPromise(

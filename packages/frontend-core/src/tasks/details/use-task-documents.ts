@@ -26,7 +26,7 @@ const toTaskDocumentState = (query: UseQueryResult<TaskDocumentPayload>): TaskDo
 export function useTaskDocuments(
   task: ResolvedTaskCard | null,
   open: boolean,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
 ) {
   const queryClient = useQueryClient();
   const codes = useMemo(
@@ -35,8 +35,8 @@ export function useTaskDocuments(
   );
   const options = useMemo(
     () =>
-      codes.map((code) => taskDocumentQueryOptions(queryClient, repoPath, task?.id ?? "", code)),
-    [codes, queryClient, repoPath, task?.id],
+      codes.map((code) => taskDocumentQueryOptions(queryClient, workspace, task?.id ?? "", code)),
+    [codes, queryClient, workspace, task?.id],
   );
   const queries = useQueries({
     queries: options.map((option) => ({ ...option, enabled: open && task !== null })),
@@ -66,12 +66,12 @@ export function useTaskDocuments(
       if (!open || !task) return false;
       const option = requireDocument(code);
       void queryClient.cancelQueries({ queryKey: option.queryKey, exact: true });
-      void fetchFreshTaskDocumentFromQuery(queryClient, repoPath, task.id, code).catch(
+      void fetchFreshTaskDocumentFromQuery(queryClient, workspace, task.id, code).catch(
         () => undefined,
       );
       return true;
     },
-    [open, task, requireDocument, queryClient, repoPath],
+    [open, task, requireDocument, queryClient, workspace],
   );
   const applyDocumentUpdate = useCallback(
     (code: string, payload: TaskDocumentPayload) => {

@@ -1,3 +1,4 @@
+import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import { runtimeKindSchema } from "./agent-runtime-schemas";
 import { chatHandoffReadSchema } from "./agent-chat-handoff-schemas";
@@ -107,6 +108,8 @@ export const workspaceSessionSchema = z
     id: identitySchema,
     runtimeKind: runtimeKindSchema,
     runtimeProfileId: runtimeProfileIdSchema.optional(),
+    /** The runner that runs the session. */
+    runnerId: runnerIdSchema,
     externalSessionId: identitySchema.nullable(),
     executionTarget: workspaceSessionExecutionTargetSchema,
     roleSnapshot: workspaceSessionRoleSnapshotSchema.nullable(),

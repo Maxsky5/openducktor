@@ -25,8 +25,8 @@ export function ArchivedChatNotice({
 }): ReactElement {
   const { feedback } = useClientConnection();
   const restore = useRestoreWorkspaceSession({
+    runnerId: record.runnerId,
     workspaceId: workspace.workspaceId,
-    repoPath: workspace.repoPath,
   });
   const title = workspaceSessionTitle(record);
   // A second press before the next render must not send the command again.

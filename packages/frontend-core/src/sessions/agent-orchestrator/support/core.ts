@@ -7,15 +7,15 @@ export const sanitizeStreamingText = (value: string): string => {
 type RefValue<T> = { current: T };
 
 export const createRepoStaleGuard = ({
-  repoPath,
+  workspaceId,
   repoEpochRef,
-  currentWorkspaceRepoPathRef,
+  currentWorkspaceIdRef,
 }: {
-  repoPath: string;
+  workspaceId: string;
   repoEpochRef: RefValue<number>;
-  currentWorkspaceRepoPathRef: RefValue<string | null>;
+  currentWorkspaceIdRef: RefValue<string | null>;
 }): (() => boolean) => {
   const repoEpochAtStart = repoEpochRef.current;
   return (): boolean =>
-    repoEpochRef.current !== repoEpochAtStart || currentWorkspaceRepoPathRef.current !== repoPath;
+    repoEpochRef.current !== repoEpochAtStart || currentWorkspaceIdRef.current !== workspaceId;
 };

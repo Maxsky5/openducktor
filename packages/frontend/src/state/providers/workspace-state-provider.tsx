@@ -59,7 +59,6 @@ export function WorkspaceStateProvider({ children }: PropsWithChildren): ReactEl
     () =>
       activeWorkspace
         ? (workspaces.find((workspace) => workspace.workspaceId === activeWorkspace.workspaceId) ??
-          workspaces.find((workspace) => workspace.repoPath === activeWorkspace.repoPath) ??
           null)
         : null,
     [activeWorkspace, workspaces],
@@ -75,11 +74,7 @@ export function WorkspaceStateProvider({ children }: PropsWithChildren): ReactEl
     }
 
     const previous = lastResolvedActiveWorkspaceRef.current;
-    if (
-      previous &&
-      (previous.workspaceId === activeWorkspace.workspaceId ||
-        previous.repoPath === activeWorkspace.repoPath)
-    ) {
+    if (previous && previous.workspaceId === activeWorkspace.workspaceId) {
       return previous;
     }
 

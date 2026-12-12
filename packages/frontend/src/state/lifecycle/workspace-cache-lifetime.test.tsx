@@ -21,6 +21,10 @@ import {
   createRuntimeCatalogFixture,
 } from "@/test-utils/shared-test-fixtures";
 import { useRuntimeCatalogBootstrap } from "./use-runtime-catalog-bootstrap";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 test.each(["catalog", "config"] as const)(
   "keeps an unobserved workspace %s after an hour",
@@ -31,7 +35,12 @@ test.each(["catalog", "config"] as const)(
     });
     const catalog = createRuntimeCatalogFixture();
     const catalogOptions = runtimeCatalogQueryOptions(
-      { repoPath: "/a", runtimeKind: "opencode", workingDirectory: "/a" },
+      {
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "a",
+        runtimeKind: "opencode",
+        workingDirectory: "/a",
+      },
       async () => catalog,
     );
     const configOptions = repoConfigQueryOptions("a");
@@ -73,14 +82,23 @@ test("loads only visited workspaces and shows cached data during a stale return 
     ({ workspaceId }: { workspaceId: string }) => {
       const repoPath = `/${workspaceId}`;
       useRuntimeCatalogBootstrap({
-        activeWorkspace: { workspaceId, workspaceName: workspaceId, repoPath },
+        activeWorkspace: {
+          workspaceId,
+          workspaceName: workspaceId,
+          checkout: testWorkspaceRecordCheckout(repoPath),
+        },
         runtimeStatus,
         availableRuntimeDefinitions,
         loadRepoRuntimeCatalog,
       });
       return {
         catalog: useRuntimeCatalogQuery({
-          runtimeRef: { repoPath, runtimeKind: "opencode", workingDirectory: repoPath },
+          runtimeRef: {
+            runnerId: TEST_RUNNER_ID,
+            workspaceId,
+            runtimeKind: "opencode",
+            workingDirectory: repoPath,
+          },
           loadRuntimeCatalog: loadRepoRuntimeCatalog,
         }),
         config: useQuery(repoConfigQueryOptions(workspaceId)),
@@ -96,7 +114,8 @@ test("loads only visited workspaces and shows cached data during a stale return 
     },
   );
   const catalogKey = runtimeCatalogQueryKeys.catalog({
-    repoPath: "/a",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "a",
     runtimeKind: "opencode",
     workingDirectory: "/a",
   });
@@ -105,7 +124,7 @@ test("loads only visited workspaces and shows cached data during a stale return 
   try {
     await harness.mount();
     await harness.waitFor((state) => state.catalog.isSuccess && state.config.isSuccess);
-    expect(loadRepoRuntimeCatalog.mock.calls.map(([ref]) => ref.repoPath)).toEqual(["/a"]);
+    expect(loadRepoRuntimeCatalog.mock.calls.map(([ref]) => ref.workingDirectory)).toEqual(["/a"]);
     expect(workspaceGetRepoConfig.mock.calls.map(([id]) => id)).toEqual(["a"]);
 
     await harness.update({ workspaceId: "b" });
@@ -126,7 +145,7 @@ test("loads only visited workspaces and shows cached data during a stale return 
     expect(state.config.isLoading).toBe(false);
     expect(state.catalog.isFetching).toBe(true);
     expect(state.config.isFetching).toBe(true);
-    expect(loadRepoRuntimeCatalog.mock.calls.map(([ref]) => ref.repoPath)).toEqual([
+    expect(loadRepoRuntimeCatalog.mock.calls.map(([ref]) => ref.workingDirectory)).toEqual([
       "/a",
       "/b",
       "/a",
@@ -151,7 +170,7 @@ function makeRepoConfig(workspaceId: string): EffectiveRepoConfig {
     workspaceId,
     blockedSharedSettings: null,
     workspaceName: workspaceId,
-    repoPath: `/${workspaceId}`,
+    checkout: { runnerId: TEST_RUNNER_ID, repoPath: `/${workspaceId}` },
     branchPrefix: "odt",
     defaultTargetBranch: { remote: "origin", branch: "main" },
     git: {},

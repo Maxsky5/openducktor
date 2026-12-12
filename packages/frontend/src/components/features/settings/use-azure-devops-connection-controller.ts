@@ -50,7 +50,6 @@ const useAzureDevOpsConnectionUpdates = ({
   configurationFingerprint,
   invalidateProviderContext,
   queryClient,
-  selectedRepoPath,
   setActionError,
   workspaceId,
 }: {
@@ -58,7 +57,6 @@ const useAzureDevOpsConnectionUpdates = ({
   configurationFingerprint: string | null;
   invalidateProviderContext: () => Promise<void>;
   queryClient: QueryClient;
-  selectedRepoPath: string;
   setActionError: (message: string | null) => void;
   workspaceId: string;
 }): boolean => {
@@ -72,7 +70,6 @@ const useAzureDevOpsConnectionUpdates = ({
         if (
           isAzureDevOpsConnectionEventCurrent(event, {
             workspaceId,
-            repoPath: selectedRepoPath,
             configurationFingerprint,
             attemptId: activeAttemptIdRef.current,
           })
@@ -110,7 +107,6 @@ const useAzureDevOpsConnectionUpdates = ({
     configurationFingerprint,
     invalidateProviderContext,
     queryClient,
-    selectedRepoPath,
     setActionError,
     workspaceId,
   ]);
@@ -240,13 +236,10 @@ export const useAzureDevOpsConnectionController = ({
   const invalidateProviderContext = useCallback(
     () =>
       queryClient.invalidateQueries({
-        queryKey: repositoryGitProviderContextQueryKeys.repo({
-          workspaceId,
-          repoPath: selectedRepoPath,
-        }),
+        queryKey: repositoryGitProviderContextQueryKeys.repo({ workspaceId }),
         exact: true,
       }),
-    [queryClient, selectedRepoPath, workspaceId],
+    [queryClient, workspaceId],
   );
 
   const pendingAttemptId =
@@ -260,7 +253,6 @@ export const useAzureDevOpsConnectionController = ({
     configurationFingerprint,
     invalidateProviderContext,
     queryClient,
-    selectedRepoPath,
     setActionError,
     workspaceId,
   });

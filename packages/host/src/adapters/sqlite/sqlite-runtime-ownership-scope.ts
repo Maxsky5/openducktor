@@ -34,17 +34,14 @@ export const assertRuntimeOwnershipScope = (
     const ids = scope.workspaces.map(({ workspaceId }) => workspaceId);
     if (
       metadata[0]?.catalogRevision !== scope.catalogRevision ||
-      !scope.workspaces.some(
-        ({ workspaceId, repoPath }) =>
-          workspaceId === target.workspaceId && repoPath === target.repoPath,
-      ) ||
+      !scope.workspaces.some(({ workspaceId }) => workspaceId === target.workspaceId) ||
       new Set(ids).size !== ids.length
     )
       return yield* scopeChanged();
     const rows = yield* session.execute(
       (db) =>
         db
-          .select({ workspaceId: workspaces.workspaceId, repoPath: workspaces.repoPath })
+          .select({ workspaceId: workspaces.workspaceId })
           .from(workspaces)
           .where(inArray(workspaces.workspaceId, sqliteValues(ids))),
       "runtimeOwnership.workspaces",
@@ -52,10 +49,7 @@ export const assertRuntimeOwnershipScope = (
     if (
       rows.length !== ids.length ||
       scope.workspaces.some(
-        (expected) =>
-          !rows.some(
-            (row) => row.workspaceId === expected.workspaceId && row.repoPath === expected.repoPath,
-          ),
+        (expected) => !rows.some((row) => row.workspaceId === expected.workspaceId),
       )
     )
       return yield* scopeChanged();

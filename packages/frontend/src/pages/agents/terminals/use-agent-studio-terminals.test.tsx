@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
   encodeTerminalProtocolFrame,
@@ -164,7 +165,8 @@ describe("useAgentStudioTerminals", () => {
   test("terminates a terminal whose pending creation tab was closed", async () => {
     const baseDependencies = createTerminalTestDependencies();
     const terminals: TerminalSummary[] = [];
-    const closeCalls: Array<{ terminalId: string; confirmTerminate: boolean }> = [];
+    const closeCalls: Array<{ runnerId: string; terminalId: string; confirmTerminate: boolean }> =
+      [];
     const create = Promise.withResolvers<TerminalCreateResponse>();
     const dependencies: TerminalTestDependencies = {
       ...baseDependencies,
@@ -210,7 +212,9 @@ describe("useAgentStudioTerminals", () => {
         await create.promise;
       });
 
-      expect(closeCalls).toEqual([{ terminalId: "terminal-abandoned", confirmTerminate: true }]);
+      expect(closeCalls).toEqual([
+        { runnerId: TEST_RUNNER_ID, terminalId: "terminal-abandoned", confirmTerminate: true },
+      ]);
       expect(view.terminals().mountedTabs).toEqual([]);
       expect(terminals).toEqual([]);
     } finally {
@@ -419,6 +423,7 @@ describe("useAgentStudioTerminals", () => {
         receive({ version: TERMINAL_PROTOCOL_VERSION, type: "activity_snapshot_start" });
         receive({
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: TEST_RUNNER_ID,
           type: "activity_updated",
           activity: { summary: summaryForTask("task-a"), command: "sleep 300" },
         });

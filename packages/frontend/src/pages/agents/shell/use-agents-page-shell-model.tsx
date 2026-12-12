@@ -1,6 +1,6 @@
 import { TaskSessionShortcuts } from "@/features/shortcuts/task-session-shortcuts";
-import { roleDefaultPanel } from "@openducktor/workflows";
-import type { BrowserTabOwner } from "@openducktor/contracts";
+import { type ResolvedTaskCard as TaskCard, roleDefaultPanel } from "@openducktor/workflows";
+import type { BrowserTabOwner, WorkspaceRecord } from "@openducktor/contracts";
 import { useBrowserPanelModel } from "@/features/browser";
 import type { SessionNavigationRecovery } from "@openducktor/frontend-core/sessions/navigation/use-session-navigation-recovery";
 import type { ChatFileLinkOwner } from "@/components/features/agents/agent-chat/agent-chat-file-link-context";
@@ -41,6 +41,7 @@ import { taskSessionFileContext } from "./task-session-file-context";
 import type { SessionFileContext } from "@/features/file-tabs/session-file-tabs-context";
 import type { FileTabsLeaveController } from "@/features/file-tabs/use-file-tabs-leave-controller";
 import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import {
   type PageToolDetails,
   usePageToolDetails,
@@ -79,13 +80,11 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
   const isActive = useSessionViewActive();
   const { activeBranch, branches, activeWorkspace } = useWorkspaceBranchState();
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
-  const workspaceRepoPath = activeWorkspace?.repoPath ?? null;
+  const workspaceCheckout = useWorkspaceCheckout(activeWorkspace);
+  const workspaceRepoPath = workspaceCheckout?.repoPath ?? null;
   const { allRuntimeDefinitions: runtimeDefinitions } = useRuntimeAvailabilityContext();
   const { repoSettings, repoSettingsError, loadRepoSettings, gitProvider, isLoadingRepoSettings } =
-    useWorkspaceRepositorySettings({
-      activeRepoPath: workspaceRepoPath,
-      activeWorkspaceId,
-    });
+    useWorkspaceRepositorySettings({ activeWorkspaceId });
   const providerReadError = gitProviderReadError(gitProvider.error);
   const {
     tasksAreCurrent,
@@ -111,8 +110,7 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
   } = useAgentOperations();
   const { sessionStartNotifications } = useNotificationContext();
   const runSessionStartWorkflow = useSessionStartWorkflowRunner({
-    workspaceId: activeWorkspaceId,
-    repoPath: workspaceRepoPath,
+    workspace: activeWorkspace,
     notifications: sessionStartNotifications,
   });
   const sessionSummaries = useAgentSessionSummaries();
@@ -153,7 +151,8 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
       repoSettings,
       gitProviderContext: gitProvider.context,
       gitProviderReadError: providerReadError,
-      workspaceRepoPath,
+      workspaceName: activeWorkspace?.workspaceName ?? null,
+      workspaceCheckout,
       isForegroundLoadingTasks,
       routeSession,
       openTaskDetails: taskActions.openTaskDetails,
@@ -170,33 +169,18 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
         answerAgentQuestion,
       },
     });
-  const terminals = useAgentStudioTerminals({
-    workspaceId: activeWorkspaceId,
-    repoPath: workspaceRepoPath,
-    taskId: selection.view.taskId || null,
-    taskVersion: selection.view.selectedTask?.updatedAt ?? null,
-  });
-  const panelOwner = useMemo<SessionPanelOwner | null>(
-    () =>
-      activeWorkspaceId && selection.view.taskId
-        ? { kind: "task", workspaceId: activeWorkspaceId, taskId: selection.view.taskId }
-        : null,
-    [activeWorkspaceId, selection.view.taskId],
+  const { terminals, taskOwner, browser } = useSelectedTaskTools(
+    activeWorkspace,
+    selection.view.selectedTask,
+    selection.view.taskId,
   );
-  const browserOwner = useMemo<BrowserTabOwner | null>(
-    () =>
-      activeWorkspaceId && selection.view.taskId
-        ? { kind: "task", workspaceId: activeWorkspaceId, taskId: selection.view.taskId }
-        : null,
-    [activeWorkspaceId, selection.view.taskId],
-  );
-  const browser = useBrowserPanelModel(browserOwner);
   const { canShowPullRequestReview, hasLinkedPullRequest } = orchestration.pullRequestReview;
-  const toolDetails = usePageToolDetails(
-    orchestration.agentChatModel.thread.transcript.displayedSessionKey ?? null,
-  );
+  const displayedSessionKey =
+    orchestration.agentChatModel.thread.transcript.displayedSessionKey ?? null;
+  const chatOwnerKey = displayedSessionKey ?? "";
+  const toolDetails = usePageToolDetails(displayedSessionKey);
   const panels = useSessionPanels({
-    owner: panelOwner,
+    owner: taskOwner,
     selectionKey: orchestrationSelection.view.role ?? JSON.stringify(null),
     defaultRightSelection:
       orchestrationSelection.view.selectedTask && orchestrationSelection.view.role
@@ -232,13 +216,13 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
   });
 
   // The snapshot changes with each diff refresh, so the context keeps its values instead.
-  const { rootPath, targetBranch, branchKey, unavailableReason } = taskSessionFileContext(
+  const { runnerId, rootPath, targetBranch, branchKey, unavailableReason } = taskSessionFileContext(
     buildTools.buildToolsSnapshot,
-    workspaceRepoPath,
+    workspaceCheckout,
   );
   const fileContext = useMemo<SessionFileContext>(
-    () => ({ rootPath, targetBranch, branchKey, unavailableReason }),
-    [branchKey, rootPath, targetBranch, unavailableReason],
+    () => ({ runnerId, rootPath, targetBranch, branchKey, unavailableReason }),
+    [branchKey, rootPath, runnerId, targetBranch, unavailableReason],
   );
   const { rightPanelBridge, selectedFileRefresh } = useAgentStudioRightPanelBridge({
     activeWorkspace,
@@ -272,21 +256,23 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
   const openFile = panels.files.open;
   const chatFileLinkOwner = useMemo<ChatFileLinkOwner>(
     () => ({
-      workspaceId: activeWorkspace?.workspaceId ?? null,
+      workspaceId: activeWorkspaceId,
+      runnerId: workspaceCheckout?.runnerId ?? null,
       repoPath: workspaceRepoPath,
       taskId: selection.view.taskId || null,
       workingDirectory:
         orchestrationSelection.view.selectedSession.identity?.workingDirectory ?? null,
-      ownerKey: orchestration.agentChatModel.thread.transcript.displayedSessionKey ?? "",
+      ownerKey: chatOwnerKey,
       // A chat link keeps focus in the chat, so the user can keep reading.
       onSelectFile: (file) => openFile(file, { focus: false }),
     }),
     [
-      activeWorkspace?.workspaceId,
+      activeWorkspaceId,
+      workspaceCheckout?.runnerId,
       workspaceRepoPath,
       selection.view.taskId,
       orchestrationSelection.view.selectedSession.identity?.workingDirectory,
-      orchestration.agentChatModel.thread.transcript.displayedSessionKey,
+      chatOwnerKey,
       openFile,
     ],
   );
@@ -294,7 +280,7 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
   const documentsModel = orchestration.taskExecutionDocumentPanelModel;
   const chatArtifactLinkOwner = useAgentStudioArtifactLinkOwner(
     documentsModel,
-    orchestration.agentChatModel.thread.transcript.displayedSessionKey ?? "",
+    chatOwnerKey,
     panels,
   );
 
@@ -336,6 +322,27 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
   };
 }
 
+/** The terminals, panel owner, and browser tabs of the selected task. */
+const useSelectedTaskTools = (
+  activeWorkspace: WorkspaceRecord | null,
+  selectedTask: TaskCard | null,
+  taskId: string,
+) => {
+  const workspaceId = activeWorkspace?.workspaceId ?? null;
+  const terminals = useAgentStudioTerminals({
+    workspace: activeWorkspace,
+    taskId: taskId || null,
+    task: selectedTask,
+  });
+  // The panels and the browser tabs share one task owner.
+  const taskOwner = useMemo<(SessionPanelOwner & BrowserTabOwner) | null>(
+    () => (workspaceId && taskId ? { kind: "task", workspaceId, taskId } : null),
+    [workspaceId, taskId],
+  );
+  const browser = useBrowserPanelModel(taskOwner);
+  return { terminals, taskOwner, browser };
+};
+
 /** A New tab of either panel can search the files of the worktree, so either panel needs it. */
 const isAnyPanelVisible = (panels: SessionPanelsModel): boolean =>
   panels.right.isVisible || panels.bottom.isVisible;
@@ -355,7 +362,6 @@ function useAgentStudioArtifactLinkOwner(
       documentsModel
         ? {
             workspaceId: documentsModel.workspaceId,
-            repoPath: documentsModel.repoPath,
             taskId: documentsModel.taskId,
             ownerKey: ownerKey,
             showArtifact: (artifact) => {

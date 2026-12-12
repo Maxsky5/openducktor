@@ -33,6 +33,7 @@ import {
   type WorkspaceCreationModelSurface,
   useWorkspaceCreationWithRecommendedDefault,
 } from "./use-workspace-creation-models";
+import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const views = new Set<ReturnType<typeof render>>();
 afterEach(() => {
@@ -43,14 +44,10 @@ afterEach(() => {
 const record = (input: Omit<LocalWorkspaceDetails, "defaultTargetBranch">): WorkspaceRecord => ({
   workspaceId: input.workspaceId,
   workspaceName: input.workspaceName,
-  repoPath: input.repoPath,
   abbreviation: input.abbreviation ?? null,
   tileColor: input.tileColor ?? null,
   isActive: true,
-  hasConfig: true,
-  configuredWorktreeBasePath: null,
-  defaultWorktreeBasePath: null,
-  effectiveWorktreeBasePath: null,
+  checkout: testWorkspaceRecordCheckout(input.repoPath),
 });
 
 const catalog: AgentModelCatalog = {

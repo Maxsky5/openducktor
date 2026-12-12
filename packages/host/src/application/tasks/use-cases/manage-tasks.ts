@@ -48,7 +48,7 @@ export const createTaskCrudUseCases = ({
   Pick<TaskService, "applyStartEvent"> => ({
   createTask(input) {
     return Effect.gen(function* () {
-      const { repoPath, task, descriptionAssets } = input;
+      const { task, descriptionAssets } = input;
       if (!workspaceWorkflows)
         return yield* new HostDependencyError({
           dependency: "workspaceWorkflows",
@@ -56,13 +56,12 @@ export const createTaskCrudUseCases = ({
           message: "The workspace workflow port is required to create a task.",
         });
       const workflow = yield* workspaceWorkflows.newTaskWorkflow(
-        { workspaceId: input.workspaceId, repoPath },
+        { workspaceId: input.workspaceId },
         task.workflowId,
       );
       yield* requireWorkflowIssueType(workflow, task.issueType);
       const createInput: Parameters<typeof taskStore.createTask>[0] = {
         workspaceId: input.workspaceId,
-        repoPath,
         task,
         workflow: assignmentOf(workflow),
         status: TASK_OPEN_STATE,
@@ -108,7 +107,7 @@ export const createTaskCrudUseCases = ({
   },
 
   applyStartEvent(input) {
-    const { repoPath, taskId, eventId } = input;
+    const { workspaceId, taskId, eventId } = input;
     return Effect.gen(function* () {
       const updated = yield* commitWorkflowEvent<HostValidationErrorAggregate | TaskPolicyError>(
         taskStore,
@@ -120,7 +119,7 @@ export const createTaskCrudUseCases = ({
               new HostValidationError({
                 field: "eventId",
                 message: `Event ${eventId} starts no step of task workflow "${workflow.definition.id}".`,
-                details: { repoPath, taskId, eventId },
+                details: { workspaceId, taskId, eventId },
               }),
             );
           return decideTaskTransition(workflow, eventId, current);

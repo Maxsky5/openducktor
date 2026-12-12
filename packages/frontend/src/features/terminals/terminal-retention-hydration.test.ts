@@ -1,7 +1,12 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { ITerminalOptions } from "@xterm/xterm";
-import { TERMINAL_PROTOCOL_VERSION, type TerminalServerMessage } from "@openducktor/contracts";
+import {
+  TERMINAL_PROTOCOL_VERSION,
+  type TerminalRef,
+  type TerminalServerMessage,
+} from "@openducktor/contracts";
 import { type TerminalViewportMount, mountTerminalViewport } from "./terminal-viewport-mount";
 import * as sharedTerminalBinding from "./shared-terminal-binding";
 import type { TerminalBinding } from "./shared-terminal-binding";
@@ -27,7 +32,7 @@ const createController = () => {
   const controller: TerminalTransportController = {
     acknowledge: async () => undefined,
     closeTerminal: async <Result extends { closed: boolean }>(
-      _terminalId: string,
+      _terminal: TerminalRef,
       closeHostTerminal: () => Promise<Result>,
     ) => closeHostTerminal(),
     connect: async () => undefined,
@@ -37,7 +42,7 @@ const createController = () => {
     resize: async () => undefined,
     readActivity: () => EMPTY_TERMINAL_ACTIVITY,
     subscribeActivity: () => () => undefined,
-    subscribe: (terminalId: string, listener: TerminalFrameListener) => {
+    subscribe: ({ terminalId }: TerminalRef, listener: TerminalFrameListener) => {
       listeners.set(terminalId, listener);
       return () => {
         listeners.delete(terminalId);
@@ -54,6 +59,7 @@ const mountTestViewport = (
     Partial<Parameters<typeof mountTerminalViewport>[0]>,
 ): TerminalViewportMount =>
   mountTerminalViewport({
+    runnerId: TEST_RUNNER_ID,
     terminalId: "terminal-1",
     isActive: () => false,
     isShown: () => true,
@@ -82,6 +88,7 @@ const sendStaleBuffer = (listener: TerminalFrameListener, terminalId: string): v
   );
   const snapshot: TerminalServerMessage = {
     version: TERMINAL_PROTOCOL_VERSION,
+    runnerId: TEST_RUNNER_ID,
     type: "snapshot",
     terminalId,
     earliestRetainedSequence: 0,
@@ -94,6 +101,7 @@ const sendStaleBuffer = (listener: TerminalFrameListener, terminalId: string): v
   listener(
     {
       version: TERMINAL_PROTOCOL_VERSION,
+      runnerId: TEST_RUNNER_ID,
       type: "output",
       terminalId,
       sequenceStart: 0,
@@ -292,6 +300,7 @@ describe("retained terminal rendering", () => {
       [
         {
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: TEST_RUNNER_ID,
           type: "output",
           terminalId: "terminal-1",
           sequenceStart: 0,
@@ -311,6 +320,7 @@ describe("retained terminal rendering", () => {
       firstListener(
         {
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: TEST_RUNNER_ID,
           type: "snapshot",
           terminalId: "terminal-1",
           earliestRetainedSequence: 0,
@@ -337,7 +347,9 @@ describe("retained terminal rendering", () => {
       await Bun.sleep(0);
 
       expect(lightweight.readOutput()).toBe("abcde");
-      expect(acknowledge.mock.calls).toEqual([["terminal-1", 5]]);
+      expect(acknowledge.mock.calls).toEqual([
+        [{ runnerId: TEST_RUNNER_ID, terminalId: "terminal-1" }, 5],
+      ]);
     } finally {
       mount?.dispose();
       container.remove();
@@ -374,6 +386,7 @@ describe("retained terminal rendering", () => {
       listeners.get("terminal-1")?.(
         {
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: TEST_RUNNER_ID,
           type: "lifecycle",
           terminalId: "terminal-1",
           lifecycle: "exited",
@@ -541,6 +554,7 @@ describe("retained terminal rendering", () => {
       listener(
         {
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: TEST_RUNNER_ID,
           type: "screen_restore",
           terminalId: "terminal-1",
           sequenceEnd: 1,
@@ -641,7 +655,7 @@ describe("retained terminal rendering", () => {
         const output = `${current.terminalId} stale log\r\n`.repeat(STALE_BUFFER_LINES);
         expect(bindings[index]?.readOutput()).toBe(output);
         expect(acknowledge).toHaveBeenCalledWith(
-          current.terminalId,
+          { runnerId: TEST_RUNNER_ID, terminalId: current.terminalId },
           new TextEncoder().encode(output).byteLength,
         );
       }
@@ -676,7 +690,8 @@ describe("retained terminal rendering", () => {
     }
     expect(listeners.size).toBe(0);
     expect(releaseEmulator).toHaveBeenCalledTimes(PRODUCTION_TERMINAL_MOUNT_COUNT);
-    for (const { terminalId } of retained) expect(releaseEmulator).toHaveBeenCalledWith(terminalId);
+    for (const { terminalId } of retained)
+      expect(releaseEmulator).toHaveBeenCalledWith({ runnerId: TEST_RUNNER_ID, terminalId });
     for (const { binding } of bindings) expect(binding.dispose).toHaveBeenCalledTimes(1);
   });
 

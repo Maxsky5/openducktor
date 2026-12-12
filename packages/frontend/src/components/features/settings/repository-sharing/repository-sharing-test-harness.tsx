@@ -10,6 +10,7 @@ import type { HostClient } from "@openducktor/host-client";
 import { workflowQueryKeys } from "@openducktor/frontend-core/queries/workflows";
 import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   createTestClientConnection,
   createTestHostConnection,
@@ -21,13 +22,14 @@ import { RepositoryScriptsSection } from "../settings-repository-scripts-section
 import { RepositorySharingScope } from "./repository-sharing-scope";
 import { type RepositorySharing, useRepositorySharing } from "./use-repository-sharing";
 
-export const scope = { workspaceId: "repo", repoPath: "/repo" };
+export const scope = { workspaceId: "repo" };
 
 export const settingsReview = (
   values: SharedRepoSettingsFile,
   overrides: Partial<RepoSharedSettingsReview> = {},
 ): RepoSharedSettingsReview => ({
   workspaceId: "repo",
+  runnerId: TEST_RUNNER_ID,
   repoPath: "/repo",
   settingsPath: "/repo/.openducktor.json",
   workflowsPath: "/repo/.openducktor/workflows",
@@ -56,7 +58,7 @@ export const localConfig = (overrides: Partial<SettingsRepoConfig> = {}): Settin
   ...settingsRepoConfigSchema.parse({
     workspaceId: "repo",
     workspaceName: "Repo",
-    repoPath: "/repo",
+    checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
     defaultTargetBranch: { remote: "origin", branch: "main" },
   }),
   ...overrides,

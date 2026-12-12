@@ -3,6 +3,7 @@ import {
   type AcceptedAgentUserMessage,
   type AgentSessionControlSendInput,
   type AgentSessionLiveAllowDeniedActionInput,
+  type RunnerWorkspaceRef,
   acceptedAgentUserMessageSchema,
   goalCommandParts,
 } from "@openducktor/contracts";
@@ -126,7 +127,8 @@ export const createClaudeMessageControls = ({
         catch: (cause) => toHostOperationError(cause, "claude-live-session.goal"),
       });
       const sendInput: AgentSessionControlSendInput = {
-        repoPath: input.repoPath,
+        runnerId: input.runnerId,
+        workspaceId: input.workspaceId,
         runtimeKind: input.runtimeKind,
         workingDirectory: input.workingDirectory,
         externalSessionId: input.externalSessionId,
@@ -193,7 +195,8 @@ export const createClaudeMessageControls = ({
         const sent = yield* Effect.exit(
           send(
             {
-              repoPath: input.repoPath,
+              runnerId: input.runnerId,
+              workspaceId: input.workspaceId,
               runtimeKind: input.runtimeKind,
               workingDirectory: input.workingDirectory,
               externalSessionId: input.externalSessionId,
@@ -242,7 +245,7 @@ export const createClaudeMessageControls = ({
      * Publishes the goal that Claude restores for a resumed, continued, or forked session. A
      * failed read keeps the session and reports the failure on it.
      */
-    restoreGoal: (repoPath: string, externalSessionId: string) =>
+    restoreGoal: ({ runnerId, workspaceId }: RunnerWorkspaceRef, externalSessionId: string) =>
       requireSessionContext(externalSessionId).pipe(
         Effect.flatMap((session) =>
           Effect.tryPromise({
@@ -259,11 +262,13 @@ export const createClaudeMessageControls = ({
                 changes: [
                   {
                     type: "fault",
-                    repoPath,
+                    runnerId,
+                    workspaceId,
                     operation: "claude-live-session.restore-goal",
                     message: failure.message,
                     ref: {
-                      repoPath,
+                      runnerId,
+                      workspaceId,
                       runtimeKind: "claude",
                       workingDirectory: session.input.workingDirectory,
                       externalSessionId,

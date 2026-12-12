@@ -6,7 +6,7 @@ import { type ReactElement, useCallback, useMemo } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { WorkHeaderTitle } from "@/features/work-owner/work-header-title";
-import type { WorkOwner } from "@/features/work-owner/work-owner-context";
+import type { CheckedOutWorkOwner } from "@/features/work-owner/work-owner-context";
 import { WorkOwnerScreen } from "@/features/work-owner/work-owner-screen";
 import { toWorkOwnerParams } from "@/features/work-owner/work-owner-params";
 import {
@@ -31,7 +31,7 @@ export function TerminalScreen(): ReactElement {
   const id = Array.isArray(tabId) ? tabId[0] : tabId;
   const routeContext = useTerminalRouteContext(params);
   return (
-    <WorkOwnerScreen title="Terminal" diffs={false}>
+    <WorkOwnerScreen title="Terminal" diffs={false} needsCheckout>
       {(owner) =>
         id ? (
           <TerminalContent owner={owner} routeContext={routeContext} tabId={id} />
@@ -52,7 +52,7 @@ function TerminalContent({
   routeContext,
   tabId,
 }: {
-  owner: WorkOwner;
+  owner: CheckedOutWorkOwner;
   routeContext: TerminalRouteContext;
   tabId: string;
 }): ReactElement {
@@ -71,7 +71,7 @@ function TerminalContent({
   const tab = findTerminalTab(model.tabs, tabId);
   const closing = tab !== null && model.closingTabIds.has(tab.tabId);
   // The close control of the desktop terminal tab. It turns into a spinner while the host closes.
-  const { controller } = model;
+  const { controller, runnerId } = model;
   const headerRight = useCallback(() => {
     if (tab?.requestState !== "ready") return null;
     const label = terminalTabLabel(tab);
@@ -93,13 +93,17 @@ function TerminalContent({
     );
     return (
       <View style={styles.actions}>
-        {controller && !closing ? (
-          <TerminalRestartButton summary={tab.summary} controller={controller} />
+        {controller && runnerId && !closing ? (
+          <TerminalRestartButton
+            runnerId={runnerId}
+            summary={tab.summary}
+            controller={controller}
+          />
         ) : null}
         {closeControl}
       </View>
     );
-  }, [close, closing, controller, tab, theme.desktop.mutedForeground]);
+  }, [close, closing, controller, runnerId, tab, theme.desktop.mutedForeground]);
   const options = useMemo(() => {
     const label = tab ? terminalTabLabel(tab) : "Terminal";
     // A terminal label is often its working directory: the title shows the folder name.

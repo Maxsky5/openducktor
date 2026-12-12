@@ -1,5 +1,15 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import type { GitCurrentBranch, SettingsSnapshot, WorkspaceRecord } from "@openducktor/contracts";
+import type {
+  GitCurrentBranch,
+  RunnerWorkspaceRef,
+  SettingsSnapshot,
+  WorkspaceRecord,
+} from "@openducktor/contracts";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceCheckout,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { useQuery } from "@tanstack/react-query";
 import { render, waitFor } from "@testing-library/react";
 import { act, createElement, type PropsWithChildren, useEffect, useRef, useState } from "react";
@@ -219,11 +229,21 @@ type LegacyHookArgs = Partial<Omit<HookArgs, "activeWorkspace" | "setActiveWorks
   setActiveRepo?: (repoPath: string | null) => void;
 };
 
-const createActiveWorkspace = (repoPath: string): ActiveWorkspace => ({
-  workspaceId: repoPath.replace(/^\//, "").replaceAll("/", "-"),
-  workspaceName: repoPath.split("/").filter(Boolean).at(-1) ?? "repo",
-  repoPath,
-});
+// The host gives one record object for a workspace until the record changes.
+const workspacesByRepoPath = new Map<string, ActiveWorkspace>();
+
+const createActiveWorkspace = (repoPath: string): ActiveWorkspace => {
+  let workspace = workspacesByRepoPath.get(repoPath);
+  if (workspace === undefined) {
+    workspace = {
+      workspaceId: repoPath.replace(/^\//, "").replaceAll("/", "-"),
+      workspaceName: repoPath.split("/").filter(Boolean).at(-1) ?? "repo",
+      checkout: testWorkspaceRecordCheckout(repoPath),
+    };
+    workspacesByRepoPath.set(repoPath, workspace);
+  }
+  return workspace;
+};
 
 const normalizeHookArgs = ({
   activeWorkspace,
@@ -237,7 +257,7 @@ const normalizeHookArgs = ({
     setActiveWorkspace:
       setActiveWorkspace ??
       ((workspace) => {
-        setActiveRepo?.(workspace?.repoPath ?? null);
+        setActiveRepo?.(workspace?.checkout?.repoPath ?? null);
       }),
     clearTaskData: rest.clearTaskData ?? (() => {}),
   };
@@ -299,12 +319,12 @@ const workspace = (repoPath: string, isActive = false): WorkspaceRecord => ({
   workspaceName: repoPath.split("/").filter(Boolean).at(-1) ?? "repo",
   abbreviation: null,
   tileColor: null,
-  repoPath,
   isActive,
-  hasConfig: true,
-  configuredWorktreeBasePath: null,
-  defaultWorktreeBasePath: "/tmp/default-worktrees",
-  effectiveWorktreeBasePath: "/tmp/default-worktrees",
+  checkout: {
+    ...testWorkspaceRecordCheckout(repoPath),
+    defaultWorktreeBasePath: "/tmp/default-worktrees",
+    effectiveWorktreeBasePath: "/tmp/default-worktrees",
+  },
 });
 
 const settingsSnapshot = (repoPaths: string[]): SettingsSnapshot =>
@@ -315,7 +335,7 @@ const settingsSnapshot = (repoPaths: string[]): SettingsSnapshot =>
         {
           workspaceId: repoPath.replace(/^\//, "").replaceAll("/", "-") || "repo",
           workspaceName: repoPath.split("/").filter(Boolean).at(-1) ?? "repo",
-          repoPath,
+          checkout: { runnerId: TEST_RUNNER_ID, repoPath },
           branchPrefix: "odt",
           defaultTargetBranch: { remote: "origin", branch: "main" },
           git: {},
@@ -373,7 +393,7 @@ describe("use-workspace-operations", () => {
       activeWorkspace: ActiveWorkspace | null;
       value: ReturnType<typeof useWorkspaceOperations>;
     }) => {
-      const activeRepoPath = activeWorkspace?.repoPath ?? null;
+      const activeRepoPath = activeWorkspace?.checkout?.repoPath ?? null;
       const { refreshBranches } = value;
       useEffect(() => {
         if (!activeRepoPath) {
@@ -640,13 +660,13 @@ describe("use-workspace-operations", () => {
         clearTaskData: () => {},
       });
       const { refreshBranches } = value;
-      const previousRepoRef = useRef(activeWorkspace?.repoPath ?? null);
+      const previousRepoRef = useRef(activeWorkspace?.checkout?.repoPath ?? null);
 
       latest = value;
-      latestActiveRepo = activeWorkspace?.repoPath ?? null;
+      latestActiveRepo = activeWorkspace?.checkout?.repoPath ?? null;
 
       useEffect(() => {
-        const activeRepo = activeWorkspace?.repoPath ?? null;
+        const activeRepo = activeWorkspace?.checkout?.repoPath ?? null;
         if (previousRepoRef.current === activeRepo) {
           return;
         }
@@ -702,8 +722,11 @@ describe("use-workspace-operations", () => {
 
       const currentActiveRepo: string | null = latestActiveRepo;
       expect(currentActiveRepo === "/repo-a").toBe(true);
-      expect(gitGetCurrentBranch).toHaveBeenCalledWith("/repo-a");
-      expect(gitGetBranches).toHaveBeenCalledWith("/repo-a");
+      expect(gitGetCurrentBranch).toHaveBeenCalledWith({
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo-a",
+      });
+      expect(gitGetBranches).toHaveBeenCalledWith(testWorkspaceCheckout("/repo-a", "repo-a"));
       expect(workspaceCatalogGet).toHaveBeenCalled();
 
       if (!latest) {
@@ -872,11 +895,11 @@ describe("use-workspace-operations", () => {
         clearTaskData: () => {},
       });
       const { refreshBranches } = value;
-      const previousRepoRef = useRef(activeWorkspace?.repoPath ?? null);
+      const previousRepoRef = useRef(activeWorkspace?.checkout?.repoPath ?? null);
       const hasSeededWorkspacesRef = useRef(false);
 
       latest = value;
-      latestActiveRepo = activeWorkspace?.repoPath ?? null;
+      latestActiveRepo = activeWorkspace?.checkout?.repoPath ?? null;
 
       useEffect(() => {
         if (hasSeededWorkspacesRef.current) {
@@ -888,7 +911,7 @@ describe("use-workspace-operations", () => {
       }, [value]);
 
       useEffect(() => {
-        const activeRepo = activeWorkspace?.repoPath ?? null;
+        const activeRepo = activeWorkspace?.checkout?.repoPath ?? null;
         if (previousRepoRef.current === activeRepo) {
           return;
         }
@@ -927,8 +950,11 @@ describe("use-workspace-operations", () => {
       await flush();
 
       expect(latestActiveRepo === "/repo-a").toBe(true);
-      expect(gitGetCurrentBranch).toHaveBeenCalledWith("/repo-a");
-      expect(gitGetBranches).toHaveBeenCalledWith("/repo-a");
+      expect(gitGetCurrentBranch).toHaveBeenCalledWith({
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo-a",
+      });
+      expect(gitGetBranches).toHaveBeenCalledWith(testWorkspaceCheckout("/repo-a", "repo-a"));
       expect(workspaceList).not.toHaveBeenCalled();
       expect(toastError).not.toHaveBeenCalledWith(
         "Repository switched, but workspace refresh failed",
@@ -1019,8 +1045,11 @@ describe("use-workspace-operations", () => {
       await refreshPromise;
       await flush();
 
-      expect(gitGetCurrentBranch).toHaveBeenCalledWith("/repo-a");
-      expect(gitGetBranches).toHaveBeenCalledWith("/repo-a");
+      expect(gitGetCurrentBranch).toHaveBeenCalledWith({
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo-a",
+      });
+      expect(gitGetBranches).toHaveBeenCalledWith(testWorkspaceCheckout("/repo-a", "repo-a"));
       expect(harness.getLatest().activeBranch).toBeNull();
     } finally {
       currentBranchDeferred.resolve({ name: undefined, detached: false });
@@ -1054,7 +1083,7 @@ describe("use-workspace-operations", () => {
         isRemote: false,
       },
     ]);
-    const gitSwitchBranch = mock(async (_repoPath: string, branchName: string) => ({
+    const gitSwitchBranch = mock(async (_checkout: RunnerWorkspaceRef, branchName: string) => ({
       name: branchName,
       detached: false,
     }));
@@ -1192,7 +1221,10 @@ describe("use-workspace-operations", () => {
       branchProbeDeferred.reject(new Error("permission denied while reading branch"));
       await flush();
 
-      expect(gitGetCurrentBranch).toHaveBeenCalledWith("/repo-a");
+      expect(gitGetCurrentBranch).toHaveBeenCalledWith({
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo-a",
+      });
       expect(harness.getLatest().branchSyncDegraded).toBe(false);
       expect(toastError).not.toHaveBeenCalled();
     } finally {

@@ -220,7 +220,7 @@ const requireMutableTask = (
   taskWorkflows: TaskWorkflowVersionCache,
 ): Effect.Effect<TaskWorkflow, SqliteTaskStoreWriteError> =>
   Effect.gen(function* () {
-    const task = yield* requireTaskRow(session, workspaceId, input.taskId, input.repoPath);
+    const task = yield* requireTaskRow(session, workspaceId, input.taskId);
     const workflow = yield* resolveTaskWorkflow(session, taskWorkflows, task);
     if (task.status === TASK_CLOSED_STATE) {
       return yield* new HostValidationError({

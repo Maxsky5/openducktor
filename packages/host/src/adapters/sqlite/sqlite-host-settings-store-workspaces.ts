@@ -1,4 +1,5 @@
-import { jsonValuesEqual, resolveRuntimeProfileId, type RepoConfig } from "@openducktor/contracts";
+import { jsonValuesEqual, resolveRuntimeProfileId } from "@openducktor/contracts";
+import type { ServerRepoConfig } from "../../ports/settings-config-port";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { canonicalGitlabInstanceUrl } from "@openducktor/core";
 import { Effect } from "effect";
@@ -17,8 +18,8 @@ const operation = "hostSettings.workspace";
 
 export const saveWorkspace = (
   session: HostDatabaseSession,
-  config: RepoConfig,
-  previous: RepoConfig | undefined,
+  config: ServerRepoConfig,
+  previous: ServerRepoConfig | undefined,
 ) =>
   Effect.gen(function* () {
     const workspaceId = config.workspaceId;
@@ -418,13 +419,11 @@ const requireGitlabAccountLink = (
       );
   });
 
-const workspaceValues = (config: RepoConfig) => ({
+const workspaceValues = (config: ServerRepoConfig) => ({
   workspaceId: config.workspaceId,
   workspaceName: config.workspaceName,
-  repoPath: config.repoPath,
   abbreviation: config.abbreviation ?? null,
   tileColor: config.tileColor ?? null,
-  worktreeBasePath: config.worktreeBasePath ?? null,
   branchPrefix: config.branchPrefix,
   defaultTargetBranch: config.defaultTargetBranch.branch,
   defaultTargetRemote: config.defaultTargetBranch.remote ?? null,

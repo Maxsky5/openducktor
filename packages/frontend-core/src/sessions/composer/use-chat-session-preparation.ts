@@ -27,13 +27,13 @@ type Attempt = {
 
 export function useChatSessionPreparation({
   identity: targetIdentity,
-  repoPath,
+  workspaceId,
   targetKey,
   enabled,
   prepare,
 }: {
   identity: AgentSessionIdentity | null;
-  repoPath?: string | null;
+  workspaceId?: string | null;
   targetKey: string;
   enabled: boolean;
   prepare: () => Promise<void>;
@@ -46,7 +46,10 @@ export function useChatSessionPreparation({
   const readPresence = () => store.getSessionSnapshot(identity)?.livePresence ?? "unobserved";
   const presence = useSyncExternalStore(store.subscribe, readPresence, readPresence);
   const readPrepared = () =>
-    hasStartupPreparedHandoff(queryClient, identity && repoPath ? { ...identity, repoPath } : null);
+    hasStartupPreparedHandoff(
+      queryClient,
+      identity && workspaceId ? { ...identity, workspaceId } : null,
+    );
   const prepared = useSyncExternalStore(
     (listener) => subscribeStartupPreparations(queryClient, listener),
     readPrepared,

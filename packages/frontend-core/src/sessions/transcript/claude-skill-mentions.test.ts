@@ -4,6 +4,7 @@ import { createSessionMessagesState } from "../agent-orchestrator/support/messag
 import type { AgentChatMessage } from "../../types/agent-orchestrator";
 import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
 import { withClaudeSkillMentions } from "./claude-skill-mentions";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const GRILL_SKILL: AgentSkillReference = {
   id: "grill-me",
@@ -39,6 +40,7 @@ const threadSession = (
   message: AgentChatMessage,
   runtimeKind: AgentChatTranscriptSession["runtimeKind"] = "claude",
 ): AgentChatTranscriptSession => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-1",
   runtimeKind,
   workingDirectory: "/repo",

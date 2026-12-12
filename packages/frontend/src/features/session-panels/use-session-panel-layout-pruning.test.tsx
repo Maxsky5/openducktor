@@ -1,3 +1,7 @@
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
@@ -36,7 +40,7 @@ const closedWorkspace = createWorkspaceRecordFixture({
 
 const inactiveWorkspace = createWorkspaceRecordFixture({
   workspaceId: `workspace-${globalThis.crypto.randomUUID()}`,
-  repoPath: "/inactive",
+  checkout: testWorkspaceRecordCheckout("/inactive"),
   isActive: false,
 });
 
@@ -116,6 +120,7 @@ const renderPruning = (
 
 const chatRecord = (id: string, archived = false): WorkspaceSession => ({
   id,
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "codex",
   externalSessionId: `native-${id}`,
   executionTarget: { kind: "local_repo_root", workingDirectory: "/inactive" },

@@ -1,4 +1,4 @@
-import type { BrowserPermissionKind } from "@openducktor/contracts";
+import type { BrowserPermissionKind, RunnerId } from "@openducktor/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import { toast } from "sonner";
@@ -9,9 +9,11 @@ import { BrowserSiteMenu } from "./components/browser-site-menu";
 
 /** The site menu of a browser tab. The toolbar mounts it only while the menu is open. */
 export function BrowserSiteMenuContainer({
+  runnerId,
   workspaceId,
   url,
 }: {
+  runnerId: RunnerId;
   workspaceId: string;
   url: string;
 }): ReactElement {
@@ -27,25 +29,27 @@ export function BrowserSiteMenuContainer({
       />
     );
   }
-  return <SitePermissionsMenu workspaceId={workspaceId} origin={origin} />;
+  return <SitePermissionsMenu runnerId={runnerId} workspaceId={workspaceId} origin={origin} />;
 }
 
 function SitePermissionsMenu({
+  runnerId,
   workspaceId,
   origin,
 }: {
+  runnerId: RunnerId;
   workspaceId: string;
   origin: string;
 }): ReactElement {
   const queryClient = useQueryClient();
   const hostClient = useHostClient();
-  const query = useQuery(browserSitePermissionsQueryOptions(workspaceId, origin));
+  const query = useQuery(browserSitePermissionsQueryOptions(runnerId, workspaceId, origin));
   const reset = useMutation({
     mutationFn: (permission: BrowserPermissionKind | null) =>
-      hostClient.browserSitePermissionsReset({ workspaceId, origin, permission }),
+      hostClient.browserSitePermissionsReset({ runnerId, workspaceId, origin, permission }),
     onSuccess: () =>
       queryClient.invalidateQueries({
-        queryKey: browserQueryKeys.sitePermissions(workspaceId, origin),
+        queryKey: browserQueryKeys.sitePermissions(runnerId, workspaceId, origin),
       }),
     onError: (cause) => {
       toast.error("Could not reset the site choice", { description: errorMessage(cause) });

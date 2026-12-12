@@ -11,7 +11,7 @@ import type {
 } from "../../ports/workspace-session-store-port";
 import {
   createClaudeSessionMetadataTestDouble,
-  createSettingsConfigTestDouble,
+  createFilesystemPortTestDouble,
   createWorktreeFilePortTestDouble,
 } from "../../test-support/service-test-doubles";
 import {
@@ -19,12 +19,37 @@ import {
   readWorktreePathOwners,
   requireNoWorktreeOwners,
 } from "./workspace-session-worktree-owners";
+import type { MachineWorktreeFilePort } from "../../ports/worktree-file-port";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { createWorkspaceCheckoutsTestDouble } from "../../test-support/runner-store-test-doubles";
+import { createTestWorktreeOwnerPaths } from "../../test-support/worktree-bases";
 
-const scope = { workspaceId: "workspace", repoPath: "/repo" };
+const scope = { workspaceId: "workspace" };
+
+/**
+ * Adds the owner path resolution of the runner over the file double. A test can replace a method
+ * of `worktreeFiles` later, because the resolution reads it at each call. No path check runs. The
+ * runner resolves the task worktrees with `runner`.
+ */
+const withOwnerPaths = <Dependencies extends { worktreeFiles: MachineWorktreeFilePort }>(
+  dependencies: Dependencies,
+  runner: Omit<
+    Parameters<typeof createTestWorktreeOwnerPaths>[0],
+    "worktreeFiles" | "filesystem"
+  > = {},
+) => ({
+  ...dependencies,
+  ownerPaths: createTestWorktreeOwnerPaths({
+    ...runner,
+    worktreeFiles: dependencies.worktreeFiles,
+    filesystem: createFilesystemPortTestDouble({}),
+  }),
+});
 
 const record = (id: string, directory: string): WorkspaceSession => ({
   id,
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "claude",
   externalSessionId: `native-${id}`,
   executionTarget: {
@@ -77,27 +102,26 @@ const chatStore = (
 const dependenciesFor = (
   records: WorkspaceSession[],
   nativeDirectories: ReadonlyMap<string, string>,
-): Parameters<typeof readWorktreeOwners>[0] => ({
-  settingsConfig: createSettingsConfigTestDouble({
-    readConfig: () => Effect.succeed(createDefaultGlobalConfig()),
-  }),
-  worktreeFiles: createWorktreeFilePortTestDouble({
-    resolveWorktreeRemovalPath: (directory) => Effect.succeed(directory),
-  }),
-  store: chatStore((workspaceId) => (workspaceId === scope.workspaceId ? records : [])),
-  taskOwnership: { listOpenTasksForWorktreeOwnership: () => Effect.succeed([]) },
-  claudeSessionMetadata: createClaudeSessionMetadataTestDouble((externalSessionId: string) => {
-    const directory = nativeDirectories.get(externalSessionId);
-    return directory === undefined
-      ? Effect.fail(
-          new HostOperationError({
-            operation: "claude.session.metadata",
-            message: `Cannot read Claude session ${externalSessionId}. Restore access and retry.`,
-          }),
-        )
-      : Effect.succeed(directory);
-  }),
-});
+): Parameters<typeof readWorktreeOwners>[0] & { worktreeFiles: MachineWorktreeFilePort } =>
+  withOwnerPaths({
+    checkoutSettings: { readConfig: () => Effect.succeed(createDefaultGlobalConfig()) },
+    worktreeFiles: createWorktreeFilePortTestDouble({
+      resolveWorktreeRemovalPath: (directory) => Effect.succeed(directory),
+    }),
+    store: chatStore((workspaceId) => (workspaceId === scope.workspaceId ? records : [])),
+    taskOwnership: { listOpenTasksForWorktreeOwnership: () => Effect.succeed([]) },
+    claudeSessionMetadata: createClaudeSessionMetadataTestDouble((externalSessionId: string) => {
+      const directory = nativeDirectories.get(externalSessionId);
+      return directory === undefined
+        ? Effect.fail(
+            new HostOperationError({
+              operation: "claude.session.metadata",
+              message: `Cannot read Claude session ${externalSessionId}. Restore access and retry.`,
+            }),
+          )
+        : Effect.succeed(directory);
+    }),
+  });
 
 /** The saved chats that need the worktree of the source chat. */
 const chatOwners = (
@@ -224,7 +248,7 @@ describe("workspace session worktree owners", () => {
     const source = record("source", "/worktrees/source");
     const child = { ...record("child", "/removed/child"), archivedAt: 2 };
     const dependencies = dependenciesFor([], new Map([["native-child", "/aliases/source"]]));
-    dependencies.settingsConfig.readConfig = () =>
+    dependencies.checkoutSettings.readConfig = () =>
       Effect.succeed(
         globalConfigSchema.parse({
           version: 4,
@@ -232,7 +256,7 @@ describe("workspace session worktree owners", () => {
             closed: repoConfigFixture({
               workspaceId: "closed",
               workspaceName: "Closed workspace",
-              repoPath: "/unavailable-repo",
+              checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/unavailable-repo" },
               closed: true,
             }),
           },
@@ -258,7 +282,7 @@ describe("workspace session worktree owners", () => {
   test("fails when another workspace uses the worktree as its repository checkout", async () => {
     const source = record("source", "/worktrees/other-repo");
     const dependencies = dependenciesFor([source], new Map());
-    dependencies.settingsConfig.readConfig = () =>
+    dependencies.checkoutSettings.readConfig = () =>
       Effect.succeed(
         globalConfigSchema.parse({
           version: 4,
@@ -266,7 +290,7 @@ describe("workspace session worktree owners", () => {
             other: repoConfigFixture({
               workspaceId: "other",
               workspaceName: "Other workspace",
-              repoPath: "/worktrees/other-repo",
+              checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/worktrees/other-repo" },
             }),
           },
         }),
@@ -317,7 +341,6 @@ describe("workspace session worktree task owners", () => {
     taskId,
     title: `Task ${taskId}`,
     sessionDirectories,
-    branchClaims: [],
   });
   const config = globalConfigSchema.parse({
     version: 4,
@@ -325,42 +348,52 @@ describe("workspace session worktree task owners", () => {
       workspace: repoConfigFixture({
         workspaceId: "workspace",
         workspaceName: "Workspace",
-        worktreeBasePath: "/worktrees",
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo", worktreeBasePath: "/worktrees" },
       }),
       other: repoConfigFixture({
         workspaceId: "other",
         workspaceName: "Other",
-        repoPath: "/other-repo",
-        worktreeBasePath: "/other-worktrees",
+        checkout: {
+          runnerId: TEST_RUNNER_ID,
+          repoPath: "/other-repo",
+          worktreeBasePath: "/other-worktrees",
+        },
         closed: true,
       }),
     },
   });
-  const dependenciesFor = (tasksByWorkspace: Record<string, TaskWorktreeDirectories[]>) => ({
-    settingsConfig: createSettingsConfigTestDouble({
-      readConfig: () => Effect.succeed(config),
-      resolveConfiguredPath: (value: string) => value,
-      join: path.posix.join,
-    }),
-    worktreeFiles: createWorktreeFilePortTestDouble({
-      resolveWorktreeRemovalPath: (directory: string) =>
-        Effect.succeed(directory === "/aliases/shared" ? "/worktrees/shared" : directory),
-    }),
-    store: chatStore(() => []),
-    taskOwnership: {
-      listOpenTasksForWorktreeOwnership: ({
-        workspaces,
-      }: {
-        workspaces: readonly WorkspaceSessionStoreScope[];
-      }) =>
-        Effect.succeed(
-          workspaces.flatMap(({ workspaceId }) =>
-            (tasksByWorkspace[workspaceId] ?? []).map((task) => ({ ...task, workspaceId })),
-          ),
-        ),
-    },
-    claudeSessionMetadata: createClaudeSessionMetadataTestDouble(),
-  });
+  const dependenciesFor = (tasksByWorkspace: Record<string, TaskWorktreeDirectories[]>) =>
+    withOwnerPaths(
+      {
+        checkoutSettings: { readConfig: () => Effect.succeed(config) },
+        worktreeFiles: createWorktreeFilePortTestDouble({
+          resolveWorktreeRemovalPath: (directory: string) =>
+            Effect.succeed(directory === "/aliases/shared" ? "/worktrees/shared" : directory),
+        }),
+        store: chatStore(() => []),
+        taskOwnership: {
+          listOpenTasksForWorktreeOwnership: ({
+            workspaces,
+          }: {
+            workspaces: readonly WorkspaceSessionStoreScope[];
+          }) =>
+            Effect.succeed(
+              workspaces.flatMap(({ workspaceId }) =>
+                (tasksByWorkspace[workspaceId] ?? []).map((task) => ({ ...task, workspaceId })),
+              ),
+            ),
+        },
+        claudeSessionMetadata: createClaudeSessionMetadataTestDouble(),
+      },
+      {
+        // The runner keeps the same checkouts as the settings.
+        paths: { resolveConfiguredPath: (value: string) => value, join: path.posix.join },
+        checkouts: createWorkspaceCheckoutsTestDouble([
+          { workspaceId: "workspace", repoPath: "/repo", worktreeBasePath: "/worktrees" },
+          { workspaceId: "other", repoPath: "/other-repo", worktreeBasePath: "/other-worktrees" },
+        ]),
+      },
+    );
 
   test("reports open tasks whose worktree or session uses the directory, also in a closed workspace", async () => {
     const source = record("source", "/worktrees/shared");
@@ -387,7 +420,7 @@ describe("workspace session worktree task owners", () => {
         Effect.succeed(externalSessionId === "native-fork" ? "/worktrees/shared" : null),
       ),
     };
-    dependencies.settingsConfig.readConfig = () =>
+    dependencies.checkoutSettings.readConfig = () =>
       Effect.succeed(
         globalConfigSchema.parse({
           ...config,
@@ -396,7 +429,7 @@ describe("workspace session worktree task owners", () => {
             checkout: repoConfigFixture({
               workspaceId: "checkout",
               workspaceName: "Checkout",
-              repoPath: "/aliases/shared",
+              checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/aliases/shared" },
             }),
           },
         }),

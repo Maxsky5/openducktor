@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { expect, mock, test } from "bun:test";
 import {
   TERMINAL_PROTOCOL_VERSION,
@@ -25,7 +26,7 @@ const sessionView = (element: ReactElement, isShown: boolean) => (
 const summary: TerminalSummary = {
   terminalId: "terminal-1",
   label: "Dev",
-  context: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
+  context: { workspaceId: "repo", taskId: "task-1" },
   initialWorkingDir: "/repo",
   createdAt: "2026-10-14T00:00:00Z",
   lifecycle: "running",
@@ -38,7 +39,12 @@ const harness = () => {
   store.apply({ version: TERMINAL_PROTOCOL_VERSION, type: "activity_snapshot_end" });
   const update = (activity: TerminalActivity) =>
     act(() =>
-      store.apply({ version: TERMINAL_PROTOCOL_VERSION, type: "activity_updated", activity }),
+      store.apply({
+        version: TERMINAL_PROTOCOL_VERSION,
+        runnerId: TEST_RUNNER_ID,
+        type: "activity_updated",
+        activity,
+      }),
     );
   return {
     store,
@@ -51,6 +57,7 @@ test("shows Restart only for this terminal's complete live command", () => {
   const { store, update, controller } = harness();
   const view = render(
     <TerminalRestartButton
+      runnerId={TEST_RUNNER_ID}
       summary={summary}
       controller={controller}
       onRestart={async () => ({ restarted: true })}
@@ -80,18 +87,28 @@ test("keeps restart pending through command completion and shows the host failur
   const pending = Promise.withResolvers<TerminalRestartResponse>();
   const restart = mock(() => pending.promise);
   const view = render(
-    <TerminalRestartButton summary={summary} controller={controller} onRestart={restart} />,
+    <TerminalRestartButton
+      runnerId={TEST_RUNNER_ID}
+      summary={summary}
+      controller={controller}
+      onRestart={restart}
+    />,
   );
   try {
     update({ summary, command: "bun dev", restartable: true });
     fireEvent.click(view.getByRole("button", { name: "Restart command" }));
-    expect(restart).toHaveBeenCalledWith({ terminalId: "terminal-1", expectedCommand: "bun dev" });
+    expect(restart).toHaveBeenCalledWith({
+      runnerId: TEST_RUNNER_ID,
+      terminalId: "terminal-1",
+      expectedCommand: "bun dev",
+    });
     expect(view.getByRole("button", { name: "Restarting command…" }).hasAttribute("disabled")).toBe(
       true,
     );
     act(() =>
       store.apply({
         version: TERMINAL_PROTOCOL_VERSION,
+        runnerId: TEST_RUNNER_ID,
         type: "activity_removed",
         terminalId: "terminal-1",
       }),
@@ -118,6 +135,7 @@ for (const change of ["ends", "changes"] as const) {
     const pending = Promise.withResolvers<TerminalRestartResponse>();
     const view = render(
       <TerminalRestartButton
+        runnerId={TEST_RUNNER_ID}
         summary={summary}
         controller={controller}
         onRestart={() => pending.promise}
@@ -135,6 +153,7 @@ for (const change of ["ends", "changes"] as const) {
         act(() =>
           store.apply({
             version: TERMINAL_PROTOCOL_VERSION,
+            runnerId: TEST_RUNNER_ID,
             type: "activity_removed",
             terminalId: summary.terminalId,
           }),
@@ -157,6 +176,7 @@ test("does not attach a late restart error to a later command", async () => {
   const pending = Promise.withResolvers<TerminalRestartResponse>();
   const view = render(
     <TerminalRestartButton
+      runnerId={TEST_RUNNER_ID}
       summary={summary}
       controller={controller}
       onRestart={() => pending.promise}
@@ -183,7 +203,7 @@ test("does not attach a late restart error to a later command", async () => {
 test("drops a restart failure that arrives after the session view hides", async () => {
   const { update, controller } = harness();
   const pending = Promise.withResolvers<TerminalRestartResponse>();
-  const props = { summary, controller, onRestart: () => pending.promise };
+  const props = { runnerId: TEST_RUNNER_ID, summary, controller, onRestart: () => pending.promise };
   const view = renderComponent(sessionView(<TerminalRestartButton {...props} />, true));
   try {
     update({ summary, command: "bun dev", restartable: true });
@@ -206,7 +226,7 @@ test("drops a restart failure that arrives after the session view hides", async 
 test("keeps a pending restart and its failure when another tab is selected", async () => {
   const { update, controller } = harness();
   const pending = Promise.withResolvers<TerminalRestartResponse>();
-  const props = { summary, controller, onRestart: () => pending.promise };
+  const props = { runnerId: TEST_RUNNER_ID, summary, controller, onRestart: () => pending.promise };
   const view = render(<TerminalRestartButton {...props} />);
   try {
     update({ summary, command: "bun dev", restartable: true });

@@ -70,7 +70,6 @@ export function useAgentOrchestratorOperations({
   messageQueues: sharedQueues,
   dependencies,
 }: UseAgentOrchestratorOperationsArgs): AgentOrchestratorState {
-  const workspaceRepoPath = activeWorkspace?.repoPath ?? null;
   const workspaceId = activeWorkspace?.workspaceId ?? null;
   const taskIds = useMemo(() => tasks.map((task) => task.id), [tasks]);
   const connection = useClientConnection();
@@ -81,16 +80,16 @@ export function useAgentOrchestratorOperations({
   const { queryClient, hostPort, liveSessionHostPort } = resolvedDependencies;
   // The host owns every queue for the app lifetime. This store only mirrors them.
   const [messageQueues] = useState(() => sharedQueues ?? createAgentMessageQueuesStore());
-  const { sessionStore, taskRef, currentWorkspaceRepoPathRef, repoEpochRef, sessionTurnState } =
+  const { sessionStore, taskRef, currentWorkspaceIdRef, repoEpochRef, sessionTurnState } =
     useOrchestratorSessionState({
-      workspaceRepoPath,
+      workspaceId,
       tasks,
       historyFreshness: getSessionHistoryFreshnessTracker(queryClient),
       store,
     });
   const invalidateSessionStopQueries = useCallback(
-    ({ workspaceId, repoPath }: { workspaceId: string; repoPath: string; taskId: string }) =>
-      invalidateRepoTaskQueries(queryClient, { workspaceId, repoPath }),
+    ({ workspaceId }: { workspaceId: string; taskId: string }) =>
+      invalidateRepoTaskQueries(queryClient, { workspaceId }),
     [queryClient],
   );
   const updateSession = useCallback<UpdateSession>(
@@ -147,7 +146,6 @@ export function useAgentOrchestratorOperations({
   const historyReadGeneration = useMemo(() => createSessionHistoryReadGeneration(), []);
   const sessionHistoryLoaders = useMemo(() => {
     const loaderArgs = {
-      workspaceRepoPath,
       workspaceId,
       adapter: {
         loadSessionHistory: (input: Parameters<AgentEnginePort["loadSessionHistory"]>[0]) =>
@@ -156,7 +154,7 @@ export function useAgentOrchestratorOperations({
           ),
       },
       repoEpochRef,
-      currentWorkspaceRepoPathRef,
+      currentWorkspaceIdRef,
       readSessionSnapshot: sessionStore.getSessionSnapshot,
       updateSession,
       loadSystemPromptContext: createWorkflowSessionHistoryPromptPolicy({
@@ -166,14 +164,8 @@ export function useAgentOrchestratorOperations({
       }),
       loadSettingsSnapshot: () => loadSettingsSnapshotFromQuery(queryClient),
       loadWorkflowRole: async (taskId: string, roleId: string) => {
-        if (!workspaceRepoPath || !workspaceId)
-          throw new Error("Select a workspace before loading session policy.");
-        return loadTaskWorkflowRole(
-          queryClient,
-          { workspaceId, repoPath: workspaceRepoPath },
-          taskId,
-          roleId,
-        );
+        if (!workspaceId) throw new Error("Select a workspace before loading session policy.");
+        return loadTaskWorkflowRole(queryClient, { workspaceId }, taskId, roleId);
       },
       historyReadGeneration,
     };
@@ -183,7 +175,7 @@ export function useAgentOrchestratorOperations({
     };
   }, [
     agentEngine,
-    currentWorkspaceRepoPathRef,
+    currentWorkspaceIdRef,
     historyReadGeneration,
     queryBackedPromptSettings,
     queryClient,
@@ -192,14 +184,12 @@ export function useAgentOrchestratorOperations({
     taskRef,
     updateSession,
     workspaceId,
-    workspaceRepoPath,
   ]);
   const currentSessionReadModel = useRepoSessionReadModel({
-    workspaceRepoPath,
-    workspaceId,
+    workspace: activeWorkspace,
     taskIds,
     isLoadingTasks,
-    currentWorkspaceRepoPathRef,
+    currentWorkspaceIdRef,
     repoEpochRef,
     commitSessionCollection: sessionStore.commitSessionCollection,
     applyLiveSessionEnvelope: sessionStore.applyLiveSessionEnvelope,
@@ -215,14 +205,13 @@ export function useAgentOrchestratorOperations({
     () =>
       createAgentSessionActions({
         feedback: connection.feedback,
-        workspaceRepoPath,
         workspaceId,
         adapter: agentEngine,
         messageQueues,
         readSessionSnapshot: sessionStore.getSessionSnapshot,
         taskRef,
         repoEpochRef,
-        currentWorkspaceRepoPathRef,
+        currentWorkspaceIdRef,
         sessionTurnState,
         updateSession,
         closeBackgroundQuestions,
@@ -234,7 +223,7 @@ export function useAgentOrchestratorOperations({
     [
       agentEngine,
       connection.feedback,
-      currentWorkspaceRepoPathRef,
+      currentWorkspaceIdRef,
       closeBackgroundQuestions,
       messageQueues,
       invalidateSessionStopQueries,
@@ -247,7 +236,6 @@ export function useAgentOrchestratorOperations({
       taskRef,
       updateSession,
       workspaceId,
-      workspaceRepoPath,
     ],
   );
   const readModelState = useMemo<AgentSessionReadModelStateContextValue>(
@@ -267,7 +255,7 @@ export function useAgentOrchestratorOperations({
         feedback: connection.feedback,
         loadAgentSessionHistory: sessionHistoryLoaders.loadAgentSessionHistory,
         loadAgentSessionContext: async (session) => {
-          if (!workspaceRepoPath) {
+          if (!workspaceId) {
             throw new Error("Cannot load agent session context without an active workspace.");
           }
           const previousContextUsage = sessionStore.getSessionSnapshot(session)?.contextUsage;
@@ -275,7 +263,7 @@ export function useAgentOrchestratorOperations({
             queryClient,
             {
               ...session,
-              repoPath: workspaceRepoPath,
+              workspaceId,
             },
             liveSessionHostPort.agentSessionLiveLoadContext,
           );
@@ -297,7 +285,7 @@ export function useAgentOrchestratorOperations({
       sessionHistoryLoaders,
       sessionActions,
       sessionStore,
-      workspaceRepoPath,
+      workspaceId,
     ],
   );
   const historyLoadActions = useMemo<AgentSessionHistoryLoadContextValue>(

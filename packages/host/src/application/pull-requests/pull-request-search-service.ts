@@ -4,6 +4,7 @@ import {
   type PullRequestsSearchInput,
   type PullRequestsSearchResult,
 } from "@openducktor/contracts";
+import { gitProviderWorkspaceOf } from "../git/git-provider-workspace";
 import { Effect } from "effect";
 import type { HostError } from "../../effect/host-errors";
 import type {
@@ -43,7 +44,9 @@ export const createPullRequestSearchService = ({
 }): PullRequestSearchService => ({
   search(input) {
     return Effect.gen(function* () {
-      const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(input);
+      const repoConfig = yield* gitProviderWorkspaceOf(
+        yield* workspaceSettingsService.getLocalRepoConfig(input),
+      );
       const provider = yield* resolver.resolve(repoConfig);
       const pullRequests = yield* provider.pullRequests();
       const search = (query: PullRequestsSearchInput["query"]) =>
@@ -54,11 +57,7 @@ export const createPullRequestSearchService = ({
       const [recent, task] = yield* Effect.all(
         [
           search({ kind: "recent" }),
-          taskReader.getTask({
-            workspaceId: input.workspaceId,
-            repoPath: repoConfig.repoPath,
-            taskId: query.taskId,
-          }),
+          taskReader.getTask({ workspaceId: input.workspaceId, taskId: query.taskId }),
         ],
         { concurrency: 2 },
       );

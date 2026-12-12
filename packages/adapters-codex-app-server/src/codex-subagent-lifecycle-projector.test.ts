@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { TEST_RUNNER_ID } from "./codex-app-server-adapter.test-harness";
 import type { AgentEvent } from "@openducktor/core";
 import { CodexSubagentLifecycleProjector } from "./codex-subagent-lifecycle-projector";
 import { CodexSubagentLinkState } from "./codex-subagent-link-state";
@@ -16,7 +17,8 @@ const createSession = (threadId: string, runtimeId = "runtime-1"): CodexSessionS
   systemPrompt: "",
   role: "build",
   runtimeId,
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   threadId,
   workingDirectory: "/repo",
   taskId: "task-1",

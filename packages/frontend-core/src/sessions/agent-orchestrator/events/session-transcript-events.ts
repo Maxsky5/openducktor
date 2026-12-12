@@ -70,7 +70,7 @@ const transcriptEventContext = (
     session: {
       identity,
       key: agentSessionIdentityKey(identity),
-      repoPath: event.sessionRef.repoPath,
+      workspaceId: event.sessionRef.workspaceId,
     },
     store: {
       readSession: dependencies.readSession,

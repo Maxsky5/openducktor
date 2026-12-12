@@ -11,7 +11,10 @@ import {
   type HandoffLink,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { createTaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "../tasks/worktrees/task-session-lifecycle-coordinator";
 import { HostValidationError } from "../../effect/host-errors";
 import { createRuntimeHandoffCommands } from "./runtime-handoff-command";
 import { createSessionOperationOwner } from "./session-operation-owner";
@@ -19,21 +22,23 @@ import {
   AgentSessionAcceptanceUnknownError,
   AgentSessionMessageAcceptedError,
 } from "../../ports/agent-session-send-error";
-import { nativeHandoffAdmission } from "../../composition/node/native-handoff-admission";
+import { nativeHandoffAdmission } from "../../composition/node/server/native-handoff-admission";
 import type { AgentSessionOperationPolicy } from "./agent-session-operation-policy";
 import { SessionOperationError } from "../../ports/session-operation-error";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const timestamp = "2026-01-01T00:00:00.000Z";
 const source = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "scope",
   workingDirectory: "/repo",
   runtimeKind: "codex",
   externalSessionId: "source",
 } as const;
 const target = { ...source, runtimeKind: "opencode", externalSessionId: "target" } as const;
-const { repoPath, ...expectedActive } = source;
+const { runnerId: _runnerId, workspaceId: _workspaceId, ...expectedActive } = source;
 const input: AgentChatHandoffSendInput = {
-  chat: { kind: "workspace_session", repoPath, workspaceId: "scope", sessionId: "chat" },
+  chat: { kind: "workspace_session", workspaceId: "scope", sessionId: "chat" },
   expectedActive,
   destination: { runtimeKind: "opencode", providerId: "provider", modelId: "model" },
   submissionId: "first-handoff",
@@ -42,6 +47,7 @@ const input: AgentChatHandoffSendInput = {
 
 const setup = ({
   failFirstCommit = false,
+  failRelease = false,
   unrecognizedReceipt = false,
   acceptedThenFailed = false,
   savedLinks = [],
@@ -52,6 +58,7 @@ const setup = ({
   withRootLock = (_target, work) => work,
 }: {
   failFirstCommit?: boolean;
+  failRelease?: boolean;
   unrecognizedReceipt?: boolean;
   acceptedThenFailed?: boolean;
   savedLinks?: HandoffLink[];
@@ -59,7 +66,8 @@ const setup = ({
   targetOverride?:
     | typeof target
     | {
-        readonly repoPath: string;
+        readonly runnerId: string;
+        readonly workspaceId: string;
         readonly workingDirectory: string;
         readonly runtimeKind: "codex" | "opencode";
         readonly runtimeProfileId?: string;
@@ -85,11 +93,13 @@ const setup = ({
     contextUsage: null,
   };
   let commitAttempts = 0;
+  const released: string[] = [];
   const started: Parameters<
     Parameters<typeof createRuntimeHandoffCommands>[0]["creation"]["startSession"]
   >[0][] = [];
   const commands = createRuntimeHandoffCommands({
-    worktreeReads: createTaskSessionLifecycleCoordinator(),
+    runnerId: TEST_RUNNER_ID,
+    worktreeReads: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
     runtime: {
       read: () => Effect.succeed({ type: "live", session: live }),
       list: () => Effect.succeed([live]),
@@ -115,7 +125,12 @@ const setup = ({
               )
             : message;
         }),
-      releaseSession: () => Effect.void,
+      releaseSession: (ref) =>
+        failRelease
+          ? Effect.fail(new HostValidationError({ message: "Test release failure" }))
+          : Effect.sync(() => {
+              released.push(ref.externalSessionId);
+            }),
       publishOperation: (event) =>
         Effect.sync(() => {
           events.push(event);
@@ -240,14 +255,17 @@ const setup = ({
     digestPrefix: (bytes) => createHash("sha256").update(bytes).digest("hex"),
     admission: nativeHandoffAdmission,
   });
-  return { commands, sent, committed, started, events };
+  return { commands, sent, committed, started, events, released };
 };
 
 test("sends an attributed history and original draft exactly once to the selected runtime", async () => {
-  const { commands, sent, committed, started } = setup();
+  const { commands, sent, committed, started, released } = setup();
   try {
     const result = await Effect.runPromise(commands.send(input));
     expect(result.handoff.committed).toBe(true);
+    expect(result.failure).toBeUndefined();
+    // The commit makes the source a previous runtime, so its agent process ends.
+    expect(released).toEqual([source.externalSessionId]);
     expect(await Effect.runPromise(commands.send(input))).toEqual(result);
     expect(sent).toHaveLength(1);
     expect(started[0]?.model).toEqual({
@@ -273,6 +291,22 @@ test("sends an attributed history and original draft exactly once to the selecte
   }
 });
 
+test("keeps a committed handoff and reports a failed release of the source", async () => {
+  const { commands, committed } = setup({ failRelease: true });
+  try {
+    const result = await Effect.runPromise(commands.send(input));
+    expect(result.handoff.committed).toBe(true);
+    expect(committed).toHaveLength(1);
+    expect(result.failure).toMatchObject({
+      stage: "release",
+      message: "Test release failure",
+      nextAction: expect.stringContaining("Restart OpenDucktor"),
+    });
+  } finally {
+    await Effect.runPromise(commands.shutdown());
+  }
+});
+
 test("Check repairs a failed ownership save without hiding a failure after native acceptance", async () => {
   let admitted = true;
   const scope = { kind: "workflow", workspaceId: "scope", taskId: "task-1", role: "qa" } as const;
@@ -280,14 +314,13 @@ test("Check repairs a failed ownership save without hiding a failure after nativ
     ...input,
     chat: {
       kind: "task_session",
-      repoPath,
       workspaceId: scope.workspaceId,
       taskId: scope.taskId,
       role: scope.role,
       first: expectedActive,
     },
   } satisfies AgentChatHandoffSendInput;
-  const { commands, sent, committed, events } = setup({
+  const { commands, sent, committed, events, released } = setup({
     scope,
     failFirstCommit: true,
     acceptedThenFailed: true,
@@ -304,6 +337,8 @@ test("Check repairs a failed ownership save without hiding a failure after nativ
     expect(result.nativeOutcome).toBe("accepted");
     expect(result.handoff.committed).toBeUndefined();
     expect(result.failure?.stage).toBe("save");
+    // The source stays live until the handoff is saved.
+    expect(released).toEqual([]);
     expect(result.failure?.message).toContain("Destination projection failed");
     expect(commands.hasUnresolvedWorkspaceHandoff(scope.workspaceId)).toBe(true);
     expect(commands.hasUnresolvedWorkspaceHandoff("another")).toBe(false);
@@ -335,6 +370,7 @@ test("Check repairs a failed ownership save without hiding a failure after nativ
     admitted = false;
     const repaired = await Effect.runPromise(commands.check(taskInput));
     expect(repaired.handoff.committed).toBe(true);
+    expect(released).toEqual([source.externalSessionId]);
     expect(commands.hasUnresolvedTaskHandoff(scope)).toBe(false);
     expect(commands.hasUnresolvedWorkspaceHandoff(scope.workspaceId)).toBe(false);
     expect(repaired.failure).toMatchObject({

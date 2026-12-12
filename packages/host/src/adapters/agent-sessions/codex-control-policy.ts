@@ -11,7 +11,6 @@ export const createCodexControlPolicyBinder =
   ) =>
   <
     Input extends {
-      readonly repoPath: string;
       readonly runtimeKind: string;
       readonly sessionScope?: RuntimeSessionScope;
     },
@@ -39,7 +38,7 @@ export const createCodexControlPolicyBinder =
         }),
       );
     }
-    return resolveRuntimePolicy({ repoPath: input.repoPath, sessionScope, externalSessionId }).pipe(
+    return resolveRuntimePolicy({ sessionScope, externalSessionId }).pipe(
       Effect.map((policy) => {
         const binding: Extract<AgentRuntimePolicyBinding, { runtimeKind: "codex" }> = {
           runtimeKind: "codex",

@@ -2,15 +2,17 @@ import {
   AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS,
   type AgentRuntimeCatalog,
   type AgentRuntimePreviewModelsInput,
+  type AgentTextGenerationInput,
   type SchemaCommandContract,
   type RepoRuntimeRef,
+  runnerCommandEnvelopeSchema,
   runtimeKindSchema,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { z } from "zod";
 import type { AgentRuntimeQueryPort } from "../../ports/agent-runtime-query-port";
 import type { ClaudeToolCatalogPort } from "../../ports/claude-tool-catalog-port";
-import type { AgentTextGenerationPort } from "../../ports/agent-text-generation-port";
+import type { HostError } from "../../effect/host-errors";
 import { HostValidationError } from "../../effect/host-errors";
 import {
   runtimeQueryError,
@@ -24,20 +26,32 @@ import {
   withToolDetailsOnDemand,
 } from "../../application/runtimes/session-history-tool-details";
 
-export const createAgentRuntimeQueryCommandHandlers = (
-  service: AgentRuntimeQueryPort,
+/** Reads the models of a runtime for a repository, before any runtime of that kind runs. */
+export const createAgentRuntimePreviewModelsCommandHandlers = (
   previewModels: (
     input: AgentRuntimePreviewModelsInput,
   ) => Effect.Effect<AgentRuntimeCatalog, RuntimeQueryError>,
+) =>
+  ({
+    agent_runtime_preview_models: createQueryHandler(
+      AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.previewModels,
+      previewModels,
+      (input, result) => result.runtime?.kind === input.runtimeKind,
+    ),
+  }) satisfies HostCommandHandlerDefinitions;
+
+/** Runs the text generation and the Claude tool catalog commands on the runner. */
+export const createAgentRuntimeToolCommandHandlers = (
   claudeToolCatalog: ClaudeToolCatalogPort,
-  textGeneration: Pick<AgentTextGenerationPort, "generate">,
+  /** Generates text in the checkout of the workspace of the input. */
+  generateText: (input: AgentTextGenerationInput) => Effect.Effect<string, HostError>,
 ) =>
   ({
     agent_runtime_generate_text: (args) =>
       Effect.gen(function* () {
         const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.generateText;
         const input = yield* Effect.try({
-          try: () => contract.inputSchema.parse(envelopeSchema.parse(args).input),
+          try: () => contract.inputSchema.parse(runnerCommandEnvelopeSchema.parse(args).input),
           catch: (cause) =>
             new HostValidationError({
               field: "input",
@@ -45,7 +59,7 @@ export const createAgentRuntimeQueryCommandHandlers = (
               cause,
             }),
         });
-        const text = yield* textGeneration.generate(input);
+        const text = yield* generateText(input);
         return yield* Effect.try({
           try: () => contract.responseSchema.parse({ text }),
           catch: (cause) =>
@@ -61,7 +75,7 @@ export const createAgentRuntimeQueryCommandHandlers = (
       Effect.gen(function* () {
         const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.claudeToolCatalog;
         const input = yield* Effect.try({
-          try: () => contract.inputSchema.parse(envelopeSchema.parse(args).input),
+          try: () => contract.inputSchema.parse(runnerCommandEnvelopeSchema.parse(args).input),
           catch: (cause) =>
             new HostValidationError({
               field: "input",
@@ -80,11 +94,10 @@ export const createAgentRuntimeQueryCommandHandlers = (
             }),
         });
       }),
-    agent_runtime_preview_models: createQueryHandler(
-      AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.previewModels,
-      previewModels,
-      (input, result) => result.runtime?.kind === input.runtimeKind,
-    ),
+  }) satisfies HostCommandHandlerDefinitions;
+
+export const createAgentRuntimeQueryCommandHandlers = (service: AgentRuntimeQueryPort) =>
+  ({
     agent_runtime_load_catalog: createQueryHandler(
       AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadCatalog,
       (input) => service.loadRuntimeCatalog(input),
@@ -140,7 +153,6 @@ export const createAgentRuntimeQueryCommandHandlers = (
     ),
   }) satisfies HostCommandHandlerDefinitions;
 
-const envelopeSchema = z.object({ input: z.unknown() }).strict();
 const identitySchema = z.object({
   repoPath: z.string().optional().catch(undefined),
   runtimeKind: runtimeKindSchema.optional().catch(undefined),
@@ -149,7 +161,7 @@ const identitySchema = z.object({
 });
 
 const createQueryHandler =
-  <Input extends RepoRuntimeRef, Result>(
+  <Input extends Pick<RepoRuntimeRef, "runnerId" | "runtimeKind">, Result>(
     contract: SchemaCommandContract<Input, Result>,
     invoke: (input: Input) => Effect.Effect<Result, RuntimeQueryError>,
     validateIdentity?: (input: Input, result: Result) => boolean,
@@ -159,7 +171,7 @@ const createQueryHandler =
       const identityResult = identitySchema.safeParse(args?.input);
       const identity: RuntimeQueryIdentity = identityResult.success ? identityResult.data : {};
       const input = yield* Effect.try({
-        try: () => contract.inputSchema.parse(envelopeSchema.parse(args).input),
+        try: () => contract.inputSchema.parse(runnerCommandEnvelopeSchema.parse(args).input),
         catch: (cause) =>
           runtimeQueryError(
             contract.command,

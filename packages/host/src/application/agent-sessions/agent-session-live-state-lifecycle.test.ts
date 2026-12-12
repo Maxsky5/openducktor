@@ -1,5 +1,5 @@
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
-import { noMessageQueues } from "../../test-support/message-queue-observer-test-double";
+import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionLiveEnvelope, AgentSessionScope } from "@openducktor/contracts";
 import { Cause, Effect, Exit } from "effect";
@@ -13,6 +13,8 @@ import {
 } from "../../adapters/agent-sessions/opencode-live-session-adapter.test-support";
 import { createTestRuntimeAdmissionGate } from "../../test-support/runtime-admission-test-gate";
 import { createAgentSessionLiveStateService } from "./agent-session-live-state-service";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 
 describe("live runtime registration lifecycle", () => {
   test.each([
@@ -29,7 +31,8 @@ describe("live runtime registration lifecycle", () => {
       const runtimeAdmission = createTestRuntimeAdmissionGate();
       runtimeAdmission.open(runtime.kind);
       const service = createAgentSessionLiveStateService({
-        messageQueues: noMessageQueues,
+        processStartAdmission: createInMemoryProcessStartAdmission(),
+        batchPublications: unbatchedPublications,
         runtimeAdmission,
         adapterRegistry: {
           ...registry,
@@ -70,9 +73,11 @@ describe("live runtime registration lifecycle", () => {
       const released = Effect.runPromiseExit(service.releaseRuntime(runtime.runtimeId));
       await detached.promise;
       try {
-        expect(await Effect.runPromise(service.list({ repoPath: "/other-repository" }))).toEqual(
-          [],
-        );
+        expect(
+          await Effect.runPromise(
+            service.list({ runnerId: TEST_RUNNER_ID, workspaceId: "other-workspace" }),
+          ),
+        ).toEqual([]);
       } finally {
         nativeFinish.resolve();
       }
@@ -80,14 +85,25 @@ describe("live runtime registration lifecycle", () => {
       expect(Exit.isFailure(resumeExit)).toBe(true);
       if (Exit.isFailure(resumeExit)) expect(Cause.pretty(resumeExit.cause)).toContain("released");
       expect(Exit.isSuccess(releaseExit)).toBe(true);
-      expect(await Effect.runPromise(service.list({ repoPath: ref.repoPath }))).toEqual([]);
+      expect(
+        await Effect.runPromise(
+          service.list({ runnerId: ref.runnerId, workspaceId: ref.workspaceId }),
+        ),
+      ).toEqual([]);
       expect(native.releaseCalls).toHaveLength(1);
       const eventCount = events.length;
       await Effect.runPromise(
         prepared.adapter.binding.runMutation(
           Effect.succeed({
             value: undefined,
-            changes: [{ type: "fault", repoPath: ref.repoPath, message: "late native event" }],
+            changes: [
+              {
+                type: "fault",
+                runnerId: ref.runnerId,
+                workspaceId: ref.workspaceId,
+                message: "late native event",
+              },
+            ],
           }),
         ),
       );
@@ -97,7 +113,14 @@ describe("live runtime registration lifecycle", () => {
         copiedLease.runMutation(
           Effect.succeed({
             value: undefined,
-            changes: [{ type: "fault", repoPath: ref.repoPath, message: "copied late callback" }],
+            changes: [
+              {
+                type: "fault",
+                runnerId: ref.runnerId,
+                workspaceId: ref.workspaceId,
+                message: "copied late callback",
+              },
+            ],
           }),
         ),
       );
@@ -107,7 +130,14 @@ describe("live runtime registration lifecycle", () => {
         preparedLease.runMutation(
           Effect.succeed({
             value: undefined,
-            changes: [{ type: "fault", repoPath: ref.repoPath, message: "not registered" }],
+            changes: [
+              {
+                type: "fault",
+                runnerId: ref.runnerId,
+                workspaceId: ref.workspaceId,
+                message: "not registered",
+              },
+            ],
           }),
         ),
       );

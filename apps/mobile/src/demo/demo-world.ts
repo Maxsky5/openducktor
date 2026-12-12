@@ -15,6 +15,9 @@ import type { DemoTerminalAction } from "./demo-terminals";
 /** One host instance for every demo read, so the views see one consistent host. */
 export const DEMO_HOST_INSTANCE_ID = "demo-host";
 
+/** The one runner of the demo host. It holds every demo repository, session, and terminal. */
+export const DEMO_RUNNER_ID = "0d3e0000-0000-4000-8000-000000000001";
+
 export type DemoDocumentCode = "spec" | "plan" | "qaReport";
 
 export type DemoDocument = {
@@ -97,13 +100,6 @@ export const findWorkspace = (world: DemoWorld, workspaceId: string): DemoWorksp
   const workspace = world.workspaces.get(workspaceId);
   if (!workspace) throw new Error(`The demo has no workspace ${workspaceId}. Reset the demo.`);
   return workspace;
-};
-
-export const findWorkspaceByRepo = (world: DemoWorld, repoPath: string): DemoWorkspace => {
-  for (const workspace of world.workspaces.values()) {
-    if (workspace.record.repoPath === repoPath) return workspace;
-  }
-  throw new Error(`The demo has no repository at ${repoPath}. Reset the demo.`);
 };
 
 export const findTask = (workspace: DemoWorkspace, taskId: string): DemoTask => {

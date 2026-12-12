@@ -14,9 +14,11 @@ import {
 } from "./session-events-test-harness";
 import { createFeedbackFake } from "../../../test-support/feedback-fake";
 import { createAgentSessionTranscriptEventConsumer } from "./session-transcript-events";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const ref = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "codex" as const,
   workingDirectory: "/tmp/repo",
   externalSessionId: "session-1",

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import {
   type BrowserHostEvent,
   type BrowserTabOwner,
@@ -20,6 +21,7 @@ import type {
 } from "../../../ports/browser-tab-store-port";
 import { createBrowserEngineTestDouble } from "../../../test-support/browser-engine-test-double";
 import { workspaceSessionRecord } from "../../terminals/test-support/terminal-service-harness";
+import { createBrowserOwnerAccess } from "../browser-owner-access";
 import { createBrowserService } from "../browser-service";
 import { taskCardFixture } from "../../../test-support/task-card-fixture";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
@@ -113,12 +115,13 @@ export const createBrowserServiceHarness = (
   };
   let nextId = 0;
   const service = createBrowserService({
+    runnerId: TEST_RUNNER_ID,
     engine: engineDouble.engine,
     automation: input.automation ?? unusedAutomation,
     sitePermissions,
     savedTabs,
     screenshots: screenshotStore,
-    owners: {
+    ownerAccess: createBrowserOwnerAccess({
       settings: { getLocalRepoConfig: () => Effect.succeed(repoConfig) },
       git: { canonicalizePath: (path) => Effect.succeed(path) },
       tasks: {
@@ -128,6 +131,7 @@ export const createBrowserServiceHarness = (
               knownTasks.has(taskId)
                 ? Effect.succeed(
                     taskCardFixture({
+                      runnerId: TEST_RUNNER_ID,
                       artifactSummary: emptyArtifactSummary(),
                       id: taskId,
                       title: "Task",
@@ -156,7 +160,7 @@ export const createBrowserServiceHarness = (
             archivedAt: archived.has(sessionId) ? 2 : null,
           }),
       },
-    },
+    }),
     stageImage: () => Effect.succeed({ path: "/tmp/annotation.png" }),
     publish: (event) => events.push(event),
     reportFailure: () => {},
@@ -170,6 +174,7 @@ export const tabId = (index: number): string =>
 
 /** The summary of a live user tab of `taskOwner` that is not shared. */
 export const tabSummary = (change: Partial<BrowserTabSummary> = {}): BrowserTabSummary => ({
+  runnerId: TEST_RUNNER_ID,
   tabId: tabId(1),
   revision: 1,
   owner: taskOwner,

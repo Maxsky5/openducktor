@@ -68,6 +68,10 @@ import {
   createAgentStudioHeaderModelFixture,
 } from "./use-agents-page-shell-model.test-support";
 import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type RepoSettingsStateContract = ReturnType<
   typeof repoSettingsModule.useWorkspaceRepositorySettings
@@ -204,12 +208,12 @@ let workspaceState: Pick<
     workspaceName: "Repo",
     abbreviation: null,
     tileColor: null,
-    repoPath: "/repo",
     isActive: true,
-    hasConfig: true,
-    configuredWorktreeBasePath: null,
-    defaultWorktreeBasePath: "/tmp/default-worktrees",
-    effectiveWorktreeBasePath: "/tmp/default-worktrees",
+    checkout: {
+      ...testWorkspaceRecordCheckout(),
+      defaultWorktreeBasePath: "/tmp/default-worktrees",
+      effectiveWorktreeBasePath: "/tmp/default-worktrees",
+    },
   },
   activeBranch: { name: "main", detached: false },
   branches: [],
@@ -262,6 +266,7 @@ let repoSettingsState: RepoSettingsStateContract = {
   isLoadingRepoSettings: false,
 };
 const sessionIdentity = (externalSessionId: string) => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   runtimeKind: "opencode" as const,
   workingDirectory: `/repo/worktrees/${externalSessionId}`,
@@ -468,7 +473,7 @@ const workspaceStateValue = (): WorkspaceStateContextValue => ({
 const checksStateValue = (): ChecksStateContextValue => ({
   pathCheck: createObservedCheckFixture(),
   gitCheck: createObservedCheckFixture(),
-  checksRepoPath: null,
+  checksWorkspaceId: null,
   taskStoreCheck: createObservedCheckFixture(),
   isRefreshingChecks: false,
   ...checksState,
@@ -526,7 +531,7 @@ const notificationContextValue: NotificationContextValue = {
 };
 
 const readModelState = {
-  sessionReadModelLoadState: { kind: "ready", workspaceRepoPath: "/repo" },
+  sessionReadModelLoadState: { kind: "ready", workspaceId: "workspace-repo" },
   workspaceSessionRecordsError: null,
   reloadSessionReadModel: () => {},
   getSessionFault: () => null,
@@ -651,12 +656,12 @@ beforeEach(async () => {
       workspaceName: "Repo",
       abbreviation: null,
       tileColor: null,
-      repoPath: "/repo",
       isActive: true,
-      hasConfig: true,
-      configuredWorktreeBasePath: null,
-      defaultWorktreeBasePath: "/tmp/default-worktrees",
-      effectiveWorktreeBasePath: "/tmp/default-worktrees",
+      checkout: {
+        ...testWorkspaceRecordCheckout(),
+        defaultWorktreeBasePath: "/tmp/default-worktrees",
+        effectiveWorktreeBasePath: "/tmp/default-worktrees",
+      },
     },
     activeBranch: { name: "main", detached: false },
     branches: [],
@@ -823,7 +828,6 @@ describe("useAgentsPageShellModel", () => {
       );
       orchestrationState.taskExecutionDocumentPanelModel = {
         workspaceId: "workspace-1",
-        repoPath: "/repo",
         taskId: "task-1",
         selection: { kind: "workflow", code: "plan" },
         onSelectionChange,
@@ -893,6 +897,7 @@ describe("useAgentsPageShellModel", () => {
       pendingMergedPullRequest: {
         taskId: "task-1",
         taskTitle: "Original task",
+        taskRunnerId: null,
         taskRemoveWorktreeOnClose: null,
         pullRequest: {
           providerId: "github",
@@ -913,7 +918,7 @@ describe("useAgentsPageShellModel", () => {
       await harness.mount();
 
       const state = harness.getLatest();
-      expect(state.activeWorkspace?.repoPath).toBe("/repo");
+      expect(state.activeWorkspace?.checkout?.repoPath).toBe("/repo");
       expect(state.navigationPersistenceError).toBe(querySyncState.navigationPersistenceError);
       expect(state.chatSettingsLoadError).toBe(orchestrationState.chatSettingsLoadError);
       expect(state.gitProviderContextLoadError).toBe(repoSettingsState.gitProvider.error);
@@ -1073,7 +1078,7 @@ describe("useAgentsPageShellModel", () => {
       await harness.mount();
 
       const state = harness.getLatest();
-      expect(state.activeWorkspace?.repoPath).toBe("/repo");
+      expect(state.activeWorkspace?.checkout?.repoPath).toBe("/repo");
       expect(state.hasSelectedTask).toBe(false);
       // Without a selected task there is no panel owner, so the right panel does not show.
       expect(state.panels.right.isVisible).toBe(false);
@@ -1121,6 +1126,7 @@ describe("useAgentsPageShellModel", () => {
         selectedSession: {
           ...selectionState.view.selectedSession,
           identity: {
+            runnerId: TEST_RUNNER_ID,
             externalSessionId: initialSelectionSession.externalSessionId,
             runtimeKind: "opencode",
             workingDirectory: initialSelectionSession.workingDirectory,

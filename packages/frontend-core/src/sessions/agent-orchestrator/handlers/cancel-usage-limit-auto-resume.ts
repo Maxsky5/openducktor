@@ -1,10 +1,10 @@
 import type { AgentEnginePort } from "@openducktor/core";
 import type { AgentSessionIdentity } from "../../../types/agent-orchestrator";
-import { type ReadSessionSnapshot, requireWorkspaceRepoPath } from "../support/session-invariants";
+import { type ReadSessionSnapshot, requireWorkspaceId } from "../support/session-invariants";
 import { toBoundRuntimeSessionRef } from "../support/session-runtime-ref";
 
 export type CancelUsageLimitAutoResumeDependencies = {
-  workspaceRepoPath: string | null;
+  workspaceId: string | null;
   adapter: Pick<AgentEnginePort, "cancelUsageLimitAutoResume">;
   readSessionSnapshot: ReadSessionSnapshot;
 };
@@ -14,7 +14,7 @@ export type CancelUsageLimitAutoResumeDependencies = {
  * every client, so this call writes no local session state.
  */
 export const createCancelUsageLimitAutoResume = ({
-  workspaceRepoPath,
+  workspaceId,
   adapter,
   readSessionSnapshot,
 }: CancelUsageLimitAutoResumeDependencies) => {
@@ -25,14 +25,11 @@ export const createCancelUsageLimitAutoResume = ({
         `Session '${identity.externalSessionId}' is no longer loaded. Reload the session, then cancel again.`,
       );
     }
-    const { repoPath, runtimeKind, workingDirectory, externalSessionId, sessionScope } =
-      toBoundRuntimeSessionRef(
-        requireWorkspaceRepoPath(workspaceRepoPath),
-        session,
-        "cancel auto-resume",
-      );
+    const { runnerId, runtimeKind, workingDirectory, externalSessionId, sessionScope } =
+      toBoundRuntimeSessionRef(requireWorkspaceId(workspaceId), session, "cancel auto-resume");
     await adapter.cancelUsageLimitAutoResume({
-      repoPath,
+      runnerId,
+      workspaceId: requireWorkspaceId(workspaceId),
       runtimeKind,
       workingDirectory,
       externalSessionId,

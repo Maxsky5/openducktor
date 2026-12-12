@@ -14,6 +14,7 @@ import { QueryProvider } from "@/test-utils/query-provider";
 import { ChatFileLinkContext } from "./agent-chat-file-link-context";
 import { AgentChatMarkdownRenderer } from "./agent-chat-markdown-renderer";
 import { loadMarkdownModules } from "@/test-utils/markdown-modules";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 await loadMarkdownModules();
 
@@ -436,6 +437,7 @@ describe("chat file links", () => {
       workspaceName: "Workspace",
       displayName: "Login decision",
       kind: "workspace",
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: "codex",
       externalSessionId: "native-1",
       workingDirectory: "/repo",

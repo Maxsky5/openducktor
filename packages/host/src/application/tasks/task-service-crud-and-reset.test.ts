@@ -1,12 +1,19 @@
+import {
+  createExistingPathsFilesystemTestDouble,
+  noWorktreeOwners,
+} from "../../test-support/service-test-doubles";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
-import { noWorktreeOwners } from "../../test-support/service-test-doubles";
+import { createTestRunnerPorts } from "../../test-support/test-runner-ports";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import { TaskAssetError, TaskCreatedAssetError } from "../../effect/task-asset-error";
 import { createLiveWorkflowObservations } from "../agent-sessions/live-workflow-observations";
 import { createTaskCompletionState } from "./task-completion-state";
 import { createTaskDeleteUseCase } from "./use-cases/delete-task";
-import { createTaskSessionLifecycleCoordinator } from "./worktrees/task-session-lifecycle-coordinator";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "./worktrees/task-session-lifecycle-coordinator";
 import { TaskMutationProgressFailure } from "./task-mutation-progress-failure";
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
 import {
@@ -26,10 +33,11 @@ import {
   type TaskActivityGuardPort,
   type TaskStorePort,
   task,
-  type WorktreeFilePort,
+  type MachineWorktreeFilePort,
 } from "./test-support/task-workflow-harness";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
-const createCleanupWorktreeFiles = (calls: unknown[]): WorktreeFilePort =>
+const createCleanupWorktreeFiles = (calls: unknown[]): MachineWorktreeFilePort =>
   ({
     prepareWorktreeAliasRemoval: () => Effect.die(new Error("Unexpected alias removal")),
     resolveWorktreeRemovalPath: () => Effect.die(new Error("Unexpected removal path resolution")),
@@ -89,7 +97,7 @@ const createCleanupWorktreeFiles = (calls: unknown[]): WorktreeFilePort =>
           }),
       });
     },
-  }) satisfies WorktreeFilePort satisfies WorktreeFilePort;
+  }) satisfies MachineWorktreeFilePort satisfies MachineWorktreeFilePort;
 const metadataWithSessions = (
   agentSessions: ReturnType<typeof createAgentSessionRecord>[] = [],
 ) => ({
@@ -112,7 +120,8 @@ const createResetTaskStore = (
 });
 const createCleanupTaskServiceInput = (taskStore: TaskStorePort) => ({
   gitPort: createDirectMergeGitPort({ calls: [], branches: { "/repo": [] } }),
-  settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+  settingsConfig: createBuildSettingsConfig(),
+  filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
   atomicTaskStore: createTaskStoreTestDouble(taskStore),
   workspaceSettingsService: createBuildWorkspaceSettingsService({
     workspaceId: "repo",
@@ -124,7 +133,8 @@ describe("createTaskService task mutations and reset", () => {
   test.each(["resetTask", "deleteTask"] as const)(
     "%s protects the checkout until a handoff settles",
     async (action) => {
-      const ref = { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" };
+      const ref = { workspaceId: "repo", taskId: "task-1" };
+      const repoPath = "/repo";
       const workingDirectory = "/worktrees/repo/task-1";
       const source = createAgentSessionRecord({ workingDirectory, externalSessionId: "source" });
       const destination = createAgentSessionRecord({
@@ -148,11 +158,14 @@ describe("createTaskService task mutations and reset", () => {
             return true;
           }),
       });
-      const settingsConfig = createBuildSettingsConfig(new Set([ref.repoPath, workingDirectory]));
+      const settingsConfig = createBuildSettingsConfig();
+      const filesystem = createExistingPathsFilesystemTestDouble(
+        new Set([repoPath, workingDirectory]),
+      );
       const git = createDirectMergeGitPort({
         calls: [],
         branches: {
-          [ref.repoPath]: [
+          [repoPath]: [
             {
               name: "odt/task-1",
               isCurrent: false,
@@ -163,7 +176,7 @@ describe("createTaskService task mutations and reset", () => {
         },
       });
       const taskActivityGuard = createRuntimeTaskActivityGuard({
-        settingsConfig,
+        runnerId: TEST_RUNNER_ID,
         hasUnresolvedTaskHandoff: ({ workspaceId, taskId }) =>
           unresolved && workspaceId === ref.workspaceId && taskId === ref.taskId,
         readSessionRootRefs: () => Effect.succeed([]),
@@ -190,6 +203,7 @@ describe("createTaskService task mutations and reset", () => {
       const service = createTaskService({
         ...createCleanupTaskServiceInput(taskStore),
         settingsConfig,
+        filesystem,
         taskActivityGuard,
         worktreeOwners: noWorktreeOwners,
         worktreeFiles: createCleanupWorktreeFiles([]),
@@ -262,7 +276,7 @@ describe("createTaskService task mutations and reset", () => {
       });
       const base = createTaskServiceWithMutationProgress(createCleanupTaskServiceInput(taskStore));
       const result = await Effect.runPromise(
-        Effect.result(base.resetTask({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" })),
+        Effect.result(base.resetTask({ workspaceId: "repo", taskId: "task-1" })),
       );
       expect(artifactReads).toBe(1);
       if (partialFailure) {
@@ -298,14 +312,16 @@ describe("createTaskService task mutations and reset", () => {
               operation: "test.publish",
               message: "publication failed",
             });
-          live.accept({ type: "task_completion_updated", observation });
+          live.accept({
+            type: "task_completion_updated",
+            observation: { ...observation, runnerId: TEST_RUNNER_ID },
+          });
         }),
       );
       const ids = ["task-1", "unrelated"];
       for (const id of ids) {
         const state = completionState.ensure({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: id,
         });
         state.observation.failure = {
@@ -342,19 +358,29 @@ describe("createTaskService task mutations and reset", () => {
             return true;
           }),
       });
+      const runner = createTestRunnerPorts({
+        git: cleanupInput.gitPort,
+        filesystem: cleanupInput.filesystem,
+        paths: cleanupInput.settingsConfig,
+      });
       const service = createTaskDeleteUseCase({
         taskWorkflows: builtinTaskWorkflows,
         ...cleanupInput,
         taskStore: cleanupInput.atomicTaskStore,
+        taskBranchClaims: runner.taskBranchClaims,
+        taskCleanup: runner.taskCleanup,
+        taskGit: runner.taskGit,
+        checkoutReads: runner.checkoutReads,
+        worktreeStart: runner.worktreeStart,
+        runnerId: TEST_RUNNER_ID,
         completionState,
-        taskSessionLifecycleCoordinator: createTaskSessionLifecycleCoordinator(),
+        taskSessionLifecycleCoordinator:
+          createTaskSessionLifecycleCoordinator(createWorktreeGates()),
         terminalService: { acquireTaskCleanup: () => Effect.succeed({ closedTerminalIds: [] }) },
         browserTabs: { closeOwnerTabs: () => Effect.succeed(false) },
       });
       const result = await Effect.runPromise(
-        Effect.result(
-          service.deleteTask({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
-        ),
+        Effect.result(service.deleteTask({ workspaceId: "repo", taskId: "task-1" })),
       );
       expect(deleted).toBe(failure !== "before commit");
       if (failure === "before commit") {
@@ -362,15 +388,20 @@ describe("createTaskService task mutations and reset", () => {
           _tag: "Failure",
           failure: { message: expect.stringContaining("delete failed") },
         });
-        expect(live.snapshot("/repo").taskCompletions.map(({ taskId }) => taskId)).toEqual(ids);
+        expect(
+          live
+            .snapshot({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" })
+            .taskCompletions.map(({ taskId }) => taskId),
+        ).toEqual(ids);
       } else {
         expect(
-          completionState.ensure({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" })
-            .observation.failure,
+          completionState.ensure({ workspaceId: "repo", taskId: "task-1" }).observation.failure,
         ).toBeUndefined();
-        expect(live.snapshot("/repo").taskCompletions.map(({ taskId }) => taskId)).toEqual(
-          failure === "publication" ? ["task-1", "unrelated"] : ["unrelated"],
-        );
+        expect(
+          live
+            .snapshot({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" })
+            .taskCompletions.map(({ taskId }) => taskId),
+        ).toEqual(failure === "publication" ? ["task-1", "unrelated"] : ["unrelated"]);
         if (failure === "success")
           expect(result).toMatchObject({ _tag: "Success", success: { ok: true } });
         else
@@ -389,8 +420,7 @@ describe("createTaskService task mutations and reset", () => {
           });
       }
       expect(
-        completionState.ensure({ workspaceId: "repo", repoPath: "/repo", taskId: "unrelated" })
-          .observation.failure,
+        completionState.ensure({ workspaceId: "repo", taskId: "unrelated" }).observation.failure,
       ).toBeDefined();
     },
   );
@@ -420,7 +450,6 @@ describe("createTaskService task mutations and reset", () => {
       service
         .createTask({
           workspaceId: "repo",
-          repoPath: "/repo",
           task: { title: "Task", issueType: "task", priority: 2 },
         })
         .pipe(Effect.flip),
@@ -499,7 +528,6 @@ describe("createTaskService task mutations and reset", () => {
     const created = await Effect.runPromise(
       createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).createTask({
         workspaceId: "repo",
-        repoPath: "/repo",
         task: {
           title: "Child",
           issueType: "task",
@@ -511,7 +539,7 @@ describe("createTaskService task mutations and reset", () => {
       {
         type: "create",
         input: {
-          repoPath: "/repo",
+          workspaceId: "repo",
           status: "open",
           task: {
             title: "Child",
@@ -553,7 +581,6 @@ describe("createTaskService task mutations and reset", () => {
     const created = await Effect.runPromise(
       createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).createTask({
         workspaceId: "repo",
-        repoPath: "/repo",
         task: {
           title: "Standalone",
           issueType: "task",
@@ -566,7 +593,7 @@ describe("createTaskService task mutations and reset", () => {
       {
         type: "create",
         input: {
-          repoPath: "/repo",
+          workspaceId: "repo",
           status: "open",
           task: {
             title: "Standalone",
@@ -663,23 +690,24 @@ describe("createTaskService task mutations and reset", () => {
         createTaskService({
           taskWorkflows: builtinTaskWorkflows,
           gitPort: createDirectMergeGitPort({ calls }),
-          settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+          settingsConfig: createBuildSettingsConfig(),
+          filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
           taskStore,
           workspaceSettingsService: createBuildWorkspaceSettingsService({
             workspaceId: "repo",
             repoPath: "/repo",
             hooks: { beforeWorktreeRemoval: [] },
           }),
-        }).deleteTask({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+        }).deleteTask({ workspaceId: "repo", taskId: "task-1" }),
       ),
     ).resolves.toEqual({ ok: true, changes: { taskIds: ["task-1"], removedTaskIds: ["task-1"] } });
     expect(calls).toMatchObject([
-      { type: "list", input: { repoPath: "/repo" } },
-      { type: "metadata", input: { repoPath: "/repo", taskId: "task-1" } },
+      { type: "list", input: { workspaceId: "repo" } },
+      { type: "metadata", input: { workspaceId: "repo", taskId: "task-1" } },
       { type: "listBranches", workingDir: "/repo" },
       {
         type: "delete",
-        input: { repoPath: "/repo", taskId: "task-1" },
+        input: { workspaceId: "repo", taskId: "task-1" },
       },
     ]);
   });
@@ -799,7 +827,10 @@ describe("createTaskService task mutations and reset", () => {
               ],
             },
           }),
-          settingsConfig: createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
+          settingsConfig: createBuildSettingsConfig(),
+          filesystem: createExistingPathsFilesystemTestDouble(
+            new Set(["/repo", "/worktrees/repo/task-1"]),
+          ),
           taskActivityGuard,
           taskStore,
           browserTabs: {
@@ -813,19 +844,19 @@ describe("createTaskService task mutations and reset", () => {
             repoPath: "/repo",
             hooks: { beforeWorktreeRemoval: [] },
           }),
-        }).deleteTask({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+        }).deleteTask({ workspaceId: "repo", taskId: "task-1" }),
       ),
     ).resolves.toEqual({
       ok: true,
       changes: { taskIds: ["task-1"], removedTaskIds: ["task-1"] },
     });
     expect(calls).toMatchObject([
-      { type: "list", input: { repoPath: "/repo" } },
+      { type: "list", input: { workspaceId: "repo" } },
       { type: "listBranches", workingDir: "/repo" },
       {
         type: "activityGuard",
         input: {
-          repoPath: "/repo",
+          workspaceId: "repo",
           taskSessions: [{ taskId: "task-1", sessions: [session] }],
         },
       },
@@ -840,7 +871,7 @@ describe("createTaskService task mutations and reset", () => {
       { type: "closeTabs", owner: { kind: "task", workspaceId: "repo", taskId: "task-1" } },
       {
         type: "delete",
-        input: { repoPath: "/repo", taskId: "task-1" },
+        input: { workspaceId: "repo", taskId: "task-1" },
       },
     ]);
   });
@@ -870,7 +901,10 @@ describe("createTaskService task mutations and reset", () => {
             ],
           },
         }),
-        settingsConfig: createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
+        settingsConfig: createBuildSettingsConfig(),
+        filesystem: createExistingPathsFilesystemTestDouble(
+          new Set(["/repo", "/worktrees/repo/task-1"]),
+        ),
         taskStore,
         worktreeOwners: noWorktreeOwners,
         worktreeFiles: createCleanupWorktreeFiles(calls),
@@ -879,7 +913,7 @@ describe("createTaskService task mutations and reset", () => {
           repoPath: "/repo",
           hooks: { beforeWorktreeRemoval: [] },
         }),
-      }).deleteTask({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+      }).deleteTask({ workspaceId: "repo", taskId: "task-1" }),
     );
     const deleted = (branch: string) =>
       expect.objectContaining({ type: "deleteLocalBranch", branch });
@@ -909,7 +943,8 @@ describe("createTaskService task mutations and reset", () => {
             ],
           },
         }),
-        settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+        settingsConfig: createBuildSettingsConfig(),
+        filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
         taskStore,
         worktreeOwners: noWorktreeOwners,
         worktreeFiles: createCleanupWorktreeFiles(calls),
@@ -918,7 +953,7 @@ describe("createTaskService task mutations and reset", () => {
           repoPath: "/repo",
           hooks: { beforeWorktreeRemoval: [] },
         }),
-      }).deleteTask({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+      }).deleteTask({ workspaceId: "repo", taskId: "task-1" }),
     );
     const deleted = (branch: string) =>
       expect.objectContaining({ type: "deleteLocalBranch", branch });
@@ -1040,7 +1075,8 @@ describe("createTaskService task mutations and reset", () => {
             }),
             isRegisteredWorktree: () => Effect.succeed(false),
           },
-          settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+          settingsConfig: createBuildSettingsConfig(),
+          filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
           taskActivityGuard,
           taskStore,
           worktreeOwners: noWorktreeOwners,
@@ -1050,16 +1086,16 @@ describe("createTaskService task mutations and reset", () => {
             repoPath: "/repo",
             hooks: { beforeWorktreeRemoval: [] },
           }),
-        }).deleteTask({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+        }).deleteTask({ workspaceId: "repo", taskId: "task-1" }),
       ),
     ).resolves.toEqual({ ok: true, changes: { taskIds: ["task-1"], removedTaskIds: ["task-1"] } });
     expect(calls).toMatchObject([
-      { type: "list", input: { repoPath: "/repo" } },
+      { type: "list", input: { workspaceId: "repo" } },
       { type: "listBranches", workingDir: "/repo" },
       {
         type: "activityGuard",
         input: {
-          repoPath: "/repo",
+          workspaceId: "repo",
           taskSessions: [{ taskId: "task-1", sessions: [session] }],
         },
       },
@@ -1073,7 +1109,7 @@ describe("createTaskService task mutations and reset", () => {
       { type: "deleteLocalBranch", repoPath: "/repo", branch: "odt/task-1", force: true },
       {
         type: "delete",
-        input: { repoPath: "/repo", taskId: "task-1" },
+        input: { workspaceId: "repo", taskId: "task-1" },
       },
     ]);
   });
@@ -1128,7 +1164,8 @@ describe("createTaskService task mutations and reset", () => {
                 return true;
               }),
           },
-          settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+          settingsConfig: createBuildSettingsConfig(),
+          filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
           taskActivityGuard,
           taskStore,
           worktreeOwners: noWorktreeOwners,
@@ -1138,16 +1175,16 @@ describe("createTaskService task mutations and reset", () => {
             repoPath: "/repo",
             hooks: { beforeWorktreeRemoval: [] },
           }),
-        }).deleteTask({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+        }).deleteTask({ workspaceId: "repo", taskId: "task-1" }),
       ),
     ).rejects.toThrow("worktree removal race");
     expect(calls).toMatchObject([
-      { type: "list", input: { repoPath: "/repo" } },
+      { type: "list", input: { workspaceId: "repo" } },
       { type: "listBranches", workingDir: "/repo" },
       {
         type: "activityGuard",
         input: {
-          repoPath: "/repo",
+          workspaceId: "repo",
           taskSessions: [{ taskId: "task-1", sessions: [session] }],
         },
       },
@@ -1241,14 +1278,17 @@ describe("createTaskService task mutations and reset", () => {
         createTaskService({
           taskWorkflows: builtinTaskWorkflows,
           gitPort: createDirectMergeGitPort({ calls: [] }),
-          settingsConfig: createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
+          settingsConfig: createBuildSettingsConfig(),
+          filesystem: createExistingPathsFilesystemTestDouble(
+            new Set(["/repo", "/worktrees/repo/task-1"]),
+          ),
           taskStore,
           workspaceSettingsService: createBuildWorkspaceSettingsService({
             workspaceId: "repo",
             repoPath: "/repo",
             hooks: { beforeWorktreeRemoval: [] },
           }),
-        }).deleteTask({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+        }).deleteTask({ workspaceId: "repo", taskId: "task-1" }),
       ),
     ).rejects.toThrow(
       "task_delete requires runtime session activity checks for tasks with workflow sessions.",
@@ -1280,7 +1320,7 @@ describe("createTaskService task mutations and reset", () => {
           taskWorkflows: builtinTaskWorkflows,
           ...createCleanupTaskServiceInput(taskStore),
           taskActivityGuard,
-        }).deleteTask({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+        }).deleteTask({ workspaceId: "repo", taskId: "task-1" }),
       ),
     ).rejects.toThrow("runtime stop failed");
     expect(deleted).toBe(false);
@@ -1306,7 +1346,7 @@ describe("createTaskService task mutations and reset", () => {
           taskWorkflows: builtinTaskWorkflows,
           ...createCleanupTaskServiceInput(taskStore),
           taskActivityGuard,
-        }).deleteTask({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+        }).deleteTask({ workspaceId: "repo", taskId: "task-1" }),
       ),
     ).rejects.toThrow("Delete cleanup already completed: Stopped 2 live agent sessions.");
   });
@@ -1502,7 +1542,8 @@ describe("createTaskService task mutations and reset", () => {
               ],
             },
           }),
-          settingsConfig: createBuildSettingsConfig(
+          settingsConfig: createBuildSettingsConfig(),
+          filesystem: createExistingPathsFilesystemTestDouble(
             new Set(["/repo", "/worktrees/repo/task-1", "/worktrees/repo/task-1-legacy"]),
           ),
           taskActivityGuard,
@@ -1516,7 +1557,6 @@ describe("createTaskService task mutations and reset", () => {
           }),
         }).applyTaskEvent({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           eventId: "reset-implementation",
         }),
@@ -1524,14 +1564,14 @@ describe("createTaskService task mutations and reset", () => {
     ).resolves.toMatchObject({ id: "task-1", status: "ready_for_dev" });
     // The event command reads the task, then the worktree reset reads it again under its lock.
     expect(calls).toMatchObject([
-      { type: "list", input: { repoPath: "/repo" } },
-      { type: "list", input: { repoPath: "/repo" } },
+      { type: "list", input: { workspaceId: "repo" } },
+      { type: "list", input: { workspaceId: "repo" } },
       { type: "listBranches", workingDir: "/repo" },
       { type: "currentBranch", workingDir: "/worktrees/repo/task-1" },
       {
         type: "resetActivityGuard",
         input: {
-          repoPath: "/repo",
+          workspaceId: "repo",
           taskSessions: [{ taskId: "task-1", sessions: currentSessions }],
         },
       },
@@ -1555,24 +1595,24 @@ describe("createTaskService task mutations and reset", () => {
       },
       {
         type: "clearAgentSessions",
-        input: { repoPath: "/repo", taskId: "task-1", roles: ["build", "qa"] },
+        input: { workspaceId: "repo", taskId: "task-1", roles: ["build", "qa"] },
       },
       {
         type: "clearWorkflowArtifacts",
-        input: { repoPath: "/repo", taskId: "task-1", codes: ["qaReport"] },
+        input: { workspaceId: "repo", taskId: "task-1", codes: ["qaReport"] },
       },
       {
         type: "setPullRequest",
-        input: { repoPath: "/repo", taskId: "task-1", pullRequest: null },
+        input: { workspaceId: "repo", taskId: "task-1", pullRequest: null },
       },
       {
         type: "setDirectMerge",
-        input: { repoPath: "/repo", taskId: "task-1", directMerge: null },
+        input: { workspaceId: "repo", taskId: "task-1", directMerge: null },
       },
-      { type: "list", input: { repoPath: "/repo" } },
+      { type: "list", input: { workspaceId: "repo" } },
       {
         type: "transition",
-        input: { repoPath: "/repo", taskId: "task-1", status: "ready_for_dev", cause: {} },
+        input: { workspaceId: "repo", taskId: "task-1", status: "ready_for_dev", cause: {} },
       },
     ]);
   });
@@ -1588,7 +1628,7 @@ describe("createTaskService task mutations and reset", () => {
       status: "human_review",
     });
     if (linked) currentTask.pullRequest = pullRequest();
-    const workspace = { workspaceId: "repo", repoPath: "/repo" };
+    const workspace = { workspaceId: "repo" };
     const progress = createBackgroundOperationProgress(
       {
         operationId: crypto.randomUUID(),
@@ -1763,7 +1803,10 @@ describe("createTaskService task mutations and reset", () => {
               ],
             },
           }),
-          settingsConfig: createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
+          settingsConfig: createBuildSettingsConfig(),
+          filesystem: createExistingPathsFilesystemTestDouble(
+            new Set(["/repo", "/worktrees/repo/task-1"]),
+          ),
           taskActivityGuard,
           taskStore,
           worktreeOwners: noWorktreeOwners,
@@ -1786,12 +1829,12 @@ describe("createTaskService task mutations and reset", () => {
       ["task-reset", "completed"],
     ]);
     expect(calls).toMatchObject([
-      { type: "list", input: { repoPath: "/repo" } },
+      { type: "list", input: { workspaceId: "repo" } },
       { type: "listBranches", workingDir: "/repo" },
       {
         type: "resetActivityGuard",
         input: {
-          repoPath: "/repo",
+          workspaceId: "repo",
           taskSessions: [{ taskId: "task-1", sessions: currentSessions }],
         },
       },
@@ -1805,24 +1848,24 @@ describe("createTaskService task mutations and reset", () => {
       { type: "deleteLocalBranch", repoPath: "/repo", branch: "odt/task-1", force: true },
       {
         type: "clearTaskArtifacts",
-        input: { repoPath: "/repo", taskId: "task-1" },
+        input: { workspaceId: "repo", taskId: "task-1" },
       },
       {
         type: "clearAgentSessions",
-        input: { repoPath: "/repo", taskId: "task-1", roles: ["spec", "planner", "build", "qa"] },
+        input: { workspaceId: "repo", taskId: "task-1", roles: ["spec", "planner", "build", "qa"] },
       },
       {
         type: "setPullRequest",
-        input: { repoPath: "/repo", taskId: "task-1", pullRequest: null },
+        input: { workspaceId: "repo", taskId: "task-1", pullRequest: null },
       },
       {
         type: "setDirectMerge",
-        input: { repoPath: "/repo", taskId: "task-1", directMerge: null },
+        input: { workspaceId: "repo", taskId: "task-1", directMerge: null },
       },
-      { type: "list", input: { repoPath: "/repo" } },
+      { type: "list", input: { workspaceId: "repo" } },
       {
         type: "transition",
-        input: { repoPath: "/repo", taskId: "task-1", status: "open", cause: {} },
+        input: { workspaceId: "repo", taskId: "task-1", status: "open", cause: {} },
       },
     ]);
   });
@@ -1833,7 +1876,6 @@ describe("createTaskService task mutations and reset", () => {
       Effect.runPromise(
         createTaskService(createCleanupTaskServiceInput(taskStore)).resetTask({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
         }),
       ),
@@ -1865,7 +1907,7 @@ describe("createTaskService task mutations and reset", () => {
           taskWorkflows: builtinTaskWorkflows,
           ...createCleanupTaskServiceInput(taskStore),
           taskActivityGuard,
-        }).resetTask({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+        }).resetTask({ workspaceId: "repo", taskId: "task-1" }),
       ),
     ).rejects.toThrow("runtime stop failed");
     expect(workflowArtifactsCleared).toBe(false);
@@ -1889,7 +1931,7 @@ describe("createTaskService task mutations and reset", () => {
           taskWorkflows: builtinTaskWorkflows,
           ...createCleanupTaskServiceInput(taskStore),
           taskActivityGuard,
-        }).resetTask({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+        }).resetTask({ workspaceId: "repo", taskId: "task-1" }),
       ),
     ).rejects.toThrow(/Reset cleanup already completed: Stopped 2 live agent sessions\./);
   });
@@ -1912,7 +1954,8 @@ describe("createTaskService task mutations and reset", () => {
     const service = createTaskServiceWithMutationProgress({
       taskWorkflows: builtinTaskWorkflows,
       gitPort: createDirectMergeGitPort({ calls: [], branches: { "/repo": [] } }),
-      settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+      settingsConfig: createBuildSettingsConfig(),
+      filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
       taskActivityGuard: {
         countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
         ensureNoUnresolvedHandoff: () => Effect.void,
@@ -1930,7 +1973,6 @@ describe("createTaskService task mutations and reset", () => {
       service
         .applyTaskEvent({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           eventId: "reset-implementation",
         })
@@ -1969,7 +2011,10 @@ describe("createTaskService task mutations and reset", () => {
           "/worktrees/repo/task-1": { name: "main", detached: false },
         },
       }),
-      settingsConfig: createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
+      settingsConfig: createBuildSettingsConfig(),
+      filesystem: createExistingPathsFilesystemTestDouble(
+        new Set(["/repo", "/worktrees/repo/task-1"]),
+      ),
       taskActivityGuard: {
         countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
         ensureNoUnresolvedHandoff: () => Effect.void,
@@ -1991,7 +2036,6 @@ describe("createTaskService task mutations and reset", () => {
       Effect.runPromise(
         service.applyTaskEvent({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           eventId: "reset-implementation",
         }),
@@ -2006,16 +2050,12 @@ describe("createTaskService task mutations and reset", () => {
     {
       operationLabel: "delete",
       run: (service: ReturnType<typeof createTaskService>) =>
-        service
-          .deleteTask({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" })
-          .pipe(Effect.asVoid),
+        service.deleteTask({ workspaceId: "repo", taskId: "task-1" }).pipe(Effect.asVoid),
     },
     {
       operationLabel: "reset task",
       run: (service: ReturnType<typeof createTaskService>) =>
-        service
-          .resetTask({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" })
-          .pipe(Effect.asVoid),
+        service.resetTask({ workspaceId: "repo", taskId: "task-1" }).pipe(Effect.asVoid),
     },
   ])(
     "rejects $operationLabel when another worktree has the task branch checked out",
@@ -2035,7 +2075,10 @@ describe("createTaskService task mutations and reset", () => {
             ],
           },
         }),
-        settingsConfig: createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
+        settingsConfig: createBuildSettingsConfig(),
+        filesystem: createExistingPathsFilesystemTestDouble(
+          new Set(["/repo", "/worktrees/repo/task-1"]),
+        ),
         taskStore,
         worktreeOwners: noWorktreeOwners,
         worktreeFiles: createCleanupWorktreeFiles(calls),
@@ -2096,7 +2139,8 @@ describe("createTaskService task mutations and reset", () => {
     const service = createTaskServiceWithMutationProgress({
       taskWorkflows: builtinTaskWorkflows,
       gitPort: createDirectMergeGitPort({ calls: [], branches: { "/repo": [] } }),
-      settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+      settingsConfig: createBuildSettingsConfig(),
+      filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
       taskStore,
       workspaceSettingsService: createBuildWorkspaceSettingsService({
         workspaceId: "repo",
@@ -2106,9 +2150,7 @@ describe("createTaskService task mutations and reset", () => {
     });
 
     const result = await Effect.runPromise(
-      service
-        .resetTask({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" })
-        .pipe(Effect.flip),
+      service.resetTask({ workspaceId: "repo", taskId: "task-1" }).pipe(Effect.flip),
     );
 
     if (!(result instanceof TaskMutationProgressFailure)) {
@@ -2243,8 +2285,15 @@ describe("createTaskService task mutations and reset", () => {
       Effect.runPromise(
         createTaskService({
           taskWorkflows: builtinTaskWorkflows,
-          gitPort: createDirectMergeGitPort({ calls: [] }),
-          settingsConfig: createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
+          // The runner reads the reset targets in one call, so they must read without a failure.
+          gitPort: createDirectMergeGitPort({
+            calls: [],
+            currentBranches: { "/worktrees/repo/task-1": { name: "odt/task-1", detached: false } },
+          }),
+          settingsConfig: createBuildSettingsConfig(),
+          filesystem: createExistingPathsFilesystemTestDouble(
+            new Set(["/repo", "/worktrees/repo/task-1"]),
+          ),
           taskStore,
           workspaceSettingsService: createBuildWorkspaceSettingsService({
             workspaceId: "repo",
@@ -2253,7 +2302,6 @@ describe("createTaskService task mutations and reset", () => {
           }),
         }).applyTaskEvent({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           eventId: "reset-implementation",
         }),
@@ -2324,7 +2372,6 @@ describe("createTaskService task mutations and reset", () => {
     const updated = await Effect.runPromise(
       createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).updateTask({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskId: "task-1",
         patch: {
           issueType: "feature",
@@ -2337,7 +2384,7 @@ describe("createTaskService task mutations and reset", () => {
       {
         type: "update",
         input: {
-          repoPath: "/repo",
+          workspaceId: "repo",
           taskId: "task-1",
           patch: {
             issueType: "feature",

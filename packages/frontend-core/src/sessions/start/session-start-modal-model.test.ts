@@ -7,11 +7,13 @@ import {
   resolveSessionStartPickerPolicy,
   type SessionStartModalModel,
 } from "./session-start-modal-model";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const sourceOption = {
   value: "source-1",
   label: "Builder #1",
   sourceSession: {
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "source-1",
     runtimeKind: "opencode" as const,
     workingDirectory: "/repo/worktree",

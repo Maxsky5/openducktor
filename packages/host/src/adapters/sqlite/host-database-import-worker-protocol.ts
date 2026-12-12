@@ -1,9 +1,9 @@
-import type { GlobalConfig } from "@openducktor/contracts";
+import type { LegacyGlobalConfig } from "../../config/global-config";
 import { Data } from "effect";
 import { z } from "zod";
 
 export type HostDatabaseImportWorkerInput = {
-  readonly config: GlobalConfig;
+  readonly config: LegacyGlobalConfig;
   readonly configRoot: string;
   readonly databasePath: string;
 };

@@ -5,7 +5,8 @@ import {
   type RuntimeAgentAssets,
   type RuntimeKind,
   type RuntimeMcpConnections,
-  type WorkspaceRef,
+  type AgentAssetScope,
+  type WorkspaceRecord,
 } from "@openducktor/contracts";
 import {
   type QueryClient,
@@ -22,47 +23,71 @@ import { runtimeCatalogQueryKeys } from "../queries/runtime-catalog";
 import { agentAssetQueryKeys } from "./agent-asset-query-keys";
 import { type AgentAssetRuntimeSnapshot, toAgentAssetRuntimeSnapshot } from "./agent-asset-rows";
 import { useSharedValue } from "../lib/use-shared-value";
+import { useEmbeddedRunnerId } from "../queries/runners";
+import { skippedQueryOptions } from "../queries/skipped-query";
 
 const AGENT_ASSET_STALE_TIME_MS = 0;
 
-const toWorkspaceRef = (workspace: WorkspaceRef | null): WorkspaceRef | null =>
-  workspace ? { workspaceId: workspace.workspaceId, repoPath: workspace.repoPath } : null;
-
-const agentAssetListQueryOptions = (runtimeKind: RuntimeKind, workspace: WorkspaceRef | null) => {
-  const workspaceRef = toWorkspaceRef(workspace);
-  return queryOptions<RuntimeAgentAssets, Error>({
-    queryKey: agentAssetQueryKeys.list(runtimeKind, workspaceRef),
-    queryFn: ({ client }) =>
-      connectionHost(client).agentAssetsList({ workspace: workspaceRef, runtimeKind }),
-    staleTime: AGENT_ASSET_STALE_TIME_MS,
-    retry: false,
-  });
-};
+const agentAssetListQueryOptions = (runtimeKind: RuntimeKind, scope: AgentAssetScope | null) =>
+  scope === null
+    ? skippedQueryOptions<RuntimeAgentAssets, QueryKey>({
+        queryKey: agentAssetQueryKeys.skippedList(runtimeKind),
+        staleTime: AGENT_ASSET_STALE_TIME_MS,
+      })
+    : queryOptions<RuntimeAgentAssets, Error, RuntimeAgentAssets, QueryKey>({
+        queryKey: agentAssetQueryKeys.list(runtimeKind, scope),
+        queryFn: ({ client }) => connectionHost(client).agentAssetsList({ ...scope, runtimeKind }),
+        staleTime: AGENT_ASSET_STALE_TIME_MS,
+        retry: false,
+      });
 
 export const agentAssetMcpConnectionsQueryOptions = (
   runtimeKind: RuntimeKind,
-  workspace: WorkspaceRef | null,
+  scope: AgentAssetScope | null,
   workingDirectory?: string | null,
-) => {
-  const workspaceRef = toWorkspaceRef(workspace);
-  return queryOptions<RuntimeMcpConnections, Error>({
-    queryKey: agentAssetQueryKeys.mcpConnections(runtimeKind, workspaceRef, workingDirectory),
-    queryFn: ({ client }) =>
-      connectionHost(client).agentAssetsMcpConnections(
-        workingDirectory
-          ? { workspace: workspaceRef, runtimeKind, workingDirectory }
-          : { workspace: workspaceRef, runtimeKind },
-      ),
-    staleTime: AGENT_ASSET_STALE_TIME_MS,
-    retry: false,
-  });
+) =>
+  scope === null
+    ? skippedQueryOptions<RuntimeMcpConnections, QueryKey>({
+        queryKey: agentAssetQueryKeys.skippedMcpConnections(runtimeKind),
+        staleTime: AGENT_ASSET_STALE_TIME_MS,
+      })
+    : queryOptions<RuntimeMcpConnections, Error, RuntimeMcpConnections, QueryKey>({
+        queryKey: agentAssetQueryKeys.mcpConnections(runtimeKind, scope, workingDirectory),
+        queryFn: ({ client }) =>
+          connectionHost(client).agentAssetsMcpConnections(
+            workingDirectory
+              ? { ...scope, runtimeKind, workingDirectory }
+              : { ...scope, runtimeKind },
+          ),
+        staleTime: AGENT_ASSET_STALE_TIME_MS,
+        retry: false,
+      });
+
+/**
+ * The asset scope of a workspace on the runner of its checkout, or of the user on the runner of
+ * the host process. Null while the runner list loads or when the workspace has no checkout.
+ */
+export const useAgentAssetScope = (
+  workspace: Pick<WorkspaceRecord, "workspaceId" | "checkout"> | null,
+): AgentAssetScope | null => {
+  const embeddedRunnerId = useEmbeddedRunnerId();
+  const runnerId = workspace ? (workspace.checkout?.runnerId ?? null) : embeddedRunnerId;
+  const workspaceId = workspace?.workspaceId ?? null;
+  return useMemo(
+    () =>
+      runnerId === null
+        ? null
+        : { runnerId, workspace: workspaceId === null ? null : { workspaceId } },
+    [runnerId, workspaceId],
+  );
 };
 
 const dataAndError = <T>(results: UseQueryResult<T, Error>[]) =>
   results.map(({ data, error }) => ({ data, error }));
 
+/** The asset reads of `scope`. A null scope reads nothing. */
 export const useAgentAssetSnapshots = (
-  workspace: WorkspaceRef | null,
+  scope: AgentAssetScope | null,
 ): AgentAssetRuntimeSnapshot[] => {
   const runtimeStatus = useHostRuntimeStatusContext();
   const gates = useSharedValue(
@@ -80,15 +105,15 @@ export const useAgentAssetSnapshots = (
   );
   const lists = useQueries({
     queries: AGENT_ASSET_RUNTIME_KINDS.map((runtimeKind, index) => ({
-      ...agentAssetListQueryOptions(runtimeKind, workspace),
-      enabled: gates[index]?.readiness.state === "ready",
+      ...agentAssetListQueryOptions(runtimeKind, scope),
+      enabled: scope !== null && gates[index]?.readiness.state === "ready",
     })),
     combine: dataAndError,
   });
   const connections = useQueries({
     queries: AGENT_ASSET_RUNTIME_KINDS.map((runtimeKind, index) => ({
-      ...agentAssetMcpConnectionsQueryOptions(runtimeKind, workspace),
-      enabled: gates[index]?.readiness.state === "ready",
+      ...agentAssetMcpConnectionsQueryOptions(runtimeKind, scope),
+      enabled: scope !== null && gates[index]?.readiness.state === "ready",
     })),
     combine: dataAndError,
   });

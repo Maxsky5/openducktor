@@ -1,4 +1,4 @@
-import type { GitTargetBranch } from "@openducktor/contracts";
+import type { GitTargetBranch, RunnerWorkspaceRef } from "@openducktor/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { sessionComparisonOptions } from "@openducktor/frontend-core/git/session-comparison-options";
@@ -11,7 +11,8 @@ import { repoBranchesQueryOptions } from "@openducktor/frontend-core/queries/git
 
 /** Task and workspace adapters save choices. This control reads branches and keeps full refs. */
 export function useSessionComparisonControl(input: {
-  repoPath: string;
+  /** The checkout whose branches the control lists, or null when the workspace has none. */
+  checkout: RunnerWorkspaceRef | null;
   target: GitTargetBranch | null;
   editable: boolean;
   allowUpstream?: boolean;
@@ -19,7 +20,7 @@ export function useSessionComparisonControl(input: {
   applyTarget: (target: GitTargetBranch) => Promise<void>;
 }) {
   const branches = useQuery({
-    ...repoBranchesQueryOptions(input.repoPath),
+    ...repoBranchesQueryOptions(input.checkout),
     enabled: input.editable,
   });
   const selectionValue = input.target ? targetBranchSelectionValue(input.target) : "";

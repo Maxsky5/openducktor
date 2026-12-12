@@ -16,8 +16,10 @@ import {
 } from "./session-history-loader";
 import { createSessionHistoryReadGeneration } from "./session-history-read-generation";
 import { createWorkflowSessionHistoryPromptPolicy } from "./workflow-session-history-policy";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const sessionTarget = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "external-1",
   runtimeKind: "opencode",
   workingDirectory: "/repo/worktree",
@@ -27,6 +29,7 @@ const historyReadGeneration = createSessionHistoryReadGeneration();
 
 const createSession = (): AgentSessionState =>
   createAgentSessionFixture({
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: sessionTarget.externalSessionId,
     sessionAssociation: {
       kind: "workflow",
@@ -83,17 +86,17 @@ describe("session history loader scope", () => {
       sessionAssociation: { kind: "repository", workspaceId: "workspace-1" },
     };
     const harness = createHistoryLoadHarness(repositorySession);
-    let historyRepoPath: string | undefined;
+    let historyWorkspaceId: string | undefined;
     const loadAgentSessionHistory = createLoadAgentSessionHistory({
-      workspaceRepoPath: "/active-workspace",
+      workspaceId: "active-workspace",
       adapter: {
         loadSessionHistory: async (input) => {
-          historyRepoPath = input.repoPath;
+          historyWorkspaceId = input.workspaceId;
           return [];
         },
       },
       repoEpochRef: { current: 0 },
-      currentWorkspaceRepoPathRef: { current: "/active-workspace" },
+      currentWorkspaceIdRef: { current: "active-workspace" },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
       loadSystemPromptContext: createPromptPolicy(),
@@ -102,7 +105,7 @@ describe("session history loader scope", () => {
 
     await loadAgentSessionHistory(sessionTarget);
 
-    expect(historyRepoPath).toBe("/active-workspace");
+    expect(historyWorkspaceId).toBe("active-workspace");
   });
 
   test("rejects history loading for an unbound session without repository context", async () => {
@@ -114,10 +117,10 @@ describe("session history loader scope", () => {
     const loadPromptSettings = mock(async (): Promise<PromptSettings> => EMPTY_PROMPT_SETTINGS);
     const loadSessionHistory = mock(async () => []);
     const loadAgentSessionHistory = createLoadAgentSessionHistory({
-      workspaceRepoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: { loadSessionHistory },
       repoEpochRef: { current: 0 },
-      currentWorkspaceRepoPathRef: { current: "/repo" },
+      currentWorkspaceIdRef: { current: "workspace-1" },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
       loadSystemPromptContext: createPromptPolicy(loadPromptSettings),
@@ -139,10 +142,10 @@ describe("session history loader scope", () => {
     const loadPromptSettings = mock(async (): Promise<PromptSettings> => EMPTY_PROMPT_SETTINGS);
     const loadSessionHistory = mock(async () => []);
     const loadAgentSessionHistory = createLoadAgentSessionHistory({
-      workspaceRepoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: { loadSessionHistory },
       repoEpochRef: { current: 0 },
-      currentWorkspaceRepoPathRef: { current: "/repo" },
+      currentWorkspaceIdRef: { current: "workspace-1" },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
       loadSystemPromptContext: createWorkflowSessionHistoryPromptPolicy({
@@ -156,7 +159,9 @@ describe("session history loader scope", () => {
     await expect(loadAgentSessionHistory(sessionTarget)).resolves.not.toBeNull();
 
     expect(loadPromptSettings).toHaveBeenCalled();
-    expect(loadSessionHistory).toHaveBeenCalledWith(expect.objectContaining({ repoPath: "/repo" }));
+    expect(loadSessionHistory).toHaveBeenCalledWith(
+      expect.objectContaining({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace-1" }),
+    );
     expect(harness.session.historyLoadState).toBe("loaded");
   });
 
@@ -168,7 +173,7 @@ describe("session history loader scope", () => {
 
     await expect(
       loadSessionHistoryIntoStore({
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         adapter: { loadSessionHistory },
         readSessionSnapshot: harness.readSessionSnapshot,
         updateSession: harness.updateSession,
@@ -196,7 +201,7 @@ describe("session history loader scope", () => {
       | null = null;
 
     await loadSessionHistoryIntoStore({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: {
         loadSessionHistory: async (input) => {
           historyInput = input;

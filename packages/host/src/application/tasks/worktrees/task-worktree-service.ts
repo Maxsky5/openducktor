@@ -1,25 +1,11 @@
-import {
-  type TaskWorktreeSummary,
-  type WorkspaceRef,
-  taskWorktreeSummarySchema,
-} from "@openducktor/contracts";
+import type { TaskWorktreeSummary, WorkspaceRef } from "@openducktor/contracts";
 import { Effect } from "effect";
-import {
-  HostValidationError,
-  type HostValidationErrorAggregate,
-} from "../../../effect/host-errors";
-import type { SettingsConfigError, SettingsConfigPort } from "../../../ports/settings-config-port";
-import { managedWorktreeBaseForRepoConfig } from "../../git/managed-worktree-roots";
-import type {
-  WorkspaceSettingsError,
-  WorkspaceSettingsService,
-} from "../../workspaces/workspace-settings-service";
-import { taskWorktreeIdError } from "./task-worktree-id";
+import type { HostValidationErrorAggregate } from "../../../effect/host-errors";
+import type { SettingsConfigError } from "../../../ports/settings-config-port";
+import type { TaskWorktreeReadPort } from "../../../ports/task-cleanup-port";
+import { workspaceNotConfigured } from "../../workspaces/shared-repo-settings-reads";
 
-type TaskWorktreeServiceError =
-  | HostValidationErrorAggregate
-  | SettingsConfigError
-  | WorkspaceSettingsError;
+type TaskWorktreeServiceError = HostValidationErrorAggregate | SettingsConfigError;
 
 export type TaskWorktreeService = {
   getTaskWorktree(
@@ -30,46 +16,29 @@ export type TaskWorktreeInput = WorkspaceRef & {
   taskId: string;
 };
 export type CreateTaskWorktreeServiceInput = {
-  settingsConfig: SettingsConfigPort;
-  workspaceSettingsService: WorkspaceSettingsService;
+  /**
+   * The saved settings of the server. The read gives null, or fails, for a workspace that the
+   * server does not save. It reads no checkout.
+   */
+  savedRepoConfigs: {
+    readRepoConfig(
+      workspaceId: string,
+    ): Effect.Effect<{ workspaceId: string } | null, TaskWorktreeServiceError>;
+  };
+  /** The runner of the checkout resolves and reads the task worktree. */
+  worktreeReads: TaskWorktreeReadPort;
 };
+
 export const createTaskWorktreeService = ({
-  settingsConfig,
-  workspaceSettingsService,
+  savedRepoConfigs,
+  worktreeReads,
 }: CreateTaskWorktreeServiceInput): TaskWorktreeService => ({
-  getTaskWorktree(input) {
+  getTaskWorktree({ workspaceId, taskId }) {
     return Effect.gen(function* () {
-      const { taskId } = input;
-      const idError = taskWorktreeIdError(taskId);
-      if (idError) return yield* idError;
-      const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(input);
-      const worktreePath = settingsConfig.join(
-        managedWorktreeBaseForRepoConfig(settingsConfig, repoConfig),
-        taskId,
-      );
-      if (!(yield* settingsConfig.pathExists(worktreePath))) {
-        return null;
-      }
-      const canonicalRepoPath = yield* settingsConfig.canonicalizePath(repoConfig.repoPath);
-      const canonicalWorktreePath = yield* settingsConfig.canonicalizePath(worktreePath);
-      if (canonicalWorktreePath === canonicalRepoPath) {
-        return yield* Effect.fail(
-          new HostValidationError({
-            message: `The worktree path of task ${taskId} is the repository root. Change the worktree base path in the repository settings.`,
-          }),
-        );
-      }
-      return yield* Effect.try({
-        try: () =>
-          taskWorktreeSummarySchema.parse({
-            workingDirectory: worktreePath,
-          }),
-        catch: (cause) =>
-          new HostValidationError({
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause,
-          }),
-      });
+      // The read of the saved workspace fails for an unknown workspace before the runner reads.
+      if ((yield* savedRepoConfigs.readRepoConfig(workspaceId)) === null)
+        return yield* workspaceNotConfigured(workspaceId);
+      return yield* worktreeReads.readTaskWorktree({ workspaceId, taskId });
     });
   },
 });

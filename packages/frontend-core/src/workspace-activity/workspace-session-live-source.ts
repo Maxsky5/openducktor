@@ -3,6 +3,7 @@ import type {
   AgentSessionLiveEnvelope,
   AgentSessionLiveSnapshotEnvelope,
 } from "@openducktor/contracts";
+import { runnerWorkspaceKey } from "@openducktor/core";
 import { createAgentSessionLiveAttachment } from "@openducktor/host-client";
 import { createContext } from "react";
 import { errorMessage } from "../lib/errors";
@@ -33,7 +34,8 @@ export const createWorkspaceSessionLiveSource = (
     input: AgentSessionLiveAttachInput,
     listener: Listener,
   ): (() => void) => {
-    const connection = getConnection(input.repoPath);
+    const key = runnerWorkspaceKey(input);
+    const connection = getConnection(key);
     connection.activityListener = listener;
     start(input, connection);
     return () => {
@@ -41,21 +43,22 @@ export const createWorkspaceSessionLiveSource = (
       connection.ready.resolve();
       connection.stop?.();
       connection.listeners.clear();
-      if (connections.get(input.repoPath) === connection) connections.delete(input.repoPath);
+      if (connections.get(key) === connection) connections.delete(key);
     };
   };
   const observeAgentSessionLive: Observe = async (input, listener) => {
-    const connection = getConnection(input.repoPath);
+    const connection = getConnection(runnerWorkspaceKey(input));
     let stopped = false;
     let hasStreamSnapshot = false;
-    const attachment = createAgentSessionLiveAttachment(input.repoPath, (envelope) => {
+    const attachment = createAgentSessionLiveAttachment(input, (envelope) => {
       if (!stopped && !connection.closed) listener(envelope);
     });
     const receive = (envelope: AgentSessionLiveEnvelope) => {
       if (
         envelope.type === "snapshot" &&
         envelope.isConnectionSnapshot &&
-        envelope.repoPath === input.repoPath
+        envelope.runnerId === input.runnerId &&
+        envelope.workspaceId === input.workspaceId
       ) {
         hasStreamSnapshot = true;
         if (envelope.historyReplayGap) attachment.restart();
@@ -76,7 +79,7 @@ export const createWorkspaceSessionLiveSource = (
       await connection.ready.promise;
       if (connection.failure) throw connection.failure;
       if (connection.closed)
-        throw new Error(`Workspace '${input.repoPath}' closed during session attachment.`);
+        throw new Error(`Workspace '${input.workspaceId}' closed during session attachment.`);
       if (!hasStreamSnapshot) {
         try {
           const snapshot = await attach(input);
@@ -95,8 +98,8 @@ export const createWorkspaceSessionLiveSource = (
       throw cause;
     }
   };
-  const getConnection = (repoPath: string) => {
-    let connection = connections.get(repoPath);
+  const getConnection = (key: string) => {
+    let connection = connections.get(key);
     if (!connection) {
       connection = {
         listeners: new Set(),
@@ -107,7 +110,7 @@ export const createWorkspaceSessionLiveSource = (
         closed: false,
         hadController: false,
       };
-      connections.set(repoPath, connection);
+      connections.set(key, connection);
     }
     return connection;
   };
@@ -125,7 +128,12 @@ export const createWorkspaceSessionLiveSource = (
       },
       (cause: unknown) => {
         connection.failure = new Error(errorMessage(cause), { cause });
-        deliver({ type: "fault", repoPath: input.repoPath, message: errorMessage(cause) });
+        deliver({
+          type: "fault",
+          runnerId: input.runnerId,
+          workspaceId: input.workspaceId,
+          message: errorMessage(cause),
+        });
         connection.ready.resolve();
       },
     );

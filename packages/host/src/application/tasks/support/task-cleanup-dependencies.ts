@@ -1,6 +1,7 @@
 import { HostDependencyError } from "../../../effect/host-errors";
 import type { GitPort } from "../../../ports/git-port";
 import type { SettingsConfigPort } from "../../../ports/settings-config-port";
+import type { TaskBranchClaimsPort } from "../../../ports/task-branch-claims-port";
 import type { TaskStorePort } from "../../../ports/task-repository-ports";
 import type { WorkspaceSettingsService } from "../../workspaces/workspace-settings-service";
 import type { TaskWorktreeService } from "../worktrees/task-worktree-service";
@@ -31,22 +32,17 @@ export const requireTaskCloseDependencies = (
 ): TaskCleanupDependencies =>
   requireTaskCleanupDependencies("task_close", gitPort, settingsConfig, workspaceSettingsService);
 
-export const requireTaskCloseWorktreeService = (
-  taskWorktreeService: TaskWorktreeService | undefined,
-): TaskWorktreeService => {
-  if (!taskWorktreeService) {
-    throw missingTaskDependency("Task worktree service is required for task_close.");
-  }
-  return taskWorktreeService;
-};
-
 export const requireTaskWorktreeDependencies = (
   operation: string,
   gitPort: GitPort | undefined,
   settingsConfig: SettingsConfigPort | undefined,
   workspaceSettingsService: WorkspaceSettingsService | undefined,
   taskWorktreeService: TaskWorktreeService | undefined,
-): TaskCleanupDependencies & { taskWorktreeService: TaskWorktreeService } => {
+  branchClaims: TaskBranchClaimsPort | undefined,
+): TaskCleanupDependencies & {
+  taskWorktreeService: TaskWorktreeService;
+  branchClaims: TaskBranchClaimsPort;
+} => {
   const dependencies = requireTaskCleanupDependencies(
     operation,
     gitPort,
@@ -56,7 +52,10 @@ export const requireTaskWorktreeDependencies = (
   if (!taskWorktreeService) {
     throw missingTaskDependency(`Task worktree service is required for ${operation}.`);
   }
-  return { ...dependencies, taskWorktreeService };
+  if (!branchClaims) {
+    throw missingTaskDependency(`Task branch claims port is required for ${operation}.`);
+  }
+  return { ...dependencies, taskWorktreeService, branchClaims };
 };
 
 export const requireImplementationResetStoreDependencies = (taskStore: TaskStorePort) =>

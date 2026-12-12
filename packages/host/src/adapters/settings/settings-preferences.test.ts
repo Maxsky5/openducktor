@@ -1,4 +1,5 @@
-import { createRepositoryFilesAdapter } from "../../adapters/filesystem/repository-files-adapter";
+import { createFilesystemAdapter } from "../filesystem/filesystem-adapter";
+import { createRepositoryFilesAdapter } from "../filesystem/repository-files-adapter";
 import { testWorkflowSettings } from "../../test-support/task-workflows";
 import type { SettingsConfigView } from "../../ports/settings-config-port";
 import { expect, test } from "bun:test";
@@ -8,7 +9,10 @@ import path from "node:path";
 
 import { Effect } from "effect";
 import { withConfigCommit } from "../config/config-commit";
-import { createDefaultGlobalConfig } from "../../config/global-config";
+import { createDefaultGlobalConfig, parsePersistedGlobalConfig } from "../../config/global-config";
+import { createSqliteRunnerStoreManager } from "../sqlite/runner-store/sqlite-runner-store-manager";
+import { createSqliteWorkspaceCheckouts } from "../sqlite/runner-store/sqlite-workspace-checkouts";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { importHostDatabase } from "../sqlite/sqlite-host-database-import";
 import { createSqliteSharedSettingsDatabase } from "../sqlite/sqlite-shared-settings-database";
@@ -21,7 +25,7 @@ import {
 } from "./settings-config-file";
 import { createWorkspaceSettingsService } from "../../application/workspaces/workspace-settings-service";
 import { createSharedSettingsFixture } from "../../test-support/shared-settings-fixture";
-import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
+import { createTestRunnerProfileSettings } from "../../test-support/runtime-profile-test-support";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 
 test("preference-only edits use scoped reads and do not notify shared-config observers", async () => {
@@ -31,12 +35,12 @@ test("preference-only edits use scoped reads and do not notify shared-config obs
   config.workspaces.first = repoConfigFixture({
     workspaceId: "first",
     workspaceName: "First",
-    repoPath: "/first",
+    checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/first" },
   });
   config.workspaces.second = repoConfigFixture({
     workspaceId: "second",
     workspaceName: "Second",
-    repoPath: "/second",
+    checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/second" },
     closed: true,
   });
   const fixture = await createSharedSettingsFixture({ configPath, config });
@@ -60,11 +64,20 @@ test("preference-only edits use scoped reads and do not notify shared-config obs
         committed.push(config);
       }),
     );
+    const runner = createTestRunnerProfileSettings(fixture.runnerSettings, {
+      runnerValues: fixture.runnerSettings,
+    });
     const service = createWorkspaceSettingsService(
       observed,
+      {
+        runnerId: TEST_RUNNER_ID,
+        checkouts: fixture.checkouts,
+        runnerSettings: runner.runnerSettings,
+        filesystem: createFilesystemAdapter(),
+      },
       testWorkflowSettings(),
       createRepositoryFilesAdapter(),
-      createTestRuntimeProfileService({ settingsConfig: observed }),
+      runner.runtimeProfiles,
     );
     await Effect.runPromise(service.setTheme("dark"));
     expect(reads).toEqual([]);
@@ -99,12 +112,18 @@ test("preference-only edits use scoped reads and do not notify shared-config obs
 test("keeps shared edits and classified preferences after settings migration", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "odt-preferences-"));
   const configPath = path.join(root, "config.json");
-  const legacy = createDefaultGlobalConfig();
-  legacy.theme = "dark";
-  legacy.workspaces.first = repoConfigFixture({
-    workspaceId: "first",
-    workspaceName: "First",
-    agentStudioState: { openTaskIds: ["task-1"] },
+  const legacy = parsePersistedGlobalConfig({
+    version: 4,
+    theme: "dark",
+    workspaces: {
+      first: {
+        workspaceId: "first",
+        workspaceName: "First",
+        repoPath: "/repo",
+        defaultTargetBranch: { remote: "origin", branch: "main" },
+        agentStudioState: { openTaskIds: ["task-1"] },
+      },
+    },
   });
   const original = JSON.stringify(legacy);
   await writeFile(configPath, original);
@@ -112,6 +131,8 @@ test("keeps shared edits and classified preferences after settings migration", a
     configDir: root,
     taskWorkflows: builtinTaskWorkflows,
   });
+  const runnerStore = createSqliteRunnerStoreManager({ configRoot: root });
+  const checkouts = createSqliteWorkspaceCheckouts(runnerStore);
   try {
     await Effect.runPromise(
       manager.withHostDatabase("test.bootstrap", (session) =>
@@ -159,7 +180,9 @@ test("keeps shared edits and classified preferences after settings migration", a
     const restarted = createSettingsConfigAdapter({ configPath, sharedSettings: database });
     const loaded = await Effect.runPromise(restarted.readConfig());
     expect(loaded!.git.defaultMergeMethod).toBe("squash");
-    expect(loaded!.workspaces.first!.repoPath).toBe("/repo");
+    // The server settings keep no checkout. The runner store keeps the folder of the workspace.
+    expect(loaded!.workspaces.first).not.toHaveProperty("checkout");
+    expect(await Effect.runPromise(checkouts.read("first"))).toMatchObject({ repoPath: "/repo" });
     expect(loaded!.theme).toBe("light");
     const global = await Effect.runPromise(restarted.readGlobalConfig());
     expect(global.theme).toBe("light");
@@ -167,12 +190,13 @@ test("keeps shared edits and classified preferences after settings migration", a
     expect(global).not.toHaveProperty("workspaces");
     const workspace = await Effect.runPromise(restarted.readRepoConfig("first"));
     expect(workspace?.agentStudioState.openTaskIds).toEqual(["task-1"]);
-    expect(
-      (await Effect.runPromise(restarted.readRepoConfigByRepoPath("/repo")))?.workspaceId,
-    ).toBe("first");
+    expect(await Effect.runPromise(checkouts.findByRepoPath("/repo"))).toMatchObject([
+      { workspaceId: "first" },
+    ]);
     expect(await Effect.runPromise(restarted.readRepoConfig("missing"))).toBeNull();
     const catalog = await Effect.runPromise(restarted.readWorkspaceCatalogSnapshot());
-    expect(catalog.workspaces).toMatchObject([{ workspaceId: "first", repoPath: "/repo" }]);
+    expect(catalog.workspaces).toMatchObject([{ workspaceId: "first" }]);
+    expect(catalog.workspaces[0]).not.toHaveProperty("checkout");
     await Effect.runPromise(readSettingsConfigFile(configPath));
     const migration = await Effect.runPromise(
       loadLegacySettingsConfig(configPath, () =>
@@ -221,6 +245,7 @@ test("keeps shared edits and classified preferences after settings migration", a
     expect((await Effect.runPromise(database.readConfig()))!.git.defaultMergeMethod).toBe("rebase");
   } finally {
     await Effect.runPromise(manager.dispose());
+    await Effect.runPromise(runnerStore.dispose());
     await rm(root, { recursive: true, force: true });
   }
 });

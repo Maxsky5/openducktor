@@ -15,9 +15,10 @@ export type RuntimeSessionImportRequest = SessionRef & {
   sessionScope: AgentSessionRepositoryScope;
 };
 export type RuntimeSessionImportPort = {
-  /** Scans root conversations for one workspace repository. The host still filters scope. */
+  /** Scans root conversations for one workspace checkout. The host still filters scope. */
   scanSessions(input: {
-    repoPath: string;
+    runnerId: string;
+    workspaceId: string;
     signal: AbortSignal;
   }): AsyncIterable<WorkspaceSessionExternal[]>;
   inspectSession(input: RuntimeSessionImportRequest): Promise<RuntimeSessionImportSource>;

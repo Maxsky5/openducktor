@@ -93,7 +93,7 @@ const handleSessionEvent = (
   context.store.updateSession(context.session.identity, (current) =>
     projectSessionTranscriptActivity(current, {
       ...event,
-      sessionRef: { ...context.session.identity, repoPath: context.session.repoPath },
+      sessionRef: { ...context.session.identity, workspaceId: context.session.workspaceId },
     }),
   );
   switch (event.type) {
@@ -297,11 +297,11 @@ export const createSessionUpdater = (sessionsRef: { current: AgentSessionCollect
 const runtimeRefForSession = ({
   session,
   externalSessionId,
-  repoPath,
+  workspaceId,
 }: {
   session: AgentSessionState;
   externalSessionId: string;
-  repoPath: string;
+  workspaceId: string;
 }): PolicyBoundSessionRef => {
   if (session.sessionAssociation.kind !== "workflow") {
     throw new Error(`Session '${session.externalSessionId}' is not a workflow session.`);
@@ -312,8 +312,9 @@ const runtimeRefForSession = ({
     session.sessionAssociation.role,
   );
   const baseRef = {
+    runnerId: session.runnerId,
+    workspaceId,
     externalSessionId,
-    repoPath,
     workingDirectory: session.workingDirectory,
     sessionScope,
   };
@@ -385,7 +386,7 @@ type ObserveAgentSessionEventsTestParams = Omit<
   > & {
     sessionsRef: { current: AgentSessionCollection };
     externalSessionId?: string;
-    repoPath?: string;
+    workspaceId?: string;
     feedback?: ClientFeedback;
   };
 
@@ -394,7 +395,7 @@ export const listenToAgentSessionEvents = (
 ): Promise<() => void> => {
   const {
     externalSessionId,
-    repoPath,
+    workspaceId,
     sessionsRef,
     sessionRef: providedSessionRef,
     turnMetadata,
@@ -417,7 +418,7 @@ export const listenToAgentSessionEvents = (
     providedSessionRef ??
     runtimeRefForSession({
       externalSessionId: targetExternalSessionId,
-      repoPath: repoPath ?? "/tmp/repo",
+      workspaceId: workspaceId ?? "workspace-1",
       session,
     });
   const runtimeDefinition =

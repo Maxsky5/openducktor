@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import { createElement } from "react";
 import { workspaceSessionEntry } from "@/components/layout/sidebar/session-navigation.test-support";
@@ -22,6 +23,7 @@ const paletteTask = (title: string): PaletteTask => ({
 const task = paletteTask("Polish the palette");
 const session: WorkspaceSession = {
   id: "c-1",
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "codex",
   externalSessionId: null,
   executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },

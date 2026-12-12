@@ -180,9 +180,9 @@ function stepsAfterCleanup(operation: StartupOperationSnapshot): StartupStep[] {
 
   // Cleanup stops the action terminals before it removes their worktree.
   return operation.steps.map((step) => {
-    if (!step.action?.terminalId) return step;
+    if (!step.action?.terminal) return step;
     const action = { ...step.action };
-    delete action.terminalId;
+    delete action.terminal;
     return { ...step, action, details: action.result ? [] : step.details };
   });
 }

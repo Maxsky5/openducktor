@@ -55,7 +55,7 @@ export function useSessionRuntimeInfo(): SelectedSessionRuntimeData {
     target.sessionAssociation,
   ]);
   return useSessionRuntimeData({
-    repoPath: target.repoPath,
+    workspaceId: target.workspace.workspaceId,
     selectedSession,
     sessionState: input.awaitingKickoff,
     runtimeDefinitions: allRuntimeDefinitions,

@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { NotificationOccurrence } from "@openducktor/contracts";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
@@ -14,15 +15,16 @@ import {
 const occurrence: NotificationOccurrence = {
   occurrenceId: "agent.session_started:/repo:session-1",
   kind: "agent.session_started",
-  repoPath: "/repo",
+  workspaceId: "workspace-1",
   repositoryLabel: "Repo",
   task: { id: "task-1", title: "Build notifications" },
   status: "Agent Session started.",
   navigationTarget: {
     type: "agent_session",
-    repoPath: "/repo",
+    workspaceId: "workspace-1",
     taskId: "task-1",
     session: {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-1",
       runtimeKind: "codex",
       workingDirectory: "/repo/worktree",

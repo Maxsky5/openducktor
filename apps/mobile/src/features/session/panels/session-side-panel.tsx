@@ -17,7 +17,7 @@ const WIDE_WIDTH = 320;
  * width for its transcript.
  */
 export function SessionSidePanel({ compact }: { compact: boolean }): ReactElement | null {
-  const { owner, readOnly, workspace, repoPath } = useSessionTarget();
+  const { owner, readOnly, workspace } = useSessionTarget();
   const todos = useVisibleSessionTodos();
   const { bottom } = useSafeAreaInsets();
   const rail = owner.kind === "task" && !readOnly ? owner : null;
@@ -36,7 +36,6 @@ export function SessionSidePanel({ compact }: { compact: boolean }): ReactElemen
           <ScrollView style={styles.workflow}>
             <SessionWorkflowRail
               workspaceId={workspace.workspaceId}
-              repoPath={repoPath}
               taskId={rail.taskId}
               role={rail.role}
               orientation="column"

@@ -32,6 +32,7 @@ const toPersistenceIdentity = (
 
   return {
     workspaceId,
+    runnerId: session.runnerId,
     externalSessionId: session.externalSessionId,
     runtimeKind: session.runtimeKind,
     workingDirectory: session.workingDirectory,

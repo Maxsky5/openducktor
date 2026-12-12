@@ -47,12 +47,15 @@ import { useScreenInView } from "@/navigation/use-screen-in-view";
  * the desktop syntax colors, a formatted Markdown document, or the image on a muted page.
  */
 export function FileViewer({
+  runnerId,
   rootPath,
   relativePath,
   scope,
   showsPath = false,
   onClose,
 }: {
+  /** The runner that holds the working directory. */
+  runnerId: string;
   rootPath: string;
   relativePath: string;
   /** The chat that owns the file, so the host checks that the file is in its directory. */
@@ -65,7 +68,7 @@ export function FileViewer({
   const inView = useScreenInView();
   const gate = useCommandGate();
   const query = useQuery({
-    ...workspaceFilePreviewQueryOptions(rootPath, relativePath, scope),
+    ...workspaceFilePreviewQueryOptions(runnerId, rootPath, relativePath, scope),
     enabled: inView,
   });
   const content = useMemo(() => (query.data ? fileContentView(query.data) : null), [query.data]);

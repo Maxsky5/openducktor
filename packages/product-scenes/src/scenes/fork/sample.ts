@@ -47,7 +47,7 @@ export const WORKTREE: ForkWorktree = {
   branch: `${BRANCH_PREFIX}/${SOURCE.name}-fork`,
 };
 
-/** The origin of the startup progress: the repository and the scope. */
+/** The origin of the startup progress: the workspace and the scope. */
 export const ORIGIN = `${WORKSPACE} · Workspace session`;
 
 /**

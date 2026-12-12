@@ -5,7 +5,7 @@ import type {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { type HostError, HostValidationError } from "../../effect/host-errors";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
+import type { FilesystemPort } from "../../ports/filesystem-port";
 import type { TaskStoreError } from "../../ports/task-repository-ports";
 import type { WorktreeFilePort } from "../../ports/worktree-file-port";
 import type { WorkspaceFilesService } from "../filesystem/workspace-files-service";
@@ -16,12 +16,12 @@ import {
 } from "./workspace-session-record-reader";
 import {
   validateWorkspaceSessionTarget,
-  type WorkspaceSessionTargetValidationDependencies,
-} from "./workspace-session-target";
+  type WorkspaceSessionTargetCheckPorts,
+} from "../git/workspace-session-target-check";
 
 export type WorkspaceSessionFileAccessDependencies = WorkspaceSessionRecordReaderDependencies &
-  WorkspaceSessionTargetValidationDependencies & {
-    settingsConfig: Pick<SettingsConfigPort, "pathExists">;
+  WorkspaceSessionTargetCheckPorts & {
+    filesystem: Pick<FilesystemPort, "exists">;
     worktreeFiles: Pick<WorktreeFilePort, "resolveWorktreeRemovalPath">;
     lifecycle: Pick<TaskSessionLifecycleCoordinator, "runWorktreeRead">;
   };
@@ -51,7 +51,7 @@ export const createWorkspaceSessionFileAccess = (
       return yield* dependencies.lifecycle.runWorktreeRead(
         guardPath,
         Effect.gen(function* () {
-          if (!(yield* dependencies.settingsConfig.pathExists(directory))) {
+          if (!(yield* dependencies.filesystem.exists(directory))) {
             return yield* invalidRoot(
               target.kind === "local_repo_root"
                 ? `The repository of this session is missing: ${directory}. Restore the repository at this path, or archive this session.`

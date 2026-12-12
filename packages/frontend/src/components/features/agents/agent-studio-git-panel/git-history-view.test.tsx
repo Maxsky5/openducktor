@@ -23,6 +23,10 @@ import { refreshGitHistoryQueries } from "@openducktor/frontend-core/queries/git
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { HISTORY_COLUMNS_STORAGE_KEY, useHistoryColumnsStore } from "./git-history-columns";
 import { GitHistoryView, type GitHistoryViewProps } from "./git-history-view";
+import {
+  TEST_RUNNER_ID,
+  testRunnerWorkspace,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const oid = (name: string) => createHash("sha1").update(name).digest("hex");
 const CURRENT = oid("c2");
@@ -77,7 +81,7 @@ const createHistoryConnection = () =>
 const props = (overrides: Partial<GitHistoryViewProps> = {}): GitHistoryViewProps => ({
   contextKey: "task-1",
   pending: false,
-  repoPath: "/repo",
+  repo: testRunnerWorkspace(),
   workingDir: "/repo",
   checkout: { name: "feature", detached: false, revision: CURRENT },
   targetReference: "refs/remotes/origin/main",
@@ -126,7 +130,8 @@ describe("GitHistoryView", () => {
       "2026-10-13T14:05:22+02:00",
     ]);
     expect(historyPage.mock.calls[0]?.[0]).toEqual({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       workingDir: "/repo",
       targetReference: "refs/remotes/origin/main",
       expectedBranch: { name: "feature", detached: false, revision: CURRENT },
@@ -680,7 +685,7 @@ describe("GitHistoryView", () => {
 
     let outcome = "";
     await act(async () => {
-      outcome = await refreshGitHistoryQueries(queryClient, "/repo", "/repo", {
+      outcome = await refreshGitHistoryQueries(queryClient, testRunnerWorkspace(), "/repo", {
         throwOnError: true,
       }).then(
         () => "resolved",
@@ -715,7 +720,9 @@ describe("GitHistoryView", () => {
     });
 
     await act(() =>
-      refreshGitHistoryQueries(queryClient, "/repo", "/repo", { throwOnError: false }),
+      refreshGitHistoryQueries(queryClient, testRunnerWorkspace(), "/repo", {
+        throwOnError: false,
+      }),
     );
 
     expect(

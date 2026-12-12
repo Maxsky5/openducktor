@@ -5,6 +5,8 @@ import type { TerminalProducerHandle } from "../../ports/terminal-pty-port";
 import { TERMINAL_LIMITS } from "./terminal-limits";
 import { TerminalSessionOutput } from "./terminal-session-output";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
 const summary: TerminalSummary = {
   terminalId: "terminal-1",
   label: "/repo",
@@ -24,12 +26,16 @@ const pausableHandle: TerminalProducerHandle = {
 };
 
 const createOutput = (): TerminalSessionOutput =>
-  new TerminalSessionOutput("terminal-1", TERMINAL_LIMITS.replayBytes, () => ({
-    columns: 80,
-    rows: 24,
-    payload: new TextEncoder().encode("\u001b[0m"),
-    precedingJoinState: 0,
-  }));
+  new TerminalSessionOutput(
+    { runnerId: RUNNER_ID, terminalId: "terminal-1" },
+    TERMINAL_LIMITS.replayBytes,
+    () => ({
+      columns: 80,
+      rows: 24,
+      payload: new TextEncoder().encode("\u001b[0m"),
+      precedingJoinState: 0,
+    }),
+  );
 
 describe("TerminalSessionOutput", () => {
   test("holds the producer pause until a screen snapshot ends", async () => {
@@ -202,12 +208,16 @@ describe("TerminalSessionOutput", () => {
   });
 
   test("restores a gap and ignores an ACK sent before restoration", () => {
-    const output = new TerminalSessionOutput("terminal-1", 4, () => ({
-      columns: 80,
-      rows: 24,
-      payload: new TextEncoder().encode("\u001b[Hlatest"),
-      precedingJoinState: 2,
-    }));
+    const output = new TerminalSessionOutput(
+      { runnerId: RUNNER_ID, terminalId: "terminal-1" },
+      4,
+      () => ({
+        columns: 80,
+        rows: 24,
+        payload: new TextEncoder().encode("\u001b[Hlatest"),
+        precedingJoinState: 2,
+      }),
+    );
     output.accept(new TextEncoder().encode("12345"), null);
     const frames: TerminalServerMessage[] = [];
     output.attach(
@@ -233,11 +243,15 @@ describe("TerminalSessionOutput", () => {
   });
 
   test("reports an unusable screen instead of attaching to an incorrect one", () => {
-    const output = new TerminalSessionOutput("terminal-1", 4, () => {
-      throw new Error(
-        "Terminal screen is too large to restore. Resize the terminal and reconnect.",
-      );
-    });
+    const output = new TerminalSessionOutput(
+      { runnerId: RUNNER_ID, terminalId: "terminal-1" },
+      4,
+      () => {
+        throw new Error(
+          "Terminal screen is too large to restore. Resize the terminal and reconnect.",
+        );
+      },
+    );
     output.accept(new TextEncoder().encode("12345"), null);
     const frames: TerminalServerMessage[] = [];
     output.attach(

@@ -1,4 +1,4 @@
-import type { TerminalServerMessage } from "@openducktor/contracts";
+import type { TerminalRef, TerminalServerMessage } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import type { TerminalTransportController } from "@openducktor/frontend-core/terminals/terminal-transport-controller";
 import {
@@ -18,13 +18,13 @@ type OutputTransport = Pick<
 
 /** Connects a read-only page without changing the PTY grid or sending terminal input. */
 export const createTerminalOutputSession = ({
-  terminalId,
+  terminal,
   transport,
   frames,
   onNotice,
   onCopy,
 }: {
-  terminalId: string;
+  terminal: TerminalRef;
   transport: OutputTransport;
   frames: TerminalFrameScheduler;
   onNotice: (message: string) => void;
@@ -71,7 +71,7 @@ export const createTerminalOutputSession = ({
     post = null;
     batcher.clear();
     if (!unsubscribe) return;
-    transport.releaseEmulator(terminalId);
+    transport.releaseEmulator(terminal);
     unsubscribe();
     unsubscribe = null;
   };
@@ -79,13 +79,13 @@ export const createTerminalOutputSession = ({
     attachPage(postToPage: (message: TerminalPageInbound) => void): void {
       if (disposed || unsubscribe) return;
       post = postToPage;
-      unsubscribe = transport.subscribe(terminalId, handleFrame);
+      unsubscribe = transport.subscribe(terminal, handleFrame);
     },
     detachPage,
     receive(message: TerminalPageOutbound): void {
       if (disposed || !unsubscribe) return;
       if (message.type === "terminal_consumed")
-        void transport.acknowledge(terminalId, message.sequenceEnd).catch((cause: unknown) => {
+        void transport.acknowledge(terminal, message.sequenceEnd).catch((cause: unknown) => {
           if (!disposed) onNotice(`Terminal output sync failed: ${errorMessage(cause)}`);
         });
       else if (message.type === "terminal_copy") onCopy(message.text);

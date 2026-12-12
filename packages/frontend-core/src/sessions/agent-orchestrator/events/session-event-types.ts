@@ -46,7 +46,7 @@ export type SessionPart = SessionPartEvent["part"];
 export type SessionEventSessionContext = {
   identity: AgentSessionIdentity;
   key: string;
-  repoPath: string;
+  workspaceId: string;
 };
 
 export type SessionStoreContext = {

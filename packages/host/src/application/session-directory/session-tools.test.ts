@@ -17,6 +17,7 @@ import {
 } from "@openducktor/contracts";
 import { Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createSessionDirectory } from "./session-directory-service";
 import { createSessionTools } from "./session-tools";
 import type { WorkingDirectoryEntry } from "./session-message-parts";
@@ -30,6 +31,7 @@ const record = (
   role,
   startedAt,
   runtimeKind: "opencode",
+  runnerId: TEST_RUNNER_ID,
   workingDirectory: "/repo",
   selectedModel: null,
 });
@@ -74,7 +76,7 @@ const harness = (
     workspaceScope: (workspaceId) =>
       Effect.sync(() => {
         scopes.push(workspaceId);
-        return { workspaceId, workspaceName: workspaceId, repoPath: "/repo" };
+        return { workspaceId, workspaceName: workspaceId };
       }),
     workspaceScopes: () => Effect.succeed([]),
     listTaskReferences: () =>
@@ -471,7 +473,8 @@ describe("session tools", () => {
         }),
       );
       const sessionRef = {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "ws",
         runtimeKind: "opencode" as const,
         workingDirectory: "/repo",
         externalSessionId: "spec-2",
@@ -535,7 +538,8 @@ describe("session tools", () => {
       queues: [
         {
           target: {
-            repoPath: "/repo",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "ws",
             runtimeKind: "opencode",
             workingDirectory: "/repo",
             externalSessionId: "spec-2",
@@ -585,7 +589,8 @@ describe("session tools", () => {
       liveSnapshots: [
         {
           ref: {
-            repoPath: "/repo",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "ws",
             runtimeKind: "opencode",
             workingDirectory: "/repo",
             externalSessionId: "spec-2",

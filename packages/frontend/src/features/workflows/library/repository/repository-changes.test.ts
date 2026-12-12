@@ -1,3 +1,4 @@
+import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import { createWorkspaceRecordFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import {
@@ -43,7 +44,7 @@ describe("repository changes", () => {
     expect(changeOf(inFront!, true)?.kind).toBe("save");
     expect(changeOf(inBack!, true)?.kind).toBe("update");
     expect(saveInput("review", 2, inFront!)).toEqual({
-      scope: { workspaceId: "front", repoPath: "/front" },
+      scope: { workspaceId: "front" },
       workflowId: "review",
       version: 2,
       destinationRevision: "absent",
@@ -55,7 +56,7 @@ describe("repository changes", () => {
     const third = createWorkspaceRecordFixture({
       workspaceId: "third",
       workspaceName: "Third",
-      repoPath: "/third",
+      checkout: testWorkspaceRecordCheckout("/third"),
     });
     const unreadable: WorkflowFile = {
       state: "unreadable",
@@ -79,7 +80,7 @@ describe("repository changes", () => {
     expect(removal?.kind).toBe("remove");
     if (removal?.kind !== "remove") throw new Error("Expected a removal.");
     expect(removeInput(current!, removal.file)).toEqual({
-      scope: { workspaceId: "back", repoPath: "/back" },
+      scope: { workspaceId: "back" },
       path: ".openducktor/workflows/review.workflow.yaml",
       expectedRevision: "v3",
     });

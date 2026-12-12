@@ -11,10 +11,7 @@ import type { CloseTaskOptions } from "./task-close";
 import type { TaskPullRequestOperations } from "./task-pull-request";
 
 /** The workspace that a new task goes to. Its name names it in the result message. */
-export type TaskCreateWorkspace = Pick<
-  WorkspaceRecord,
-  "workspaceId" | "workspaceName" | "repoPath"
->;
+export type TaskCreateWorkspace = Pick<WorkspaceRecord, "workspaceId" | "workspaceName">;
 
 export type TaskMutationCommands = {
   /** Creates the task in `workspace`, which can be a workspace other than the active one. */

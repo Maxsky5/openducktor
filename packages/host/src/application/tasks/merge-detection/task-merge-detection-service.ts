@@ -4,12 +4,14 @@ import type {
   TaskMergeStatusSnapshot,
   WorkspaceRef,
 } from "@openducktor/contracts";
-import { Clock, Effect, Exit, Scope, Semaphore } from "effect";
-import { canonicalTargetBranch, checkoutBranch, targetBranchRef } from "../../../domain/task";
+import { Clock, Effect, Exit, Scope } from "effect";
+import { checkoutBranch } from "../../../domain/task";
+import { requireCheckout } from "../../../domain/workspace-checkout";
 import { errorMessage, HostOperationError, HostValidationError } from "../../../effect/host-errors";
 import { createKeyedSharedFlight } from "../../../effect/shared-flight";
-import type { GitPort, GitPortError } from "../../../ports/git-port";
-import type { SettingsConfigError, SettingsConfigPort } from "../../../ports/settings-config-port";
+import type { GitPortError } from "../../../ports/git-port";
+import type { TaskMergeGitPort } from "../../../ports/task-merge-git-port";
+import type { SettingsConfigError } from "../../../ports/settings-config-port";
 import type {
   TaskMergeCandidate,
   TaskStoreError,
@@ -20,31 +22,20 @@ import type {
   WorkspaceSettingsError,
   WorkspaceSettingsService,
 } from "../../workspaces/workspace-settings-service";
-import {
-  listLocalBranchTips,
-  readCanonicalManagedWorktreeBase,
-  relatedTaskBranchTips,
-  taskCheckout,
-} from "../support/task-branch-tips";
-import { checkMovedTasks, type MovedTask } from "./task-merge-batch";
+import { relatedTaskBranchTips, taskCheckout } from "../support/task-branch-tips";
 import {
   type TaskTarget,
   type Entry,
   failedEntry,
   hasStatusChange,
   keptOf,
-  knownOwnCommit,
   type PendingCheck,
   planTaskCheck,
-  withCheckedAt,
 } from "./task-merge-entries";
 import {
   BRANCH_PREFIX_SETTINGS,
   DEFAULT_TARGET_SETTINGS,
 } from "../../workspaces/shared-setting-needs";
-
-/** The task checks of all workspaces run at most this many Git commands at a time. */
-const CHECK_CONCURRENCY = 4;
 
 export type TaskMergeDetectionError =
   | GitPortError
@@ -83,10 +74,10 @@ export type TaskMergeDetectionService = {
 
 export type CreateTaskMergeDetectionServiceInput = {
   taskStore: Pick<TaskStorePort, "listMergeCandidates" | "listDirectMergeTaskIds">;
-  gitPort: GitPort;
+  /** The Git steps of a pass, which run on the runner. */
+  mergeGit: TaskMergeGitPort;
   /** The fetch that the Git panel shares, so each remote fetches once for both. */
   remoteFetch: RemoteFetchService;
-  settingsConfig: SettingsConfigPort;
   workspaceSettingsService: Pick<
     WorkspaceSettingsService,
     "readRepoSettings" | "getWorkspaceCatalog"
@@ -97,9 +88,8 @@ export type CreateTaskMergeDetectionServiceInput = {
 
 export const createTaskMergeDetectionService = ({
   taskStore,
-  gitPort,
+  mergeGit,
   remoteFetch,
-  settingsConfig,
   workspaceSettingsService,
   publish,
   logger,
@@ -111,13 +101,10 @@ export const createTaskMergeDetectionService = ({
   const passes = createKeyedSharedFlight<string, TaskMergeStatusSnapshot, TaskMergeDetectionError>({
     scope,
   });
-  // Many workspaces can run passes together, so one limit holds for all of them.
-  const checks = Semaphore.makeUnsafe(CHECK_CONCURRENCY);
 
-  const workspaceKey = (workspace: WorkspaceRef) =>
-    JSON.stringify([workspace.workspaceId, workspace.repoPath]);
+  const workspaceKey = (workspace: WorkspaceRef) => workspace.workspaceId;
   const snapshotOf = (workspace: WorkspaceRef): TaskMergeStatusSnapshot => ({
-    ...workspace,
+    workspaceId: workspace.workspaceId,
     tasks: [...(entries.get(workspaceKey(workspace))?.values() ?? [])].map((entry) => entry.status),
     autoCloseFailures: [...(autoCloseFailures.get(workspaceKey(workspace))?.values() ?? [])],
   });
@@ -126,15 +113,14 @@ export const createTaskMergeDetectionService = ({
   const skipReason = (workspace: WorkspaceRef) =>
     Effect.gen(function* () {
       const catalog = yield* workspaceSettingsService.getWorkspaceCatalog();
-      const matches = (record: WorkspaceRef) =>
-        record.workspaceId === workspace.workspaceId && record.repoPath === workspace.repoPath;
+      const matches = (record: WorkspaceRef) => record.workspaceId === workspace.workspaceId;
       if (catalog.incompleteRemovals.some((removal) => matches(removal.workspace))) {
         return "Workspace removal is incomplete. Finish removal from the workspace rail.";
       }
       if (catalog.openWorkspaces.some(matches)) return null;
       return catalog.closedWorkspaces.some(matches)
         ? "The workspace is closed. Reopen it to check the merge status of its tasks."
-        : "No open workspace uses this repository. Open the workspace first.";
+        : "The workspace is no longer registered. Open the workspace first.";
     });
 
   const startPass = (workspace: WorkspaceRef, force: boolean) =>
@@ -195,38 +181,35 @@ export const createTaskMergeDetectionService = ({
     force: boolean,
   ) =>
     Effect.gen(function* () {
-      const { repoPath } = workspace;
+      const { workspaceId } = workspace;
       const next = new Map<string, Entry>();
       // A closed task is never a candidate, so the read leaves out the closed history.
-      const candidates = yield* taskStore.listMergeCandidates(workspace);
+      const candidates = yield* taskStore.listMergeCandidates({ workspaceId });
       // Without candidates, the pass makes no Git call.
       if (candidates.length === 0) return next;
       // The pass reads the settings once. Each task needs the branch prefix. Only a task without
       // its own target needs the default target, so a broken default fails only those tasks.
-      const repoSettings = yield* workspaceSettingsService.readRepoSettings(workspace);
+      const repoSettings = yield* workspaceSettingsService.readRepoSettings({ workspaceId });
       const repoConfig = yield* requireShared(repoSettings, BRANCH_PREFIX_SETTINGS);
       const defaultTarget = yield* readDefaultTarget(repoSettings);
-      if (repoConfig.repoPath !== workspace.repoPath)
-        return yield* new HostValidationError({
-          field: "repoPath",
-          message: "The workspace repository changed before merge detection. Reload the workspace.",
-          details: workspace,
-        });
-      const gitRepoPath = yield* gitPort.canonicalizePath(repoConfig.repoPath);
-      const worktreeBase = yield* readCanonicalManagedWorktreeBase(
-        gitPort,
-        settingsConfig,
-        repoConfig,
-      );
-      const branchTips = yield* listLocalBranchTips(gitPort, gitRepoPath);
-      const directMergeTaskIds = new Set(yield* taskStore.listDirectMergeTaskIds(workspace));
+      const { repoPath } = yield* requireCheckout(repoConfig);
+      // The runner resolves the task worktree of each candidate.
+      const { gitRepoPath, taskWorktrees, branchTips, claims } = yield* mergeGit.readWorkspace({
+        workspaceId,
+        checkoutPath: repoPath,
+        taskIds: candidates.map((task) => task.id),
+      });
+      const directMergeTaskIds = new Set(yield* taskStore.listDirectMergeTaskIds({ workspaceId }));
+      const claimsByTask = new Map(claims.map((entry) => [entry.taskId, entry.branchClaims]));
+      const candidatesById = new Map(candidates.map((task) => [task.id, task]));
       const pending: PendingCheck[] = [];
-      for (const task of candidates) {
+      for (const { taskId, worktreePath } of taskWorktrees) {
+        const task = candidatesById.get(taskId);
+        if (task === undefined) continue;
         const target = taskTarget(task, defaultTarget);
         const checkout = taskCheckout(
-          settingsConfig,
-          worktreeBase,
-          task,
+          worktreePath,
+          { id: task.id, branchClaims: claimsByTask.get(task.id) ?? [] },
           target.kind === "branch" ? checkoutBranch(target.branch) : null,
         );
         const plan = planTaskCheck(task, {
@@ -241,7 +224,7 @@ export const createTaskMergeDetectionService = ({
         if (plan?.kind === "check") pending.push(plan.check);
       }
 
-      const failedRemotes = yield* fetchTargetRemotes(repoPath, gitRepoPath, pending, force);
+      const failedRemotes = yield* fetchTargetRemotes(workspaceId, gitRepoPath, pending, force);
       const fetched: PendingCheck[] = [];
       for (const check of pending) {
         const { remote } = check.status.targetBranch;
@@ -254,43 +237,16 @@ export const createTaskMergeDetectionService = ({
             failedEntry(check.status, fetchFailure, checkedAt, keptOf(check)),
           );
       }
-      const targetTips = yield* gitPort.listRefTips(gitRepoPath, [
-        ...new Set(fetched.map((check) => targetBranchRef(check.status.targetBranch))),
-      ]);
-      const toCheck: MovedTask[] = [];
-      for (const check of fetched) {
-        const { status, branchOid, lastTips } = check;
-        const targetRef = targetBranchRef(status.targetBranch);
-        const targetTip = targetTips.find((tip) => tip.ref === targetRef);
-        if (!targetTip) {
-          const message = `Target branch ${canonicalTargetBranch(status.targetBranch)} does not exist.`;
-          next.set(status.taskId, failedEntry(status, message, checkedAt));
-        } else if (lastTips?.branchOid === branchOid && lastTips.targetOid === targetTip.oid) {
-          // Neither tip moved, so the last result holds and the check needs no Git call.
-          next.set(status.taskId, {
-            status: {
-              ...status,
-              result: withCheckedAt(status.result, checkedAt),
-            },
-            checkedTips: lastTips,
-            ownCommit: knownOwnCommit(check),
-          });
-        } else {
-          toCheck.push({ check, targetTip });
-        }
-      }
-      const checked = yield* checkMovedTasks({
-        gitPort,
-        gitRepoPath,
-        moved: toCheck,
-        checkedAt,
-        withPermit: (effect) => checks.withPermit(effect),
-        logFailure: (taskIds, message) =>
-          log(
-            `Merge detection check failed for ${repoPath}, tasks ${taskIds.join(", ")}: ${message}`,
-          ),
-      });
-      for (const entry of checked) next.set(entry.status.taskId, entry);
+      // A pass without a check left makes no Git call.
+      const checked =
+        fetched.length === 0
+          ? { entries: [], failures: [] }
+          : yield* mergeGit.checkTasks({ gitRepoPath, checkedAt, checks: fetched });
+      for (const { taskIds, message } of checked.failures)
+        yield* log(
+          `Merge detection check failed for workspace ${workspaceId}, tasks ${taskIds.join(", ")}: ${message}`,
+        );
+      for (const entry of checked.entries) next.set(entry.status.taskId, entry);
       // The snapshot keeps the task order, whichever check ends first.
       const ordered = new Map<string, Entry>();
       for (const task of candidates) {
@@ -305,7 +261,7 @@ export const createTaskMergeDetectionService = ({
    * each failed remote.
    */
   const fetchTargetRemotes = (
-    repoPath: string,
+    workspaceId: string,
     gitRepoPath: string,
     pending: PendingCheck[],
     force: boolean,
@@ -329,7 +285,7 @@ export const createTaskMergeDetectionService = ({
             if (fetched._tag === "Success") return;
             const message = errorMessage(fetched.failure);
             yield* log(
-              `Merge detection fetch failed for ${repoPath}, remote ${remote}: ${message}`,
+              `Merge detection fetch failed for workspace ${workspaceId}, remote ${remote}: ${message}`,
             );
             failedRemotes.set(remote, message);
           }),
@@ -357,7 +313,7 @@ export const createTaskMergeDetectionService = ({
         const reason = yield* skipReason(workspace);
         if (reason !== null) {
           return yield* new HostValidationError({
-            field: "repoPath",
+            field: "workspaceId",
             message: reason,
             details: workspace,
           });

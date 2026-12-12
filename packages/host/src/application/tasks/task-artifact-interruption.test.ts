@@ -12,8 +12,11 @@ import { createTaskEventStream } from "../../events/task-event-stream";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { createEventPublishingTaskService } from "./event-publishing-task-service";
 import { noMergeDetection, syncWorkspace } from "./sync/task-sync-service.test-support";
-import { createTaskServiceWithMutationProgress } from "./task-service";
-import { createTaskSessionLifecycleCoordinator } from "./worktrees/task-session-lifecycle-coordinator";
+import { createTaskServiceWithMutationProgress } from "../../test-support/test-task-service";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "./worktrees/task-session-lifecycle-coordinator";
 
 const run = Effect.runPromise;
 
@@ -27,11 +30,11 @@ const createInterruptedTaskMutation = async (
   const pause = Deferred.succeed(insertStarted, undefined).pipe(
     Effect.andThen(Deferred.await(releaseInsert)),
   );
-  const coordinator = createTaskSessionLifecycleCoordinator();
+  const coordinator = createTaskSessionLifecycleCoordinator(createWorktreeGates());
   const events: ExternalTaskSyncEvent[] = [];
   const taskStore = createSqliteTaskRepository({
-    contextProvider: (repoPath, operation, use) =>
-      harness.contextProvider(repoPath, operation, (context) =>
+    contextProvider: (workspace, operation, use) =>
+      harness.contextProvider(workspace, operation, (context) =>
         use({
           ...context,
           session: {
@@ -65,7 +68,7 @@ const createInterruptedTaskMutation = async (
   });
   const task = await run(
     harness.store.createTask({
-      ...harness.scope,
+      workspaceId: harness.workspaceId,
       status: "open",
       workflow: BUILTIN_TASK_ASSIGNMENT,
       task: {
@@ -75,7 +78,7 @@ const createInterruptedTaskMutation = async (
       },
     }),
   );
-  const scope = { ...harness.scope, taskId: task.id };
+  const scope = { workspaceId: harness.workspaceId, taskId: task.id };
   const stream = createTaskEventStream({ reporter: { report: () => {} } });
   const sync = createTaskSyncService({
     taskService: base,
@@ -111,7 +114,7 @@ const createInterruptedTaskMutation = async (
     kind === "task"
       ? service
           .createTask({
-            ...harness.scope,
+            workspaceId: harness.workspaceId,
             task: { title: "Created during cancellation", issueType: "task", priority: 2 },
           })
           .pipe(Effect.asVoid)
@@ -144,7 +147,9 @@ test("canceling an uncommitted artifact write rolls back and releases lifecycle 
     await run(Deferred.await(insertStarted));
     const blocked = await run(
       Effect.result(
-        Effect.scoped(coordinator.acquireLifecycle(scope.repoPath, [scope.taskId], "reset task")),
+        Effect.scoped(
+          coordinator.acquireLifecycle(scope.workspaceId, [scope.taskId], "reset task"),
+        ),
       ),
     );
     expect(blocked._tag).toBe("Failure");
@@ -157,7 +162,7 @@ test("canceling an uncommitted artifact write rolls back and releases lifecycle 
     expect(await run(harness.store.listArtifacts(scope))).toEqual([]);
     expect(events).toEqual([]);
     await run(
-      Effect.scoped(coordinator.acquireLifecycle(scope.repoPath, [scope.taskId], "reset task")),
+      Effect.scoped(coordinator.acquireLifecycle(scope.workspaceId, [scope.taskId], "reset task")),
     );
   } finally {
     await run(Deferred.succeed(releaseInsert, undefined));
@@ -187,7 +192,9 @@ test("a write canceled after commit retains data and reaches the change stream",
     }
     const blocked = await run(
       Effect.result(
-        Effect.scoped(coordinator.acquireLifecycle(scope.repoPath, [scope.taskId], "reset task")),
+        Effect.scoped(
+          coordinator.acquireLifecycle(scope.workspaceId, [scope.taskId], "reset task"),
+        ),
       ),
     );
     expect(blocked._tag).toBe("Failure");
@@ -202,7 +209,7 @@ test("a write canceled after commit retains data and reaches the change stream",
     expect(await run(harness.store.listArtifacts(scope))).toHaveLength(1);
     expect(events).toHaveLength(1);
     await run(
-      Effect.scoped(coordinator.acquireLifecycle(scope.repoPath, [scope.taskId], "reset task")),
+      Effect.scoped(coordinator.acquireLifecycle(scope.workspaceId, [scope.taskId], "reset task")),
     );
   } finally {
     await run(Deferred.succeed(releaseInsert, undefined));
@@ -250,7 +257,9 @@ test("a task created before cancellation publishes its saved identity exactly on
         }),
       }),
     ]);
-    expect(await run(harness.store.listTasks(harness.scope))).toHaveLength(2);
+    expect(await run(harness.store.listTasks({ workspaceId: harness.workspaceId }))).toHaveLength(
+      2,
+    );
   } finally {
     await run(Deferred.succeed(releaseInsert, undefined));
     await interruption;

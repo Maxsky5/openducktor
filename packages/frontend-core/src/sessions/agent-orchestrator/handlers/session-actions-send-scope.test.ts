@@ -10,6 +10,7 @@ import {
   createSessionsRef,
   getSession,
 } from "./session-actions.test-helpers";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const repositorySendCases: Array<{ label: string; parts: AgentUserMessagePart[] }> = [
   {
@@ -47,8 +48,8 @@ describe("agent-orchestrator/handlers/session-actions send scope", () => {
       const actions = createSessionActions({
         adapter,
         sessionsRef,
-        workspaceRepoPath: "/tmp/active-workspace",
-        currentWorkspaceRepoPathRef: { current: "/tmp/active-workspace" },
+        workspaceId: "active-workspace",
+        currentWorkspaceIdRef: { current: "active-workspace" },
         taskRef: { current: [] },
         loadPromptSettings: async () => {
           throw new Error("repository sends must not load workflow prompts");
@@ -65,7 +66,8 @@ describe("agent-orchestrator/handlers/session-actions send scope", () => {
 
       expect(sendInputs).toHaveLength(1);
       expect(sendInputs[0]).toMatchObject({
-        repoPath: "/tmp/active-workspace",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "active-workspace",
         runtimeKind: "opencode",
         workingDirectory: "/tmp/repo/repository-chat",
         externalSessionId: "session-1",

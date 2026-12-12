@@ -19,6 +19,7 @@ import type { HostRuntimeStatusMap, HostStatusSnapshot } from "../../types/diagn
 import type { HostRuntimeStatusContextValue } from "../../types/session-slices";
 import { HostRuntimeStatusContext } from "../../sessions/session-contexts";
 import { useHostConnection } from "../../connection/client-connection-react";
+import { loadEmbeddedRunnerId } from "../../queries/runners";
 
 type HostRuntimeStatusProviderProps = PropsWithChildren<{
   ports?: HostRuntimeStatusOwnerPorts;
@@ -40,7 +41,9 @@ export function HostRuntimeStatusProvider({
     () =>
       suppliedPorts ?? {
         subscribeRuntimeChanges: host.subscribeRuntimeChanges,
-        runtimeStatus: host.client.runtimeStatus,
+        // Runtimes run on the runner of the host process.
+        runtimeStatus: async () =>
+          host.client.runtimeStatus(await loadEmbeddedRunnerId(queryClient)),
       },
   );
   const [owner] = useState(() =>

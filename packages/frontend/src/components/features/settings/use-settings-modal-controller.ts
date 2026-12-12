@@ -12,6 +12,8 @@ import type {
   WorkspaceRecord,
 } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import { type WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useCallback, useMemo } from "react";
 import { useStableCallback } from "@/lib/use-stable-callback";
 import type { RuntimeImpactReviewState } from "@/components/features/runtimes/runtime-impact-review";
@@ -110,8 +112,10 @@ export type SettingsModalController = SettingsModalDraftActions & {
   /** The provider that the draft of the selected repository started from. */
   savedSelectedRepoGitProvider: GitProviderConfig | null;
   requiredWorkspaceSelectionUnresolved: boolean;
-  requiredWorkspaceRepoPath: string | null;
+  requiredWorkspaceId: string | null;
   selectedWorkspace: WorkspaceRecord | null;
+  /** The checkout of the selected workspace, or null when it has none on this computer. */
+  selectedCheckout: WorkspaceCheckoutRef | null;
   selectedRepoDefaultWorktreeBasePath: string | null;
   selectedRepoEffectiveWorktreeBasePath: string | null;
   selectedRepoBranches: GitBranch[];
@@ -230,13 +234,13 @@ const resolveSelectedWorkspaceContext = (
   const selectedWorkspace = selectedWorkspaceId
     ? (workspaces.find((workspace) => workspace.workspaceId === selectedWorkspaceId) ?? null)
     : null;
-  const selectedRepoDefaultWorktreeBasePath = selectedWorkspace?.defaultWorktreeBasePath ?? null;
+  const selectedRepoDefaultWorktreeBasePath =
+    selectedWorkspace?.checkout?.defaultWorktreeBasePath ?? null;
   return {
     selectedWorkspace,
-    selectedWorkspaceRepoPath: selectedWorkspace?.repoPath ?? null,
     selectedRepoDefaultWorktreeBasePath,
     selectedRepoEffectiveWorktreeBasePath:
-      selectedRepoConfig?.worktreeBasePath?.trim() || selectedRepoDefaultWorktreeBasePath,
+      selectedRepoConfig?.checkout?.worktreeBasePath?.trim() || selectedRepoDefaultWorktreeBasePath,
     savedSelectedRepoGitProvider: selectedWorkspaceId
       ? (draftBaseline?.workspaces[selectedWorkspaceId]?.git.provider ?? null)
       : null,
@@ -262,7 +266,7 @@ export const useSettingsModalController = ({
   } = workspaceState;
   const favoriteState = useAgentModelFavorites({ saveAgentModelFavorites });
   const workspacePolicy = useWorkspacePolicy(
-    activeWorkspace?.repoPath ?? null,
+    activeWorkspace?.workspaceId ?? null,
     workspaceSelectionPolicy,
   );
   const {
@@ -293,7 +297,7 @@ export const useSettingsModalController = ({
     acknowledgeSave,
     retainDraft,
     requiredWorkspaceSelectionUnresolved,
-    requiredWorkspaceRepoPath,
+    requiredWorkspaceId,
   } = snapshotState;
 
   const {
@@ -304,7 +308,6 @@ export const useSettingsModalController = ({
 
   const {
     selectedWorkspace,
-    selectedWorkspaceRepoPath,
     selectedRepoDefaultWorktreeBasePath,
     selectedRepoEffectiveWorktreeBasePath,
     savedSelectedRepoGitProvider,
@@ -318,11 +321,9 @@ export const useSettingsModalController = ({
       ),
     [draftBaseline, selectedRepoConfig, selectedWorkspaceId, workspaces],
   );
+  const selectedCheckout = useWorkspaceCheckout(selectedWorkspace);
 
-  const branchesState = useSettingsModalBranchesState({
-    open,
-    selectedRepoPath: selectedWorkspaceRepoPath,
-  });
+  const branchesState = useSettingsModalBranchesState({ open, selectedCheckout });
 
   const {
     pendingRuntimeProfileSecrets,
@@ -364,7 +365,7 @@ export const useSettingsModalController = ({
 
   const catalogState = useSettingsModalCatalogState({
     enabled: shouldLoadCatalog,
-    selectedRepoPath: selectedWorkspaceRepoPath,
+    selectedCheckout,
     runtimeKinds: catalogRuntimeKinds,
   });
 
@@ -564,8 +565,9 @@ export const useSettingsModalController = ({
     repositorySharing: sharing.selected,
     savedSelectedRepoGitProvider,
     requiredWorkspaceSelectionUnresolved,
-    requiredWorkspaceRepoPath,
+    requiredWorkspaceId,
     selectedWorkspace,
+    selectedCheckout,
     selectedRepoDefaultWorktreeBasePath,
     selectedRepoEffectiveWorktreeBasePath,
     selectedRepoBranches: branchesState.selectedRepoBranches,

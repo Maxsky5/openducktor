@@ -5,6 +5,7 @@ import { createHookHarness as createSharedHookHarness } from "@openducktor/front
 import { createGitProviderContextFixture } from "@/test-utils/shared-test-fixtures";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { useWorkspaceRepositorySettings } from "./use-workspace-repository-settings";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type HookArgs = Parameters<typeof useWorkspaceRepositorySettings>[0];
 
@@ -12,8 +13,7 @@ const createRepoConfig = (overrides: Partial<EffectiveRepoConfig> = {}): Effecti
   workspaceId: "repo",
   blockedSharedSettings: null,
   workspaceName: "Repo",
-  repoPath: "/repo",
-  worktreeBasePath: "/worktrees",
+  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo", worktreeBasePath: "/worktrees" },
   branchPrefix: "codex/",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -55,7 +55,6 @@ describe("useWorkspaceRepositorySettings", () => {
     const harness = createHookHarness(
       {
         activeWorkspaceId: "workspace-repo",
-        activeRepoPath: "/repo",
       },
       hostClient,
     );
@@ -80,7 +79,6 @@ describe("useWorkspaceRepositorySettings", () => {
     const harness = createHookHarness(
       {
         activeWorkspaceId: "workspace-repo",
-        activeRepoPath: "/repo",
       },
       hostClient,
     );
@@ -118,7 +116,6 @@ describe("useWorkspaceRepositorySettings", () => {
     const harness = createHookHarness(
       {
         activeWorkspaceId: "workspace-repo",
-        activeRepoPath: "/repo",
       },
       hostClient,
     );
@@ -127,7 +124,7 @@ describe("useWorkspaceRepositorySettings", () => {
     await harness.waitFor((state) => state.gitProvider.context !== undefined);
 
     expect(hostClient.workspaceGetGitProviderContext).toHaveBeenCalledWith(
-      { workspaceId: "workspace-repo", repoPath: "/repo" },
+      { workspaceId: "workspace-repo" },
       { signal: expect.any(AbortSignal) },
     );
     expect(harness.getLatest().gitProvider.context).toEqual(context);
@@ -142,7 +139,6 @@ describe("useWorkspaceRepositorySettings", () => {
     const harness = createHookHarness(
       {
         activeWorkspaceId: "workspace-repo",
-        activeRepoPath: "/repo",
       },
       hostClient,
     );
@@ -183,7 +179,6 @@ describe("useWorkspaceRepositorySettings", () => {
     const harness = createHookHarness(
       {
         activeWorkspaceId: "workspace-repo",
-        activeRepoPath: "/repo",
       },
       hostClient,
     );
@@ -209,7 +204,6 @@ describe("useWorkspaceRepositorySettings", () => {
     const harness = createHookHarness(
       {
         activeWorkspaceId: "workspace-repo",
-        activeRepoPath: "/repo",
       },
       hostClient,
     );
@@ -229,7 +223,6 @@ describe("useWorkspaceRepositorySettings", () => {
     const harness = createHookHarness(
       {
         activeWorkspaceId: "workspace-repo",
-        activeRepoPath: "/repo",
       },
       hostClient,
     );
@@ -238,7 +231,7 @@ describe("useWorkspaceRepositorySettings", () => {
     await harness.waitFor((state) => state.repoSettings !== null);
     expect(hostClient.workspaceGetGitProviderContext).toHaveBeenCalledTimes(1);
 
-    await harness.update({ activeWorkspaceId: null, activeRepoPath: null });
+    await harness.update({ activeWorkspaceId: null });
 
     expect(harness.getLatest().repoSettings).toBeNull();
     expect(hostClient.workspaceGetGitProviderContext).toHaveBeenCalledTimes(1);
@@ -251,8 +244,11 @@ describe("useWorkspaceRepositorySettings", () => {
       createRepoConfig({
         workspaceId,
         workspaceName: workspaceId === "workspace-a" ? "Repo A" : "Repo B",
-        repoPath: workspaceId === "workspace-a" ? "/repo-a" : "/repo-b",
-        worktreeBasePath: workspaceId === "workspace-a" ? "/worktrees/a" : "/worktrees/b",
+        checkout: {
+          runnerId: TEST_RUNNER_ID,
+          repoPath: workspaceId === "workspace-a" ? "/repo-a" : "/repo-b",
+          worktreeBasePath: workspaceId === "workspace-a" ? "/worktrees/a" : "/worktrees/b",
+        },
         branchPrefix: workspaceId === "workspace-a" ? "feature-a/" : "feature-b/",
       }),
     );
@@ -260,7 +256,6 @@ describe("useWorkspaceRepositorySettings", () => {
     const harness = createHookHarness(
       {
         activeWorkspaceId: "workspace-a",
-        activeRepoPath: "/repo-a",
       },
       hostClient,
     );
@@ -270,7 +265,6 @@ describe("useWorkspaceRepositorySettings", () => {
 
     await harness.update({
       activeWorkspaceId: "workspace-b",
-      activeRepoPath: "/repo-b",
     });
     await harness.waitFor((state) => state.repoSettings?.branchPrefix === "feature-b/");
 

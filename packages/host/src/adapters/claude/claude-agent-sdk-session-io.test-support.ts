@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { mock } from "bun:test";
 import type {
   Query,
@@ -64,12 +65,14 @@ export const createNonAdmittingClaudeSession = (
 ): ClaudeSession => ({
   acceptedUserMessages: [],
   transcriptEnvironment: {},
+  checkoutPath: "/repo",
   activeSdkUserTurnCount: 0,
   abortController: new AbortController(),
   activity: "idle",
   externalSessionId: "session-1",
   input: {
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "repo",
     runtimeKind: "claude",
     workingDirectory: "/repo",
     runtimePolicy: { kind: "claude" },

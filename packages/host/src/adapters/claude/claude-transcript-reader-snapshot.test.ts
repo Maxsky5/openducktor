@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, spyOn, test } from "bun:test";
 import type { ReadOptions, ReadOptionsWithBuffer, ReadPosition } from "node:fs";
 import * as fs from "node:fs/promises";
@@ -22,7 +23,8 @@ const snapshotFixture = (cwd: string, project: string, storage: Storage) => {
   const processEnv = { CLAUDE_CONFIG_DIR: join(cwd, "config") };
   const reader = createClaudeTranscriptReader({ processEnv, storage });
   const input: LoadAgentSessionHistoryInput = {
-    repoPath: cwd,
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "repo",
     workingDirectory: cwd,
     externalSessionId: sessionId,
     runtimeKind: "claude",

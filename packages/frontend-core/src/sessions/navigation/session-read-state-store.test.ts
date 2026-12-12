@@ -17,8 +17,10 @@ import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
 import { createSessionReadStateStore, sessionReadStateKey } from "./session-read-state-store";
 import { createLiveSnapshotEnvelope } from "../../test-support/agent-session-live-fixture";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const identity: AgentSessionIdentity = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "shared-id",
   runtimeKind: "codex",
   workingDirectory: "/repo/worktree",
@@ -54,7 +56,7 @@ const snapshot = (
 
 const liveSession = (overrides: Partial<AgentSessionLiveSnapshot>): AgentSessionLiveSnapshot =>
   agentSessionLiveSnapshotSchema.parse({
-    ref: { repoPath: "/repo", ...identity },
+    ref: { workspaceId: "alpha", ...identity },
     activity: "running",
     title: "Session",
     startedAt: "2026-10-07T08:00:00.000Z",
@@ -75,7 +77,7 @@ describe("Session read state", () => {
     (kind, source) => {
       const store = createSessionReadStateStore();
       const ref = {
-        repoPath: "/repo",
+        workspaceId: "alpha",
         ...identity,
         externalSessionId: source === "child" ? "child" : identity.externalSessionId,
       };

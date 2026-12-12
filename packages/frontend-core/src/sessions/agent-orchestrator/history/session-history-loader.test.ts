@@ -27,6 +27,7 @@ import {
 import { markSessionHistoryStale } from "./session-history-freshness";
 import { createSessionHistoryReadGeneration } from "./session-history-read-generation";
 import { createWorkflowSessionHistoryPromptPolicy } from "./workflow-session-history-policy";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const createTaskFixture = () =>
   createTaskCardFixture({
@@ -41,6 +42,7 @@ const createTaskFixture = () =>
   });
 
 const sessionTarget = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "external-1",
   runtimeKind: "opencode",
   workingDirectory: "/repo/worktree",
@@ -50,6 +52,7 @@ const historyReadGeneration = createSessionHistoryReadGeneration();
 
 const createSession = (): AgentSessionState =>
   createAgentSessionFixture({
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: sessionTarget.externalSessionId,
     sessionAssociation: {
       kind: "workflow",
@@ -162,7 +165,7 @@ describe("session history loader", () => {
     const available = { ...empty, output: { revision: "old" }, savedPath: "/old.png" };
     let image: AgentImageGenerationPart = available;
     const input = {
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: {
         loadSessionHistory: async (): Promise<AgentSessionHistoryMessage[]> => [
           {
@@ -209,7 +212,7 @@ describe("session history loader", () => {
       savedPath: "/first.png",
     };
     const input = {
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: {
         loadSessionHistory: async (): Promise<AgentSessionHistoryMessage[]> => [
           {
@@ -256,7 +259,7 @@ describe("session history loader", () => {
     }));
     const live = { ...beforeRead, output: { revision: "live" } };
     await refreshHistory({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: {
         loadSessionHistory: async () => {
           harness.updateSession(sessionTarget, (current) => ({
@@ -289,7 +292,7 @@ describe("session history loader", () => {
     const updateSession = mock(harness.updateSession);
 
     await loadSessionHistoryIntoStore({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: { loadSessionHistory },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession,
@@ -308,7 +311,7 @@ describe("session history loader", () => {
     let stale = false;
 
     await loadSessionHistoryIntoStore({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: {
         loadSessionHistory: async () => {
           stale = true;
@@ -329,7 +332,7 @@ describe("session history loader", () => {
     const harness = createHistoryLoadHarness();
 
     await loadSessionHistoryIntoStore({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: {
         loadSessionHistory: async () => {
           throw new Error("history unavailable");
@@ -357,7 +360,7 @@ describe("session history loader", () => {
     };
 
     await loadSessionHistoryIntoStore({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: {
         loadSessionHistory: async () => {
           throw new HostInvokeError("history unavailable", {
@@ -393,7 +396,7 @@ describe("session history loader", () => {
     });
 
     await loadSessionHistoryIntoStore({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: { loadSessionHistory },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
@@ -438,7 +441,7 @@ describe("session history loader", () => {
     });
 
     await loadSessionHistoryIntoStore({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: { loadSessionHistory },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
@@ -460,7 +463,7 @@ describe("session history loader", () => {
     const harness = createHistoryLoadHarness();
     let receivedSystemPrompt: string | undefined;
     const loadAgentSessionHistory = createLoadAgentSessionHistory({
-      workspaceRepoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: {
         loadSessionHistory: async (input) => {
           receivedSystemPrompt = input.systemPromptContext?.systemPrompt;
@@ -476,7 +479,7 @@ describe("session history loader", () => {
         },
       },
       repoEpochRef: { current: 0 },
-      currentWorkspaceRepoPathRef: { current: "/repo" },
+      currentWorkspaceIdRef: { current: "workspace-1" },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
       loadSystemPromptContext: createWorkflowSessionHistoryPromptPolicy({
@@ -499,14 +502,14 @@ describe("session history loader", () => {
   test("fails selected history loading for an unknown session", async () => {
     const harness = createHistoryLoadHarness();
     const loadAgentSessionHistory = createLoadAgentSessionHistory({
-      workspaceRepoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: {
         loadSessionHistory: async () => {
           throw new Error("History must not load for an unknown session.");
         },
       },
       repoEpochRef: { current: 0 },
-      currentWorkspaceRepoPathRef: { current: "/repo" },
+      currentWorkspaceIdRef: { current: "workspace-1" },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
       loadSystemPromptContext: createWorkflowSessionHistoryPromptPolicy({
@@ -519,6 +522,7 @@ describe("session history loader", () => {
 
     await expect(
       loadAgentSessionHistory({
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "missing-session",
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktree",
@@ -534,7 +538,7 @@ describe("session history loader", () => {
     });
 
     const loadedSession = await loadSessionHistoryIntoStore({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: { loadSessionHistory },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
@@ -560,7 +564,7 @@ describe("session history loader", () => {
     });
 
     await loadSessionHistoryIntoStore({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: { loadSessionHistory },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
@@ -599,7 +603,7 @@ describe("session history loader", () => {
     });
 
     await refreshHistory({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: { loadSessionHistory },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
@@ -631,7 +635,7 @@ describe("session history loader", () => {
     });
 
     await refreshHistory({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: {
         loadSessionHistory: async () => {
           throw new Error("history unavailable");
@@ -655,7 +659,7 @@ describe("session history loader", () => {
     const harness = createRetainedSessionHarness();
 
     const loadPromise = refreshHistory({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: { loadSessionHistory: async () => historyPromise.promise },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
@@ -690,10 +694,10 @@ describe("session history loader", () => {
       return historyPromise.promise;
     });
     const revalidateAgentSessionHistory = createLoadAgentSessionHistory({
-      workspaceRepoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: { loadSessionHistory },
       repoEpochRef: { current: 0 },
-      currentWorkspaceRepoPathRef: { current: "/repo" },
+      currentWorkspaceIdRef: { current: "workspace-1" },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
       loadSystemPromptContext: async () => undefined,
@@ -726,7 +730,7 @@ describe("session history loader", () => {
     const harness = createRetainedSessionHarness();
 
     const revalidationPromise = refreshHistory({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: { loadSessionHistory: async () => staleHistoryPromise.promise },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
@@ -738,7 +742,7 @@ describe("session history loader", () => {
     expect(harness.session.historyLoadState).toBe("refreshing");
 
     await refreshHistory({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: {
         loadSessionHistory: async () => [
           createFinalAssistantHistoryMessage({
@@ -781,7 +785,7 @@ describe("session history loader", () => {
     const harness = createRetainedSessionHarness();
 
     const revalidationPromise = refreshHistory({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: { loadSessionHistory: async () => staleHistoryPromise.promise },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
@@ -790,7 +794,7 @@ describe("session history loader", () => {
       historyReadGeneration,
     });
     const recoveryPromise = refreshHistory({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: { loadSessionHistory: async () => recoveryHistoryPromise.promise },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
@@ -830,7 +834,7 @@ describe("session history loader", () => {
     const harness = createRetainedSessionHarness();
 
     await refreshHistory({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: {
         loadSessionHistory: async () => {
           throw new Error("history unavailable");
@@ -855,7 +859,7 @@ describe("session history loader", () => {
     const readStarted = Promise.withResolvers<void>();
     const harness = createHistoryLoadHarness();
     const loadPromise = loadSessionHistoryIntoStore({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: {
         loadSessionHistory: async () => {
           readStarted.resolve();
@@ -908,7 +912,7 @@ describe("session history loader", () => {
     });
 
     await loadSessionHistoryIntoStore({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: {
         loadSessionHistory: async () => [
           {
@@ -960,7 +964,7 @@ describe("session history loader", () => {
     });
 
     await loadSessionHistoryIntoStore({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: {
         loadSessionHistory: async () => [
           {
@@ -993,7 +997,7 @@ describe("session history loader", () => {
     const harness = createHistoryLoadHarness();
 
     const loadPromise = loadSessionHistoryIntoStore({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: {
         loadSessionHistory: async () => historyPromise,
       },
@@ -1076,7 +1080,7 @@ describe("session history loader", () => {
     };
 
     const loadPromise = loadSessionHistoryIntoStore({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: {
         loadSessionHistory: async () => {
           readStarted.resolve();
@@ -1120,7 +1124,7 @@ describe("session history loader", () => {
     const harness = createHistoryLoadHarness();
 
     const loadPromise = loadSessionHistoryIntoStore({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: {
         loadSessionHistory: async () => historyPromise,
       },
@@ -1191,7 +1195,7 @@ describe("session history loader", () => {
     ]);
 
     await loadSessionHistoryIntoStore({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: { loadSessionHistory },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
@@ -1242,7 +1246,7 @@ describe("session history loader", () => {
       });
 
     const loadedSession = await loadSessionHistoryIntoStore({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: { loadSessionHistory },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession,
@@ -1272,7 +1276,7 @@ describe("session history loader", () => {
     });
 
     await loadSessionHistoryIntoStore({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: {
         loadSessionHistory: async () => [
           {
@@ -1309,7 +1313,7 @@ describe("session history loader", () => {
     const harness = createHistoryLoadHarness();
 
     await loadSessionHistoryIntoStore({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: {
         loadSessionHistory: async () => [
           {
@@ -1353,7 +1357,7 @@ describe("session history loader", () => {
       | null = null;
 
     await loadSessionHistoryIntoStore({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: {
         loadSessionHistory: async (input) => {
           historyInput = input;
@@ -1396,7 +1400,7 @@ describe("session history loader", () => {
     const harness = createHistoryLoadHarness();
 
     await loadSessionHistoryIntoStore({
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       adapter: {
         loadSessionHistory: async () => [
           {

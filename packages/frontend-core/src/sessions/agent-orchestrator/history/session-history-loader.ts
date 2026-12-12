@@ -4,7 +4,7 @@ import { HostInvokeError } from "@openducktor/host-client";
 import type { MutableRefObject } from "react";
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
 import type { UpdateSession } from "../events/session-event-types";
-import { type ReadSessionSnapshot, requireWorkspaceRepoPath } from "../support/session-invariants";
+import { type ReadSessionSnapshot, requireWorkspaceId } from "../support/session-invariants";
 import {
   type LoadSettingsSnapshotForRuntimePolicy,
   type LoadWorkflowRoleForRuntimePolicy,
@@ -24,10 +24,10 @@ import type { LoadSessionHistorySystemPromptContext } from "./workflow-session-h
 type SessionHistoryLoaderAdapter = Pick<AgentEnginePort, "loadSessionHistory">;
 
 type CreateLoadAgentSessionHistoryArgs = {
-  workspaceRepoPath: string | null;
+  workspaceId: string | null;
   adapter: SessionHistoryLoaderAdapter;
   repoEpochRef: MutableRefObject<number>;
-  currentWorkspaceRepoPathRef: MutableRefObject<string | null>;
+  currentWorkspaceIdRef: MutableRefObject<string | null>;
   readSessionSnapshot: ReadSessionSnapshot;
   updateSession: UpdateSession;
   loadSystemPromptContext: LoadSessionHistorySystemPromptContext;
@@ -39,7 +39,7 @@ type CreateLoadAgentSessionHistoryArgs = {
 const SESSION_HISTORY_LOAD_LIMIT = 600;
 
 type LoadSessionHistoryIntoStoreArgs = {
-  repoPath: string;
+  workspaceId: string;
   adapter: SessionHistoryLoaderAdapter;
   readSessionSnapshot: ReadSessionSnapshot;
   updateSession: UpdateSession;
@@ -52,7 +52,7 @@ type LoadSessionHistoryIntoStoreArgs = {
 };
 
 export const loadSessionHistoryIntoStore = async ({
-  repoPath,
+  workspaceId,
   adapter,
   readSessionSnapshot,
   updateSession,
@@ -109,7 +109,7 @@ export const loadSessionHistoryIntoStore = async ({
       return finishStaleHistoryLoad();
     }
     const sessionRef = await resolveRuntimeSessionContextRef(
-      repoPath,
+      workspaceId,
       {
         identity: sessionForHistory,
         sessionAssociation: sessionForHistory.sessionAssociation,
@@ -171,10 +171,10 @@ export const loadSessionHistoryIntoStore = async ({
 
 export const createLoadAgentSessionHistory =
   ({
-    workspaceRepoPath,
+    workspaceId,
     adapter,
     repoEpochRef,
-    currentWorkspaceRepoPathRef,
+    currentWorkspaceIdRef,
     readSessionSnapshot,
     updateSession,
     loadSystemPromptContext,
@@ -188,10 +188,10 @@ export const createLoadAgentSessionHistory =
     if (!readSessionSnapshot(identity)) {
       throw new Error(`Cannot load history for unknown session '${identity.externalSessionId}'.`);
     }
-    const repoPath = requireWorkspaceRepoPath(workspaceRepoPath);
+    const activeWorkspaceId = requireWorkspaceId(workspaceId);
     const repoEpochAtStart = repoEpochRef.current;
     const input: LoadSessionHistoryIntoStoreArgs = {
-      repoPath,
+      workspaceId: activeWorkspaceId,
       adapter,
       readSessionSnapshot,
       updateSession,
@@ -200,7 +200,7 @@ export const createLoadAgentSessionHistory =
       historyReadGeneration,
       isStaleRepoOperation: () =>
         repoEpochRef.current !== repoEpochAtStart ||
-        currentWorkspaceRepoPathRef.current !== repoPath,
+        currentWorkspaceIdRef.current !== activeWorkspaceId,
     };
     if (loadSettingsSnapshot) input.loadSettingsSnapshot = loadSettingsSnapshot;
     if (loadWorkflowRole) input.loadWorkflowRole = loadWorkflowRole;

@@ -3,6 +3,7 @@ import {
   type AgentRuntimePreviewModelsInput,
   type AgentTextGenerationInput,
   type ClaudeToolCatalogInput,
+  type RunnerId,
 } from "@openducktor/contracts";
 import type {
   LoadAgentRuntimeCatalogInput,
@@ -19,59 +20,72 @@ import type { HostCommandInvoke } from "./invoke-utils";
 export class HostAgentRuntimeQueryClient {
   constructor(private readonly invokeFn: HostCommandInvoke) {}
 
-  agentRuntimeClaudeToolCatalog(input: ClaudeToolCatalogInput) {
+  agentRuntimeClaudeToolCatalog({
+    runnerId,
+    ...input
+  }: ClaudeToolCatalogInput & { runnerId: RunnerId }) {
     const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.claudeToolCatalog;
-    return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
+    return this.invokeFn(contract.command, { runnerId, input: contract.inputSchema.parse(input) });
   }
 
   /** One model answer with no tools and no saved session. */
   agentRuntimeGenerateText(input: AgentTextGenerationInput) {
     const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.generateText;
-    return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
+    const parsed = contract.inputSchema.parse(input);
+    return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
   }
 
   agentRuntimePreviewModels(input: AgentRuntimePreviewModelsInput) {
     const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.previewModels;
-    return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
+    const parsed = contract.inputSchema.parse(input);
+    return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
   }
 
   agentRuntimeLoadCatalog(input: LoadAgentRuntimeCatalogInput) {
     const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadCatalog;
-    return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
+    const parsed = contract.inputSchema.parse(input);
+    return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
   }
 
   agentRuntimeSearchFiles(input: SearchAgentFilesInput) {
     const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.searchFiles;
-    return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
+    const parsed = contract.inputSchema.parse(input);
+    return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
   }
 
   agentRuntimeLoadSessionHistory(input: LoadAgentSessionHistoryInput) {
     const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionHistory;
-    return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
+    const parsed = contract.inputSchema.parse(input);
+    return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
   }
 
   agentRuntimeLoadSessionTodos(input: LoadAgentSessionTodosInput) {
     const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionTodos;
-    return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
+    const parsed = contract.inputSchema.parse(input);
+    return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
   }
 
   agentRuntimeLoadSessionToolPart(input: LoadAgentSessionToolPartInput) {
     const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionToolPart;
-    return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
+    const parsed = contract.inputSchema.parse(input);
+    return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
   }
 
   agentRuntimeLoadSessionDiff(input: LoadAgentSessionDiffInput) {
     const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionDiff;
-    return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
+    const parsed = contract.inputSchema.parse(input);
+    return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
   }
 
   agentRuntimeFileStatus(input: LoadAgentFileStatusInput) {
     const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.fileStatus;
-    return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
+    const parsed = contract.inputSchema.parse(input);
+    return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
   }
 
   agentRuntimeLoadSessionMcpServers(input: SessionRef) {
     const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionMcpServers;
-    return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
+    const parsed = contract.inputSchema.parse(input);
+    return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
   }
 }

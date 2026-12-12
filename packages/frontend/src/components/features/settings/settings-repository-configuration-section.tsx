@@ -53,6 +53,15 @@ type RepositoryConfigurationSectionProps = {
 };
 
 type UpdateSelectedRepoConfig = RepositoryConfigurationSectionProps["onUpdateSelectedRepoConfig"];
+type RepoCheckoutEdit = Partial<NonNullable<SettingsRepoConfig["checkout"]>>;
+
+/** Changes the checkout of the workspace. A workspace without a checkout has nothing to change. */
+const updateCheckout =
+  (edit: RepoCheckoutEdit) =>
+  (repoConfig: SettingsRepoConfig): SettingsRepoConfig =>
+    repoConfig.checkout
+      ? { ...repoConfig, checkout: { ...repoConfig.checkout, ...edit } }
+      : repoConfig;
 
 export function RepositoryConfigurationSection({
   selectedRepoConfig,
@@ -81,6 +90,8 @@ export function RepositoryConfigurationSection({
   }
 
   const iconDataUrl = selectedWorkspace?.iconDataUrl ?? null;
+  const checkout = selectedRepoConfig.checkout;
+  const isFolderDisabled = isDisabled || checkout === null;
   const folderPickerInitialPath = resolveFolderPickerInitialPath(
     selectedRepoConfig,
     selectedRepoEffectiveWorktreeBasePath,
@@ -111,14 +122,14 @@ export function RepositoryConfigurationSection({
 
         <ConfigurationGroup title="Folders">
           <RepositoryFolderField
-            repoPath={selectedRepoConfig.repoPath}
-            isDisabled={isDisabled}
+            repoPath={checkout?.repoPath ?? ""}
+            isDisabled={isFolderDisabled}
             onPick={openRepoPathPicker}
           />
           <WorktreeFolderField
-            worktreeBasePath={selectedRepoConfig.worktreeBasePath ?? ""}
+            worktreeBasePath={checkout?.worktreeBasePath ?? ""}
             effectiveWorktreeBasePath={selectedRepoEffectiveWorktreeBasePath}
-            isDisabled={isDisabled}
+            isDisabled={isFolderDisabled}
             onPick={openWorktreePicker}
             onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
           />
@@ -151,10 +162,7 @@ export function RepositoryConfigurationSection({
               }
             : {})}
           onConfirm={async (path) => {
-            onUpdateSelectedRepoConfig((repoConfig) => ({
-              ...repoConfig,
-              worktreeBasePath: path,
-            }));
+            onUpdateSelectedRepoConfig(updateCheckout({ worktreeBasePath: path }));
           }}
         />
       ) : null}
@@ -166,13 +174,10 @@ export function RepositoryConfigurationSection({
           title="Change repository folder"
           description="Choose this workspace's repository folder. Its ID stays the same."
           confirmLabel="Use this repository"
-          initialPath={selectedRepoConfig.repoPath}
+          {...(checkout ? { initialPath: checkout.repoPath } : {})}
           requireGitRepo
           onConfirm={async (path) => {
-            onUpdateSelectedRepoConfig((repoConfig) => ({
-              ...repoConfig,
-              repoPath: path,
-            }));
+            onUpdateSelectedRepoConfig(updateCheckout({ repoPath: path }));
           }}
         />
       ) : null}
@@ -392,11 +397,9 @@ const WorktreeFolderField = memo(function WorktreeFolderField({
           disabled={isDisabled}
           aria-describedby="repo-worktree-path-hint"
           onChange={(event) => {
-            const nextWorktreeBasePath = event.currentTarget.value;
-            onUpdateSelectedRepoConfig((repoConfig) => ({
-              ...repoConfig,
-              worktreeBasePath: nextWorktreeBasePath,
-            }));
+            onUpdateSelectedRepoConfig(
+              updateCheckout({ worktreeBasePath: event.currentTarget.value }),
+            );
           }}
         />
         <FolderButton label="Choose folder" isDisabled={isDisabled} onClick={onPick} />

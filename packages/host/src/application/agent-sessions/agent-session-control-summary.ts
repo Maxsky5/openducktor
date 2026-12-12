@@ -9,13 +9,14 @@ import { HostValidationError } from "../../effect/host-errors";
 import type { AgentSessionControlLaunchSummary } from "../../ports/agent-session-live-adapter-port";
 
 export const toStartedSessionRoot = (
-  input: Pick<AgentSessionAuthorizedRoot, "repoPath" | "sessionScope">,
+  input: Pick<AgentSessionAuthorizedRoot, "runnerId" | "workspaceId" | "sessionScope">,
   summary: Pick<
     AgentSessionControlSummary,
     "runtimeKind" | "workingDirectory" | "externalSessionId"
   >,
 ): AgentSessionAuthorizedRoot => ({
-  repoPath: input.repoPath,
+  runnerId: input.runnerId,
+  workspaceId: input.workspaceId,
   sessionScope: input.sessionScope,
   runtimeKind: summary.runtimeKind,
   workingDirectory: summary.workingDirectory,
@@ -24,11 +25,13 @@ export const toStartedSessionRoot = (
 
 export const toAgentSessionControlSummary = (
   summary: AgentSessionSummary,
+  runnerId: string,
   operation: string,
 ): Effect.Effect<AgentSessionControlSummary, HostValidationError<{ operation: string }>> =>
   Effect.try({
     try: () => {
       const control: AgentSessionControlSummary = {
+        runnerId,
         externalSessionId: summary.externalSessionId,
         runtimeKind: summary.runtimeKind,
         workingDirectory: summary.workingDirectory,
@@ -54,9 +57,10 @@ export const toAgentSessionControlSummary = (
 
 export const toAgentSessionControlLaunchSummary = (
   summary: AgentSessionSummary,
+  runnerId: string,
   operation: string,
 ): Effect.Effect<AgentSessionControlLaunchSummary, HostValidationError<{ operation: string }>> =>
-  toAgentSessionControlSummary(summary, operation).pipe(
+  toAgentSessionControlSummary(summary, runnerId, operation).pipe(
     Effect.map((controlSummary): AgentSessionControlLaunchSummary =>
       summary.mcpNotices && summary.mcpNotices.length > 0
         ? { ...controlSummary, mcpNotices: summary.mcpNotices }

@@ -16,7 +16,8 @@ export const createTaskWorkflowSessionFork =
   (deps: {
     runtimeAdmission: RuntimeAdmissionPort;
     resolveSessionProfileId?: (ref: {
-      repoPath: string;
+      runnerId: string;
+      workspaceId: string;
       runtimeKind: AgentWorkflowSessionForkInput["runtimeKind"];
       externalSessionId: string;
     }) => Effect.Effect<RuntimeProfileId | null, HostError>;
@@ -30,7 +31,8 @@ export const createTaskWorkflowSessionFork =
     Effect.gen(function* () {
       const resolvedProfileId = deps.resolveSessionProfileId
         ? yield* deps.resolveSessionProfileId({
-            repoPath: input.repoPath,
+            runnerId: input.runnerId,
+            workspaceId: input.workspaceId,
             runtimeKind: input.runtimeKind,
             externalSessionId: input.externalSessionId,
           })
@@ -50,7 +52,6 @@ export const createTaskWorkflowSessionFork =
               },
             );
             const record = workflowSessionRecord({
-              repoPath: prepared.repoPath,
               sessionScope: input.sessionScope,
               runtimeProfileId,
               model: prepared.model,

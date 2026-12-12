@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, mock, test } from "bun:test";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import {
@@ -32,7 +33,8 @@ type MessageOverrides = {
 
 const messageInput = (overrides: MessageOverrides = {}): SendAgentUserMessageInput => ({
   externalSessionId: "session-1",
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "claude",
   workingDirectory: "/repo",
   runtimePolicy: { kind: "claude" },

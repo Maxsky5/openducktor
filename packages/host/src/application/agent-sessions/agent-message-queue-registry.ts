@@ -2,8 +2,10 @@ import type {
   AgentMessageQueueSnapshot,
   AgentMessageTarget,
   AgentSessionLiveRef,
+  RunnerWorkspaceRef,
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
+import { isInRunnerWorkspace } from "./runner-workspace-scope";
 import {
   type MessageQueue,
   type QueueEntry,
@@ -47,22 +49,6 @@ export const createQueueRegistry = ({
       queues.set(key, queue);
       return queue;
     },
-    rekey: (queue: MessageQueue, repoPath: string) => {
-      const target = { ...queue.target, repoPath };
-      const key = agentSessionRefKey(target);
-      const updated = {
-        ...queue,
-        key,
-        target,
-        entries: queue.entries.map((entry) => ({
-          ...entry,
-          content: { ...entry.content, repoPath },
-        })),
-      };
-      queues.delete(queue.key);
-      queues.set(key, updated);
-      return updated;
-    },
     find: (key: string): MessageQueue | undefined => queues.get(key),
     findFor: (ref: AgentSessionLiveRef): MessageQueue | undefined =>
       queues.get(agentSessionRefKey(ref)),
@@ -103,12 +89,12 @@ export const createQueueRegistry = ({
       return entry;
     },
     nextEditId: (): string => crypto.randomUUID(),
-    /** Lists the queues of one repository that still keep messages or a pause. */
-    list: (repoPath: string): AgentMessageQueueSnapshot[] =>
+    /** Lists the queues of one workspace checkout that still keep messages or a pause. */
+    list: (scope: RunnerWorkspaceRef): AgentMessageQueueSnapshot[] =>
       [...queues.values()]
         .filter(
           (queue) =>
-            queue.target.repoPath === repoPath &&
+            isInRunnerWorkspace(queue.target, scope) &&
             !isWorkspaceBlocked?.(queue.target.sessionScope.workspaceId) &&
             hasQueueState(queue),
         )
@@ -117,13 +103,15 @@ export const createQueueRegistry = ({
 };
 
 const targetOf = ({
-  repoPath,
+  runnerId,
+  workspaceId,
   runtimeKind,
   workingDirectory,
   externalSessionId,
   sessionScope,
 }: AgentMessageTarget): AgentMessageTarget => ({
-  repoPath,
+  runnerId,
+  workspaceId,
   runtimeKind,
   workingDirectory,
   externalSessionId,

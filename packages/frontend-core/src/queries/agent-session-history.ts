@@ -1,5 +1,6 @@
 import {
   resolveRuntimeProfileId,
+  type RunnerWorkspaceRef,
   type RuntimeKind,
   type RuntimeProfileId,
   type SettingsSnapshot,
@@ -28,10 +29,12 @@ const historyVersions = new WeakMap<AgentSessionHistoryMessage[], SessionHistory
 
 export const agentSessionHistoryQueryKeys = {
   all: ["agent-session-history"] as const,
-  workspace: (repoPath: string) =>
-    ["agent-session-history", normalizeWorkingDirectory(repoPath)] as const,
+  /** Prefix key of the histories of one workspace on one runner. */
+  workspace: ({ runnerId, workspaceId }: RunnerWorkspaceRef) =>
+    ["agent-session-history", runnerId, workspaceId] as const,
   history: ({
-    repoPath,
+    runnerId,
+    workspaceId,
     runtimeKind,
     workingDirectory,
     externalSessionId,
@@ -43,7 +46,7 @@ export const agentSessionHistoryQueryKeys = {
     runtimePolicy,
   }: LoadAgentSessionHistoryInput) =>
     [
-      ...agentSessionHistoryQueryKeys.workspace(repoPath),
+      ...agentSessionHistoryQueryKeys.workspace({ runnerId, workspaceId }),
       runtimeKind,
       normalizeWorkingDirectory(workingDirectory),
       externalSessionId,
@@ -51,12 +54,12 @@ export const agentSessionHistoryQueryKeys = {
     ] as const,
   /** True for a history key of this runtime kind in any workspace or directory. */
   matchesRuntimeKind: (key: QueryKey, runtimeKind: RuntimeKind): boolean =>
-    key[0] === agentSessionHistoryQueryKeys.all[0] && key[2] === runtimeKind,
+    key[0] === agentSessionHistoryQueryKeys.all[0] && key[3] === runtimeKind,
 };
 
 export type RuntimeSessionHistoryRefInput = AgentSessionIdentity & {
   runtimeProfileId?: RuntimeProfileId | undefined;
-  repoPath: string;
+  workspaceId: string;
   sessionScope: AgentSessionScope | null;
 };
 
@@ -67,7 +70,8 @@ export const runtimeSessionHistoryRefQueryOptions = (
   queryOptions<PolicyBoundSessionRef, Error, PolicyBoundSessionRef, QueryKey>({
     queryKey: [
       "runtime-session-history-ref",
-      normalizeWorkingDirectory(input.repoPath),
+      input.runnerId,
+      input.workspaceId,
       input.runtimeKind,
       resolveRuntimeProfileId(input.runtimeKind, input.runtimeProfileId),
       normalizeWorkingDirectory(input.workingDirectory),
@@ -84,14 +88,14 @@ export const runtimeSessionHistoryRefQueryOptions = (
             throw new Error("A workflow session scope is required to load its role.");
           return loadTaskWorkflowRole(
             client,
-            { workspaceId: input.sessionScope.workspaceId, repoPath: input.repoPath },
+            { workspaceId: input.sessionScope.workspaceId },
             taskId,
             roleId,
           );
         },
       });
       const sessionRef: PolicyBoundSessionRef = {
-        ...toRuntimeSessionRefWithPolicy(input.repoPath, input, runtimePolicy),
+        ...toRuntimeSessionRefWithPolicy(input.workspaceId, input, runtimePolicy),
       };
       if (input.sessionScope) {
         sessionRef.sessionScope = input.sessionScope;
@@ -113,7 +117,7 @@ export const sessionHistoryQueryOptions = (
     queryKey: agentSessionHistoryQueryKeys.history(session),
     queryFn: async (): Promise<AgentSessionHistoryMessage[]> => {
       const version = getSessionHistoryFreshnessTracker(queryClient).getVersion(
-        session.repoPath,
+        session.workspaceId,
         session,
       );
       const history = await readSessionHistory(session);
@@ -135,7 +139,7 @@ export const sessionHistoryQueryOptions = (
     structuralSharing: false,
     staleTime: (query) =>
       getSessionHistoryFreshnessTracker(queryClient).isCurrent(
-        session.repoPath,
+        session.workspaceId,
         session,
         query.state.data ? (historyVersions.get(query.state.data) ?? null) : null,
       )

@@ -76,13 +76,11 @@ export const createTaskAssetAwareUpdate =
       workspaceId = yield* resolveWorkspaceId(input);
       const existing = yield* registry.listAssets({
         workspaceId,
-        repoPath: input.repoPath,
         taskId: input.taskId,
         scope: "description",
       });
       const currentTask = yield* inner.getTask({
         workspaceId,
-        repoPath: input.repoPath,
         taskId: input.taskId,
       });
       const existingIds = new Set(existing.map((asset) => asset.id));
@@ -121,7 +119,6 @@ export const createTaskAssetAwareUpdate =
           existingIds.has(asset.assetId) ||
           (yield* registry.assetIdExists({
             workspaceId,
-            repoPath: input.repoPath,
             assetId: asset.assetId,
           }))
         ) {
@@ -177,7 +174,6 @@ export const createTaskAssetAwareUpdate =
       }
       const updated = yield* persistence.updateTaskWithDescriptionAssets({
         workspaceId,
-        repoPath: input.repoPath,
         taskId: input.taskId,
         expectedTask: currentTask,
         expectedAssetIds: existing.map((asset) => asset.id),

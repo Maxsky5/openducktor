@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type {
   SessionPanelBrowserModel,
   SessionPanelModel,
@@ -21,6 +22,7 @@ export const createTerminalSessionsFixture = (
   overrides: Partial<TerminalSessionsModel> = {},
 ): TerminalSessionsModel => ({
   scopeKey: null,
+  runnerId: TEST_RUNNER_ID,
   isAvailable: true,
   startBlockedReason: null,
   tabs: [],

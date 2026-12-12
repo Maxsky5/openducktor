@@ -1,4 +1,4 @@
-import type { SessionMcpNotice, WorkspaceRef } from "@openducktor/contracts";
+import type { SessionMcpNotice } from "@openducktor/contracts";
 import type { SessionRef } from "@openducktor/core";
 import {
   SESSION_MCP_CONNECTION_STATE_LABEL,
@@ -23,17 +23,14 @@ import {
  * no live status, with the MCP notices of the session above them.
  */
 export function ReadOnlySessionMcpBody({
-  workspace,
   session,
   mcpNotices,
 }: {
-  workspace: WorkspaceRef;
   session: SessionRef;
   mcpNotices?: readonly SessionMcpNotice[] | undefined;
 }): ReactElement {
   const gate = useCommandGate();
   const { supportsMcpStatus, liveQuery, staticQuery } = useReadOnlySessionMcp({
-    workspace,
     session,
     enabled: gate.open,
   });

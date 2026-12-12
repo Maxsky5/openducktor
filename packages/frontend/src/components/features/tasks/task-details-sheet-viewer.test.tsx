@@ -19,6 +19,7 @@ import { TaskDetailsSheetFrame } from "../task-details/task-details-sheet-frame"
 import TaskDetailsSheetViewer from "./task-details-sheet-viewer";
 import { WorkspaceActivityContext } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
 import { createWorkspaceActivityObserverStub as createActivityStub } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 /** The sheet links to the workflow of the task and shows its live role lane. */
 const RouterWithActivity = ({ children }: { children: ReactNode }) => (
@@ -34,16 +35,16 @@ const activeWorkspace = {
   workspaceName: "Workspace A",
   abbreviation: null,
   tileColor: null,
-  repoPath: "/repo-a",
+  checkout: {
+    ...testWorkspaceRecordCheckout("/repo-a"),
+    defaultWorktreeBasePath: "/tmp/worktrees",
+    effectiveWorktreeBasePath: "/tmp/worktrees",
+  },
 };
 const createWorkspaceState = (): WorkspaceStateContextValue => ({
   activeWorkspace: {
     ...activeWorkspace,
     isActive: true,
-    hasConfig: true,
-    configuredWorktreeBasePath: null,
-    defaultWorktreeBasePath: "/tmp/worktrees",
-    effectiveWorktreeBasePath: "/tmp/worktrees",
   },
   isSwitchingWorkspace: false,
   isLoadingBranches: false,

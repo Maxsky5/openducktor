@@ -9,7 +9,7 @@ import type { AgentSessionReadModelLoadState } from "../types/agent-session-read
 import { AgentSessionReadModelStateContext, AgentSessionsContext } from "./session-contexts";
 import { useAgentSessionSummaries } from "./session-store-hooks";
 
-const READY: AgentSessionReadModelLoadState = { kind: "ready", workspaceRepoPath: "/repo" };
+const READY: AgentSessionReadModelLoadState = { kind: "ready", workspaceId: "workspace-1" };
 
 const createWrapper =
   (store: AgentSessionsStore, loadState: () => AgentSessionReadModelLoadState) =>
@@ -96,7 +96,7 @@ test("keeps a running summary without its Background style while the live state 
 
   loadState = {
     kind: "failed",
-    workspaceRepoPath: "/repo",
+    workspaceId: "workspace-1",
     message: "Live stream ended",
     source: "live-stream",
   };
@@ -106,7 +106,7 @@ test("keeps a running summary without its Background style while the live state 
   // A retry loads again, but the live state stays unknown until a new snapshot confirms it.
   loadState = {
     kind: "loading",
-    workspaceRepoPath: "/repo",
+    workspaceId: "workspace-1",
     liveStreamFailure: "Live stream ended",
   };
   rerender();

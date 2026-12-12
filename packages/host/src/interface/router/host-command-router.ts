@@ -74,6 +74,8 @@ export type HostCommandRouter = {
   invoke(command: string, args?: Exclude<HostCommandArgs, undefined>): Promise<HostCommandResult>;
 };
 export type CreateHostCommandRouterInput = {
+  /** The embedded runner. A command that names another runner fails. */
+  runnerId: string;
   dispose?: () => Effect.Effect<void, HostCommandHandlerError>;
   initialize?: () => Effect.Effect<void, HostCommandHandlerError>;
   handlers: HostCommandHandlers;
@@ -136,6 +138,7 @@ const runBoundary = async <A>(effect: Effect.Effect<A, HostCommandHandlerError>)
 };
 
 export const createEffectHostCommandRouter = ({
+  runnerId,
   dispose,
   initialize,
   handlers,
@@ -179,6 +182,12 @@ export const createEffectHostCommandRouter = ({
           }),
         );
       }
+      if (args && Object.hasOwn(args, "runnerId") && args.runnerId !== runnerId)
+        return yield* new HostValidationError({
+          field: "runnerId",
+          message: `Runner ${String(args.runnerId)} is not available on this host. Reload the workspace and retry.`,
+          details: { command: hostCommand },
+        });
       let input = args;
       let operationId: string | undefined;
       if (args && Object.hasOwn(args, "operationId")) {

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID, testWorkspaceCheckout } from "../../test-support/runner-fixture";
 import "../../test-support/dom-environment";
 import { expect, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -13,6 +14,7 @@ import { currentBranchQueryOptions, worktreeBranchQueryOptions } from "../../que
 
 setupTestingLibraryFakeTimers();
 
+const repo = testWorkspaceCheckout("/repo");
 const visibility: AppVisibility = { isHidden: () => false, subscribe: () => () => {} };
 
 test("switching worktrees refreshes file data when both branches have the same name", async () => {
@@ -22,16 +24,16 @@ test("switching worktrees refreshes file data when both branches have the same n
     client: { gitGetCurrentBranch: async () => ({ name: "main", detached: false }) },
   });
   for (const path of ["/repo/first", "/repo/second"]) {
-    queryClient.setQueryData(worktreeBranchQueryOptions("/repo", path).queryKey, {
+    queryClient.setQueryData(worktreeBranchQueryOptions(repo, path).queryKey, {
       name: "main",
       detached: false,
     });
-    queryClient.setQueryData(filesystemQueryKeys.tree(path), "cached tree");
+    queryClient.setQueryData(filesystemQueryKeys.tree(TEST_RUNNER_ID, path), "cached tree");
   }
   const view = renderHook(
     ({ path }) =>
       useWorkspaceSessionBranch({
-        repoPath: "/repo",
+        repo,
         workingDirectory: path,
         isWorktree: true,
         isSwitchingBranch: false,
@@ -49,7 +51,9 @@ test("switching worktrees refreshes file data when both branches have the same n
     await waitFor(() => expect(view.result.current.previewBranch).toBe("branch:main"));
     view.rerender({ path: "/repo/second" });
     await waitFor(() =>
-      expect(queryClient.getQueryState(filesystemQueryKeys.tree("/repo/second"))).toBeUndefined(),
+      expect(
+        queryClient.getQueryState(filesystemQueryKeys.tree(TEST_RUNNER_ID, "/repo/second")),
+      ).toBeUndefined(),
     );
   } finally {
     view.unmount();
@@ -78,7 +82,7 @@ test.each([
     const view = renderHook(
       () =>
         useWorkspaceSessionBranch({
-          repoPath: "/repo",
+          repo,
           workingDirectory,
           isWorktree,
           isSwitchingBranch: false,
@@ -136,7 +140,7 @@ test("a worktree branch check keeps Git ready while the file preview waits", asy
   const view = renderHook(
     () =>
       useWorkspaceSessionBranch({
-        repoPath: "/repo",
+        repo,
         workingDirectory: "/repo/worktree",
         isWorktree: true,
         isSwitchingBranch: false,
@@ -184,13 +188,13 @@ test.each([
       client: { gitGetCurrentBranch: async () => ({ detached: true, revision }) },
     });
     const branchQuery = isWorktree
-      ? worktreeBranchQueryOptions("/repo", workingDirectory)
-      : currentBranchQueryOptions("/repo");
+      ? worktreeBranchQueryOptions(repo, workingDirectory)
+      : currentBranchQueryOptions(repo);
     queryClient.setQueryData(branchQuery.queryKey, { detached: true, revision });
     const view = renderHook(
       () =>
         useWorkspaceSessionBranch({
-          repoPath: "/repo",
+          repo,
           workingDirectory,
           isWorktree,
           isSwitchingBranch: false,

@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { createSettingsConfigTestDouble } from "../../test-support/service-test-doubles";
+import { agentRuntimesReaderOf } from "../../ports/agent-runtimes-reader-port";
 import { createClaudeLaunchPolicy } from "./claude-launch-policy";
 
 test("reads saved Claude settings for each new launch", async () => {
@@ -10,7 +11,9 @@ test("reads saved Claude settings for each new launch", async () => {
   config.agentRuntimes.claude.defaults = { permissionMode: "acceptEdits" };
   config.agentRuntimes.claude.roleOverrides.qa = { permissions: { allow: [] } };
   const readConfig = mock(() => Effect.succeed(config));
-  const policies = createClaudeLaunchPolicy(createSettingsConfigTestDouble({ readConfig }));
+  const policies = createClaudeLaunchPolicy(
+    agentRuntimesReaderOf(createSettingsConfigTestDouble({ readConfig })),
+  );
   const first = await Effect.runPromise(policies.resolve({ role: null }));
   config.agentRuntimes.claude.defaults = {
     permissionMode: "dontAsk",
@@ -31,15 +34,17 @@ test("reads saved Claude settings for each new launch", async () => {
 
 test("propagates settings read failures without using another policy", async () => {
   const policies = createClaudeLaunchPolicy(
-    createSettingsConfigTestDouble({
-      readConfig: () =>
-        Effect.fail(
-          new HostOperationError({
-            operation: "settings.read",
-            message: "Cannot read saved settings",
-          }),
-        ),
-    }),
+    agentRuntimesReaderOf(
+      createSettingsConfigTestDouble({
+        readConfig: () =>
+          Effect.fail(
+            new HostOperationError({
+              operation: "settings.read",
+              message: "Cannot read saved settings",
+            }),
+          ),
+      }),
+    ),
   );
   await expect(Effect.runPromise(policies.resolve({ role: null }))).rejects.toThrow(
     "Cannot read saved settings",

@@ -1,4 +1,10 @@
 import { describe, expect, mock, test } from "bun:test";
+import { createMachinePathsTestDouble } from "../../test-support/worktree-bases";
+import { createTestRunnerPorts } from "../../test-support/test-runner-ports";
+import {
+  createRunnerStoreTestPorts,
+  createWorkspaceCheckoutsTestDouble,
+} from "../../test-support/runner-store-test-doubles";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { access, mkdir, mkdtemp, realpath, rename, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -20,11 +26,15 @@ import {
   toHostPathStatError,
 } from "../../effect/host-errors";
 import { TaskAssetError } from "../../effect/task-asset-error";
-import type { GitPort } from "../../ports/git-port";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
+import type { MachineGitPort } from "../../ports/git-port";
+import type { FilesystemPort } from "../../ports/filesystem-port";
 import type { TaskStorePort, TaskOwnershipReader } from "../../ports/task-repository-ports";
-import { createTaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
 import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "../tasks/worktrees/task-session-lifecycle-coordinator";
+import {
+  createFilesystemPortTestDouble,
   createGitPortTestDouble,
   createSettingsConfigTestDouble,
   createWorkspaceSettingsServiceTestDouble,
@@ -42,33 +52,66 @@ import {
 } from "./workspace-lifecycle-service";
 import { taskCardFixture } from "../../test-support/task-card-fixture";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { workspaceRecordFixture } from "../../test-support/workspace-record-fixture";
+import type { WorkspaceCheckoutRecord } from "../../ports/workspace-checkouts-port";
 
-type TaskStoreDouble = Pick<TaskStorePort, "listTaskBranchClaims" | "listAgentSessionsForTasks">;
+type TaskStoreDouble = Pick<TaskStorePort, "listTaskIds" | "listAgentSessionsForTasks">;
 
-const filesystemSettings: Pick<SettingsConfigPort, "canonicalizePath" | "pathExists"> = {
-  canonicalizePath: (inputPath) =>
+const filesystemSettings: Pick<FilesystemPort, "canonicalize" | "exists"> = {
+  canonicalize: (inputPath) =>
     Effect.tryPromise({
       try: () => realpath(inputPath),
-      catch: (cause) => toHostOperationError(cause, "test.canonicalizePath"),
+      catch: (cause) => toHostOperationError(cause, "test.canonicalize"),
     }),
-  pathExists: (inputPath) =>
+  exists: (inputPath) =>
     Effect.tryPromise({
       try: () => access(inputPath),
-      catch: (cause) => toHostPathStatError(cause, "test.pathExists", inputPath),
+      catch: (cause) => toHostPathStatError(cause, "test.exists", inputPath),
     }).pipe(
       Effect.as(true),
       Effect.catchTag("HostPathNotFoundError", () => Effect.succeed(false)),
     ),
 };
 
-const repoConfig = (overrides: Partial<RepoConfig> = {}): RepoConfig =>
+const repoConfig = ({
+  repoPath = "/repos/ws",
+  ...overrides
+}: Partial<RepoConfig> & { repoPath?: string } = {}): RepoConfig =>
   repoConfigFixture({
     workspaceId: "ws",
     workspaceName: "Workspace",
-    repoPath: "/repos/ws",
+    checkout: { runnerId: TEST_RUNNER_ID, repoPath },
     agentStudioState: { openTaskIds: [] },
     ...overrides,
   });
+
+/** An open workspace record of another workspace, with its checkout folders. */
+const peerWorkspace = (
+  repoPath: string,
+  configuredWorktreeBasePath: string | null,
+  effectiveWorktreeBasePath: string,
+) =>
+  workspaceRecordFixture({
+    workspaceId: "other",
+    workspaceName: "Other",
+    isActive: false,
+    checkout: {
+      runnerId: TEST_RUNNER_ID,
+      repoPath,
+      hasConfig: true,
+      configuredWorktreeBasePath,
+      defaultWorktreeBasePath: "/managed/other",
+      effectiveWorktreeBasePath,
+    },
+  });
+
+/** The checkout of `peerWorkspace` with the worktree base of workspace `ws`, on the runner. */
+const peerCheckout: WorkspaceCheckoutRecord = {
+  workspaceId: "other",
+  repoPath: "/repos/other",
+  worktreeBasePath: "/managed/ws",
+};
 
 const catalog = (overrides: Partial<WorkspaceCatalog> = {}): WorkspaceCatalog => ({
   catalogRevision: 0,
@@ -83,7 +126,6 @@ const removalRecord = (
 ): WorkspaceRemovalRecord => ({
   removeTaskWorktrees: true,
   phase: "worktrees",
-  pendingWorktreePath: null,
   ...overrides,
 });
 
@@ -102,6 +144,7 @@ const session = (workingDirectory: string): TaskAgentSessions => ({
   taskId: "task-1",
   agentSessions: [
     agentSessionRecordSchema.parse({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-1",
       role: "build",
       startedAt: "2026-01-01T00:00:00.000Z",
@@ -116,8 +159,7 @@ const createTaskStoreDouble = (
   tasks: TaskCard[] = [],
   sessions: TaskAgentSessions[] = [],
 ): TaskStoreDouble => ({
-  listTaskBranchClaims: () =>
-    Effect.succeed(tasks.map((task) => ({ taskId: task.id, branchClaims: [] }))),
+  listTaskIds: () => Effect.succeed(tasks.map((task) => task.id)),
   listAgentSessionsForTasks: () => Effect.succeed(sessions),
 });
 
@@ -157,11 +199,7 @@ const createService = ({
   closeWorkspace = () => Effect.succeed(catalog()),
   reopenWorkspace = () => Effect.succeed(catalog()),
   onWorkspaceReopened = () => {},
-  beginWorkspaceRemoval = (input: {
-    workspaceId: string;
-    expectedRepoPath: string;
-    removeTaskWorktrees: boolean;
-  }) =>
+  beginWorkspaceRemoval = (input: { workspaceId: string; removeTaskWorktrees: boolean }) =>
     Effect.succeed(
       removalRecord({
         removeTaskWorktrees: input.removeTaskWorktrees,
@@ -169,21 +207,19 @@ const createService = ({
       }),
     ),
   recordWorkspaceRemovalProgress = () => Effect.void,
+  readPendingRemovalWorktree = () => Effect.succeed(null),
   removeWorkspaceRegistration = () => Effect.succeed(catalog()),
   removeWorkspaceTaskAssets = () => Effect.void,
   removeWorkspaceCredentials = () => Effect.void,
-  taskSessionLifecycleCoordinator = createTaskSessionLifecycleCoordinator(),
+  taskSessionLifecycleCoordinator = createTaskSessionLifecycleCoordinator(createWorktreeGates()),
   taskStore = createTaskStoreDouble(),
   taskOwnership = {
     listTaskDirectoriesForWorktreeOwnership: ({ workspaces }) =>
       Effect.forEach(workspaces, (scope) =>
         Effect.gen(function* () {
-          const tasks = yield* taskStore.listTaskBranchClaims(scope);
-          const sessions = yield* taskStore.listAgentSessionsForTasks({
-            ...scope,
-            taskIds: tasks.map(({ taskId }) => taskId),
-          });
-          return tasks.map(({ taskId, branchClaims }) => ({
+          const taskIds = yield* taskStore.listTaskIds(scope);
+          const sessions = yield* taskStore.listAgentSessionsForTasks({ ...scope, taskIds });
+          return taskIds.map((taskId) => ({
             workspaceId: scope.workspaceId,
             taskId,
             title: taskId,
@@ -191,7 +227,7 @@ const createService = ({
               sessions
                 .find((entry) => entry.taskId === taskId)
                 ?.agentSessions.map((session) => session.workingDirectory) ?? [],
-            branchClaims,
+            branchClaims: [],
           }));
         }),
       ).pipe(Effect.map((groups) => groups.flat())),
@@ -202,18 +238,18 @@ const createService = ({
   canonicalizePath = (path: string) => Effect.succeed(path),
   pathExists = () => Effect.succeed(true),
   resolvedPathKind = "descendant" as const,
+  peerCheckouts = [],
 }: {
   activity?: WorkspaceActivityPort;
   admission?: ReturnType<typeof createAdmissionDouble>;
   hasUnresolvedHandoff?: (workspaceId: string) => boolean;
-  readRepoConfig?: SettingsConfigPort["readRepoConfig"];
+  readRepoConfig?: (workspaceId: string) => Effect.Effect<RepoConfig | null>;
   getWorkspaceCatalog?: () => Effect.Effect<WorkspaceCatalog, never>;
   closeWorkspace?: () => Effect.Effect<WorkspaceCatalog, never>;
   reopenWorkspace?: () => Effect.Effect<WorkspaceCatalog, never>;
-  onWorkspaceReopened?: (repoPath: string) => void;
+  onWorkspaceReopened?: (workspaceId: string) => void;
   beginWorkspaceRemoval?: (input: {
     workspaceId: string;
-    expectedRepoPath: string;
     removeTaskWorktrees: boolean;
   }) => Effect.Effect<WorkspaceRemovalRecord, never>;
   recordWorkspaceRemovalProgress?: (input: {
@@ -221,18 +257,21 @@ const createService = ({
     phase: "worktrees" | "attachments" | "task_store";
     pendingWorktreePath: string | null;
   }) => Effect.Effect<void, never>;
+  readPendingRemovalWorktree?: () => Effect.Effect<string | null, never>;
   removeWorkspaceRegistration?: () => Effect.Effect<WorkspaceCatalog, never>;
   removeWorkspaceTaskAssets?: WorkspaceStoragePort["removeWorkspaceTaskAssets"];
   removeWorkspaceCredentials?: WorkspaceStoragePort["removeWorkspaceCredentials"];
   taskSessionLifecycleCoordinator?: ReturnType<typeof createTaskSessionLifecycleCoordinator>;
   taskStore?: TaskStoreDouble;
   taskOwnership?: Pick<TaskOwnershipReader, "listTaskDirectoriesForWorktreeOwnership">;
-  listWorktrees?: GitPort["listWorktrees"];
+  listWorktrees?: MachineGitPort["listWorktrees"];
   isRegisteredWorktree?: () => Effect.Effect<boolean, never>;
-  removeWorktree?: GitPort["removeWorktree"];
-  canonicalizePath?: GitPort["canonicalizePath"];
-  pathExists?: SettingsConfigPort["pathExists"];
+  removeWorktree?: MachineGitPort["removeWorktree"];
+  canonicalizePath?: MachineGitPort["canonicalizePath"];
+  pathExists?: FilesystemPort["exists"];
   resolvedPathKind?: "descendant" | "outside";
+  /** The checkouts of other workspaces that the runner keeps. */
+  peerCheckouts?: WorkspaceCheckoutRecord[];
 } = {}) => {
   const storage: WorkspaceStoragePort = {
     removeWorkspaceTaskAssets,
@@ -241,29 +280,51 @@ const createService = ({
     removeWorkspaceSessionHtmlPreviews: () => Effect.void,
     releaseWorkspaceAccounts: () => Effect.void,
   };
+  const gitPort = createGitPortTestDouble({
+    canonicalizePath,
+    isRegisteredWorktree,
+    listWorktrees,
+    removeWorktree,
+  });
+  // The runner keeps the checkout of the saved workspace and the checkouts of its peers.
+  const readRunnerCheckout = (workspaceId: string) =>
+    readRepoConfig(workspaceId).pipe(
+      Effect.map(
+        (repo): WorkspaceCheckoutRecord | null =>
+          peerCheckouts.find((peer) => peer.workspaceId === workspaceId) ??
+          (repo?.checkout
+            ? {
+                workspaceId,
+                repoPath: repo.checkout.repoPath,
+                worktreeBasePath: repo.checkout.worktreeBasePath ?? null,
+              }
+            : null),
+      ),
+    );
+  const settingsConfig = createSettingsConfigTestDouble({
+    readConfig: () => Effect.succeed(createDefaultGlobalConfig()),
+    readRepoConfig,
+  });
+  const paths = createMachinePathsTestDouble({
+    defaultWorktreeBasePath: (workspaceId) => `/managed/${workspaceId}`,
+    join: (...parts) => parts.join("/").replaceAll(/\/+/g, "/"),
+    resolveConfiguredPath: (path) => path,
+  });
   return createWorkspaceLifecycleService({
     onWorkspaceReopened,
     activity,
     admission,
     hasUnresolvedHandoff,
-    gitPort: createGitPortTestDouble({
-      canonicalizePath,
-      isRegisteredWorktree,
-      listWorktrees,
-      removeWorktree,
-    }),
-    settingsConfig: createSettingsConfigTestDouble({
-      canonicalizePath,
-      defaultWorktreeBasePath: (workspaceId) => `/managed/${workspaceId}`,
-      join: (...paths) => paths.join("/").replaceAll(/\/+/g, "/"),
-      pathExists,
-      readConfig: () => Effect.succeed(createDefaultGlobalConfig()),
-      readRepoConfig,
-      resolveConfiguredPath: (path) => path,
-    }),
+    gitPort,
+    filesystem: { canonicalize: canonicalizePath, exists: pathExists },
+    settingsConfig,
     storage,
     taskSessionLifecycleCoordinator,
     taskStore,
+    // The task store doubles create no branch claims.
+    branchClaims: { list: () => Effect.succeed([]) },
+    runnerId: TEST_RUNNER_ID,
+    checkouts: { read: readRunnerCheckout, forget: () => Effect.void },
     taskOwnership,
     workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
       getWorkspaceCatalog,
@@ -271,20 +332,34 @@ const createService = ({
       reopenWorkspace,
       beginWorkspaceRemoval,
       recordWorkspaceRemovalProgress,
+      readPendingRemovalWorktree,
       removeWorkspaceRegistration,
     }),
-    worktreeFiles: createWorktreeFilePortTestDouble({
-      pathIsWithinRoot: () => Effect.succeed(false),
-      removePathIfPresent: () => Effect.void,
-      resolvePathWithinRoot: (_root, candidate) =>
-        Effect.succeed({
-          canonicalPath: candidate,
-          cleanupPath: candidate,
-          isSymlink: false,
-          kind: resolvedPathKind,
-        }),
-      resolveWorktreePath: (_repoPath, worktreePath) => worktreePath,
-    }),
+    // The runner removes each worktree with the machine doubles of the test.
+    worktreeRemoval: createTestRunnerPorts({
+      git: gitPort,
+      store: createRunnerStoreTestPorts({
+        checkouts: createWorkspaceCheckoutsTestDouble([], { read: readRunnerCheckout }),
+      }),
+      filesystem: createFilesystemPortTestDouble({
+        canonicalize: canonicalizePath,
+        exists: pathExists,
+        join: paths.join,
+      }),
+      paths,
+      worktreeFiles: createWorktreeFilePortTestDouble({
+        pathIsWithinRoot: () => Effect.succeed(false),
+        removePathIfPresent: () => Effect.void,
+        resolvePathWithinRoot: (_root, candidate) =>
+          Effect.succeed({
+            canonicalPath: candidate,
+            cleanupPath: candidate,
+            isSymlink: false,
+            kind: resolvedPathKind,
+          }),
+        resolveWorktreePath: (_repoPath, worktreePath) => worktreePath,
+      }),
+    }).taskCleanup,
   });
 };
 
@@ -303,17 +378,17 @@ describe("workspace lifecycle service", () => {
         // A checkout whose folder is gone: its shared file is unreadable. The operation reads only
         // the saved settings, so the test double fails any shared settings read.
         readRepoConfig: () => Effect.succeed(repoConfig({ repoPath })),
-        pathExists: filesystemSettings.pathExists,
-        canonicalizePath: filesystemSettings.canonicalizePath,
+        pathExists: filesystemSettings.exists,
+        canonicalizePath: filesystemSettings.canonicalize,
         closeWorkspace,
         removeWorkspaceRegistration,
         removeWorkspaceTaskAssets,
       });
-      const input = { workspaceId: "ws", expectedRepoPath: repoPath };
+      const input = { workspaceId: "ws" };
 
       if (operation === "close") {
         expect(await Effect.runPromise(service.closeWorkspace(input))).toEqual(expected);
-        expect(closeWorkspace).toHaveBeenCalledWith("ws", repoPath);
+        expect(closeWorkspace).toHaveBeenCalledWith("ws");
       } else {
         expect(
           await Effect.runPromise(
@@ -321,7 +396,7 @@ describe("workspace lifecycle service", () => {
           ),
         ).toEqual({ catalog: expected, result: { removedWorktrees: [] } });
         expect(removeWorkspaceTaskAssets).toHaveBeenCalledWith("ws");
-        expect(removeWorkspaceRegistration).toHaveBeenCalledWith("ws", repoPath);
+        expect(removeWorkspaceRegistration).toHaveBeenCalledWith("ws");
       }
     },
   );
@@ -341,21 +416,18 @@ describe("workspace lifecycle service", () => {
       let terminalActivity: "active" | "unknown" | "idle" = "active";
       const releaseSessions = mock(() => Effect.void);
       const activity = createWorkspaceActivityInspector({
+        runnerId: TEST_RUNNER_ID,
         agentSessionLiveStateService: {
           list: () => Effect.succeed([]),
           releaseSession: () => Effect.void,
         },
         terminalService: {
-          inspectWorkspaceActivity: (repoPath) =>
+          inspectWorkspaceActivity: (workspaceId) =>
             Effect.succeed({
               activeTerminalIds:
-                repoPath === canonicalRepoPath && terminalActivity === "active"
-                  ? ["terminal-1"]
-                  : [],
+                workspaceId === "ws" && terminalActivity === "active" ? ["terminal-1"] : [],
               unknownTerminalIds:
-                repoPath === canonicalRepoPath && terminalActivity === "unknown"
-                  ? ["terminal-1"]
-                  : [],
+                workspaceId === "ws" && terminalActivity === "unknown" ? ["terminal-1"] : [],
             }),
         },
       });
@@ -364,12 +436,12 @@ describe("workspace lifecycle service", () => {
       const service = createService({
         activity: { ...activity, releaseSessions },
         readRepoConfig: () => Effect.succeed(config),
-        canonicalizePath: filesystemSettings.canonicalizePath,
-        pathExists: filesystemSettings.pathExists,
+        canonicalizePath: filesystemSettings.canonicalize,
+        pathExists: filesystemSettings.exists,
         closeWorkspace,
         removeWorkspaceRegistration,
       });
-      const input = { workspaceId: "ws", expectedRepoPath: configuredRepoPath };
+      const input = { workspaceId: "ws" };
       const lifecycle =
         operation === "close"
           ? service.closeWorkspace(input).pipe(Effect.asVoid)
@@ -389,10 +461,10 @@ describe("workspace lifecycle service", () => {
       terminalActivity = "idle";
       await Effect.runPromise(lifecycle);
       if (operation === "close") {
-        expect(closeWorkspace).toHaveBeenCalledWith("ws", configuredRepoPath);
+        expect(closeWorkspace).toHaveBeenCalledWith("ws");
       } else {
-        expect(releaseSessions).toHaveBeenCalledWith(canonicalRepoPath);
-        expect(removeWorkspaceRegistration).toHaveBeenCalledWith("ws", configuredRepoPath);
+        expect(releaseSessions).toHaveBeenCalledWith("ws");
+        expect(removeWorkspaceRegistration).toHaveBeenCalledWith("ws");
       }
     } finally {
       await rm(directory, { recursive: true, force: true });
@@ -420,12 +492,12 @@ describe("workspace lifecycle service", () => {
         const service = createService({
           activity: { inspect, releaseSessions },
           readRepoConfig: () => Effect.succeed(repoConfig({ repoPath })),
-          canonicalizePath: filesystemSettings.canonicalizePath,
+          canonicalizePath: filesystemSettings.canonicalize,
           closeWorkspace,
           beginWorkspaceRemoval,
           removeWorkspaceTaskAssets,
         });
-        const input = { workspaceId: "ws", expectedRepoPath: repoPath };
+        const input = { workspaceId: "ws" };
         await expect(
           Effect.runPromise(
             operation === "close"
@@ -457,7 +529,7 @@ describe("workspace lifecycle service", () => {
     "%s propagates %s path errors before changing workspace data",
     async (operation, code) => {
       const failure = new HostOperationError({
-        operation: "filesystemSettings.canonicalizePath",
+        operation: "filesystemSettings.canonicalize",
         message: "Cannot resolve the workspace path. Restore path access and retry.",
         cause: Object.assign(new Error("Path resolution failed"), { code }),
       });
@@ -470,7 +542,7 @@ describe("workspace lifecycle service", () => {
         beginWorkspaceRemoval,
         removeWorkspaceTaskAssets,
       });
-      const input = { workspaceId: "ws", expectedRepoPath: "/repos/ws" };
+      const input = { workspaceId: "ws" };
       const result = await Effect.runPromise(
         Effect.result(
           operation === "close"
@@ -500,11 +572,7 @@ describe("workspace lifecycle service", () => {
       closeWorkspace,
     });
 
-    await expect(
-      Effect.runPromise(
-        service.closeWorkspace({ workspaceId: "ws", expectedRepoPath: "/repos/ws" }),
-      ),
-    ).rejects.toThrow(
+    await expect(Effect.runPromise(service.closeWorkspace({ workspaceId: "ws" }))).rejects.toThrow(
       "Stop the running work before closing or removing this workspace: agent session session-1 is running.",
     );
     expect(closeWorkspace).not.toHaveBeenCalled();
@@ -520,15 +588,12 @@ describe("workspace lifecycle service", () => {
       closeWorkspace,
     });
 
-    const result = await Effect.runPromise(
-      service.closeWorkspace({ workspaceId: "ws", expectedRepoPath: "/repos/ws" }),
-    );
+    const result = await Effect.runPromise(service.closeWorkspace({ workspaceId: "ws" }));
 
     expect(result).toEqual(expected);
-    expect(closeWorkspace).toHaveBeenCalledWith("ws", "/repos/ws");
+    expect(closeWorkspace).toHaveBeenCalledWith("ws");
     expect(blockWorkspace).toHaveBeenCalledWith({
       reason: "closed",
-      repoPath: "/repos/ws",
       workspaceId: "ws",
     });
   });
@@ -546,13 +611,14 @@ describe("workspace lifecycle service", () => {
         const canonicalRepoPath = await realpath(directory);
         if (targetState === "deleted repository") await rm(directory, { recursive: true });
         const configuredRepoPath = canonicalRepoPath;
-        const taskSessionLifecycleCoordinator = createTaskSessionLifecycleCoordinator();
+        const taskSessionLifecycleCoordinator =
+          createTaskSessionLifecycleCoordinator(createWorktreeGates());
         const closeWorkspace = mock(() => Effect.succeed(catalog()));
         const beginWorkspaceRemoval = mock(() => Effect.succeed(removalRecord()));
         const service = createService({
           readRepoConfig: () => Effect.succeed(repoConfig({ repoPath: configuredRepoPath })),
-          canonicalizePath: filesystemSettings.canonicalizePath,
-          pathExists: filesystemSettings.pathExists,
+          canonicalizePath: filesystemSettings.canonicalize,
+          pathExists: filesystemSettings.exists,
           closeWorkspace,
           beginWorkspaceRemoval,
           taskSessionLifecycleCoordinator,
@@ -562,11 +628,11 @@ describe("workspace lifecycle service", () => {
           Effect.scoped(
             Effect.gen(function* () {
               yield* taskSessionLifecycleCoordinator.acquireLifecycle(
-                canonicalRepoPath,
+                "ws",
                 ["task-1"],
                 "direct merge",
               );
-              const input = { workspaceId: "ws", expectedRepoPath: configuredRepoPath };
+              const input = { workspaceId: "ws" };
               const result = yield* Effect.result(
                 operation === "close"
                   ? service.closeWorkspace(input).pipe(Effect.asVoid)
@@ -599,9 +665,7 @@ describe("workspace lifecycle service", () => {
       getWorkspaceCatalog: () => Effect.succeed(expected),
     });
 
-    const result = await Effect.runPromise(
-      service.closeWorkspace({ workspaceId: "ws", expectedRepoPath: "/repos/ws" }),
-    );
+    const result = await Effect.runPromise(service.closeWorkspace({ workspaceId: "ws" }));
 
     expect(result).toEqual(expected);
     expect(inspect).not.toHaveBeenCalled();
@@ -619,9 +683,7 @@ describe("workspace lifecycle service", () => {
       onWorkspaceReopened,
     });
 
-    const result = await Effect.runPromise(
-      service.reopenWorkspace({ workspaceId: "ws", expectedRepoPath: "/repos/ws" }),
-    );
+    const result = await Effect.runPromise(service.reopenWorkspace({ workspaceId: "ws" }));
 
     expect(result).toEqual(expected);
     expect(reserveWorkspace).not.toHaveBeenCalled();
@@ -655,7 +717,6 @@ describe("workspace lifecycle service", () => {
     const { result } = await Effect.runPromise(
       service.removeWorkspace({
         workspaceId: "ws",
-        expectedRepoPath: "/repos/ws",
         removeTaskWorktrees: false,
       }),
     );
@@ -701,7 +762,6 @@ describe("workspace lifecycle service", () => {
     await Effect.runPromise(
       service.removeWorkspace({
         workspaceId: "ws",
-        expectedRepoPath: "/repos/ws",
         removeTaskWorktrees: false,
       }),
     );
@@ -744,7 +804,7 @@ describe("workspace lifecycle service", () => {
           : Effect.void,
       removeWorkspaceRegistration,
     });
-    const input = { workspaceId: "ws", expectedRepoPath: "/repos/ws", removeTaskWorktrees: false };
+    const input = { workspaceId: "ws", removeTaskWorktrees: false };
 
     const failed = await Effect.runPromiseExit(service.removeWorkspace(input));
     expect(failed._tag).toBe("Failure");
@@ -772,7 +832,6 @@ describe("workspace lifecycle service", () => {
     await Effect.runPromise(
       service.removeWorkspace({
         workspaceId: "ws",
-        expectedRepoPath: "/repos/ws",
         removeTaskWorktrees: false,
       }),
     );
@@ -780,7 +839,6 @@ describe("workspace lifecycle service", () => {
     expect(progress).toEqual([{ phase: "task_store", pendingWorktreePath: null }]);
     expect(blockWorkspace).toHaveBeenCalledWith({
       reason: "removal",
-      repoPath: "/repos/ws",
       workspaceId: "ws",
     });
   });
@@ -796,7 +854,7 @@ describe("workspace lifecycle service", () => {
       activity: { ...noActivity, releaseSessions },
       beginWorkspaceRemoval,
     });
-    const input = { workspaceId: "ws", expectedRepoPath: "/repos/ws", removeTaskWorktrees: true };
+    const input = { workspaceId: "ws", removeTaskWorktrees: true };
 
     const error = await Effect.runPromise(Effect.flip(service.removeWorkspace(input)));
     expect(error.message).toContain("Check delivery");
@@ -822,7 +880,6 @@ describe("workspace lifecycle service", () => {
       Effect.runPromise(
         service.removeWorkspace({
           workspaceId: "ws",
-          expectedRepoPath: "/repos/ws",
           removeTaskWorktrees: true,
         }),
       ),
@@ -848,7 +905,6 @@ describe("workspace lifecycle service", () => {
     const { result } = await Effect.runPromise(
       service.removeWorkspace({
         workspaceId: "ws",
-        expectedRepoPath: "/repos/ws",
         removeTaskWorktrees: true,
       }),
     );
@@ -866,24 +922,12 @@ describe("workspace lifecycle service", () => {
       getWorkspaceCatalog: () =>
         Effect.succeed(
           catalog({
-            openWorkspaces: [
-              {
-                workspaceId: "other",
-                workspaceName: "Other",
-                abbreviation: null,
-                tileColor: null,
-                repoPath: "/repos/other",
-                isActive: false,
-                hasConfig: true,
-                configuredWorktreeBasePath: "/managed/ws",
-                defaultWorktreeBasePath: "/managed/other",
-                effectiveWorktreeBasePath: "/managed/ws",
-              },
-            ],
+            openWorkspaces: [peerWorkspace("/repos/other", "/managed/ws", "/managed/ws")],
           }),
         ),
+      peerCheckouts: [peerCheckout],
       taskStore: {
-        listTaskBranchClaims: () => Effect.succeed([{ taskId: "task-1", branchClaims: [] }]),
+        listTaskIds: () => Effect.succeed(["task-1"]),
         listAgentSessionsForTasks: () => Effect.succeed([]),
       },
       listWorktrees: () =>
@@ -897,7 +941,6 @@ describe("workspace lifecycle service", () => {
     const { result } = await Effect.runPromise(
       service.removeWorkspace({
         workspaceId: "ws",
-        expectedRepoPath: "/repos/ws",
         removeTaskWorktrees: true,
       }),
     );
@@ -911,18 +954,7 @@ describe("workspace lifecycle service", () => {
     async (state) => {
       const removed: string[] = [];
       const ownershipReads: string[] = [];
-      const peer = {
-        workspaceId: "other",
-        workspaceName: "Other",
-        abbreviation: null,
-        tileColor: null,
-        repoPath: "/repos/other",
-        isActive: false,
-        hasConfig: true,
-        configuredWorktreeBasePath: "/managed/ws",
-        defaultWorktreeBasePath: "/managed/other",
-        effectiveWorktreeBasePath: "/managed/ws",
-      };
+      const peer = peerWorkspace("/repos/other", "/managed/ws", "/managed/ws");
       const snapshot = catalog();
       if (state === "closed") snapshot.closedWorkspaces = [peer];
       else
@@ -931,10 +963,11 @@ describe("workspace lifecycle service", () => {
         ];
       const service = createService({
         getWorkspaceCatalog: () => Effect.succeed(snapshot),
+        peerCheckouts: [peerCheckout],
         taskStore: {
-          listTaskBranchClaims: (scope) =>
+          listTaskIds: (scope) =>
             scope.workspaceId === "ws"
-              ? Effect.succeed([{ taskId: "task-1", branchClaims: [] }])
+              ? Effect.succeed(["task-1"])
               : Effect.die(new Error("Ordinary task reads cannot open this peer.")),
           listAgentSessionsForTasks: (scope) =>
             scope.workspaceId === "ws"
@@ -962,7 +995,6 @@ describe("workspace lifecycle service", () => {
       const { result } = await Effect.runPromise(
         service.removeWorkspace({
           workspaceId: "ws",
-          expectedRepoPath: "/repos/ws",
           removeTaskWorktrees: true,
         }),
       );
@@ -988,7 +1020,6 @@ describe("workspace lifecycle service", () => {
     const { result } = await Effect.runPromise(
       service.removeWorkspace({
         workspaceId: "ws",
-        expectedRepoPath: "/repos/ws",
         removeTaskWorktrees: true,
       }),
     );
@@ -1013,7 +1044,6 @@ describe("workspace lifecycle service", () => {
       Effect.runPromise(
         service.removeWorkspace({
           workspaceId: "ws",
-          expectedRepoPath: "/repos/ws",
           removeTaskWorktrees: true,
         }),
       ),
@@ -1028,20 +1058,7 @@ describe("workspace lifecycle service", () => {
       getWorkspaceCatalog: () =>
         Effect.succeed(
           catalog({
-            openWorkspaces: [
-              {
-                workspaceId: "other",
-                workspaceName: "Other",
-                abbreviation: null,
-                tileColor: null,
-                repoPath: "/managed/ws/task-1/nested",
-                isActive: false,
-                hasConfig: true,
-                configuredWorktreeBasePath: null,
-                defaultWorktreeBasePath: "/managed/other",
-                effectiveWorktreeBasePath: "/managed/other",
-              },
-            ],
+            openWorkspaces: [peerWorkspace("/managed/ws/task-1/nested", null, "/managed/other")],
           }),
         ),
       taskStore: createTaskStoreDouble([taskCard("task-1")]),
@@ -1056,7 +1073,6 @@ describe("workspace lifecycle service", () => {
     const { result } = await Effect.runPromise(
       service.removeWorkspace({
         workspaceId: "ws",
-        expectedRepoPath: "/repos/ws",
         removeTaskWorktrees: true,
       }),
     );
@@ -1073,18 +1089,7 @@ describe("workspace lifecycle service", () => {
           catalog({
             incompleteRemovals: [
               {
-                workspace: {
-                  workspaceId: "other",
-                  workspaceName: "Other",
-                  abbreviation: null,
-                  tileColor: null,
-                  repoPath: "/managed/ws/task-1/nested",
-                  isActive: false,
-                  hasConfig: true,
-                  configuredWorktreeBasePath: null,
-                  defaultWorktreeBasePath: "/managed/other",
-                  effectiveWorktreeBasePath: "/managed/other",
-                },
+                workspace: peerWorkspace("/managed/ws/task-1/nested", null, "/managed/other"),
                 record: removalRecord({ phase: "attachments" }),
               },
             ],
@@ -1102,7 +1107,6 @@ describe("workspace lifecycle service", () => {
     const { result } = await Effect.runPromise(
       service.removeWorkspace({
         workspaceId: "ws",
-        expectedRepoPath: "/repos/ws",
         removeTaskWorktrees: true,
       }),
     );
@@ -1132,12 +1136,11 @@ describe("workspace lifecycle service", () => {
     await Effect.runPromise(
       service.removeWorkspace({
         workspaceId: "ws",
-        expectedRepoPath: "/repos/ws",
         removeTaskWorktrees: false,
       }),
     );
 
-    expect(releaseSessions).toHaveBeenCalledWith("/repos/ws");
+    expect(releaseSessions).toHaveBeenCalledWith("ws");
     expect(calls).toEqual(["release-sessions", "remove-assets"]);
   });
 
@@ -1145,21 +1148,9 @@ describe("workspace lifecycle service", () => {
     const removed: string[] = [];
     const service = createService({
       readRepoConfig: () =>
-        Effect.succeed(
-          repoConfig({
-            removal: removalRecord({
-              phase: "worktrees",
-              pendingWorktreePath: "/managed/ws/task-1",
-            }),
-          }),
-        ),
-      beginWorkspaceRemoval: () =>
-        Effect.succeed(
-          removalRecord({
-            phase: "worktrees",
-            pendingWorktreePath: "/managed/ws/task-1",
-          }),
-        ),
+        Effect.succeed(repoConfig({ removal: removalRecord({ phase: "worktrees" }) })),
+      beginWorkspaceRemoval: () => Effect.succeed(removalRecord({ phase: "worktrees" })),
+      readPendingRemovalWorktree: () => Effect.succeed("/managed/ws/task-1"),
       taskStore: createTaskStoreDouble([taskCard("task-1"), taskCard("task-2")]),
       pathExists: (path) => Effect.succeed(path === "/managed/ws/task-2"),
       listWorktrees: () =>
@@ -1176,7 +1167,6 @@ describe("workspace lifecycle service", () => {
     const { result } = await Effect.runPromise(
       service.removeWorkspace({
         workspaceId: "ws",
-        expectedRepoPath: "/repos/ws",
         removeTaskWorktrees: false,
       }),
     );
@@ -1198,7 +1188,6 @@ describe("workspace lifecycle service", () => {
     await Effect.runPromise(
       service.removeWorkspace({
         workspaceId: "ws",
-        expectedRepoPath: "/repos/ws",
         removeTaskWorktrees: true,
       }),
     );
@@ -1219,7 +1208,6 @@ describe("workspace lifecycle service", () => {
       Effect.runPromise(
         service.removeWorkspace({
           workspaceId: "ws",
-          expectedRepoPath: "/repos/ws",
           removeTaskWorktrees: true,
         }),
       ),
@@ -1232,13 +1220,9 @@ describe("workspace lifecycle service", () => {
     const removeWorkspaceTaskAssets = mock(() => Effect.void);
     const pendingWorktreePath = "/managed/ws/task-1";
     const service = createService({
-      readRepoConfig: () =>
-        Effect.succeed(
-          repoConfig({
-            removal: removalRecord({ pendingWorktreePath }),
-          }),
-        ),
-      beginWorkspaceRemoval: () => Effect.succeed(removalRecord({ pendingWorktreePath })),
+      readRepoConfig: () => Effect.succeed(repoConfig({ removal: removalRecord() })),
+      beginWorkspaceRemoval: () => Effect.succeed(removalRecord()),
+      readPendingRemovalWorktree: () => Effect.succeed(pendingWorktreePath),
       taskStore: createTaskStoreDouble([taskCard("task-1")]),
       listWorktrees: () => Effect.succeed([]),
       removeWorktree,
@@ -1249,7 +1233,6 @@ describe("workspace lifecycle service", () => {
       Effect.runPromise(
         service.removeWorkspace({
           workspaceId: "ws",
-          expectedRepoPath: "/repos/ws",
           removeTaskWorktrees: true,
         }),
       ),
@@ -1272,7 +1255,6 @@ describe("workspace lifecycle service", () => {
       Effect.runPromise(
         service.removeWorkspace({
           workspaceId: "ws",
-          expectedRepoPath: "/repos/ws",
           removeTaskWorktrees: true,
         }),
       ),
@@ -1301,7 +1283,6 @@ describe("workspace lifecycle service", () => {
       Effect.runPromise(
         service.removeWorkspace({
           workspaceId: "ws",
-          expectedRepoPath: "/repos/ws",
           removeTaskWorktrees: false,
         }),
       ),
@@ -1344,7 +1325,6 @@ describe("workspace lifecycle service", () => {
       Effect.runPromise(
         service.removeWorkspace({
           workspaceId: "ws",
-          expectedRepoPath: "/repos/ws",
           removeTaskWorktrees: true,
         }),
       ),
@@ -1370,17 +1350,15 @@ describe("workspace lifecycle service", () => {
       },
       readRepoConfig: () => Effect.succeed(repoConfig({ closed: true })),
       reopenWorkspace,
-      onWorkspaceReopened: (repoPath) => void calls.push(`observe:${repoPath}`),
+      onWorkspaceReopened: (workspaceId) => void calls.push(`observe:${workspaceId}`),
     });
 
     await expect(
-      Effect.runPromise(
-        service.reopenWorkspace({ workspaceId: "ws", expectedRepoPath: "/repos/ws" }),
-      ),
+      Effect.runPromise(service.reopenWorkspace({ workspaceId: "ws" })),
     ).resolves.toEqual(expected);
-    expect(reopenWorkspace).toHaveBeenCalledWith("ws", "/repos/ws");
+    expect(reopenWorkspace).toHaveBeenCalledWith("ws");
     expect(unblockWorkspace).toHaveBeenCalledWith("ws");
-    expect(calls).toEqual(["save", "unblock", "release", "observe:/repos/ws"]);
+    expect(calls).toEqual(["save", "unblock", "release", "observe:ws"]);
   });
 
   test("reserves the workspace before the activity check and releases after close", async () => {
@@ -1408,9 +1386,7 @@ describe("workspace lifecycle service", () => {
       },
     });
 
-    await Effect.runPromise(
-      service.closeWorkspace({ workspaceId: "ws", expectedRepoPath: "/repos/ws" }),
-    );
+    await Effect.runPromise(service.closeWorkspace({ workspaceId: "ws" }));
 
     expect(calls).toEqual(["reserve", "inspect", "block", "release"]);
   });
@@ -1424,11 +1400,9 @@ describe("workspace lifecycle service", () => {
       closeWorkspace,
     });
 
-    await expect(
-      Effect.runPromise(
-        service.closeWorkspace({ workspaceId: "ws", expectedRepoPath: "/repos/ws" }),
-      ),
-    ).rejects.toThrow("terminal t1 is running a command");
+    await expect(Effect.runPromise(service.closeWorkspace({ workspaceId: "ws" }))).rejects.toThrow(
+      "terminal t1 is running a command",
+    );
     expect(releaseReservation).toHaveBeenCalledWith("ws");
     expect(closeWorkspace).not.toHaveBeenCalled();
   });
@@ -1442,7 +1416,6 @@ describe("workspace lifecycle service", () => {
     await Effect.runPromise(
       service.removeWorkspace({
         workspaceId: "ws",
-        expectedRepoPath: "/repos/ws",
         removeTaskWorktrees: false,
       }),
     );
@@ -1466,23 +1439,9 @@ describe("workspace lifecycle service", () => {
       closeWorkspace,
     });
 
-    await expect(
-      Effect.runPromise(
-        service.closeWorkspace({ workspaceId: "ws", expectedRepoPath: "/repos/ws" }),
-      ),
-    ).rejects.toThrow("already in progress for ws");
-    expect(closeWorkspace).not.toHaveBeenCalled();
-  });
-
-  test("uses the expected repository path to reject a changed target before mutation", async () => {
-    const closeWorkspace = mock(() => Effect.succeed(catalog()));
-    const service = createService({ closeWorkspace });
-
-    await expect(
-      Effect.runPromise(
-        service.closeWorkspace({ workspaceId: "ws", expectedRepoPath: "/repos/other" }),
-      ),
-    ).rejects.toThrow("changed since the dialog opened");
+    await expect(Effect.runPromise(service.closeWorkspace({ workspaceId: "ws" }))).rejects.toThrow(
+      "already in progress for ws",
+    );
     expect(closeWorkspace).not.toHaveBeenCalled();
   });
 });

@@ -1,13 +1,10 @@
 import {
   HOST_CHANNEL_SILENCE_LIMIT_MS,
-  encodeHostChannelFrame,
   hostChannelMessageSchema,
   hostChannelMessageOwnerSchema,
   hostEventsOpenedSchema,
-  remoteFailureText,
   splitHostChannelFrame,
   taskEventLeaseSchema,
-  type HostChannelError,
   type HostChannelRequest,
   type HostEventCursor,
   type HostEventsOpened,
@@ -19,18 +16,19 @@ import {
   type TaskEventStreamSubscribe,
 } from "@openducktor/contracts";
 import type { JSONType } from "zod";
+import {
+  createChannelRequester,
+  decodeChannelBody,
+  HostChannelProtocolError,
+  HostChannelRequestError,
+  parseChannelJson,
+} from "@openducktor/contracts/channel";
 import { HostUnreachableError } from "./host-unreachable-error";
 import { HostInvokeError } from "./invoke-utils";
 import { RemoteRefusalError, type RemoteSocketConnection } from "./remote/transport";
-import { readExact, readWire } from "./wire-reader";
+import { readExact, readWire } from "@openducktor/contracts/wire-reader";
 
-/** The host answered a request without a result. */
-export class HostChannelRequestError extends Error {
-  constructor(readonly error: HostChannelError) {
-    super(hostChannelErrorMessage(error));
-    this.name = "HostChannelRequestError";
-  }
-}
+export { HostChannelProtocolError, HostChannelRequestError } from "@openducktor/contracts/channel";
 
 /** The host answered a request with an error of a kind that this client does not know. */
 export class HostChannelNewerReplyError extends Error {
@@ -61,14 +59,6 @@ export const isHostInvocationRefused = (cause: unknown): cause is Error =>
     cause.cause instanceof HostChannelRequestError &&
     cause.cause.error.kind === "refused");
 
-/** The host sent a frame that this client cannot read. The channel cannot continue. */
-export class HostChannelProtocolError extends Error {
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.name = "HostChannelProtocolError";
-  }
-}
-
 /**
  * The error of a failed request. A host failure keeps its structured failure, and a protocol error
  * stays as it is. Any other cause is a channel that did not carry the request to the host.
@@ -86,17 +76,6 @@ export const hostChannelInvokeError = (cause: unknown): Error => {
   return cause instanceof HostChannelProtocolError || cause instanceof HostInvocationEpochError
     ? cause
     : new HostUnreachableError(cause);
-};
-
-const hostChannelErrorMessage = (error: HostChannelError): string => {
-  switch (error.kind) {
-    case "host":
-      return error.response.message ?? error.response.error ?? "Host command failed.";
-    case "refused":
-      return remoteFailureText(error.failure);
-    case "reply_too_large":
-      return `The host reply is larger than ${Math.round(error.limitBytes / (1024 * 1024))} MiB.`;
-  }
 };
 
 /** One host event. Its envelope JSON decodes only when a reader asks for it. */
@@ -153,57 +132,12 @@ export type HostChannelSession = {
   close(cause: unknown): void;
 };
 
-type Pending = {
-  resolve(value: JSONType): void;
-  reject(cause: unknown): void;
-  /** Runs in the turn of the result, before any later frame. */
-  onResult?(value: JSONType): void;
-  /** The `result_part` bodies of a large result, in arrival order. */
-  parts: Uint8Array[];
-};
-
-/** Joins the parts of a large result and its last part. */
-const joinParts = (parts: Uint8Array[], last: Uint8Array): Uint8Array => {
-  if (parts.length === 0) return last;
-  const joined = new Uint8Array(
-    parts.reduce((bytes, part) => bytes + part.byteLength, last.byteLength),
-  );
-  let offset = 0;
-  for (const part of [...parts, last]) {
-    joined.set(part, offset);
-    offset += part.byteLength;
-  }
-  return joined;
-};
-
-// A decode call without `stream` keeps no state, so one decoder serves every body.
-const bodyDecoder = new TextDecoder("utf-8", { fatal: true });
-
-const decodeBody = (body: Uint8Array): string => {
-  try {
-    return bodyDecoder.decode(body);
-  } catch (cause) {
-    throw new HostChannelProtocolError("The host channel sent invalid UTF-8.", { cause });
-  }
-};
-
-const parseJson = (text: string, what: string): JSONType => {
-  try {
-    const value: JSONType = JSON.parse(text);
-    return value;
-  } catch (cause) {
-    throw new HostChannelProtocolError(`The host channel sent an invalid ${what}.`, { cause });
-  }
-};
-
 export const createHostChannelSession = ({
   send,
   handlers,
   onHandlerError,
 }: HostChannelSessionOptions): HostChannelSession => {
-  let nextId = 0;
-  let closedBy: { cause: unknown } | null = null;
-  const pending = new Map<number, Pending>();
+  const requester = createChannelRequester<HostChannelRequest>({ send });
   const taskHandlers = new Map<string, (frame: TaskEventStreamFrame) => void>();
 
   // A host of the same build gets the exact contract schemas, so data that it does not know fails.
@@ -217,12 +151,6 @@ export const createHostChannelSession = ({
     }
   };
 
-  const rejectPending = (id: number, cause: Error): void => {
-    const entry = pending.get(id);
-    if (!entry) return;
-    pending.delete(id);
-    entry.reject(cause);
-  };
   /** Skips a message of a newer host. Its request fails, and its task subscription takes a new snapshot. */
   const skipNewerMessage = (raw: JSONType): void => {
     // The owner fields can also have fields that this client does not know.
@@ -230,7 +158,7 @@ export const createHostChannelSession = ({
     if (header.status !== "read") return;
     const message = header.data;
     if (message.type === "error") {
-      rejectPending(message.id, new HostChannelNewerReplyError());
+      requester.reject(message.id, new HostChannelNewerReplyError());
       return;
     }
     // The task stream applies changes in order, so a skipped change needs a new snapshot.
@@ -241,76 +169,35 @@ export const createHostChannelSession = ({
       );
   };
 
-  const sendRequest = (
-    request: HostChannelRequest,
-    signal: AbortSignal | undefined,
-    onResult?: (value: JSONType) => void,
-  ): Promise<JSONType> =>
-    new Promise((resolve, reject) => {
-      if (closedBy) {
-        reject(closedBy.cause);
-        return;
-      }
-      if (signal?.aborted) {
-        reject(signal.reason);
-        return;
-      }
-      const id = nextId++;
-      const abort = () => {
-        if (!pending.delete(id)) return;
-        reject(signal?.reason);
-        // The host interrupts a running read and sends no answer.
-        try {
-          send(encodeHostChannelFrame({ type: "cancel", id }));
-        } catch {
-          // A closed socket already ended the request on the host.
-        }
-      };
-      const settle = () => signal?.removeEventListener("abort", abort);
-      const entry: Pending = {
-        resolve: (value) => {
-          settle();
-          resolve(value);
-        },
-        reject: (cause) => {
-          settle();
-          reject(cause);
-        },
-        parts: [],
-      };
-      if (onResult) entry.onResult = onResult;
-      pending.set(id, entry);
-      signal?.addEventListener("abort", abort, { once: true });
-      try {
-        send(encodeHostChannelFrame({ type: "request", id, ...request }));
-      } catch (cause) {
-        pending.delete(id);
-        entry.reject(cause);
-      }
-    });
-
   return {
-    request: (request, signal) => sendRequest(request, signal),
+    // The host interrupts a cancelled read and sends no answer.
+    request: (request, signal) => requester.request(request, { signal }),
     subscribeTaskEvents: async (input, onFrame) => {
       let lease: TaskEventLease | null = null;
-      await sendRequest({ method: "task_events.subscribe", input }, undefined, (value) => {
-        const parsed = readHostData(taskEventLeaseSchema, value);
-        if (parsed.status !== "read")
-          throw new HostChannelProtocolError("The host sent an invalid task lease.");
-        lease = parsed.data;
-        taskHandlers.set(lease.subscriptionId, onFrame);
-      });
+      await requester.request(
+        { method: "task_events.subscribe", input },
+        {
+          onResult: (value) => {
+            const parsed = readHostData(taskEventLeaseSchema, value);
+            if (parsed.status !== "read")
+              throw new HostChannelProtocolError("The host sent an invalid task lease.");
+            lease = parsed.data;
+            taskHandlers.set(lease.subscriptionId, onFrame);
+          },
+        },
+      );
       if (!lease) throw new HostChannelProtocolError("The host sent no task lease.");
       return lease;
     },
     attachTaskEvents: async (subscriptionId, onFrame) => {
-      await sendRequest({ method: "task_events.attach", subscriptionId }, undefined, () => {
-        taskHandlers.set(subscriptionId, onFrame);
-      });
+      await requester.request(
+        { method: "task_events.attach", subscriptionId },
+        { onResult: () => taskHandlers.set(subscriptionId, onFrame) },
+      );
     },
     releaseTaskEvents: async (subscriptionId) => {
       taskHandlers.delete(subscriptionId);
-      await sendRequest({ method: "task_events.release", subscriptionId }, undefined);
+      await requester.request({ method: "task_events.release", subscriptionId });
     },
     receive(frame) {
       let header: string;
@@ -320,7 +207,7 @@ export const createHostChannelSession = ({
       } catch (cause) {
         throw new HostChannelProtocolError("The host channel sent invalid UTF-8.", { cause });
       }
-      const raw = parseJson(header, "message header");
+      const raw = parseChannelJson(header, "message header");
       const parsed = readHostData(hostChannelMessageSchema, raw);
       if (parsed.status === "invalid")
         throw new HostChannelProtocolError("The host channel sent an invalid message.", {
@@ -334,34 +221,10 @@ export const createHostChannelSession = ({
       }
       const message = parsed.data;
       switch (message.type) {
-        case "result": {
-          const entry = pending.get(message.id);
-          if (!entry) return;
-          pending.delete(message.id);
-          let value: JSONType;
-          try {
-            value =
-              body === null ? null : parseJson(decodeBody(joinParts(entry.parts, body)), "result");
-            entry.onResult?.(value);
-          } catch (cause) {
-            // The request fails with the frame, and the caller ends the channel.
-            entry.reject(cause);
-            throw cause;
-          }
-          entry.resolve(value);
-          return;
-        }
-        case "result_part": {
-          if (body === null)
-            throw new HostChannelProtocolError(
-              "The host channel sent a result part without a body.",
-            );
-          // A cancelled request has no entry, so its later parts drop.
-          pending.get(message.id)?.parts.push(body);
-          return;
-        }
+        case "result":
+        case "result_part":
         case "error":
-          rejectPending(message.id, new HostChannelRequestError(message.error));
+          requester.receiveReply(message, body);
           return;
         case "host_event": {
           if (body === null)
@@ -372,7 +235,7 @@ export const createHostChannelSession = ({
             id: message.id,
             name: message.name,
             body: () => {
-              text ??= decodeBody(bytes);
+              text ??= decodeChannelBody(bytes);
               return text;
             },
           };
@@ -397,12 +260,8 @@ export const createHostChannelSession = ({
       }
     },
     close(cause) {
-      if (closedBy) return;
-      closedBy = { cause };
       taskHandlers.clear();
-      const entries = [...pending.values()];
-      pending.clear();
-      for (const entry of entries) entry.reject(cause);
+      requester.close(cause);
     },
   };
 };

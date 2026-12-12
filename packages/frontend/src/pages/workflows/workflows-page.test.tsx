@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
+import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type {
   WorkflowLibraryInputs,
   WorkflowPublishResult,
@@ -171,7 +172,7 @@ describe("WorkflowsPage", () => {
         createWorkspaceRecordFixture({
           workspaceId: name,
           workspaceName: name,
-          repoPath: `/code/${name}`,
+          checkout: testWorkspaceRecordCheckout(`/code/${name}`),
         }),
       ),
     });

@@ -15,7 +15,6 @@ export function ChatArtifactLinkProvider({
   children: ReactNode;
 }) {
   const queryClient = useQueryClient();
-  const repoPath = owner?.repoPath ?? null;
   const workspaceId = owner?.workspaceId ?? null;
   const taskId = owner?.taskId ?? null;
   const ownerKey = owner?.ownerKey ?? null;
@@ -25,8 +24,8 @@ export function ChatArtifactLinkProvider({
     showAction.current = showArtifact;
   }, [showArtifact]);
   const identity = useMemo(
-    () => ({ workspaceId, repoPath, taskId, ownerKey }),
-    [workspaceId, repoPath, taskId, ownerKey],
+    () => ({ workspaceId, taskId, ownerKey }),
+    [workspaceId, taskId, ownerKey],
   );
   const activeIdentity = useRef<typeof identity | null>(null);
   const generation = useRef(0);
@@ -41,7 +40,7 @@ export function ChatArtifactLinkProvider({
   const openArtifact = useCallback(
     async (target: ChatArtifactLinkTarget): Promise<void> => {
       if (activeIdentity.current !== identity) return;
-      if (!workspaceId || !repoPath || !taskId || !showAction.current || target.taskId !== taskId) {
+      if (!workspaceId || !taskId || !showAction.current || target.taskId !== taskId) {
         throw new Error("This artifact belongs to another task. Open that task to view it.");
       }
       // The Artifacts tab lists each workflow artifact by its code, so it needs no lookup.
@@ -52,7 +51,7 @@ export function ChatArtifactLinkProvider({
       const request = ++generation.current;
       try {
         const collection = await queryClient.fetchQuery(
-          taskArtifactsQueryOptions(queryClient, { workspaceId, repoPath }, taskId),
+          taskArtifactsQueryOptions(queryClient, { workspaceId }, taskId),
         );
         if (request !== generation.current) return;
         const artifact = collection.artifacts.find(
@@ -69,7 +68,7 @@ export function ChatArtifactLinkProvider({
         if (request === generation.current) throw error;
       }
     },
-    [identity, queryClient, workspaceId, repoPath, taskId],
+    [identity, queryClient, workspaceId, taskId],
   );
   return (
     <ChatArtifactLinkContext value={owner ? openArtifact : null}>

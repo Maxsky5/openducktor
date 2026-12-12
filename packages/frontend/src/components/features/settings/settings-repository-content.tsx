@@ -58,14 +58,14 @@ const MISSING_REPOSITORY_MESSAGE_BY_SECTION = {
 const resolveRepositoryAvailabilityNotice = ({
   repositorySection,
   requiredWorkspaceSelectionUnresolved,
-  requiredWorkspaceRepoPath,
+  requiredWorkspaceId,
   workspaceCount,
   hasSelectedRepository,
   hasUnavailableDraft,
 }: {
   repositorySection: RepositorySectionId;
   requiredWorkspaceSelectionUnresolved: boolean;
-  requiredWorkspaceRepoPath: string | null;
+  requiredWorkspaceId: string | null;
   workspaceCount: number;
   hasSelectedRepository: boolean;
   hasUnavailableDraft: boolean;
@@ -84,8 +84,8 @@ const resolveRepositoryAvailabilityNotice = ({
 
   if (requiredWorkspaceSelectionUnresolved) {
     return {
-      message: requiredWorkspaceRepoPath
-        ? `The repository at ${requiredWorkspaceRepoPath} is not available in Settings. Choose a repository explicitly or close Settings.`
+      message: requiredWorkspaceId
+        ? "The requested repository is not available in Settings. Choose a repository explicitly or close Settings."
         : "This task workflow panel has no repository to configure. Choose a repository explicitly or close Settings.",
       role: "alert",
     };
@@ -126,12 +126,12 @@ const getProviderState = (
 const shouldLoadProvider = ({
   providerDirty,
   repositorySection,
-  repoPath,
+  workspaceId,
 }: {
   providerDirty: boolean;
   repositorySection: RepositorySectionId;
-  repoPath: string;
-}): boolean => !providerDirty && repositorySection === "git" && repoPath.length > 0;
+  workspaceId: string | null;
+}): boolean => !providerDirty && repositorySection === "git" && workspaceId !== null;
 
 const providerRepositoryKey = (repository: GitProviderRepository): string => {
   if (isAzureDevOpsRepository(repository)) return azureDevOpsRepositoryKey(repository);
@@ -191,7 +191,7 @@ const selectableWorkspacesOf = (
     .map((workspace) => ({
       workspaceId: workspace.workspaceId,
       workspaceName: `${workspace.workspaceName} (unavailable draft)`,
-      repoPath: workspace.repoPath,
+      checkout: workspace.checkout,
       abbreviation: workspace.abbreviation ?? null,
       tileColor: workspace.tileColor ?? null,
     }));
@@ -223,7 +223,8 @@ export function SettingsRepositoryContent({
     selectedWorkspaceId,
     selectedRepoConfig,
     requiredWorkspaceSelectionUnresolved,
-    requiredWorkspaceRepoPath,
+    requiredWorkspaceId,
+    selectedCheckout,
     selectedRepoEffectiveWorktreeBasePath,
     selectedRepoBranches,
     isLoadingSelectedRepoBranches,
@@ -248,18 +249,17 @@ export function SettingsRepositoryContent({
   const repositoryAvailabilityNotice = resolveRepositoryAvailabilityNotice({
     repositorySection,
     requiredWorkspaceSelectionUnresolved,
-    requiredWorkspaceRepoPath,
+    requiredWorkspaceId,
     workspaceCount: selectableWorkspaces.length,
     hasSelectedRepository: selectedRepoConfig !== null,
     hasUnavailableDraft: selectedRepoConfig !== null && selectedWorkspace === null,
   });
-  const selectedRepoPath = selectedWorkspace?.repoPath ?? "";
   const savedSettings = useQuery(settingsSnapshotQueryOptions()).data;
   const providerDirty = hasProviderEdits(snapshotDraft, savedSettings, selectedWorkspaceId);
   const loadProviderContext = shouldLoadProvider({
     providerDirty,
     repositorySection,
-    repoPath: selectedRepoPath,
+    workspaceId: selectedWorkspace?.workspaceId ?? null,
   });
   const providerContextQuery = useQuery({
     ...repositoryGitProviderContextQueryOptionsOrSkip(selectedWorkspace),
@@ -321,7 +321,7 @@ export function SettingsRepositoryContent({
 
           {selectedRepoConfig && repositorySection === "git" ? (
             <RepositoryGitSection
-              selectedRepoPath={selectedWorkspace?.repoPath ?? null}
+              selectedCheckout={selectedCheckout}
               selectedRepoConfig={selectedRepoConfig}
               savedGitProvider={controller.savedSelectedRepoGitProvider}
               providerState={providerState}
@@ -361,7 +361,7 @@ export function SettingsRepositoryContent({
           {selectedRepoConfig && repositorySection === "prompts" ? (
             // The key also resets the search and the filter of the other repository.
             <PromptLayersSection
-              key={selectedRepoPath}
+              key={selectedRepoConfig.workspaceId}
               title={REPOSITORY_PROMPTS_TITLE}
               description="Changes apply in this repository, on top of the System prompts."
               scope={{

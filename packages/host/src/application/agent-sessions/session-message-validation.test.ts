@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { inMemoryQueuePersistence } from "./test-support/in-memory-queue-persistence";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
@@ -24,13 +25,17 @@ import { toAgentSessionLiveEnvelope } from "./agent-session-live-envelope";
 import { createAgentSessionCommandService } from "./agent-session-command-service";
 import { createSessionTurnPreparation } from "./session-turn-preparation";
 import { createAgentMessageDeliveryService } from "./agent-message-delivery-service";
-import { createTaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "../tasks/worktrees/task-session-lifecycle-coordinator";
 import { taskCardFixture } from "../../test-support/task-card-fixture";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 
 const target = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "opencode" as const,
   workingDirectory: "/repo/tree",
   externalSessionId: "root",
@@ -99,6 +104,7 @@ const setup = (
       Effect.succeed(
         taskCardFixture({
           artifactSummary: emptyArtifactSummary(),
+          runnerId: null,
           id: "task-1",
           title: "Task",
           description: "",
@@ -118,9 +124,8 @@ const setup = (
     sessionMcp: passthroughSessionMcpService(),
     prepareRolePolicy: prepareNoRolePolicy,
     taskWorkflows: builtinTaskWorkflows,
-    canonicalizeRepoPath: Effect.succeed,
     taskReader,
-    taskLifecycle: createTaskSessionLifecycleCoordinator(),
+    taskLifecycle: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
     taskSessionStart: { prepare: unexpected, complete: unexpected },
     persistTaskModel: (input) =>
       Effect.sync(() => {
@@ -128,7 +133,6 @@ const setup = (
         return { updated: true, publish: Effect.void };
       }),
     pauseForStop: () => Effect.void,
-    approvalPolicy: { reply: unexpected },
     readSessionRootRefs: () => Effect.succeed([recipient]),
     turnPreparation: createSessionTurnPreparation({
       taskWorkflows: builtinTaskWorkflows,
@@ -164,7 +168,6 @@ const setup = (
         }),
       loadContext: unexpected,
       loadSessionDiff: unexpected,
-      replyApproval: unexpected,
       allowDeniedAction: unexpected,
       replyQuestion: () =>
         Effect.sync(() => {
@@ -215,6 +218,7 @@ const setup = (
           stored
             ? [
                 {
+                  runnerId: TEST_RUNNER_ID,
                   externalSessionId: "root",
                   runtimeKind,
                   workingDirectory: "/repo/tree",
@@ -244,7 +248,6 @@ const setup = (
   });
   const delivery = createAgentMessageDeliveryService({
     persistence: inMemoryQueuePersistence(),
-    canonicalizeRepoPath: Effect.succeed,
     submissionFingerprint: JSON.stringify,
     prepare: commands.prepareUserMessage,
     runOperation: commands.runMessageOperation,
@@ -366,7 +369,7 @@ describe("message delivery uses prepared session settings", () => {
           },
         }),
       );
-      const queued = h.delivery.listQueues("/repo")[0]?.entries[0];
+      const queued = h.delivery.listQueues(target)[0]?.entries[0];
       expect(queued).toMatchObject({ state: "queued", parts: [attachment] });
       expect(queued).not.toHaveProperty("model");
       expect(h.native).toEqual({ sends: 0, models: 0 });
@@ -415,7 +418,7 @@ describe("explicit settings ordering", () => {
       },
     });
     const state = createClaudeLiveSessionState();
-    state.applyControlSummary(target.repoPath, nativeSession.summary);
+    state.applyControlSummary(target, nativeSession.summary);
     const claudeSettingsCatalog: AgentRuntimeCatalog = {
       models: {
         ...settingsCatalog.models,
@@ -488,7 +491,7 @@ describe("explicit settings ordering", () => {
       expect(await updating).toMatchObject({ _tag: "Success" });
       await Promise.all(h.background.splice(0).map((effect) => Effect.runPromise(effect)));
       expect(h.order).toEqual(["settings", "send:next"]);
-      expect(h.delivery.listQueues(target.repoPath)).toEqual([]);
+      expect(h.delivery.listQueues(target)).toEqual([]);
     } finally {
       await Effect.runPromise(h.commands.shutdownOperations());
     }
@@ -720,7 +723,9 @@ describe("explicit settings ordering", () => {
         await (catalogPending ? catalogRead.promise : h.waiting);
         const stopStarted = Promise.withResolvers<void>();
         const stopping = Effect.runPromise(
-          h.commands.stopSession(h.target, { onValidated: () => stopStarted.resolve() }),
+          h.commands.stopSession(h.target, {
+            onValidated: () => Effect.sync(() => stopStarted.resolve()),
+          }),
         );
         await stopStarted.promise;
         Deferred.doneUnsafe(gate, Exit.void);
@@ -767,7 +772,8 @@ describe("explicit settings ordering", () => {
       await Effect.runPromise(
         h.commands.observeOperation({
           type: "snapshot",
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "repo",
           sessions: [],
           messageQueues: [],
         }),

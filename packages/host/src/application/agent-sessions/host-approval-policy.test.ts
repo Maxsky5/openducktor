@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { specPlanBuildWorkflow, EMPTY_PROMPT_SETTINGS } from "@openducktor/workflows";
 import { describe, expect, test } from "bun:test";
@@ -11,16 +12,19 @@ import { Deferred, Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import { createHostApprovalPolicy } from "./host-approval-policy";
 import { resolveOwnedSessionRoot } from "./session-owner-resolution";
+import { readOnlyRejectionWith } from "./session-role-policies";
 
 const root: AgentSessionAuthorizedRoot = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "codex",
   workingDirectory: "/repo/tree",
   externalSessionId: "root",
   sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "qa" },
 };
 const child = {
-  repoPath: root.repoPath,
+  runnerId: root.runnerId,
+  workspaceId: root.workspaceId,
   runtimeKind: root.runtimeKind,
   workingDirectory: root.workingDirectory,
   externalSessionId: "child",
@@ -100,9 +104,8 @@ describe("host workflow approval policy", () => {
       },
       readRoots: () => Effect.succeed([root]),
       definitions: { listRuntimeDefinitions: () => [RUNTIME_DESCRIPTORS_BY_KIND.codex] },
-      preparation: {
-        taskWorkflow: () => Effect.succeed(specPlanBuildWorkflow),
-        promptSettings: (_scope, promptKeys) =>
+      readReadOnlyRejection: (scope) =>
+        readOnlyRejectionWith((_scope, promptKeys) =>
           Effect.suspend(() => {
             // The rejection builds one prompt, so the read needs only its settings.
             expect(promptKeys).toEqual(specPlanBuildWorkflow.prompts.readOnlyRejectionKeys);
@@ -116,7 +119,7 @@ describe("host workflow approval policy", () => {
                 )
               : Effect.succeed(EMPTY_PROMPT_SETTINGS);
           }),
-      },
+        )(specPlanBuildWorkflow, scope),
       reportFailure: () => Effect.void,
     });
     try {
@@ -142,7 +145,9 @@ describe("host workflow approval policy", () => {
         type: "session_upsert",
         session: { ...snapshot(), pendingApprovals: pending },
       });
-      await Effect.runPromise(policy.reconcile(root.repoPath));
+      await Effect.runPromise(
+        policy.reconcile({ runnerId: root.runnerId, workspaceId: root.workspaceId }),
+      );
       expect(faults.at(-1)).toContain("Second reply acceptance unknown");
       expect(faults.at(-1)).not.toContain("Prompt settings unavailable");
       pending = [];
@@ -150,7 +155,9 @@ describe("host workflow approval policy", () => {
         type: "session_upsert",
         session: { ...snapshot(), pendingApprovals: pending },
       });
-      await Effect.runPromise(policy.reconcile(root.repoPath));
+      await Effect.runPromise(
+        policy.reconcile({ runnerId: root.runnerId, workspaceId: root.workspaceId }),
+      );
       expect(faults.at(-1)).toBeNull();
     } finally {
       await Effect.runPromise(policy.shutdown());
@@ -182,10 +189,11 @@ describe("host workflow approval policy", () => {
       },
       readRoots: () => Effect.succeed([root]),
       definitions: { listRuntimeDefinitions: () => [RUNTIME_DESCRIPTORS_BY_KIND.codex] },
-      preparation: {
-        taskWorkflow: () => Effect.succeed(specPlanBuildWorkflow),
-        promptSettings: () => Effect.succeed(EMPTY_PROMPT_SETTINGS),
-      },
+      readReadOnlyRejection: (scope) =>
+        readOnlyRejectionWith(() => Effect.succeed(EMPTY_PROMPT_SETTINGS))(
+          specPlanBuildWorkflow,
+          scope,
+        ),
       reportFailure: () => Effect.void,
     });
     try {
@@ -227,16 +235,15 @@ describe("host workflow approval policy", () => {
       },
       readRoots: () => Effect.succeed([root]),
       definitions: { listRuntimeDefinitions: () => [RUNTIME_DESCRIPTORS_BY_KIND.codex] },
-      preparation: {
-        taskWorkflow: () => Effect.succeed(specPlanBuildWorkflow),
-        promptSettings: () =>
+      readReadOnlyRejection: (scope) =>
+        readOnlyRejectionWith(() =>
           Effect.succeed({
             global: {
               overrides: { [key]: { template: "No {{git.currentBranch}}", baseVersion: 1 } },
               appends: {},
             },
           }),
-      },
+        )(specPlanBuildWorkflow, scope),
       reportFailure: () => Effect.void,
     });
     try {
@@ -268,10 +275,11 @@ describe("host workflow approval policy", () => {
       },
       readRoots: () => Effect.succeed([root]),
       definitions: { listRuntimeDefinitions: () => [RUNTIME_DESCRIPTORS_BY_KIND.codex] },
-      preparation: {
-        taskWorkflow: () => Effect.succeed(specPlanBuildWorkflow),
-        promptSettings: () => Effect.succeed(EMPTY_PROMPT_SETTINGS),
-      },
+      readReadOnlyRejection: (scope) =>
+        readOnlyRejectionWith(() => Effect.succeed(EMPTY_PROMPT_SETTINGS))(
+          specPlanBuildWorkflow,
+          scope,
+        ),
       reportFailure: () => Effect.void,
     });
     try {
@@ -317,10 +325,11 @@ describe("host workflow approval policy", () => {
       },
       readRoots: () => Effect.succeed([root]),
       definitions: { listRuntimeDefinitions: () => [RUNTIME_DESCRIPTORS_BY_KIND.codex] },
-      preparation: {
-        taskWorkflow: () => Effect.succeed(specPlanBuildWorkflow),
-        promptSettings: () => Effect.succeed(EMPTY_PROMPT_SETTINGS),
-      },
+      readReadOnlyRejection: (scope) =>
+        readOnlyRejectionWith(() => Effect.succeed(EMPTY_PROMPT_SETTINGS))(
+          specPlanBuildWorkflow,
+          scope,
+        ),
       reportFailure: () => Effect.void,
     });
     try {

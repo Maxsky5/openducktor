@@ -1,4 +1,5 @@
 import type {
+  RunnerId,
   RuntimeKind,
   RuntimeLifecycleImpact,
   RuntimeProfileId,
@@ -12,13 +13,16 @@ import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { RuntimeImpactDialog } from "./runtime-impact-dialog";
 import { type RuntimeImpactAction, useRuntimeImpactReview } from "./runtime-impact-review";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
+import { useEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
 
 export type RuntimeRestartPorts = {
   runtimeRestartImpact: (
+    runnerId: RunnerId,
     runtimeKind: RuntimeKind,
     runtimeProfileId?: RuntimeProfileId,
   ) => Promise<RuntimeLifecycleImpact>;
   runtimeRestart: (
+    runnerId: RunnerId,
     runtimeKind: RuntimeKind,
     confirmation: string,
     runtimeProfileId?: RuntimeProfileId,
@@ -50,34 +54,44 @@ export function RuntimeRestartControl({
 }: RuntimeRestartControlProps): ReactElement {
   const hostClient = useHostClient();
   const ports = suppliedPorts ?? hostClient;
+  // A runtime runs on the runner of the host process.
+  const runnerId = useEmbeddedRunnerId();
   const { review, open, confirm, cancel } = useRuntimeImpactReview({ kinds: [runtimeKind] });
   const isOpen = review !== null;
   const isDialogMounted = useDialogPresence(isOpen);
 
-  const restart: RuntimeImpactAction = async (impact) => {
-    try {
-      const result =
-        runtimeProfileId !== undefined
-          ? await ports.runtimeRestart(runtimeKind, impact.confirmation, runtimeProfileId)
-          : await ports.runtimeRestart(runtimeKind, impact.confirmation);
-      // The diagnostics entry shows the new state, or the failed stage and reason.
-      return result.type === "impact_changed" ? result : { type: "completed" };
-    } catch (cause) {
-      return { type: "failed", error: errorMessage(cause) };
-    }
-  };
+  const restart =
+    (runnerId: RunnerId): RuntimeImpactAction =>
+    async (impact) => {
+      try {
+        const result =
+          runtimeProfileId !== undefined
+            ? await ports.runtimeRestart(
+                runnerId,
+                runtimeKind,
+                impact.confirmation,
+                runtimeProfileId,
+              )
+            : await ports.runtimeRestart(runnerId, runtimeKind, impact.confirmation);
+        // The diagnostics entry shows the new state, or the failed stage and reason.
+        return result.type === "impact_changed" ? result : { type: "completed" };
+      } catch (cause) {
+        return { type: "failed", error: errorMessage(cause) };
+      }
+    };
 
   const openReview = (): void => {
+    if (runnerId === null) return;
     void open({
       readImpact: () =>
         runtimeProfileId !== undefined
-          ? ports.runtimeRestartImpact(runtimeKind, runtimeProfileId)
-          : ports.runtimeRestartImpact(runtimeKind),
-      run: restart,
+          ? ports.runtimeRestartImpact(runnerId, runtimeKind, runtimeProfileId)
+          : ports.runtimeRestartImpact(runnerId, runtimeKind),
+      run: restart(runnerId),
     });
   };
 
-  const isActionDisabled = isLifecycleBusy || (review?.isPending ?? false);
+  const isActionDisabled = runnerId === null || isLifecycleBusy || (review?.isPending ?? false);
 
   return (
     <>

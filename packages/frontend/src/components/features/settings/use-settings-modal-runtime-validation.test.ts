@@ -8,6 +8,7 @@ import {
 } from "@openducktor/contracts";
 import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 import { buildRuntimeAvailabilityValidationState } from "./use-settings-modal-runtime-validation";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const createSnapshot = (): SettingsSnapshot =>
   createSettingsSnapshotFixture({
@@ -32,8 +33,7 @@ const createSnapshot = (): SettingsSnapshot =>
       repo: {
         workspaceId: "repo",
         workspaceName: "Repo",
-        repoPath: "/repo",
-        worktreeBasePath: undefined,
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
         branchPrefix: "odt",
         defaultModel: {
           runtimeKind: "codex",

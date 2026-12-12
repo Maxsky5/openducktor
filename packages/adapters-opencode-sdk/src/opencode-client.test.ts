@@ -16,7 +16,12 @@ describe("createOpenCodeRequester", () => {
     const requester = createOpenCodeRequester(client, redact);
 
     const error = requester.operationError(
-      { repoPath: "/repo", workingDirectory: "/repo", externalSessionId: `ses_${secret}` },
+      {
+        runnerId: ref.runnerId,
+        workspaceId: ref.workspaceId,
+        workingDirectory: "/repo",
+        externalSessionId: `ses_${secret}`,
+      },
       `read ${secret}`,
       "request_failed",
       `Bearer ${secret} rejected`,

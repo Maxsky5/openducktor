@@ -9,10 +9,8 @@ import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
 type UseTaskQueryReadModelArgs = {
   activeWorkspaceId: string | null;
-  activeRepoPath: string | null;
   lastTaskLoadErrorToastRef: MutableRefObject<{
     workspaceId: string;
-    repoPath: string;
     description: string;
   } | null>;
 };
@@ -28,7 +26,6 @@ export type TaskQueryReadModel = {
 
 export function useTaskQueryReadModel({
   activeWorkspaceId,
-  activeRepoPath,
   lastTaskLoadErrorToastRef,
 }: UseTaskQueryReadModelArgs): TaskQueryReadModel {
   const queryClient = useQueryClient();
@@ -36,11 +33,8 @@ export function useTaskQueryReadModel({
   const settingsSnapshotQuery = useQuery(settingsSnapshotQueryOptions());
   const settingsSnapshot = settingsSnapshotQuery.data ?? null;
   const doneVisibleDays = settingsSnapshot?.kanban.doneVisibleDays ?? null;
-  const scope: WorkspaceRef = {
-    workspaceId: activeWorkspaceId ?? "__disabled__",
-    repoPath: activeRepoPath ?? "__disabled__",
-  };
-  const hasActiveWorkspace = activeWorkspaceId !== null && activeRepoPath !== null;
+  const scope: WorkspaceRef = { workspaceId: activeWorkspaceId ?? "__disabled__" };
+  const hasActiveWorkspace = activeWorkspaceId !== null;
   const hasLoadedTaskData =
     queryClient.getQueryState(taskQueryKeys.repoData(scope))?.status === "success";
   const repoTaskDataQuery = useQuery({
@@ -55,7 +49,7 @@ export function useTaskQueryReadModel({
         ? repoTaskDataQuery.error
         : null;
 
-    if (!taskLoadError || !activeRepoPath || !activeWorkspaceId) {
+    if (!taskLoadError || !activeWorkspaceId) {
       if (!taskLoadError) {
         lastTaskLoadErrorToastRef.current = null;
       }
@@ -64,23 +58,14 @@ export function useTaskQueryReadModel({
 
     const description = summarizeTaskLoadError({ error: taskLoadError });
     const lastToast = lastTaskLoadErrorToastRef.current;
-    if (
-      lastToast?.workspaceId === activeWorkspaceId &&
-      lastToast.repoPath === activeRepoPath &&
-      lastToast.description === description
-    ) {
+    if (lastToast?.workspaceId === activeWorkspaceId && lastToast.description === description) {
       return;
     }
 
-    lastTaskLoadErrorToastRef.current = {
-      workspaceId: activeWorkspaceId,
-      repoPath: activeRepoPath,
-      description,
-    };
+    lastTaskLoadErrorToastRef.current = { workspaceId: activeWorkspaceId, description };
     feedback.show("error", "Failed to load tasks", { description });
   }, [
     activeWorkspaceId,
-    activeRepoPath,
     feedback,
     lastTaskLoadErrorToastRef,
     repoTaskDataQuery.error,

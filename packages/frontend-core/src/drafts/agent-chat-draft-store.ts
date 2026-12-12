@@ -11,6 +11,7 @@ import {
   type AgentChatDraftSessionIdentity,
   type AgentChatDraftIdentity,
   cleanupExpiredAgentChatDraftStorage as cleanupExpiredDraftStorage,
+  moveLegacyAgentChatDraft,
   readAgentChatDraftFromStorage,
   removeAgentChatDraftFromStorage,
   toAgentChatDraftStorageKey,
@@ -42,8 +43,8 @@ export type AgentChatDraftStoreOptions = {
 /** The chat composer drafts of one host connection. */
 export type AgentChatDraftStore = {
   /**
-   * Returns the draft in memory, or reads it from storage. The first read from storage also
-   * removes expired drafts.
+   * Returns the draft in memory, or reads it from storage. A read from storage first moves the
+   * draft of the session from its old key. The first read also removes expired drafts.
    */
   hydrate(identity: AgentChatDraftIdentity, taskId: string | null): AgentChatComposerDraft;
   /** Keeps the draft in memory and schedules a write. Returns the user version for `clear`. */
@@ -356,6 +357,16 @@ export const createAgentChatDraftStore = ({
     }
   };
 
+  /** Moves the draft of a session, saved before the identity named the runner, to its new key. */
+  const moveLegacyDraft = (identity: AgentChatDraftIdentity): void => {
+    if (!("runnerId" in identity)) return;
+    try {
+      moveLegacyAgentChatDraft({ storage, identity, now: now() });
+    } catch (error) {
+      reportPersistenceError(error);
+    }
+  };
+
   const clear: AgentChatDraftStore["clear"] = (identity, options) => {
     const key = toAgentChatDraftStorageKey(identity);
     const entry = draftEntries.get(key);
@@ -460,6 +471,7 @@ export const createAgentChatDraftStore = ({
       return existing.draft;
     }
 
+    moveLegacyDraft(identity);
     cleanupExpiredOnce();
 
     let draft = createEmptyComposerDraft();
@@ -528,6 +540,7 @@ export const createAgentChatDraftStore = ({
       for (const target of targets) {
         uniqueIdentities.set(toAgentChatDraftStorageKey(target), {
           workspaceId: target.workspaceId,
+          runnerId: target.runnerId,
           externalSessionId: target.externalSessionId,
           runtimeKind: target.runtimeKind,
           workingDirectory: target.workingDirectory,

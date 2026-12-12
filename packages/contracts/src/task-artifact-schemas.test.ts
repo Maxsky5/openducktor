@@ -105,7 +105,6 @@ describe("task artifact transport contracts", () => {
     const input = { taskId: "task-1", codes: ["notes"] };
     const hostInput = {
       workspaceId: "ws",
-      repoPath: "/repo",
       taskId: "task-1",
       artifactId: "free-1",
     };

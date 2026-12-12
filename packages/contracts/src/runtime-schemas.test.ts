@@ -56,10 +56,12 @@ const GUARDS_KEY = promptOverrideKey({
   promptId: "workflow.rules",
 });
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
 const baseRepoConfigInput = {
   workspaceId: "repo",
   workspaceName: "Repo",
-  repoPath: "/repo",
+  checkout: { runnerId: RUNNER_ID, repoPath: "/repo" },
   defaultTargetBranch: { remote: "origin", branch: "main" },
 };
 
@@ -272,6 +274,7 @@ describe("runtime schemas", () => {
       issueType: "task",
       labels: [],
       artifactSummary: { spec: { present: false } },
+      runnerId: null,
       updatedAt: "2026-01-01T00:00:00.000Z",
       createdAt: "2026-01-01T00:00:00.000Z",
     };
@@ -296,6 +299,7 @@ describe("runtime schemas", () => {
       issueType: "bug",
       labels: [],
       artifactSummary: {},
+      runnerId: null,
       updatedAt: "2026-01-01T00:00:00.000Z",
       createdAt: "2026-01-01T00:00:00.000Z",
     });
@@ -319,6 +323,7 @@ describe("runtime schemas", () => {
         plan: { present: false, updatedAt: null },
         qaReport: { present: true, updatedAt: "2026-02-20T13:00:00.000Z", verdict: "approved" },
       },
+      runnerId: RUNNER_ID,
       agentWorkflows: {
         spec: {
           required: true,
@@ -366,6 +371,7 @@ describe("runtime schemas", () => {
       issueType: "task",
       labels: [],
       artifactSummary: {},
+      runnerId: null,
       ...projection,
       targetBranch: {
         remote: "origin",
@@ -390,6 +396,7 @@ describe("runtime schemas", () => {
       issueType: "task",
       labels: [],
       artifactSummary: {},
+      runnerId: null,
       ...projection,
       targetBranchError:
         "Invalid openducktor.targetBranch metadata: missing field `branch`. Fix the saved task metadata or choose a valid target branch again.",
@@ -404,12 +411,12 @@ describe("runtime schemas", () => {
   test("repo config accepts null worktree base path", () => {
     const parsed = repoConfigSchema.parse({
       ...baseRepoConfigInput,
-      worktreeBasePath: null,
+      checkout: { ...baseRepoConfigInput.checkout, worktreeBasePath: null },
       branchPrefix: "obp",
       hooks: { beforeWorktreeRemoval: [] },
     });
 
-    expect(parsed.worktreeBasePath).toBeUndefined();
+    expect(parsed.checkout?.worktreeBasePath).toBeUndefined();
     expect(parsed.promptOverrides).toEqual({});
     expect(parsed.agentDefaults).toEqual({
       spec: undefined,
@@ -422,7 +429,7 @@ describe("runtime schemas", () => {
   test("repo config parses agent defaults", () => {
     const parsed = repoConfigSchema.parse({
       ...baseRepoConfigInput,
-      worktreeBasePath: "/tmp/wt",
+      checkout: { ...baseRepoConfigInput.checkout, worktreeBasePath: "/tmp/wt" },
       branchPrefix: "obp",
       hooks: { beforeWorktreeRemoval: [] },
       agentDefaults: {
@@ -446,7 +453,7 @@ describe("runtime schemas", () => {
   test("repo config parses prompt overrides and keeps base version metadata", () => {
     const parsed = repoConfigSchema.parse({
       ...baseRepoConfigInput,
-      worktreeBasePath: "/tmp/wt",
+      checkout: { ...baseRepoConfigInput.checkout, worktreeBasePath: "/tmp/wt" },
       branchPrefix: "obp",
       hooks: { beforeWorktreeRemoval: [] },
       promptOverrides: {
@@ -466,7 +473,7 @@ describe("runtime schemas", () => {
   test("repo config allows empty prompt override templates", () => {
     const parsed = repoConfigSchema.parse({
       ...baseRepoConfigInput,
-      worktreeBasePath: "/tmp/wt",
+      checkout: { ...baseRepoConfigInput.checkout, worktreeBasePath: "/tmp/wt" },
       branchPrefix: "obp",
       hooks: { beforeWorktreeRemoval: [] },
       promptOverrides: {
@@ -485,7 +492,7 @@ describe("runtime schemas", () => {
   test("repo config normalizes null agent default fields and entries", () => {
     const parsed = repoConfigSchema.parse({
       ...baseRepoConfigInput,
-      worktreeBasePath: "/tmp/wt",
+      checkout: { ...baseRepoConfigInput.checkout, worktreeBasePath: "/tmp/wt" },
       branchPrefix: "obp",
       hooks: { beforeWorktreeRemoval: [] },
       agentDefaults: {
@@ -534,7 +541,8 @@ describe("runtime schemas", () => {
 
   test("git commit-all request and result payloads parse for success and no-op", () => {
     const commitRequest = gitCommitAllRequestSchema.parse({
-      repoPath: "/repo",
+      runnerId: RUNNER_ID,
+      workspaceId: "repo",
       workingDir: null,
       message: "Build all changes",
     });
@@ -548,7 +556,7 @@ describe("runtime schemas", () => {
       output: "nothing to commit",
     });
 
-    expect(commitRequest.repoPath).toBe("/repo");
+    expect(commitRequest.runnerId).toBe(RUNNER_ID);
     expect(commitRequest.workingDir).toBeUndefined();
     expect(commitRequest.message).toBe("Build all changes");
     expect(commitCommitted.outcome).toBe("committed");
@@ -573,7 +581,8 @@ describe("runtime schemas", () => {
 
   test("git rebase branch request and result payloads parse for all outcomes", () => {
     const rebaseRequest = gitRebaseBranchRequestSchema.parse({
-      repoPath: "/repo",
+      runnerId: RUNNER_ID,
+      workspaceId: "repo",
       targetBranch: "origin/main",
       workingDir: "/tmp/worktree",
     });
@@ -624,7 +633,8 @@ describe("runtime schemas", () => {
 
   test("git pull branch request and result payloads parse for all outcomes", () => {
     const pullRequest = gitPullBranchRequestSchema.parse({
-      repoPath: "/repo",
+      runnerId: RUNNER_ID,
+      workspaceId: "repo",
       workingDir: null,
     });
     const pullResult = gitPullBranchResultSchema.parse({
@@ -641,7 +651,7 @@ describe("runtime schemas", () => {
       output: "Automatic merge failed; fix conflicts and then commit the result.",
     });
 
-    expect(pullRequest.repoPath).toBe("/repo");
+    expect(pullRequest.runnerId).toBe(RUNNER_ID);
     expect(pullRequest.workingDir).toBeUndefined();
     expect(pullResult.outcome).toBe("pulled");
     expect(upToDateResult.outcome).toBe("up_to_date");
@@ -650,7 +660,8 @@ describe("runtime schemas", () => {
 
   test("git fetch remote request and result payloads parse", () => {
     const fetchRequest = gitFetchRemoteRequestSchema.parse({
-      repoPath: "/repo",
+      runnerId: RUNNER_ID,
+      workspaceId: "repo",
       targetBranch: "origin/main",
       workingDir: null,
       force: true,
@@ -670,7 +681,7 @@ describe("runtime schemas", () => {
       output: "Skipped git fetch because a fetch of the last 5 minutes updated each remote.",
     });
 
-    expect(fetchRequest.repoPath).toBe("/repo");
+    expect(fetchRequest.runnerId).toBe(RUNNER_ID);
     expect(fetchRequest.workingDir).toBeUndefined();
     expect(fetchRequest.force).toBe(true);
     expect(fetchResult.outcome).toBe("fetched");
@@ -702,7 +713,8 @@ describe("runtime schemas", () => {
 
     expect(() =>
       gitFetchRemoteRequestSchema.parse({
-        repoPath: "/repo",
+        runnerId: RUNNER_ID,
+        workspaceId: "repo",
         targetBranch: "   ",
         force: false,
       }),
@@ -710,7 +722,8 @@ describe("runtime schemas", () => {
 
     expect(() =>
       gitFetchRemoteRequestSchema.parse({
-        repoPath: "/repo",
+        runnerId: RUNNER_ID,
+        workspaceId: "repo",
         targetBranch: "origin/main",
       }),
     ).toThrow();
@@ -737,7 +750,8 @@ describe("runtime schemas", () => {
       diffHash: "fedcba9876543210",
     };
     const request = {
-      repoPath: "/repo",
+      runnerId: RUNNER_ID,
+      workspaceId: "repo",
       workingDir: null,
       expectedBranch: { name: "feature", detached: false },
       snapshots: { unstaged: snapshot, staged: snapshot },
@@ -1733,6 +1747,7 @@ describe("runtime schemas", () => {
       role: "spec",
       startedAt: "2026-02-18T17:11:00.000Z",
       runtimeKind: "opencode",
+      runnerId: RUNNER_ID,
       workingDirectory: "/repo",
       selectedModel: {
         runtimeKind: "opencode",
@@ -1758,6 +1773,7 @@ describe("runtime schemas", () => {
           role: "spec",
           startedAt: "2026-02-18T17:11:00.000Z",
           runtimeKind: "opencode",
+          runnerId: RUNNER_ID,
           workingDirectory: "/repo",
           selectedModel: null,
         },
@@ -1778,6 +1794,7 @@ describe("runtime schemas", () => {
             role: " ",
             startedAt: "2026-02-18T17:11:00.000Z",
             runtimeKind: "opencode",
+            runnerId: RUNNER_ID,
             workingDirectory: "/repo",
             selectedModel: null,
           },
@@ -1801,6 +1818,7 @@ describe("runtime schemas", () => {
       role: "planner",
       startedAt: "2026-02-18T17:11:00.000Z",
       runtimeKind: "opencode",
+      runnerId: RUNNER_ID,
       workingDirectory: "/repo",
     });
 
@@ -1817,6 +1835,7 @@ describe("runtime schemas", () => {
       role: "planner",
       startedAt: "2026-02-18T17:11:00.000Z",
       runtimeKind: "opencode",
+      runnerId: RUNNER_ID,
       workingDirectory: "/repo",
       systemPrompt: "Plan the work.",
       selectedModel: null,
@@ -1827,6 +1846,7 @@ describe("runtime schemas", () => {
       role: "planner",
       startedAt: "2026-02-18T17:11:00.000Z",
       runtimeKind: "opencode",
+      runnerId: RUNNER_ID,
       workingDirectory: "/repo",
       selectedModel: null,
     });
@@ -1838,6 +1858,7 @@ describe("runtime schemas", () => {
       role: "planner",
       startedAt: "2026-02-18T17:11:00.000Z",
       runtimeKind: "opencode",
+      runnerId: RUNNER_ID,
       workingDirectory: "/repo",
       selectedModel: null,
     });
@@ -1851,6 +1872,7 @@ describe("runtime schemas", () => {
       role: "planner",
       startedAt: "2026-02-18T17:11:00.000Z",
       runtimeKind: "opencode",
+      runnerId: RUNNER_ID,
       workingDirectory: " ",
       selectedModel: null,
     });
@@ -1861,7 +1883,7 @@ describe("runtime schemas", () => {
   test("agent session stop target parses durable session identity", () => {
     const parsed = agentSessionStopTargetSchema.parse({
       workspaceId: "repo",
-      repoPath: "/repo",
+      runnerId: RUNNER_ID,
       taskId: "task-1",
       externalSessionId: "external-session-1",
       runtimeKind: "opencode",
@@ -1870,7 +1892,7 @@ describe("runtime schemas", () => {
 
     expect(parsed).toEqual({
       workspaceId: "repo",
-      repoPath: "/repo",
+      runnerId: RUNNER_ID,
       taskId: "task-1",
       externalSessionId: "external-session-1",
       runtimeKind: "opencode",
@@ -1920,7 +1942,7 @@ describe("runtime schemas", () => {
       repoConfigSchema.parse({
         workspaceId: "repo",
         workspaceName: "Repo",
-        repoPath: "/repo",
+        checkout: { runnerId: RUNNER_ID, repoPath: "/repo" },
         defaultTargetBranch: { remote: "origin", branch: "main" },
         branchPrefix: "obp",
         hooks: { beforeWorktreeRemoval: [] },
@@ -1960,6 +1982,7 @@ describe("runtime schemas", () => {
         externalSessionId: "obp-session-3",
         role: "planner",
         startedAt: "2026-02-18T17:11:00.000Z",
+        runnerId: RUNNER_ID,
         workingDirectory: "/repo",
       }),
     ).toThrow();
@@ -1970,6 +1993,7 @@ describe("runtime schemas", () => {
         role: "planner",
         startedAt: "2026-02-18T17:11:00.000Z",
         runtimeKind: "opencode",
+        runnerId: RUNNER_ID,
         workingDirectory: "/repo",
         selectedModel: {
           providerId: "openai",

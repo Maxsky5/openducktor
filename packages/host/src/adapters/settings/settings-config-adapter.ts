@@ -1,28 +1,19 @@
-import { createHash } from "node:crypto";
-import { access, realpath } from "node:fs/promises";
-import path from "node:path";
-import { globalConfigSchema, jsonValuesEqual, repoConfigSchema } from "@openducktor/contracts";
+import { jsonValuesEqual } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
   type HostPreferences,
   hostPreferencesSchema,
-  composeGlobalConfig,
+  composeServerConfig,
   toHostPreferences,
 } from "../../config/global-config";
-import { resolveUserPath } from "../../config/openducktor-config-dir";
+import { serverConfigSchema, serverRepoConfigSchema } from "../../config/server-settings";
 import { parseConfig } from "../../config/parse-config";
 import { readHostPreferences, writePreferences } from "./settings-config-file";
-import {
-  HostOperationError,
-  HostValidationError,
-  toHostOperationError,
-  toHostPathStatError,
-  errorMessage,
-} from "../../effect/host-errors";
+import { HostOperationError, HostValidationError, errorMessage } from "../../effect/host-errors";
 import { createSerialLane } from "../../effect/serial-gate";
 import type { SharedSettingsDatabase, SettingsConfigPort } from "../../ports/settings-config-port";
 
-const globalSettingsSchema = globalConfigSchema.omit({ workspaces: true });
+const globalSettingsSchema = serverConfigSchema.omit({ workspaces: true });
 const preferenceKeys = hostPreferencesSchema.keyof().options;
 
 export type CreateSettingsConfigAdapterInput = {
@@ -30,11 +21,11 @@ export type CreateSettingsConfigAdapterInput = {
   sharedSettings: SharedSettingsDatabase;
 };
 
+/** The settings of the server: the server database and the preferences file. */
 export const createSettingsConfigAdapter = ({
   configPath,
   sharedSettings,
 }: CreateSettingsConfigAdapterInput): SettingsConfigPort => {
-  const baseDir = path.dirname(configPath);
   const serialize = createSerialLane().run;
   const readPreferences = () => readHostPreferences(configPath);
   const withRepoPreferences = (read: ReturnType<SharedSettingsDatabase["readRepoConfig"]>) =>
@@ -42,24 +33,19 @@ export const createSettingsConfigAdapter = ({
       const repo = yield* read;
       if (repo === null) return null;
       const preferences = yield* readPreferences();
-      return yield* parseConfig(repoConfigSchema, {
+      return yield* parseConfig(serverRepoConfigSchema, {
         ...repo,
         ...preferences.workspaceUi[repo.workspaceId],
       });
     });
-  const applyConfigChange: SettingsConfigPort["applyConfigChange"] = (
-    change,
-    workspaceIds,
-    options,
-  ) =>
+  const applyConfigChange: SettingsConfigPort["applyConfigChange"] = (change, workspaceIds) =>
     serialize(
       Effect.gen(function* () {
         const preferences = yield* readPreferences();
         const result = yield* sharedSettings.updateConfig(
           (current, catalog) =>
-            globalConfigSchema.parse(change(composeGlobalConfig(current, preferences), catalog)),
+            serverConfigSchema.parse(change(composeServerConfig(current, preferences), catalog)),
           workspaceIds,
-          options,
         );
         const shared = result.changed ? ("saved" as const) : ("unchanged" as const);
         const edit = preferenceEdit(
@@ -86,13 +72,13 @@ export const createSettingsConfigAdapter = ({
           return {
             shared: "saved" as const,
             preferences: { message: persisted.failure.message },
-            config: composeGlobalConfig(result.next, preferences),
+            config: composeServerConfig(result.next, preferences),
           };
         }
         return {
           shared,
           preferences: persisted.success.preferences,
-          config: composeGlobalConfig(result.next, persisted.success.saved),
+          config: composeServerConfig(result.next, persisted.success.saved),
         };
       }),
     );
@@ -113,13 +99,9 @@ export const createSettingsConfigAdapter = ({
       });
     },
     readAutopilotSettings: () => sharedSettings.readAutopilotSettings(),
-    readSharedFilesTrust: (workspaceId) => sharedSettings.readSharedFilesTrust(workspaceId),
-    updateSharedFilesTrust: (scope, change) =>
-      serialize(sharedSettings.updateSharedFilesTrust(scope, change)),
+    bumpCatalogRevision: () => sharedSettings.bumpCatalogRevision(),
     readRepoConfig: (workspaceId) =>
       withRepoPreferences(sharedSettings.readRepoConfig(workspaceId)),
-    readRepoConfigByRepoPath: (repoPath) =>
-      withRepoPreferences(sharedSettings.readRepoConfigByRepoPath(repoPath)),
     readWorkspaceCatalogSnapshot(savedPreferences) {
       return Effect.gen(function* () {
         const snapshot = yield* sharedSettings.readWorkspaceCatalogSnapshot();
@@ -130,7 +112,7 @@ export const createSettingsConfigAdapter = ({
     readConfig(workspaceIds) {
       return Effect.gen(function* () {
         const shared = yield* sharedSettings.readConfig(workspaceIds);
-        return composeGlobalConfig(shared, yield* readPreferences());
+        return composeServerConfig(shared, yield* readPreferences());
       });
     },
     applyConfigChange,
@@ -171,12 +153,13 @@ export const createSettingsConfigAdapter = ({
               message: `Workspace not found in config: ${workspaceId}. Add/select the workspace before updating configuration.`,
             });
           const preferences = yield* readPreferences();
-          const current = yield* parseConfig(repoConfigSchema, {
+          const current = yield* parseConfig(serverRepoConfigSchema, {
             ...shared,
             ...preferences.workspaceUi[workspaceId],
           });
           const next = yield* Effect.try({
-            try: () => repoConfigSchema.parse({ ...current, agentStudioState: change(current) }),
+            try: () =>
+              serverRepoConfigSchema.parse({ ...current, agentStudioState: change(current) }),
             catch: (cause) =>
               cause instanceof HostValidationError
                 ? cause
@@ -192,36 +175,6 @@ export const createSettingsConfigAdapter = ({
           return next;
         }),
       ),
-    defaultWorktreeBasePath(workspaceId) {
-      return path.join(baseDir, "worktrees", workspaceId.trim());
-    },
-    defaultRepoWorktreeBasePath(repoPath) {
-      return path.join(baseDir, "worktrees", repoId(repoPath.trim()));
-    },
-    resolveConfiguredPath(rawPath) {
-      return resolveUserPath(rawPath);
-    },
-    canonicalizePath(rawPath) {
-      return Effect.tryPromise({
-        try: () => realpath(rawPath),
-        catch: (cause) =>
-          toHostOperationError(cause, "settingsConfig.canonicalizePath", {
-            path: rawPath,
-          }),
-      });
-    },
-    pathExists(inputPath) {
-      return Effect.tryPromise({
-        try: () => access(inputPath),
-        catch: (cause) => toHostPathStatError(cause, "settingsConfig.pathExists", inputPath),
-      }).pipe(
-        Effect.as(true),
-        Effect.catchTag("HostPathNotFoundError", () => Effect.succeed(false)),
-      );
-    },
-    join(...paths) {
-      return path.join(...paths);
-    },
   };
 };
 
@@ -261,33 +214,4 @@ const copyPreference = <Key extends keyof HostPreferences>(
   key: Key,
 ): void => {
   target[key] = source[key];
-};
-
-const sanitizeRepoSlug = (input: string): string => {
-  let slug = "";
-  let lastDash = false;
-
-  for (const character of input) {
-    const lower = character.toLowerCase();
-    if (/^[a-z0-9]$/.test(lower)) {
-      slug += lower;
-      lastDash = false;
-      continue;
-    }
-
-    if (!lastDash) {
-      slug += "-";
-      lastDash = true;
-    }
-  }
-
-  const trimmed = slug.replace(/^-+|-+$/g, "");
-  return trimmed.length > 0 ? trimmed : "repo";
-};
-
-const repoId = (repoPath: string): string => {
-  const absolute = path.isAbsolute(repoPath) ? repoPath : path.resolve(repoPath);
-  const slug = sanitizeRepoSlug(path.basename(absolute) || "repo");
-  const hash = createHash("sha256").update(absolute).digest("hex").slice(0, 8);
-  return `${slug}-${hash}`;
 };

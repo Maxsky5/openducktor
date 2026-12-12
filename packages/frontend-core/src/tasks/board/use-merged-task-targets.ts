@@ -12,27 +12,27 @@ import {
 
 /** The target of each task whose branch is merged. A board card then proposes Close Task. */
 export const useMergedTaskTargets = (
-  repoPath: WorkspaceRef | null,
+  workspace: WorkspaceRef | null,
   tasks: readonly TaskCard[],
 ): ReadonlyMap<string, string> => {
-  const mergeStatus = useQuery(workspaceTaskMergeStatusQueryOptions(repoPath));
+  const mergeStatus = useQuery(workspaceTaskMergeStatusQueryOptions(workspace));
   return useMemo(() => buildMergedTaskTargets(tasks, mergeStatus.data), [tasks, mergeStatus.data]);
 };
 
 /** The target that the branch of one task is merged into, or null. Close Task then leads. */
 export const useMergedTaskTarget = (
-  repoPath: WorkspaceRef | null,
+  workspace: WorkspaceRef | null,
   task: Pick<TaskCard, "id" | "status" | "availableActions" | "taskWorkflow"> | null,
 ): string | null => {
-  const mergeStatus = useQuery(workspaceTaskMergeStatusQueryOptions(repoPath));
+  const mergeStatus = useQuery(workspaceTaskMergeStatusQueryOptions(workspace));
   return task ? mergedTaskTarget(task, findTaskMergeStatus(mergeStatus.data, task.id)) : null;
 };
 
 /** Why the pull request sync could not close each task, by task ID. The card shows it. */
 export const useAutoCloseFailures = (
-  repoPath: WorkspaceRef | null,
+  workspace: WorkspaceRef | null,
   tasks: readonly TaskCard[],
 ): ReadonlyMap<string, string> => {
-  const mergeStatus = useQuery(workspaceTaskMergeStatusQueryOptions(repoPath));
+  const mergeStatus = useQuery(workspaceTaskMergeStatusQueryOptions(workspace));
   return useMemo(() => buildAutoCloseFailures(tasks, mergeStatus.data), [tasks, mergeStatus.data]);
 };

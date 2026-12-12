@@ -5,7 +5,7 @@ import { HostOperationError } from "../../effect/host-errors";
 import { createModelNamingService } from "../../test-support/naming-test-doubles";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { createGitPortTestDouble } from "../../test-support/service-test-doubles";
-import { nameBranch, type BranchNamingRequest } from "./branch-naming";
+import { nameBranch, readBranchRefNames, type BranchNamingRequest } from "./branch-naming";
 
 const namingModel = { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5-mini" } as const;
 
@@ -30,10 +30,9 @@ const name = (
   });
   const named = Effect.runPromise(
     nameBranch(
-      { naming: service, git },
+      { naming: service, branchRefs: readBranchRefNames(git, "/repo") },
       {
         repoConfig: repoConfigFixture(model ? { namingModel } : {}),
-        gitDirectory: "/repo",
         workText: "Task title: Fix login redirect",
         reserved: ["feat/target"],
         fallback: "odt/task-1-fix-login-redirect",

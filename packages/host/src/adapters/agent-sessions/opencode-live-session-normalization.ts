@@ -9,7 +9,9 @@ import {
   agentSessionContextUsageSchema,
   type RuntimeInstanceSummary,
   type RuntimeProfileId,
+  type RunnerWorkspaceRef,
 } from "@openducktor/contracts";
+import { runnerWorkspaceKey } from "@openducktor/core";
 import { Effect } from "effect";
 import type { z } from "zod";
 import {
@@ -47,41 +49,48 @@ const isOpenCodeRuntimeInstance = (
   runtime.runtimeProfileId !== undefined;
 
 export const refsEqual = (left: AgentSessionLiveRef, right: AgentSessionLiveRef): boolean =>
-  left.repoPath === right.repoPath &&
+  left.runnerId === right.runnerId &&
+  left.workspaceId === right.workspaceId &&
   left.runtimeKind === right.runtimeKind &&
   left.workingDirectory === right.workingDirectory &&
   left.externalSessionId === right.externalSessionId;
 
+/** The directories of each loaded catalog, by `runnerWorkspaceKey` of the workspace checkout. */
+type OpenCodeCatalogDirectories = ReadonlyMap<
+  string,
+  { readonly scope: RunnerWorkspaceRef; readonly directories: ReadonlySet<string> }
+>;
+
 export const toRuntimeSignalChanges = (
   signal: Extract<OpencodeSessionRuntimeSignal, { type: "catalog_invalidated" | "runtime_notice" }>,
   snapshots: readonly AgentSessionLiveSnapshot[],
-  catalogDirectories: ReadonlyMap<string, ReadonlySet<string>>,
+  catalogDirectories: OpenCodeCatalogDirectories,
 ): AgentSessionLiveAdapterChange[] => {
-  const repoPaths = new Set(
-    snapshots
-      .filter(
-        (snapshot) =>
-          signal.type === "runtime_notice" ||
-          !signal.workingDirectory ||
-          snapshot.ref.workingDirectory === signal.workingDirectory,
-      )
-      .map((snapshot) => snapshot.ref.repoPath),
-  );
+  const scopes = new Map<string, RunnerWorkspaceRef>();
+  for (const { ref } of snapshots)
+    if (
+      signal.type === "runtime_notice" ||
+      !signal.workingDirectory ||
+      ref.workingDirectory === signal.workingDirectory
+    )
+      scopes.set(runnerWorkspaceKey(ref), { runnerId: ref.runnerId, workspaceId: ref.workspaceId });
   if (signal.type === "catalog_invalidated")
-    for (const [repoPath, directories] of catalogDirectories)
+    for (const [key, { scope, directories }] of catalogDirectories)
       if (!signal.workingDirectory || directories.has(signal.workingDirectory))
-        repoPaths.add(repoPath);
-  return [...repoPaths].map((repoPath): AgentSessionLiveAdapterChange => {
+        scopes.set(key, scope);
+  return [...scopes.values()].map(({ runnerId, workspaceId }): AgentSessionLiveAdapterChange => {
     if (signal.type === "runtime_notice")
       return {
         type: "runtime_notice",
-        repoPath,
+        runnerId,
+        workspaceId,
         runtimeKind: "opencode",
         message: signal.message,
       };
     const change = {
       type: "catalog_invalidated" as const,
-      repoPath,
+      runnerId,
+      workspaceId,
       runtimeKind: "opencode" as const,
     };
     return signal.workingDirectory

@@ -1,3 +1,9 @@
+import type { RunnerWorkspaceRef } from "@openducktor/contracts";
+import {
+  TEST_RUNNER_ID,
+  testRunnerWorkspace,
+  testWorkspaceCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { WorkspaceRef } from "@openducktor/contracts";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -37,7 +43,7 @@ if (globalThis.document === undefined) {
 
 const taskWorktreeGetMock = mock(
   async (
-    _repoPath: WorkspaceRef,
+    _workspace: WorkspaceRef,
     _taskId: string,
   ): Promise<{ workingDirectory: string } | null> => ({
     workingDirectory: "/repo/.worktrees/task-24",
@@ -131,8 +137,7 @@ const createSelectedView = (overrides: SelectedViewOverrides = {}): HookArgs["se
 };
 
 const createBaseArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
-  workspaceId: "workspace-1",
-  workspaceRepoPath: "/repo",
+  workspaceCheckout: testWorkspaceCheckout("/repo"),
   activeBranch: { name: "main", detached: false },
   selectedView: createSelectedView(),
   isGitTabActive: true,
@@ -321,10 +326,14 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
         await state.refreshWorktree("scheduled");
       });
       // A scheduled refresh lets the host skip a remote that it fetched recently.
-      expect(fetch).toHaveBeenCalledWith("/repo", "refs/remotes/origin/release", {
-        force: false,
-        workingDir: "/repo/.worktrees/task-24",
-      });
+      expect(fetch).toHaveBeenCalledWith(
+        testWorkspaceCheckout("/repo"),
+        "refs/remotes/origin/release",
+        {
+          force: false,
+          workingDir: "/repo/.worktrees/task-24",
+        },
+      );
       expect(harness.getLatest().comparison?.unavailableReason).toBeNull();
     } finally {
       await harness.unmount();
@@ -335,6 +344,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
     let fails = true;
     const config = effectiveRepoConfigFixture({
       workspaceId: "workspace-repo",
+      checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
     });
     const readConfig = mock(async () => {
       if (fails) throw new Error("Repair config permissions.");
@@ -357,7 +367,6 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       () => {
         const settings = useWorkspaceRepositorySettings({
           activeWorkspaceId: "workspace-repo",
-          activeRepoPath: "/repo",
         });
         const snapshot = useAgentStudioBuildToolsWorktreeSnapshot(
           createBaseArgs({
@@ -409,8 +418,11 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
   test("uses the saved task comparison while settings load and clears it during a target change", async () => {
     const nextComparison = Promise.withResolvers<{ kind: "available"; reference: string }>();
     const readStatus = mock(
-      async (_repo: string, target: string, scope: "target" | "uncommitted" = "uncommitted") =>
-        taskStatus(target, scope),
+      async (
+        _repo: RunnerWorkspaceRef,
+        target: string,
+        scope: "target" | "uncommitted" = "uncommitted",
+      ) => taskStatus(target, scope),
     );
     gitClient = createGitClient({
       client: {
@@ -467,8 +479,11 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       reference: "refs/heads/release",
     }));
     const readStatus = mock(
-      async (_repo: string, target: string, scope: "target" | "uncommitted" = "uncommitted") =>
-        taskStatus(target, scope),
+      async (
+        _repo: RunnerWorkspaceRef,
+        target: string,
+        scope: "target" | "uncommitted" = "uncommitted",
+      ) => taskStatus(target, scope),
     );
     gitClient = createGitClient({
       client: {
@@ -534,7 +549,11 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       holdBranch ? nextBranch.promise : { name: "feature/task-24", detached: false },
     );
     const readStatus = mock(
-      async (_repo: string, target: string, scope: "target" | "uncommitted" = "uncommitted") => {
+      async (
+        _repo: RunnerWorkspaceRef,
+        target: string,
+        scope: "target" | "uncommitted" = "uncommitted",
+      ) => {
         if (holdStatus) await nextStatus.promise;
         return taskStatus(target, scope);
       },
@@ -632,7 +651,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
 
   test("a return to a task that an unseen agent turn changed reads its Git data again", async () => {
     // Each task has its own worktree, so the reads of task-24 are hidden while task-99 shows.
-    taskWorktreeGetMock.mockImplementation(async (_repoPath, taskId) => ({
+    taskWorktreeGetMock.mockImplementation(async (_workspace, taskId) => ({
       workingDirectory: `/repo/.worktrees/${taskId}`,
     }));
     const queryClient = createClientQueryClient();
@@ -652,7 +671,11 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       );
       // The live session stream reports that the task agent ended a turn.
       await harness.run(async () => {
-        await refreshGitWorkingDirectory(queryClient, "/repo", "/repo/.worktrees/task-24");
+        await refreshGitWorkingDirectory(
+          queryClient,
+          testRunnerWorkspace(),
+          "/repo/.worktrees/task-24",
+        );
       });
       const reads = readLocalChanges.mock.calls.length;
 
@@ -714,7 +737,11 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       // An agent turn commits. The panel reads the checkout and its Git data again.
       revision = "second";
       await harness.run(async () => {
-        await refreshGitWorkingDirectory(queryClient, "/repo", "/repo/.worktrees/task-24");
+        await refreshGitWorkingDirectory(
+          queryClient,
+          testRunnerWorkspace(),
+          "/repo/.worktrees/task-24",
+        );
       });
       await harness.waitFor(
         (state) =>
@@ -757,7 +784,6 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
     queryClient.setQueryData(
       taskWorktreeQueryKeys.taskWorktree({
         workspaceId: "workspace-1",
-        repoPath: "/repo",
         taskId: "task-25",
         taskVersion: "2026-02-22T12:00:00.000Z",
       }),
@@ -802,10 +828,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       await harness.mount();
       await harness.waitFor((snapshot) => snapshot.worktree.path === "/repo/.worktrees/task-24");
 
-      expect(taskWorktreeGetMock).toHaveBeenCalledWith(
-        { workspaceId: "workspace-1", repoPath: "/repo" },
-        "task-24",
-      );
+      expect(taskWorktreeGetMock).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-24");
       expect(harness.getLatest().worktree).toMatchObject({
         path: "/repo/.worktrees/task-24",
         status: "resolved",
@@ -847,7 +870,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       expect(harness.getLatest().openInTarget.path).toBe("/repo/.worktrees/task-24");
       await harness.waitFor(() => readLocalChanges.mock.calls.length > 0);
       expect(readLocalChanges).toHaveBeenCalledWith(
-        "/repo",
+        testWorkspaceCheckout("/repo"),
         "/repo/.worktrees/task-24",
         undefined,
         expect.any(AbortSignal),
@@ -893,7 +916,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       });
       await harness.waitFor(() => readLocalChanges.mock.calls.length > 0);
       expect(readLocalChanges).toHaveBeenCalledWith(
-        "/repo",
+        testWorkspaceCheckout("/repo"),
         "/repo/.worktrees/task-24",
         undefined,
         expect.any(AbortSignal),
@@ -926,10 +949,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       await harness.mount();
       await harness.waitFor((snapshot) => snapshot.worktree.path === "/repo/.worktrees/task-24");
 
-      expect(taskWorktreeGetMock).toHaveBeenCalledWith(
-        { workspaceId: "workspace-1", repoPath: "/repo" },
-        "task-24",
-      );
+      expect(taskWorktreeGetMock).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-24");
       expect(harness.getLatest().worktree).toMatchObject({
         path: "/repo/.worktrees/task-24",
         status: "resolved",
@@ -968,10 +988,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       await harness.mount();
       await harness.waitFor((snapshot) => snapshot.worktree.status === "failed");
 
-      expect(taskWorktreeGetMock).toHaveBeenCalledWith(
-        { workspaceId: "workspace-1", repoPath: "/repo" },
-        "task-24",
-      );
+      expect(taskWorktreeGetMock).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-24");
       expect(harness.getLatest().worktree).toMatchObject({
         path: null,
         status: "failed",
@@ -1032,10 +1049,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       await harness.mount();
       await harness.waitFor((snapshot) => snapshot.worktree.path === "/repo/.worktrees/task-24");
 
-      expect(taskWorktreeGetMock).toHaveBeenCalledWith(
-        { workspaceId: "workspace-1", repoPath: "/repo" },
-        "task-24",
-      );
+      expect(taskWorktreeGetMock).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-24");
       expect(harness.getLatest().worktree).toMatchObject({
         path: "/repo/.worktrees/task-24",
         status: "resolved",
@@ -1054,7 +1068,6 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
     queryClient.setQueryData(
       taskWorktreeQueryKeys.taskWorktree({
         workspaceId: "workspace-1",
-        repoPath: "/repo",
         taskId: "task-25",
         taskVersion: "2026-02-22T12:00:00.000Z",
       }),
@@ -1076,10 +1089,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       await harness.mount();
       await harness.waitFor((snapshot) => snapshot.worktree.path === "/repo/.worktrees/task-25");
 
-      expect(taskWorktreeGetMock).toHaveBeenCalledWith(
-        { workspaceId: "workspace-1", repoPath: "/repo" },
-        "task-25",
-      );
+      expect(taskWorktreeGetMock).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-25");
       expect(harness.getLatest().worktree).toMatchObject({
         path: "/repo/.worktrees/task-25",
         status: "resolved",
@@ -1087,7 +1097,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       });
       await harness.waitFor(() => readLocalChanges.mock.calls.length > 0);
       expect(readLocalChanges).toHaveBeenCalledWith(
-        "/repo",
+        testWorkspaceCheckout("/repo"),
         "/repo/.worktrees/task-25",
         undefined,
         expect.any(AbortSignal),
@@ -1180,7 +1190,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
         });
         await harness.waitFor(() => readLocalChanges.mock.calls.length > 0);
         expect(readLocalChanges).toHaveBeenCalledWith(
-          "/repo",
+          testWorkspaceCheckout("/repo"),
           "/repo/.worktrees/task-24",
           undefined,
           expect.any(AbortSignal),
@@ -1344,10 +1354,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       await harness.update(createBaseArgs());
       await harness.waitFor((snapshot) => snapshot.worktree.path === "/repo/.worktrees/task-24");
 
-      expect(taskWorktreeGetMock).toHaveBeenCalledWith(
-        { workspaceId: "workspace-1", repoPath: "/repo" },
-        "task-24",
-      );
+      expect(taskWorktreeGetMock).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-24");
       expect(harness.getLatest().context.taskId).toBe("task-24");
     } finally {
       await harness.unmount();
@@ -1538,7 +1545,7 @@ function createHistoryHarness(queryClient: QueryClient) {
       const workingDir = snapshot.worktree.path;
       useInfiniteQuery({
         ...gitHistoryQueryOptions({
-          repoPath: "/repo",
+          repo: testRunnerWorkspace(),
           workingDir: workingDir ?? "",
           checkout: { name: "feature/task-24", detached: false },
           targetReference: targetReference ?? "",
@@ -1627,11 +1634,14 @@ test.each(["hard", "scheduled"] as const)("reports a failed %s task fetch once",
 });
 
 const readStatus = mock(
-  async (_repo: string, target: string, scope: "target" | "uncommitted" = "uncommitted") =>
-    taskStatus(target, scope),
+  async (
+    _repo: RunnerWorkspaceRef,
+    target: string,
+    scope: "target" | "uncommitted" = "uncommitted",
+  ) => taskStatus(target, scope),
 );
 const readLocalChanges = mock(
-  async (_repo: string, _workingDir?: string, _readContext?: GitReadContext) =>
+  async (_repo: RunnerWorkspaceRef, _workingDir?: string, _readContext?: GitReadContext) =>
     toLocalChanges(taskStatus("HEAD", "uncommitted")),
 );
 

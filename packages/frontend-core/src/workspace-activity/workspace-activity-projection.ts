@@ -125,6 +125,7 @@ const parentSessionKey = (snapshot: AgentSessionLiveSnapshot): string | null =>
   snapshot.parentExternalSessionId === undefined
     ? null
     : agentSessionIdentityKey({
+        runnerId: snapshot.ref.runnerId,
         externalSessionId: snapshot.parentExternalSessionId,
         runtimeKind: snapshot.ref.runtimeKind,
         workingDirectory: snapshot.ref.workingDirectory,

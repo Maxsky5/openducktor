@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { usageWorkspaceFolders, workspacesWithSharedWorktrees } from "./usage-workspace-folders";
 
-const join = (...parts: string[]) => parts.join("/");
+const join = (base: string, taskId: string) => `${base}/${taskId}`;
 const workspace = (workspaceId: string, worktreeBase: string) => ({
   workspaceId,
   name: workspaceId.toUpperCase(),

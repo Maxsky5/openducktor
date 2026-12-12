@@ -4,7 +4,7 @@ import type {
   TerminalOwnedContext,
   StartupStep,
 } from "@openducktor/contracts";
-import { Data, Effect, Option } from "effect";
+import { Data, Deferred, Effect, Option } from "effect";
 import type {
   StartedCommandTerminal,
   TerminalCommandResult,
@@ -12,11 +12,12 @@ import type {
 } from "../terminals/terminal-command";
 import { TERMINAL_LIMITS } from "../terminals/terminal-limits";
 import type { TerminalServiceError } from "../terminals/terminal-service-error";
+import type { HostOperationErrorAggregate } from "../../effect/host-errors";
 import { actionCommandLines, type RepoActionHasNoCommandError } from "./repo-action-command";
 import {
-  CurrentStartupProgress,
+  CurrentStartupSteps,
   startupFailure,
-  type StartupProgressRecorder,
+  type StartupSteps,
 } from "../agent-sessions/session-startup-progress";
 
 const WAIT_LIMIT_MINUTES = 5;
@@ -32,27 +33,27 @@ export class WorktreeActionExitError extends Data.TaggedError("WorktreeActionExi
   ActionOutputFields & { readonly exitCode: number | null; readonly signal: string | null }
 > {}
 
-class WorktreeActionTimeoutError extends Data.TaggedError("WorktreeActionTimeoutError")<
+export class WorktreeActionTimeoutError extends Data.TaggedError("WorktreeActionTimeoutError")<
   ActionOutputFields & { readonly cause?: TerminalServiceError }
 > {}
 
 /** The terminal of a waiting action closed before its command ended. */
-class WorktreeActionTerminalClosedError extends Data.TaggedError(
+export class WorktreeActionTerminalClosedError extends Data.TaggedError(
   "WorktreeActionTerminalClosedError",
 )<ActionOutputFields> {}
 
 /** The terminal process of a waiting action failed before its command ended. */
-class WorktreeActionTerminalFailedError extends Data.TaggedError(
+export class WorktreeActionTerminalFailedError extends Data.TaggedError(
   "WorktreeActionTerminalFailedError",
 )<ActionOutputFields & { readonly reason: string }> {}
 
-class WorktreeActionStartError extends Data.TaggedError("WorktreeActionStartError")<{
+export class WorktreeActionStartError extends Data.TaggedError("WorktreeActionStartError")<{
   readonly actionName: string;
   readonly message: string;
   readonly cause: RepoActionHasNoCommandError | TerminalServiceError;
 }> {}
 
-export type WorktreeActionError =
+type WorktreeActionError =
   | WorktreeActionExitError
   | WorktreeActionStartError
   | WorktreeActionTerminalClosedError
@@ -78,41 +79,88 @@ export type WorktreeActionTerminals = Pick<
 /** The new worktree that a run sets up. */
 type WorktreeActionTarget = { worktreePath: string; branch: string };
 
-export type WorktreeActionRunInput = {
+type WorktreeActionRunInput = {
   context: TerminalOwnedContext;
   actions: RepoActions;
 };
 
 export type WorktreeActionRun = {
   /** Runs the worktree-creation actions in list order and waits for the waiting actions. */
-  run(input: WorktreeActionRunInput): Effect.Effect<void, WorktreeActionError>;
+  run(
+    input: WorktreeActionRunInput,
+  ): Effect.Effect<void, WorktreeActionError | HostOperationErrorAggregate>;
+  /** The terminals that the run started, in start order. */
+  terminalIds(): string[];
   /**
-   * Stops every terminal that the run started, before a rollback removes their worktree. When a
-   * terminal does not stop, the rollback must keep the worktree and its branch.
+   * Completes when the run ended and each action that it started reported its result. An action
+   * that continues in its terminal reports its result when its command ends or its terminal closes.
    */
-  stopTerminals(): Effect.Effect<void, WorktreeKeptForRunningActionsError>;
+  readonly results: Effect.Effect<void>;
 };
 
 export type WorktreeActionRunner = {
   /**
-   * Creates a run before the worktree setup starts. The run owns each terminal from the moment it
-   * starts, so a rollback can stop it after a failure or an interruption.
+   * Creates a run before the worktree setup starts. The run records each terminal from the moment
+   * it starts, so a rollback can stop it after a failure or an interruption.
    */
   createRun(target: WorktreeActionTarget): WorktreeActionRun;
+  /**
+   * Stops the terminals `terminalIds` that a run started, before a rollback removes their
+   * worktree. When a terminal does not stop, the rollback must keep the worktree and its branch.
+   */
+  stopTerminals(
+    target: WorktreeActionTarget,
+    terminalIds: readonly string[],
+  ): Effect.Effect<void, WorktreeKeptForRunningActionsError>;
 };
 
+/** Runs the actions in terminals of the embedded runner `runnerId`. */
 export const createWorktreeActionRunner = (
   terminals: WorktreeActionTerminals,
+  runnerId: string,
 ): WorktreeActionRunner => ({
-  createRun: ({ worktreePath, branch }) => {
-    const terminalIds = new Set<string>();
+  stopTerminals: ({ worktreePath, branch }, terminalIds) =>
+    Effect.gen(function* () {
+      const [, failures] = yield* Effect.partition(
+        terminalIds,
+        (terminalId) =>
+          terminals.close({ runnerId, terminalId, confirmTerminate: true }).pipe(
+            // A terminal that exited after its command is already gone from the host.
+            Effect.catchIf(
+              (failure) => failure.code === "terminal_not_found",
+              () => Effect.void,
+            ),
+            Effect.mapError((failure) => ({ terminalId, failure })),
+          ),
+        { concurrency: "unbounded" },
+      );
+      if (failures.length > 0) {
+        return yield* new WorktreeKeptForRunningActionsError({
+          worktreePath,
+          branch,
+          terminalIds: failures.map(({ terminalId }) => terminalId),
+          message: `Failed to stop worktree action terminals: ${failures.map(({ failure }) => failure.message).join("; ")}\nOpenDucktor kept the worktree at ${worktreePath} and the branch ${branch}, because an action terminal still runs there. Close that terminal or restart OpenDucktor, then remove the worktree and the branch.`,
+          cause: failures.map(({ failure }) => failure),
+        });
+      }
+    }),
+  createRun: ({ worktreePath }) => {
+    const terminalIds: string[] = [];
+    // Each started action reports its result once: when its command ends, or when its terminal
+    // closes or fails first.
+    const counts = { started: 0, received: 0, running: false };
+    const allResults = Deferred.makeUnsafe<void>();
+    const settled = () => !counts.running && counts.received >= counts.started;
+    const checkResults = () => {
+      if (settled()) Deferred.doneUnsafe(allResults, Effect.void);
+    };
 
     // Record the terminal in the same step that starts it, so an interruption cannot hide it. The
     // host starts these terminals, so they do not open the terminal panel.
     const startAction = (
       action: RepoAction,
       context: TerminalOwnedContext,
-      progress: StartupProgressRecorder | undefined,
+      progress: StartupSteps | undefined,
     ): Effect.Effect<StartedCommandTerminal, WorktreeActionStartError> => {
       const step = worktreeActionStep(action);
       return actionCommandLines(action).pipe(
@@ -120,6 +168,7 @@ export const createWorktreeActionRunner = (
           Effect.uninterruptible(
             terminals
               .startCommandInPreparedTarget({
+                runnerId,
                 context,
                 workingDir: worktreePath,
                 label: action.name,
@@ -147,12 +196,15 @@ export const createWorktreeActionRunner = (
                     );
                   }
                   progress?.step(outcome);
+                  counts.received += 1;
+                  checkResults();
                 },
               })
               .pipe(
                 Effect.tap((started) =>
                   Effect.sync(() => {
-                    terminalIds.add(started.response.ref.terminalId);
+                    terminalIds.push(started.response.ref.terminalId);
+                    counts.started += 1;
                     progress?.step({
                       ...step,
                       state: "running",
@@ -161,7 +213,7 @@ export const createWorktreeActionRunner = (
                         : ["Started. Continues in its terminal after the session is ready."],
                       action: {
                         ...step.action,
-                        terminalId: started.response.ref.terminalId,
+                        terminal: started.response.ref,
                       },
                     });
                   }),
@@ -215,9 +267,12 @@ export const createWorktreeActionRunner = (
       );
 
     return {
+      terminalIds: () => [...terminalIds],
+      results: Effect.suspend(() => (settled() ? Effect.void : Deferred.await(allResults))),
       run: ({ context, actions }) =>
         Effect.gen(function* () {
-          const progress = yield* CurrentStartupProgress;
+          counts.running = true;
+          const progress = yield* CurrentStartupSteps;
           const configured = actions.items.filter((action) => action.runOnWorktreeCreate);
           progress?.plan(configured.map(pendingActionStep));
           yield* Effect.forEach(
@@ -240,33 +295,14 @@ export const createWorktreeActionRunner = (
               ),
             { discard: true },
           );
-        }),
-      stopTerminals: () =>
-        Effect.gen(function* () {
-          const [, failures] = yield* Effect.partition(
-            [...terminalIds],
-            (terminalId) =>
-              terminals.close({ terminalId, confirmTerminate: true }).pipe(
-                // A terminal that exited after its command is already gone from the host.
-                Effect.catchIf(
-                  (failure) => failure.code === "terminal_not_found",
-                  () => Effect.void,
-                ),
-                Effect.tap(() => Effect.sync(() => terminalIds.delete(terminalId))),
-                Effect.mapError((failure) => ({ terminalId, failure })),
-              ),
-            { concurrency: "unbounded" },
-          );
-          if (failures.length > 0) {
-            return yield* new WorktreeKeptForRunningActionsError({
-              worktreePath,
-              branch,
-              terminalIds: failures.map(({ terminalId }) => terminalId),
-              message: `Failed to stop worktree action terminals: ${failures.map(({ failure }) => failure.message).join("; ")}\nOpenDucktor kept the worktree at ${worktreePath} and the branch ${branch}, because an action terminal still runs there. Close that terminal or restart OpenDucktor, then remove the worktree and the branch.`,
-              cause: failures.map(({ failure }) => failure),
-            });
-          }
-        }),
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              counts.running = false;
+              checkResults();
+            }),
+          ),
+        ),
     };
   },
 });

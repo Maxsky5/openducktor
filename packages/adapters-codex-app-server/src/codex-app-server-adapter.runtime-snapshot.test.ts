@@ -17,6 +17,7 @@ import {
   requestThreadId,
   waitForEvent,
   expectedThreadConfig,
+  TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 import type { CodexPendingInputState } from "./codex-pending-input-state";
 import type {
@@ -215,7 +216,8 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
 
     await expect(
       adapter.listSessionRuntimeSnapshots({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         directories: ["/repo"],
       }),
@@ -236,7 +238,8 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
 
     await expect(
       adapter.readSessionRuntimeSnapshot({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-saved",
@@ -252,7 +255,8 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
 
     await expect(
       adapter.readSessionRuntimeSnapshot({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-saved",
@@ -282,7 +286,8 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
     await adapter.prepareRuntime("runtime-live");
     await expect(
       adapter.loadSessionContextUsage({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-idle",
@@ -299,7 +304,8 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
 
     await expect(
       adapter.readSessionRuntimeSnapshot({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-idle",
@@ -359,7 +365,8 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
     );
 
     await adapter.loadSessionHistory({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread-idle",
@@ -369,7 +376,8 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
 
     await expect(
       adapter.readSessionRuntimeSnapshot({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-idle",
@@ -392,7 +400,8 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
     await adapter.prepareRuntime("runtime-live");
     await expect(
       adapter.loadSessionContextUsage({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-idle",
@@ -466,7 +475,8 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
     const { adapter } = createHarness();
 
     await adapter.resumeSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -478,7 +488,8 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
 
     await expect(
       adapter.listSessionRuntimeSnapshots({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         directories: ["/repo"],
       }),
@@ -494,7 +505,8 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
     const { adapter } = createHarness();
 
     const summary = await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -505,7 +517,8 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
 
     await expect(
       adapter.readSessionRuntimeSnapshot({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: summary.externalSessionId,
@@ -540,7 +553,8 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
 
     await expect(
       adapter.readSessionRuntimeSnapshot({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-saved",
@@ -557,7 +571,8 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
 
     await expect(
       adapter.readSessionRuntimeSnapshot({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-idle",
@@ -570,7 +585,8 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
 
     await expect(
       adapter.resumeSession({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -586,7 +602,8 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
 
     await expect(
       adapter.readSessionRuntimeSnapshot({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-idle",
@@ -603,7 +620,8 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
 
     await expect(
       adapter.resumeSession({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -623,7 +641,8 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
 
     await expect(
       adapter.listSessionRuntimeSnapshots({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         directories: ["/repo"],
       }),
@@ -635,7 +654,8 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
   test("retains completed routed descendants in the live projection until runtime release", async () => {
     const { adapter } = createHarness();
     await adapter.resumeSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -803,7 +823,7 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
       method: "thread/resume",
       params: expect.objectContaining({
         threadId: "parent-thread",
-        config: expectedThreadConfig("/repo", specPlanBuildWorkflow.role("build").tools),
+        config: expectedThreadConfig("repo", specPlanBuildWorkflow.role("build").tools),
       }),
     });
   });

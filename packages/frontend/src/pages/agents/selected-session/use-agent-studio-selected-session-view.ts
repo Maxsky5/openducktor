@@ -5,7 +5,10 @@ import {
   type ResolvedTaskCard as TaskCard,
 } from "@openducktor/workflows";
 import { useCallback, useMemo } from "react";
-import { matchesAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
+import {
+  matchesAgentSessionIdentity,
+  handoffLinkIdentities,
+} from "@openducktor/frontend-core/lib/agent-session-identity";
 import { inactiveRuntimeReadinessTarget } from "@openducktor/frontend-core/lib/runtime-readiness";
 import { useRuntimeReadiness } from "@openducktor/frontend-core/lib/use-runtime-readiness";
 import type { AgentSessionSummary } from "@openducktor/frontend-core/sessions/agent-sessions-store";
@@ -35,7 +38,6 @@ import {
 
 type UseAgentStudioSelectedSessionViewArgs = {
   workspaceId: string | null;
-  workspaceRepoPath: string | null;
   selectedTask: TaskCard | null;
   sessionSummaries: AgentSessionSummary[];
   sessionExternalId: string | null;
@@ -57,13 +59,16 @@ export type AgentStudioSelectedSessionView = {
 
 function usePendingTaskHandoffLink(
   identity: AgentSessionIdentity | null,
-  repoPath: string | null,
   scope: Parameters<typeof readTaskHandoff>[1],
 ) {
-  const observed = useHandoffObservation(identity, repoPath);
+  const observed = useHandoffObservation(identity, scope.workspaceId);
   const handoff = readTaskHandoff(observed, scope);
-  if (!handoff?.link || handoff.committed) return undefined;
-  return matchesAgentSessionIdentity(handoff.link.from, identity) ? handoff.link : undefined;
+  const link = handoff?.link && !handoff.committed ? handoff.link : undefined;
+  return useMemo(() => {
+    if (!link) return undefined;
+    const identities = handoffLinkIdentities(link);
+    return matchesAgentSessionIdentity(identities.from, identity) ? identities : undefined;
+  }, [identity, link]);
 }
 
 function resolveUnresolvedRouteProjection(
@@ -126,7 +131,6 @@ function resolveWorkspaceLoadedSession(
 
 export function useAgentStudioSelectedSessionView({
   workspaceId,
-  workspaceRepoPath,
   selectedTask,
   sessionSummaries,
   sessionExternalId,
@@ -170,9 +174,8 @@ export function useAgentStudioSelectedSessionView({
     routeSessionResolution,
   );
   const routeIdentity = isUnresolvedExplicitRouteSession ? null : selection.sessionIdentity;
-  const pendingLink = usePendingTaskHandoffLink(routeIdentity, workspaceRepoPath, {
+  const pendingLink = usePendingTaskHandoffLink(routeIdentity, {
     workspaceId,
-    repoPath: workspaceRepoPath,
     taskId: selectedTask?.id,
     role: selection.role,
   });
@@ -212,7 +215,7 @@ export function useAgentStudioSelectedSessionView({
     ],
   );
   const runtimeReadiness = useRuntimeReadiness({
-    hasWorkspace: workspaceRepoPath !== null,
+    hasWorkspace: workspaceId !== null,
     runtimeTarget,
   });
   const runtimeReadinessState = runtimeReadiness.state;
@@ -244,28 +247,23 @@ export function useAgentStudioSelectedSessionView({
   const taskId = selectedTask?.id ?? null;
   const role = selection.role;
   const prepare = useCallback(async () => {
-    if (!workspaceId || !workspaceRepoPath || !selectedSessionIdentity || !taskId || !role) {
+    if (!workspaceId || !selectedSessionIdentity || !taskId || !role) {
       return;
     }
     await host.agentSessionControlResume({
-      repoPath: workspaceRepoPath,
+      runnerId: selectedSessionIdentity.runnerId,
+      workspaceId,
       runtimeKind: selectedSessionIdentity.runtimeKind,
       externalSessionId: selectedSessionIdentity.externalSessionId,
       workingDirectory: selectedSessionIdentity.workingDirectory,
       sessionScope: { kind: "workflow", workspaceId, taskId, role },
       resumeMode: "reattach",
     });
-  }, [host, workspaceId, workspaceRepoPath, selectedSessionIdentity, taskId, role]);
+  }, [host, workspaceId, selectedSessionIdentity, taskId, role]);
   const preparation = useChatSessionPreparation({
-    repoPath: workspaceRepoPath,
+    workspaceId,
     identity: selectedSessionIdentity,
-    targetKey: JSON.stringify([
-      workspaceId,
-      workspaceRepoPath,
-      selectedSessionIdentity,
-      taskId,
-      role,
-    ]),
+    targetKey: JSON.stringify([workspaceId, selectedSessionIdentity, taskId, role]),
     enabled:
       !pendingLink &&
       loadedSession !== null &&
@@ -283,7 +281,7 @@ export function useAgentStudioSelectedSessionView({
       : null;
 
   const runtimeData = useSessionRuntimeData({
-    repoPath: workspaceRepoPath,
+    workspaceId,
     sessionState: loadedSession,
     selectedSession: toSessionRuntimeDataTarget(
       loadedSession,

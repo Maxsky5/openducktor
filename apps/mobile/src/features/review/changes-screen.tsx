@@ -7,7 +7,7 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactElement, useCallback, useMemo, useReducer, useState } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import type { WorkOwner } from "@/features/work-owner/work-owner-context";
+import type { CheckedOutWorkOwner, WorkOwner } from "@/features/work-owner/work-owner-context";
 import { toWorkOwnerParams } from "@/features/work-owner/work-owner-params";
 import { WorkOwnerScreen } from "@/features/work-owner/work-owner-screen";
 import { useActiveSession, useCommandGate } from "@/host-session/active-session-context";
@@ -90,7 +90,7 @@ export function ChangesScreen(): ReactElement {
   const { scope, file } = useLocalSearchParams<{ scope?: string; file?: string }>();
   const focus = useMemo(() => readChangesFocus(scope, file), [file, scope]);
   return (
-    <WorkOwnerScreen title="Changes" diffs>
+    <WorkOwnerScreen title="Changes" diffs needsCheckout>
       {(owner) => (
         <ChangesContent key={JSON.stringify([owner.key, focus])} owner={owner} focus={focus} />
       )}
@@ -137,7 +137,7 @@ function ChangesContent({
   owner,
   focus,
 }: {
-  owner: WorkOwner;
+  owner: CheckedOutWorkOwner;
   /** The file that the view opens on, such as the file of a pending comment. */
   focus: ChangesFocus | null;
 }): ReactElement {
@@ -423,7 +423,7 @@ function ChangesContent({
       </KeyboardInsetView>
       {comparisonChoice ? (
         <ComparisonBranchPicker
-          repoPath={owner.repoPath}
+          repo={owner.checkout}
           choice={comparisonChoice}
           checkout={currentBranch}
           visible={choosingTarget}

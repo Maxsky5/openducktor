@@ -20,11 +20,12 @@ import {
   createWorkspaceActivityObserverStub,
 } from "../../test-support/shared-test-fixtures";
 import { useSessionNavigationModel } from "./use-session-navigation-model";
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
 
 const alpha: SessionNavigationWorkspace = {
   workspaceId: "alpha",
   workspaceName: "Alpha",
-  repoPath: "/alpha",
+  checkout: testWorkspaceRecordCheckout("/alpha"),
   abbreviation: null,
   tileColor: null,
   iconDataUrl: null,
@@ -33,7 +34,7 @@ const beta: SessionNavigationWorkspace = {
   ...alpha,
   workspaceId: "beta",
   workspaceName: "Beta",
-  repoPath: "/beta",
+  checkout: testWorkspaceRecordCheckout("/beta"),
 };
 
 const record = (
@@ -41,6 +42,7 @@ const record = (
   workingDirectory: string,
   startedAt: string,
 ): AgentSessionRecord => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   role: "build",
   runtimeKind: "codex",
@@ -50,6 +52,7 @@ const record = (
 });
 
 const chat = (id: string, workingDirectory: string, updatedAt: number): WorkspaceSession => ({
+  runnerId: TEST_RUNNER_ID,
   id,
   runtimeKind: "codex",
   externalSessionId: `native-${id}`,
@@ -77,13 +80,13 @@ const facts = (overrides: Partial<WorkspaceSessionLiveFacts>): WorkspaceSessionL
 });
 
 test("joins session sources across workspaces and changes grouping without more reads", async () => {
-  const tasksByRepo = new Map([
+  const tasksByWorkspace = new Map([
     [
-      "/alpha",
+      "alpha",
       [createWireTaskCardFixture({ id: "blocked", title: "Resolve CI", status: "blocked" })],
     ],
     [
-      "/beta",
+      "beta",
       [
         createWireTaskCardFixture({ id: "build", title: "Keep background", status: "in_progress" }),
         createWireTaskCardFixture({ id: "closed", title: "Removed worktree", status: "closed" }),
@@ -108,14 +111,14 @@ test("joins session sources across workspaces and changes grouping without more 
   ]);
   const readHistory = mock(async () => []);
   const readSessions = mock(
-    async (_repoPath: import("@openducktor/contracts").WorkspaceRef, taskIds: string[]) => {
+    async (_workspace: import("@openducktor/contracts").WorkspaceRef, taskIds: string[]) => {
       if (taskIds.includes("closed")) throw new Error("The closed task's worktree was removed.");
       return taskIds.map((taskId) => ({ taskId, agentSessions: sessionsByTask.get(taskId) ?? [] }));
     },
   );
   const connection = createTestClientConnection({
     client: {
-      tasksList: async (repoPath) => tasksByRepo.get(repoPath.repoPath) ?? [],
+      tasksList: async (workspace) => tasksByWorkspace.get(workspace.workspaceId) ?? [],
       agentSessionsListForTasks: readSessions,
       workspaceSessionListActive: async (workspaceId) =>
         workspaceId === "alpha"
@@ -126,6 +129,7 @@ test("joins session sources across workspaces and changes grouping without more 
   });
   const alphaKey = (externalSessionId: string) =>
     agentSessionIdentityKey({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId,
       runtimeKind: "codex",
       workingDirectory: "/alpha",
@@ -199,7 +203,7 @@ test("reports a failed batch session read and reads it again on retry", async ()
   const connection = createTestClientConnection({
     client: {
       tasksList: async () => [createWireTaskCardFixture({ id: "task-1", title: "Retry me" })],
-      agentSessionsListForTasks: async (_repoPath, taskIds) => {
+      agentSessionsListForTasks: async (_workspace, taskIds) => {
         batchReads += 1;
         if (batchReads === 1) throw new Error("Session records are locked.");
         return taskIds.map((taskId) => ({
@@ -240,17 +244,17 @@ test("reads the tasks, chats, and task sessions of the refreshed workspaces agai
   const reads: string[] = [];
   const connection = createTestClientConnection({
     client: {
-      tasksList: async (repoPath) => {
-        reads.push(`tasks ${repoPath.repoPath}`);
+      tasksList: async (workspace) => {
+        reads.push(`tasks ${workspace.workspaceId}`);
         return [
           createWireTaskCardFixture({
-            id: `task${repoPath.repoPath.replace("/", "-")}`,
+            id: `task-${workspace.workspaceId}`,
             title: "Task",
           }),
         ];
       },
-      agentSessionsListForTasks: async (repoPath, taskIds) => {
-        reads.push(`task sessions ${repoPath.repoPath}`);
+      agentSessionsListForTasks: async (workspace, taskIds) => {
+        reads.push(`task sessions ${workspace.workspaceId}`);
         return taskIds.map((taskId) => ({ taskId, agentSessions: [] }));
       },
       workspaceSessionListActive: async (workspaceId) => {
@@ -272,26 +276,26 @@ test("reads the tasks, chats, and task sessions of the refreshed workspaces agai
     expect(reads.toSorted()).toEqual([
       "chats alpha",
       "chats beta",
-      "task sessions /alpha",
-      "task sessions /beta",
-      "tasks /alpha",
-      "tasks /beta",
+      "task sessions alpha",
+      "task sessions beta",
+      "tasks alpha",
+      "tasks beta",
     ]),
   );
 
   reads.length = 0;
   await act(() => result.current.refresh("beta"));
-  expect(reads.toSorted()).toEqual(["chats beta", "task sessions /beta", "tasks /beta"]);
+  expect(reads.toSorted()).toEqual(["chats beta", "task sessions beta", "tasks beta"]);
 
   reads.length = 0;
   await act(() => result.current.refresh(null));
   expect(reads.toSorted()).toEqual([
     "chats alpha",
     "chats beta",
-    "task sessions /alpha",
-    "task sessions /beta",
-    "tasks /alpha",
-    "tasks /beta",
+    "task sessions alpha",
+    "task sessions beta",
+    "tasks alpha",
+    "tasks beta",
   ]);
 });
 
@@ -309,10 +313,9 @@ test("keeps cached task sessions listed while the batch read of a new task fails
     },
   });
   const { queryClient } = connection;
-  queryClient.setQueryData(
-    agentSessionQueryKeys.list({ workspaceId: "alpha", repoPath: "/alpha" }, "cached"),
-    [record("native", "/alpha", "2026-09-30T06:00:00.000Z")],
-  );
+  queryClient.setQueryData(agentSessionQueryKeys.list({ workspaceId: "alpha" }, "cached"), [
+    record("native", "/alpha", "2026-09-30T06:00:00.000Z"),
+  ]);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <ClientConnectionProvider connection={connection}>
       <WorkspaceActivityContext.Provider value={createWorkspaceActivityObserverStub()}>
@@ -345,7 +348,7 @@ test("keeps every unchanged entry and the model of an equal rebuild", async () =
     client: {
       tasksList: async () => [createWireTaskCardFixture({ id: "build", title: "Build it" })],
       agentSessionsListForTasks: async (
-        _repoPath: import("@openducktor/contracts").WorkspaceRef,
+        _workspace: import("@openducktor/contracts").WorkspaceRef,
         taskIds: string[],
       ) =>
         taskIds.map((taskId) => ({
@@ -405,6 +408,7 @@ test("gives a running chat a new entry when it starts to wait on background task
     },
   });
   const key = agentSessionIdentityKey({
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "native-server",
     runtimeKind: "codex",
     workingDirectory: "/alpha",
@@ -545,7 +549,7 @@ test("keeps a stable listKey across draft handoff and prunes it after the sessio
     attemptId = connection.startupAttempts.begin({
       origin: {
         workspaceId: "alpha",
-        repoPath: "/alpha",
+        runnerId: TEST_RUNNER_ID,
         scope: { kind: "workspace", draftId: "draft-1" },
       },
       label: "Hello",

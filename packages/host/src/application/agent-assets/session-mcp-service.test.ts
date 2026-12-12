@@ -6,14 +6,14 @@ import type { SessionMcpRuntimeOptions } from "../../ports/runtime-agent-asset-p
 import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
 import {
   createGitPortTestDouble,
-  createSettingsConfigTestDouble,
+  unexpectedEffectCall,
 } from "../../test-support/service-test-doubles";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createSessionMcpService } from "./session-mcp-service";
 
 const createHarness = (runtimeOptions: SessionMcpRuntimeOptions) => {
   const readyProfiles: string[] = [];
-  const resolvedScopes: Array<{ repoPath: string; runtimeKind: string; runtimeProfileId: string }> =
-    [];
+  const resolvedScopes: Array<{ runtimeKind: string; runtimeProfileId: string }> = [];
   const agentAssets = {
     ...unexpectedAgentAssets(),
     sessionMcpServers: () => Effect.succeed(runtimeOptions),
@@ -37,12 +37,14 @@ const createHarness = (runtimeOptions: SessionMcpRuntimeOptions) => {
           repoConfigSchema.parse({
             workspaceId: workspace.workspaceId,
             workspaceName: "Repo",
-            repoPath: "/repo",
+            checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
             defaultTargetBranch: { remote: "origin", branch: "main" },
           }),
         ),
     },
-    settingsConfig: createSettingsConfigTestDouble({}),
+    taskTargets: {
+      resolveTaskTarget: unexpectedEffectCall("task targets", "resolveTaskTarget"),
+    },
     git: createGitPortTestDouble({
       canonicalizePath: (path: string) => Effect.succeed(path),
     }),
@@ -90,19 +92,18 @@ describe("SessionMcpService", () => {
 
     await Effect.runPromise(
       service.options({
-        workspace: { workspaceId: "ws-1", repoPath: "/repo" },
+        runnerId: TEST_RUNNER_ID,
+        workspace: { workspaceId: "ws-1" },
         runtimeKind: "opencode",
         target: { workingDirectory: null },
       }),
     );
     expect(readyProfiles).toEqual(["opencode"]);
-    expect(resolvedScopes).toEqual([
-      { repoPath: "/repo", runtimeKind: "opencode", runtimeProfileId: "opencode" },
-    ]);
+    expect(resolvedScopes).toEqual([{ runtimeKind: "opencode", runtimeProfileId: "opencode" }]);
 
     await Effect.runPromise(
       service.resolveStrict({
-        repoPath: "/repo",
+        workspaceId: "ws-1",
         runtimeKind: "claude",
         runtimeProfileId: "claude:work",
         sessionDirectory: "/repo",
@@ -110,7 +111,6 @@ describe("SessionMcpService", () => {
       }),
     );
     expect(resolvedScopes[1]).toEqual({
-      repoPath: "/repo",
       runtimeKind: "claude",
       runtimeProfileId: "claude:work",
     });
@@ -121,7 +121,7 @@ describe("SessionMcpService", () => {
 
     const resolved = await Effect.runPromise(
       service.resolveStrict({
-        repoPath: "/repo",
+        workspaceId: "ws-1",
         runtimeKind: "claude",
         sessionDirectory: "/repo",
         overrides: { github: true, linear: true },
@@ -142,7 +142,7 @@ describe("SessionMcpService", () => {
     await expect(
       Effect.runPromise(
         service.resolveStrict({
-          repoPath: "/repo",
+          workspaceId: "ws-1",
           runtimeKind: "claude",
           sessionDirectory: "/repo",
           overrides: { unknownServer: false },
@@ -153,7 +153,7 @@ describe("SessionMcpService", () => {
     await expect(
       Effect.runPromise(
         service.resolveStrict({
-          repoPath: "/repo",
+          workspaceId: "ws-1",
           runtimeKind: "claude",
           sessionDirectory: "/repo",
           overrides: { managed: true },
@@ -167,7 +167,7 @@ describe("SessionMcpService", () => {
 
     const resolved = await Effect.runPromise(
       service.resolveLenient({
-        repoPath: "/repo",
+        workspaceId: "ws-1",
         runtimeKind: "claude",
         sessionDirectory: "/repo",
         overrides: { github: false, removedServer: false, managed: true },
@@ -193,7 +193,7 @@ describe("SessionMcpService", () => {
     // Unchanged inherited removed + newly locked entries do not block toggling an available server.
     const reconciled = await Effect.runPromise(
       service.resolveStrict({
-        repoPath: "/repo",
+        workspaceId: "ws-1",
         runtimeKind: "claude",
         sessionDirectory: "/repo",
         overrides: { removedServer: false, managed: true, github: false },
@@ -214,7 +214,7 @@ describe("SessionMcpService", () => {
     await expect(
       Effect.runPromise(
         service.resolveStrict({
-          repoPath: "/repo",
+          workspaceId: "ws-1",
           runtimeKind: "claude",
           sessionDirectory: "/repo",
           overrides: { removedServer: false, brandNewUnknown: false },
@@ -227,7 +227,7 @@ describe("SessionMcpService", () => {
     await expect(
       Effect.runPromise(
         service.resolveStrict({
-          repoPath: "/repo",
+          workspaceId: "ws-1",
           runtimeKind: "claude",
           sessionDirectory: "/repo",
           overrides: { managed: true },
@@ -242,7 +242,8 @@ describe("SessionMcpService", () => {
 
     await Effect.runPromise(
       service.options({
-        workspace: { workspaceId: "ws-1", repoPath: "/repo" },
+        runnerId: TEST_RUNNER_ID,
+        workspace: { workspaceId: "ws-1" },
         runtimeKind: "codex",
         runtimeProfileId: "codex-work",
         target: { workingDirectory: null },
@@ -250,8 +251,6 @@ describe("SessionMcpService", () => {
     );
 
     expect(readyProfiles).toEqual(["codex-work"]);
-    expect(resolvedScopes).toEqual([
-      { repoPath: "/repo", runtimeKind: "codex", runtimeProfileId: "codex-work" },
-    ]);
+    expect(resolvedScopes).toEqual([{ runtimeKind: "codex", runtimeProfileId: "codex-work" }]);
   });
 });

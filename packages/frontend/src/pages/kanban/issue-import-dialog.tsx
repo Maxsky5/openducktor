@@ -39,7 +39,6 @@ type IssueImportDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   workspaceId: string;
-  repoPath: string;
   provider: NonNullable<RepositoryGitProviderContext>;
   onCloseAutoFocus?: (event: Event) => void;
 };
@@ -51,7 +50,6 @@ export function IssueImportDialog({ open, ...props }: IssueImportDialogProps): R
 function IssueImportDialogSession({
   onOpenChange,
   workspaceId,
-  repoPath,
   provider,
   onCloseAutoFocus,
 }: Omit<IssueImportDialogProps, "open">): ReactElement {
@@ -75,7 +73,6 @@ function IssueImportDialogSession({
   const query = useQuery({
     ...issueImportListQueryOptions({
       workspaceId,
-      repoPath,
       provider,
       search,
       cursor: cursors[pageIndex],
@@ -97,7 +94,6 @@ function IssueImportDialogSession({
     selectedItems,
     reviews,
     workspaceId,
-    repoPath,
     providerId: provider.config.id,
     providerScope: provider.config,
     onComplete: (createdCount) => {
@@ -118,7 +114,7 @@ function IssueImportDialogSession({
   const showSettings = (): void => {
     onOpenChange(false);
     openSettings({
-      deepLink: { kind: "repository-configuration", repositoryPath: repoPath },
+      deepLink: { kind: "repository-configuration", workspaceId },
     });
   };
 
@@ -174,7 +170,6 @@ function IssueImportDialogSession({
             review={
               <IssueReviewStep
                 workspaceId={workspaceId}
-                repoPath={repoPath}
                 selectedItems={selectedItems}
                 reviews={reviews}
                 outcomes={outcomes}

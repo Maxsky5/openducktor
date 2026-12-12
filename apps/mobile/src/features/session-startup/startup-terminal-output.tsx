@@ -1,3 +1,4 @@
+import type { TerminalRef } from "@openducktor/contracts";
 import { useStartupTerminalOutput } from "@openducktor/frontend-core/terminals/use-startup-terminal-output";
 import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
@@ -25,11 +26,12 @@ import { createStartupOutputReader } from "./startup-output-reading";
 
 export function StartupTerminalOutput({
   attemptId,
-  terminalId,
+  terminal,
 }: {
   attemptId: string;
-  terminalId: string;
+  terminal: TerminalRef;
 }): ReactElement {
+  const { runnerId, terminalId } = terminal;
   const { controller, transportError } = useStartupTerminalOutput(useTerminalBridge());
   const theme = useAppTheme();
   const fontScale = useFontScale();
@@ -45,7 +47,7 @@ export function StartupTerminalOutput({
     () =>
       controller
         ? createTerminalOutputSession({
-            terminalId,
+            terminal: { runnerId, terminalId },
             transport: controller,
             frames: { requestFrame: requestAnimationFrame, cancelFrame: cancelAnimationFrame },
             onNotice: setNotice,
@@ -57,7 +59,7 @@ export function StartupTerminalOutput({
             },
           })
         : null,
-    [controller, copyText, terminalId],
+    [controller, copyText, runnerId, terminalId],
   );
   useEffect(() => () => session?.dispose(), [session]);
   const post = useCallback((message: TerminalPageInbound) => page.current?.post(message), []);

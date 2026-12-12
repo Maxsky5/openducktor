@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../../../test-support/runner-id";
 import {
   BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
   type OdtCaller,
@@ -11,7 +12,8 @@ import { HostValidationError } from "../../../../effect/host-errors";
 import type { WorkspaceRuntimeSessionOwner } from "../../../../ports/workspace-session-store-port";
 import { repoConfigFixture } from "../../../../test-support/repo-config-fixture";
 import { workspaceRecordFixture } from "../../../../test-support/workspace-record-fixture";
-import { createManagedCallerResolver } from "../../../agent-sessions/managed-caller-resolver";
+import { createCallerChainResolver } from "../../../agent-sessions/caller-chain-resolver";
+import { createSavedOwnerResolver } from "../../../agent-sessions/saved-owner-resolver";
 import { createWorkflowLibraryHarness } from "../../../workflow-library/test-support/workflow-library-harness";
 import { createWorkflowDesignerApprovalLedger } from "../designer-approval-ledger";
 import { createOdtWorkflowsBridgeService } from "../odt-workflows-bridge-service";
@@ -68,7 +70,14 @@ export const createWorkflowsBridgeHarness = async () => {
   const workspace = workspaceRecordFixture({
     workspaceId,
     workspaceName: "Fair Nest",
-    repoPath: database.repoPath,
+    checkout: {
+      runnerId: TEST_RUNNER_ID,
+      repoPath: database.repoPath,
+      hasConfig: true,
+      configuredWorktreeBasePath: null,
+      defaultWorktreeBasePath: null,
+      effectiveWorktreeBasePath: null,
+    },
   });
   const designerApprovals = createWorkflowDesignerApprovalLedger();
   const service = createOdtWorkflowsBridgeService({
@@ -76,11 +85,22 @@ export const createWorkflowsBridgeHarness = async () => {
     designerApprovals,
     workflowsReadiness: createWorkflowsMcpReadiness(),
     workspaceSettingsService: { listWorkspaces: () => Effect.succeed([workspace]) },
-    managedCallers: createManagedCallerResolver({
+    // The runner part reads the caller chain; the server part finds its saved owner.
+    callerChains: createCallerChainResolver({
+      runnerId: TEST_RUNNER_ID,
+      liveSessions: { list: () => [] },
+    }),
+    savedOwners: createSavedOwnerResolver({
+      runnerId: TEST_RUNNER_ID,
       workspaceSettings: {
         getLocalRepoConfig: (requested) =>
           requested === workspaceId
-            ? Effect.succeed(repoConfigFixture({ workspaceId, repoPath: database.repoPath }))
+            ? Effect.succeed(
+                repoConfigFixture({
+                  workspaceId,
+                  checkout: { runnerId: TEST_RUNNER_ID, repoPath: database.repoPath },
+                }),
+              )
             : Effect.fail(
                 new HostValidationError({
                   field: "workspaceId",
@@ -100,7 +120,6 @@ export const createWorkflowsBridgeHarness = async () => {
             ),
           ),
       },
-      liveSessions: { list: () => [] },
     }),
   });
   /** The tool input plus the workspace and the caller, as the MCP server sends it. */

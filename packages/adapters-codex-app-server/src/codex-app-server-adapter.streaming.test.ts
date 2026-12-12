@@ -20,6 +20,7 @@ import {
   createHarness,
   createRuntimeStreamSubscription,
   flushCodexAdapterWork,
+  TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 import type { CodexSubagentLinkState } from "./codex-subagent-link-state";
 import {
@@ -1866,7 +1867,8 @@ describe("CodexAppServerAdapter streaming", () => {
 
     await expect(
       adapter.readSessionRuntimeSnapshot({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread/start-runtime-live",

@@ -30,7 +30,7 @@ import {
 } from "./workflows";
 import { workspaceQueryKeys } from "./workspace";
 
-const scope = { workspaceId: "repo", repoPath: "/repo" };
+const scope = { workspaceId: "repo" };
 const libraryKey = workflowLibraryQueryKeys.versions("alpha");
 
 const setup = async () => {

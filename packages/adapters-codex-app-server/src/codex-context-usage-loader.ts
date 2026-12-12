@@ -45,7 +45,7 @@ type CodexContextUsageLoaderDeps = {
   subagents: CodexSubagentLinkState;
   prepareRuntime(runtimeId: string): Promise<void>;
   threadConfig(
-    repoPath: string,
+    workspaceId: string,
     sessionPolicy: Pick<
       CodexSessionScopePolicy,
       "enabledTools" | "sessionScope" | "workflowDesigner"
@@ -95,7 +95,10 @@ export class CodexContextUsageLoader {
           input.externalSessionId,
           async () => {
             const resumeInput: CodexAppServerThreadResumeParams = {
-              config: await this.wait(guard, this.deps.threadConfig(input.repoPath, sessionPolicy)),
+              config: await this.wait(
+                guard,
+                this.deps.threadConfig(input.workspaceId, sessionPolicy),
+              ),
               threadId: input.externalSessionId,
               excludeTurns: false,
             };
@@ -174,7 +177,7 @@ export class CodexContextUsageLoader {
             const resumeInput: CodexAppServerThreadResumeParams = {
               config: await this.wait(
                 guard,
-                this.deps.threadConfig(session.repoPath, sessionPolicy, mcpOverrides),
+                this.deps.threadConfig(session.workspaceId, sessionPolicy, mcpOverrides),
               ),
               threadId: input.externalSessionId,
               excludeTurns: false,

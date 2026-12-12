@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { AgentAssetLoadFailed } from "./agent-asset-empty-state";
+import { AgentAssetCheckoutMissing, AgentAssetLoadFailed } from "./agent-asset-empty-state";
 
 describe("AgentAssetLoadFailed", () => {
   test("names the runtimes whose assets did not load, and Try again reads them again", () => {
@@ -42,6 +42,22 @@ describe("AgentAssetLoadFailed", () => {
     try {
       expect(screen.getByText("The skills of Claude did not load")).toBeTruthy();
       expect(screen.getByRole("button", { name: "Try again" }).hasAttribute("disabled")).toBe(true);
+    } finally {
+      view.unmount();
+    }
+  });
+});
+
+describe("AgentAssetCheckoutMissing", () => {
+  test("tells the user to open the repository of the workspace again", () => {
+    const view = render(<AgentAssetCheckoutMissing workspaceName="Shop" />);
+    try {
+      expect(screen.getByText("The assets of this workspace did not load")).toBeTruthy();
+      expect(
+        screen.getByText(
+          'Workspace "Shop" has no repository folder on this computer. Open the repository again in Settings.',
+        ),
+      ).toBeTruthy();
     } finally {
       view.unmount();
     }

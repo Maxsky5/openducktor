@@ -241,7 +241,7 @@ export const assertClaudeSessionRef = (
   if (!agentSessionRefsEqual(expected, ref)) {
     throw new HostValidationError({
       field: "externalSessionId",
-      message: `Cannot ${action} Claude session '${ref.externalSessionId}' from repo '${ref.repoPath}' and working directory '${ref.workingDirectory}' because the registered session belongs to repo '${expected.repoPath}' and working directory '${expected.workingDirectory}'.`,
+      message: `Cannot ${action} Claude session '${ref.externalSessionId}' from workspace '${ref.workspaceId}' and working directory '${ref.workingDirectory}' because the registered session belongs to workspace '${expected.workspaceId}' and working directory '${expected.workingDirectory}'.`,
       details: { requested: ref, actual: expected },
     });
   }

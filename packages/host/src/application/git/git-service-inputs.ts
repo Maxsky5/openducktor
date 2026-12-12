@@ -7,25 +7,47 @@ import type {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostDependencyError, HostValidationError } from "../../effect/host-errors";
-import type { GitPort } from "../../ports/git-port";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
-import type { WorktreeFilePort } from "../../ports/worktree-file-port";
-import type { RepositoryFilesPort } from "../../ports/repository-files-port";
+import type { MachineCheckoutReadPort } from "../../ports/checkout-read-port";
+import type { MachineGitPort } from "../../ports/git-port";
+import type { FilesystemPort } from "../../ports/filesystem-port";
+import type { WorktreeBasesPort } from "../../ports/worktree-bases-port";
+import type { MachineWorktreeFilePort, WorktreeFilePort } from "../../ports/worktree-file-port";
+import type { WorkspaceCheckoutsPort } from "../../ports/workspace-checkouts-port";
+import { missingCheckout } from "../../domain/workspace-checkout";
+import type { WorkspaceSettingsService } from "../workspaces/workspace-settings-model";
 import type { RemoteFetchService } from "./remote-fetch-service";
-import { readWorkspaceCheckout } from "./workspace-checkout";
+
+/** The ports of the Git service. It runs on the runner of the checkout. */
 export type CreateGitServiceInput = {
-  gitPort: GitPort;
-  settingsConfig?: SettingsConfigPort;
-  worktreeFiles?: WorktreeFilePort;
-  /** Reads the shared settings file, for the copy paths of a trusted checkout. */
-  repositoryFiles?: RepositoryFilesPort;
+  gitPort: MachineGitPort;
+  checkoutReads: Pick<
+    MachineCheckoutReadPort,
+    "resolveGitDirectory" | "readComparisonTarget" | "readHistoryPage"
+  >;
+  filesystem: Pick<FilesystemPort, "exists">;
+  /** The checkouts of the runner. Each command with a workspace reads the checkout folder here. */
+  checkouts: Pick<WorkspaceCheckoutsPort, "read">;
+  /**
+   * The saved settings of the server. Only a workspace without a checkout on the runner reads
+   * them, so that its error tells an unknown workspace from a workspace without a checkout.
+   */
+  workspaceSettings: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
+  /** The worktree folders of the runner. */
+  worktreeBases: Pick<WorktreeBasesPort, "managedBase">;
+  worktreeFiles: Pick<
+    MachineWorktreeFilePort,
+    "pathIsWithinRoot" | "removePathIfPresent" | "resolvePathWithinRoot" | "resolveWorktreePath"
+  >;
   /** The fetch that merge detection shares. */
-  remoteFetch?: RemoteFetchService;
+  remoteFetch: RemoteFetchService;
 };
+/** A folder of a runner, before it has a workspace. */
+export type GitPathInput = { repoPath: string };
+/** A directory of the checkout of a workspace: the checkout folder or one of its worktrees. */
 export type GitScopeInput = {
-  readContext?: GitReadContext;
-  repoPath: string;
-  workingDir?: string;
+  readContext?: GitReadContext | undefined;
+  workspaceId: string;
+  workingDir?: string | undefined;
 };
 export type GitAheadBehindInput = GitScopeInput & {
   targetBranch: string;
@@ -34,17 +56,17 @@ export type GitComparisonTargetInput = GitScopeInput & { target: GitTargetBranch
 export type GitSwitchBranchInput = {
   branch: string;
   create: boolean;
-  repoPath: string;
+  workspaceId: string;
 };
 export type GitCreateWorktreeInput = {
   branch: string;
   createBranch: boolean;
-  repoPath: string;
+  workspaceId: string;
   worktreePath: string;
 };
 export type GitRemoveWorktreeInput = {
   force: boolean;
-  repoPath: string;
+  workspaceId: string;
   worktreePath: string;
 };
 export type GitCommitAllInput = GitScopeInput & {
@@ -86,106 +108,19 @@ export const validateWorktreePathSegments = (
   return Effect.void;
 };
 /**
- * Resolves the directory of a Git request. The directory can be inside the repository checkout or
- * inside a registered worktree of the repository.
+ * The checkout of a workspace on the runner. A workspace without one fails with the error of the
+ * server settings: an unknown workspace, or a workspace without a checkout.
  */
-export const resolveGitWorkingDirectory = (
-  gitPort: GitPort,
-  repoPath: string,
-  workingDir: string | undefined,
-  readContext?: GitReadContext,
+export const readWorkspaceCheckout = (
+  { checkouts, workspaceSettings }: Pick<CreateGitServiceInput, "checkouts" | "workspaceSettings">,
+  workspaceId: string,
 ) =>
   Effect.gen(function* () {
-    const canonicalRepoPath = yield* gitPort.canonicalizePath(repoPath).pipe(
-      Effect.mapError(
-        (error) =>
-          new HostValidationError({
-            message: `repo_path does not exist or is not accessible: ${repoPath}`,
-            field: "repoPath",
-            cause: error,
-          }),
-      ),
-    );
-    const canonicalWorkingDir =
-      !workingDir || workingDir === repoPath
-        ? canonicalRepoPath
-        : yield* gitPort.canonicalizePath(workingDir).pipe(
-            Effect.mapError(
-              (error) =>
-                new HostValidationError({
-                  message: `working_dir does not exist or is not accessible: ${workingDir}`,
-                  field: "workingDir",
-                  cause: error,
-                }),
-            ),
-          );
-    const checkout = yield* readWorkspaceCheckout(
-      gitPort,
-      { canonicalRepoPath, canonicalDirectory: canonicalWorkingDir },
-      readContext,
-    );
-    switch (checkout.kind) {
-      case "repository_checkout":
-      case "worktree":
-        return canonicalWorkingDir;
-      case "repository_missing":
-        return yield* notGitRepository(canonicalRepoPath, "repoPath");
-      case "not_git_directory":
-        return yield* notGitRepository(canonicalWorkingDir, "workingDir");
-      case "other_repository":
-        return yield* new HostValidationError({
-          message: `working_dir is not within authorized repository or linked worktrees: ${workingDir}`,
-          field: "workingDir",
-        });
-      case "unlisted_worktree":
-        return yield* new HostValidationError({
-          message: `working_dir is in a checkout that Git no longer lists as a worktree of the repository: ${workingDir}. If you moved this worktree, run git worktree repair in it and retry.`,
-          field: "workingDir",
-        });
-    }
+    const checkout = yield* checkouts.read(workspaceId);
+    if (checkout) return checkout;
+    yield* workspaceSettings.getLocalRepoConfig(workspaceId);
+    return yield* missingCheckout(workspaceId);
   });
-const notGitRepository = (directory: string, field: "repoPath" | "workingDir") =>
-  Effect.fail(new HostValidationError({ message: `Not a git repository: ${directory}`, field }));
-export const findRepoConfigByPath = (
-  settingsConfig: Pick<SettingsConfigPort, "readRepoConfigByRepoPath">,
-  canonicalRepoPath: string,
-) =>
-  Effect.gen(function* () {
-    const repoConfig = yield* settingsConfig.readRepoConfigByRepoPath(canonicalRepoPath);
-    if (repoConfig) return repoConfig;
-    return yield* Effect.fail(
-      new HostValidationError({
-        message: `Repository is not registered in OpenDucktor settings: ${canonicalRepoPath}`,
-        field: "repoPath",
-      }),
-    );
-  });
-export const requireSettingsConfig = (
-  settingsConfig: SettingsConfigPort | undefined,
-): Effect.Effect<SettingsConfigPort, HostDependencyError> => {
-  if (!settingsConfig) {
-    return Effect.fail(
-      new HostDependencyError({
-        dependency: "settingsConfig",
-        operation: "git.worktree_mutation",
-        message: "Settings config port is required for git worktree mutation commands.",
-      }),
-    );
-  }
-  return Effect.succeed(settingsConfig);
-};
-export const requireRemoteFetch = (
-  remoteFetch: RemoteFetchService | undefined,
-): Effect.Effect<RemoteFetchService, HostDependencyError> =>
-  remoteFetch
-    ? Effect.succeed(remoteFetch)
-    : Effect.fail(
-        new HostDependencyError({
-          dependency: "remoteFetch",
-          operation: "git.fetch",
-          message: "The remote fetch service is required for git_fetch_remote.",
-        }),
-      );
 export const requireWorktreeFiles = (
   worktreeFiles: WorktreeFilePort | undefined,
 ): Effect.Effect<WorktreeFilePort, HostDependencyError> => {
@@ -200,50 +135,3 @@ export const requireWorktreeFiles = (
   }
   return Effect.succeed(worktreeFiles);
 };
-export const requireRepositoryFiles = (
-  repositoryFiles: RepositoryFilesPort | undefined,
-): Effect.Effect<RepositoryFilesPort, HostDependencyError> =>
-  repositoryFiles
-    ? Effect.succeed(repositoryFiles)
-    : Effect.fail(
-        new HostDependencyError({
-          dependency: "repositoryFiles",
-          operation: "git.worktree_mutation",
-          message: "Repository file port is required for git worktree mutation commands.",
-        }),
-      );
-export const cleanupFailedCreatedWorktree = (
-  gitPort: GitPort,
-  repoPath: string,
-  worktreePath: string,
-  branch: string,
-  deleteBranch: boolean,
-) =>
-  Effect.gen(function* () {
-    const cleanupErrors: string[] = [];
-    yield* gitPort.removeWorktree(repoPath, worktreePath, true).pipe(
-      Effect.catch((error) =>
-        Effect.sync(() => {
-          cleanupErrors.push(`Also failed to remove worktree: ${String(error)}`);
-        }),
-      ),
-    );
-    if (deleteBranch) {
-      yield* gitPort.deleteLocalBranch(repoPath, branch, true).pipe(
-        Effect.catch((error) =>
-          Effect.sync(() => {
-            cleanupErrors.push(`Also failed to delete created branch ${branch}: ${String(error)}`);
-          }),
-        ),
-      );
-    }
-    return cleanupErrors.length > 0 ? `\n${cleanupErrors.join("\n")}` : "";
-  });
-export const normalizeCreateGitServiceInput = (
-  input: GitPort | CreateGitServiceInput,
-): CreateGitServiceInput =>
-  "gitPort" in input
-    ? input
-    : {
-        gitPort: input,
-      };

@@ -47,6 +47,7 @@ import {
   createTestClientConnection,
   createTestHostConnection,
 } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const actualComposerSelectionModule = await import("./agent-chat-composer-selection");
 type RestorableSpy = { mockRestore(): void };
@@ -643,6 +644,7 @@ describe("AgentChatComposerEditor", () => {
       workspaceName: "Workspace",
       displayName: "Renamed plan",
       kind: "workspace",
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: "opencode",
       externalSessionId: "ext-1",
       workingDirectory: "/repo",
@@ -897,7 +899,7 @@ describe("AgentChatComposerEditor", () => {
       expect(screen.getByRole("button", { name: "Open Settings" })).toBe(openSettingsButton);
       fireEvent.click(openSettingsButton);
       expect(openSettings).toHaveBeenCalledWith({
-        deepLink: { kind: "repository-git", repositoryPath: "/repo" },
+        deepLink: { kind: "repository-git", workspaceId: "workspace-1" },
       });
 
       act(() => editor.focus());

@@ -7,8 +7,7 @@ import { normalizeSessionErrorMessage } from "./session-error-message";
 
 /** The workspace fields that a session start notification shows. */
 export type SessionStartOccurrenceWorkspace = {
-  workspaceId?: string;
-  repoPath: string;
+  workspaceId: string;
   repositoryLabel: string;
 };
 
@@ -24,15 +23,17 @@ export type SessionStartOccurrenceInput = {
 };
 
 const sessionKey = ({
+  runnerId,
   externalSessionId,
   runtimeKind,
   workingDirectory,
 }: NotificationSessionIdentity): string =>
-  [externalSessionId, runtimeKind, trimTrailingPathSeparators(workingDirectory.trim())]
+  [runnerId, externalSessionId, runtimeKind, trimTrailingPathSeparators(workingDirectory.trim())]
     .map(encodeURIComponent)
     .join("|");
 
 const toSession = (session: NotificationSessionIdentity): NotificationSessionIdentity => ({
+  runnerId: session.runnerId,
   externalSessionId: session.externalSessionId,
   runtimeKind: session.runtimeKind,
   workingDirectory: session.workingDirectory,
@@ -50,11 +51,10 @@ export const buildSessionStartedOccurrence = (
   workspace: SessionStartOccurrenceWorkspace,
   input: SessionStartOccurrenceInput & { session: NotificationSessionIdentity },
 ): NotificationActionOccurrence => ({
-  occurrenceId: `agent.session_started:${workspace.repoPath}:${sessionKey(input.session)}:${input.launchAttemptId}`,
+  occurrenceId: `agent.session_started:${workspace.workspaceId}:${sessionKey(input.session)}:${input.launchAttemptId}`,
   kind: "agent.session_started",
-  ...(workspace.workspaceId !== undefined && { workspaceId: workspace.workspaceId }),
+  workspaceId: workspace.workspaceId,
   copy: { title: input.roleLabel, body: "Session started." },
-  repoPath: workspace.repoPath,
   repositoryLabel: workspace.repositoryLabel,
   task: task(input),
   role: input.role,
@@ -62,24 +62,22 @@ export const buildSessionStartedOccurrence = (
   status: "Agent Session started.",
   navigationTarget: {
     type: "agent_session",
-    ...(workspace.workspaceId !== undefined && { workspaceId: workspace.workspaceId }),
-    repoPath: workspace.repoPath,
+    workspaceId: workspace.workspaceId,
     taskId: input.taskId,
     session: toSession(input.session),
   },
 });
 
 const errorNavigationTarget = (
-  { repoPath, workspaceId }: SessionStartOccurrenceWorkspace,
+  { workspaceId }: SessionStartOccurrenceWorkspace,
   { taskId, role, session, errorAttentionId }: SessionStartOccurrenceInput,
 ): NotificationActionOccurrence["navigationTarget"] => {
-  const workspace = { repoPath, ...(workspaceId !== undefined && { workspaceId }) };
-  if (!session) return { type: "agent_studio_task", ...workspace, taskId, preferredRole: role };
+  if (!session) return { type: "agent_studio_task", workspaceId, taskId, preferredRole: role };
   if (!errorAttentionId)
-    return { type: "agent_session", ...workspace, taskId, session: toSession(session) };
+    return { type: "agent_session", workspaceId, taskId, session: toSession(session) };
   return {
     type: "session_error",
-    ...workspace,
+    workspaceId,
     taskId,
     session: toSession(session),
     errorId: errorAttentionId,
@@ -93,10 +91,9 @@ export const buildSessionStartErrorOccurrence = (
 ): NotificationActionOccurrence => {
   const sessionSuffix = input.session ? `:${sessionKey(input.session)}` : "";
   const occurrence: NotificationActionOccurrence = {
-    occurrenceId: `agent.session_error:${workspace.repoPath}:${input.taskId}:${input.launchAttemptId}${sessionSuffix}`,
+    occurrenceId: `agent.session_error:${workspace.workspaceId}:${input.taskId}:${input.launchAttemptId}${sessionSuffix}`,
     kind: "agent.session_error",
-    ...(workspace.workspaceId !== undefined && { workspaceId: workspace.workspaceId }),
-    repoPath: workspace.repoPath,
+    workspaceId: workspace.workspaceId,
     repositoryLabel: workspace.repositoryLabel,
     task: task(input),
     role: input.role,

@@ -59,9 +59,12 @@ const changedGitProviderWorkspaces = (
     if (!jsonValuesEqual(previousWorkspace.git, nextWorkspace.git)) {
       add(nextWorkspace);
     }
-    if (previousWorkspace.repoPath !== nextWorkspace.repoPath) {
+    // The provider of a workspace comes from the remotes of its repository folder.
+    if (
+      previousWorkspace.checkout?.runnerId !== nextWorkspace.checkout?.runnerId ||
+      previousWorkspace.checkout?.repoPath !== nextWorkspace.checkout?.repoPath
+    ) {
       add(nextWorkspace);
-      add(previousWorkspace);
     }
   }
   return [...scopes.values()];

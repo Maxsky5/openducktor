@@ -83,14 +83,14 @@ export {
 export {
   type CreateNodeHostCommandRouterInput,
   type EffectNodeHostCommandRouter,
-} from "./composition/node/create-node-host-command-router";
+} from "./composition/node/node-host-command-router-types";
 export { createNodeEffectHostCommandRouter } from "./composition/node/create-node-effect-host-command-router";
 export { checkStartupSettingsEffect } from "./composition/node/check-startup-settings";
 export {
   findHostStorageStartupError,
   formatHostStorageStartupError,
   HostStorageStartupError,
-} from "./composition/node/host-startup-storage-error";
+} from "./composition/node/shared/host-startup-storage-error";
 export { createNodeHostCommandRouter } from "./composition/node/create-node-host-command-router-promise";
 export {
   type DevelopmentInstanceMode,
@@ -155,9 +155,18 @@ export type {
 } from "./interface/router/host-command-router";
 export type { HostCommandResultMap } from "./interface/router/host-command-contract-map";
 export {
+  hostCommandFailure,
   hostErrorDetailsFromError,
+  hostErrorResponse,
   hostInvokeFailureFromError,
 } from "./interface/router/host-invoke-failure";
+export type { HostChannelReply } from "./ports/runner-link-channel-port";
+export {
+  createHostChannelResponder,
+  type HostChannelResponder,
+  type HostChannelResponderOptions,
+  type HostChannelResponderTransport,
+} from "./infrastructure/channel/host-channel-responder";
 export type {
   AgentSessionLiveAdapterBinding,
   AgentSessionLiveAdapterChange,
@@ -170,7 +179,7 @@ export type { CodexAppServerPort } from "./ports/codex-app-server-port";
 export { CodexSessionHistoryError } from "./ports/codex-session-history-error";
 export { RuntimeQueryError } from "./ports/runtime-query-error";
 export type { FilesystemPort } from "./ports/filesystem-port";
-export type { GitPort } from "./ports/git-port";
+export type { GitPort, MachineGitPort } from "./ports/git-port";
 export {
   GitProviderCapabilityError,
   GitProviderRegistrationError,

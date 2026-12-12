@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionRecord } from "@openducktor/contracts";
@@ -14,6 +15,7 @@ const session = (
   activityState: KanbanTaskSession["activityState"],
   waitingOnBackground = false,
 ): KanbanTaskSession => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: `${role}-session`,
   runtimeKind: "opencode",
   workingDirectory: "/repo/worktrees/task-1",
@@ -169,6 +171,7 @@ describe("buildTaskCardModel", () => {
 
   test("adds shortcuts to earlier sessions of other roles", () => {
     const spec: AgentSessionRecord = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "spec-1",
       role: "spec",
       startedAt: "2026-10-01T09:00:00.000Z",

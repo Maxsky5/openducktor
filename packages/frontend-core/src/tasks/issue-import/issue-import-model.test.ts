@@ -91,14 +91,13 @@ describe("issue import selection", () => {
   test("keys each result page by provider scope, search, and cursor", () => {
     const options = issueImportListQueryOptions({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       provider: githubProvider(),
       search: "crash",
       cursor: "page-2",
     });
     expect([...options.queryKey]).toEqual([
       "issue-items",
-      { workspaceId: "workspace-1", repoPath: "/repo" },
+      { workspaceId: "workspace-1" },
       "github",
       { host: "github.com", owner: "example", name: "repo" },
       undefined,

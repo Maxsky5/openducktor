@@ -14,6 +14,8 @@ import {
   registerElectronTerminalIpc,
 } from "./electron-terminal-ipc";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
 /** A terminal service whose unused operations fail the test. */
 const terminalServiceFake = (
   operations: Pick<ElectronTerminalService, "attach" | "detach"> & Partial<ElectronTerminalService>,
@@ -26,10 +28,11 @@ const terminalServiceFake = (
   ...operations,
 });
 
-const makeAttachFrame = (): Uint8Array =>
+const makeAttachFrame = (runnerId = RUNNER_ID): Uint8Array =>
   encodeTerminalProtocolFrame({
     message: {
       version: TERMINAL_PROTOCOL_VERSION,
+      runnerId,
       type: "attach",
       terminalId: "terminal-1",
       lastConsumedSequence: null,
@@ -256,6 +259,7 @@ describe("Electron terminal IPC", () => {
       sink(
         {
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: RUNNER_ID,
           type: "protocol_error",
           terminalId: "terminal-1",
           failure: { code: "output_overflow", message: "Terminal output failed." },
@@ -490,6 +494,7 @@ describe("Electron terminal IPC", () => {
           encodeTerminalProtocolFrame({
             message: {
               version: TERMINAL_PROTOCOL_VERSION,
+              runnerId: RUNNER_ID,
               type: "attach",
               terminalId: `missing-${index}`,
               lastConsumedSequence: null,
@@ -561,6 +566,7 @@ describe("Electron terminal IPC", () => {
       encodeTerminalProtocolFrame({
         message: {
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: RUNNER_ID,
           terminalId: "terminal-1",
           ...message,
         },

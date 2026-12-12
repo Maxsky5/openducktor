@@ -12,6 +12,7 @@ import {
 } from "@openducktor/workflows/test-support";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
+import { HostValidationError } from "../../effect/host-errors";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { applyTaskWorkflowSettings } from "../../config/workflow-settings";
 import { openHostDatabaseConnection } from "./sqlite-host-database-connection";
@@ -22,8 +23,10 @@ import {
   workspacePromptOverrides,
 } from "./sqlite-host-settings-schema";
 import { createSqliteGitlabAccountStore } from "./sqlite-gitlab-account-store";
-import { createSqliteRuntimeProfileStore } from "./sqlite-runtime-profiles-store";
+import { createSqliteRuntimeProfileStore } from "./runner-store/sqlite-runtime-profiles-store";
 import { createSqliteSharedSettingsDatabase } from "./sqlite-shared-settings-database";
+import { createSqliteRunnerSettings } from "./runner-store/sqlite-runner-settings";
+import { createSqliteRunnerStoreManager } from "./runner-store/sqlite-runner-store-manager";
 import { hostMetadata, type HostDatabaseSession } from "./sqlite-host-database-schema";
 import { readRuntimePolicies } from "./sqlite-host-settings-store-policies";
 import {
@@ -32,16 +35,22 @@ import {
   readHostSharedConfig,
 } from "./sqlite-host-settings-store";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import type { ServerConfig, ServerConfigEdit } from "../../ports/settings-config-port";
+import { joinServerConfig, serverConfigOf } from "../../config/server-settings";
 
 const withDatabase = async (
-  run: (connection: Effect.Success<ReturnType<typeof openHostDatabaseConnection>>) => Promise<void>,
+  run: (
+    connection: Effect.Success<ReturnType<typeof openHostDatabaseConnection>>,
+    root: string,
+  ) => Promise<void>,
 ) => {
   const root = await mkdtemp(path.join(tmpdir(), "odt-host-settings-"));
   const connection = await Effect.runPromise(
     openHostDatabaseConnection(path.join(root, "database.sqlite")),
   );
   try {
-    await run(connection);
+    await run(connection, root);
   } finally {
     await Effect.runPromise(connection.release);
     await rm(root, { recursive: true, force: true });
@@ -51,15 +60,15 @@ const withDatabase = async (
 /** Without an `initial` config, the edit changes the saved settings. */
 const measureSettingsEdits = async (
   session: HostDatabaseSession,
-  change: (current: GlobalConfig) => GlobalConfig,
+  change: (current: ServerConfigEdit) => ServerConfigEdit,
   initial?: GlobalConfig,
 ) => {
   let requests = 0;
   const result = await Effect.runPromise(
     session.transaction("test.editKeys", (transaction) =>
       Effect.gen(function* () {
-        let current: GlobalConfig | null = null;
-        let next = initial;
+        let current: ServerConfig | null = null;
+        let next: ServerConfig | undefined = initial && serverConfigOf(initial);
         if (!next) {
           current = yield* readHostSharedConfig(transaction);
           next = change(structuredClone(current));
@@ -127,7 +136,7 @@ describe("shared host settings", () => {
         config.workspaces[workspaceId] = repoConfigFixture({
           workspaceId,
           workspaceName: workspaceId,
-          repoPath: `/${workspaceId}`,
+          checkout: { runnerId: TEST_RUNNER_ID, repoPath: `/${workspaceId}` },
           promptOverrides: prompts,
           agentDefaults: models,
         });
@@ -139,7 +148,7 @@ describe("shared host settings", () => {
           ),
         ),
       );
-      const edit = (change: (next: GlobalConfig) => void) =>
+      const edit = (change: (next: ServerConfigEdit) => void) =>
         measureSettingsEdits(session, (current) => {
           change(current);
           applyTaskWorkflowSettings(current, builtinWorkflowSettingsOwners, "read");
@@ -202,7 +211,7 @@ describe("shared host settings", () => {
       config.workspaces.one = repoConfigFixture({
         workspaceId: "one",
         workspaceName: "One",
-        repoPath: "/one",
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/one" },
         agentDefaults: { build },
         namingModel: { runtimeKind: "claude", providerId: "anthropic", modelId: "haiku" },
       });
@@ -222,7 +231,7 @@ describe("shared host settings", () => {
         providerId: "anthropic",
         modelId: "haiku",
       });
-      const edit = (change: (next: GlobalConfig) => void) =>
+      const edit = (change: (next: ServerConfigEdit) => void) =>
         measureSettingsEdits(session, (current) => {
           change(current);
           return current;
@@ -260,7 +269,7 @@ describe("shared host settings", () => {
       config.workspaces.one = repoConfigFixture({
         workspaceId: "one",
         workspaceName: "One",
-        repoPath: "/one",
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/one" },
         promptOverrides: overrides,
       });
       await Effect.runPromise(
@@ -312,7 +321,7 @@ describe("shared host settings", () => {
       config.workspaces.one = repoConfigFixture({
         workspaceId: "one",
         workspaceName: "One",
-        repoPath: "/one",
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/one" },
         promptAppends: appends,
       });
       await Effect.runPromise(
@@ -355,7 +364,7 @@ describe("shared host settings", () => {
       config.workspaces.one = repoConfigFixture({
         workspaceId: "one",
         workspaceName: "One",
-        repoPath: "/one",
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/one" },
         closed: false,
         promptOverrides: config.globalPromptOverrides,
         agentDefaults: Object.fromEntries(
@@ -373,7 +382,7 @@ describe("shared host settings", () => {
         ),
       });
       const imported = await measureSettingsEdits(session, (current) => current, config);
-      expect(imported.rows).toBe(1060);
+      expect(imported.rows).toBe(1056);
       expect(imported.requests).toBeLessThanOrEqual(24);
       const mixed = await measureSettingsEdits(session, (current) => {
         const next = current;
@@ -424,7 +433,7 @@ describe("shared host settings", () => {
         config.workspaces[id] = repoConfigFixture({
           workspaceId: id,
           workspaceName: id,
-          repoPath: `/${id}`,
+          checkout: { runnerId: TEST_RUNNER_ID, repoPath: `/${id}` },
           promptOverrides: {
             [rolePromptKey("build")]: { template: `${id} prompt`, baseVersion: 1 },
           },
@@ -472,6 +481,25 @@ describe("shared host settings", () => {
     });
   });
 
+  test("reads the server settings without the values of the runner", async () => {
+    await withDatabase(async ({ session }) => {
+      const config = createDefaultGlobalConfig();
+      config.git.defaultMergeMethod = "squash";
+      await Effect.runPromise(
+        session.transaction("test.import", (tx) => importHostSharedConfig(tx, config)),
+      );
+      const settings = createSqliteSharedSettingsDatabase({
+        withHostDatabase: (_operation, use) => use(session),
+      });
+
+      const server = await Effect.runPromise(settings.readGlobalConfig());
+
+      expect(server.git.defaultMergeMethod).toBe("squash");
+      expect(server.agentRuntimes.codex).not.toHaveProperty("enabled");
+      expect(server.agentRuntimes.codex).not.toHaveProperty("executablePath");
+    });
+  });
+
   test("preserves shared settings and writes only changed groups", async () => {
     await withDatabase(async ({ session }) => {
       let queries = 0;
@@ -500,12 +528,12 @@ describe("shared host settings", () => {
       config.workspaces.one = repoConfigSchema.parse({
         workspaceId: "one",
         workspaceName: "One",
-        repoPath: "/same/repo",
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/same/repo" },
         defaultTargetBranch: { branch: "@{upstream}" },
         closed: true,
         abbreviation: "ONE",
         tileColor: "#3b82f6",
-        removal: { removeTaskWorktrees: false, phase: "attachments", pendingWorktreePath: null },
+        removal: { removeTaskWorktrees: false, phase: "attachments" },
         defaultModel: {
           runtimeKind: "codex",
           runtimeProfileId: "codex",
@@ -549,7 +577,7 @@ describe("shared host settings", () => {
       config.workspaces.two = repoConfigFixture({
         workspaceId: "two",
         workspaceName: "Two",
-        repoPath: "/same/repo",
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/same/repo" },
         closed: false,
       });
       config.globalPromptOverrides = {
@@ -625,8 +653,9 @@ describe("shared host settings", () => {
         catalogRevision: 9,
         workspaces: [],
       });
-      const expected = structuredClone(config);
-      await Effect.runPromise(settings.updateConfig(() => config));
+      // The server keeps no checkout and no runtime machine value.
+      const expected = serverConfigOf(config);
+      await Effect.runPromise(settings.updateConfig(() => serverConfigOf(config)));
       const storedRuntimes = await Effect.runPromise(
         session.execute((db) => db.select().from(agentRuntimeSettings), "test.runtimeRows"),
       );
@@ -654,20 +683,10 @@ describe("shared host settings", () => {
           defaults: config.agentRuntimes.antigravity.defaults,
           roleOverrides: config.agentRuntimes.antigravity.roleOverrides,
         },
-        custom: null,
       });
-      expect(storedRuntimes.find(({ runtimeKind }) => runtimeKind === "custom")).toEqual({
-        runtimeKind: "custom",
-        policyJson: null,
-      });
+      // A runtime kind without a policy has only runner values, so the server keeps no row for it.
+      expect(storedRuntimes.find(({ runtimeKind }) => runtimeKind === "custom")).toBeUndefined();
       expect(await Effect.runPromise(settings.readRepoConfig("missing"))).toBeNull();
-      expect(await Effect.runPromise(settings.readRepoConfigByRepoPath("/missing"))).toBeNull();
-      const ambiguous = await Effect.runPromise(
-        settings.readRepoConfigByRepoPath("/same/repo").pipe(Effect.result),
-      );
-      expect(ambiguous._tag).toBe("Failure");
-      if (ambiguous._tag === "Failure")
-        expect(ambiguous.failure.message).toContain("multiple workspaces");
       const catalog = await measure(settings.readWorkspaceCatalogSnapshot());
       expect(catalog.queries).toBe(1);
       expect(catalog.value).toEqual({
@@ -676,21 +695,20 @@ describe("shared host settings", () => {
           {
             workspaceId: "one",
             workspaceName: "One",
-            repoPath: "/same/repo",
             abbreviation: "ONE",
             tileColor: "#3b82f6",
             closed: true,
-            removal: {
-              removeTaskWorktrees: false,
-              phase: "attachments",
-              pendingWorktreePath: null,
-            },
+            removal: { removeTaskWorktrees: false, phase: "attachments" },
           },
-          { workspaceId: "two", workspaceName: "Two", repoPath: "/same/repo", closed: false },
+          {
+            workspaceId: "two",
+            workspaceName: "Two",
+            closed: false,
+          },
         ],
       });
       const full = await measure(settings.readConfig());
-      expect(full.queries).toBe(4);
+      expect(full.queries).toBe(3);
       // SQLite reads materialize absent optional columns as undefined.
       expect(JSON.parse(JSON.stringify(full.value))).toEqual(expected);
       const { agentStudioState: _ui, ...workspace } = expected.workspaces.one!;
@@ -699,16 +717,16 @@ describe("shared host settings", () => {
       expect(selected.value).toEqual(workspace);
       expect(selected.value).not.toHaveProperty("agentStudioState");
       const global = await measure(settings.readGlobalConfig());
-      expect(global.queries).toBe(3);
+      expect(global.queries).toBe(2);
       const autopilot = await measure(settings.readAutopilotSettings());
       expect(autopilot.queries).toBe(1);
       expect(autopilot.value).toEqual(config.autopilot);
       expect(global.value).not.toHaveProperty("workspaces");
       const runtimes = await measure(readRuntimePolicies(counted(session)));
-      expect(runtimes.queries).toBe(2);
-      expect(runtimes.value).toEqual(config.agentRuntimes);
+      expect(runtimes.queries).toBe(1);
+      expect(runtimes.value).toEqual(expected.agentRuntimes);
 
-      const edit = async (change: (next: GlobalConfig) => void, expectedWrites?: number) => {
+      const edit = async (change: (next: ServerConfigEdit) => void, expectedWrites?: number) => {
         let writes = 0;
         const expected = await Effect.runPromise(
           session.transaction("test.edit", (transaction) =>
@@ -820,7 +838,7 @@ describe("shared host settings", () => {
           pattern: `command-${index}`,
           action: "ask",
         }));
-      }, 2);
+      }, 1);
       await Effect.runPromise(
         session.transaction("test.update", (transaction) =>
           Effect.gen(function* () {
@@ -942,7 +960,7 @@ describe("shared host settings", () => {
         ),
       );
       const read = await Effect.runPromise(readHostSharedConfig(session));
-      expect(read.agentRuntimes).toEqual(config.agentRuntimes);
+      expect(read.agentRuntimes).toEqual(serverConfigOf(config).agentRuntimes);
     });
   });
 
@@ -952,12 +970,12 @@ describe("shared host settings", () => {
       config.workspaces.other = repoConfigFixture({
         workspaceId: "other",
         workspaceName: "Other",
-        repoPath: "/other",
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/other" },
       });
       config.workspaces.azure = repoConfigFixture({
         workspaceId: "azure",
         workspaceName: "Azure",
-        repoPath: "/azure",
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/azure" },
         git: {
           provider: {
             id: "azure_devops",
@@ -1036,7 +1054,7 @@ describe("shared host settings", () => {
         repoConfigSchema.parse({
           workspaceId: "gitlab",
           workspaceName: "GitLab",
-          repoPath: "/gitlab",
+          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/gitlab" },
           defaultTargetBranch: { remote: "origin", branch: "main" },
           git: {
             provider: {
@@ -1087,7 +1105,7 @@ describe("shared host settings", () => {
       config.workspaces.one = repoConfigFixture({
         workspaceId: "one",
         workspaceName: "One",
-        repoPath: "/one",
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/one" },
         defaultModel: {
           runtimeKind: "codex",
           providerId: "openai",
@@ -1134,8 +1152,8 @@ describe("shared host settings", () => {
     });
   });
 
-  test("updateConfig evaluates staleness before writing runtimeProfilePlan and allows name reuse and swaps", async () => {
-    await withDatabase(async ({ session }) => {
+  test("saves runtime profiles through the runner, allows name reuse and swaps, and refuses runtime machine values in a settings write", async () => {
+    await withDatabase(async ({ session }, root) => {
       const manager = {
         withHostDatabase: <A, E>(
           _operation: string,
@@ -1154,44 +1172,64 @@ describe("shared host settings", () => {
           ),
         ),
       );
-      const sharedSettingsDb = createSqliteSharedSettingsDatabase(manager);
-      const profileStore = createSqliteRuntimeProfileStore(manager);
+      const runnerStore = createSqliteRunnerStoreManager({ configRoot: root });
+      try {
+        const runnerSettings = createSqliteRunnerSettings(runnerStore);
+        const sharedSettingsDb = createSqliteSharedSettingsDatabase(manager);
+        // The settings that a client reads: the server values with the runner values.
+        const readWhole = () =>
+          Effect.runPromise(
+            Effect.all([sharedSettingsDb.readConfig(), runnerSettings.readValues()]).pipe(
+              Effect.map(([server, runner]) => joinServerConfig(server, runner)),
+            ),
+          );
+        const profileStore = createSqliteRuntimeProfileStore({ runnerStore });
+        // The import of a legacy config creates the default profile of each runtime kind.
+        await Effect.runPromise(
+          runnerSettings.commitSettings({
+            checkouts: [],
+            defaults: { codex: { enabled: false, executablePath: "" } },
+          }),
+        );
 
-      const codexProfile = (id: string, name: string, enabled = false) => ({
-        id,
-        runtimeKind: "codex" as const,
-        name,
-        enabled,
-        executablePath: "/usr/local/bin/codex",
-        loginFolder: null,
-        arguments: [],
-        environment: [],
-      });
+        const codexProfile = (id: string, name: string, enabled = false) => ({
+          id,
+          runtimeKind: "codex" as const,
+          name,
+          enabled,
+          executablePath: "/usr/local/bin/codex",
+          loginFolder: null,
+          arguments: [],
+          environment: [],
+        });
 
-      const before = await Effect.runPromise(sharedSettingsDb.readConfig());
-      expect(before.agentRuntimes.codex.enabled).toBe(false);
+        const before = await readWhole();
+        expect(before.agentRuntimes.codex.enabled).toBe(false);
+        expect(before.agentRuntimes.codex.executablePath).toBe("");
 
-      // Update default codex profile + create two named profiles while verifying `current` sees pre-write values.
-      await Effect.runPromise(
-        sharedSettingsDb.updateConfig(
-          (current) => {
-            expect(current.agentRuntimes.codex.enabled).toBe(false);
-            expect(current.agentRuntimes.codex.executablePath).toBe("");
-            return {
-              ...current,
-              agentRuntimes: {
-                ...current.agentRuntimes,
-                codex: {
-                  ...current.agentRuntimes.codex,
-                  enabled: true,
-                  executablePath: "/usr/local/bin/codex",
+        // The runner keeps the enabled state and executable, so a server settings write refuses them.
+        const refused = await Effect.runPromise(
+          Effect.flip(
+            sharedSettingsDb.updateConfig(
+              (current) => ({
+                ...current,
+                agentRuntimes: {
+                  ...current.agentRuntimes,
+                  // @ts-expect-error The types of a server write refuse a runtime machine value.
+                  codex: { ...current.agentRuntimes.codex, enabled: true },
                 },
-              },
-            };
-          },
-          [],
-          {
-            runtimeProfilePlan: {
+              }),
+              [],
+            ),
+          ),
+        );
+        expect(refused).toBeInstanceOf(HostValidationError);
+
+        // Update the default codex profile and create two named profiles in one save.
+        await Effect.runPromise(
+          runnerSettings.commitSettings({
+            checkouts: [],
+            plan: {
               create: [
                 { ...codexProfile("codex-work", "Work"), createdAt: 100 },
                 { ...codexProfile("codex-personal", "Personal"), createdAt: 101 },
@@ -1199,48 +1237,57 @@ describe("shared host settings", () => {
               update: [codexProfile("codex", "Codex", true)],
               remove: [],
             },
-          },
-        ),
-      );
+            defaults: { codex: { enabled: true, executablePath: "/usr/local/bin/codex" } },
+          }),
+        );
 
-      const afterFirst = await Effect.runPromise(sharedSettingsDb.readConfig());
-      expect(afterFirst.agentRuntimes.codex.enabled).toBe(true);
-      expect(afterFirst.agentRuntimes.codex.executablePath).toBe("/usr/local/bin/codex");
+        const afterFirst = await readWhole();
+        expect(afterFirst.agentRuntimes.codex.enabled).toBe(true);
+        expect(afterFirst.agentRuntimes.codex.executablePath).toBe("/usr/local/bin/codex");
 
-      // Swap Work <-> Personal names in a single save.
-      await Effect.runPromise(
-        sharedSettingsDb.updateConfig((current) => current, [], {
-          runtimeProfilePlan: {
-            create: [],
-            update: [
-              codexProfile("codex-work", "Personal"),
-              codexProfile("codex-personal", "Work"),
-            ],
-            remove: [],
-          },
-        }),
-      );
+        // Swap Work <-> Personal names in a single save.
+        await Effect.runPromise(
+          runnerSettings.commitSettings({
+            defaults: {},
+            checkouts: [],
+            plan: {
+              create: [],
+              update: [
+                codexProfile("codex-work", "Personal"),
+                codexProfile("codex-personal", "Work"),
+              ],
+              remove: [],
+            },
+          }),
+        );
 
-      // Remove Work (codex-personal) and create a new Work in the same save.
-      await Effect.runPromise(
-        sharedSettingsDb.updateConfig((current) => current, [], {
-          runtimeProfilePlan: {
-            create: [{ ...codexProfile("codex-work-2", "Work"), createdAt: 200 }],
-            update: [],
-            remove: [{ id: "codex-personal", removedAt: 200 }],
-          },
-        }),
-      );
+        // Remove Work (codex-personal) and create a new Work in the same save.
+        await Effect.runPromise(
+          runnerSettings.commitSettings({
+            defaults: {},
+            checkouts: [],
+            plan: {
+              create: [{ ...codexProfile("codex-work-2", "Work"), createdAt: 200 }],
+              update: [],
+              remove: [{ id: "codex-personal", removedAt: 200 }],
+            },
+          }),
+        );
 
-      const activeProfiles = await Effect.runPromise(profileStore.list({ includeRemoved: false }));
-      const codexNames = activeProfiles
-        .filter((profile) => profile.runtimeKind === "codex")
-        .map((profile) => [profile.id, profile.name]);
-      expect(codexNames).toEqual([
-        ["codex", "Codex"],
-        ["codex-work", "Personal"],
-        ["codex-work-2", "Work"],
-      ]);
+        const activeProfiles = await Effect.runPromise(
+          profileStore.list({ includeRemoved: false }),
+        );
+        const codexNames = activeProfiles
+          .filter((profile) => profile.runtimeKind === "codex")
+          .map((profile) => [profile.id, profile.name]);
+        expect(codexNames).toEqual([
+          ["codex", "Codex"],
+          ["codex-work", "Personal"],
+          ["codex-work-2", "Work"],
+        ]);
+      } finally {
+        await Effect.runPromise(runnerStore.dispose());
+      }
     });
   });
 });

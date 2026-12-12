@@ -17,9 +17,11 @@ import {
 } from "./startup-prepared-handoff";
 import { hostRuntimeStatusQueryKeys } from "../../queries/host-runtime-status";
 import type { HostStatusSnapshot } from "../../types/diagnostics";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
+const scope = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace" };
 const ref = {
-  repoPath: "/repo",
+  ...scope,
   runtimeKind: "codex" as const,
   workingDirectory: "/repo",
   externalSessionId: "session",
@@ -37,7 +39,6 @@ const progress = (): StartupOperationSnapshot => ({
   context: { startupAttemptId: "attempt", operationId: "operation" },
   hostInstanceId: "host",
   workspaceId: "workspace",
-  repoPath: "/repo",
   revision: 1,
   scope: { kind: "task", taskId: "task", role: "build" },
   phase: "completed",
@@ -67,7 +68,7 @@ async function setup() {
       receive = listener;
       listener({
         type: "snapshot",
-        repoPath: "/repo",
+        ...scope,
         sequence: 5,
         sessions: [],
         messageQueues: [],
@@ -75,7 +76,7 @@ async function setup() {
       return () => {};
     },
   });
-  await observeStartupPreparation(client, "/repo", "attempt");
+  await observeStartupPreparation(client, scope, "attempt");
   return { client, send: (envelope: AgentSessionLiveEnvelope) => receive(envelope) };
 }
 
@@ -116,12 +117,12 @@ test("a new submission can observe the repository after an initial connection fa
       };
     },
   });
-  await expect(observeStartupPreparation(client, "/repo", "failed-attempt")).rejects.toThrow(
+  await expect(observeStartupPreparation(client, scope, "failed-attempt")).rejects.toThrow(
     "Connection unavailable",
   );
   expect(observations).toBe(1);
   releaseStartupPreparationAttempt(client, "failed-attempt");
-  await observeStartupPreparation(client, "/repo", "attempt");
+  await observeStartupPreparation(client, scope, "attempt");
   await adoptStartupPreparedHandoff(client, progress());
   expect(observations).toBe(2);
   expect(isStartupPreparedHandoffCurrent(client, "attempt", progress().prepared!)).toBe(true);
@@ -143,11 +144,11 @@ test("an old observation failure preserves a replacement for the same repository
       return () => {};
     },
   });
-  const failedObservation = observeStartupPreparation(client, "/repo", "failed-attempt").catch(
+  const failedObservation = observeStartupPreparation(client, scope, "failed-attempt").catch(
     (cause: unknown) => cause,
   );
   retainStartupPreparationWorkspaces(client, []);
-  await observeStartupPreparation(client, "/repo", "attempt");
+  await observeStartupPreparation(client, scope, "attempt");
   firstReadiness.reject(new Error("Connection unavailable"));
   expect(await failedObservation).toMatchObject({ message: "Connection unavailable" });
   await adoptStartupPreparedHandoff(client, progress());
@@ -167,7 +168,7 @@ test.each(["continuous", "gap", "removed", "runtime"] as const)(
     if (change === "gap")
       h.send({
         type: "snapshot",
-        repoPath: "/repo",
+        ...scope,
         sequence: 11,
         sessions: [live],
         messageQueues: [],
@@ -176,7 +177,7 @@ test.each(["continuous", "gap", "removed", "runtime"] as const)(
     else if (change === "removed") h.send({ type: "session_removed", sequence: 11, ref });
     else if (change === "runtime")
       h.client.setQueryData(hostRuntimeStatusQueryKeys.snapshot, runtimeStatus("replacement", 2));
-    await observeStartupPreparation(h.client, "/repo", "new-attempt");
+    await observeStartupPreparation(h.client, scope, "new-attempt");
     h.send({ type: "session_upsert", sequence: 12, session: live });
     const next: StartupOperationSnapshot = {
       ...progress(),
@@ -219,7 +220,7 @@ test("a covering healthy baseline accepts the prepared target without a native c
   const h = await setup();
   h.send({
     type: "snapshot",
-    repoPath: "/repo",
+    ...scope,
     sequence: 12,
     sessions: [live],
     messageQueues: [],
@@ -237,7 +238,7 @@ test.each(["removed", "omitted", "gap"] as const)(
     else
       h.send({
         type: "snapshot",
-        repoPath: "/repo",
+        ...scope,
         sequence: 11,
         sessions: change === "gap" ? [live] : [],
         messageQueues: [],
@@ -275,7 +276,7 @@ test.each(["attempt", "repository", "owner"] as const)(
         return readiness.promise;
       },
     });
-    const observation = observeStartupPreparation(client, "/repo", "attempt").catch(
+    const observation = observeStartupPreparation(client, scope, "attempt").catch(
       (cause: unknown) => cause,
     );
     if (release === "attempt") releaseStartupPreparationAttempt(client, "attempt");
@@ -305,10 +306,10 @@ test("a new observation captures the ready source baseline and runtime", async (
     },
   });
   client.setQueryData(hostRuntimeStatusQueryKeys.snapshot, runtimeStatus("old-runtime", 1));
-  const observation = observeStartupPreparation(client, "/repo", "attempt");
+  const observation = observeStartupPreparation(client, scope, "attempt");
   receive({
     type: "snapshot",
-    repoPath: "/repo",
+    ...scope,
     sequence: 10,
     sessions: [live],
     messageQueues: [],
@@ -327,7 +328,7 @@ test("an unavailable status read keeps an already confirmed preparation", async 
   await adoptStartupPreparedHandoff(h.client, progress());
   h.send({
     type: "snapshot",
-    repoPath: "/repo",
+    ...scope,
     sequence: 11,
     sessions: [{ ...live, statusUnavailableReason: "Status read failed" }],
     messageQueues: [],

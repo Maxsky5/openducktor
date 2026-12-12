@@ -1,5 +1,8 @@
 import type { TerminalBridge } from "@openducktor/frontend-core/terminals/terminal-bridge";
-import { useTaskTerminalScope } from "@openducktor/frontend-core/terminals/terminal-scopes";
+import {
+  type TaskTerminalScopeInput,
+  useTaskTerminalScope,
+} from "@openducktor/frontend-core/terminals/terminal-scopes";
 import {
   type TerminalHostClient,
   type TerminalSessionsModel,
@@ -18,26 +21,18 @@ const terminalScopeKey = (workspaceId: string, taskId: string): string =>
   sessionPanelOwnerKey({ kind: "task", workspaceId, taskId });
 
 export const useAgentStudioTerminals = (
-  {
-    workspaceId,
-    repoPath,
-    taskId,
-    taskVersion,
-  }: {
-    workspaceId: string | null;
-    repoPath: string | null;
-    taskId: string | null;
-    taskVersion: string | null;
-  },
+  { workspace, taskId, task }: Pick<TaskTerminalScopeInput, "workspace" | "taskId" | "task">,
   suppliedDependencies?: AgentStudioTerminalDependencies,
 ): TerminalSessionsModel => {
   const { terminals } = useShellPlatform();
   const taskScope = useTaskTerminalScope({
-    key: workspaceId !== null && taskId !== null ? terminalScopeKey(workspaceId, taskId) : null,
-    workspaceId,
-    repoPath,
+    key:
+      workspace !== null && taskId !== null
+        ? terminalScopeKey(workspace.workspaceId, taskId)
+        : null,
+    workspace,
     taskId,
-    taskVersion,
+    task,
   });
   return useTerminals(taskScope, suppliedDependencies ?? { terminalBridge: terminals });
 };

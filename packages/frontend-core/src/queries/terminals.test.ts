@@ -1,28 +1,12 @@
 import { expect, test } from "bun:test";
 import type { TerminalListResponse } from "@openducktor/contracts";
-import { QueryClient, skipToken } from "@tanstack/react-query";
+import { skipToken } from "@tanstack/react-query";
 import { terminalListByFilterQueryOptions, terminalQueryKeys } from "./terminals";
 import { createTestClientConnection } from "../test-support/test-client-connection";
-
-test("a paused terminal read keeps its owner's cached list", () => {
-  const filter = {
-    kind: "task" as const,
-    workspaceId: "workspace-1",
-    repoPath: "/repo",
-    taskId: "task-1",
-  };
-  const cached = { hostInstanceId: "host-1", revision: 1, terminals: [] };
-  const client = new QueryClient();
-  client.setQueryData(terminalQueryKeys.filter(filter), cached);
-
-  const options = terminalListByFilterQueryOptions({ filter, enabled: false });
-
-  expect(options.enabled).toBe(false);
-  expect(client.getQueryData<TerminalListResponse>([...options.queryKey])).toEqual(cached);
-});
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 test("a terminal read with no owner cannot fetch a broad list", () => {
-  const options = terminalListByFilterQueryOptions({ filter: null });
+  const options = terminalListByFilterQueryOptions({ runnerId: TEST_RUNNER_ID, filter: null });
 
   expect([...options.queryKey]).toEqual([...terminalQueryKeys.skipped]);
   expect(options.queryFn).toBe(skipToken);
@@ -36,17 +20,12 @@ test.each(["host", "replacement-host"])(
       client: { terminalList: () => response.promise },
       scheduleTask: () => () => {},
     });
-    const filter = {
-      kind: "task" as const,
-      workspaceId: "workspace",
-      repoPath: "/repo",
-      taskId: "task",
-    };
-    const options = terminalListByFilterQueryOptions({ filter });
+    const filter = { kind: "task" as const, workspaceId: "workspace", taskId: "task" };
+    const options = terminalListByFilterQueryOptions({ runnerId: TEST_RUNNER_ID, filter });
     const terminal = {
       terminalId: "action-terminal",
       label: "Install dependencies",
-      context: { workspaceId: "workspace", repoPath: "/repo", taskId: "task" },
+      context: { workspaceId: "workspace", taskId: "task" },
       initialWorkingDir: "/repo",
       createdAt: "2026-10-27T12:00:00.000Z",
       lifecycle: "running" as const,

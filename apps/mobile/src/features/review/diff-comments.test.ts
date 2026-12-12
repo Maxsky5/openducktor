@@ -262,7 +262,6 @@ const SNAPSHOT = { hashVersion: 2, statusHash: "0000000000000001", diffHash: "00
 
 /** The Git reads of a partly staged `src/parse.ts`: PATCH is unstaged, `staged` is staged. */
 const partlyStaged = (staged: string): DiffDataState => ({
-  repoPath: "/repo",
   branch: "feature",
   worktreePath: "/repo",
   targetBranch: "origin/main",

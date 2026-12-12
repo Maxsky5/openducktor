@@ -1,3 +1,4 @@
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import {
   resolveTaskExecutionFileExplorerRoot,
   resolveTaskExecutionFileExplorerTargetBranch,
@@ -21,11 +22,11 @@ type FileContextSnapshot = Pick<
  */
 export const taskSessionFileContext = (
   snapshot: FileContextSnapshot,
-  workspaceRepoPath: string | null,
+  workspaceCheckout: WorkspaceCheckoutRef | null,
 ): SessionFileContext & { branchKey: string } => {
   const { diffData, gitPanelContextMode, worktree } = snapshot;
   const root = resolveTaskExecutionFileExplorerRoot({
-    workspaceRepoPath,
+    workspaceRepoPath: workspaceCheckout?.repoPath ?? null,
     contextMode: gitPanelContextMode,
     worktreePath: worktree.path,
     isWorktreeResolving: worktree.isResolving,
@@ -41,5 +42,5 @@ export const taskSessionFileContext = (
   const branchKey = snapshot.repositoryBranchIdentityKey?.startsWith("detached:")
     ? snapshot.repositoryBranchIdentityKey
     : (snapshot.resolvedGitPanelBranch ?? "__unknown_branch__");
-  return { ...root, targetBranch, branchKey };
+  return { ...root, runnerId: workspaceCheckout?.runnerId ?? null, targetBranch, branchKey };
 };

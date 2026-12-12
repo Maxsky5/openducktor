@@ -13,10 +13,11 @@ import {
 import type { DiffScope, DiffScopeState } from "../contracts";
 import { toLocalScopeSnapshot, toScopeSnapshot } from "../model/normalization";
 import { createEmptyScopeState, toFailedScopeState } from "../model/scope-state";
+import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 
 export type GitPanelReadsInput = {
-  /** The repository to read, or null while reads cannot start. */
-  repoPath: string | null;
+  /** The checkout to read, a stable object, or null while reads cannot start. */
+  checkout: WorkspaceCheckoutRef | null;
   workingDir: string | null;
   /** The checked comparison reference. Branch changes read only after the comparison is ready. */
   comparisonReference: string | null;
@@ -68,7 +69,7 @@ const toScopeState = (data: DiffScopeState | undefined, error: Error | null): Di
  * shows its cached result without a new read.
  */
 export function useGitPanelReads({
-  repoPath,
+  checkout,
   workingDir,
   comparisonReference,
   cacheKey,
@@ -76,24 +77,24 @@ export function useGitPanelReads({
   enabled,
 }: GitPanelReadsInput): GitPanelReads {
   const queryClient = useQueryClient();
-  const canRead = enabled && repoPath !== null;
-  const hasComparison = repoPath !== null && comparisonReference !== null;
+  const canRead = enabled && checkout !== null;
+  const hasComparison = checkout !== null && comparisonReference !== null;
   const comparisonReady = canRead && hasComparison;
   // A hidden view keeps its keys, so its cached data and late results stay in view. Stable keys
   // keep the read callbacks below stable.
   const localOptions = useMemo(
     () =>
-      repoPath !== null
-        ? localChangesQueryOptions(repoPath, workingDir, cacheKey)
+      checkout !== null
+        ? localChangesQueryOptions(checkout, workingDir, cacheKey)
         : skippedLocalChangesQueryOptions(),
-    [cacheKey, repoPath, workingDir],
+    [cacheKey, checkout, workingDir],
   );
   const comparisonOptions = useMemo(
     () =>
-      repoPath !== null && comparisonReference !== null
-        ? worktreeStatusQueryOptions(repoPath, comparisonReference, workingDir, cacheKey)
+      checkout !== null && comparisonReference !== null
+        ? worktreeStatusQueryOptions(checkout, comparisonReference, workingDir, cacheKey)
         : skippedWorktreeStatusQueryOptions(),
-    [cacheKey, comparisonReference, repoPath, workingDir],
+    [cacheKey, comparisonReference, checkout, workingDir],
   );
   // A refresh or a Git action reads again. Opening a view reuses the cached result.
   const local = useQuery({
@@ -123,7 +124,7 @@ export function useGitPanelReads({
       setForegroundReads((count) => count - 1);
     }
   }, []);
-  const historyDirectory = workingDir ?? repoPath;
+  const historyDirectory = workingDir ?? checkout?.repoPath ?? null;
   const readLocal = useCallback(async (): Promise<void> => {
     if (!canRead) return;
     await inForeground(
@@ -135,37 +136,37 @@ export function useGitPanelReads({
   }, [canRead, inForeground, localKey, queryClient]);
   const readComparison = useCallback(
     async (historyFailure: "reject" | "show"): Promise<void> => {
-      if (!comparisonReady || repoPath === null || historyDirectory === null) return;
+      if (!comparisonReady || checkout === null || historyDirectory === null) return;
       await inForeground(
         Promise.all([
           queryClient.refetchQueries(
             { queryKey: comparisonKey, exact: true, type: "active" },
             { throwOnError: true },
           ),
-          refreshGitHistoryQueries(queryClient, repoPath, historyDirectory, {
+          refreshGitHistoryQueries(queryClient, checkout, historyDirectory, {
             throwOnError: historyFailure === "reject",
           }),
         ]),
       );
     },
-    [comparisonKey, comparisonReady, historyDirectory, inForeground, queryClient, repoPath],
+    [checkout, comparisonKey, comparisonReady, historyDirectory, inForeground, queryClient],
   );
   const readInBackground = useCallback(async (): Promise<void> => {
-    if (!canRead || repoPath === null || historyDirectory === null) return;
+    if (!canRead || checkout === null || historyDirectory === null) return;
     // A scheduled fetch can move the target, so History reads again too.
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: localKey, exact: true }),
       comparisonReady && queryClient.invalidateQueries({ queryKey: comparisonKey, exact: true }),
-      refreshGitHistoryQueries(queryClient, repoPath, historyDirectory, { throwOnError: false }),
+      refreshGitHistoryQueries(queryClient, checkout, historyDirectory, { throwOnError: false }),
     ]);
-  }, [canRead, comparisonKey, comparisonReady, historyDirectory, localKey, queryClient, repoPath]);
+  }, [canRead, checkout, comparisonKey, comparisonReady, historyDirectory, localKey, queryClient]);
   const markStale = useCallback(async (): Promise<void> => {
-    if (repoPath === null || historyDirectory === null) return;
-    await markGitWorkingDirectoryStale(queryClient, repoPath, historyDirectory);
-  }, [historyDirectory, queryClient, repoPath]);
+    if (checkout === null || historyDirectory === null) return;
+    await markGitWorkingDirectoryStale(queryClient, checkout, historyDirectory);
+  }, [checkout, historyDirectory, queryClient]);
   const applyLocalChanges = useCallback(
     async (changes: GitLocalChanges): Promise<void> => {
-      if (repoPath === null) return;
+      if (checkout === null) return;
       // A read that started before the change must not replace the newer result.
       await queryClient.cancelQueries({ queryKey: localKey, exact: true });
       queryClient.setQueryData(localKey, changes);
@@ -173,7 +174,7 @@ export function useGitPanelReads({
       // Branch changes show their own failed read, so this read does not delay the next change.
       void queryClient.invalidateQueries({ queryKey: comparisonKey, exact: true });
     },
-    [comparisonKey, hasComparison, localKey, queryClient, repoPath],
+    [checkout, comparisonKey, hasComparison, localKey, queryClient],
   );
   const scopeStatesByScope = useMemo(
     () => ({

@@ -3,7 +3,7 @@ import { createTaskSyncService } from "../tasks/sync/task-sync-service";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { afterEach, describe, expect, test } from "bun:test";
-import { noMergeDetection, syncWorkspace } from "../tasks/sync/task-sync-service.test-support";
+import { noMergeDetection } from "../tasks/sync/task-sync-service.test-support";
 import {
   type AutopilotOutcome,
   type AutopilotRunEvent,
@@ -23,7 +23,8 @@ import {
 } from "../../adapters/sqlite/sqlite-task-store-test-support";
 import { type HostError, HostOperationError, toHostOperationError } from "../../effect/host-errors";
 import { createHostEventBus } from "../../events/host-event-bus";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
+import type { ServerConfig, SettingsConfigPort } from "../../ports/settings-config-port";
+import { serverConfigOf } from "../../config/server-settings";
 import type { TaskRecord, TaskStorePort } from "../../ports/task-repository-ports";
 import { createSettingsConfigTestDouble } from "../../test-support/service-test-doubles";
 import { createTaskServiceWithMutationProgressTestDouble } from "../../test-support/task-service-test-double";
@@ -38,6 +39,8 @@ import {
 } from "../../adapters/sqlite/sqlite-host-settings-store";
 import { type AutopilotService, createAutopilotService } from "./autopilot-service";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { workspaceRecordFixture } from "../../test-support/workspace-record-fixture";
 
 const ALL_RULES: Array<{ eventId: string; actionIds: string[] }> = [
   { eventId: "taskProgressedToSpecReady", actionIds: ["startPlanner"] },
@@ -61,14 +64,13 @@ const configFor = (
         const repo = repoConfigFixture({
           workspaceId: id,
           workspaceName: id === "alpha" ? "Alpha" : "Beta",
-          repoPath: `/repos/${id}`,
+          checkout: { runnerId: TEST_RUNNER_ID, repoPath: `/repos/${id}` },
         });
         if (workspaces[id]?.closed) repo.closed = true;
         if (workspaces[id]?.removal)
           repo.removal = {
             removeTaskWorktrees: false,
             phase: "worktrees",
-            pendingWorktreePath: null,
           };
         return [id, repo];
       }),
@@ -76,6 +78,7 @@ const configFor = (
   });
 
 const session = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-1",
   runtimeKind: "codex" as const,
   workingDirectory: "/worktrees/task",
@@ -88,7 +91,6 @@ const launchResult = (
   patch: Partial<WorkflowLaunchResult> = {},
 ): WorkflowLaunchResult => ({
   workspaceId: request.workspaceId,
-  repoPath: request.repoPath,
   taskId: request.taskId,
   role: specPlanBuildWorkflow.automation(request.policy.actionId).roles[0]!,
   status: "completed",
@@ -124,16 +126,15 @@ const createAutopilotHarness = async ({
   if (!taskStores) {
     const created = await createSqliteTaskStoreHarness({
       workspaceId: "alpha",
-      repoPath: "/repos/alpha",
     });
     harnesses.push(created);
     contextByStore.set(created.store, created);
-    taskStores = new Map(["alpha", "beta"].map((id) => [`/repos/${id}`, created.store]));
+    taskStores = new Map(["alpha", "beta"].map((id) => [id, created.store]));
   }
   const storeMap = taskStores;
-  const store = (repoPath: string): TaskStorePort => {
-    const found = storeMap.get(repoPath);
-    if (!found) throw new Error(`No test task store for ${repoPath}.`);
+  const store = (workspaceId: string): TaskStorePort => {
+    const found = storeMap.get(workspaceId);
+    if (!found) throw new Error(`No test task store for ${workspaceId}.`);
     return found;
   };
   let publicationGate: Effect.Effect<void, HostOperationError> = Effect.void;
@@ -141,18 +142,17 @@ const createAutopilotHarness = async ({
   let afterCommitGate: Effect.Effect<void> = Effect.void;
   let taskIdsGate: Effect.Effect<void> = Effect.void;
   let buildCompletedStatus: string = "ai_review";
-  const move =
-    (status: string) => (input: { workspaceId: string; repoPath: string; taskId: string }) =>
-      store(input.repoPath)
-        .transitionTask({
-          ...input,
-          decide: () => Result.succeed({ status, workflowId: "openducktor-spec-plan-build" }),
-        })
-        .pipe(Effect.map((task) => enrichTask(specPlanBuildWorkflow, task)));
+  const move = (status: string) => (input: { workspaceId: string; taskId: string }) =>
+    store(input.workspaceId)
+      .transitionTask({
+        ...input,
+        decide: () => Result.succeed({ status, workflowId: "openducktor-spec-plan-build" }),
+      })
+      .pipe(Effect.map((task) => enrichTask(specPlanBuildWorkflow, task)));
   const decided =
     (eventId: string, prepare: (task: TaskRecord) => TaskRecord = (task) => task) =>
-    (input: { workspaceId: string; repoPath: string; taskId: string }) =>
-      store(input.repoPath)
+    (input: { workspaceId: string; taskId: string }) =>
+      store(input.workspaceId)
         .transitionTask({
           ...input,
           decide: (current) => {
@@ -179,11 +179,11 @@ const createAutopilotHarness = async ({
     // Publication reads a task snapshot, so the gate pauses an operation after its commit.
     listTasks: (input) =>
       publicationGate.pipe(
-        Effect.andThen(store(input.repoPath).listTasks(input)),
+        Effect.andThen(store(input.workspaceId).listTasks(input)),
         Effect.map((tasks) => enrichTasks(builtinTaskWorkflows, tasks)),
       ),
     listTaskIds: (input) =>
-      taskIdsGate.pipe(Effect.andThen(store(input.repoPath).listTaskIds(input))),
+      taskIdsGate.pipe(Effect.andThen(store(input.workspaceId).listTaskIds(input))),
     workflowArtifactSave: (input) => {
       const eventId = specPlanBuildWorkflow.artifactSubmitEvent(input.code, input.verdict);
       if (eventId === undefined) throw new Error(`No test event for ${input.code}.`);
@@ -204,7 +204,7 @@ const createAutopilotHarness = async ({
         : decided(input.eventId)(input)
       ).pipe(Effect.map((task) => ({ task, artifactChanges: [] }))),
     deleteTask: (input) =>
-      store(input.repoPath)
+      store(input.workspaceId)
         .deleteTask(input)
         .pipe(
           Effect.as({
@@ -215,10 +215,10 @@ const createAutopilotHarness = async ({
   });
   const backgroundFailures: HostError[] = [];
   let autopilot: AutopilotService | undefined;
-  let saved = configFor(rules);
-  const database = contextByStore.get(store("/repos/alpha"));
+  let saved: ServerConfig = serverConfigOf(configFor(rules));
+  const database = contextByStore.get(store("alpha"));
   if (!database) throw new Error("Missing test host database");
-  const writeSavedConfig = (next: GlobalConfig) =>
+  const writeSavedConfig = (next: ServerConfig) =>
     database
       .withHostDatabase("test.settings", (session) =>
         session.transaction("test.settings", (transaction) =>
@@ -246,7 +246,9 @@ const createAutopilotHarness = async ({
           catalogRevision: 0,
           openWorkspaces: Object.entries(saved.workspaces)
             .filter(([, workspace]) => !workspace.closed && !workspace.removal)
-            .map(([id, workspace]) => syncWorkspace(workspace.repoPath, id)),
+            .map(([id]) =>
+              workspaceRecordFixture({ workspaceId: id, workspaceName: id, isActive: false }),
+            ),
           closedWorkspaces: [],
           incompleteRemovals: [],
         }),
@@ -349,11 +351,10 @@ const createAutopilotHarness = async ({
     if (!autopilot) throw new Error("Start Autopilot first.");
     return autopilot;
   };
-  const createTask = async (repoPath: string, status: string, title = "Task") => {
+  const createTask = async (workspaceId: string, status: string, title = "Task") => {
     const task = await Effect.runPromise(
-      store(repoPath).createTask({
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+      store(workspaceId).createTask({
+        workspaceId,
         status: "open",
         workflow: BUILTIN_TASK_ASSIGNMENT,
         task: { title, issueType: "task", priority: 2 },
@@ -361,9 +362,8 @@ const createAutopilotHarness = async ({
     );
     if (status !== "open")
       await Effect.runPromise(
-        store(repoPath).transitionTask({
-          workspaceId: repoPath.split("/").at(-1)!,
-          repoPath,
+        store(workspaceId).transitionTask({
+          workspaceId,
           taskId: task.id,
           decide: () => Result.succeed({ status, workflowId: "openducktor-spec-plan-build" }),
         }),
@@ -387,10 +387,10 @@ const createAutopilotHarness = async ({
     outcomes,
     backgroundFailures,
     saveConfig: (config: GlobalConfig) =>
-      Effect.runPromise(settingsConfig.updateConfig(() => config)),
+      Effect.runPromise(settingsConfig.updateConfig(() => serverConfigOf(config))),
     saveExternalConfig: async (config: GlobalConfig) => {
-      await Effect.runPromise(writeSavedConfig(config));
-      saved = config;
+      await Effect.runPromise(writeSavedConfig(serverConfigOf(config)));
+      saved = serverConfigOf(config);
     },
     setPublicationGate: (gate: Effect.Effect<void, HostOperationError>) => {
       publicationGate = gate;
@@ -432,9 +432,8 @@ const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 const actionsOf = (h: Harness) => h.launched.map((request) => request.policy.actionId);
 
 describe("host Autopilot", () => {
-  const plan = (repoPath: string, taskId: string) => ({
-    workspaceId: repoPath.split("/").at(-1)!,
-    repoPath,
+  const plan = (workspaceId: string, taskId: string) => ({
+    workspaceId,
     taskId,
     code: "plan",
     markdown: "# Plan",
@@ -460,7 +459,6 @@ describe("host Autopilot", () => {
           sourceTool: "workflow_artifact_save",
           updatedBy: "user",
           workspaceId: "alpha",
-          repoPath: "/repos/alpha",
           taskId,
           code: "spec",
           markdown: "# Spec",
@@ -474,8 +472,7 @@ describe("host Autopilot", () => {
       name: "a plan save from Backlog",
       from: "open",
       to: "ready_for_dev",
-      mutate: (h: Harness, taskId: string) =>
-        h.tasks.workflowArtifactSave(plan("/repos/alpha", taskId)),
+      mutate: (h: Harness, taskId: string) => h.tasks.workflowArtifactSave(plan("alpha", taskId)),
       eventId: "taskProgressedToReadyForDev",
       actionId: "startBuilder",
       role: "build",
@@ -484,8 +481,7 @@ describe("host Autopilot", () => {
       name: "a plan save from Spec Ready",
       from: "spec_ready",
       to: "ready_for_dev",
-      mutate: (h: Harness, taskId: string) =>
-        h.tasks.workflowArtifactSave(plan("/repos/alpha", taskId)),
+      mutate: (h: Harness, taskId: string) => h.tasks.workflowArtifactSave(plan("alpha", taskId)),
       eventId: "taskProgressedToReadyForDev",
       actionId: "startBuilder",
       role: "build",
@@ -497,7 +493,6 @@ describe("host Autopilot", () => {
       mutate: (h: Harness, taskId: string) =>
         h.tasks.applyAgentEvent({
           workspaceId: "alpha",
-          repoPath: "/repos/alpha",
           taskId,
           eventId: "build-completed",
         }),
@@ -514,7 +509,6 @@ describe("host Autopilot", () => {
           sourceTool: "workflow_artifact_save",
           updatedBy: "user",
           workspaceId: "alpha",
-          repoPath: "/repos/alpha",
           taskId,
           markdown: "Rejected",
           code: "qaReport",
@@ -534,7 +528,6 @@ describe("host Autopilot", () => {
           sourceTool: "workflow_artifact_save",
           updatedBy: "user",
           workspaceId: "alpha",
-          repoPath: "/repos/alpha",
           taskId,
           markdown: "Rejected",
           code: "qaReport",
@@ -554,7 +547,6 @@ describe("host Autopilot", () => {
           sourceTool: "workflow_artifact_save",
           updatedBy: "user",
           workspaceId: "alpha",
-          repoPath: "/repos/alpha",
           taskId,
           markdown: "Approved",
           code: "qaReport",
@@ -572,7 +564,6 @@ describe("host Autopilot", () => {
       mutate: (h: Harness, taskId: string) =>
         h.tasks.applyAgentEvent({
           workspaceId: "alpha",
-          repoPath: "/repos/alpha",
           taskId,
           eventId: "build-completed",
         }),
@@ -583,14 +574,13 @@ describe("host Autopilot", () => {
   ])("$name starts $actionId once", async ({ from, to, mutate, eventId, actionId, role }) => {
     const h = await startedHarness();
     h.setBuildCompletedStatus(to);
-    const taskId = await h.createTask("/repos/alpha", from, "Ship it");
+    const taskId = await h.createTask("alpha", from, "Ship it");
     await run(mutate(h, taskId));
     await waitUntil(() => h.outcomes().length === 1, "the outcome");
 
     expect(h.launched).toEqual([
       {
         workspaceId: "alpha",
-        repoPath: "/repos/alpha",
         taskId,
         policy: { kind: "automatic", actionId },
         instruction: { kind: "kickoff" },
@@ -609,7 +599,6 @@ describe("host Autopilot", () => {
       expect.objectContaining({
         kind: "agent.session_started",
 
-        repoPath: "/repos/alpha",
         repositoryLabel: "Alpha",
         role,
         task: { id: taskId, title: "Ship it" },
@@ -619,34 +608,31 @@ describe("host Autopilot", () => {
 
   test("ignores task loads, existing states, and changes that are not forward workflow steps", async () => {
     const h = await createAutopilotHarness();
-    const eligible = await h.createTask("/repos/alpha", "ai_review");
-    const rejected = await h.createTask("/repos/alpha", "human_review");
-    const blocked = await h.createTask("/repos/alpha", "blocked");
-    const building = await h.createTask("/repos/alpha", "in_progress");
+    const eligible = await h.createTask("alpha", "ai_review");
+    const rejected = await h.createTask("alpha", "human_review");
+    const blocked = await h.createTask("alpha", "blocked");
+    const building = await h.createTask("alpha", "in_progress");
     await run(h.start().initialize());
-    const repoPath = "/repos/alpha";
+    const workspaceId = "alpha";
 
-    await run(h.tasks.listTasks({ workspaceId: repoPath.split("/").at(-1)!, repoPath }));
+    await run(h.tasks.listTasks({ workspaceId }));
     await run(
       h.tasks.applyTaskEvent({
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId: rejected,
         eventId: "human-request-changes",
       }),
     );
     await run(
       h.tasks.applyAgentEvent({
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId: blocked,
         eventId: "build-resumed",
       }),
     );
     await run(
       h.tasks.applyTaskEvent({
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId: building,
         eventId: "reset-implementation",
       }),
@@ -655,8 +641,7 @@ describe("host Autopilot", () => {
       h.tasks.workflowArtifactSave({
         sourceTool: "workflow_artifact_save",
         updatedBy: "user",
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId: eligible,
         code: "spec",
         markdown: "# Revision",
@@ -671,13 +656,12 @@ describe("host Autopilot", () => {
 
   test("covers every open workspace with zero browsers, and two browsers each see one outcome", async () => {
     const h = await startedHarness();
-    const alphaTask = await h.createTask("/repos/alpha", "in_progress");
-    const betaTask = await h.createTask("/repos/beta", "in_progress");
+    const alphaTask = await h.createTask("alpha", "in_progress");
+    const betaTask = await h.createTask("beta", "in_progress");
 
     await run(
       h.tasks.applyAgentEvent({
         workspaceId: "alpha",
-        repoPath: "/repos/alpha",
         taskId: alphaTask,
         eventId: "build-completed",
       }),
@@ -690,7 +674,6 @@ describe("host Autopilot", () => {
     await run(
       h.tasks.applyAgentEvent({
         workspaceId: "beta",
-        repoPath: "/repos/beta",
         taskId: betaTask,
         eventId: "build-completed",
       }),
@@ -718,7 +701,7 @@ describe("host Autopilot", () => {
 
   test("starts after the originating operation and its publication, once, even when publication fails", async () => {
     const h = await startedHarness();
-    const taskId = await h.createTask("/repos/alpha", "ai_review");
+    const taskId = await h.createTask("alpha", "ai_review");
     const entered = await run(Deferred.make<void>());
     const release = await run(Deferred.make<void>());
     // The publication snapshot fails after the commit.
@@ -735,7 +718,6 @@ describe("host Autopilot", () => {
         sourceTool: "workflow_artifact_save",
         updatedBy: "user",
         workspaceId: "alpha",
-        repoPath: "/repos/alpha",
         taskId,
         markdown: "Rejected",
         code: "qaReport",
@@ -759,8 +741,8 @@ describe("host Autopilot", () => {
 
   test("a status alone never proves a QA rejection, and each QA cycle stays eligible", async () => {
     const h = await startedHarness();
-    const repoPath = "/repos/alpha";
-    const taskId = await h.createTask(repoPath, "in_progress");
+    const workspaceId = "alpha";
+    const taskId = await h.createTask(workspaceId, "in_progress");
     const step = async (effect: Effect.Effect<unknown, unknown>, outcomes: number) => {
       await run(effect);
       await waitUntil(() => h.outcomes().length === outcomes, `outcome ${outcomes}`);
@@ -768,8 +750,7 @@ describe("host Autopilot", () => {
 
     await step(
       h.tasks.applyAgentEvent({
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId,
         eventId: "build-completed",
       }),
@@ -779,8 +760,7 @@ describe("host Autopilot", () => {
       h.tasks.workflowArtifactSave({
         sourceTool: "workflow_artifact_save",
         updatedBy: "user",
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId,
         markdown: "Rejected",
         code: "qaReport",
@@ -791,8 +771,7 @@ describe("host Autopilot", () => {
     );
     await step(
       h.tasks.applyAgentEvent({
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId,
         eventId: "build-completed",
       }),
@@ -802,8 +781,7 @@ describe("host Autopilot", () => {
       h.tasks.workflowArtifactSave({
         sourceTool: "workflow_artifact_save",
         updatedBy: "user",
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId,
         markdown: "Rejected again",
         code: "qaReport",
@@ -814,8 +792,7 @@ describe("host Autopilot", () => {
     );
     await run(
       h.tasks.applyAgentEvent({
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId,
         eventId: "build-blocked",
       }),
@@ -824,8 +801,7 @@ describe("host Autopilot", () => {
       h.tasks.workflowArtifactSave({
         sourceTool: "workflow_artifact_save",
         updatedBy: "user",
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId,
         markdown: "Rejected from blocked",
         code: "qaReport",
@@ -836,8 +812,7 @@ describe("host Autopilot", () => {
     );
     await step(
       h.tasks.applyAgentEvent({
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId,
         eventId: "build-completed",
       }),
@@ -847,8 +822,7 @@ describe("host Autopilot", () => {
       h.tasks.workflowArtifactSave({
         sourceTool: "workflow_artifact_save",
         updatedBy: "user",
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId,
         markdown: "Approved",
         code: "qaReport",
@@ -860,8 +834,7 @@ describe("host Autopilot", () => {
     // Human Review to In Progress is a QA rejection's status pair, but a human request is not one.
     await run(
       h.tasks.applyTaskEvent({
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId,
         eventId: "human-request-changes",
       }),
@@ -882,9 +855,9 @@ describe("host Autopilot", () => {
 
   test("evaluates a change with the rules saved at its commit, also if the mutation is interrupted", async () => {
     const h = await startedHarness({ rules: [] });
-    const repoPath = "/repos/alpha";
-    const disabledAtCommit = await h.createTask(repoPath, "in_progress");
-    const interrupted = await h.createTask(repoPath, "in_progress");
+    const workspaceId = "alpha";
+    const disabledAtCommit = await h.createTask(workspaceId, "in_progress");
+    const interrupted = await h.createTask(workspaceId, "in_progress");
     const pause = async () => {
       const committed = await run(Deferred.make<void>());
       const release = await run(Deferred.make<void>());
@@ -898,8 +871,7 @@ describe("host Autopilot", () => {
     const first = await pause();
     const firstMutation = Effect.runFork(
       h.tasks.applyAgentEvent({
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId: disabledAtCommit,
         eventId: "build-completed",
       }),
@@ -915,8 +887,7 @@ describe("host Autopilot", () => {
     const second = await pause();
     const secondMutation = Effect.runFork(
       h.tasks.applyAgentEvent({
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId: interrupted,
         eventId: "build-completed",
       }),
@@ -930,8 +901,8 @@ describe("host Autopilot", () => {
 
   test("a waiting attempt skips when its workspace closes or goes away during its task read", async () => {
     const h = await startedHarness();
-    const alphaTask = await h.createTask("/repos/alpha", "in_progress");
-    const betaTask = await h.createTask("/repos/beta", "in_progress");
+    const alphaTask = await h.createTask("alpha", "in_progress");
+    const betaTask = await h.createTask("beta", "in_progress");
     const entered = await run(Deferred.make<void>());
     const release = await run(Deferred.make<void>());
     let reads = 0;
@@ -947,7 +918,6 @@ describe("host Autopilot", () => {
     await run(
       h.tasks.applyAgentEvent({
         workspaceId: "beta",
-        repoPath: "/repos/beta",
         taskId: betaTask,
         eventId: "build-completed",
       }),
@@ -956,7 +926,6 @@ describe("host Autopilot", () => {
     await run(
       h.tasks.applyAgentEvent({
         workspaceId: "alpha",
-        repoPath: "/repos/alpha",
         taskId: alphaTask,
         eventId: "build-completed",
       }),
@@ -989,7 +958,6 @@ describe("host Autopilot", () => {
         sourceTool: "workflow_artifact_save",
         updatedBy: "user",
         workspaceId: "beta",
-        repoPath: "/repos/beta",
         taskId: betaTask,
         markdown: "No",
         code: "qaReport",
@@ -1008,31 +976,28 @@ describe("host Autopilot", () => {
 
   test("a waiting attempt skips when its task moved on, and each rapid transition keeps its meaning", async () => {
     const h = await startedHarness();
-    const repoPath = "/repos/alpha";
-    const taskId = await h.createTask(repoPath, "in_progress");
+    const workspaceId = "alpha";
+    const taskId = await h.createTask(workspaceId, "in_progress");
     const release = await run(Deferred.make<void>());
     h.setLaunchGate(Deferred.await(release));
 
     await run(
       h.tasks.applyAgentEvent({
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId,
         eventId: "build-completed",
       }),
     );
     await run(
       h.tasks.applyAgentEvent({
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId,
         eventId: "build-blocked",
       }),
     );
     await run(
       h.tasks.applyAgentEvent({
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId,
         eventId: "build-completed",
       }),
@@ -1052,15 +1017,14 @@ describe("host Autopilot", () => {
     async (source) => {
       const h = await startedHarness({ rules: [] });
       const save = source === "this host" ? h.saveConfig : h.saveExternalConfig;
-      const repoPath = "/repos/alpha";
-      const first = await h.createTask(repoPath, "in_progress");
-      const second = await h.createTask(repoPath, "in_progress");
-      const third = await h.createTask(repoPath, "in_progress");
+      const workspaceId = "alpha";
+      const first = await h.createTask(workspaceId, "in_progress");
+      const second = await h.createTask(workspaceId, "in_progress");
+      const third = await h.createTask(workspaceId, "in_progress");
 
       await run(
         h.tasks.applyAgentEvent({
-          workspaceId: repoPath.split("/").at(-1)!,
-          repoPath,
+          workspaceId,
           taskId: first,
           eventId: "build-completed",
         }),
@@ -1076,8 +1040,7 @@ describe("host Autopilot", () => {
 
       await run(
         h.tasks.applyAgentEvent({
-          workspaceId: repoPath.split("/").at(-1)!,
-          repoPath,
+          workspaceId,
           taskId: second,
           eventId: "build-completed",
         }),
@@ -1093,8 +1056,7 @@ describe("host Autopilot", () => {
       else h.setLaunchGate(Deferred.await(release));
       await run(
         h.tasks.applyAgentEvent({
-          workspaceId: repoPath.split("/").at(-1)!,
-          repoPath,
+          workspaceId,
           taskId: third,
           eventId: "build-completed",
         }),
@@ -1118,15 +1080,14 @@ describe("host Autopilot", () => {
 
   test("closing a workspace skips its waiting attempts, reopening does not restart them, and removal discards them", async () => {
     const h = await startedHarness();
-    const alphaTask = await h.createTask("/repos/alpha", "in_progress");
-    const betaTask = await h.createTask("/repos/beta", "in_progress");
+    const alphaTask = await h.createTask("alpha", "in_progress");
+    const betaTask = await h.createTask("beta", "in_progress");
     const release = await run(Deferred.make<void>());
     h.setLaunchGate(Deferred.await(release));
 
     await run(
       h.tasks.applyAgentEvent({
         workspaceId: "alpha",
-        repoPath: "/repos/alpha",
         taskId: alphaTask,
         eventId: "build-completed",
       }),
@@ -1134,7 +1095,6 @@ describe("host Autopilot", () => {
     await run(
       h.tasks.applyAgentEvent({
         workspaceId: "beta",
-        repoPath: "/repos/beta",
         taskId: betaTask,
         eventId: "build-completed",
       }),
@@ -1162,7 +1122,6 @@ describe("host Autopilot", () => {
         sourceTool: "workflow_artifact_save",
         updatedBy: "user",
         workspaceId: "alpha",
-        repoPath: "/repos/alpha",
         taskId: alphaTask,
         markdown: "No",
         code: "qaReport",
@@ -1176,23 +1135,21 @@ describe("host Autopilot", () => {
 
   test("a later automatic launch can trigger the next action without waiting on itself", async () => {
     const h = await startedHarness();
-    const repoPath = "/repos/alpha";
-    const taskId = await h.createTask(repoPath, "spec_ready");
+    const workspaceId = "alpha";
+    const taskId = await h.createTask(workspaceId, "spec_ready");
     // The Builder launch completes the build while it still runs, as a chained agent would.
     h.setRespond((request) =>
       request.policy.actionId === "startBuilder"
         ? h.tasks
             .applyAgentEvent({
-              workspaceId: repoPath.split("/").at(-1)!,
-              repoPath,
+              workspaceId,
               taskId,
               eventId: "build-resumed",
             })
             .pipe(
               Effect.andThen(
                 h.tasks.applyAgentEvent({
-                  workspaceId: repoPath.split("/").at(-1)!,
-                  repoPath,
+                  workspaceId,
                   taskId,
                   eventId: "build-completed",
                 }),
@@ -1205,7 +1162,7 @@ describe("host Autopilot", () => {
         : Effect.succeed(launchResult(request, { session, startMode: "reuse" })),
     );
 
-    await run(h.tasks.workflowArtifactSave(plan(repoPath, taskId)));
+    await run(h.tasks.workflowArtifactSave(plan(workspaceId, taskId)));
     await waitUntil(() => h.outcomes().length === 2, "the chained outcome");
 
     expect(actionsOf(h)).toEqual(["startBuilder", "startQa"]);
@@ -1217,14 +1174,13 @@ describe("host Autopilot", () => {
   test("a started notification names the role of the session that the launch used", async () => {
     const h = await startedHarness();
     h.setBuildCompletedStatus("human_review");
-    const taskId = await h.createTask("/repos/alpha", "in_progress", "Ship it");
+    const taskId = await h.createTask("alpha", "in_progress", "Ship it");
     h.setRespond((request) =>
       Effect.succeed(launchResult(request, { role: "qa", session, startMode: "fork" })),
     );
     await run(
       h.tasks.applyAgentEvent({
         workspaceId: "alpha",
-        repoPath: "/repos/alpha",
         taskId,
         eventId: "build-completed",
       }),
@@ -1243,9 +1199,9 @@ describe("host Autopilot", () => {
 
   test("launch failures notify once, stay held for clients, never retry, and allow one recovery", async () => {
     const h = await startedHarness();
-    const repoPath = "/repos/alpha";
-    const unsent = await h.createTask(repoPath, "in_progress", "Unsent");
-    const failed = await h.createTask(repoPath, "in_progress", "Failed");
+    const workspaceId = "alpha";
+    const unsent = await h.createTask(workspaceId, "in_progress", "Unsent");
+    const failed = await h.createTask(workspaceId, "in_progress", "Failed");
     h.setRespond((request) =>
       request.taskId === unsent
         ? Effect.succeed(
@@ -1261,16 +1217,14 @@ describe("host Autopilot", () => {
 
     await run(
       h.tasks.applyAgentEvent({
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId: unsent,
         eventId: "build-completed",
       }),
     );
     await run(
       h.tasks.applyAgentEvent({
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId: failed,
         eventId: "build-completed",
       }),
@@ -1298,7 +1252,6 @@ describe("host Autopilot", () => {
           type: "agent_studio_task",
           workspaceId: "alpha",
 
-          repoPath,
           taskId: failed,
           preferredRole: "qa",
         },
@@ -1314,13 +1267,12 @@ describe("host Autopilot", () => {
 
   test("a notification failure does not change or restart the attempt", async () => {
     const h = await startedHarness();
-    const taskId = await h.createTask("/repos/alpha", "in_progress");
+    const taskId = await h.createTask("alpha", "in_progress");
     h.setNotificationFailure(new HostOperationError({ operation: "notify", message: "Closed" }));
 
     await run(
       h.tasks.applyAgentEvent({
         workspaceId: "alpha",
-        repoPath: "/repos/alpha",
         taskId,
         eventId: "build-completed",
       }),
@@ -1334,16 +1286,15 @@ describe("host Autopilot", () => {
 
   test("a launch policy skip and a deleted task show as skipped outcomes", async () => {
     const h = await startedHarness();
-    const repoPath = "/repos/alpha";
-    const skipped = await h.createTask(repoPath, "in_progress");
-    const deleted = await h.createTask(repoPath, "in_progress");
+    const workspaceId = "alpha";
+    const skipped = await h.createTask(workspaceId, "in_progress");
+    const deleted = await h.createTask(workspaceId, "in_progress");
     h.setRespond((request) =>
       Effect.succeed(launchResult(request, { status: "skipped", skipReason: "No worktree." })),
     );
     await run(
       h.tasks.applyAgentEvent({
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId: skipped,
         eventId: "build-completed",
       }),
@@ -1354,15 +1305,12 @@ describe("host Autopilot", () => {
     h.setLaunchGate(Deferred.await(release));
     await run(
       h.tasks.applyAgentEvent({
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId: deleted,
         eventId: "build-completed",
       }),
     );
-    await run(
-      h.tasks.deleteTask({ workspaceId: repoPath.split("/").at(-1)!, repoPath, taskId: deleted }),
-    );
+    await run(h.tasks.deleteTask({ workspaceId, taskId: deleted }));
     await run(Deferred.succeed(release, undefined));
     await waitUntil(() => h.outcomes().length === 2, "the deleted task skip");
 
@@ -1400,13 +1348,12 @@ describe("host Autopilot", () => {
     },
   ])("$name without text gives an outcome that clients can read", async ({ respond, expected }) => {
     const h = await startedHarness();
-    const taskId = await h.createTask("/repos/alpha", "in_progress");
+    const taskId = await h.createTask("alpha", "in_progress");
     h.setRespond(respond);
 
     await run(
       h.tasks.applyAgentEvent({
         workspaceId: "alpha",
-        repoPath: "/repos/alpha",
         taskId,
         eventId: "build-completed",
       }),
@@ -1419,15 +1366,14 @@ describe("host Autopilot", () => {
 
   test("a host restart starts no work for existing states and keeps no outcomes", async () => {
     const first = await startedHarness();
-    const repoPath = "/repos/alpha";
-    const taskId = await first.createTask(repoPath, "in_progress");
+    const workspaceId = "alpha";
+    const taskId = await first.createTask(workspaceId, "in_progress");
     first.setRespond(() =>
       Effect.fail(new HostOperationError({ operation: "launch", message: "x" })),
     );
     await run(
       first.tasks.applyAgentEvent({
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId,
         eventId: "build-completed",
       }),
@@ -1447,8 +1393,7 @@ describe("host Autopilot", () => {
       restarted.tasks.workflowArtifactSave({
         sourceTool: "workflow_artifact_save",
         updatedBy: "user",
-        workspaceId: repoPath.split("/").at(-1)!,
-        repoPath,
+        workspaceId,
         taskId,
         markdown: "Rejected",
         code: "qaReport",
@@ -1462,13 +1407,12 @@ describe("host Autopilot", () => {
 
   test("dispose discards waiting attempts", async () => {
     const h = await startedHarness();
-    const taskId = await h.createTask("/repos/alpha", "in_progress");
+    const taskId = await h.createTask("alpha", "in_progress");
     const release = await run(Deferred.make<void>());
     h.setLaunchGate(Deferred.await(release));
     await run(
       h.tasks.applyAgentEvent({
         workspaceId: "alpha",
-        repoPath: "/repos/alpha",
         taskId,
         eventId: "build-completed",
       }),
@@ -1482,7 +1426,6 @@ describe("host Autopilot", () => {
         sourceTool: "workflow_artifact_save",
         updatedBy: "user",
         workspaceId: "alpha",
-        repoPath: "/repos/alpha",
         taskId,
         markdown: "Rejected",
         code: "qaReport",
@@ -1498,13 +1441,12 @@ describe("host Autopilot", () => {
 
   test("an attempt defect reports a background failure and holds no outcome", async () => {
     const h = await startedHarness();
-    const taskId = await h.createTask("/repos/alpha", "in_progress");
+    const taskId = await h.createTask("alpha", "in_progress");
     h.setRespond(() => Effect.die(new Error("Launch crashed.")));
 
     await run(
       h.tasks.applyAgentEvent({
         workspaceId: "alpha",
-        repoPath: "/repos/alpha",
         taskId,
         eventId: "build-completed",
       }),
@@ -1520,13 +1462,12 @@ describe("host Autopilot", () => {
 
   test("a settings read failure stops a waiting action and gives a recovery step without retry", async () => {
     const h = await startedHarness();
-    const taskId = await h.createTask("/repos/alpha", "in_progress");
+    const taskId = await h.createTask("alpha", "in_progress");
     const release = await run(Deferred.make<void>());
     h.setLaunchGate(Deferred.await(release));
     await run(
       h.tasks.applyAgentEvent({
         workspaceId: "alpha",
-        repoPath: "/repos/alpha",
         taskId,
         eventId: "build-completed",
       }),
@@ -1558,7 +1499,7 @@ describe("host Autopilot", () => {
 
   test("starts actions in a workspace that another host reopened, from the committed change", async () => {
     const h = await startedHarness();
-    const taskId = await h.createTask("/repos/alpha", "in_progress");
+    const taskId = await h.createTask("alpha", "in_progress");
     await h.saveConfig(configFor(ALL_RULES, { alpha: { closed: true } }));
     // Another host reopens the workspace. The committed change carries the open state.
     await h.saveExternalConfig(configFor(ALL_RULES));
@@ -1566,7 +1507,6 @@ describe("host Autopilot", () => {
     await run(
       h.tasks.applyAgentEvent({
         workspaceId: "alpha",
-        repoPath: "/repos/alpha",
         taskId,
         eventId: "build-completed",
       }),

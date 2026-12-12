@@ -34,12 +34,10 @@ export function useTaskWorktreeOwners({
   enabled: boolean;
 }): TaskWorktreeOwnersRead {
   const { activeWorkspace } = useActiveWorkspaceContext();
-  const repoPath = activeWorkspace?.repoPath ?? null;
-  const shouldRead = enabled && preview !== null && repoPath !== null && taskIds.length > 0;
+  const shouldRead = enabled && preview !== null && activeWorkspace !== null && taskIds.length > 0;
   const query = useQuery({
     ...taskWorktreeOwnersQueryOptions({
       workspaceId: activeWorkspace?.workspaceId ?? "disabled",
-      repoPath: repoPath ?? "",
       taskIds,
       preview,
     }),

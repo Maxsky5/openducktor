@@ -1,12 +1,18 @@
 import type { OpenCodeRuntimeConnection } from "./types";
-import { createOpenCodeClient, createOpenCodeRequester } from "./opencode-client";
-import type { SessionRef } from "@openducktor/core";
+import {
+  createOpenCodeClient,
+  createOpenCodeRequester,
+  type OperationIdentity,
+} from "./opencode-client";
+
+/** A native session that the runtime registry stops or reads. */
+type ProbeTarget = OperationIdentity & { readonly externalSessionId: string };
 
 /** Registry operations share the owned standalone connection. */
 export const createOpenCodeRuntimeProbes = (connection: OpenCodeRuntimeConnection) => {
   const requester = createOpenCodeRequester(createOpenCodeClient(connection), connection.redact);
   const { client } = requester;
-  const verify = (ref: SessionRef, operation: string) =>
+  const verify = (ref: ProbeTarget, operation: string) =>
     requester.request(ref, operation, async () => {
       await requester.readMigration(ref, operation);
       return requester.verifySession(
@@ -15,13 +21,13 @@ export const createOpenCodeRuntimeProbes = (connection: OpenCodeRuntimeConnectio
       );
     });
   return {
-    stopSession: async (ref: SessionRef) => {
+    stopSession: async (ref: ProbeTarget) => {
       await verify(ref, "interrupt the conversation");
       await requester.request(ref, "interrupt the conversation", () =>
         client.session.interrupt({ sessionID: ref.externalSessionId }),
       );
     },
-    probeSessionStatus: async (ref: SessionRef) => {
+    probeSessionStatus: async (ref: ProbeTarget) => {
       await verify(ref, "read live status");
       const [active, inbox] = await requester.request(ref, "read live status", () =>
         Promise.all([
@@ -35,10 +41,8 @@ export const createOpenCodeRuntimeProbes = (connection: OpenCodeRuntimeConnectio
       };
     },
     probeMcpStatus: async (workingDirectory: string, serverName: string) => {
-      const servers = await requester.request(
-        { repoPath: workingDirectory, workingDirectory },
-        "read MCP status",
-        () => client.mcp.list({ location: { directory: workingDirectory } }),
+      const servers = await requester.request({ workingDirectory }, "read MCP status", () =>
+        client.mcp.list({ location: { directory: workingDirectory } }),
       );
       const server = servers.data.find((item) => item.name === serverName);
       return {

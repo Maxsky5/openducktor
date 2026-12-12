@@ -11,6 +11,8 @@ import { createSqliteAgentSessionTurnStore } from "./sqlite-agent-session-turn-s
 import { importHostDatabase } from "./sqlite-host-database-import";
 import { workspaces } from "./sqlite-host-settings-schema";
 import { createSqliteHostDatabaseManager } from "./sqlite-task-repository-context";
+import { toLegacyGlobalConfig } from "./sqlite-task-store-test-support";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const session = { runtimeKind: "codex" as const, externalSessionId: "session-1" };
 
@@ -22,7 +24,9 @@ const withStore = async (
   }) => Promise<void>,
 ) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "odt-session-turns-"));
-  const repo = repoConfigFixture({ repoPath: path.join(root, "repo") });
+  const repo = repoConfigFixture({
+    checkout: { runnerId: TEST_RUNNER_ID, repoPath: path.join(root, "repo") },
+  });
   const manager = createSqliteHostDatabaseManager({
     configDir: root,
     taskWorkflows: builtinTaskWorkflows,
@@ -32,7 +36,11 @@ const withStore = async (
     config.workspaces[repo.workspaceId] = repo;
     await Effect.runPromise(
       manager.withHostDatabase("test.initialize", (database) =>
-        importHostDatabase({ session: database, configRoot: root, config }),
+        importHostDatabase({
+          session: database,
+          configRoot: root,
+          config: toLegacyGlobalConfig(config),
+        }),
       ),
     );
     await use({

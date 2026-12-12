@@ -101,7 +101,7 @@ const request = {
   title: "Task Closed - task-1",
   body: "Repo - Build notifications",
   silent: true as const,
-  navigationTarget: { type: "kanban_task" as const, repoPath: "/repo", taskId: "task-1" },
+  navigationTarget: { type: "kanban_task" as const, workspaceId: "workspace-1", taskId: "task-1" },
 };
 
 describe("Electron notification service", () => {

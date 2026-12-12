@@ -11,8 +11,10 @@ import {
   createTestHostConnection,
 } from "../../../test-support/test-client-connection";
 import { useWorkspaceSessionRecords } from "./use-workspace-session-records";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const record = (name: string): WorkspaceSession => ({
+  runnerId: TEST_RUNNER_ID,
   id: "session-1",
   runtimeKind: "codex",
   externalSessionId: "native-1",

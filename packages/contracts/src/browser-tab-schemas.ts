@@ -1,3 +1,4 @@
+import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import {
   BROWSER_FAVICON_MAX_LENGTH,
@@ -284,6 +285,7 @@ export type BrowserTabPage = z.infer<typeof browserTabPageSchema>;
  * back after a restart. The other fields are live state.
  */
 export const browserTabSummarySchema = z.strictObject({
+  runnerId: runnerIdSchema,
   tabId: browserTabIdSchema,
   /** Grows with each change of the tab, so a client keeps the newest summary. */
   revision: z.number().int().positive(),
@@ -390,12 +392,17 @@ export type BrowserFailure = z.infer<typeof browserFailureSchema>;
 export const browserTabRefSchema = z.strictObject({ tabId: browserTabIdSchema });
 export type BrowserTabRef = z.infer<typeof browserTabRefSchema>;
 
+/** A browser tab of one runner. */
+export const runnerBrowserTabRefSchema = browserTabRefSchema.extend({ runnerId: runnerIdSchema });
+export type RunnerBrowserTabRef = z.infer<typeof runnerBrowserTabRefSchema>;
+
 export const browserTabsListResponseSchema = z.strictObject({
   tabs: z.array(browserTabSummarySchema),
 });
 export type BrowserTabsListResponse = z.infer<typeof browserTabsListResponseSchema>;
 
 export const browserTabOpenRequestSchema = z.strictObject({
+  runnerId: runnerIdSchema,
   owner: browserTabOwnerSchema,
   /** A new ID from the client, so the panel can place the tab before the host replies. */
   tabId: browserTabIdSchema,
@@ -406,6 +413,7 @@ export type BrowserTabOpenRequest = z.infer<typeof browserTabOpenRequestSchema>;
 
 /** The page state of a tab that a client shows in a frame. The host saves the URL and title. */
 export const browserTabFrameStateRequestSchema = z.strictObject({
+  runnerId: runnerIdSchema,
   tabId: browserTabIdSchema,
   url: browserTabUrlSchema,
   title: z.string().max(BROWSER_TITLE_MAX_LENGTH).nullable(),
@@ -430,18 +438,21 @@ const browserNavigationSchema = z.discriminatedUnion("kind", [
 export type BrowserNavigation = z.infer<typeof browserNavigationSchema>;
 
 export const browserTabNavigateRequestSchema = z.strictObject({
+  runnerId: runnerIdSchema,
   tabId: browserTabIdSchema,
   navigation: browserNavigationSchema,
 });
 export type BrowserTabNavigateRequest = z.infer<typeof browserTabNavigateRequestSchema>;
 
 export const browserTabSetSharedRequestSchema = z.strictObject({
+  runnerId: runnerIdSchema,
   tabId: browserTabIdSchema,
   shared: z.boolean(),
 });
 export type BrowserTabSetSharedRequest = z.infer<typeof browserTabSetSharedRequestSchema>;
 
 export const browserTabSetViewportRequestSchema = z.strictObject({
+  runnerId: runnerIdSchema,
   tabId: browserTabIdSchema,
   /** Null clears the viewport, so the page fits its page area again. */
   viewport: browserViewportSchema.nullable(),
@@ -449,6 +460,7 @@ export const browserTabSetViewportRequestSchema = z.strictObject({
 export type BrowserTabSetViewportRequest = z.infer<typeof browserTabSetViewportRequestSchema>;
 
 export const browserPromptAnswerRequestSchema = z.strictObject({
+  runnerId: runnerIdSchema,
   tabId: browserTabIdSchema,
   promptId: promptIdSchema,
   answer: browserPromptAnswerSchema,
@@ -459,6 +471,7 @@ export const browserPermissionDecisionSchema = z.enum(["granted", "denied"]);
 export type BrowserPermissionDecision = z.infer<typeof browserPermissionDecisionSchema>;
 
 export const browserSitePermissionsRequestSchema = z.strictObject({
+  runnerId: runnerIdSchema,
   /** The ID names a folder of the workspace browser data, so it must be a workspace ID. */
   workspaceId: workspaceIdSchema,
   origin: nonBlankString,
@@ -485,6 +498,7 @@ export type BrowserSitePermissionsResetRequest = z.infer<
 >;
 
 export const browserPickerSetRequestSchema = z.strictObject({
+  runnerId: runnerIdSchema,
   tabId: browserTabIdSchema,
   enabled: z.boolean(),
 });
@@ -495,6 +509,7 @@ export const BROWSER_ANNOTATION_MAX_ELEMENTS = 20;
 export const browserNodeRefSchema = withMaxUtf16Length(nonBlankString, 128);
 
 export const browserAnnotationCaptureRequestSchema = z.strictObject({
+  runnerId: runnerIdSchema,
   tabId: browserTabIdSchema,
   nodeRefs: z.array(browserNodeRefSchema).min(1).max(BROWSER_ANNOTATION_MAX_ELEMENTS),
 });
@@ -540,6 +555,12 @@ export const browserDownloadRefSchema = z.strictObject({
   downloadId: nonBlankString,
 });
 export type BrowserDownloadRef = z.infer<typeof browserDownloadRefSchema>;
+
+/** A download of a browser tab of one runner. */
+export const runnerBrowserDownloadRefSchema = browserDownloadRefSchema.extend({
+  runnerId: runnerIdSchema,
+});
+export type RunnerBrowserDownloadRef = z.infer<typeof runnerBrowserDownloadRefSchema>;
 
 export const browserDevToolsOpenResponseSchema = z.strictObject({
   frontendUrl: nonBlankString,

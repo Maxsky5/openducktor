@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { createTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import {
   type AgentSessionRecord,
@@ -53,6 +54,7 @@ export const createUnavailableBuildTaskFixture = (overrides: Partial<TaskCard> =
 });
 
 export const persistedSessionFixture: AgentSessionRecord = {
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "opencode",
   externalSessionId: "external-1",
   role: "build",

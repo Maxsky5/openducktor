@@ -9,7 +9,7 @@ import {
   noMergeDetection,
   syncWorkspace,
 } from "../../host/src/application/tasks/sync/task-sync-service.test-support";
-import { createTaskServiceWithMutationProgress } from "../../host/src/application/tasks/task-service";
+import { createTaskServiceWithMutationProgress } from "../../host/src/test-support/test-task-service";
 import { createDefaultGlobalConfig } from "../../host/src/config/global-config";
 import { createTaskEventStream } from "../../host/src/events/task-event-stream";
 import {
@@ -54,7 +54,7 @@ test.each(["returned", "interrupted"] as const)(
           getWorkspaceCatalog: () =>
             Effect.succeed({
               catalogRevision: 0,
-              openWorkspaces: [syncWorkspace(scope.repoPath, scope.workspaceId)],
+              openWorkspaces: [syncWorkspace(harness.repoPath, scope.workspaceId)],
               closedWorkspaces: [],
               incompleteRemovals: [],
             }),

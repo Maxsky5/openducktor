@@ -9,6 +9,7 @@ import {
   expectedThreadConfig,
   RecordingTransport,
   testManagedMcpServer,
+  TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 import type { CodexJsonRpcRequest } from "./types";
 
@@ -44,13 +45,14 @@ class DirectoryTransport extends RecordingTransport {
 }
 
 const sessionRef = (
-  repoPath: string,
+  workspaceId: string,
   externalSessionId: string,
   sessionScope: PolicyBoundSessionRef["sessionScope"] = buildScope(),
 ): PolicyBoundSessionRef => ({
-  repoPath,
+  runnerId: TEST_RUNNER_ID,
+  workspaceId,
   runtimeKind: "codex",
-  workingDirectory: repoPath,
+  workingDirectory: `/${workspaceId}`,
   externalSessionId,
   sessionScope,
   runtimePolicy: runtimePolicy(),
@@ -71,62 +73,62 @@ describe("CodexAppServerAdapter managed MCP binding", () => {
     transport.cwdByThread.set("import-b", "/repo-b");
     transport.cwdByThread.set("detached-a", "/repo-a");
     transport.cwdByThread.set("thread-idle", "/repo-b");
-    const resolved: Array<{ repoPath: string; workspaceId: string | undefined }> = [];
+    const resolved: string[] = [];
     const { adapter } = createHarness({
       transportFactory: () => transport,
-      resolveManagedMcpServer: async (repoPath, workspaceId) => {
-        resolved.push({ repoPath, workspaceId });
-        return testManagedMcpServer(repoPath);
+      resolveManagedMcpServer: async (workspaceId) => {
+        resolved.push(workspaceId);
+        return testManagedMcpServer(workspaceId);
       },
     });
     const model = { providerId: "openai", modelId: "gpt-5", variant: "medium" };
     const repositoryScope = { kind: "repository" as const, workspaceId: "workspace-1" };
 
     await adapter.startSession(
-      codexStartSessionInput({ repoPath: "/repo-a", workingDirectory: "/repo-a" }),
+      codexStartSessionInput({ workspaceId: "repo-a", workingDirectory: "/repo-a" }),
     );
     await adapter.forkSession({
-      ...sessionRef("/repo-b", "unused"),
+      ...sessionRef("repo-b", "unused"),
       parentExternalSessionId: "parent-b",
       systemPrompt: "Use the repo rules.",
       model,
     });
     await adapter.resumeSession({
-      ...sessionRef("/repo-b", "thread-b"),
+      ...sessionRef("repo-b", "thread-b"),
       systemPrompt: "Use the repo rules.",
       model,
     });
-    await adapter.resumeSession(sessionRef("/repo-a", "native-a", repositoryScope));
-    await adapter.openExistingSession(sessionRef("/repo-b", "import-b", repositoryScope));
+    await adapter.resumeSession(sessionRef("repo-a", "native-a", repositoryScope));
+    await adapter.openExistingSession(sessionRef("repo-b", "import-b", repositoryScope));
     await adapter.resumeSession({
-      ...sessionRef("/repo-a", "detached-a"),
+      ...sessionRef("repo-a", "detached-a"),
       systemPrompt: "Use the repo rules.",
     });
     await adapter.sendUserMessage({
-      ...sessionRef("/repo-a", "detached-a"),
+      ...sessionRef("repo-a", "detached-a"),
       systemPrompt: "Use the repo rules.",
       parts: [{ kind: "text", text: "Continue" }],
       delivery: "new_turn",
     });
-    await adapter.loadSessionContextUsage(sessionRef("/repo-b", "thread-idle"));
+    await adapter.loadSessionContextUsage(sessionRef("repo-b", "thread-idle"));
 
-    expect(resolved.map((scope) => scope.workspaceId)).toEqual([
-      "repo",
-      "repo",
-      "repo",
-      "workspace-1",
-      "workspace-1",
-      "repo",
-      "repo",
+    expect(resolved).toEqual([
+      "repo-a",
+      "repo-b",
+      "repo-b",
+      "repo-a",
+      "repo-b",
+      "repo-a",
+      "repo-b",
     ]);
-    const workflowA = expectedThreadConfig("/repo-a", specPlanBuildWorkflow.role("build").tools);
-    const workflowB = expectedThreadConfig("/repo-b", specPlanBuildWorkflow.role("build").tools);
+    const workflowA = expectedThreadConfig("repo-a", specPlanBuildWorkflow.role("build").tools);
+    const workflowB = expectedThreadConfig("repo-b", specPlanBuildWorkflow.role("build").tools);
     expect(threadConfigs(transport)).toEqual([
       { method: "thread/start", config: workflowA },
       { method: "thread/fork", config: workflowB },
       { method: "thread/resume", config: workflowB },
-      { method: "thread/resume", config: expectedThreadConfig("/repo-a", ODT_MCP_TOOL_NAMES) },
-      { method: "thread/resume", config: expectedThreadConfig("/repo-b", ODT_MCP_TOOL_NAMES) },
+      { method: "thread/resume", config: expectedThreadConfig("repo-a", ODT_MCP_TOOL_NAMES) },
+      { method: "thread/resume", config: expectedThreadConfig("repo-b", ODT_MCP_TOOL_NAMES) },
       { method: "thread/resume", config: workflowA },
       { method: "thread/resume", config: workflowB },
     ]);
@@ -158,29 +160,29 @@ describe("CodexAppServerAdapter managed MCP binding", () => {
   test("fails thread requests when the workspace MCP server cannot be resolved", async () => {
     const transport = new DirectoryTransport("runtime-live", false);
     transport.cwdByThread.set("native-b", "/repo-b");
-    const resolvedRepos: string[] = [];
+    const resolvedWorkspaces: string[] = [];
     const { adapter } = createHarness({
       transportFactory: () => transport,
-      resolveManagedMcpServer: async (repoPath) => {
-        resolvedRepos.push(repoPath);
+      resolveManagedMcpServer: async (workspaceId) => {
+        resolvedWorkspaces.push(workspaceId);
         throw new Error("The MCP host bridge is not running. Check the MCP bridge in Diagnostics.");
       },
     });
 
     await expect(
       adapter.startSession(
-        codexStartSessionInput({ repoPath: "/repo-a", workingDirectory: "/repo-a" }),
+        codexStartSessionInput({ workspaceId: "repo-a", workingDirectory: "/repo-a" }),
       ),
     ).rejects.toThrow(
-      "Cannot configure OpenDucktor workflow tools for repository '/repo-a': The MCP host bridge is not running. Check the MCP bridge in Diagnostics.",
+      "Cannot configure OpenDucktor workflow tools for workspace 'repo-a': The MCP host bridge is not running. Check the MCP bridge in Diagnostics.",
     );
     await expect(
       adapter.resumeSession(
-        sessionRef("/repo-b", "native-b", { kind: "repository", workspaceId: "workspace-1" }),
+        sessionRef("repo-b", "native-b", { kind: "repository", workspaceId: "workspace-1" }),
       ),
-    ).rejects.toThrow("Cannot configure OpenDucktor workflow tools for repository '/repo-b'");
+    ).rejects.toThrow("Cannot configure OpenDucktor workflow tools for workspace 'repo-b'");
 
-    expect(resolvedRepos).toEqual(["/repo-a", "/repo-b"]);
+    expect(resolvedWorkspaces).toEqual(["repo-a", "repo-b"]);
     expect(threadConfigs(transport)).toEqual([]);
     expect(adapter.listLiveSessionSnapshots("runtime-live")).toEqual([]);
     await adapter.releaseRuntime("runtime-live");

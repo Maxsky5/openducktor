@@ -3,12 +3,16 @@ import type {
   WorkspaceRecord,
   WorkspaceSession,
 } from "@openducktor/contracts";
-import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
+import {
+  agentSessionIdentityKey,
+  handoffLinkIdentities,
+} from "@openducktor/frontend-core/lib/agent-session-identity";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { runtimeReadinessTargetForRuntime } from "@openducktor/frontend-core/lib/runtime-readiness";
 import { useRuntimeReadiness } from "@openducktor/frontend-core/lib/use-runtime-readiness";
 import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/use-stable-agent-session-identity";
 import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import {
   useAgentSessionReadModelStateContext,
   useAgentSessionsContext,
@@ -236,10 +240,8 @@ function SessionTargetResolver({
   if (!identity) throw new Error("The session route always names a session identity.");
   const { readOnly, transcriptScope } = route;
   const router = useRouter();
-  const chatRef = useMemo(
-    () => ({ workspaceId: workspace.workspaceId, repoPath: workspace.repoPath }),
-    [workspace],
-  );
+  const chatRef = useMemo(() => ({ workspaceId: workspace.workspaceId }), [workspace]);
+  const checkout = useWorkspaceCheckout(workspace);
   const { resolution, retry } = useSessionOwnerResolution({
     identity,
     readOnly,
@@ -271,20 +273,18 @@ function SessionTargetResolver({
   const sessions = useAgentSessionsContext();
   useEffect(() => {
     if (!followsHandoff) return;
-    return subscribeHandoffCommit(connection, sessions, workspace.repoPath, identity, ({ to }) =>
-      router.setParams(switchedSessionParams(workspace.workspaceId, to)),
+    return subscribeHandoffCommit(connection, sessions, workspace.workspaceId, identity, (link) =>
+      router.setParams(
+        switchedSessionParams(workspace.workspaceId, handoffLinkIdentities(link).to),
+      ),
     );
-  }, [
-    connection,
-    followsHandoff,
-    identity,
-    router,
-    sessions,
-    workspace.repoPath,
-    workspace.workspaceId,
-  ]);
+  }, [connection, followsHandoff, identity, router, sessions, workspace.workspaceId]);
   const { acceptedModel } = handoff;
-  const displayIdentity = acceptedLink?.to ?? identity;
+  const acceptedIdentities = useMemo(
+    () => (acceptedLink ? handoffLinkIdentities(acceptedLink) : null),
+    [acceptedLink],
+  );
+  const displayIdentity = acceptedIdentities?.to ?? identity;
   const sessionProfileId = useSessionSelector(
     displayIdentity,
     (session: AgentSessionState | null) => session?.runtimeProfileId,
@@ -310,12 +310,12 @@ function SessionTargetResolver({
       sessionProfileId;
     const resolvedTarget: SessionTarget = {
       workspace,
-      repoPath: workspace.repoPath,
+      checkout,
       identity: displayIdentity,
       sessionKey: agentSessionIdentityKey(displayIdentity),
       readOnly: readOnly || isReadOnlyByHandoff,
       owner: ownerRecord,
-      handoffSource: acceptedLink?.from,
+      handoffSource: acceptedIdentities?.from,
       sessionAssociation: resolution.sessionAssociation,
       sessionScope: transcriptScope ?? resolution.sessionScope,
       workOwner,
@@ -325,8 +325,10 @@ function SessionTargetResolver({
     }
     return resolvedTarget;
   }, [
+    acceptedIdentities,
     acceptedLink,
     acceptedModel,
+    checkout,
     displayIdentity,
     isReadOnlyByHandoff,
     readOnly,
@@ -428,7 +430,7 @@ function SessionScreenContent({
     [blockedReason, canInteract, isPreparing, reasonShown, runtimeReadiness],
   );
   const { task } = useRepoTask(
-    { workspaceId: target.workspace.workspaceId, repoPath: target.repoPath },
+    { workspaceId: target.workspace.workspaceId },
     target.owner.kind === "task" ? target.owner.taskId : null,
   );
   return (

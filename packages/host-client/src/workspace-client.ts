@@ -39,13 +39,28 @@ import {
   type WorkspaceCatalog,
   type WorkspacePathResolution,
   type WorkspaceRemovalCommandResult,
+  type WorkspaceRemovalInput,
+  workspaceRemovalInputSchema,
+  type WorkspaceResolvePathInput,
+  workspaceResolvePathInputSchema,
+  workspaceProviderSetupBeginSchema,
+  type RunnerId,
+  type RunnersListResult,
 } from "@openducktor/contracts";
+import type { z } from "zod";
 import type { HostCommandInvoke, InvokeOptions } from "./invoke-utils";
+
+/** Starts the setup of a new workspace for a folder of a runner. */
+type WorkspaceProviderSetupBeginInput = z.infer<typeof workspaceProviderSetupBeginSchema>;
 
 export type ResolvedLocalAttachment = StagedLocalAttachment;
 
 const workspaceList = async (invokeFn: HostCommandInvoke): Promise<WorkspaceRecord[]> => {
   return invokeFn("workspace_list", undefined);
+};
+
+const runnersList = async (invokeFn: HostCommandInvoke): Promise<RunnersListResult> => {
+  return invokeFn("runners_list", undefined);
 };
 
 const workspaceSelect = async (
@@ -61,36 +76,30 @@ const workspaceCatalogGet = async (invokeFn: HostCommandInvoke): Promise<Workspa
 
 const workspaceResolvePath = async (
   invokeFn: HostCommandInvoke,
-  repoPath: string,
+  input: WorkspaceResolvePathInput,
 ): Promise<WorkspacePathResolution> => {
-  return invokeFn("workspace_resolve_path", { repoPath });
+  return invokeFn("workspace_resolve_path", workspaceResolvePathInputSchema.parse(input));
 };
 
 const workspaceClose = async (
   invokeFn: HostCommandInvoke,
   workspaceId: string,
-  expectedRepoPath: string,
 ): Promise<WorkspaceCatalog> => {
-  return invokeFn("workspace_close", { workspaceId, expectedRepoPath });
+  return invokeFn("workspace_close", { workspaceId });
 };
 
 const workspaceReopen = async (
   invokeFn: HostCommandInvoke,
   workspaceId: string,
-  expectedRepoPath: string,
 ): Promise<WorkspaceCatalog> => {
-  return invokeFn("workspace_reopen", { workspaceId, expectedRepoPath });
+  return invokeFn("workspace_reopen", { workspaceId });
 };
 
 const workspaceRemove = async (
   invokeFn: HostCommandInvoke,
-  input: {
-    workspaceId: string;
-    expectedRepoPath: string;
-    removeTaskWorktrees: boolean;
-  },
+  input: WorkspaceRemovalInput,
 ): Promise<WorkspaceRemovalCommandResult> => {
-  return invokeFn("workspace_remove", input);
+  return invokeFn("workspace_remove", workspaceRemovalInputSchema.parse(input));
 };
 
 const workspaceReorder = async (
@@ -173,7 +182,6 @@ const workspaceDetectGithubRepository = async (
 ): Promise<GitProviderRepository | null> => {
   return invokeFn("workspace_detect_github_repository", {
     workspaceId: scope.workspaceId,
-    repoPath: scope.repoPath,
   });
 };
 
@@ -183,7 +191,6 @@ const workspaceDetectAzureDevOpsRepository = async (
 ): Promise<GitProviderRepository> =>
   invokeFn("workspace_detect_azure_devops_repository", {
     workspaceId: scope.workspaceId,
-    repoPath: scope.repoPath,
   });
 
 export type AzureDevOpsConnectionInput = WorkspaceRef & {
@@ -197,7 +204,7 @@ const workspaceGetGitProviderContext = async (
 ): Promise<RepositoryGitProviderContext> => {
   return invokeFn(
     "workspace_get_git_provider_context",
-    { workspaceId: scope.workspaceId, repoPath: scope.repoPath },
+    { workspaceId: scope.workspaceId },
     options,
   );
 };
@@ -206,29 +213,40 @@ const setTheme = async (invokeFn: HostCommandInvoke, theme: string): Promise<voi
   await invokeFn("set_theme", { theme });
 };
 
+/** A file that a client copies to a runner, so an agent of that runner can read it. */
+type LocalAttachmentStageInput = {
+  runnerId: RunnerId;
+  name: string;
+  mime?: string;
+  base64Data: string;
+};
+
+/** A file of a runner that an agent message names. */
+type LocalAttachmentPathInput = {
+  runnerId: RunnerId;
+  path: string;
+};
+
 const workspaceStageLocalAttachment = async (
   invokeFn: HostCommandInvoke,
-  input: {
-    name: string;
-    mime?: string;
-    base64Data: string;
-  },
+  input: LocalAttachmentStageInput,
 ): Promise<StagedLocalAttachment> => {
   return invokeFn("workspace_stage_local_attachment", input);
 };
 
 const workspaceResolveLocalAttachmentPath = async (
   invokeFn: HostCommandInvoke,
-  input: {
-    path: string;
-  },
+  input: LocalAttachmentPathInput,
 ): Promise<ResolvedLocalAttachment> => {
   return invokeFn("workspace_resolve_local_attachment_path", input);
 };
 
 export class HostWorkspaceClient {
-  workspaceProviderSetupBegin(input: { repoPath: string }) {
-    return this.invokeFn("workspace_provider_setup_begin", input);
+  workspaceProviderSetupBegin(input: WorkspaceProviderSetupBeginInput) {
+    return this.invokeFn(
+      "workspace_provider_setup_begin",
+      workspaceProviderSetupBeginSchema.parse(input),
+    );
   }
   workspaceProviderSetupSet(
     input: WorkspaceProviderSetupRef & { selection: WorkspaceProviderSetupSelection },
@@ -337,6 +355,11 @@ export class HostWorkspaceClient {
     return workspaceList(this.invokeFn);
   }
 
+  /** The runners that the server knows. One of them runs in the process of the server. */
+  async runnersList(): Promise<RunnersListResult> {
+    return runnersList(this.invokeFn);
+  }
+
   async workspaceSelect(workspaceId: string): Promise<WorkspaceRecord> {
     return workspaceSelect(this.invokeFn, workspaceId);
   }
@@ -345,23 +368,19 @@ export class HostWorkspaceClient {
     return workspaceCatalogGet(this.invokeFn);
   }
 
-  async workspaceResolvePath(repoPath: string): Promise<WorkspacePathResolution> {
-    return workspaceResolvePath(this.invokeFn, repoPath);
+  async workspaceResolvePath(input: WorkspaceResolvePathInput): Promise<WorkspacePathResolution> {
+    return workspaceResolvePath(this.invokeFn, input);
   }
 
-  async workspaceClose(workspaceId: string, expectedRepoPath: string): Promise<WorkspaceCatalog> {
-    return workspaceClose(this.invokeFn, workspaceId, expectedRepoPath);
+  async workspaceClose(workspaceId: string): Promise<WorkspaceCatalog> {
+    return workspaceClose(this.invokeFn, workspaceId);
   }
 
-  async workspaceReopen(workspaceId: string, expectedRepoPath: string): Promise<WorkspaceCatalog> {
-    return workspaceReopen(this.invokeFn, workspaceId, expectedRepoPath);
+  async workspaceReopen(workspaceId: string): Promise<WorkspaceCatalog> {
+    return workspaceReopen(this.invokeFn, workspaceId);
   }
 
-  async workspaceRemove(input: {
-    workspaceId: string;
-    expectedRepoPath: string;
-    removeTaskWorktrees: boolean;
-  }): Promise<WorkspaceRemovalCommandResult> {
+  async workspaceRemove(input: WorkspaceRemovalInput): Promise<WorkspaceRemovalCommandResult> {
     return workspaceRemove(this.invokeFn, input);
   }
 
@@ -469,7 +488,6 @@ export class HostWorkspaceClient {
   async workspaceDetectGitlabRepository(scope: WorkspaceRef): Promise<GitlabRepository> {
     return this.invokeFn("workspace_detect_gitlab_repository", {
       workspaceId: scope.workspaceId,
-      repoPath: scope.repoPath,
     });
   }
 
@@ -502,17 +520,15 @@ export class HostWorkspaceClient {
     return workspaceGetGitProviderContext(this.invokeFn, scope, options);
   }
 
-  async workspaceStageLocalAttachment(input: {
-    name: string;
-    mime?: string;
-    base64Data: string;
-  }): Promise<StagedLocalAttachment> {
+  async workspaceStageLocalAttachment(
+    input: LocalAttachmentStageInput,
+  ): Promise<StagedLocalAttachment> {
     return workspaceStageLocalAttachment(this.invokeFn, input);
   }
 
-  async workspaceResolveLocalAttachmentPath(input: {
-    path: string;
-  }): Promise<ResolvedLocalAttachment> {
+  async workspaceResolveLocalAttachmentPath(
+    input: LocalAttachmentPathInput,
+  ): Promise<ResolvedLocalAttachment> {
     return workspaceResolveLocalAttachmentPath(this.invokeFn, input);
   }
 

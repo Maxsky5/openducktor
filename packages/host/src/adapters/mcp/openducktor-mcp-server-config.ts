@@ -3,12 +3,19 @@ import { Effect } from "effect";
 import { type HostError, HostResourceError, HostValidationError } from "../../effect/host-errors";
 import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 import type { HostRuntimeDistribution } from "../runtimes/runtime-distribution";
-import type { McpHostBridgeServer } from "./mcp-host-bridge-server";
 import { resolveOpenDucktorMcpCommand } from "./openducktor-mcp-command";
 import {
   buildOpenDucktorMcpBridgeEnvironment,
+  type OpenDucktorMcpBridgeConnection,
   type OpenDucktorMcpBridgeEnvironment,
 } from "./openducktor-mcp-environment";
+
+/** The MCP host bridge that gives the runtimes of a workspace its connection. */
+export type McpBridgeConnectionSource = {
+  ensureConnection(input: {
+    workspaceId: string;
+  }): Effect.Effect<OpenDucktorMcpBridgeConnection, HostError>;
+};
 
 /** Managed OpenDucktor MCP server launch values bound to one workspace. */
 type OpenDucktorMcpServerConfig = {
@@ -16,10 +23,9 @@ type OpenDucktorMcpServerConfig = {
   readonly environment: OpenDucktorMcpBridgeEnvironment;
 };
 
-/** Resolves the managed MCP server for the workspace that owns `repoPath`. */
+/** Resolves the managed MCP server of one workspace. */
 export type OpenDucktorMcpServerConfigResolver = (
-  repoPath: string,
-  workspaceId?: string,
+  workspaceId: string,
 ) => Effect.Effect<OpenDucktorMcpServerConfig, HostError>;
 
 export const createOpenDucktorMcpServerConfigResolver = ({
@@ -28,13 +34,13 @@ export const createOpenDucktorMcpServerConfigResolver = ({
   runtimeKind,
   toolDiscovery,
 }: {
-  resolveBridge: () => McpHostBridgeServer | undefined;
+  resolveBridge: () => McpBridgeConnectionSource | undefined;
   runtimeDistribution: HostRuntimeDistribution;
   runtimeKind: RuntimeKind;
   toolDiscovery: ToolDiscoveryPort;
 }): OpenDucktorMcpServerConfigResolver => {
   const runtimeName = RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind].label;
-  return (repoPath, workspaceId) =>
+  return (workspaceId) =>
     Effect.gen(function* () {
       const bridge = resolveBridge();
       if (!bridge) {
@@ -44,10 +50,7 @@ export const createOpenDucktorMcpServerConfigResolver = ({
           message: `${runtimeName} workflow tools require the OpenDucktor MCP host bridge. Check the MCP bridge in Diagnostics.`,
         });
       }
-      const connection = yield* bridge.ensureConnection({
-        repoPath,
-        ...(workspaceId !== undefined && { workspaceId }),
-      });
+      const connection = yield* bridge.ensureConnection({ workspaceId });
       const [binary, ...args] = yield* resolveOpenDucktorMcpCommand({
         runtimeDistribution,
         toolDiscovery,

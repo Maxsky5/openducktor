@@ -38,6 +38,7 @@ const model = (patch: Partial<TaskApprovalApprovalModalModel>): TaskApprovalAppr
   open: true,
   taskId: "TASK-1",
   taskTitle: "Task",
+  taskRunnerId: null,
   isSubmitting: false,
   errorMessage: null,
   errorOutcomeUnknown: false,

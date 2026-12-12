@@ -1,3 +1,4 @@
+import type { RunnerId } from "@openducktor/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { type ReactElement, useLayoutEffect, useState } from "react";
@@ -20,11 +21,13 @@ export const useDevToolsSize = (tabId: string, supported: boolean): number | und
  * area, such as the bottom panel, and to the bottom in a tall one, such as the right panel.
  */
 export function BrowserPageArea({
+  runnerId,
   tabId,
   page,
   devToolsSize,
   showsDevTools,
 }: {
+  runnerId: RunnerId;
   tabId: string;
   page: ReactElement;
   /** The DevTools size in percent, or undefined while DevTools are closed. */
@@ -56,7 +59,7 @@ export function BrowserPageArea({
             className="w-1.5 aria-[orientation=horizontal]:h-1.5"
           />
           <ResizablePanel id={devToolsId} defaultSize={`${devToolsSize}%`} minSize="15%">
-            <BrowserDevToolsSlot tabId={tabId} visible={showsDevTools} />
+            <BrowserDevToolsSlot runnerId={runnerId} tabId={tabId} visible={showsDevTools} />
           </ResizablePanel>
         </ResizablePanelGroup>
       )}
@@ -68,9 +71,17 @@ export function BrowserPageArea({
  * The docked DevTools of a tab: a header with Close, and the slot where the browser layer places
  * the DevTools frontend. The frontend runs without the Chrome window that gives it a Close button.
  */
-function BrowserDevToolsSlot({ tabId, visible }: { tabId: string; visible: boolean }) {
+function BrowserDevToolsSlot({
+  runnerId,
+  tabId,
+  visible,
+}: {
+  runnerId: RunnerId;
+  tabId: string;
+  visible: boolean;
+}) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  const url = useQuery(browserDevToolsUrlQueryOptions(tabId));
+  const url = useQuery(browserDevToolsUrlQueryOptions(runnerId, tabId));
   const key = devToolsSurfaceKey(tabId);
   useBrowserSlot(key, slot, visible && url.data !== undefined);
   return (

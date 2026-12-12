@@ -9,10 +9,12 @@ import { enableReactActEnvironment } from "../../test-support/react-act-environm
 import { createHookHarness } from "../../test-support/react-hook-harness";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import { useAgentSessionGoalRow } from "./use-agent-session-goal-row";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 enableReactActEnvironment();
 
 const session = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-1",
   runtimeKind: "codex" as const,
   workingDirectory: "/repo",
@@ -33,7 +35,7 @@ describe("useAgentSessionGoalRow", () => {
     });
     const harness = createHookHarness(
       useAgentSessionGoalRow,
-      { repoPath: "/repo", session, runtimeDescriptor: CODEX_RUNTIME_DESCRIPTOR },
+      { workspaceId: "workspace-a", session, runtimeDescriptor: CODEX_RUNTIME_DESCRIPTOR },
       { wrapper: createActiveWorkspaceWrapper(connection) },
     );
     try {
@@ -48,7 +50,8 @@ describe("useAgentSessionGoalRow", () => {
 
       expect(calls).toEqual([
         {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-a",
           runtimeKind: "codex",
           workingDirectory: "/repo",
           externalSessionId: "session-1",
