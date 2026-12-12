@@ -53,8 +53,14 @@ describe("agent-chat-message-card-model", () => {
 
     test("formats raw JSON-like text and preserves non-JSON text", () => {
       expect(formatRawJsonLikeText("   ")).toBe("");
-      expect(formatRawJsonLikeText('{"a":1}')).toContain('"a": 1');
-      expect(formatRawJsonLikeText("[1,2]")).toContain("2");
+      expect(formatRawJsonLikeText('{"a":1}')).toBe('{\n  "a": 1\n}');
+      expect(formatRawJsonLikeText("[1,2]")).toBe("[\n  1,\n  2\n]");
+      expect(formatRawJsonLikeText('{"empty":{},"list":[ ],"text":"a\\"b\\\\"}')).toBe(
+        '{\n  "empty": {},\n  "list": [],\n  "text": "a\\"b\\\\"\n}',
+      );
+      expect(formatRawJsonLikeText('{"id":9007199254740993,"price":1.50}')).toBe(
+        '{\n  "id": 9007199254740993,\n  "price": 1.50\n}',
+      );
       expect(formatRawJsonLikeText("{broken")).toBe("{broken");
       expect(formatRawJsonLikeText("not-json")).toBe("not-json");
     });

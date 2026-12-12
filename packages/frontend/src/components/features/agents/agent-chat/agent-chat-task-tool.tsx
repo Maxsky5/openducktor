@@ -1,4 +1,3 @@
-import type { PublicTaskSummaryTask } from "@openducktor/contracts";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { useChatToolTask } from "./agent-chat-workflow-context";
 import { IssueTypeBadge } from "@/components/features/kanban/issue-type-badge";
@@ -23,6 +22,7 @@ import {
   INVALID_TASK_TOOL_RESULT_MESSAGE,
   resolveTaskToolTask,
   showsInvalidTaskToolAlert,
+  type TranscriptTaskToolTask,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-task-tool-model";
 
 const TASK_DESCRIPTION_PREVIEW_CLASS_NAME = cn(
@@ -36,7 +36,7 @@ const TaskDetailsSheetViewer = lazy(
   () => import("@/components/features/tasks/task-details-sheet-viewer"),
 );
 
-const TaskResultCard = ({ task }: { task: PublicTaskSummaryTask }) => {
+const TaskResultCard = ({ task }: { task: TranscriptTaskToolTask }) => {
   const workflow = useChatToolTask(task.id);
   const issueType = workflow.task?.taskWorkflow.definition.issueTypes.find(
     (type) => type.id === task.issueType,
@@ -44,9 +44,10 @@ const TaskResultCard = ({ task }: { task: PublicTaskSummaryTask }) => {
   const state = workflow.task?.taskWorkflow.definition.states.find(({ id }) => id === task.status);
   const displayState = state ? workflow.board?.states.find(({ id }) => id === state.id) : null;
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const description = task.description ?? workflow.task?.description ?? "";
   const descriptionPreview = useMemo(
-    () => buildTaskDescriptionPreviewMarkdown(task.description ?? ""),
-    [task.description],
+    () => buildTaskDescriptionPreviewMarkdown(description),
+    [description],
   );
   return (
     <>
@@ -86,7 +87,7 @@ const TaskResultCard = ({ task }: { task: PublicTaskSummaryTask }) => {
               Loading task workflow...
             </p>
           ) : null}
-          {task.description && (
+          {description && (
             <MarkdownRenderer
               markdown={descriptionPreview}
               variant="compact"

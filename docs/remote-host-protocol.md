@@ -150,13 +150,14 @@ Native HTTP requests can omit Origin; browser headers do not identify a device.
 
 ## Compatibility
 
-The current remote protocol is `23`, as `REMOTE_PROTOCOL_VERSION` in `packages/contracts` sets.
+The current remote protocol is `24`, as `REMOTE_PROTOCOL_VERSION` in `packages/contracts` sets.
 A host and a client connect only when they use the same protocol version.
 The protocol version is independent of app release versions.
 A host and a client can use different app versions in the same protocol version.
 Version 21 adds tolerant reads of host data. A client of an earlier version cannot connect to a version 21 host.
 Version 22 removes `displayRules` from workflow steps. Clients work out the step display from review verdicts and the `blocked` state.
 Version 23 names a workspace by `workspaceId` only and names each resource of a machine by its `runnerId`: sessions, terminals, worktrees, files, browser tabs, and HTML previews. Commands and events no longer carry `repoPath` as an identity. Each runner command sends a top-level `runnerId`, and `RUNNER_COMMAND_NAMES` in `packages/contracts` lists these commands. A machine command without a workspace, such as the platform, process, runtime, browser, usage, PATH, and Git reads, sends the `runnerId` of the embedded runner. Workspace records and repository settings carry the folder of a workspace in their `checkout` object. The `runners_list` read lists the runners of the host and marks the embedded runner. See [ADR 0015](adr/0015-split-the-host-into-a-server-and-runners.md).
+Version 24 removes `description` from MCP task summary tool outputs. Older clients parse those outputs with strict schemas and cannot render new task cards.
 
 Read [remote protocol versioning](remote-protocol-versioning.md) for the change rules and the tolerant reads of host data.
 
@@ -196,7 +197,7 @@ Negotiation sends this client hello:
 ```json
 {
   "appVersion": "mobile-release",
-  "supportedProtocolVersions": [23],
+  "supportedProtocolVersions": [24],
   "clientKind": "mobile",
   "pairingCode": "123456",
   "requiredCapabilities": ["host.work.v1", "host.channel.v1", "agent.live.v1", "terminal.v3", "work.resources.v1"],

@@ -17,6 +17,7 @@ import {
   readToolDetailsHeading,
   regularToolLineName,
   resolveRegularToolSummary,
+  toolResultContentEntries,
   workflowToolStatusLabel,
 } from "./agent-chat-tool-presentation";
 import { TOOL_CALL_FAILED_MESSAGE } from "./tool-call-error";
@@ -383,5 +384,34 @@ describe("readToolDetailsHeading", () => {
         displayName: "read",
       }),
     ).toEqual({ title: "read", iconKind: null, note: null });
+  });
+});
+
+describe("toolResultContentEntries", () => {
+  test("pretty-prints JSON text blocks while keeping plain text and files intact", () => {
+    const entries = toolResultContentEntries([
+      { kind: "text", text: '{"task":{"id":"task-1"}}' },
+      { kind: "text", text: "plain output" },
+      { kind: "file", file: { name: "shot.png", mime: "image/png", uri: "file:///shot.png" } },
+    ]);
+
+    expect(entries.map(({ value }) => value)).toEqual([
+      { kind: "text", text: '{\n  "task": {\n    "id": "task-1"\n  }\n}' },
+      { kind: "text", text: "plain output" },
+      { kind: "file", file: { name: "shot.png", mime: "image/png", uri: "file:///shot.png" } },
+    ]);
+  });
+
+  test("falls back to formatted output when content is absent or empty", () => {
+    const compact = '{"ok":true}';
+    const formatted = '{\n  "ok": true\n}';
+
+    expect(toolResultContentEntries(undefined, compact).map(({ value }) => value)).toEqual([
+      { kind: "text", text: formatted },
+    ]);
+    expect(toolResultContentEntries([], compact).map(({ value }) => value)).toEqual([
+      { kind: "text", text: formatted },
+    ]);
+    expect(toolResultContentEntries(undefined, undefined)).toEqual([]);
   });
 });

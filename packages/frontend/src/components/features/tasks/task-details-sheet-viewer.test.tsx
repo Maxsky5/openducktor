@@ -247,7 +247,6 @@ function renderChatTaskTool(
   const task = {
     id: "task-1",
     title: "Chat-created task",
-    description: "Task description",
     status: "open",
     priority: 2,
     issueType: "task",

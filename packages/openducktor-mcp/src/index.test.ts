@@ -296,6 +296,7 @@ describe("MCP server tool results", () => {
       const listing = await client.listTools();
       const create = readToolInputProperties(listing, "odt_create_task");
       const search = readToolInputProperties(listing, "odt_search_tasks");
+      const createTool = listing.tools.find(({ name }) => name === "odt_create_task");
       const assets = listing.tools.find(({ name }) => name === "odt_read_task_assets");
       const read = listing.tools.find(({ name }) => name === "odt_read_task");
 
@@ -303,8 +304,12 @@ describe("MCP server tool results", () => {
       expect(create).not.toHaveProperty("status");
       expect(search.status).toMatchObject({ type: "string", enum: activeStatuses });
       expect(readToolInputProperties(listing, "odt_read_task")).toHaveProperty("workspaceId");
+      expect(createTool?.outputSchema?.properties?.task).not.toHaveProperty(
+        "properties.description",
+      );
       expect(read?.outputSchema).toBeDefined();
       expect(read?.outputSchema).not.toHaveProperty("$schema");
+      expect(read?.outputSchema?.properties?.task).toHaveProperty("properties.description");
       expect(assets?.inputSchema.required).toEqual(expect.arrayContaining(["taskId", "assetIds"]));
       expect(readToolInputProperties(listing, "odt_read_task_assets").assetIds).toEqual({
         minItems: 1,

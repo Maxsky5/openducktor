@@ -462,7 +462,6 @@ describe("createMcpHostBridgeServer", () => {
               task: {
                 id: "task-1",
                 title: "Task",
-                description: "",
                 status: "in_progress",
                 priority: 2,
                 issueType: "feature",

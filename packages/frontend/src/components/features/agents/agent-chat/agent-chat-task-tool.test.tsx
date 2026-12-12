@@ -1,14 +1,17 @@
-import { WorkflowTestProvider } from "@/test-utils/workflow-provider";
 import { expect, test } from "bun:test";
-import type { PublicTaskSummaryTask } from "@openducktor/contracts";
 import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
+import type { PublicTaskSummaryTask } from "@openducktor/contracts";
+import { TaskSnapshotContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
+import { createTaskCardFixture } from "@/pages/agents/agent-studio-test-utils";
+import { WorkflowTestProvider } from "@/test-utils/workflow-provider";
 import { createMessageCardElement } from "./agent-chat-message-card-test-harness";
+
+const DEFAULT_DESCRIPTION = "Focus search with the keyboard.";
 
 const task = (id = "task-1"): PublicTaskSummaryTask => ({
   id,
   title: "Add task search shortcut",
-  description: "Focus search with the keyboard.",
   status: "open",
   priority: 2,
   issueType: "task",
@@ -46,6 +49,7 @@ const renderTool = (tool: string, fields: Partial<ToolMeta>): string =>
 
 test("renders create_task through the real message card as a Kanban-style task", () => {
   const html = renderTool("openducktor_odt_create_task", {
+    input: { description: DEFAULT_DESCRIPTION },
     output: JSON.stringify({ task: task() }),
   });
   expect(html).toContain('aria-label="create_task"');
@@ -68,7 +72,7 @@ test("renders create_task through the real message card as a Kanban-style task",
   expect(card?.textContent?.indexOf("Add task search shortcut")).toBeLessThan(
     card?.textContent?.indexOf("task-1") ?? -1,
   );
-  expect(card?.querySelector(".markdown-body")?.textContent?.trim()).toBe(task().description);
+  expect(card?.querySelector(".markdown-body")?.textContent?.trim()).toBe(DEFAULT_DESCRIPTION);
   const openButton = card?.querySelector('button[aria-label="Open task details"]');
   expect(openButton?.textContent).toBe("Open");
   expect(openButton?.querySelector("svg.lucide-square-arrow-out-up-right")).not.toBeNull();
@@ -150,7 +154,8 @@ test("search shows filters while pending and does not invent a count on failure"
 test("renders the description as a bounded markdown preview inside the five-line clamp", () => {
   const description = ["### Context", "", "- Failure: CI run", "", "b".repeat(4000)].join("\n");
   const html = renderTool("odt_create_task", {
-    output: JSON.stringify({ task: { ...task(), description } }),
+    input: { description },
+    output: JSON.stringify({ task: task() }),
   });
   const document = new DOMParser().parseFromString(html, "text/html");
   const preview = document.querySelector("[data-task-id] .markdown-body");
@@ -173,7 +178,8 @@ test("renders a task asset image as preview alt text without a task context aler
     "b".repeat(2000),
   ].join("\n");
   const html = renderTool("openducktor_odt_create_task", {
-    output: JSON.stringify({ task: { ...task(), description } }),
+    input: { description },
+    output: JSON.stringify({ task: task() }),
   });
   const document = new DOMParser().parseFromString(html, "text/html");
   const preview = document.querySelector("[data-task-id] .markdown-body");
@@ -188,9 +194,8 @@ test("renders a task asset image as preview alt text without a task context aler
 
 test("labels a malformed task asset reference without a task context alert", () => {
   const html = renderTool("openducktor_odt_create_task", {
-    output: JSON.stringify({
-      task: { ...task(), description: "![](odt-asset:not-a-uuid)" },
-    }),
+    input: { description: "![](odt-asset:not-a-uuid)" },
+    output: JSON.stringify({ task: task() }),
   });
   const document = new DOMParser().parseFromString(html, "text/html");
   const preview = document.querySelector("[data-task-id] .markdown-body");
@@ -202,7 +207,8 @@ test("labels a malformed task asset reference without a task context alert", () 
 test("keeps a preview image chip when the image token crosses the preview budget", () => {
   const description = `${"a".repeat(470)}\n\n![Screenshot](odt-asset:550e8400-e29b-41d4-a716-446655440000 "shot.png")`;
   const html = renderTool("openducktor_odt_create_task", {
-    output: JSON.stringify({ task: { ...task(), description } }),
+    input: { description },
+    output: JSON.stringify({ task: task() }),
   });
   const document = new DOMParser().parseFromString(html, "text/html");
   const preview = document.querySelector("[data-task-id] .markdown-body");
@@ -213,7 +219,8 @@ test("keeps a preview image chip when the image token crosses the preview budget
 test("renders a description link as text without an anchor", () => {
   const description = "See [the docs](https://example.com/docs) for details.";
   const html = renderTool("openducktor_odt_create_task", {
-    output: JSON.stringify({ task: { ...task(), description } }),
+    input: { description },
+    output: JSON.stringify({ task: task() }),
   });
   const document = new DOMParser().parseFromString(html, "text/html");
   const preview = document.querySelector("[data-task-id] .markdown-body");
@@ -223,9 +230,8 @@ test("renders a description link as text without an anchor", () => {
 
 test("does not load a remote image in the description preview", () => {
   const html = renderTool("openducktor_odt_create_task", {
-    output: JSON.stringify({
-      task: { ...task(), description: "![Architecture](https://example.com/diagram.png)" },
-    }),
+    input: { description: "![Architecture](https://example.com/diagram.png)" },
+    output: JSON.stringify({ task: task() }),
   });
   const document = new DOMParser().parseFromString(html, "text/html");
   const preview = document.querySelector("[data-task-id] .markdown-body");
@@ -235,9 +241,8 @@ test("does not load a remote image in the description preview", () => {
 
 test("labels a preview image without alt text or a file name", () => {
   const html = renderTool("openducktor_odt_create_task", {
-    output: JSON.stringify({
-      task: { ...task(), description: "![](https://example.com/diagram.png)" },
-    }),
+    input: { description: "![](https://example.com/diagram.png)" },
+    output: JSON.stringify({ task: task() }),
   });
   const document = new DOMParser().parseFromString(html, "text/html");
   const preview = document.querySelector("[data-task-id] .markdown-body");
@@ -258,7 +263,8 @@ test("strips front matter and renders a diagram fence as code in the description
     "  A --> B",
   ].join("\n");
   const html = renderTool("openducktor_odt_create_task", {
-    output: JSON.stringify({ task: { ...task(), description } }),
+    input: { description },
+    output: JSON.stringify({ task: task() }),
   });
   const document = new DOMParser().parseFromString(html, "text/html");
   const preview = document.querySelector("[data-task-id] .markdown-body");
@@ -268,6 +274,15 @@ test("strips front matter and renders a diagram fence as code in the description
   expect(preview?.querySelector(".language-mermaid")).not.toBeNull();
   expect(preview?.querySelector("[aria-label='Mermaid diagram']")).toBeNull();
   expect(preview?.querySelector("svg")).toBeNull();
+});
+
+test("keeps rendering historical create_task outputs that still include description", () => {
+  const html = renderTool("openducktor_odt_create_task", {
+    output: JSON.stringify({ task: { ...task(), description: DEFAULT_DESCRIPTION } }),
+  });
+  const document = new DOMParser().parseFromString(html, "text/html");
+  const preview = document.querySelector("[data-task-id] .markdown-body");
+  expect(preview?.textContent?.trim()).toBe(DEFAULT_DESCRIPTION);
 });
 
 test("does not claim task creation before completion or after failure", () => {
@@ -311,6 +326,35 @@ test("renders update_task through the real message card as a Kanban-style task",
   );
   expect(regularTool?.nextElementSibling?.getAttribute("data-task-id")).toBe("task-1");
   expect(section?.querySelector("details")).toBeNull();
+});
+
+test("falls back to the live task description on update_task and hides it when cleared with whitespace", () => {
+  const snapshot = {
+    tasks: [createTaskCardFixture({ id: "task-1", description: "Live task description." })],
+    isLoadingTasks: false,
+  };
+  const renderWithSnapshot = (fields: Partial<ToolMeta>) =>
+    renderToStaticMarkup(
+      <TaskSnapshotContext value={snapshot}>
+        {createToolElement("openducktor_odt_update_task", fields)}
+      </TaskSnapshotContext>,
+    );
+
+  const fallbackHtml = renderWithSnapshot({
+    input: { taskId: "task-1", priority: 1 },
+    output: JSON.stringify({ task: { ...task(), priority: 1 } }),
+  });
+  const fallbackDoc = new DOMParser().parseFromString(fallbackHtml, "text/html");
+  expect(fallbackDoc.querySelector("[data-task-id] .markdown-body")?.textContent?.trim()).toBe(
+    "Live task description.",
+  );
+
+  const clearedHtml = renderWithSnapshot({
+    input: { taskId: "task-1", description: "   \n  " },
+    output: JSON.stringify({ task: task() }),
+  });
+  const clearedDoc = new DOMParser().parseFromString(clearedHtml, "text/html");
+  expect(clearedDoc.querySelector("[data-task-id] .markdown-body")).toBeNull();
 });
 
 test("does not claim a task update before completion or after failure", () => {

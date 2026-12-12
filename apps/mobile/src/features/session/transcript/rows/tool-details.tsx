@@ -114,7 +114,7 @@ export function ToolPartLoader({
 
 /**
  * The desktop `AgentToolResultContentView`: text as pre text, files as native file lines.
- * `output` reads the formatted output text, for a call without result content.
+ * Falls back to `output` when `content` is absent or empty.
  */
 export function ToolOutput({
   content,
@@ -122,11 +122,10 @@ export function ToolOutput({
   color,
 }: {
   content: AgentToolResultContent[] | undefined;
-  output: () => string;
+  output: string | undefined;
   color: string;
 }): ReactElement {
-  const entries = useMemo(() => (content ? toolResultContentEntries(content) : null), [content]);
-  if (!entries) return <PreText text={output()} color={color} />;
+  const entries = useMemo(() => toolResultContentEntries(content, output), [content, output]);
   return (
     <>
       {entries.map(({ value, key }) =>

@@ -118,7 +118,7 @@ export const toToolResult = (payload: McpToolPayload): ToolResult => {
     content: [
       {
         type: "text",
-        text: JSON.stringify(payload, null, 2),
+        text: JSON.stringify(payload),
       },
     ],
   };
@@ -212,7 +212,7 @@ export const toToolError = (cause: unknown): ToolResult => {
     content: [
       {
         type: "text",
-        text: JSON.stringify(errorPayload, null, 2),
+        text: JSON.stringify(errorPayload),
       },
     ],
     isError: true,

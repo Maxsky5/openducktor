@@ -28,7 +28,9 @@ describe("tool result error normalization", () => {
 
     expect(result.isError).toBe(true);
     expect(result.structuredContent).toBeUndefined();
-    expect(JSON.parse(result.content[0]?.text ?? "null")).toEqual({
+    const text = result.content[0]?.text ?? "";
+    const parsed: unknown = JSON.parse(text);
+    expect(parsed).toEqual({
       ok: false,
       error: {
         code: "ODT_WORKSPACE_SCOPE_VIOLATION",
@@ -46,6 +48,7 @@ describe("tool result error normalization", () => {
         ],
       },
     });
+    expect(text).toBe(JSON.stringify(parsed));
   });
 
   test("preserves actionable messages for thrown primitive values", () => {
@@ -124,7 +127,7 @@ describe("task artifact results", () => {
       },
     ]);
     expect(JSON.parse(result.content[0]?.text ?? "null")).toEqual(result.structuredContent);
-    expect(result.content[0]?.text).toBe(JSON.stringify(result.structuredContent, null, 2));
+    expect(result.content[0]?.text).toBe(JSON.stringify(result.structuredContent));
   });
 
   test("returns exact SVG source and original bytes without a raster preview", () => {

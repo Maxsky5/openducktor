@@ -1,10 +1,10 @@
 import { useToolTaskWorkflow } from "../use-tool-task-workflow";
-import type { PublicTaskSummaryTask } from "@openducktor/contracts";
 import {
   buildTaskToolSummary,
   INVALID_TASK_TOOL_RESULT_MESSAGE,
   resolveTaskToolTask,
   showsInvalidTaskToolAlert,
+  type TranscriptTaskToolTask,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-task-tool-model";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import type { AgentChatTaskToolName } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
@@ -86,7 +86,7 @@ function TaskResultCard({
   task,
   rowKey,
 }: {
-  task: PublicTaskSummaryTask;
+  task: TranscriptTaskToolTask;
   rowKey: string;
 }): ReactElement {
   const workflow = useToolTaskWorkflow(task.id);
@@ -94,6 +94,7 @@ function TaskResultCard({
     ({ id }) => id === task.issueType,
   );
   const status = workflow.board?.states.find(({ id }) => id === task.status);
+  const description = task.description ?? workflow.task?.description ?? "";
   const theme = useAppTheme();
   const { onOpenTask } = useTranscriptRows();
   const copyTaskId = useCopyTaskId();
@@ -166,8 +167,8 @@ function TaskResultCard({
             The task result uses unavailable workflow metadata. Reload the task.
           </Text>
         ) : null}
-        {task.description ? (
-          <DescriptionPreview description={task.description} revision={`${rowKey}:${task.id}`} />
+        {description ? (
+          <DescriptionPreview description={description} revision={`${rowKey}:${task.id}`} />
         ) : null}
         {task.labels.length > 0 ? (
           <View style={styles.badges}>

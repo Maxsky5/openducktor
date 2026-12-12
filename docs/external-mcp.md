@@ -249,7 +249,6 @@ Call `odt_list_workspaces` when the process has no default workspace or when the
   "task": {
     "id": "repo-123",
     "title": "Implement MCP docs",
-    "description": "Document the external MCP tools.",
     "status": "ai_review",
     "priority": 2,
     "issueType": "task",
@@ -265,9 +264,9 @@ Call `odt_list_workspaces` when the process has no default workspace or when the
 }
 ```
 
-`workflowArtifacts` lists every artifact that the task workflow declares, keyed by its code. Each entry has `present`. A present review also has its `verdict`. Public summaries omit `availableActions` and `agentWorkflows`.
+`workflowArtifacts` lists every artifact that the task workflow declares, keyed by its code. Each entry has `present`. A present review also has its `verdict`. Public summaries omit `description`, `availableActions`, and `agentWorkflows`.
 
-`odt_read_task` returns the same task fields and `workflowArtifacts`, with an `artifacts` metadata array. Call it first to find current workflow and free artifacts and the images that the description refers to. Read only the content and images needed for the task.
+`odt_read_task` returns the same task fields, `description`, `workflowArtifacts`, and an `artifacts` metadata array. Call it first to read the task description and to find current workflow and free artifacts and the images that the description refers to. Read only the content and images needed for the task.
 
 ## Create a task
 
@@ -282,7 +281,7 @@ The result is `{ task }`.
 
 ## Read a task
 
-`odt_read_task` requires `taskId`. It also requires `workspaceId` when the process has no default workspace. The result is `{ task }` with task fields, `workflowArtifacts`, and an `artifacts` array of all current workflow and free artifact metadata. Each entry has a stable `code`, display `name`, and `classification`. Free metadata also has `fileName`, `mediaType`, and `byteSize`. The result omits content, old workflow revisions, description images, internal artifact IDs, and `workflowKind`.
+`odt_read_task` requires `taskId`. It also requires `workspaceId` when the process has no default workspace. The result is `{ task }` with task fields, `description`, `workflowArtifacts`, and an `artifacts` array of all current workflow and free artifact metadata. Each entry has a stable `code`, display `name`, and `classification`. Free metadata also has `fileName`, `mediaType`, and `byteSize`. The result omits artifact content, old workflow revisions, description images, internal artifact IDs, and `workflowKind`.
 
 ## Update a task
 
@@ -390,7 +389,7 @@ Set returns `{ artifact }` with the saved artifact's public metadata, including 
 
 Artifact ownership checks require the requested workspace and task. Managed artifact writes also require the native caller's root session, lock task agents to their own task, and enforce the role for workflow codes. The removed specialized workflow writers have no aliases.
 
-The MCP bridge uses version 5. Version 5 replaced `odt_get_workspaces` with `odt_list_workspaces`, whose entries have no folder fields. Update incompatible clients and hosts together. The removed `odt_read_task_documents`, `odt_build_blocked`, `odt_build_resumed`, and `odt_build_completed` tools have no alias. Custom prompt overrides remain user-owned and must use the new tool names.
+The MCP bridge uses version 6. Version 5 replaced `odt_get_workspaces` with `odt_list_workspaces`, whose entries have no folder fields. Version 6 removes `description` from public task summaries; call `odt_read_task` to read the description. Update incompatible clients and hosts together. The removed `odt_read_task_documents`, `odt_build_blocked`, `odt_build_resumed`, and `odt_build_completed` tools have no alias. Custom prompt overrides remain user-owned and must use the new tool names.
 
 The MCP stdio input cap is 64 MiB to accept escaped text within the decoded limit. The adapter sends content as base64 to the host. Set bridge requests have a 16 MiB envelope; other requests keep their 1 MiB limit. Each artifact response stays below 10 MiB of serialized JSON-RPC bytes, including all requested artifacts, without truncating original content. If a response exceeds the limit, request fewer artifacts or open a single oversized artifact in the app.
 
