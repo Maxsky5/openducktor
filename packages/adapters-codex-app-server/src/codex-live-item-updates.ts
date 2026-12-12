@@ -43,6 +43,11 @@ const trimCommandOutput = (command: CommandOutput): void => {
   }
 };
 
+const shownOutput = (command: CommandOutput): string => {
+  trimCommandOutput(command);
+  return command.cut ? LIVE_COMMAND_OUTPUT_CUT_NOTICE + command.output : command.output;
+};
+
 const REAL_TIMERS: LiveItemTimers = {
   now: () => Date.now(),
   schedule: (run, delayMs) => {
@@ -55,7 +60,9 @@ type Session = { runtimeId: string; threadId: string };
 type Turn = Session & { turnId: string };
 type ShowRunning = (item: CodexTimedThreadItem, turnId: string) => void;
 
+type CommandItem = Extract<CodexTimedThreadItem, { type: "commandExecution" }>;
 type CommandOutput = {
+  item: CommandItem;
   type: "commandExecution";
   output: string;
   cut: boolean;
@@ -92,11 +99,8 @@ export class CodexLiveItemUpdates {
         const turn = { runtimeId, threadId, turnId };
         this.flushText(turn, item.id);
         if (item.type === "commandExecution") {
-          this.start(
-            turn,
-            item.id,
-            (output) => showRunning({ ...item, startedAtMs, aggregatedOutput: output }, turnId),
-            item.aggregatedOutput ?? "",
+          this.start(turn, { ...item, startedAtMs }, (output) =>
+            showRunning({ ...item, startedAtMs, aggregatedOutput: output }, turnId),
           );
         } else if (item.type === "plan") {
           this.track(turn, item.id, { ...item, startedAtMs });
@@ -170,8 +174,35 @@ export class CodexLiveItemUpdates {
     return entry;
   }
 
-  start(turn: Turn, itemId: string, emit: CommandOutput["emit"], output = ""): void {
-    this.track(turn, itemId, { type: "commandExecution", output, cut: false, emit });
+  start(turn: Turn, item: CommandItem, emit: CommandOutput["emit"]): void {
+    this.track(turn, item.id, {
+      type: "commandExecution",
+      item,
+      output: item.aggregatedOutput ?? "",
+      cut: false,
+      emit,
+    });
+  }
+
+  snapshot(turn: Turn): CodexTimedThreadItem[] {
+    const items: CodexTimedThreadItem[] = [];
+    for (const entry of this.running.values()) {
+      if (
+        entry.runtimeId !== turn.runtimeId ||
+        entry.threadId !== turn.threadId ||
+        entry.turnId !== turn.turnId
+      )
+        continue;
+      const item = entry.content;
+      if (item.type === "commandExecution") {
+        items.push({ ...item.item, aggregatedOutput: shownOutput(item) });
+      } else if (item.type === "reasoning") {
+        items.push({ ...item, summary: [...item.summary], content: [...item.content] });
+      } else {
+        items.push({ ...item });
+      }
+    }
+    return items;
   }
 
   append(turn: Turn, itemId: string, delta: string): void {
@@ -182,10 +213,7 @@ export class CodexLiveItemUpdates {
     command.output += delta;
     if (command.output.length > 4 * LIVE_COMMAND_OUTPUT_TAIL_LENGTH) trimCommandOutput(command);
     if (entry.pending) return;
-    this.publish(entry, () => {
-      trimCommandOutput(command);
-      command.emit(command.cut ? LIVE_COMMAND_OUTPUT_CUT_NOTICE + command.output : command.output);
-    });
+    this.publish(entry, () => command.emit(shownOutput(command)));
   }
 
   private publish(entry: RunningItem, show: () => void): void {

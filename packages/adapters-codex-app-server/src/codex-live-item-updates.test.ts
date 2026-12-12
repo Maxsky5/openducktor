@@ -1,3 +1,4 @@
+import { codexCommandExecutionItemFixture } from "./test-fixtures/codex-protocol";
 import { describe, expect, test } from "bun:test";
 import {
   CodexLiveItemUpdates,
@@ -87,7 +88,9 @@ describe("CodexLiveItemUpdates", () => {
     const { timers, advance } = createTimers();
     const outputs = new CodexLiveItemUpdates(runNow, timers);
     const shown: string[] = [];
-    outputs.start(SESSION, "command-1", (output) => shown.push(output));
+    outputs.start(SESSION, codexCommandExecutionItemFixture({ id: "command-1" }), (output) =>
+      shown.push(output),
+    );
 
     outputs.append(SESSION, "command-1", "one\n");
     outputs.append(SESSION, "command-1", "two\n");
@@ -102,7 +105,9 @@ describe("CodexLiveItemUpdates", () => {
     const { timers, advance, pendingCount } = createTimers();
     const outputs = new CodexLiveItemUpdates(runNow, timers);
     const shown: string[] = [];
-    outputs.start(SESSION, "command-1", (output) => shown.push(output));
+    outputs.start(SESSION, codexCommandExecutionItemFixture({ id: "command-1" }), (output) =>
+      shown.push(output),
+    );
     outputs.append(SESSION, "command-1", "one\n");
     outputs.append(SESSION, "command-1", "two\n");
 
@@ -122,7 +127,9 @@ describe("CodexLiveItemUpdates", () => {
       timers,
     );
     const shown: string[] = [];
-    outputs.start(SESSION, "command-1", (output) => shown.push(output));
+    outputs.start(SESSION, codexCommandExecutionItemFixture({ id: "command-1" }), (output) =>
+      shown.push(output),
+    );
     outputs.append(SESSION, "command-1", "one\n");
     outputs.append(SESSION, "command-1", "two\n");
 
@@ -147,7 +154,11 @@ describe("CodexLiveItemUpdates", () => {
     const outputs = new CodexLiveItemUpdates(runNow, timers);
     const shown: string[] = [];
     const replay = "😀".repeat(20_000);
-    outputs.start(SESSION, "command", (output) => shown.push(output), replay);
+    outputs.start(
+      SESSION,
+      codexCommandExecutionItemFixture({ id: "command", aggregatedOutput: replay }),
+      (output) => shown.push(output),
+    );
     outputs.append(SESSION, "command", "!");
     expect(shown[0]).toBe(replay + "!");
     advance(LIVE_ITEM_UPDATE_INTERVAL_MS);
@@ -160,7 +171,9 @@ describe("CodexLiveItemUpdates", () => {
     const { timers } = createTimers();
     const outputs = new CodexLiveItemUpdates(runNow, timers);
     const shown: string[] = [];
-    outputs.start(SESSION, "command-1", (output) => shown.push(output));
+    outputs.start(SESSION, codexCommandExecutionItemFixture({ id: "command-1" }), (output) =>
+      shown.push(output),
+    );
 
     outputs.append(
       SESSION,
@@ -181,8 +194,14 @@ describe("CodexLiveItemUpdates", () => {
     const outputs = new CodexLiveItemUpdates(runNow, createTimers().timers);
     const next = { ...SESSION, turnId: "turn-2" };
     const shown: string[] = [];
-    outputs.start(SESSION, "command", (output) => shown.push(output));
-    outputs.start(next, "command", (output) => shown.push(output), "base");
+    outputs.start(SESSION, codexCommandExecutionItemFixture({ id: "command" }), (output) =>
+      shown.push(output),
+    );
+    outputs.start(
+      next,
+      codexCommandExecutionItemFixture({ id: "command", aggregatedOutput: "base" }),
+      (output) => shown.push(output),
+    );
     outputs.finishAll(SESSION.runtimeId, SESSION.threadId, SESSION.turnId);
     outputs.append(SESSION, "command", "late");
     outputs.append(next, "command", "X");
@@ -193,8 +212,12 @@ describe("CodexLiveItemUpdates", () => {
     const { timers, advance } = createTimers();
     const outputs = new CodexLiveItemUpdates(runNow, timers);
     const shown: string[] = [];
-    outputs.start(SESSION, "command-1", (output) => shown.push(`1:${output}`));
-    outputs.start(OTHER_SESSION, "command-2", (output) => shown.push(`2:${output}`));
+    outputs.start(SESSION, codexCommandExecutionItemFixture({ id: "command-1" }), (output) =>
+      shown.push(`1:${output}`),
+    );
+    outputs.start(OTHER_SESSION, codexCommandExecutionItemFixture({ id: "command-2" }), (output) =>
+      shown.push(`2:${output}`),
+    );
 
     outputs.finishAll("runtime-1", "thread-1");
     outputs.append(SESSION, "command-1", "a");

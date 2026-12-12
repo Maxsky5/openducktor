@@ -175,7 +175,7 @@ Send an explicit standard value to the runtime, so a native default cannot selec
 
 A runtime sets `canUpdateTurnSettings` on a live session when it can accept settings during the foreground turn. The host still waits for blocking questions and approvals. Without this capability, it waits for the foreground turn to end.
 
-The Codex adapter sends the selected effort in `thread/start` and requests `features.step_model_switching` in the thread configuration. During a turn it sends model, effort, and speed changes with `turn/settings/update`. If the thread disables this feature or Codex returns `targetUnavailable`, the adapter shows a notice and keeps the selection for the next turn.
+The Codex adapter sends the selected effort in `thread/start` and requests `features.step_model_switching` in the thread configuration. During a turn it sends model, effort, and speed changes with `turn/settings/update`. If the thread disables this feature, the destination model requires a different Node REPL review, or Codex returns `targetUnavailable`, the adapter shows a notice and keeps the selection for the next turn. The running turn keeps its original settings.
 
 Use `runningTurnModel` in the live snapshot to report the model that accepts steers. The mobile file picker offers the attachment kinds that Queue or Steer can accept. The composer checks steer attachments against the running model and queued attachments against the next model. If the runtime omits this field, the composer uses the last user message that names a model. An explicit `null` prevents that lookup. Codex uses `null` on a resumed turn because its thread settings can differ from the active model. The user can steer with text or queue attachments until the model is known. The `model` field still gives the selection for the next turn.
 
@@ -429,6 +429,8 @@ Report a shell call that exits with an error code as failed, with the exit code 
 The Usage page is the one exception to the public history rule. It must work without a running runtime or its executable, so its readers in `packages/host/src/adapters/usage` read the native history files and the OpenCode database read-only. They stay apart from the runtime adapters and never change live state. See [Usage](usage.md).
 
 The Codex adapter requests the latest turn with `itemsView: "notLoaded"` to get its ID before the first item starts. Codex replays unfinished items after `thread/resume`. Context loads need full turns to recover token usage. For these loads, Codex includes unfinished items in the response. The host marks the response in stream order. The adapter applies earlier events before restoring the active turn and its unfinished items. It skips updates that those items already include. It then applies later events in order. The adapter combines plan, reasoning and command deltas at the running tool update interval. It publishes the first delta immediately and sends pending text before the next item starts. A completed item replaces its pending update. A turn completion clears only the buffers of that turn.
+
+A paginated history read can omit unfinished items. For the last active turn, the adapter adds missing command, plan and reasoning items from the live stream. It keeps the stored item when both sources return the same ID.
 
 Codex indexes reasoning summaries and details separately. The adapter updates each section at the reported index and sends the full reasoning part with the summaries first.
 

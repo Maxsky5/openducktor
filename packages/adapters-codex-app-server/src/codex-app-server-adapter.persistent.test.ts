@@ -267,13 +267,17 @@ describe("Persistent reasoning", () => {
     await adapter.releaseRuntime("runtime-live");
   });
 
-  test.each(["applied", "targetUnavailable", "disabled"] as const)(
+  test.each(["applied", "targetUnavailable", "disabled", "refused"] as const)(
     "keeps the selection for the next turn after %s",
     async (status) => {
       const transport = new PagedTransport("runtime-live", false);
       if (status === "disabled")
         transport.turnSettingsError = codexRpcError(
           "turn settings updates require the step_model_switching feature",
+        );
+      else if (status === "refused")
+        transport.turnSettingsError = codexRpcError(
+          "the destination changes the admitted node REPL review requirement",
         );
       else transport.turnSettingsStatus = status;
       const stream = createRuntimeStreamSubscription();
@@ -323,6 +327,8 @@ describe("Persistent reasoning", () => {
       if (status === "disabled") expect(notices).toEqual([expect.stringContaining("running turn")]);
       else if (status === "targetUnavailable")
         expect(notices).toEqual([expect.stringContaining("turn ended")]);
+      else if (status === "refused")
+        expect(notices).toEqual([expect.stringContaining("node REPL review requirement")]);
       else expect(notices).toEqual([]);
       transport.turnStartAnswer = null;
       await send();
@@ -725,7 +731,13 @@ describe("Persistent reasoning", () => {
       params: { ...ids, item: sleep, completedAtMs: 3000 },
     });
     await flushCodexAdapterWork();
-    expect(parts().at(-1)).toMatchObject({ partId: "sleep", status: "completed", endedAtMs: 3000 });
+    expect(parts().at(-1)).toMatchObject({
+      partId: "sleep",
+      status: "completed",
+      displayLabel: "Sleep ended",
+      preview: "Requested 60 s",
+      endedAtMs: 3000,
+    });
     unsubscribe();
     await adapter.releaseRuntime("runtime-live");
   });

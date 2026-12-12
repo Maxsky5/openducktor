@@ -382,7 +382,7 @@ export class CodexRuntimeSessionEvents {
 
   notifyDeferredSettings(
     session: CodexSessionState,
-    reason: "disabled" | "targetUnavailable",
+    reason: "disabled" | "targetUnavailable" | "reviewChanged",
   ): void {
     this.enqueueLiveUpdate(session.runtimeId, () => {
       if (!this.isRetainedSession(session)) return;
@@ -392,10 +392,13 @@ export class CodexRuntimeSessionEvents {
         timestamp: new Date().toISOString(),
         messageId: crypto.randomUUID(),
         title: "Settings saved for the next turn",
-        message:
-          reason === "disabled"
-            ? "Codex has disabled live model changes for this thread. The running turn keeps its current settings."
-            : "The turn ended before Codex could apply the new settings.",
+        message: {
+          disabled:
+            "Codex has disabled live model changes for this thread. The running turn keeps its current settings.",
+          targetUnavailable: "The turn ended before Codex could apply the new settings.",
+          reviewChanged:
+            "The selected model has a different node REPL review requirement. Codex will keep the current model for this turn.",
+        }[reason],
       });
     });
   }
@@ -661,6 +664,10 @@ export class CodexRuntimeSessionEvents {
     this.clearTurnScopedMap(this.completedAgentMessagesByTurnKey, externalSessionId);
     this.clearTurnScopedMap(this.tokenUsageByTurnKey, externalSessionId);
     this.clearTurnScopedMap(this.modelByTurnKey, externalSessionId);
+  }
+
+  readRunningItems(runtimeId: string, threadId: string, turnId: string) {
+    return this.liveItemUpdates.snapshot({ runtimeId, threadId, turnId });
   }
 
   readRunningTurnModel(

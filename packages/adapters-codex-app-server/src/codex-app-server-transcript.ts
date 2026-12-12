@@ -792,7 +792,7 @@ export const toStreamPart = (
     const running = timingOptions?.running === true;
     const duration =
       value.durationMs < 1000 ? `${value.durationMs} ms` : `${value.durationMs / 1000} s`;
-    const label = running ? `Sleeping for ${duration}` : `Sleep ended (requested ${duration})`;
+    const label = running ? `Sleeping for ${duration}` : "Sleep ended";
     const part: Extract<AgentStreamPart, { kind: "tool" }> = {
       kind: "tool",
       toolType: "generic",
@@ -802,10 +802,12 @@ export const toStreamPart = (
       callId: partId,
       title: label,
       displayLabel: label,
+      preview: running
+        ? "Send a steer message to wake the agent immediately."
+        : `Requested ${duration}`,
       status: running ? "running" : "completed",
       input: { durationMs: value.durationMs },
     };
-    if (running) part.preview = "Send a steer message to wake the agent immediately.";
     if (value.startedAtMs != null) part.startedAtMs = value.startedAtMs;
     if (value.completedAtMs != null) part.endedAtMs = value.completedAtMs;
     return [part];

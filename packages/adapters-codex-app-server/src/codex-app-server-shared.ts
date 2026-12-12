@@ -85,6 +85,17 @@ export const trimOldestMapKeys = <Value>(map: Map<string, Value>, maxSize: numbe
   }
 };
 
+const rpcErrorSchema = z.object({ code: z.number(), message: z.string().min(1) });
+
+export const readCodexRpcError = (cause: unknown) => {
+  for (let current = cause; current instanceof Error; current = current.cause) {
+    if (current.cause instanceof Error) continue;
+    const nativeError = rpcErrorSchema.safeParse(current.cause);
+    if (nativeError.success) return nativeError.data;
+  }
+  return null;
+};
+
 export const isCodexThreadNotLoadedError = (cause: unknown): boolean => {
   const message = cause instanceof Error ? cause.message : String(cause);
   return message.includes("thread not loaded:");

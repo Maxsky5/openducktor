@@ -63,7 +63,9 @@ const streamPartMapper = (
     const itemId = input.item.id;
     return streamPartEvents(name, ctx, input.item, itemId, input.timestamp, {
       running:
-        (itemType === "sleep" || itemType === "reasoning") &&
+        (itemType === "sleep" ||
+          itemType === "reasoning" ||
+          (input.item.type === "commandExecution" && input.item.status === "inProgress")) &&
         input.turn?.status === "inProgress" &&
         input.item.completedAtMs == null,
     });

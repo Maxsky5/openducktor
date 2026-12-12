@@ -200,6 +200,62 @@ describe("CodexAppServerAdapter history loading", () => {
     }
   });
 
+  test("keeps running output when a paginated turn omits its unfinished command", async () => {
+    const stream = createRuntimeStreamSubscription();
+    const base = new RecordingTransport("runtime-live", false);
+    const ref = codexSessionRuntimeRef("thread-idle");
+    const turn = codexTurnFixture({ id: "active", status: "inProgress", items: [] });
+    const adapter = createAdapterWithTransport(
+      {
+        request: async (request) => {
+          if (request.method === "thread/read")
+            return paginatedThreadReadResponse({ id: ref.externalSessionId, turns: [] });
+          if (request.method === "thread/turns/list") return paginatedTurnsResponse([turn]);
+          if (request.method === "turn/start") return { turn };
+          return base.request(request);
+        },
+      },
+      { subscribeEvents: stream.subscribeEvents },
+    );
+    try {
+      await adapter.resumeSession(ref);
+      await adapter.sendUserMessage(
+        codexUserMessageInput({
+          ...ref,
+          parts: [{ kind: "text", text: "Run" }],
+          model: { providerId: "openai", modelId: "gpt-5" },
+        }),
+      );
+      const ids = { threadId: ref.externalSessionId, turnId: turn.id };
+      const item = codexCommandExecutionItemFixture({
+        id: "command",
+        status: "inProgress",
+        aggregatedOutput: "Before ",
+        exitCode: null,
+      });
+      stream.emitNotification({
+        method: "item/started",
+        params: { ...ids, item, startedAtMs: 1000 },
+      });
+      stream.emitNotification({
+        method: "item/commandExecution/outputDelta",
+        params: { ...ids, itemId: item.id, delta: "reload" },
+      });
+      await flushCodexAdapterWork();
+      const commands = async () =>
+        (await adapter.loadSessionHistory(ref)).filter((message) => message.messageId === item.id);
+      expect(await commands()).toMatchObject([
+        { parts: [{ status: "running", output: "Before reload", startedAtMs: 1000 }] },
+      ]);
+      turn.items.push(codexCommandExecutionItemFixture({ id: item.id, aggregatedOutput: "Done" }));
+      expect(await commands()).toMatchObject([
+        { parts: [{ status: "completed", output: "Done" }] },
+      ]);
+    } finally {
+      await adapter.releaseRuntime("runtime-live");
+    }
+  });
+
   test.each(["applied", "targetUnavailable"] as const)(
     "tracks the running model after turn/settings/update returns %s",
     async (status) => {

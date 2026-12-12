@@ -116,6 +116,7 @@ import { codexApprovalResponseForRequest } from "./codex-app-server-requests";
 import {
   type ActiveCodexTurn,
   isCodexThreadNotLoadedError,
+  readCodexRpcError,
   unsupported,
 } from "./codex-app-server-shared";
 import type { CodexDeniedActionLocator } from "./codex-denied-actions";
@@ -163,7 +164,6 @@ import { codexSessionRef } from "./codex-session-ref";
 import {
   codexGoalsEnabled,
   startPersistentGoal,
-  codexRefusalReason,
   pauseCodexGoalForStop,
   runCodexGoalCommand,
 } from "./codex-goal-control";
@@ -1652,6 +1652,8 @@ export class CodexAppServerAdapter
       runtime,
       threadInventory: this.threadInventory,
       directoriesMatch: this.options.directoriesMatch,
+      readRunningItems: (turnId) =>
+        this.runtimeEvents.readRunningItems(runtime.runtimeId, input.externalSessionId, turnId),
       readRunningTurnModel: (threadId, turnId) =>
         this.runtimeEvents.readRunningTurnModel(runtime.runtimeId, threadId, turnId),
       prepareImageGenerations: this.options.prepareImageGenerations,
@@ -1992,12 +1994,15 @@ export class CodexAppServerAdapter
         });
         markAgentWorkIssued(input);
         const result = await update.catch((cause: unknown) => {
+          const refusal = readCodexRpcError(cause);
+          if (refusal?.code !== -32600) throw cause;
+          if (refusal.message === "turn settings updates require the step_model_switching feature")
+            return { status: "disabled" as const };
           if (
-            codexRefusalReason(cause) !==
-            "turn settings updates require the step_model_switching feature"
+            refusal.message === "the destination changes the admitted node REPL review requirement"
           )
-            throw cause;
-          return { status: "disabled" as const };
+            return { status: "reviewChanged" as const };
+          throw cause;
         });
         if (result.status !== "applied") {
           this.runtimeEvents.notifyDeferredSettings(session, result.status);

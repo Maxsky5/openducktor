@@ -11,7 +11,7 @@ import { applyFinalAssistantTurnMetadata } from "./codex-app-server-history";
 import { isCodexThreadNotLoadedError } from "./codex-app-server-shared";
 import { codexTurnItemsFromThreadRead, toHistoryMessage } from "./codex-app-server-transcript";
 import type { CodexMappingContext } from "./codex-canonical-events";
-import type { CodexThreadItemInput } from "./codex-event-mapper";
+import type { CodexThreadItemInput, CodexTimedThreadItem } from "./codex-event-mapper";
 import { createCodexEventMapperPipeline } from "./codex-event-mapper-pipeline";
 import {
   type CodexForkBoundary,
@@ -51,6 +51,7 @@ type CodexSessionHistoryInput = {
   prepareImageGenerations?: CodexImageGenerationPreparer | undefined;
   threadInventory: Pick<CodexThreadInventoryReader, "readThreadHistory" | "readThreadTurnIds">;
   directoriesMatch: CodexAppServerAdapterOptions["directoriesMatch"];
+  readRunningItems: (turnId: string) => CodexTimedThreadItem[];
   readRunningTurnModel: (threadId: string, turnId: string) => AgentModelSelection | undefined;
 };
 
@@ -61,6 +62,7 @@ export const loadCodexSessionHistory = async ({
   threadInventory,
   directoriesMatch,
   prepareImageGenerations,
+  readRunningItems,
   readRunningTurnModel,
 }: CodexSessionHistoryInput): Promise<AgentSessionHistoryMessage[]> => {
   if (session?.firstTurnHistory) {
@@ -70,6 +72,14 @@ export const loadCodexSessionHistory = async ({
   }
   const { client, runtimeId } = runtime;
   const response = await threadInventory.readThreadHistory(client, input);
+  // Paginated Codex history can omit unfinished items until they complete.
+  const active = response.thread.turns.at(-1);
+  if (active?.status === "inProgress") {
+    const saved = new Set(active.items.map((item) => item.id));
+    for (const item of readRunningItems(active.id)) {
+      if (!saved.has(item.id)) active.items.push(item);
+    }
+  }
   const historyOwnership = await loadHistoryOwnership(client, threadInventory, response);
   let preparedImages: Map<CodexImageGenerationItem, AgentImageGenerationPart> | undefined;
   if (prepareImageGenerations) {

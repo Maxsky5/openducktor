@@ -3,7 +3,7 @@ import {
   type AgentSessionGoalCommand,
   AgentSessionMessageRefusedError,
 } from "@openducktor/core";
-import { z } from "zod";
+import { readCodexRpcError } from "./codex-app-server-shared";
 import type { CodexAppServerClient, CodexSessionState } from "./types";
 import { createCodexAcceptedUserMessage } from "./codex-app-server-streaming";
 import { CodexMessageAcceptedError } from "./codex-message-accepted-error";
@@ -26,20 +26,8 @@ export const codexGoalsEnabled = async (
   );
 };
 
-const jsonRpcErrorSchema = z.object({ message: z.string().min(1) });
-
-/**
- * The reason that Codex gave for a refused request. A JSON-RPC error keeps the native error as
- * its cause, for example "goals feature is disabled".
- */
-export const codexRefusalReason = (cause: unknown): string => {
-  for (let current = cause; current instanceof Error; current = current.cause) {
-    if (current.cause instanceof Error) continue;
-    const nativeError = jsonRpcErrorSchema.safeParse(current.cause);
-    if (nativeError.success) return nativeError.data.message;
-  }
-  return cause instanceof Error ? cause.message : String(cause);
-};
+const codexRefusalReason = (cause: unknown): string =>
+  readCodexRpcError(cause)?.message ?? (cause instanceof Error ? cause.message : String(cause));
 
 export const startPersistentGoal = async ({
   client,
