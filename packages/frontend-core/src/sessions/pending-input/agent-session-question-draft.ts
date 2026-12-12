@@ -98,6 +98,7 @@ export const buildAgentQuestionAnswers = (
   });
 };
 
+/** True when the user picked an option or wrote a free text answer. */
 export const isAgentQuestionAnswered = (
   question: AgentQuestionRequest["questions"][number],
   entry: AgentQuestionDraftEntry | undefined,
@@ -107,7 +108,7 @@ export const isAgentQuestionAnswered = (
   const hasSelection = question.multiple
     ? selected.length > 0
     : selected.some((value) => value.length > 0);
-  return question.required === false || hasSelection || freeText.length > 0;
+  return hasSelection || freeText.length > 0;
 };
 
 export const isAgentQuestionRequestComplete = (
@@ -117,7 +118,10 @@ export const isAgentQuestionRequestComplete = (
   return (
     !request.unsupportedReason &&
     request.questions.length === draft.length &&
-    request.questions.every((question, index) => isAgentQuestionAnswered(question, draft[index]))
+    request.questions.every(
+      (question, index) =>
+        question.required === false || isAgentQuestionAnswered(question, draft[index]),
+    )
   );
 };
 
