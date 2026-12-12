@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1003,13 +1003,13 @@ test("a failed 0015 migration rolls back the host database and the runner store"
 
 test("an unreadable worktree base stops 0015 with the folder to correct", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "odt-host-migration-"));
+  // Two links to each other make a folder that no read resolves. A folder mode cannot deny a read
+  // on Windows.
   const customWorktreeBase = path.join(directory, "custom-worktrees");
-  await mkdir(customWorktreeBase, { recursive: true });
-  await chmod(customWorktreeBase, 0o000);
-  cleanups.add(async () => {
-    await chmod(customWorktreeBase, 0o700);
-    await rm(directory, { recursive: true, force: true });
-  });
+  const loop = path.join(directory, "loop");
+  await symlink(loop, customWorktreeBase, "junction");
+  await symlink(customWorktreeBase, loop, "junction");
+  cleanups.add(() => rm(directory, { recursive: true, force: true }));
   const databasePath = path.join(directory, "database.sqlite");
   const initialFolder = await copyMigrationsUpTo(directory, 14);
 

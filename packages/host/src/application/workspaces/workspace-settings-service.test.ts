@@ -9,7 +9,7 @@ import { saveSettingsSnapshot } from "../../test-support/save-settings-snapshot"
 import { createOpenCodeCreationSettings } from "./opencode-creation-settings";
 import { createClaudeLaunchPolicy } from "../runtimes/claude-launch-policy";
 import { agentRuntimesReaderOf } from "../../ports/agent-runtimes-reader-port";
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -1496,14 +1496,10 @@ describe("createWorkspaceSettingsService", () => {
       const fixture = await createSharedSettingsFixture({
         configPath: path.join(tempDir, "config", "config.json"),
       });
-      // The preferences file is in a folder that the host can read but not write.
-      const preferencesDir = path.join(tempDir, "read-only");
-      await mkdir(preferencesDir);
-      await writeFile(
-        path.join(preferencesDir, "config.json"),
-        await readFile(path.join(tempDir, "config", "config.json"), "utf8"),
-      );
-      await chmod(preferencesDir, 0o500);
+      // The folder of the preferences file is a file, so the host reads no preferences and cannot
+      // write them. A folder mode cannot deny a write on Windows.
+      const preferencesDir = path.join(tempDir, "not-a-folder");
+      await writeFile(preferencesDir, "");
       try {
         const settingsConfig = createSettingsConfigAdapter({
           configPath: path.join(preferencesDir, "config.json"),
@@ -1526,7 +1522,6 @@ describe("createWorkspaceSettingsService", () => {
         const saved = await Effect.runPromise(fixture.database.readRepoConfig("repo-b"));
         expect(saved?.workspaceId).toBe("repo-b");
       } finally {
-        await chmod(preferencesDir, 0o700);
         await fixture.cleanup();
         await rm(tempDir, { recursive: true, force: true });
       }
