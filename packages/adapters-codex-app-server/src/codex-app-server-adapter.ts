@@ -1238,6 +1238,15 @@ export class CodexAppServerAdapter
           systemPrompt: input.systemPrompt,
         },
         onAccepted: () => markAgentWorkAccepted(input),
+      }).catch(async (cause: unknown) => {
+        if (
+          cause instanceof CodexMessageAcceptedError &&
+          this.localSessions.get(session.threadId) === session
+        ) {
+          const message = cause.acceptedMessage;
+          await this.publishAcceptedEvents(session, message, [message]);
+        }
+        throw cause;
       });
       await this.publishAcceptedEvents(session, accepted, [accepted]);
       return GOAL_COMMAND_ACCEPTED;

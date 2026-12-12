@@ -215,9 +215,15 @@ describe("Persistent reasoning", () => {
     await adapter.releaseRuntime("runtime-live");
   });
 
-  test("keeps the objective accepted if restoring the thread settings fails", async () => {
+  test("publishes the accepted objective once if restoring the thread settings fails", async () => {
     const transport = new PagedTransport("runtime-live", false);
-    const { adapter } = createHarness({ transportFactory: () => transport });
+    const transcript: AgentEvent[] = [];
+    const { adapter } = createHarness({
+      transportFactory: () => transport,
+      onLiveSessionMutation: async (mutation) => {
+        transcript.push(...mutation.transcriptEvents);
+      },
+    });
     await adapter.startSession(codexStartSessionInput({ model }));
     transport.beforeSettingsAnswer = async () => {
       throw new Error("settings rejected");
@@ -229,6 +235,9 @@ describe("Persistent reasoning", () => {
       acceptedMessage: { message: objective },
       message: expect.stringContaining("settings rejected"),
     });
+    expect(transcript.filter((event) => event.type === "user_message")).toMatchObject([
+      { message: objective, model: { variant: "persistent" } },
+    ]);
     await adapter.releaseRuntime("runtime-live");
   });
 
