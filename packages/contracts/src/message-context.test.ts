@@ -38,6 +38,22 @@ const value: MessageContextText = {
 };
 
 describe("message context codec", () => {
+  test("reads a terminal excerpt block that a message wrote before the context envelope", () => {
+    const text =
+      "Look at this:\n<terminal_excerpt>\nTerminal output: Build (lines 2-3)\n```\nnpm ERR!\nexit 1\n```\n</terminal_excerpt>\nWhy?";
+    expect(parseMessageContextText(text).body).toEqual([
+      { kind: "text", text: "Look at this:\n" },
+      {
+        kind: "context",
+        context: {
+          kind: "terminal",
+          excerpt: { terminalName: "Build", firstRow: 2, lastRow: 3, text: "npm ERR!\nexit 1" },
+        },
+      },
+      { kind: "text", text: "\nWhy?" },
+    ]);
+  });
+
   test("round-trips every context kind", () => {
     const text = formatMessageContextText(value);
     expect(parseMessageContextText(text)).toEqual(value);

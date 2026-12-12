@@ -11,7 +11,7 @@ import { AgentChatFileEditCard } from "./agent-chat-file-edit-card";
 import { QuestionToolAnswers } from "./agent-chat-question-tool-answers";
 import { RegularToolSummary } from "./agent-chat-regular-tool-summary";
 import { readSessionToolLine } from "@openducktor/frontend-core/sessions/messages/session-tool-call";
-import { hasSessionToolChip } from "./agent-chat-session-tool-target";
+import { hasSessionToolChip } from "./session-tool-chip";
 import { ToolDenialNotice } from "./agent-chat-tool-denial";
 import { useToolDetailsRow } from "./agent-chat-tool-details-store";
 import { TOOL_ROW_HOVER, TOOL_ROW_SELECTED } from "./agent-chat-tool-row-states";

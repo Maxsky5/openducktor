@@ -14,6 +14,8 @@ export type TrackedSend =
       readonly target: string;
       /** The last state of the send in the message queue, or null before the queue held it. */
       queueState: AgentQueuedMessageState | null;
+      /** The command that starts the message, which the runtime runs with no user message. */
+      readonly command: SendCommand | null;
     }
   /** The runtime holds the message in its inbox. */
   | { readonly state: "inbox"; readonly target: string; readonly messageId: string }
@@ -32,12 +34,17 @@ export type TrackedSend =
 
 type LastReply = { messageId: string; text: string; at: number };
 
+/** A command that starts a turn, or a goal action that starts no work, such as `/goal pause`. */
+export type SendCommand = "turn" | "no_turn";
+
 export type SessionSendTracker = {
   /** Starts to follow a send before its submit, so no live event of the send can come first. */
-  readonly track: (sendId: string, target: string) => void;
+  readonly track: (sendId: string, target: string, command: SendCommand | null) => void;
   readonly forget: (sendId: string) => void;
   /** Records the message that the submit result names. `read`: the runtime works on it. */
   readonly accepted: (sendId: string, messageId: string, read: boolean) => void;
+  /** Records that the runtime took the command of a send, which makes no user message. */
+  readonly commandAccepted: (sendId: string) => void;
   readonly get: (sendId: string) => TrackedSend | undefined;
   readonly observe: (envelope: AgentSessionLiveEnvelope) => void;
   /** Calls `listener` once, at the next live change of the target. Returns a cancel function. */
@@ -51,6 +58,11 @@ export const sessionSendTargetKey = (runtimeKind: string, externalSessionId: str
 const SESSION_SEND_TRACKER_LIMIT = 500;
 const ACCEPTED: ReadonlySet<TrackedSend["state"]> = new Set(["accepted"]);
 const RUNNING: ReadonlySet<TrackedSend["state"]> = new Set(["accepted", "inbox"]);
+const DELIVERING: ReadonlySet<AgentQueuedMessageState> = new Set([
+  "sending",
+  "steering",
+  "acceptance_unknown",
+]);
 
 export const createSessionSendTracker = (
   limit: number = SESSION_SEND_TRACKER_LIMIT,
@@ -135,6 +147,22 @@ export const createSessionSendTracker = (
     });
   };
 
+  // A command runs with no user message, so the send ID names its turn. A goal action that starts
+  // no work ends at once.
+  const acceptCommand = (sendId: string, send: TrackedSend) => {
+    if (send.state !== "pending" || send.command === null) return;
+    if (send.command === "no_turn")
+      setSend(sendId, {
+        state: "ended",
+        target: send.target,
+        messageId: sendId,
+        outcome: "completed",
+        reply: null,
+        error: null,
+      });
+    else setSend(sendId, { state: "accepted", target: send.target, messageId: sendId });
+  };
+
   const observeTranscript = (
     event: Extract<AgentSessionLiveEnvelope, { type: "transcript_event" }>["event"],
   ) => {
@@ -215,12 +243,15 @@ export const createSessionSendTracker = (
         const queueState = queueStates.get(sendId);
         if (queueState !== undefined) send.queueState = queueState;
         // A send that leaves the queue while it waits was removed. One that leaves while the
-        // queue delivers it reached the runtime, and its live user message follows.
+        // queue delivers it reached the runtime, and its live user message follows, except for
+        // a command.
         else if (
           (send.queueState === "queued" || send.queueState === "editing") &&
           queue.pause === null
         )
           setSend(sendId, { state: "removed", target });
+        else if (send.queueState !== null && DELIVERING.has(send.queueState))
+          acceptCommand(sendId, send);
       }
       notify(target);
       return;
@@ -243,8 +274,8 @@ export const createSessionSendTracker = (
   };
 
   return {
-    track: (sendId, target) => {
-      sends.set(sendId, { state: "pending", target, queueState: null });
+    track: (sendId, target, command) => {
+      sends.set(sendId, { state: "pending", target, queueState: null, command });
       const ids = sendIdsByTarget.get(target) ?? new Set();
       ids.add(sendId);
       sendIdsByTarget.set(target, ids);
@@ -254,6 +285,11 @@ export const createSessionSendTracker = (
     accepted: (sendId, messageId, read) => {
       const send = sends.get(sendId);
       if (send) accept(sendId, send, messageId, read);
+      notifyChanged();
+    },
+    commandAccepted: (sendId) => {
+      const send = sends.get(sendId);
+      if (send) acceptCommand(sendId, send);
       notifyChanged();
     },
     get: (sendId) => sends.get(sendId),

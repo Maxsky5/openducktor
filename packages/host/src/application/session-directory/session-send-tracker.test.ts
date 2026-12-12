@@ -32,7 +32,7 @@ const userMessage = (submissionId: string, state: "queued" | "read") =>
 describe("session send tracker", () => {
   test("follows a send from its message to the final reply of its run", () => {
     const tracker = createSessionSendTracker();
-    tracker.track("send-1", target);
+    tracker.track("send-1", target, null);
     tracker.observe(userMessage("send-1", "read"));
     expect(tracker.get("send-1")).toMatchObject({ state: "accepted", messageId: "user-send-1" });
     tracker.observe(
@@ -60,7 +60,7 @@ describe("session send tracker", () => {
 
   test("follows a turn through a session error to its reply", () => {
     const tracker = createSessionSendTracker();
-    tracker.track("send-1", target);
+    tracker.track("send-1", target, null);
     tracker.observe(userMessage("send-1", "read"));
     tracker.observe(transcript({ ...base, type: "session_error", message: "Request failed" }));
     expect(tracker.get("send-1")).toMatchObject({ state: "accepted" });
@@ -78,7 +78,7 @@ describe("session send tracker", () => {
 
   test("ends an accepted send as stopped when the user stops its session", () => {
     const tracker = createSessionSendTracker();
-    tracker.track("send-1", target);
+    tracker.track("send-1", target, null);
     tracker.observe(userMessage("send-1", "read"));
     tracker.observe(transcript({ ...base, type: "session_finished", message: "Session stopped" }));
     tracker.observe({ type: "session_removed", ref: sessionRef });
@@ -91,7 +91,7 @@ describe("session send tracker", () => {
 
   test("ends an accepted send as failed when its session finishes after an error", () => {
     const tracker = createSessionSendTracker();
-    tracker.track("send-1", target);
+    tracker.track("send-1", target, null);
     tracker.observe(userMessage("send-1", "read"));
     tracker.observe(transcript({ ...base, type: "session_error", message: "Stream closed" }));
     tracker.observe(transcript({ ...base, type: "session_finished", message: "Stream closed" }));
@@ -104,7 +104,7 @@ describe("session send tracker", () => {
 
   test("ends an accepted send as failed when its session closes after an error", () => {
     const tracker = createSessionSendTracker();
-    tracker.track("send-1", target);
+    tracker.track("send-1", target, null);
     tracker.observe(userMessage("send-1", "read"));
     tracker.observe(transcript({ ...base, type: "session_error", message: "Stream closed" }));
     tracker.observe({ type: "session_removed", ref: sessionRef });
@@ -117,7 +117,7 @@ describe("session send tracker", () => {
 
   test("keeps an inbox message out of the running turn", () => {
     const tracker = createSessionSendTracker();
-    tracker.track("send-1", target);
+    tracker.track("send-1", target, null);
     tracker.observe(userMessage("send-1", "queued"));
     tracker.observe(transcript({ ...base, type: "session_idle", turnOutcome: "completed" }));
     expect(tracker.get("send-1")).toMatchObject({ state: "inbox" });
@@ -142,7 +142,7 @@ describe("session send tracker", () => {
 
   test("marks a queued send that leaves the queue unread as removed", () => {
     const tracker = createSessionSendTracker();
-    tracker.track("send-1", target);
+    tracker.track("send-1", target, null);
     tracker.observe(queueWith([{ submissionId: "send-1", state: "queued" }]));
     tracker.observe(queueWith([]));
     expect(tracker.get("send-1")).toEqual({ state: "removed", target });
@@ -150,7 +150,7 @@ describe("session send tracker", () => {
 
   test("keeps a send that the queue delivered before its live user message", () => {
     const tracker = createSessionSendTracker();
-    tracker.track("send-1", target);
+    tracker.track("send-1", target, null);
     tracker.observe(queueWith([{ submissionId: "send-1", state: "queued" }]));
     tracker.observe(queueWith([{ submissionId: "send-1", state: "sending" }]));
     tracker.observe(queueWith([]));
@@ -159,9 +159,45 @@ describe("session send tracker", () => {
     expect(tracker.get("send-1")).toMatchObject({ state: "accepted" });
   });
 
+  test("follows an accepted command to the end of its turn", () => {
+    const tracker = createSessionSendTracker();
+    tracker.track("send-1", target, "turn");
+    tracker.commandAccepted("send-1");
+    expect(tracker.get("send-1")).toMatchObject({ state: "accepted" });
+    tracker.observe(
+      transcript({ ...base, type: "assistant_message", messageId: "a1", message: "READY" }),
+    );
+    tracker.observe(transcript({ ...base, type: "session_idle", turnOutcome: "completed" }));
+    expect(tracker.get("send-1")).toMatchObject({
+      state: "ended",
+      outcome: "completed",
+      reply: { messageId: "a1", text: "READY" },
+    });
+  });
+
+  test("ends a goal action that starts no work when the runtime takes it", () => {
+    const tracker = createSessionSendTracker();
+    tracker.track("send-1", target, "no_turn");
+    tracker.commandAccepted("send-1");
+    expect(tracker.get("send-1")).toMatchObject({
+      state: "ended",
+      outcome: "completed",
+      reply: null,
+    });
+  });
+
+  test("accepts a command that the queue delivered, which has no live user message", () => {
+    const tracker = createSessionSendTracker();
+    tracker.track("send-1", target, "turn");
+    tracker.observe(queueWith([{ submissionId: "send-1", state: "queued" }]));
+    tracker.observe(queueWith([{ submissionId: "send-1", state: "sending" }]));
+    tracker.observe(queueWith([]));
+    expect(tracker.get("send-1")).toMatchObject({ state: "accepted" });
+  });
+
   test("wakes a listener once, when a send of its session changes", () => {
     const tracker = createSessionSendTracker();
-    tracker.track("send-1", target);
+    tracker.track("send-1", target, null);
     let calls = 0;
     tracker.onNextChange(target, () => {
       calls += 1;
@@ -177,9 +213,9 @@ describe("session send tracker", () => {
 
   test("keeps at most its limit of sends", () => {
     const tracker = createSessionSendTracker(2);
-    tracker.track("a", target);
-    tracker.track("b", target);
-    tracker.track("c", target);
+    tracker.track("a", target, null);
+    tracker.track("b", target, null);
+    tracker.track("c", target, null);
     expect(tracker.get("a")).toBeUndefined();
     expect(tracker.get("c")).toBeDefined();
   });

@@ -1,5 +1,4 @@
 import {
-  formatSessionId,
   parseSessionId,
   type SessionDirectoryEntry,
   type SessionKey,
@@ -11,21 +10,13 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { type ReactElement, useEffect, useState } from "react";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { SessionHoverCardBody } from "./agent-chat-session-hover-card";
+import { SESSION_ATTRIBUTE, WORKSPACE_ATTRIBUTE } from "./session-card-attributes";
 
 /** The pointer rests this long on a session chip before its card opens. */
 const SESSION_CARD_OPEN_DELAY_MS = 500;
 
 /** The card stays this long after the pointer leaves, so the pointer can move onto it. */
 const SESSION_CARD_CLOSE_DELAY_MS = 100;
-
-const WORKSPACE_ATTRIBUTE = "data-session-card-workspace" as const;
-const SESSION_ATTRIBUTE = "data-session-card-session" as const;
-
-/** The attributes that let a session chip open the card of its session. */
-export const sessionCardAttributes = (address: SessionKey) => ({
-  [WORKSPACE_ATTRIBUTE]: address.workspaceId,
-  [SESSION_ATTRIBUTE]: formatSessionId(address),
-});
 
 const readChip = (target: EventTarget | null): HTMLElement | null =>
   target instanceof Element ? target.closest<HTMLElement>(`[${SESSION_ATTRIBUTE}]`) : null;

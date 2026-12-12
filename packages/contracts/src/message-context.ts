@@ -431,6 +431,61 @@ const splitEnvelope = (
   }
 };
 
+// Before the context envelope, a message held each terminal excerpt as a tagged block. Runtime
+// history keeps those messages, so the reader still reads the block as a terminal context.
+const LEGACY_TERMINAL_OPEN = "<terminal_excerpt>\n";
+const LEGACY_TERMINAL_CLOSE = "\n</terminal_excerpt>";
+const LEGACY_TERMINAL_HEADER = /^Terminal output: (.+) \((?:line (\d+)|lines (\d+)-(\d+))\)$/;
+const LEGACY_TERMINAL_FENCE = /^`{3,}$/;
+
+const readLegacyTerminalExcerpt = (
+  text: string,
+  bodyStart: number,
+): { excerpt: TerminalExcerpt; end: number } | null => {
+  const headerEnd = text.indexOf("\n", bodyStart);
+  if (headerEnd < 0) return null;
+  const header = LEGACY_TERMINAL_HEADER.exec(text.slice(bodyStart, headerEnd));
+  if (!header) return null;
+  const fenceEnd = text.indexOf("\n", headerEnd + 1);
+  if (fenceEnd < 0) return null;
+  const fence = text.slice(headerEnd + 1, fenceEnd);
+  if (!LEGACY_TERMINAL_FENCE.test(fence)) return null;
+  const closeFence = text.indexOf(`\n${fence}`, fenceEnd + 1);
+  if (closeFence < 0) return null;
+  const closeTag = closeFence + 1 + fence.length;
+  if (!text.startsWith(LEGACY_TERMINAL_CLOSE, closeTag)) return null;
+  const firstRow = Number(header[2] ?? header[3]);
+  const lastRow = Number(header[2] ?? header[4]);
+  const output = text.slice(fenceEnd + 1, closeFence);
+  if (output.length === 0 || !(firstRow >= 1 && firstRow <= lastRow)) return null;
+  return {
+    excerpt: { terminalName: header[1] ?? "", firstRow, lastRow, text: output },
+    end: closeTag + LEGACY_TERMINAL_CLOSE.length,
+  };
+};
+
+const splitLegacyTerminalExcerpts = (text: string): MessageContextBodyPart[] => {
+  if (!text.includes(LEGACY_TERMINAL_OPEN)) return [{ kind: "text", text }];
+  const body: MessageContextBodyPart[] = [];
+  let cursor = 0;
+  let searchFrom = 0;
+  for (;;) {
+    const open = text.indexOf(LEGACY_TERMINAL_OPEN, searchFrom);
+    if (open < 0) break;
+    const block = readLegacyTerminalExcerpt(text, open + LEGACY_TERMINAL_OPEN.length);
+    if (!block) {
+      searchFrom = open + 1;
+      continue;
+    }
+    if (open > cursor) body.push({ kind: "text", text: text.slice(cursor, open) });
+    body.push({ kind: "context", context: { kind: "terminal", excerpt: block.excerpt } });
+    cursor = block.end;
+    searchFrom = block.end;
+  }
+  if (cursor < text.length) body.push({ kind: "text", text: text.slice(cursor) });
+  return body;
+};
+
 const splitMarkers = (
   text: string,
   contexts: ReadonlyMap<string, MessageContext>,
@@ -480,9 +535,14 @@ export const parseMessageContextParts = <Opaque>(
     offset += part.text.length;
     if (end <= start) return { kind: "text", body: [] };
     const text = part.text.slice(start, end);
+    const body: MessageContextBodyPart[] = envelope
+      ? splitMarkers(text, envelope.contexts)
+      : [{ kind: "text", text }];
     return {
       kind: "text",
-      body: envelope ? splitMarkers(text, envelope.contexts) : [{ kind: "text", text }],
+      body: body.flatMap((part) =>
+        part.kind === "text" ? splitLegacyTerminalExcerpts(part.text) : [part],
+      ),
     };
   });
   return { sender: senderSplit?.sender ?? null, parts: pieces };

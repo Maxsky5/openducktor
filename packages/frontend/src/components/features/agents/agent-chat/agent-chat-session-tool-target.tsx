@@ -12,10 +12,6 @@ import {
   AGENT_CHAT_SESSION_CHIP_UNAVAILABLE_CLASS_NAME,
 } from "./agent-chat-session-chip-markup";
 
-/** True when the session of a tool call shows as a chip that takes clicks. */
-export const hasSessionToolChip = (target: SessionToolTarget | null): boolean =>
-  target?.address != null || target?.sessionId != null;
-
 /**
  * The session that a session tool call names, as a chip. A session ID of the input resolves in the
  * open workspace, as the host resolves it in the workspace of the session. A value that names no

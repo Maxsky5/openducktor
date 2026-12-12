@@ -224,6 +224,7 @@ const buildSessionDirectorySources = (input: {
         entry: directoryEntry(address, record.externalSessionId, {
           displayName: `${title} · ${input.roleLabels.get(record.role) ?? record.role}`,
           runtimeKind: record.runtimeKind,
+          ...(record.runtimeProfileId && { runtimeProfileId: record.runtimeProfileId }),
           ...directoryModel(record.selectedModel),
           workingDirectory: record.workingDirectory,
           status: liveStatus(
@@ -250,6 +251,7 @@ const buildSessionDirectorySources = (input: {
       entry: directoryEntry(address, chat.externalSessionId, {
         displayName: displayTitle(chat),
         runtimeKind: chat.runtimeKind,
+        ...(chat.runtimeProfileId && { runtimeProfileId: chat.runtimeProfileId }),
         ...directoryModel(chat.selectedModel),
         workingDirectory: chat.executionTarget.workingDirectory,
         status: liveStatus(

@@ -30,8 +30,8 @@ import {
   AGENT_CHAT_SESSION_CHIP_LABEL_CLASS_NAME,
   AGENT_CHAT_SESSION_CHIP_UNAVAILABLE_CLASS_NAME,
 } from "./agent-chat-session-chip-markup";
-import { type SessionIconOf, sessionIconMarkup } from "./agent-chat-session-icon";
-import { sessionCardAttributes } from "./session-chip-card-host";
+import { type SessionIconOf, sessionIconMarkup } from "./session-icon-of";
+import { sessionCardAttributes } from "./session-card-attributes";
 import {
   AGENT_CHAT_SKILL_REFERENCE_CHIP_BASE_CLASS_NAME,
   AGENT_CHAT_SKILL_REFERENCE_CHIP_ICON_CLASS_NAME,

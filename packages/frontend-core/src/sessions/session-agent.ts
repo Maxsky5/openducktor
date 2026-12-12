@@ -1,10 +1,11 @@
 import type { RuntimeKind, SessionKey } from "@openducktor/contracts";
-import { skipToken, useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { connectionHost } from "../connection/client-connection";
 import { agentModelName } from "../lib/agent-model-presentation";
 import {
-  type CachedRuntimeCatalog,
   resolveRuntimeModelCatalogSurface,
-  runtimeCatalogQueryKeys,
+  runtimeCatalogQueryOptions,
+  skippedRuntimeCatalogQueryOptions,
 } from "../queries/runtime-catalog";
 import { useSessionDirectoryEntry } from "../queries/session-directory";
 import { workspaceListQueryOptions } from "../queries/workspace";
@@ -18,6 +19,7 @@ export type SessionAgent = { runtimeKind: RuntimeKind; modelName: string | null 
  * no catalog read, so a catalog that is not loaded shows the model ID.
  */
 export const useSessionAgent = (address: SessionKey | null): SessionAgent | null => {
+  const queryClient = useQueryClient();
   const lookup = useSessionDirectoryEntry(address);
   const entry = lookup.status === "available" ? lookup.entry : null;
   // The directory entry read already loaded the workspace list.
@@ -25,15 +27,21 @@ export const useSessionAgent = (address: SessionKey | null): SessionAgent | null
   const repoPath =
     workspaces.data?.find((workspace) => workspace.workspaceId === address?.workspaceId)
       ?.repoPath ?? null;
-  const catalogKey =
-    entry && repoPath
-      ? runtimeCatalogQueryKeys.catalog({
-          repoPath,
-          runtimeKind: entry.runtimeKind,
-          workingDirectory: repoPath,
-        })
-      : runtimeCatalogQueryKeys.skipped;
-  const { data } = useQuery<CachedRuntimeCatalog>({ queryKey: catalogKey, queryFn: skipToken });
+  const { data } = useQuery({
+    ...(entry && repoPath
+      ? runtimeCatalogQueryOptions(
+          {
+            repoPath,
+            runtimeKind: entry.runtimeKind,
+            runtimeProfileId: entry.runtimeProfileId,
+            workingDirectory: repoPath,
+          },
+          (runtimeRef) => connectionHost(queryClient).agentRuntimeLoadCatalog(runtimeRef),
+        )
+      : skippedRuntimeCatalogQueryOptions()),
+    // The card shows the catalog that the workspace already loaded, and starts no read.
+    enabled: false,
+  });
   if (!entry) return null;
   const catalog = resolveRuntimeModelCatalogSurface(data?.models, null).catalog;
   return {

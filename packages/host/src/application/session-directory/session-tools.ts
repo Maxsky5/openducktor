@@ -39,7 +39,13 @@ import {
   type SessionDirectoryError,
 } from "./session-directory-service";
 import {
+  type AgentUserMessagePart,
+  classifySystemSlashCommandInvocation,
+  goalCommandStartsWork,
+} from "@openducktor/core";
+import {
   createSessionSendTracker,
+  type SendCommand,
   sessionSendTargetKey,
   type TrackedSend,
 } from "./session-send-tracker";
@@ -99,6 +105,14 @@ const targetOf = (entry: SessionDirectoryEntry) => ({
   link: entry.link,
   displayName: entry.displayName,
 });
+
+/** The command of a message that starts with one: a goal action that starts no work, or a turn. */
+const sendCommandOf = (parts: AgentUserMessagePart[]): SendCommand => {
+  const invocation = classifySystemSlashCommandInvocation(parts);
+  return invocation.kind === "goal" && !goalCommandStartsWork(invocation.command)
+    ? "no_turn"
+    : "turn";
+};
 
 const ownerSessionId = (owner: RuntimeSessionOwner): string =>
   owner.kind === "task"
@@ -263,6 +277,7 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
     return {
       repoPath: scope.repoPath,
       runtimeKind: entry.runtimeKind,
+      ...(entry.runtimeProfileId && { runtimeProfileId: entry.runtimeProfileId }),
       workingDirectory: entry.workingDirectory,
       externalSessionId: entry.externalSessionId,
       sessionScope:
@@ -357,7 +372,11 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
             ),
           }).map((part) => (part.kind === "text" ? part : part.value));
       const sendId = deps.newSendId();
-      tracker.track(sendId, keyOf(messageTargetRef));
+      tracker.track(
+        sendId,
+        keyOf(messageTargetRef),
+        startsWithCommand ? sendCommandOf(parts) : null,
+      );
       const result = yield* deps
         .submit({
           ...messageTargetRef,
@@ -377,6 +396,7 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
             result.acceptedMessage.messageId,
             result.acceptedMessage.state === "read",
           );
+        else tracker.commandAccepted(sendId);
         delivery = started;
       } else if (result.kind === "queued") delivery = "queued";
       else delivery = result.outcome === "accepted" ? started : result.outcome;

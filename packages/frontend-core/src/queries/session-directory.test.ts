@@ -96,8 +96,15 @@ describe("session directory invalidation", () => {
     expect(stale()).toEqual([false, true, false, true]);
   });
 
-  test("marks a chat entry stale only when its title or archive state changes", async () => {
-    const record = { id: "c-1", manualTitle: null, generatedTitle: "Plan", archivedAt: null };
+  test("marks a chat entry stale only when a field that its card shows changes", async () => {
+    const record = {
+      id: "c-1",
+      manualTitle: null,
+      generatedTitle: "Plan",
+      archivedAt: null,
+      runtimeKind: "codex" as const,
+      selectedModel: null,
+    };
     const activity = seed();
     await invalidateWorkspaceSessionDirectoryEntry(activity.queryClient, "ws-1", record, record);
     expect(activity.stale()).toEqual([false, false, false, true]);
@@ -107,6 +114,17 @@ describe("session directory invalidation", () => {
       manualTitle: "Better plan",
     });
     expect(renamed.stale()).toEqual([true, false, false, true]);
+    const remodeled = seed();
+    await invalidateWorkspaceSessionDirectoryEntry(remodeled.queryClient, "ws-1", record, {
+      ...record,
+      selectedModel: {
+        runtimeKind: "codex",
+        providerId: "openai",
+        modelId: "gpt-6",
+        variant: "high",
+      },
+    });
+    expect(remodeled.stale()).toEqual([true, false, false, true]);
   });
 });
 

@@ -90,13 +90,33 @@ export const invalidateTaskSessionDirectoryEntries = (
 
 type DirectoryRecordFields = Pick<
   WorkspaceSession,
-  "id" | "manualTitle" | "generatedTitle" | "archivedAt"
+  | "id"
+  | "manualTitle"
+  | "generatedTitle"
+  | "archivedAt"
+  | "runtimeKind"
+  | "runtimeProfileId"
+  | "selectedModel"
 >;
+
+/** The fields of a chat record that its directory entry and its session card show. */
+const entryFieldsKey = (session: DirectoryRecordFields): string =>
+  JSON.stringify([
+    session.manualTitle,
+    session.generatedTitle,
+    session.archivedAt === null,
+    session.runtimeKind,
+    session.runtimeProfileId ?? null,
+    session.selectedModel?.providerId ?? null,
+    session.selectedModel?.modelId ?? null,
+    session.selectedModel?.variant ?? null,
+  ]);
 
 /**
  * Marks stale the picker searches after a Workspace Session record changes, and its entry when
- * its title or its archive state changed. Activity updates leave the entry, so chips that name
- * an active chat do not read the directory again on each turn.
+ * a field that the entry shows changed: its title, its archive state, its runtime, or its model.
+ * Activity updates leave the entry, so chips that name an active chat do not read the directory
+ * again on each turn.
  */
 export const invalidateWorkspaceSessionDirectoryEntry = (
   queryClient: QueryClient,
@@ -106,10 +126,7 @@ export const invalidateWorkspaceSessionDirectoryEntry = (
 ): Promise<void> => {
   const sessionId = formatSessionId({ kind: "workspace", workspaceSessionId: session.id });
   const entryChanged =
-    previous === undefined ||
-    previous.manualTitle !== session.manualTitle ||
-    previous.generatedTitle !== session.generatedTitle ||
-    (previous.archivedAt === null) !== (session.archivedAt === null);
+    previous === undefined || entryFieldsKey(previous) !== entryFieldsKey(session);
   return queryClient.invalidateQueries({
     queryKey: sessionDirectoryQueryKeys.workspace(workspaceId),
     predicate: (query) =>

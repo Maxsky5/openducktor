@@ -98,7 +98,7 @@ const harness = (
   const tools = createSessionTools({
     loadCatalog: (target) =>
       Effect.sync(() => {
-        catalogReads.push(target.externalSessionId);
+        catalogReads.push(`${target.externalSessionId}@${target.runtimeProfileId ?? "default"}`);
         return input.catalog ?? {};
       }),
     findEntry: (_workingDirectory, path) => Effect.succeed(input.files?.[path] ?? null),
@@ -336,6 +336,28 @@ describe("session tools", () => {
       parts.map((part) => (part.kind === "text" ? part : { kind: "opaque" as const, value: part })),
     );
     expect(sent.sender).toMatchObject({ kind: "session", sessionId: "task:odt-1:build-1" });
+  });
+
+  test("reads the catalog of the runtime profile that runs the receiving session", async () => {
+    const { tools, catalogReads, submits } = harness({
+      tasks: [
+        {
+          id: "odt-2",
+          title: "Menu",
+          session: { ...record("spec-2", "spec"), runtimeProfileId: "work" },
+        },
+      ],
+      catalog: { skills: { status: "available", catalog: { skills: [] } } },
+    });
+    await Effect.runPromise(
+      tools.send("ws", undefined, {
+        session: "task:odt-2:spec-2",
+        message: "Use $review",
+        mode: "default",
+      }),
+    );
+    expect(catalogReads).toEqual(["spec-2@work"]);
+    expect(submits[0]).toMatchObject({ runtimeProfileId: "work" });
   });
 
   test("starts a goal with no sender note, without reading the runtime catalog", async () => {

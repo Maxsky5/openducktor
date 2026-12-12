@@ -20,7 +20,7 @@ import {
   AGENT_CHAT_SESSION_CHIP_UNAVAILABLE_CLASS_NAME,
 } from "./agent-chat-session-chip-markup";
 import { SessionIcon } from "./agent-chat-session-icon";
-import { sessionCardAttributes } from "./session-chip-card-host";
+import { sessionCardAttributes } from "./session-card-attributes";
 
 /** Opens the active session of a directory entry. */
 export const useOpenSessionEntry = (): ((entry: SessionDirectoryEntry) => void) => {
