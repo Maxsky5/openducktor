@@ -14,8 +14,8 @@
 }
 
 .dark {
-  --step-track-shell: color-mix(in oklch, var(--foreground) 9%, var(--popover));
-  --step-track-line: color-mix(in oklch, var(--foreground) 14%, transparent);
+  --step-track-shell: var(--accent);
+  --step-track-line: var(--border);
   --step-track-tick: color-mix(in oklch, var(--foreground) 30%, transparent);
   --step-track-thumb-bg: var(--primary-foreground);
   --step-track-thumb-shadow:

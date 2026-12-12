@@ -2,7 +2,13 @@ import { describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { act } from "react";
 import { fillStrengthFor } from "./step-track-animator";
-import { centerFor, nearestEnabled, thumbBounds, valueAt } from "./step-track-geometry";
+import {
+  centerFor,
+  layoutTrack,
+  nearestEnabled,
+  thumbBounds,
+  valueAt,
+} from "./step-track-geometry";
 import { StepTrackSlider, type StepTrackSliderStop } from "./step-track-slider";
 
 const EFFORT_STOPS: readonly StepTrackSliderStop[] = [
@@ -39,6 +45,18 @@ describe("step-track geometry", () => {
     expect(valueAt(stop3, 4, width)).toBeCloseTo(3, 5);
     expect(valueAt(-50, 4, width)).toBe(0);
     expect(valueAt(500, 4, width)).toBe(3);
+  });
+
+  test("fits both end labels and separates long neighboring labels only when needed", () => {
+    const labels = [50, 24, 54, 28, 66];
+    const wide = layoutTrack(320, labels);
+    const first = wide.left + centerFor(0, labels.length, wide.width);
+    const last = wide.left + centerFor(labels.length - 1, labels.length, wide.width);
+    expect(first - 25).toBe(0);
+    expect(last + 33).toBe(320);
+    expect(wide.stagger).toBe(false);
+    expect(layoutTrack(232, labels).stagger).toBe(true);
+    expect(layoutTrack(232, [22, 24, 24, 28, 22]).stagger).toBe(false);
   });
 
   test("keeps a stretched thumb inside the track and skips disabled stops", () => {

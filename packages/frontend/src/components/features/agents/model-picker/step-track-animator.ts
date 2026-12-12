@@ -152,7 +152,7 @@ export type StepTrackAnimator = {
   nodes: StepTrackDomNodes;
   getTrackWidth: () => number;
   sync: (input: StepTrackAnimatorSync) => void;
-  setTrackWidth: (width: number) => boolean;
+  setTrackWidth: (width: number) => void;
   beginDrag: () => void;
   moveDrag: (position: number) => void;
   endDrag: () => number;
@@ -184,17 +184,6 @@ export function createStepTrackAnimator(initialIndex: number): StepTrackAnimator
     mark: null,
     ticks: [],
     streaks: [],
-  };
-
-  /** Positions tick centers only when track width or stop count changes (never per-frame). */
-  const layoutTicks = (): void => {
-    const stopCount = stops.length;
-    for (let i = 0; i < stopCount; i += 1) {
-      const tick = nodes.ticks[i];
-      if (tick) {
-        tick.style.left = `${centerFor(i, stopCount, trackWidth) - 2}px`;
-      }
-    }
   };
 
   const paint = (): void => {
@@ -328,9 +317,6 @@ export function createStepTrackAnimator(initialIndex: number): StepTrackAnimator
       showStreaks = input.showStreaks;
       onArrive = input.onArrive;
 
-      if (isFirstSync || countChanged) {
-        layoutTicks();
-      }
       if (dragging) {
         paint();
         return;
@@ -358,14 +344,10 @@ export function createStepTrackAnimator(initialIndex: number): StepTrackAnimator
       startLoop();
     },
     setTrackWidth(nextWidth) {
-      const resolved = nextWidth > TRACK_HEIGHT ? nextWidth : DEFAULT_TRACK_WIDTH;
-      if (Math.abs(resolved - trackWidth) < 0.5) {
-        return false;
-      }
+      const resolved = nextWidth >= TRACK_HEIGHT ? nextWidth : DEFAULT_TRACK_WIDTH;
+      if (Math.abs(resolved - trackWidth) < 0.5) return;
       trackWidth = resolved;
-      layoutTicks();
       paint();
-      return true;
     },
     beginDrag() {
       dragging = true;

@@ -32,6 +32,17 @@ export const valueAt = (x: number, count: number, track: number): number => {
   return clamp(t * (count - 1), 0, count - 1);
 };
 
+/** Center the end labels under the thumb and leave a gap between adjacent labels. */
+export const layoutTrack = (available: number, labels: readonly number[]) => {
+  const edge = (width: number) => Math.max(0, (width - TRACK_HEIGHT) / 2);
+  const left = edge(labels[0] ?? 0);
+  const right = edge(labels.at(-1) ?? 0);
+  const width = Math.max(TRACK_HEIGHT, available - left - right);
+  const spacing = (width - TRACK_HEIGHT) / Math.max(1, labels.length - 1);
+  const stagger = labels.some((label, i) => i > 0 && (labels[i - 1]! + label) / 2 + 4 > spacing);
+  return { left, right, width, stagger };
+};
+
 export type ThumbBounds = { left: number; right: number };
 
 /** The left and right x of the thumb over a track x. It widens smoothly during a drag. */

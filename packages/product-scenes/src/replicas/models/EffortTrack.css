@@ -16,8 +16,8 @@
       height: calc(48 * var(--u));
     }
     :where([data-theme="dark"]) & .et {
-      --step-track-shell: color-mix(in oklch, var(--foreground) 9%, var(--popover));
-      --step-track-line: color-mix(in oklch, var(--foreground) 14%, transparent);
+      --step-track-shell: var(--accent);
+      --step-track-line: var(--border);
       --step-track-tick: color-mix(in oklch, var(--foreground) 30%, transparent);
       --step-track-thumb-shadow:
         0 calc(1 * var(--u)) calc(3 * var(--u))
@@ -62,7 +62,7 @@
       background: var(--primary-foreground);
       box-shadow: var(--step-track-thumb-shadow);
     }
-    .et-tick {
+    .et-stop {
       position: absolute;
       top: calc(12 * var(--u));
       left: calc(12 * var(--u) + var(--f) * (100% - 28 * var(--u)));
@@ -71,27 +71,20 @@
       border-radius: 50%;
       background: var(--step-track-tick);
     }
-    .et-tick[data-filled] {
+    .et-stop[data-filled] {
       background: #66a6ff;
     }
-    .et-labels {
+    .et-stop > span {
       position: absolute;
-      inset: calc(32 * var(--u)) 0 0;
-      display: grid;
-      grid-template-columns: 0.8fr repeat(var(--span), 1fr);
+      top: calc(20 * var(--u));
+      left: 50%;
+      transform: translateX(-50%);
       color: var(--muted-foreground);
       font-size: calc(11 * var(--u));
       line-height: calc(16 * var(--u));
-      text-align: center;
       white-space: nowrap;
     }
-    .et-labels > :first-child {
-      justify-self: start;
-    }
-    .et-labels > :last-child {
-      justify-self: end;
-    }
-    .et-labels > [data-on] {
+    .et-stop > [data-on] {
       color: var(--foreground);
       font-weight: 600;
     }

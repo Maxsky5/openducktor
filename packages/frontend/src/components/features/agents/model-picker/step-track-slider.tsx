@@ -25,6 +25,7 @@ import {
   centerFor,
   EDGE_PAD,
   findNextEnabled,
+  layoutTrack,
   nearestEnabled,
   THUMB_HEIGHT,
   TRACK_HEIGHT,
@@ -159,6 +160,7 @@ function StepTrackSvg({
 
 function StepTrackOverlay({
   animator,
+  trackWidth,
   stops,
   restIndex,
   liveIndex,
@@ -166,6 +168,7 @@ function StepTrackOverlay({
   renderThumbIcon,
 }: {
   animator: StepTrackAnimator;
+  trackWidth: number;
   stops: readonly StepTrackSliderStop[];
   restIndex: number;
   liveIndex: number;
@@ -215,38 +218,30 @@ function StepTrackOverlay({
       {stops.map((stop, index) => (
         <span
           key={stop.value}
-          ref={(node) => {
-            animator.nodes.ticks[index] = node;
-          }}
           aria-hidden="true"
-          className="pointer-events-none absolute top-3 size-1 rounded-full"
-        />
-      ))}
-      <div
-        aria-hidden="true"
-        className="absolute inset-x-0 top-8 flex items-center justify-between gap-1 @[23rem]/track:grid @[23rem]/track:gap-0"
-        style={{
-          gridTemplateColumns:
-            stops.length > 2
-              ? `minmax(0, 0.8fr) repeat(${stops.length - 1}, minmax(0, 1fr))`
-              : `repeat(${stops.length}, minmax(0, 1fr))`,
-        }}
-      >
-        {stops.map((stop, index) => (
+          className="absolute top-3 flex w-0 flex-col items-center"
+          style={{ left: centerFor(index, stops.length, trackWidth) }}
+        >
           <span
-            key={stop.value}
+            ref={(node) => {
+              animator.nodes.ticks[index] = node;
+            }}
+            className="pointer-events-none size-1 rounded-full"
+          />
+          <span
             data-stop={index}
             title={stop.description ?? stop.label}
             className={cn(
-              "truncate text-center text-[11px] leading-4 first:justify-self-start last:justify-self-end",
+              "mt-4 whitespace-nowrap text-[11px] leading-4",
+              index % 2 === 1 && "group-data-[stagger]/slider:mt-8",
               liveIndex === index ? "font-semibold text-foreground" : "text-muted-foreground",
               stop.disabled && "opacity-50",
             )}
           >
             {stop.label}
           </span>
-        ))}
-      </div>
+        </span>
+      ))}
     </>
   );
 }
@@ -287,7 +282,8 @@ export function StepTrackSlider({
   const disabledStops = useMemo(() => stops.map((stop) => stop.disabled === true), [stops]);
   const [requested, setRequested] = useState<ScopedIndex | null>(null);
   const [preview, setPreview] = useState<ScopedIndex | null>(null);
-  const [trackWidth, setTrackWidth] = useState(DEFAULT_TRACK_WIDTH);
+  const [layout, setLayout] = useState(() => layoutTrack(DEFAULT_TRACK_WIDTH, []));
+  const trackWidth = layout.width;
   const [animator] = useState(() => createStepTrackAnimator(selectedIndex));
 
   const restIndex = matchesScope(requested, value, count) ? requested.index : selectedIndex;
@@ -295,25 +291,30 @@ export function StepTrackSlider({
   const interactive = !disabled && count > 1;
   const showStreaks = renderThumbIcon !== undefined;
 
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const pointerRef = useRef<PointerSession | null>(null);
 
   useEffect(() => () => animator.destroy(), [animator]);
   useLayoutEffect(() => {
-    const track = trackRef.current;
-    if (!track) return;
-    const measure = (width: number) => {
-      if (animator.setTrackWidth(width)) {
-        setTrackWidth(animator.getTrackWidth());
-      }
+    const container = containerRef.current;
+    if (!container) return;
+    const labels = container.querySelectorAll<HTMLElement>("[data-stop]");
+    const measure = () => {
+      if (!container.clientWidth) return;
+      const next = layoutTrack(
+        container.clientWidth,
+        Array.from(labels, (label) => label.offsetWidth),
+      );
+      animator.setTrackWidth(next.width);
+      setLayout(next);
     };
-    measure(track.clientWidth);
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) measure(entry.contentRect.width);
-    });
-    observer.observe(track);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    for (const label of labels) observer.observe(label);
     return () => observer.disconnect();
-  }, [animator]);
+  }, [animator, stops]);
 
   useLayoutEffect(() => {
     animator.sync({
@@ -462,50 +463,55 @@ export function StepTrackSlider({
   };
 
   return (
-    <div
-      ref={setCombinedRef}
-      role="slider"
-      tabIndex={disabled ? -1 : 0}
-      aria-label={ariaLabel}
-      aria-describedby={ariaDescribedBy}
-      aria-valuemin={0}
-      aria-valuemax={Math.max(0, count - 1)}
-      aria-valuenow={restIndex}
-      aria-valuetext={stops[restIndex]?.label ?? value}
-      aria-description={stops[restIndex]?.description}
-      aria-disabled={disabled}
-      aria-busy={busy}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerCancel}
-      onKeyDown={handleKeyDown}
-      className={cn(
-        "step-track-slider group @container/track relative h-12 w-full focus-visible:outline-none",
-        disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
-      )}
-    >
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 rounded-full bg-(--step-track-shell) ring-1 ring-(--step-track-line) group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-popover"
-        style={{ height: TRACK_HEIGHT }}
-      />
-      <StepTrackSvg
-        animator={animator}
-        gradientId={gradientId}
-        trackWidth={trackWidth}
-        fills={fills}
-        stopCount={count}
-        restIndex={restIndex}
-      />
-      <StepTrackOverlay
-        animator={animator}
-        stops={stops}
-        restIndex={restIndex}
-        liveIndex={liveIndex}
-        showStreaks={showStreaks}
-        renderThumbIcon={renderThumbIcon}
-      />
+    <div ref={containerRef}>
+      <div
+        ref={setCombinedRef}
+        role="slider"
+        tabIndex={disabled ? -1 : 0}
+        aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy}
+        aria-valuemin={0}
+        aria-valuemax={Math.max(0, count - 1)}
+        aria-valuenow={restIndex}
+        aria-valuetext={stops[restIndex]?.label ?? value}
+        aria-description={stops[restIndex]?.description}
+        aria-disabled={disabled}
+        aria-busy={busy}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+        onKeyDown={handleKeyDown}
+        style={{ marginLeft: layout.left, marginRight: layout.right }}
+        data-stagger={layout.stagger ? "" : undefined}
+        className={cn(
+          "step-track-slider group/slider relative h-12 focus-visible:outline-none data-[stagger]:h-16",
+          disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 rounded-full bg-(--step-track-shell) ring-1 ring-(--step-track-line) group-focus-visible/slider:ring-2 group-focus-visible/slider:ring-ring group-focus-visible/slider:ring-offset-1 group-focus-visible/slider:ring-offset-popover"
+          style={{ height: TRACK_HEIGHT }}
+        />
+        <StepTrackSvg
+          animator={animator}
+          gradientId={gradientId}
+          trackWidth={trackWidth}
+          fills={fills}
+          stopCount={count}
+          restIndex={restIndex}
+        />
+        <StepTrackOverlay
+          animator={animator}
+          trackWidth={trackWidth}
+          stops={stops}
+          restIndex={restIndex}
+          liveIndex={liveIndex}
+          showStreaks={showStreaks}
+          renderThumbIcon={renderThumbIcon}
+        />
+      </div>
     </div>
   );
 }
