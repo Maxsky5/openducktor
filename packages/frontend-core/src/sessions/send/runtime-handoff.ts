@@ -162,17 +162,18 @@ export const useHandoffModelRuntimes = ({
       return { catalogProfiles: [], enabledProfileIds: [] };
     }
     const availableKinds = new Set(availableRuntimeDefinitions.map((runtime) => runtime.kind));
-    const others = knownProfiles.filter((entry) => entry.id !== sourceProfileId);
+    // A disabled profile is not a handoff destination, so the picker never lists it.
+    const destinations = knownProfiles.filter(
+      (entry) =>
+        entry.id !== sourceProfileId &&
+        (entry.status ? entry.status.enabled === true : availableKinds.has(entry.runtimeKind)),
+    );
     return {
-      catalogProfiles: others.map((entry) => ({
+      catalogProfiles: destinations.map((entry) => ({
         runtimeKind: entry.runtimeKind,
         runtimeProfileId: entry.id,
       })),
-      enabledProfileIds: others
-        .filter((entry) =>
-          entry.status ? entry.status.enabled === true : availableKinds.has(entry.runtimeKind),
-        )
-        .map((entry) => entry.id),
+      enabledProfileIds: destinations.map((entry) => entry.id),
     };
   }, [availableRuntimeDefinitions, identity, knownProfiles, open, sourceProfileId]);
 
