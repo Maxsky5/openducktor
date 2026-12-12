@@ -5,7 +5,7 @@
 // `modelTrigger` of model-trigger.ts shows another selection without new markup.
 import { ChevronsUpDown } from "lucide-react";
 import type { ComponentProps, ReactElement } from "react";
-import { type ModelChoice, modelName, RUNTIMES } from "../../sample/models";
+import { effortLabel, type ModelChoice, modelName, RUNTIMES } from "../../sample/models";
 import { classes } from "../classes";
 import { flag } from "../flag";
 import { RuntimeIcon } from "../ui/RuntimeIcon";
@@ -50,7 +50,7 @@ export function ModelTrigger({
           {modelName(value)}
         </span>
         <span className="mt-effort" hidden={!value.effort} data-effort="">
-          {value.effort}
+          {effortLabel(value.effort)}
         </span>
         <span className="mt-speed" hidden={value.speed !== "fast"} data-speed="">
           <Zap className="i14" />

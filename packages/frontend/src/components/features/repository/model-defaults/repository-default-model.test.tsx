@@ -114,7 +114,7 @@ const renderBlock = ({
   );
 
 describe("RepositoryDefaultModelBlock", () => {
-  test("explains runtime-managed effort inside the unified picker when unsupported", async () => {
+  test("hides the effort control when the runtime manages effort", async () => {
     const descriptor: RuntimeDescriptor = {
       ...CODEX_RUNTIME_DESCRIPTOR,
       capabilities: {
@@ -140,7 +140,7 @@ describe("RepositoryDefaultModelBlock", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /Select model, Codex, o3/ }));
     });
-    expect(screen.getByText("Effort is managed by the runtime.")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Effort" })).toBeNull();
   });
 
   test("hides agent profiles and shows speed slider for Codex defaults", async () => {
@@ -205,7 +205,7 @@ describe("RepositoryDefaultModelBlock", () => {
     expect(updated).toEqual([["profileId", "build"]]);
   });
 
-  test("prompts to select a model first when no default model is configured", async () => {
+  test("hides model options until a default model is selected", async () => {
     renderBlock({
       descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
       catalog: opencodeCatalog,
@@ -221,7 +221,7 @@ describe("RepositoryDefaultModelBlock", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Select model, Select a model" }));
     });
-    expect(screen.getByText("Select a model first to configure options.")).toBeTruthy();
+    expect(screen.queryByLabelText("Model options")).toBeNull();
   });
 
   test("emits the speed reset notice when switching default model through a reducer-backed updater", async () => {

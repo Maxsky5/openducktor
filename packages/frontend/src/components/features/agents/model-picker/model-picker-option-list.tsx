@@ -52,6 +52,7 @@ export function OptionList({
             disabled={disabled}
             aria-pressed={selected}
             title={item.description}
+            aria-description={item.description}
             onClick={() => {
               if (!disabled && !selected) {
                 onSelect(item.value);
@@ -69,14 +70,7 @@ export function OptionList({
           >
             <span className="flex min-w-0 flex-1 items-start gap-2">
               {item.leading ? <span className="mt-0.5 shrink-0">{item.leading}</span> : null}
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate font-medium">{item.label}</span>
-                {item.description ? (
-                  <span className="line-clamp-2 text-[11px] leading-snug text-muted-foreground">
-                    {item.description}
-                  </span>
-                ) : null}
-              </span>
+              <span className="truncate font-medium">{item.label}</span>
             </span>
             {selected ? <Check className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" /> : null}
           </button>

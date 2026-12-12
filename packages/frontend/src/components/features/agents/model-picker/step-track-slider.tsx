@@ -16,24 +16,19 @@ import {
   createStepTrackAnimator,
   DEFAULT_TRACK_WIDTH,
   fillStrengthFor,
-  INITIAL_LABEL_WIDTH,
   SPEED_STREAKS,
   type StepTrackAnimator,
   type StepTrackFillLike,
   type StepTrackStopLike,
 } from "./step-track-animator";
 import {
-  BUMP_HEIGHT,
   centerFor,
   EDGE_PAD,
   findNextEnabled,
   nearestEnabled,
-  plateauFor,
-  shellPath,
   THUMB_HEIGHT,
   TRACK_HEIGHT,
   thumbBounds,
-  tickHeight,
   valueAt,
 } from "./step-track-geometry";
 import "./step-track-slider.css";
@@ -42,7 +37,6 @@ export type StepTrackSliderStop = StepTrackStopLike;
 export type StepTrackSliderFill = StepTrackFillLike;
 
 const DRAG_THRESHOLD_PX = 4;
-const TOTAL_HEIGHT = BUMP_HEIGHT + TRACK_HEIGHT;
 
 type PointerSession = {
   pointerId: number;
@@ -50,6 +44,7 @@ type PointerSession = {
   trackLeft: number;
   trackWidth: number;
   dragging: boolean;
+  labelIndex: number | null;
 };
 
 type ScopedIndex = {
@@ -110,7 +105,6 @@ function StepTrackSvg({
 }): ReactElement {
   const initialCx = centerFor(restIndex, stopCount, trackWidth);
   const initialBounds = thumbBounds(initialCx, 0, trackWidth);
-  const initialShellD = shellPath(initialCx, 1, plateauFor(INITIAL_LABEL_WIDTH), trackWidth);
   const initialFillWidth = Math.min(trackWidth, initialBounds.right + EDGE_PAD);
   const initialFillStrength = fillStrengthFor(restIndex, stopCount);
   const blendFills = fills.length > 1;
@@ -119,8 +113,8 @@ function StepTrackSvg({
     <svg
       aria-hidden="true"
       width={trackWidth}
-      height={TOTAL_HEIGHT}
-      viewBox={`0 0 ${trackWidth} ${TOTAL_HEIGHT}`}
+      height={TRACK_HEIGHT}
+      viewBox={`0 0 ${trackWidth} ${TRACK_HEIGHT}`}
       className="pointer-events-none absolute inset-0 overflow-visible"
     >
       <defs>
@@ -140,18 +134,6 @@ function StepTrackSvg({
           </linearGradient>
         ))}
       </defs>
-      <path
-        ref={(node) => {
-          animator.nodes.shellPath = node;
-        }}
-        d={initialShellD}
-        fill="var(--step-track-shell)"
-        strokeLinejoin="round"
-        strokeWidth={0.75}
-        style={{
-          stroke: "var(--step-track-line)",
-        }}
-      />
       {fills.map((fill, index) => (
         <rect
           // The fills list maps 1:1 to stop indices for smooth cross-fade blending.
@@ -161,7 +143,7 @@ function StepTrackSvg({
             animator.nodes.fillRects[index] = node;
           }}
           x={0}
-          y={BUMP_HEIGHT}
+          y={0}
           height={TRACK_HEIGHT}
           rx={TRACK_HEIGHT / 2}
           width={initialFillWidth}
@@ -175,83 +157,25 @@ function StepTrackSvg({
   );
 }
 
-/** Observes track and label size once on mount and re-measures label width when text changes. */
-function useStepTrackLayout({
-  animator,
-  trackRef,
-  activeLabel,
-  setTrackWidth,
-}: {
-  animator: StepTrackAnimator;
-  trackRef: React.RefObject<HTMLDivElement | null>;
-  activeLabel: string;
-  setTrackWidth: (width: number) => void;
-}): void {
-  useLayoutEffect(() => {
-    const trackEl = trackRef.current;
-    const labelEl = animator.nodes.label;
-    if (!trackEl) {
-      return;
-    }
-    const measureTrack = (nextWidth: number) => {
-      if (animator.setTrackWidth(nextWidth)) {
-        setTrackWidth(animator.getTrackWidth());
-      }
-    };
-    measureTrack(trackEl.getBoundingClientRect().width || trackEl.clientWidth);
-    if (labelEl) {
-      animator.setLabelWidth(labelEl.getBoundingClientRect().width || labelEl.offsetWidth);
-    }
-    const ObserverCtor = globalThis.ResizeObserver;
-    if (!ObserverCtor) {
-      return;
-    }
-    const observer = new ObserverCtor((entries) => {
-      for (const entry of entries) {
-        if (entry.target === trackEl) {
-          measureTrack(entry.contentRect.width);
-        } else if (entry.target === labelEl) {
-          animator.setLabelWidth(entry.contentRect.width);
-        }
-      }
-    });
-    observer.observe(trackEl);
-    if (labelEl) {
-      observer.observe(labelEl);
-    }
-    return () => observer.disconnect();
-  }, [animator, setTrackWidth, trackRef]);
-
-  useLayoutEffect(() => {
-    const labelEl = animator.nodes.label;
-    if (labelEl) {
-      animator.setLabelWidth(labelEl.getBoundingClientRect().width || labelEl.offsetWidth);
-    }
-  }, [animator, activeLabel]);
-}
-
 function StepTrackOverlay({
   animator,
   stops,
-  trackWidth,
   restIndex,
   liveIndex,
-  hideTickOnThumb,
+  showStreaks,
   renderThumbIcon,
 }: {
   animator: StepTrackAnimator;
   stops: readonly StepTrackSliderStop[];
-  trackWidth: number;
   restIndex: number;
   liveIndex: number;
-  hideTickOnThumb: boolean;
+  showStreaks: boolean;
   renderThumbIcon: ((stop: StepTrackSliderStop, index: number) => ReactNode) | undefined;
 }): ReactElement {
-  const count = stops.length;
   const activeStop = stops[liveIndex] ?? stops[restIndex];
   return (
     <>
-      {hideTickOnThumb
+      {showStreaks
         ? SPEED_STREAKS.map((streak, index) => (
             <span
               key={streak.y}
@@ -262,7 +186,7 @@ function StepTrackOverlay({
               className="step-track-streak pointer-events-none absolute left-0 h-[2px] rounded-full opacity-0"
               style={{
                 width: `${streak.width}px`,
-                top: `${BUMP_HEIGHT + TRACK_HEIGHT / 2 + streak.y - 1}px`,
+                top: `${TRACK_HEIGHT / 2 + streak.y - 1}px`,
               }}
             />
           ))
@@ -274,7 +198,7 @@ function StepTrackOverlay({
         }}
         aria-hidden="true"
         className="step-track-thumb pointer-events-none absolute left-0 flex items-center justify-center rounded-full"
-        style={{ top: `${BUMP_HEIGHT + EDGE_PAD}px`, height: `${THUMB_HEIGHT}px` }}
+        style={{ top: `${EDGE_PAD}px`, height: `${THUMB_HEIGHT}px` }}
       >
         {renderThumbIcon && activeStop ? (
           <span
@@ -288,38 +212,40 @@ function StepTrackOverlay({
         ) : null}
       </div>
 
-      {stops.map((stop, index) => {
-        const height = tickHeight(index, count);
-        return (
+      {stops.map((stop, index) => (
+        <span
+          key={stop.value}
+          ref={(node) => {
+            animator.nodes.ticks[index] = node;
+          }}
+          aria-hidden="true"
+          className="pointer-events-none absolute top-3 size-1 rounded-full"
+        />
+      ))}
+      <div
+        aria-hidden="true"
+        className="absolute inset-x-0 top-8 flex items-center justify-between gap-1 @[23rem]/track:grid @[23rem]/track:gap-0"
+        style={{
+          gridTemplateColumns:
+            stops.length > 2
+              ? `minmax(0, 0.8fr) repeat(${stops.length - 1}, minmax(0, 1fr))`
+              : `repeat(${stops.length}, minmax(0, 1fr))`,
+        }}
+      >
+        {stops.map((stop, index) => (
           <span
             key={stop.value}
-            ref={(node) => {
-              animator.nodes.ticks[index] = node;
-            }}
-            aria-hidden="true"
-            className="pointer-events-none absolute w-[1.5px] rounded-full"
-            style={{
-              height: `${height}px`,
-              top: `${BUMP_HEIGHT + (TRACK_HEIGHT - height) / 2}px`,
-            }}
-          />
-        );
-      })}
-
-      <div
-        ref={(node) => {
-          animator.nodes.label = node;
-        }}
-        aria-hidden="true"
-        className="step-track-label pointer-events-none absolute left-0 top-[3px] whitespace-nowrap"
-        style={{ maxWidth: `${Math.max(48, trackWidth - 48)}px` }}
-      >
-        <span
-          key={activeStop?.label ?? ""}
-          className="step-track-label-swap block truncate text-[11px] font-medium leading-[14px] tracking-[-0.01em]"
-        >
-          {activeStop?.label ?? ""}
-        </span>
+            data-stop={index}
+            title={stop.description ?? stop.label}
+            className={cn(
+              "truncate text-center text-[11px] leading-4 first:justify-self-start last:justify-self-end",
+              liveIndex === index ? "font-semibold text-foreground" : "text-muted-foreground",
+              stop.disabled && "opacity-50",
+            )}
+          >
+            {stop.label}
+          </span>
+        ))}
       </div>
     </>
   );
@@ -366,21 +292,34 @@ export function StepTrackSlider({
 
   const restIndex = matchesScope(requested, value, count) ? requested.index : selectedIndex;
   const liveIndex = matchesScope(preview, value, count) ? preview.index : restIndex;
-  const activeLabel = (stops[liveIndex] ?? stops[restIndex])?.label ?? "";
   const interactive = !disabled && count > 1;
-  const hideTickOnThumb = renderThumbIcon !== undefined;
+  const showStreaks = renderThumbIcon !== undefined;
 
   const trackRef = useRef<HTMLDivElement | null>(null);
   const pointerRef = useRef<PointerSession | null>(null);
 
   useEffect(() => () => animator.destroy(), [animator]);
-  useStepTrackLayout({ animator, trackRef, activeLabel, setTrackWidth });
+  useLayoutEffect(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    const measure = (width: number) => {
+      if (animator.setTrackWidth(width)) {
+        setTrackWidth(animator.getTrackWidth());
+      }
+    };
+    measure(track.clientWidth);
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) measure(entry.contentRect.width);
+    });
+    observer.observe(track);
+    return () => observer.disconnect();
+  }, [animator]);
 
   useLayoutEffect(() => {
     animator.sync({
       stops,
       fills,
-      hideTickOnThumb,
+      showStreaks,
       restIndex,
       selectedIndex,
       onArrive: (index) => {
@@ -395,7 +334,7 @@ export function StepTrackSlider({
     animator,
     count,
     fills,
-    hideTickOnThumb,
+    showStreaks,
     onActiveStopChange,
     restIndex,
     selectedIndex,
@@ -451,6 +390,10 @@ export function StepTrackSlider({
       trackLeft: rect.left,
       trackWidth: animator.getTrackWidth(),
       dragging: false,
+      labelIndex:
+        event.target instanceof HTMLElement && event.target.dataset.stop
+          ? Number(event.target.dataset.stop)
+          : null,
     };
     try {
       element.setPointerCapture?.(event.pointerId);
@@ -486,7 +429,8 @@ export function StepTrackSlider({
       return;
     }
     const target = nearestEnabled(
-      Math.round(valueAt(event.clientX - session.trackLeft, count, session.trackWidth)),
+      session.labelIndex ??
+        Math.round(valueAt(event.clientX - session.trackLeft, count, session.trackWidth)),
       disabledStops,
     );
     commitIndex(target);
@@ -528,6 +472,7 @@ export function StepTrackSlider({
       aria-valuemax={Math.max(0, count - 1)}
       aria-valuenow={restIndex}
       aria-valuetext={stops[restIndex]?.label ?? value}
+      aria-description={stops[restIndex]?.description}
       aria-disabled={disabled}
       aria-busy={busy}
       onPointerDown={handlePointerDown}
@@ -535,16 +480,15 @@ export function StepTrackSlider({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
       onKeyDown={handleKeyDown}
-      style={{ height: `${TOTAL_HEIGHT}px` }}
       className={cn(
-        "step-track-slider group relative w-full focus-visible:outline-none",
+        "step-track-slider group @container/track relative h-12 w-full focus-visible:outline-none",
         disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
       )}
     >
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 rounded-full group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-popover"
-        style={{ top: `${BUMP_HEIGHT}px`, height: `${TRACK_HEIGHT}px` }}
+        className="pointer-events-none absolute inset-x-0 rounded-full bg-(--step-track-shell) ring-1 ring-(--step-track-line) group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-popover"
+        style={{ height: TRACK_HEIGHT }}
       />
       <StepTrackSvg
         animator={animator}
@@ -557,10 +501,9 @@ export function StepTrackSlider({
       <StepTrackOverlay
         animator={animator}
         stops={stops}
-        trackWidth={trackWidth}
         restIndex={restIndex}
         liveIndex={liveIndex}
-        hideTickOnThumb={hideTickOnThumb}
+        showStreaks={showStreaks}
         renderThumbIcon={renderThumbIcon}
       />
     </div>

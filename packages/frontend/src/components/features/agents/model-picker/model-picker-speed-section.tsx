@@ -203,9 +203,9 @@ function SpeedSliderRow({
       <div
         ref={shake.ref}
         onAnimationEnd={shake.onAnimationEnd}
-        className="step-track-shake flex items-end gap-2.5"
+        className="step-track-shake flex items-start gap-2.5"
       >
-        <span className="flex h-7 shrink-0 items-center text-xs font-medium text-muted-foreground">
+        <span className="flex h-7 shrink-0 items-center text-xs font-medium text-muted-foreground @max-[26rem]:sr-only">
           Speed
         </span>
         <div className="min-w-0 flex-1">
@@ -400,7 +400,10 @@ export function ModelPickerSpeedSection({
       ref={setSectionElement}
       tabIndex={-1}
       aria-label="Speed"
-      className="flex min-w-0 flex-col outline-none"
+      className={cn(
+        "flex min-w-0 flex-col outline-none",
+        listedStops.length > 2 ? "flex-[1_1_15rem]" : "flex-[1_1_11rem]",
+      )}
       onFocusCapture={() => {
         hadFocusRef.current = true;
       }}

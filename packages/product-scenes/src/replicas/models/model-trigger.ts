@@ -1,7 +1,7 @@
 // The model picker trigger of ModelTrigger.tsx in a scene. The trigger of the product shows a new
 // selection at once, so `set` changes the markup with no motion.
 import { must } from "../../motion/dom";
-import { type ModelChoice, modelName } from "../../sample/models";
+import { effortLabel, type ModelChoice, modelName } from "../../sample/models";
 
 /** The steps of one model picker trigger. */
 type ModelTriggerSteps = {
@@ -24,7 +24,7 @@ export function modelTrigger(trigger: HTMLElement): ModelTriggerSteps {
     profile.hidden = !value.profile;
     slash.hidden = !value.profile;
     model.textContent = modelName(value);
-    effort.textContent = value.effort ?? "";
+    effort.textContent = effortLabel(value.effort);
     effort.hidden = !value.effort;
     speed.hidden = value.speed !== "fast";
   };

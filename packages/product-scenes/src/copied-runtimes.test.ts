@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { EffortTrack, SHOULDER } from "./replicas/models/EffortTrack";
+import { EffortTrack } from "./replicas/models/EffortTrack";
 import { CATALOGS, RUNTIME_LABELS, RUNTIMES, type RuntimeKind } from "./sample/models";
 import { SPEC_PICKED } from "./scenes/runtimes/sample";
 import { importProduct, readProductWords } from "./test-support/product-source";
@@ -38,12 +38,10 @@ const { resolveModelSelectionForModelChange } = await importProduct<{
     preferredSpeed: undefined;
   }) => { variant?: string } | null;
 }>("packages/core/src/services/model-selection-state.ts");
-// SAFETY: step-track-geometry.ts exports the geometry of the effort slider.
-const geometry = await importProduct<{
-  shellPath: (cx: number, open: number, plateau: number, track: number) => string;
-  plateauFor: (textWidth: number) => number;
-  tickHeight: (index: number, count: number) => number;
-}>("packages/frontend/src/components/features/agents/model-picker/step-track-geometry.ts");
+// SAFETY: The test compares the rendered labels with the desktop formatter.
+const { effortLabel } = await importProduct<{ effortLabel: (value: string) => string }>(
+  "packages/frontend/src/lib/effort-label.ts",
+);
 
 const PICKER = "packages/frontend/src/components/features/agents/model-picker";
 const DEFAULTS = "packages/frontend/src/components/features/repository/model-defaults";
@@ -122,26 +120,13 @@ describe("the copied model picker", () => {
     expect(start).toContain(">Runtime and model<");
   });
 
-  test("the effort slider draws the shoulder and the ticks of the product", () => {
-    // The product shell over a track of 400 pixels, with a flat top of 40 pixels at x = 200.
-    const shell = geometry.shellPath(200, 1, 40, 400);
-    const points = (SHOULDER.match(/[\d.]+/g) ?? []).map(Number);
-    const moved: string[] = [];
-    for (let index = 2; index < points.length; index += 2) {
-      moved.push(
-        `${((points[index] ?? 0) + 160).toFixed(2)} ${(points[index + 1] ?? 0).toFixed(2)}`,
-      );
-    }
-    const [c1, c2, p1, c3, c4, p3] = moved;
-    expect(shell).toContain(`H160.00C${c1} ${c2} ${p1}C${c3} ${c4} ${p3}`);
-    expect(geometry.plateauFor(30) - 30).toBe(4);
-    const markup = renderToStaticMarkup(
-      createElement(EffortTrack, {
-        stops: ["low", "medium", "high", "xhigh", "max"],
-        value: "high",
-      }),
-    );
-    const heights = [...markup.matchAll(/--h:([\d.]+)/g)].map((match) => Number(match[1]));
-    expect(heights).toEqual([0, 1, 2, 3, 4].map((index) => geometry.tickHeight(index, 5)));
+  test("the effort track labels every stop and marks the selected level", () => {
+    const stops = ["low", "medium", "high", "xhigh", "max"];
+    const markup = renderToStaticMarkup(createElement(EffortTrack, { stops, value: "xhigh" }));
+    const ticks = [...markup.matchAll(/data-tick="([^"]+)"/g)].map((match) => match[1]);
+    expect(ticks).toEqual(stops);
+    const labels = [...markup.matchAll(/data-effort-label="[^"]+"[^>]*>([^<]+)/g)];
+    expect(labels.map((match) => match[1])).toEqual(stops.map(effortLabel));
+    expect(markup).toContain('data-effort-label="xhigh" data-on=""');
   });
 });

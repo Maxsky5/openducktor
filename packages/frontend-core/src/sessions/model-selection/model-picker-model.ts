@@ -26,7 +26,7 @@ import type {
   RuntimeModelCatalogResource,
 } from "../../queries/use-runtime-model-catalogs";
 
-export type ModelPickerValue = AgentModelFavorite;
+export type ModelPickerValue = AgentModelFavorite & { variant?: string | undefined };
 export type ModelPickerView = "favorites" | RuntimeProfileId;
 
 export type ModelPickerCatalogResource =

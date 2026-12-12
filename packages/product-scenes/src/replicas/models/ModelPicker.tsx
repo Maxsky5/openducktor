@@ -10,6 +10,7 @@ import {
   type ModelChoice,
   modelKey,
   RUNTIMES,
+  RUNTIME_LABELS,
   type RuntimeKind,
 } from "../../sample/models";
 import { flag } from "../flag";
@@ -38,7 +39,7 @@ function ModelList({ kind, selected }: { kind: RuntimeKind; selected: string }):
               <RuntimeIcon kind={kind} />
               <span className="mp-name">
                 <b>{model.name}</b>
-                <small>{`${model.provider} · ${model.id}`}</small>
+                {model.provider !== RUNTIME_LABELS[kind] && <small>{model.provider}</small>}
               </span>
               <span className="mp-meta">
                 {model.capabilities.length > 0 && (

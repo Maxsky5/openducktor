@@ -34,6 +34,8 @@ import {
 } from "react";
 import type { AgentMessageSubmitMode } from "@openducktor/contracts";
 import { toast } from "sonner";
+import { modelEffortOptions } from "@openducktor/frontend-core/sessions/model-selection/model-selection-options";
+import type { HandoffSelection } from "@openducktor/frontend-core/sessions/send/runtime-handoff";
 import { ModelPicker } from "@/components/features/agents/model-picker";
 import { BorderRay } from "@/components/ui/border-ray";
 import { cn } from "@/lib/utils";
@@ -406,6 +408,7 @@ const COMPOSER_SELECTOR_TRIGGER_CLASS_NAME = cn(
 
 const AgentChatComposerControls = memo(function AgentChatComposerControls({
   speed,
+  handoffSelection,
   onPickAttachments,
   attachmentIntakeDisabled,
   selectedModelSelection,
@@ -424,6 +427,7 @@ const AgentChatComposerControls = memo(function AgentChatComposerControls({
   sendDisabled,
 }: {
   speed: AgentChatComposerModel["speed"];
+  handoffSelection: HandoffSelection | undefined;
   onPickAttachments: () => void;
   attachmentIntakeDisabled: boolean;
   selectedModelSelection: AgentChatComposerModel["selectedModelSelection"];
@@ -487,23 +491,37 @@ const AgentChatComposerControls = memo(function AgentChatComposerControls({
                 : modelPicker.selectionPolicy
             }
             closedTriggerDisabledReason={closedModelPickerDisabledReason}
-            options={{
-              effort: {
-                options: variantOptions,
-                value: selectedModelSelection?.variant,
-                onSelect: onSelectVariant,
-              },
-              profile: {
-                options: agentOptions,
-                value: selectedModelSelection?.profileId,
-                onSelect: onSelectAgent,
-              },
-              speed: {
-                control: speed
-                  ? { ...speed, disabled: speed.disabled || hardModelPickerReadOnlyReason !== null }
-                  : null,
-              },
-            }}
+            options={
+              handoffSelection
+                ? {
+                    effort: {
+                      options: modelEffortOptions(handoffSelection.descriptor),
+                      value: handoffSelection.model.variant,
+                      onSelect: (variant) =>
+                        modelPicker.onValueChange({ ...handoffSelection.model, variant }),
+                    },
+                  }
+                : {
+                    effort: {
+                      options: variantOptions,
+                      value: selectedModelSelection?.variant,
+                      onSelect: onSelectVariant,
+                    },
+                    profile: {
+                      options: agentOptions,
+                      value: selectedModelSelection?.profileId,
+                      onSelect: onSelectAgent,
+                    },
+                    speed: {
+                      control: speed
+                        ? {
+                            ...speed,
+                            disabled: speed.disabled || hardModelPickerReadOnlyReason !== null,
+                          }
+                        : null,
+                    },
+                  }
+            }
             placeholder={isSelectionCatalogLoading ? "Loading models..." : "Model"}
             triggerClassName={cn(
               COMPOSER_SELECTOR_TRIGGER_CLASS_NAME,
@@ -800,6 +818,7 @@ function AgentChatComposerFormView({
           <SendNotice reason={sendBlockedReason} />
           <AgentChatComposerControls
             speed={model.speed}
+            handoffSelection={model.handoff?.selection}
             onPickAttachments={onPickAttachments}
             attachmentIntakeDisabled={attachmentIntakeDisabled}
             selectedModelSelection={selectedModelSelection}

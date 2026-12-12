@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { act } from "react";
 import { fillStrengthFor } from "./step-track-animator";
-import { centerFor, nearestEnabled, shellPath, thumbBounds, valueAt } from "./step-track-geometry";
+import { centerFor, nearestEnabled, thumbBounds, valueAt } from "./step-track-geometry";
 import { StepTrackSlider, type StepTrackSliderStop } from "./step-track-slider";
 
 const EFFORT_STOPS: readonly StepTrackSliderStop[] = [
@@ -41,11 +41,7 @@ describe("step-track geometry", () => {
     expect(valueAt(500, 4, width)).toBe(3);
   });
 
-  test("generates flat pill path at rest and morphing bump path when open", () => {
-    const closed = shellPath(100, 0, 40, 200);
-    const opened = shellPath(100, 1, 40, 200);
-    expect(closed).not.toContain("C");
-    expect(opened).toContain("C");
+  test("keeps a stretched thumb inside the track and skips disabled stops", () => {
     expect(thumbBounds(14, 1, 200).left).toBeGreaterThanOrEqual(2);
     expect(nearestEnabled(2, [false, false, true, true])).toBe(1);
   });
@@ -159,38 +155,26 @@ describe("StepTrackSlider", () => {
     expect(slider.getAttribute("aria-valuetext")).toBe("low");
   });
 
-  test("keeps the label bump open at rest and fades out the fill at stop 0", () => {
-    const { container, rerender } = render(
+  test("shows every label and lets the user click a label to select that exact stop", async () => {
+    const onChange = mock(() => {});
+    const { container } = render(
       <StepTrackSlider
         stops={EFFORT_STOPS}
         value="low"
         fills={EFFORT_FILLS}
         ariaLabel="Effort"
-        onChange={() => {}}
+        onChange={onChange}
       />,
     );
-
-    const shell = container.querySelector("svg path");
-    const fillRect = container.querySelector("svg rect");
-    const label = container.querySelector<HTMLDivElement>(".step-track-label");
-
-    expect(shell?.getAttribute("d")).toContain("C");
-    expect(label?.textContent).toBe("low");
-    expect(label?.style.opacity).toBe("1");
-    expect(fillStrengthFor(0, 4)).toBe(0);
-    expect(fillRect?.getAttribute("opacity")).toBe("0");
-
-    rerender(
-      <StepTrackSlider
-        stops={EFFORT_STOPS}
-        value="high"
-        fills={EFFORT_FILLS}
-        ariaLabel="Effort"
-        onChange={() => {}}
-      />,
-    );
-
+    const slider = screen.getByRole("slider", { name: "Effort" });
+    mockSliderRect(slider);
+    for (const stop of EFFORT_STOPS) expect(screen.getByText(stop.label)).toBeTruthy();
+    expect(container.querySelector("svg rect")?.getAttribute("opacity")).toBe("0");
     expect(fillStrengthFor(2, 4)).toBe(1);
-    expect(container.querySelector(".step-track-label")?.textContent).toBe("high");
+    await act(async () => {
+      fireEvent.pointerDown(screen.getByText("max"), { pointerId: 1, button: 0, clientX: 150 });
+      fireEvent.pointerUp(slider, { pointerId: 1, button: 0, clientX: 150 });
+    });
+    expect(onChange).toHaveBeenCalledWith("max");
   });
 });

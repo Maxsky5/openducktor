@@ -32,17 +32,15 @@
     }
     .mo-effort {
       display: flex;
-      align-items: flex-end;
+      align-items: flex-start;
       gap: calc(10 * var(--u));
       min-width: 0;
     }
-    /* Next to the slider, the profile row sits on the track: pt-[20px]. */
     .mo-profile {
       display: flex;
       align-items: center;
       gap: calc(10 * var(--u));
       min-width: 0;
-      padding-top: calc(20 * var(--u));
     }
     /* The profile combobox: h-7 rounded-lg border-border/80 bg-card px-2.5 text-xs font-medium
        shadow-2xs. */
