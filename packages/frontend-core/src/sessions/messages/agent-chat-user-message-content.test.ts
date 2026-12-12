@@ -253,6 +253,33 @@ describe("user message citations", () => {
     expect(content.citations).toEqual([citation]);
   });
 
+  test("reads a terminal chip and review comments that end before the context envelope", () => {
+    const comments = formatReviewCommentsBlock([
+      {
+        filePath: "src/a.ts",
+        diffScope: "uncommitted",
+        side: "new",
+        startLine: 2,
+        endLine: 2,
+        codeContext: [{ lineNumber: 2, text: "const a = 1;", isSelected: true }],
+        language: "ts",
+        text: "Rename a.",
+      },
+    ]);
+    const excerpt = { terminalName: "Build", firstRow: 1, lastRow: 1, text: "error" };
+    const text = formatMessageContextText({
+      sender: null,
+      body: [
+        { kind: "text", text: "Fix " },
+        { kind: "context", context: { kind: "terminal", excerpt } },
+        { kind: "text", text: `.\n\n${comments}` },
+      ],
+    });
+    const content = buildUserMessageContent(userMessage(text));
+    expect(content.reviewComments.map((comment) => comment.comment)).toEqual(["Rename a."]);
+    expect(content.nodes?.map((node) => node.kind)).toEqual(["text", "terminal_excerpt", "text"]);
+  });
+
   test("summarizes a message with only citations by its first quote", () => {
     const message = userMessage(block, [{ kind: "text", text: block }]);
     expect(buildUserMessageContent(message).nodes).toBeNull();

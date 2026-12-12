@@ -432,6 +432,13 @@ const splitEnvelope = (
   }
 };
 
+/**
+ * The length of message text before its context envelope, without the blank line that opens it.
+ * Blocks that a message carries after the user text, such as review comments, end there.
+ */
+export const messageContextBodyLength = (text: string): number =>
+  splitEnvelope(text)?.body.length ?? text.length;
+
 // Before the context envelope, a message held each terminal excerpt as a tagged block. Runtime
 // history keeps those messages, so the reader still reads the block as a terminal context.
 const LEGACY_TERMINAL_OPEN = "<terminal_excerpt>\n";

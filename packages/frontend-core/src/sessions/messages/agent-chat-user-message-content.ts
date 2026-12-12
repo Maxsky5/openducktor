@@ -6,6 +6,7 @@ import {
   formatTerminalExcerptSource,
   isGoalSlashCommand,
   type MessageContextBodyPart,
+  messageContextBodyLength,
   type MessageContextOpaquePart,
   parseMessageContextParts,
   parseSessionLink,
@@ -413,7 +414,8 @@ const parseUserMessageBody = (
   const text = textEnd === null ? fullText : fullText.slice(0, textEnd).trimEnd();
   const parts =
     textEnd === null ? allParts : withoutTextRange(allParts, text.length, fullText.length);
-  const blocks = readSentMessageBlocks(text);
+  // The context envelope ends the text, after the blocks, so the blocks end before it.
+  const blocks = readSentMessageBlocks(text.slice(0, messageContextBodyLength(text)));
   if (blocks === null) return { text, parts, citations: [], reviewComments: [] };
   return {
     text: (text.slice(0, blocks.start) + text.slice(blocks.end)).trimEnd(),
