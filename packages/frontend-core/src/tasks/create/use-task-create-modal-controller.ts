@@ -132,7 +132,7 @@ function useExternalTaskSync({
   task: TaskCard | null;
   taskId: string | null;
   canEditIssueType: boolean;
-  /** False while viewing another workspace, where `tasks` is not this task's live board. */
+  /** False while viewing another workspace or before its task list finishes loading. */
   canClampIssueType: boolean;
   initialTitle: string;
   initialEditSection: EditTaskSection;
@@ -205,9 +205,11 @@ function useExternalTaskSync({
         });
     }
     if (!areComposerStatesEqual(composer, nextComposer)) {
-      if (areComposerStatesEqual(composer, rebased))
-        dispatch({ type: "issueTypeReverted", issueType: nextComposer.issueType });
-      else dispatch({ type: "externalTaskApplied", composer: nextComposer });
+      dispatch({
+        type: "externalTaskApplied",
+        composer: nextComposer,
+        preserveFailure: nextComposer.issueType !== rebased.issueType,
+      });
     }
   }, [
     canClampIssueType,
@@ -478,7 +480,7 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
   } = useTaskEditorWorkspace({ task, destination, workspacePick: modalState.workspacePick });
   // Only Edit task loads and saves documents, so only its destination error blocks them.
   const editDestinationError = target.mode === "edit" ? target.destinationError : null;
-  const { createTask, updateTask } = useRequiredContext(
+  const { createTask, updateTask, tasksAreCurrent } = useRequiredContext(
     TasksStateContext,
     "useTaskCreateModalController",
   );
@@ -493,12 +495,12 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
 
   const mode: ComposerMode = task ? "edit" : "create";
   const taskId = task?.id ?? null;
-  // Require a live `open` card in `tasks` so a retained card after a close/delete cannot change type.
-  const canEditIssueType = useMemo(
-    () =>
-      mode === "create" || tasks.find((entry) => entry.id === taskId)?.status === TASK_OPEN_STATE,
+  const liveTask = useMemo(
+    () => (mode === "edit" ? tasks.find((entry) => entry.id === taskId) : undefined),
     [mode, taskId, tasks],
   );
+  // Require a live `open` card in `tasks` so a retained card after a close/delete cannot change type.
+  const canEditIssueType = mode === "create" || liveTask?.status === TASK_OPEN_STATE;
 
   const {
     step,
@@ -579,7 +581,7 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     task,
     taskId,
     canEditIssueType,
-    canClampIssueType: editDestinationError === null,
+    canClampIssueType: editDestinationError === null && (liveTask !== undefined || tasksAreCurrent),
     initialTitle,
     initialEditSection,
     initialWorkflowId,

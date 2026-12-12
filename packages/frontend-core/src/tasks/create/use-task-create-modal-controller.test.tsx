@@ -819,6 +819,16 @@ describe("useTaskCreateModalController", () => {
 
       await act(async () => {
         harness.setActiveWorkspace(activeWorkspace);
+        harness.setTasksAreCurrent(false);
+        harness.setTasks([]);
+      });
+      expect(harness.getController().destinationError).toBeNull();
+      expect(harness.getController().issueTypeAction).toBeNull();
+      expect(harness.getController().state.issueType).toBe("feature");
+      expect(harness.feedback.shownOf("info")).toEqual([]);
+
+      await act(async () => {
+        harness.setTasksAreCurrent(true);
         harness.setTasks([task]);
       });
       expect(harness.getController().destinationError).toBeNull();
@@ -870,9 +880,16 @@ describe("useTaskCreateModalController", () => {
       expect(harness.getController().footerError).toContain("Could not commit description images.");
 
       await act(async () => {
-        harness.setTasks([createTaskCardFixture(task, { status: "in_progress" })]);
+        harness.replaceTask(
+          createTaskCardFixture(task, {
+            status: "in_progress",
+            title: "Changed on host",
+            updatedAt: "2026-07-25T11:00:00.000Z",
+          }),
+        );
       });
       expect(harness.getController().state.issueType).toBe("task");
+      expect(harness.getController().state.title).toBe("Changed on host");
       expect(harness.getController().isRecoveryBlocked).toBe(true);
       expect(harness.getController().footerError).toContain("Could not commit description images.");
     } finally {

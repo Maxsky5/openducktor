@@ -122,7 +122,9 @@ export const renderController = ({
     setActiveWorkspace: () => {},
   });
   let activeWorkspaceState = activeWorkspaceOf(activeWorkspace);
-  const tasksState = createTasksStateFixture({ createTask, updateTask });
+  const tasksStateOf = (tasksAreCurrent: boolean) =>
+    createTasksStateFixture({ createTask, updateTask, tasksAreCurrent });
+  let tasksState = tasksStateOf(true);
   let current = task;
   let currentTasks: TaskCard[] | null = null;
   let isOpen = true;
@@ -206,6 +208,10 @@ export const renderController = ({
     },
     setActiveWorkspace: (next: ActiveWorkspace | null): void => {
       activeWorkspaceState = activeWorkspaceOf(next);
+      view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
+    },
+    setTasksAreCurrent: (next: boolean): void => {
+      tasksState = tasksStateOf(next);
       view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
     },
     unmount: view.unmount,
