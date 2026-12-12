@@ -15,15 +15,16 @@ import {
 } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
 import type { SideChatRow } from "@openducktor/frontend-core/sessions/side-chats";
 import { formatAgentDuration } from "@openducktor/frontend-core/sessions/transcript/format-agent-duration";
-import {
-  type ParentSessionRuntimeContext,
-  toSubagentTranscriptTarget,
-} from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
+import { toSubagentTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
+import {
+  useAgentSessionField,
+  useAgentSessionVisiblePendingInput,
+} from "@openducktor/frontend-core/sessions/session-store-hooks";
 import type { SubagentPendingInputCounts } from "@openducktor/frontend-core/sessions/transcript/subagent-pending-input-counts";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { ChevronRight } from "lucide-react";
-import { createContext, type ReactElement } from "react";
+import { createContext, type ReactElement, useMemo } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import { cn } from "@/lib/utils";
 
@@ -35,15 +36,23 @@ export type NativeRow = ChildRuntime & {
   pendingCount: number;
   durationMs: number | null;
   startedAtMs?: number | undefined;
+  owner: AgentSessionTranscriptTarget;
   target: AgentSessionTranscriptTarget | null;
+  status: SubagentMeta["status"];
   targetKey: string | null;
 };
 export const OpenSubagentContext = createContext<((row: NativeRow) => void) | null>(null);
 export type SessionChildRow = SideChatRow | NativeRow;
 
+function nativeState(status: SubagentMeta["status"], pendingCount: number): NativeRow["state"] {
+  if (pendingCount) return "waiting_for_input";
+  if (status === "error") return "failed";
+  return status === "running" || status === "pending" ? "running" : "done";
+}
+
 export function nativeRow(
   meta: SubagentMeta,
-  parentSession: ParentSessionRuntimeContext,
+  parentSession: AgentSessionTranscriptTarget,
   pending?: SubagentPendingInputCounts,
 ): NativeRow {
   const target = toSubagentTranscriptTarget({ ...meta, parentSession });
@@ -54,16 +63,14 @@ export function nativeRow(
     identity && pending
       ? (pending.approvals[identity] ?? 0) + (pending.questions[identity] ?? 0)
       : 0;
-  let state: NativeRow["state"] = "done";
-  if (pendingCount) state = "waiting_for_input";
-  else if (meta.status === "error") state = "failed";
-  else if (meta.status === "running" || meta.status === "pending") state = "running";
   return {
     key: meta.correlationKey || meta.partId,
     title: meta.description?.trim() || subagentDisplayName(meta),
     runtimeKind: runtime.runtimeKind,
     runtimeProfileId: runtime.runtimeProfileId,
-    state,
+    status: meta.status,
+    state: nativeState(meta.status, pendingCount),
+    owner: runtime,
     pendingCount,
     durationMs: readSubagentDurationMs(meta),
     startedAtMs: meta.startedAtMs,
@@ -80,9 +87,27 @@ export function nativeRow(
   };
 }
 
+/** The owner can be a side chat or another subagent whose content is no longer mounted. */
+export function useLiveNativeRow(row: NativeRow): NativeRow {
+  const messages = useAgentSessionField(row.owner, "messages");
+  const { pendingApprovals, pendingQuestions } = useAgentSessionVisiblePendingInput(row.target);
+  const current = useMemo(() => {
+    const meta = messages?.items.findLast(
+      ({ meta }) =>
+        meta?.kind === "subagent" &&
+        meta.externalSessionId?.trim() === row.target?.externalSessionId,
+    )?.meta;
+    if (meta?.kind !== "subagent") return row;
+    const latest = nativeRow(meta, row.owner);
+    return latest.targetKey === row.targetKey ? latest : row;
+  }, [messages, row]);
+  const pendingCount = pendingApprovals.length + pendingQuestions.length;
+  return { ...current, pendingCount, state: nativeState(current.status, pendingCount) };
+}
+
 export function nativeRows(
   messages: readonly AgentChatMessage[] | undefined,
-  parent: ParentSessionRuntimeContext | null,
+  parent: AgentSessionTranscriptTarget | null,
   pending?: SubagentPendingInputCounts,
 ): NativeRow[] {
   if (!messages || !parent) return [];

@@ -68,7 +68,7 @@ import { ArtifactToolMessage } from "./agent-chat-artifact-tool-message";
 import { AssistantRoleIcon } from "./agent-role-icon";
 import { useChatWorkflowTask } from "./agent-chat-workflow-context";
 import { formatAgentDuration } from "@openducktor/frontend-core/sessions/transcript/format-agent-duration";
-import type { ParentSessionRuntimeContext } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
+import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import { SubagentTranscriptButton } from "./subagent-transcript-button";
 import { buildToolSummary } from "@openducktor/frontend-core/sessions/messages/tool-summary";
 import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
@@ -206,7 +206,7 @@ const subagentStatusClassName = (status: SubagentMeta["status"]): string => {
 
 type SubagentMessageProps = {
   meta: SubagentMeta;
-  parentSession: ParentSessionRuntimeContext | null;
+  parentSession: AgentSessionTranscriptTarget | null;
   timeLabel: string;
   subagentPendingApprovalCount?: number;
   subagentPendingQuestionCount?: number;
@@ -475,7 +475,7 @@ type MessageBodyProps = {
   message: AgentChatMessage;
   modelCatalog: AgentModelCatalog | null;
   sessionRuntimeKind: RuntimeKind | null;
-  parentSession: ParentSessionRuntimeContext | null;
+  parentSession: AgentSessionTranscriptTarget | null;
   assistantAccentColor: string | undefined;
   isStreamingAssistantMessage: boolean;
   timeLabel: string;

@@ -8,7 +8,7 @@ import { resolveAgentChatRuntimePresentation } from "@openducktor/frontend-core/
 import { AgentChatSettingsProvider } from "./agent-chat-settings-context";
 import { OpenSubagentContext, type NativeRow } from "@/features/session-panels/session-child-rows";
 
-import type { ParentSessionRuntimeContext } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
+import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 export const LONG_TRANSCRIPT_SAMPLE =
@@ -30,8 +30,9 @@ const CODEX_RUNTIME_PRESENTATION: ComponentProps<
   runtimeKind: "codex",
 });
 
-const createDefaultTestSessionIdentity = (): ParentSessionRuntimeContext => ({
+const createDefaultTestSessionIdentity = (): AgentSessionTranscriptTarget => ({
   runnerId: TEST_RUNNER_ID,
+  externalSessionId: "parent",
   runtimeKind: "opencode",
   workingDirectory: "/repo",
 });
@@ -41,7 +42,7 @@ type AgentChatMessageCardTestProps = Omit<
   "sessionIdentity" | "runtimePresentation"
 > & {
   chatSettings?: ReturnType<typeof createDefaultTestChatSettings>;
-  sessionIdentity?: ParentSessionRuntimeContext | null;
+  sessionIdentity?: AgentSessionTranscriptTarget | null;
   openSubagent?: (row: NativeRow) => void;
   runtimePresentation?: ComponentProps<typeof AgentChatMessageCard>["runtimePresentation"];
   /** The client connection of the card, such as one whose host knows some sessions. */

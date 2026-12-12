@@ -455,7 +455,6 @@ export function useSessionPanels({
       unavailableKinds: allUnavailableKinds,
       children: children && {
         parentKey: children.parentKey,
-        nativeRows: children.nativeRows,
         inventory: children.sideChats.ready ? children.sideChats.workspaceSideChatIds : null,
         rows: children.sideChats.all,
         startBlockedReason: children.sideChats.starting

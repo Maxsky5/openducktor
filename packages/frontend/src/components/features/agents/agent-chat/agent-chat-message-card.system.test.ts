@@ -344,6 +344,7 @@ describe("AgentChatMessageCard system messages", () => {
         }),
         sessionIdentity: {
           runnerId: TEST_RUNNER_ID,
+          externalSessionId: "parent",
           runtimeKind: "claude",
           workingDirectory: "/repo",
         },

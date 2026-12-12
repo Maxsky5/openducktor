@@ -146,7 +146,6 @@ export type SessionPanelContext = {
         rows: readonly SideChatRow[];
         inventory: ReadonlySet<string> | null;
         startBlockedReason: string | null;
-        nativeRows: readonly NativeRow[];
       }
     | undefined;
   selectionKey: SessionPanelSelectionKey;
@@ -447,7 +446,6 @@ export const resolvePanelTabs = (
   const labels = fileTabLabels(panelLayoutFiles(layout));
   const children = panel === "right" ? context.children : undefined;
   const sideChats = new Map(children?.rows.map((row) => [row.sideChat.id, row]));
-  const subagents = new Map(children?.nativeRows.map((row) => [row.targetKey, row]));
   for (const entry of layout.panels[panel]) {
     if (entry.kind === "terminal") {
       const { tabs, closingIds } = context.hostTabs.terminal;
@@ -468,10 +466,7 @@ export const resolvePanelTabs = (
       continue;
     }
     if (entry.kind === "subagent") {
-      if (children?.parentKey === entry.parentKey) {
-        const updated = subagents.get(entry.row.targetKey);
-        place(updated ? { ...entry, row: updated } : entry, false);
-      }
+      if (children?.parentKey === entry.parentKey) place(entry, false);
       continue;
     }
     if (entry.kind === "browser") {
@@ -933,15 +928,13 @@ export function openChildPanelTab(
   const existing = panel.some((tab) => tab.id === entry.id);
   if (!existing && launcher < 0)
     return appendRightPanelEntry(layout, ownerKind, entry, [selectionKey]);
-  const next =
-    launcher < 0
-      ? layout
-      : withPanelEntries(
-          layout,
-          "right",
-          panel.flatMap((tab): PanelTabEntry[] =>
-            tab.kind !== "new_tab" ? [tab] : existing ? [] : [entry],
-          ),
-        );
+  const next = withPanelEntries(
+    layout,
+    "right",
+    panel.flatMap((tab): PanelTabEntry[] => {
+      if (tab.kind === "new_tab") return existing ? [] : [entry];
+      return [tab.id === entry.id ? entry : tab];
+    }),
+  );
   return withSelection(next, "right", selectionKey, entry.id);
 }

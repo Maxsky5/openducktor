@@ -23,6 +23,7 @@ const ISSUE_SOURCE_LABELS = {
   tasks: "Tasks could not load",
   task_sessions: "Task sessions could not load",
   workspace_sessions: "Workspace sessions could not load",
+  side_chats: "Side chats could not load",
   live_status: "Live status is unavailable",
 } satisfies Record<SessionNavigationSourceIssue["source"], string>;
 

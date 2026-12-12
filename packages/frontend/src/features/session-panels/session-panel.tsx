@@ -1,3 +1,4 @@
+import { useLiveNativeRow } from "./session-child-rows";
 import { isChildPanelKind } from "./panel-tab-kinds";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
@@ -646,21 +647,39 @@ const tabViewPresentation = (
   };
 };
 
-function SessionPanelTab({
-  tab,
-  panel,
-  isSelected,
-  view,
-  model,
-  dropGap,
-}: {
+type SessionPanelTabProps = {
   tab: ResolvedPanelTab;
   panel: PanelId;
   isSelected: boolean;
   view: ToolTabView | undefined;
   model: SessionPanelModel;
   dropGap: number;
-}): ReactElement {
+};
+
+function SessionPanelTab(props: SessionPanelTabProps) {
+  return props.tab.kind === "subagent" ? (
+    <SubagentPanelTab {...props} tab={props.tab} />
+  ) : (
+    <PanelTab {...props} />
+  );
+}
+
+function SubagentPanelTab({
+  tab,
+  ...props
+}: SessionPanelTabProps & { tab: Extract<ResolvedPanelTab, { kind: "subagent" }> }) {
+  const row = useLiveNativeRow(tab.row);
+  return <PanelTab {...props} tab={{ ...tab, row }} />;
+}
+
+function PanelTab({
+  tab,
+  panel,
+  isSelected,
+  view,
+  model,
+  dropGap,
+}: SessionPanelTabProps): ReactElement {
   const tabData: PanelDragData = { type: "tab", panel };
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: tab.id,

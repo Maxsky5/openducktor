@@ -1,3 +1,4 @@
+import { nativeRow } from "@/features/session-panels/session-child-rows";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import {
   REMOTE_AGENT_ASSETS_CAPABILITY,
@@ -245,6 +246,12 @@ describe("SessionMcpControl", () => {
 
   test("SessionDetailsOverlay renders live Git stats, subagents, MCP status, and context meter", async () => {
     const onOpenDiffs = mock(() => {});
+    const owner = {
+      runnerId: TEST_RUNNER_ID,
+      externalSessionId: "ses_overlay_1",
+      workingDirectory: "/repo/worktrees/task-1",
+      runtimeKind: "opencode",
+    } as const;
     const loadLiveMcpServers = mock(async (): Promise<SessionLiveMcpServersResponse> => ({
       availability: "live",
       note: null,
@@ -270,46 +277,48 @@ describe("SessionMcpControl", () => {
         },
         onOpenDiffs,
         subagents: [
-          {
-            key: "sub-3",
-            title: "Compile",
-            state: "failed",
-            durationMs: null,
-            pendingCount: 0,
-            target: null,
-            targetKey: null,
-            runtimeKind: "codex",
-          },
-          {
-            key: "sub-4",
-            title: "Check coverage",
-            state: "done",
-            durationMs: null,
-            pendingCount: 0,
-            target: null,
-            targetKey: null,
-            runtimeKind: "claude",
-          },
-          {
-            key: "sub-1",
-            title: "Explore codebase",
-            state: "running",
-            durationMs: null,
-            pendingCount: 0,
-            target: null,
-            targetKey: null,
-            runtimeKind: "opencode",
-          },
-          {
-            key: "sub-2",
-            title: "Verify schema",
-            state: "done",
-            durationMs: 14000,
-            pendingCount: 0,
-            target: null,
-            targetKey: null,
-            runtimeKind: "opencode",
-          },
+          nativeRow(
+            {
+              kind: "subagent",
+              partId: "sub-3",
+              correlationKey: "sub-3",
+              description: "Compile",
+              status: "error",
+            },
+            { ...owner, runtimeKind: "codex" },
+          ),
+          nativeRow(
+            {
+              kind: "subagent",
+              partId: "sub-4",
+              correlationKey: "sub-4",
+              description: "Check coverage",
+              status: "completed",
+            },
+            { ...owner, runtimeKind: "claude" },
+          ),
+          nativeRow(
+            {
+              kind: "subagent",
+              partId: "sub-1",
+              correlationKey: "sub-1",
+              description: "Explore codebase",
+              status: "running",
+            },
+            owner,
+          ),
+          nativeRow(
+            {
+              kind: "subagent",
+              partId: "sub-2",
+              correlationKey: "sub-2",
+              description: "Verify schema",
+              status: "completed",
+              startedAtMs: 0,
+              endedAtMs: 14000,
+            },
+            owner,
+          ),
         ],
         externalSessionId: "ses_overlay_1",
         contextUsage: { totalTokens: 53600, contextWindow: 270000 },

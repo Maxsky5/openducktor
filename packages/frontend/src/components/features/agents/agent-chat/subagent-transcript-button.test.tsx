@@ -1,13 +1,14 @@
 import { describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
-import type { ParentSessionRuntimeContext } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
+import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import { SubagentTranscriptButton } from "./subagent-transcript-button";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const runtimeKind = "opencode" as const;
-const parentSession: ParentSessionRuntimeContext = {
+const parentSession: AgentSessionTranscriptTarget = {
   runnerId: TEST_RUNNER_ID,
+  externalSessionId: "parent",
   runtimeKind,
   workingDirectory: "/repo-a",
 };
@@ -67,6 +68,7 @@ describe("SubagentTranscriptButton", () => {
       <SubagentTranscriptButton
         parentSession={{
           runnerId: TEST_RUNNER_ID,
+          externalSessionId: "parent",
           runtimeKind: "codex",
           workingDirectory: "/repo-b",
         }}
@@ -81,6 +83,7 @@ describe("SubagentTranscriptButton", () => {
 
     expect(onOpenTranscript).toHaveBeenCalledWith(
       expect.objectContaining({
+        owner: expect.objectContaining({ externalSessionId: "previous" }),
         target: {
           runnerId: TEST_RUNNER_ID,
           externalSessionId: "session-child-1",

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentSessionRecord, WorkspaceSession } from "@openducktor/contracts";
+import type { AgentSessionRecord, SideChat, WorkspaceSession } from "@openducktor/contracts";
 import type {
   WorkspaceSessionFault,
   WorkspaceSessionLiveFacts,
@@ -1105,18 +1105,20 @@ test("a side chat adds only input and failure indicators to its running parent",
       [key("native-other"), facts({ activityState: "error" })],
     ]),
   });
-  input.sideChats = ["child", "other"].map((id) => ({
-    kind: "workspace_session",
-    id,
-    readOnly: false,
-    used: true,
-    record: chat(id),
-    parent: {
+  input.sideChats = ready<SideChat[]>(
+    ["child", "other"].map((id) => ({
       kind: "workspace_session",
-      workspaceId: "alpha",
-      sessionId: "parent",
-    },
-  }));
+      id,
+      readOnly: false,
+      used: true,
+      record: chat(id),
+      parent: {
+        kind: "workspace_session",
+        workspaceId: "alpha",
+        sessionId: "parent",
+      },
+    })),
+  );
   const model = buildSessionNavigationModel([input], "none");
   expect(model.entryCount).toBe(1);
   expect(model.groups.flatMap((group) => group.entries)).toMatchObject([
@@ -1144,7 +1146,7 @@ test("a task side chat draws attention to the active parent after a handoff on i
       [key("child"), facts({ activityState: "waiting_input", pendingQuestion: true })],
     ]),
   });
-  input.sideChats = [
+  input.sideChats = ready<SideChat[]>([
     {
       id: "side",
       kind: "task_session",
@@ -1160,7 +1162,7 @@ test("a task side chat draws attention to the active parent after a handoff on i
         first: from,
       },
     },
-  ];
+  ]);
   expect(groupsOf(buildSessionNavigationModel([input], "none"))).toEqual({
     needs_you: [`task_session:alpha:${agentSessionIdentityKey(active)}`],
     running: [],

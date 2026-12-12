@@ -80,7 +80,7 @@ export type SessionNavigationWorkspaceSources = {
   /** Saved task sessions by task ID, for the tasks in `tasks`. */
   taskSessions: ReadonlyMap<string, SessionNavigationRead<AgentSessionRecord[]>>;
   workspaceSessions: SessionNavigationRead<WorkspaceSession[]>;
-  sideChats?: readonly SideChat[];
+  sideChats?: SessionNavigationRead<SideChat[]>;
   workspaceDrafts?: readonly WorkspaceSessionDraft[];
   /** Startup state keyed by draft ID, derived from `StartupAttemptStore`. */
   workspaceDraftStartups?: ReadonlyMap<string, WorkspaceDraftStartupNavigationState>;
@@ -157,7 +157,7 @@ export type SessionNavigationGroup = {
 
 export type SessionNavigationSourceIssue = {
   workspace: SessionNavigationWorkspace;
-  source: "tasks" | "task_sessions" | "workspace_sessions" | "live_status";
+  source: "tasks" | "task_sessions" | "workspace_sessions" | "side_chats" | "live_status";
   message: string;
 };
 
@@ -383,7 +383,7 @@ function sideChatAttention(sources: SessionNavigationWorkspaceSources) {
     string,
     { attention: Set<SessionNavigationAttentionReason>; fault: string | null }
   >();
-  for (const chat of sources.sideChats ?? []) {
+  for (const chat of sources.sideChats?.status === "ready" ? sources.sideChats.data : []) {
     if (!chat.used || chat.readOnly) continue;
     const identity = sideChatIdentity(chat);
     const owner =
@@ -694,6 +694,7 @@ const workspaceIssues = (
   ...readIssue(sources.workspace, "tasks", sources.tasks),
   ...taskSessionIssue(sources),
   ...readIssue(sources.workspace, "workspace_sessions", sources.workspaceSessions),
+  ...(sources.sideChats ? readIssue(sources.workspace, "side_chats", sources.sideChats) : []),
   ...(sources.live.kind === "unavailable"
     ? [
         {
@@ -708,4 +709,5 @@ const workspaceIssues = (
 const isWorkspaceLoading = (sources: SessionNavigationWorkspaceSources): boolean =>
   sources.tasks.status === "loading" ||
   sources.workspaceSessions.status === "loading" ||
+  sources.sideChats?.status === "loading" ||
   [...sources.taskSessions.values()].some((read) => read.status === "loading");

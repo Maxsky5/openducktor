@@ -367,6 +367,7 @@ describe("NativeTranscriptTab", () => {
         fireEvent.click(screen.getByRole("button", { name: "View subagent session" }));
         expect(openNested).toHaveBeenCalledWith(
           expect.objectContaining({
+            owner: expect.objectContaining({ externalSessionId: "session-child-1" }),
             target: expect.objectContaining({
               externalSessionId: "nested",
               sessionScope: target.sessionScope,
@@ -582,6 +583,7 @@ describe("NativeTranscriptTab", () => {
         })}
         sessionIdentity={{
           runnerId: TEST_RUNNER_ID,
+          externalSessionId: "parent",
           runtimeKind: "opencode",
           workingDirectory: "/repo-a",
         }}

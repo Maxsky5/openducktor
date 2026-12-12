@@ -9,10 +9,10 @@ import {
   OpenSubagentContext,
   type NativeRow,
 } from "@/features/session-panels/session-child-rows";
-import type { ParentSessionRuntimeContext } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
+import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 
 type SubagentTranscriptButtonProps = {
-  parentSession: ParentSessionRuntimeContext | null;
+  parentSession: AgentSessionTranscriptTarget | null;
   meta: SubagentMeta;
   className?: string;
   onOpenTranscript?: (request: NativeRow) => void;

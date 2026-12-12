@@ -161,6 +161,7 @@ You are NO LONGER in Plan mode. The previous Plan restrictions no longer apply. 
           message: buildMessage("system", content),
           sessionIdentity: {
             runnerId: TEST_RUNNER_ID,
+            externalSessionId: "parent",
             runtimeKind: runtime.kind,
             workingDirectory: "/repo",
           },

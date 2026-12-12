@@ -1,6 +1,6 @@
 import { REMOTE_SIDE_CHATS_CAPABILITY, type SideChat } from "@openducktor/contracts";
 import { useHostCapability } from "../../connection/use-host-capability";
-import { sideChatInventoryOptions } from "../../queries/side-chats";
+import { refreshSideChatInventory, sideChatInventoryOptions } from "../../queries/side-chats";
 import { taskHasSessionPage, type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import type {
   AgentSessionRecord,
@@ -186,7 +186,7 @@ export function useSessionNavigationModel(
             live: live.statesByWorkspaceId.get(workspace.workspaceId) ?? { kind: "unknown" },
           };
           const inventory = inventories[index];
-          if (inventory?.status === "ready") workspaceSources.sideChats = inventory.data;
+          if (inventory) workspaceSources.sideChats = inventory;
           if (workspaceDraftStartups) {
             workspaceSources.workspaceDraftStartups = workspaceDraftStartups;
           }
@@ -232,6 +232,10 @@ export function useSessionNavigationModel(
         });
         return;
       }
+      if (issue.source === "side_chats" && supportsSideChats) {
+        void refreshSideChatInventory(queryClient, workspaceId);
+        return;
+      }
       if (issue.source === "task_sessions") {
         const taskIds = listTargets
           .filter((target) => target.workspaceId === workspaceId)
@@ -245,7 +249,7 @@ export function useSessionNavigationModel(
         );
       }
     },
-    [feedback, listTargets, queryClient],
+    [feedback, listTargets, queryClient, supportsSideChats],
   );
 
   const refresh = useCallback(
@@ -263,6 +267,7 @@ export function useSessionNavigationModel(
             queryKey: workspaceSessionQueryKeys.list(workspace.workspaceId, false),
             exact: true,
           }),
+          supportsSideChats && refreshSideChatInventory(queryClient, workspace.workspaceId),
           loadAgentSessionListsFromQuery(
             queryClient,
             workspace,
@@ -274,7 +279,7 @@ export function useSessionNavigationModel(
         ]),
       );
     },
-    [listTargets, queryClient, workspaces],
+    [listTargets, queryClient, supportsSideChats, workspaces],
   );
 
   return { model, retrySource, refresh };

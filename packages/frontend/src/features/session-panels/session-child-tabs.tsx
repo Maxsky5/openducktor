@@ -2,6 +2,7 @@ import type { AgentChatRef, HandoffLink, SideChat } from "@openducktor/contracts
 import { toAgentChatTranscriptSession } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-session";
 import { useRuntimeHandoffTranscript } from "@openducktor/frontend-core/sessions/transcript/use-runtime-handoff-transcript";
 import { usePanelContentFocus } from "./panel-content-focus";
+import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { sideChatParentKey } from "@openducktor/frontend-core/sessions/side-chat-model";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useAgentSession } from "@openducktor/frontend-core/sessions/session-store-hooks";
@@ -140,7 +141,8 @@ export function useSessionNativeRows(
       nativeRows(
         transcript?.messages.items,
         session && {
-          ...session,
+          ...toAgentSessionIdentity(session),
+          runtimeProfileId: session.runtimeProfileId,
           sessionScope:
             session.sessionAssociation.kind === "unbound" ? null : session.sessionAssociation,
         },

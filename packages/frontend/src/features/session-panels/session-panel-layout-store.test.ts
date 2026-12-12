@@ -576,11 +576,10 @@ test("keeps a side chat ID, scopes native tabs to a parent, and reuses an open t
     inventory: null,
     rows: [],
     startBlockedReason: null,
-    nativeRows: [],
   };
   const context = sessionPanelContext({ children });
   const side = sideChatEntry("side");
-  const native = (id: string) => ({
+  const native = (id: string, status: "running" | "completed" = "running") => ({
     kind: "subagent" as const,
     id,
     parentKey: "a",
@@ -589,15 +588,20 @@ test("keeps a side chat ID, scopes native tabs to a parent, and reuses an open t
         kind: "subagent",
         partId: id,
         correlationKey: id,
-        status: "running",
+        status,
         description: id,
         agent: "review",
         externalSessionId: id,
       },
-      { runnerId: TEST_RUNNER_ID, runtimeKind: "codex", workingDirectory: "/repo" },
+      {
+        runnerId: TEST_RUNNER_ID,
+        runtimeKind: "codex",
+        workingDirectory: "/repo",
+        externalSessionId: "parent",
+      },
     ),
   });
-  for (const entry of [side, native("one"), native("two"), native("one")]) {
+  for (const entry of [side, native("one"), native("two"), native("one", "completed")]) {
     store.update(owner, (current) => openChildPanelTab(current, "task", "build", entry));
   }
   const layout = store.read(owner);
@@ -605,8 +609,11 @@ test("keeps a side chat ID, scopes native tabs to a parent, and reuses an open t
   expect(
     shownPanelTabs(layout, "right", context)
       .filter((tab) => tab.kind === "subagent")
-      .map((tab) => tab.id),
-  ).toEqual(["one", "two"]);
+      .map((tab) => [tab.id, tab.row.state]),
+  ).toEqual([
+    ["one", "done"],
+    ["two", "running"],
+  ]);
   const other = sessionPanelContext({ children: { ...children, parentKey: "b" } });
   expect(shownPanelTabs(layout, "right", other).some((tab) => tab.kind === "subagent")).toBe(false);
   expect(canMovePanelTab(layout, context, side.id, "bottom")).toBe(false);
