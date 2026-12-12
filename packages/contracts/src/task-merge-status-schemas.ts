@@ -52,7 +52,6 @@ export type TaskAutoCloseFailure = z.infer<typeof taskAutoCloseFailureSchema>;
 /** The merge detection state of all candidate tasks of one workspace. */
 export const taskMergeStatusSnapshotSchema = z.object({
   workspaceId: z.string().min(1),
-  repoPath: z.string(),
   tasks: z.array(taskMergeStatusSchema),
   /** Hosts older than this field omit it. */
   autoCloseFailures: z.array(taskAutoCloseFailureSchema).default([]),

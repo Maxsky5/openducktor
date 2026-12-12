@@ -153,6 +153,162 @@
       }
     },
     {
+      "files": ["packages/host/src/application/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["node:*"],
+                "message": "Host inner-layer files must not import Node APIs. Use a port."
+              },
+              {
+                "group": ["**/adapters/**", "**/infrastructure/**"],
+                "message": "Host inner-layer files must not import adapters or infrastructure. Use a port."
+              },
+              {
+                "group": ["@openducktor/node-support"],
+                "message": "Host inner-layer files must not import Node-only support packages. Use a port."
+              },
+              {
+                "group": ["**/runner-steps", "**/runner-steps/**"],
+                "message": "Only the runner runs the runner steps. Application code outside application/runner-steps must not import them. Put a rule that both sides use in a shared application module or in the domain."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/host/src/interface/runner-link/runner/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/composition/**"],
+                "message": "Runner link handlers must not import the composition. The composition calls the handler factories."
+              },
+              {
+                "group": ["node:*"],
+                "message": "Host inner-layer files must not import Node APIs. Use a port."
+              },
+              {
+                "group": ["**/adapters/**", "**/infrastructure/**"],
+                "message": "Runner link handlers must not import adapters or infrastructure. Use a port."
+              },
+              {
+                "group": ["@openducktor/node-support"],
+                "message": "Host inner-layer files must not import Node-only support packages. Use a port."
+              },
+              {
+                "group": ["../server", "../server/**", "**/runner-link/server/**"],
+                "message": "The runner handlers of the runner link must not import the server handlers. Reach the server through the server request port."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/host/src/interface/runner-link/server/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/composition/**"],
+                "message": "Runner link handlers must not import the composition. The composition calls the handler factories."
+              },
+              {
+                "group": ["node:*"],
+                "message": "Host inner-layer files must not import Node APIs. Use a port."
+              },
+              {
+                "group": ["**/adapters/**", "**/infrastructure/**"],
+                "message": "Runner link handlers must not import adapters or infrastructure. Use a port."
+              },
+              {
+                "group": ["@openducktor/node-support"],
+                "message": "Host inner-layer files must not import Node-only support packages. Use a port."
+              },
+              {
+                "group": ["../runner", "../runner/**", "**/runner-link/runner/**"],
+                "message": "The server handlers of the runner link must not import the runner handlers. Reach the runner through RunnerPort."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/host/src/infrastructure/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/interface/**", "**/composition/**"],
+                "message": "Host infrastructure must not import the interface or the composition. Put a shared type in a port. The composition joins the interface and the infrastructure."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/host/src/adapters/runner-link/server-side/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/composition/**", "**/infrastructure/**"],
+                "message": "The runner link adapters reach the other end of the runner link only through RunnerPort and ServerRequestPort."
+              },
+              {
+                "group": ["**/interface/**"],
+                "message": "The runner link adapters must not import the interface. RunnerPort reads and writes the error responses that an operation carries in its result, input, or events."
+              },
+              {
+                "group": ["../runner-side", "../runner-side/**", "**/runner-link/runner-side/**"],
+                "message": "The server-side ports of the runner link serve the server, so they must not import the runner-side clients."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/host/src/adapters/runner-link/runner-side/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/composition/**", "**/infrastructure/**"],
+                "message": "The runner link adapters reach the other end of the runner link only through RunnerPort and ServerRequestPort."
+              },
+              {
+                "group": ["**/interface/**"],
+                "message": "The runner link adapters must not import the interface."
+              },
+              {
+                "group": ["../server-side", "../server-side/**", "**/runner-link/server-side/**"],
+                "message": "The runner-side clients of the runner link serve the runner, so they must not import the server-side ports."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["packages/host/src/adapters/claude/**/*.ts"],
       "rules": {
         "no-restricted-imports": [
@@ -163,6 +319,114 @@
                 "name": "@anthropic-ai/claude-agent-sdk",
                 "importNames": ["importSessionToStore"],
                 "message": "Read complete Claude history through the streaming transcript reader. Raw SDK session-store imports are forbidden."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/host/src/composition/node/runner/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["../*"],
+                "message": "A core must not import the files of the process root. Move the code to the core that owns it, or to composition/node/shared."
+              },
+              {
+                "group": [
+                  "../server",
+                  "../server/**",
+                  "**/node/server",
+                  "**/node/server/**",
+                  "**/interface/runner-link/server/**"
+                ],
+                "message": "The runner composition must not import the server composition. Reach the server through the server request port of the runner link."
+              },
+              {
+                "group": ["**/adapters/sqlite/**", "!**/adapters/sqlite/runner-store/**"],
+                "message": "The runner composition must not import the server database adapters. Use a runner store adapter, or send a server request over the runner link."
+              },
+              {
+                "group": ["**/adapters/runner-link/server-side/**"],
+                "message": "The runner composition must not import the server-side ports of the runner link. Use the runner-side clients in adapters/runner-link/runner-side."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/host/src/composition/node/server/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["../*"],
+                "message": "A core must not import the files of the process root. Move the code to the core that owns it, or to composition/node/shared."
+              },
+              {
+                "group": [
+                  "../runner",
+                  "../runner/**",
+                  "**/node/runner",
+                  "**/node/runner/**",
+                  "**/interface/runner-link/runner/**"
+                ],
+                "message": "The server composition must not import the runner composition. Reach the runner through RunnerPort and the runner link adapters."
+              },
+              {
+                "group": [
+                  "**/adapters/**",
+                  "!**/adapters/config/**",
+                  "!**/adapters/git-providers/**",
+                  "!**/adapters/runner-link/server-side/**",
+                  "!**/adapters/settings/**",
+                  "!**/adapters/sqlite/**",
+                  "**/adapters/sqlite/runner-store/**",
+                  "!**/adapters/task-assets/**"
+                ],
+                "message": "The server composition can import only the server adapter folders: config, git-providers, runner-link/server-side, settings, sqlite without sqlite/runner-store, and task-assets. Call the runner through RunnerPort for machine work, and read the runner store through runner operations."
+              },
+              {
+                "group": ["**/infrastructure/**", "!**/infrastructure/sqlite/**"],
+                "message": "The server composition can import only the server infrastructure folder sqlite. Call the runner through RunnerPort for machine work."
+              },
+              {
+                "group": ["**/application/runner-steps/**"],
+                "message": "The runner steps run only on the runner. The server calls them through the runner operations of RunnerPort."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/host/src/composition/node/shared/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["../*"],
+                "message": "Shared composition helpers must not import the files of the process root. Move the code to the core that owns it, or to composition/node/shared."
+              },
+              {
+                "group": [
+                  "../runner",
+                  "../runner/**",
+                  "../server",
+                  "../server/**",
+                  "**/node/runner/**",
+                  "**/node/server/**"
+                ],
+                "message": "Shared composition helpers must not import the runner or the server composition. Move the code to the composition that owns it."
               }
             ]
           }

@@ -6,9 +6,10 @@ import {
   toPromiseHostCommandRouter,
 } from "./host-command-router";
 import { taskCardFixture } from "../../test-support/task-card-fixture";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
-const createHostCommandRouter = (input: CreateHostCommandRouterInput) =>
-  toPromiseHostCommandRouter(createEffectHostCommandRouter(input));
+const createHostCommandRouter = (input: Omit<CreateHostCommandRouterInput, "runnerId">) =>
+  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
 
 describe("createHostCommandRouter", () => {
   test("routes known commands to registered handlers", async () => {
@@ -28,11 +29,31 @@ describe("createHostCommandRouter", () => {
     );
     expect(receivedArgs).toEqual({ repoPath: "/repo" });
   });
+  test("routes the embedded runner and rejects another runner before the handler", async () => {
+    const received: unknown[] = [];
+    const router = createHostCommandRouter({
+      handlers: {
+        system_get_platform: (args) => {
+          received.push(args);
+          return Effect.succeed("linux");
+        },
+      },
+    });
+
+    await expect(router.invoke("system_get_platform", { runnerId: TEST_RUNNER_ID })).resolves.toBe(
+      "linux",
+    );
+    await expect(
+      router.invoke("system_get_platform", { runnerId: "00000000-0000-4000-8000-000000000002" }),
+    ).rejects.toThrow("is not available on this host");
+    expect(received).toEqual([{ runnerId: TEST_RUNNER_ID }]);
+  });
   test("exposes an Effect-native router surface", async () => {
     let receivedArgs: Parameters<
       NonNullable<CreateHostCommandRouterInput["handlers"]["system_get_platform"]>
     >[0];
     const router = createEffectHostCommandRouter({
+      runnerId: TEST_RUNNER_ID,
       handlers: {
         system_get_platform: (args) => {
           receivedArgs = args;

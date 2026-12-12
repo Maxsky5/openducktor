@@ -14,7 +14,6 @@ const event = (
   kind: "tasks_updated",
   workspaceId: "repo",
   boardChanges: null,
-  repoPath: "/repo",
   taskIds: ["task-1"],
   removedTaskIds: [],
   statusChanges: [{ previousStatus, task: { workflow, id: "task-1", title: "Task", status } }],
@@ -31,7 +30,6 @@ describe("task occurrence projector", () => {
   ] as const)("routes Human Review from %s to its source role %s", (previousStatus, sourceRole) => {
     const projector = createTaskOccurrenceProjector({
       taskWorkflows: builtinTaskWorkflows,
-      repoPath: "/repo",
       repositoryLabel: "Repo",
     });
     const update = event("review", "human_review", previousStatus);
@@ -57,17 +55,16 @@ describe("task occurrence projector", () => {
   ] as const)("projects a live transition to %s", (status, kind, preferredRole) => {
     const projector = createTaskOccurrenceProjector({
       taskWorkflows: builtinTaskWorkflows,
-      repoPath: "/repo",
       repositoryLabel: "Repo",
     });
 
     expect(projector.projectChange(event(`event-${status}`, status)).occurrences).toMatchObject([
       {
         kind,
-        occurrenceId: `${kind}:/repo:task-1:event-${status}:0`,
+        occurrenceId: `${kind}:repo:task-1:event-${status}:0`,
         navigationTarget: {
           type: "agent_studio_task",
-          repoPath: "/repo",
+          workspaceId: "repo",
           taskId: "task-1",
           preferredRole,
         },
@@ -78,14 +75,13 @@ describe("task occurrence projector", () => {
   test("routes Closed to the exact Kanban details sheet", () => {
     const projector = createTaskOccurrenceProjector({
       taskWorkflows: builtinTaskWorkflows,
-      repoPath: "/repo",
       repositoryLabel: "Repo",
     });
 
     expect(projector.projectChange(event("event-closed", "closed")).occurrences).toMatchObject([
       {
         kind: "workflow.closed",
-        navigationTarget: { type: "kanban_task", repoPath: "/repo", taskId: "task-1" },
+        navigationTarget: { type: "kanban_task", workspaceId: "repo", taskId: "task-1" },
       },
     ]);
   });
@@ -93,7 +89,6 @@ describe("task occurrence projector", () => {
   test("does not notify for unchanged status, metadata-only updates, or Open", () => {
     const projector = createTaskOccurrenceProjector({
       taskWorkflows: builtinTaskWorkflows,
-      repoPath: "/repo",
       repositoryLabel: "Repo",
     });
     expect(projector.projectChange(event("event-same", "blocked", "blocked")).occurrences).toEqual(
@@ -103,7 +98,6 @@ describe("task occurrence projector", () => {
 
     const newTaskProjector = createTaskOccurrenceProjector({
       taskWorkflows: builtinTaskWorkflows,
-      repoPath: "/repo",
       repositoryLabel: "Repo",
     });
     expect(
@@ -118,7 +112,6 @@ describe("task occurrence projector", () => {
 test("keeps repeated destinations within one mutation distinct and suppresses replay", () => {
   const projector = createTaskOccurrenceProjector({
     taskWorkflows: builtinTaskWorkflows,
-    repoPath: "/repo",
     repositoryLabel: "Repo",
   });
   const update = event("multi-change", "blocked");
@@ -165,7 +158,6 @@ test("keeps repeated destinations within one mutation distinct and suppresses re
 test("accepts a silent event once so callers can skip its repeated ownership work", () => {
   const projector = createTaskOccurrenceProjector({
     taskWorkflows: builtinTaskWorkflows,
-    repoPath: "/repo",
     repositoryLabel: "Repo",
   });
   const update = { ...event("metadata", "open"), statusChanges: [] };
@@ -176,7 +168,6 @@ test("accepts a silent event once so callers can skip its repeated ownership wor
 test("projects the state notifications of a custom workflow", () => {
   const projector = createTaskOccurrenceProjector({
     taskWorkflows: reviewTaskWorkflows,
-    repoPath: "/repo",
     repositoryLabel: "Repo",
   });
 

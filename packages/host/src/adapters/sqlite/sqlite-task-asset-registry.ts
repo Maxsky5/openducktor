@@ -174,7 +174,7 @@ export const createSqliteTaskAssetRegistry = ({
       return withDatabase(input, "sqliteTaskAssetRegistry.registerAssets", (context) =>
         commitTaskMutation(context, "sqliteTaskAssetRegistry.registerAssets", (transaction) =>
           Effect.gen(function* () {
-            yield* requireTaskRow(transaction, context.workspaceId, input.taskId, input.repoPath);
+            yield* requireTaskRow(transaction, context.workspaceId, input.taskId);
             yield* insertAssets(transaction, context.workspaceId, input.taskId, input.assets);
             return { value: undefined, taskId: input.taskId };
           }),
@@ -202,13 +202,7 @@ export const createSqliteTaskAssetRegistry = ({
                 });
                 yield* input.prepareFiles(taskId);
                 yield* insertAssets(transaction, workspaceId, taskId, input.assets);
-                const value = yield* getTaskRecord(
-                  transaction,
-                  workspaceId,
-                  taskId,
-                  input.repoPath,
-                  taskWorkflows,
-                );
+                const value = yield* getTaskRecord(transaction, workspaceId, taskId, taskWorkflows);
                 return { value, taskId };
               }),
           ),
@@ -229,7 +223,6 @@ export const createSqliteTaskAssetRegistry = ({
                   transaction,
                   workspaceId,
                   input.taskId,
-                  input.repoPath,
                   taskWorkflows,
                 );
                 const currentAssets = yield* transaction.execute(

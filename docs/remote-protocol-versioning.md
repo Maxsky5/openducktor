@@ -4,6 +4,7 @@
 A host and a client connect only when they use the same version.
 A newer host can add data in the same version, because a client skips host data that it does not know.
 [Remote host protocol](remote-host-protocol.md#compatibility) gives the current version and the capabilities.
+The server and its runners use a separate runner protocol version. [Runner protocol](remote-host-protocol.md#runner-protocol) gives its change rules.
 
 ## Change rules
 
@@ -29,7 +30,7 @@ These changes keep the current protocol version:
 
 ## Tolerant reads
 
-A remote client reads all host data with `readWire` in `packages/host-client/src/wire-reader.ts`: command results, host events, and host channel messages.
+A remote client reads all host data with `readWire` in `packages/contracts/src/wire-reader.ts`: command results, host events, and host channel messages.
 The reader takes the result schema of each command from `HOST_COMMAND_RESULT_SCHEMAS` in `packages/contracts`.
 `readWire` drops unknown fields, also when the contract schema is strict.
 It drops a list item that has an unknown enum value or variant.

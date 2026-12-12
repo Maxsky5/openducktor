@@ -2,7 +2,7 @@ import { parseTaskAssetUri, TASK_ASSET_URI_PREFIX } from "@openducktor/contracts
 import { isHostLoadedIssueImageUrl } from "@openducktor/frontend-core/tasks/issue-import/issue-image-url";
 
 /** The source issue of a task, whose attached images load through the host. */
-export type TaskIssueImageContext = { readonly repoPath: string; readonly providerId: string };
+export type TaskIssueImageContext = { readonly providerId: string };
 
 /** The task whose description images a Markdown view shows. */
 export type TaskImageContext = {

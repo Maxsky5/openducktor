@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { describe, expect, test } from "bun:test";
 import { AgentSessionTurnActiveError, interruptedTurnResumeError } from "@openducktor/core";
@@ -7,7 +8,7 @@ import { AgentSessionBusyError } from "../../ports/agent-session-send-error";
 import type { AgentSessionLiveAdapterChange } from "../../ports/agent-session-live-adapter-port";
 import { AgentSessionLiveRegistration } from "../../ports/agent-session-live-adapter-port";
 import { HostOperationError } from "../../effect/host-errors";
-import { noMessageQueues } from "../../test-support/message-queue-observer-test-double";
+import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { createAgentSessionLiveStateService } from "../../application/agent-sessions/agent-session-live-state-service";
 import { createLiveSessionAdapterRegistry } from "./live-session-adapter-registry";
 import type { RuntimeLiveSessionLifecyclePort } from "../../ports/runtime-live-session-lifecycle-port";
@@ -21,9 +22,16 @@ import {
   runtime,
   ignoreObservationLoss,
 } from "./opencode-live-session-adapter.test-support";
+import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
+
+const opencodeRepoScope = {
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
+  runtimeKind: "opencode",
+} as const;
 
 describe("OpenCode live session controls", () => {
-  test("removes the failed fork from host root restoration after a publication defect", async () => {
+  test("removes the failed fork from host root restoration after a failed publication", async () => {
     const restored: string[][] = [];
     const harness = createRuntimeHarness({
       readSessionSources: async (_repoPath, roots) => {
@@ -32,19 +40,19 @@ describe("OpenCode live session controls", () => {
       },
     });
     const live = createAgentSessionLiveStateService({
-      messageQueues: noMessageQueues,
+      processStartAdmission: createInMemoryProcessStartAdmission(),
+      batchPublications: unbatchedPublications,
       runtimeAdmission: { admit: (_kind, work) => work },
       adapterRegistry: createLiveSessionAdapterRegistry(),
       readSessionRootRefs: () => Effect.succeed([]),
-      publish: () => {},
-      faultLog: () => Effect.void,
-      observeNotificationInput: (event) => {
+      publish: (event) => {
         if (
           event.type === "session_upsert" &&
           event.session.ref.externalSessionId === "controlled-session"
         )
           throw new Error("Notification publication failed");
       },
+      faultLog: () => Effect.void,
     });
     const prepared = await Effect.runPromise(
       createOpenCodeLiveSessionAdapterPreparer({
@@ -66,9 +74,11 @@ describe("OpenCode live session controls", () => {
         }),
       ).catch((cause: unknown) => cause);
       expect(String(failure)).toContain("Notification publication failed");
-      await Effect.runPromise(live.refresh({ repoPath: ref.repoPath }));
+      await Effect.runPromise(live.refresh({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }));
       expect(restored.at(-1)).toEqual([]);
-      expect(await Effect.runPromise(live.list({ repoPath: ref.repoPath }))).toEqual([]);
+      expect(
+        await Effect.runPromise(live.list({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" })),
+      ).toEqual([]);
     } finally {
       await Effect.runPromise(live.releaseRuntime(runtime.runtimeId));
     }
@@ -162,8 +172,7 @@ describe("OpenCode live session controls", () => {
     try {
       await Effect.runPromise(
         prepared.adapter.forkSession({
-          repoPath: "/repo",
-          runtimeKind: "opencode",
+          ...opencodeRepoScope,
           workingDirectory: "/repo/worktree",
           sessionScope: controlSummary.sessionAssociation,
           systemPrompt: "Build it",
@@ -413,8 +422,7 @@ describe("OpenCode live session controls", () => {
     const adapter = prepared.adapter;
     const controlRef = { ...ref, externalSessionId: "controlled-session" };
     const startInput = {
-      repoPath: "/repo",
-      runtimeKind: "opencode" as const,
+      ...opencodeRepoScope,
       workingDirectory: "/repo/worktree",
       sessionScope: {
         kind: "workflow" as const,
@@ -425,9 +433,10 @@ describe("OpenCode live session controls", () => {
       systemPrompt: "Build it",
     };
 
-    await expect(Effect.runPromise(adapter.startSession(startInput))).resolves.toEqual(
-      controlMetadata,
-    );
+    await expect(Effect.runPromise(adapter.startSession(startInput))).resolves.toEqual({
+      ...controlMetadata,
+      runnerId: TEST_RUNNER_ID,
+    });
     await expect(Effect.runPromise(adapter.readSnapshot(controlRef))).resolves.toMatchObject({
       type: "live",
     });
@@ -913,8 +922,7 @@ describe("OpenCode live session controls", () => {
         role: "build" as const,
       };
       const startInput = {
-        repoPath: "/repo",
-        runtimeKind: "opencode" as const,
+        ...opencodeRepoScope,
         workingDirectory: "/repo/worktree",
         sessionScope,
         systemPrompt: "Build it",

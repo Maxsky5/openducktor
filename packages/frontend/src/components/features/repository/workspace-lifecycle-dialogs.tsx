@@ -71,7 +71,9 @@ type LifecycleDialogProps = {
   children: ReactNode;
 };
 
-function RepositoryPath({ path }: { path: string }): ReactElement {
+/** The repository folder of the workspace. A workspace without a checkout shows no folder. */
+function RepositoryPath({ path }: { path: string | null }): ReactElement | null {
+  if (path === null) return null;
   return (
     <div className="flex min-w-0 items-center gap-3 rounded-lg border border-border bg-muted/40 px-3 py-2.5">
       <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
@@ -197,11 +199,7 @@ export function WorkspaceCloseDialog({
 }: WorkspaceLifecycleDialogProps): ReactElement {
   const { closeWorkspace } = useWorkspaceState();
   const submit = useLifecycleSubmit(
-    () =>
-      closeWorkspace({
-        workspaceId: workspace.workspaceId,
-        expectedRepoPath: workspace.repoPath,
-      }),
+    () => closeWorkspace({ workspaceId: workspace.workspaceId }),
     () => onOpenChange(false),
   );
 
@@ -218,7 +216,7 @@ export function WorkspaceCloseDialog({
       onConfirm={submit.confirm}
       requestTransition={requestTransition}
     >
-      <RepositoryPath path={workspace.repoPath} />
+      <RepositoryPath path={workspace.checkout?.repoPath ?? null} />
       <div className="flex gap-3 rounded-lg border border-border bg-card p-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
           <EyeOff aria-hidden="true" className="size-4" />
@@ -245,12 +243,7 @@ export function WorkspaceRemoveDialog({
   const { removeWorkspace } = useWorkspaceState();
   const [removeTaskWorktrees, setRemoveTaskWorktrees] = useState(false);
   const submit = useLifecycleSubmit(
-    () =>
-      removeWorkspace({
-        workspaceId: workspace.workspaceId,
-        expectedRepoPath: workspace.repoPath,
-        removeTaskWorktrees,
-      }),
+    () => removeWorkspace({ workspaceId: workspace.workspaceId, removeTaskWorktrees }),
     () => onOpenChange(false),
   );
 
@@ -268,7 +261,7 @@ export function WorkspaceRemoveDialog({
       onConfirm={submit.confirm}
       requestTransition={requestTransition}
     >
-      <RepositoryPath path={workspace.repoPath} />
+      <RepositoryPath path={workspace.checkout?.repoPath ?? null} />
       <div className="flex flex-col gap-2 rounded-lg border border-destructive-border bg-destructive-surface px-3 py-2 text-destructive-surface-foreground">
         <p className="font-medium">
           OpenDucktor will delete the workspace settings, all tasks, workflow documents, saved
@@ -307,19 +300,12 @@ export function WorkspaceRemovalRecoveryDialog({
 }): ReactElement {
   const { removeWorkspace } = useWorkspaceState();
   const canKeepTaskWorktrees =
-    removal.record.removeTaskWorktrees &&
-    removal.record.phase === "worktrees" &&
-    removal.record.pendingWorktreePath === null;
+    removal.record.removeTaskWorktrees && removal.record.phase === "worktrees";
   const [removeTaskWorktrees, setRemoveTaskWorktrees] = useState(
     removal.record.removeTaskWorktrees,
   );
   const submit = useLifecycleSubmit(
-    () =>
-      removeWorkspace({
-        workspaceId: removal.workspace.workspaceId,
-        expectedRepoPath: removal.workspace.repoPath,
-        removeTaskWorktrees,
-      }),
+    () => removeWorkspace({ workspaceId: removal.workspace.workspaceId, removeTaskWorktrees }),
     () => onOpenChange(false),
   );
 

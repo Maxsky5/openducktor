@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { describe, expect, mock, test } from "bun:test";
 import { type NotificationOccurrence } from "@openducktor/contracts";
 import { createNotificationPolicy } from "./notification-policy";
@@ -6,7 +7,7 @@ import { createSpecPlanBuildNotificationSettings } from "@openducktor/workflows/
 const occurrence: NotificationOccurrence = {
   occurrenceId: "agent.permission_requested:/repo:session-1:permission-1",
   kind: "agent.permission_requested",
-  repoPath: "/repo",
+  workspaceId: "workspace-1",
   repositoryLabel: "Repo",
   task: { id: "task-1", title: "Build notifications" },
   role: "build",
@@ -14,9 +15,10 @@ const occurrence: NotificationOccurrence = {
   status: "Permission Prompt is waiting for input.",
   navigationTarget: {
     type: "pending_input",
-    repoPath: "/repo",
+    workspaceId: "workspace-1",
     taskId: "task-1",
     session: {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-1",
       runtimeKind: "codex",
       workingDirectory: "/repo/worktree",

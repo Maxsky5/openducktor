@@ -1,4 +1,4 @@
-import { testWorkflowRolePolicy } from "./codex-app-server-adapter.test-harness";
+import { testWorkflowRolePolicy, TEST_RUNNER_ID } from "./codex-app-server-adapter.test-harness";
 import { describe, expect, mock, test } from "bun:test";
 import {
   type AgentRole,
@@ -32,7 +32,8 @@ const createSession = (
   systemPrompt: "Use the repo rules.",
   role,
   runtimeId: "runtime-live",
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   threadId,
   workingDirectory: "/repo",
   taskId: "task-1",

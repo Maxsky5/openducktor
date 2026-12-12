@@ -1,3 +1,8 @@
+import { createLocalSessionWorktreeRemoval } from "../runner-steps/workspaces/workspace-session-worktree-removal";
+import { createMachinePathsTestDouble } from "../../test-support/worktree-bases";
+import type { FilesystemPort } from "../../ports/filesystem-port";
+import type { MachineGitPort } from "../../ports/git-port";
+import type { MachineWorktreeFilePort } from "../../ports/worktree-file-port";
 import { requireShared } from "./shared-repo-settings-reads";
 import { SHARED_SETTING_NAMES } from "@openducktor/contracts";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
@@ -6,16 +11,23 @@ import { SESSION_TOOLS_GUIDANCE, workspaceSessionSystemPrompt } from "@openduckt
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
 import { workspaces } from "../../adapters/sqlite/sqlite-host-settings-schema";
 import { createDefaultGlobalConfig } from "../../config/global-config";
-import {
-  workspaceSessionCatalog,
-  workspaceSessionOwnership,
-} from "../../test-support/workspace-session-ownership";
+import { workspaceSessionOwnership } from "../../test-support/workspace-session-ownership";
 import { createRuntimeOrchestrator, planSettingsChange } from "@openducktor/runtime-orchestration";
 import {
   readWorkspaceSessionArchivePreview,
   removeWorkspaceSessionWorktree,
 } from "./workspace-session-worktree-lifecycle";
-import { createTaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
+import { createTestRunnerPorts } from "../../test-support/test-runner-ports";
+import { admitProcessStarts } from "../../test-support/runner-link-stubs";
+import {
+  createCommandPtyTestDouble,
+  createRunnerWorkspaceToolsTestDouble,
+} from "../../test-support/runner-machine-test-ports";
+import type { TerminalPtyPort } from "../../ports/terminal-pty-port";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "../tasks/worktrees/task-session-lifecycle-coordinator";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import path from "node:path";
@@ -36,7 +48,7 @@ import {
 import { Cause, Deferred, Effect, Exit, Fiber } from "effect";
 import type { StartupOperationSnapshot } from "@openducktor/contracts";
 import {
-  CurrentStartupProgress,
+  withStartupProgress,
   createStartupProgressRecorder,
 } from "../agent-sessions/session-startup-progress";
 import { BrowserServiceError } from "../browser/browser-service-error";
@@ -60,7 +72,7 @@ import { type HostError, HostOperationError, HostResourceError } from "../../eff
 import type { AgentSessionTitleUpdateOutcome } from "../../ports/agent-session-live-adapter-port";
 import { hostInvokeFailureFromError } from "../../interface/router/host-invoke-failure";
 import { createWorkspaceSessionCommandHandlers } from "../../interface/commands/workspace-session-command-handlers";
-import { createNodeSessionStartupTracker } from "../../composition/node/node-session-startup-progress";
+import { createNodeSessionStartupTracker } from "../../composition/node/server/node-session-startup-progress";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import {
   createEffectHostCommandRouter,
@@ -69,15 +81,11 @@ import {
 import { createWorkspaceSessionOperationGate } from "./workspace-session-operation-gate";
 import { TerminalServiceError } from "../terminals/terminal-service";
 import {
-  WorktreeActionExitError,
-  type WorktreeActionRunInput,
-  WorktreeKeptForRunningActionsError,
-} from "../actions/worktree-action-runner";
-import {
   createClaudeSessionMetadataTestDouble,
+  createFilesystemPortTestDouble,
   createGitPortTestDouble,
-  createSettingsConfigTestDouble,
   createWorktreeFilePortTestDouble,
+  unexpectedEffectCall,
 } from "../../test-support/service-test-doubles";
 import {
   createWorkspaceSessionService,
@@ -91,6 +99,9 @@ import {
   type WorkspaceSessionDestination,
 } from "./workspace-session-target";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { workspaceCheckoutCatalog } from "./test-support/workspace-checkout-catalog";
+import type { MachinePathsPort } from "../../ports/machine-paths-port";
 
 type SeedSessionInput = {
   workspaceId: string;
@@ -132,9 +143,9 @@ const seedSession =
           dependencies.store
             .create({
               workspaceId: input.workspaceId,
-              repoPath: config.repoPath,
               session: {
                 id: sessionId,
+                runnerId: TEST_RUNNER_ID,
                 runtimeKind: input.runtimeKind,
                 selectedModel: input.selectedModel,
                 externalSessionId: null,
@@ -157,6 +168,45 @@ const seedSession =
             ),
       );
     });
+
+/** The machine ports of a test runner, which the server also uses. */
+type TestMachine = {
+  git: MachineGitPort;
+  filesystem: FilesystemPort;
+  worktreeFiles: MachineWorktreeFilePort;
+  paths: MachinePathsPort;
+};
+type TestDependencies = WorkspaceSessionServiceDependencies & TestMachine;
+
+/**
+ * Adds the runner steps of a test runner core with the machine ports of `dependencies`. Its
+ * terminals use `terminalPty`.
+ */
+const withRunnerSteps = (
+  terminalPty: TerminalPtyPort,
+  dependencies: Omit<
+    TestDependencies,
+    "checkoutReads" | "worktreeStart" | "sessionWorktrees" | "ownerPaths"
+  >,
+): TestDependencies => {
+  const runner = createTestRunnerPorts(
+    {
+      git: dependencies.git,
+      filesystem: dependencies.filesystem,
+      worktreeFiles: dependencies.worktreeFiles,
+      paths: dependencies.paths,
+      workspaceTools: createRunnerWorkspaceToolsTestDouble({ terminalPty }),
+    },
+    admitProcessStarts,
+  );
+  return {
+    ...dependencies,
+    checkoutReads: runner.checkoutReads,
+    worktreeStart: runner.worktreeStart,
+    sessionWorktrees: runner.sessionWorktrees,
+    ownerPaths: runner.taskCleanup,
+  };
+};
 
 const createService = (dependencies: WorkspaceSessionServiceDependencies) => ({
   ...createWorkspaceSessionService(dependencies),
@@ -191,6 +241,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     const { session: savedSession } = await Effect.runPromise(h.service.create(input()));
     const router = toPromiseHostCommandRouter(
       createEffectHostCommandRouter({
+        runnerId: TEST_RUNNER_ID,
         handlers: createWorkspaceSessionCommandHandlers(h.service, () =>
           Effect.fail(
             new HostOperationError({
@@ -256,7 +307,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     const calls: string[] = [];
     const starts: Array<AgentSessionControlStartInput & AgentSessionLiveMcpLaunchOptions> = [];
     const forks: Array<AgentSessionControlForkInput & AgentSessionLiveMcpLaunchOptions> = [];
-    const actionRuns: Array<WorktreeActionRunInput & { worktreePath: string }> = [];
+    const actionRuns: Array<{ worktreePath: string }> = [];
     const titles: string[] = [];
     const paths = new Set<string>();
     const branches = new Set<string>();
@@ -264,7 +315,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     const config = repoConfigFixture({
       workspaceId: "fairnest",
       workspaceName: "Fairnest",
-      repoPath: database.repoPath,
+      checkout: { runnerId: TEST_RUNNER_ID, repoPath: database.repoPath },
       branchPrefix: "odt",
       worktreeCopyPaths: [".env"],
       hooks: { beforeWorktreeRemoval: [] },
@@ -293,7 +344,6 @@ describe("host-owned Workspace Session lifecycle", () => {
       failRenameRollback: false,
       titleNotAttached: false,
       failActions: false,
-      failCloseTerminals: false,
       failCleanup: false,
       failDelete: false,
       failArchive: false,
@@ -303,7 +353,7 @@ describe("host-owned Workspace Session lifecycle", () => {
       collision: false,
       validGit: true,
       // SAFETY: The initial literal belongs to the union of states used by this test fake.
-      observation: "missing" as "missing" | "running" | "error",
+      observation: "missing" as "missing" | "idle" | "running" | "error",
       worktree: "",
       branch: "",
       createBranch: false,
@@ -320,7 +370,16 @@ describe("host-owned Workspace Session lifecycle", () => {
     const pendingTitles = new Set<string>();
     const failure = (message: string) =>
       Effect.fail(new HostOperationError({ operation: "test", message }));
-    const dependencies: WorkspaceSessionServiceDependencies = {
+    // The action terminals of the runner: each command records its start and ends at once.
+    const terminalPty = createCommandPtyTestDouble(({ cwd }) =>
+      Effect.sync(() => {
+        calls.push("actions");
+        actionRuns.push({ worktreePath: cwd });
+        return state.failActions ? 1 : 0;
+      }),
+    );
+    // The server and the test runner use the same machine ports.
+    const dependencies = withRunnerSteps(terminalPty, {
       sessionMcp: options?.sessionMcp ?? passthroughSessionMcpService(),
       claudeSessionMetadata: createClaudeSessionMetadataTestDouble(),
       runtimeAdmission: { admit: (_kind, work) => work },
@@ -329,7 +388,7 @@ describe("host-owned Workspace Session lifecycle", () => {
       terminalService: {
         acquireWorkspaceSessionCleanup: () => Effect.succeed({ closedTerminalIds: [] }),
       },
-      lifecycle: createTaskSessionLifecycleCoordinator(),
+      lifecycle: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
       operationGate: createWorkspaceSessionOperationGate(),
       hasUnresolvedHandoff: () => false,
       sessionTitleGate: createWorkspaceSessionOperationGate(),
@@ -367,7 +426,8 @@ describe("host-owned Workspace Session lifecycle", () => {
       },
       settings: {
         ...savedRepoSettingsReads(config),
-        getWorkspaceCatalog: () => Effect.succeed(workspaceSessionCatalog(config)),
+        getWorkspaceCatalog: () =>
+          Effect.succeed(workspaceCheckoutCatalog("fairnest", database.repoPath)),
         listCustomAgentRoles: () => Effect.succeed(roles),
       },
       git: createGitPortTestDouble({
@@ -375,7 +435,7 @@ describe("host-owned Workspace Session lifecycle", () => {
         isGitRepository: () => Effect.succeed(state.validGit),
         getCurrentBranch: (directory) =>
           Effect.succeed({
-            name: directory === config.repoPath ? "main" : state.branch,
+            name: directory === database.repoPath ? "main" : state.branch,
             detached: false,
           }),
         getStatus: () =>
@@ -396,7 +456,9 @@ describe("host-owned Workspace Session lifecycle", () => {
           ),
         readCheckout: (directory) =>
           Effect.succeed(
-            state.validGit ? { root: directory, commonDirectory: `${config.repoPath}/.git` } : null,
+            state.validGit
+              ? { root: directory, commonDirectory: `${database.repoPath}/.git` }
+              : null,
           ),
         isRegisteredWorktree: (_repo, directory) => Effect.succeed(registered.has(directory)),
         createWorktree: (_repo, directory, branch, createBranch, startPoint) =>
@@ -438,12 +500,19 @@ describe("host-owned Workspace Session lifecycle", () => {
             return Effect.void;
           }),
       }),
-      settingsConfig: createSettingsConfigTestDouble({
-        readConfig: () => Effect.succeed(createDefaultGlobalConfig()),
+      filesystem: createFilesystemPortTestDouble({
+        exists: (value) => Effect.succeed(paths.has(value)),
+        join: path.join,
+        // The action terminals of the runner open in the worktree.
+        canonicalize: (value) => Effect.succeed(value),
+        stat: (value) => Effect.succeed({ isDirectory: paths.has(value) }),
+        homeDirectory: () => database.configDir,
+      }),
+      checkoutSettings: { readConfig: () => Effect.succeed(createDefaultGlobalConfig()) },
+      paths: createMachinePathsTestDouble({
         defaultWorktreeBasePath: () => path.join(database.configDir, "worktrees"),
         resolveConfiguredPath: (value) => value,
         join: path.join,
-        pathExists: (value) => Effect.succeed(paths.has(value)),
       }),
       worktreeFiles: createWorktreeFilePortTestDouble({
         resolveWorktreeRemovalPath: (value) => Effect.succeed(value),
@@ -459,39 +528,6 @@ describe("host-owned Workspace Session lifecycle", () => {
             paths.delete(value);
           }),
       }),
-      worktreeActions: {
-        createRun: (target) => ({
-          run: (request) =>
-            Effect.suspend(() => {
-              calls.push("actions");
-              actionRuns.push({ ...request, worktreePath: target.worktreePath });
-              if (!state.failActions) return Effect.void;
-              return Effect.fail(
-                new WorktreeActionExitError({
-                  actionName: "Setup",
-                  exitCode: 1,
-                  signal: null,
-                  outputTail: [],
-                  message: 'Worktree action "Setup" exited with code 1.',
-                }),
-              );
-            }),
-          stopTerminals: () =>
-            Effect.suspend(() => {
-              calls.push("close-action-terminals");
-              return state.failCloseTerminals
-                ? Effect.fail(
-                    new WorktreeKeptForRunningActionsError({
-                      ...target,
-                      terminalIds: ["terminal-1"],
-                      message: `Failed to stop worktree action terminals: terminal busy\nOpenDucktor kept the worktree at ${target.worktreePath} and the branch ${target.branch}.`,
-                      cause: [],
-                    }),
-                  )
-                : Effect.void;
-            }),
-        }),
-      },
       runtime: {
         requireReady: () =>
           Effect.sync(() => {
@@ -511,6 +547,7 @@ describe("host-owned Workspace Session lifecycle", () => {
             calls.push("fork");
             forks.push(request);
             return Effect.succeed({
+              runnerId: request.runnerId,
               externalSessionId: `forked-${forks.length}`,
               runtimeKind: request.runtimeKind,
               workingDirectory: request.workingDirectory,
@@ -520,6 +557,7 @@ describe("host-owned Workspace Session lifecycle", () => {
           }),
         resumeSession: (request) =>
           Effect.succeed({
+            runnerId: request.runnerId,
             externalSessionId: request.externalSessionId,
             runtimeKind: request.runtimeKind,
             workingDirectory: request.workingDirectory,
@@ -532,6 +570,7 @@ describe("host-owned Workspace Session lifecycle", () => {
             starts.push(request);
             if (state.failStart) return failure("runtime start failed");
             return Effect.succeed({
+              runnerId: request.runnerId,
               externalSessionId: `native-${starts.length}`,
               runtimeKind: request.runtimeKind,
               workingDirectory: request.workingDirectory,
@@ -567,7 +606,7 @@ describe("host-owned Workspace Session lifecycle", () => {
                     session: {
                       ref,
                       repositoryScope: { kind: "repository", workspaceId: "fairnest" },
-                      activity: "running",
+                      activity: state.observation === "idle" ? "idle" : "running",
                       title: "Runtime title",
                       startedAt: "2026-09-07T00:00:00Z",
                       pendingApprovals: [],
@@ -578,9 +617,10 @@ describe("host-owned Workspace Session lifecycle", () => {
             return Effect.succeed(observed);
           }),
       },
-    };
+    });
     return {
       service: createService(dependencies),
+      terminalPty,
       dependencies,
       calls,
       starts,
@@ -603,8 +643,7 @@ describe("host-owned Workspace Session lifecycle", () => {
   ) =>
     h.dependencies.store.create({
       workspaceId: h.config.workspaceId,
-      repoPath: h.config.repoPath,
-      ownershipScope: workspaceSessionOwnership(h.config),
+      ownershipScope: workspaceSessionOwnership({ workspaceId: h.config.workspaceId }),
       session: {
         ...source,
         id: crypto.randomUUID(),
@@ -645,7 +684,6 @@ describe("host-owned Workspace Session lifecycle", () => {
       await Effect.runPromise(
         h.dependencies.store.setSelectedModel({
           ...ref,
-          repoPath: h.config.repoPath,
           selectedModel,
         }),
       );
@@ -662,6 +700,7 @@ describe("host-owned Workspace Session lifecycle", () => {
             Effect.sync(() => {
               requests.push(request);
               return {
+                runnerId: request.runnerId,
                 externalSessionId: "fork-native",
                 runtimeKind: request.runtimeKind,
                 workingDirectory: request.workingDirectory,
@@ -725,64 +764,60 @@ describe("host-owned Workspace Session lifecycle", () => {
     expect(await Effect.runPromise(h.service.get(ref))).toEqual(source);
   });
 
-  test.each([false, true])(
-    "removes fork resources only after action terminals stop, terminal cleanup fails=%s",
-    async (terminalFailure) => {
-      const h = setup();
-      const draft = await Effect.runPromise(h.service.create(input()));
-      const ref = { workspaceId: "fairnest", sessionId: draft.session.id };
-      await Effect.runPromise(h.service.start(ref));
-      h.dependencies.git.getCurrentBranch = () =>
-        Effect.succeed({ name: "main", detached: false, revision: "source-commit" });
-      h.state.failSave = true;
-      h.state.failCloseTerminals = terminalFailure;
-      h.calls.length = 0;
-      const service = createService({
-        ...h.dependencies,
-        live: {
-          ...h.dependencies.live,
-          forkSession: (request) =>
-            Effect.succeed({
-              externalSessionId: "fork-native",
-              runtimeKind: request.runtimeKind,
-              workingDirectory: request.workingDirectory,
-              startedAt: "2026-10-22T12:00:00Z",
-              status: "idle",
-            }),
-        },
-      });
-      const result = await Effect.runPromise(
-        Effect.result(
-          service.fork({
-            ...ref,
-            forkPoint: { messageId: "completed-reply" },
-            destination: { kind: "new_worktree", name: "fork-chat", branchName: "odt/fork-chat" },
+  test("removes fork resources after the fork save fails", async () => {
+    const h = setup();
+    const draft = await Effect.runPromise(h.service.create(input()));
+    const ref = { workspaceId: "fairnest", sessionId: draft.session.id };
+    await Effect.runPromise(h.service.start(ref));
+    h.dependencies.git.getCurrentBranch = () =>
+      Effect.succeed({ name: "main", detached: false, revision: "source-commit" });
+    h.state.failSave = true;
+    h.calls.length = 0;
+    const service = createService({
+      ...h.dependencies,
+      live: {
+        ...h.dependencies.live,
+        forkSession: (request) =>
+          Effect.succeed({
+            runnerId: request.runnerId,
+            externalSessionId: "fork-native",
+            runtimeKind: request.runtimeKind,
+            workingDirectory: request.workingDirectory,
+            startedAt: "2026-10-22T12:00:00Z",
+            status: "idle",
           }),
-        ),
+      },
+    });
+    const result = await Effect.runPromise(
+      Effect.result(
+        service.fork({
+          ...ref,
+          forkPoint: { messageId: "completed-reply" },
+          destination: { kind: "new_worktree", name: "fork-chat", branchName: "odt/fork-chat" },
+        }),
+      ),
+    );
+    expect(result._tag).toBe("Failure");
+    if (result._tag === "Failure") {
+      expect(result.failure.message).toContain("database write failed");
+      expect(result.failure.message).toContain(
+        "Native history for runtime session 'fork-native' can remain.",
       );
-      expect(result._tag).toBe("Failure");
-      if (result._tag === "Failure") {
-        expect(result.failure.message).toContain("database write failed");
-        expect(result.failure.message).toContain(
-          "Native history for runtime session 'fork-native' can remain.",
-        );
-        if (terminalFailure) expect(result.failure.message).toContain("terminal-1");
-      }
-      expect(h.calls).toEqual([
-        "worktree",
-        "copy",
-        "actions",
-        "save",
-        "stop",
-        "release",
-        "close-action-terminals",
-        ...(terminalFailure ? [] : ["remove-worktree", "delete-branch"]),
-      ]);
-      expect(h.paths.has(h.state.worktree)).toBe(terminalFailure);
-      expect(h.branches.has("refs/heads/odt/fork-chat")).toBe(terminalFailure);
-      expect(await Effect.runPromise(service.listActive("fairnest"))).toHaveLength(1);
-    },
-  );
+    }
+    expect(h.calls).toEqual([
+      "worktree",
+      "copy",
+      "actions",
+      "save",
+      "stop",
+      "release",
+      "remove-worktree",
+      "delete-branch",
+    ]);
+    expect(h.paths.has(h.state.worktree)).toBe(false);
+    expect(h.branches.has("refs/heads/odt/fork-chat")).toBe(false);
+    expect(await Effect.runPromise(service.listActive("fairnest"))).toHaveLength(1);
+  });
 
   test.each(["typed", "defect", "throw"] as const)(
     "returns a committed workspace fork with a publication warning: %s",
@@ -797,6 +832,7 @@ describe("host-owned Workspace Session lifecycle", () => {
           ...h.dependencies.live,
           forkSession: (request) =>
             Effect.succeed({
+              runnerId: request.runnerId,
               externalSessionId: "fork-native",
               runtimeKind: request.runtimeKind,
               workingDirectory: request.workingDirectory,
@@ -806,6 +842,7 @@ describe("host-owned Workspace Session lifecycle", () => {
         },
       });
       const router = createEffectHostCommandRouter({
+        runnerId: TEST_RUNNER_ID,
         handlers: createWorkspaceSessionCommandHandlers(service, () => {
           if (failure === "throw") throw new Error("event callback failed");
           return failure === "defect"
@@ -850,6 +887,7 @@ describe("host-owned Workspace Session lifecycle", () => {
         ...h.dependencies.live,
         forkSession: (request) =>
           Effect.succeed({
+            runnerId: request.runnerId,
             externalSessionId: "fork-native",
             runtimeKind: request.runtimeKind,
             workingDirectory: request.workingDirectory,
@@ -920,9 +958,18 @@ describe("host-owned Workspace Session lifecycle", () => {
       );
       const protectedConfig = {
         ...config,
+        repoPath: database.repoPath,
         defaultTargetBranch: {
           branch: protectedBy === "default target" ? branchName : "other",
         },
+      };
+      const git = {
+        ...h.dependencies.git,
+        getCurrentBranch: () =>
+          Effect.succeed({
+            name: protectedBy === "checkout" ? branchName : "other",
+            detached: false,
+          }),
       };
       const dependencies = {
         ...h.dependencies,
@@ -930,14 +977,11 @@ describe("host-owned Workspace Session lifecycle", () => {
           ...h.dependencies.settings,
           ...savedRepoSettingsReads(protectedConfig),
         },
-        git: {
-          ...h.dependencies.git,
-          getCurrentBranch: () =>
-            Effect.succeed({
-              name: protectedBy === "checkout" ? branchName : "other",
-              detached: false,
-            }),
-        },
+        git,
+        sessionWorktrees: createLocalSessionWorktreeRemoval({
+          git,
+          worktreeFiles: h.dependencies.worktreeFiles,
+        }),
       };
       const service = createWorkspaceSessionService(dependencies);
       h.calls.length = 0;
@@ -982,6 +1026,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     const h = setup();
     const session: WorkspaceSession = {
       id: "detached-import",
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: "opencode",
       externalSessionId: "native-detached",
       executionTarget: {
@@ -1002,11 +1047,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     await Effect.runPromise(
       h.dependencies.store.create({
         workspaceId: "fairnest",
-        repoPath: database.repoPath,
-        ownershipScope: workspaceSessionOwnership({
-          workspaceId: "fairnest",
-          repoPath: database.repoPath,
-        }),
+        ownershipScope: workspaceSessionOwnership({ workspaceId: "fairnest" }),
         session,
       }),
     );
@@ -1112,7 +1153,8 @@ describe("host-owned Workspace Session lifecycle", () => {
       const started = await Effect.runPromise(h.service.start(ref));
       expect(h.calls).toEqual(["save", "require-runtime", "start", "bind"]);
       expect(h.starts[0]).toMatchObject({
-        repoPath: database.repoPath,
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "fairnest",
         workingDirectory: database.repoPath,
         sessionScope: { kind: "repository", workspaceId: "fairnest", title: "My session" },
         systemPrompt: workspaceSessionSystemPrompt("Original prompt."),
@@ -1237,7 +1279,6 @@ describe("host-owned Workspace Session lifecycle", () => {
     await Effect.runPromise(
       h.dependencies.store.setPersistedTitle({
         workspaceId: "fairnest",
-        repoPath: database.repoPath,
         sessionId: session.id,
         manualTitle: importedTitle,
       }),
@@ -1278,7 +1319,6 @@ describe("host-owned Workspace Session lifecycle", () => {
     await Effect.runPromise(
       h.dependencies.store.recordAcceptedMessage({
         workspaceId: "fairnest",
-        repoPath: database.repoPath,
         sessionId: session.id,
         generatedTitle: "Generated from message",
         occurredAt: Date.parse("2026-09-07T10:00:00Z"),
@@ -1377,6 +1417,7 @@ describe("host-owned Workspace Session lifecycle", () => {
           Effect.sync(() => {
             forks.push(request);
             return {
+              runnerId: request.runnerId,
               externalSessionId: "fork-native",
               runtimeKind: request.runtimeKind,
               workingDirectory: request.workingDirectory,
@@ -1422,7 +1463,6 @@ describe("host-owned Workspace Session lifecycle", () => {
         context: { startupAttemptId: "attempt", operationId: "operation" },
         hostInstanceId: "host",
         workspaceId: "fairnest",
-        repoPath: database.repoPath,
         scope: { kind: "workspace" },
       },
       (snapshot) => snapshots.push(snapshot),
@@ -1435,11 +1475,7 @@ describe("host-owned Workspace Session lifecycle", () => {
   test("worktree creation publishes every setup step in one snapshot", async () => {
     const h = setup();
     const { snapshots, progress } = recordStartup();
-    await Effect.runPromise(
-      h.service
-        .create(worktreeInput())
-        .pipe(Effect.provideService(CurrentStartupProgress, progress)),
-    );
+    await Effect.runPromise(h.service.create(worktreeInput()).pipe(withStartupProgress(progress)));
 
     const planned = snapshots.find((snapshot) =>
       snapshot.steps.some((step) => step.id === "checkout"),
@@ -1457,11 +1493,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     h.paths.add(path.join(database.configDir, "worktrees", "workspace-sessions", "my-feature"));
     const { snapshots, progress } = recordStartup();
     await expect(
-      Effect.runPromise(
-        h.service
-          .create(worktreeInput())
-          .pipe(Effect.provideService(CurrentStartupProgress, progress)),
-      ),
+      Effect.runPromise(h.service.create(worktreeInput()).pipe(withStartupProgress(progress))),
     ).rejects.toThrow("Worktree directory already exists");
 
     expect(snapshots.flatMap((snapshot) => snapshot.steps.map((step) => step.id))).toEqual([]);
@@ -1482,18 +1514,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     expect(h.state.startPoint).toBe("refs/remotes/origin/main");
     expect(h.state.upstreamRemote).toBe("origin");
     expect(h.paths.has(h.state.worktree)).toBe(true);
-    expect(h.actionRuns).toEqual([
-      {
-        context: {
-          kind: "workspace_session",
-          workspaceId: "fairnest",
-          sessionId: session.id,
-          repoPath: database.repoPath,
-        },
-        worktreePath: h.state.worktree,
-        actions: h.config.actions,
-      },
-    ]);
+    expect(h.actionRuns).toEqual([{ worktreePath: h.state.worktree }]);
   });
 
   test("does not run worktree actions in the current checkout", async () => {
@@ -1507,24 +1528,16 @@ describe("host-owned Workspace Session lifecycle", () => {
     const h = setup();
     h.state.failActions = true;
     const error = await Effect.runPromise(Effect.flip(h.service.create(worktreeInput())));
-    expect(error).toMatchObject({
-      operation: "workspaceSession.worktreeActions",
-      message: 'Worktree action "Setup" exited with code 1.',
-    });
-    expect(h.calls).toEqual([
-      "worktree",
-      "copy",
-      "actions",
-      "close-action-terminals",
-      "remove-worktree",
-      "delete-branch",
-    ]);
+    expect(error).toMatchObject({ operation: "workspaceSession.worktreeActions" });
+    // The last output in the message depends on the shell of the machine.
+    expect(error.message).toStartWith('Worktree action "Setup" exited with code 1.');
+    expect(h.calls).toEqual(["worktree", "copy", "actions", "remove-worktree", "delete-branch"]);
     expect(h.paths.size).toBe(0);
     expect(h.branches.size).toBe(0);
     expect(await Effect.runPromise(h.service.listActive("fairnest"))).toEqual([]);
   });
 
-  test("closes worktree action terminals before Git cleanup when the chat save fails", async () => {
+  test("removes the new worktree and branch when the chat save fails", async () => {
     const h = setup();
     h.state.failSave = true;
     await expect(Effect.runPromise(h.service.create(worktreeInput()))).rejects.toThrow(
@@ -1535,28 +1548,16 @@ describe("host-owned Workspace Session lifecycle", () => {
       "copy",
       "actions",
       "save",
-      "close-action-terminals",
       "remove-worktree",
       "delete-branch",
     ]);
   });
 
-  test("keeps the new worktree and branch when an action terminal cannot stop", async () => {
-    const h = setup();
-    h.state.failSave = true;
-    h.state.failCloseTerminals = true;
-    await expect(Effect.runPromise(h.service.create(worktreeInput()))).rejects.toThrow(
-      /database write failed[\s\S]*Failed to stop worktree action terminals: terminal busy\nOpenDucktor kept the worktree at .* and the branch odt\/my-feature\./,
-    );
-    expect(h.calls).toEqual(["worktree", "copy", "actions", "save", "close-action-terminals"]);
-    expect(h.paths.size).toBe(1);
-    expect(h.branches.size).toBe(1);
-  });
-
   test("accepts drive-qualified paths from a Windows worktree port", async () => {
     const h = setup();
-    h.dependencies.settingsConfig.defaultWorktreeBasePath = () => "C:\\worktrees";
-    h.dependencies.settingsConfig.join = path.win32.join;
+    h.dependencies.paths.defaultWorktreeBasePath = () => "C:\\worktrees";
+    h.dependencies.paths.join = path.win32.join;
+    h.dependencies.filesystem.join = path.win32.join;
     const { session } = await Effect.runPromise(h.service.create(worktreeInput()));
     expect(session.executionTarget.workingDirectory).toBe(
       "C:\\worktrees\\workspace-sessions\\my-feature",
@@ -1766,6 +1767,7 @@ describe("host-owned Workspace Session lifecycle", () => {
       const events: unknown[] = [];
       const router = toPromiseHostCommandRouter(
         createEffectHostCommandRouter({
+          runnerId: TEST_RUNNER_ID,
           handlers: createWorkspaceSessionCommandHandlers(h.service, (_workspaceId, session) =>
             Effect.sync(() => {
               events.push(session);
@@ -1925,14 +1927,24 @@ describe("host-owned Workspace Session lifecycle", () => {
         Effect.scoped(
           Effect.gen(function* () {
             const entered = yield* Deferred.make<void>();
-            const service = createService({
-              ...h.dependencies,
-              worktreeFiles: {
-                ...h.dependencies.worktreeFiles,
-                copyConfiguredPaths: () =>
-                  Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
-              },
-            });
+            const branchDeleted = yield* Deferred.make<void>();
+            const service = createService(
+              withRunnerSteps(h.terminalPty, {
+                ...h.dependencies,
+                git: {
+                  ...h.dependencies.git,
+                  deleteLocalBranch: (...args) =>
+                    h.dependencies.git
+                      .deleteLocalBranch(...args)
+                      .pipe(Effect.andThen(Deferred.succeed(branchDeleted, undefined))),
+                },
+                worktreeFiles: {
+                  ...h.dependencies.worktreeFiles,
+                  copyConfiguredPaths: () =>
+                    Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
+                },
+              }),
+            );
             const fiber = yield* Effect.forkScoped(
               operation === "create"
                 ? service.create(worktreeInput()).pipe(Effect.asVoid)
@@ -1942,6 +1954,8 @@ describe("host-owned Workspace Session lifecycle", () => {
             yield* Fiber.interrupt(fiber);
             const exit = yield* Fiber.await(fiber);
             expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(true);
+            // The runner rolls back the canceled setup after the interruption.
+            yield* Deferred.await(branchDeleted);
             expect(h.paths.size).toBe(0);
             expect(h.registered.size).toBe(0);
             expect(h.branches.size).toBe(0);
@@ -2152,6 +2166,37 @@ describe("host-owned Workspace Session lifecycle", () => {
     expect(h.starts).toHaveLength(1);
   });
 
+  test("releases an idle live session when it archives, without a Stop confirmation", async () => {
+    const h = setup();
+    const { session } = await Effect.runPromise(h.service.create(input()));
+    const ref = { workspaceId: "fairnest", sessionId: session.id };
+    await Effect.runPromise(h.service.start(ref));
+    h.state.observation = "idle";
+    const progress = createBackgroundOperationProgress(
+      {
+        operationId: crypto.randomUUID(),
+        hostInstanceId: "host",
+        workspace: { workspaceId: ref.workspaceId },
+        target: { kind: "chat", sessionId: session.id },
+      },
+      () => {},
+    );
+
+    const archived = await Effect.runPromise(
+      h.service
+        .archive({ ...ref, confirmStop: false, removeWorktree: false })
+        .pipe(Effect.provideService(CurrentBackgroundOperation, progress)),
+    );
+
+    expect(archived.archivedAt).not.toBeNull();
+    expect(h.calls).not.toContain("stop");
+    expect(h.calls).toContain("release");
+    expect(progress.settle().steps[0]).toMatchObject({
+      label: "Close agent session",
+      state: "completed",
+    });
+  });
+
   test("stops chat terminals before worktree removal and leaves the worktree after a stop failure", async () => {
     const h = setup();
     const { session } = await Effect.runPromise(h.service.create(worktreeInput()));
@@ -2319,48 +2364,52 @@ describe("host-owned Workspace Session lifecycle", () => {
                   );
             const entered = yield* Deferred.make<void>();
             const release = yield* Deferred.make<void>();
-            const service = createService({
-              ...h.dependencies,
-              store: createSqliteWorkspaceSessionStore({
-                workspacesProvider: (scopes, operation, use) =>
-                  (otherDatabase && scopes.every((scope) => scope.workspaceId === "other-workspace")
-                    ? otherDatabase
-                    : database
-                  ).workspacesProvider(scopes, operation, use),
-                contextProvider: (repoPath, operation, use) => {
-                  const provider =
-                    otherDatabase?.repoPath ===
-                    // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Narrow the typed context union to select its database fixture.
-                    (typeof repoPath === "string" ? repoPath : repoPath.repoPath)
-                      ? otherDatabase.contextProvider
-                      : database.contextProvider;
-                  return provider(repoPath, operation, use);
+            const service = createService(
+              withRunnerSteps(h.terminalPty, {
+                ...h.dependencies,
+                store: createSqliteWorkspaceSessionStore({
+                  workspacesProvider: (scopes, operation, use) =>
+                    (otherDatabase &&
+                    scopes.every((scope) => scope.workspaceId === "other-workspace")
+                      ? otherDatabase
+                      : database
+                    ).workspacesProvider(scopes, operation, use),
+                  contextProvider: (scope, operation, use) => {
+                    const provider =
+                      otherDatabase && scope.workspaceId === "other-workspace"
+                        ? otherDatabase.contextProvider
+                        : database.contextProvider;
+                    return provider(scope, operation, use);
+                  },
+                }),
+                settings: {
+                  ...h.dependencies.settings,
+                  ...savedRepoSettingsReads((id) => ({
+                    ...h.config,
+                    workspaceId: id,
+                    checkout: {
+                      runnerId: TEST_RUNNER_ID,
+                      repoPath: id === "fairnest" ? database.repoPath : "/repos/Other",
+                    },
+                  })),
+                },
+                runtime: {
+                  requireReady: (kind) =>
+                    Deferred.succeed(entered, undefined).pipe(
+                      Effect.andThen(Deferred.await(release)),
+                      Effect.andThen(h.dependencies.runtime.requireReady(kind)),
+                    ),
+                },
+                worktreeFiles: {
+                  ...h.dependencies.worktreeFiles,
+                  copyConfiguredPaths: (...args) =>
+                    Deferred.succeed(entered, undefined).pipe(
+                      Effect.andThen(Deferred.await(release)),
+                      Effect.andThen(h.dependencies.worktreeFiles.copyConfiguredPaths(...args)),
+                    ),
                 },
               }),
-              settings: {
-                ...h.dependencies.settings,
-                ...savedRepoSettingsReads((id) => ({
-                  ...h.config,
-                  workspaceId: id,
-                  repoPath: id === "fairnest" ? database.repoPath : "/repos/Other",
-                })),
-              },
-              runtime: {
-                requireReady: (kind) =>
-                  Deferred.succeed(entered, undefined).pipe(
-                    Effect.andThen(Deferred.await(release)),
-                    Effect.andThen(h.dependencies.runtime.requireReady(kind)),
-                  ),
-              },
-              worktreeFiles: {
-                ...h.dependencies.worktreeFiles,
-                copyConfiguredPaths: (...args) =>
-                  Deferred.succeed(entered, undefined).pipe(
-                    Effect.andThen(Deferred.await(release)),
-                    Effect.andThen(h.dependencies.worktreeFiles.copyConfiguredPaths(...args)),
-                  ),
-              },
-            });
+            );
             const second = yield* service.create({ ...input(), workspaceId });
             const pending = yield* Effect.forkScoped(
               operation === "start"
@@ -2576,7 +2625,7 @@ describe("host-owned Workspace Session lifecycle", () => {
   test("protects shared worktrees through sibling archive and restore", async () => {
     const h = setup();
     const { session } = await Effect.runPromise(h.service.create(worktreeInput()));
-    const scope = { workspaceId: "fairnest", repoPath: h.config.repoPath };
+    const scope = { workspaceId: "fairnest" };
     const sibling = await Effect.runPromise(
       h.dependencies.store.create({
         ...scope,
@@ -2792,7 +2841,7 @@ describe("host-owned Workspace Session lifecycle", () => {
         otherScope.workspaceId,
       ]);
       sqlite.close();
-      h.dependencies.settingsConfig.readConfig = () =>
+      h.dependencies.checkoutSettings.readConfig = () =>
         Effect.succeed(
           globalConfigSchema.parse({
             version: 4,
@@ -2868,7 +2917,7 @@ describe("host-owned Workspace Session lifecycle", () => {
       {
         operationId: crypto.randomUUID(),
         hostInstanceId: "host",
-        workspace: { workspaceId: ref.workspaceId, repoPath: h.config.repoPath },
+        workspace: { workspaceId: ref.workspaceId },
         target: { kind: "chat", sessionId: session.id },
       },
       () => {},
@@ -2900,7 +2949,7 @@ describe("host-owned Workspace Session lifecycle", () => {
       kind: "local_worktree",
       worktreeState: "removed",
     });
-    expect(h.calls.slice(-3)).toEqual(["stop", "remove-worktree", "delete-branch"]);
+    expect(h.calls.slice(-4)).toEqual(["stop", "release", "remove-worktree", "delete-branch"]);
     expect(h.paths.size).toBe(0);
     expect(h.branches.size).toBe(0);
     const restored = await Effect.runPromise(h.service.restore(ref));
@@ -3001,18 +3050,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     h.calls.length = 0;
     await Effect.runPromise(h.service.restore(ref));
     expect(h.calls).toEqual(["worktree", "copy", "actions"]);
-    expect(h.actionRuns).toEqual([
-      {
-        context: {
-          kind: "workspace_session",
-          workspaceId: "fairnest",
-          sessionId: session.id,
-          repoPath: database.repoPath,
-        },
-        worktreePath: session.executionTarget.workingDirectory,
-        actions: h.config.actions,
-      },
-    ]);
+    expect(h.actionRuns).toEqual([{ worktreePath: session.executionTarget.workingDirectory }]);
   });
 
   test.each(["failActions", "failRestore"] as const)(
@@ -3036,47 +3074,13 @@ describe("host-owned Workspace Session lifecycle", () => {
       h.calls.length = 0;
       await expect(Effect.runPromise(h.service.restore(ref))).rejects.toThrow();
       expect(await Effect.runPromise(h.service.get(ref))).toEqual(archived);
-      expect(h.calls).toEqual([
-        "worktree",
-        "copy",
-        "actions",
-        "close-action-terminals",
-        "remove-worktree",
-        "delete-branch",
-      ]);
+      expect(h.calls).toEqual(["worktree", "copy", "actions", "remove-worktree", "delete-branch"]);
       expect(h.paths.size).toBe(0);
       expect(h.branches.size).toBe(0);
       h.state[failure] = false;
       expect((await Effect.runPromise(h.service.restore(ref))).archivedAt).toBeNull();
     },
   );
-
-  test("restore keeps the new worktree and branch when an action terminal cannot stop", async () => {
-    const h = setup();
-    const { session } = await Effect.runPromise(h.service.create(worktreeInput()));
-    const ref = { workspaceId: "fairnest", sessionId: session.id };
-    const archived = await Effect.runPromise(
-      h.service.archive({
-        ...ref,
-        confirmStop: true,
-        removeWorktree: true,
-        worktreeConfirmation: {
-          workingDirectory: session.executionTarget.workingDirectory,
-          branchName: "odt/my-feature",
-        },
-      }),
-    );
-    h.state.failActions = true;
-    h.state.failCloseTerminals = true;
-    h.calls.length = 0;
-    await expect(Effect.runPromise(h.service.restore(ref))).rejects.toThrow(
-      /Workspace Session restore failed[\s\S]*terminal busy[\s\S]*OpenDucktor kept the worktree at .* and the branch odt\/my-feature/,
-    );
-    expect(await Effect.runPromise(h.service.get(ref))).toEqual(archived);
-    expect(h.calls).toEqual(["worktree", "copy", "actions", "close-action-terminals"]);
-    expect(h.paths.size).toBe(1);
-    expect(h.branches.size).toBe(1);
-  });
 
   test("rejects removal of the checkout or a worktree that changed branches", async () => {
     const h = setup();
@@ -3173,14 +3177,13 @@ describe("host-owned Workspace Session lifecycle", () => {
             repoConfigFixture({
               workspaceId: "fairnest",
               workspaceName: "Fairnest",
-              repoPath: database.repoPath,
+              checkout: { runnerId: TEST_RUNNER_ID, repoPath: database.repoPath },
             }),
           ),
       },
-      settingsConfig: createSettingsConfigTestDouble({
-        readConfig: () => Effect.succeed(createDefaultGlobalConfig()),
-        pathExists: () => Effect.succeed(true),
-      }),
+      taskTargets: {
+        resolveTaskTarget: unexpectedEffectCall("task targets", "resolveTaskTarget"),
+      },
       git: createGitPortTestDouble({ canonicalizePath: (value) => Effect.succeed(value) }),
       runtimeRegistry: { requireReady: () => Effect.succeed({}) },
       adapterRegistry: {
@@ -3193,9 +3196,10 @@ describe("host-owned Workspace Session lifecycle", () => {
     });
     const h = setup({ sessionMcp });
     const draftStore = createSqliteWorkspaceSessionStore(database);
-    const scope = { workspaceId: "fairnest", repoPath: database.repoPath };
+    const scope = { workspaceId: "fairnest" };
     const baseSession: WorkspaceSession = {
       id: "mixed-overrides",
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: "opencode",
       externalSessionId: null,
       executionTarget: { kind: "local_repo_root", workingDirectory: database.repoPath },
@@ -3256,7 +3260,7 @@ describe("host-owned Workspace Session lifecycle", () => {
           repoConfigFixture({
             workspaceId: "fairnest",
             workspaceName: "Fairnest",
-            repoPath: database.repoPath,
+            checkout: { runnerId: TEST_RUNNER_ID, repoPath: database.repoPath },
           }),
         ),
         session: forkSource,

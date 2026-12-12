@@ -9,8 +9,11 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { AgentAssetScopeProvider } from "./agent-asset-scope";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { AgentAssetTable, type AgentAssetTableActions } from "./agent-asset-table";
 import { NO_NATIVE_FIELDS } from "@openducktor/frontend-core/test-support/agent-asset-fixtures";
+
+const USER_SCOPE = { runnerId: TEST_RUNNER_ID, workspace: null };
 
 const skill = (actions: Partial<AgentAssetDefinition["actions"]>): AgentAssetDefinition => ({
   id: "review",
@@ -50,7 +53,7 @@ const renderTable = (definition: AgentAssetDefinition, actions: AgentAssetTableA
   };
   render(
     <QueryProvider connection={createTestClientConnection({ client: {} })}>
-      <AgentAssetScopeProvider workspace={null}>
+      <AgentAssetScopeProvider scope={USER_SCOPE} checkout={null}>
         <TooltipProvider>
           <AgentAssetTable
             rows={buildAgentAssetRows([snapshot], "skill")}

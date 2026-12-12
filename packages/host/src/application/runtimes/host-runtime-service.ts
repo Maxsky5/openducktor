@@ -7,10 +7,12 @@ import {
   type RuntimeProfileId,
   type RuntimeProfileSettings,
   type RuntimeRestartResult,
+  type RuntimeSettingsApplication,
   type SettingsSnapshotRuntimePreview,
   type SettingsSnapshotSaveInput,
   type SettingsSnapshotSaveResult,
 } from "@openducktor/contracts";
+import { type RuntimeProfileChange } from "@openducktor/contracts/runner-link";
 import { planSettingsChange, type RuntimeOrchestrator } from "@openducktor/runtime-orchestration";
 import { Effect } from "effect";
 import { type HostError } from "../../effect/host-errors";
@@ -23,9 +25,12 @@ import {
   mapRuntimeSettings,
   mapRuntimeUnavailable,
 } from "./runtime-orchestration-errors";
+import type { RuntimeProfileSessionsPort } from "../../ports/runtime-profile-store-port";
 import type { RuntimeProfileService } from "./runtime-profile-service";
+import { previewSavedSessionImpacts } from "./runtime-profile-settings";
 
-export type HostRuntimeService = {
+/** The shared runtimes of a runner: their start, their status, and their restart. */
+export type RunnerRuntimeService = {
   /** Starts every enabled profile in the background. Never waits for a runtime to become ready. */
   initialize(): Effect.Effect<void>;
   /** The runtime part of the host snapshot. The command handler adds the MCP bridge status. */
@@ -43,6 +48,10 @@ export type HostRuntimeService = {
     confirmation: string,
     runtimeProfileId?: RuntimeProfileId,
   ): Effect.Effect<RuntimeRestartResult, HostError>;
+};
+
+/** The runtime part of a settings save, which the server joins to the settings write. */
+export type HostRuntimeSettingsService = {
   previewSettings(
     snapshot: SettingsSnapshotSaveInput,
   ): Effect.Effect<SettingsSnapshotRuntimePreview, HostError>;
@@ -50,6 +59,60 @@ export type HostRuntimeService = {
     snapshot: SettingsSnapshotSaveInput;
     runtimeConfirmation?: string | undefined;
   }): Effect.Effect<SettingsSnapshotSaveResult, HostError>;
+  /** The sequence number of the latest save that changed the runtime profiles. */
+  latestProfileCommitSeq(): number;
+};
+
+export type HostRuntimeService = RunnerRuntimeService & HostRuntimeSettingsService;
+
+/** The result of the check of a reserved settings change. */
+export type RuntimeSettingsCheckResult =
+  | {
+      type: "accepted";
+      /** Applies the checked change after the settings write, while the reservation is held. */
+      apply: Effect.Effect<RuntimeSettingsApplication[], HostError>;
+    }
+  | { type: "impact_changed"; impact: RuntimeLifecycleImpact };
+
+/** The runtime lifecycle of a profile change, with the reservation of its profiles. */
+export type RuntimeSettingsChangePort = {
+  /** The live work that the change stops. Null when it starts, stops, or restarts nothing. */
+  preview(change: RuntimeProfileChange): Effect.Effect<RuntimeLifecycleImpact | null, HostError>;
+  /** Reserves the profiles of the change until `use` ends. No new work joins them meanwhile. */
+  withChange<A, E>(
+    change: RuntimeProfileChange,
+    use: (session: {
+      check(confirmation: string | undefined): Effect.Effect<RuntimeSettingsCheckResult, HostError>;
+    }) => Effect.Effect<A, E>,
+  ): Effect.Effect<A, E | HostError>;
+};
+
+/** The settings changes of the orchestrator of the shared runtimes, with host errors. */
+export const createRuntimeSettingsChanges = (
+  orchestrator: Pick<
+    RuntimeOrchestrator<HostError>,
+    "previewSettingsChange" | "withSettingsChange"
+  >,
+): RuntimeSettingsChangePort => {
+  const plan = (change: RuntimeProfileChange) =>
+    planSettingsChange(
+      change.currentProfiles,
+      change.nextProfiles,
+      new Set(change.secretChangedProfileIds),
+    );
+  return {
+    preview: (change) => orchestrator.previewSettingsChange(plan(change)),
+    withChange: (change, use) => {
+      const planned = plan(change);
+      return mapRuntimeBusy(
+        orchestrator.withSettingsChange(planned.lifecycleProfileIds, (session) =>
+          use({
+            check: (confirmation) => mapRuntimeSettings(session.check(planned, confirmation)),
+          }),
+        ),
+      );
+    },
+  };
 };
 
 const nonEmptyErrorMessage = (error: { message: string }, fallback: string): string => {
@@ -57,102 +120,117 @@ const nonEmptyErrorMessage = (error: { message: string }, fallback: string): str
   return trimmed.length > 0 ? trimmed : fallback;
 };
 
-const planChangeForPrepared = (prepared: PreparedSettingsSnapshot) =>
-  planSettingsChange(
-    prepared.profilePlan.currentProfiles,
-    prepared.profilePlan.nextProfiles,
-    prepared.profilePlan.secretChangedProfileIds,
-  );
+const profileChangeOf = ({ profilePlan }: PreparedSettingsSnapshot): RuntimeProfileChange => ({
+  currentProfiles: [...profilePlan.currentProfiles],
+  nextProfiles: [...profilePlan.nextProfiles],
+  secretChangedProfileIds: [...profilePlan.secretChangedProfileIds],
+});
 
 /**
- * The host use cases of the shared runtimes. The orchestrator owns the runtime lifecycle; this
- * service adds the host instance identity and joins runtime changes to the settings save.
+ * The shared runtimes of a runner. The orchestrator owns the runtime lifecycle; this service adds
+ * the host instance identity and the removed profiles.
  */
-export const createHostRuntimeService = ({
+export const createRunnerRuntimeService = ({
   hostInstanceId,
   orchestrator,
-  settingsService,
   runtimeProfileService,
-  onProfilesCommitted,
 }: {
   hostInstanceId: string;
   orchestrator: RuntimeOrchestrator<HostError>;
+  runtimeProfileService: Pick<
+    RuntimeProfileService,
+    "requireProfileForKind" | "listRemovedSummaries"
+  >;
+}): RunnerRuntimeService => ({
+  initialize: () => orchestrator.initialize(),
+  snapshot: () =>
+    Effect.gen(function* () {
+      const runtimes = yield* orchestrator.statuses();
+      const orchestratorEntries = yield* orchestrator.profileEntries();
+      const entryIds = new Set(orchestratorEntries.map((entry) => entry.id));
+      const removedSummaries = yield* runtimeProfileService.listRemovedSummaries();
+      const removedEntries: RuntimeProfileEntry[] = removedSummaries
+        .filter((profile) => !entryIds.has(profile.id))
+        .map((profile) => ({
+          id: profile.id,
+          runtimeKind: profile.runtimeKind,
+          name: profile.name,
+          removed: true,
+          revision: 0,
+          status: null,
+        }));
+      return {
+        hostInstanceId,
+        runtimes,
+        runtimeProfiles: [...orchestratorEntries, ...removedEntries],
+      };
+    }),
+  requireRuntime: (kind, runtimeProfileId) =>
+    runtimeProfileService
+      .requireProfileForKind(kind, runtimeProfileId, {
+        rejectRemoved: true,
+        operation: "runtime.requireReady",
+      })
+      .pipe(
+        Effect.flatMap(({ profileId }) =>
+          mapRuntimeUnavailable(orchestrator.requireReady(profileId)),
+        ),
+      ),
+  restartImpact: (kind, runtimeProfileId) =>
+    runtimeProfileService
+      .requireProfileForKind(kind, runtimeProfileId)
+      .pipe(
+        Effect.flatMap(({ profileId }) =>
+          mapRuntimeSettings(orchestrator.restartImpact(profileId)),
+        ),
+      ),
+  restart: (kind, confirmation, runtimeProfileId) =>
+    runtimeProfileService
+      .requireProfileForKind(kind, runtimeProfileId)
+      .pipe(
+        Effect.flatMap(({ profileId }) =>
+          mapRuntimeSettings(mapRuntimeBusy(orchestrator.restart(profileId, confirmation))),
+        ),
+      ),
+});
+
+/**
+ * The runtime part of a settings save. The runtime changes of the runner join the settings write
+ * of the server: the reservation, the check inside the config write lock, and the apply after it.
+ */
+export const createHostRuntimeSettingsService = ({
+  settingsChanges,
+  settingsService,
+  profileSessions,
+  onProfilesCommitted,
+}: {
+  settingsChanges: RuntimeSettingsChangePort;
   settingsService: Pick<
     WorkspaceSettingsService,
     "prepareSettingsSnapshot" | "saveSettingsSnapshotWith"
   >;
-  runtimeProfileService: Pick<
-    RuntimeProfileService,
-    | "requireProfileForKind"
-    | "listActiveProfiles"
-    | "listRemovedSummaries"
-    | "previewSavedSessionImpacts"
-  >;
+  /** The saved sessions of the server that a profile change affects. */
+  profileSessions: Pick<RuntimeProfileSessionsPort, "countSavedSessions">;
+  /**
+   * Gets the profiles of a save that changed them, with the sequence number of that save. A later
+   * save can commit before it ends, so it compares its number with `latestProfileCommitSeq`.
+   */
   onProfilesCommitted?:
     | ((
         profiles: readonly RuntimeProfileSettings[],
-        isLatestCommit: () => boolean,
+        commitSeq: number,
       ) => Effect.Effect<void, HostError>)
     | undefined;
-}): HostRuntimeService => {
+}): HostRuntimeSettingsService => {
   let latestProfileCommitSeq = 0;
   return {
-    initialize: () => orchestrator.initialize(),
-    snapshot: () =>
-      Effect.gen(function* () {
-        const runtimes = yield* orchestrator.statuses();
-        const orchestratorEntries = yield* orchestrator.profileEntries();
-        const entryIds = new Set(orchestratorEntries.map((entry) => entry.id));
-        const removedSummaries = yield* runtimeProfileService.listRemovedSummaries();
-        const removedEntries: RuntimeProfileEntry[] = removedSummaries
-          .filter((profile) => !entryIds.has(profile.id))
-          .map((profile) => ({
-            id: profile.id,
-            runtimeKind: profile.runtimeKind,
-            name: profile.name,
-            removed: true,
-            revision: 0,
-            status: null,
-          }));
-        return {
-          hostInstanceId,
-          runtimes,
-          runtimeProfiles: [...orchestratorEntries, ...removedEntries],
-        };
-      }),
-    requireRuntime: (kind, runtimeProfileId) =>
-      runtimeProfileService
-        .requireProfileForKind(kind, runtimeProfileId, {
-          rejectRemoved: true,
-          operation: "runtime.requireReady",
-        })
-        .pipe(
-          Effect.flatMap(({ profileId }) =>
-            mapRuntimeUnavailable(orchestrator.requireReady(profileId)),
-          ),
-        ),
-    restartImpact: (kind, runtimeProfileId) =>
-      runtimeProfileService
-        .requireProfileForKind(kind, runtimeProfileId)
-        .pipe(
-          Effect.flatMap(({ profileId }) =>
-            mapRuntimeSettings(orchestrator.restartImpact(profileId)),
-          ),
-        ),
-    restart: (kind, confirmation, runtimeProfileId) =>
-      runtimeProfileService
-        .requireProfileForKind(kind, runtimeProfileId)
-        .pipe(
-          Effect.flatMap(({ profileId }) =>
-            mapRuntimeSettings(mapRuntimeBusy(orchestrator.restart(profileId, confirmation))),
-          ),
-        ),
+    latestProfileCommitSeq: () => latestProfileCommitSeq,
     previewSettings: (snapshot) =>
       Effect.gen(function* () {
         const prepared = yield* settingsService.prepareSettingsSnapshot(snapshot);
-        const change = planChangeForPrepared(prepared);
-        const impact = yield* orchestrator.previewSettingsChange(change);
-        const profileSessionImpacts = yield* runtimeProfileService.previewSavedSessionImpacts(
+        const impact = yield* settingsChanges.preview(profileChangeOf(prepared));
+        const profileSessionImpacts = yield* previewSavedSessionImpacts(
+          profileSessions,
           prepared.profilePlan,
         );
         const result: SettingsSnapshotRuntimePreview = { impact };
@@ -168,72 +246,59 @@ export const createHostRuntimeService = ({
     saveSettings: ({ snapshot, runtimeConfirmation }) =>
       Effect.gen(function* () {
         const draft = yield* settingsService.prepareSettingsSnapshot(snapshot);
-        const change = planChangeForPrepared(draft);
-        const hasProfileChanges = change.plans.length > 0;
-        const applied = yield* mapRuntimeBusy(
-          orchestrator.withSettingsChange(change.lifecycleProfileIds, (session) =>
-            Effect.gen(function* () {
-              const committed = yield* settingsService.saveSettingsSnapshotWith(draft, (write) =>
-                Effect.gen(function* () {
-                  // Recheck the runtime impact inside the config write lock. The write fails when
-                  // the runtime settings changed after `draft` read them.
-                  const check = yield* mapRuntimeSettings(
-                    session.check(change, runtimeConfirmation),
-                  );
-                  if (check.type === "impact_changed") {
-                    return { type: "runtime_impact_changed" as const, impact: check.impact };
-                  }
-                  const persistence = yield* write;
-                  const commitSeq = hasProfileChanges
-                    ? ++latestProfileCommitSeq
-                    : latestProfileCommitSeq;
-                  const committedProfiles =
-                    onProfilesCommitted && hasProfileChanges
-                      ? yield* Effect.result(runtimeProfileService.listActiveProfiles())
-                      : null;
-                  return {
-                    type: "saved" as const,
-                    ...persistence,
-                    apply: check.apply,
-                    commitSeq,
-                    committedProfiles,
-                  };
-                }),
-              );
-              if (committed.type === "runtime_impact_changed") return committed;
-              const runtimeApplications = yield* committed.apply;
-              return {
-                type: "applied" as const,
-                shared: committed.shared,
-                preferences: committed.preferences,
-                workspaces: committed.workspaces,
-                runtimeApplications,
-                commitSeq: committed.commitSeq,
-                committedProfiles: committed.committedProfiles,
-              };
-            }),
-          ),
+        const change = profileChangeOf(draft);
+        const hasProfileChanges =
+          planSettingsChange(
+            change.currentProfiles,
+            change.nextProfiles,
+            new Set(change.secretChangedProfileIds),
+          ).plans.length > 0;
+        const applied = yield* settingsChanges.withChange(change, (session) =>
+          Effect.gen(function* () {
+            const committed = yield* settingsService.saveSettingsSnapshotWith(draft, (write) =>
+              Effect.gen(function* () {
+                // Recheck the runtime impact inside the config write lock. The write fails when
+                // the runtime settings changed after `draft` read them.
+                const check = yield* session.check(runtimeConfirmation);
+                if (check.type === "impact_changed") {
+                  return { type: "runtime_impact_changed" as const, impact: check.impact };
+                }
+                const persistence = yield* write;
+                const commitSeq = hasProfileChanges
+                  ? ++latestProfileCommitSeq
+                  : latestProfileCommitSeq;
+                return {
+                  type: "saved" as const,
+                  ...persistence,
+                  apply: check.apply,
+                  commitSeq,
+                };
+              }),
+            );
+            if (committed.type === "runtime_impact_changed") return committed;
+            const runtimeApplications = yield* committed.apply;
+            return {
+              type: "applied" as const,
+              shared: committed.shared,
+              preferences: committed.preferences,
+              workspaces: committed.workspaces,
+              runtimeApplications,
+              commitSeq: committed.commitSeq,
+            };
+          }),
         );
         if (applied.type === "runtime_impact_changed") return applied;
         let usageRefreshError: string | undefined;
-        if (onProfilesCommitted && applied.committedProfiles !== null) {
-          if (applied.committedProfiles._tag === "Success") {
-            const refreshed = yield* Effect.result(
-              onProfilesCommitted(
-                applied.committedProfiles.success,
-                () => applied.commitSeq === latestProfileCommitSeq,
-              ),
-            );
-            if (refreshed._tag === "Failure") {
-              usageRefreshError = nonEmptyErrorMessage(
-                refreshed.failure,
-                "Failed to refresh Usage sources after saving settings.",
-              );
-            }
-          } else {
+        // The runner commit checked that its profiles were the reviewed profiles and wrote the
+        // reviewed plan, so the profiles of the save are the next profiles of the plan.
+        if (onProfilesCommitted && hasProfileChanges) {
+          const refreshed = yield* Effect.result(
+            onProfilesCommitted(change.nextProfiles, applied.commitSeq),
+          );
+          if (refreshed._tag === "Failure") {
             usageRefreshError = nonEmptyErrorMessage(
-              applied.committedProfiles.failure,
-              "Failed to read committed runtime profiles for Usage refresh.",
+              refreshed.failure,
+              "Failed to refresh Usage sources after saving settings.",
             );
           }
         }

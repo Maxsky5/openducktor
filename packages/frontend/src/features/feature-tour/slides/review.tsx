@@ -138,7 +138,6 @@ function TourDiffPanel(): ReactElement {
         comparisonPending={false}
         branchKnown
         comparisonUnavailableReason={null}
-        comparisonReference={null}
         pullRequest={null}
         branch={`odt/${SESSION.context.task.id}`}
         targetBranch="main"

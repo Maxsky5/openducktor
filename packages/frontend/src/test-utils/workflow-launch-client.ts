@@ -62,7 +62,6 @@ export const createWorkflowLaunchClient = (args: FixtureArgs): WorkflowLaunchCli
     ).role;
     const base: WorkflowLaunchResult = {
       workspaceId: request.workspaceId,
-      repoPath: request.repoPath,
       taskId: request.taskId,
       role,
       status: "completed",
@@ -120,7 +119,6 @@ export const createWorkflowLaunchClient = (args: FixtureArgs): WorkflowLaunchCli
 export const createSessionStartWorkflowRunner = (args: FixtureArgs): RunSessionStartWorkflow => {
   const runnerArgs: Parameters<typeof createRunner>[0] = {
     workspaceId: args.workspaceId ?? "workspace-1",
-    repoPath: "/repo",
     client: createWorkflowLaunchClient(args),
     sendAgentMessage: async (session, parts, options) =>
       (await args.sendAgentMessage?.(session, parts, options)) ?? null,

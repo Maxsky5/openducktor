@@ -12,7 +12,7 @@ import { AgentSessionsContext } from "../session-contexts";
 import { createAgentChatTranscriptCacheKeeper } from "./agent-chat-transcript-cache-keeper";
 import { AgentChatTranscriptCacheContext } from "./agent-chat-transcript-cache-context";
 
-const NO_REPO_PATHS: readonly string[] = Object.freeze([]);
+const NO_WORKSPACE_IDS: readonly string[] = Object.freeze([]);
 
 /**
  * Keeps rendered transcripts across chat mounts while each chat keeps its own UI state. The
@@ -31,8 +31,8 @@ export function AgentChatTranscriptCacheProvider({
   const workspaces = useContext(WorkspaceScopeContext)?.workspaces;
   const [keeper] = useState(createAgentChatTranscriptCacheKeeper);
   const prepareThinking = prepareActiveSessions?.showThinkingMessages ?? null;
-  const repoPaths = useMemo(
-    () => workspaces?.map((workspace) => workspace.repoPath) ?? NO_REPO_PATHS,
+  const workspaceIds = useMemo(
+    () => workspaces?.map((workspace) => workspace.workspaceId) ?? NO_WORKSPACE_IDS,
     [workspaces],
   );
   useEffect(() => {
@@ -40,8 +40,8 @@ export function AgentChatTranscriptCacheProvider({
     return keeper.follow({
       sessionStore: store,
       prepare:
-        prepareThinking === null ? null : { showThinkingMessages: prepareThinking, repoPaths },
+        prepareThinking === null ? null : { showThinkingMessages: prepareThinking, workspaceIds },
     });
-  }, [keeper, prepareThinking, repoPaths, store]);
+  }, [keeper, prepareThinking, workspaceIds, store]);
   return createElement(AgentChatTranscriptCacheContext.Provider, { value: keeper }, children);
 }

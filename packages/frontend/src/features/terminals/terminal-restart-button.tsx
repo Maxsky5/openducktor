@@ -6,6 +6,7 @@ import {
 
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
 import type {
+  RunnerId,
   TerminalRestartRequest,
   TerminalRestartResponse,
   TerminalSummary,
@@ -25,12 +26,15 @@ import {
 import type { TerminalTransportController } from "@openducktor/frontend-core/terminals/terminal-transport-controller";
 
 export function TerminalRestartButton({
+  runnerId,
   summary,
   controller,
   onRestart,
   isVisible = true,
 }: {
   isVisible?: boolean;
+  /** The runner that runs the terminal. */
+  runnerId: RunnerId;
   summary: TerminalSummary;
   controller: Pick<TerminalTransportController, "readActivity" | "subscribeActivity">;
   onRestart: (request: TerminalRestartRequest) => Promise<TerminalRestartResponse>;
@@ -62,7 +66,7 @@ export function TerminalRestartButton({
     setPending(true);
     setError(null);
     try {
-      await restartTerminalCommand(activity, read, onRestart);
+      await restartTerminalCommand(runnerId, activity, read, onRestart);
     } catch (cause) {
       if (restartGenerationRef.current === generation) {
         setError(errorMessage(cause));

@@ -132,8 +132,7 @@ export function createDefaultNotificationSettings(
 }
 
 const notificationRepoTargetFields = {
-  workspaceId: z.string().trim().min(1).optional(),
-  repoPath: agentSessionLiveRefSchema.shape.repoPath,
+  workspaceId: agentSessionLiveRefSchema.shape.workspaceId,
 } as const;
 
 const notificationTaskTargetFields = {
@@ -147,6 +146,7 @@ const notificationSessionTargetFields = {
 } as const;
 
 export const notificationSessionIdentitySchema = z.strictObject({
+  runnerId: agentSessionRecordSchema.shape.runnerId,
   externalSessionId: agentSessionRecordSchema.shape.externalSessionId,
   runtimeKind: agentSessionRecordSchema.shape.runtimeKind,
   workingDirectory: agentSessionRecordSchema.shape.workingDirectory,
@@ -186,12 +186,11 @@ export const notificationNavigationTargetSchema = z.discriminatedUnion("type", [
 export type NotificationNavigationTarget = z.infer<typeof notificationNavigationTargetSchema>;
 
 export const notificationOccurrenceSchema = z.strictObject({
-  workspaceId: z.string().trim().min(1).optional(),
+  workspaceId: agentSessionLiveRefSchema.shape.workspaceId,
   workflow: workflowReferenceSchema.optional(),
   copy: z.strictObject({ title: z.string(), body: z.string() }).optional(),
   occurrenceId: withMaxUtf16Length(z.string().trim().min(1), 1024),
   kind: notificationKindSchema,
-  repoPath: agentSessionLiveRefSchema.shape.repoPath,
   repositoryLabel: withMaxUtf16Length(z.string().trim().min(1), 120),
   task: z
     .strictObject({

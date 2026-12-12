@@ -27,12 +27,10 @@ export function useTaskStopImpact({
   enabled,
 }: UseTaskStopImpactArgs): TaskStopImpactState {
   const { activeWorkspace } = useActiveWorkspaceContext();
-  const repoPath = activeWorkspace?.repoPath ?? null;
-  const shouldRead = enabled && preview !== null && repoPath !== null && taskIds.length > 0;
+  const shouldRead = enabled && preview !== null && activeWorkspace !== null && taskIds.length > 0;
   const query = useQuery({
     ...taskStopImpactQueryOptions({
       workspaceId: activeWorkspace?.workspaceId ?? "disabled",
-      repoPath: repoPath ?? "",
       taskIds,
       preview,
     }),

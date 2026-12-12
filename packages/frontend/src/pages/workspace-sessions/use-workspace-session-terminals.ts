@@ -26,9 +26,8 @@ export function useWorkspaceSessionTerminals({
         sessionId: selected.id,
       }),
       workspaceId: workspace.workspaceId,
-      repoPath: workspace.repoPath,
       record: selected,
     });
-  }, [selected, workspace.repoPath, workspace.workspaceId]);
+  }, [selected, workspace.workspaceId]);
   return useTerminals({ scope, isScopeLoading: false }, { terminalBridge: terminals });
 }

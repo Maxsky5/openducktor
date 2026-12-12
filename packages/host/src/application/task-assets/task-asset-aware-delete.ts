@@ -27,10 +27,7 @@ export const createTaskAssetAwareDelete =
     filePort: TaskAssetFilePort;
     inner: TaskStorePort;
     registry: TaskAssetRegistryPort;
-    resolveWorkspaceId: (scope: {
-      workspaceId: string;
-      repoPath: string;
-    }) => Effect.Effect<string, TaskStoreError>;
+    resolveWorkspaceId: (scope: { workspaceId: string }) => Effect.Effect<string, TaskStoreError>;
   }): TaskStorePort["deleteTask"] =>
   (input) => {
     if (!assetPersistenceEnabled) {
@@ -44,7 +41,6 @@ export const createTaskAssetAwareDelete =
       const { taskId } = input;
       const registered = yield* registry.listAssets({
         workspaceId,
-        repoPath: input.repoPath,
         taskId,
         scope: "description",
       });

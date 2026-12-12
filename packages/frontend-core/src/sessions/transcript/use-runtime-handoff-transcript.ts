@@ -9,6 +9,7 @@ import { useMemo } from "react";
 import {
   agentSessionIdentityKey,
   matchesAgentSessionIdentity,
+  handoffLinkIdentities,
 } from "../../lib/agent-session-identity";
 import { formatRuntimeHandoffLabels } from "../../lib/runtime-profile-labels";
 import {
@@ -50,12 +51,12 @@ const skippedRemovedSegmentRefQueryOptions = (segmentKey: string) =>
 /** Adds the earlier native segments to the live projection of the active member. */
 export const useRuntimeHandoffTranscript = ({
   session,
-  repoPath,
+  workspaceId,
   scope,
   links,
 }: {
   session: AgentChatTranscriptSession | null;
-  repoPath: string | null;
+  workspaceId: string | null;
   scope: AgentSessionScope | null;
   links: readonly HandoffLink[] | undefined;
 }) => {
@@ -65,7 +66,7 @@ export const useRuntimeHandoffTranscript = ({
   const profiles = useHostRuntimeProfiles();
   const last = links?.at(-1);
   const segments =
-    session && last && matchesAgentSessionIdentity(session, last.to)
+    session && last && matchesAgentSessionIdentity(session, handoffLinkIdentities(last).to)
       ? (links ?? NO_LINKS)
       : NO_LINKS;
   const segmentLabelsKey = useMemo(
@@ -98,14 +99,15 @@ export const useRuntimeHandoffTranscript = ({
   }, [segmentLabelsKey]);
   const refs = useQueries({
     queries:
-      repoPath && scope
-        ? segments.map(({ from }) => {
+      workspaceId && scope
+        ? segments.map((link) => {
+            const { from } = handoffLinkIdentities(link);
             const fromProfileId = resolveRuntimeProfileId(from.runtimeKind, from.runtimeProfileId);
             if (profilesById?.[fromProfileId]?.removed === true) {
               return skippedRemovedSegmentRefQueryOptions(agentSessionIdentityKey(from));
             }
             return runtimeSessionHistoryRefQueryOptions(
-              { ...from, repoPath, sessionScope: scope },
+              { ...from, workspaceId, sessionScope: scope },
               () => queryClient.ensureQueryData(settingsSnapshotQueryOptions()),
             );
           })
@@ -135,7 +137,8 @@ export const useRuntimeHandoffTranscript = ({
     );
     for (let index = 0; index < refs.length; index += 1) {
       const { link, ref, error: refError } = refs[index]!;
-      const segmentKey = agentSessionIdentityKey(link.from);
+      const { from } = handoffLinkIdentities(link);
+      const segmentKey = agentSessionIdentityKey(from);
       const read = available.get(segmentKey);
       const error = refError ?? read?.error;
       const labels = segmentLabels[index];
@@ -155,7 +158,7 @@ export const useRuntimeHandoffTranscript = ({
         version++;
       } else if (read?.data) {
         const earlier = createReadonlyTranscriptSession({
-          ...link.from,
+          ...from,
           history: read.data,
           sessionScope: ref?.sessionScope ?? null,
         });
@@ -170,14 +173,14 @@ export const useRuntimeHandoffTranscript = ({
             item.meta = { ...item.meta };
             delete item.meta.forkPoint;
           } else if (item.meta?.kind === "tool") {
-            item.meta = { ...item.meta, sourceSession: link.from };
+            item.meta = { ...item.meta, sourceSession: from };
           } else if (item.meta?.kind === "subagent") {
             item.meta = {
               ...item.meta,
-              sourceSession: { ...link.from, sessionScope: ref?.sessionScope ?? null },
+              sourceSession: { ...from, sessionScope: ref?.sessionScope ?? null },
             };
-          } else if (item.meta?.kind === "image_generation" && repoPath) {
-            item.meta = { ...item.meta, sourceSession: { ...link.from, repoPath } };
+          } else if (item.meta?.kind === "image_generation" && workspaceId) {
+            item.meta = { ...item.meta, sourceSession: { ...from, workspaceId } };
           }
           items.push(item);
         }
@@ -218,7 +221,7 @@ export const useRuntimeHandoffTranscript = ({
       });
     }
     return { items, version };
-  }, [history, readyRefs, refs, repoPath, segmentLabels, timestamp]);
+  }, [history, readyRefs, refs, segmentLabels, workspaceId, timestamp]);
   const messages = useMemo(() => {
     if (!earlierSegments || !activeMessages) return null;
     return createSessionMessagesState(

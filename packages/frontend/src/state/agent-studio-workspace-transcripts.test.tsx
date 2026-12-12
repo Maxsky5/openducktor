@@ -3,7 +3,12 @@ import type {
   AgentSessionLiveEnvelope,
   AgentSessionLiveSnapshot,
   WorkspaceSession,
+  RunnerWorkspaceRef,
 } from "@openducktor/contracts";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { AgentSessionHistoryMessage } from "@openducktor/core";
 import { QueryClient } from "@tanstack/react-query";
 import { type PropsWithChildren, useSyncExternalStore } from "react";
@@ -40,10 +45,19 @@ import {
 import { AgentStudioStateProvider } from "@openducktor/frontend-core/app-state/providers/agent-studio-state-provider";
 import { WorkspaceActivityProvider } from "@openducktor/frontend-core/app-state/providers/workspace-activity-provider";
 
-const workspaceA = createWorkspaceRecordFixture({ workspaceId: "a", repoPath: "/a" });
-const workspaceB = createWorkspaceRecordFixture({ workspaceId: "b", repoPath: "/b" });
+const workspaceA = createWorkspaceRecordFixture({
+  workspaceId: "a",
+  checkout: testWorkspaceRecordCheckout("/a"),
+});
+const workspaceB = createWorkspaceRecordFixture({
+  workspaceId: "b",
+  checkout: testWorkspaceRecordCheckout("/b"),
+});
+/** The workspace of a test repository folder: `/a` belongs to workspace `a`. */
+const workspaceIdOf = (repoPath: string): string => repoPath.slice(1);
 const record = (repoPath: string): WorkspaceSession => ({
   id: `chat-${repoPath}`,
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "same-native-id",
   runtimeKind: "opencode",
   executionTarget: { kind: "local_repo_root", workingDirectory: repoPath },
@@ -58,7 +72,8 @@ const record = (repoPath: string): WorkspaceSession => ({
 });
 const live = (repoPath: string): AgentSessionLiveSnapshot => ({
   ref: {
-    repoPath,
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: workspaceIdOf(repoPath),
     externalSessionId: "same-native-id",
     runtimeKind: "opencode",
     workingDirectory: repoPath,
@@ -79,21 +94,24 @@ const createHarness = (history?: Promise<AgentSessionHistoryMessage[]>) => {
   const stops = new Map<string, number>();
   const observe = mock(
     async (
-      { repoPath }: { repoPath: string },
+      { workspaceId }: RunnerWorkspaceRef,
       listener: (envelope: AgentSessionLiveEnvelope) => void,
     ) => {
+      const repoPath = `/${workspaceId}`;
       const consumers = listeners.get(repoPath) ?? new Set();
       consumers.add(listener);
       listeners.set(repoPath, consumers);
-      listener(createLiveSnapshotEnvelope({ repoPath, sequence: 1, sessions: [live(repoPath)] }));
+      listener(
+        createLiveSnapshotEnvelope({ workspaceId, sequence: 1, sessions: [live(repoPath)] }),
+      );
       return () => {
         consumers.delete(listener);
         stops.set(repoPath, (stops.get(repoPath) ?? 0) + 1);
       };
     },
   );
-  const attach = mock(async ({ repoPath }: { repoPath: string }) =>
-    createLiveSnapshotEnvelope({ repoPath, sequence: 1, sessions: [live(repoPath)] }),
+  const attach = mock(async ({ workspaceId }: RunnerWorkspaceRef) =>
+    createLiveSnapshotEnvelope({ workspaceId, sequence: 1, sessions: [live(`/${workspaceId}`)] }),
   );
   const loadHistory = mock(
     async (): Promise<AgentSessionHistoryMessage[]> =>
@@ -167,7 +185,7 @@ const createHarness = (history?: Promise<AgentSessionHistoryMessage[]>) => {
       const store = useAgentSessionsContext();
       const readModel = useAgentSessionReadModelStateContext();
       const operations = useAgentOperationsContext();
-      const identity = live(workspace.activeWorkspace!.repoPath).ref;
+      const identity = live(workspace.activeWorkspace!.checkout!.repoPath).ref;
       const session = useSyncExternalStore(store.subscribe, () =>
         store.getSessionSnapshot(identity),
       );
@@ -178,7 +196,7 @@ const createHarness = (history?: Promise<AgentSessionHistoryMessage[]>) => {
         showThinkingMessages: true,
       });
       observed.push({
-        repo: identity.repoPath,
+        repo: `/${identity.workspaceId}`,
         state: readModel.sessionReadModelLoadState.kind,
         currentRows: transcript.hasCurrentRowsForActiveSession,
       });
@@ -289,10 +307,19 @@ test("keeps background transcripts, turn facts, faults, and warmed rows through 
         .every(({ state: load, currentRows }) => load === "ready" && currentRows),
     ).toBe(true);
     expect(state.loadHistory.mock.calls.length).toBe(historyReads);
-    expect(state.observe.mock.calls.map(([input]) => input.repoPath).sort()).toEqual(["/a", "/b"]);
+    expect(state.observe.mock.calls.map(([input]) => `/${input.workspaceId}`).sort()).toEqual([
+      "/a",
+      "/b",
+    ]);
     expect(state.attach).toHaveBeenCalledTimes(2);
     await state.run(() =>
-      state.emit("/a", { type: "fault", repoPath: "/a", ref: a.ref, message: "Read failed" }),
+      state.emit("/a", {
+        type: "fault",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "a",
+        ref: a.ref,
+        message: "Read failed",
+      }),
     );
     await state.select(workspaceB);
     await state.select(workspaceA);
@@ -323,11 +350,11 @@ test("finishes history and projects launch results into an inactive open workspa
       ]);
       projectWorkflowLaunch(store, state.client, {
         status: "completed",
-        repoPath: "/a",
         workspaceId: "a",
         taskId: "autopilot-task",
         role: "build",
         session: {
+          runnerId: TEST_RUNNER_ID,
           runtimeKind: "opencode",
           workingDirectory: "/a/worktree",
           externalSessionId: "autopilot-session",
@@ -337,7 +364,6 @@ test("finishes history and projects launch results into an inactive open workspa
       });
       projectWorkspaceSessionResult(
         {
-          repoPath: "/a",
           workspaceId: "a",
           record: record("/a"),
           session: { ...a.ref, startedAt: a.startedAt, status: "running" },
@@ -369,17 +395,15 @@ test("finishes history and projects launch results into an inactive open workspa
         .some(({ externalSessionId }) => externalSessionId === "autopilot-session"),
     ).toBe(true);
     await state.select(workspaceB);
-    await state.run(() =>
-      store.removeTaskSessions({ workspaceId: "a", repoPath: "/a" }, ["autopilot-task"]),
-    );
-    expect(store.listSessionTaskIds({ workspaceId: "a", repoPath: "/a" })).toEqual([]);
+    await state.run(() => store.removeTaskSessions({ workspaceId: "a" }, ["autopilot-task"]));
+    expect(store.listSessionTaskIds({ workspaceId: "a" })).toEqual([]);
     expect(store.getSessionSource(a.ref)).not.toBeNull();
-    expect(store.getWorkspaceStore("/a")?.listSessionSnapshots()).toHaveLength(1);
-    expect(store.getWorkspaceStore("/b")?.listSessionSnapshots()).toHaveLength(1);
+    expect(store.getWorkspaceStore("a")?.listSessionSnapshots()).toHaveLength(1);
+    expect(store.getWorkspaceStore("b")?.listSessionSnapshots()).toHaveLength(1);
     await state.select(workspaceB, [workspaceB]);
     expect(state.stops.get("/a")).toBe(1);
-    expect(store.listSessionTaskIds({ workspaceId: "a", repoPath: "/a" })).toEqual([]);
-    expect(store.getWorkspaceStore("/a")).toBeNull();
+    expect(store.listSessionTaskIds({ workspaceId: "a" })).toEqual([]);
+    expect(store.getWorkspaceStore("a")).toBeNull();
     expect(store.getSessionSource(a.ref)).toBeNull();
   } finally {
     await state.dispose();

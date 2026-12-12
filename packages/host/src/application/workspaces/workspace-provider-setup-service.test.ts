@@ -1,50 +1,31 @@
-import { createRepositoryFilesAdapter } from "../../adapters/filesystem/repository-files-adapter";
-import { testWorkflowSettings } from "../../test-support/task-workflows";
-import { withSettingsConfigMutationTestMethods } from "../../test-support/settings-config-mutations";
 import { describe, expect, mock, test } from "bun:test";
 import { Effect } from "effect";
 import {
-  type GlobalConfig,
+  type AzureDevOpsConnectionState,
   type AzureDevOpsDeviceCode,
   type GitProviderHealth,
-  type AzureDevOpsConnectionState,
   type WorkspaceProviderSetupSelection,
   type WorkspaceProviderSetupCommit,
 } from "@openducktor/contracts";
 import { azureDevOpsConnectionConfigurationFingerprint } from "@openducktor/core";
-import { createDefaultGlobalConfig } from "../../config/global-config";
-import { HostOperationError, type HostError } from "../../effect/host-errors";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
-import type { WorkspaceProviderSetupCredentialsPort } from "../../ports/workspace-provider-setup-credentials-port";
-import { createWorkspaceSettingsService } from "./workspace-settings-service";
-import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
+import { createRepositoryFilesAdapter } from "../../adapters/filesystem/repository-files-adapter";
 import { createWorkspaceProviderSetupService } from "./workspace-provider-setup-service";
+import { createWorkspaceSettingsService } from "./workspace-settings-service";
+import { createDefaultGlobalConfig } from "../../config/global-config";
+import { serverConfigOf } from "../../config/server-settings";
+import { HostOperationError, type HostError } from "../../effect/host-errors";
+import type { ServerConfig, SettingsConfigPort } from "../../ports/settings-config-port";
+import type { WorkspaceProviderSetupCredentialsPort } from "../../ports/workspace-provider-setup-credentials-port";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import {
+  createRunnerSettingsTestDouble,
+  createWorkspaceCheckoutsTestDouble,
+} from "../../test-support/runner-store-test-doubles";
+import { createTestRunnerProfileSettings } from "../../test-support/runtime-profile-test-support";
+import { createFilesystemPortTestDouble } from "../../test-support/service-test-doubles";
+import { withSettingsConfigMutationTestMethods } from "../../test-support/settings-config-mutations";
+import { testWorkflowSettings } from "../../test-support/task-workflows";
 
-const azureSelection = {
-  kind: "configured",
-  config: {
-    id: "azure_devops",
-    enabled: true,
-    autoDetected: false,
-    repository: {
-      providerId: "azure_devops",
-      deployment: "services",
-      serviceUrl: "https://dev.azure.com",
-      organization: "org",
-      project: "project",
-      name: "repo",
-    },
-  },
-} satisfies WorkspaceProviderSetupSelection;
-const githubSelection = {
-  kind: "configured",
-  config: {
-    id: "github",
-    enabled: true,
-    autoDetected: false,
-    repository: { host: "github.com", owner: "owner", name: "repo" },
-  },
-} satisfies WorkspaceProviderSetupSelection;
 const healthy: GitProviderHealth = {
   providerId: "azure_devops",
   enabled: true,
@@ -55,17 +36,14 @@ const healthy: GitProviderHealth = {
   version: null,
   account: null,
 };
-const unavailable: GitProviderHealth = {
-  ...healthy,
-  available: false,
-  reason: "Provider unavailable",
-};
 const failure = () =>
   new HostOperationError({ operation: "test.write", message: "Storage unavailable" });
-function harness() {
-  let config: GlobalConfig = createDefaultGlobalConfig();
+
+function createWorkspaceProviderSetupHarness() {
+  let config: ServerConfig = serverConfigOf(createDefaultGlobalConfig());
+  const checkouts = createWorkspaceCheckoutsTestDouble();
   let failWrite = false;
-  const write = mock((next: GlobalConfig) =>
+  const write = mock((next: ServerConfig) =>
     Effect.suspend(() => {
       if (failWrite) return Effect.fail(failure());
       config = structuredClone(next);
@@ -78,12 +56,6 @@ function harness() {
       Effect.suspend(() =>
         write(change(structuredClone(config), Object.values(structuredClone(config).workspaces))),
       ),
-    canonicalizePath: (value) => Effect.succeed(value),
-    pathExists: () => Effect.succeed(true),
-    defaultWorktreeBasePath: (id) => `/worktrees/${id}`,
-    defaultRepoWorktreeBasePath: () => "/worktrees/repo",
-    resolveConfiguredPath: (value) => value,
-    join: (...parts) => parts.join("/"),
   });
   let health: GitProviderHealth = { ...healthy };
   const checkHealth = mock((): Effect.Effect<GitProviderHealth, HostError> =>
@@ -131,6 +103,13 @@ function harness() {
     },
   };
   const publish = mock(() => undefined);
+  const runner = createTestRunnerProfileSettings({
+    readValues: createRunnerSettingsTestDouble(checkouts, new Map(), {
+      defaultWorktreeBasePath: (id) => `/worktrees/${id}`,
+      resolveConfiguredPath: (value) => value,
+    }).readValues,
+    commitSettings: () => Effect.die(new Error("Workspace setup commits no runner setting.")),
+  });
   const service = createWorkspaceProviderSetupService({
     git: {
       canonicalizePath: (value) => Effect.succeed(value),
@@ -148,9 +127,19 @@ function harness() {
       Effect.succeed({ outcome: "none", candidates: [], gitlabOrigin: null }),
     settings: createWorkspaceSettingsService(
       port,
+      {
+        runnerId: TEST_RUNNER_ID,
+        checkouts,
+        runnerSettings: runner.runnerSettings,
+        filesystem: createFilesystemPortTestDouble({
+          canonicalize: (value) => Effect.succeed(value),
+          exists: () => Effect.succeed(true),
+          join: (...paths) => paths.join("/"),
+        }),
+      },
       testWorkflowSettings(),
       createRepositoryFilesAdapter(),
-      createTestRuntimeProfileService({ settingsConfig: port }),
+      runner.runtimeProfiles,
     ),
     credentials,
     github: { health: () => ({ getStatus: checkHealth }) },
@@ -191,6 +180,40 @@ function harness() {
     },
   };
 }
+
+/** The folder that a test setup starts with. */
+const setupFolder = { runnerId: TEST_RUNNER_ID, repoPath: "/repo" };
+
+const azureSelection = {
+  kind: "configured",
+  config: {
+    id: "azure_devops",
+    enabled: true,
+    autoDetected: false,
+    repository: {
+      providerId: "azure_devops",
+      deployment: "services",
+      serviceUrl: "https://dev.azure.com",
+      organization: "org",
+      project: "project",
+      name: "repo",
+    },
+  },
+} satisfies WorkspaceProviderSetupSelection;
+const githubSelection = {
+  kind: "configured",
+  config: {
+    id: "github",
+    enabled: true,
+    autoDetected: false,
+    repository: { host: "github.com", owner: "owner", name: "repo" },
+  },
+} satisfies WorkspaceProviderSetupSelection;
+const unavailable: GitProviderHealth = {
+  ...healthy,
+  available: false,
+  reason: "Provider unavailable",
+};
 const details = (ref: { setupId: string; revision: number }): WorkspaceProviderSetupCommit => ({
   setupId: ref.setupId,
   revision: ref.revision,
@@ -203,8 +226,8 @@ const details = (ref: { setupId: string; revision: number }): WorkspaceProviderS
 
 describe("workspace provider setup", () => {
   test("reads the repository default branch and saves the chosen default target branch", async () => {
-    const h = harness();
-    const ref = await Effect.runPromise(h.service.begin("/repo"));
+    const h = createWorkspaceProviderSetupHarness();
+    const ref = await Effect.runPromise(h.service.begin(setupFolder));
     expect(await Effect.runPromise(h.service.targetBranches(ref))).toEqual({
       repositoryDefault: {
         kind: "detected",
@@ -222,9 +245,9 @@ describe("workspace provider setup", () => {
   test.each(["github", "azure_devops"] as const)(
     "creates an unchanged %s workspace with accepted readiness after the provider becomes unavailable",
     async (providerId) => {
-      const h = harness();
+      const h = createWorkspaceProviderSetupHarness();
       const selection = providerId === "github" ? githubSelection : azureSelection;
-      let ref = await Effect.runPromise(h.service.begin("/repo"));
+      let ref = await Effect.runPromise(h.service.begin(setupFolder));
       ref = await Effect.runPromise(h.service.set(ref, selection));
       if (providerId === "azure_devops") await Effect.runPromise(h.service.pat(ref, "token"));
       h.setHealth({ ...healthy, providerId });
@@ -239,8 +262,8 @@ describe("workspace provider setup", () => {
   test.each(["selection", "PAT", "sign-in", "disconnect"] as const)(
     "checks readiness again after a %s change",
     async (change) => {
-      const h = harness();
-      let ref = await Effect.runPromise(h.service.begin("/repo"));
+      const h = createWorkspaceProviderSetupHarness();
+      let ref = await Effect.runPromise(h.service.begin(setupFolder));
       ref = await Effect.runPromise(h.service.set(ref, azureSelection));
       await Effect.runPromise(h.service.pat(ref, "first-token"));
       await Effect.runPromise(h.service.status(ref));
@@ -276,8 +299,8 @@ describe("workspace provider setup", () => {
   test.each(["unhealthy", "failed"] as const)(
     "does not reuse an earlier success after a %s readiness check",
     async (result) => {
-      const h = harness();
-      let ref = await Effect.runPromise(h.service.begin("/repo"));
+      const h = createWorkspaceProviderSetupHarness();
+      let ref = await Effect.runPromise(h.service.begin(setupFolder));
       ref = await Effect.runPromise(h.service.set(ref, azureSelection));
       await Effect.runPromise(h.service.pat(ref, "token"));
       await Effect.runPromise(h.service.status(ref));
@@ -297,8 +320,8 @@ describe("workspace provider setup", () => {
     },
   );
   test("does not reuse a late readiness reply after the repository changes", async () => {
-    const h = harness();
-    let ref = await Effect.runPromise(h.service.begin("/repo"));
+    const h = createWorkspaceProviderSetupHarness();
+    let ref = await Effect.runPromise(h.service.begin(setupFolder));
     ref = await Effect.runPromise(h.service.set(ref, azureSelection));
     await Effect.runPromise(h.service.pat(ref, "token"));
     await Effect.runPromise(h.service.status(ref));
@@ -331,8 +354,8 @@ describe("workspace provider setup", () => {
     expect(h.write).not.toHaveBeenCalled();
   });
   test("uses corrected details and models after an unsaved attempt", async () => {
-    const h = harness();
-    const ref = await Effect.runPromise(h.service.begin("/repo"));
+    const h = createWorkspaceProviderSetupHarness();
+    const ref = await Effect.runPromise(h.service.begin(setupFolder));
     h.failWrite(true);
     const failed = await Effect.runPromise(h.service.commit(details(ref)));
     expect(failed.registrationSaved).toBe(false);
@@ -352,8 +375,8 @@ describe("workspace provider setup", () => {
     expect(h.config().workspaces.repo).toBeUndefined();
   });
   test("cancels sign-in startup on departure and holds the setup lock until cleanup finishes", async () => {
-    const h = harness();
-    let ref = await Effect.runPromise(h.service.begin("/repo"));
+    const h = createWorkspaceProviderSetupHarness();
+    let ref = await Effect.runPromise(h.service.begin(setupFolder));
     ref = await Effect.runPromise(h.service.set(ref, azureSelection));
     const entered = Promise.withResolvers<void>();
     const releasing = Promise.withResolvers<void>();
@@ -385,8 +408,8 @@ describe("workspace provider setup", () => {
     expect(h.write).not.toHaveBeenCalled();
   });
   test("reads and cancellation never register; skip saves details and models in one write", async () => {
-    const h = harness();
-    const ref = await Effect.runPromise(h.service.begin("/repo"));
+    const h = createWorkspaceProviderSetupHarness();
+    const ref = await Effect.runPromise(h.service.begin(setupFolder));
     await Effect.runPromise(h.service.detect(ref));
     await Effect.runPromise(h.service.github(ref, "github.com"));
     expect(h.write).not.toHaveBeenCalled();
@@ -405,8 +428,8 @@ describe("workspace provider setup", () => {
     expect(h.write).toHaveBeenCalledTimes(1);
   });
   test("blocks enabled mapping failures and invalid snapshots but accepts disabled settings without authentication", async () => {
-    const h = harness();
-    let ref = await Effect.runPromise(h.service.begin("/repo"));
+    const h = createWorkspaceProviderSetupHarness();
+    let ref = await Effect.runPromise(h.service.begin(setupFolder));
     ref = await Effect.runPromise(h.service.set(ref, azureSelection));
     h.setHealth({
       providerId: "azure_devops",
@@ -437,8 +460,8 @@ describe("workspace provider setup", () => {
     expect(h.transfer).not.toHaveBeenCalled();
   });
   test("exposes failed writes and resumes credential transfer without registering twice", async () => {
-    const h = harness();
-    let ref = await Effect.runPromise(h.service.begin("/repo"));
+    const h = createWorkspaceProviderSetupHarness();
+    let ref = await Effect.runPromise(h.service.begin(setupFolder));
     ref = await Effect.runPromise(h.service.set(ref, azureSelection));
     await Effect.runPromise(h.service.pat(ref, "secret"));
     h.failWrite(true);
@@ -470,13 +493,12 @@ describe("workspace provider setup", () => {
     expect(h.config()).toEqual(saved);
   });
   test("keeps cleanup failures retryable and prevents stale revisions and owned sign-in events", async () => {
-    const h = harness();
-    let ref = await Effect.runPromise(h.service.begin("/repo"));
+    const h = createWorkspaceProviderSetupHarness();
+    let ref = await Effect.runPromise(h.service.begin(setupFolder));
     ref = await Effect.runPromise(h.service.set(ref, azureSelection));
     const code = await Effect.runPromise(h.service.signIn(ref));
     const event = {
       workspaceId: ref.setupId,
-      repoPath: ref.repoPath,
       providerId: "azure_devops" as const,
       configurationFingerprint: azureDevOpsConnectionConfigurationFingerprint(
         ref.setupId,

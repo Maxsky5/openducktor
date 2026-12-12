@@ -11,14 +11,15 @@ import {
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { HostOperationError } from "../../../effect/host-errors";
-import type { GitPort, GitReflogEntry, GitRefTip } from "../../../ports/git-port";
-import {
-  createGitPortTestDouble,
-  createSettingsConfigTestDouble,
-} from "../../../test-support/service-test-doubles";
+import type { MachineGitPort, GitReflogEntry, GitRefTip } from "../../../ports/git-port";
+import { createGitPortTestDouble } from "../../../test-support/service-test-doubles";
 import type { RemoteFetchService } from "../../git/remote-fetch-service";
 import { createTaskMergeDetectionService } from "./task-merge-detection-service";
+import { createLocalTaskMergeGit } from "../../runner-steps/merge-detection/task-merge-git";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
+import { createTaskBranchClaimsTestDouble } from "../../../test-support/task-store-test-double";
+import { createTestWorktreeLocations } from "../../../test-support/worktree-bases";
 
 const task = (overrides: Partial<TaskCard> = {}): TaskCard => ({
   id: "task-1",
@@ -28,6 +29,7 @@ const task = (overrides: Partial<TaskCard> = {}): TaskCard => ({
   priority: 2,
   issueType: "task",
   removeWorktreeOnClose: null,
+  runnerId: null,
   workflow: specPlanBuildReference(),
   workflowSteps: [],
   availableActions: [],
@@ -74,12 +76,15 @@ const workspace: WorkspaceRecord = {
   workspaceName: "Repo",
   abbreviation: null,
   tileColor: null,
-  repoPath: "/repo",
   isActive: true,
-  hasConfig: true,
-  configuredWorktreeBasePath: null,
-  defaultWorktreeBasePath: null,
-  effectiveWorktreeBasePath: null,
+  checkout: {
+    runnerId: TEST_RUNNER_ID,
+    repoPath: "/repo",
+    hasConfig: true,
+    configuredWorktreeBasePath: null,
+    defaultWorktreeBasePath: null,
+    effectiveWorktreeBasePath: null,
+  },
 };
 
 const openCatalog: WorkspaceCatalog = { ...emptyCatalog, openWorkspaces: [workspace] };
@@ -88,7 +93,7 @@ type Harness = {
   tasks?: TaskCard[];
   directMergeTaskIds?: string[];
   branchTips?: GitRefTip[];
-  gitPort?: Partial<GitPort>;
+  gitPort?: Partial<MachineGitPort>;
   remoteFetch?: RemoteFetchService["fetch"];
   catalog?: WorkspaceCatalog;
   listMergeCandidates?: () => Effect.Effect<TaskCard[], HostOperationError>;
@@ -117,42 +122,48 @@ const createHarness = ({
         gitCalls.push(name);
         return value;
       });
+  const machineGit = createGitPortTestDouble({
+    canonicalizePath: (value: string) => Effect.succeed(value),
+    listRefTips: (_repoPath: string, patterns: string[]) =>
+      Effect.sync(() => {
+        gitCalls.push(`listRefTips:${patterns.join(",")}`);
+        return patterns[0] === "refs/heads/" ? branchTips : [targetTip];
+      }),
+    countCommitsAhead: (_repoPath: string, base: string, patterns: string[]) =>
+      Effect.sync(() => {
+        gitCalls.push(`ahead:${base}:${patterns.join(",")}`);
+        return new Map(branchTips.map((tip) => [tip.ref, 2]));
+      }),
+    isAncestor: record("isAncestor", false),
+    mergeTreeOids: (_repoPath: string, pairs: readonly { first: string; second: string }[]) =>
+      Effect.sync(() => {
+        gitCalls.push("mergeTree");
+        return pairs.map(() => "target-tree");
+      }),
+    readReflogs: (_repoPath: string, refs: readonly string[]) =>
+      Effect.sync(() => {
+        gitCalls.push("reflog");
+        return new Map(refs.map((ref) => [ref, [{ oid: "branch-1", subject: "commit: change" }]]));
+      }),
+    ...gitPort,
+  });
   const service = createTaskMergeDetectionService({
     taskStore: {
       listMergeCandidates: () => {
         listTaskCalls += 1;
-        return (listMergeCandidates ? listMergeCandidates() : Effect.succeed(tasks)).pipe(
-          Effect.map((candidates) => candidates.map((task) => ({ ...task, branchClaims: [] }))),
-        );
+        return listMergeCandidates ? listMergeCandidates() : Effect.succeed(tasks);
       },
       listDirectMergeTaskIds: () => Effect.succeed(directMergeTaskIds),
     },
-    gitPort: createGitPortTestDouble({
-      canonicalizePath: (value: string) => Effect.succeed(value),
-      listRefTips: (_repoPath: string, patterns: string[]) =>
-        Effect.sync(() => {
-          gitCalls.push(`listRefTips:${patterns.join(",")}`);
-          return patterns[0] === "refs/heads/" ? branchTips : [targetTip];
-        }),
-      countCommitsAhead: (_repoPath: string, base: string, patterns: string[]) =>
-        Effect.sync(() => {
-          gitCalls.push(`ahead:${base}:${patterns.join(",")}`);
-          return new Map(branchTips.map((tip) => [tip.ref, 2]));
-        }),
-      isAncestor: record("isAncestor", false),
-      mergeTreeOids: (_repoPath: string, pairs: readonly { first: string; second: string }[]) =>
-        Effect.sync(() => {
-          gitCalls.push("mergeTree");
-          return pairs.map(() => "target-tree");
-        }),
-      readReflogs: (_repoPath: string, refs: readonly string[]) =>
-        Effect.sync(() => {
-          gitCalls.push("reflog");
-          return new Map(
-            refs.map((ref) => [ref, [{ oid: "branch-1", subject: "commit: change" }]]),
-          );
-        }),
-      ...gitPort,
+    mergeGit: createLocalTaskMergeGit({
+      branchClaims: createTaskBranchClaimsTestDouble(),
+      gitPort: machineGit,
+      locations: createTestWorktreeLocations({
+        paths: { join: (...parts) => parts.join("/"), resolveConfiguredPath: (value) => value },
+        checkouts: [{ workspaceId: "repo", repoPath: "/repo", worktreeBasePath: "/worktrees" }],
+        git: machineGit,
+        filesystem: { exists: () => Effect.succeed(true) },
+      }),
     }),
     remoteFetch: {
       fetch: (input) =>
@@ -161,15 +172,18 @@ const createHarness = ({
           return remoteFetch ? remoteFetch(input) : Effect.succeed({ outcome: "fresh" as const });
         }),
     },
-    settingsConfig: createSettingsConfigTestDouble({
-      join: (...parts: string[]) => parts.join("/"),
-      pathExists: () => Effect.succeed(true),
-      resolveConfiguredPath: (value: string) => value,
-    }),
     workspaceSettingsService: {
       readRepoSettings: () =>
         Effect.sync(() => {
-          const read = localRepoSettingsRead(repoConfigFixture({ worktreeBasePath: "/worktrees" }));
+          const read = localRepoSettingsRead(
+            repoConfigFixture({
+              checkout: {
+                runnerId: TEST_RUNNER_ID,
+                repoPath: "/repo",
+                worktreeBasePath: "/worktrees",
+              },
+            }),
+          );
           if (!brokenDefaultTarget) return read;
           return blockSharedSettings(read, ["defaultTargetBranch" as const]);
         }),
@@ -182,7 +196,7 @@ const createHarness = ({
 };
 
 const runPass = (harness: ReturnType<typeof createHarness>) =>
-  Effect.runPromise(harness.service.runPass({ workspaceId: "repo", repoPath: "/repo" }));
+  Effect.runPromise(harness.service.runPass({ workspaceId: "repo" }));
 
 describe("task merge detection service", () => {
   test("a workspace without candidates makes no Git call and publishes nothing", async () => {
@@ -192,7 +206,6 @@ describe("task merge detection service", () => {
 
     expect(await runPass(harness)).toEqual({
       workspaceId: "repo",
-      repoPath: "/repo",
       tasks: [],
       autoCloseFailures: [],
     });
@@ -678,14 +691,12 @@ describe("task merge detection service", () => {
     failList = true;
 
     const failure = await Effect.runPromise(
-      Effect.flip(harness.service.runPass({ workspaceId: "repo", repoPath: "/repo" })),
+      Effect.flip(harness.service.runPass({ workspaceId: "repo" })),
     );
 
     expect(failure.message).toBe("Store is busy.");
     expect(
-      await Effect.runPromise(
-        harness.service.getSnapshot({ workspaceId: "repo", repoPath: "/repo" }),
-      ),
+      await Effect.runPromise(harness.service.getSnapshot({ workspaceId: "repo" })),
     ).toMatchObject({
       tasks: [
         {
@@ -706,10 +717,10 @@ describe("task merge detection service", () => {
     const [first, second] = await Effect.runPromise(
       Effect.gen(function* () {
         const firstFiber = yield* Effect.forkChild(
-          harness.service.runPass({ workspaceId: "repo", repoPath: "/repo" }),
+          harness.service.runPass({ workspaceId: "repo" }),
         );
         const secondFiber = yield* Effect.forkChild(
-          harness.service.runPass({ workspaceId: "repo", repoPath: "/repo" }),
+          harness.service.runPass({ workspaceId: "repo" }),
         );
         yield* TestClock.adjust("1 second");
         return [yield* Fiber.join(firstFiber), yield* Fiber.join(secondFiber)] as const;
@@ -738,20 +749,13 @@ describe("task merge detection service", () => {
   test("Check again forces the fetch and checks only open workspaces", async () => {
     const closed = createHarness({ catalog: { ...emptyCatalog, closedWorkspaces: [workspace] } });
     expect(
-      (
-        await Effect.runPromise(
-          Effect.flip(closed.service.checkWorkspace({ workspaceId: "repo", repoPath: "/repo" })),
-        )
-      ).message,
+      (await Effect.runPromise(Effect.flip(closed.service.checkWorkspace({ workspaceId: "repo" }))))
+        .message,
     ).toContain("The workspace is closed");
 
     const open = createHarness({ catalog: openCatalog });
     expect(
-      (
-        await Effect.runPromise(
-          open.service.checkWorkspace({ workspaceId: "repo", repoPath: "/repo" }),
-        )
-      ).tasks,
+      (await Effect.runPromise(open.service.checkWorkspace({ workspaceId: "repo" }))).tasks,
     ).toHaveLength(1);
     expect(open.gitCalls.filter((call) => call.startsWith("fetch:"))).toEqual([
       "fetch:origin:true",
@@ -760,7 +764,7 @@ describe("task merge detection service", () => {
 
   test("keeps the close failures of the last pull request sync, and returns only new ones", async () => {
     const harness = createHarness();
-    const workspace = { workspaceId: "repo", repoPath: "/repo" };
+    const workspace = { workspaceId: "repo" };
     const record = (failures: { taskId: string; message: string }[]) =>
       Effect.runPromise(harness.service.recordAutoCloseFailures(workspace, failures));
 

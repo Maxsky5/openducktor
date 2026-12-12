@@ -14,10 +14,11 @@ import type { TaskServiceUseCaseInput, TaskServiceWithMutationProgress } from ".
 export const createTaskCompleteDirectMergeUseCase = ({
   taskWorkflows,
   gitPort,
+  taskGit,
+  taskCleanup,
   taskStore,
   taskActivityGuard,
   settingsConfig,
-  systemCommands,
   taskSessionLifecycleCoordinator,
   taskWorktreeService,
   terminalService,
@@ -29,36 +30,39 @@ export const createTaskCompleteDirectMergeUseCase = ({
   completeDirectMerge(input) {
     return Effect.gen(function* () {
       const { taskId } = input;
-      const dependencies = yield* requireDependencies(() =>
-        requireMergedTaskCleanupDependencies(
-          {
-            gitPort,
-            settingsConfig,
-            systemCommands,
-            taskWorktreeService,
-            terminalService,
-            workspaceSettingsService,
-            worktreeFiles,
-          },
-          "task_direct_merge_complete",
-        ),
-      );
-      const repoPath = yield* dependencies.gitPort.canonicalizePath(input.repoPath);
+      const dependencies = {
+        ...(yield* requireDependencies(() =>
+          requireMergedTaskCleanupDependencies(
+            {
+              gitPort,
+              settingsConfig,
+              taskWorktreeService,
+              terminalService,
+              workspaceSettingsService,
+              worktreeFiles,
+            },
+            "task_direct_merge_complete",
+          ),
+        )),
+        taskGit,
+        taskCleanup: taskCleanup,
+      };
+      const { workspaceId } = input;
       yield* taskSessionLifecycleCoordinator.acquireLifecycle(
-        repoPath,
+        workspaceId,
         [taskId],
         "complete direct merge",
       );
-      const current = yield* taskStore.getTask({ ...input, repoPath });
-      const metadata = yield* taskStore.getTaskMetadata({ ...input, repoPath });
+      const current = yield* taskStore.getTask({ workspaceId, taskId });
+      const metadata = yield* taskStore.getTaskMetadata({ workspaceId, taskId });
       const merge = metadata.directMerge;
       if (!merge)
         return yield* new HostValidationError({
           field: "taskId",
           message: `Task ${taskId} does not have a locally applied direct merge to complete.`,
-          details: { repoPath, taskId },
+          details: { workspaceId, taskId },
         });
-      const state = completionState.ensure({ workspaceId: input.workspaceId, repoPath, taskId });
+      const state = completionState.ensure({ workspaceId, taskId });
       const workflow = taskWorkflows.forTask(current);
       // A completed publication closes the task. A closed task stays closed.
       if (current.status === TASK_CLOSED_STATE) {
@@ -83,18 +87,18 @@ export const createTaskCompleteDirectMergeUseCase = ({
               "Task activity guard is required to check sessions before completing direct merge.",
           });
         const { liveSessionCount } = yield* taskActivityGuard.countLiveSessions({
-          repoPath,
+          workspaceId,
           taskSessions: [{ taskId, sessions: metadata.agentSessions }],
         });
         if (liveSessionCount)
           return yield* new HostValidationError({
             field: "taskId",
             message: `Stop all running sessions for task ${taskId} before completing direct merge.`,
-            details: { repoPath, taskId },
+            details: { workspaceId, taskId },
           });
       }
       const repoConfig = yield* requireShared(
-        yield* dependencies.workspaceSettingsService.readRepoSettings({ ...input, repoPath }),
+        yield* dependencies.workspaceSettingsService.readRepoSettings({ workspaceId }),
         closeSettings(input.removeWorktree, merge),
       );
       return yield* closeMergedTask(
@@ -108,7 +112,7 @@ export const createTaskCompleteDirectMergeUseCase = ({
           workflow,
           taskWorkflows,
         },
-        { ...input, repoPath },
+        input,
         repoConfig,
         merge,
         current,

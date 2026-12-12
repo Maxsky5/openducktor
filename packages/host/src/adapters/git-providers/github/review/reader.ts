@@ -159,18 +159,13 @@ export const createGithubPullRequestReviewReader = (): GithubPullRequestReviewRe
       const [overview, checksPayload, reviewThreads] = yield* Effect.all(
         [
           loadGithubPullRequestReviewOverview(input),
-          runGithubRepositoryCommandAllowFailure(
-            input.githubCli,
-            input.repoPath,
-            input.repository,
-            [
-              "pr",
-              "checks",
-              String(input.pullRequestNumber),
-              "--json",
-              "bucket,completedAt,description,event,link,name,startedAt,state,workflow",
-            ],
-          ).pipe(
+          runGithubRepositoryCommandAllowFailure(input.githubCli, input.repository, [
+            "pr",
+            "checks",
+            String(input.pullRequestNumber),
+            "--json",
+            "bucket,completedAt,description,event,link,name,startedAt,state,workflow",
+          ]).pipe(
             Effect.flatMap((result) => {
               if (result.ok || result.exitCode === 8) {
                 return Effect.succeed(result.stdout);

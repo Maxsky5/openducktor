@@ -78,7 +78,7 @@ const setup = (
     return content(artifact);
   });
   const readWorkflow = mock(
-    async (_repoPath: WorkspaceRef, _taskId: string, _code: string): Promise<TaskDocument> => ({
+    async (_workspace: WorkspaceRef, _taskId: string, _code: string): Promise<TaskDocument> => ({
       markdown: "hello",
       updatedAt: null,
     }),
@@ -102,14 +102,13 @@ const setup = (
     },
   });
   connection.queryClient.setQueryData(
-    taskQueryKeys.unfilteredRepoData({ workspaceId: "workspace-1", repoPath: "/repo" }),
+    taskQueryKeys.unfilteredRepoData({ workspaceId: "workspace-1" }),
     {
       tasks: [createTaskCardFixture({ id: "task-1" })],
     },
   );
   const ownProps: TaskArtifactsProps = {
     workspaceId: "workspace-1",
-    repoPath: "/repo",
     taskId: "task-1",
   };
   if (artifactSummary) ownProps.artifactSummary = artifactSummary;
@@ -120,7 +119,6 @@ const setup = (
       selection
         ? createElement(TaskArtifactsView, {
             workspaceId: "workspace-1",
-            repoPath: "/repo",
             taskId: "task-1",
             selection,
             onSelectionChange,
@@ -135,7 +133,6 @@ const setup = (
         { connection },
         createElement(TaskArtifactsView, {
           workspaceId: "workspace-1",
-          repoPath: "/repo",
           taskId: "task-1",
           selection: next,
           onSelectionChange,
@@ -166,7 +163,7 @@ describe("task artifacts collection", () => {
         expect(
           await loadTaskDocumentFromQuery(
             view.connection.queryClient,
-            workspaceRefFixture("/repo"),
+            workspaceRefFixture(),
             "task-1",
             code,
           ),
@@ -196,7 +193,7 @@ describe("task artifacts collection", () => {
     const pendingCollection = Promise.withResolvers<TaskArtifactCollection>();
     const pendingDocument = Promise.withResolvers<TaskDocument>();
     const read = mock(
-      async (_repoPath: WorkspaceRef, _taskId: string, _code: string): Promise<TaskDocument> => ({
+      async (_workspace: WorkspaceRef, _taskId: string, _code: string): Promise<TaskDocument> => ({
         markdown: "hello",
         updatedAt: null,
       }),
@@ -212,7 +209,7 @@ describe("task artifacts collection", () => {
         connection.queryClient.fetchQuery(
           taskDocumentQueryOptions(
             connection.queryClient,
-            workspaceRefFixture("/repo"),
+            workspaceRefFixture(),
             "task-1",
             section,
           ),
@@ -230,7 +227,6 @@ describe("task artifacts collection", () => {
         { connection },
         createElement(TaskArtifactsView, {
           workspaceId: "workspace-1",
-          repoPath: "/repo",
           taskId: "task-1",
           artifactSummary,
           selection: { kind: "workflow", code },
@@ -238,7 +234,7 @@ describe("task artifacts collection", () => {
         }),
       );
     connection.queryClient.setQueryData(
-      taskQueryKeys.unfilteredRepoData({ workspaceId: "workspace-1", repoPath: "/repo" }),
+      taskQueryKeys.unfilteredRepoData({ workspaceId: "workspace-1" }),
       {
         tasks: [createTaskCardFixture({ id: "task-1" })],
       },
@@ -249,7 +245,7 @@ describe("task artifacts collection", () => {
       expect(screen.getByRole("heading", { name: "Specification" })).toBeTruthy();
       expect(
         connection.queryClient.getQueryState(
-          artifactQueryKeys.collection(workspaceRefFixture("/repo"), "task-1"),
+          artifactQueryKeys.collection(workspaceRefFixture(), "task-1"),
         )?.fetchStatus,
       ).toBe("fetching");
       view.rerender(selectedView("plan"));
@@ -267,7 +263,7 @@ describe("task artifacts collection", () => {
       read.mockImplementationOnce(() => pendingDocument.promise);
       act(() => {
         void connection.queryClient.invalidateQueries({
-          queryKey: documentQueryKeys.document(workspaceRefFixture("/repo"), "task-1", "spec"),
+          queryKey: documentQueryKeys.document(workspaceRefFixture(), "task-1", "spec"),
           exact: true,
         });
       });
@@ -309,7 +305,7 @@ describe("task artifacts collection", () => {
         });
         await act(async () => {
           await view.connection.queryClient.invalidateQueries({
-            queryKey: documentQueryKeys.document(workspaceRefFixture("/repo"), "task-1", "spec"),
+            queryKey: documentQueryKeys.document(workspaceRefFixture(), "task-1", "spec"),
             exact: true,
           });
         });
@@ -352,11 +348,7 @@ describe("task artifacts collection", () => {
     try {
       expect(await screen.findByText("hello")).toBeTruthy();
       expect(screen.getByRole("heading", { name: "QA report" })).toBeTruthy();
-      expect(view.readWorkflow).toHaveBeenCalledWith(
-        workspaceRefFixture("/repo"),
-        "task-1",
-        "qaReport",
-      );
+      expect(view.readWorkflow).toHaveBeenCalledWith(workspaceRefFixture(), "task-1", "qaReport");
       expect(view.read).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: "All artifacts" }));
       expect(view.onSelectionChange.mock.calls).toEqual([[{ kind: "collection" }]]);
@@ -378,7 +370,7 @@ describe("task artifacts collection", () => {
       mediaType: "text/markdown",
     };
     const pendingCollection = Promise.withResolvers<TaskArtifactCollection>();
-    const read = mock(async (_repoPath: WorkspaceRef, _taskId: string, _code: string) => ({
+    const read = mock(async (_workspace: WorkspaceRef, _taskId: string, _code: string) => ({
       markdown: "hello",
       updatedAt: null,
     }));
@@ -395,7 +387,6 @@ describe("task artifacts collection", () => {
         { connection },
         createElement(TaskArtifactsView, {
           workspaceId: "workspace-1",
-          repoPath: "/repo",
           taskId: "task-1",
           artifactSummary: {
             spec: { present: false },
@@ -407,7 +398,7 @@ describe("task artifacts collection", () => {
         }),
       );
     connection.queryClient.setQueryData(
-      taskQueryKeys.unfilteredRepoData({ workspaceId: "workspace-1", repoPath: "/repo" }),
+      taskQueryKeys.unfilteredRepoData({ workspaceId: "workspace-1" }),
       {
         tasks: [createTaskCardFixture({ id: "task-1" })],
       },
@@ -419,7 +410,7 @@ describe("task artifacts collection", () => {
       view.rerender(selectedView(true));
       expect(await screen.findByText("hello")).toBeTruthy();
       expect(screen.queryByText(/has not been created yet/)).toBeNull();
-      expect(read).toHaveBeenCalledWith(workspaceRefFixture("/repo"), "task-1", "plan");
+      expect(read).toHaveBeenCalledWith(workspaceRefFixture(), "task-1", "plan");
       expect(onSelectionChange).not.toHaveBeenCalled();
     } finally {
       pendingCollection.resolve({ artifacts: [workflow], canManageFree: true });
@@ -448,17 +439,13 @@ describe("task artifacts collection", () => {
       };
       act(() =>
         view.connection.queryClient.setQueryData<TaskArtifactCollection>(
-          artifactQueryKeys.collection(workspaceRefFixture("/repo"), "task-1"),
+          artifactQueryKeys.collection(workspaceRefFixture(), "task-1"),
           { artifacts: [freeArtifact(), workflow], canManageFree: true },
         ),
       );
       expect(await screen.findByText("hello")).toBeTruthy();
       expect(screen.queryByText(/has not been created yet/)).toBeNull();
-      expect(view.readWorkflow).toHaveBeenCalledWith(
-        workspaceRefFixture("/repo"),
-        "task-1",
-        "plan",
-      );
+      expect(view.readWorkflow).toHaveBeenCalledWith(workspaceRefFixture(), "task-1", "plan");
       expect(view.read).not.toHaveBeenCalled();
       expect(view.onSelectionChange).not.toHaveBeenCalled();
     } finally {
@@ -480,15 +467,11 @@ describe("task artifacts collection", () => {
       view.read.mockImplementationOnce(() => pendingRead.promise);
       act(() => {
         view.connection.queryClient.setQueryData<TaskArtifactCollection>(
-          artifactQueryKeys.collection(workspaceRefFixture("/repo"), "task-1"),
+          artifactQueryKeys.collection(workspaceRefFixture(), "task-1"),
           { artifacts: [renamed], canManageFree: true },
         );
         void view.connection.queryClient.invalidateQueries({
-          queryKey: artifactQueryKeys.content(
-            workspaceRefFixture("/repo"),
-            "task-1",
-            artifact.artifactId,
-          ),
+          queryKey: artifactQueryKeys.content(workspaceRefFixture(), "task-1", artifact.artifactId),
           exact: true,
         });
       });
@@ -524,11 +507,7 @@ describe("task artifacts collection", () => {
       });
       await act(async () => {
         await view.connection.queryClient.invalidateQueries({
-          queryKey: artifactQueryKeys.content(
-            workspaceRefFixture("/repo"),
-            "task-1",
-            artifact.artifactId,
-          ),
+          queryKey: artifactQueryKeys.content(workspaceRefFixture(), "task-1", artifact.artifactId),
           exact: true,
         });
       });
@@ -563,15 +542,11 @@ describe("task artifacts collection", () => {
       view.read.mockImplementationOnce(() => pendingRead.promise);
       act(() => {
         view.connection.queryClient.setQueryData<TaskArtifactCollection>(
-          artifactQueryKeys.collection(workspaceRefFixture("/repo"), "task-1"),
+          artifactQueryKeys.collection(workspaceRefFixture(), "task-1"),
           { artifacts: [revised], canManageFree: true },
         );
         void view.connection.queryClient.invalidateQueries({
-          queryKey: artifactQueryKeys.content(
-            workspaceRefFixture("/repo"),
-            "task-1",
-            artifact.artifactId,
-          ),
+          queryKey: artifactQueryKeys.content(workspaceRefFixture(), "task-1", artifact.artifactId),
           exact: true,
         });
       });
@@ -645,7 +620,7 @@ describe("task artifacts collection", () => {
       await waitFor(() => expect(screen.getByText("hello")).toBeTruthy());
       act(() =>
         view.connection.queryClient.setQueryData<TaskArtifactCollection>(
-          artifactQueryKeys.collection(workspaceRefFixture("/repo"), "task-1"),
+          artifactQueryKeys.collection(workspaceRefFixture(), "task-1"),
           { artifacts: [first, { ...second, name: "Renamed" }], canManageFree: true },
         ),
       );
@@ -653,7 +628,7 @@ describe("task artifacts collection", () => {
       expect(view.read).toHaveBeenCalledTimes(1);
       act(() =>
         view.connection.queryClient.setQueryData<TaskArtifactCollection>(
-          artifactQueryKeys.collection(workspaceRefFixture("/repo"), "task-1"),
+          artifactQueryKeys.collection(workspaceRefFixture(), "task-1"),
           { artifacts: [second], canManageFree: true },
         ),
       );
@@ -668,8 +643,8 @@ describe("task artifacts collection", () => {
     }
   });
 
-  test("requires named confirmation before deletion and removes the selected item", async () => {
-    const view = setup([freeArtifact()]);
+  test("requires named confirmation before deletion and shows the list after it", async () => {
+    const view = setup([freeArtifact(), freeArtifact("file-2", "Other notes")]);
     try {
       const notes = await screen.findByRole("button", { name: /^Notes / });
       await act(async () => fireEvent.click(notes));
@@ -683,9 +658,10 @@ describe("task artifacts collection", () => {
         fireEvent.click(screen.getByRole("button", { name: "Delete artifact" })),
       );
       expect(view.remove).toHaveBeenCalledTimes(1);
-      await waitFor(() =>
-        expect(screen.getByText(/This artifact is no longer available/)).toBeTruthy(),
-      );
+      await waitFor(() => expect(screen.getByRole("heading", { name: "Artifacts" })).toBeTruthy());
+      expect(screen.getByRole("button", { name: /^Other notes / })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^Notes / })).toBeNull();
+      expect(screen.queryByText(/This artifact is no longer available/)).toBeNull();
     } finally {
       view.unmount();
       view.connection.queryClient.clear();
@@ -753,7 +729,7 @@ describe("task artifacts collection", () => {
       expect(screen.getByRole("dialog").textContent).toContain("hello");
       act(() => {
         view.connection.queryClient.setQueryData(
-          documentQueryKeys.document(workspaceRefFixture("/repo"), "task-1", "spec"),
+          documentQueryKeys.document(workspaceRefFixture(), "task-1", "spec"),
           {
             markdown: "Changed content",
             updatedAt: "2026-10-22T13:00:00Z",

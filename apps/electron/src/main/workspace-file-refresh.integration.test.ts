@@ -11,6 +11,7 @@ import {
 } from "@openducktor/frontend-core/queries/filesystem";
 import { scheduleWorkspaceRefresh } from "@openducktor/frontend-core/queries/workspace-refresh";
 import type { WorkspaceFileTreeRefreshInput } from "@openducktor/contracts";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 
 test("a new branch reads its own host view while the previous sweep's Git callback is pending", async () => {
@@ -50,14 +51,15 @@ test("a new branch reads its own host view while the previous sweep's Git callba
   });
   let sweep: Promise<void> | undefined;
   try {
-    const main = workspaceFileTreeQueryOptions(root, null, "main");
+    const main = workspaceFileTreeQueryOptions(TEST_RUNNER_ID, root, null, "main");
     await client.fetchQuery(main);
     sweep = scheduleWorkspaceRefresh(
       client,
+      TEST_RUNNER_ID,
       root,
       "incremental",
       async () => {
-        await client.fetchQuery(workspaceFileTreeQueryOptions(root, null, branch));
+        await client.fetchQuery(workspaceFileTreeQueryOptions(TEST_RUNNER_ID, root, null, branch));
       },
       {
         consumer: client,
@@ -73,9 +75,11 @@ test("a new branch reads its own host view while the previous sweep's Git callba
     await Promise.all([readComplete.promise, gitStarted.promise]);
     await client.fetchQuery(main);
     branch = "other";
-    const full = refreshWorkspaceFileQueries(client, root, "full");
+    const full = refreshWorkspaceFileQueries(client, TEST_RUNNER_ID, root, "full");
     expect(full).toBe(sweep);
-    const selected = await client.fetchQuery(workspaceFileTreeQueryOptions(root, null, "other"));
+    const selected = await client.fetchQuery(
+      workspaceFileTreeQueryOptions(TEST_RUNNER_ID, root, null, "other"),
+    );
     expect(selected.context?.branch).toBe("other");
     expect(selected.entries.map((entry) => entry.path)).toEqual(["other.txt"]);
   } finally {

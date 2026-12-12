@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionLiveRef, UsageLimitAutoResume } from "@openducktor/contracts";
 import { buildInterruptedTurnNotice, interruptedTurnDetailText } from "./interrupted-turn-notice";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const now = Date.UTC(2026, 10, 15, 10, 0, 0);
 const ref: AgentSessionLiveRef = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "claude",
   workingDirectory: "/repo/worktree",
   externalSessionId: "session-1",

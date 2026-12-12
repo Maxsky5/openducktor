@@ -12,12 +12,12 @@ import type {
   AgentSessionState,
 } from "../../../types/agent-orchestrator";
 import type { UpdateSession } from "../events/session-event-types";
-import { type ReadSessionSnapshot, requireWorkspaceRepoPath } from "../support/session-invariants";
+import { type ReadSessionSnapshot, requireWorkspaceId } from "../support/session-invariants";
 import type { SessionTurnMetadata } from "../support/session-turn-metadata";
 import { appendSendFailureNotice, upsertAcceptedUserMessage } from "./send-agent-message";
 
 export type PendingInputActionDependencies = {
-  workspaceRepoPath: string | null;
+  workspaceId: string | null;
   liveSessionHost: Pick<
     HostClient,
     | "agentSessionLiveReplyApproval"
@@ -88,7 +88,8 @@ export const createPendingInputActions = (dependencies: PendingInputActionDepend
     });
     const input: Parameters<typeof dependencies.liveSessionHost.agentSessionLiveReplyApproval>[0] =
       {
-        repoPath: requireWorkspaceRepoPath(dependencies.workspaceRepoPath),
+        runnerId: responseSession.runnerId,
+        workspaceId: requireWorkspaceId(dependencies.workspaceId),
         externalSessionId: responseSession.externalSessionId,
         runtimeKind: responseSession.runtimeKind,
         workingDirectory: responseSession.workingDirectory,
@@ -114,7 +115,8 @@ export const createPendingInputActions = (dependencies: PendingInputActionDepend
     });
     const input: Parameters<typeof dependencies.liveSessionHost.agentSessionLiveReplyQuestion>[0] =
       {
-        repoPath: requireWorkspaceRepoPath(dependencies.workspaceRepoPath),
+        runnerId: responseSession.runnerId,
+        workspaceId: requireWorkspaceId(dependencies.workspaceId),
         externalSessionId: responseSession.externalSessionId,
         runtimeKind: responseSession.runtimeKind,
         workingDirectory: responseSession.workingDirectory,
@@ -127,10 +129,10 @@ export const createPendingInputActions = (dependencies: PendingInputActionDepend
     try {
       await dependencies.liveSessionHost.agentSessionLiveReplyQuestion(input);
     } catch (error) {
-      const repoPath = requireWorkspaceRepoPath(dependencies.workspaceRepoPath);
+      const workspaceId = requireWorkspaceId(dependencies.workspaceId);
       const acceptedMessage =
         error instanceof HostInvokeError
-          ? getAcceptedMessageAfterSendFailure(error, { ...responseSession, repoPath })
+          ? getAcceptedMessageAfterSendFailure(error, { ...responseSession, workspaceId })
           : null;
       if (!acceptedMessage) throw error;
 
@@ -162,7 +164,8 @@ export const createPendingInputActions = (dependencies: PendingInputActionDepend
     callId: string,
   ): Promise<void> => {
     await dependencies.liveSessionHost.agentSessionLiveAllowDeniedAction({
-      repoPath: requireWorkspaceRepoPath(dependencies.workspaceRepoPath),
+      runnerId: identity.runnerId,
+      workspaceId: requireWorkspaceId(dependencies.workspaceId),
       externalSessionId: identity.externalSessionId,
       runtimeKind: identity.runtimeKind,
       workingDirectory: identity.workingDirectory,

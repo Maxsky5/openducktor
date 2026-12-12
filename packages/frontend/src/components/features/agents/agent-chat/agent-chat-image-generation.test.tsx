@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, jest, mock, spyOn, test } from "bun:test";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { EventEmitter, once } from "node:events";
 import {
   CODEX_RUNTIME_DESCRIPTOR,
@@ -28,7 +29,8 @@ import { AgentChatImageGeneration } from "./agent-chat-image-generation";
 import { AgentChatImageSessionContext } from "./agent-chat-image-session-context";
 
 const ref = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "codex" as const,
   workingDirectory: "/repo/worktree",
   externalSessionId: "thread",
@@ -476,7 +478,7 @@ test("truncated PNGs stay completed with a visible preview error", async () => {
   expect(screen.queryByRole("button", { name: "Open generated image preview" })).toBeNull();
 });
 
-for (const field of ["externalSessionId", "repoPath"] as const) {
+for (const field of ["externalSessionId", "workspaceId"] as const) {
   test(`switching ${field} during a host read cannot show the old image`, async () => {
     let resolve!: (value: AgentGeneratedImageReadResult) => void;
     const pending = new Promise<AgentGeneratedImageReadResult>((done) => {
@@ -491,7 +493,13 @@ for (const field of ["externalSessionId", "repoPath"] as const) {
     const currentSrc = screen.getByRole("img").getAttribute("src");
     await act(async () => {
       resolve(
-        payload({ ref, itemId: part.itemId, turnId: part.turnId, revision: part.output!.revision }),
+        payload({
+          runnerId: TEST_RUNNER_ID,
+          ref,
+          itemId: part.itemId,
+          turnId: part.turnId,
+          revision: part.output!.revision,
+        }),
       );
     });
     expect(images).toHaveLength(1);

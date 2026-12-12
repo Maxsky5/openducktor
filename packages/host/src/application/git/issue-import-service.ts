@@ -9,7 +9,8 @@ import type {
   SourceIssue,
   WorkspaceRef,
 } from "@openducktor/contracts";
-import type { LocalRepoConfig } from "../workspaces/shared-repo-settings-reads";
+import type { GitProviderWorkspace } from "../../ports/git-provider-workspace";
+import { gitProviderWorkspaceOf } from "./git-provider-workspace";
 import type { TaskWorkflowResolver, WorkspaceWorkflowPort } from "../../ports/task-workflow-port";
 import { assignmentOf } from "../tasks/task-workflows";
 import { requireWorkflowIssueType } from "../tasks/support/task-workflow-events";
@@ -74,9 +75,9 @@ const nextCursor = (cursor: Cursor): string =>
   Buffer.from(JSON.stringify(cursor)).toString("base64url");
 
 const githubImageRepoConfig = (
-  repoConfig: LocalRepoConfig,
+  repoConfig: GitProviderWorkspace,
   source: SourceIssueReference,
-): Effect.Effect<LocalRepoConfig, HostValidationError> => {
+): Effect.Effect<GitProviderWorkspace, HostValidationError> => {
   const issueUrl = URL.canParse(source.url) ? new URL(source.url) : null;
   const parts = issueUrl?.pathname.split("/").filter(Boolean);
   const scopeParts = source.scope.toLowerCase().split("/");
@@ -143,7 +144,9 @@ export const createIssueImportService = ({
 }) => {
   const resolveReader = (workspace: WorkspaceRef) =>
     Effect.gen(function* () {
-      const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(workspace);
+      const repoConfig = yield* gitProviderWorkspaceOf(
+        yield* workspaceSettingsService.getLocalRepoConfig(workspace),
+      );
       const provider = yield* resolver.resolve(repoConfig);
       const reader = yield* provider.issues();
       return {
@@ -162,7 +165,7 @@ export const createIssueImportService = ({
 
   const reconcileSourceScopes = (
     workspace: WorkspaceRef,
-    repoConfig: LocalRepoConfig,
+    repoConfig: GitProviderWorkspace,
     reader: IssueReaderPort,
     scope: string,
     sourceIds: string[],
@@ -170,7 +173,7 @@ export const createIssueImportService = ({
     Effect.gen(function* () {
       if (reader.providerId !== "github" || sourceIds.length === 0) return;
       const oldScopes = yield* store.findSourceScopes({
-        ...workspace,
+        workspaceId: workspace.workspaceId,
         providerId: reader.providerId,
         scope,
         sourceIds,
@@ -185,7 +188,7 @@ export const createIssueImportService = ({
       for (const oldScope of oldScopes) {
         if ((yield* reader.resolveLegacyScope(repoConfig, oldScope)) !== scope) continue;
         yield* store.replaceSourceScope({
-          ...workspace,
+          workspaceId: workspace.workspaceId,
           providerId: reader.providerId,
           oldScope,
           scope,
@@ -197,15 +200,16 @@ export const createIssueImportService = ({
   return {
     getImage(input: IssueImageGetInput) {
       return Effect.gen(function* () {
-        let repoConfig: LocalRepoConfig;
+        let repoConfig: GitProviderWorkspace;
         let sourceId: string;
         let reader: IssueReaderPort;
         let savedDescription: string | undefined;
         if ("taskId" in input) {
-          const currentConfig = yield* workspaceSettingsService.getLocalRepoConfig(input);
+          const currentConfig = yield* gitProviderWorkspaceOf(
+            yield* workspaceSettingsService.getLocalRepoConfig(input),
+          );
           const source = yield* store.getSourceIssue({
             workspaceId: input.workspaceId,
-            repoPath: input.repoPath,
             taskId: input.taskId,
           });
           if (!source) {
@@ -270,7 +274,6 @@ export const createIssueImportService = ({
         yield* reconcileSourceScopes(input, repoConfig, reader, scope, [input.sourceId]);
         const linked = yield* store.findLinkedTaskIds({
           workspaceId: input.workspaceId,
-          repoPath: input.repoPath,
           providerId: reader.providerId,
           scope,
           sourceIds: [input.sourceId],
@@ -321,7 +324,6 @@ export const createIssueImportService = ({
         );
         const linked = yield* store.findLinkedTaskIds({
           workspaceId: input.workspaceId,
-          repoPath: input.repoPath,
           providerId: reader.providerId,
           scope,
           sourceIds: result.items.map((item) => item.sourceId),
@@ -400,7 +402,6 @@ export const createIssueImportService = ({
                   yield* requireWorkflowIssueType(workflow, review.issueType);
                   return yield* store.createImportedTask({
                     workspaceId: input.workspaceId,
-                    repoPath: input.repoPath,
                     sourceIssue: source,
                     workflow: assignmentOf(workflow),
                     status: TASK_OPEN_STATE,

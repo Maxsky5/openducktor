@@ -37,6 +37,7 @@ import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useAgentSessionReadModelState, useWorkspaceBranchState } from "@/state/app-state-provider";
 import { windowReturnVisibility } from "@/lib/window-return-visibility";
 import type { ActiveWorkspace } from "@/types/state-slices";
+import { useRequiredWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import type { WorkspaceConflictChatActions } from "./use-workspace-conflict-chat-actions";
 import {
   requestWorkspaceGitConflictAssistance,
@@ -81,6 +82,8 @@ export function WorkspaceSessionContent({
   isActive,
   panels,
 }: WorkspaceSessionContentProps): ReactElement {
+  // The sessions page shows a session only for a workspace with a checkout.
+  const checkout = useRequiredWorkspaceCheckout(workspace);
   const rightPanel = panels.right;
   const isPanelOpen = isActive && rightPanel.isVisible;
   const { activeBranch, isSwitchingBranch } = useWorkspaceBranchState();
@@ -102,8 +105,7 @@ export function WorkspaceSessionContent({
   );
   const assistance =
     chatActions?.record.id === record.id &&
-    chatActions.workspace.workspaceId === workspace.workspaceId &&
-    chatActions.workspace.repoPath === workspace.repoPath
+    chatActions.workspace.workspaceId === workspace.workspaceId
       ? chatActions
       : null;
   const onResolveGitConflict: ResolveGitConflict = (conflict, assertCurrent = () => {}) =>
@@ -136,10 +138,12 @@ export function WorkspaceSessionContent({
       return;
     }
     if (!workingDirectory) return;
-    void invalidateGitWorkingDirectoryQueries(queryClient, workspace.repoPath, workingDirectory);
+    void invalidateGitWorkingDirectoryQueries(queryClient, checkout, workingDirectory);
     // File queries render their own refresh errors.
-    void refreshWorkspaceFileQueries(queryClient, workingDirectory).catch(() => {});
-  }, [isPanelOpen, queryClient, refreshBranch, workingDirectory, workspace.repoPath]);
+    void refreshWorkspaceFileQueries(queryClient, checkout.runnerId, workingDirectory).catch(
+      () => {},
+    );
+  }, [checkout, isPanelOpen, queryClient, refreshBranch, workingDirectory]);
   const isNarrow = useNarrowWindow();
   const openFile = panels.files.open;
   // A chat link keeps focus in the chat, so the user can keep reading.
@@ -183,7 +187,7 @@ export function WorkspaceSessionContent({
       assistance?.blockedReason ??
       (assistance ? null : "Wait for the selected session to load, or reload session data."),
     conflictAssistanceIsStarting: assistance?.isStarting ?? false,
-    repoPath: workspace.repoPath,
+    checkout,
     workspaceSession,
     contextMode: record.executionTarget.kind === "local_repo_root" ? "repository" : "worktree",
     repositoryBranchControl: <RepositoryBranchSwitcher layout="inline" />,

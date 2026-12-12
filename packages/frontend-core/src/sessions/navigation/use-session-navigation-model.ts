@@ -97,7 +97,6 @@ export function useSessionNavigationModel(
         if (read?.status !== "ready") return [];
         return normalizeAgentSessionTaskIds(read.data.map((task) => task.id)).map((taskId) => ({
           workspaceId: workspace.workspaceId,
-          repoPath: workspace.repoPath,
           taskId,
         }));
       }),
@@ -149,7 +148,6 @@ export function useSessionNavigationModel(
                   listReadByKey.get(
                     agentSessionListTargetKey({
                       workspaceId: workspace.workspaceId,
-                      repoPath: workspace.repoPath,
                       taskId: task.id,
                     }),
                   ) ?? { status: "loading" },
@@ -162,7 +160,7 @@ export function useSessionNavigationModel(
             workspace: {
               workspaceId: workspace.workspaceId,
               workspaceName: workspace.workspaceName,
-              repoPath: workspace.repoPath,
+              checkout: workspace.checkout,
               abbreviation: workspace.abbreviation,
               tileColor: workspace.tileColor,
               iconDataUrl: workspace.iconDataUrl,
@@ -207,10 +205,10 @@ export function useSessionNavigationModel(
 
   const retrySource = useCallback(
     (issue: SessionNavigationSourceIssue): void => {
-      const { repoPath, workspaceId, workspaceName } = issue.workspace;
+      const { workspaceId, workspaceName } = issue.workspace;
       if (issue.source === "tasks") {
         void queryClient.refetchQueries({
-          queryKey: taskQueryKeys.repoData({ workspaceId, repoPath }),
+          queryKey: taskQueryKeys.repoData({ workspaceId }),
           exact: true,
         });
         return;
@@ -224,9 +222,9 @@ export function useSessionNavigationModel(
       }
       if (issue.source === "task_sessions") {
         const taskIds = listTargets
-          .filter((target) => target.workspaceId === workspaceId && target.repoPath === repoPath)
+          .filter((target) => target.workspaceId === workspaceId)
           .map((target) => target.taskId);
-        void retryAgentSessionListQueries(queryClient, { workspaceId, repoPath }, taskIds).catch(
+        void retryAgentSessionListQueries(queryClient, { workspaceId }, taskIds).catch(
           (cause: unknown) => {
             feedback.show("error", `Task sessions of ${workspaceName} could not load again.`, {
               description: errorMessage(cause),
@@ -257,11 +255,7 @@ export function useSessionNavigationModel(
             queryClient,
             workspace,
             listTargets
-              .filter(
-                (target) =>
-                  target.workspaceId === workspace.workspaceId &&
-                  target.repoPath === workspace.repoPath,
-              )
+              .filter((target) => target.workspaceId === workspace.workspaceId)
               .map((target) => target.taskId),
             { forceFresh: true },
           ),
@@ -441,7 +435,8 @@ const sameWorkspace = (
   left === right ||
   (left.workspaceId === right.workspaceId &&
     left.workspaceName === right.workspaceName &&
-    left.repoPath === right.repoPath &&
+    left.checkout?.runnerId === right.checkout?.runnerId &&
+    left.checkout?.repoPath === right.checkout?.repoPath &&
     left.abbreviation === right.abbreviation &&
     left.tileColor === right.tileColor &&
     left.iconDataUrl === right.iconDataUrl);

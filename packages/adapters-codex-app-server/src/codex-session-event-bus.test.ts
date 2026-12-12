@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { TEST_RUNNER_ID } from "./codex-app-server-adapter.test-harness";
 import type { AgentEvent, SessionRef } from "@openducktor/core";
 import { CodexSessionEventBus } from "./codex-session-event-bus";
 
@@ -6,7 +7,8 @@ type SessionErrorEvent = Extract<AgentEvent, { type: "session_error" }>;
 
 const sessionRef: SessionRef = {
   externalSessionId: "thread-1",
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "codex",
   workingDirectory: "/repo",
 };
@@ -68,7 +70,8 @@ describe("CodexSessionEventBus", () => {
     const otherRepoEvents: AgentEvent[] = [];
     const otherRepoSessionRef: SessionRef = {
       ...sessionRef,
-      repoPath: "/other-repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "other-repo",
       workingDirectory: "/other-repo",
     };
 

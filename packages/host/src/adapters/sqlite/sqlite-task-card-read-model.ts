@@ -24,7 +24,6 @@ export const getTaskRecord = (
   session: HostDatabaseSession,
   workspaceId: string,
   taskId: string,
-  repoPath: string,
   taskWorkflows: TaskWorkflowVersionCache,
 ): Effect.Effect<TaskRecord, SqliteTaskStoreReadError> =>
   Effect.gen(function* () {
@@ -34,7 +33,7 @@ export const getTaskRecord = (
         resource: "task",
         operation: "sqliteTaskRepository.getTask",
         message: `Task not found: ${taskId}`,
-        details: { repoPath, taskId },
+        details: { workspaceId, taskId },
       });
     }
     return task;
@@ -125,6 +124,7 @@ const rowToTaskRecord = (
     const targetBranch = yield* taskTargetBranchFromRow(row, row.workspaceId);
     const taskCard = {
       createdAt: row.createdAt.toISOString(),
+      runnerId: row.runnerId,
       description: row.description ?? "",
       artifactSummary,
       id: row.id,

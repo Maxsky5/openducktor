@@ -3,13 +3,15 @@ import type {
   AgentSessionLiveSnapshot,
   AgentSessionTranscriptEvent,
   AgentSessionScope,
-  NotificationOccurrence,
 } from "@openducktor/contracts";
 import { agentSessionRefKey, normalizeSessionErrorMessage } from "@openducktor/core";
 import { pendingInputIdentity } from "./pending-input-identity";
 import {
-  createSessionNotificationBuilder,
+  projectPendingInput,
+  sessionOccurrence,
+  sessionTarget,
   toNotificationStatus,
+  type SessionNotificationOccurrence,
 } from "./session-notification-builder";
 import { createLaunchFailureNotices } from "./launch-failure-notices";
 import {
@@ -20,23 +22,18 @@ import {
 } from "./session-notification-projection";
 
 type CreateSessionOccurrenceProjectorOptions = {
-  repositoryLabel: string;
   resolveAssociation(ref: AgentSessionLiveSnapshot["ref"]): AgentSessionScope | null;
-  resolveTask(taskId: string): { id: string; title?: string } | null;
 };
 
 /**
  * Keep live requests until their session has an owner. Baselines seed state without
- * new alerts, and execution episode IDs prevent repeated idle and error alerts.
+ * new alerts, and execution episode IDs prevent repeated idle and error alerts. The projector
+ * emits undecorated notifications: the observer adds the workspace name and the task title.
  */
 export const createSessionOccurrenceProjector = ({
-  repositoryLabel,
   resolveAssociation,
-  resolveTask,
 }: CreateSessionOccurrenceProjectorOptions) => {
-  const builder = createSessionNotificationBuilder({ repositoryLabel, resolveTask });
-  const { sessionOccurrence, sessionTarget, projectPendingInput, setRepositoryLabel } = builder;
-  const projectLaunchFailure = createLaunchFailureNotices(builder);
+  const projectLaunchFailure = createLaunchFailureNotices();
   const sessions = new Map<string, Projection>();
 
   const observeUnownedInputs = (projection: Projection, live: boolean): void => {
@@ -66,15 +63,15 @@ export const createSessionOccurrenceProjector = ({
 
   const publishTerminal = (
     projection: Projection,
-    occurrence: NotificationOccurrence,
-  ): NotificationOccurrence[] => {
+    occurrence: SessionNotificationOccurrence,
+  ): SessionNotificationOccurrence[] => {
     if (projection.association) return [occurrence];
     // One entry per episode also lets an error replace a deferred idle notice.
     projection.unownedTerminals.set(requireEpisodeId(projection), occurrence);
     return [];
   };
 
-  const flushOwnedTerminals = (projection: Projection): NotificationOccurrence[] => {
+  const flushOwnedTerminals = (projection: Projection): SessionNotificationOccurrence[] => {
     if (projection.snapshot.parentExternalSessionId !== undefined) {
       projection.unownedInputs = null;
       projection.unownedTerminals.clear();
@@ -87,13 +84,13 @@ export const createSessionOccurrenceProjector = ({
     const { taskId, role } = projection.association;
     return terminals.map((occurrence) => ({
       ...occurrence,
-      task: resolveTask(taskId) ?? { id: taskId },
+      taskId,
       role,
       navigationTarget: { ...occurrence.navigationTarget, taskId },
     }));
   };
 
-  const finishIdleCycle = (projection: Projection): NotificationOccurrence[] => {
+  const finishIdleCycle = (projection: Projection): SessionNotificationOccurrence[] => {
     const { snapshot } = projection;
     if (
       !projection.running ||
@@ -124,7 +121,7 @@ export const createSessionOccurrenceProjector = ({
     projection: Projection,
     errorId: string,
     message: string,
-  ): NotificationOccurrence[] => {
+  ): SessionNotificationOccurrence[] => {
     if (projection.errorNotified) {
       return [];
     }
@@ -164,7 +161,7 @@ export const createSessionOccurrenceProjector = ({
   const projectChildBackgroundQuestions = (
     projection: Projection,
     previousQuestions: ReadonlySet<string>,
-  ): NotificationOccurrence[] => {
+  ): SessionNotificationOccurrence[] => {
     const { snapshot } = projection;
     if (!snapshot.parentExternalSessionId) return [];
     const pending = pendingRequestsByIdentity(snapshot.pendingQuestions);
@@ -189,8 +186,8 @@ export const createSessionOccurrenceProjector = ({
     );
   };
 
-  const projectDeferredChildQuestions = (): NotificationOccurrence[] => {
-    const occurrences: NotificationOccurrence[] = [];
+  const projectDeferredChildQuestions = (): SessionNotificationOccurrence[] => {
+    const occurrences: SessionNotificationOccurrence[] = [];
     for (const child of sessions.values()) {
       if (child.childQuestions.size > 0)
         occurrences.push(...projectChildBackgroundQuestions(child, child.pendingQuestions));
@@ -201,7 +198,7 @@ export const createSessionOccurrenceProjector = ({
   const applyUpsert = (
     snapshot: AgentSessionLiveSnapshot,
     live = true,
-  ): NotificationOccurrence[] => {
+  ): SessionNotificationOccurrence[] => {
     const key = agentSessionRefKey(snapshot.ref);
     const association = resolveAssociation(snapshot.ref);
     const previous = sessions.get(key);
@@ -265,7 +262,7 @@ export const createSessionOccurrenceProjector = ({
       return [...occurrences, ...projectDeferredChildQuestions()];
     }
 
-    const occurrences: NotificationOccurrence[] = [];
+    const occurrences: SessionNotificationOccurrence[] = [];
     if (ownershipResolved) {
       observeUnownedInputs(projection, live);
       projection.pendingApprovals = new Set(snapshot.pendingApprovals.map(pendingInputIdentity));
@@ -293,13 +290,13 @@ export const createSessionOccurrenceProjector = ({
     return [...flushOwnedTerminals(projection), ...occurrences, ...projectDeferredChildQuestions()];
   };
 
-  const flushOwnedInputs = (projection: Projection): NotificationOccurrence[] => {
+  const flushOwnedInputs = (projection: Projection): SessionNotificationOccurrence[] => {
     const { snapshot } = projection;
     if (!projection.association) return [];
     const pending = projection.unownedInputs;
     projection.unownedInputs = null;
     if (!pending || projection.snapshot.parentExternalSessionId !== undefined) return [];
-    const occurrences: NotificationOccurrence[] = [];
+    const occurrences: SessionNotificationOccurrence[] = [];
     for (const [identity, request] of pendingRequestsByIdentity(snapshot.pendingApprovals)) {
       if (pending.liveApprovals.has(identity)) {
         occurrences.push(projectPendingInput(projection, { inputKind: "permission", request }));
@@ -313,7 +310,9 @@ export const createSessionOccurrenceProjector = ({
     return occurrences;
   };
 
-  const applyTranscriptEvent = (event: AgentSessionTranscriptEvent): NotificationOccurrence[] => {
+  const applyTranscriptEvent = (
+    event: AgentSessionTranscriptEvent,
+  ): SessionNotificationOccurrence[] => {
     const projection = sessions.get(agentSessionRefKey(event.sessionRef));
     if (!projection || projection.snapshot.parentExternalSessionId !== undefined) {
       return [];
@@ -380,8 +379,7 @@ export const createSessionOccurrenceProjector = ({
         }
       }
     },
-    setRepositoryLabel,
-    reconcileAssociations(): NotificationOccurrence[] {
+    reconcileAssociations(): SessionNotificationOccurrence[] {
       return [...sessions.values()].flatMap((projection) =>
         applyUpsert(projection.snapshot, false),
       );
@@ -389,11 +387,11 @@ export const createSessionOccurrenceProjector = ({
     accept(
       envelope: AgentSessionLiveEnvelope,
       provenance: "live" | "baseline" = "live",
-    ): NotificationOccurrence[] {
+    ): SessionNotificationOccurrence[] {
       if (envelope.type === "snapshot") {
         const previousSessions = new Map(sessions);
         sessions.clear();
-        const occurrences: NotificationOccurrence[] = [];
+        const occurrences: SessionNotificationOccurrence[] = [];
         for (const snapshot of envelope.sessions) {
           const key = agentSessionRefKey(snapshot.ref);
           const association = resolveAssociation(snapshot.ref);

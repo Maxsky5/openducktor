@@ -9,16 +9,16 @@ const DEFAULT_REUSABLE_PROMPTS: ReusablePrompt[] = [];
 const readReusablePrompts = (snapshot: SettingsSnapshot): ReusablePrompt[] =>
   snapshot.reusablePrompts;
 
-const createChatSettingsLoadError = (workspaceRepoPath: string, cause: unknown): Error => {
+const createChatSettingsLoadError = (workspaceName: string, cause: unknown): Error => {
   return new Error(
-    `Failed to load task session settings for "${workspaceRepoPath}": ${errorMessage(cause)}`,
+    `Failed to load task session settings for "${workspaceName}": ${errorMessage(cause)}`,
     { cause },
   );
 };
 
-export function useAgentStudioChatSettings(args: { workspaceRepoPath: string | null }) {
-  const { workspaceRepoPath } = args;
-  const hasWorkspace = workspaceRepoPath !== null;
+export function useAgentStudioChatSettings(args: { workspaceName: string | null }) {
+  const { workspaceName } = args;
+  const hasWorkspace = workspaceName !== null;
   const { chatSettings, chatSettingsError, retryChatSettingsLoad } = useWorkspaceChatSettings({
     hasWorkspace,
   });
@@ -31,8 +31,8 @@ export function useAgentStudioChatSettings(args: { workspaceRepoPath: string | n
 
   const settingsError = chatSettingsError ?? reusablePromptsError;
   const chatSettingsLoadError =
-    workspaceRepoPath && settingsError
-      ? createChatSettingsLoadError(workspaceRepoPath, settingsError)
+    workspaceName !== null && settingsError
+      ? createChatSettingsLoadError(workspaceName, settingsError)
       : null;
 
   return {

@@ -25,7 +25,6 @@ const change = (sequence: number): Extract<TaskEventStreamFrame, { type: "change
     kind: "external_task_created",
     boardChanges: null,
     workspaceId: "repo",
-    repoPath: "/repo",
     taskId: `task-${sequence}`,
     taskSnapshot: {
       workflow: specPlanBuildWorkflow.reference,

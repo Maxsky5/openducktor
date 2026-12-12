@@ -1,10 +1,10 @@
 import type { AgentEnginePort } from "@openducktor/core";
 import type { AgentSessionIdentity } from "../../../types/agent-orchestrator";
-import { type ReadSessionSnapshot, requireWorkspaceRepoPath } from "../support/session-invariants";
+import { type ReadSessionSnapshot, requireWorkspaceId } from "../support/session-invariants";
 import { toBoundRuntimeSessionRef } from "../support/session-runtime-ref";
 
 export type ContinueInterruptedTurnDependencies = {
-  workspaceRepoPath: string | null;
+  workspaceId: string | null;
   adapter: Pick<AgentEnginePort, "continueInterruptedTurn">;
   readSessionSnapshot: ReadSessionSnapshot;
   /** Waits for the model changes of the session, so the turn continues with the shown model. */
@@ -18,7 +18,7 @@ export type ContinueInterruptedTurnDependencies = {
  * unchanged so the chat can show its typed reason and next action.
  */
 export const createContinueInterruptedTurn = ({
-  workspaceRepoPath,
+  workspaceId,
   adapter,
   readSessionSnapshot,
   settleModelUpdates,
@@ -31,11 +31,7 @@ export const createContinueInterruptedTurn = ({
         `Session '${identity.externalSessionId}' is no longer loaded. Reload the session, then retry Resume.`,
       );
     }
-    const sessionRef = toBoundRuntimeSessionRef(
-      requireWorkspaceRepoPath(workspaceRepoPath),
-      session,
-      "resume",
-    );
+    const sessionRef = toBoundRuntimeSessionRef(requireWorkspaceId(workspaceId), session, "resume");
     const continuationInput: Parameters<typeof adapter.continueInterruptedTurn>[0] = {
       ...sessionRef,
     };

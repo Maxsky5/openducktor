@@ -72,7 +72,7 @@ test.each(["opencode", "claude", "codex"] as const)(
         },
         replyApproval: async () => {},
       },
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession: createSessionUpdater(sessionsRef),

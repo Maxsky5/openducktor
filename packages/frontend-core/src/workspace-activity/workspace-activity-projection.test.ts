@@ -15,8 +15,9 @@ import {
 } from "./workspace-activity-projection";
 import { foldWorkspaceActivityBadges } from "./workspace-activity-state";
 import { createLiveSnapshotEnvelope } from "../test-support/agent-session-live-fixture";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
-const repoPath = "/repo";
+const liveScope = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace-1" };
 const workingDirectory = "/repo";
 const runtimeKind = "codex" as const;
 
@@ -24,7 +25,7 @@ const snapshot = (
   externalSessionId: string,
   overrides: Partial<AgentSessionLiveSnapshot> = {},
 ): AgentSessionLiveSnapshot => ({
-  ref: { repoPath, runtimeKind, workingDirectory, externalSessionId },
+  ref: { ...liveScope, runtimeKind, workingDirectory, externalSessionId },
   activity: "idle",
   title: `Session ${externalSessionId}`,
   startedAt: "2026-09-15T08:00:00.000Z",
@@ -35,7 +36,12 @@ const snapshot = (
 });
 
 const key = (externalSessionId: string): string =>
-  agentSessionIdentityKey({ externalSessionId, runtimeKind, workingDirectory });
+  agentSessionIdentityKey({
+    runnerId: TEST_RUNNER_ID,
+    externalSessionId,
+    runtimeKind,
+    workingDirectory,
+  });
 
 const apply = (
   current: WorkspaceActivityProjection,
@@ -50,7 +56,7 @@ const badges = (projection: WorkspaceActivityProjection) =>
   foldWorkspaceActivityBadges(projection.sessions, new Set());
 
 const sessionSnapshot = (sessions: AgentSessionLiveSnapshot[]): AgentSessionLiveEnvelope =>
-  createLiveSnapshotEnvelope({ repoPath, sessions });
+  createLiveSnapshotEnvelope({ ...liveScope, sessions });
 
 const sessionErrorEvent = (externalSessionId: string): AgentSessionLiveEnvelope => ({
   type: "transcript_event",
@@ -58,7 +64,7 @@ const sessionErrorEvent = (externalSessionId: string): AgentSessionLiveEnvelope 
     type: "session_error",
     externalSessionId,
     timestamp: "2026-09-15T08:01:00.000Z",
-    sessionRef: { repoPath, runtimeKind, workingDirectory, externalSessionId },
+    sessionRef: { ...liveScope, runtimeKind, workingDirectory, externalSessionId },
     message: "runtime crashed",
   },
 });
@@ -68,7 +74,12 @@ describe("shared snapshot activity policy", () => {
     "keeps %s stable while completed OpenCode history is replayed",
     (status) => {
       const incoming = snapshot("opencode", {
-        ref: { repoPath, workingDirectory, runtimeKind: "opencode", externalSessionId: "opencode" },
+        ref: {
+          ...liveScope,
+          workingDirectory,
+          runtimeKind: "opencode",
+          externalSessionId: "opencode",
+        },
         repositoryScope: { kind: "repository", workspaceId: "workspace-1" },
       });
       const pendingUserMessageStartedAt = status === "running" ? 42 : undefined;
@@ -396,7 +407,7 @@ describe("applyWorkspaceActivityEnvelope", () => {
   });
 
   test("clears a tile that transcript activity marked active when the session settles", () => {
-    const ref = { repoPath, runtimeKind, workingDirectory, externalSessionId: "a" };
+    const ref = { ...liveScope, runtimeKind, workingDirectory, externalSessionId: "a" };
     const active = apply(emptyWorkspaceActivityProjection(), sessionSnapshot([snapshot("a")]), {
       type: "transcript_event",
       event: {
@@ -439,7 +450,7 @@ describe("applyWorkspaceActivityEnvelope", () => {
       sessionSnapshot([snapshot("a", { activity: "running" })]),
       {
         type: "session_removed",
-        ref: { repoPath, runtimeKind, workingDirectory, externalSessionId: "a" },
+        ref: { ...liveScope, runtimeKind, workingDirectory, externalSessionId: "a" },
       },
     );
 
@@ -455,7 +466,7 @@ describe("applyWorkspaceActivityEnvelope", () => {
   test("records a fault reason and clears it on the next snapshot", () => {
     const faulted = apply(emptyWorkspaceActivityProjection(), {
       type: "fault",
-      repoPath,
+      ...liveScope,
       message: "stream closed",
       operation: "list",
     });
@@ -468,7 +479,7 @@ describe("applyWorkspaceActivityEnvelope", () => {
     const ready = apply(emptyWorkspaceActivityProjection(), sessionSnapshot([snapshot("a")]));
     const fault: AgentSessionLiveEnvelope = {
       type: "fault",
-      repoPath,
+      ...liveScope,
       ref: snapshot("a").ref,
       message: "Codex thread reported a system error.",
       operation: "codex-live-session.process-event",
@@ -499,7 +510,7 @@ describe("applyWorkspaceActivityEnvelope", () => {
     const ready = apply(emptyWorkspaceActivityProjection(), sessionSnapshot([snapshot("a")]));
     const faulted = apply(ready, {
       type: "fault",
-      repoPath,
+      ...liveScope,
       ref: snapshot("a").ref,
       message: "Status read failed.",
       operation: "opencode-live-session.refresh-session",
@@ -549,7 +560,7 @@ describe("applyWorkspaceActivityEnvelope", () => {
     expect(
       applyWorkspaceActivityEnvelope(projection, {
         type: "session_removed",
-        ref: { repoPath, runtimeKind, workingDirectory, externalSessionId: "missing" },
+        ref: { ...liveScope, runtimeKind, workingDirectory, externalSessionId: "missing" },
       }),
     ).toBe(projection);
   });

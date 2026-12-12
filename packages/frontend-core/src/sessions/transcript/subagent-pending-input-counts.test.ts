@@ -3,8 +3,10 @@ import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
 import type { AgentSessionPendingInputSummary } from "../agent-session-snapshots";
 import type { AgentQuestionRequest } from "../../types/agent-orchestrator";
 import { countSubagentPendingInput } from "./subagent-pending-input-counts";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const parent = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "parent",
   runtimeKind: "opencode",
   workingDirectory: "/repo",

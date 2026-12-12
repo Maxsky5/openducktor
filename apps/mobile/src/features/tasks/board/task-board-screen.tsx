@@ -288,7 +288,7 @@ function TaskBoardContent({
             <Callout tone="warning" title="New tasks are blocked" message={creationBlockedReason} />
           </View>
         ) : null}
-        <BoardHistoryNotice workspaceId={workspace.workspaceId} repoPath={workspace.repoPath} />
+        <BoardHistoryNotice workspaceId={workspace.workspaceId} />
         {ready && filter.isActive ? (
           <ActiveFilterBar
             summary={filterSummary(board.matchingTasks.length, board.allTasks.length)}

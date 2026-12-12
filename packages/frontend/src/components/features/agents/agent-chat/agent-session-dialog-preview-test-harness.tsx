@@ -49,6 +49,10 @@ import { buildMessage } from "@openducktor/frontend-core/test-support/agent-chat
 import { useAgentSessionTranscriptDialog } from "./agent-session-transcript-dialog-context";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import { AgentSessionTranscriptDialogHost } from "./use-agent-session-transcript-dialog";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 /** Use the real dialog, transcript, controller, Query reader, and editor state. Mock shell I/O and Pierre's DOM renderer. */
 export function createDialogPreviewHarness(fileLink = "src/file.ts", children?: ReactNode) {
@@ -78,8 +82,8 @@ export function createDialogPreviewHarness(fileLink = "src/file.ts", children?: 
   const write = mock<HostClient["filesystemWriteTextFile"]>(async ({ rootPath, contents }) =>
     dialogTextFile(rootPath, contents),
   );
-  const canonicalize = mock<HostClient["gitCanonicalizePath"]>(async (path) => path);
-  const resolvePath = mock<HostClient["filesystemResolvePath"]>(async (path) => path);
+  const canonicalize = mock<HostClient["gitCanonicalizePath"]>(async (_runnerId, path) => path);
+  const resolvePath = mock<HostClient["filesystemResolvePath"]>(async (_runnerId, path) => path);
   // The cache holds the worktrees of tasks a and b. A test supplies a read only to make it pending.
   const worktree = mock<HostClient["taskWorktreeGet"]>(async () => {
     throw new Error("Unexpected task worktree read");
@@ -101,7 +105,7 @@ export function createDialogPreviewHarness(fileLink = "src/file.ts", children?: 
   client.setQueryData(settingsSnapshotQueryOptions().queryKey, createSettingsSnapshotFixture());
   for (const taskId of ["a", "b"])
     client.setQueryData(
-      taskWorktreeQueryOptions({ workspaceId: "workspace", repoPath: "/repo", taskId }).queryKey,
+      taskWorktreeQueryOptions({ workspaceId: "workspace", taskId }).queryKey,
       () => ({
         workingDirectory: `/repo/${taskId}`,
       }),
@@ -111,7 +115,7 @@ export function createDialogPreviewHarness(fileLink = "src/file.ts", children?: 
     Object.values(dialogTargets).map((target) =>
       client.ensureQueryData(
         runtimeSessionHistoryRefQueryOptions(
-          { ...target, repoPath: "/repo", sessionScope: target.sessionScope ?? null },
+          { ...target, workspaceId: "workspace", sessionScope: target.sessionScope ?? null },
           () => client.ensureQueryData(settingsSnapshotQueryOptions()),
         ),
       ),
@@ -201,7 +205,11 @@ export function createDialogPreviewHarness(fileLink = "src/file.ts", children?: 
           <ActiveWorkspaceContext
             value={{
               activeWorkspace: repoPath
-                ? { workspaceId: "workspace", workspaceName: "Workspace", repoPath }
+                ? {
+                    workspaceId: "workspace",
+                    workspaceName: "Workspace",
+                    checkout: testWorkspaceRecordCheckout(repoPath),
+                  }
                 : null,
               setActiveWorkspace: () => undefined,
             }}
@@ -216,7 +224,7 @@ export function createDialogPreviewHarness(fileLink = "src/file.ts", children?: 
                       <AgentSessionReadModelStateContext
                         value={{
                           sessionReadModelLoadState: repoPath
-                            ? { kind: "ready", workspaceRepoPath: repoPath }
+                            ? { kind: "ready", workspaceId: "workspace" }
                             : { kind: "unavailable" },
                           reloadSessionReadModel: () => {},
                           getSessionFault: () => null,
@@ -295,18 +303,21 @@ export function createDialogPreviewHarness(fileLink = "src/file.ts", children?: 
 
 export const dialogTargets = {
   main: {
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "main",
     runtimeKind: "opencode",
     workingDirectory: "/repo/main",
     sessionScope: { kind: "workflow", workspaceId: "workspace", taskId: "a", role: "build" },
   },
   child: {
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "child",
     runtimeKind: "codex",
     workingDirectory: "/repo/child",
     sessionScope: { kind: "workflow", workspaceId: "workspace", taskId: "a", role: "build" },
   },
   other: {
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "other",
     runtimeKind: "opencode",
     workingDirectory: "/repo/other",

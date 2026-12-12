@@ -1,15 +1,16 @@
+import {
+  createExistingPathsFilesystemTestDouble,
+  createGitPortTestDouble,
+  createSettingsConfigTestDouble,
+  createWorkspaceSettingsServiceTestDouble,
+} from "../../test-support/service-test-doubles";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import type { TaskMetadataArtifact } from "@openducktor/contracts";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { Effect } from "effect";
 import { createDefaultGlobalConfig } from "../../config/global-config";
-import { HostOperationError } from "../../effect/host-errors";
+import { HostOperationError, HostValidationError } from "../../effect/host-errors";
 import { TaskAssetError } from "../../effect/task-asset-error";
-import {
-  createGitPortTestDouble,
-  createSettingsConfigTestDouble,
-  createWorkspaceSettingsServiceTestDouble,
-} from "../../test-support/service-test-doubles";
 import {
   createAgentSessionRecord,
   createAgentSessionSettingsConfig,
@@ -20,6 +21,20 @@ import {
   task,
 } from "./test-support/task-workflow-harness";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { runnerCheckoutsOfSettings } from "../../test-support/worktree-bases";
+import type { WorkspaceSettingsService } from "../workspaces/workspace-settings-service";
+
+/** A task service whose runner keeps the checkouts of its saved settings. */
+const createSessionTaskService = (
+  input: Parameters<typeof createTaskService>[0] & {
+    workspaceSettingsService: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
+  },
+) =>
+  createTaskService({
+    ...input,
+    runnerCheckouts: runnerCheckoutsOfSettings(input.workspaceSettingsService),
+  });
 
 describe("createTaskService list and session reads", () => {
   test("loads Kanban tasks with zero and default host-owned retention settings", async () => {
@@ -59,13 +74,13 @@ describe("createTaskService list and session reads", () => {
         }),
       });
       await expect(
-        Effect.runPromise(service.listKanbanTasks({ workspaceId: "repo", repoPath: "/repo" })),
+        Effect.runPromise(service.listKanbanTasks({ workspaceId: "repo" })),
       ).resolves.toEqual([]);
     }
 
     expect(calls).toEqual([
-      { workspaceId: "repo", repoPath: "/repo", doneVisibleDays: 0 },
-      { workspaceId: "repo", repoPath: "/repo", doneVisibleDays: 1 },
+      { workspaceId: "repo", doneVisibleDays: 0 },
+      { workspaceId: "repo", doneVisibleDays: 1 },
     ]);
     expect(globalReads).toBe(2);
     expect(snapshotReads).toBe(0);
@@ -81,10 +96,11 @@ describe("createTaskService list and session reads", () => {
     };
     const service = createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore });
 
-    await expect(
-      Effect.runPromise(service.listTaskIds({ workspaceId: "repo", repoPath: "/repo" })),
-    ).resolves.toEqual(["task-open", "task-closed-long-ago"]);
-    expect(calls).toEqual([{ workspaceId: "repo", repoPath: "/repo" }]);
+    await expect(Effect.runPromise(service.listTaskIds({ workspaceId: "repo" }))).resolves.toEqual([
+      "task-open",
+      "task-closed-long-ago",
+    ]);
+    expect(calls).toEqual([{ workspaceId: "repo" }]);
   });
 
   test("preserves typed failures from the task ID read", async () => {
@@ -97,11 +113,9 @@ describe("createTaskService list and session reads", () => {
       taskStore: { listTaskIds: () => Effect.fail(failure) },
     });
 
-    expect(
-      await Effect.runPromise(
-        Effect.flip(service.listTaskIds({ workspaceId: "repo", repoPath: "/repo" })),
-      ),
-    ).toBe(failure);
+    expect(await Effect.runPromise(Effect.flip(service.listTaskIds({ workspaceId: "repo" })))).toBe(
+      failure,
+    );
   });
 
   test("preserves typed task asset failures from task mutations", async () => {
@@ -123,9 +137,7 @@ describe("createTaskService list and session reads", () => {
     });
 
     await expect(
-      Effect.runPromise(
-        Effect.flip(service.createTask({ workspaceId: "repo", repoPath: "/repo", task: task() })),
-      ),
+      Effect.runPromise(Effect.flip(service.createTask({ workspaceId: "repo", task: task() }))),
     ).resolves.toBe(failure);
   });
 
@@ -146,14 +158,11 @@ describe("createTaskService list and session reads", () => {
       Effect.runPromise(
         service.agentSessionsListForTasks({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskIds: ["task-1", "task-2"],
         }),
       ),
     ).resolves.toEqual([{ taskId: "task-1", agentSessions: [session] }]);
-    expect(calls).toEqual([
-      { workspaceId: "repo", repoPath: "/repo", taskIds: ["task-1", "task-2"] },
-    ]);
+    expect(calls).toEqual([{ workspaceId: "repo", taskIds: ["task-1", "task-2"] }]);
   });
 
   test("loads tasks and enriches available actions and workflow state", async () => {
@@ -239,9 +248,9 @@ describe("createTaskService list and session reads", () => {
     };
     const service = createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore });
     const tasks = await Effect.runPromise(
-      service.listTasks({ workspaceId: "repo", repoPath: "/repo", doneVisibleDays: 3 }),
+      service.listTasks({ workspaceId: "repo", doneVisibleDays: 3 }),
     );
-    expect(calls).toEqual([{ workspaceId: "repo", repoPath: "/repo", doneVisibleDays: 3 }]);
+    expect(calls).toEqual([{ workspaceId: "repo", doneVisibleDays: 3 }]);
     expect(tasks[0]).toMatchObject({
       id: "feature-1",
       availableActions: [
@@ -355,7 +364,6 @@ describe("createTaskService list and session reads", () => {
       Effect.runPromise(
         createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).getTaskMetadata({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
         }),
       ),
@@ -366,7 +374,7 @@ describe("createTaskService list and session reads", () => {
       },
       agentSessions: [],
     });
-    expect(calls).toEqual([{ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }]);
+    expect(calls).toEqual([{ workspaceId: "repo", taskId: "task-1" }]);
   });
   test("loads one workflow document without reading full metadata", async () => {
     const artifacts = new Map<string, TaskMetadataArtifact>([
@@ -387,7 +395,6 @@ describe("createTaskService list and session reads", () => {
         await Effect.runPromise(
           service.workflowArtifactGet({
             workspaceId: "repo",
-            repoPath: "/repo",
             taskId: "task-1",
             code,
           }),
@@ -398,14 +405,22 @@ describe("createTaskService list and session reads", () => {
   });
   test("upserts an agent session after validating a repository working directory", async () => {
     const calls: unknown[] = [];
-    const taskStore = createAgentSessionTaskStore(calls);
-    const service = createTaskService({
+    const taskStore = {
+      ...createAgentSessionTaskStore(calls),
+      assignTaskRunner: (input: { workspaceId: string; taskId: string; runnerId: string }) =>
+        Effect.sync(() => {
+          calls.push({ assignTaskRunner: input });
+          return input.runnerId;
+        }),
+    };
+    const service = createSessionTaskService({
       taskWorkflows: builtinTaskWorkflows,
       taskStore,
       gitPort: createGitPortTestDouble({
         readCheckout: (path) => Effect.succeed({ root: path, commonDirectory: "/repo/.git" }),
       }),
-      settingsConfig: createAgentSessionSettingsConfig(new Set(["/repo", "/repo/task-1"])),
+      settingsConfig: createAgentSessionSettingsConfig(),
+      filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo", "/repo/task-1"])),
       workspaceSettingsService: createAgentSessionWorkspaceSettingsService({
         repoPath: "/repo",
         effectiveWorktreeBasePath: "/worktrees/repo",
@@ -415,7 +430,6 @@ describe("createTaskService list and session reads", () => {
       Effect.runPromise(
         service.agentSessionUpsert({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           session: createAgentSessionRecord({
             workingDirectory: "/repo/task-1",
@@ -426,15 +440,59 @@ describe("createTaskService list and session reads", () => {
     expect(calls).toEqual([
       {
         workspaceId: "repo",
-        repoPath: "/repo",
         taskId: "task-1",
         session: createAgentSessionRecord({ workingDirectory: "/repo/task-1" }),
         ownershipScope: {
           catalogRevision: 0,
-          workspaces: [{ workspaceId: "repo", repoPath: "/repo", workspaceName: "Repo" }],
+          workspaces: [{ workspaceId: "repo", workspaceName: "Repo" }],
         },
       },
+      // The first session record gives the task its runner.
+      { assignTaskRunner: { workspaceId: "repo", taskId: "task-1", runnerId: TEST_RUNNER_ID } },
     ]);
+  });
+  test("reports a failed workspace read before a failed session folder check", async () => {
+    const calls: unknown[] = [];
+    const settings = createAgentSessionWorkspaceSettingsService({
+      repoPath: "/repo",
+      effectiveWorktreeBasePath: "/worktrees/repo",
+    });
+    const service = createTaskService({
+      taskWorkflows: builtinTaskWorkflows,
+      taskStore: createAgentSessionTaskStore(calls),
+      gitPort: createGitPortTestDouble({
+        readCheckout: (path) => Effect.succeed({ root: path, commonDirectory: "/repo/.git" }),
+      }),
+      settingsConfig: createAgentSessionSettingsConfig(),
+      filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo", "/outside/task-1"])),
+      // The runner keeps the checkout, so its folder check fails without the workspace read.
+      runnerCheckouts: runnerCheckoutsOfSettings(settings),
+      workspaceSettingsService: {
+        ...settings,
+        // The workspace read fails after the folder check has failed.
+        getLocalRepoConfig: () =>
+          Effect.sleep("20 millis").pipe(
+            Effect.andThen(
+              Effect.fail(
+                new HostValidationError({ message: "Workspace is not configured: repo" }),
+              ),
+            ),
+          ),
+      },
+    });
+
+    const failure = await Effect.runPromise(
+      Effect.flip(
+        service.agentSessionUpsert({
+          workspaceId: "repo",
+          taskId: "task-1",
+          session: createAgentSessionRecord({ workingDirectory: "/outside/task-1" }),
+        }),
+      ),
+    );
+
+    expect(failure.message).toBe("Workspace is not configured: repo");
+    expect(calls).toEqual([]);
   });
   test("deletes one exact durable agent session identity", async () => {
     const calls: Array<Parameters<NonNullable<TaskStorePort["deleteAgentSession"]>>[0]> = [];
@@ -448,6 +506,7 @@ describe("createTaskService list and session reads", () => {
     };
     const service = createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore });
     const identity = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-1",
       runtimeKind: "opencode" as const,
       workingDirectory: "/repo/task-1",
@@ -457,23 +516,23 @@ describe("createTaskService list and session reads", () => {
       Effect.runPromise(
         service.agentSessionDelete({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           identity,
         }),
       ),
     ).resolves.toBe(true);
-    expect(calls).toEqual([{ workspaceId: "repo", repoPath: "/repo", taskId: "task-1", identity }]);
+    expect(calls).toEqual([{ workspaceId: "repo", taskId: "task-1", identity }]);
   });
   test("upserts an agent session from the configured worktree base", async () => {
     const calls: unknown[] = [];
-    const service = createTaskService({
+    const service = createSessionTaskService({
       taskWorkflows: builtinTaskWorkflows,
       taskStore: createAgentSessionTaskStore(calls),
       gitPort: createGitPortTestDouble({
         readCheckout: (path) => Effect.succeed({ root: path, commonDirectory: "/repo/.git" }),
       }),
-      settingsConfig: createAgentSessionSettingsConfig(
+      settingsConfig: createAgentSessionSettingsConfig(),
+      filesystem: createExistingPathsFilesystemTestDouble(
         new Set(["/repo", "/worktrees/repo", "/worktrees/repo/task-1"]),
       ),
       workspaceSettingsService: createAgentSessionWorkspaceSettingsService({
@@ -485,7 +544,6 @@ describe("createTaskService list and session reads", () => {
       Effect.runPromise(
         service.agentSessionUpsert({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           session: createAgentSessionRecord({ workingDirectory: "/worktrees/repo/task-1" }),
         }),
@@ -504,11 +562,12 @@ describe("createTaskService list and session reads", () => {
     const selected = {
       ...foreign,
       workspaceId: "selected",
-      effectiveWorktreeBasePath: "/worktrees/selected",
+      checkout: { ...foreign.checkout!, effectiveWorktreeBasePath: "/worktrees/selected" },
     };
-    const service = createTaskService({
+    const service = createSessionTaskService({
       taskStore: createAgentSessionTaskStore(calls),
-      settingsConfig: createAgentSessionSettingsConfig(
+      settingsConfig: createAgentSessionSettingsConfig(),
+      filesystem: createExistingPathsFilesystemTestDouble(
         new Set(["/repo", "/worktrees/selected", "/worktrees/selected/task-1"]),
       ),
       gitPort: createGitPortTestDouble({
@@ -520,8 +579,11 @@ describe("createTaskService list and session reads", () => {
           repoConfigFixture({
             workspaceId: selected.workspaceId,
             workspaceName: selected.workspaceName,
-            repoPath: selected.repoPath,
-            worktreeBasePath: selected.effectiveWorktreeBasePath,
+            checkout: {
+              runnerId: TEST_RUNNER_ID,
+              repoPath: "/repo",
+              worktreeBasePath: selected.checkout.effectiveWorktreeBasePath,
+            },
           }),
         ),
         getWorkspaceCatalog: () =>
@@ -533,7 +595,6 @@ describe("createTaskService list and session reads", () => {
       await Effect.runPromise(
         service.agentSessionUpsert({
           workspaceId: selected.workspaceId,
-          repoPath: "/repo",
           taskId: "task-1",
           session: createAgentSessionRecord({ workingDirectory: "/worktrees/selected/task-1" }),
         }),
@@ -543,13 +604,14 @@ describe("createTaskService list and session reads", () => {
   });
   test("upserts an agent session from the repository default worktree base", async () => {
     const calls: unknown[] = [];
-    const service = createTaskService({
+    const service = createSessionTaskService({
       taskWorkflows: builtinTaskWorkflows,
       taskStore: createAgentSessionTaskStore(calls),
       gitPort: createGitPortTestDouble({
         readCheckout: (path) => Effect.succeed({ root: path, commonDirectory: "/repo/.git" }),
       }),
-      settingsConfig: createAgentSessionSettingsConfig(
+      settingsConfig: createAgentSessionSettingsConfig(),
+      filesystem: createExistingPathsFilesystemTestDouble(
         new Set(["/repo", "/repo-default-worktrees/repo", "/repo-default-worktrees/repo/task-1"]),
       ),
       workspaceSettingsService: createAgentSessionWorkspaceSettingsService({
@@ -561,7 +623,6 @@ describe("createTaskService list and session reads", () => {
       Effect.runPromise(
         service.agentSessionUpsert({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           session: createAgentSessionRecord({
             workingDirectory: "/repo-default-worktrees/repo/task-1",
@@ -573,13 +634,14 @@ describe("createTaskService list and session reads", () => {
   });
   test("rejects agent sessions outside the repository and worktree bases", async () => {
     const calls: unknown[] = [];
-    const service = createTaskService({
+    const service = createSessionTaskService({
       taskWorkflows: builtinTaskWorkflows,
       taskStore: createAgentSessionTaskStore(calls),
       gitPort: createGitPortTestDouble({
         readCheckout: (path) => Effect.succeed({ root: path, commonDirectory: "/repo/.git" }),
       }),
-      settingsConfig: createAgentSessionSettingsConfig(new Set(["/repo", "/outside/task-1"])),
+      settingsConfig: createAgentSessionSettingsConfig(),
+      filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo", "/outside/task-1"])),
       workspaceSettingsService: createAgentSessionWorkspaceSettingsService({
         repoPath: "/repo",
         effectiveWorktreeBasePath: "/worktrees/repo",
@@ -589,7 +651,6 @@ describe("createTaskService list and session reads", () => {
       Effect.runPromise(
         service.agentSessionUpsert({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           session: createAgentSessionRecord({ workingDirectory: "/outside/task-1" }),
         }),

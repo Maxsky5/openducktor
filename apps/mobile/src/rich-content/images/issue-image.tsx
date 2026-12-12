@@ -66,18 +66,18 @@ function LoadedIssueImage({
 }): ReactElement {
   const host = useHostClient();
   const files = useResourceFiles();
-  const { repoPath, providerId } = issue;
+  const { providerId } = issue;
   const options = useMemo(
     () =>
       base64ResourceFileQueryOptions(
         files,
-        ["issue-image", providerId, workspaceId, repoPath, taskId, url],
+        ["issue-image", providerId, workspaceId, taskId, url],
         async () => {
-          const image = await host.issueImageGet({ workspaceId, repoPath, taskId, url });
+          const image = await host.issueImageGet({ workspaceId, taskId, url });
           return { base64: image.bytesBase64, mediaType: image.mediaType };
         },
       ),
-    [files, host, providerId, workspaceId, repoPath, taskId, url],
+    [files, host, providerId, workspaceId, taskId, url],
   );
   const query = useQuery(options);
   const file = query.data;

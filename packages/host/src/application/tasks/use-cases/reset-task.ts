@@ -3,7 +3,7 @@ import { loadTaskSessions } from "../support/task-sessions";
 import { requireShared } from "../../workspaces/shared-repo-settings-reads";
 import { cleanupSettings } from "../../workspaces/shared-setting-needs";
 import { Effect } from "effect";
-import { collectRelatedTaskBranches } from "../support/task-branch-tips";
+import { requireCheckout } from "../../../domain/workspace-checkout";
 import { removedArtifactChanges } from "../artifact-changes";
 import { HostDependencyError } from "../../../effect/host-errors";
 import { requireDependencies } from "../support/required-task-dependencies";
@@ -15,14 +15,9 @@ import {
   planTaskResetSteps,
   stopTaskSessionsWithProgress,
 } from "../support/task-cleanup-progress";
-import { managedWorktreeBaseForRepoConfig } from "../../git/managed-worktree-roots";
-import { runTaskLocalCleanup } from "../support/task-cleanup-support";
-import {
-  collectResetWorktreePaths,
-  taskCleanupRoles,
-} from "../support/task-cleanup-worktree-paths";
+import { planTaskCleanup, runTaskCleanup } from "../support/task-cleanup-plan";
+import { cleanupSessionDirectories, taskCleanupRoles } from "../support/task-cleanup-roles";
 import { enrichTask } from "../support/task-workflow-helpers";
-import { acquireRemovableWorktrees } from "../support/task-worktree-owner-guard";
 import { requireNoUnpublishedDirectMerge } from "../support/direct-merge-block";
 import { coreTaskTransition, decideCoreTaskAction } from "../support/task-workflow-events";
 import { createTaskMutationProgressFailure } from "../task-mutation-progress-failure";
@@ -30,12 +25,11 @@ import type { TaskService, TaskServiceUseCaseInput } from "../task-service";
 export const createTaskFullResetUseCase = ({
   gitPort,
   taskStore,
+  taskCleanup,
   taskWorkflows,
   taskActivityGuard: activityGuard,
   settingsConfig,
-  systemCommands,
   terminalService,
-  worktreeFiles,
   workspaceSettingsService,
   worktreeOwners,
   taskSessionLifecycleCoordinator,
@@ -43,16 +37,11 @@ export const createTaskFullResetUseCase = ({
 }: TaskServiceUseCaseInput) => ({
   resetTask(input: Parameters<TaskService["resetTask"]>[0]) {
     return Effect.gen(function* () {
-      const { repoPath, taskId } = input;
+      const { workspaceId, taskId } = input;
       const dependencies = yield* requireDependencies(() =>
         requireTaskDeleteDependencies(gitPort, settingsConfig, workspaceSettingsService),
       );
-      const canonicalInputRepo = yield* dependencies.gitPort.canonicalizePath(repoPath);
-      yield* taskSessionLifecycleCoordinator.acquireLifecycle(
-        canonicalInputRepo,
-        [taskId],
-        "reset task",
-      );
+      yield* taskSessionLifecycleCoordinator.acquireLifecycle(workspaceId, [taskId], "reset task");
       const current = yield* taskStore.getTask(input);
       const workflow = taskWorkflows.forTask(current);
       // A reset of an open task keeps the status and still clears the task.
@@ -62,8 +51,8 @@ export const createTaskFullResetUseCase = ({
       const workflowRoles = taskCleanupRoles(workflow, currentSessions);
       const repoSettings = yield* dependencies.workspaceSettingsService.readRepoSettings(input);
       const repoConfig = yield* requireShared(repoSettings, cleanupSettings([current]));
-      const effectiveRepoPath = yield* dependencies.gitPort.canonicalizePath(repoConfig.repoPath);
-      const taskRef = { workspaceId: input.workspaceId, repoPath: effectiveRepoPath, taskId };
+      const { repoPath: checkoutRepoPath } = yield* requireCheckout(repoConfig);
+      const taskRef = { workspaceId, taskId };
       const hasWorkflowSessions = currentSessions.length > 0;
       if (hasWorkflowSessions && !activityGuard) {
         return yield* Effect.fail(
@@ -72,39 +61,28 @@ export const createTaskFullResetUseCase = ({
             operation: "task_reset",
             message:
               "task_reset requires runtime session activity checks for tasks with spec, planner, build, or QA sessions.",
-            details: { repoPath, taskId },
+            details: { workspaceId, taskId },
           }),
         );
       }
-      const managedWorktreeBasePath = managedWorktreeBaseForRepoConfig(
-        dependencies.settingsConfig,
-        repoConfig,
-      );
-      const worktreePaths = yield* collectResetWorktreePaths(
-        dependencies,
-        effectiveRepoPath,
-        managedWorktreeBasePath,
-        current.id,
-        currentSessions,
-        workflowRoles,
-        "reset task",
-      );
-      const checkedWorktreePaths = yield* acquireRemovableWorktrees(
-        { lifecycle: taskSessionLifecycleCoordinator, worktreeOwners },
+      const plan = yield* planTaskCleanup(
         {
-          ...taskRef,
-          operationLabel: "reset",
-          lockedPaths: worktreePaths,
-          confirmed: true,
+          taskCleanup,
+          lifecycle: taskSessionLifecycleCoordinator,
+          worktreeOwners,
         },
-      );
-      const branchNames = yield* collectRelatedTaskBranches(
-        { ...dependencies, taskStore },
-        repoConfig,
-        effectiveRepoPath,
-        current,
-        worktreePaths,
-        "reset task",
+        {
+          repoConfig,
+          checkoutRepoPath,
+          task: current,
+          worktrees: {
+            kind: "managed",
+            operationLabel: "reset task",
+            sessionDirectories: cleanupSessionDirectories(currentSessions, workflowRoles),
+          },
+          operationLabel: "reset",
+          branchOperationLabel: "reset task",
+        },
       );
       const cleanupProgress = createTaskCleanupProgressState();
       if (hasWorkflowSessions && activityGuard) {
@@ -112,7 +90,6 @@ export const createTaskFullResetUseCase = ({
           cleanupProgress,
           activityGuard.cleanupTaskSessions({
             workspaceId: input.workspaceId,
-            repoPath: effectiveRepoPath,
             taskSessions: [{ taskId, sessions: currentSessions }],
           }),
         );
@@ -126,25 +103,10 @@ export const createTaskFullResetUseCase = ({
         hasWorkflowSessions && { id: "session-records", label: "Remove task session links" },
       ]);
       return yield* Effect.gen(function* () {
-        yield* runTaskLocalCleanup({
-          taskStore,
-          beforeWorktreeRemoval: {
-            commands: repoConfig.hooks.beforeWorktreeRemoval,
-            systemCommands,
-          },
-          workspaceId: input.workspaceId,
-          branchNames,
-          gitPort: dependencies.gitPort,
-          managedWorktreeBasePath,
-          progress: cleanupProgress,
-          repoPath: effectiveRepoPath,
-          settingsConfig: dependencies.settingsConfig,
-          taskIds: [taskId],
-          terminalService,
-          worktreeCleanupOperation: "task_reset",
-          worktreeFiles,
-          worktreePaths: checkedWorktreePaths,
-        });
+        yield* runTaskCleanup(
+          { taskCleanup, terminalService },
+          { plan, progress: cleanupProgress, operation: "task_reset" },
+        );
         yield* backgroundStep(
           { id: "artifacts", label: "Clear task artifacts" },
           taskStore.clearTaskArtifacts(taskRef),

@@ -1,11 +1,6 @@
 import type { AgentMessageTarget, AgentSessionUserMessagePart } from "@openducktor/contracts";
 import { Effect, Equal } from "effect";
-import {
-  errorMessage,
-  findInCauseChain,
-  isPathNotFoundError,
-  type HostError,
-} from "../../effect/host-errors";
+import { errorMessage, type HostError } from "../../effect/host-errors";
 import { createSerialGate } from "../../effect/serial-gate";
 import type {
   ClearedQueueEntry,
@@ -27,7 +22,6 @@ export type QueuePersistenceDependencies = {
   store: SessionMessageQueueStorePort;
   attachments: QueueAttachments;
   ownsQueue: (target: AgentMessageTarget) => Effect.Effect<boolean, HostError>;
-  canonicalizeRepoPath: (repoPath: string) => Effect.Effect<string, HostError>;
   onBackgroundFailure: (failure: HostError) => void;
 };
 
@@ -166,16 +160,8 @@ export const createQueuePersistence = (
   const initialize = (recovered: (queue: MessageQueue) => void) =>
     Effect.gen(function* () {
       const saved = yield* storage.store.loadAndRecoverAll();
-      for (const { target, closed, entries, pause } of saved) {
-        const repoPath = closed
-          ? target.repoPath
-          : yield* storage.canonicalizeRepoPath(target.repoPath).pipe(
-              Effect.catchIf(
-                (failure) => findInCauseChain(failure, isPathNotFoundError) !== null,
-                () => Effect.succeed(target.repoPath),
-              ),
-            );
-        const queue = registry.hydrate({ ...target, repoPath });
+      for (const { target, entries, pause } of saved) {
+        const queue = registry.hydrate(target);
         queue.pause = pause;
         queue.entries = yield* Effect.forEach(entries, (entry) =>
           storage.attachments.verify(entry.parts).pipe(

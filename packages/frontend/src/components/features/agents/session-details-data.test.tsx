@@ -1,25 +1,33 @@
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { gitQueryKeys } from "@openducktor/frontend-core/queries/git";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { notifyManager, useQuery } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { useCachedSessionGitSummary } from "./session-details-data";
 
+const checkout: WorkspaceCheckoutRef = {
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
+  repoPath: "/repo",
+};
+
 function Summary({
   workingDirectory = "/repo",
 }: {
   workingDirectory?: string | null;
 }): ReactElement {
-  const summary = useCachedSessionGitSummary({ repoPath: "/repo", workingDirectory });
+  const summary = useCachedSessionGitSummary({ checkout, workingDirectory });
   return <span>{summary?.branch ?? "no branch"}</span>;
 }
 
 /** A component that adds a Git query to the cache while it renders, as a session tools panel does. */
 function GitReader({ repoPath = "/repo" }: { repoPath?: string }): ReactElement {
   useQuery({
-    queryKey: gitQueryKeys.currentBranch(repoPath),
+    queryKey: gitQueryKeys.currentBranch({ ...checkout, repoPath }),
     queryFn: () => new Promise<never>(() => {}),
     initialData: { name: "main", detached: false },
   });
@@ -69,7 +77,7 @@ describe("useCachedSessionGitSummary", () => {
     // The old subscription receives a notice while the next render adds a query. The batched call
     // of that notice runs after the effect of the new working directory.
     const connection = createTestClientConnection();
-    connection.queryClient.setQueryData(gitQueryKeys.currentBranch("/repo"), {
+    connection.queryClient.setQueryData(gitQueryKeys.currentBranch(checkout), {
       name: "main",
       detached: false,
     });

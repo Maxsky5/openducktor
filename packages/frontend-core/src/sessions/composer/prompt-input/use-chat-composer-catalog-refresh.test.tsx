@@ -9,13 +9,15 @@ import { createHookHarness } from "../../../test-support/react-hook-harness";
 import { createRuntimeCatalogFixture } from "../../../test-support/shared-test-fixtures";
 import type { ChatComposerPromptInputRuntime } from "./chat-composer-prompt-input-runtime";
 import { useChatComposerCatalogRefresh } from "./use-chat-composer-catalog-refresh";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 enableReactActEnvironment();
 
 const wrapper = IsolatedRuntimeQueryWrapper;
 
 const sessionRuntimeRef: RuntimeWorkingDirectoryRef = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "codex",
   workingDirectory: "/repo/worktree",
 };

@@ -421,18 +421,15 @@ const searchPullRequests = (
   Effect.gen(function* () {
     const request = githubSearchRequest(repository, query);
     const command = yield* githubCli.resolve();
-    const result = yield* command.run(
-      [
-        "api",
-        "--hostname",
-        repository.host,
-        "graphql",
-        "-f",
-        `query=${request.graphql}`,
-        ...request.fields,
-      ],
-      { cwd: repoPath },
-    );
+    const result = yield* command.run([
+      "api",
+      "--hostname",
+      repository.host,
+      "graphql",
+      "-f",
+      `query=${request.graphql}`,
+      ...request.fields,
+    ]);
     const response = readSearchResponse(result.stdout);
     if (query.kind === "number" && isMissingPullRequest(response)) {
       return { items: [], recentOnly: false };

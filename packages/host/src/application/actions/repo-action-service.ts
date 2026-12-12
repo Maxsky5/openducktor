@@ -1,7 +1,7 @@
 import { requireShared } from "../workspaces/shared-repo-settings-reads";
 import type { TerminalCreateResponse, TerminalRunActionRequest } from "@openducktor/contracts";
 import { Data, Effect } from "effect";
-import type { TerminalCommandService } from "../terminals/terminal-command";
+import type { StartedCommandTerminal, TerminalCommandRequest } from "../terminals/terminal-command";
 import type { TerminalServiceError } from "../terminals/terminal-service-error";
 import type {
   WorkspaceSettingsError,
@@ -11,7 +11,7 @@ import { actionCommandLines, type RepoActionHasNoCommandError } from "./repo-act
 
 export class RepoActionNotFoundError extends Data.TaggedError("RepoActionNotFoundError")<{
   readonly actionId: string;
-  readonly repoPath: string;
+  readonly workspaceId: string;
   readonly message: string;
 }> {}
 
@@ -26,11 +26,18 @@ export type RepoActionService = {
   run(request: TerminalRunActionRequest): Effect.Effect<TerminalCreateResponse, RepoActionRunError>;
 };
 
+/** Starts the terminal of an action. The action needs only the terminal that it opens. */
+export type RepoActionTerminals = {
+  startCommand(
+    request: Omit<TerminalCommandRequest, "onResult">,
+  ): Effect.Effect<Pick<StartedCommandTerminal, "response">, TerminalServiceError>;
+};
+
 export const createRepoActionService = ({
   terminals,
   settings,
 }: {
-  terminals: Pick<TerminalCommandService, "startCommand">;
+  terminals: RepoActionTerminals;
   settings: Pick<WorkspaceSettingsService, "readRepoSettings">;
 }): RepoActionService => ({
   run: (request) =>
@@ -44,13 +51,14 @@ export const createRepoActionService = ({
       if (!action) {
         return yield* new RepoActionNotFoundError({
           actionId: request.actionId,
-          repoPath: request.context.repoPath,
+          workspaceId: request.context.workspaceId,
           message:
             "This action no longer exists in the repository settings. Select another action.",
         });
       }
       const commandLines = yield* actionCommandLines(action);
       const started = yield* terminals.startCommand({
+        runnerId: request.runnerId,
         context: request.context,
         workingDir: request.workingDir,
         label: action.name,

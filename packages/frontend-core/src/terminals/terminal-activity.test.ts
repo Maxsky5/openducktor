@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
   decodeTerminalProtocolFrame,
@@ -53,7 +54,12 @@ const harness = () => {
   const snapshot = (commands: TerminalActivity[]) => {
     receive({ version: TERMINAL_PROTOCOL_VERSION, type: "activity_snapshot_start" });
     for (const activity of commands)
-      receive({ version: TERMINAL_PROTOCOL_VERSION, type: "activity_updated", activity });
+      receive({
+        version: TERMINAL_PROTOCOL_VERSION,
+        runnerId: TEST_RUNNER_ID,
+        type: "activity_updated",
+        activity,
+      });
     receive({ version: TERMINAL_PROTOCOL_VERSION, type: "activity_snapshot_end" });
   };
   return { controller, connections, receive, snapshot };
@@ -62,11 +68,10 @@ const harness = () => {
 describe("terminal activity transport", () => {
   test("shares one metadata observer, commits snapshots together, and keeps owner reads stable", async () => {
     const { controller, connections, receive } = harness();
-    const task = { workspaceId: "repo", repoPath: "/repo", taskId: "task" };
-    const otherRepo = { workspaceId: "other-workspace", repoPath: "/repo", taskId: "task" };
+    const task = { workspaceId: "repo", taskId: "task" };
+    const otherRepo = { workspaceId: "other-workspace", taskId: "task" };
     const chat = {
       kind: "workspace_session" as const,
-      repoPath: "/repo",
       workspaceId: "workspace",
       sessionId: "chat",
     };
@@ -88,6 +93,7 @@ describe("terminal activity transport", () => {
       ] as const) {
         receive({
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: TEST_RUNNER_ID,
           type: "activity_updated",
           activity: command(id, context),
         });
@@ -107,12 +113,14 @@ describe("terminal activity transport", () => {
       ).toEqual(["chat-command"]);
       receive({
         version: TERMINAL_PROTOCOL_VERSION,
+        runnerId: TEST_RUNNER_ID,
         type: "activity_updated",
         activity: { ...command("other-repo", otherRepo), command: "bun run dev" },
       });
       expect(controller.readActivity(key)).toBe(state);
       receive({
         version: TERMINAL_PROTOCOL_VERSION,
+        runnerId: TEST_RUNNER_ID,
         type: "activity_removed",
         terminalId: "task-command",
       });
@@ -130,7 +138,7 @@ describe("terminal activity transport", () => {
 
   test("refreshes after reconnect or resubscription and ignores frames from the old connection", async () => {
     const { controller, connections, receive, snapshot } = harness();
-    const owner = { workspaceId: "repo", repoPath: "/repo", taskId: "task" };
+    const owner = { workspaceId: "repo", taskId: "task" };
     const key = terminalActivityOwnerKey(owner);
     let stop = controller.subscribeActivity(() => {});
     try {
@@ -145,7 +153,12 @@ describe("terminal activity transport", () => {
       expect(connections[1]!.sent).toEqual(["observe_activity"]);
       snapshot([command("new", owner)]);
       receive(
-        { version: TERMINAL_PROTOCOL_VERSION, type: "activity_removed", terminalId: "new" },
+        {
+          version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: TEST_RUNNER_ID,
+          type: "activity_removed",
+          terminalId: "new",
+        },
         0,
       );
       expect(controller.readActivity(key).commands.map((item) => item.summary.terminalId)).toEqual([

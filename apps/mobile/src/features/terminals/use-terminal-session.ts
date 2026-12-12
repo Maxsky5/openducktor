@@ -1,4 +1,4 @@
-import type { TerminalLifecycle } from "@openducktor/contracts";
+import type { RunnerId, TerminalLifecycle } from "@openducktor/contracts";
 import type { TerminalFrameScheduler } from "@openducktor/frontend-core/terminals/terminal-viewport-policy";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
@@ -52,12 +52,15 @@ const readDetached = () => DETACHED_STATE;
  */
 export const useTerminalSession = ({
   controller,
+  runnerId,
   terminalId,
   active,
   commandsOpen,
   handlers,
 }: {
   controller: TerminalSessionTransport | null;
+  /** The runner of the terminal, or null while the terminal scope is unknown. */
+  runnerId: RunnerId | null;
   terminalId: string;
   active: boolean;
   commandsOpen: boolean;
@@ -73,8 +76,9 @@ export const useTerminalSession = ({
   // Each session gets a new generation, also after a blur, so a view never reuses a page key.
   const generations = useRef(0);
   useEffect(() => {
-    if (controller === null || !active) return;
+    if (controller === null || runnerId === null || !active) return;
     const created = createTerminalSession({
+      runnerId,
       terminalId,
       transport: controller,
       frames: DISPLAY_FRAMES,
@@ -92,7 +96,7 @@ export const useTerminalSession = ({
       created.dispose();
       setCurrent((previous) => (previous?.session === created ? null : previous));
     };
-  }, [active, controller, terminalId]);
+  }, [active, controller, runnerId, terminalId]);
   const session = current?.session ?? null;
   useEffect(() => {
     session?.setCommandsOpen(commandsOpen);

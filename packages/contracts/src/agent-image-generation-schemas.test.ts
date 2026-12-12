@@ -9,6 +9,8 @@ import {
   runtimeCapabilityClasses,
 } from "./agent-runtime-schemas";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
 test("image generation is an optional output capability", () => {
   expect(optionalRuntimeCapabilityKeys).toContain("optionalSurfaces.supportsImageGeneration");
   expect(mandatoryRuntimeCapabilityKeys).not.toContain("optionalSurfaces.supportsImageGeneration");
@@ -64,8 +66,10 @@ test("normalized failures do not expose native limit identifiers", () => {
 
 test("image reads require identity and revision but reject path and URL authority", () => {
   const input = {
+    runnerId: RUNNER_ID,
     ref: {
-      repoPath: "/repo",
+      runnerId: RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "session",

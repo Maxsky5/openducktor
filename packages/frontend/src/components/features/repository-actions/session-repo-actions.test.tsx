@@ -26,7 +26,7 @@ const renderActions = (config: EffectiveRepoConfig) => {
       <SettingsModalContext.Provider value={{ openSettings: () => {} }}>
         <TooltipProvider>
           <SessionRepoActions
-            workspace={{ workspaceId: "repo", repoPath: "/repo" }}
+            workspace={{ workspaceId: "repo" }}
             terminal={{ startBlockedReason: null, onRunAction: () => {} }}
           />
         </TooltipProvider>

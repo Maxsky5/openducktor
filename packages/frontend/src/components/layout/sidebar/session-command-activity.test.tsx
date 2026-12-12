@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
@@ -57,7 +58,12 @@ const harness = async () => {
   const snapshot = (commands: TerminalActivity[]) => {
     emit({ version: TERMINAL_PROTOCOL_VERSION, type: "activity_snapshot_start" });
     for (const activity of commands)
-      emit({ version: TERMINAL_PROTOCOL_VERSION, type: "activity_updated", activity });
+      emit({
+        version: TERMINAL_PROTOCOL_VERSION,
+        runnerId: TEST_RUNNER_ID,
+        type: "activity_updated",
+        activity,
+      });
     emit({ version: TERMINAL_PROTOCOL_VERSION, type: "activity_snapshot_end" });
   };
   return { controller, snapshot, emit, disconnect: () => disconnect() };
@@ -75,12 +81,10 @@ describe("session command activity", () => {
     ];
     const taskOwner = {
       workspaceId: alphaWorkspace.workspaceId,
-      repoPath: alphaWorkspace.repoPath,
       taskId: "task",
     };
     const chatOwner = {
       kind: "workspace_session" as const,
-      repoPath: alphaWorkspace.repoPath,
       workspaceId: alphaWorkspace.workspaceId,
       sessionId: "chat",
     };
@@ -121,11 +125,13 @@ describe("session command activity", () => {
       await act(async () => {
         emit({
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: TEST_RUNNER_ID,
           type: "activity_removed",
           terminalId: "terminal",
         });
         emit({
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: TEST_RUNNER_ID,
           type: "activity_removed",
           terminalId: "server",
         });
@@ -146,7 +152,6 @@ describe("session command activity", () => {
     const entry = workspaceSessionEntry("chat");
     const owner = {
       kind: "workspace_session" as const,
-      repoPath: alphaWorkspace.repoPath,
       workspaceId: alphaWorkspace.workspaceId,
       sessionId: "chat",
     };

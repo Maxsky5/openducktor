@@ -11,9 +11,10 @@ export const createSessionCommandReadiness = (
 ) => {
   const readAvailableSession = (ref: AgentSessionLiveRef) =>
     Effect.gen(function* () {
-      const { repoPath, runtimeKind, workingDirectory, externalSessionId } = ref;
+      const { runnerId, workspaceId, runtimeKind, workingDirectory, externalSessionId } = ref;
       const live = yield* runtime.read({
-        repoPath,
+        runnerId,
+        workspaceId,
         runtimeKind,
         workingDirectory,
         externalSessionId,

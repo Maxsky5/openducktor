@@ -6,6 +6,7 @@ import type {
   RepoConfig,
   TaskApprovalContext,
 } from "@openducktor/contracts";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { Effect } from "effect";
 import { HostValidationError } from "../../../effect/host-errors";
 import type { AzureDevOpsConnectionPort } from "../../../ports/azure-devops-connection-port";
@@ -23,9 +24,10 @@ const repository: AzureDevOpsRepository = {
   name: "app",
 };
 
-const repoConfig: RepoConfig = {
+const repoConfig: RepoConfig & { repoPath: string } = {
   workspaceId: "workspace-1",
   workspaceName: "OpenDucktor",
+  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
   repoPath: "/repo",
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },

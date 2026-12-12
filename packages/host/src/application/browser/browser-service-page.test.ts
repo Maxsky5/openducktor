@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import { ODT_BROWSER_TOOL_TIMEOUT_MS } from "@openducktor/contracts";
 import { Deferred, Effect, Exit, Fiber } from "effect";
@@ -27,6 +28,7 @@ const startLiveTab = async (
   });
   await run(
     harness.service.openTab({
+      runnerId: TEST_RUNNER_ID,
       owner: taskOwner,
       tabId: tabId(1),
       address: "http://localhost:3000/",
@@ -74,7 +76,14 @@ describe("browser service with a live page", () => {
       version: 1,
       sites: { "https://old.example": { camera: "granted" } },
     });
-    await run(harness.service.openTab({ owner: taskOwner, tabId: tabId(1), address: null }));
+    await run(
+      harness.service.openTab({
+        runnerId: TEST_RUNNER_ID,
+        owner: taskOwner,
+        tabId: tabId(1),
+        address: null,
+      }),
+    );
     const request = permissionRequest("https://old.example");
 
     harness.engine.emit(request.event);
@@ -103,6 +112,7 @@ describe("browser service with a live page", () => {
 
     const reset = run(
       harness.service.resetSitePermissions({
+        runnerId: TEST_RUNNER_ID,
         workspaceId: "workspace-1",
         origin: "https://other.example",
         permission: null,
@@ -110,6 +120,7 @@ describe("browser service with a live page", () => {
     );
     const answered = run(
       harness.service.answerPrompt({
+        runnerId: TEST_RUNNER_ID,
         tabId: tabId(1),
         promptId,
         answer: { kind: "permission", allow: true },
@@ -224,7 +235,9 @@ describe("browser service with a live page", () => {
 
   test("an agent navigation returns the dialog that it opened before the navigation finishes", async () => {
     const { harness, page } = await startLiveTab();
-    await run(harness.service.setShared({ tabId: tabId(1), shared: true }));
+    await run(
+      harness.service.setShared({ runnerId: TEST_RUNNER_ID, tabId: tabId(1), shared: true }),
+    );
     page.hold("Page.navigate");
 
     const call = run(
@@ -337,7 +350,13 @@ describe("browser service with a live page", () => {
   test("Reload goes to the engine and never sends Page.reload, which reloads an Electron window", async () => {
     const { harness, page } = await startLiveTab();
 
-    await run(harness.service.navigate({ tabId: tabId(1), navigation: { kind: "reload" } }));
+    await run(
+      harness.service.navigate({
+        runnerId: TEST_RUNNER_ID,
+        tabId: tabId(1),
+        navigation: { kind: "reload" },
+      }),
+    );
 
     expect(harness.engine.reloaded).toEqual([tabId(1)]);
     expect(page.sent.some((command) => command.method === "Page.reload")).toBe(false);

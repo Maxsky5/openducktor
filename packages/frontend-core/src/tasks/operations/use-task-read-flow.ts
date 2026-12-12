@@ -10,12 +10,10 @@ import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
 type UseTaskReadFlowArgs = {
   activeWorkspaceId: string | null;
-  activeRepoPath: string | null;
 };
 
 type TaskToastDedupeRef = MutableRefObject<{
   workspaceId: string;
-  repoPath: string;
   description: string;
 } | null>;
 
@@ -33,20 +31,15 @@ export type UseTaskReadFlowResult = {
   refreshTasks: () => Promise<void>;
 };
 
-export function useTaskReadFlow({
-  activeWorkspaceId,
-  activeRepoPath,
-}: UseTaskReadFlowArgs): UseTaskReadFlowResult {
+export function useTaskReadFlow({ activeWorkspaceId }: UseTaskReadFlowArgs): UseTaskReadFlowResult {
   const queryClient = useQueryClient();
   const taskViewSync = useMemo(() => getProductionTaskViewSync(queryClient), [queryClient]);
   const lastTaskRefreshToastRef = useRef<{
     workspaceId: string;
-    repoPath: string;
     description: string;
   } | null>(null);
   const lastTaskLoadErrorToastRef = useRef<{
     workspaceId: string;
-    repoPath: string;
     description: string;
   } | null>(null);
 
@@ -65,7 +58,6 @@ export function useTaskReadFlow({
 
   const refreshFlow = useTaskRefreshFlow({
     activeWorkspaceId,
-    activeRepoPath,
     refreshTaskData,
     lastTaskRefreshToastRef,
     lastTaskLoadErrorToastRef,
@@ -74,7 +66,6 @@ export function useTaskReadFlow({
 
   useTaskReadFlowRepoSwitchCleanup({
     activeWorkspaceId,
-    activeRepoPath,
     resetManualLoading,
     lastTaskRefreshToastRef,
     lastTaskLoadErrorToastRef,
@@ -82,7 +73,6 @@ export function useTaskReadFlow({
 
   const readModel = useTaskQueryReadModel({
     activeWorkspaceId,
-    activeRepoPath,
     lastTaskLoadErrorToastRef,
   });
 
@@ -92,7 +82,7 @@ export function useTaskReadFlow({
   }, [resetManualLoading]);
 
   const loadingState = getTaskReadLoadingState({
-    activeRepoPath,
+    activeWorkspaceId,
     isManualLoadingTasks: refreshFlow.isManualLoadingTasks,
     isSettingsLoadingForActiveRepo: readModel.isSettingsLoadingForActiveRepo,
     isTaskQueryLoadingForActiveRepo: readModel.isTaskQueryLoadingForActiveRepo,
@@ -121,35 +111,24 @@ const toTaskIds = (taskIdOrIds?: string | string[]): string[] | null => {
 
 const useTaskReadFlowRepoSwitchCleanup = ({
   activeWorkspaceId,
-  activeRepoPath,
   resetManualLoading,
   lastTaskRefreshToastRef,
   lastTaskLoadErrorToastRef,
 }: {
   activeWorkspaceId: string | null;
-  activeRepoPath: string | null;
   resetManualLoading: () => void;
   lastTaskRefreshToastRef: TaskToastDedupeRef;
   lastTaskLoadErrorToastRef: TaskToastDedupeRef;
 }): void => {
-  const currentWorkspaceRef = useRef({ activeWorkspaceId, activeRepoPath });
+  const currentWorkspaceIdRef = useRef(activeWorkspaceId);
 
   useEffect(() => {
-    const previousWorkspace = currentWorkspaceRef.current;
-    currentWorkspaceRef.current = { activeWorkspaceId, activeRepoPath };
-    if (
-      previousWorkspace.activeWorkspaceId !== activeWorkspaceId ||
-      previousWorkspace.activeRepoPath !== activeRepoPath
-    ) {
+    const previousWorkspaceId = currentWorkspaceIdRef.current;
+    currentWorkspaceIdRef.current = activeWorkspaceId;
+    if (previousWorkspaceId !== activeWorkspaceId) {
       resetManualLoading();
       lastTaskRefreshToastRef.current = null;
       lastTaskLoadErrorToastRef.current = null;
     }
-  }, [
-    activeWorkspaceId,
-    activeRepoPath,
-    lastTaskLoadErrorToastRef,
-    lastTaskRefreshToastRef,
-    resetManualLoading,
-  ]);
+  }, [activeWorkspaceId, lastTaskLoadErrorToastRef, lastTaskRefreshToastRef, resetManualLoading]);
 };

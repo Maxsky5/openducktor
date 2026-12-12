@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
   TERMINAL_PROTOCOL_VERSION,
@@ -48,7 +49,7 @@ const setup = (overrides: Partial<TerminalSessionOptions> = {}) => {
   let listener: TerminalFrameListener | null = null;
   let write = async (_data: Uint8Array): Promise<void> => {};
   const transport: TerminalSessionTransport = {
-    subscribe: (terminalId, frameListener) => {
+    subscribe: ({ terminalId }, frameListener) => {
       calls.push(`subscribe:${terminalId}`);
       listener = frameListener;
       return () => {
@@ -66,12 +67,13 @@ const setup = (overrides: Partial<TerminalSessionOptions> = {}) => {
     resize: async (_terminalId, columns, rows) => {
       calls.push(`resize:${columns}x${rows}`);
     },
-    releaseEmulator: (terminalId) => {
+    releaseEmulator: ({ terminalId }) => {
       calls.push(`release:${terminalId}`);
     },
   };
   const frames = createManualFrames();
   const session = createTerminalSession({
+    runnerId: TEST_RUNNER_ID,
     terminalId: TERMINAL_ID,
     transport,
     frames,
@@ -105,6 +107,7 @@ const snapshot = (
   snapshotSequenceEnd = 3,
 ): TerminalServerMessage => ({
   version,
+  runnerId: TEST_RUNNER_ID,
   type: "snapshot",
   terminalId: TERMINAL_ID,
   earliestRetainedSequence: 0,
@@ -115,6 +118,7 @@ const snapshot = (
 });
 const output = (sequenceStart: number, text: string): TerminalServerMessage => ({
   version,
+  runnerId: TEST_RUNNER_ID,
   type: "output",
   terminalId: TERMINAL_ID,
   sequenceStart,
@@ -163,6 +167,7 @@ describe("createTerminalSession", () => {
     view.emit(
       {
         version,
+        runnerId: TEST_RUNNER_ID,
         type: "screen_restore",
         terminalId: TERMINAL_ID,
         sequenceEnd: 40,
@@ -188,6 +193,7 @@ describe("createTerminalSession", () => {
     view.attach();
     view.emit({
       version,
+      runnerId: TEST_RUNNER_ID,
       type: "lifecycle",
       terminalId: TERMINAL_ID,
       lifecycle: "exited",
@@ -207,7 +213,12 @@ describe("createTerminalSession", () => {
   test("keeps a dismissed terminal problem hidden when the host sends it again", () => {
     const view = setup();
     view.attach();
-    view.emit({ version, type: "output_overflow", terminalId: TERMINAL_ID });
+    view.emit({
+      version,
+      type: "output_overflow",
+      runnerId: TEST_RUNNER_ID,
+      terminalId: TERMINAL_ID,
+    });
     expect(view.session.read().attention).toBe("Output overflow stopped this terminal.");
     view.session.dismissAttention();
     expect(view.session.read().attention).toBeNull();
@@ -215,19 +226,34 @@ describe("createTerminalSession", () => {
     // A new attach clears the problem, then the host sends its failure again.
     view.session.detachPage();
     view.attach();
-    view.emit({ version, type: "output_overflow", terminalId: TERMINAL_ID });
+    view.emit({
+      version,
+      type: "output_overflow",
+      runnerId: TEST_RUNNER_ID,
+      terminalId: TERMINAL_ID,
+    });
     expect(view.session.read().attention).toBeNull();
     view.session.receive({ type: "terminal_error", message: "The terminal page failed." });
     expect(view.session.read().attention).toBe("The terminal page failed.");
     // After a different problem, the dismissed one is a new failure again.
-    view.emit({ version, type: "output_overflow", terminalId: TERMINAL_ID });
+    view.emit({
+      version,
+      type: "output_overflow",
+      runnerId: TEST_RUNNER_ID,
+      terminalId: TERMINAL_ID,
+    });
     expect(view.session.read().attention).toBe("Output overflow stopped this terminal.");
   });
 
   test("takes no input for a terminal that the host forgot", async () => {
     const view = setup();
     view.attach();
-    view.emit({ version, type: "terminal_forgotten", terminalId: TERMINAL_ID });
+    view.emit({
+      version,
+      type: "terminal_forgotten",
+      runnerId: TEST_RUNNER_ID,
+      terminalId: TERMINAL_ID,
+    });
     expect(view.session.read().inputEnabled).toBe(false);
     expect(view.forgotten).toEqual(["This terminal is no longer available from the host."]);
     view.session.receive({ type: "terminal_input", data: "x" });

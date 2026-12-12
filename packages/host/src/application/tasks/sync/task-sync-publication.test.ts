@@ -53,9 +53,9 @@ describe("committed task event publication", () => {
       });
       const publication =
         operation === "create-task"
-          ? service.publishExternalTaskCreated({ workspaceId: "repo", repoPath: "/repo" }, task())
+          ? service.publishExternalTaskCreated({ workspaceId: "repo" }, task())
           : service.publishTasksUpdated(
-              { workspaceId: "repo", repoPath: "/repo" },
+              { workspaceId: "repo" },
               { taskIds: ["task-1"], removedTaskIds: [] },
               "update-task",
               [],
@@ -65,9 +65,9 @@ describe("committed task event publication", () => {
       if (result._tag === "Failure")
         expect(result.failure).toMatchObject({
           message: expect.stringContaining("Do not repeat the change"),
-          details: { durableState: "committed", stage, repoPath: "/repo" },
+          details: { durableState: "committed", stage, workspaceId: "repo" },
         });
-      expect(reports).toEqual([expect.objectContaining({ operation, stage, repoPath: "/repo" })]);
+      expect(reports).toEqual([expect.objectContaining({ operation, stage, workspaceId: "repo" })]);
       expect(notificationInputs[0]).toMatchObject({
         kind: operation === "create-task" ? "external_task_created" : "tasks_updated",
       });
@@ -97,7 +97,7 @@ describe("committed task event publication", () => {
     };
     await Effect.runPromise(
       service.publishTasksUpdated(
-        { workspaceId: "repo", repoPath: "/repo" },
+        { workspaceId: "repo" },
         { taskIds: ["task-1", "task-2"], removedTaskIds: ["task-2"] },
         "update-task",
         [committed],
@@ -147,7 +147,7 @@ describe("committed task event publication", () => {
     await expect(
       Effect.runPromise(
         service.publishTasksUpdated(
-          { workspaceId: "repo", repoPath: "/repo" },
+          { workspaceId: "repo" },
           { taskIds: ["task-1"], removedTaskIds: [] },
           "update-task",
           [committed],

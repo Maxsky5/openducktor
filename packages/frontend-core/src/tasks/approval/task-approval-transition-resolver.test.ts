@@ -41,7 +41,7 @@ const openState = (overrides: Partial<Extract<TaskApprovalFlowState, { kind: "op
     errorOutcomeUnknown: false,
     approvalContext: approvalContext(),
     approvalContextError: null,
-    workspaceIdentity: { workspaceId: "workspace-repo", repoPath: "/repo" },
+    workspaceIdentity: { workspaceId: "workspace-repo" },
     ...overrides,
   }) satisfies TaskApprovalFlowState;
 
@@ -119,35 +119,35 @@ describe("resolveTaskApprovalSubmissionRoute", () => {
     {
       name: "ignores closed state",
       state: { kind: "closed" } satisfies TaskApprovalFlowState,
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
     },
     {
       name: "ignores a loading approval state",
       state: openState({ phase: "loading" }),
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
     },
     {
       name: "ignores a submitting approval state",
       state: openState({ phase: "submitting" }),
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
     },
     {
-      name: "ignores approval submission when the workspace repo path is missing",
+      name: "ignores approval submission when the workspace is missing",
       state: openState(),
-      repoPath: null,
+      workspaceId: null,
     },
     {
       name: "ignores approval submission when approval context is missing",
       state: openState({ approvalContext: null }),
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
     },
     {
       name: "ignores direct merge completion state",
       state: openState({ stage: "complete_direct_merge" }),
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
     },
-  ])("$name", ({ repoPath, state }) => {
-    expect(resolveTaskApprovalSubmissionRoute(state, repoPath)).toEqual({ kind: "ignore" });
+  ])("$name", ({ workspaceId, state }) => {
+    expect(resolveTaskApprovalSubmissionRoute(state, workspaceId)).toEqual({ kind: "ignore" });
   });
 
   test("routes missing builder worktree completion without requiring a repo path", () => {
@@ -173,33 +173,37 @@ describe("resolveTaskApprovalSubmissionRoute", () => {
       approvalContextError: "The task worktree has a detached HEAD.",
     });
 
-    expect(resolveTaskApprovalSubmissionRoute(failed, "/repo").kind).toBe("close_task");
+    expect(resolveTaskApprovalSubmissionRoute(failed, "workspace-1").kind).toBe("close_task");
     expect(
-      resolveTaskApprovalSubmissionRoute({ ...failed, mode: "direct_merge" }, "/repo").kind,
+      resolveTaskApprovalSubmissionRoute({ ...failed, mode: "direct_merge" }, "workspace-1").kind,
     ).toBe("ignore");
   });
 
-  test("routes direct merge submissions with the repo path", () => {
-    const route = resolveTaskApprovalSubmissionRoute(openState({ mode: "direct_merge" }), "/repo");
+  test("routes direct merge submissions of the workspace", () => {
+    const route = resolveTaskApprovalSubmissionRoute(
+      openState({ mode: "direct_merge" }),
+      "workspace-1",
+    );
 
     expect(route.kind).toBe("submit_direct_merge");
     if (route.kind !== "submit_direct_merge") {
       throw new Error(`Expected direct-merge route, received ${route.kind}`);
     }
 
-    expect(route.repoPath).toBe("/repo");
     expect(route.approval.mode).toBe("direct_merge");
   });
 
-  test("routes pull request submissions with the repo path", () => {
-    const route = resolveTaskApprovalSubmissionRoute(openState({ mode: "pull_request" }), "/repo");
+  test("routes pull request submissions of the workspace", () => {
+    const route = resolveTaskApprovalSubmissionRoute(
+      openState({ mode: "pull_request" }),
+      "workspace-1",
+    );
 
     expect(route.kind).toBe("submit_pull_request");
     if (route.kind !== "submit_pull_request") {
       throw new Error(`Expected pull-request route, received ${route.kind}`);
     }
 
-    expect(route.repoPath).toBe("/repo");
     expect(route.approval.mode).toBe("pull_request");
   });
 });

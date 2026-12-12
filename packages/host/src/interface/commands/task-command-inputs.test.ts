@@ -3,17 +3,8 @@ import { HostValidationError } from "../../effect/host-errors";
 import { parseListAgentSessionsForTasksInput } from "./task-command-inputs";
 
 describe("parseListAgentSessionsForTasksInput", () => {
-  test("rejects a missing repo path", () => {
-    expect(() =>
-      parseListAgentSessionsForTasksInput({
-        workspaceId: "repo",
-        taskIds: ["task-1"],
-      }),
-    ).toThrow("repoPath is required.");
-  });
-
   test("rejects a missing workspace identity", () => {
-    expect(() => parseListAgentSessionsForTasksInput({ repoPath: "/repo", taskIds: [] })).toThrow(
+    expect(() => parseListAgentSessionsForTasksInput({ taskIds: [] })).toThrow(
       "workspaceId is required.",
     );
   });
@@ -22,7 +13,6 @@ describe("parseListAgentSessionsForTasksInput", () => {
     expect(() =>
       parseListAgentSessionsForTasksInput({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskIds: "task-1",
       }),
     ).toThrow("taskIds must be an array of strings.");
@@ -32,7 +22,6 @@ describe("parseListAgentSessionsForTasksInput", () => {
     expect(() =>
       parseListAgentSessionsForTasksInput({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskIds: ["task-1", 2],
       }),
     ).toThrow("taskIds[1] must be a string.");
@@ -42,14 +31,12 @@ describe("parseListAgentSessionsForTasksInput", () => {
     expect(() =>
       parseListAgentSessionsForTasksInput({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskIds: ["task-1", " "],
       }),
     ).toThrow(HostValidationError);
     expect(() =>
       parseListAgentSessionsForTasksInput({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskIds: ["task-1", " "],
       }),
     ).toThrow("taskIds[1] is required.");
@@ -59,19 +46,17 @@ describe("parseListAgentSessionsForTasksInput", () => {
     expect(
       parseListAgentSessionsForTasksInput({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskIds: [" task-2 ", "task-1", "task-2"],
       }),
-    ).toEqual({ workspaceId: "repo", repoPath: "/repo", taskIds: ["task-2", "task-1"] });
+    ).toEqual({ workspaceId: "repo", taskIds: ["task-2", "task-1"] });
   });
 
   test("accepts an empty task ID list", () => {
     expect(
       parseListAgentSessionsForTasksInput({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskIds: [],
       }),
-    ).toEqual({ workspaceId: "repo", repoPath: "/repo", taskIds: [] });
+    ).toEqual({ workspaceId: "repo", taskIds: [] });
   });
 });

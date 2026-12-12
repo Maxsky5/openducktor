@@ -418,13 +418,13 @@ export function AgentsPageLayout({ model }: AgentsPageLayoutProps): ReactElement
       <InlineStartup
         scope={{
           kind: "task",
-          repoPath: chatFileLinkOwner.repoPath,
+          workspaceId: chatFileLinkOwner.workspaceId,
           taskId: chatFileLinkOwner.taskId,
           role: chatHeaderModel.selectedRole,
         }}
       />
     ),
-    [chatFileLinkOwner.repoPath, chatFileLinkOwner.taskId, chatHeaderModel.selectedRole],
+    [chatFileLinkOwner.workspaceId, chatFileLinkOwner.taskId, chatHeaderModel.selectedRole],
   );
   const chatModelWithStartup = useMemo(
     () => ({

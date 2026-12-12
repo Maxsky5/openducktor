@@ -121,13 +121,12 @@ function useComposerHandoff(
   readOnly: boolean,
   task: NonNullable<ReturnType<typeof useTaskRuntimeHandoff>>["chat"] | null,
 ) {
-  const { identity, owner, workspace, repoPath, handoffSource } = target;
+  const { identity, owner, workspace, handoffSource } = target;
   const chat =
     owner.kind === "chat"
       ? {
           kind: "workspace_session" as const,
           workspaceId: workspace.workspaceId,
-          repoPath,
           sessionId: owner.record.id,
         }
       : task;
@@ -147,12 +146,12 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
   const facts = useSessionFacts();
   const composerFacts = useSessionSelector(target.identity, selectComposerFacts);
   const runtimeInfo = useSessionRuntimeInfo();
-  const settings = useAgentStudioChatSettings({ workspaceRepoPath: target.repoPath });
+  const settings = useAgentStudioChatSettings({ workspaceName: target.workspace.workspaceName });
   const { identity, owner } = target;
   const archived = owner.kind === "chat" && owner.record.archivedAt !== null;
   // An archived chat is read-only too.
   const readOnly = target.readOnly || archived;
-  const workspaceScope = { workspaceId: target.workspace.workspaceId, repoPath: target.repoPath };
+  const workspaceScope = { workspaceId: target.workspace.workspaceId };
   const taskHandoff = useTaskRuntimeHandoff(
     owner.kind === "task" ? { ...workspaceScope, taskId: owner.taskId, role: owner.role } : null,
     identity,
@@ -160,7 +159,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
   const descriptor =
     allRuntimeDefinitions.find((definition) => definition.kind === identity.runtimeKind) ?? null;
   const promptInput = useSessionPromptInput({
-    repoPath: target.repoPath,
+    checkout: target.checkout,
     runtimeKind: identity.runtimeKind,
     runtimeProfileId: target.runtimeProfileId,
     workingDirectory:
@@ -181,7 +180,13 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     [composerFacts.runningTurnMessage],
   );
 
-  const { draftScope, draftState } = useComposerDraft(target, taskHandoff?.chat.first);
+  // The sessions of a task handoff run on the runner of this session.
+  const taskChatFirst = taskHandoff?.chat.first;
+  const taskChatAnchor = useMemo(
+    () => (taskChatFirst ? { ...taskChatFirst, runnerId: identity.runnerId } : undefined),
+    [identity.runnerId, taskChatFirst],
+  );
+  const { draftScope, draftState } = useComposerDraft(target, taskChatAnchor);
 
   const [failure, setFailure] = useState<ComposerFailure | null>(null);
   const activity = useAsyncActivityTracker();
@@ -220,7 +225,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
   );
   const delivery = useAgentChatSend({
     identity,
-    repoPath: target.repoPath,
+    workspaceId: target.workspace.workspaceId,
     runtimeDescriptor: descriptor,
     modelCatalog,
     messages: runningTurnMessages,
@@ -238,11 +243,14 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     handoff,
   });
   const goalRow = useSessionGoalRow({
-    repoPath: target.repoPath,
+    workspaceId: target.workspace.workspaceId,
     identity,
     runtimeDescriptor: descriptor,
   });
-  const backgroundTasks = useSessionBackgroundTasks({ repoPath: target.repoPath, identity });
+  const backgroundTasks = useSessionBackgroundTasks({
+    workspaceId: target.workspace.workspaceId,
+    identity,
+  });
   const inlineCommentOwner = useMemo(() => inlineCommentOwnerOf(target), [target]);
   const chatItems = useChatPendingItems({
     commentOwner: inlineCommentOwner,
@@ -267,8 +275,8 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
   const workspaceId = target.workspace.workspaceId;
   const taskId = target.owner.kind === "task" ? target.owner.taskId : undefined;
   const pullRequestSource = useMemo<PullRequestPickerSource>(
-    () => ({ workspace: { workspaceId, repoPath: target.repoPath }, taskId }),
-    [target.repoPath, taskId, workspaceId],
+    () => ({ workspace: { workspaceId }, taskId }),
+    [taskId, workspaceId],
   );
   const policyModel: ComposerPolicyModel = {
     selectedModelDescriptor,

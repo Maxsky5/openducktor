@@ -1,4 +1,4 @@
-import { noMessageQueues } from "../../test-support/message-queue-observer-test-double";
+import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { describe, expect, test } from "bun:test";
 import type {
   AgentSessionAuthorizedRoot,
@@ -6,6 +6,7 @@ import type {
   AgentSessionLiveEnvelope,
   AgentSessionLiveRef,
   AgentSessionLiveSnapshot,
+  RunnerWorkspaceRef,
   RuntimeKind,
 } from "@openducktor/contracts";
 import { Deferred, Effect } from "effect";
@@ -16,17 +17,21 @@ import type { AgentSessionRuntimeAdapterPort } from "../../ports/agent-session-l
 import type { RuntimeAdmissionPort } from "../../ports/runtime-admission-port";
 import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/service-test-doubles";
 import { createAgentSessionLiveStateService } from "./agent-session-live-state-service";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 
 const passThroughAdmission: RuntimeAdmissionPort = { admit: (_runtimeKind, effect) => effect };
 
+/** A session of workspace `workspace-<name>`, in folder `/repo-<name>`. */
 const ref = (
-  repoPath: string,
+  name: string,
   externalSessionId: string,
   runtimeKind: RuntimeKind = "codex",
 ): AgentSessionLiveRef => ({
-  repoPath,
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: `workspace-${name}`,
   runtimeKind,
-  workingDirectory: `${repoPath}/${externalSessionId}`,
+  workingDirectory: `/repo-${name}/${externalSessionId}`,
   externalSessionId,
 });
 
@@ -53,12 +58,15 @@ const sharedAdapter = (
 const createHarness = (
   input: {
     runtimeAdmission?: RuntimeAdmissionPort;
-    readSessionRootRefs?: (repoPath: string) => Effect.Effect<AgentSessionAuthorizedRoot[]>;
+    readSessionRootRefs?: (
+      scope: RunnerWorkspaceRef,
+    ) => Effect.Effect<AgentSessionAuthorizedRoot[]>;
   } = {},
 ) => {
   const events: AgentSessionLiveEnvelope[] = [];
   const service = createAgentSessionLiveStateService({
-    messageQueues: noMessageQueues,
+    processStartAdmission: createInMemoryProcessStartAdmission(),
+    batchPublications: unbatchedPublications,
     adapterRegistry: createLiveSessionAdapterRegistry(),
     runtimeAdmission: input.runtimeAdmission ?? passThroughAdmission,
     readSessionRootRefs: input.readSessionRootRefs ?? (() => Effect.succeed([])),
@@ -77,7 +85,8 @@ const expectHostFailure = async <A>(effect: Effect.Effect<A, HostError>): Promis
 };
 
 const startInput: AgentSessionControlStartInput = {
-  repoPath: "/repo-a",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-a",
   runtimeKind: "codex",
   workingDirectory: "/repo-a",
   sessionScope: { kind: "repository", workspaceId: "workspace-1" },
@@ -87,14 +96,14 @@ const startInput: AgentSessionControlStartInput = {
 describe("shared live runtime across repositories", () => {
   test("lists the sessions with live work of one kind and filters a repository list by session ref", async () => {
     const { service } = createHarness();
-    const running = { ...snapshot(ref("/repo-a", "session-a")), activity: "running" as const };
+    const running = { ...snapshot(ref("a", "session-a")), activity: "running" as const };
     const waiting = {
-      ...snapshot(ref("/repo-b", "session-b")),
+      ...snapshot(ref("b", "session-b")),
       activity: "waiting_for_question" as const,
     };
-    const restored = snapshot(ref("/repo-b", "session-r"));
+    const restored = snapshot(ref("b", "session-r"));
     const other = {
-      ...snapshot(ref("/repo-a", "session-o", "opencode")),
+      ...snapshot(ref("a", "session-o", "opencode")),
       activity: "running" as const,
     };
     await Effect.runPromise(
@@ -114,22 +123,27 @@ describe("shared live runtime across repositories", () => {
 
     const runtimeSessions = await Effect.runPromise(service.listRuntimeSessions("codex"));
     expect(runtimeSessions.map((session) => session.ref)).toEqual([running.ref, waiting.ref]);
-    const repoA = await Effect.runPromise(service.list({ repoPath: "/repo-a" }));
+    const repoA = await Effect.runPromise(
+      service.list({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace-a" }),
+    );
     expect(repoA.map((session) => session.ref)).toEqual([running.ref, other.ref]);
-    const repoB = await Effect.runPromise(service.list({ repoPath: "/repo-b" }));
+    const repoB = await Effect.runPromise(
+      service.list({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace-b" }),
+    );
     expect(repoB.map((session) => session.ref)).toEqual([waiting.ref, restored.ref]);
     await expect(Effect.runPromise(service.listRuntimeSessions("claude"))).resolves.toEqual([]);
   });
 
   test("lists an idle session that a control served, with its children, but not restored history", async () => {
     const { service } = createHarness();
-    const started = snapshot(ref("/repo-a", "started"));
-    const child = { ...snapshot(ref("/repo-a", "child")), parentExternalSessionId: "started" };
-    const restored = snapshot(ref("/repo-a", "restored"));
+    const started = snapshot(ref("a", "started"));
+    const child = { ...snapshot(ref("a", "child")), parentExternalSessionId: "started" };
+    const restored = snapshot(ref("a", "restored"));
     const adapter = sharedAdapter("codex-runtime", "codex", {
       listSnapshots: () => Effect.succeed([started, child, restored]),
       startSession: (input) =>
         Effect.succeed({
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "started",
           runtimeKind: "codex" as const,
           workingDirectory: input.workingDirectory,
@@ -158,6 +172,7 @@ describe("shared live runtime across repositories", () => {
             Effect.sync(() => {
               starts.push(input);
               return {
+                runnerId: TEST_RUNNER_ID,
                 externalSessionId: "session-1",
                 runtimeKind: "codex" as const,
                 workingDirectory: input.workingDirectory,
@@ -213,7 +228,8 @@ describe("shared live runtime across repositories", () => {
       ),
     );
     const sessionRef = {
-      repoPath: "/repo-a",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-a",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo-a",
       externalSessionId: "session-1",
@@ -249,8 +265,8 @@ describe("shared live runtime across repositories", () => {
 
   test("runtime release publishes removals for the sessions of every repository", async () => {
     const { events, service } = createHarness();
-    const first = snapshot(ref("/repo-a", "session-a"));
-    const second = snapshot(ref("/repo-b", "session-b"));
+    const first = snapshot(ref("a", "session-a"));
+    const second = snapshot(ref("b", "session-b"));
     await Effect.runPromise(
       service.registerRuntimeAdapter(
         sharedAdapter("codex-runtime", "codex", {
@@ -259,8 +275,12 @@ describe("shared live runtime across repositories", () => {
         }),
       ),
     );
-    await Effect.runPromise(service.refresh({ repoPath: "/repo-a" }));
-    await Effect.runPromise(service.refresh({ repoPath: "/repo-b" }));
+    await Effect.runPromise(
+      service.refresh({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace-a" }),
+    );
+    await Effect.runPromise(
+      service.refresh({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace-b" }),
+    );
     events.length = 0;
 
     await expect(Effect.runPromise(service.releaseRuntime("codex-runtime"))).resolves.toEqual([
@@ -272,14 +292,18 @@ describe("shared live runtime across repositories", () => {
       { type: "session_removed", ref: first.ref, sequence: 5 },
       { type: "session_removed", ref: second.ref, sequence: 6 },
     ]);
-    await expect(Effect.runPromise(service.list({ repoPath: "/repo-a" }))).resolves.toEqual([]);
-    await expect(Effect.runPromise(service.list({ repoPath: "/repo-b" }))).resolves.toEqual([]);
+    await expect(
+      Effect.runPromise(service.list({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace-a" })),
+    ).resolves.toEqual([]);
+    await expect(
+      Effect.runPromise(service.list({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace-b" })),
+    ).resolves.toEqual([]);
   });
 
   test("resets every observed repository when the detach read fails", async () => {
     const { events, service } = createHarness();
-    const first = snapshot(ref("/repo-a", "session-a"));
-    const second = snapshot(ref("/repo-b", "session-b"));
+    const first = snapshot(ref("a", "session-a"));
+    const second = snapshot(ref("b", "session-b"));
     let readFails = false;
     await Effect.runPromise(
       service.registerRuntimeAdapter(
@@ -294,8 +318,12 @@ describe("shared live runtime across repositories", () => {
         }),
       ),
     );
-    await Effect.runPromise(service.refresh({ repoPath: "/repo-a" }));
-    await Effect.runPromise(service.refresh({ repoPath: "/repo-c" }));
+    await Effect.runPromise(
+      service.refresh({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace-a" }),
+    );
+    await Effect.runPromise(
+      service.refresh({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace-c" }),
+    );
     readFails = true;
     events.length = 0;
 
@@ -309,44 +337,69 @@ describe("shared live runtime across repositories", () => {
     ]);
     // Observed repositories and the repositories of released refs all get a fresh snapshot.
     expect(events.filter((event) => event.type === "snapshot")).toMatchObject([
-      { type: "snapshot", messageQueues: [], repoPath: "/repo-a", sessions: [], sequence: 7 },
-      { type: "snapshot", messageQueues: [], repoPath: "/repo-c", sessions: [], sequence: 8 },
-      { type: "snapshot", messageQueues: [], repoPath: "/repo-b", sessions: [], sequence: 9 },
+      {
+        type: "snapshot",
+        messageQueues: [],
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-a",
+        sessions: [],
+        sequence: 7,
+      },
+      {
+        type: "snapshot",
+        messageQueues: [],
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-c",
+        sessions: [],
+        sequence: 8,
+      },
+      {
+        type: "snapshot",
+        messageQueues: [],
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-b",
+        sessions: [],
+        sequence: 9,
+      },
     ]);
   });
 
   test("registration refreshes every repository observed before the runtime started", async () => {
     const codexRootA: AgentSessionAuthorizedRoot = {
-      ...ref("/repo-a", "root-a"),
+      ...ref("a", "root-a"),
       sessionScope: { kind: "repository", workspaceId: "workspace-1" },
     };
     const opencodeRootA: AgentSessionAuthorizedRoot = {
-      ...ref("/repo-a", "root-o", "opencode"),
+      ...ref("a", "root-o", "opencode"),
       sessionScope: { kind: "repository", workspaceId: "workspace-1" },
     };
     const codexRootB: AgentSessionAuthorizedRoot = {
-      ...ref("/repo-b", "root-b"),
+      ...ref("b", "root-b"),
       sessionScope: { kind: "repository", workspaceId: "workspace-1" },
     };
-    const rootsByRepo = new Map([
-      ["/repo-a", [codexRootA, opencodeRootA]],
-      ["/repo-b", [codexRootB]],
+    const rootsByWorkspace = new Map([
+      ["workspace-a", [codexRootA, opencodeRootA]],
+      ["workspace-b", [codexRootB]],
     ]);
     const { events, service } = createHarness({
-      readSessionRootRefs: (repoPath) => Effect.succeed(rootsByRepo.get(repoPath) ?? []),
+      readSessionRootRefs: (scope) => Effect.succeed(rootsByWorkspace.get(scope.workspaceId) ?? []),
     });
-    await Effect.runPromise(service.refresh({ repoPath: "/repo-a" }));
-    await Effect.runPromise(service.refresh({ repoPath: "/repo-b" }));
-    const refreshed: Array<{ repoPath: string; roots: AgentSessionAuthorizedRoot[] }> = [];
-    const restored = snapshot(ref("/repo-b", "root-b"));
+    await Effect.runPromise(
+      service.refresh({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace-a" }),
+    );
+    await Effect.runPromise(
+      service.refresh({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace-b" }),
+    );
+    const refreshed: Array<RunnerWorkspaceRef & { roots: AgentSessionAuthorizedRoot[] }> = [];
+    const restored = snapshot(ref("b", "root-b"));
     events.length = 0;
 
     await Effect.runPromise(
       service.registerRuntimeAdapter(
         sharedAdapter("codex-runtime", "codex", {
-          refreshSnapshots: (repoPath, roots = []) =>
+          refreshSnapshots: (scope, roots = []) =>
             Effect.sync(() => {
-              refreshed.push({ repoPath, roots });
+              refreshed.push({ ...scope, roots });
             }),
           listSnapshots: () => Effect.succeed([restored]),
         }),
@@ -354,15 +407,15 @@ describe("shared live runtime across repositories", () => {
     );
 
     expect(refreshed).toEqual([
-      { repoPath: "/repo-a", roots: [codexRootA] },
-      { repoPath: "/repo-b", roots: [codexRootB] },
+      { runnerId: TEST_RUNNER_ID, workspaceId: "workspace-a", roots: [codexRootA] },
+      { runnerId: TEST_RUNNER_ID, workspaceId: "workspace-b", roots: [codexRootB] },
     ]);
     expect(events).toMatchObject([{ type: "session_upsert", session: restored }]);
   });
   test("a failed native release stays owned and the next release retries it", async () => {
     const { events, service } = createHarness();
-    const detached = snapshot(ref("/repo-a", "session-a"));
-    const lateRef = ref("/repo-b", "session-late");
+    const detached = snapshot(ref("a", "session-a"));
+    const lateRef = ref("b", "session-late");
     let nativeReleases = 0;
     await Effect.runPromise(
       service.registerRuntimeAdapter(
@@ -402,7 +455,7 @@ describe("shared live runtime across repositories", () => {
 
   test("a concurrent release waits for the release in progress and gets its failure", async () => {
     const { service } = createHarness();
-    const detached = snapshot(ref("/repo-a", "session-a"));
+    const detached = snapshot(ref("a", "session-a"));
     const firstRelease = Deferred.makeUnsafe<void>();
     let nativeReleases = 0;
     await Effect.runPromise(

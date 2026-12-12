@@ -59,6 +59,7 @@ const readLink = (row: Row) =>
   Effect.try({
     try: () =>
       handoffLinkSchema.parse({
+        runnerId: row.runnerId,
         from: {
           runtimeKind: row.sourceRuntime,
           runtimeProfileId: row.sourceRuntimeProfileId,
@@ -81,13 +82,14 @@ const readLink = (row: Row) =>
 /** Reads the ordered links in the same statement as the task record. */
 export const taskHandoffLinksSql = sql<string>`(
   select json_group_array(json_object(
+    'runnerId', runner_id,
     'from', json_object('runtimeKind', source_runtime, 'runtimeProfileId', source_runtime_profile_id, 'externalSessionId', source_session_id, 'workingDirectory', working_directory),
     'to', json_object('runtimeKind', target_runtime, 'runtimeProfileId', target_runtime_profile_id, 'externalSessionId', target_session_id, 'workingDirectory', working_directory),
     'firstMessageId', first_message_id,
     'partialHistory', json(case when partial_history then 'true' else 'false' end)
   ))
   from (
-    select working_directory, source_runtime, source_runtime_profile_id, source_session_id, target_runtime, target_runtime_profile_id, target_session_id, first_message_id, partial_history
+    select runner_id, working_directory, source_runtime, source_runtime_profile_id, source_session_id, target_runtime, target_runtime_profile_id, target_session_id, first_message_id, partial_history
     from ${runtimeHandoffs}
     where ${and(
       eq(runtimeHandoffs.workspaceId, taskSessions.workspaceId),
@@ -241,6 +243,7 @@ const saveTaskBinding = (
           position: (last?.position ?? -1) + 1,
           role: chat.role,
           ...link.to,
+          runnerId: link.runnerId,
           runtimeProfileId: targetProfileId,
           startedAt: acceptedAt,
           lastActivityAt: acceptedAt,
@@ -291,6 +294,7 @@ export const createSqliteRuntimeHandoffStore = (database: SqliteTaskRepositoryCo
             (db) =>
               db.insert(runtimeHandoffs).values({
                 workspaceId: chat.workspaceId,
+                runnerId: link.runnerId,
                 ...chatFields(chat),
                 workingDirectory: link.to.workingDirectory,
                 ordinal: (last?.ordinal ?? -1) + 1,
@@ -314,7 +318,6 @@ export const createSqliteRuntimeHandoffStore = (database: SqliteTaskRepositoryCo
     ),
   prefix: (input: {
     workspaceId: string;
-    repoPath: string;
     runtimeKind: HandoffLink["to"]["runtimeKind"];
     externalSessionId: string;
     workingDirectory: string;

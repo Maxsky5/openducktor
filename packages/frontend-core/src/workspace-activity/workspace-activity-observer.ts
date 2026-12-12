@@ -1,5 +1,11 @@
-import type { AgentSessionLiveEnvelope } from "@openducktor/contracts";
+import type {
+  AgentSessionLiveEnvelope,
+  RunnerId,
+  RunnerWorkspaceRef,
+  WorkspaceRecord,
+} from "@openducktor/contracts";
 import { errorMessage } from "../lib/errors";
+import { requireWorkspaceCheckoutRef } from "../workspaces/workspace-runner";
 import {
   applyWorkspaceActivityEnvelope,
   emptyWorkspaceActivityProjection,
@@ -16,10 +22,10 @@ import {
   type WorkspaceSessionLiveState,
 } from "./workspace-activity-state";
 
-type WorkspaceActivityWorkspace = {
-  workspaceId: string;
-  repoPath: string;
-};
+type WorkspaceActivityWorkspace = Pick<
+  WorkspaceRecord,
+  "workspaceId" | "workspaceName" | "checkout"
+>;
 
 /**
  * Current archived chat state of one workspace, keyed by agent session identity.
@@ -65,7 +71,8 @@ export type WorkspaceSessionLiveSnapshot = {
 };
 
 type Observation = {
-  repoPath: string;
+  /** The runner of the observed checkout. A new runner starts a new observation. */
+  runnerId: RunnerId | null;
   cancelled: boolean;
   stop: (() => void) | null;
   projection: WorkspaceActivityProjection;
@@ -82,7 +89,7 @@ export const createWorkspaceActivityObserver = ({
   archivedSessions,
 }: {
   observe(
-    input: { repoPath: string },
+    input: RunnerWorkspaceRef,
     listener: (envelope: AgentSessionLiveEnvelope) => void,
   ): () => void;
   archivedSessions: WorkspaceActivityArchivedSessionsPort;
@@ -152,7 +159,7 @@ export const createWorkspaceActivityObserver = ({
 
   const startObservation = (workspace: WorkspaceActivityWorkspace): void => {
     const observation: Observation = {
-      repoPath: workspace.repoPath,
+      runnerId: workspace.checkout?.runnerId ?? null,
       cancelled: false,
       stop: null,
       projection: emptyWorkspaceActivityProjection(),
@@ -180,7 +187,8 @@ export const createWorkspaceActivityObserver = ({
       emit();
     };
     try {
-      observation.stop = observe({ repoPath: workspace.repoPath }, receive);
+      const { runnerId, workspaceId } = requireWorkspaceCheckoutRef(workspace);
+      observation.stop = observe({ runnerId, workspaceId }, receive);
     } catch (cause) {
       if (observation.cancelled) {
         return;
@@ -208,7 +216,7 @@ export const createWorkspaceActivityObserver = ({
       }
       for (const workspace of workspaces) {
         const current = observations.get(workspace.workspaceId);
-        if (current?.repoPath === workspace.repoPath) {
+        if (current && current.runnerId === (workspace.checkout?.runnerId ?? null)) {
           continue;
         }
         if (current) {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { runnerIdSchema } from "./runner-id-schemas";
 import { knownRuntimeKindSchema } from "./runtime-kind-schemas";
 import { runtimeProfileIdSchema } from "./runtime-profile-id-schema";
 import { sessionAddressSchema } from "./session-link";
@@ -38,6 +39,8 @@ export const sessionDirectoryEntrySchema = z.strictObject({
   kind: z.enum(["task", "workspace"]),
   taskId: z.string().min(1).optional(),
   role: z.string().min(1).optional(),
+  /** The runner that runs the session. */
+  runnerId: runnerIdSchema,
   runtimeKind: knownRuntimeKindSchema,
   /** The runtime profile that runs the session, when its record names one. */
   runtimeProfileId: runtimeProfileIdSchema.optional(),

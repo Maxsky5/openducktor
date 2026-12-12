@@ -11,11 +11,13 @@ import { createAgentMessageQueueSnapshot } from "../../../test-support/agent-mes
 import { someSessionMessage } from "../support/messages";
 import { createManageAgentMessageQueue } from "./message-queue-actions";
 import { buildSession, createSessionsRef } from "./session-actions.test-helpers";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
-const repoPath = "/tmp/repo";
+const workspaceId = "workspace-1";
 
 const target = {
-  repoPath,
+  runnerId: TEST_RUNNER_ID,
+  workspaceId,
   runtimeKind: "opencode" as const,
   workingDirectory: "/tmp/repo/worktree",
   externalSessionId: "session-1",
@@ -48,6 +50,7 @@ const createHarness = (
     resumeSession: async (input) => {
       calls.push("resume");
       return {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: input.externalSessionId,
         runtimeKind: input.runtimeKind,
         workingDirectory: input.workingDirectory,
@@ -61,9 +64,9 @@ const createHarness = (
     },
   };
   const manageAgentMessageQueue = createManageAgentMessageQueue({
-    workspaceRepoPath: repoPath,
+    workspaceId,
     repoEpochRef: { current: 1 },
-    currentWorkspaceRepoPathRef: { current: repoPath },
+    currentWorkspaceIdRef: { current: workspaceId },
     adapter,
     messageQueues,
     readSessionSnapshot: (identity) => getAgentSession(sessionsRef.current, identity),
@@ -76,6 +79,7 @@ const createHarness = (
     },
   });
   const identity = {
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "session-1",
     runtimeKind: "opencode" as const,
     workingDirectory: "/tmp/repo/worktree",
@@ -96,7 +100,7 @@ describe("createManageAgentMessageQueue", () => {
       submissionId: "submission-now",
     });
 
-    expect(harness.messageQueues.getQueue({ ...harness.identity, repoPath })?.revision).toBe(4);
+    expect(harness.messageQueues.getQueue({ ...harness.identity, workspaceId })?.revision).toBe(4);
     const current = harness.session();
     expect(
       current ? someSessionMessage(current, (message) => message.id === "message-steered") : false,
@@ -141,7 +145,8 @@ describe("createManageAgentMessageQueue", () => {
         {
           kind: "agent_session_message_accepted",
           sessionRef: {
-            repoPath: input.repoPath,
+            runnerId: input.runnerId,
+            workspaceId: input.workspaceId,
             runtimeKind: input.runtimeKind,
             workingDirectory: input.workingDirectory,
             externalSessionId: input.externalSessionId,

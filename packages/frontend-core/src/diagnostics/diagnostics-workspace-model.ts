@@ -42,7 +42,7 @@ export const collectWorkspaceState = (
     };
   }
   // Never show results of another workspace under this workspace label.
-  const checksMatch = input.checksRepoPath === workspace.repoPath;
+  const checksMatch = input.checksWorkspaceId === workspace.workspaceId;
   const taskStoreRead: ObservedCheck<TaskStoreCheck> = checksMatch
     ? input.taskStoreCheck
     : { data: null, error: null, failureKind: null, observedAt: null };
@@ -62,17 +62,17 @@ export const collectWorkspaceState = (
     model: {
       kind: "selected",
       name: workspace.workspaceName,
-      path: workspace.repoPath,
+      path: workspace.checkout?.repoPath ?? null,
       checks: [repositorySetup, taskStore],
     },
     reasons,
     isLoading: taskStore.status.health === "loading",
-    hasWarning: workspace.effectiveWorktreeBasePath === null,
+    hasWarning: (workspace.checkout?.effectiveWorktreeBasePath ?? null) === null,
   };
 };
 
 const buildRepositorySetupCheck = (workspace: WorkspaceRecord): DiagnosticsCheckModel => {
-  const worktreePath = workspace.effectiveWorktreeBasePath;
+  const worktreePath = workspace.checkout?.effectiveWorktreeBasePath ?? null;
   return {
     key: "repository-setup",
     title: "Repository setup",

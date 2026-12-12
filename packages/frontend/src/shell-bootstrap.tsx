@@ -136,7 +136,7 @@ export async function bootstrapOpenDucktorShell(
     return;
   }
   const queryClient = createClientQueryClient();
-  const local = localAvailable ? options.createShellBridge() : undefined;
+  const local = localAvailable ? options.createShellBridge(queryClient) : undefined;
   let bridge: ShellBridge | undefined;
   if (target.kind === "local") bridge = local;
   else {

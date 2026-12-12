@@ -40,9 +40,11 @@ const WorkspaceOption = memo(function WorkspaceOption({
       leading={<WorkspaceTile workspace={workspace} size="lg" active={selected} />}
       meta={
         <>
-          <Text variant="monoSmall" numberOfLines={1} ellipsizeMode="middle" style={styles.path}>
-            {workspace.repoPath}
-          </Text>
+          {workspace.checkout ? (
+            <Text variant="monoSmall" numberOfLines={1} ellipsizeMode="middle" style={styles.path}>
+              {workspace.checkout.repoPath}
+            </Text>
+          ) : null}
           {badges.length > 0 ? (
             <View style={styles.badges}>
               {badges.map((badge) => (
@@ -63,7 +65,7 @@ const WorkspaceOption = memo(function WorkspaceOption({
       onPress={() => onSelect(workspace.workspaceId)}
       accessibilityLabel={[
         workspace.workspaceName,
-        workspace.repoPath,
+        workspace.checkout?.repoPath,
         selected ? "Shown" : null,
         badgeText || null,
       ]
@@ -81,7 +83,7 @@ const SEARCH_THRESHOLD = 7;
 
 /** The desktop selector matches the workspace name and each folder of the repository path. */
 const matchesWorkspace = (workspace: WorkspaceRecord, term: string): boolean =>
-  [workspace.workspaceName, ...workspace.repoPath.split("/")].some((keyword) =>
+  [workspace.workspaceName, ...(workspace.checkout?.repoPath.split("/") ?? [])].some((keyword) =>
     keyword.toLowerCase().includes(term),
   );
 

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { TEST_RUNNER_ID } from "./codex-app-server-adapter.test-harness";
 import { agentSessionStatusFromActivity } from "@openducktor/core";
 import {
   toRefreshedRuntimeSnapshot,
@@ -22,7 +23,8 @@ const createSession = (liveStatus?: CodexSessionState["liveStatus"]): CodexSessi
     systemPrompt: "Use the repo rules.",
     role: null,
     runtimeId: "runtime-1",
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "repo",
     threadId: "thread-1",
     workingDirectory: "/repo",
     taskId: "task-1",
@@ -77,7 +79,8 @@ describe("toRuntimeSnapshot", () => {
       availability: "runtime",
       classification: "idle",
       ref: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-1",
@@ -131,7 +134,8 @@ describe("toRuntimeSnapshot", () => {
           parentThreadId: "parent-thread",
         },
         {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "repo",
           runtimeKind: "codex",
           externalSessionId: "child-thread",
           workingDirectory: "/repo",
@@ -146,7 +150,8 @@ describe("toRuntimeSnapshot", () => {
     });
     expect(
       toRuntimeSnapshotFromThread(createThread("active"), {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         externalSessionId: "thread-1",
         workingDirectory: "/repo",
@@ -163,7 +168,8 @@ describe("toRuntimeSnapshot", () => {
           parentThreadId: "parent-thread",
         },
         {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "repo",
           runtimeKind: "codex",
           externalSessionId: "child-thread",
           workingDirectory: "/repo",

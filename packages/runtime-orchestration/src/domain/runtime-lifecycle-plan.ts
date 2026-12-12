@@ -6,8 +6,7 @@ import {
   type RuntimeProfileId,
   type RuntimeProfileSettings,
 } from "@openducktor/contracts";
-import { isAgentSessionWaitingOnBackground } from "@openducktor/core";
-import { normalizePathForComparison } from "@openducktor/path-support";
+import { isAgentSessionWaitingOnBackground, runnerWorkspaceKey } from "@openducktor/core";
 import type { RuntimeWorkspace } from "../ports/runtime-orchestration-ports";
 import { reviewedSession } from "./runtime-impact-review";
 
@@ -138,22 +137,20 @@ export const settingsActionKey = (change: RuntimeSettingsChange): string =>
 export const stopsLiveWork = (effect: RuntimeLifecycleEffect | null): boolean =>
   effect === "stop" || effect === "replace" || effect === "restart";
 
-/** Groups affected sessions by the configured workspace of their repository. */
+/** Groups affected sessions by their workspace on their runner. */
 export const groupSessionsByWorkspace = (
   workspaces: ReadonlyArray<RuntimeWorkspace>,
   snapshots: ReadonlyArray<AgentSessionLiveSnapshot>,
 ): RuntimeLifecycleWorkspaceImpact[] => {
-  const byPath = new Map(
-    workspaces.map((workspace) => [normalizePathForComparison(workspace.repoPath), workspace]),
-  );
+  const byId = new Map(workspaces.map((workspace) => [workspace.workspaceId, workspace]));
   const groups = new Map<string, RuntimeLifecycleWorkspaceImpact>();
   for (const snapshot of snapshots) {
-    const repoPath = snapshot.ref.repoPath;
-    const workspace = byPath.get(normalizePathForComparison(repoPath)) ?? null;
-    const group = groups.get(repoPath) ?? {
-      workspaceId: workspace?.workspaceId ?? null,
-      workspaceName: workspace?.workspaceName ?? null,
-      repoPath,
+    const { runnerId, workspaceId } = snapshot.ref;
+    const groupKey = runnerWorkspaceKey(snapshot.ref);
+    const group = groups.get(groupKey) ?? {
+      runnerId,
+      workspaceId,
+      workspaceName: byId.get(workspaceId)?.workspaceName ?? null,
       sessions: [],
     };
     const reviewed = reviewedSession(snapshot);
@@ -170,7 +167,7 @@ export const groupSessionsByWorkspace = (
       session.parentExternalSessionId = reviewed.parentExternalSessionId;
     }
     group.sessions.push(session);
-    groups.set(repoPath, group);
+    groups.set(groupKey, group);
   }
   return [...groups.values()];
 };

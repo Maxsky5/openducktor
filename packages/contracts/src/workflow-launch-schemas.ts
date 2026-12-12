@@ -28,7 +28,7 @@ export const workflowLaunchDecisionSchema = z.discriminatedUnion("startMode", [
   z
     .object({
       startMode: z.literal("reuse"),
-      sourceSession: agentSessionLiveRefSchema.omit({ repoPath: true }),
+      sourceSession: agentSessionLiveRefSchema.omit({ runnerId: true, workspaceId: true }),
       // Omit to keep the source speed. Null sets standard speed.
       speed: z.string().min(1).nullable().optional(),
     })
@@ -37,7 +37,7 @@ export const workflowLaunchDecisionSchema = z.discriminatedUnion("startMode", [
     .object({
       startMode: z.literal("fork"),
       selectedModel: agentSessionModelSelectionSchema,
-      sourceSession: agentSessionLiveRefSchema.omit({ repoPath: true }),
+      sourceSession: agentSessionLiveRefSchema.omit({ runnerId: true, workspaceId: true }),
       mcpServerOverrides: sessionMcpServerOverridesSchema.optional(),
     })
     .strict(),
@@ -47,7 +47,6 @@ export const workflowLaunchRequestSchema = z
   .object({
     workspaceId: z.string().min(1),
     startup: startupOperationContextSchema.optional(),
-    repoPath: z.string().min(1),
     taskId: z.string().min(1),
     policy: z
       .object({

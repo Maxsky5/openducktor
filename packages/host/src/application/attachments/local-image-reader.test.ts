@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -21,7 +22,9 @@ const tempFolder = async () => {
 };
 
 const read = (file: string) =>
-  Effect.runPromise(readLocalImage(createLocalAttachmentAdapter(), { path: file }));
+  Effect.runPromise(
+    readLocalImage(createLocalAttachmentAdapter(), { runnerId: TEST_RUNNER_ID, path: file }),
+  );
 
 describe("readLocalImage", () => {
   test("reads an image anywhere on the host, such as an agent screenshot in a temp folder", async () => {

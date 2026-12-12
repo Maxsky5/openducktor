@@ -23,6 +23,7 @@ import {
 } from "./session-actions.test-helpers";
 import { createOpenCodeAgentEngineTestAdapter } from "./opencode-agent-engine.test-support";
 import { acceptedUserMessage } from "./session-actions-send.test-support";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 describe("agent-orchestrator/handlers/session-actions send acceptance", () => {
   test("settles a Claude reply before the submission acknowledgement and send receipt arrive", async () => {
@@ -30,9 +31,9 @@ describe("agent-orchestrator/handlers/session-actions send acceptance", () => {
       runtimeKind: "claude",
       foregroundTurnActive: false,
     });
-    const ref = { ...toAgentSessionIdentity(session), repoPath: "/tmp/repo" };
+    const ref = { ...toAgentSessionIdentity(session), workspaceId: "workspace-1" };
     const sessionKey = agentSessionIdentityKey(session);
-    const sessions = createAgentSessionsStore(ref.repoPath);
+    const sessions = createAgentSessionsStore(ref.workspaceId);
     sessions.replaceSession(session);
     const sessionTurnState = createSessionTurnState();
     const consumer = createAgentSessionTranscriptEventConsumer(
@@ -155,7 +156,7 @@ describe("agent-orchestrator/handlers/session-actions send acceptance", () => {
         sessionsRef,
         updateSession: createEventSessionUpdater(sessionsRef),
         externalSessionId: "session-1",
-        repoPath: "/tmp/repo",
+        workspaceId: "workspace-1",
         resolveTurnDurationMs: () => undefined,
         clearTurnDuration: () => {},
       });
@@ -215,7 +216,8 @@ describe("agent-orchestrator/handlers/session-actions send acceptance", () => {
             stage: "live_update",
             acceptedMessage: event,
             sessionRef: {
-              repoPath: input.repoPath,
+              runnerId: input.runnerId,
+              workspaceId: input.workspaceId,
               runtimeKind: input.runtimeKind,
               workingDirectory: input.workingDirectory,
               externalSessionId: input.externalSessionId,
@@ -228,7 +230,7 @@ describe("agent-orchestrator/handlers/session-actions send acceptance", () => {
         sessionsRef,
         updateSession: createEventSessionUpdater(sessionsRef),
         externalSessionId: "session-1",
-        repoPath: "/tmp/repo",
+        workspaceId: "workspace-1",
         resolveTurnDurationMs: () => undefined,
         clearTurnDuration: () => {},
       });
@@ -275,7 +277,8 @@ describe("agent-orchestrator/handlers/session-actions send acceptance", () => {
           {
             kind: "agent_session_message_accepted",
             sessionRef: {
-              repoPath: input.repoPath,
+              runnerId: input.runnerId,
+              workspaceId: input.workspaceId,
               runtimeKind: input.runtimeKind,
               workingDirectory: input.workingDirectory,
               externalSessionId: input.externalSessionId,
@@ -294,6 +297,7 @@ describe("agent-orchestrator/handlers/session-actions send acceptance", () => {
       ]);
       expect(receipt).toMatchObject({
         recipient: {
+          runnerId: TEST_RUNNER_ID,
           runtimeKind: "opencode",
           workingDirectory: "/tmp/repo/worktree",
           externalSessionId: "session-1",
@@ -329,7 +333,8 @@ describe("agent-orchestrator/handlers/session-actions send acceptance", () => {
         throw new HostInvokeError("OpenCode accepted the command. Do not send it again.", {
           kind: "agent_session_command_accepted",
           sessionRef: {
-            repoPath: input.repoPath,
+            runnerId: input.runnerId,
+            workspaceId: input.workspaceId,
             runtimeKind: input.runtimeKind,
             workingDirectory: input.workingDirectory,
             externalSessionId: input.externalSessionId,

@@ -1,4 +1,5 @@
-import type { WorkspaceRecord, WorkspaceSession } from "@openducktor/contracts";
+import { workspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import type { RunnerWorkspaceRef, WorkspaceRecord, WorkspaceSession } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useMinuteClock } from "@openducktor/frontend-core/lib/relative-time";
@@ -15,7 +16,10 @@ import { type NativeStackNavigationOptions, Stack } from "expo-router";
 import { type ReactElement, useCallback, useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { SelectedWorkspaceGate } from "@/features/workspaces/no-open-workspace";
+import {
+  SelectedWorkspaceGate,
+  WorkspaceCheckoutMissingState,
+} from "@/features/workspaces/no-open-workspace";
 import { WorkspaceHeaderTitle } from "@/features/workspaces/workspace-header-title";
 import { useHeaderSearchOptions } from "@/navigation/stack-theme";
 import { Button } from "@/ui/button";
@@ -44,19 +48,19 @@ type RestoreState = {
 
 function ArchivedChatList({
   workspace,
+  checkout,
   filter,
 }: {
   workspace: WorkspaceRecord;
+  /** Restore recreates the worktree of a chat in this checkout. */
+  checkout: RunnerWorkspaceRef;
   filter: string;
 }): ReactElement {
   const tabBarSpace = useTabBarSpace({ automaticInsets: true });
   const { feedback } = useClientConnection();
   const now = useMinuteClock();
   const archived = useQuery(workspaceSessionListQueryOptions(workspace.workspaceId, true));
-  const restore = useRestoreWorkspaceSession({
-    workspaceId: workspace.workspaceId,
-    repoPath: workspace.repoPath,
-  });
+  const restore = useRestoreWorkspaceSession(checkout);
   const [restoreState, setRestoreState] = useState<RestoreState>({
     pendingId: null,
     failure: null,
@@ -235,9 +239,19 @@ export function ArchivedChatsScreen(): ReactElement {
     <Screen>
       <Stack.Screen options={options} />
       <SelectedWorkspaceGate loading={ARCHIVED_SKELETON}>
-        {(workspace) => (
-          <ArchivedChatList key={workspace.workspaceId} workspace={workspace} filter={filter} />
-        )}
+        {(workspace) => {
+          const checkout = workspaceCheckoutRef(workspace);
+          return checkout ? (
+            <ArchivedChatList
+              key={workspace.workspaceId}
+              workspace={workspace}
+              checkout={checkout}
+              filter={filter}
+            />
+          ) : (
+            <WorkspaceCheckoutMissingState workspace={workspace} />
+          );
+        }}
       </SelectedWorkspaceGate>
     </Screen>
   );

@@ -1,3 +1,4 @@
+import { checkoutRuntimeRef } from "../sessions/agent-orchestrator/support/session-runtime-ref";
 import {
   defaultRuntimeProfileId,
   resolveRuntimeProfileId,
@@ -20,7 +21,7 @@ import {
   readRuntimeProfileReadiness,
   type RuntimeReadinessSnapshot,
 } from "../lib/runtime-readiness";
-import { normalizeWorkingDirectory } from "../lib/working-directory";
+import type { WorkspaceCheckoutRef } from "../workspaces/workspace-runner";
 import { useHostRuntimeStatusContext } from "../sessions/session-contexts";
 import {
   catalogQueryOptions,
@@ -124,7 +125,11 @@ export const deriveActiveRuntimeProfileTargets = (
 };
 
 type CatalogQueryScope = {
-  repoPath: string | null;
+  /**
+   * The checkout of the workspace, a stable object such as `useWorkspaceCheckout` gives. Its
+   * repository folder is the default working directory.
+   */
+  checkout: WorkspaceCheckoutRef | null;
   workingDirectory?: string | undefined;
   /** Profile targets to query. When omitted, defaults to one default profile per `runtimeKinds`. */
   runtimeProfiles?: readonly RuntimeCatalogProfileTarget[] | undefined;
@@ -150,11 +155,12 @@ type UseRuntimeModelCatalogsArgs = CatalogQueryScope & (LiveCatalogSource | Prev
 const PREVIEW_READINESS: RuntimeReadinessSnapshot = { state: "ready", message: null };
 
 const sourceQueryOptions = (
-  repoPath: string,
+  checkout: WorkspaceCheckoutRef,
   target: RuntimeCatalogProfileTarget,
   source: LiveCatalogSource | PreviewCatalogSource,
-  workingDirectory = repoPath,
+  workingDirectory = checkout.repoPath,
 ) => {
+  const { runnerId } = checkout;
   const { runtimeKind, runtimeProfileId } = target;
   if (source.loadPreviewModels) {
     const executablePath =
@@ -162,13 +168,18 @@ const sourceQueryOptions = (
     return catalogQueryOptions(
       [
         "workspace-model-preview",
-        normalizeWorkingDirectory(repoPath),
+        runnerId,
+        checkout.repoPath,
         runtimeKind,
         runtimeProfileId,
         executablePath,
       ],
       () => {
-        const previewInput: AgentRuntimePreviewModelsInput = { repoPath, runtimeKind };
+        const previewInput: AgentRuntimePreviewModelsInput = {
+          runnerId,
+          repoPath: checkout.repoPath,
+          runtimeKind,
+        };
         if (runtimeProfileId !== runtimeKind) {
           previewInput.runtimeProfileId = runtimeProfileId;
         }
@@ -176,15 +187,14 @@ const sourceQueryOptions = (
       },
     );
   }
-  const ref: RuntimeCatalogRef = {
-    repoPath,
-    runtimeKind,
-    workingDirectory,
-  };
-  if (runtimeProfileId !== runtimeKind) {
-    ref.runtimeProfileId = runtimeProfileId;
-  }
-  return runtimeCatalogQueryOptions(ref, source.loadRuntimeCatalog);
+  return runtimeCatalogQueryOptions(
+    checkoutRuntimeRef(checkout, {
+      runtimeKind,
+      runtimeProfileId: runtimeProfileId !== runtimeKind ? runtimeProfileId : undefined,
+      workingDirectory,
+    }),
+    source.loadRuntimeCatalog,
+  );
 };
 
 const skippedSourceQueryOptions = (
@@ -206,7 +216,7 @@ const skippedSourceQueryOptions = (
 };
 
 /**
- * The models of the runtime profile in another folder of the workspace, the root first.
+ * The models of the runtime profile in another folder of the workspace on the same runner.
  * The folders of a workspace share its models, so a view in a new folder, such as a task worktree,
  * shows their names at once while its own catalog loads.
  */
@@ -214,22 +224,11 @@ const workspaceModelSurface = (
   queryClient: QueryClient,
   runtimeRef: RuntimeCatalogRef,
 ): CachedRuntimeCatalog["models"] => {
-  const { repoPath, runtimeKind, runtimeProfileId } = runtimeRef;
-  const rootRef: RuntimeCatalogRef = {
-    repoPath,
-    runtimeKind,
-    workingDirectory: repoPath,
-  };
-  if (runtimeProfileId) {
-    rootRef.runtimeProfileId = runtimeProfileId;
-  }
-  const root = queryClient.getQueryData<CachedRuntimeCatalog>(
-    runtimeCatalogQueryKeys.catalog(rootRef),
-  );
-  if (root?.models?.status === "available") return root.models;
+  const { runnerId, workspaceId, runtimeKind, runtimeProfileId } = runtimeRef;
   const folders = queryClient.getQueriesData<CachedRuntimeCatalog>({
     queryKey: runtimeCatalogQueryKeys.runtimeCatalogScope({
-      repoPath,
+      runnerId,
+      workspaceId,
       runtimeKind,
       runtimeProfileId: resolveRuntimeProfileId(runtimeKind, runtimeProfileId),
     }),
@@ -287,7 +286,7 @@ export function useRuntimeModelCatalogQuery({
 
 export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
   const {
-    repoPath,
+    checkout,
     workingDirectory,
     runtimeKinds,
     enabledRuntimeKinds,
@@ -302,7 +301,7 @@ export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
     return { loadRuntimeCatalog: args.loadRuntimeCatalog };
   }, [args.loadPreviewModels, args.agentRuntimes, args.loadRuntimeCatalog]);
   const queryClient = useQueryClient();
-  const hasRepoPath = source.loadPreviewModels ? Boolean(repoPath) : repoPath !== null;
+  const hasCheckout = checkout !== null;
   const uniqueTargets = useMemo<RuntimeCatalogProfileTarget[]>(() => {
     const raw =
       runtimeProfiles ??
@@ -353,11 +352,11 @@ export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
   const catalogQueries = useQueries({
     queries: uniqueTargets.map((target, index) => {
       return {
-        ...(repoPath
-          ? sourceQueryOptions(repoPath, target, source, workingDirectory)
+        ...(checkout
+          ? sourceQueryOptions(checkout, target, source, workingDirectory)
           : skippedSourceQueryOptions(target, source)),
         enabled:
-          hasRepoPath && isTargetEnabled(target) && readinessByTarget[index]?.state === "ready",
+          hasCheckout && isTargetEnabled(target) && readinessByTarget[index]?.state === "ready",
       };
     }),
   });
@@ -372,15 +371,12 @@ export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
           );
         }
         const retry = async (): Promise<void> => {
-          if (!repoPath && source.loadPreviewModels) {
+          if (checkout === null) {
             throw new Error("Choose a repository before retrying its models.");
-          }
-          if (repoPath === null) {
-            throw new Error("A repository path is required to retry the model catalog.");
           }
           await retryCatalogRead(
             queryClient,
-            sourceQueryOptions(repoPath, target, source, workingDirectory),
+            sourceQueryOptions(checkout, target, source, workingDirectory),
           );
         };
         return {
@@ -389,18 +385,18 @@ export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
           ...toRuntimeModelCatalogResource({
             query,
             readiness: readinessByTarget[index] ?? null,
-            isEnabled: hasRepoPath && isTargetEnabled(target),
+            isEnabled: hasCheckout && isTargetEnabled(target),
             retry,
           }),
         };
       }),
     [
       catalogQueries,
-      hasRepoPath,
+      checkout,
+      hasCheckout,
       isTargetEnabled,
       queryClient,
       readinessByTarget,
-      repoPath,
       source,
       uniqueTargets,
       workingDirectory,

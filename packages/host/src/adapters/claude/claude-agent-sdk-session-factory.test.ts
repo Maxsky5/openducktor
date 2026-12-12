@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import * as realClaudeSdk from "@anthropic-ai/claude-agent-sdk";
@@ -14,6 +15,12 @@ import { createClaudeQueryFixture } from "./claude-agent-sdk-session-io.test-sup
 import { createClaudeAgentSdkSessionStore } from "./claude-agent-sdk-session-store";
 import { claudeSdkMessageFixture } from "./claude-agent-sdk-test-messages";
 import type { ClaudeLiveEvent, CreateClaudeAgentSdkServiceInput } from "./claude-agent-sdk-types";
+
+const claudeWorkspace1Scope = {
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
+  runtimeKind: "claude",
+} as const;
 
 const createToolDiscovery = (): CreateClaudeAgentSdkServiceInput["toolDiscovery"] => ({
   discoverTool: () => Effect.die("unused"),
@@ -60,6 +67,7 @@ describe("createClaudeAgentSdkSession", () => {
           resolve: () => Effect.succeed({}),
         },
         onBackgroundFailure: () => Effect.void,
+        resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
         runtimeDistribution: createArtifactRuntimeDistribution({
           mcpLauncher: { kind: "executable", executablePath: process.execPath },
@@ -70,10 +78,10 @@ describe("createClaudeAgentSdkSession", () => {
 
       await expect(
         createClaudeAgentSdkSession({
+          checkoutPath: process.cwd(),
           emit: () => {},
           input: {
-            repoPath: process.cwd(),
-            runtimeKind: "claude",
+            ...claudeWorkspace1Scope,
             workingDirectory: process.cwd(),
             runtimePolicy: { kind: "claude" },
             sessionScope: { kind: "repository", workspaceId: "workspace-1" },
@@ -147,6 +155,7 @@ describe("createClaudeAgentSdkSession", () => {
             resolve: () => Effect.succeed({}),
           },
           onBackgroundFailure: () => Effect.void,
+          resolveCheckoutPath: () => Effect.succeed(process.cwd()),
           resolveMcpBridgeConnection: () => Effect.die("unused"),
           runtimeDistribution: createArtifactRuntimeDistribution({
             mcpLauncher: { kind: "executable", executablePath: process.execPath },
@@ -157,10 +166,10 @@ describe("createClaudeAgentSdkSession", () => {
 
         await expect(
           createClaudeAgentSdkSession({
+            checkoutPath: process.cwd(),
             emit: (_session, event) => events.push(event),
             input: {
-              repoPath: process.cwd(),
-              runtimeKind: "claude",
+              ...claudeWorkspace1Scope,
               workingDirectory: process.cwd(),
               runtimePolicy: { kind: "claude" },
               sessionScope: {
@@ -250,6 +259,7 @@ describe("createClaudeAgentSdkSession", () => {
           resolve: () => Effect.succeed({}),
         },
         onBackgroundFailure: () => Effect.void,
+        resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
         runtimeDistribution: createArtifactRuntimeDistribution({
           mcpLauncher: { kind: "executable", executablePath: process.execPath },
@@ -260,10 +270,10 @@ describe("createClaudeAgentSdkSession", () => {
 
       await expect(
         createClaudeAgentSdkSession({
+          checkoutPath: process.cwd(),
           emit: (_session, event) => events.push(event),
           input: {
-            repoPath: process.cwd(),
-            runtimeKind: "claude",
+            ...claudeWorkspace1Scope,
             workingDirectory: process.cwd(),
             runtimePolicy: { kind: "claude" },
             sessionScope: {
@@ -348,6 +358,7 @@ describe("createClaudeAgentSdkSession", () => {
           resolve: () => Effect.succeed({}),
         },
         onBackgroundFailure: () => Effect.void,
+        resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
         runtimeDistribution: createArtifactRuntimeDistribution({
           mcpLauncher: { kind: "executable", executablePath: process.execPath },
@@ -357,10 +368,10 @@ describe("createClaudeAgentSdkSession", () => {
       };
 
       await createClaudeAgentSdkSession({
+        checkoutPath: process.cwd(),
         emit: () => {},
         input: {
-          repoPath: process.cwd(),
-          runtimeKind: "claude",
+          ...claudeWorkspace1Scope,
           workingDirectory: process.cwd(),
           runtimePolicy: { kind: "claude" },
           sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -449,6 +460,7 @@ describe("createClaudeAgentSdkSession", () => {
           resolve: () => Effect.succeed({}),
         },
         onBackgroundFailure: () => Effect.void,
+        resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
         runtimeDistribution: createArtifactRuntimeDistribution({
           mcpLauncher: { kind: "executable", executablePath: process.execPath },
@@ -457,10 +469,10 @@ describe("createClaudeAgentSdkSession", () => {
         toolDiscovery: createToolDiscovery(),
       };
       const createPromise = createClaudeAgentSdkSession({
+        checkoutPath: process.cwd(),
         emit: (_session, event) => events.push(event),
         input: {
-          repoPath: process.cwd(),
-          runtimeKind: "claude",
+          ...claudeWorkspace1Scope,
           workingDirectory: process.cwd(),
           runtimePolicy: { kind: "claude" },
           sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -549,6 +561,7 @@ describe("createClaudeAgentSdkSession", () => {
           resolve: () => Effect.succeed({}),
         },
         onBackgroundFailure: () => Effect.void,
+        resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
         runtimeDistribution: createArtifactRuntimeDistribution({
           mcpLauncher: { kind: "executable", executablePath: process.execPath },
@@ -558,10 +571,10 @@ describe("createClaudeAgentSdkSession", () => {
       };
 
       const summary = await createClaudeAgentSdkSession({
+        checkoutPath: process.cwd(),
         emit: (_session, event) => events.push(event),
         input: {
-          repoPath: process.cwd(),
-          runtimeKind: "claude",
+          ...claudeWorkspace1Scope,
           workingDirectory: process.cwd(),
           runtimePolicy: { kind: "claude" },
           sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -661,6 +674,7 @@ describe("createClaudeAgentSdkSession", () => {
           resolve: () => Effect.succeed({}),
         },
         onBackgroundFailure: () => Effect.void,
+        resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
         runtimeDistribution: createArtifactRuntimeDistribution({
           mcpLauncher: { kind: "executable", executablePath: process.execPath },
@@ -670,10 +684,10 @@ describe("createClaudeAgentSdkSession", () => {
       };
 
       const creation = createClaudeAgentSdkSession({
+        checkoutPath: process.cwd(),
         emit: (_session, event) => events.push(event),
         input: {
-          repoPath: process.cwd(),
-          runtimeKind: "claude",
+          ...claudeWorkspace1Scope,
           workingDirectory: process.cwd(),
           runtimePolicy: { kind: "claude" },
           sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -769,6 +783,7 @@ describe("createClaudeAgentSdkSession", () => {
           resolve: () => Effect.succeed({}),
         },
         onBackgroundFailure: () => Effect.void,
+        resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
         runtimeDistribution: createArtifactRuntimeDistribution({
           mcpLauncher: { kind: "executable", executablePath: process.execPath },
@@ -778,10 +793,10 @@ describe("createClaudeAgentSdkSession", () => {
       };
 
       const summary = await createClaudeAgentSdkSession({
+        checkoutPath: process.cwd(),
         emit: (_session, event) => events.push(event),
         input: {
-          repoPath: process.cwd(),
-          runtimeKind: "claude",
+          ...claudeWorkspace1Scope,
           workingDirectory: process.cwd(),
           runtimePolicy: { kind: "claude" },
           sessionScope: { kind: "repository", workspaceId: "workspace-1", title: "Fairnest" },
@@ -897,6 +912,7 @@ describe("createClaudeAgentSdkSession", () => {
           resolve: () => Effect.succeed({}),
         },
         onBackgroundFailure: () => Effect.void,
+        resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
         runtimeDistribution: createArtifactRuntimeDistribution({
           mcpLauncher: { kind: "executable", executablePath: process.execPath },
@@ -906,10 +922,10 @@ describe("createClaudeAgentSdkSession", () => {
       };
 
       const creation = createClaudeAgentSdkSession({
+        checkoutPath: process.cwd(),
         emit: (_session, event) => events.push(event),
         input: {
-          repoPath: process.cwd(),
-          runtimeKind: "claude",
+          ...claudeWorkspace1Scope,
           workingDirectory: process.cwd(),
           runtimePolicy: { kind: "claude" },
           sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -1002,6 +1018,7 @@ describe("createClaudeAgentSdkSession", () => {
           resolve: () => Effect.succeed({}),
         },
         onBackgroundFailure: () => Effect.void,
+        resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
         runtimeDistribution: createArtifactRuntimeDistribution({
           mcpLauncher: { kind: "executable", executablePath: process.execPath },
@@ -1012,10 +1029,10 @@ describe("createClaudeAgentSdkSession", () => {
 
       await expect(
         createClaudeAgentSdkSession({
+          checkoutPath: process.cwd(),
           emit: (_session, event) => events.push(event),
           input: {
-            repoPath: process.cwd(),
-            runtimeKind: "claude",
+            ...claudeWorkspace1Scope,
             workingDirectory: process.cwd(),
             runtimePolicy: { kind: "claude" },
             sessionScope: {
@@ -1118,6 +1135,7 @@ describe("createClaudeAgentSdkSession", () => {
             resolve: () => Effect.succeed({}),
           },
           onBackgroundFailure: () => Effect.void,
+          resolveCheckoutPath: () => Effect.succeed(process.cwd()),
           resolveMcpBridgeConnection: () => Effect.die("unused"),
           runtimeDistribution: createArtifactRuntimeDistribution({
             mcpLauncher: { kind: "executable", executablePath: process.execPath },
@@ -1128,10 +1146,10 @@ describe("createClaudeAgentSdkSession", () => {
 
         await expect(
           createClaudeAgentSdkSession({
+            checkoutPath: process.cwd(),
             emit: (_session, event) => events.push(event),
             input: {
-              repoPath: process.cwd(),
-              runtimeKind: "claude",
+              ...claudeWorkspace1Scope,
               workingDirectory: process.cwd(),
               runtimePolicy: { kind: "claude" },
               sessionScope: {
@@ -1220,6 +1238,7 @@ describe("createClaudeAgentSdkSession", () => {
         launchPolicy: { resolve: () => Effect.succeed({}) },
         onBackgroundFailure: () => Effect.void,
         redact: (text) => text.replaceAll(secret, "[REDACTED]"),
+        resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
         runtimeDistribution: createArtifactRuntimeDistribution({
           mcpLauncher: { kind: "executable", executablePath: process.execPath },
@@ -1231,10 +1250,10 @@ describe("createClaudeAgentSdkSession", () => {
       let caught: Error | null = null;
       try {
         await createClaudeAgentSdkSession({
+          checkoutPath: process.cwd(),
           emit: () => {},
           input: {
-            repoPath: process.cwd(),
-            runtimeKind: "claude",
+            ...claudeWorkspace1Scope,
             workingDirectory: process.cwd(),
             runtimePolicy: { kind: "claude" },
             sessionScope: {
@@ -1300,10 +1319,10 @@ describe("createClaudeAgentSdkSession for a Workflow designer session", () => {
     try {
       const { createClaudeAgentSdkSession } = await import("./claude-agent-sdk-session-factory");
       const started = createClaudeAgentSdkSession({
+        checkoutPath: process.cwd(),
         emit: () => {},
         input: {
-          repoPath: process.cwd(),
-          runtimeKind: "claude",
+          ...claudeWorkspace1Scope,
           workingDirectory: process.cwd(),
           runtimePolicy: { kind: "claude" },
           sessionScope: {
@@ -1332,6 +1351,7 @@ describe("createClaudeAgentSdkSession for a Workflow designer session", () => {
           claudeExecutablePath: process.execPath,
           launchPolicy: { resolve: () => Effect.succeed({}) },
           onBackgroundFailure: () => Effect.void,
+          resolveCheckoutPath: () => Effect.succeed(process.cwd()),
           resolveMcpBridgeConnection: () => Effect.die("unused"),
           runtimeDistribution: createArtifactRuntimeDistribution({
             mcpLauncher: { kind: "executable", executablePath: process.execPath },

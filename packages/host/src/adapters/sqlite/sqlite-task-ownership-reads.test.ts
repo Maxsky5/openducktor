@@ -7,7 +7,7 @@ import { createSqliteTaskStoreHarness, insertRawTask } from "./sqlite-task-store
 
 test("a closed workspace still reports its open tasks and session directories", async () => {
   const harness = await createSqliteTaskStoreHarness();
-  const scope = { workspaceId: "fairnest", repoPath: harness.repoPath };
+  const scope = { workspaceId: "fairnest" };
   try {
     await Effect.runPromise(harness.store.listTaskIds(scope));
     insertRawTask({
@@ -50,7 +50,6 @@ test("a closed workspace still reports its open tasks and session directories", 
         taskId: "open",
         title: "Task",
         sessionDirectories: ["/trees/a"],
-        branchClaims: [],
       },
     ]);
   } finally {

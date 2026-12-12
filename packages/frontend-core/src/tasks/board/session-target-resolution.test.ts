@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionRecord } from "@openducktor/contracts";
 import type { KanbanTaskSession } from "./kanban-task-activity";
@@ -11,6 +12,7 @@ describe("session-target-resolution", () => {
   test("returns historical roles in reverse-chronological unique order", () => {
     const historicalSessions: AgentSessionRecord[] = [
       {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "external-build-newer",
         role: "build",
         startedAt: "2026-03-21T10:00:00.000Z",
@@ -19,6 +21,7 @@ describe("session-target-resolution", () => {
         selectedModel: null,
       },
       {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "external-spec",
         role: "spec",
         startedAt: "2026-03-20T10:00:00.000Z",
@@ -27,6 +30,7 @@ describe("session-target-resolution", () => {
         selectedModel: null,
       },
       {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "external-build-older",
         role: "build",
         startedAt: "2026-03-19T10:00:00.000Z",
@@ -42,6 +46,7 @@ describe("session-target-resolution", () => {
   test("prefers newest active session when activity states are equally ranked", () => {
     const sessions: KanbanTaskSession[] = [
       {
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktrees/build-older",
         externalSessionId: "build-older",
@@ -50,6 +55,7 @@ describe("session-target-resolution", () => {
         activityState: "running",
       },
       {
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktrees/build-newer",
         externalSessionId: "build-newer",
@@ -65,6 +71,7 @@ describe("session-target-resolution", () => {
   test("uses the full session identity as deterministic tie-breaker", () => {
     const sessions: KanbanTaskSession[] = [
       {
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktrees/shared-a",
         externalSessionId: "build-shared",
@@ -73,6 +80,7 @@ describe("session-target-resolution", () => {
         activityState: "running",
       },
       {
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktrees/shared-b",
         externalSessionId: "build-shared",
@@ -91,6 +99,7 @@ describe("session-target-resolution", () => {
   test("prefers waiting-input session over running/starting sessions", () => {
     const sessions: KanbanTaskSession[] = [
       {
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktrees/build-running",
         externalSessionId: "build-running",
@@ -99,6 +108,7 @@ describe("session-target-resolution", () => {
         activityState: "running",
       },
       {
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktrees/build-starting",
         externalSessionId: "build-starting",
@@ -107,6 +117,7 @@ describe("session-target-resolution", () => {
         activityState: "starting",
       },
       {
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktrees/build-waiting",
         externalSessionId: "build-waiting",
@@ -124,6 +135,7 @@ describe("session-target-resolution", () => {
   test("resolves parity options used by card and details actions", () => {
     const historicalSessions: AgentSessionRecord[] = [
       {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "external-spec-history",
         role: "spec",
         startedAt: "2026-03-20T10:00:00.000Z",
@@ -134,6 +146,7 @@ describe("session-target-resolution", () => {
     ];
     const sessions: KanbanTaskSession[] = [
       {
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktrees/spec-active",
         externalSessionId: "spec-active",
@@ -146,6 +159,7 @@ describe("session-target-resolution", () => {
     const options = resolveSessionTargetOptions(historicalSessions, sessions, "spec");
 
     expect(options?.session).toMatchObject({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "spec-active",
       runtimeKind: "opencode",
       workingDirectory: "/repo/worktrees/spec-active",
@@ -155,6 +169,7 @@ describe("session-target-resolution", () => {
   test("keeps session target options identity-distinct when external ids repeat", () => {
     const sessions: KanbanTaskSession[] = [
       {
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktrees/shared-a",
         externalSessionId: "spec-shared",
@@ -163,6 +178,7 @@ describe("session-target-resolution", () => {
         activityState: "running",
       },
       {
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktrees/shared-b",
         externalSessionId: "spec-shared",
@@ -173,6 +189,7 @@ describe("session-target-resolution", () => {
     ];
 
     expect(resolveSessionTargetOptions([], sessions, "spec")?.session).toMatchObject({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "spec-shared",
       runtimeKind: "opencode",
       workingDirectory: "/repo/worktrees/shared-b",
@@ -182,6 +199,7 @@ describe("session-target-resolution", () => {
   test("falls back to historical options when no active session exists", () => {
     const historicalSessions: AgentSessionRecord[] = [
       {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "external-qa-history",
         role: "qa",
         startedAt: "2026-03-18T10:00:00.000Z",
@@ -192,6 +210,7 @@ describe("session-target-resolution", () => {
     ];
 
     expect(resolveSessionTargetOptions(historicalSessions, [], "qa")?.session).toMatchObject({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "external-qa-history",
       runtimeKind: "opencode",
       workingDirectory: "/repo/worktrees/qa",

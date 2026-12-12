@@ -11,9 +11,10 @@ import type { AgentRuntimeCatalogRead, AgentRuntimeCatalogSurfaceRead } from "@o
 import { z } from "zod";
 import { errorMessage } from "../../effect/host-errors";
 
+/** `runtime` names the runtime in the message of a failed surface. */
 export const toCatalogResponse = (
   read: AgentRuntimeCatalogRead,
-  runtime: RuntimeInstanceSummary,
+  runtime: { readonly descriptor: Pick<RuntimeInstanceSummary["descriptor"], "label"> },
 ): AgentRuntimeCatalog => {
   const label = runtime.descriptor.label;
   const response: AgentRuntimeCatalog = {};

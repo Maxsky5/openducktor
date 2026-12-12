@@ -4,10 +4,11 @@ import type {
   AgentSessionLiveSnapshotEnvelope,
 } from "@openducktor/contracts";
 import { createLiveSnapshotEnvelope } from "../test-support/agent-session-live-fixture";
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../test-support/runner-fixture";
 import { createWorkspaceActivityObserver } from "./workspace-activity-observer";
 import { createWorkspaceSessionLiveSource } from "./workspace-session-live-source";
 
-const input = { repoPath: "/repo" };
+const input = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace" };
 const sessionRef = {
   ...input,
   runtimeKind: "opencode" as const,
@@ -37,7 +38,7 @@ test.each([false, true])(
         if (opening && transports.length === 1) await pending.promise;
         return transport.stop;
       },
-      async () => createLiveSnapshotEnvelope({ sequence: 1, sessions: [] }),
+      async () => createLiveSnapshotEnvelope({ ...input, sequence: 1, sessions: [] }),
     );
     const observer = createWorkspaceActivityObserver({
       observe: source.observeWorkspace,
@@ -47,7 +48,13 @@ test.each([false, true])(
         subscribe: () => () => {},
       },
     });
-    const workspaces = [{ workspaceId: "workspace", ...input }];
+    const workspaces = [
+      {
+        workspaceId: input.workspaceId,
+        workspaceName: "Workspace",
+        checkout: testWorkspaceRecordCheckout(),
+      },
+    ];
     const received: AgentSessionLiveEnvelope[] = [];
     observer.syncWorkspaces(workspaces);
     observer.dispose();
@@ -60,8 +67,8 @@ test.each([false, true])(
       const unsubscribe = await subscription;
       pending.resolve();
       await stopped.promise;
-      const obsolete = createLiveSnapshotEnvelope({ sequence: 10, sessions: [] });
-      const current = createLiveSnapshotEnvelope({ sequence: 2, sessions: [] });
+      const obsolete = createLiveSnapshotEnvelope({ ...input, sequence: 10, sessions: [] });
+      const current = createLiveSnapshotEnvelope({ ...input, sequence: 2, sessions: [] });
       transports[0]!.emit(obsolete);
       transports[1]!.emit(current);
       expect(received.map((envelope) => envelope.type === "snapshot" && envelope.sequence)).toEqual(
@@ -86,7 +93,7 @@ test("installs recovery snapshots after a host sequence reset and keeps later ch
       emit = listener;
       return () => {};
     },
-    async () => createLiveSnapshotEnvelope({ sequence: 100, sessions: [] }),
+    async () => createLiveSnapshotEnvelope({ ...input, sequence: 100, sessions: [] }),
   );
   const activity: AgentSessionLiveEnvelope[] = [];
   const received: AgentSessionLiveEnvelope[] = [];
@@ -96,6 +103,7 @@ test("installs recovery snapshots after a host sequence reset and keeps later ch
   );
   try {
     const recovery = createLiveSnapshotEnvelope({
+      ...input,
       sequence: 1,
       sessions: [],
       isConnectionSnapshot: true,
@@ -156,6 +164,7 @@ test.each(["resolved", "rejected"] as const)(
       sequence: 101,
     };
     const recovery = createLiveSnapshotEnvelope({
+      ...input,
       sequence: 1,
       sessions: [],
       isConnectionSnapshot: true,
@@ -170,7 +179,7 @@ test.each(["resolved", "rejected"] as const)(
     emit(recovery);
     emit(newChange);
     if (outcome === "resolved")
-      initialRead.resolve(createLiveSnapshotEnvelope({ sequence: 100, sessions: [] }));
+      initialRead.resolve(createLiveSnapshotEnvelope({ ...input, sequence: 100, sessions: [] }));
     else initialRead.reject(new Error("Old host disconnected"));
     try {
       const unsubscribe = await subscription;
@@ -184,6 +193,7 @@ test.each(["resolved", "rejected"] as const)(
 
 test("uses a connection snapshot received before the shared transport finishes opening", async () => {
   const snapshot = createLiveSnapshotEnvelope({
+    ...input,
     sequence: 1,
     sessions: [],
     isConnectionSnapshot: true,
@@ -193,7 +203,9 @@ test("uses a connection snapshot received before the shared transport finishes o
     ref: sessionRef,
     sequence: 2,
   };
-  const attach = mock(async () => createLiveSnapshotEnvelope({ sequence: 100, sessions: [] }));
+  const attach = mock(async () =>
+    createLiveSnapshotEnvelope({ ...input, sequence: 100, sessions: [] }),
+  );
   const source = createWorkspaceSessionLiveSource(async (_input, listener) => {
     listener(snapshot);
     listener(change);
@@ -216,7 +228,7 @@ test("reports an observation failure and restarts the shared stream only on a co
   const stop = mock(() => {});
   const observe = mock(async () => stop);
   observe.mockRejectedValueOnce(new Error("Connection failed"));
-  const snapshot = createLiveSnapshotEnvelope({ sequence: 1, sessions: [] });
+  const snapshot = createLiveSnapshotEnvelope({ ...input, sequence: 1, sessions: [] });
   const attach = mock(async () => snapshot);
   const source = createWorkspaceSessionLiveSource(observe, attach);
   const activity = mock((_envelope: AgentSessionLiveEnvelope) => {});
@@ -273,7 +285,7 @@ test("keeps changes received during attachment and rejects late delivery after w
     },
   };
   emit(update);
-  pendingSnapshot.resolve(createLiveSnapshotEnvelope({ sequence: 1, sessions: [] }));
+  pendingSnapshot.resolve(createLiveSnapshotEnvelope({ ...input, sequence: 1, sessions: [] }));
   const unsubscribe = await subscription;
   expect(received.map(({ type }) => type)).toEqual(["snapshot", "message_queue_updated"]);
   release();
@@ -291,7 +303,7 @@ test("releases an opening transport when a workspace closes before observation c
   });
   const source = createWorkspaceSessionLiveSource(
     async () => pending.promise,
-    mock(async () => createLiveSnapshotEnvelope({ sequence: 1, sessions: [] })),
+    mock(async () => createLiveSnapshotEnvelope({ ...input, sequence: 1, sessions: [] })),
   );
   const release = await source.observeWorkspace(input, () => {});
   const subscription = source.observeAgentSessionLive(input, () => {});

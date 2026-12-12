@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, mock, test } from "bun:test";
 import { mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -40,7 +41,8 @@ describe("Claude session I/O attachments and invalid updates", () => {
         emit: () => {},
         messageInput: {
           externalSessionId: "session-1",
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "repo",
           runtimeKind: "claude",
           workingDirectory: "/repo",
           runtimePolicy: { kind: "claude" },
@@ -152,7 +154,8 @@ describe("Claude session I/O attachments and invalid updates", () => {
         emit: () => {},
         messageInput: {
           externalSessionId: "session-1",
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "repo",
           runtimeKind: "claude",
           workingDirectory: "/repo",
           runtimePolicy: { kind: "claude" },

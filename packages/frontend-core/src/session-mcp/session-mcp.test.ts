@@ -1,12 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import {
-  sessionMcpOptionsInputSchema,
-  type WorkspaceRef,
-  type WorkspaceSession,
-} from "@openducktor/contracts";
+import { sessionMcpOptionsInputSchema, type WorkspaceSession } from "@openducktor/contracts";
 import { createAgentChatDraftStore } from "../drafts/agent-chat-draft-store";
 import { createNewWorkspaceSessionDraftStore } from "../drafts/new-workspace-session-draft-store";
 import { createMemoryClientStorage } from "../platform/client-storage";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { createTestClientConnection } from "../test-support/test-client-connection";
 import { workspaceSessionForkInput } from "../workspace-sessions/fork/workspace-session-fork-form";
 import {
@@ -84,6 +81,7 @@ describe("session MCP frontend-core model", () => {
     const record: WorkspaceSession = {
       id: "ws-ses-1",
       runtimeKind: "claude",
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "ext-1",
       executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
       roleSnapshot: null,
@@ -116,13 +114,7 @@ describe("session MCP frontend-core model", () => {
     });
   });
 
-  test("sessionMcpOptionsQueryOptions strips extra workspace fields for strict schema validation", async () => {
-    const workspaceWithExtras: WorkspaceRef & { workspaceName: string; isActive: boolean } = {
-      workspaceId: "ws-1",
-      repoPath: "/repo",
-      workspaceName: "Fairnest",
-      isActive: true,
-    };
+  test("sessionMcpOptionsQueryOptions sends a strict input to the runner of the session folder", async () => {
     const received: Array<ReturnType<typeof sessionMcpOptionsInputSchema.parse>> = [];
     const connection = createTestClientConnection({
       client: {
@@ -134,26 +126,37 @@ describe("session MCP frontend-core model", () => {
     });
     await connection.queryClient.fetchQuery(
       sessionMcpOptionsQueryOptions({
-        workspace: workspaceWithExtras,
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "ws-1",
         runtimeKind: "opencode",
         target: { workingDirectory: null },
       }),
     );
     expect(received).toEqual([
       {
-        workspace: { workspaceId: "ws-1", repoPath: "/repo" },
+        runnerId: TEST_RUNNER_ID,
+        workspace: { workspaceId: "ws-1" },
         runtimeKind: "opencode",
         target: { workingDirectory: null },
       },
     ]);
 
     const defaultKey = sessionMcpOptionsQueryOptions({
-      workspace: workspaceWithExtras,
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "ws-1",
       runtimeKind: "codex",
       target: { workingDirectory: "/repo" },
     }).queryKey;
+    const otherRunnerKey = sessionMcpOptionsQueryOptions({
+      runnerId: "00000000-0000-4000-8000-000000000002",
+      workspaceId: "ws-1",
+      runtimeKind: "codex",
+      target: { workingDirectory: "/repo" },
+    }).queryKey;
+    expect(otherRunnerKey).not.toEqual(defaultKey);
     const namedOptions = sessionMcpOptionsQueryOptions({
-      workspace: workspaceWithExtras,
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "ws-1",
       runtimeKind: "codex",
       runtimeProfileId: "codex-work",
       target: { workingDirectory: "/repo" },
@@ -161,7 +164,8 @@ describe("session MCP frontend-core model", () => {
     expect(namedOptions.queryKey).not.toEqual(defaultKey);
     await connection.queryClient.fetchQuery(namedOptions);
     expect(received[1]).toEqual({
-      workspace: { workspaceId: "ws-1", repoPath: "/repo" },
+      runnerId: TEST_RUNNER_ID,
+      workspace: { workspaceId: "ws-1" },
       runtimeKind: "codex",
       runtimeProfileId: "codex-work",
       target: { workingDirectory: "/repo" },

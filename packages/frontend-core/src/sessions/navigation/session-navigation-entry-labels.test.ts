@@ -17,19 +17,21 @@ import type {
   SessionNavigationEntry,
   SessionNavigationWorkspace,
 } from "./session-navigation-read-model";
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
 
 const NOW = Date.parse("2026-09-30T12:00:00.000Z");
 
 const workspace: SessionNavigationWorkspace = {
   workspaceId: "alpha",
   workspaceName: "Alpha",
-  repoPath: "/repos/alpha",
+  checkout: testWorkspaceRecordCheckout("/repos/alpha"),
   abbreviation: null,
   tileColor: null,
   iconDataUrl: null,
 };
 
 const chat: WorkspaceSession = {
+  runnerId: TEST_RUNNER_ID,
   id: "chat",
   runtimeKind: "codex",
   externalSessionId: "native-chat",
@@ -71,6 +73,7 @@ const taskSessionEntry = (overrides: Partial<SessionNavigationEntry> = {}) =>
       taskId: "task-1",
       role: "build",
       identity: {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "asking",
         runtimeKind: "codex",
         workingDirectory: "/repos/alpha",

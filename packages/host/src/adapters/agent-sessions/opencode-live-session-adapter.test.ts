@@ -1,6 +1,7 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
-import { noMessageQueues } from "../../test-support/message-queue-observer-test-double";
+import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { unexpectedSessionImport } from "../../test-support/session-import-test-doubles";
 import { unexpectedTextGeneration } from "../../test-support/text-generation-test-doubles";
 import { unexpectedRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
@@ -38,6 +39,7 @@ import {
   runtime,
   ignoreObservationLoss,
 } from "./opencode-live-session-adapter.test-support";
+import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 
 describe("createOpenCodeLiveSessionAdapterPreparer", () => {
   test("returns the native model choice from reattachment through the host contract", async () => {
@@ -103,9 +105,9 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
     });
     const prepared = await Effect.runPromise(prepare(runtime));
     const scopes = [
-      { repoPath: "/repo", workingDirectory: "/repo" },
-      { repoPath: "/repo", workingDirectory: "/repo/worktree" },
-      { repoPath: "/other", workingDirectory: "/other" },
+      { runnerId: TEST_RUNNER_ID, workspaceId: "repo", workingDirectory: "/repo" },
+      { runnerId: TEST_RUNNER_ID, workspaceId: "repo", workingDirectory: "/repo/worktree" },
+      { runnerId: TEST_RUNNER_ID, workspaceId: "other", workingDirectory: "/other" },
     ];
     try {
       await Effect.runPromise(prepared.startForwarding());
@@ -120,17 +122,29 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
       expect(changes).toEqual([
         {
           type: "catalog_invalidated",
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "repo",
           runtimeKind: "opencode",
           workingDirectory: "/repo/worktree",
         },
-        { type: "catalog_invalidated", repoPath: "/repo", runtimeKind: "opencode" },
-        { type: "catalog_invalidated", repoPath: "/other", runtimeKind: "opencode" },
+        {
+          type: "catalog_invalidated",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "repo",
+          runtimeKind: "opencode",
+        },
+        {
+          type: "catalog_invalidated",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "other",
+          runtimeKind: "opencode",
+        },
       ]);
       await Effect.runPromise(
         prepared.adapter.resumeSession({
           ...ref,
-          repoPath: "/live-only",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "live-only",
           workingDirectory: "/live-only",
           resumeMode: "reattach",
           sessionScope: { kind: "repository", workspaceId: "repo" },
@@ -141,7 +155,8 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
       expect(changes).toEqual([
         {
           type: "catalog_invalidated",
-          repoPath: "/live-only",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "live-only",
           runtimeKind: "opencode",
           workingDirectory: "/live-only",
         },
@@ -166,7 +181,8 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
       const cause = new OpenCodeOperationError({
         runtimeKind: "opencode",
         operation: "send a message",
-        repoPath: ref.repoPath,
+        runnerId: ref.runnerId,
+        workspaceId: ref.workspaceId,
         externalSessionId: ref.externalSessionId,
         code: "request_failed",
         summary: "OpenCode send failed.",
@@ -244,7 +260,8 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
     );
     const other = {
       ...ref,
-      repoPath: "/other",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "other",
       workingDirectory: "/other",
       externalSessionId: "session-2",
     };
@@ -272,7 +289,8 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
       ).toEqual([
         {
           type: "fault",
-          repoPath: ref.repoPath,
+          runnerId: ref.runnerId,
+          workspaceId: ref.workspaceId,
           ref,
           operation: "opencode-live-session.observe-session",
           message: "Child workflow instructions failed. Reopen this workflow.",
@@ -418,7 +436,12 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
         })(runtime),
       );
       if (!prepared.adapter.refreshSnapshots) throw new Error("Expected snapshot support");
-      const refresh = Effect.runPromise(prepared.adapter.refreshSnapshots(ref.repoPath, []));
+      const refresh = Effect.runPromise(
+        prepared.adapter.refreshSnapshots(
+          { runnerId: ref.runnerId, workspaceId: ref.workspaceId },
+          [],
+        ),
+      );
       await readStarted;
       const control = Effect.runPromise(prepared.adapter[operation](ref));
       const startedBeforeReadFinished = await Promise.race([
@@ -470,7 +493,12 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
       })(runtime),
     );
     if (!prepared.adapter.refreshSnapshots) throw new Error("Expected snapshot support");
-    const refresh = Effect.runPromise(prepared.adapter.refreshSnapshots(ref.repoPath, []));
+    const refresh = Effect.runPromise(
+      prepared.adapter.refreshSnapshots(
+        { runnerId: ref.runnerId, workspaceId: ref.workspaceId },
+        [],
+      ),
+    );
     await readStarted;
     const release = Effect.runPromise(prepared.adapter.releaseRuntime());
     const releasedWithoutReadCompletion = await Promise.race([
@@ -488,7 +516,8 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
       sessionSources: [
         {
           externalSessionId: ref.externalSessionId,
-          repoPath: ref.repoPath,
+          runnerId: ref.runnerId,
+          workspaceId: ref.workspaceId,
           workingDirectory: ref.workingDirectory,
           sessionAssociation: { kind: "repository", workspaceId: "repo" },
           title: "Linked conversation",
@@ -519,7 +548,9 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
     );
     try {
       if (!prepared.adapter.refreshSnapshots) throw new Error("Expected snapshot support");
-      await Effect.runPromise(prepared.adapter.refreshSnapshots(ref.repoPath));
+      await Effect.runPromise(
+        prepared.adapter.refreshSnapshots({ runnerId: ref.runnerId, workspaceId: ref.workspaceId }),
+      );
       expect(changes).toContainEqual(
         expect.objectContaining({
           type: "transcript_event",
@@ -554,7 +585,8 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
       );
       await Effect.runPromise(prepared.startForwarding());
       const source: OpencodeRuntimeSnapshotSource = {
-        repoPath: ref.repoPath,
+        runnerId: ref.runnerId,
+        workspaceId: ref.workspaceId,
         externalSessionId: ref.externalSessionId,
         workingDirectory: ref.workingDirectory,
         sessionAssociation: { kind: "repository" as const, workspaceId: "repo" },
@@ -633,7 +665,8 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
     const harness = createRuntimeHarness({
       sessionSources: [
         {
-          repoPath: ref.repoPath,
+          runnerId: ref.runnerId,
+          workspaceId: ref.workspaceId,
           externalSessionId: ref.externalSessionId,
           workingDirectory: ref.workingDirectory,
           sessionAssociation: { kind: "unbound" },
@@ -663,7 +696,9 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
     if (!refreshSnapshots) {
       throw new Error("Expected OpenCode to support runtime snapshot refresh.");
     }
-    await Effect.runPromise(refreshSnapshots(ref.repoPath));
+    await Effect.runPromise(
+      refreshSnapshots({ runnerId: ref.runnerId, workspaceId: ref.workspaceId }),
+    );
 
     expect(harness.sessionSourceReadCalls).toBe(1);
     await expect(Effect.runPromise(prepared.adapter.listSnapshots())).resolves.toEqual([
@@ -733,7 +768,10 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
         const adapter = prepared.adapter;
         const refreshSnapshots = adapter.refreshSnapshots;
         if (!refreshSnapshots) throw new Error("Expected OpenCode snapshot refresh.");
-        const refresh = () => Effect.runPromise(refreshSnapshots(ref.repoPath));
+        const refresh = () =>
+          Effect.runPromise(
+            refreshSnapshots({ runnerId: ref.runnerId, workspaceId: ref.workspaceId }),
+          );
         await Effect.runPromise(prepared.startForwarding());
         await refresh();
         const initial = await Effect.runPromise(adapter.listSnapshots());
@@ -745,7 +783,8 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
 
         const otherRepoRef = {
           ...ref,
-          repoPath: "/other-repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "other-repo",
           workingDirectory: "/other-repo/worktree",
           externalSessionId: "other-repo-child",
         };
@@ -1062,7 +1101,8 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
       },
       {
         type: "fault",
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         ref,
         statusUnavailable: true,
         operation: "opencode-live-session.observe-runtime",
@@ -1157,7 +1197,8 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
     const harness = createRuntimeHarness({
       sessionSources: [
         {
-          repoPath: ref.repoPath,
+          runnerId: ref.runnerId,
+          workspaceId: ref.workspaceId,
           externalSessionId: ref.externalSessionId,
           workingDirectory: ref.workingDirectory,
           sessionAssociation: { kind: "unbound" },
@@ -1211,7 +1252,9 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
       throw new Error("Expected OpenCode to support runtime snapshot refresh.");
     }
 
-    const refresh = Effect.runPromise(refreshSnapshots(ref.repoPath));
+    const refresh = Effect.runPromise(
+      refreshSnapshots({ runnerId: ref.runnerId, workspaceId: ref.workspaceId }),
+    );
     await readStarted;
     const release = Effect.runPromise(prepared.adapter.releaseSession(ref));
     const releaseFinishedWhileReadWaited = await Promise.race([
@@ -1330,7 +1373,8 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
 
   test("restores native source usage and clears the old measurement after compaction", async () => {
     const source: OpencodeRuntimeSnapshotSource = {
-      repoPath: ref.repoPath,
+      runnerId: ref.runnerId,
+      workspaceId: ref.workspaceId,
       externalSessionId: ref.externalSessionId,
       workingDirectory: ref.workingDirectory,
       sessionAssociation: { kind: "repository", workspaceId: "repo" },
@@ -1351,7 +1395,9 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
     );
     try {
       if (!prepared.adapter.refreshSnapshots) throw new Error("Expected snapshot support");
-      await Effect.runPromise(prepared.adapter.refreshSnapshots(ref.repoPath));
+      await Effect.runPromise(
+        prepared.adapter.refreshSnapshots({ runnerId: ref.runnerId, workspaceId: ref.workspaceId }),
+      );
       expect((await Effect.runPromise(prepared.adapter.listSnapshots()))[0]?.contextUsage).toEqual({
         totalTokens: 3170,
         providerId: "test",
@@ -1364,7 +1410,9 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
         contextUsage: { totalTokens: 55 },
       });
       source.contextUsage = null;
-      await Effect.runPromise(prepared.adapter.refreshSnapshots(ref.repoPath));
+      await Effect.runPromise(
+        prepared.adapter.refreshSnapshots({ runnerId: ref.runnerId, workspaceId: ref.workspaceId }),
+      );
       await Effect.runPromise(
         prepared.adapter.resumeSession({
           ...ref,
@@ -1576,7 +1624,8 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
     const harness = createRuntimeHarness({
       sessionSources: [
         {
-          repoPath: ref.repoPath,
+          runnerId: ref.runnerId,
+          workspaceId: ref.workspaceId,
           externalSessionId: ref.externalSessionId,
           workingDirectory: ref.workingDirectory,
           sessionAssociation: { kind: "unbound" },
@@ -1590,7 +1639,8 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
     });
     const envelopes: Array<{ type: string }> = [];
     const service = createAgentSessionLiveStateService({
-      messageQueues: noMessageQueues,
+      processStartAdmission: createInMemoryProcessStartAdmission(),
+      batchPublications: unbatchedPublications,
       adapterRegistry: createLiveSessionAdapterRegistry(),
       faultLog: () => Effect.void,
       runtimeAdmission: { admit: (_runtimeKind, effect) => effect },
@@ -1652,7 +1702,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
     };
     await Effect.runPromise(service.registerRuntimeAdapter(otherAdapter));
     await Effect.runPromise(prepared.startForwarding());
-    await Effect.runPromise(service.refresh({ repoPath: "/repo" }));
+    await Effect.runPromise(service.refresh({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }));
     envelopes.length = 0;
 
     await harness.emit({
@@ -1660,7 +1710,9 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
       message: "OpenCode live event observation failed: connection lost",
     });
 
-    const current = await Effect.runPromise(service.list({ repoPath: "/repo" }));
+    const current = await Effect.runPromise(
+      service.list({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }),
+    );
     expect(current.map((snapshot) => snapshot.ref.externalSessionId)).toEqual(["session-2"]);
     expect(harness.releaseCalls).toEqual(["runtime-1"]);
     expect(envelopes.map((envelope) => envelope.type)).toEqual(["fault", "session_removed"]);
@@ -1686,7 +1738,8 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
     const basePrepare = harness.prepareRuntime;
     const readSources = () => ({
       sources: [ref, nextRef].map((candidate) => ({
-        repoPath: candidate.repoPath,
+        runnerId: candidate.runnerId,
+        workspaceId: candidate.workspaceId,
         externalSessionId: candidate.externalSessionId,
         workingDirectory: candidate.workingDirectory,
         sessionAssociation: { kind: "unbound" as const },
@@ -1717,7 +1770,8 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
     };
     const adapterRegistry = createLiveSessionAdapterRegistry();
     const service = createAgentSessionLiveStateService({
-      messageQueues: noMessageQueues,
+      processStartAdmission: createInMemoryProcessStartAdmission(),
+      batchPublications: unbatchedPublications,
       adapterRegistry,
       faultLog: () => Effect.void,
       runtimeAdmission: { admit: (_runtimeKind, effect) => effect },
@@ -1757,7 +1811,9 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
     await Effect.runPromise(prepared.startForwarding());
 
     blockRefresh = true;
-    const refresh = Effect.runPromise(service.refresh({ repoPath: ref.repoPath }));
+    const refresh = Effect.runPromise(
+      service.refresh({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }),
+    );
     await refreshReadStarted;
     watchCommit = true;
     const event = harness.emit({
@@ -1778,7 +1834,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
 
     await Promise.all([refresh, event]);
     await expect(
-      Effect.runPromise(service.list({ repoPath: ref.repoPath })),
+      Effect.runPromise(service.list({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" })),
     ).resolves.toMatchObject([
       { ref, activity: "idle" },
       { ref: nextRef, activity: "running" },

@@ -35,13 +35,18 @@ import {
   createRuntimeRegistryPort,
   createRuntimeSettingsSource,
 } from "./host-runtime-ports";
-import { createHostRuntimeService } from "./host-runtime-service";
+import {
+  createHostRuntimeSettingsService,
+  createRunnerRuntimeService,
+  createRuntimeSettingsChanges,
+} from "./host-runtime-service";
 import { createSerialLane } from "../../effect/serial-gate";
 import {
   stripStoredRuntimeProfile,
   type StoredRuntimeProfile,
 } from "../../ports/runtime-profile-store-port";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const repoPath = "/repos/alpha";
 
@@ -56,7 +61,11 @@ const configWith = (
       ...runtimes,
     },
     workspaces: {
-      alpha: repoConfigFixture({ workspaceId: "alpha", workspaceName: "Alpha", repoPath }),
+      alpha: repoConfigFixture({
+        workspaceId: "alpha",
+        workspaceName: "Alpha",
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+      }),
     },
   });
 
@@ -65,7 +74,8 @@ const snapshot = (
   activity: AgentSessionLiveSnapshot["activity"],
 ): AgentSessionLiveSnapshot => ({
   ref: {
-    repoPath,
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "alpha",
     runtimeKind: "opencode",
     workingDirectory: `${repoPath}/wt`,
     externalSessionId,
@@ -125,7 +135,7 @@ const createHarness = (
     profiles?: StoredRuntimeProfile[];
     onProfilesCommitted?: (
       profiles: readonly RuntimeProfileSettings[],
-      isLatestCommit: () => boolean,
+      commitSeq: number,
     ) => Effect.Effect<void, HostOperationError>;
   },
 ) => {
@@ -139,7 +149,6 @@ const createHarness = (
       removed: false,
     }));
   let writeFailure: HostOperationError | null = null;
-  let profileReadFailure: HostOperationError | null = null;
   let preferenceFailure: string | null = null;
   const writes: GlobalConfig[] = [];
   const events: string[] = [];
@@ -210,10 +219,8 @@ const createHarness = (
           .filter((profile) => profile.removed)
           .map(({ id, runtimeKind, name }) => ({ id, runtimeKind, name })),
       ),
-    previewSavedSessionImpacts: () => Effect.succeed([]),
     listActiveProfiles: () =>
       Effect.suspend(() => {
-        if (profileReadFailure) return Effect.fail(profileReadFailure);
         if (!config) return Effect.fail(missingConfigError());
         return Effect.succeed(
           profiles
@@ -250,10 +257,12 @@ const createHarness = (
       current,
       edits,
       next,
+      runnerCommit: null,
       profilePlan: {
         currentProfiles,
         nextProfiles,
-        dbPlan: { create: [], update: [], remove: [] },
+        changed: false,
+        createdProfileIds: [],
         secretChangedProfileIds: new Set<string>(),
         removedProfiles: [],
         loginFolderChangedProfiles: [],
@@ -261,10 +270,9 @@ const createHarness = (
       },
     };
   };
-  const service = createHostRuntimeService({
-    hostInstanceId: "host-1",
-    orchestrator,
-    runtimeProfileService,
+  const settingsService = createHostRuntimeSettingsService({
+    settingsChanges: createRuntimeSettingsChanges(orchestrator),
+    profileSessions: { countSavedSessions: () => Effect.succeed({}) },
     onProfilesCommitted: options?.onProfilesCommitted,
     settingsService: {
       prepareSettingsSnapshot: (next) => Effect.sync(() => prepare(next)),
@@ -296,6 +304,14 @@ const createHarness = (
         ),
     },
   });
+  const service = {
+    ...createRunnerRuntimeService({
+      hostInstanceId: "host-1",
+      orchestrator,
+      runtimeProfileService,
+    }),
+    ...settingsService,
+  };
   return {
     service,
     failPreferences: (message: string) => {
@@ -314,9 +330,6 @@ const createHarness = (
     },
     setWriteFailure: (failure: HostOperationError) => {
       writeFailure = failure;
-    },
-    setProfileReadFailure: (failure: HostOperationError | null) => {
-      profileReadFailure = failure;
     },
   };
 };
@@ -599,10 +612,11 @@ describe("host runtime service", () => {
     });
   });
 
-  test("gates stale onProfilesCommitted callbacks, forwards read errors, and releases lifecycle reservation first", async () => {
+  test("gates stale onProfilesCommitted callbacks, forwards refresh errors, and releases lifecycle reservation first", async () => {
     const firstCommitStarted = Promise.withResolvers<void>();
     const releaseFirstCommit = Promise.withResolvers<void>();
     let commitCall = 0;
+    let refreshFailure: HostOperationError | null = null;
     const appliedEnabledIds: string[][] = [];
     const harness = createHarness(
       configWith({
@@ -634,18 +648,22 @@ describe("host runtime service", () => {
             loginFolder: "/tmp/codex-work",
           }),
         ],
-        onProfilesCommitted: (committedProfiles, isLatestCommit) =>
-          Effect.promise(async () => {
-            if (++commitCall === 1) {
-              firstCommitStarted.resolve();
-              await releaseFirstCommit.promise;
-            }
-            if (isLatestCommit()) {
-              appliedEnabledIds.push(
-                committedProfiles.filter((profile) => profile.enabled).map((profile) => profile.id),
-              );
-            }
-          }),
+        onProfilesCommitted: (committedProfiles, commitSeq) =>
+          refreshFailure
+            ? Effect.fail(refreshFailure)
+            : Effect.promise(async () => {
+                if (++commitCall === 1) {
+                  firstCommitStarted.resolve();
+                  await releaseFirstCommit.promise;
+                }
+                if (commitSeq === harness.service.latestProfileCommitSeq()) {
+                  appliedEnabledIds.push(
+                    committedProfiles
+                      .filter((profile) => profile.enabled)
+                      .map((profile) => profile.id),
+                  );
+                }
+              }),
       },
     );
 
@@ -684,13 +702,11 @@ describe("host runtime service", () => {
     expect((await firstSave).type).toBe("saved");
     expect(appliedEnabledIds).toEqual([["claude", "codex-work"]]);
 
-    // When post-write listProfiles fails, confirmed runtime stops still apply alongside usageRefreshError.
-    harness.setProfileReadFailure(
-      new HostOperationError({
-        operation: "runtimeProfiles.list",
-        message: "SQLite busy reading committed profiles.",
-      }),
-    );
+    // When the Usage refresh fails, confirmed runtime stops still apply alongside usageRefreshError.
+    refreshFailure = new HostOperationError({
+      operation: "usage.syncCommittedProfiles",
+      message: "SQLite busy reading committed profiles.",
+    });
     const failedRefresh = await Effect.runPromise(
       harness.service.saveSettings({
         snapshot: settingsSnapshotSaveInputSchema.parse({

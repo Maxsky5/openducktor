@@ -14,6 +14,12 @@ import { createClientQueryClient } from "../connection/client-query-client";
 import { HostRuntimeStatusContext } from "../sessions/session-contexts";
 import { createHostRuntimeStatusContextValue } from "../test-support/shared-test-fixtures";
 import { useRuntimeModelCatalogs } from "./use-runtime-model-catalogs";
+import { TEST_RUNNER_ID, testWorkspaceCheckout } from "../test-support/runner-fixture";
+import type { WorkspaceCheckoutRef } from "../workspaces/workspace-runner";
+
+const FIRST = testWorkspaceCheckout("/first", "first");
+
+type PreviewProps = { checkout: WorkspaceCheckoutRef | null; active: boolean };
 
 const readyRuntimeStatus = createHostRuntimeStatusContextValue();
 
@@ -40,31 +46,44 @@ test("loads preview catalogs only on the models stage and scopes them to the cho
       <HostRuntimeStatusContext value={readyRuntimeStatus}>{children}</HostRuntimeStatusContext>
     </QueryClientProvider>
   );
+  const firstProps: PreviewProps = {
+    checkout: FIRST,
+    active: false,
+  };
   const view = renderHook(
-    ({ repoPath, active }) =>
+    ({ checkout, active }: PreviewProps) =>
       useRuntimeModelCatalogs({
-        repoPath,
+        checkout,
         runtimeKinds: ["codex", "opencode"],
         enabledRuntimeKinds: active ? ["codex", "opencode"] : [],
         agentRuntimes: DEFAULT_AGENT_RUNTIMES,
         loadPreviewModels,
       }),
-    { wrapper, initialProps: { repoPath: "/first", active: false } },
+    { wrapper, initialProps: firstProps },
   );
   expect(loadPreviewModels).not.toHaveBeenCalled();
-  view.rerender({ repoPath: "", active: true });
+  view.rerender({ checkout: null, active: true });
   expect(view.result.current.resources.every((item) => !item.isEnabled)).toBe(true);
   expect(loadPreviewModels).not.toHaveBeenCalled();
-  view.rerender({ repoPath: "/first", active: true });
+  view.rerender({ checkout: FIRST, active: true });
   await waitFor(() =>
     expect(view.result.current.resources.every((item) => item.catalog !== null)).toBe(true),
   );
-  expect(loadPreviewModels).toHaveBeenCalledWith({ repoPath: "/first", runtimeKind: "codex" });
-  expect(loadPreviewModels).toHaveBeenCalledWith({ repoPath: "/first", runtimeKind: "opencode" });
+  expect(loadPreviewModels).toHaveBeenCalledWith({
+    runnerId: TEST_RUNNER_ID,
+    repoPath: "/first",
+    runtimeKind: "codex",
+  });
+  expect(loadPreviewModels).toHaveBeenCalledWith({
+    runnerId: TEST_RUNNER_ID,
+    repoPath: "/first",
+    runtimeKind: "opencode",
+  });
 
-  view.rerender({ repoPath: "/second", active: true });
+  view.rerender({ checkout: testWorkspaceCheckout("/second", "second"), active: true });
   await waitFor(() =>
     expect(loadPreviewModels).toHaveBeenCalledWith({
+      runnerId: TEST_RUNNER_ID,
       repoPath: "/second",
       runtimeKind: "codex",
     }),
@@ -88,7 +107,7 @@ test("shows a preview failure and retries the same repository", async () => {
   const view = renderHook(
     () =>
       useRuntimeModelCatalogs({
-        repoPath: "/repo",
+        checkout: testWorkspaceCheckout("/repo"),
         runtimeKinds: ["codex"],
         enabledRuntimeKinds: ["codex"],
         agentRuntimes: DEFAULT_AGENT_RUNTIMES,
@@ -119,7 +138,7 @@ test("reloads a preview when the saved executable path changes", async () => {
   const view = renderHook(
     ({ executablePath }) =>
       useRuntimeModelCatalogs({
-        repoPath: "/repo",
+        checkout: testWorkspaceCheckout("/repo"),
         runtimeKinds: ["codex"],
         enabledRuntimeKinds: ["codex"],
         agentRuntimes: {
@@ -149,7 +168,7 @@ test("keeps preview results separate from live runtime catalogs", async () => {
   const previewView = renderHook(
     () =>
       useRuntimeModelCatalogs({
-        repoPath: "/repo",
+        checkout: testWorkspaceCheckout("/repo"),
         runtimeKinds: ["codex"],
         enabledRuntimeKinds: ["codex"],
         agentRuntimes: DEFAULT_AGENT_RUNTIMES,
@@ -163,7 +182,7 @@ test("keeps preview results separate from live runtime catalogs", async () => {
   const liveView = renderHook(
     () =>
       useRuntimeModelCatalogs({
-        repoPath: "/repo",
+        checkout: testWorkspaceCheckout("/repo"),
         runtimeKinds: ["codex"],
         enabledRuntimeKinds: ["codex"],
         loadRuntimeCatalog,

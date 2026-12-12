@@ -1,3 +1,4 @@
+import type { RunnerId } from "@openducktor/contracts";
 import type { BrowserPickedElement } from "./use-browser-picker";
 import type { ReactElement } from "react";
 import {
@@ -17,12 +18,14 @@ import {
  * adds a pending annotation for the owner of the tab.
  */
 export function BrowserSelectionCommentBox({
+  runnerId,
   tabId,
   ownerKey,
   selection,
   bounds,
   onDone,
 }: {
+  runnerId: RunnerId;
   tabId: string;
   ownerKey: string;
   selection: readonly BrowserPickedElement[];
@@ -37,6 +40,7 @@ export function BrowserSelectionCommentBox({
   );
   const save = async ({ comment, includeScreenshot }: BrowserAnnotationChanges): Promise<void> => {
     const capture = await hostClient.browserAnnotationCapture({
+      runnerId,
       tabId,
       nodeRefs: selection.map((element) => element.nodeRef),
     });

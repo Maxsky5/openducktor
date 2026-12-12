@@ -33,13 +33,13 @@ import {
 } from "./sqlite-host-database-schema";
 import { selectedModelColumns } from "./sqlite-session-model-columns";
 
-const handoffMembers = (records: AgentSessionRecord[], repoPath: string) =>
+const handoffMembers = (records: AgentSessionRecord[], workspaceId: string) =>
   new Set(
     records.flatMap(
       ({ handoff }) =>
-        handoff?.links.flatMap(({ from, to }) => [
-          agentSessionRefKey({ ...from, repoPath }),
-          agentSessionRefKey({ ...to, repoPath }),
+        handoff?.links.flatMap(({ runnerId, from, to }) => [
+          agentSessionRefKey({ ...from, runnerId, workspaceId }),
+          agentSessionRefKey({ ...to, runnerId, workspaceId }),
         ]) ?? [],
     ),
   );
@@ -89,7 +89,7 @@ export const listAgentSessionsForTasks = (
           resource: "task",
           operation: "sqliteTaskRepository.listAgentSessionsForTasks",
           message: `Task not found: ${taskId}`,
-          details: { repoPath: input.repoPath, taskId },
+          details: { workspaceId, taskId },
         });
       }
       results.push({
@@ -185,7 +185,7 @@ export const clearAgentSessionsByRoles = (
   onQueuesCleared?: (result: ClearedQueues) => void,
 ): Effect.Effect<boolean, SqliteTaskStoreWriteError> =>
   Effect.gen(function* () {
-    const row = yield* requireTaskRow(session, workspaceId, input.taskId, input.repoPath);
+    const row = yield* requireTaskRow(session, workspaceId, input.taskId);
     const roleSet = new Set(input.roles.map((role) => role.trim()).filter(Boolean));
     if (roleSet.size === 0) {
       return true;
@@ -276,9 +276,9 @@ export const upsertAgentSession = (
 ): Effect.Effect<boolean, SqliteTaskStoreWriteError> =>
   Effect.gen(function* () {
     const compactSession = yield* compactAgentSessionForStorage(input.session);
-    const row = yield* requireTaskRow(session, workspaceId, input.taskId, input.repoPath);
+    const row = yield* requireTaskRow(session, workspaceId, input.taskId);
     const sessions = yield* readTaskSessions(session, workspaceId, row.id);
-    const linked = handoffMembers(sessions, input.repoPath);
+    const linked = handoffMembers(sessions, workspaceId);
     const existingIndex = sessions.findIndex((entry) =>
       hasSameAgentSessionIdentity(entry, compactSession),
     );
@@ -291,7 +291,6 @@ export const upsertAgentSession = (
         });
       const workspaceIds = yield* assertRuntimeOwnershipScope(session, input.ownershipScope, {
         workspaceId,
-        repoPath: input.repoPath,
       });
       const owner = (yield* listRuntimeSessionOwners(session, workspaceIds, {
         runtimeKind: compactSession.runtimeKind,
@@ -327,8 +326,7 @@ export const upsertAgentSession = (
     sessions.sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt));
     const pruned: AgentSessionRecord[] = [];
     const nextSessions = sessions.filter((record, index) => {
-      if (index < 100 || linked.has(agentSessionRefKey({ ...record, repoPath: input.repoPath })))
-        return true;
+      if (index < 100 || linked.has(agentSessionRefKey({ ...record, workspaceId }))) return true;
       pruned.push(record);
       return false;
     });
@@ -352,7 +350,7 @@ export const updateAgentSessionModel = (
   updatedAt: Date,
 ): Effect.Effect<boolean, SqliteTaskStoreWriteError> =>
   Effect.gen(function* () {
-    const row = yield* requireTaskRow(session, workspaceId, input.taskId, input.repoPath);
+    const row = yield* requireTaskRow(session, workspaceId, input.taskId);
     const sessions = yield* readTaskSessionsWithPositions(session, workspaceId, row.id);
     const matches = sessions.filter(({ record }) =>
       hasSameAgentSessionIdentity(record, input.identity),
@@ -365,7 +363,7 @@ export const updateAgentSessionModel = (
           operation: "sqliteTaskRepository.updateAgentSessionModel",
           message: `Task session not found: ${input.identity.externalSessionId}`,
           details: {
-            repoPath: input.repoPath,
+            workspaceId,
             taskId: input.taskId,
             identity: input.identity,
           },
@@ -409,7 +407,7 @@ export const deleteAgentSession = (
   onQueuesCleared?: (result: ClearedQueues) => void,
 ): Effect.Effect<boolean, SqliteTaskStoreWriteError> =>
   Effect.gen(function* () {
-    const row = yield* requireTaskRow(session, workspaceId, input.taskId, input.repoPath);
+    const row = yield* requireTaskRow(session, workspaceId, input.taskId);
     const sessions = yield* readTaskSessionsWithPositions(session, workspaceId, row.id);
     const matches = sessions.filter(({ record }) =>
       hasSameAgentSessionIdentity(record, input.identity),
@@ -420,8 +418,8 @@ export const deleteAgentSession = (
     if (
       handoffMembers(
         sessions.map(({ record }) => record),
-        input.repoPath,
-      ).has(agentSessionRefKey({ ...input.identity, repoPath: input.repoPath }))
+        workspaceId,
+      ).has(agentSessionRefKey({ ...input.identity, workspaceId }))
     )
       return yield* new SqliteTaskStoreDataError({
         field: "externalSessionId",

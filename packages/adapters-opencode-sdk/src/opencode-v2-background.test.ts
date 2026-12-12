@@ -61,9 +61,7 @@ const prepareTree = async (
     return undefined;
   });
   const runtime = await fixture.prepare();
-  const restored = await runtime.connection.readSessionSources(ref.repoPath, [
-    { ...ref, sessionScope },
-  ]);
+  const restored = await runtime.connection.readSessionSources(ref, [{ ...ref, sessionScope }]);
   expect(restored.failures).toEqual([]);
   const signals: OpencodeSessionRuntimeSignal[] = [];
   const flushes = new Map<string, () => void>();

@@ -4,16 +4,22 @@ import {
   selectedNotificationSchema,
 } from "./notification-stream-schemas";
 import { createDefaultNotificationSettings } from "./notification-schemas";
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
 const occurrence = {
   occurrenceId: "start",
   kind: "agent.session_started",
-  repoPath: "/repo",
+  workspaceId: "repo",
   repositoryLabel: "Repo",
   status: "Started",
   navigationTarget: {
     type: "agent_session",
-    repoPath: "/repo",
-    session: { externalSessionId: "native", runtimeKind: "codex", workingDirectory: "/repo" },
+    workspaceId: "repo",
+    session: {
+      runnerId: RUNNER_ID,
+      externalSessionId: "native",
+      runtimeKind: "codex",
+      workingDirectory: "/repo",
+    },
   },
 };
 test("selected transport requires a complete preference snapshot with no config defaults", () => {

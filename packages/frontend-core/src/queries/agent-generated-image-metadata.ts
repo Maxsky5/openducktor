@@ -15,7 +15,8 @@ export type GeneratedImageMetadataInput = Omit<
 export const generatedImageMetadataSessionKey = (ref: AgentSessionLiveRef) =>
   [
     "agent-generated-image-metadata",
-    ref.repoPath,
+    ref.runnerId,
+    ref.workspaceId,
     ref.runtimeKind,
     ref.workingDirectory,
     ref.externalSessionId,
@@ -100,7 +101,11 @@ const describeBatch = async (describe: Describe, jobs: MetadataJob[]): Promise<v
         if (input.turnId !== undefined) identity.turnId = input.turnId;
         identities.set(imageKey(identity), identity);
       }
-      const result = await describe({ ref: first.input.ref, images: [...identities.values()] });
+      const result = await describe({
+        runnerId: first.input.ref.runnerId,
+        ref: first.input.ref,
+        images: [...identities.values()],
+      });
       const parts = new Map(result.images.map((part) => [imageKey(part), part]));
       if (
         JSON.stringify(generatedImageMetadataSessionKey(result.ref)) !==

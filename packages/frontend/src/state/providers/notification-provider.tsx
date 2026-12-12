@@ -82,7 +82,7 @@ export function NotificationProvider({ children }: PropsWithChildren): ReactElem
             channel: failure.channel,
             kind: failure.kind,
             occurrenceId: failure.occurrenceId,
-            repoPath: failure.repoPath,
+            workspaceId: failure.workspaceId,
           });
         }
         if (failure.channel === "in_app") {
@@ -182,7 +182,6 @@ export function NotificationProvider({ children }: PropsWithChildren): ReactElem
 
 const toNotificationWorkspace = (workspace: WorkspaceRecord) => ({
   workspaceId: workspace.workspaceId,
-  repoPath: workspace.repoPath,
   repositoryLabel: workspace.workspaceName,
 });
 

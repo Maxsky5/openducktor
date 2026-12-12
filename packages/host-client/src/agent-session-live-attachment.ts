@@ -1,6 +1,7 @@
 import {
-  agentSessionLiveEnvelopeRepoPath,
+  agentSessionLiveEnvelopeScope,
   type AgentSessionLiveEnvelope,
+  type LiveSessionStreamScope,
   type AgentSessionLiveSnapshotEnvelope,
   isAgentSessionLiveStateEnvelope,
 } from "@openducktor/contracts";
@@ -11,7 +12,7 @@ type AgentSessionLiveAttachment = {
   install: (snapshot: AgentSessionLiveSnapshotEnvelope, hostEpoch?: string | null) => void;
   /**
    * Holds new changes, as when the connection drops. A reconnect then decides: `resume` after a
-   * replay that has every missed change of the repository, `restart` after a gap.
+   * replay that has every missed change of the checkout, `restart` after a gap.
    */
   suspend: () => void;
   /** Delivers the held changes in order and the next ones at once. */
@@ -27,7 +28,7 @@ type AgentSessionLiveAttachment = {
  * changes are delivered in stream order.
  */
 export const createAgentSessionLiveAttachment = (
-  repoPath: string,
+  scope: LiveSessionStreamScope,
   listener: (envelope: AgentSessionLiveEnvelope) => void,
 ): AgentSessionLiveAttachment => {
   let awaitingSnapshot = true;
@@ -54,7 +55,11 @@ export const createAgentSessionLiveAttachment = (
 
   return {
     accept: (envelope) => {
-      if (agentSessionLiveEnvelopeRepoPath(envelope) !== repoPath) {
+      const envelopeScope = agentSessionLiveEnvelopeScope(envelope);
+      if (
+        envelopeScope.runnerId !== scope.runnerId ||
+        envelopeScope.workspaceId !== scope.workspaceId
+      ) {
         return;
       }
       if (
@@ -70,7 +75,7 @@ export const createAgentSessionLiveAttachment = (
     install: (snapshot, hostEpoch) => {
       if (snapshot.sequence === undefined) {
         throw new Error(
-          `The live-session snapshot of '${repoPath}' has no host sequence. Restart the host.`,
+          `The live-session snapshot of workspace '${scope.workspaceId}' on runner '${scope.runnerId}' has no host sequence. Restart the host.`,
         );
       }
       awaitingSnapshot = false;

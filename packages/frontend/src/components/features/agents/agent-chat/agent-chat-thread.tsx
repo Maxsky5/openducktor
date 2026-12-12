@@ -108,7 +108,7 @@ export function AgentChatThread({
   } = model;
   const { session, target: transcriptTarget } = transcript;
   const sessionKey = JSON.stringify([
-    transcript.repoPath,
+    transcript.workspaceId,
     session ? agentSessionIdentityKey(session) : null,
   ]);
   const collapseResetKey = JSON.stringify([sessionKey, visitKey]);
@@ -281,21 +281,22 @@ const useTranscriptToolCalls = ({
   sessionKey: string;
   runtimePresentation: AgentChatThreadModel["runtimePresentation"];
 }): TranscriptToolCalls => {
-  const { session, target: transcriptTarget, repoPath } = transcript;
+  const { session, target: transcriptTarget, workspaceId } = transcript;
   // A page with session panels shows the details of a call in its right panel. Elsewhere, the
   // transcript shows them beside itself.
   const pageToolDetails = use(ToolDetailsStoreContext);
   const [ownToolDetails] = useState(createToolDetailsStore);
   const toolDetails = pageToolDetails ?? ownToolDetails;
+  const runnerId = session?.runnerId;
   const runtimeKind = session?.runtimeKind;
   const workingDirectory = session?.workingDirectory ?? null;
   const externalSessionId = session?.externalSessionId;
   const imageSessionRef = useMemo(
     () =>
-      repoPath && runtimeKind && workingDirectory && externalSessionId
-        ? { repoPath, runtimeKind, workingDirectory, externalSessionId }
+      workspaceId && runnerId && runtimeKind && workingDirectory && externalSessionId
+        ? { runnerId, workspaceId, runtimeKind, workingDirectory, externalSessionId }
         : null,
-    [repoPath, runtimeKind, workingDirectory, externalSessionId],
+    [runnerId, workspaceId, runtimeKind, workingDirectory, externalSessionId],
   );
   const toolPartSessionScope = transcriptTarget?.sessionScope ?? null;
   const toolPartSession = useMemo<ToolPartSession | null>(

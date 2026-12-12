@@ -16,8 +16,10 @@ import {
   reconcileWorkspaceSessionTargetFaults,
   workspaceSessionTargetFaultKey,
 } from "./workspace-session-records";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const record = (): WorkspaceSession => ({
+  runnerId: TEST_RUNNER_ID,
   id: "workspace-session-1",
   runtimeKind: "codex",
   externalSessionId: "native-1",
@@ -32,7 +34,11 @@ const record = (): WorkspaceSession => ({
   archivedAt: null,
 });
 const snapshot = (entry: WorkspaceSession): AgentSessionLiveSnapshot => ({
-  ref: { ...workspaceSessionIdentity(entry)!, repoPath: "/repo" },
+  ref: {
+    ...workspaceSessionIdentity(entry)!,
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-1",
+  },
   repositoryScope: { kind: "repository", workspaceId: "workspace-1" },
   activity: "running",
   title: "Runtime title",

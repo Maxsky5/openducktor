@@ -6,11 +6,11 @@ import { createSpecPlanBuildNotificationSettings } from "@openducktor/workflows/
 const occurrence: NotificationOccurrence = {
   occurrenceId: "workflow.closed:/repo:task-1:event-1",
   kind: "workflow.closed",
-  repoPath: "/repo",
+  workspaceId: "workspace-1",
   repositoryLabel: "Repo",
   task: { id: "task-1", title: "Build notifications" },
   status: "Task moved to Closed.",
-  navigationTarget: { type: "kanban_task", repoPath: "/repo", taskId: "task-1" },
+  navigationTarget: { type: "kanban_task", workspaceId: "workspace-1", taskId: "task-1" },
 };
 
 describe("unavailable shell notification bridge", () => {
@@ -30,7 +30,7 @@ describe("unavailable shell notification bridge", () => {
         title: "Task Closed - task-1",
         body: "Repo - Build notifications",
         silent: true,
-        navigationTarget: { type: "kanban_task", repoPath: "/repo", taskId: "task-1" },
+        navigationTarget: { type: "kanban_task", workspaceId: "workspace-1", taskId: "task-1" },
       }),
     ).toEqual({
       status: "unsupported",

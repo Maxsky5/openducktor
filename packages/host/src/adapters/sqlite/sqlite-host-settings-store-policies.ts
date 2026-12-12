@@ -1,11 +1,9 @@
 import {
-  agentRuntimeConfigSchema,
   antigravityRuntimeConfigSchema,
   claudeRuntimeConfigSchema,
   codexPolicyFieldsSchema,
   codexRuntimeConfigSchema,
   openCodeRuntimeConfigSchema,
-  type AgentRuntimeConfig,
 } from "@openducktor/contracts";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -13,7 +11,11 @@ import { z } from "zod";
 import { validateHostSettings } from "./sqlite-host-settings-store-validation";
 import type { HostDatabaseSession } from "./sqlite-host-database-schema";
 import * as schema from "./sqlite-host-settings-schema";
-import { defaultProfileDisplayName } from "./sqlite-runtime-profiles-store";
+import { serverAgentRuntimesSchema } from "../../config/server-settings";
+import type { ServerAgentRuntimes } from "../../ports/settings-config-port";
+
+/** The policy of one runtime kind, without the machine settings of the runner. */
+type RuntimePolicy = ServerAgentRuntimes[string];
 
 const operation = "hostSettings.runtimePolicies";
 const storedCodexRuntimeSchema = codexRuntimeConfigSchema.extend({
@@ -41,12 +43,13 @@ const storedOpenCodeRuntimeSchema = openCodeRuntimeConfigSchema.extend({
   ),
 });
 const storedPolicySchema = z.strictObject({ defaults: z.unknown(), roleOverrides: z.unknown() });
+const machineKeys = { enabled: true, executablePath: true } as const;
 const storedRuntimeSchemas = {
-  codex: storedCodexRuntimeSchema,
-  claude: storedClaudeRuntimeSchema,
-  opencode: storedOpenCodeRuntimeSchema,
+  codex: storedCodexRuntimeSchema.omit(machineKeys),
+  claude: storedClaudeRuntimeSchema.omit(machineKeys),
+  opencode: storedOpenCodeRuntimeSchema.omit(machineKeys),
   // A row stored before the Antigravity policy has no policy, so it gets the default policy.
-  antigravity: antigravityRuntimeConfigSchema,
+  antigravity: antigravityRuntimeConfigSchema.omit(machineKeys),
 };
 const storedRuntimesSchema = z
   .object({
@@ -54,57 +57,39 @@ const storedRuntimesSchema = z
     // A database from before Antigravity has no row, and the settings schema gives the default.
     antigravity: storedRuntimeSchemas.antigravity.optional(),
   })
-  .catchall(agentRuntimeConfigSchema);
+  .catchall(z.strictObject({}));
 
+/**
+ * The runtime policies of the server. The runner keeps the enabled state and the executable of
+ * each runtime kind.
+ */
 export const readRuntimePolicies = (session: HostDatabaseSession) =>
   Effect.gen(function* () {
-    const [policyRows, profileRows] = yield* Effect.all([
-      session.execute((db) => db.select().from(schema.agentRuntimeSettings), operation),
-      session.execute(
-        (db) =>
-          db
-            .select({
-              id: schema.runtimeProfiles.id,
-              runtimeKind: schema.runtimeProfiles.runtimeKind,
-              enabled: schema.runtimeProfiles.enabled,
-              executablePath: schema.runtimeProfiles.executablePath,
-            })
-            .from(schema.runtimeProfiles)
-            .where(eq(schema.runtimeProfiles.id, schema.runtimeProfiles.runtimeKind)),
-        operation,
-      ),
-    ]);
-    const defaultProfileByKind = new Map(profileRows.map((row) => [row.runtimeKind, row]));
-    const policyByKind = new Map(policyRows.map((row) => [row.runtimeKind, row.policyJson]));
-    const kinds = new Set([...policyByKind.keys(), ...defaultProfileByKind.keys()]);
+    const policyRows = yield* session.execute(
+      (db) => db.select().from(schema.agentRuntimeSettings),
+      operation,
+    );
     return yield* validateHostSettings(
       () =>
-        storedRuntimesSchema.parse(
-          Object.fromEntries(
-            [...kinds].map((runtimeKind) => {
-              const profile = defaultProfileByKind.get(runtimeKind);
-              const policyJson = policyByKind.get(runtimeKind) ?? null;
-              const runtime = {
-                enabled: profile?.enabled ?? false,
-                executablePath: profile?.executablePath ?? "",
-              };
-              if (policyJson === null) return [runtimeKind, runtime];
-              return [
+        serverAgentRuntimesSchema.parse(
+          storedRuntimesSchema.parse(
+            Object.fromEntries(
+              policyRows.map(({ runtimeKind, policyJson }) => [
                 runtimeKind,
-                { ...runtime, ...storedPolicySchema.parse(JSON.parse(policyJson)) },
-              ];
-            }),
+                policyJson === null ? {} : storedPolicySchema.parse(JSON.parse(policyJson)),
+              ]),
+            ),
           ),
         ),
       "runtime settings",
     );
   });
 
+/** Saves the policy of a runtime kind. The runner keeps its enabled state and executable. */
 export const replaceRuntimeSettings = (
   session: HostDatabaseSession,
   runtimeKind: string,
-  value: AgentRuntimeConfig | undefined,
-  options?: { readonly skipDefaultProfileMirror?: boolean },
+  value: RuntimePolicy | undefined,
 ) =>
   Effect.gen(function* () {
     if (!value) {
@@ -122,7 +107,7 @@ export const replaceRuntimeSettings = (
       `${runtimeKind} runtime settings`,
     );
     const policyJson =
-      "defaults" in config
+      "defaults" in config && "roleOverrides" in config
         ? JSON.stringify({ defaults: config.defaults, roleOverrides: config.roleOverrides })
         : null;
     yield* session.execute(
@@ -136,37 +121,10 @@ export const replaceRuntimeSettings = (
           }),
       operation,
     );
-    if (options?.skipDefaultProfileMirror) return;
-    yield* session.execute(
-      (db) =>
-        db
-          .insert(schema.runtimeProfiles)
-          .values({
-            id: runtimeKind,
-            runtimeKind,
-            name: defaultProfileDisplayName(runtimeKind),
-            enabled: config.enabled,
-            executablePath: config.executablePath,
-            loginFolder: null,
-            argumentsJson: "[]",
-            environmentJson: "[]",
-            createdAt: 0,
-            removedAt: null,
-          })
-          .onConflictDoUpdate({
-            target: schema.runtimeProfiles.id,
-            set: {
-              enabled: config.enabled,
-              executablePath: config.executablePath,
-            },
-          }),
-      operation,
-    );
   });
 
-const parseRuntimeConfig = (runtimeKind: string, value: AgentRuntimeConfig): AgentRuntimeConfig => {
-  if (!Object.hasOwn(storedRuntimeSchemas, runtimeKind))
-    return agentRuntimeConfigSchema.parse(value);
+const parseRuntimeConfig = (runtimeKind: string, value: RuntimePolicy): RuntimePolicy => {
+  if (!Object.hasOwn(storedRuntimeSchemas, runtimeKind)) return z.strictObject({}).parse(value);
   // SAFETY: The own-key check limits runtimeKind to the stored schema keys.
   return storedRuntimeSchemas[runtimeKind as keyof typeof storedRuntimeSchemas].parse(value);
 };

@@ -6,6 +6,7 @@ import {
 } from "@openducktor/contracts";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import {
@@ -36,9 +37,10 @@ test.each(["right", "bottom"] as const)(
   "a terminal started in the %s panel shows one tab in that panel only",
   async (panel: PanelId) => {
     const owner = newTaskOwner();
-    const context = { workspaceId: owner.workspaceId, repoPath: "/repo", taskId: "task-1" };
+    const context = { workspaceId: owner.workspaceId, taskId: "task-1" };
     const scope = {
       key: sessionPanelOwnerKey(owner),
+      runnerId: TEST_RUNNER_ID,
       context,
       workingDirectory: "/repo",
       workingDirectoryError: "Missing worktree",

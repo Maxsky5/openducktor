@@ -8,9 +8,11 @@ import {
   skippedSessionTodosQueryOptions,
   updateSessionTodosQueryData,
 } from "./agent-session-todos";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 const sessionRefFixture: PolicyBoundSessionRef = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "opencode",
   workingDirectory: "/repo/worktree",
   externalSessionId: "session-1",

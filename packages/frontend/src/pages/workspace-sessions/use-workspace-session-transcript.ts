@@ -40,10 +40,10 @@ export function useWorkspaceSessionTranscript({
   /** Suppresses the duplicate loading banner while inline startup steps are already active. */
   suppressLoadingNotice?: boolean;
 }) {
-  const { repoPath, workspaceId } = workspace;
+  const { workspaceId } = workspace;
   const session = useRuntimeHandoffTranscript({
     session: state.transcriptSession,
-    repoPath,
+    workspaceId,
     scope: { kind: "repository", workspaceId },
     links,
   });
@@ -56,7 +56,7 @@ export function useWorkspaceSessionTranscript({
     runtimeReadiness,
   });
   const recovery = useFailedTranscriptAction({
-    scopeKey: repoPath,
+    scopeKey: workspaceId,
     transcriptState: state.transcriptState,
     identity: state.transcriptTarget,
     hasLoadedSession: state.transcriptSession !== null,
@@ -87,7 +87,7 @@ export function useWorkspaceSessionTranscript({
   }
   notice ??= branchNaming;
   const transcript = resolveAgentChatTranscriptPresentation({
-    repoPath,
+    workspaceId,
     sessionKey: state.sessionKey,
     session: presentation.transcriptSession,
     target: state.transcriptTarget,

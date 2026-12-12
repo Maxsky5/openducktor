@@ -92,6 +92,7 @@ const makeService = ({
       Effect.succeed(
         taskCardFixture({
           artifactSummary: emptyArtifactSummary(),
+          runnerId: null,
           id: "task-1",
           title: "Task",
           status: "open",
@@ -120,7 +121,6 @@ const answer =
 
 const recentForTask = {
   workspaceId: "repo",
-  repoPath: "/repo",
   query: { kind: "recent", taskId: "task-1" },
 } as const;
 

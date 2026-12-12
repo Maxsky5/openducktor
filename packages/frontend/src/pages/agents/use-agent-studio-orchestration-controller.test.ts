@@ -1,3 +1,7 @@
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { MemoryRouter } from "react-router";
 import { describe, expect, mock, test } from "bun:test";
 import {
@@ -282,7 +286,8 @@ const createControllerArgs = (
   const operations = createAgentOperationsFixture();
   return {
     activeWorkspaceId: "workspace-repo",
-    workspaceRepoPath: "/repo",
+    workspaceName: "Repo",
+    workspaceCheckout: testWorkspaceCheckout("/repo", "workspace-repo"),
     branches: [],
     runtimeDefinitions: [runtime],
     repoSettings: null,
@@ -533,7 +538,8 @@ describe("task chat drafts", () => {
         modelId: "chosen-model",
       });
       expect(loadRepoRuntimeCatalog).toHaveBeenCalledWith({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
       });
@@ -576,11 +582,7 @@ describe("task workflow artifact loading", () => {
       const releaseReads = Promise.withResolvers<void>();
       let revision = 1;
       const read = mock(
-        async (
-          _scope: { workspaceId: string; repoPath: string },
-          _taskId: string,
-          section: string,
-        ) => {
+        async (_scope: { workspaceId: string }, _taskId: string, section: string) => {
           await releaseReads.promise;
           return {
             markdown: `${section} V${revision}`,
@@ -634,11 +636,7 @@ describe("task workflow artifact loading", () => {
           [...expectedSections, ...expectedSections].sort(),
         );
         for (const section of sections)
-          expect(read).toHaveBeenCalledWith(
-            { workspaceId: "workspace-repo", repoPath: "/repo" },
-            "task-1",
-            section,
-          );
+          expect(read).toHaveBeenCalledWith({ workspaceId: "workspace-repo" }, "task-1", section);
       } finally {
         releaseReads.resolve();
         view.unmount();

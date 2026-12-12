@@ -7,7 +7,7 @@ const ready = () => ({
   session: createAgentSessionFixture({ historyLoadState: "loaded", status: "idle" }),
   runtime: OPENCODE_RUNTIME_DESCRIPTOR,
   readiness: { state: "ready" as const, message: null },
-  readModel: { kind: "ready" as const, workspaceRepoPath: "/repo" },
+  readModel: { kind: "ready" as const, workspaceId: "workspace-1" },
   readOnlyReason: null,
   pending: false,
 });
@@ -24,7 +24,7 @@ test.each([
   ["pending change", { pending: true }, "current send or session change"],
   [
     "loading",
-    { readModel: { kind: "loading", workspaceRepoPath: "/repo" } },
+    { readModel: { kind: "loading", workspaceId: "workspace-1" } },
     "session data to load",
   ],
   [
@@ -32,7 +32,7 @@ test.each([
     {
       readModel: {
         kind: "failed",
-        workspaceRepoPath: "/repo",
+        workspaceId: "workspace-1",
         source: "live-stream",
         message: "Stream failed",
       },

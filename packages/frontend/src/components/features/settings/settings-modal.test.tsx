@@ -38,6 +38,11 @@ import { ShortcutPreferencesProvider } from "@/features/shortcuts/shortcut-prefe
 import type { WorkspaceStateContextValue } from "@/types/state-slices";
 import { SettingsModal, SettingsModalProvider } from "./settings-modal";
 import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
+import {
+  TEST_RUNNER_ID,
+  testRunnerWorkspace,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type SettingsContent = ReturnType<typeof within>;
 /** The overview row of a prompt, named by its label. */
@@ -408,13 +413,15 @@ test("shared Settings clears a missing repository target and remembers the selec
     extraTrigger: (
       <SettingsModal
         triggerLabel="Open missing scripts"
-        deepLink={{ kind: "repository-actions", repositoryPath: "/missing" }}
+        deepLink={{ kind: "repository-actions", workspaceId: "missing" }}
       />
     ),
   });
   try {
     let content = await settings.open("Open missing scripts");
-    expect(content.getByRole("alert").textContent).toContain("/missing");
+    expect(content.getByRole("alert").textContent).toContain(
+      "The requested repository is not available in Settings.",
+    );
     await settings.close(content);
 
     content = await settings.open();
@@ -433,7 +440,7 @@ test("shared Settings clears a missing repository target and remembers the selec
   }
 });
 
-test("issue import opens repository configuration after browsing scripts and sessions", async () => {
+test("issue import opens the repository Git settings after browsing scripts and sessions", async () => {
   const settings = renderSettings(true, undefined, { extraTrigger: <ImportTrigger /> });
   try {
     let content = await settings.open();
@@ -447,7 +454,7 @@ test("issue import opens repository configuration after browsing scripts and ses
     await settings.close(content);
     fireEvent.click(within(document.body).getByRole("button", { name: "Import issues" }));
     content = await settings.open("Open repository settings");
-    expect(content.getByLabelText<HTMLInputElement>("Repository folder").value).toBe("/repo");
+    expect(content.getByRole("radiogroup", { name: "Git provider" })).toBeDefined();
   } finally {
     settings.unmount();
   }
@@ -477,17 +484,20 @@ function renderSettings(
     },
   });
   if (options.enabledRuntime) snapshot.agentRuntimes.opencode.enabled = true;
+  const checkoutPathOf = (workspaceId: string): string =>
+    snapshot.workspaces[workspaceId]?.checkout?.repoPath ?? "";
   const saveSettingsSnapshot = mock<WorkspaceStateContextValue["saveSettingsSnapshot"]>(async () =>
     savedSettingsResult(),
   );
   const client: Partial<HostClient> = {
     workspaceGetSettingsSnapshot: options.readSnapshot ?? (async () => structuredClone(snapshot)),
     // The checkouts share no file, so Repository settings show no sharing banner.
-    workspaceGetSharedRepoSettings: async ({ workspaceId, repoPath }) => ({
+    workspaceGetSharedRepoSettings: async ({ workspaceId }) => ({
       workspaceId,
-      repoPath,
-      settingsPath: `${repoPath}/.openducktor.json`,
-      workflowsPath: `${repoPath}/.openducktor/workflows`,
+      runnerId: TEST_RUNNER_ID,
+      repoPath: checkoutPathOf(workspaceId),
+      settingsPath: `${checkoutPathOf(workspaceId)}/.openducktor.json`,
+      workflowsPath: `${checkoutPathOf(workspaceId)}/.openducktor/workflows`,
       trust: "untrusted",
       reviewRevision: "review",
       settings: { state: "missing", revision: "absent" },
@@ -518,7 +528,10 @@ function renderSettings(
     queryClient.setQueryData(settingsSnapshotQueryOptions().queryKey, snapshot);
   }
   for (const workspace of Object.values(snapshot.workspaces)) {
-    queryClient.setQueryData(repoBranchesQueryOptions(workspace.repoPath).queryKey, []);
+    queryClient.setQueryData(
+      repoBranchesQueryOptions(testRunnerWorkspace(workspace.workspaceId)).queryKey,
+      [],
+    );
   }
   for (const kind of options.cacheExecutables === false ? [] : knownRuntimeKindValues) {
     const path = snapshot.agentRuntimes[kind].executablePath;
@@ -537,12 +550,12 @@ function renderSettings(
       workspaceName: workspace.workspaceName,
       abbreviation: workspace.abbreviation ?? null,
       tileColor: workspace.tileColor ?? null,
-      repoPath: workspace.repoPath,
       isActive: workspace.workspaceId === "repo",
-      hasConfig: true,
-      configuredWorktreeBasePath: null,
-      defaultWorktreeBasePath: "/tmp/worktrees",
-      effectiveWorktreeBasePath: "/tmp/worktrees",
+      checkout: {
+        ...testWorkspaceRecordCheckout(checkoutPathOf(workspace.workspaceId)),
+        defaultWorktreeBasePath: "/tmp/worktrees",
+        effectiveWorktreeBasePath: "/tmp/worktrees",
+      },
     })),
     branches: [],
     activeBranch: null,
@@ -680,7 +693,6 @@ function ImportTrigger(): ReactElement {
         workspaceId="repo"
         open={open}
         onOpenChange={setOpen}
-        repoPath="/repo"
         provider={createGitProviderContextFixture({ available: false })}
       />
     </>

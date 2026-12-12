@@ -8,16 +8,21 @@ export const requireRepoRuntimeRef = (
   ref: Partial<RepoRuntimeRef> | null | undefined,
   action: string,
 ): RepoRuntimeRef => {
-  const repoPath = ref?.repoPath?.trim();
-  if (!repoPath) {
-    throw new Error(`Repository path is required to ${action}.`);
+  const runnerId = ref?.runnerId?.trim();
+  if (!runnerId) {
+    throw new Error(`Runner ID is required to ${action}.`);
+  }
+  const workspaceId = ref?.workspaceId?.trim();
+  if (!workspaceId) {
+    throw new Error(`Workspace ID is required to ${action}.`);
   }
   if (!ref?.runtimeKind) {
     throw new Error(`Runtime kind is required to ${action}.`);
   }
 
   return {
-    repoPath,
+    runnerId,
+    workspaceId,
     runtimeKind: ref.runtimeKind,
   };
 };

@@ -1,10 +1,11 @@
-import type { TaskWorkflowAssignment } from "../../ports/task-workflow-port";
 import {
-  createSettingsConfigTestDouble,
   createClaudeSessionMetadataTestDouble,
+  createExistingPathsFilesystemTestDouble,
+  createFilesystemPortTestDouble,
   createWorktreeFilePortTestDouble,
   noWorktreeOwners,
 } from "../../test-support/service-test-doubles";
+import type { TaskWorkflowAssignment } from "../../ports/task-workflow-port";
 import { createTaskWorktreeOwnerReader } from "../workspaces/task-worktree-owner-reader";
 import type {
   AgentSessionLiveSnapshot,
@@ -17,6 +18,7 @@ import { agentSessionRefKey } from "@openducktor/core";
 import { Effect } from "effect";
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
 import { createRuntimeTaskActivityGuard } from "./runtime-task-activity-guard";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import type { TaskWorktreeOwnerReader } from "../../ports/task-worktree-owner-port";
 import {
   createAgentSessionRecord,
@@ -29,6 +31,7 @@ import {
   extendGitPort,
   task,
 } from "./test-support/task-workflow-harness";
+import { createTestWorktreeOwnerPaths } from "../../test-support/worktree-bases";
 
 type StoredTaskCard = import("@openducktor/contracts").TaskCard & TaskWorkflowAssignment;
 
@@ -39,7 +42,8 @@ const buildSession = createAgentSessionRecord({
   workingDirectory: worktreePath,
 });
 const buildRef = {
-  repoPath,
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "opencode" as const,
   workingDirectory: worktreePath,
   externalSessionId: buildSession.externalSessionId,
@@ -48,7 +52,6 @@ const missingDirectoryReason =
   "OpenCode could not restore the linked conversation for conversation 'build-1'. The linked working directory is unavailable. Restore the linked worktree or directory, then retry. The saved link is unchanged.";
 const mergeInput = {
   workspaceId: "repo",
-  repoPath,
   taskId: "task-1",
   input: {
     mergeMethod: "merge_commit" as const,
@@ -60,10 +63,9 @@ const mergeInput = {
     },
   },
 };
-const deleteInput = { workspaceId: "repo", repoPath, taskId: "task-1", deleteSubtasks: false };
+const deleteInput = { workspaceId: "repo", taskId: "task-1", deleteSubtasks: false };
 const deletePreviewInput = {
   workspaceId: "repo",
-  repoPath,
   taskIds: ["task-1"],
   operation: "delete" as const,
 };
@@ -92,7 +94,11 @@ const createLiveSessions = (existingPaths: ReadonlySet<string>) => {
     stopSession: () => Effect.die(new Error("No session in this test has a goal.")),
     list: (input) =>
       Effect.sync(() =>
-        [...snapshots.values()].filter((snapshot) => snapshot.ref.repoPath === input.repoPath),
+        [...snapshots.values()].filter(
+          (snapshot) =>
+            snapshot.ref.runnerId === input.runnerId &&
+            snapshot.ref.workspaceId === input.workspaceId,
+        ),
       ),
     releaseSession: (input) =>
       Effect.sync(() => {
@@ -115,7 +121,8 @@ const createLiveSessions = (existingPaths: ReadonlySet<string>) => {
 const createHarness = (worktreeOwners: TaskWorktreeOwnerReader = noWorktreeOwners) => {
   const calls: unknown[] = [];
   const existingPaths = new Set([repoPath, worktreePath]);
-  const settingsConfig = createBuildSettingsConfig(existingPaths);
+  const settingsConfig = createBuildSettingsConfig();
+  const filesystem = createExistingPathsFilesystemTestDouble(existingPaths);
   const live = createLiveSessions(existingPaths);
   let current: StoredTaskCard = task({ status: "ai_review" });
   let directMerge: DirectMergeRecord | null = null;
@@ -129,12 +136,12 @@ const createHarness = (worktreeOwners: TaskWorktreeOwnerReader = noWorktreeOwner
   });
   const service = createTaskService({
     taskActivityGuard: createRuntimeTaskActivityGuard({
+      runnerId: TEST_RUNNER_ID,
       hasUnresolvedTaskHandoff: () => false,
       runtimeRegistry: createRuntimeRegistryPort({
         probeSessionStatus: () => Effect.succeed({ supported: true, hasLiveSession: false }),
       }),
       sessionService: live.service,
-      settingsConfig,
       readSessionRootRefs: () =>
         Effect.succeed([
           {
@@ -169,6 +176,7 @@ const createHarness = (worktreeOwners: TaskWorktreeOwnerReader = noWorktreeOwner
         ),
     }),
     settingsConfig,
+    filesystem,
     worktreeOwners,
     worktreeFiles: createBuildStartWorktreeFiles(calls),
     taskWorktreeService: {
@@ -248,13 +256,13 @@ describe("task deletion after Approve", () => {
     };
     const harness = createHarness(
       createTaskWorktreeOwnerReader({
-        settingsConfig: createSettingsConfigTestDouble({
-          readConfig: () => Effect.succeed(createDefaultGlobalConfig()),
-          pathExists: () => Effect.succeed(true),
-        }),
-        worktreeFiles: createWorktreeFilePortTestDouble({
-          resolveWorktreeRemovalPath: (path) =>
-            Effect.succeed(path === aliasPath ? worktreePath : path),
+        checkoutSettings: { readConfig: () => Effect.succeed(createDefaultGlobalConfig()) },
+        ownerPaths: createTestWorktreeOwnerPaths({
+          filesystem: createFilesystemPortTestDouble({ exists: () => Effect.succeed(true) }),
+          worktreeFiles: createWorktreeFilePortTestDouble({
+            resolveWorktreeRemovalPath: (path) =>
+              Effect.succeed(path === aliasPath ? worktreePath : path),
+          }),
         }),
         store: { listForWorktreeOwnership: () => Effect.succeed([chat]) },
         taskOwnership: { listOpenTasksForWorktreeOwnership: () => Effect.succeed([]) },

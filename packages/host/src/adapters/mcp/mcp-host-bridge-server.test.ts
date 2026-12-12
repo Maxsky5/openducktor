@@ -9,12 +9,14 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { BrowserServiceError } from "../../application/browser/browser-service-error";
-import type { OdtMcpBridgeService } from "../../application/mcp/odt-mcp-bridge-service";
-import type { OdtWorkflowsBridgeService } from "../../application/mcp/workflows/odt-workflows-bridge-service";
 import { TaskPolicyError } from "../../domain/task";
 import { HostOperationError } from "../../effect/host-errors";
 import { createWorkspaceSettingsServiceTestDouble } from "../../test-support/service-test-doubles";
 import { createMcpHostBridgeServer } from "./mcp-host-bridge-server";
+import type {
+  McpHostBridgeService,
+  McpHostWorkflowsService,
+} from "./mcp-host-bridge-request-handler";
 import {
   createWorkspaceSettingsService,
   repoConfig,
@@ -24,7 +26,7 @@ import {
   unexpectedTaskTool,
 } from "./test-support/mcp-host-bridge-test-support";
 
-const unexpectedWorkflowsService: OdtWorkflowsBridgeService = {
+const unexpectedWorkflowsService: McpHostWorkflowsService = {
   ready: () => Effect.die(new Error("unexpected workflows ready call")),
   connected: () => Effect.die(new Error("unexpected workflows connected call")),
   invoke: () => Effect.die(new Error("unexpected workflows tool invocation")),
@@ -78,7 +80,7 @@ describe("createMcpHostBridgeServer", () => {
               }),
           });
         },
-      } satisfies OdtMcpBridgeService,
+      } satisfies McpHostBridgeService,
     });
     try {
       await Effect.runPromise(bridge.ensureExternalDiscoveryReady());
@@ -105,9 +107,9 @@ describe("createMcpHostBridgeServer", () => {
       discoveryPath: path.join(tempDir, "runtime", "mcp-bridge.json"),
       token: "token-1",
       workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-        // The bridge reads the workspace with its repository scope.
+        // The bridge reads the workspace by its ID.
         getLocalRepoConfig: (workspace) =>
-          workspace instanceof Object && workspace.workspaceId === "repo"
+          (workspace instanceof Object ? workspace.workspaceId : workspace) === "repo"
             ? Effect.succeed(repoConfig)
             : Effect.fail(
                 new HostOperationError({
@@ -115,8 +117,6 @@ describe("createMcpHostBridgeServer", () => {
                   message: "Workspace ID is no longer registered.",
                 }),
               ),
-        getLocalRepoConfigByRepoPath: () =>
-          Effect.die("Several workspaces use this repository path."),
       }),
       onStatusChanged: () => {},
       workflowsService: unexpectedWorkflowsService,
@@ -158,14 +158,12 @@ describe("createMcpHostBridgeServer", () => {
               }),
           });
         },
-      } satisfies OdtMcpBridgeService,
+      } satisfies McpHostBridgeService,
     });
     try {
-      const connection = await Effect.runPromise(
-        bridge.ensureConnection({ workspaceId: "repo", repoPath: "/repo" }),
-      );
+      const connection = await Effect.runPromise(bridge.ensureConnection({ workspaceId: "repo" }));
       await expect(
-        Effect.runPromise(bridge.ensureConnection({ workspaceId: "missing", repoPath: "/repo" })),
+        Effect.runPromise(bridge.ensureConnection({ workspaceId: "missing" })),
       ).rejects.toThrow("Workspace ID is no longer registered.");
       expect(connection).toMatchObject({
         workspaceId: "repo",
@@ -232,11 +230,11 @@ describe("createMcpHostBridgeServer", () => {
         invoke() {
           return Effect.die(new Error("unexpected scoped tool invocation"));
         },
-      } satisfies OdtMcpBridgeService,
+      } satisfies McpHostBridgeService,
     });
 
     try {
-      const connection = await Effect.runPromise(bridge.ensureConnection({ repoPath: "/repo" }));
+      const connection = await Effect.runPromise(bridge.ensureConnection({ workspaceId: "repo" }));
       const response = await requestJson(`${connection.hostUrl}/invoke/odt_mcp_ready`, {
         method: "POST",
         headers: { "x-openducktor-app-token": "token-1" },
@@ -285,14 +283,14 @@ describe("createMcpHostBridgeServer", () => {
         invoke() {
           return Effect.die(new Error("unexpected scoped tool invocation"));
         },
-      } satisfies OdtMcpBridgeService,
+      } satisfies McpHostBridgeService,
     });
 
     try {
       expect(bridge.status()).toMatchObject({ state: "starting", hostUrl: null, revision: 0 });
       expect(published).toEqual([]);
 
-      const connection = await Effect.runPromise(bridge.ensureConnection({ repoPath: "/repo" }));
+      const connection = await Effect.runPromise(bridge.ensureConnection({ workspaceId: "repo" }));
 
       expect(bridge.status()).toMatchObject({
         state: "ready",
@@ -341,7 +339,7 @@ describe("createMcpHostBridgeServer", () => {
       await rm(path.join(tempDir, "runtime"));
 
       const connection = await Effect.runPromise(
-        Effect.flip(bridge.ensureConnection({ repoPath: "/repo" })),
+        Effect.flip(bridge.ensureConnection({ workspaceId: "repo" })),
       );
       expect(connection.message).toBe(
         `The OpenDucktor MCP host bridge did not start: ${startup.message} Fix the cause, then restart OpenDucktor.`,
@@ -389,7 +387,7 @@ describe("createMcpHostBridgeServer", () => {
     try {
       const connections = await Promise.all(
         Array.from({ length: 8 }, () =>
-          Effect.runPromise(bridge.ensureConnection({ repoPath: "/repo" })),
+          Effect.runPromise(bridge.ensureConnection({ workspaceId: "repo" })),
         ),
       );
       const [firstConnection] = connections;
@@ -476,10 +474,10 @@ describe("createMcpHostBridgeServer", () => {
             };
           });
         },
-      } satisfies OdtMcpBridgeService,
+      } satisfies McpHostBridgeService,
     });
     try {
-      const connection = await Effect.runPromise(bridge.ensureConnection({ repoPath: "/repo" }));
+      const connection = await Effect.runPromise(bridge.ensureConnection({ workspaceId: "repo" }));
       const response = await requestJson(`${connection.hostUrl}/invoke/odt_apply_workflow_event`, {
         method: "POST",
         headers: {
@@ -532,10 +530,10 @@ describe("createMcpHostBridgeServer", () => {
             ),
           );
         },
-      } satisfies OdtMcpBridgeService,
+      } satisfies McpHostBridgeService,
     });
     try {
-      const connection = await Effect.runPromise(bridge.ensureConnection({ repoPath: "/repo" }));
+      const connection = await Effect.runPromise(bridge.ensureConnection({ workspaceId: "repo" }));
       const response = await requestJson(`${connection.hostUrl}/invoke/odt_apply_workflow_event`, {
         method: "POST",
         headers: {
@@ -589,7 +587,7 @@ describe("createMcpHostBridgeServer", () => {
             return { content: [{ type: "text" as const, text: "Clicked e12" }] };
           });
         },
-      } satisfies OdtMcpBridgeService,
+      } satisfies McpHostBridgeService,
     });
     const body = {
       tabId: BROWSER_TAB_ID,
@@ -598,7 +596,7 @@ describe("createMcpHostBridgeServer", () => {
       caller: { runtime: "opencode", runtimeSessionId: "ses_1" },
     };
     try {
-      const connection = await Effect.runPromise(bridge.ensureConnection({ repoPath: "/repo" }));
+      const connection = await Effect.runPromise(bridge.ensureConnection({ workspaceId: "repo" }));
       const response = await requestJson(`${connection.hostUrl}/invoke/odt_browser_click`, {
         method: "POST",
         headers: { "x-openducktor-app-token": "token-1" },
@@ -643,10 +641,10 @@ describe("createMcpHostBridgeServer", () => {
               tabId: BROWSER_TAB_ID,
             }),
           ),
-      } satisfies OdtMcpBridgeService,
+      } satisfies McpHostBridgeService,
     });
     try {
-      const connection = await Effect.runPromise(bridge.ensureConnection({ repoPath: "/repo" }));
+      const connection = await Effect.runPromise(bridge.ensureConnection({ workspaceId: "repo" }));
       const response = await requestJson(`${connection.hostUrl}/invoke/odt_browser_snapshot`, {
         method: "POST",
         headers: { "x-openducktor-app-token": "token-1" },
@@ -705,10 +703,10 @@ describe("createMcpHostBridgeServer", () => {
             Effect.andThen(Effect.never),
             Effect.onInterrupt(() => Effect.sync(() => interrupted.resolve())),
           ),
-      } satisfies OdtMcpBridgeService,
+      } satisfies McpHostBridgeService,
     });
     try {
-      const connection = await Effect.runPromise(bridge.ensureConnection({ repoPath: "/repo" }));
+      const connection = await Effect.runPromise(bridge.ensureConnection({ workspaceId: "repo" }));
       const body = JSON.stringify({
         tabId: BROWSER_TAB_ID,
         workspaceId: "repo",
@@ -770,7 +768,7 @@ test("artifact setters use a bounded 16 MiB envelope while other bridge requests
     },
   });
   try {
-    const connection = await Effect.runPromise(bridge.ensureConnection({ repoPath: "/repo" }));
+    const connection = await Effect.runPromise(bridge.ensureConnection({ workspaceId: "repo" }));
     const send = (tool: string, data: string) =>
       requestJson(`${connection.hostUrl}/invoke/${tool}`, {
         method: "POST",

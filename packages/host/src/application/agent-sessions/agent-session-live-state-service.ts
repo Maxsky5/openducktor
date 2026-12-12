@@ -6,6 +6,7 @@ import {
 import { createStartedSessionRoots } from "./started-session-roots";
 import { createWorkflowLaunchHold } from "./workflow-launch-hold";
 import {
+  type AgentSessionLiveEnvelope,
   type AgentSessionLiveReadResult,
   type AgentSessionLiveSnapshot,
   agentSessionContextUsageSchema,
@@ -13,8 +14,9 @@ import {
   agentSessionLiveReadResultSchema,
   defaultRuntimeProfileId,
   isAgentSessionLiveStateEnvelope,
+  type RunnerWorkspaceRef,
 } from "@openducktor/contracts";
-import { agentSessionRefKey } from "@openducktor/core";
+import { agentSessionRefKey, runnerWorkspaceKey } from "@openducktor/core";
 import { Effect } from "effect";
 import { type HostError, HostInvariantError, HostValidationError } from "../../effect/host-errors";
 import { createKeyedSharedFlight } from "../../effect/shared-flight";
@@ -23,11 +25,7 @@ import type {
   AgentSessionLiveAdapterChange,
   AgentSessionLiveAdapterPort,
 } from "../../ports/agent-session-live-adapter-port";
-import {
-  createAgentSessionLiveEnvelopePublisher,
-  type AgentSessionLiveEnvelopeDraft,
-  withMessageQueues,
-} from "./agent-session-live-envelope";
+import { createAgentSessionLiveEnvelopePublisher } from "./agent-session-live-envelope";
 import { createLiveChangePublisher } from "./agent-session-live-change-publisher";
 import { createRuntimeSessionEngagement } from "./agent-session-runtime-engagement";
 import { createLiveStateCoordinator } from "./live-state-coordinator";
@@ -35,7 +33,7 @@ import { createAgentSessionLiveRuntimeLifecycle } from "./agent-session-live-run
 import { readAdapterSnapshots } from "./agent-session-live-validation";
 import { createAgentSessionExecutionEpisodes } from "./agent-session-execution-episodes";
 import { createStartupPreparationFinalizer } from "./startup-preparation-receipt";
-import { updateStartup } from "./session-startup-progress";
+import { expectPreparationRuntime } from "./session-startup-progress";
 import { createLiveSessionStartAdmission } from "./live-session-start-admission";
 import { createLiveSessionProfileResolver } from "./live-session-profile-resolver";
 import {
@@ -43,11 +41,17 @@ import {
   type LiveSessionControlRunner,
   type ResolvedLiveSessionControlRunner,
 } from "./live-session-control-operations";
+import { isInRunnerWorkspace, runnerWorkspaceScopeOf } from "./runner-workspace-scope";
 
 export type { AgentSessionLiveFaultLogger } from "./agent-session-live-envelope";
 
-export type { AgentSessionLiveStateService, CreateAgentSessionLiveStateServiceInput };
+export type {
+  AgentSessionLiveControlPort,
+  AgentSessionLiveStateService,
+  CreateAgentSessionLiveStateServiceInput,
+};
 import type {
+  AgentSessionLiveControlPort,
   AgentSessionLiveStateService,
   CreateAgentSessionLiveStateServiceInput,
 } from "./agent-session-live-state-service.types";
@@ -57,16 +61,16 @@ export const createAgentSessionLiveStateService = ({
   runtimeAdmission,
   readSessionRootRefs,
   resolveSessionProfileId,
-  withProcessStartAdmission,
+  processStartAdmission,
+  primeRolePolicies,
   faultLog,
   publish,
+  batchPublications,
   liveSequence = { value: 0 },
-  observeNotificationInput,
   observeWorkflowInput,
   projectLiveEnvelope,
   coordinator = createLiveStateCoordinator(),
   persistence,
-  messageQueues,
   onRuntimeRegistered,
 }: CreateAgentSessionLiveStateServiceInput): AgentSessionLiveStateService => {
   const startedRoots = createStartedSessionRoots();
@@ -77,12 +81,13 @@ export const createAgentSessionLiveStateService = ({
   });
   const withStartAdmission = createLiveSessionStartAdmission(
     runtimeAdmission,
-    withProcessStartAdmission,
+    processStartAdmission,
     resolveProfileId,
   );
-  const observedRepoPaths = new Set<string>();
-  // Native events keep a restored repository current, so attachments do not read it again.
-  const restoredRepoPaths = new Set<string>();
+  // Workspace checkouts that a renderer observes, by `runnerWorkspaceKey`.
+  const observedScopes = new Map<string, RunnerWorkspaceRef>();
+  // Native events keep a restored checkout current, so attachments do not read it again.
+  const restoredScopes = new Set<string>();
   const restoration = createKeyedSharedFlight<string, void, HostError>();
   // Runtime reads can wait on the network, so they need a gate that does not block live events.
   const refreshGate = createLiveStateCoordinator();
@@ -110,34 +115,25 @@ export const createAgentSessionLiveStateService = ({
     (projectLiveEnvelope?.(envelope) ?? Effect.succeed(envelope)).pipe(
       Effect.flatMap((projected) => publishProjected(projected, provenance)),
     );
-  const publishEnvelope = (draft: AgentSessionLiveEnvelopeDraft) => {
-    const envelope = withMessageQueues(
-      messageQueues,
-      draft.type === "snapshot" ? { ...draft, ...observations.snapshot(draft.repoPath) } : draft,
-    );
-    return publishEnvelopeResult(envelope).pipe(
-      // After a refresh or a runtime release, a snapshot is the only report of each session.
-      Effect.ensuring(
-        envelope.type === "snapshot" ? messageQueues.observeChanges([envelope]) : Effect.void,
-      ),
+  const publishEnvelope = (envelope: AgentSessionLiveEnvelope) =>
+    publishEnvelopeResult(
+      envelope.type === "snapshot" ? { ...envelope, ...observations.snapshot(envelope) } : envelope,
+    ).pipe(
       Effect.flatMap((faultLogFailure) =>
         faultLogFailure ? Effect.fail(faultLogFailure) : Effect.void,
       ),
     );
-  };
   const publishChanges = createLiveChangePublisher({
     workflowLaunchHold,
     executionEpisodes,
     projectSnapshot,
     publishEnvelopeResult,
-    observeNotificationInput,
-    messageQueues,
+    batchPublications,
   });
-  const listSnapshots = (repoPath: string) =>
+  const listSnapshots = (scope: RunnerWorkspaceRef) =>
     Effect.gen(function* () {
-      const flattened = yield* readAdapterSnapshots(
-        adapterRegistry.list(),
-        (snapshot) => snapshot.ref.repoPath === repoPath,
+      const flattened = yield* readAdapterSnapshots(adapterRegistry.list(), (snapshot) =>
+        isInRunnerWorkspace(snapshot.ref, scope),
       );
       const seen = new Set<string>();
       for (const snapshot of flattened) {
@@ -153,22 +149,23 @@ export const createAgentSessionLiveStateService = ({
         }
         seen.add(key);
       }
-      return executionEpisodes.replaceSnapshots(repoPath, flattened.map(projectSnapshot));
+      return executionEpisodes.replaceSnapshots(scope, flattened.map(projectSnapshot));
     });
   const refreshAdapters = (
-    repoPath: string,
+    scope: RunnerWorkspaceRef,
     adapters: ReadonlyArray<AgentSessionLiveAdapterPort>,
   ): Effect.Effect<void, HostError> =>
     Effect.gen(function* () {
       const roots = startedRoots.merge(
-        readSessionRootRefs ? yield* readSessionRootRefs(repoPath) : [],
-        repoPath,
+        readSessionRootRefs ? yield* readSessionRootRefs(scope) : [],
+        scope,
       );
+      if (primeRolePolicies) yield* primeRolePolicies(scope, roots);
       yield* Effect.forEach(
         adapters,
         (adapter) =>
           adapter.refreshSnapshots?.(
-            repoPath,
+            scope,
             roots.filter(
               (root) =>
                 root.runtimeKind === adapter.binding.runtimeKind &&
@@ -178,13 +175,14 @@ export const createAgentSessionLiveStateService = ({
           ) ?? Effect.void,
       );
     });
-  // Run inside `refreshGate`. Observe the repository before listing adapters, so a runtime that
-  // registers during the read restores this repository itself.
-  const restoreRepository = (repoPath: string): Effect.Effect<void, HostError> =>
+  // Run inside `refreshGate`. Observe the checkout before listing adapters, so a runtime that
+  // registers during the read restores this checkout itself.
+  const restoreScope = (scope: RunnerWorkspaceRef): Effect.Effect<void, HostError> =>
     Effect.gen(function* () {
-      observedRepoPaths.add(repoPath);
-      yield* refreshAdapters(repoPath, adapterRegistry.list());
-      restoredRepoPaths.add(repoPath);
+      const key = runnerWorkspaceKey(scope);
+      observedScopes.set(key, scope);
+      yield* refreshAdapters(scope, adapterRegistry.list());
+      restoredScopes.add(key);
     });
   const lifecycle = createAgentSessionLiveRuntimeLifecycle({
     admitRoot: startedRoots.accept,
@@ -194,19 +192,19 @@ export const createAgentSessionLiveStateService = ({
     publishChanges,
     publishEnvelope,
     listSnapshots,
-    // A new shared runtime restores the exact roots of every repository a renderer observes.
-    // A failed repository gets its own fault, so it cannot stop the runtime for the others.
+    // A new shared runtime restores the exact roots of every checkout a renderer observes.
+    // A failed checkout gets its own fault, so it cannot stop the runtime for the others.
     refreshSnapshots: (adapter) =>
       adapter.refreshSnapshots
         ? refreshGate.run(
-            Effect.forEach([...observedRepoPaths], (repoPath) =>
-              refreshAdapters(repoPath, [adapter]).pipe(
+            Effect.forEach([...observedScopes], ([key, scope]) =>
+              refreshAdapters(scope, [adapter]).pipe(
                 Effect.catch((cause) => {
-                  // The next attachment restores the repository again.
-                  restoredRepoPaths.delete(repoPath);
+                  // The next attachment restores the checkout again.
+                  restoredScopes.delete(key);
                   return publishEnvelope({
                     type: "fault",
-                    repoPath,
+                    ...scope,
                     operation: "agent-session-live.restore-runtime-sessions",
                     message: `Cannot restore the ${adapter.binding.runtimeKind} sessions of this repository: ${cause.message}`,
                   });
@@ -215,7 +213,7 @@ export const createAgentSessionLiveStateService = ({
             ),
           )
         : Effect.void,
-    observedRepoPaths: () => [...observedRepoPaths],
+    observedScopes: () => [...observedScopes.values()],
     onDetach: (binding) => {
       workflowLaunchHold.releaseRuntime(binding);
       startedRoots.releaseRuntime(binding);
@@ -238,9 +236,7 @@ export const createAgentSessionLiveStateService = ({
         "agent-session-live.read",
       );
       if (parsed.type === "missing") return parsed;
-      yield* updateStartup((progress) =>
-        progress.expectPreparationRuntime(adapter.binding.runtimeId),
-      );
+      yield* expectPreparationRuntime(adapter.binding.runtimeId);
       return {
         ...parsed,
         session: executionEpisodes.snapshotWithEpisode(
@@ -265,9 +261,7 @@ export const createAgentSessionLiveStateService = ({
       // A committed native change stays valid when the runtime detaches right after it.
       if (isCommitted(result)) return result;
       yield* lifecycle.requireAttached(adapter.binding);
-      yield* updateStartup((progress) =>
-        progress.expectPreparationRuntime(adapter.binding.runtimeId),
-      );
+      yield* expectPreparationRuntime(adapter.binding.runtimeId);
       return result;
     });
   const runControl: LiveSessionControlRunner = (scope, control, isCommitted) =>
@@ -320,15 +314,7 @@ export const createAgentSessionLiveStateService = ({
       sequence: () => liveSequence.value,
     }),
     readStartedRoots: startedRoots.read,
-    hasHandoffBlocker: (ref) => {
-      const key = agentSessionRefKey(ref);
-      return (
-        observations.hasScheduledAutoResume(key) ||
-        messageQueues
-          .listQueues(ref.repoPath)
-          .some(({ target, entries }) => entries.length > 0 && agentSessionRefKey(target) === key)
-      );
-    },
+    hasScheduledAutoResume: (ref) => observations.hasScheduledAutoResume(agentSessionRefKey(ref)),
     resolvePendingApproval: (input) =>
       resolveProfileId(input).pipe(
         Effect.flatMap((runtimeProfileId) =>
@@ -367,20 +353,20 @@ export const createAgentSessionLiveStateService = ({
       ),
     attach: (input) =>
       Effect.gen(function* () {
-        if (!restoredRepoPaths.has(input.repoPath)) {
-          yield* restoration.run(
-            input.repoPath,
-            refreshGate.run(restoreRepository(input.repoPath)),
-          );
+        const scope = runnerWorkspaceScopeOf(input);
+        const key = runnerWorkspaceKey(scope);
+        if (!restoredScopes.has(key)) {
+          yield* restoration.run(key, refreshGate.run(restoreScope(scope)));
         }
         return yield* coordinator.run(
-          listSnapshots(input.repoPath).pipe(
+          listSnapshots(scope).pipe(
             Effect.map((snapshots) => ({
               type: "snapshot" as const,
-              repoPath: input.repoPath,
+              ...scope,
               sessions: [...snapshots],
-              messageQueues: messageQueues.listQueues(input.repoPath),
-              ...observations.snapshot(input.repoPath),
+              // The server fills the message queues.
+              messageQueues: [],
+              ...observations.snapshot(scope),
               sequence: liveSequence.value,
             })),
           ),
@@ -389,20 +375,22 @@ export const createAgentSessionLiveStateService = ({
     refresh: (input) =>
       refreshGate.run(
         Effect.gen(function* () {
-          yield* restoreRepository(input.repoPath);
+          const scope = runnerWorkspaceScopeOf(input);
+          yield* restoreScope(scope);
           yield* coordinator.run(
             Effect.gen(function* () {
-              const snapshots = yield* listSnapshots(input.repoPath);
+              const snapshots = yield* listSnapshots(scope);
               yield* publishEnvelope({
                 type: "snapshot",
-                repoPath: input.repoPath,
+                ...scope,
                 sessions: [...snapshots],
+                messageQueues: [],
               });
             }),
           );
         }),
       ),
-    list: (input) => coordinator.run(listSnapshots(input.repoPath)),
+    list: (input) => coordinator.run(listSnapshots(runnerWorkspaceScopeOf(input))),
     listRuntimeSessions: (runtimeProfileId) =>
       coordinator.run(
         Effect.forEach(
@@ -460,16 +448,6 @@ export const createAgentSessionLiveStateService = ({
         ),
       ),
     ...controls,
-    // Only a completed reattach or continuation attaches a recovered queue. A snapshot can list a
-    // session whose controls the runtime has not installed yet.
-    resumeSession: (input) =>
-      controls
-        .resumeSession(input)
-        .pipe(Effect.tap(() => Effect.sync(() => messageQueues.observeAttached(input)))),
-    continueInterruptedTurn: (input) =>
-      controls
-        .continueInterruptedTurn(input)
-        .pipe(Effect.tap(() => Effect.sync(() => messageQueues.observeAttached(input)))),
     registerRuntimeAdapter: (adapter) =>
       lifecycle
         .registerRuntimeAdapter(adapter)

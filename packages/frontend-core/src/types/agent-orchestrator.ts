@@ -13,6 +13,7 @@ import type {
   AgentUserMessageOrigin,
   FileContent,
   FileDiff,
+  RunnerId,
   RuntimeKind,
   RuntimeProfileId,
   SessionHistoryFailure,
@@ -271,6 +272,8 @@ type AgentSessionHistoryLoadState =
 type AgentSessionRuntimeAvailability = "runtime" | "missing";
 
 export type AgentSessionState = {
+  /** The runner that runs the session. */
+  runnerId: RunnerId;
   externalSessionId: string;
   title?: string;
   sessionAssociation: AgentSessionAssociation;
@@ -336,10 +339,10 @@ export type WorkflowAgentSessionState = AgentSessionState & {
 
 export type AgentSessionIdentity = Pick<
   AgentSessionState,
-  "externalSessionId" | "runtimeKind" | "workingDirectory"
+  "runnerId" | "externalSessionId" | "runtimeKind" | "workingDirectory"
 >;
 
 export type AgentSessionRuntimeTarget = AgentSessionIdentity &
   Pick<AgentSessionState, "sessionAssociation">;
 
-export type AgentSessionContextLoadTarget = Omit<AgentSessionLiveLoadContextInput, "repoPath">;
+export type AgentSessionContextLoadTarget = Omit<AgentSessionLiveLoadContextInput, "workspaceId">;

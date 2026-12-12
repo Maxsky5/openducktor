@@ -8,6 +8,7 @@ import type {
   AgentSessionIdentity,
 } from "../../types/agent-orchestrator";
 import { useRuntimeTranscriptInteractions } from "./use-runtime-transcript-interactions";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 enableReactActEnvironment();
 
@@ -43,6 +44,7 @@ const createQuestionRequest = (requestId: string): AgentQuestionRequest => ({
 });
 
 const createTarget = (overrides: Partial<AgentSessionIdentity> = {}): AgentSessionIdentity => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-1",
   runtimeKind: "opencode",
   workingDirectory: "/repo-a",

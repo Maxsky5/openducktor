@@ -1,4 +1,8 @@
 import { expect, mock, spyOn, test } from "bun:test";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { RUNTIME_DESCRIPTORS_BY_KIND, type WorkspaceSession } from "@openducktor/contracts";
 import { type HostClient, HostInvokeError } from "@openducktor/host-client";
 import { act, render, renderHook } from "@testing-library/react";
@@ -50,7 +54,7 @@ const useWorkspaceChat = (
     }),
     {
       identity,
-      repoPath: workspace.repoPath,
+      workspaceId: workspace.workspaceId,
       runtimeDescriptor: RUNTIME_DESCRIPTORS_BY_KIND[record.runtimeKind],
       draftRules: { reusablePrompts: [], supportsAttachments: false, sessionMentionScope: null },
     },
@@ -58,13 +62,17 @@ const useWorkspaceChat = (
   return { ...actions, send: delivery.onSend };
 };
 
-const WORKSPACE = { workspaceId: "workspace", workspaceName: "Workspace", repoPath: "/repo" };
+const WORKSPACE = {
+  workspaceId: "workspace",
+  workspaceName: "Workspace",
+  checkout: testWorkspaceRecordCheckout("/repo"),
+};
 
 /** Renders a hook of a saved chat with the contexts of the workspace page. */
 const renderWorkspaceChat = <Result,>(
   useChat: () => Result,
   operations: AgentOperationsContextValue,
-  store = createAgentSessionsStore("/repo"),
+  store = createAgentSessionsStore("workspace"),
   client: Partial<HostClient> = {},
 ) => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -109,7 +117,11 @@ test.each(["local_repo_root", "local_worktree"] as const)(
       },
       createAgentOperationsFixture({ sendAgentMessage: send }),
     );
-    const workspace = { workspaceId: "workspace", workspaceName: "Workspace", repoPath: "/repo" };
+    const workspace = {
+      workspaceId: "workspace",
+      workspaceName: "Workspace",
+      checkout: testWorkspaceRecordCheckout("/repo"),
+    };
     try {
       let accepted: AgentMessageSendReceipt | false | undefined;
       await act(async () => {
@@ -156,6 +168,7 @@ test.each(["local_repo_root", "local_worktree"] as const)(
 );
 
 const createWorkspaceSessionRecord = (): WorkspaceSession => ({
+  runnerId: TEST_RUNNER_ID,
   id: "draft",
   runtimeKind: "codex",
   externalSessionId: null,
@@ -290,6 +303,7 @@ test.each([
   try {
     act(() =>
       view.actions.resumeInterruptedTurn({
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "native",
@@ -315,7 +329,8 @@ test.each([
             agentSessionResumeFailure: {
               reason: "runtime_unavailable",
               sessionRef: {
-                repoPath: "/repo",
+                runnerId: TEST_RUNNER_ID,
+                workspaceId: "workspace",
                 runtimeKind: "codex",
                 workingDirectory: "/repo",
                 externalSessionId: "native",
@@ -354,13 +369,17 @@ test.each([
   ["model", "accepted"],
   ["model", "rejected"],
 ] as const)("settles a hidden chat's %s state after %s", async (action, outcome) => {
-  const workspace = { workspaceId: "workspace", workspaceName: "Workspace", repoPath: "/repo" };
+  const workspace = {
+    workspaceId: "workspace",
+    workspaceName: "Workspace",
+    checkout: testWorkspaceRecordCheckout("/repo"),
+  };
   const record =
     action === "send"
       ? { ...createWorkspaceSessionRecord(), externalSessionId: "native" }
       : createWorkspaceSessionRecord();
   const bound = { ...record, externalSessionId: "native" };
-  const store = createAgentSessionsStore("/repo");
+  const store = createAgentSessionsStore("workspace");
   const identity = workspaceSessionIdentity(record);
   if (identity)
     store.replaceSession(createAgentSessionFixture({ ...identity, historyLoadState: "loaded" }));
@@ -501,11 +520,13 @@ test("blocks a second resume selection before the first one settles", async () =
   try {
     act(() => {
       view.result.current.resumeInterruptedTurn({
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
       });
       view.result.current.resumeInterruptedTurn({
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
@@ -532,7 +553,8 @@ test("shows the host reason and next action when a continuation is refused", asy
     agentSessionResumeFailure: {
       reason: "completed_turn",
       sessionRef: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace",
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
@@ -556,6 +578,7 @@ test("shows the host reason and next action when a continuation is refused", asy
   try {
     await act(async () => {
       view.result.current.resumeInterruptedTurn({
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
@@ -578,7 +601,8 @@ test("keeps an unconfirmed continuation failure after the Resume action settles"
     agentSessionResumeFailure: {
       reason: "runtime_unavailable",
       sessionRef: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace",
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
@@ -602,6 +626,7 @@ test("keeps an unconfirmed continuation failure after the Resume action settles"
   try {
     await act(async () => {
       view.result.current.resumeInterruptedTurn({
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
@@ -622,7 +647,8 @@ test("clears an unconfirmed continuation failure when the transcript settles", a
     agentSessionResumeFailure: {
       reason: "runtime_unavailable",
       sessionRef: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace",
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
@@ -633,6 +659,7 @@ test("clears an unconfirmed continuation failure when the transcript settles", a
     },
   });
   const sessionIdentity = {
+    runnerId: TEST_RUNNER_ID,
     runtimeKind: "opencode" as const,
     workingDirectory: "/repo/worktree",
     externalSessionId: "session-1",
@@ -650,9 +677,10 @@ test("clears an unconfirmed continuation failure when the transcript settles", a
     timestamp: "2026-09-12T10:01:00.000Z",
     meta: { kind: "assistant", isFinal: true },
   };
-  const store = createAgentSessionsStore("/repo");
+  const store = createAgentSessionsStore("workspace");
   store.replaceSession(
     createAgentSessionFixture({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-1",
       runtimeKind: "opencode",
       workingDirectory: "/repo/worktree",
@@ -699,8 +727,12 @@ async function renderChatPanes(
   start: () => Promise<{ session: WorkspaceSession; runtimeSession: null }>,
   operations: AgentOperationsContextValue,
 ) {
-  const workspace = { workspaceId: "workspace", workspaceName: "Workspace", repoPath: "/repo" };
-  const store = createAgentSessionsStore("/repo");
+  const workspace = {
+    workspaceId: "workspace",
+    workspaceName: "Workspace",
+    checkout: testWorkspaceRecordCheckout("/repo"),
+  };
+  const store = createAgentSessionsStore("workspace");
   const identity = workspaceSessionIdentity(record);
   if (identity)
     store.replaceSession(createAgentSessionFixture({ ...identity, historyLoadState: "loaded" }));

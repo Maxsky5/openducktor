@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { posix } from "node:path";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
@@ -7,6 +8,12 @@ import {
   FilesystemListDirectoryError,
   type FilesystemService,
 } from "./filesystem-service";
+
+const listInput = (path: string, includeFiles = false) => ({
+  runnerId: TEST_RUNNER_ID,
+  path,
+  includeFiles,
+});
 
 const createFilesystemService = (...args: Parameters<typeof createEffectFilesystemService>) =>
   createEffectFilesystemService(...args);
@@ -119,7 +126,7 @@ describe("createFilesystemService", () => {
       existingPaths: new Set(["/workspace/repo-a/.git"]),
     });
     const listing = await Effect.runPromise(
-      createService(filesystem).listDirectory({ path: "/workspace" }),
+      createService(filesystem).listDirectory(listInput("/workspace")),
     );
     expect(listing.currentPath).toBe("/workspace");
     expect(listing.currentPathIsGitRepo).toBe(false);
@@ -146,7 +153,7 @@ describe("createFilesystemService", () => {
     });
 
     const listing = await Effect.runPromise(
-      createService(filesystem).listDirectory({ path: "/workspace", includeFiles: true }),
+      createService(filesystem).listDirectory(listInput("/workspace", true)),
     );
 
     expect(listing.entries).toEqual([
@@ -174,7 +181,7 @@ describe("createFilesystemService", () => {
     });
 
     const listing = await Effect.runPromise(
-      createService(filesystem).listDirectory({ path: "/workspace", includeFiles: true }),
+      createService(filesystem).listDirectory(listInput("/workspace", true)),
     );
 
     expect(listing.entries).toEqual([
@@ -193,9 +200,7 @@ describe("createFilesystemService", () => {
     });
 
     const error = await Effect.runPromise(
-      Effect.flip(
-        createService(filesystem).listDirectory({ path: "/workspace", includeFiles: true }),
-      ),
+      Effect.flip(createService(filesystem).listDirectory(listInput("/workspace", true))),
     );
 
     expect(error).toMatchObject({
@@ -220,13 +225,13 @@ describe("createFilesystemService", () => {
       entries: { "/home/dev/projects": [] },
     });
     const listing = await Effect.runPromise(
-      createService(filesystem).listDirectory({ path: '  "~/projects" ' }),
+      createService(filesystem).listDirectory(listInput('  "~/projects" ')),
     );
     expect(listing.currentPath).toBe("/home/dev/projects");
   });
   test("rejects empty path input", async () => {
     const error = await Effect.runPromise(
-      Effect.flip(createService(createFakeFilesystem({})).listDirectory({ path: "   " })),
+      Effect.flip(createService(createFakeFilesystem({})).listDirectory(listInput("   "))),
     );
     expect(error).toMatchObject({
       kind: "invalid_path",
@@ -235,7 +240,7 @@ describe("createFilesystemService", () => {
   });
   test("returns a typed not-found error for missing directories", async () => {
     const error = await Effect.runPromise(
-      Effect.flip(createService(createFakeFilesystem({})).listDirectory({ path: "/missing" })),
+      Effect.flip(createService(createFakeFilesystem({})).listDirectory(listInput("/missing"))),
     );
     expect(error).toBeInstanceOf(FilesystemListDirectoryError);
   });

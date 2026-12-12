@@ -20,7 +20,10 @@ type ListObserver = {
 };
 
 /** Metadata observers never attach to terminal output or inspect the process tree. */
-export const createTerminalMetadata = (sessions: ReadonlyMap<string, TerminalSession>) => {
+export const createTerminalMetadata = (
+  runnerId: string,
+  sessions: ReadonlyMap<string, TerminalSession>,
+) => {
   const listeners = new Set<(message: TerminalActivityMessage) => void>();
   const lists = new Set<{ filter: TerminalListFilter; observer: ListObserver }>();
   let revision = 0;
@@ -51,7 +54,7 @@ export const createTerminalMetadata = (sessions: ReadonlyMap<string, TerminalSes
     }
   };
   const removeActivity = (terminalId: string): void =>
-    publish({ version: TERMINAL_PROTOCOL_VERSION, type: "activity_removed", terminalId });
+    publish({ version: TERMINAL_PROTOCOL_VERSION, type: "activity_removed", runnerId, terminalId });
   const publishList = (summary: TerminalSummary, removed = false): void => {
     revision += 1;
     for (const entry of lists) {
@@ -72,7 +75,12 @@ export const createTerminalMetadata = (sessions: ReadonlyMap<string, TerminalSes
       for (const session of sessions.values()) {
         const activity = read(session);
         if (activity)
-          listener({ version: TERMINAL_PROTOCOL_VERSION, type: "activity_updated", activity });
+          listener({
+            version: TERMINAL_PROTOCOL_VERSION,
+            type: "activity_updated",
+            runnerId,
+            activity,
+          });
       }
       listener({ version: TERMINAL_PROTOCOL_VERSION, type: "activity_snapshot_end" });
       listeners.add(listener);
@@ -89,7 +97,12 @@ export const createTerminalMetadata = (sessions: ReadonlyMap<string, TerminalSes
       publishList(copyTerminalSummary(session));
       const activity = read(session);
       if (activity)
-        publish({ version: TERMINAL_PROTOCOL_VERSION, type: "activity_updated", activity });
+        publish({
+          version: TERMINAL_PROTOCOL_VERSION,
+          type: "activity_updated",
+          runnerId,
+          activity,
+        });
       else removeActivity(session.summary.terminalId);
     },
     remove(summary: TerminalSummary): void {

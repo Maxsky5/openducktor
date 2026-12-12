@@ -121,7 +121,7 @@ describe("host session owner demo", () => {
     await owner.enterDemo();
     const first = demoSession(owner);
     const created = await first.connection.host.client.taskCreate(
-      { workspaceId: "fieldnotes", repoPath: "/Users/sam/code/fieldnotes" },
+      { workspaceId: "fieldnotes" },
       { title: "A demo change", issueType: "task", priority: 2 },
     );
     await release(owner, () => owner.resetDemo());
@@ -129,10 +129,7 @@ describe("host session owner demo", () => {
     expect(second.sessionKey).not.toBe(first.sessionKey);
     expect(lifetimes[0]?.aborted).toBe(true);
     expect(feedback.messages).toContainEqual({ kind: "success", message: "Demo reset" });
-    const ids = await second.connection.host.client.taskIdsList({
-      workspaceId: "fieldnotes",
-      repoPath: "/Users/sam/code/fieldnotes",
-    });
+    const ids = await second.connection.host.client.taskIdsList({ workspaceId: "fieldnotes" });
     expect(ids).not.toContain(created.id);
     await expect(first.connection.host.client.workspaceList()).rejects.toThrow("The demo ended");
   });

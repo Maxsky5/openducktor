@@ -2,11 +2,13 @@ import { CODEX_RUNTIME_DESCRIPTOR, DEFAULT_CODEX_RUNTIME_POLICY } from "@openduc
 import type { CodexAppServerJsonValue, RuntimeInstanceSummary } from "@openducktor/contracts";
 import type { PolicyBoundSessionRef, StartAgentSessionInput } from "@openducktor/core";
 import { workflowAgentSessionScope } from "@openducktor/core";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 export const imageSessionRef = (
   runtimeId: string,
 ): Extract<PolicyBoundSessionRef, { runtimeKind: "codex" }> => ({
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   workingDirectory: "/repo",
   runtimeKind: "codex",
   externalSessionId: `thread-${runtimeId}`,

@@ -13,6 +13,7 @@ import { AgentOperationsContext, HostRuntimeStatusContext } from "../session-con
 import type { HostRuntimeStatusContextValue } from "../../types/session-slices";
 import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
 import { useRuntimeHandoffTranscript } from "./use-runtime-handoff-transcript";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const renderTranscript = ({
   initialSession,
@@ -38,7 +39,7 @@ const renderTranscript = ({
     (session: AgentChatTranscriptSession) =>
       useRuntimeHandoffTranscript({
         session,
-        repoPath: chat.repoPath,
+        workspaceId: chat.workspaceId,
         scope: { kind: "repository", workspaceId: chat.workspaceId },
         links: links.map((link) => ({ ...link })),
       }),
@@ -136,6 +137,7 @@ test("skips history read and shows removed-profile notice for removed earlier ha
     partialHistory: false,
   };
   const activeSession: AgentChatTranscriptSession = {
+    runnerId: TEST_RUNNER_ID,
     runtimeKind: "codex",
     workingDirectory: target.workingDirectory,
     externalSessionId: "active-personal",

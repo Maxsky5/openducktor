@@ -345,10 +345,9 @@ function TaskCreateModalSectionContent({
       workspaceId={controller.workspaceId}
       taskId={controller.taskId}
       issueImageContext={
-        controller.workspaceId && controller.workspaceRepoPath && task?.sourceIssue
+        controller.workspaceId && task?.sourceIssue
           ? {
               workspaceId: controller.workspaceId,
-              repoPath: controller.workspaceRepoPath,
               sourceId: task.sourceIssue.sourceId,
               providerId: task.sourceIssue.providerId,
               taskId: task.id,

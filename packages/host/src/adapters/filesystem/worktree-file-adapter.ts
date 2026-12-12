@@ -9,7 +9,7 @@ import {
   HostValidationError,
   toHostOperationError,
 } from "../../effect/host-errors";
-import type { WorktreeFileError, WorktreeFilePort } from "../../ports/worktree-file-port";
+import type { MachineWorktreeFilePort, WorktreeFileError } from "../../ports/worktree-file-port";
 import { hasErrorCode } from "./filesystem-error-code";
 import { ensureCopiedLinkStaysInWorktree, validateSourceTree } from "./worktree-copy-checks";
 
@@ -264,7 +264,13 @@ const copyPath = (
         toHostOperationError(cause, "worktreeFile.copyFile", { sourcePath, destinationPath }),
     });
   });
-export const createWorktreeFileAdapter = (): WorktreeFilePort => ({
+/** Resolves a configured worktree path against the repository. It reads no file. */
+const resolveWorktreePath: MachineWorktreeFilePort["resolveWorktreePath"] = (
+  repoPath,
+  worktreePath,
+) => (path.isAbsolute(worktreePath) ? worktreePath : path.join(repoPath, worktreePath));
+
+export const createWorktreeFileAdapter = (): MachineWorktreeFilePort => ({
   prepareWorktreeAliasRemoval,
   resolveWorktreeRemovalPath,
   ensureDirectory(inputPath) {
@@ -330,9 +336,7 @@ export const createWorktreeFileAdapter = (): WorktreeFilePort => ({
         toHostOperationError(cause, "worktreeFile.removePathIfPresent", { path: inputPath }),
     });
   },
-  resolveWorktreePath(repoPath, worktreePath) {
-    return path.isAbsolute(worktreePath) ? worktreePath : path.join(repoPath, worktreePath);
-  },
+  resolveWorktreePath,
   resolvePathWithinRoot(root, candidate) {
     return Effect.tryPromise({
       try: async () => {

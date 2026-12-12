@@ -1,4 +1,5 @@
 import { expect, mock, test } from "bun:test";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   type NotificationHealth,
   type NotificationStreamFrame,
@@ -126,13 +127,14 @@ test("a session error that another view shows skips or closes its in-app toast",
       occurrence: {
         occurrenceId: `agent.session_error:session-1:${errorId}`,
         kind: "agent.session_error",
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         repositoryLabel: "Repo",
         status: "The session launch failed.",
         navigationTarget: {
           type: "session_error",
-          repoPath: "/repo",
+          workspaceId: "workspace-1",
           session: {
+            runnerId: TEST_RUNNER_ID,
             externalSessionId: "session-1",
             runtimeKind: "codex",
             workingDirectory: "/repo",
@@ -176,12 +178,12 @@ test("an error without a session notice skips or closes its in-app toast by occu
       occurrence: {
         occurrenceId,
         kind: "agent.session_error",
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         repositoryLabel: "Repo",
         status: "The runtime is not ready.",
         navigationTarget: {
           type: "agent_studio_task",
-          repoPath: "/repo",
+          workspaceId: "workspace-1",
           taskId: "task-1",
           preferredRole: "qa",
         },

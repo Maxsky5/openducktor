@@ -18,6 +18,6 @@ export const claudeTestRolePolicy = (session: ClaudeSessionContext): WorkflowRol
     : builtinWorkflowRolePolicy({ ...scope, externalSessionId: session.externalSessionId });
 };
 
-/** A session preparation that holds no role policy, for tests that resolve the built-in policy. */
+/** A role policy preparation for tests whose runtime reads no role policy from the start input. */
 export const prepareNoRolePolicy: PrepareRolePolicy = () =>
-  Effect.succeed({ keep: () => Effect.void });
+  Effect.succeed({ tools: [], readOnly: false });

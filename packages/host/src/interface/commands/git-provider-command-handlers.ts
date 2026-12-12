@@ -21,7 +21,6 @@ const parseWorkspace = (args: HostCommandArgs, command: string): WorkspaceRef =>
       commandInputStringSchema.safeParse(record.workspaceId),
       "workspaceId",
     ),
-    repoPath: requireString(commandInputStringSchema.safeParse(record.repoPath), "repoPath"),
   };
 };
 

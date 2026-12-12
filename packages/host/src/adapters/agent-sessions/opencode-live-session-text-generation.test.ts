@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import type { AgentSessionLiveAdapterChange } from "../../ports/agent-session-live-adapter-port";
@@ -21,6 +22,8 @@ test("generates text through the OpenCode runtime connection", async () => {
     })(runtime, ignoreObservationLoss),
   );
   const input = {
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "repo",
     repoPath: "/repo",
     model: { runtimeKind: "opencode", providerId: "opencode-go", modelId: "glm-5.3-flash" },
     instructions: "Write one goal.",

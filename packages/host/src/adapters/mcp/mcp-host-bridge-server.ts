@@ -3,8 +3,6 @@ import { createServer, type Server } from "node:http";
 import { type HostMcpBridgeStatus } from "@openducktor/contracts";
 import { Deferred, Effect, Exit } from "effect";
 import { z } from "zod";
-import type { OdtMcpBridgeService } from "../../application/mcp/odt-mcp-bridge-service";
-import type { OdtWorkflowsBridgeService } from "../../application/mcp/workflows/odt-workflows-bridge-service";
 import type { WorkspaceSettingsService } from "../../application/workspaces/workspace-settings-service";
 import {
   causeMessage,
@@ -17,14 +15,15 @@ import {
   removeMcpBridgeDiscoveryFile,
   writeMcpBridgeDiscoveryFile,
 } from "./mcp-bridge-discovery-file";
-import { createBridgeRequestHandler } from "./mcp-host-bridge-request-handler";
-import { toMcpHostBridgeError } from "./mcp-host-bridge-errors";
-
-export { resolveMcpBridgeDiscoveryPath } from "./mcp-bridge-discovery-file";
+import {
+  createBridgeRequestHandler,
+  type McpHostBridgeService,
+  type McpHostWorkflowsService,
+} from "./mcp-host-bridge-request-handler";
+import { toMcpHostBridgeError } from "../../application/mcp/mcp-host-bridge-errors";
 
 type McpHostBridgeConnectionInput = {
-  workspaceId?: string;
-  repoPath: string;
+  workspaceId: string;
 };
 
 export type McpHostBridgeServer = {
@@ -43,11 +42,12 @@ type McpHostBridgeCloseResult = {
 };
 
 export type CreateMcpHostBridgeServerInput = {
-  bridgeService: OdtMcpBridgeService;
+  bridgeService: McpHostBridgeService;
   /** The host side of the `openducktor_workflows` server. */
-  workflowsService: OdtWorkflowsBridgeService;
+  workflowsService: McpHostWorkflowsService;
   discoveryPath: string;
-  workspaceSettingsService: WorkspaceSettingsService;
+  /** Checks that a workspace exists before a runtime gets the bridge connection for it. */
+  workspaceSettingsService: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
   /** Receives each status change, so clients see it without reading again. */
   onStatusChanged: (status: HostMcpBridgeStatus) => void;
   token?: string;
@@ -314,18 +314,13 @@ export const createMcpHostBridgeServer = ({
   return {
     ensureConnection(input) {
       return Effect.gen(function* () {
-        const repoConfig = yield* (
-          input.workspaceId === undefined
-            ? workspaceSettingsService.getLocalRepoConfigByRepoPath(input.repoPath)
-            : workspaceSettingsService.getLocalRepoConfig({
-                workspaceId: input.workspaceId,
-                repoPath: input.repoPath,
-              })
-        ).pipe(
-          Effect.mapError((cause) =>
-            toMcpHostBridgeError(cause, "mcpHostBridge.getLocalRepoConfig"),
-          ),
-        );
+        const repoConfig = yield* workspaceSettingsService
+          .getLocalRepoConfig(input.workspaceId)
+          .pipe(
+            Effect.mapError((cause) =>
+              toMcpHostBridgeError(cause, "mcpHostBridge.getLocalRepoConfig"),
+            ),
+          );
         const connection = yield* ensureStarted();
         return {
           workspaceId: repoConfig.workspaceId,

@@ -83,7 +83,8 @@ const WorkspaceSessionChatPaneContent = memo(function WorkspaceSessionChatPaneCo
     () => ({
       kind: "workspace",
       workspaceId: workspace.workspaceId,
-      repoPath: workspace.repoPath,
+      runnerId: record.runnerId,
+      repoPath: workspace.checkout?.repoPath ?? null,
       workingDirectory,
       ownerKey: `${record.id}:${branchKey}`,
       onSelectFile,
@@ -92,8 +93,9 @@ const WorkspaceSessionChatPaneContent = memo(function WorkspaceSessionChatPaneCo
       branchKey,
       onSelectFile,
       record.id,
+      record.runnerId,
       workingDirectory,
-      workspace.repoPath,
+      workspace.checkout?.repoPath,
       workspace.workspaceId,
     ],
   );

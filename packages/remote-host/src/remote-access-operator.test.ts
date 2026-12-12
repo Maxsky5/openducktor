@@ -13,6 +13,7 @@ import {
 import { HostOperationError } from "../../host/src/effect/host-errors";
 import { createTaskEventStream } from "../../host/src/events/task-event-stream";
 import { createEffectHostCommandRouter } from "../../host/src/interface/router/host-command-router";
+import { TEST_RUNNER_ID } from "../../host/src/test-support/runner-id";
 import { createHostCommandLifetime } from "./host-command-lifetime";
 import { BufferedHostEventBus } from "./host-event-bus";
 import { createRemoteAccessController } from "./remote-access-controller";
@@ -53,7 +54,7 @@ const createSettingsFile = (
 /** A host run: the controller and the operator over the same settings file. */
 const startHost = async (settings: ReturnType<typeof createSettingsFile>) => {
   const terminal = await makeService();
-  const router = createEffectHostCommandRouter({ handlers: {} });
+  const router = createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, handlers: {} });
   const controller = createRemoteAccessController(
     {
       ...router,

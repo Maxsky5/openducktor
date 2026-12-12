@@ -1,0 +1,49 @@
+import type { DirectMergeRecord, TaskDirectMergeCompleteIntent } from "@openducktor/contracts";
+import type { Effect } from "effect";
+import type { BoundGitPublication, GitPortError, GitPublicationProgress } from "./git-port";
+
+/** The task branch of a task worktree, and the merge preview into its target when one is given. */
+type TaskApprovalBranch = {
+  sourceBranch: string;
+  /** Null when the read had no target ref. */
+  target: {
+    uncommittedFileCount: number;
+    suggestedSquashCommitMessage: string | undefined;
+  } | null;
+};
+
+/** The publication state of a direct merge completion, which the server keeps between attempts. */
+export type TaskPublicationState = {
+  publication?: BoundGitPublication;
+  progress?: GitPublicationProgress;
+};
+
+/**
+ * The coarse Git steps of task commands. Each method runs a sequence of Git calls on the machine
+ * of the checkout, so a remote runner pays one round trip for it. The task records and the
+ * decisions stay with the caller.
+ */
+export type TaskGitPort = {
+  /**
+   * Reads the checked-out branch of a task worktree. It fails when the worktree is detached or has
+   * no branch name. With `targetRef`, it also reads the uncommitted changes of the worktree and the
+   * suggested squash message of a merge into that target.
+   */
+  readApprovalBranch(input: {
+    workingDirectory: string;
+    repoPath: string;
+    targetRef: string | null;
+  }): Effect.Effect<TaskApprovalBranch, GitPortError>;
+  /**
+   * Checks that the checkout at `repoPath` keeps the recorded merge, and publishes its target
+   * branch with the consent of the intent. It changes `state` as the publication goes, also when
+   * it fails, so a retry continues the recorded publication.
+   */
+  completePublication(input: {
+    repoPath: string;
+    intent: Pick<TaskDirectMergeCompleteIntent, "publicationConsent">;
+    merge: DirectMergeRecord;
+    appliedTargetOid: string | undefined;
+    state: TaskPublicationState;
+  }): Effect.Effect<void, GitPortError>;
+};

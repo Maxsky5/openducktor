@@ -9,10 +9,12 @@ import { createHookHarness } from "../../test-support/react-hook-harness";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import { useModelSelectionActions } from "./use-model-selection-actions";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 type HookArgs = Parameters<typeof useModelSelectionActions>[0];
 
 const loadedClaudeSession: AgentSessionIdentity = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "claude-session-1",
   runtimeKind: "claude",
   workingDirectory: "/repo",
@@ -681,6 +683,7 @@ describe("useModelSelectionActions", () => {
     const writes: AgentModelSelection[] = [];
     const feedback = createFeedbackFake();
     const opencodeSession: AgentSessionIdentity = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "opencode-session-1",
       runtimeKind: "opencode",
       workingDirectory: "/repo",
@@ -742,6 +745,7 @@ describe("useModelSelectionActions", () => {
   test("restores optimistic selection refs on rejection so retrying without a prop change succeeds", async () => {
     const feedback = createFeedbackFake();
     const opencodeSession: AgentSessionIdentity = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "opencode-session-retry",
       runtimeKind: "opencode",
       workingDirectory: "/repo",

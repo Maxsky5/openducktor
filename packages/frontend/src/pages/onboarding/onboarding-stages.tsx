@@ -414,16 +414,13 @@ export function WorkspaceStage({
     commitWorkspaceProviderSetup: workspaceState.commitWorkspaceProviderSetup,
     resolveRepoPath: workspaceState.resolveWorkspacePath,
     onReopenClosedWorkspace: (workspace) =>
-      workspaceState.reopenWorkspace({
-        workspaceId: workspace.workspaceId,
-        expectedRepoPath: workspace.repoPath,
-      }),
+      workspaceState.reopenWorkspace({ workspaceId: workspace.workspaceId }),
     onSuccess: onComplete,
     disabled: isFinalizing,
     initialPickerOpen: true,
   });
   const models = useWorkspaceCreationModels({
-    repoPath: rawWorkspaceCreation.repoPath,
+    checkout: rawWorkspaceCreation.checkout,
     active: rawWorkspaceCreation.stage === "models",
     saveAgentModelFavorites: workspaceState.saveAgentModelFavorites,
   });

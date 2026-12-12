@@ -144,7 +144,8 @@ const isLinkedChild = (
   parent: AgentSessionLiveSnapshot,
   child: AgentSessionLiveSnapshot,
 ): boolean =>
-  child.ref.repoPath === parent.ref.repoPath &&
+  child.ref.runnerId === parent.ref.runnerId &&
+  child.ref.workspaceId === parent.ref.workspaceId &&
   child.ref.workingDirectory === parent.ref.workingDirectory &&
   child.parentExternalSessionId === parent.ref.externalSessionId &&
   isClaudeSubagentTranscriptTarget(child.ref.externalSessionId);
@@ -153,7 +154,8 @@ export const eventRef = (
   session: ClaudeSessionContext,
   event: { readonly externalSessionId: string },
 ): AgentSessionLiveRef => ({
-  repoPath: session.input.repoPath,
+  runnerId: session.input.runnerId,
+  workspaceId: session.input.workspaceId,
   runtimeKind: "claude",
   workingDirectory: session.input.workingDirectory,
   externalSessionId: event.externalSessionId,

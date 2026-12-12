@@ -8,7 +8,11 @@ import {
   VisibleSessionTargetProvider,
 } from "@openducktor/frontend-core/sessions/navigation/visible-session-target";
 import { CommandPaletteTestContext } from "@/test-utils/command-palette-test-context";
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import type {
   TerminalSummary,
   BackgroundOperationProgressEvent,
@@ -46,6 +50,9 @@ import {
   createTestHostConnection,
 } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { createAgentSessionsStore } from "@openducktor/frontend-core/sessions/agent-sessions-store";
+import { useAgentSession } from "@openducktor/frontend-core/sessions/session-store-hooks";
+import { workspaceSessionIdentity } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
+import { useRuntimeModelCatalogQuery } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
 import {
   ActiveWorkspaceContext,
   RuntimeDefinitionsContext,
@@ -125,6 +132,7 @@ afterEach(() => {
 const sessionRecord = (id: string): WorkspaceSession => ({
   id,
   runtimeKind: "opencode",
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: `native-${id}`,
   executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
   roleSnapshot: null,
@@ -230,6 +238,28 @@ describe("Worktree archive actions", () => {
     },
     5_000,
   );
+});
+
+test("a workspace without a checkout shows why its sessions cannot open and reads no sessions", async () => {
+  const listActive = mock(async () => [sessionRecord("First")]);
+  const workspaceId = crypto.randomUUID();
+  const view = renderSessions(
+    { workspaceSessionListActive: listActive },
+    undefined,
+    "/chats",
+    workspaceId,
+    null,
+    null,
+    { workspaces: [{ workspaceId, workspaceName: "Shop", checkout: null }] },
+  );
+  try {
+    expect((await view.findByRole("alert")).textContent).toBe(
+      'Workspace "Shop" has no repository folder on this computer. Open the repository again in Settings.',
+    );
+    expect(listActive).not.toHaveBeenCalled();
+  } finally {
+    view.unmount();
+  }
 });
 
 test("a durable-list failure is an error rather than an empty Workspace and Retry reloads it", async () => {
@@ -489,9 +519,9 @@ function renderSessions(
   const workspace = options.workspaces?.find((entry) => entry.workspaceId === workspaceId) ?? {
     workspaceId,
     workspaceName: "A",
-    repoPath: "/repo",
+    checkout: testWorkspaceRecordCheckout("/repo"),
   };
-  const store = createAgentSessionsStore("/repo");
+  const store = createAgentSessionsStore(workspace.workspaceId);
   if (runningId) {
     store.replaceSession(
       createAgentSessionFixture({
@@ -528,7 +558,7 @@ function renderSessions(
           <TestWorkspaceScope initial={workspace} workspaces={options.workspaces}>
             <AgentSessionReadModelStateContext
               value={{
-                sessionReadModelLoadState: { kind: "ready", workspaceRepoPath: "/repo" },
+                sessionReadModelLoadState: { kind: "ready", workspaceId: workspace.workspaceId },
                 getSessionFault: () => null,
                 workspaceSessionRecordsError: null,
                 reloadSessionReadModel: () => {},
@@ -576,6 +606,7 @@ function renderSessions(
     workspaceId,
     queryClient: connection.queryClient,
     backgroundOperations: connection.backgroundOperations,
+    agentSessions: store,
   };
 }
 
@@ -683,7 +714,7 @@ function createChatTerminalClient(
       const summary: TerminalSummary = {
         terminalId: `${filter.workspaceId}:${filter.sessionId}`,
         label: "Shell",
-        context: { ...filter, repoPath: "/repo" },
+        context: { ...filter },
         initialWorkingDir: "/repo",
         createdAt: "2026-10-18T00:00:00.000Z",
         lifecycle: "running",
@@ -703,7 +734,7 @@ test.each(["Archive session", "Rename session", "Session actions"] as const)(
     const workspaces = ["A", "B"].map((name) => ({
       workspaceId: crypto.randomUUID(),
       workspaceName: name,
-      repoPath: `/${name}`,
+      checkout: testWorkspaceRecordCheckout(`/${name}`),
     }));
     const first = workspaces[0]!;
     const other = workspaces[1]!;
@@ -792,8 +823,16 @@ test.each(["Archive session", "Rename session", "Session actions"] as const)(
 );
 
 test("returning after background archive and toast dismissal leaves the archived chat", async () => {
-  const first = { workspaceId: crypto.randomUUID(), workspaceName: "A", repoPath: "/A" };
-  const other = { workspaceId: crypto.randomUUID(), workspaceName: "B", repoPath: "/B" };
+  const first = {
+    workspaceId: crypto.randomUUID(),
+    workspaceName: "A",
+    checkout: testWorkspaceRecordCheckout("/A"),
+  };
+  const other = {
+    workspaceId: crypto.randomUUID(),
+    workspaceName: "B",
+    checkout: testWorkspaceRecordCheckout("/B"),
+  };
   const workspaces = [first, other];
   const chatList = Promise.withResolvers<WorkspaceSession[]>();
   const archived = Promise.withResolvers<WorkspaceSession>();
@@ -913,7 +952,7 @@ test.each([
     const workspaces = ["A", "B"].map((name) => ({
       workspaceId: crypto.randomUUID(),
       workspaceName: name,
-      repoPath: `/${name}`,
+      checkout: testWorkspaceRecordCheckout(`/${name}`),
     }));
     const useNavigation = workspaceNavigation.useWorkspaceSessionNavigation;
     const navigation = spyOn(
@@ -1639,7 +1678,7 @@ describe("Archive commands", () => {
       },
     } as const;
     const newer = { ...consented, contents: "edited while archiving" };
-    const workspace = { workspaceId: view.workspaceId, repoPath: "/repo" };
+    const workspace = { workspaceId: view.workspaceId };
     const target = { kind: "chat", sessionId: "chat" } as const;
     const started = Promise.withResolvers<string>();
     const reply = Promise.withResolvers<void>();
@@ -1910,6 +1949,120 @@ test("late save callback from an earlier draft does not redirect away from the c
   }
 }, 5_000);
 
+test("archiving a running chat started from a draft leaves it without React errors", async () => {
+  const workspaceId = crypto.randomUUID();
+  const saved = worktreeRecord("Saved");
+  const archived: WorkspaceSession = {
+    ...saved,
+    executionTarget: {
+      kind: "local_worktree",
+      workingDirectory: "/worktrees/saved",
+      branchName: "feature/saved",
+      worktreeState: "removed",
+    },
+    archivedAt: 2000,
+  };
+  let saveRecord:
+    | ((record: WorkspaceSession, attemptId: string, savedDraftId: string) => boolean | void)
+    | undefined;
+  const draftStub = spyOn(draftView, "WorkspaceSessionDraftView").mockImplementation(
+    ({ onSavedRecord }) => {
+      saveRecord = onSavedRecord;
+      return <div data-testid="active-draft" />;
+    },
+  );
+  // As the real chat does, the chat reads the runtime catalog of its session once it runs.
+  chatStub.mockImplementation(({ workspace, record }) => {
+    const session = useAgentSession(workspaceSessionIdentity(record));
+    useRuntimeModelCatalogQuery({
+      runtimeRef: session
+        ? {
+            runnerId: record.runnerId,
+            workspaceId: workspace.workspaceId,
+            runtimeKind: record.runtimeKind,
+            workingDirectory: session.workingDirectory,
+          }
+        : null,
+      loadRuntimeCatalog: () => new Promise(() => {}),
+    });
+    return <></>;
+  });
+  const consoleError = spyOn(console, "error");
+  const hostClient: Partial<HostClient> = {
+    workspaceSessionListActive: async () => [],
+    workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
+    workspaceSessionArchivePreview: async () => ({
+      branchName: "feature/saved",
+      worktreeExists: true,
+      hasUncommittedChanges: false,
+      sharedWith: [],
+      taskOwners: [],
+    }),
+    workspaceSessionArchive: async () => archived,
+  };
+  let draftId = "";
+  function OpenDraftButton() {
+    const navigate = useNavigate();
+    const { drafts } = useClientConnection();
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          draftId = drafts.newWorkspaceSessions.createDraft(workspaceId).id;
+          navigate(`/chats?draft=${draftId}`);
+        }}
+      >
+        Open draft
+      </button>
+    );
+  }
+  const view = renderSessions(hostClient, undefined, "/chats", workspaceId, <OpenDraftButton />);
+  try {
+    await settleReads(view.queryClient);
+    fireEvent.click(view.getByRole("button", { name: "Open draft" }));
+    await view.findByTestId("active-draft");
+    await act(async () => {
+      saveRecord?.(saved, "attempt", draftId);
+    });
+    await view.findByRole("heading", { name: "Saved", level: 2 }, { timeout: 800 });
+    // The record event of the saved session reaches the list.
+    await act(async () => updateWorkspaceSessionQueries(view.queryClient, workspaceId, saved));
+    // The session starts and the agent replies.
+    await act(async () =>
+      view.agentSessions.replaceSession(
+        createAgentSessionFixture({
+          runtimeKind: "opencode",
+          externalSessionId: "native-Saved",
+          workingDirectory: "/worktrees/saved",
+          sessionAssociation: { kind: "repository", workspaceId },
+          status: "running",
+          pendingApprovals: [],
+          pendingQuestions: [],
+        }),
+      ),
+    );
+
+    await openArchive(view, "Saved");
+    const dialog = within(view.getByRole("dialog", { name: "Archive session" }));
+    const removal = await dialog.findByRole("switch", { name: "Remove worktree and branch" });
+    expect(removal.getAttribute("aria-checked")).toBe("true");
+    const submit = dialog.getByRole<HTMLButtonElement>("button", { name: "Archive session" });
+    await waitFor(() => expect(submit.disabled).toBe(false), { timeout: 800 });
+    await act(async () => fireEvent.click(submit));
+
+    await view.findByText("No active sessions.", {}, { timeout: 800 });
+    expect(view.queryByRole("heading", { name: "Saved", level: 2 })).toBeNull();
+    await waitFor(() => expect(view.getByTestId("session-url").textContent).toBe("/chats"), {
+      timeout: 800,
+    });
+    expect(consoleError).not.toHaveBeenCalled();
+  } finally {
+    view.unmount();
+    draftStub.mockRestore();
+    consoleError.mockRestore();
+  }
+}, 5_000);
+
 test("unbound workspace session with a tracked startup attempt does not auto-fire workspaceSessionStart", async () => {
   const workspaceId = crypto.randomUUID();
   const unbound: WorkspaceSession = {
@@ -1931,7 +2084,7 @@ test("unbound workspace session with a tracked startup attempt does not auto-fir
       const attemptId = startupAttempts.begin({
         origin: {
           workspaceId,
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
           scope: { kind: "workspace", draftId: "draft-active" },
         },
         label: "Start workspace session",
@@ -2025,8 +2178,16 @@ test("StrictMode initial mount keeps an untouched draft alive without creating r
 }, 5_000);
 
 test("switching workspace from a draft keeps the draft view mounted and visible draft continuous", async () => {
-  const alpha = { workspaceId: crypto.randomUUID(), workspaceName: "Alpha", repoPath: "/alpha" };
-  const beta = { workspaceId: crypto.randomUUID(), workspaceName: "Beta", repoPath: "/beta" };
+  const alpha = {
+    workspaceId: crypto.randomUUID(),
+    workspaceName: "Alpha",
+    checkout: testWorkspaceRecordCheckout("/alpha"),
+  };
+  const beta = {
+    workspaceId: crypto.randomUUID(),
+    workspaceName: "Beta",
+    checkout: testWorkspaceRecordCheckout("/beta"),
+  };
   let mountCount = 0;
   let unmountCount = 0;
   const draftStub = spyOn(draftView, "WorkspaceSessionDraftView").mockImplementation(

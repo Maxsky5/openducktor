@@ -54,14 +54,10 @@ describe("AzureDevOpsConnectionService", () => {
     });
 
     await expect(
-      Effect.runPromise(
-        service.startSignIn({ workspaceId: "repo", repoPath: "/repo", repository }),
-      ),
+      Effect.runPromise(service.startSignIn({ workspaceId: "repo", repository })),
     ).rejects.toThrow("not enabled");
     await expect(
-      Effect.runPromise(
-        service.replacePat({ workspaceId: "repo", repoPath: "/repo", repository, pat: "secret" }),
-      ),
+      Effect.runPromise(service.replacePat({ workspaceId: "repo", repository, pat: "secret" })),
     ).rejects.toThrow("not enabled");
     expect(startCloudSignIn).not.toHaveBeenCalled();
     expect(replacePat).not.toHaveBeenCalled();

@@ -43,6 +43,8 @@ import {
   ToolDetailsStoreContext,
 } from "./agent-chat-tool-details-store";
 import { readToolRunClassifier } from "@openducktor/frontend-core/sessions/transcript/tool-runs";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const toolMessage = (id: string, meta: Partial<ToolMeta>): AgentChatMessage => ({
   id,
@@ -442,7 +444,11 @@ describe("AgentChatToolDetailsBeside", () => {
       <QueryProvider connection={directoryConnection()}>
         <ActiveWorkspaceContext
           value={{
-            activeWorkspace: { workspaceId: "ws-1", workspaceName: "Repo", repoPath: "/repo" },
+            activeWorkspace: {
+              workspaceId: "ws-1",
+              workspaceName: "Repo",
+              checkout: testWorkspaceRecordCheckout("/repo"),
+            },
             setActiveWorkspace: () => {},
           }}
         >
@@ -490,7 +496,11 @@ describe("AgentChatToolDetailsBeside", () => {
       <QueryProvider connection={directoryConnection()}>
         <ActiveWorkspaceContext
           value={{
-            activeWorkspace: { workspaceId: "ws-1", workspaceName: "Repo", repoPath: "/repo" },
+            activeWorkspace: {
+              workspaceId: "ws-1",
+              workspaceName: "Repo",
+              checkout: testWorkspaceRecordCheckout("/repo"),
+            },
             setActiveWorkspace: () => {},
           }}
         >
@@ -814,7 +824,8 @@ const fullCall: AgentToolPart = {
 };
 
 const CUT_CALL_SESSION: ToolPartSession = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "opencode",
   workingDirectory: "/repo",
   externalSessionId: "session-1",

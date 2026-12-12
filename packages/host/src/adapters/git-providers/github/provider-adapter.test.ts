@@ -7,10 +7,10 @@ import { GitProviderRepositoryError } from "../../../ports/git-provider-errors";
 import type { SystemCommandPort, SystemCommandRunResult } from "../../../ports/system-command-port";
 import { createGitPortTestDouble } from "../../../test-support/service-test-doubles";
 import { GithubProviderAdapter } from "./provider-adapter";
-import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
+import { providerWorkspaceFixture } from "../provider-workspace.test-support";
 
 const repoConfig = (host = "github.com") =>
-  repoConfigFixture({
+  providerWorkspaceFixture({
     git: {
       provider: {
         id: "github",
@@ -63,7 +63,7 @@ describe("GithubProviderAdapter", () => {
       ...createHealthDependencies(),
     });
     const resolver = await Effect.runPromise(createGitProviderResolver([github]));
-    const config = repoConfigFixture({
+    const config = providerWorkspaceFixture({
       git: { provider: { id: "github", enabled: true } },
     });
 
@@ -133,7 +133,7 @@ describe("GithubProviderAdapter", () => {
     });
     const github = new GithubProviderAdapter({ ...dependencies, gitPort });
     const pullRequests = await Effect.runPromise(github.pullRequests());
-    const repoConfig = repoConfigFixture({
+    const repoConfig = providerWorkspaceFixture({
       git: {
         provider: {
           id: "github",

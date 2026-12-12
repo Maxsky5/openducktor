@@ -19,7 +19,7 @@ import {
   RepositoryFileConflictError,
   RepositoryFileError,
   type RepositoryFileRead,
-  type RepositoryFilesPort,
+  type MachineRepositoryFilesPort,
 } from "../../ports/repository-files-port";
 import { errorMessage, isPathNotFoundError } from "../../effect/host-errors";
 import { createSerialGate } from "../../effect/serial-gate";
@@ -49,7 +49,7 @@ const outside = (relativePath: string) =>
     "Replace the link with a file inside the repository.",
   );
 
-const revisionOf = (bytes: Uint8Array | string): string =>
+export const repositoryFileRevisionOf = (bytes: Uint8Array | string): string =>
   `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -132,7 +132,7 @@ const readEntry = async (root: string, relative: string): Promise<RepositoryFile
     } catch (cause) {
       throw fail(relative, `${relative} is not UTF-8 text.`, "Save the file as UTF-8.", cause);
     }
-    return { state: "file", text, revision: revisionOf(bytes) };
+    return { state: "file", text, revision: repositoryFileRevisionOf(bytes) };
   } catch (cause) {
     if (cause instanceof RepositoryFileError) throw cause;
     throw ioFailure(relative, cause);
@@ -246,6 +246,7 @@ type SerialGate = ReturnType<typeof createSerialGate>;
 
 /** The files under the canonical root of one checkout. */
 const checkoutFiles = (root: string, saves: SerialGate): CheckoutFiles => ({
+  root,
   readFile: (relative) => fromPromise(relative, () => readEntry(root, relative)),
   listFiles: (relativeDirectory, suffix) =>
     fromPromise(relativeDirectory, async () => {
@@ -284,7 +285,7 @@ const checkoutFiles = (root: string, saves: SerialGate): CheckoutFiles => ({
         }),
       );
       yield* replaced;
-      return { revision: revisionOf(bytes) };
+      return { revision: repositoryFileRevisionOf(bytes) };
     }),
   removeFile: ({ relativePath, expectedRevision }) =>
     saves.run(
@@ -293,13 +294,14 @@ const checkoutFiles = (root: string, saves: SerialGate): CheckoutFiles => ({
     ),
 });
 
-export const createRepositoryFilesAdapter = (): RepositoryFilesPort => {
+export const createRepositoryFilesAdapter = (): MachineRepositoryFilesPort => {
   // Saves and removals of one file run one at a time. Each checks the revision just before it
   // changes the file, so a second change of the same baseline fails instead of undoing the first.
   const saves = createSerialGate();
   return {
     openCheckout: (repoPath) =>
       openRoot(repoPath).pipe(Effect.map((root) => checkoutFiles(root, saves))),
-    revisionOf: (text) => revisionOf(new TextEncoder().encode(text)),
+    checkoutAt: (root) => checkoutFiles(root, saves),
+    revisionOf: (text) => repositoryFileRevisionOf(new TextEncoder().encode(text)),
   };
 };

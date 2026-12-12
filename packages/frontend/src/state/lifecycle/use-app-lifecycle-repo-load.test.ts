@@ -75,7 +75,6 @@ const start = (overrides: StartOverrides = {}) => {
   const loadWorkspaceTasks = mock(async () => {});
   const input = {
     workspaceId: "workspace-1",
-    repoPath: "/repo",
     isCurrent: () => true,
     refreshBranches,
     refreshTaskStoreCheckForRepo,
@@ -107,13 +106,10 @@ describe("useAppLifecycle repository-load coordination", () => {
     const lifecycle = start({ refreshBranches: async () => await branches.promise });
     await flush();
     expect(lifecycle.refreshTaskStoreCheckForRepo).toHaveBeenCalledWith(
-      { workspaceId: "workspace-1", repoPath: "/repo" },
+      { workspaceId: "workspace-1" },
       false,
     );
-    expect(lifecycle.loadWorkspaceTasks).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
-      repoPath: "/repo",
-    });
+    expect(lifecycle.loadWorkspaceTasks).toHaveBeenCalledWith({ workspaceId: "workspace-1" });
     branches.resolve();
   });
 
@@ -176,12 +172,12 @@ describe("useAppLifecycle repository-load coordination", () => {
     await flush();
     expect(successful.refreshTaskStoreCheckForRepo).toHaveBeenNthCalledWith(
       1,
-      { workspaceId: "workspace-1", repoPath: "/repo" },
+      { workspaceId: "workspace-1" },
       false,
     );
     expect(successful.refreshTaskStoreCheckForRepo).toHaveBeenNthCalledWith(
       2,
-      { workspaceId: "workspace-1", repoPath: "/repo" },
+      { workspaceId: "workspace-1" },
       true,
     );
 
@@ -194,7 +190,7 @@ describe("useAppLifecycle repository-load coordination", () => {
     await flush();
     expect(cancelled.refreshTaskStoreCheckForRepo).toHaveBeenNthCalledWith(
       2,
-      { workspaceId: "workspace-1", repoPath: "/repo" },
+      { workspaceId: "workspace-1" },
       true,
     );
 
@@ -206,7 +202,7 @@ describe("useAppLifecycle repository-load coordination", () => {
   test("preserves the primary task-load error when follow-up diagnostics fail", async () => {
     const primaryError = new Error("primary task failure");
     const lifecycle = start({
-      refreshTaskStoreCheckForRepo: mock(async (_repoPath, force) => {
+      refreshTaskStoreCheckForRepo: mock(async (_scope, force) => {
         if (force) {
           throw new Error("follow-up diagnostics failure");
         }

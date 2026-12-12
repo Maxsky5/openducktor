@@ -6,7 +6,7 @@ export type SettingsDeepLink =
   | { kind: "custom-agent-roles" }
   | {
       kind: "repository-configuration" | "repository-actions" | "repository-git";
-      repositoryPath: string | null;
+      workspaceId: string | null;
     }
   | {
       kind: "global";
@@ -64,7 +64,7 @@ export const resolveSettingsDeepLink = (deepLink: SettingsDeepLink): SettingsDee
         },
         workspaceSelectionPolicy: {
           kind: "required",
-          repoPath: deepLink.repositoryPath,
+          workspaceId: deepLink.workspaceId,
         },
       };
     case "repository-git":
@@ -76,7 +76,7 @@ export const resolveSettingsDeepLink = (deepLink: SettingsDeepLink): SettingsDee
         },
         workspaceSelectionPolicy: {
           kind: "required",
-          repoPath: deepLink.repositoryPath,
+          workspaceId: deepLink.workspaceId,
         },
       };
     case "repository-actions":
@@ -88,7 +88,7 @@ export const resolveSettingsDeepLink = (deepLink: SettingsDeepLink): SettingsDee
         },
         workspaceSelectionPolicy: {
           kind: "required",
-          repoPath: deepLink.repositoryPath,
+          workspaceId: deepLink.workspaceId,
         },
         contentFocus: {
           kind: "repository-actions",

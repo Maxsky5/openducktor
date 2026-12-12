@@ -1,3 +1,4 @@
+import { testWorkspaceCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { expect, mock, test } from "bun:test";
 import type { HostClient } from "@openducktor/host-client";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
@@ -16,7 +17,7 @@ setupTestingLibraryFakeTimers();
 const initial: SessionComparisonInput = {
   enabled: true,
   viewKey: "session-1",
-  repoPath: "/repo",
+  repo: testWorkspaceCheckout("/repo"),
   workingDirectory: "/repo",
   target: { branch: "main", remote: "origin" },
   targetError: null,
@@ -44,7 +45,7 @@ test("branch list failure does not invalidate a valid comparison and retry expos
     () => ({
       comparison: useSessionComparison(initial),
       control: useSessionComparisonControl({
-        repoPath: "/repo",
+        checkout: initial.repo,
         target: initial.target,
         editable: true,
         applyTarget: async () => {},
@@ -97,7 +98,7 @@ test.each(["fetched", "skipped_recent"] as const)(
       () => ({
         comparison: useSessionComparison(initial),
         control: useSessionComparisonControl({
-          repoPath: initial.repoPath,
+          checkout: initial.repo,
           target: initial.target,
           editable: true,
           applyTarget: async () => {},

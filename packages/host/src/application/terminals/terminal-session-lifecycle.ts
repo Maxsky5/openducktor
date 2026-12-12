@@ -85,7 +85,7 @@ export const createTerminalSessionLifecycle = ({
     const event: Parameters<TerminalSession["output"]["publish"]>[0] = {
       version: TERMINAL_PROTOCOL_VERSION,
       type: "lifecycle",
-      terminalId: session.summary.terminalId,
+      ...session.ref,
       lifecycle: session.summary.lifecycle,
     };
     if (exit) {
@@ -121,7 +121,7 @@ export const createTerminalSessionLifecycle = ({
         session.output.publish({
           version: TERMINAL_PROTOCOL_VERSION,
           type: "terminal_forgotten",
-          terminalId: session.summary.terminalId,
+          ...session.ref,
         }),
       );
       sessions.delete(session.summary.terminalId);
@@ -153,7 +153,7 @@ export const createTerminalSessionLifecycle = ({
       session.output.publish({
         version: TERMINAL_PROTOCOL_VERSION,
         type: "output_overflow",
-        terminalId: session.summary.terminalId,
+        ...session.ref,
       }),
     );
     const handle = session.resources.handle;
@@ -265,7 +265,7 @@ export const createTerminalSessionLifecycle = ({
         session.output.publish({
           version: TERMINAL_PROTOCOL_VERSION,
           type: "terminal_forgotten",
-          terminalId,
+          ...session.ref,
         }),
       );
       forgetTerminalSession(session);

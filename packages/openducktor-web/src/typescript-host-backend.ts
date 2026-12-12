@@ -25,6 +25,7 @@ import {
   resolveOpenDucktorBaseDir,
   createLocalAttachmentAdapter,
   createNodeEffectHostCommandRouter,
+  hostCommandFailure,
   type EffectHostCommandRouter,
   type EffectNodeHostCommandRouter,
   type HostRuntimeDistribution,
@@ -62,7 +63,6 @@ import { routeTaskAssetHttpRequest } from "@openducktor/remote-host/task-asset-h
 import { createTaskEventLeaseManager } from "@openducktor/remote-host/task-event-leases";
 import {
   createHostChannelSocketData,
-  hostCommandFailure,
   type HostChannelReply,
   type HostChannelSocketData,
 } from "@openducktor/remote-host/host-channel";
@@ -688,7 +688,7 @@ export const startTypescriptHostBackendEffect = ({
           Effect.sync(() =>
             scheduleNonFatalWebEventFailure(
               logger,
-              `OpenDucktor task event publication failed during '${failure.operation}' for '${failure.repoPath}'.`,
+              `OpenDucktor task event publication failed during '${failure.operation}' for workspace '${failure.workspaceId}'.`,
               failure.cause,
             ),
           ),

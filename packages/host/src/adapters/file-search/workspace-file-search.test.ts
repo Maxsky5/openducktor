@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { afterEach, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -180,7 +181,13 @@ const searchFiles = (
   workingDirectory: string,
   query: string,
 ): Promise<AgentFileSearchResult[]> =>
-  fileSearch.search({ repoPath: "/repo", runtimeKind: "claude", workingDirectory, query });
+  fileSearch.search({
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "repo",
+    runtimeKind: "claude",
+    workingDirectory,
+    query,
+  });
 
 describe("createWorkspaceFileSearch", () => {
   test("prewarms one finder per working directory and reuses it", async () => {

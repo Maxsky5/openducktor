@@ -16,6 +16,7 @@ import {
 } from "@openducktor/contracts";
 import { Effect, type Result } from "effect";
 import { parseConfig } from "../../config/parse-config";
+import { checkoutConfigOf, joinRepoConfig } from "../../config/server-settings";
 import { workspaceMatchesScope, workspaceScopeMismatch } from "../../domain/workspace-scope";
 import { HostValidationError } from "../../effect/host-errors";
 import {
@@ -25,6 +26,7 @@ import {
   type RepositoryFilesPort,
 } from "../../ports/repository-files-port";
 import type { SettingsConfigError, SettingsConfigPort } from "../../ports/settings-config-port";
+import type { WorkspaceCheckoutsPort } from "../../ports/workspace-checkouts-port";
 import { sharedCommandsOf } from "./shared-commands";
 import { readCheckoutTrust, sharedFilesTrustOf } from "./shared-files-trust";
 import {
@@ -62,29 +64,46 @@ export type RepoConfigFor<Needs extends readonly SharedSettingNeed[]> = LocalRep
 /** The ports that a settings read uses: the checkout files and the trust of the workspace. */
 export type RepoSettingsSources = {
   readonly files: RepositoryFilesPort;
-  readonly settingsConfig: Pick<SettingsConfigPort, "readSharedFilesTrust">;
+  readonly checkouts: Pick<WorkspaceCheckoutsPort, "readTrust">;
 };
 
 /** A checkout that the host opened, or the failure to open it. */
 export type OpenedCheckout = Result.Result<CheckoutFiles, RepositoryFileError>;
 
+/** The error of a read of a workspace that the settings do not have. */
+export const workspaceNotConfigured = (workspaceId: string) =>
+  new HostValidationError({
+    field: "workspaceId",
+    message: `Workspace is not configured: ${workspaceId}`,
+  });
+
+/** The saved settings of the server and the checkouts of the runner of the workspaces. */
+export type SavedRepoConfigSource = {
+  readonly settingsConfig: Pick<SettingsConfigPort, "readRepoConfig">;
+  readonly runnerId: string;
+  readonly checkouts: Pick<WorkspaceCheckoutsPort, "read">;
+};
+
 /**
- * The saved settings of a workspace, with the local values of the shared settings. With a scope,
- * the read fails when the workspace no longer matches it.
+ * The saved settings of a workspace with its checkout, and the local values of the shared
+ * settings: one server read and one runner read. With a scope, the read fails when the workspace
+ * no longer matches it.
  */
 export const readSavedRepoConfig = (
-  settingsConfig: Pick<SettingsConfigPort, "readRepoConfig">,
+  { settingsConfig, runnerId, checkouts }: SavedRepoConfigSource,
   workspace: string | WorkspaceRef,
 ): Effect.Effect<RepoConfig, HostValidationError | SettingsConfigError> =>
   Effect.gen(function* () {
     const workspaceId = workspace instanceof Object ? workspace.workspaceId : workspace;
-    const saved = yield* settingsConfig.readRepoConfig(workspaceId);
-    if (!saved)
-      return yield* new HostValidationError({
-        field: "workspaceId",
-        message: `Workspace is not configured: ${workspaceId}`,
-      });
-    const config = yield* parseConfig(repoConfigSchema, saved);
+    const [saved, checkout] = yield* Effect.all(
+      [settingsConfig.readRepoConfig(workspaceId), checkouts.read(workspaceId)],
+      { concurrency: 2 },
+    );
+    if (!saved) return yield* workspaceNotConfigured(workspaceId);
+    const config = yield* parseConfig(
+      repoConfigSchema,
+      joinRepoConfig(saved, checkoutConfigOf(runnerId, checkout)),
+    );
     if (workspace instanceof Object && !workspaceMatchesScope(workspace, config))
       return yield* workspaceScopeMismatch();
     return config;
@@ -139,13 +158,13 @@ export const localRepoSettingsRead = (saved: RepoConfig): RepoSettingsRead => {
  * once. A file problem blocks settings; it does not fail the read.
  */
 export const readRepoSettingsOf = (
-  { files, settingsConfig }: RepoSettingsSources,
+  { files, checkouts }: RepoSettingsSources,
   saved: RepoConfig,
 ): Effect.Effect<RepoSettingsRead, SettingsConfigError> =>
   Effect.gen(function* () {
-    const trust = yield* readCheckoutTrust(settingsConfig, saved);
-    if (!trust) return localRepoSettingsRead(saved);
-    const checkout = yield* files.openCheckout(saved.repoPath).pipe(Effect.result);
+    const trust = yield* readCheckoutTrust(checkouts, saved);
+    if (!trust || !saved.checkout) return localRepoSettingsRead(saved);
+    const checkout = yield* files.openCheckout(saved.checkout.repoPath).pipe(Effect.result);
     const file = yield* readCheckoutSharedSettings(files.revisionOf, checkout);
     const { config, overrides, blocked } = resolveSharedRepoSettings(
       saved,

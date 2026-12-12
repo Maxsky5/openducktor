@@ -7,8 +7,10 @@ import {
   toPersistedSessionIdentity,
   toPersistedSessionRecord,
 } from "./persistence";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const recordFixture: AgentSessionRecord = {
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "opencode",
   externalSessionId: "external-1",
   role: "build",
@@ -135,6 +137,7 @@ describe("agent-orchestrator/support/persistence", () => {
         selectedModel: null,
       }),
     ).toEqual({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "external-1",
       runtimeKind: "codex",
       workingDirectory: "/tmp/repo/worktree",

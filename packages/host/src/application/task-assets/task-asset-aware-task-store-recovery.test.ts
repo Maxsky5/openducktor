@@ -1,7 +1,7 @@
 import { BUILTIN_TASK_ASSIGNMENT } from "../tasks/task-workflows";
 import { afterEach, describe, expect, test } from "bun:test";
 import { Cause, Deferred, Effect, Exit } from "effect";
-import { createNodeTaskAssetFilePort } from "../../adapters/node/filesystem-task-asset-file-port";
+import { createNodeTaskAssetFilePort } from "../../adapters/task-assets/filesystem-task-asset-file-port";
 import { createSqliteTaskAssetRegistry } from "../../adapters/sqlite/sqlite-task-asset-registry";
 import { createSqliteTaskStoreHarness } from "../../adapters/sqlite/sqlite-task-store-test-support";
 import { HostOperationError } from "../../effect/host-errors";

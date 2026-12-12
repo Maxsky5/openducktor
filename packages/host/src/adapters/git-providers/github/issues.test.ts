@@ -4,14 +4,14 @@ import { Effect } from "effect";
 import type { GitProviderRepositoryPort } from "../../../ports/git-provider-port";
 import type { GithubCli, ResolvedGithubCli } from "./cli";
 import { createGithubIssueReader } from "./issues";
-import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
+import { providerWorkspaceFixture } from "../provider-workspace.test-support";
 
 const repository: GithubGitProviderRepository = {
   host: "github.com",
   owner: "example",
   name: "repo",
 };
-const repoConfig = repoConfigFixture({
+const repoConfig = providerWorkspaceFixture({
   git: { provider: { id: "github", enabled: true, repository } },
 });
 const repositoryPort: GitProviderRepositoryPort<GithubGitProviderRepository> = {

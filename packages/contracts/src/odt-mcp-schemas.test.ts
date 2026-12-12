@@ -300,13 +300,12 @@ describe("odt mcp public task schemas", () => {
     }
   });
 
-  test("list workspaces result keeps the ID, name, and repository of each workspace", () => {
+  test("list workspaces result keeps the ID and the name of each workspace", () => {
     const parsed = listWorkspacesResultSchema.parse({
       workspaces: [
         {
           workspaceId: "repo",
           name: "Repo",
-          repoPath: "/repo",
         },
       ],
     });

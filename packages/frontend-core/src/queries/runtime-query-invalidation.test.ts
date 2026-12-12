@@ -1,29 +1,58 @@
 import { expect, mock, test } from "bun:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { agentAssetQueryKeys } from "../agent-assets/agent-asset-query-keys";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { waitForExpectation } from "../test-support/wait-for-expectation";
 import {
   invalidateRuntimeKindQueries,
   refetchFailedRuntimeQueries,
 } from "./runtime-query-invalidation";
 
-const repoCatalogKey = ["runtime-catalog", "catalog", "/repo", "opencode", "/repo"];
-const otherWorkspaceCatalogKey = ["runtime-catalog", "catalog", "/other", "opencode", "/other/wt"];
+const repoCatalogKey = [
+  "runtime-catalog",
+  "catalog",
+  "workspace-1",
+  TEST_RUNNER_ID,
+  "opencode",
+  "/repo",
+];
+const otherWorkspaceCatalogKey = [
+  "runtime-catalog",
+  "catalog",
+  "workspace-2",
+  TEST_RUNNER_ID,
+  "opencode",
+  "/other/wt",
+];
 const fileSearchKey = [
   "runtime-catalog",
   "file-search",
-  "/repo",
+  "workspace-1",
+  TEST_RUNNER_ID,
   "opencode",
   "/repo/worktree",
   "file",
 ];
 const sessionKeys = [
-  ["agent-session-todos", "/repo", "opencode", "/repo/worktree", "session"],
-  ["agent-session-history", "/other", "opencode", "/other", "session"],
-  ["agent-session-context", "/repo", "opencode", "/repo", "session", null, null, null],
+  ["agent-session-todos", TEST_RUNNER_ID, "workspace-1", "opencode", "/repo/worktree", "session"],
+  ["agent-session-history", TEST_RUNNER_ID, "workspace-2", "opencode", "/other", "session"],
+  [
+    "agent-session-context",
+    TEST_RUNNER_ID,
+    "workspace-1",
+    "opencode",
+    "/repo",
+    "session",
+    null,
+    null,
+    null,
+  ],
 ];
 const importKey = ["workspace-session-external", "workspace-1", "opencode", "catalog-1", "", null];
-const agentAssetKey = agentAssetQueryKeys.list("opencode", null);
+const agentAssetKey = agentAssetQueryKeys.list("opencode", {
+  runnerId: TEST_RUNNER_ID,
+  workspace: null,
+});
 
 test("a stopped kind invalidates its reads in every workspace and cancels the old read", async () => {
   const client = new QueryClient();
@@ -79,10 +108,10 @@ test("a ready kind refetches an active catalog read", async () => {
 test("a change of one kind leaves the reads of another kind untouched", async () => {
   const client = new QueryClient();
   const otherKeys = [
-    ["runtime-catalog", "catalog", "/repo", "codex", "/repo"],
-    ["agent-session-todos", "/repo", "codex", "/repo", "session"],
+    ["runtime-catalog", "catalog", "workspace-1", TEST_RUNNER_ID, "codex", "/repo"],
+    ["agent-session-todos", TEST_RUNNER_ID, "workspace-1", "codex", "/repo", "session"],
     ["workspace-session-external", "workspace-1", "codex", "catalog-1", "", null],
-    agentAssetQueryKeys.list("codex", null),
+    agentAssetQueryKeys.list("codex", { runnerId: TEST_RUNNER_ID, workspace: null }),
   ];
   for (const key of otherKeys) client.setQueryData(key, ["cached"]);
 

@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import type { WorkspaceSettingsService } from "../../../application/workspaces/workspace-settings-service";
 import { createTaskStoreTestDouble } from "../../../test-support/task-store-test-double";
 import { createSqliteHostDatabaseManager } from "../../../adapters/sqlite/sqlite-task-repository-context";
-import { createNodeTaskAssetServices } from "../node-task-asset-services";
+import { createNodeTaskAssetServices } from "../server/node-task-asset-services";
 
 type TaskAssetState = {
   durableBytes: number[] | null;

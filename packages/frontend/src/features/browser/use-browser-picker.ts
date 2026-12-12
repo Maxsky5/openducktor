@@ -1,4 +1,8 @@
-import { BROWSER_ANNOTATION_MAX_ELEMENTS, type BrowserBox } from "@openducktor/contracts";
+import {
+  BROWSER_ANNOTATION_MAX_ELEMENTS,
+  type BrowserBox,
+  type RunnerId,
+} from "@openducktor/contracts";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
@@ -22,7 +26,12 @@ type PickerPoint = { x: number; y: number };
  * The element picker of one browser tab. The host finds the element under the pointer and pauses
  * page animations while the picker is on. The picker turns off when the page ends or the view goes.
  */
-export const useBrowserPicker = (channel: BrowserChannel, tabId: string, live: boolean) => {
+export const useBrowserPicker = (
+  channel: BrowserChannel,
+  runnerId: RunnerId,
+  tabId: string,
+  live: boolean,
+) => {
   const hostClient = useHostClient();
   const [state, setState] = useState<BrowserPickerState>(IDLE);
   const [pickerLive, setPickerLive] = useState(live);
@@ -47,7 +56,7 @@ export const useBrowserPicker = (channel: BrowserChannel, tabId: string, live: b
     lastTarget.current = null;
     pendingPick.current = null;
     setState(enabled ? { ...IDLE, active: true } : IDLE);
-    hostClient.browserPickerSet({ tabId, enabled }).catch((cause: unknown) => {
+    hostClient.browserPickerSet({ runnerId, tabId, enabled }).catch((cause: unknown) => {
       if (enabled) setState(IDLE);
       reportPickerFailure(cause);
     });
@@ -72,10 +81,10 @@ export const useBrowserPicker = (channel: BrowserChannel, tabId: string, live: b
   useEffect(
     () => () => {
       if (activeRef.current) {
-        hostClient.browserPickerSet({ tabId, enabled: false }).catch(reportPickerFailure);
+        hostClient.browserPickerSet({ runnerId, tabId, enabled: false }).catch(reportPickerFailure);
       }
     },
-    [hostClient, tabId],
+    [hostClient, runnerId, tabId],
   );
 
   return {

@@ -5,8 +5,11 @@ import {
   workspaceSessionSchema,
 } from "./workspace-session-schemas";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
 const session = () => ({
   id: "session-1",
+  runnerId: RUNNER_ID,
   runtimeKind: "codex",
   externalSessionId: "runtime-session-1",
   executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },

@@ -43,7 +43,6 @@ export const createQueuePauses = ({
   holdAfterWriteFailure,
   commitQueueResume,
   ignorePause,
-  canonicalizeRepoPath,
 }: {
   isBlockedOnInput: (sessionKey: string) => boolean;
   registry: ReturnType<typeof createQueueRegistry>;
@@ -52,7 +51,6 @@ export const createQueuePauses = ({
   holdAfterWriteFailure: ReturnType<typeof createQueuePersistence>["holdAfterWriteFailure"];
   commitQueueResume: <A>(commit: () => A) => Effect.Effect<A, HostError>;
   ignorePause: (queue: MessageQueue) => boolean;
-  canonicalizeRepoPath: (repoPath: string) => Effect.Effect<string, HostError>;
 }) => {
   const applyPause = (queue: MessageQueue, pause: QueuePause): void => {
     if (queue.pause?.cause === "acceptance_unknown") return;
@@ -101,14 +99,7 @@ export const createQueuePauses = ({
     pause,
     observePause: (ref: AgentSessionLiveRef, cause: QueuePause) =>
       writePause(ref, cause, mutateObserved),
-    pauseForStop: (ref: AgentSessionLiveRef) =>
-      Effect.suspend(() =>
-        registry.findFor(ref)
-          ? pause(ref, { cause: "stopped" })
-          : canonicalizeRepoPath(ref.repoPath).pipe(
-              Effect.flatMap((repoPath) => pause({ ...ref, repoPath }, { cause: "stopped" })),
-            ),
-      ),
+    pauseForStop: (ref: AgentSessionLiveRef) => pause(ref, { cause: "stopped" }),
     resume: (queue: MessageQueue, hold: MessageQueue["pauseHold"]) =>
       Effect.gen(function* () {
         yield* mutate(

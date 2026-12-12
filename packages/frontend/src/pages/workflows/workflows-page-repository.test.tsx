@@ -304,7 +304,7 @@ describe("WorkflowsPage repositories", () => {
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open Repository settings" }));
     expect(openSettings).toHaveBeenCalledWith({
-      deepLink: { kind: "repository-configuration", repositoryPath: "/team" },
+      deepLink: { kind: "repository-configuration", workspaceId: "workspace-2" },
     });
   });
 

@@ -1,6 +1,7 @@
 import type { WorkspaceProcessList } from "@openducktor/contracts";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { loadEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
 import {
   workspaceProcessQueryKeys,
   workspaceProcessesQueryOptions,
@@ -102,6 +103,7 @@ function useAgentStudioTaskId(): string | null {
 export function ProcessesProvider({ children }: PropsWithChildren): ReactElement {
   const localHost = useLocalHost();
   const hostClient = useHostClient();
+  const queryClient = useQueryClient();
   const openExternalUrl = useOpenExternalUrl();
   const { activeWorkspace } = useWorkspaceScope();
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
@@ -140,14 +142,15 @@ export function ProcessesProvider({ children }: PropsWithChildren): ReactElement
       void (async () => {
         try {
           // The web runner asks its host for the system browser, so a failure has a reason.
-          if (localHost === "web") await hostClient.openExternalUrl(url);
+          if (localHost === "web")
+            await hostClient.openExternalUrl(await loadEmbeddedRunnerId(queryClient), url);
           else await openExternalUrl(url);
         } catch (error) {
           toast.error(`Could not open ${url}`, { description: errorMessage(error) });
         }
       })();
     },
-    [hostClient, localHost, openExternalUrl],
+    [hostClient, localHost, openExternalUrl, queryClient],
   );
   const actions = useMemo(
     (): ProcessesActions | null =>

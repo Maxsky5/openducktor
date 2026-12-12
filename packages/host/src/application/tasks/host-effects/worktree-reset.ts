@@ -9,16 +9,16 @@ import { workflowArtifactChange } from "../artifact-changes";
 import {
   appendImplementationResetCleanupProgress,
   cleanupImplementationResetActivity as cleanupActivity,
-  collectImplementationResetSessionState,
-  collectImplementationResetTargets,
+  implementationResetSessions,
   requireImplementationResetActivityGuard as requireActivityGuard,
+  sessionsAt,
 } from "../support/implementation-reset-targets";
 import { requireDependencies } from "../support/required-task-dependencies";
 import {
   requireImplementationResetStoreDependencies,
   requireTaskDeleteDependencies,
 } from "../support/task-cleanup-dependencies";
-import { runTaskLocalCleanup } from "../support/task-cleanup-support";
+import { runTaskCleanup } from "../support/task-cleanup-plan";
 import { acquireRemovableWorktrees } from "../support/task-worktree-owner-guard";
 import {
   createTaskMutationProgressFailure,
@@ -31,6 +31,7 @@ import {
 } from "../support/task-cleanup-progress";
 import type { TaskServiceUseCaseInput } from "../task-service";
 import type { HostEffectHandler } from "./host-effect-registry";
+import { requireCheckout } from "../../../domain/workspace-checkout";
 
 /**
  * The `worktree.reset` host effect. It stops the sessions of the reset roles and the sessions in the
@@ -45,9 +46,8 @@ export const createWorktreeResetEffect = ({
   taskWorkflows,
   taskActivityGuard,
   settingsConfig,
-  systemCommands,
+  taskCleanup,
   terminalService,
-  worktreeFiles,
   workspaceSettingsService,
   worktreeOwners,
   taskSessionLifecycleCoordinator: coordinator,
@@ -55,13 +55,12 @@ export const createWorktreeResetEffect = ({
 }: TaskServiceUseCaseInput): HostEffectHandler => {
   const reset: HostEffectHandler = ({ input, effect, artifactChanges }, commit) =>
     Effect.gen(function* () {
-      const { repoPath, taskId } = input;
+      const { taskId } = input;
       const dependencies = yield* requireDependencies(() =>
         requireTaskDeleteDependencies(gitPort, settingsConfig, workspaceSettingsService),
       );
       const storeDependencies = requireImplementationResetStoreDependencies(taskStore);
-      const canonicalInputRepo = yield* dependencies.gitPort.canonicalizePath(repoPath);
-      yield* coordinator.acquireLifecycle(canonicalInputRepo, [taskId], "reset the worktree");
+      yield* coordinator.acquireLifecycle(input.workspaceId, [taskId], "reset the worktree");
       const current = yield* taskStore.getTask(input);
       const workflow = taskWorkflows.forTask(current);
       const currentSessions = yield* loadTaskSessions(taskStore, input);
@@ -78,40 +77,37 @@ export const createWorktreeResetEffect = ({
         yield* dependencies.workspaceSettingsService.readRepoSettings(input),
         cleanupSettings([current]),
       );
-      const effectiveRepoPath = yield* dependencies.gitPort.canonicalizePath(repoConfig.repoPath);
+      const { repoPath: checkoutRepoPath } = yield* requireCheckout(repoConfig);
+      // The runner reads the sessions, the worktrees, and the branches of the reset in one call.
+      const inspection = yield* taskCleanup.inspectImplementationReset({
+        ...implementationResetSessions(
+          input.workspaceId,
+          taskId,
+          effect.clearsSessionsOf,
+          currentSessions,
+        ),
+        checkoutRepoPath,
+        branchPrefix: repoConfig.branchPrefix,
+        task: {
+          id: current.id,
+          targetBranch: current.targetBranch,
+          targetBranchError: current.targetBranchError,
+        },
+        defaultTargetBranch: repoConfig.defaultTargetBranch,
+      });
       const {
-        managedWorktreeBasePath,
-        canonicalWorktree,
-        sessionState: canonicalSessionState,
-      } = yield* collectImplementationResetSessionState(
-        dependencies,
-        effect.clearsSessionsOf,
-        repoConfig,
-        taskId,
-        currentSessions,
-      );
+        repoPath: effectiveRepoPath,
+        worktreePaths,
+        canonicalTarget,
+        branchNames,
+      } = inspection;
       const activity = {
         taskActivityGuard,
         workspaceId: input.workspaceId,
-        repoPath: effectiveRepoPath,
         taskId,
-        sessions: canonicalSessionState.guarded,
+        sessions: sessionsAt(currentSessions, inspection.stoppedSessions),
       };
       yield* requireActivityGuard(activity);
-      const { worktreePaths, canonicalTarget, cleanupTargets } =
-        yield* collectImplementationResetTargets(
-          { ...dependencies, taskStore },
-          {
-            workspaceId: input.workspaceId,
-            repoPath: effectiveRepoPath,
-            repoConfig,
-            managedWorktreeBasePath,
-            canonicalWorktree: canonicalSessionState.canonicalExists ? canonicalWorktree : null,
-            task: current,
-            sessions: currentSessions,
-            resetRoles: effect.clearsSessionsOf,
-          },
-        );
       // The canonical worktree stays, so only the removed worktrees count.
       const removedWorktreePaths = yield* acquireRemovableWorktrees(
         { lifecycle: coordinator, worktreeOwners },
@@ -121,7 +117,7 @@ export const createWorktreeResetEffect = ({
           taskId,
           operationLabel: "reset the implementation of",
           lockedPaths: worktreePaths,
-          removedPaths: cleanupTargets.worktreePaths,
+          removedPaths: inspection.removedWorktreePaths,
           confirmed: true,
         },
       );
@@ -129,44 +125,44 @@ export const createWorktreeResetEffect = ({
       yield* cleanupActivity(activity, cleanupProgress);
       let taskStoreWriteCompleted = false;
       return yield* Effect.gen(function* () {
-        yield* runTaskLocalCleanup({
-          taskStore,
-          beforeWorktreeRemoval: {
-            commands: repoConfig.hooks.beforeWorktreeRemoval,
-            systemCommands,
+        yield* runTaskCleanup(
+          { taskCleanup, terminalService },
+          {
+            plan: {
+              workspaceId: input.workspaceId,
+              taskId,
+              removal: {
+                targets: {
+                  repoPath: effectiveRepoPath,
+                  worktreePaths: removedWorktreePaths,
+                  branchNames,
+                },
+                beforeWorktreeRemoval: repoConfig.hooks.beforeWorktreeRemoval,
+                force: true,
+              },
+            },
+            progress: cleanupProgress,
+            operation: "worktree_reset",
           },
-          workspaceId: input.workspaceId,
-          branchNames: cleanupTargets.branchNames,
-          gitPort: dependencies.gitPort,
-          managedWorktreeBasePath,
-          progress: cleanupProgress,
-          repoPath: effectiveRepoPath,
-          settingsConfig: dependencies.settingsConfig,
-          taskIds: [taskId],
-          terminalService,
-          worktreeCleanupOperation: "worktree_reset",
-          worktreeFiles,
-          worktreePaths: removedWorktreePaths,
-        });
+        );
         if (canonicalTarget) {
           const restored = yield* backgroundStep(
             { id: "restore", label: "Restore main task worktree" },
-            dependencies.gitPort.restoreWorktreeToReference(
-              canonicalTarget.worktreePath,
-              canonicalTarget.restoreReference,
-            ),
+            taskCleanup.restoreTaskWorktree({
+              worktreePath: canonicalTarget.worktreePath,
+              reference: canonicalTarget.restoreReference,
+            }),
             (changed) => changed && {},
           );
           if (restored)
             cleanupProgress.completedSteps.push(
-              `Restored canonical worktree ${canonicalWorktree} to ${canonicalTarget.restoreReference}.`,
+              `Restored canonical worktree ${canonicalTarget.taskWorktreePath} to ${canonicalTarget.restoreReference}.`,
             );
         }
         yield* backgroundStep(
           { id: "session-records", label: "Unlink affected sessions" },
           storeDependencies.clearAgentSessionsByRoles({
             ...input,
-            repoPath: effectiveRepoPath,
             roles: [...effect.clearsSessionsOf],
           }),
           () => hasAffectedSessions && {},
@@ -178,7 +174,6 @@ export const createWorktreeResetEffect = ({
           { id: "artifacts", label: "Clear review artifacts" },
           storeDependencies.clearWorkflowArtifacts({
             ...input,
-            repoPath: effectiveRepoPath,
             codes: resetArtifacts.codes,
           }),
           () => hasReviewArtifacts && {},
@@ -190,7 +185,7 @@ export const createWorktreeResetEffect = ({
         yield* clearTaskResetDelivery(
           storeDependencies,
           completionState,
-          { ...input, repoPath: effectiveRepoPath },
+          input,
           current,
           cleanupProgress,
         );

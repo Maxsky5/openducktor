@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { StartupOperationSnapshot } from "@openducktor/contracts";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
@@ -21,7 +22,7 @@ describe("startup notification exit", () => {
       connection.startupAttempts.begin({
         origin: {
           workspaceId: "workspace",
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
           scope: { kind: "task", taskId: `task-${index}`, role: "build" },
         },
         label: `Background start ${index}`,
@@ -38,9 +39,13 @@ describe("startup notification exit", () => {
       });
       const notifications = within(await view.findByRole("region", { name: /^Notifications/ }));
       expect(view.getAllByRole("region", { name: /^Notifications/ })).toHaveLength(1);
-      await waitFor(() => expect(notifications.getAllByText(/^repo · task-\d$/)).toHaveLength(6));
+      await waitFor(() =>
+        expect(notifications.getAllByText(/^workspace · task-\d$/)).toHaveLength(6),
+      );
       expect(notifications.queryByRole("list", { name: "Session startup steps" })).toBeNull();
-      const firstNotice = notifications.getByText("repo · task-0").closest("[data-sonner-toast]");
+      const firstNotice = notifications
+        .getByText("workspace · task-0")
+        .closest("[data-sonner-toast]");
       if (!(firstNotice instanceof HTMLElement)) throw new Error("The startup notice is missing.");
       const first = within(firstNotice);
       expect(first.queryByRole("button", { name: "Close toast" })).toBeNull();
@@ -51,13 +56,15 @@ describe("startup notification exit", () => {
       expect(connection.startupAttempts.getAttempt(firstId)).toBeNull();
       expect(connection.startupAttempts.getSnapshot()).toHaveLength(5);
       await waitFor(() =>
-        expect(notifications.getAllByText(/^repo · task-[1-5]$/)).toHaveLength(5),
+        expect(notifications.getAllByText(/^workspace · task-[1-5]$/)).toHaveLength(5),
       );
       expect(notifications.getByText("Ordinary notification")).toBeDefined();
       await act(async () => {
         await connection.dispose();
       });
-      await waitFor(() => expect(notifications.queryAllByText(/^repo · task-\d$/)).toHaveLength(0));
+      await waitFor(() =>
+        expect(notifications.queryAllByText(/^workspace · task-\d$/)).toHaveLength(0),
+      );
       expect(notifications.queryByRole("button", { name: "View progress" })).toBeNull();
       expect(view.getAllByRole("region", { name: /^Notifications/ })).toHaveLength(1);
       expect(notifications.getByText("Ordinary notification")).toBeDefined();
@@ -75,7 +82,7 @@ test("keeps worktree progress and failed cleanup inspectable through updates and
     connection.startupAttempts.begin({
       origin: {
         workspaceId: "workspace",
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
         scope: { kind: "task", taskId: `task-${index}`, role: "build" },
       },
       label: `Background start ${index}`,
@@ -88,7 +95,9 @@ test("keeps worktree progress and failed cleanup inspectable through updates and
   const view = renderNotifications(connection);
   try {
     const notifications = within(await view.findByRole("region", { name: /^Notifications/ }));
-    await waitFor(() => expect(notifications.getAllByText(/^repo · task-\d$/)).toHaveLength(2));
+    await waitFor(() =>
+      expect(notifications.getAllByText(/^workspace · task-\d$/)).toHaveLength(2),
+    );
     await act(async () => {
       await connection.startupAttempts.operation(firstId, async (context) => {
         const startupProgress: StartupOperationSnapshot = {
@@ -96,7 +105,6 @@ test("keeps worktree progress and failed cleanup inspectable through updates and
           hostInstanceId: "host",
           revision: 1,
           workspaceId: "workspace",
-          repoPath: "/repo",
           scope: { kind: "task", taskId: "task-0", role: "build" },
           phase: "running",
           ownership: { state: "not_saved" },
@@ -114,7 +122,9 @@ test("keeps worktree progress and failed cleanup inspectable through updates and
         return { startupProgress };
       });
     });
-    const firstNotice = notifications.getByText("repo · task-0").closest("[data-sonner-toast]");
+    const firstNotice = notifications
+      .getByText("workspace · task-0")
+      .closest("[data-sonner-toast]");
     if (!(firstNotice instanceof HTMLElement)) throw new Error("The startup notice is missing.");
     const first = within(firstNotice);
     expect(
@@ -132,7 +142,6 @@ test("keeps worktree progress and failed cleanup inspectable through updates and
           hostInstanceId: "host",
           revision: 1,
           workspaceId: "workspace",
-          repoPath: "/repo",
           scope: { kind: "task", taskId: "task-1", role: "build" },
           phase: "failed",
           ownership: { state: "not_saved" },
@@ -162,7 +171,9 @@ test("keeps worktree progress and failed cleanup inspectable through updates and
         return { startupProgress };
       });
     });
-    const cleanupNotice = notifications.getByText("repo · task-1").closest("[data-sonner-toast]");
+    const cleanupNotice = notifications
+      .getByText("workspace · task-1")
+      .closest("[data-sonner-toast]");
     if (!(cleanupNotice instanceof HTMLElement)) throw new Error("The cleanup notice is missing.");
     const cleanup = within(cleanupNotice);
     expect(cleanup.queryByRole("button", { name: "View progress" })).toBeNull();

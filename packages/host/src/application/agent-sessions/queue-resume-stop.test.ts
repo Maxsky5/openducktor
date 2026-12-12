@@ -1,12 +1,14 @@
 import { inMemoryQueuePersistence } from "./test-support/in-memory-queue-persistence";
 import { expect, test } from "bun:test";
 import { Deferred, Effect } from "effect";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { AgentSessionBusyError } from "../../ports/agent-session-send-error";
 import { createSessionOperationOwner } from "./session-operation-owner";
 import { createAgentMessageDeliveryService } from "./agent-message-delivery-service";
 
 const target = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "codex" as const,
   workingDirectory: "/repo",
   externalSessionId: "session",
@@ -41,7 +43,6 @@ test("Stop during queue Resume preparation retains the pause and prevents post-S
   const delivery = createAgentMessageDeliveryService({
     persistence: inMemoryQueuePersistence(),
     submissionFingerprint: JSON.stringify,
-    canonicalizeRepoPath: Effect.succeed,
     runOperation: (ref, work, id) => owner.run(ref, "submission", work, id),
     commitQueueResume: (commit) => owner.commit(commit),
     prepare: Effect.succeed,
@@ -109,7 +110,9 @@ test("Stop during queue Resume preparation retains the pause and prevents post-S
     await stopping;
     for (const work of background) await Effect.runPromise(work);
     expect(sentAfterStop).toBe(0);
-    expect(delivery.listQueues("/repo")).toMatchObject([
+    expect(
+      delivery.listQueues({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace-1" }),
+    ).toMatchObject([
       {
         pause: { message: "You stopped the agent." },
         entries: [

@@ -44,7 +44,9 @@ import { encodeWorkspaceSessionRecord } from "./sqlite-workspace-session-reads";
 import { workspaceSessionSchema } from "@openducktor/contracts";
 import { directMergeRowValues, pullRequestRowValues } from "./sqlite-task-delivery-rows";
 
+// Legacy stores come from before runners, so their sessions name no runner.
 const legacyAgentSessionsSchema = agentSessionRecordSchema
+  .omit({ runnerId: true })
   .extend({
     externalSessionId: z.string().refine((value) => value.trim().length > 0),
     workingDirectory: z.string().refine((value) => value.trim().length > 0),
@@ -69,11 +71,17 @@ export const importLegacyWorkspaceTaskData = ({
   target,
   workspaceId,
   sourcePath,
+  runnerId,
+  worktreeBaseEntries,
 }: {
   source: LegacyTaskStoreSession;
   target: HostDatabaseSession;
   workspaceId: string;
   sourcePath: string;
+  /** The embedded runner, which ran every session of the legacy store. */
+  runnerId: string;
+  /** The entry names of the worktree base of the workspace. A task folder is `<base>/<taskId>`. */
+  worktreeBaseEntries: ReadonlySet<string>;
 }): Effect.Effect<void, TaskStoreError> =>
   Effect.gen(function* () {
     const parse = <A>(
@@ -172,6 +180,9 @@ export const importLegacyWorkspaceTaskData = ({
               removeWorktreeOnClose: row.removeWorktreeOnClose,
               createdAt: row.createdAt,
               updatedAt: row.updatedAt,
+              // As in migration 0015: a task with a session or a worktree folder is on the
+              // embedded runner. A legacy store has no branch claims.
+              runnerId: sessions.length > 0 || worktreeBaseEntries.has(row.id) ? runnerId : null,
             }),
           "hostImport.task",
         );
@@ -219,6 +230,7 @@ export const importLegacyWorkspaceTaskData = ({
                   record.runtimeKind,
                   record.runtimeProfileId,
                 ),
+                runnerId,
                 workingDirectory: record.workingDirectory,
                 startedAt: startedAt.milliseconds,
                 lastActivityAt: record.lastActivityAt ?? null,

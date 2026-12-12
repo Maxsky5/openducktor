@@ -64,15 +64,17 @@ export type SessionToolsDependencies = SessionMessagePartsDependencies & {
   readonly findTaskStatus: (
     scope: WorkspaceRef & { taskId: string },
   ) => Effect.Effect<string | null, SessionDirectoryError>;
+  /** The live sessions of a workspace on its runners. */
   readonly liveSnapshots: (
-    repoPath: string,
+    workspaceId: string,
   ) => Effect.Effect<ReadonlyArray<AgentSessionLiveSnapshot>, SessionDirectoryError>;
   /** Prepares a session for messages, as opening its chat does. A ready session stays as it is. */
   readonly reattach: (session: SessionReattachTarget) => Effect.Effect<void, SessionDirectoryError>;
   readonly submit: (
     input: AgentMessageSubmitInput,
   ) => Effect.Effect<AgentMessageSubmitResult, SessionDirectoryError>;
-  readonly queues: (repoPath: string) => readonly AgentMessageQueueSnapshot[];
+  /** The message queues of a workspace on its runners. */
+  readonly queues: (workspaceId: string) => readonly AgentMessageQueueSnapshot[];
   /** The live session events of the host. Wait follows the run of each send through them. */
   readonly liveEvents: (listener: (envelope: AgentSessionLiveEnvelope) => void) => () => void;
   readonly newSendId: () => string;
@@ -275,7 +277,8 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
 
   const messageTarget = (scope: WorkspaceRef, entry: SessionDirectoryEntry): AgentMessageTarget => {
     return {
-      repoPath: scope.repoPath,
+      runnerId: entry.runnerId,
+      workspaceId: scope.workspaceId,
       runtimeKind: entry.runtimeKind,
       ...(entry.runtimeProfileId && { runtimeProfileId: entry.runtimeProfileId }),
       workingDirectory: entry.workingDirectory,
@@ -292,16 +295,19 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
     };
   };
 
-  const keyOf = (target: Pick<AgentMessageTarget, "runtimeKind" | "externalSessionId">) =>
-    sessionSendTargetKey(target.runtimeKind, target.externalSessionId);
-
-  const liveSnapshotOf = (repoPath: string, target: AgentMessageTarget) =>
+  const liveSnapshotOf = (target: AgentMessageTarget) =>
     deps
-      .liveSnapshots(repoPath)
-      .pipe(Effect.map((snapshots) => snapshots.find(({ ref }) => keyOf(ref) === keyOf(target))));
+      .liveSnapshots(target.workspaceId)
+      .pipe(
+        Effect.map((snapshots) =>
+          snapshots.find(({ ref }) => sessionSendTargetKey(ref) === sessionSendTargetKey(target)),
+        ),
+      );
 
-  const queueOf = (repoPath: string, target: AgentMessageTarget) =>
-    deps.queues(repoPath).find((queue) => keyOf(queue.target) === keyOf(target));
+  const queueOf = (target: AgentMessageTarget) =>
+    deps
+      .queues(target.workspaceId)
+      .find((queue) => sessionSendTargetKey(queue.target) === sessionSendTargetKey(target));
 
   const list: SessionTools["list"] = (workspaceId, input) =>
     // Agents get the newest activity first, with or without a filter. Only the picker ranks by match.
@@ -349,7 +355,7 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
           });
       }
       const messageTargetRef = messageTarget(scope, target);
-      const snapshot = yield* liveSnapshotOf(scope.repoPath, messageTargetRef);
+      const snapshot = yield* liveSnapshotOf(messageTargetRef);
       // A saved session has a live snapshot before its runtime is ready for messages, such as after
       // a host restart, so every send reattaches it first, as opening the chat does. A session that
       // is ready reattaches at once.
@@ -374,7 +380,7 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
       const sendId = deps.newSendId();
       tracker.track(
         sendId,
-        keyOf(messageTargetRef),
+        sessionSendTargetKey(messageTargetRef),
         startsWithCommand ? sendCommandOf(parts) : null,
       );
       const result = yield* deps
@@ -401,7 +407,7 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
       } else if (result.kind === "queued") delivery = "queued";
       else delivery = result.outcome === "accepted" ? started : result.outcome;
       const sent: SendSessionMessageResult = { sendId, delivery };
-      const pause = queueOf(scope.repoPath, messageTargetRef)?.pause;
+      const pause = queueOf(messageTargetRef)?.pause;
       if (pause) sent.queuePaused = pause.message;
       return sent;
     });
@@ -410,7 +416,7 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
     Effect.gen(function* () {
       const { scope, entry: target } = yield* resolve(workspaceId, input.session);
       const ref = messageTarget(scope, target);
-      const key = keyOf(ref);
+      const key = sessionSendTargetKey(ref);
       const deadline = (yield* Clock.currentTimeMillis) + SESSION_WAIT_TIMEOUT_MS;
       for (;;) {
         const send = tracker.get(input.sendId);
@@ -424,11 +430,7 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
             field: "sendId",
             message: `Send ${input.sendId} went to another session. Pass the session that odt_send_session_message returned.`,
           });
-        const status = statusOf(
-          send,
-          yield* liveSnapshotOf(scope.repoPath, ref),
-          queueOf(scope.repoPath, ref),
-        );
+        const status = statusOf(send, yield* liveSnapshotOf(ref), queueOf(ref));
         const remaining = deadline - (yield* Clock.currentTimeMillis);
         if (status.status !== "still_working" || remaining <= 0) return status;
         // The next change of the target or the time limit, whichever comes first.

@@ -11,10 +11,12 @@ import {
   codexTurnFixture,
   createHarness,
   RecordingTransport,
+  TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 
 const ref = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "codex" as const,
   workingDirectory: "/repo",
   externalSessionId: "thread-image",

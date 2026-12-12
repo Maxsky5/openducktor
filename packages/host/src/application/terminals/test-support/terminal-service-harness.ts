@@ -7,6 +7,7 @@ import { Effect } from "effect";
 import { HostResourceError } from "../../../effect/host-errors";
 import { createTerminalLaunchEnvironment } from "../../../infrastructure/terminals/terminal-launch-environment";
 import type { FilesystemPort } from "../../../ports/filesystem-port";
+import type { ProcessStartAdmissionPort } from "../../../ports/process-start-admission-port";
 import {
   TerminalPtyError,
   type TerminalPtyHandlers,
@@ -15,11 +16,12 @@ import {
 } from "../../../ports/terminal-pty-port";
 import { createGitPortTestDouble } from "../../../test-support/service-test-doubles";
 import type { TaskWorktreeService } from "../../tasks/worktrees/task-worktree-service";
-import type { WithProcessStartAdmission } from "../../workspaces/workspace-admission-service";
 import { TERMINAL_LIMITS } from "../terminal-limits";
 import { createTerminalService } from "../terminal-service";
 import type { TerminalTitleSettlementScheduler } from "../terminal-title-settler";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
+import { createInMemoryProcessStartAdmission } from "../../../test-support/in-memory-process-start-admission";
 
 export const filesystem: FilesystemPort = {
   homeDirectory: () => "/home/user",
@@ -157,7 +159,7 @@ export const makeService = async (
   pty = makePty(),
   idFactory: () => string = () => "terminal-1",
   filesystemPort: FilesystemPort = filesystem,
-  withProcessStartAdmission?: WithProcessStartAdmission,
+  processStartAdmission: ProcessStartAdmissionPort = createInMemoryProcessStartAdmission(),
   workspaceSessions?: ReturnType<typeof workspaceTerminalDependencies>,
   taskWorktrees?: Pick<TaskWorktreeService, "getTaskWorktree">,
 ) => {
@@ -165,11 +167,13 @@ export const makeService = async (
   const shellPath = await resolveFakeShellPath();
   const targets = workspaceSessions ?? workspaceTerminalDependencies(new Map());
   const serviceInput: Parameters<typeof createTerminalService>[0] = {
+    runnerId: TEST_RUNNER_ID,
+    processStartAdmission,
     filesystem: filesystemPort,
     git: targets.git,
     taskWorktrees: taskWorktrees ?? {
-      getTaskWorktree: ({ repoPath }) =>
-        Effect.succeed({ workingDirectory: repoPath.replace(/^\/canonical/, "") }),
+      // A task terminal opens at the checkout folder of the workspace in these tests.
+      getTaskWorktree: () => Effect.succeed({ workingDirectory: "/repo" }),
     },
     workspaceSessions: { settings: targets.settings, store: targets.store },
     ptyPort: pty.port,
@@ -183,9 +187,6 @@ export const makeService = async (
     now: () => new Date("2026-07-12T00:00:00.000Z"),
     scheduleTitleSettlement: titleSettlement.schedule,
   };
-  if (withProcessStartAdmission) {
-    serviceInput.withProcessStartAdmission = withProcessStartAdmission;
-  }
   return {
     pty,
     settleTitles: titleSettlement.flush,
@@ -198,6 +199,7 @@ export const workspaceSessionRecord = (
   executionTarget: WorkspaceSession["executionTarget"],
 ): WorkspaceSession => ({
   id,
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "opencode",
   externalSessionId: null,
   executionTarget,

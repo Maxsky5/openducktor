@@ -152,7 +152,7 @@ export type NamingAnswer<K extends NamingKind> = z.output<(typeof NAMING_ANSWERS
 
 /** The answer schema of each naming kind, typed so that a kind reads as its own answer. */
 type NamingAnswerSchemas = { readonly [K in NamingKind]: z.ZodType<NamingAnswer<K>> };
-const NAMING_ANSWER_SCHEMAS: NamingAnswerSchemas = NAMING_ANSWERS;
+export const NAMING_ANSWER_SCHEMAS: NamingAnswerSchemas = NAMING_ANSWERS;
 
 const NAMING_KIND_OUTPUTS = {
   title: ["title"],

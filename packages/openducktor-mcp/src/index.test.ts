@@ -357,7 +357,6 @@ describe("MCP server tool results", () => {
           {
             workspaceId: "repo",
             name: "Repo",
-            repoPath: "/repo",
           },
         ],
       });
@@ -366,7 +365,6 @@ describe("MCP server tool results", () => {
           {
             workspaceId: "repo",
             name: "Repo",
-            repoPath: "/repo",
           },
         ],
       });

@@ -1,3 +1,4 @@
+import type { RunnerId } from "@openducktor/contracts";
 import { useMemo } from "react";
 import type { AgentStudioOrchestrationSelectionContext } from "../use-agent-studio-orchestration-controller";
 import type { UseAgentsPageRightPanelModelArgs } from "../right-panel/use-agents-page-right-panel-model";
@@ -45,6 +46,8 @@ export type AgentStudioBuildWorktreeRefreshModel = {
 };
 
 export type AgentStudioSelectedFileRefreshModel = {
+  /** The runner of the open file tabs: the runner of the workspace checkout. */
+  runnerId: RunnerId;
   /** The folders of the open file tabs. */
   rootPaths: readonly string[];
   selectedView: AgentStudioBuildWorktreeRefreshModel["selectedView"];
@@ -126,19 +129,21 @@ export function useAgentStudioRightPanelBridge({
   ]);
 
   const rootPaths = files.openRootPaths;
+  const runnerId = activeWorkspace?.checkout?.runnerId ?? null;
   const selectedFileRefresh = useMemo<AgentStudioSelectedFileRefreshModel | null>(() => {
-    if (isPanelOpen || rootPaths.length === 0) {
+    if (isPanelOpen || rootPaths.length === 0 || runnerId === null) {
       return null;
     }
 
     return {
+      runnerId,
       rootPaths,
       selectedView: {
         role: selection.view.role,
         loadedSession: selection.view.selectedSession.loadedSession,
       },
     };
-  }, [isPanelOpen, rootPaths, selection.view]);
+  }, [isPanelOpen, rootPaths, runnerId, selection.view]);
 
   return {
     rightPanelBridge,

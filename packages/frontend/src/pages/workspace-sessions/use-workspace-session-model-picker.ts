@@ -1,3 +1,4 @@
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
 import type { AgentModelSelection } from "@openducktor/core";
 import { useCallback, useMemo } from "react";
@@ -81,19 +82,19 @@ export function useCreateModelPickerProps(
 
 /** The model picker of a new chat, with the repository Default Model. */
 export function useWorkspaceSessionCreateModelPicker(
-  repoPath: string,
+  checkout: WorkspaceCheckoutRef,
   defaultSelection: AgentModelSelection | null,
   controlled?: {
     selection: AgentModelSelection | null;
     onSelectionChange: (selection: AgentModelSelection | null) => void;
   },
 ) {
-  const model = useWorkspaceSessionCreateModel(repoPath, defaultSelection, controlled);
+  const model = useWorkspaceSessionCreateModel(checkout, defaultSelection, controlled);
   return useCreateModelPickerProps(model);
 }
 
 /** The model picker of a chat, with the model selection policies of its session. */
-export function useWorkspaceSessionModelPicker(repoPath: string, session: SessionModelTarget) {
+export function useWorkspaceSessionModelPicker(workspaceId: string, session: SessionModelTarget) {
   const { availableRuntimeDefinitions, allRuntimeDefinitions, loadRepoRuntimeCatalog } =
     useRuntimeAvailabilityContext();
   const profiles = useHostRuntimeProfiles();
@@ -139,7 +140,7 @@ export function useWorkspaceSessionModelPicker(repoPath: string, session: Sessio
   const { handleSelectModelPair, handleSelectSpeed } = actions;
   const identity = session.identity;
   const speed = useSpeedControl({
-    key: identity?.externalSessionId ?? repoPath,
+    key: identity?.externalSessionId ?? workspaceId,
     runtimeKind,
     catalog,
     selection,

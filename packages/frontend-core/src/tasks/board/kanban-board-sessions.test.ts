@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { createTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { describe, expect, test } from "bun:test";
 import {
@@ -47,6 +48,7 @@ const createTaskCard = (overrides: Partial<TaskCard> = {}): TaskCard => ({
 const createSession = (overrides: AgentSessionFixtureOverrides = {}): AgentSessionSummary => {
   const session = createAgentSessionFixture(
     {
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: "opencode",
       externalSessionId: "external-1",
       sessionAssociation: {

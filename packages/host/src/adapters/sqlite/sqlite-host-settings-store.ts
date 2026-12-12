@@ -1,9 +1,6 @@
-import {
-  type GlobalConfig,
-  type RepoConfig,
-  globalConfigSchema,
-  jsonValuesEqual,
-} from "@openducktor/contracts";
+import { type GlobalConfig, jsonValuesEqual } from "@openducktor/contracts";
+import { serverConfigOf, serverConfigSchema } from "../../config/server-settings";
+import type { ServerConfig, ServerRepoConfig } from "../../ports/settings-config-port";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import type { HostDatabaseSession } from "./sqlite-host-database-schema";
@@ -41,7 +38,7 @@ const writeHostRow: HostSettingsWriter = (session, current, next) =>
       yield* session.execute((db) => db.insert(schema.hostSettings).values(host), operation);
       return settingsGroupChanged(true);
     }
-    const hostFields = (config: GlobalConfig) => [
+    const hostFields = (config: ServerConfig) => [
       config.hostId,
       config.git,
       config.autopilot.alwaysStartQaReviewsFresh,
@@ -73,7 +70,7 @@ const writeWorkspaces: HostSettingsWriter = (session, current, next) =>
       if (jsonValuesEqual(previous && sharedWorkspace(previous), sharedWorkspace(workspace)))
         continue;
       yield* saveWorkspace(session, workspace, previous);
-      if (!previous || previous.repoPath !== workspace.repoPath) changes.membershipChanged = true;
+      if (!previous) changes.membershipChanged = true;
       changes.changed = true;
     }
     return changes;
@@ -161,9 +158,8 @@ const writeGlobalPrompts: HostSettingsWriter = (session, current, next) =>
 
 const writeRuntimes = (
   session: HostDatabaseSession,
-  current: GlobalConfig | null,
-  next: GlobalConfig,
-  options?: { readonly skipDefaultProfileMirror?: boolean },
+  current: ServerConfig | null,
+  next: ServerConfig,
 ) =>
   Effect.gen(function* () {
     let changed = false;
@@ -172,7 +168,7 @@ const writeRuntimes = (
       ...Object.keys(next.agentRuntimes),
     ]))
       if (!jsonValuesEqual(current?.agentRuntimes[kind], next.agentRuntimes[kind])) {
-        yield* replaceRuntimeSettings(session, kind, next.agentRuntimes[kind], options);
+        yield* replaceRuntimeSettings(session, kind, next.agentRuntimes[kind]);
         changed = true;
       }
     return settingsGroupChanged(changed);
@@ -190,17 +186,16 @@ const writers: readonly HostSettingsWriter[] = [
 /** The caller supplies current values read under the same write transaction. */
 export const applyHostSharedConfigEdits = (
   session: HostDatabaseSession,
-  current: GlobalConfig | null,
-  nextInput: GlobalConfig,
-  options?: { readonly skipDefaultProfileMirror?: boolean },
+  current: ServerConfig | null,
+  nextInput: ServerConfig,
 ) =>
   Effect.gen(function* () {
     const next = yield* validateHostSettings(
-      () => globalConfigSchema.parse(nextInput),
+      () => serverConfigSchema.parse(nextInput),
       "settings write",
     );
     const changes: HostSettingsChanges = { changed: false, membershipChanged: false };
-    const runtimeChanges = yield* writeRuntimes(session, current, next, options);
+    const runtimeChanges = yield* writeRuntimes(session, current, next);
     changes.changed ||= runtimeChanges.changed;
     for (const write of writers) {
       const group = yield* write(session, current, next);
@@ -210,10 +205,12 @@ export const applyHostSharedConfigEdits = (
     return changes;
   });
 
+/** Writes the server values of `legacy`. The runner store keeps its checkouts and runtimes. */
 export const importHostSharedConfig = (session: HostDatabaseSession, legacy: GlobalConfig) =>
-  applyHostSharedConfigEdits(session, null, legacy).pipe(Effect.asVoid);
+  applyHostSharedConfigEdits(session, null, serverConfigOf(legacy)).pipe(Effect.asVoid);
 
-const sharedWorkspace = ({ agentStudioState: _ui, closed, ...value }: RepoConfig) => ({
+/** The workspace values of the server, without the UI state of the preferences file. */
+const sharedWorkspace = ({ agentStudioState: _ui, closed, ...value }: ServerRepoConfig) => ({
   ...value,
   closed: closed ?? false,
 });

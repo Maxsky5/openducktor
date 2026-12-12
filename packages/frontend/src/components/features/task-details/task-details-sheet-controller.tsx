@@ -35,7 +35,7 @@ function WorkspaceTaskDetailsSheetController(props: TaskDetailsSheetControllerPr
   const { allTasks, ref, ...sheetProps } = props;
   const workflowActions = useTaskWorkflowActions();
   const deleteTask = workflowActions?.onDelete;
-  const repoPath = sheetProps.activeWorkspace?.repoPath ?? null;
+  const workspaceId = sheetProps.activeWorkspace?.workspaceId ?? null;
   const [taskId, setTaskId] = useState<string | null>(null);
   const [deletingTask, setDeletingTask] = useState<{
     id: string;
@@ -43,10 +43,8 @@ function WorkspaceTaskDetailsSheetController(props: TaskDetailsSheetControllerPr
   } | null>(null);
   const boardTask = allTasks.find((entry) => entry.id === taskId);
   const taskQuery = useQuery({
-    ...unfilteredRepoTaskDataQueryOptions(
-      sheetProps.activeWorkspace ?? { workspaceId: "disabled", repoPath: "" },
-    ),
-    enabled: repoPath !== null && taskId !== null && !boardTask,
+    ...unfilteredRepoTaskDataQueryOptions({ workspaceId: workspaceId ?? "disabled" }),
+    enabled: workspaceId !== null && taskId !== null && !boardTask,
   });
   const sheetTasks = boardTask || !taskQuery.isSuccess ? allTasks : taskQuery.data.tasks;
   const task =
@@ -57,7 +55,7 @@ function WorkspaceTaskDetailsSheetController(props: TaskDetailsSheetControllerPr
     if (taskQuery.isSuccess && taskQuery.data.tasks.some((entry) => entry.id === taskId)) return;
     if (deletingTask?.id === taskId) return;
     toast.error(taskQuery.isError ? "Could not load the task" : "The task no longer exists", {
-      id: `task-details-unavailable:${repoPath}:${taskId}`,
+      id: `task-details-unavailable:${workspaceId}:${taskId}`,
       description: taskQuery.isError
         ? "Reload and open the task again."
         : "The task was removed from this workspace.",
@@ -65,17 +63,16 @@ function WorkspaceTaskDetailsSheetController(props: TaskDetailsSheetControllerPr
   }, [
     boardTask,
     deletingTask,
-    repoPath,
     taskId,
     taskQuery.data,
     taskQuery.isError,
     taskQuery.isFetching,
     taskQuery.isPending,
     taskQuery.isSuccess,
+    workspaceId,
   ]);
   const open = task !== null;
   const shownTaskId = task?.id ?? null;
-  const workspaceId = sheetProps.activeWorkspace?.workspaceId ?? null;
   const recordRecentItem = useRecentItems((state) => state.record);
   useEffect(() => {
     if (shownTaskId && workspaceId)

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { TEST_RUNNER_ID } from "../test-support/runner-id";
 import { Effect } from "effect";
 import { createNodePtyPort } from "../adapters/node/pty-process-adapter";
 import { createTerminalSessionEngine } from "../application/terminals/terminal-session-engine";
@@ -22,6 +23,7 @@ export async function checkSubmit({
     readUserShell: () => shell,
   });
   const engine = createTerminalSessionEngine({
+    runnerId: TEST_RUNNER_ID,
     hostInstanceId: "native-test-host",
     now: () => new Date(),
     ptyPort: createNodePtyPort(),

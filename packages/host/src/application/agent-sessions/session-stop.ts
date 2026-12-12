@@ -5,13 +5,11 @@ import type { createSessionOperationOwner } from "./session-operation-owner";
 
 export const createSessionStop =
   ({
-    canonicalizeRepoPath,
     owner,
     cancelModelUpdate,
     pauseForStop,
     stopRuntime,
   }: {
-    canonicalizeRepoPath: (repoPath: string) => Effect.Effect<string, HostError>;
     owner: ReturnType<typeof createSessionOperationOwner>;
     cancelModelUpdate: (ref: AgentSessionLiveRef) => void;
     pauseForStop: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>;
@@ -19,16 +17,21 @@ export const createSessionStop =
   }) =>
   (
     input: AgentSessionControlStopInput,
-    options?: { onValidated: (ref: AgentSessionLiveRef) => void },
+    options?: {
+      /**
+       * Runs after the stop validated the session and canceled its controls, before the stop
+       * waits for the controls that run now.
+       */
+      onValidated: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>;
+    },
   ) =>
     owner.supervise(
       Effect.gen(function* () {
-        const repoPath = yield* canonicalizeRepoPath(input.repoPath);
-        const ref = { ...input, repoPath };
+        const ref = input;
         const root = yield* owner.root(ref);
         owner.cancel(ref);
         cancelModelUpdate(ref);
-        options?.onValidated(ref);
+        if (options) yield* options.onValidated(ref);
         const pauseWrite = yield* Effect.forkChild(Effect.result(pauseForStop(ref)), {
           startImmediately: true,
         });

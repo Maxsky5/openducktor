@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionLiveSnapshot } from "@openducktor/contracts";
 import type { ClaudeNativeGoal } from "../claude/claude-agent-sdk-types";
@@ -5,7 +6,8 @@ import { createClaudeGoalProjection } from "./claude-live-session-goals";
 
 const snapshot: AgentSessionLiveSnapshot = {
   ref: {
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "repo",
     runtimeKind: "claude",
     workingDirectory: "/repo",
     externalSessionId: "session-1",

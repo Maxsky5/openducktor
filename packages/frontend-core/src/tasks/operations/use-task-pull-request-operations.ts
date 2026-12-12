@@ -12,7 +12,7 @@ import type {
 } from "../../types/task-pull-request";
 import type { RunTaskMutationWithChatDraftCleanupInput } from "./task-chat-draft-cleanup";
 import type { TaskMutationRunner } from "./task-mutation-runner";
-import { requireActiveRepo, requireWorkspaceRef } from "./task-operations-model";
+import { requireWorkspaceRef, workspaceLabel } from "./task-operations-model";
 import { refreshTaskWorktreeAfterOperation } from "./task-worktree-settlement";
 import type { UseTaskOperationsResult } from "./task-operations-types";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
@@ -30,7 +30,6 @@ export type TaskPullRequestChatDraftCleanupPort = {
 };
 
 type Args = {
-  activeRepoPath: string | null;
   activeWorkspaceId: string | null;
   tasks: readonly TaskCard[];
   refreshTaskData: UseTaskOperationsResult["refreshTaskData"];
@@ -45,7 +44,6 @@ type Args = {
  * Keep a ref so guards see changes before React renders.
  */
 export function useTaskPullRequestOperations({
-  activeRepoPath,
   activeWorkspaceId,
   tasks,
   refreshTaskData,
@@ -58,7 +56,6 @@ export function useTaskPullRequestOperations({
   const { backgroundOperations } = connectionOf(queryClient);
   const [operations, setOperations] = useState(() => new Map<string, Operation>());
   const operationsRef = useRef(operations);
-  const activeRepoPathRef = useRef(activeRepoPath);
   const activeWorkspaceIdRef = useRef(activeWorkspaceId);
 
   const updateOperation = useCallback((task: TaskKey, operation: Operation | null): void => {
@@ -79,11 +76,8 @@ export function useTaskPullRequestOperations({
 
   const activeOperations = useMemo(
     () =>
-      [...operations.values()].filter(
-        (operation) =>
-          operation.repoPath === activeRepoPath && operation.workspaceId === activeWorkspaceId,
-      ),
-    [activeRepoPath, activeWorkspaceId, operations],
+      [...operations.values()].filter((operation) => operation.workspaceId === activeWorkspaceId),
+    [activeWorkspaceId, operations],
   );
   const detectingPullRequestTaskIds = useMemo(
     () =>
@@ -115,6 +109,7 @@ export function useTaskPullRequestOperations({
         ? {
             taskId: pendingMergedOperation.taskId,
             taskTitle: pendingMergedOperation.taskTitle,
+            taskRunnerId: pendingMergedOperation.taskRunnerId,
             taskRemoveWorktreeOnClose: pendingMergedOperation.taskRemoveWorktreeOnClose,
             pullRequest: pendingMergedOperation.pullRequest,
             ...(pendingMergedOperation.errorMessage && {
@@ -126,9 +121,8 @@ export function useTaskPullRequestOperations({
   );
 
   useLayoutEffect(() => {
-    activeRepoPathRef.current = activeRepoPath;
     activeWorkspaceIdRef.current = activeWorkspaceId;
-  }, [activeRepoPath, activeWorkspaceId]);
+  }, [activeWorkspaceId]);
 
   useLayoutEffect(() => {
     const queryKey = workspaceListQueryOptions().queryKey;
@@ -138,9 +132,7 @@ export function useTaskPullRequestOperations({
       if (!openWorkspaces) return;
       for (const operation of operationsRef.current.values()) {
         const isOpen = openWorkspaces.some(
-          (workspace) =>
-            workspace.workspaceId === operation.workspaceId &&
-            workspace.repoPath === operation.repoPath,
+          (workspace) => workspace.workspaceId === operation.workspaceId,
         );
         if (isOpen || operation.phase === "unlinking" || operation.phase === "linking") continue;
         updateOperation(operation, null);
@@ -162,8 +154,7 @@ export function useTaskPullRequestOperations({
     async (taskId: string): Promise<void> => {
       let operation: Operation | null = null;
       try {
-        const repoPath = requireActiveRepo(activeRepoPath);
-        const scope = requireWorkspaceRef(repoPath, activeWorkspaceId);
+        const scope = requireWorkspaceRef(activeWorkspaceId);
         operation = { ...scope, taskId, phase: "detecting" };
         if (operationsRef.current.has(taskKey(operation))) {
           return;
@@ -171,11 +162,12 @@ export function useTaskPullRequestOperations({
         updateOperation(operation, operation);
         const detectedTask = tasks.find((task) => task.id === taskId);
         const taskTitle = detectedTask?.title ?? null;
+        const taskRunnerId = detectedTask?.runnerId ?? null;
         const taskRemoveWorktreeOnClose = detectedTask?.removeWorktreeOnClose ?? null;
         const result = await pullRequestHostPort.taskPullRequestDetect(scope, taskId);
         if (operationsRef.current.get(taskKey(operation)) !== operation) return;
         if (result.outcome === "linked") {
-          await refreshTaskData({ workspaceId: operation.workspaceId, repoPath }, taskId);
+          await refreshTaskData({ workspaceId: operation.workspaceId }, taskId);
           if (operationsRef.current.get(taskKey(operation)) !== operation) return;
           await invalidatePullRequestReviewContextQueries(queryClient);
           if (operationsRef.current.get(taskKey(operation)) !== operation) return;
@@ -184,20 +176,17 @@ export function useTaskPullRequestOperations({
           });
         } else if (result.outcome === "merged") {
           updateOperation(operation, {
-            repoPath,
             taskId,
             taskTitle,
+            taskRunnerId,
             taskRemoveWorktreeOnClose,
             workspaceId: scope.workspaceId,
             pullRequest: result.pullRequest,
             phase: "confirming",
           });
-          if (
-            activeRepoPathRef.current !== repoPath ||
-            activeWorkspaceIdRef.current !== scope.workspaceId
-          ) {
+          if (activeWorkspaceIdRef.current !== scope.workspaceId) {
             feedback.show("warning", "Merged pull request found", {
-              description: `PR #${result.pullRequest.number} for ${taskId}. Switch to ${repoPath} to confirm linking it.`,
+              description: `PR #${result.pullRequest.number} for ${taskId}. Switch to ${workspaceLabel(queryClient, scope.workspaceId)} to confirm linking it.`,
             });
           }
         } else {
@@ -208,7 +197,7 @@ export function useTaskPullRequestOperations({
       } catch (error) {
         if (operation && operationsRef.current.get(taskKey(operation)) !== operation) return;
         feedback.show("error", "Failed to detect pull request", {
-          description: `${taskId} (${activeRepoPath}): ${errorMessage(error)}`,
+          description: `${taskId} (${activeWorkspaceId === null ? "no workspace" : workspaceLabel(queryClient, activeWorkspaceId)}): ${errorMessage(error)}`,
         });
       } finally {
         if (operation && operationsRef.current.get(taskKey(operation)) === operation) {
@@ -217,7 +206,6 @@ export function useTaskPullRequestOperations({
       }
     },
     [
-      activeRepoPath,
       activeWorkspaceId,
       feedback,
       pullRequestHostPort,
@@ -231,7 +219,6 @@ export function useTaskPullRequestOperations({
   const cancelLinkMergedPullRequest = useCallback((): void => {
     if (
       !pendingMergedOperation ||
-      pendingMergedOperation.repoPath !== activeRepoPathRef.current ||
       pendingMergedOperation.workspaceId !== activeWorkspaceIdRef.current
     ) {
       return;
@@ -246,7 +233,6 @@ export function useTaskPullRequestOperations({
     async ({ removeWorktree }: CloseTaskOptions): Promise<void> => {
       if (
         !pendingMergedOperation ||
-        pendingMergedOperation.repoPath !== activeRepoPathRef.current ||
         pendingMergedOperation.workspaceId !== activeWorkspaceIdRef.current
       ) {
         feedback.show("error", "Merged pull request state expired", {
@@ -259,8 +245,8 @@ export function useTaskPullRequestOperations({
       if (current?.phase !== "confirming") {
         return;
       }
-      const { repoPath, taskId, workspaceId, pullRequest } = current;
-      const workspace = { workspaceId, repoPath };
+      const { taskId, workspaceId, pullRequest } = current;
+      const workspace = { workspaceId };
       const target = { kind: "task", taskId } as const;
       const refusal = backgroundOperations.admissionError(workspace, target);
       if (refusal) {
@@ -280,7 +266,6 @@ export function useTaskPullRequestOperations({
           (tracking) =>
             taskChatDraftCleanup.runMutation({
               queryClient,
-              repoPath,
               workspaceId,
               taskIds: [taskId],
               mutation: () =>
@@ -307,7 +292,7 @@ export function useTaskPullRequestOperations({
           invalidatePullRequestReviewContextQueries(queryClient),
         ]).catch((error) =>
           feedback.show("error", "Could not refresh task metadata", {
-            description: `${taskId} · ${repoPath}. ${errorMessage(error)}`,
+            description: `${taskId} · ${workspaceLabel(queryClient, workspaceId)}. ${errorMessage(error)}`,
           }),
         );
       }
@@ -327,18 +312,15 @@ export function useTaskPullRequestOperations({
   const unlinkPullRequest = useCallback(
     async (taskId: string): Promise<void> => {
       if (
-        activeRepoPath &&
-        operationsRef.current.has(
-          taskKey({ ...requireWorkspaceRef(activeRepoPath, activeWorkspaceId), taskId }),
-        )
+        activeWorkspaceId !== null &&
+        operationsRef.current.has(taskKey({ workspaceId: activeWorkspaceId, taskId }))
       ) {
         return;
       }
       let operation: Operation | null = null;
       try {
         await runTaskMutation({
-          run: async (repoPath) => {
-            const scope = requireWorkspaceRef(repoPath, activeWorkspaceId);
+          run: async (scope) => {
             operation = { ...scope, taskId, phase: "unlinking" };
             updateOperation(operation, operation);
             await pullRequestHostPort.taskPullRequestUnlink(scope, taskId);
@@ -356,14 +338,7 @@ export function useTaskPullRequestOperations({
         }
       }
     },
-    [
-      activeRepoPath,
-      activeWorkspaceId,
-      pullRequestHostPort,
-      queryClient,
-      runTaskMutation,
-      updateOperation,
-    ],
+    [activeWorkspaceId, pullRequestHostPort, queryClient, runTaskMutation, updateOperation],
   );
 
   return {
@@ -380,7 +355,6 @@ export function useTaskPullRequestOperations({
 
 type TaskKey = {
   workspaceId: string;
-  repoPath: string;
   taskId: string;
 };
 
@@ -393,6 +367,6 @@ type MergedOperation = WorkspaceTask &
 
 type Operation = (WorkspaceTask & { phase: "detecting" | "unlinking" }) | MergedOperation;
 
-function taskKey({ workspaceId, repoPath, taskId }: TaskKey): string {
-  return JSON.stringify([workspaceId, repoPath, taskId]);
+function taskKey({ workspaceId, taskId }: TaskKey): string {
+  return JSON.stringify([workspaceId, taskId]);
 }

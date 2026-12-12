@@ -14,5 +14,8 @@ export const createHostRuntimeServiceTestDouble = (
   restart: unexpectedCall("restart"),
   previewSettings: unexpectedCall("previewSettings"),
   saveSettings: unexpectedCall("saveSettings"),
+  latestProfileCommitSeq: () => {
+    throw new Error("Unexpected host runtime service call: latestProfileCommitSeq");
+  },
   ...overrides,
 });

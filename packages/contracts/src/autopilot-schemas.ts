@@ -6,7 +6,6 @@ const autopilotOutcomeFieldsSchema = z.strictObject({
   /** Identifies one automatic attempt. A client shows each outcome once. */
   outcomeId: z.string().min(1),
   workspaceId: z.string().min(1),
-  repoPath: z.string().min(1),
   task: z.strictObject({ id: z.string().min(1), title: z.string() }),
   workflowId: z.string().min(1),
   eventId: autopilotEventIdSchema,

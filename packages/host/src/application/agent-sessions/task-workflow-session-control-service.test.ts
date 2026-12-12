@@ -1,3 +1,9 @@
+import {
+  allowAllGoalCommands,
+  createExistingPathsFilesystemTestDouble,
+} from "../../test-support/service-test-doubles";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { createTestRunnerPorts } from "../../test-support/test-runner-ports";
 import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import { prepareNoRolePolicy } from "../../test-support/workflow-role-policy";
 import type { TaskWorkflowAssignment } from "../../ports/task-workflow-port";
@@ -19,11 +25,9 @@ import type {
   TaskCard,
 } from "@openducktor/contracts";
 import { Deferred, Effect, Exit, Fiber } from "effect";
-import { z } from "zod";
 import { HostOperationError } from "../../effect/host-errors";
 import { AgentSessionBusyError } from "../../ports/agent-session-send-error";
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
-import { allowAllGoalCommands } from "../../test-support/service-test-doubles";
 import { GOAL_SLASH_COMMAND } from "@openducktor/contracts";
 import {
   createBuildSettingsConfig,
@@ -31,15 +35,23 @@ import {
   createBuildStartRuntimeRegistry,
   createBuildStartWorktreeFiles,
   createBuildWorkspaceSettingsService,
-  createBuildWorktreeActions,
   createRuntimeDefinitionsService,
   task as harnessTask,
 } from "../tasks/test-support/task-workflow-harness";
-import { createTaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "../tasks/worktrees/task-session-lifecycle-coordinator";
 import { createTaskSessionStartPreparationService } from "../tasks/worktrees/task-session-start-preparation-service";
 import { createTaskWorkflowSessionFork } from "./task-workflow-session-fork";
 import { createTaskSessionOperations } from "./task-session-operations";
 import { createAgentSessionCommandService as createControlService } from "./agent-session-command-service";
+
+const opencodeRepoScope = {
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
+  runtimeKind: "opencode",
+} as const;
 
 type ControlServiceInput = Parameters<typeof createControlService>[0];
 type TestControlServiceInput = Omit<
@@ -99,13 +111,12 @@ const createAgentSessionCommandService = ({
       promptSettings: () => Effect.succeed(EMPTY_PROMPT_SETTINGS),
       model: (_target, selection) => Effect.succeed(selection),
     },
-    approvalPolicy: { reply: () => Effect.die(new Error("unexpected approval reply")) },
     goalRules,
-    readSessionRootRefs: (repoPath) =>
-      input.tasks.agentSessionsList({ workspaceId: "repo", repoPath, taskId: "task-1" }).pipe(
+    readSessionRootRefs: (scope) =>
+      input.tasks.agentSessionsList({ workspaceId: scope.workspaceId, taskId: "task-1" }).pipe(
         Effect.map((records) =>
           records.map((record) => ({
-            repoPath,
+            workspaceId: scope.workspaceId,
             ...record,
             sessionScope: {
               kind: "workflow" as const,
@@ -145,7 +156,6 @@ const createAgentSessionCommandService = ({
       controlGoal: () => Effect.die(new Error("unexpected goal action")),
       loadContext: () => Effect.die(new Error("unexpected context read")),
       loadSessionDiff: () => Effect.die(new Error("unexpected diff read")),
-      replyApproval: () => Effect.die(new Error("unexpected approval reply")),
       replyQuestion: () => Effect.die(new Error("unexpected question reply")),
       allowDeniedAction: () => Effect.die(new Error("unexpected allow")),
       ...input.runtime,
@@ -183,8 +193,7 @@ const createAgentSessionCommandService = ({
   });
 
 const workflowStart: AgentWorkflowSessionStartInput = {
-  repoPath: "/repo",
-  runtimeKind: "opencode",
+  ...opencodeRepoScope,
   targetWorkingDirectory: "/repo/worktree",
   sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
   systemPrompt: "Build the feature",
@@ -196,6 +205,7 @@ const workflowStart: AgentWorkflowSessionStartInput = {
 };
 
 const summary: AgentSessionControlSummary = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-1",
   runtimeKind: "opencode",
   workingDirectory: "/repo/worktree",
@@ -213,6 +223,7 @@ const storedModel: AgentSessionRecord["selectedModel"] = {
 
 const task = (status: TaskCard["status"]): TaskCard & TaskWorkflowAssignment => ({
   ...BUILTIN_TASK_ASSIGNMENT,
+  runnerId: null,
   id: "task-1",
   title: "Task 1",
   description: "",
@@ -257,14 +268,12 @@ const task = (status: TaskCard["status"]): TaskCard & TaskWorkflowAssignment => 
 const taskReader = { getTask: () => Effect.succeed(task("in_progress")) };
 
 const createControlDeps = () => ({
-  canonicalizeRepoPath: (repoPath: string) => Effect.succeed(repoPath),
   taskReader,
-  taskLifecycle: createTaskSessionLifecycleCoordinator(),
+  taskLifecycle: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
 });
 
 const workflowModelUpdate: AgentSessionControlUpdateModelInput = {
-  repoPath: "/repo",
-  runtimeKind: "opencode",
+  ...opencodeRepoScope,
   workingDirectory: "/repo/worktree",
   externalSessionId: "session-1",
   sessionScope: workflowStart.sessionScope,
@@ -272,8 +281,7 @@ const workflowModelUpdate: AgentSessionControlUpdateModelInput = {
 };
 
 const workflowSend: AgentSessionControlSendInput = {
-  repoPath: "/repo",
-  runtimeKind: "opencode",
+  ...opencodeRepoScope,
   workingDirectory: "/repo/worktree",
   externalSessionId: "session-1",
   sessionScope: workflowStart.sessionScope,
@@ -445,8 +453,7 @@ describe("createAgentSessionCommandService", () => {
       const h = createReplyForkHarness(role);
       const result = await Effect.runPromise(
         h.fork({
-          repoPath: "/repo",
-          runtimeKind: "opencode",
+          ...opencodeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
           sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role },
@@ -479,8 +486,7 @@ describe("createAgentSessionCommandService", () => {
       const h = createReplyForkHarness("build", failure);
       const result = await Effect.runPromise(
         h.fork({
-          repoPath: "/repo",
-          runtimeKind: "opencode",
+          ...opencodeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
           sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -503,8 +509,7 @@ describe("createAgentSessionCommandService", () => {
       const result = await Effect.runPromise(
         Effect.result(
           h.fork({
-            repoPath: "/repo",
-            runtimeKind: "opencode",
+            ...opencodeRepoScope,
             workingDirectory: "/repo/worktree",
             externalSessionId: "session-1",
             sessionScope: {
@@ -558,7 +563,7 @@ describe("createAgentSessionCommandService", () => {
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          yield* deps.taskLifecycle.acquireLifecycle("/repo", ["task-1"], "direct merge");
+          yield* deps.taskLifecycle.acquireLifecycle("repo", ["task-1"], "direct merge");
           const result = yield* Effect.result(service.startWorkflowSession(workflowStart));
           expect(result).toMatchObject({
             _tag: "Failure",
@@ -672,7 +677,7 @@ describe("createAgentSessionCommandService", () => {
         expect(calls).toEqual(expected);
         await expect(
           Effect.runPromise(
-            Effect.scoped(deps.taskLifecycle.acquireLifecycle("/repo", ["task-1"], "close task")),
+            Effect.scoped(deps.taskLifecycle.acquireLifecycle("repo", ["task-1"], "close task")),
           ),
         ).resolves.toBeUndefined();
       } finally {
@@ -684,10 +689,9 @@ describe("createAgentSessionCommandService", () => {
 
   test("starts and stores a fresh workflow session inside one task lifecycle scope", async () => {
     const calls: string[] = [];
-    const taskLifecycle = createTaskSessionLifecycleCoordinator();
+    const taskLifecycle = createTaskSessionLifecycleCoordinator(createWorktreeGates());
     const preparedTask = task("ready_for_dev");
     const service = createAgentSessionCommandService({
-      canonicalizeRepoPath: (repoPath) => Effect.succeed(repoPath),
       taskReader,
       taskLifecycle,
       taskSessionStart: {
@@ -710,7 +714,6 @@ describe("createAgentSessionCommandService", () => {
             calls.push("complete");
             yield* applyStartEvent({
               workspaceId: "repo",
-              repoPath: "/repo",
               taskId: "task-1",
               eventId: "start-builder",
             });
@@ -739,7 +742,7 @@ describe("createAgentSessionCommandService", () => {
           Effect.gen(function* () {
             calls.push("store");
             const overlap = yield* Effect.result(
-              Effect.scoped(taskLifecycle.acquireLifecycle("/repo", ["task-1"], "close task")),
+              Effect.scoped(taskLifecycle.acquireLifecycle("repo", ["task-1"], "close task")),
             );
             expect(overlap._tag).toBe("Failure");
             return true;
@@ -756,8 +759,7 @@ describe("createAgentSessionCommandService", () => {
     await expect(
       Effect.runPromise(
         service.startWorkflowSession({
-          repoPath: "/repo",
-          runtimeKind: "opencode",
+          ...opencodeRepoScope,
           sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
           systemPrompt: workflowStart.systemPrompt,
           model: workflowStart.model!,
@@ -767,7 +769,7 @@ describe("createAgentSessionCommandService", () => {
     expect(calls).toEqual(["prepare", "runtime", "store", "complete", "transition"]);
     await expect(
       Effect.runPromise(
-        Effect.scoped(taskLifecycle.acquireLifecycle("/repo", ["task-1"], "close task")),
+        Effect.scoped(taskLifecycle.acquireLifecycle("repo", ["task-1"], "close task")),
       ),
     ).resolves.toBeUndefined();
   });
@@ -836,8 +838,7 @@ describe("createAgentSessionCommandService", () => {
       await expect(
         Effect.runPromise(
           service.startWorkflowSession({
-            repoPath: "/repo",
-            runtimeKind: "opencode",
+            ...opencodeRepoScope,
             sessionScope: {
               kind: "workflow",
               workspaceId: "repo",
@@ -914,8 +915,7 @@ describe("createAgentSessionCommandService", () => {
       await expect(
         Effect.runPromise(
           service.forkSession({
-            repoPath: "/repo",
-            runtimeKind: "opencode",
+            ...opencodeRepoScope,
             workingDirectory: "/repo/worktree",
             parentExternalSessionId: "session-1",
             sessionScope: workflowStart.sessionScope,
@@ -933,23 +933,29 @@ describe("createAgentSessionCommandService", () => {
     },
   );
 
-  test("closes worktree action terminals before it removes a new worktree when the runtime start fails", async () => {
+  test("removes a new worktree when the runtime start fails", async () => {
     const calls: unknown[] = [];
-    const taskLifecycle = createTaskSessionLifecycleCoordinator();
+    const gitPort = createBuildStartGitPort({ calls });
+    const settingsConfig = createBuildSettingsConfig();
+    const taskLifecycle = createTaskSessionLifecycleCoordinator(createWorktreeGates());
     const service = createAgentSessionCommandService({
-      canonicalizeRepoPath: (repoPath) => Effect.succeed(repoPath),
       taskReader,
       taskLifecycle,
       taskSessionStart: createTaskSessionStartPreparationService({
         naming: disabledNamingService,
+        runnerId: TEST_RUNNER_ID,
         taskWorkflows: builtinTaskWorkflows,
         taskStore: createTaskStoreTestDouble({
           getTask: () => Effect.succeed(harnessTask({ status: "ready_for_dev" })),
         }),
-        gitPort: createBuildStartGitPort({ calls }),
-        settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
-        worktreeActions: createBuildWorktreeActions(calls),
-        worktreeFiles: createBuildStartWorktreeFiles(calls),
+        gitPort,
+        settingsConfig,
+        worktreeStart: createTestRunnerPorts({
+          git: gitPort,
+          filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
+          worktreeFiles: createBuildStartWorktreeFiles(calls),
+          paths: settingsConfig,
+        }).worktreeStart,
         workspaceSettingsService: createBuildWorkspaceSettingsService({
           workspaceId: "repo",
           repoPath: "/repo",
@@ -984,22 +990,13 @@ describe("createAgentSessionCommandService", () => {
     await expect(
       Effect.runPromise(
         service.startWorkflowSession({
-          repoPath: "/repo",
-          runtimeKind: "opencode",
+          ...opencodeRepoScope,
           sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
           systemPrompt: workflowStart.systemPrompt,
           model: workflowStart.model!,
         }),
       ),
     ).rejects.toThrow("runtime start failed");
-    const types = calls.map(
-      (call) => z.object({ type: z.string() }).safeParse(call).data?.type ?? null,
-    );
-    expect(types).toContain("runWorktreeActions");
-    expect(types).toContain("stopWorktreeActionTerminals");
-    expect(types.indexOf("stopWorktreeActionTerminals")).toBeLessThan(
-      types.indexOf("removeWorktree"),
-    );
     expect(calls).toContainEqual({
       type: "removeWorktree",
       repoPath: "/repo",
@@ -1064,8 +1061,7 @@ describe("createAgentSessionCommandService", () => {
     await expect(
       Effect.runPromise(
         service.startWorkflowSession({
-          repoPath: "/repo",
-          runtimeKind: "opencode",
+          ...opencodeRepoScope,
           sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
           systemPrompt: workflowStart.systemPrompt,
           model: workflowStart.model!,
@@ -1077,28 +1073,34 @@ describe("createAgentSessionCommandService", () => {
 
   test("stops Builder and publishes ownership when the issue type changes during startup", async () => {
     const calls: unknown[] = [];
+    const gitPort = createBuildStartGitPort({ calls });
+    const settingsConfig = createBuildSettingsConfig();
     const events: string[] = [];
     const records: AgentSessionRecord[] = [];
     let currentTask = harnessTask({ status: "open", issueType: "bug" });
     const taskStore = createTaskStoreTestDouble({
       getTask: () => Effect.succeed(currentTask),
     });
-    const taskLifecycle = createTaskSessionLifecycleCoordinator();
+    const taskLifecycle = createTaskSessionLifecycleCoordinator(createWorktreeGates());
     const sessions = createTaskSessionOperations({
       sessionMcp: passthroughSessionMcpService(),
       prepareRolePolicy: prepareNoRolePolicy,
       taskWorkflows: builtinTaskWorkflows,
-      canonicalizeRepoPath: (repoPath) => Effect.succeed(repoPath),
       taskReader: taskStore,
       taskLifecycle,
       taskSessionStart: createTaskSessionStartPreparationService({
         naming: disabledNamingService,
+        runnerId: TEST_RUNNER_ID,
         taskWorkflows: builtinTaskWorkflows,
         taskStore,
-        gitPort: createBuildStartGitPort({ calls }),
-        settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
-        worktreeActions: createBuildWorktreeActions(calls),
-        worktreeFiles: createBuildStartWorktreeFiles(calls),
+        gitPort,
+        settingsConfig,
+        worktreeStart: createTestRunnerPorts({
+          git: gitPort,
+          filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
+          worktreeFiles: createBuildStartWorktreeFiles(calls),
+          paths: settingsConfig,
+        }).worktreeStart,
         workspaceSettingsService: createBuildWorkspaceSettingsService({
           workspaceId: "repo",
           repoPath: "/repo",
@@ -1140,8 +1142,7 @@ describe("createAgentSessionCommandService", () => {
       Effect.result(
         sessions.start(
           {
-            repoPath: "/repo",
-            runtimeKind: "opencode",
+            ...opencodeRepoScope,
             sessionScope: workflowStart.sessionScope,
             systemPrompt: workflowStart.systemPrompt,
             model: workflowStart.model!,
@@ -1199,7 +1200,8 @@ describe("createAgentSessionCommandService", () => {
 
     await Effect.runPromise(
       service.startSession({
-        repoPath: workflowStart.repoPath,
+        runnerId: workflowStart.runnerId,
+        workspaceId: workflowStart.workspaceId,
         runtimeKind: workflowStart.runtimeKind,
         workingDirectory: "/repo/worktree",
         sessionScope: { kind: "repository", workspaceId: "repo" },
@@ -1266,8 +1268,7 @@ describe("createAgentSessionCommandService", () => {
       await Effect.runPromise(
         service.resumeSession({
           resumeMode: "reattach",
-          repoPath: "/repo",
-          runtimeKind: "opencode",
+          ...opencodeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
           sessionScope: workflowStart.sessionScope,
@@ -1275,8 +1276,7 @@ describe("createAgentSessionCommandService", () => {
       );
       await Effect.runPromise(
         service.forkSession({
-          repoPath: "/repo",
-          runtimeKind: "opencode",
+          ...opencodeRepoScope,
           workingDirectory: "/repo/worktree",
           parentExternalSessionId: "session-1",
           sessionScope: workflowStart.sessionScope,
@@ -1325,8 +1325,7 @@ describe("createAgentSessionCommandService", () => {
 
     const result = await Effect.runPromise(
       service.resumeSession({
-        repoPath: "/repo",
-        runtimeKind: "opencode",
+        ...opencodeRepoScope,
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
         sessionScope: workflowStart.sessionScope,
@@ -1337,7 +1336,8 @@ describe("createAgentSessionCommandService", () => {
     expect(result).toMatchObject({ externalSessionId: "session-1" });
     expect(continuations).toHaveLength(1);
     expect(continuations[0]).toMatchObject({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       workingDirectory: "/repo/worktree",
       externalSessionId: "session-1",
       sessionScope: workflowStart.sessionScope,
@@ -1385,8 +1385,7 @@ describe("createAgentSessionCommandService", () => {
       Effect.runPromise(
         service.resumeSession({
           resumeMode: "reattach",
-          repoPath: "/repo",
-          runtimeKind: "opencode",
+          ...opencodeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
           sessionScope: workflowStart.sessionScope,
@@ -1426,8 +1425,7 @@ describe("createAgentSessionCommandService", () => {
     await expect(
       Effect.runPromise(
         service.forkSession({
-          repoPath: "/repo",
-          runtimeKind: "opencode",
+          ...opencodeRepoScope,
           workingDirectory: "/repo/worktree",
           parentExternalSessionId: "session-1",
           sessionScope: workflowStart.sessionScope,
@@ -1471,8 +1469,7 @@ describe("createAgentSessionCommandService", () => {
     await expect(
       Effect.runPromise(
         service.forkSession({
-          repoPath: "/repo",
-          runtimeKind: "opencode",
+          ...opencodeRepoScope,
           workingDirectory: "/repo/worktree",
           parentExternalSessionId: "session-1",
           sessionScope: workflowStart.sessionScope,
@@ -1487,7 +1484,6 @@ describe("createAgentSessionCommandService", () => {
   test("sends a workflow message with current context and no settings payload", async () => {
     const runtimeInputs: AgentSessionControlSendInput[] = [];
     const service = createAgentSessionCommandService({
-      canonicalizeRepoPath: () => Effect.succeed("/repo"),
       taskReader,
       runtime: {
         startSession: () => Effect.die(new Error("unexpected start")),
@@ -1511,20 +1507,17 @@ describe("createAgentSessionCommandService", () => {
         agentSessionUpsert: () => Effect.die(new Error("unexpected store")),
         agentSessionUpdateModel: () => Effect.die(new Error("unexpected stored model update")),
       },
-      taskLifecycle: createTaskSessionLifecycleCoordinator(),
+      taskLifecycle: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
     });
 
     const { delivery: _delivery, ...content } = workflowSend;
-    const prepared = await Effect.runPromise(
-      service.prepareUserMessage({ ...content, repoPath: "/repo/." }),
-    );
+    const prepared = await Effect.runPromise(service.prepareUserMessage(content));
     await expect(
       Effect.runPromise(service.sendUserMessage({ ...prepared, delivery: "new_turn" })),
     ).resolves.toEqual(acceptedUserMessage);
     expect(runtimeInputs).toMatchObject([
       {
         ...workflowSend,
-        repoPath: "/repo",
         systemPrompt: "Current host context",
       },
     ]);
@@ -1786,8 +1779,7 @@ describe("createAgentSessionCommandService", () => {
 
     await Effect.runPromise(
       service.stopSession({
-        repoPath: "/repo",
-        runtimeKind: "opencode",
+        ...opencodeRepoScope,
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
       }),
@@ -1831,9 +1823,8 @@ describe("createAgentSessionCommandService", () => {
 
   test("does not send a workflow message while another task lifecycle change runs", async () => {
     let runtimeCalls = 0;
-    const taskLifecycle = createTaskSessionLifecycleCoordinator();
+    const taskLifecycle = createTaskSessionLifecycleCoordinator(createWorktreeGates());
     const service = createAgentSessionCommandService({
-      canonicalizeRepoPath: (repoPath) => Effect.succeed(repoPath),
       taskReader,
       runtime: {
         startSession: () => Effect.die(new Error("unexpected start")),
@@ -1863,7 +1854,7 @@ describe("createAgentSessionCommandService", () => {
     const result = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          yield* taskLifecycle.acquireLifecycle("/repo", ["task-1"], "reset task");
+          yield* taskLifecycle.acquireLifecycle("repo", ["task-1"], "reset task");
           return yield* Effect.result(service.sendUserMessage(workflowSend));
         }),
       ),
@@ -1887,9 +1878,8 @@ describe("createAgentSessionCommandService", () => {
       const calls: string[] = [];
       const runtimeInputs: unknown[] = [];
       const storedModels: unknown[] = [];
-      const taskLifecycle = createTaskSessionLifecycleCoordinator();
+      const taskLifecycle = createTaskSessionLifecycleCoordinator(createWorktreeGates());
       const service = createAgentSessionCommandService({
-        canonicalizeRepoPath: (repoPath) => Effect.succeed(repoPath),
         taskReader,
         runtime: {
           startSession: () => Effect.die(new Error("unexpected start")),
@@ -1929,8 +1919,7 @@ describe("createAgentSessionCommandService", () => {
 
       await Effect.runPromise(
         service.updateSessionModel({
-          repoPath: "/repo",
-          runtimeKind: "opencode",
+          ...opencodeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
           sessionScope: workflowStart.sessionScope,
@@ -1941,8 +1930,7 @@ describe("createAgentSessionCommandService", () => {
       expect(calls).toEqual(["runtime", "store"]);
       expect(runtimeInputs).toMatchObject([
         {
-          repoPath: "/repo",
-          runtimeKind: "opencode",
+          ...opencodeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
           sessionScope: workflowStart.sessionScope,
@@ -1952,9 +1940,9 @@ describe("createAgentSessionCommandService", () => {
       expect(storedModels).toEqual([
         {
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           identity: {
+            runnerId: TEST_RUNNER_ID,
             externalSessionId: "session-1",
             runtimeKind: "opencode",
             workingDirectory: "/repo/worktree",
@@ -1990,7 +1978,8 @@ describe("createAgentSessionCommandService", () => {
 
     await Effect.runPromise(
       service.updateSessionModel({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
@@ -2134,9 +2123,8 @@ describe("createAgentSessionCommandService", () => {
 
   test("checks workflow ownership before it changes the runtime model", async () => {
     let runtimeCalls = 0;
-    const taskLifecycle = createTaskSessionLifecycleCoordinator();
+    const taskLifecycle = createTaskSessionLifecycleCoordinator(createWorktreeGates());
     const service = createAgentSessionCommandService({
-      canonicalizeRepoPath: (repoPath) => Effect.succeed(repoPath),
       taskReader,
       runtime: {
         startSession: () => Effect.die(new Error("unexpected start")),
@@ -2164,8 +2152,7 @@ describe("createAgentSessionCommandService", () => {
     await expect(
       Effect.runPromise(
         service.updateSessionModel({
-          repoPath: "/repo",
-          runtimeKind: "opencode",
+          ...opencodeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
           sessionScope: workflowStart.sessionScope,
@@ -2178,9 +2165,8 @@ describe("createAgentSessionCommandService", () => {
 
   test("does not change a workflow model while another task lifecycle change runs", async () => {
     let runtimeCalls = 0;
-    const taskLifecycle = createTaskSessionLifecycleCoordinator();
+    const taskLifecycle = createTaskSessionLifecycleCoordinator(createWorktreeGates());
     const service = createAgentSessionCommandService({
-      canonicalizeRepoPath: (repoPath) => Effect.succeed(repoPath),
       taskReader,
       runtime: {
         startSession: () => Effect.die(new Error("unexpected start")),
@@ -2209,11 +2195,10 @@ describe("createAgentSessionCommandService", () => {
     const result = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          yield* taskLifecycle.acquireLifecycle("/repo", ["task-1"], "reset task");
+          yield* taskLifecycle.acquireLifecycle("repo", ["task-1"], "reset task");
           return yield* Effect.result(
             service.updateSessionModel({
-              repoPath: "/repo",
-              runtimeKind: "opencode",
+              ...opencodeRepoScope,
               workingDirectory: "/repo/worktree",
               externalSessionId: "session-1",
               sessionScope: workflowStart.sessionScope,
@@ -2230,9 +2215,8 @@ describe("createAgentSessionCommandService", () => {
 
   test("does not resume a workflow session while another task lifecycle change runs", async () => {
     let runtimeCalls = 0;
-    const taskLifecycle = createTaskSessionLifecycleCoordinator();
+    const taskLifecycle = createTaskSessionLifecycleCoordinator(createWorktreeGates());
     const service = createAgentSessionCommandService({
-      canonicalizeRepoPath: (repoPath) => Effect.succeed(repoPath),
       taskReader,
       runtime: {
         startSession: () => Effect.die(new Error("unexpected start")),
@@ -2262,12 +2246,11 @@ describe("createAgentSessionCommandService", () => {
     const result = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          yield* taskLifecycle.acquireLifecycle("/repo", ["task-1"], "reset task");
+          yield* taskLifecycle.acquireLifecycle("repo", ["task-1"], "reset task");
           return yield* Effect.result(
             service.resumeSession({
               resumeMode: "reattach",
-              repoPath: "/repo",
-              runtimeKind: "opencode",
+              ...opencodeRepoScope,
               workingDirectory: "/repo/worktree",
               externalSessionId: "session-1",
               sessionScope: workflowStart.sessionScope,
@@ -2283,9 +2266,8 @@ describe("createAgentSessionCommandService", () => {
 
   test("does not fork a workflow session while another task lifecycle change runs", async () => {
     let runtimeCalls = 0;
-    const taskLifecycle = createTaskSessionLifecycleCoordinator();
+    const taskLifecycle = createTaskSessionLifecycleCoordinator(createWorktreeGates());
     const service = createAgentSessionCommandService({
-      canonicalizeRepoPath: (repoPath) => Effect.succeed(repoPath),
       taskReader,
       runtime: {
         startSession: () => Effect.die(new Error("unexpected start")),
@@ -2315,11 +2297,10 @@ describe("createAgentSessionCommandService", () => {
     const result = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          yield* taskLifecycle.acquireLifecycle("/repo", ["task-1"], "reset task");
+          yield* taskLifecycle.acquireLifecycle("repo", ["task-1"], "reset task");
           return yield* Effect.result(
             service.forkSession({
-              repoPath: "/repo",
-              runtimeKind: "opencode",
+              ...opencodeRepoScope,
               workingDirectory: "/repo/worktree",
               parentExternalSessionId: "session-1",
               sessionScope: workflowStart.sessionScope,
@@ -2336,7 +2317,7 @@ describe("createAgentSessionCommandService", () => {
   });
 
   test("holds the task lifecycle gate until the fork record is stored", async () => {
-    const taskLifecycle = createTaskSessionLifecycleCoordinator();
+    const taskLifecycle = createTaskSessionLifecycleCoordinator(createWorktreeGates());
     let resetWasBlocked = false;
     const service = createAgentSessionCommandService({
       ...createControlDeps(),
@@ -2356,7 +2337,7 @@ describe("createAgentSessionCommandService", () => {
         agentSessionsList: () =>
           Effect.succeed([{ ...summary, role: "build", selectedModel: storedModel }]),
         agentSessionUpsert: () =>
-          Effect.scoped(taskLifecycle.acquireLifecycle("/repo", ["task-1"], "reset task")).pipe(
+          Effect.scoped(taskLifecycle.acquireLifecycle("repo", ["task-1"], "reset task")).pipe(
             Effect.result,
             Effect.tap((result) =>
               Effect.sync(() => {
@@ -2372,8 +2353,7 @@ describe("createAgentSessionCommandService", () => {
 
     await Effect.runPromise(
       service.forkSession({
-        repoPath: "/repo",
-        runtimeKind: "opencode",
+        ...opencodeRepoScope,
         workingDirectory: "/repo/worktree",
         parentExternalSessionId: "session-1",
         sessionScope: workflowStart.sessionScope,
@@ -2386,10 +2366,9 @@ describe("createAgentSessionCommandService", () => {
   });
 
   test("holds the task lifecycle gate until the model record is stored", async () => {
-    const taskLifecycle = createTaskSessionLifecycleCoordinator();
+    const taskLifecycle = createTaskSessionLifecycleCoordinator(createWorktreeGates());
     let resetWasBlocked = false;
     const service = createAgentSessionCommandService({
-      canonicalizeRepoPath: (repoPath) => Effect.succeed(repoPath),
       taskReader,
       runtime: {
         startSession: () => Effect.die(new Error("unexpected start")),
@@ -2399,7 +2378,7 @@ describe("createAgentSessionCommandService", () => {
         forkSession: () => Effect.die(new Error("unexpected fork")),
         sendUserMessage: unexpectedSend,
         updateSessionModel: () =>
-          Effect.scoped(taskLifecycle.acquireLifecycle("/repo", ["task-1"], "reset task")).pipe(
+          Effect.scoped(taskLifecycle.acquireLifecycle("repo", ["task-1"], "reset task")).pipe(
             Effect.result,
             Effect.tap((result) =>
               Effect.sync(() => {
@@ -2423,8 +2402,7 @@ describe("createAgentSessionCommandService", () => {
 
     await Effect.runPromise(
       service.updateSessionModel({
-        repoPath: "/repo",
-        runtimeKind: "opencode",
+        ...opencodeRepoScope,
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
         sessionScope: workflowStart.sessionScope,

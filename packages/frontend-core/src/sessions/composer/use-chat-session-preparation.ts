@@ -27,13 +27,13 @@ type Attempt = {
 
 export function useChatSessionPreparation({
   identity: targetIdentity,
-  repoPath,
+  workspaceId,
   targetKey,
   enabled,
   prepare,
 }: {
   identity: AgentSessionIdentity | null;
-  repoPath?: string | null;
+  workspaceId?: string | null;
   targetKey: string;
   enabled: boolean;
   prepare: () => Promise<void>;
@@ -46,7 +46,10 @@ export function useChatSessionPreparation({
   const readPresence = () => store.getSessionSnapshot(identity)?.livePresence ?? "unobserved";
   const presence = useSyncExternalStore(store.subscribe, readPresence, readPresence);
   const readPrepared = () =>
-    hasStartupPreparedHandoff(queryClient, identity && repoPath ? { ...identity, repoPath } : null);
+    hasStartupPreparedHandoff(
+      queryClient,
+      identity && workspaceId ? { ...identity, workspaceId } : null,
+    );
   const prepared = useSyncExternalStore(
     (listener) => subscribeStartupPreparations(queryClient, listener),
     readPrepared,
@@ -76,8 +79,10 @@ export function useChatSessionPreparation({
     let previous = presence;
     const observe = () => {
       const next = store.getSessionSnapshot(identity)?.livePresence ?? "unobserved";
-      if (previous === "present" && next !== "present")
-        setAttempt((current) => closeAttempt(current, targetKey, prepare));
+      if (previous === "present" && next !== "present") {
+        const runningToken = pendingPreparation.current?.token ?? null;
+        setAttempt((current) => closeAttempt(current, targetKey, prepare, runningToken));
+      }
       previous = next;
     };
     // Observe every transition, including an attach and close that React batches together.
@@ -123,10 +128,19 @@ const createAttempt = (
   fields: Pick<Attempt, "key" | "enabled" | "prepare" | "identity" | "retriedError">,
 ): Attempt => ({ ...fields, token: {}, closed: false, result: null });
 
-function closeAttempt(current: Attempt, key: string, prepare: () => Promise<void>): Attempt {
+function closeAttempt(
+  current: Attempt,
+  key: string,
+  prepare: () => Promise<void>,
+  runningToken: Attempt["token"] | null,
+): Attempt {
   if (current.key !== key || current.prepare !== prepare || !current.enabled) return current;
   if (current.result && current.result.error !== null) return current;
-  if (current.result === null) return { ...current, closed: true };
+  if (current.result === null) {
+    // An attempt that has not started yet prepares the closed session when it starts. A startup
+    // that already prepared the session, or a hidden view, can keep an attempt from starting.
+    return current.token === runningToken ? { ...current, closed: true } : current;
+  }
   return createAttempt({
     key,
     enabled: true,

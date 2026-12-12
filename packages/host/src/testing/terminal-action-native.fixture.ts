@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../test-support/runner-id";
 import {
   checkRestart,
   checkSetupRestart,
@@ -49,6 +50,7 @@ const terminalExits = new Map<string, Promise<void>>();
 const inputs = new Map<string, string[]>();
 const writes: string[][] = [];
 const engine = createTerminalSessionEngine({
+  runnerId: TEST_RUNNER_ID,
   hostInstanceId: "native-test-host",
   now: () => new Date(),
   ptyPort: {
@@ -191,7 +193,7 @@ async function start(
       {
         terminalId: id,
         label: id,
-        context: { workspaceId: "repo", repoPath: root, taskId: "fixture" },
+        context: { workspaceId: "repo", taskId: "fixture" },
         initialWorkingDir: workingDir,
         createdAt: new Date().toISOString(),
         lifecycle: "starting",

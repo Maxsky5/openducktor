@@ -1,3 +1,5 @@
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
 import type { AnySQLiteTable } from "drizzle-orm/sqlite-core";
 import {
   type AsyncRemoteCallback,
@@ -8,6 +10,7 @@ import type { DrizzleConfig } from "drizzle-orm/utils";
 import { Context, Deferred, Effect, Exit, Scope } from "effect";
 import type { ZodError } from "zod";
 import {
+  errorMessage,
   HostOperationError,
   type HostOperationErrorAggregate,
   toHostOperationError,
@@ -133,6 +136,53 @@ export const openSqliteDrizzleConnection = <TSchema extends Record<string, AnySQ
       database,
       session: makeSession(database, execute, sqlite),
     };
+  });
+
+/**
+ * Opens a SQLite file with the connection rules of the host database, and runs `prepare` on it,
+ * such as its migrations. A failed open or `prepare` closes the file. `release` closes it.
+ */
+export const openManagedSqliteConnection = <TSchema extends Record<string, AnySQLiteTable>, A, E>(
+  {
+    databasePath,
+    schema,
+    directoryOperation,
+  }: { databasePath: string; schema: TSchema; directoryOperation: string },
+  prepare: (session: SqliteDrizzleSession<TSchema>) => Effect.Effect<A, E>,
+) =>
+  Effect.gen(function* () {
+    yield* Effect.tryPromise({
+      try: () => mkdir(path.dirname(databasePath), { recursive: true }),
+      catch: (cause) =>
+        new HostOperationError({
+          operation: directoryOperation,
+          message: errorMessage(cause),
+          cause,
+          details: { databasePath },
+        }),
+    });
+    const scope = yield* Scope.make();
+    const openExit = yield* Effect.exit(
+      Effect.gen(function* () {
+        const connection = yield* openSqliteDrizzleConnection<TSchema>({
+          databasePath,
+          configureWal: false,
+          configureHostDatabase: true,
+          config: { schema },
+        }).pipe(Scope.provide(scope));
+        const prepared = yield* prepare(connection.session);
+        return {
+          release: connection.close.pipe(Effect.ensuring(Scope.close(scope, Exit.void))),
+          session: connection.session,
+          prepared,
+        };
+      }),
+    );
+    if (Exit.isFailure(openExit)) {
+      yield* Scope.close(scope, openExit);
+      return yield* Effect.failCause(openExit.cause);
+    }
+    return openExit.value;
   });
 
 const unsupportedParameterValue = (cause: ZodError): HostOperationError =>

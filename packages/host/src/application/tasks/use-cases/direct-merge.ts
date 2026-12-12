@@ -35,7 +35,6 @@ export const createTaskDirectMergeUseCase = (
         yield* prepareDirectMerge(services, input);
       const closeInput = {
         workspaceId: input.workspaceId,
-        repoPath: effectiveRepoPath,
         taskId,
         removeWorktree: mergeInput.removeWorktree,
       };
@@ -109,7 +108,6 @@ export const createTaskDirectMergeUseCase = (
               state.observation.phase = "settled";
               yield* taskStore.setDirectMerge({
                 workspaceId: input.workspaceId,
-                repoPath: effectiveRepoPath,
                 taskId,
                 directMerge,
               });

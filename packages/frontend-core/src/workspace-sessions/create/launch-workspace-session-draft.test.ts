@@ -18,12 +18,16 @@ import {
   launchWorkspaceSessionDraft,
   submitWorkspaceSessionDraft,
 } from "./launch-workspace-session-draft";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const WORKSPACE_ID = "ws-1";
 const REPO_PATH = "/repo";
 
+const CHECKOUT = { runnerId: TEST_RUNNER_ID, workspaceId: WORKSPACE_ID };
+
 const savedRecord = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => ({
   id: "saved-1",
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "codex",
   externalSessionId: "native-1",
   executionTarget: { kind: "local_repo_root", workingDirectory: REPO_PATH },
@@ -40,7 +44,6 @@ const savedRecord = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSessio
 
 const launchRequest = (draftId: string): WorkspaceSessionLaunchRequest => ({
   workspaceId: WORKSPACE_ID,
-  repoPath: REPO_PATH,
   draftId,
   runtimeKind: "codex",
   selectedModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
@@ -56,6 +59,7 @@ const composerWithText = (text: string) => ({
 });
 
 const runtimeSession = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "native-1",
   runtimeKind: "codex" as const,
   workingDirectory: REPO_PATH,
@@ -71,7 +75,6 @@ describe("launchWorkspaceSessionDraft", () => {
       client: {
         workspaceSessionLaunch: async (request): Promise<WorkspaceSessionLaunchResult> => ({
           workspaceId: WORKSPACE_ID,
-          repoPath: REPO_PATH,
           status: "completed",
           sessionId: record.id,
           record,
@@ -80,7 +83,6 @@ describe("launchWorkspaceSessionDraft", () => {
             ? live.prepared({
                 context: request.startup,
                 workspaceId: WORKSPACE_ID,
-                repoPath: REPO_PATH,
                 scope: { kind: "workspace", sessionId: record.id, draftId: request.draftId },
                 ownership: {
                   state: "saved",
@@ -102,6 +104,7 @@ describe("launchWorkspaceSessionDraft", () => {
     const outcome = await launchWorkspaceSessionDraft({
       connection,
       sessions: createAgentSessionsStore(),
+      checkout: CHECKOUT,
       draftId: draft.id,
       submittedComposer,
       request: launchRequest(draft.id),
@@ -129,6 +132,7 @@ describe("launchWorkspaceSessionDraft", () => {
     const outcome = await launchWorkspaceSessionDraft({
       connection,
       sessions: createAgentSessionsStore(),
+      checkout: CHECKOUT,
       draftId: "discarded",
       submittedComposer: composerWithText("Hello world"),
       request: launchRequest("discarded"),
@@ -150,14 +154,12 @@ describe("launchWorkspaceSessionDraft", () => {
           if (calls === 1) {
             return {
               workspaceId: WORKSPACE_ID,
-              repoPath: REPO_PATH,
               status: "failed",
               failure: { message: "Branch already exists.", cleanupErrors: [] },
             };
           }
           return {
             workspaceId: WORKSPACE_ID,
-            repoPath: REPO_PATH,
             status: "completed",
             sessionId: record.id,
             record,
@@ -166,7 +168,6 @@ describe("launchWorkspaceSessionDraft", () => {
               ? live.prepared({
                   context: request.startup,
                   workspaceId: WORKSPACE_ID,
-                  repoPath: REPO_PATH,
                   scope: { kind: "workspace", sessionId: record.id, draftId: request.draftId },
                   ownership: {
                     state: "saved",
@@ -188,6 +189,7 @@ describe("launchWorkspaceSessionDraft", () => {
     const first = await launchWorkspaceSessionDraft({
       connection,
       sessions: createAgentSessionsStore(),
+      checkout: CHECKOUT,
       draftId: draft.id,
       submittedComposer,
       request: launchRequest(draft.id),
@@ -218,7 +220,6 @@ describe("launchWorkspaceSessionDraft", () => {
       client: {
         workspaceSessionLaunch: async (request): Promise<WorkspaceSessionLaunchResult> => ({
           workspaceId: WORKSPACE_ID,
-          repoPath: REPO_PATH,
           status: "failed",
           sessionId: record.id,
           record,
@@ -230,7 +231,6 @@ describe("launchWorkspaceSessionDraft", () => {
                 ...live.prepared({
                   context: request.startup,
                   workspaceId: WORKSPACE_ID,
-                  repoPath: REPO_PATH,
                   scope: { kind: "workspace", sessionId: record.id, draftId: request.draftId },
                   ownership: {
                     state: "saved",
@@ -253,6 +253,7 @@ describe("launchWorkspaceSessionDraft", () => {
     await launchWorkspaceSessionDraft({
       connection,
       sessions: createAgentSessionsStore(),
+      checkout: CHECKOUT,
       draftId: draft.id,
       submittedComposer,
       request: launchRequest(draft.id),
@@ -274,7 +275,6 @@ describe("launchWorkspaceSessionDraft", () => {
       client: {
         workspaceSessionLaunch: async (request): Promise<WorkspaceSessionLaunchResult> => ({
           workspaceId: WORKSPACE_ID,
-          repoPath: REPO_PATH,
           status: "failed",
           sessionId: unbound.id,
           record: unbound,
@@ -288,7 +288,6 @@ describe("launchWorkspaceSessionDraft", () => {
             ? live.prepared({
                 context: request.startup,
                 workspaceId: WORKSPACE_ID,
-                repoPath: REPO_PATH,
                 scope: { kind: "workspace", sessionId: bound.id },
                 ownership: {
                   state: "saved",
@@ -308,6 +307,7 @@ describe("launchWorkspaceSessionDraft", () => {
     const outcome = await launchWorkspaceSessionDraft({
       connection,
       sessions: createAgentSessionsStore(),
+      checkout: CHECKOUT,
       draftId: draft.id,
       submittedComposer,
       request: launchRequest(draft.id),
@@ -335,7 +335,6 @@ describe("launchWorkspaceSessionDraft", () => {
       client: {
         workspaceSessionLaunch: async (): Promise<WorkspaceSessionLaunchResult> => ({
           workspaceId: WORKSPACE_ID,
-          repoPath: REPO_PATH,
           status: "failed",
           failure: { message: "Worktree failed.", cleanupErrors: [] },
         }),
@@ -348,6 +347,7 @@ describe("launchWorkspaceSessionDraft", () => {
     const outcome = await launchWorkspaceSessionDraft({
       connection,
       sessions: createAgentSessionsStore(),
+      checkout: CHECKOUT,
       draftId: draft.id,
       submittedComposer,
       request: launchRequest(draft.id),
@@ -387,7 +387,6 @@ describe("launchWorkspaceSessionDraft", () => {
                     hostInstanceId: "host-1",
                     revision: 1,
                     workspaceId: WORKSPACE_ID,
-                    repoPath: REPO_PATH,
                     scope: { kind: "workspace", sessionId: record.id, draftId: request.draftId },
                     phase: state === "not_sent" ? "failed" : "running",
                     steps: [],
@@ -413,6 +412,7 @@ describe("launchWorkspaceSessionDraft", () => {
       const outcome = await launchWorkspaceSessionDraft({
         connection,
         sessions: createAgentSessionsStore(),
+        checkout: CHECKOUT,
         draftId: draft.id,
         submittedComposer,
         request: launchRequest(draft.id),
@@ -441,7 +441,6 @@ describe("submitWorkspaceSessionDraft", () => {
           requests.push(request);
           return {
             workspaceId: WORKSPACE_ID,
-            repoPath: REPO_PATH,
             status: "completed",
             sessionId: record.id,
             record,
@@ -457,6 +456,7 @@ describe("submitWorkspaceSessionDraft", () => {
     const submission = submitWorkspaceSessionDraft({
       connection,
       sessions: createAgentSessionsStore(),
+      checkout: CHECKOUT,
       draftId: draft.id,
       submittedComposer,
       reusablePrompts: [],
@@ -502,7 +502,6 @@ describe("submitWorkspaceSessionDraft without a draft check", () => {
           requests.push(request);
           return {
             workspaceId: WORKSPACE_ID,
-            repoPath: REPO_PATH,
             status: "completed",
             sessionId: record.id,
             record,
@@ -517,6 +516,7 @@ describe("submitWorkspaceSessionDraft without a draft check", () => {
     const outcome = await submitWorkspaceSessionDraft({
       connection,
       sessions: createAgentSessionsStore(),
+      checkout: CHECKOUT,
       draftId: "editor-chat-1",
       submittedComposer: composerWithText("Add a QA state"),
       reusablePrompts: [],

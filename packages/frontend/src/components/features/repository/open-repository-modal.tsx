@@ -91,21 +91,16 @@ function useClosedWorkspaceReopen({
   disabled,
 }: {
   runWorkspaceChange: (change: () => Promise<void>) => Promise<boolean>;
-  reopenWorkspace: (input: { workspaceId: string; expectedRepoPath: string }) => Promise<void>;
+  reopenWorkspace: (input: { workspaceId: string }) => Promise<void>;
   onOpenChange: (open: boolean) => void;
   disabled: boolean;
 }) {
   const [selectionError, setSelectionError] = useState<string | null>(null);
-  const reopenClosedWorkspace = async (workspaceId: string, repoPath: string): Promise<void> => {
+  const reopenClosedWorkspace = async (workspaceId: string): Promise<void> => {
     if (disabled) return;
     setSelectionError(null);
     try {
-      if (
-        !(await runWorkspaceChange(() =>
-          reopenWorkspace({ workspaceId, expectedRepoPath: repoPath }),
-        ))
-      )
-        return;
+      if (!(await runWorkspaceChange(() => reopenWorkspace({ workspaceId })))) return;
       onOpenChange(false);
     } catch (cause) {
       setSelectionError(errorMessage(cause));
@@ -203,11 +198,7 @@ function OpenRepositoryModalSession({
     workspaces: configuredWorkspaces,
     commitWorkspaceProviderSetup,
     resolveRepoPath: resolveWorkspacePath,
-    onReopenClosedWorkspace: (workspace) =>
-      reopenWorkspace({
-        workspaceId: workspace.workspaceId,
-        expectedRepoPath: workspace.repoPath,
-      }),
+    onReopenClosedWorkspace: (workspace) => reopenWorkspace({ workspaceId: workspace.workspaceId }),
     runWorkspaceChange,
     disabled: isSwitchingWorkspace || isChangingWorkspace,
     onSubmittingChange: setIsCreatingWorkspace,
@@ -219,7 +210,7 @@ function OpenRepositoryModalSession({
     rawCreation.openPicker();
   }, [rawCreation, startsWithCreationFlow]);
   const models = useWorkspaceCreationModels({
-    repoPath: rawCreation.repoPath,
+    checkout: rawCreation.checkout,
     active: open && showCreationFlow && rawCreation.stage === "models",
     saveAgentModelFavorites,
   });
@@ -289,8 +280,8 @@ function OpenRepositoryModalSession({
                 setShowCreationFlow(true);
                 creation.openPicker();
               }}
-              onReopen={(workspaceId, repoPath) => {
-                void reopenClosedWorkspace(workspaceId, repoPath);
+              onReopen={(workspaceId) => {
+                void reopenClosedWorkspace(workspaceId);
               }}
             />
           )}

@@ -45,9 +45,13 @@ export function useWorkspaceSessionFork({
     if (!source || record.archivedAt !== null) return null;
     return {
       disabledReason,
-      isPending: (point) => pending.has(sessionForkRequestKey(workspace.repoPath, source, point)),
+      isPending: (point) =>
+        pending.has(sessionForkRequestKey(workspace.workspaceId, source, point)),
       onFork: (point) => {
-        if (disabledReason || pending.has(sessionForkRequestKey(workspace.repoPath, source, point)))
+        if (
+          disabledReason ||
+          pending.has(sessionForkRequestKey(workspace.workspaceId, source, point))
+        )
           return;
         const navigate = captureNavigation();
         setRequest({
@@ -61,7 +65,7 @@ export function useWorkspaceSessionFork({
                 workspaceId: workspace.workspaceId,
                 sessionId: child.id,
               },
-              workspace.repoPath,
+              workspace.workspaceId,
             );
           },
         });
@@ -73,7 +77,6 @@ export function useWorkspaceSessionFork({
     disabledReason,
     pending,
     captureNavigation,
-    workspace.repoPath,
     workspace.workspaceId,
   ]);
   return {
@@ -88,7 +91,7 @@ export function useWorkspaceSessionFork({
           source={source}
           point={request.point}
           disabledReason={disabledReason}
-          pending={pending.has(sessionForkRequestKey(workspace.repoPath, source, request.point))}
+          pending={pending.has(sessionForkRequestKey(workspace.workspaceId, source, request.point))}
           onClose={() => setRequest((current) => (current ? { ...current, open: false } : null))}
           onForked={(child) =>
             setRequest((current) =>

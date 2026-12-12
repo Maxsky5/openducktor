@@ -44,7 +44,6 @@ function TaskExecutionPanel({
 
 const ciQueryInput = {
   workspaceId: "workspace-1",
-  repoPath: "/repo",
   taskId: "task-12",
 };
 
@@ -161,6 +160,7 @@ const basePanelModel = {
   documentModel: null,
   gitModel,
   fileExplorerModel: {
+    runnerId: null,
     rootPath: null,
     targetBranch: null,
     unavailableReason: "No repository is selected.",

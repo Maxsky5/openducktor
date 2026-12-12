@@ -1,16 +1,18 @@
 import { Effect } from "effect";
+import type { RunnerWorkspaceRef } from "@openducktor/contracts";
 import type { AgentSessionSummary } from "@openducktor/core";
 import type { HostError } from "../../effect/host-errors";
 import type { ClaudeAgentSdkService } from "../../application/runtimes/claude-agent-sdk-service";
 import type { ClaudeSdkHelpers } from "../claude/claude-sdk-helper-client";
 import { listClaudeSessionMetadata } from "../claude/claude-session-metadata";
+import { runnerWorkspaceScopeOf } from "../../application/agent-sessions/runner-workspace-scope";
 import { createRuntimeSessionImportAdapter } from "./runtime-session-import-adapter";
 export const createClaudeSessionImportAdapter = (
   service: Pick<ClaudeAgentSdkService, "inspectSessionForImport">,
   runtimeId: string,
-  /** Retains the attached summary under the repository of the import request. */
+  /** Retains the attached summary under the workspace checkout of the import request. */
   publish: (
-    repoPath: string,
+    scope: RunnerWorkspaceRef,
     attach: () => Effect.Effect<AgentSessionSummary, HostError>,
   ) => Effect.Effect<unknown, HostError>,
   sdkHelpers?: Pick<ClaudeSdkHelpers, "listSessions">,
@@ -25,7 +27,9 @@ export const createClaudeSessionImportAdapter = (
         metadata: handle.metadata,
         selectedModel: handle.selectedModel,
         attach: () =>
-          Effect.runPromise(publish(input.repoPath, () => handle.attach)).then(() => undefined),
+          Effect.runPromise(publish(runnerWorkspaceScopeOf(input), () => handle.attach)).then(
+            () => undefined,
+          ),
       };
     },
   });

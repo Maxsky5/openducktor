@@ -12,7 +12,6 @@ import type {
 } from "../../ports/workspace-session-store-port";
 import { repositoryScopeForSession } from "../../domain/workspace-sessions/workspace-session-role";
 import { sqliteValues } from "./sqlite-parameters";
-import { taskBranchClaimsColumn } from "./sqlite-task-branch-claims";
 import { parseSavedRuntimeKind } from "./sqlite-runtime-session-owners";
 import type { SqliteTaskStoreDataError } from "./sqlite-task-store-errors";
 import {
@@ -72,7 +71,6 @@ const readTaskWorktreeDirectories = (
             taskId: tasks.id,
             title: tasks.title,
             workingDirectory: taskSessions.workingDirectory,
-            branchClaims: taskBranchClaimsColumn(),
           })
           .from(tasks)
           .leftJoin(
@@ -103,7 +101,6 @@ const readTaskWorktreeDirectories = (
           taskId: row.taskId,
           title: row.title,
           sessionDirectories: [],
-          branchClaims: row.branchClaims,
         };
         byTask.set(key, task);
       }

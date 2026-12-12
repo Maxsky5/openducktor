@@ -75,7 +75,7 @@ export function SessionForkProvider({
     ),
   );
   const pending = useSessionForkRequests(queryClient);
-  const { owner, readOnly, identity, repoPath, sessionKey } = target;
+  const { owner, readOnly, identity, sessionKey } = target;
   const { workspaceId } = target.workspace;
   // A fork that ends after the user left this session shows no other session in its place.
   const shownSession = useRef<string | null>(sessionKey);
@@ -108,7 +108,7 @@ export function SessionForkProvider({
   const actions = useMemo<SessionForkActions | null>(() => {
     if (readOnly || owner.kind === "none") return null;
     const isPending = (point: AgentSessionForkPoint) =>
-      pending.has(sessionForkRequestKey(repoPath, identity, point));
+      pending.has(sessionForkRequestKey(workspaceId, identity, point));
     if (owner.kind === "chat") {
       const chatId = owner.record.id;
       return {
@@ -135,7 +135,7 @@ export function SessionForkProvider({
           store,
           {
             ...identity,
-            repoPath,
+            workspaceId,
             sessionScope: { kind: "workflow", workspaceId, taskId, role },
             forkPoint: point,
           },
@@ -175,7 +175,6 @@ export function SessionForkProvider({
     pending,
     queryClient,
     readOnly,
-    repoPath,
     router,
     store,
     workspaceId,

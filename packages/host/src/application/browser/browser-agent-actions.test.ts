@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import type { BrowserPrompt } from "@openducktor/contracts";
 import { Deferred, Effect, Exit } from "effect";
@@ -185,9 +186,16 @@ describe("browser agent actions", () => {
   test("an agent navigation marks agent activity while it runs", async () => {
     const harness = createBrowserServiceHarness();
     await Effect.runPromise(
-      harness.service.openTab({ owner: taskOwner, tabId: tabId(1), address: null }),
+      harness.service.openTab({
+        runnerId: TEST_RUNNER_ID,
+        owner: taskOwner,
+        tabId: tabId(1),
+        address: null,
+      }),
     );
-    await Effect.runPromise(harness.service.setShared({ tabId: tabId(1), shared: true }));
+    await Effect.runPromise(
+      harness.service.setShared({ runnerId: TEST_RUNNER_ID, tabId: tabId(1), shared: true }),
+    );
     harness.events.length = 0;
 
     // The test engine has no pages, so only the activity mark of the call matters here.

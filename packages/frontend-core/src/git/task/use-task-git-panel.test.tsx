@@ -1,3 +1,4 @@
+import { testWorkspaceCheckout } from "../../test-support/runner-fixture";
 import "../../test-support/dom-environment";
 import { expect, mock, test } from "bun:test";
 import type { GitCurrentBranch } from "@openducktor/contracts";
@@ -12,8 +13,7 @@ import { type TaskGitPanelInput, useTaskGitPanel } from "./use-task-git-panel";
 setupTestingLibraryFakeTimers();
 
 const input: TaskGitPanelInput = {
-  workspaceId: "workspace-1",
-  repoPath: "/repo",
+  repo: testWorkspaceCheckout("/repo"),
   taskId: "task-1",
   contextMode: "worktree",
   sessionWorktreePath: "/repo/worktree",

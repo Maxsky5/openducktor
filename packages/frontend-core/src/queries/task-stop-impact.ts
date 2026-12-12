@@ -7,10 +7,10 @@ import { normalizeAgentSessionTaskIds } from "./agent-sessions";
 
 export const taskStopImpactQueryKeys = {
   all: ["task-stop-impact"] as const,
-  repo: (repoPath: WorkspaceRef) =>
-    [...taskStopImpactQueryKeys.all, "get", workspaceScopeValue(repoPath)] as const,
+  repo: (workspace: WorkspaceRef) =>
+    [...taskStopImpactQueryKeys.all, "get", workspaceScopeValue(workspace)] as const,
   get: (
-    repoPath: WorkspaceRef,
+    workspace: WorkspaceRef,
     normalizedTaskIds: string[],
     operation: TaskStopImpactOperation | null,
     eventId: string | null,
@@ -18,7 +18,7 @@ export const taskStopImpactQueryKeys = {
     [
       ...taskStopImpactQueryKeys.all,
       "get",
-      workspaceScopeValue(repoPath),
+      workspaceScopeValue(workspace),
       normalizedTaskIds,
       operation,
       eventId,
@@ -31,7 +31,6 @@ export const previewEventId = (preview: TaskRemovalPreview<string> | null): stri
 
 type TaskStopImpactQueryArgs = {
   workspaceId: string;
-  repoPath: string;
   taskIds: string[];
   /** The operation to preview. Null reads nothing. */
   preview: TaskRemovalPreview<TaskStopImpactOperation> | null;
@@ -39,14 +38,13 @@ type TaskStopImpactQueryArgs = {
 
 export const taskStopImpactQueryOptions = ({
   workspaceId,
-  repoPath,
   taskIds,
   preview,
 }: TaskStopImpactQueryArgs) => {
   const normalizedTaskIds = normalizeAgentSessionTaskIds(taskIds);
   return queryOptions({
     queryKey: taskStopImpactQueryKeys.get(
-      { workspaceId, repoPath },
+      { workspaceId },
       normalizedTaskIds,
       preview?.operation ?? null,
       previewEventId(preview),
@@ -55,11 +53,7 @@ export const taskStopImpactQueryOptions = ({
       preview === null
         ? skipToken
         : ({ client }) =>
-            connectionHost(client).taskStopImpactGet(
-              { workspaceId, repoPath },
-              normalizedTaskIds,
-              preview,
-            ),
+            connectionHost(client).taskStopImpactGet({ workspaceId }, normalizedTaskIds, preview),
     staleTime: 0,
     gcTime: 0,
     // Do not retry: the dialog must show the error and block the action.

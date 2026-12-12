@@ -89,7 +89,7 @@ const createHarness = ({ taskSession = false, unbound = false, noSessions = fals
     if (!identity) return [];
     return [
       {
-        ref: { repoPath: entry.workspace.repoPath, ...identity },
+        ref: { workspaceId: entry.workspace.workspaceId, ...identity },
         activity: "idle",
         title: entry.title,
         startedAt: new Date(NOW - 3600000).toISOString(),
@@ -100,9 +100,9 @@ const createHarness = ({ taskSession = false, unbound = false, noSessions = fals
     ];
   });
   const observer = createWorkspaceActivityObserver({
-    observe: ({ repoPath }, listener) => {
-      listeners.set(repoPath, listener);
-      return () => listeners.delete(repoPath);
+    observe: ({ workspaceId }, listener) => {
+      listeners.set(workspaceId, listener);
+      return () => listeners.delete(workspaceId);
     },
     archivedSessions: {
       load: async () => {},
@@ -112,15 +112,15 @@ const createHarness = ({ taskSession = false, unbound = false, noSessions = fals
   });
   observers.push(observer);
   observer.syncWorkspaces(workspaces);
-  const emit = (envelope: AgentSessionLiveEnvelope, repoPath = alphaWorkspace.repoPath) => {
-    const listener = listeners.get(repoPath);
+  const emit = (envelope: AgentSessionLiveEnvelope, workspaceId = alphaWorkspace.workspaceId) => {
+    const listener = listeners.get(workspaceId);
     if (!listener) throw new Error("Live observer is missing.");
     listener(envelope);
   };
   snapshots.forEach((session) =>
     emit(
-      createLiveSnapshotEnvelope({ repoPath: session.ref.repoPath, sessions: [session] }),
-      session.ref.repoPath,
+      createLiveSnapshotEnvelope({ workspaceId: session.ref.workspaceId, sessions: [session] }),
+      session.ref.workspaceId,
     ),
   );
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });

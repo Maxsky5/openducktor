@@ -19,8 +19,10 @@ import {
 import type { AgentSessionState } from "../../../types/agent-orchestrator";
 import type { AgentSessionReadModelLoadState } from "../../../types/agent-session-read-model";
 import { useSessionHistoryPreload } from "./use-session-history-preload";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const identity = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-1",
   runtimeKind: "opencode" as const,
   workingDirectory: "/repo/worktree",
@@ -28,7 +30,7 @@ const identity = {
 
 const renderPreload = ({
   sessions,
-  readModel = { kind: "ready", workspaceRepoPath: "/repo" },
+  readModel = { kind: "ready", workspaceId: "workspace-1" },
   runtimeState = "ready",
   read = async () => null,
 }: {
@@ -108,7 +110,7 @@ describe("useSessionHistoryPreload", () => {
     const session = createAgentSessionFixture({ ...identity, historyLoadState: "not_requested" });
 
     expect(
-      preloadWith({ session, readModel: { kind: "loading", workspaceRepoPath: "/repo" } }),
+      preloadWith({ session, readModel: { kind: "loading", workspaceId: "workspace-1" } }),
     ).not.toHaveBeenCalled();
     expect(preloadWith({ session, runtimeState: "starting" })).not.toHaveBeenCalled();
   });

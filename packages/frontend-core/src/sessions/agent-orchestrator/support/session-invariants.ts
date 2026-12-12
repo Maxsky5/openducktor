@@ -2,11 +2,11 @@ import type { AgentSessionIdentity, AgentSessionState } from "../../../types/age
 
 export type ReadSessionSnapshot = (identity: AgentSessionIdentity) => AgentSessionState | null;
 
-export const requireWorkspaceRepoPath = (workspaceRepoPath: string | null): string => {
-  if (!workspaceRepoPath) {
-    throw new Error("Active workspace repo path is unavailable.");
+export const requireWorkspaceId = (workspaceId: string | null): string => {
+  if (!workspaceId) {
+    throw new Error("Select a workspace before changing a session.");
   }
-  return workspaceRepoPath;
+  return workspaceId;
 };
 
 export const requireLoadedSession = (

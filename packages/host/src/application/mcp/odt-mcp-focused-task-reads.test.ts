@@ -1,3 +1,4 @@
+import { managedCallerStubs } from "../../test-support/managed-caller-stubs";
 import { unexpectedSessionTools } from "../../test-support/unexpected-session-tools";
 import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
@@ -17,7 +18,7 @@ import {
   tasks,
   type HostDatabaseSession,
 } from "../../adapters/sqlite/sqlite-host-database-schema";
-import { createTaskService } from "../tasks/task-service";
+import { createTaskService } from "../../test-support/test-task-service";
 import { resolveTaskReference } from "./odt-mcp-bridge-model";
 import { executeOdtMcpReadTool } from "./odt-mcp-bridge-read-tools";
 import { createOdtMcpToolContext, type OdtMcpReadToolName } from "./odt-mcp-bridge-tool-context";
@@ -56,7 +57,7 @@ describe("focused MCP task reads", () => {
     "%s preserves its public response with bounded full rows for every reference form",
     async (toolName, input, maxTaskRows, artifactSummaryRows) => {
       const allTasks = await Effect.runPromise(
-        context.taskService.listTasks({ workspaceId: "fixture", repoPath: harness.repoPath }),
+        context.taskService.listTasks({ workspaceId: "fixture" }),
       );
       const listContext = {
         ...context,
@@ -198,7 +199,7 @@ describe("focused MCP task reads", () => {
 
   test("keeps full-list candidate ordering across open and closed task lanes", async () => {
     const allTasks = await Effect.runPromise(
-      context.taskService.listTasks({ workspaceId: "fixture", repoPath: harness.repoPath }),
+      context.taskService.listTasks({ workspaceId: "fixture" }),
     );
     for (const taskId of ["Other task", "not-present"]) {
       const expected = await Effect.runPromise(
@@ -357,18 +358,7 @@ describe("focused MCP task reads", () => {
     return createOdtMcpToolContext({
       taskWorkflows: builtinTaskWorkflows,
       workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
-      browserAgentTools: {
-        runAgentTool: () => Effect.die(new Error("Task reads never run browser tools.")),
-      },
-      managedCallers: {
-        resolve: () => Effect.die(new Error("This tool does not resolve managed callers.")),
-      },
-      browserCallers: {
-        resolve: () => Effect.die(new Error("Task reads never resolve a browser caller.")),
-      },
-      sessionHtmlPreviews: {
-        publish: () => Effect.die(new Error("Task reads never publish HTML previews.")),
-      },
+      savedOwners: managedCallerStubs().savedOwners,
       sessionTools: unexpectedSessionTools,
       taskService: {
         ...createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore: store }),

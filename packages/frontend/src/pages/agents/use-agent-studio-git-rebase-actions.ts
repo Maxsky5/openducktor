@@ -1,3 +1,4 @@
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { CommitsAheadBehind } from "@openducktor/contracts";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
@@ -16,7 +17,9 @@ import { useHostClient } from "@openducktor/frontend-core/connection/client-conn
 
 type UseAgentStudioGitRebaseActionsArgs = {
   isCurrentContext: () => boolean;
-  repoPath: string | null;
+  /** The key of the Git folder of the actions: its runner, workspace, and folder. */
+  directoryKey: string;
+  checkout: WorkspaceCheckoutRef | null;
   workingDir: string | null;
   branch: string | null;
   branchIdentityKey: string | null;
@@ -30,8 +33,9 @@ type UseAgentStudioGitRebaseActionsArgs = {
 };
 
 export function useAgentStudioGitRebaseActions({
+  directoryKey,
   isCurrentContext,
-  repoPath,
+  checkout,
   workingDir,
   branch,
   branchIdentityKey,
@@ -45,7 +49,7 @@ export function useAgentStudioGitRebaseActions({
 }: UseAgentStudioGitRebaseActionsArgs) {
   const host = useHostClient();
   const [isRebasing, setIsRebasing] = useState(false);
-  const scopeKey = JSON.stringify([repoPath, workingDir, branchIdentityKey]);
+  const scopeKey = JSON.stringify([directoryKey, branchIdentityKey]);
   const [pending, setPending] = useState<{
     scopeKey: string;
     confirmation: AgentStudioPendingPullRebase;
@@ -65,7 +69,7 @@ export function useAgentStudioGitRebaseActions({
         return;
       }
 
-      if (!repoPath) {
+      if (!checkout) {
         setRebaseError("Cannot pull because no repository is selected.");
         return;
       }
@@ -92,7 +96,7 @@ export function useAgentStudioGitRebaseActions({
       setIsRebasing(true);
       setRebaseError(null);
       try {
-        const result = await host.gitPullBranch(repoPath, workingDir ?? undefined);
+        const result = await host.gitPullBranch(checkout, workingDir ?? undefined);
 
         if (!isCurrentContext()) {
           await refreshDiffData("soft");
@@ -108,7 +112,7 @@ export function useAgentStudioGitRebaseActions({
             targetBranch: "tracked upstream branch",
             conflictedFiles: result.conflictedFiles,
             output: result.output,
-            workingDir: workingDir ?? repoPath,
+            workingDir: workingDir ?? checkout.repoPath,
           };
           const message = toConflictMessage(result.conflictedFiles, "pull_rebase");
           captureFreshConflict(conflict);
@@ -155,7 +159,7 @@ export function useAgentStudioGitRebaseActions({
       ensureGitActionsUnlocked,
       isRebasing,
       refreshDiffData,
-      repoPath,
+      checkout,
       scopeKey,
       setRebaseError,
       upstreamAheadBehind?.ahead,
@@ -173,7 +177,7 @@ export function useAgentStudioGitRebaseActions({
         return;
       }
 
-      if (!repoPath) {
+      if (!checkout) {
         setRebaseError("Cannot rebase because no repository is selected.");
         return;
       }
@@ -187,7 +191,7 @@ export function useAgentStudioGitRebaseActions({
       setIsRebasing(true);
       setRebaseError(null);
       try {
-        const result = await host.gitRebaseBranch(repoPath, trimmedTarget, workingDir ?? undefined);
+        const result = await host.gitRebaseBranch(checkout, trimmedTarget, workingDir ?? undefined);
         if (!isCurrentContext()) {
           await refreshDiffData("soft");
           return;
@@ -199,7 +203,7 @@ export function useAgentStudioGitRebaseActions({
             targetBranch: trimmedTarget,
             conflictedFiles: result.conflictedFiles,
             output: result.output,
-            workingDir: workingDir ?? repoPath,
+            workingDir: workingDir ?? checkout.repoPath,
           };
           const message = toConflictMessage(result.conflictedFiles, "rebase");
           captureFreshConflict(conflict);
@@ -230,7 +234,7 @@ export function useAgentStudioGitRebaseActions({
       ensureGitActionsUnlocked,
       isRebasing,
       refreshDiffData,
-      repoPath,
+      checkout,
       setRebaseError,
       workingDir,
     ],

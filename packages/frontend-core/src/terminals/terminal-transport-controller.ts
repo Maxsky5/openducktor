@@ -6,7 +6,9 @@ import {
   type TerminalFailure,
   type TerminalListFilter,
   type TerminalListMessage,
+  type TerminalRef,
   isTerminalClientMessage,
+  type RunnerId,
 } from "@openducktor/contracts";
 import type {
   TerminalBridge,
@@ -18,6 +20,7 @@ import {
   type TerminalFrameListener,
 } from "./terminal-transport-channel-registry";
 import { createTerminalActivityStore } from "./terminal-activity-store";
+import { terminalRefKey } from "./terminal-ref";
 import { TERMINAL_RECOVERY_TIMEOUT_MS } from "./constants";
 import { isConnectionFailure } from "../lib/command-outcome";
 
@@ -57,6 +60,7 @@ export const createTerminalTransportController = (
   const lists = new Map<
     string,
     {
+      runnerId: RunnerId;
       filter: TerminalListFilter;
       listener: (message: TerminalListMessage, payload: Uint8Array) => void;
       ready: boolean;
@@ -123,37 +127,39 @@ export const createTerminalTransportController = (
   };
 
   const enqueueTerminalOperation = (
-    terminalId: string,
+    terminal: TerminalRef,
     operation: () => Promise<void>,
-  ): Promise<void> => terminalChannels.enqueue(terminalId, operation);
+  ): Promise<void> => terminalChannels.enqueue(terminal, operation);
 
-  const sendResize = (terminalId: string, columns: number, rows: number): Promise<void> =>
-    enqueueTerminalOperation(terminalId, () =>
+  const sendResize = (terminal: TerminalRef, columns: number, rows: number): Promise<void> =>
+    enqueueTerminalOperation(terminal, () =>
       send({
         version: TERMINAL_PROTOCOL_VERSION,
         type: "resize",
-        terminalId,
+        runnerId: terminal.runnerId,
+        terminalId: terminal.terminalId,
         columns,
         rows,
       }),
     );
 
-  const attach = (terminalId: string): Promise<void> => {
-    recoveries.set(terminalId, { boundary: null, lost: false, failure: null });
-    return enqueueTerminalOperation(terminalId, () =>
+  const attach = (terminal: TerminalRef): Promise<void> => {
+    recoveries.set(terminalRefKey(terminal), { boundary: null, lost: false, failure: null });
+    return enqueueTerminalOperation(terminal, () =>
       send({
         version: TERMINAL_PROTOCOL_VERSION,
         type: "attach",
-        terminalId,
-        lastConsumedSequence: terminalChannels.lastConsumedSequence(terminalId),
+        runnerId: terminal.runnerId,
+        terminalId: terminal.terminalId,
+        lastConsumedSequence: terminalChannels.lastConsumedSequence(terminal),
       }),
     );
   };
   /** Attaches a terminal and sends its last grid again. */
-  const attachWithGrid = (terminalId: string): Promise<void>[] => {
-    const attached = attach(terminalId);
-    const grid = terminalChannels.grid(terminalId);
-    return grid ? [attached, sendResize(terminalId, grid.columns, grid.rows)] : [attached];
+  const attachWithGrid = (terminal: TerminalRef): Promise<void>[] => {
+    const attached = attach(terminal);
+    const grid = terminalChannels.grid(terminal);
+    return grid ? [attached, sendResize(terminal, grid.columns, grid.rows)] : [attached];
   };
   const handleFrame = (frame: Uint8Array): void => {
     const decoded = decodeTerminalProtocolFrame(frame);
@@ -184,22 +190,26 @@ export const createTerminalTransportController = (
       activity.apply(decoded.message);
       return;
     }
-    if (decoded.message.type === "protocol_error" && !decoded.message.terminalId) {
-      transitionToDisconnected({ failure: decoded.message.failure });
+    const { runnerId, terminalId } = decoded.message;
+    if (runnerId === undefined || terminalId === undefined) {
+      // Only a protocol error of the connection names no terminal.
+      if (decoded.message.type === "protocol_error")
+        transitionToDisconnected({ failure: decoded.message.failure });
       return;
     }
-    const terminalId = decoded.message.terminalId ?? "";
+    const terminal = { runnerId, terminalId };
+    const key = terminalRefKey(terminal);
     // After a detach and a new attach, output of the earlier attachment can arrive before the new
     // snapshot. The new attachment replays from the last ACK, so that output is not needed.
     if (
-      recoveries.get(terminalId)?.boundary === null &&
+      recoveries.get(key)?.boundary === null &&
       (decoded.message.type === "output" || decoded.message.type === "screen_restore")
     )
       return;
-    for (const listener of terminalChannels.listeners(terminalId)) {
+    for (const listener of terminalChannels.listeners(terminal)) {
       listener(decoded.message, decoded.payload);
     }
-    const recovery = recoveries.get(terminalId);
+    const recovery = recoveries.get(key);
     if (recovery) {
       if (decoded.message.type === "snapshot")
         recovery.boundary = decoded.message.snapshotSequenceEnd;
@@ -310,7 +320,7 @@ export const createTerminalTransportController = (
       return;
     }
     connectionState = { status: "connected", generation, connection: connected };
-    const attachments = terminalChannels.activeTerminalIds().flatMap(attachWithGrid);
+    const attachments = terminalChannels.activeTerminals().flatMap(attachWithGrid);
     if (activityListeners.size > 0)
       attachments.push(send({ version: TERMINAL_PROTOCOL_VERSION, type: "observe_activity" }));
     for (const [subscriptionId, list] of lists) {
@@ -320,6 +330,7 @@ export const createTerminalTransportController = (
           version: TERMINAL_PROTOCOL_VERSION,
           type: "observe_list",
           subscriptionId,
+          runnerId: list.runnerId,
           filter: list.filter,
         }),
       );
@@ -335,7 +346,7 @@ export const createTerminalTransportController = (
 
   const connect = (): Promise<void> => establishConnection(true);
   const stopRecovery = bridge.subscribeRecovery?.((signal) => {
-    const required = terminalChannels.activeTerminalIds();
+    const required = terminalChannels.activeTerminals();
     const requiredLists = [...lists.keys()];
     if (required.length === 0 && requiredLists.length === 0) return Promise.resolve();
     return new Promise<void>((resolve, reject) => {
@@ -354,9 +365,9 @@ export const createTerminalTransportController = (
           finish(new Error("Terminal transport disconnected during recovery."));
           return;
         }
-        for (const terminalId of required) {
-          if (terminalChannels.listeners(terminalId).size === 0) continue;
-          const recovery = recoveries.get(terminalId);
+        for (const terminal of required) {
+          if (terminalChannels.listeners(terminal).size === 0) continue;
+          const recovery = recoveries.get(terminalRefKey(terminal));
           if (recovery?.failure) {
             finish(recovery.failure);
             return;
@@ -365,7 +376,7 @@ export const createTerminalTransportController = (
           if (
             recovery?.boundary === null ||
             recovery === undefined ||
-            (terminalChannels.lastConsumedSequence(terminalId) ?? 0) < recovery.boundary
+            (terminalChannels.lastConsumedSequence(terminal) ?? 0) < recovery.boundary
           )
             return;
         }
@@ -396,32 +407,39 @@ export const createTerminalTransportController = (
   const reportTransportFailure = (cause: unknown): void => {
     transitionToDisconnected({ cause });
   };
-  const cancelClose = (terminalId: string): void => {
-    const shouldDetach = terminalChannels.cancelClose(terminalId);
-    if (!shouldDetach || connectionState.status !== "connected") return;
-    void enqueueTerminalOperation(terminalId, () =>
+  const sendDetach = (terminal: TerminalRef): void => {
+    void enqueueTerminalOperation(terminal, () =>
       send({
         version: TERMINAL_PROTOCOL_VERSION,
         type: "detach",
-        terminalId,
+        runnerId: terminal.runnerId,
+        terminalId: terminal.terminalId,
       }),
     ).catch(reportTransportFailure);
+  };
+  const cancelClose = (terminal: TerminalRef): void => {
+    const shouldDetach = terminalChannels.cancelClose(terminal);
+    if (!shouldDetach || connectionState.status !== "connected") return;
+    sendDetach(terminal);
   };
 
   return {
     connect,
     readActivity: activity.read,
+    /** Observes the terminal list of one owner on one runner. */
     subscribeList(
+      runnerId: RunnerId,
       filter: TerminalListFilter,
       listener: (message: TerminalListMessage, payload: Uint8Array) => void,
     ): () => void {
       const subscriptionId = globalThis.crypto.randomUUID();
-      lists.set(subscriptionId, { filter, listener, ready: false });
+      lists.set(subscriptionId, { runnerId, filter, listener, ready: false });
       if (connectionState.status === "connected")
         void send({
           version: TERMINAL_PROTOCOL_VERSION,
           type: "observe_list",
           subscriptionId,
+          runnerId,
           filter,
         }).catch(reportTransportFailure);
       return () => {
@@ -454,82 +472,77 @@ export const createTerminalTransportController = (
           );
       };
     },
-    subscribe(terminalId: string, listener: TerminalFrameListener): () => void {
-      const shouldAttach = terminalChannels.addListener(terminalId, listener);
+    subscribe(terminal: TerminalRef, listener: TerminalFrameListener): () => void {
+      const shouldAttach = terminalChannels.addListener(terminal, listener);
       if (shouldAttach && connectionState.status === "connected")
-        void Promise.all(attachWithGrid(terminalId)).catch(reportTransportFailure);
+        void Promise.all(attachWithGrid(terminal)).catch(reportTransportFailure);
       return () => {
         const { lastListenerRemoved, wasClosing } = terminalChannels.removeListener(
-          terminalId,
+          terminal,
           listener,
         );
         if (lastListenerRemoved) {
-          recoveries.delete(terminalId);
+          recoveries.delete(terminalRefKey(terminal));
           notifyRecovery();
         }
-        if (lastListenerRemoved && connectionState.status === "connected" && !wasClosing) {
-          void enqueueTerminalOperation(terminalId, () =>
-            send({
-              version: TERMINAL_PROTOCOL_VERSION,
-              type: "detach",
-              terminalId,
-            }),
-          ).catch(reportTransportFailure);
-        }
+        if (lastListenerRemoved && connectionState.status === "connected" && !wasClosing)
+          sendDetach(terminal);
       };
     },
-    write: (terminalId: string, payload: Uint8Array) =>
-      enqueueTerminalOperation(terminalId, async () => {
+    write: (terminal: TerminalRef, payload: Uint8Array) =>
+      enqueueTerminalOperation(terminal, async () => {
         const inputMessage = {
           version: TERMINAL_PROTOCOL_VERSION,
           type: "input" as const,
-          terminalId,
+          runnerId: terminal.runnerId,
+          terminalId: terminal.terminalId,
         };
         await splitTerminalInput(payload).reduce(
           (previousSend, chunk) => previousSend.then(() => send(inputMessage, chunk)),
           Promise.resolve(),
         );
       }),
-    resize: (terminalId: string, columns: number, rows: number): Promise<void> => {
-      if (terminalChannels.listeners(terminalId).size > 0) {
-        terminalChannels.setGrid(terminalId, { columns, rows });
+    resize: (terminal: TerminalRef, columns: number, rows: number): Promise<void> => {
+      if (terminalChannels.listeners(terminal).size > 0) {
+        terminalChannels.setGrid(terminal, { columns, rows });
         // The reconnect attaches the terminal again and then sends this grid.
         if (connectionState.status === "disconnected") return Promise.resolve();
       }
-      return sendResize(terminalId, columns, rows);
+      return sendResize(terminal, columns, rows);
     },
-    acknowledge: async (terminalId: string, sequenceEnd: number) => {
-      if (!terminalChannels.advanceConsumedSequence(terminalId, sequenceEnd)) return;
-      await enqueueTerminalOperation(terminalId, () =>
+    acknowledge: async (terminal: TerminalRef, sequenceEnd: number) => {
+      if (!terminalChannels.advanceConsumedSequence(terminal, sequenceEnd)) return;
+      await enqueueTerminalOperation(terminal, () =>
         send({
           version: TERMINAL_PROTOCOL_VERSION,
           type: "ack",
-          terminalId,
+          runnerId: terminal.runnerId,
+          terminalId: terminal.terminalId,
           sequenceEnd,
         }),
       );
       notifyRecovery();
     },
     async closeTerminal<Result extends { closed: boolean }>(
-      terminalId: string,
+      terminal: TerminalRef,
       closeHostTerminal: () => Promise<Result>,
     ): Promise<Result> {
-      terminalChannels.beginClose(terminalId);
+      terminalChannels.beginClose(terminal);
       try {
         const result = await closeHostTerminal();
         if (!result.closed) {
-          cancelClose(terminalId);
+          cancelClose(terminal);
           return result;
         }
-        terminalChannels.completeClose(terminalId);
+        terminalChannels.completeClose(terminal);
         return result;
       } catch (cause) {
-        cancelClose(terminalId);
+        cancelClose(terminal);
         throw cause;
       }
     },
-    releaseEmulator(terminalId: string): void {
-      terminalChannels.releaseEmulator(terminalId);
+    releaseEmulator(terminal: TerminalRef): void {
+      terminalChannels.releaseEmulator(terminal);
     },
     async dispose(): Promise<void> {
       stopRecovery?.();

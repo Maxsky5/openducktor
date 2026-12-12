@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { Effect } from "effect";
 import fsPromises from "node:fs/promises";
 import { mock } from "bun:test";
@@ -235,7 +236,8 @@ const { loadClaudeHistory } = await import("./claude-agent-sdk-history-loader");
 const { loadClaudeTodos } = await import("./claude-agent-sdk-todos");
 const { claudeSubagentExternalSessionId } = await import("./claude-agent-sdk-subagent-transcripts");
 const input: LoadAgentSessionHistoryInput = {
-  repoPath: cwd,
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   workingDirectory: cwd,
   runtimeKind: "claude",
   externalSessionId: sessionId,

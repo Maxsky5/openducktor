@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { AppPlatform } from "@openducktor/contracts";
 import {
   createTaskCardFixture,
@@ -22,7 +23,12 @@ const task: PaletteTask = {
 };
 const builderSession: TaskSessionTarget = {
   role: "build",
-  identity: { externalSessionId: "build-1", runtimeKind: "opencode", workingDirectory: "/repo" },
+  identity: {
+    runnerId: TEST_RUNNER_ID,
+    externalSessionId: "build-1",
+    runtimeKind: "opencode",
+    workingDirectory: "/repo",
+  },
 };
 const chat: PaletteChat = {
   key: "chat:w:c-1",
@@ -30,6 +36,7 @@ const chat: PaletteChat = {
   title: "Release notes",
   session: {
     id: "c-1",
+    runnerId: TEST_RUNNER_ID,
     runtimeKind: "codex",
     externalSessionId: "native-c-1",
     executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },

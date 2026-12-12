@@ -28,6 +28,8 @@ import type { AgentMessageDeliveryService } from "./agent-message-delivery-servi
 import type { EventPublishingTaskService } from "../tasks/event-publishing-task-service";
 
 export type WorkflowLaunchPreparationDependencies = {
+  /** The runner of the sessions that the launch starts. */
+  runnerId: string;
   resolveParts: (
     parts: Parameters<typeof resolveSessionMessageParts>[0],
   ) => ReturnType<typeof resolveSessionMessageParts>;

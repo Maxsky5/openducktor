@@ -1,7 +1,5 @@
 import type { SessionMcpNotice } from "@openducktor/contracts";
-import { workspaceListQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams } from "expo-router";
 import type { ReactElement } from "react";
 import { ScrollView } from "react-native";
@@ -28,8 +26,6 @@ export function SessionMcpScreen(): ReactElement {
   const workspaceId = routeParam(params["workspaceId"]);
   const parsed = readRouteSessionIdentity(params);
   const identity = parsed.ok ? parsed.identity : null;
-  const workspaces = useQuery(workspaceListQueryOptions());
-  const workspace = workspaces.data?.find((entry) => entry.workspaceId === workspaceId) ?? null;
   const mcpNotices = useSessionSelector(identity, selectMcpNotices, Object.is);
   const endSpace = useScreenEndSpace(16);
   return (
@@ -41,13 +37,9 @@ export function SessionMcpScreen(): ReactElement {
           title="Incomplete Link"
           message="It does not name a session. Open MCP Servers again from the session menu."
         />
-      ) : workspace === null ? null : (
+      ) : (
         <ScrollView contentContainerStyle={[styles.content, { paddingBottom: endSpace }]}>
-          <ReadOnlySessionMcpBody
-            workspace={{ workspaceId: workspace.workspaceId, repoPath: workspace.repoPath }}
-            session={{ ...identity, repoPath: workspace.repoPath }}
-            mcpNotices={mcpNotices}
-          />
+          <ReadOnlySessionMcpBody session={{ ...identity, workspaceId }} mcpNotices={mcpNotices} />
         </ScrollView>
       )}
     </Screen>

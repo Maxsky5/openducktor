@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, mock, test } from "bun:test";
 import type { AgentEvent } from "@openducktor/core";
 import { Effect } from "effect";
@@ -68,7 +69,8 @@ const setup = () => {
     stopClaudeBackgroundTask(
       { get: (id) => (id === ROOT ? session : undefined) },
       {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "claude",
         workingDirectory: "/repo",
         externalSessionId,

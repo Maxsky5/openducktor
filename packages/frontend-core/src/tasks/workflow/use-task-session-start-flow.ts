@@ -1,3 +1,4 @@
+import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 import {
   useTaskWorkflowContinuation,
   type ContinueTaskWorkflow,
@@ -42,12 +43,12 @@ import { startKanbanSessionFlow } from "./kanban-session-start-actions";
 type TaskViewTarget = Extract<SessionNavigationTarget, { kind: "task" | "task_session" }>;
 
 /**
- * Opens a task view. `selected` names the repository when the user picked this exact session,
+ * Opens a task view. `selected` names the workspace when the user picked this exact session,
  * so the view can select it before the session list loads. The platform owns the route.
  */
 export type OpenTaskView = (
   target: TaskViewTarget,
-  selected?: { repoPath: string },
+  selected?: { workspaceId: string },
 ) => void | Promise<void>;
 
 type UseTaskSessionStartFlowArgs = {
@@ -58,7 +59,8 @@ type UseTaskSessionStartFlowArgs = {
   tasks: TaskCard[];
   sessions: AgentSessionSummary[];
   openTaskView: OpenTaskView;
-  workspaceRepoPath: string | null;
+  /** The checkout of the active workspace on the runner that runs the session. */
+  workspaceCheckout: WorkspaceCheckoutRef | null;
   runSessionStartWorkflow: RunSessionStartWorkflow;
   onBackgroundTransfer?: (attemptId: string) => void;
 };
@@ -140,28 +142,24 @@ export function useTaskSessionStartFlow({
   tasks,
   sessions,
   openTaskView,
-  workspaceRepoPath,
+  workspaceCheckout,
   runSessionStartWorkflow,
   onBackgroundTransfer,
 }: UseTaskSessionStartFlowArgs): UseTaskSessionStartFlowResult {
   const { feedback, startupAttempts } = useClientConnection();
   const workflowScope = useMemo(
-    () =>
-      activeWorkspaceId && workspaceRepoPath
-        ? { workspaceId: activeWorkspaceId, repoPath: workspaceRepoPath }
-        : null,
-    [activeWorkspaceId, workspaceRepoPath],
+    () => (activeWorkspaceId ? { workspaceId: activeWorkspaceId } : null),
+    [activeWorkspaceId],
   );
   const isCurrentContext = useSessionStartContext(activeWorkspaceId);
 
   const { sessionStartModal, isSessionStarting, runSessionStartRequest } =
     useSessionStartModalRunner({
-      workspaceId: activeWorkspaceId,
       scopeKey: activeWorkspaceId,
       branches,
       favoriteState,
       repoSettings,
-      workspaceRepoPath,
+      workspaceCheckout,
       onBackgroundTransfer,
     });
 
@@ -319,7 +317,7 @@ export function useTaskSessionStartFlow({
     (taskId: string, role: AgentRole, options?: SessionTargetOptions): void => {
       if (options?.session) {
         try {
-          if (!activeWorkspaceId || !workspaceRepoPath) {
+          if (!activeWorkspaceId) {
             throw new Error("Select the task's workspace, then open the session again.");
           }
           openTaskView(
@@ -330,7 +328,7 @@ export function useTaskSessionStartFlow({
               role,
               identity: toAgentSessionIdentity(options.session),
             },
-            { repoPath: workspaceRepoPath },
+            { workspaceId: activeWorkspaceId },
           );
         } catch (error) {
           feedback.show("error", "Failed to open the session.", {
@@ -365,16 +363,7 @@ export function useTaskSessionStartFlow({
 
       openAgents(taskId, role);
     },
-    [
-      activeWorkspaceId,
-      feedback,
-      openTaskView,
-      openAgents,
-      openStartedSession,
-      sessions,
-      tasks,
-      workspaceRepoPath,
-    ],
+    [activeWorkspaceId, feedback, openTaskView, openAgents, openStartedSession, sessions, tasks],
   );
 
   const onHumanFeedback = useCallback(

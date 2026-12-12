@@ -102,7 +102,7 @@ const terminalContextsEqual = (
     return (
       "taskId" in left &&
       "taskId" in right &&
-      left.repoPath === right.repoPath &&
+      left.workspaceId === right.workspaceId &&
       left.taskId === right.taskId
     );
   }
@@ -111,8 +111,7 @@ const terminalContextsEqual = (
       "kind" in left &&
       "kind" in right &&
       left.workspaceId === right.workspaceId &&
-      left.sessionId === right.sessionId &&
-      left.repoPath === right.repoPath
+      left.sessionId === right.sessionId
     );
   }
   return true;

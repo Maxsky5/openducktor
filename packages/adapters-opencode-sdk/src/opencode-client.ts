@@ -17,19 +17,40 @@ import {
 import { z } from "zod";
 import type { OpenCodeRuntimeConnection } from "./types";
 
+/**
+ * The target of one OpenCode operation. An operation of a workspace names its runner and
+ * workspace. A runtime, executable, or folder operation has no workspace.
+ */
 export type OperationIdentity = {
-  repoPath: string;
-  workingDirectory?: string;
-  externalSessionId?: string;
+  runnerId?: string | undefined;
+  workspaceId?: string | undefined;
+  workingDirectory?: string | undefined;
+  externalSessionId?: string | undefined;
 };
 
-export class OpenCodeOperationError extends Error {
-  readonly failure: { kind: "runtime_operation"; runtimeOperationFailure: RuntimeOperationFailure };
+/** A runtime operation failure. The runner and workspace are absent outside a workspace. */
+export type OpenCodeOperationDetail = Omit<RuntimeOperationFailure, "runnerId" | "workspaceId"> &
+  Pick<OperationIdentity, "runnerId" | "workspaceId">;
 
-  constructor(detail: RuntimeOperationFailure, cause?: unknown) {
+export class OpenCodeOperationError extends Error {
+  readonly detail: OpenCodeOperationDetail;
+  /** The structured failure. Only an operation of a workspace has one. */
+  readonly failure:
+    | { kind: "runtime_operation"; runtimeOperationFailure: RuntimeOperationFailure }
+    | undefined;
+
+  constructor(detail: OpenCodeOperationDetail, cause?: unknown) {
     super(`${detail.summary} ${detail.nativeReason ?? ""} ${detail.nextAction}`.trim(), { cause });
     this.name = "OpenCodeOperationError";
-    this.failure = { kind: "runtime_operation", runtimeOperationFailure: detail };
+    this.detail = detail;
+    const { runnerId, workspaceId } = detail;
+    this.failure =
+      runnerId && workspaceId
+        ? {
+            kind: "runtime_operation",
+            runtimeOperationFailure: { ...detail, runnerId, workspaceId },
+          }
+        : undefined;
   }
 }
 
@@ -56,11 +77,11 @@ const redactMigration = (
   return migration;
 };
 
-const redactRuntimeOperationFailure = (
-  detail: RuntimeOperationFailure,
+const redactOperationDetail = (
+  detail: OpenCodeOperationDetail,
   redact: OpenCodeTextRedactor,
-): RuntimeOperationFailure => {
-  const next: RuntimeOperationFailure = {
+): OpenCodeOperationDetail => {
+  const next: OpenCodeOperationDetail = {
     ...detail,
     summary: redact(detail.summary),
     nextAction: redact(detail.nextAction),
@@ -76,9 +97,7 @@ const redactRuntimeOperationFailure = (
 
 const redactOpenCodeError = (cause: unknown, redact: OpenCodeTextRedactor): Error => {
   if (cause instanceof OpenCodeOperationError) {
-    return new OpenCodeOperationError(
-      redactRuntimeOperationFailure(cause.failure.runtimeOperationFailure, redact),
-    );
+    return new OpenCodeOperationError(redactOperationDetail(cause.detail, redact));
   }
   if (cause instanceof AgentSessionTurnActiveError) {
     return cause;
@@ -105,7 +124,8 @@ export const operationError = (
   redact: OpenCodeTextRedactor = identityRedact,
 ): OpenCodeOperationError =>
   new OpenCodeOperationError({
-    repoPath: identity.repoPath,
+    runnerId: identity.runnerId,
+    workspaceId: identity.workspaceId,
     workingDirectory: identity.workingDirectory,
     externalSessionId: identity.externalSessionId,
     runtimeKind: "opencode",
@@ -193,7 +213,8 @@ export const createOpenCodeRequester = (
     if (migration.status !== "completed") {
       const redactedMigration = redactMigration(migration, boundRedact);
       throw new OpenCodeOperationError({
-        repoPath: identity.repoPath,
+        runnerId: identity.runnerId,
+        workspaceId: identity.workspaceId,
         workingDirectory: identity.workingDirectory,
         externalSessionId: identity.externalSessionId,
         runtimeKind: "opencode",
@@ -281,7 +302,7 @@ export const assertOpenCodeV2Connection = async (
     );
   } catch {
     throw operationError(
-      { repoPath: "OpenCode executable" },
+      {},
       "connect to the V2 server",
       "runtime_unavailable",
       "The selected executable did not provide an authenticated OpenCode V2 server.",

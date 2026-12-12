@@ -205,8 +205,8 @@ describe("readSessionToolLine", () => {
         status: "completed",
         output: JSON.stringify({
           workspaces: [
-            { workspaceId: "front", name: "front", repoPath: "/front" },
-            { workspaceId: "back", name: "back", repoPath: "/back" },
+            { workspaceId: "front", name: "front" },
+            { workspaceId: "back", name: "back" },
           ],
         }),
       }),

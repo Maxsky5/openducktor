@@ -194,7 +194,7 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
     });
     expect(methodsOf(calls)).toEqual(["model/list", "thread/read", "thread/resume", "turn/start"]);
     expect(calls.find((call) => call.method === "thread/resume")?.params).toMatchObject({
-      config: expectedThreadConfig("/repo", specPlanBuildWorkflow.role("build").tools),
+      config: expectedThreadConfig("repo", specPlanBuildWorkflow.role("build").tools),
       cwd: "/repo",
     });
     const threadRead = calls.find((call) => call.method === "thread/read");
@@ -223,7 +223,7 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
 
     // Native settings stay unchanged, but the workspace MCP server is still bound.
     expect(calls.find((call) => call.method === "thread/resume")?.params).toEqual({
-      config: expectedThreadConfig("/repo", ODT_MCP_TOOL_NAMES),
+      config: expectedThreadConfig("repo", ODT_MCP_TOOL_NAMES),
       threadId: "thread-1",
       excludeTurns: true,
     });

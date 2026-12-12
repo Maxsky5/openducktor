@@ -24,6 +24,9 @@ import {
   createRuntimeCatalogFixture,
 } from "../test-support/shared-test-fixtures";
 import { useRuntimeModelCatalogQuery, useRuntimeModelCatalogs } from "./use-runtime-model-catalogs";
+import { TEST_RUNNER_ID, testWorkspaceCheckout } from "../test-support/runner-fixture";
+
+const CHECKOUT = testWorkspaceCheckout("/repo");
 
 const descriptorByRuntime = {
   opencode: OPENCODE_RUNTIME_DESCRIPTOR,
@@ -71,7 +74,7 @@ describe("useRuntimeModelCatalogs", () => {
     const harness = createHookHarness(
       useRuntimeModelCatalogs,
       {
-        repoPath: null,
+        checkout: null,
         runtimeKinds,
         enabledRuntimeKinds: runtimeKinds,
         loadRuntimeCatalog: loadCatalog,
@@ -128,7 +131,7 @@ describe("useRuntimeModelCatalogs", () => {
     const harness = createHookHarness(
       useRuntimeModelCatalogs,
       {
-        repoPath: "/repo",
+        checkout: CHECKOUT,
         runtimeKinds: ["opencode"] as const,
         enabledRuntimeKinds: ["opencode"] as const,
         loadRuntimeCatalog: loadCatalog,
@@ -160,7 +163,7 @@ describe("useRuntimeModelCatalogs", () => {
       runtimeCatalogFor(runtimeRef.runtimeKind),
     );
     const props = {
-      repoPath: "/repo",
+      checkout: CHECKOUT,
       runtimeKinds: ["opencode"] as const,
       enabledRuntimeKinds: ["opencode"] as const,
       loadRuntimeCatalog: loadCatalog,
@@ -197,7 +200,7 @@ describe("useRuntimeModelCatalogs", () => {
     const harness = createHookHarness(
       useRuntimeModelCatalogs,
       {
-        repoPath: "/repo",
+        checkout: CHECKOUT,
         runtimeKinds: ["opencode", "codex"] as const,
         enabledRuntimeKinds: ["opencode", "codex"] as const,
         loadRuntimeCatalog: loadCatalog,
@@ -241,7 +244,7 @@ describe("useRuntimeModelCatalogs", () => {
     const harness = createHookHarness(
       useRuntimeModelCatalogs,
       {
-        repoPath: "/repo",
+        checkout: CHECKOUT,
         runtimeKinds: ["opencode", "codex"] as const,
         enabledRuntimeKinds: ["codex"] as const,
         loadRuntimeCatalog: loadCatalog,
@@ -278,7 +281,7 @@ describe("useRuntimeModelCatalogs", () => {
     const harness = createHookHarness(
       useRuntimeModelCatalogs,
       {
-        repoPath: "/repo",
+        checkout: CHECKOUT,
         runtimeKinds: ["opencode"] as const,
         enabledRuntimeKinds: ["opencode"] as const,
         loadRuntimeCatalog: loadCatalog,
@@ -322,7 +325,7 @@ describe("useRuntimeModelCatalogs", () => {
     const harness = createHookHarness(
       useRuntimeModelCatalogs,
       {
-        repoPath: "/repo",
+        checkout: CHECKOUT,
         runtimeKinds: ["opencode"] as const,
         enabledRuntimeKinds: ["opencode"] as const,
         loadRuntimeCatalog: loadCatalog,
@@ -349,7 +352,7 @@ describe("useRuntimeModelCatalogs", () => {
       throw new Error("OpenCode catalog read failed");
     });
     const props = {
-      repoPath: "/repo",
+      checkout: CHECKOUT,
       runtimeKinds: ["opencode"] as const,
       enabledRuntimeKinds: ["opencode"] as const,
       loadRuntimeCatalog: loadCatalog,
@@ -410,7 +413,7 @@ describe("useRuntimeModelCatalogs", () => {
     const harness = createHookHarness(
       useRuntimeModelCatalogs,
       {
-        repoPath: "/repo",
+        checkout: CHECKOUT,
         runtimeKinds: ["opencode"] as const,
         enabledRuntimeKinds: ["opencode"] as const,
         loadRuntimeCatalog: loadCatalog,
@@ -459,7 +462,7 @@ describe("useRuntimeModelCatalogs", () => {
     const workspace = createHookHarness(
       useRuntimeModelCatalogs,
       {
-        repoPath: "/repo",
+        checkout: CHECKOUT,
         runtimeKinds: ["opencode"] as const,
         enabledRuntimeKinds: ["opencode"] as const,
         loadRuntimeCatalog: loadCatalog,
@@ -472,7 +475,12 @@ describe("useRuntimeModelCatalogs", () => {
     const session = createHookHarness(
       useRuntimeModelCatalogQuery,
       {
-        runtimeRef: { repoPath: "/repo", runtimeKind: "opencode", workingDirectory: "/repo/wt" },
+        runtimeRef: {
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
+          runtimeKind: "opencode",
+          workingDirectory: "/repo/wt",
+        },
         loadRuntimeCatalog: loadCatalog,
       },
       { wrapper: sharedWrapper },
@@ -494,7 +502,8 @@ describe("useRuntimeModelCatalogs", () => {
     );
     const props = {
       runtimeRef: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo/wt",
       } as const,

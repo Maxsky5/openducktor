@@ -56,7 +56,7 @@ describe("OpenCode goals", () => {
     const fixture = goalServer({ goal: nativeGoal });
     const runtime = await fixture.prepare();
     try {
-      const read = await runtime.connection.readSessionSources(ref.repoPath, [sessionInput]);
+      const read = await runtime.connection.readSessionSources(ref, [sessionInput]);
       expect(read.sources[0]?.goal).toEqual({
         objective: "Ship the release",
         status: "paused",
@@ -74,7 +74,7 @@ describe("OpenCode goals", () => {
     const fixture = goalServer({ version: "2.1.9" });
     const runtime = await fixture.prepare();
     try {
-      const read = await runtime.connection.readSessionSources(ref.repoPath, [sessionInput]);
+      const read = await runtime.connection.readSessionSources(ref, [sessionInput]);
       expect(read.sources[0]).not.toHaveProperty("goal");
       await runtime.connection.resumeSession(sessionInput);
       const result = await runtime.connection
@@ -105,7 +105,7 @@ describe("OpenCode goals", () => {
     });
     const runtime = await fixture.prepare();
     try {
-      const read = await runtime.connection.readSessionSources(ref.repoPath, [sessionInput]);
+      const read = await runtime.connection.readSessionSources(ref, [sessionInput]);
       expect(read.sources[0]?.goal).toBeNull();
     } finally {
       await runtime.release();
@@ -123,7 +123,7 @@ describe("OpenCode goals", () => {
     const runtime = await fixture.prepare();
     try {
       const read = await runtime.connection
-        .readSessionSources(ref.repoPath, [sessionInput])
+        .readSessionSources(ref, [sessionInput])
         .catch((cause: unknown) => cause);
       expect(String(JSON.stringify(read))).toContain("goal storage failed");
     } finally {

@@ -147,7 +147,6 @@ export function installWorkflowStartupRecovery({
             (startup) =>
               host.agentSessionWorkflowLaunch({
                 workspaceId: request.workspaceId,
-                repoPath: request.repoPath,
                 taskId: request.taskId,
                 startup,
                 policy: {
@@ -164,7 +163,14 @@ export function installWorkflowStartupRecovery({
                 },
                 instruction: { kind: "none" },
               }),
-            { beforeDispatch: () => observeStartupPreparation(queryClient, request.repoPath, id) },
+            {
+              beforeDispatch: () =>
+                observeStartupPreparation(
+                  queryClient,
+                  { runnerId: record.runnerId, workspaceId: request.workspaceId },
+                  id,
+                ),
+            },
           );
           try {
             projectWorkflowLaunch(sessions, queryClient, outcome);

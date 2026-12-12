@@ -92,6 +92,7 @@ export const HOST_READ_COMMAND_NAMES = [
   "workspace_get_shared_repo_settings",
   "workspace_get_keyboard_shortcuts",
   "workspace_list",
+  "runners_list",
   "workspace_processes_list",
   "workspace_provider_setup_target_branches",
   "workspace_resolve_path",

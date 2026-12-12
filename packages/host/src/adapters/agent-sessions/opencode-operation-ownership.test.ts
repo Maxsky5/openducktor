@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { describe, expect, spyOn, test } from "bun:test";
 import { Effect } from "effect";
@@ -17,7 +18,8 @@ import {
 } from "./opencode-live-session-adapter.test-support";
 
 const ref = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "opencode" as const,
   workingDirectory: "/repo",
   externalSessionId: "ses_saved",

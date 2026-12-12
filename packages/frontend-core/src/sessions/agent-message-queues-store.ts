@@ -1,4 +1,8 @@
-import type { AgentMessageQueueSnapshot, AgentSessionLiveRef } from "@openducktor/contracts";
+import type {
+  AgentMessageQueueSnapshot,
+  AgentSessionLiveRef,
+  RunnerWorkspaceRef,
+} from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
 
 type Listener = () => void;
@@ -8,8 +12,11 @@ export type AgentMessageQueuesStore = {
   subscribe: (listener: Listener) => () => void;
   /** Returns the queue of one session, or null when it has no message and no pause. */
   getQueue: (ref: AgentSessionLiveRef | null) => AgentMessageQueueSnapshot | null;
-  /** A connection snapshot replaces every queue of its repository. */
-  replaceRepository: (repoPath: string, queues: readonly AgentMessageQueueSnapshot[]) => void;
+  /** A connection snapshot replaces every queue of its workspace on its runner. */
+  replaceWorkspace: (
+    scope: RunnerWorkspaceRef,
+    queues: readonly AgentMessageQueueSnapshot[],
+  ) => void;
   /** An older revision cannot replace a newer one, so late command results are safe. */
   apply: (queue: AgentMessageQueueSnapshot) => void;
   /**
@@ -30,11 +37,13 @@ export const createAgentMessageQueuesStore = (): AgentMessageQueuesStore => {
     for (const listener of Array.from(listeners)) listener();
   };
 
-  const replaceRepository: AgentMessageQueuesStore["replaceRepository"] = (
-    repoPath,
-    nextQueues,
-  ) => {
-    const next = new Map([...queues].filter(([, queue]) => queue.target.repoPath !== repoPath));
+  const replaceWorkspace: AgentMessageQueuesStore["replaceWorkspace"] = (scope, nextQueues) => {
+    const next = new Map(
+      [...queues].filter(
+        ([, { target }]) =>
+          target.runnerId !== scope.runnerId || target.workspaceId !== scope.workspaceId,
+      ),
+    );
     for (const queue of nextQueues) next.set(agentSessionRefKey(queue.target), queue);
     queues = next;
     notify();
@@ -68,7 +77,7 @@ export const createAgentMessageQueuesStore = (): AgentMessageQueuesStore => {
       const queue = queues.get(agentSessionRefKey(ref));
       return queue && isVisibleQueue(queue) ? queue : null;
     },
-    replaceRepository,
+    replaceWorkspace,
     apply,
     removeAccepted,
   };

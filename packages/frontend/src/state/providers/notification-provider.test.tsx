@@ -1,4 +1,5 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   type NotificationDeliveryResult,
   type NotificationOccurrence,
@@ -102,6 +103,7 @@ test("startup feedback suppresses only its in-app Started toast through publicat
           roleLabel: "Builder",
           inAppFeedbackHandled,
           session: {
+            runnerId: TEST_RUNNER_ID,
             externalSessionId: "session-1",
             runtimeKind: "codex",
             workingDirectory: "/repo/worktree",

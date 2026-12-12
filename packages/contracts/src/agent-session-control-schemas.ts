@@ -1,3 +1,5 @@
+import { runnerIdSchema } from "./runner-id-schemas";
+import { workspaceIdSchema } from "./workspace-id-schemas";
 import { z } from "zod";
 import { startupOperationContextSchema } from "./session-startup-context-schemas";
 import { startupOperationSnapshotSchema } from "./session-startup-schemas";
@@ -32,7 +34,8 @@ export {
 const nonEmptyStringSchema = z.string().trim().min(1);
 
 const agentSessionControlWorkingDirectoryFields = {
-  repoPath: nonEmptyStringSchema,
+  runnerId: runnerIdSchema,
+  workspaceId: workspaceIdSchema,
   runtimeKind: runtimeKindSchema,
   workingDirectory: nonEmptyStringSchema,
 };
@@ -118,7 +121,8 @@ export type AgentRepositorySessionStartInput = z.infer<
 
 export const agentWorkflowSessionStartInputSchema = z
   .object({
-    repoPath: nonEmptyStringSchema,
+    runnerId: runnerIdSchema,
+    workspaceId: workspaceIdSchema,
     runtimeKind: runtimeKindSchema,
     runtimeProfileId: runtimeProfileIdSchema.optional(),
     sessionScope: agentSessionWorkflowScopeSchema,

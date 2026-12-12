@@ -21,8 +21,8 @@ export type TaskApprovalSubmissionRoute =
       approval: MissingWorktreeApprovalState;
     }
   | { kind: "close_task"; approval: TaskApprovalFlowInteractiveState }
-  | { kind: "submit_direct_merge"; approval: TaskApprovalFlowReadyState; repoPath: string }
-  | { kind: "submit_pull_request"; approval: TaskApprovalFlowReadyState; repoPath: string };
+  | { kind: "submit_direct_merge"; approval: TaskApprovalFlowReadyState }
+  | { kind: "submit_pull_request"; approval: TaskApprovalFlowReadyState };
 
 const isMissingWorktreeApprovalState = (
   state: TaskApprovalFlowState,
@@ -62,7 +62,7 @@ export const resolveCurrentTaskApprovalMode = (
 
 export const resolveTaskApprovalSubmissionRoute = (
   state: TaskApprovalFlowState,
-  repoPath: string | null,
+  workspaceId: string | null,
 ): TaskApprovalSubmissionRoute => {
   if (isMissingWorktreeApprovalState(state)) {
     return {
@@ -76,11 +76,11 @@ export const resolveTaskApprovalSubmissionRoute = (
   }
 
   // A close needs no approval context, so it works when that read failed.
-  if (repoPath && isTaskApprovalInteractive(state) && state.mode === "close_task") {
+  if (workspaceId && isTaskApprovalInteractive(state) && state.mode === "close_task") {
     return { kind: "close_task", approval: state };
   }
 
-  if (!repoPath || !isTaskApprovalReady(state)) {
+  if (!workspaceId || !isTaskApprovalReady(state)) {
     return { kind: "ignore" };
   }
 
@@ -88,13 +88,11 @@ export const resolveTaskApprovalSubmissionRoute = (
     return {
       kind: "submit_direct_merge",
       approval: state,
-      repoPath,
     };
   }
 
   return {
     kind: "submit_pull_request",
     approval: state,
-    repoPath,
   };
 };

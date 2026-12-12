@@ -13,24 +13,55 @@ import { errorMessage, type HostError } from "../../effect/host-errors";
 
 export type StartupStepUpdate = Pick<StartupStep, "id" | "label" | "state"> & Partial<StartupStep>;
 
-export type StartupProgressRecorder = {
-  snapshot(): StartupOperationSnapshot;
+/** The steps of a startup, which the work of a runner also reports. */
+export type StartupSteps = {
   step(step: StartupStepUpdate): void;
   /** Adds the planned steps in one snapshot, so a client shows them together. */
   plan(steps: StartupStepUpdate[]): void;
-  ownership(ownership: StartupOwnership): void;
-  instruction(instruction: StartupInstruction): void;
   phase(phase: StartupOperationSnapshot["phase"]): void;
-  settle(phase: "completed" | "failed" | "canceled", message?: string): void;
-  finalize(ref: AgentSessionLiveRef): Effect.Effect<void, HostError>;
-  confirmStopped(ref: AgentSessionLiveRef): Effect.Effect<void, HostError>;
+};
+
+/** The runtime that a startup waits for, which a live control of a runner reports. */
+export type PreparationRuntimeExpectation = {
   expectPreparationRuntime(runtimeId: string): void;
 };
 
+export type StartupProgressRecorder = StartupSteps &
+  PreparationRuntimeExpectation & {
+    snapshot(): StartupOperationSnapshot;
+    ownership(ownership: StartupOwnership): void;
+    instruction(instruction: StartupInstruction): void;
+    settle(phase: "completed" | "failed" | "canceled", message?: string): void;
+    finalize(ref: AgentSessionLiveRef): Effect.Effect<void, HostError>;
+    confirmStopped(ref: AgentSessionLiveRef): Effect.Effect<void, HostError>;
+  };
+
+/** The startup of the server. Code that also runs on a runner reads a narrow service instead. */
 export const CurrentStartupProgress = Context.Reference<StartupProgressRecorder | undefined>(
   "@openducktor/host/CurrentStartupProgress",
   { defaultValue: () => undefined },
 );
+
+/** The startup steps that the current work reports to. */
+export const CurrentStartupSteps = Context.Reference<StartupSteps | undefined>(
+  "@openducktor/host/CurrentStartupSteps",
+  { defaultValue: () => undefined },
+);
+
+/** The startup that learns the runtime that the current work prepares. */
+export const CurrentPreparationRuntime = Context.Reference<
+  PreparationRuntimeExpectation | undefined
+>("@openducktor/host/CurrentPreparationRuntime", { defaultValue: () => undefined });
+
+/** Runs `work` for the startup `progress`, with each narrow startup service that it serves. */
+export const withStartupProgress =
+  (progress: StartupProgressRecorder) =>
+  <A, E, R>(work: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    work.pipe(
+      Effect.provideService(CurrentStartupProgress, progress),
+      Effect.provideService(CurrentStartupSteps, progress),
+      Effect.provideService(CurrentPreparationRuntime, progress),
+    );
 
 const PRE_SESSION_STEP_IDS = new Set(["checks", "naming", "checkout", "upstream", "copies"]);
 const PRE_INSTRUCTION_STEP_IDS = new Set(["save", "bind", "workflow", "publish", "handoff"]);
@@ -160,6 +191,19 @@ export const updateStartup = (update: (progress: StartupProgressRecorder) => voi
     if (progress) update(progress);
   });
 
+/** Tells the startup of the current work the runtime that the work prepares. */
+export const expectPreparationRuntime = (runtimeId: string) =>
+  Effect.gen(function* () {
+    (yield* CurrentPreparationRuntime)?.expectPreparationRuntime(runtimeId);
+  });
+
+/** Changes the startup steps of the current work, when it reports to a startup. */
+export const updateStartupSteps = (update: (steps: StartupSteps) => void) =>
+  Effect.gen(function* () {
+    const steps = yield* CurrentStartupSteps;
+    if (steps) update(steps);
+  });
+
 export const finalizeStartup = (ref: AgentSessionLiveRef) =>
   Effect.gen(function* () {
     const progress = yield* CurrentStartupProgress;
@@ -173,7 +217,7 @@ export const finalizeStartup = (ref: AgentSessionLiveRef) =>
 /** Completes direct task commands inside their existing host worker. */
 export const completeStartupSession = <Failure>(
   work: Effect.Effect<AgentSessionControlSummary, Failure>,
-  repoPath: string,
+  workspaceId: string,
 ) =>
   Effect.gen(function* () {
     const progress = yield* CurrentStartupProgress;
@@ -183,7 +227,8 @@ export const completeStartupSession = <Failure>(
         Effect.gen(function* () {
           if (!progress.snapshot().prepared)
             yield* finalizeStartup({
-              repoPath,
+              runnerId: session.runnerId,
+              workspaceId,
               runtimeKind: session.runtimeKind,
               workingDirectory: session.workingDirectory,
               externalSessionId: session.externalSessionId,
@@ -206,7 +251,7 @@ export const startupStep = <A, E, R>(
   onSuccess?: (value: A) => Partial<Omit<StartupStep, "id" | "label" | "state">>,
 ): Effect.Effect<A, E, R> =>
   Effect.gen(function* () {
-    const progress = yield* CurrentStartupProgress;
+    const progress = yield* CurrentStartupSteps;
     if (!progress) return yield* work;
     progress.step({ ...step, state: "running" });
     return yield* work.pipe(

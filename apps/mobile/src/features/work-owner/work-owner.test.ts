@@ -1,3 +1,7 @@
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
@@ -24,12 +28,8 @@ const workspace: WorkspaceRecord = {
   workspaceName: "Repo",
   abbreviation: null,
   tileColor: null,
-  repoPath: "/repos/repo",
   isActive: true,
-  hasConfig: true,
-  configuredWorktreeBasePath: null,
-  defaultWorktreeBasePath: null,
-  effectiveWorktreeBasePath: null,
+  checkout: testWorkspaceRecordCheckout("/repos/repo"),
 };
 
 // SAFETY: The resolution reads only the ID and title of a task.
@@ -38,6 +38,7 @@ const task = { id: "task-1", title: "Fix the parser" } as TaskCard;
 const record: WorkspaceSession = {
   id: "chat-1",
   runtimeKind: "opencode",
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "ext-1",
   executionTarget: {
     kind: "local_worktree",
@@ -67,6 +68,7 @@ const session = (
   externalSessionId: string,
   overrides: Partial<AgentSessionRecord> = {},
 ): AgentSessionRecord => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   role: "build",
   startedAt: "2026-10-01T10:00:00.000Z",
@@ -85,6 +87,7 @@ describe("work owner params", () => {
     });
     const chat = readWorkOwnerRef({
       workspaceId: "ws-1",
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "ext-1",
       runtimeKind: "opencode",
       workingDirectory: "/repos/repo",
@@ -93,6 +96,7 @@ describe("work owner params", () => {
     if (chat)
       expect(toWorkOwnerParams(chat)).toEqual({
         workspaceId: "ws-1",
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "ext-1",
         runtimeKind: "opencode",
         workingDirectory: "/repos/repo",
@@ -105,6 +109,7 @@ describe("work owner params", () => {
     expect(
       readWorkOwnerRef({
         workspaceId: "ws-1",
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "ext-1",
         runtimeKind: "unknown-runtime",
         workingDirectory: "/repos/repo",
@@ -167,6 +172,7 @@ describe("chat owner resolution", () => {
   const ref: Extract<WorkOwnerRef, { kind: "chat" }> = {
     kind: "chat",
     workspaceId: "ws-1",
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "ext-1",
     runtimeKind: "opencode",
     workingDirectory: "/repos/repo/.worktrees/chat",
@@ -199,6 +205,7 @@ describe("chat owner resolution", () => {
     expect(chatFeedbackTarget(ref)).toEqual({
       session: {
         workspaceId: "ws-1",
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "ext-1",
         runtimeKind: "opencode",
         workingDirectory: "/repos/repo/.worktrees/chat",
@@ -244,6 +251,7 @@ describe("task feedback target", () => {
     ).toEqual({
       session: {
         workspaceId: "ws-1",
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "b1",
         runtimeKind: "opencode",
         workingDirectory: worktree,

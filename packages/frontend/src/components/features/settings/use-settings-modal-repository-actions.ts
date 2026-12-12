@@ -33,11 +33,7 @@ export const useSettingsModalRepositoryActions = ({
     }
 
     updateSelectedRepoConfig((repoConfig) => {
-      if (
-        repoConfig.workspaceId !== selectedWorkspace.workspaceId ||
-        repoConfig.repoPath !== selectedWorkspace.repoPath
-      )
-        return repoConfig;
+      if (repoConfig.workspaceId !== selectedWorkspace.workspaceId) return repoConfig;
       const configuredProvider = repoConfig.git.provider;
       if (
         configuredProvider !== undefined &&

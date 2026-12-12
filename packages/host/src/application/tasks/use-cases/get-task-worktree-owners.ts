@@ -1,8 +1,7 @@
 import type { TaskWorktreeOwnersRequest } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
-  collectImplementationResetRemovedPaths,
-  collectImplementationResetSessionState,
+  implementationResetSessions,
   previewResetRoles,
 } from "../support/implementation-reset-targets";
 import {
@@ -12,6 +11,7 @@ import {
 import { collectRemovedWorktreePaths } from "../support/task-removed-worktrees";
 import { readTaskWorktreeOwners } from "../support/task-worktree-owner-guard";
 import type { CreateTaskServiceInput, TaskService } from "../task-service";
+import { canonicalCheckoutPath } from "../support/canonical-checkout-path";
 
 /**
  * Reads the others that need a worktree that a task action removes, for its confirmation. The
@@ -22,6 +22,7 @@ export const createTaskWorktreeOwnersUseCase = ({
   gitPort,
   taskStore,
   taskWorkflows,
+  taskCleanup,
   settingsConfig,
   taskWorktreeService,
   workspaceSettingsService,
@@ -29,15 +30,18 @@ export const createTaskWorktreeOwnersUseCase = ({
 }: CreateTaskServiceInput): Pick<TaskService, "getTaskWorktreeOwners"> => ({
   getTaskWorktreeOwners(input: TaskWorktreeOwnersRequest) {
     return Effect.gen(function* () {
-      const dependencies = yield* requireDependencies(() =>
-        requireTaskStopImpactDependencies(gitPort, settingsConfig, workspaceSettingsService),
-      );
+      const dependencies = {
+        ...(yield* requireDependencies(() =>
+          requireTaskStopImpactDependencies(gitPort, settingsConfig, workspaceSettingsService),
+        )),
+        taskCleanup,
+      };
       // The preview reads recorded sessions and worktree paths, so it reads no shared setting.
       const repoConfig = yield* dependencies.workspaceSettingsService.getLocalRepoConfig(input);
-      const repoPath = yield* dependencies.gitPort.canonicalizePath(repoConfig.repoPath);
+      const repoPath = yield* canonicalCheckoutPath(dependencies.gitPort, repoConfig);
       const targets = yield* Effect.forEach([...new Set(input.taskIds)], (taskId) =>
         Effect.gen(function* () {
-          const scope = { workspaceId: input.workspaceId, repoPath: input.repoPath, taskId };
+          const scope = { workspaceId: input.workspaceId, taskId };
           const task = yield* taskStore.getTask(scope);
           const metadata = yield* taskStore.getTaskMetadata(scope);
           return {
@@ -50,28 +54,24 @@ export const createTaskWorktreeOwnersUseCase = ({
       );
       const worktreePaths =
         input.operation === "reset_implementation"
-          ? (yield* Effect.forEach(targets, (target) =>
-              Effect.gen(function* () {
-                const resetRoles = yield* previewResetRoles(
-                  target.workflow,
-                  target.taskId,
-                  input.eventId,
-                );
-                const state = yield* collectImplementationResetSessionState(
-                  dependencies,
-                  resetRoles,
-                  repoConfig,
-                  target.taskId,
-                  target.sessions,
-                );
-                return yield* collectImplementationResetRemovedPaths(
-                  dependencies,
-                  repoPath,
-                  { ...target, resetRoles },
-                  state,
-                );
-              }),
-            )).flat()
+          ? (yield* dependencies.taskCleanup.previewRemovedWorktrees({
+              workspaceId: input.workspaceId,
+              repoPath,
+              removal: {
+                kind: "reset_implementation",
+                tasks: yield* Effect.forEach(targets, ({ taskId, sessions, workflow }) =>
+                  Effect.gen(function* () {
+                    const resetRoles = yield* previewResetRoles(workflow, taskId, input.eventId);
+                    return implementationResetSessions(
+                      input.workspaceId,
+                      taskId,
+                      resetRoles,
+                      sessions,
+                    );
+                  }),
+                ),
+              },
+            })).map(({ path }) => path)
           : yield* collectRemovedWorktreePaths(
               { ...dependencies, taskWorktreeService },
               input.operation,

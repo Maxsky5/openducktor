@@ -2,8 +2,8 @@ import type {
   AgentSessionLivePendingQuestionRequest,
   AgentSessionLiveSnapshot,
   AgentSessionScope,
-  NotificationOccurrence,
 } from "@openducktor/contracts";
+import type { SessionNotificationOccurrence } from "./session-notification-builder";
 import { pendingInputIdentity } from "./pending-input-identity";
 
 export type Projection = {
@@ -17,7 +17,7 @@ export type Projection = {
   pendingQuestions: Set<string>;
   running: boolean;
   unownedInputs: UnownedInputs | null;
-  unownedTerminals: Map<string, NotificationOccurrence>;
+  unownedTerminals: Map<string, SessionNotificationOccurrence>;
   childQuestions: Map<string, AgentSessionLivePendingQuestionRequest>;
 };
 

@@ -1,4 +1,9 @@
 import { expect, mock, test } from "bun:test";
+import {
+  TEST_RUNNER_ID,
+  testRunnerWorkspace,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { act, fireEvent, render, renderHook, waitFor, within } from "@testing-library/react";
 import { type PropsWithChildren, useEffect, useState } from "react";
 import { MemoryRouter, useLocation } from "react-router";
@@ -49,10 +54,11 @@ test.each([
     const workspace = createWorkspaceRecordFixture({
       workspaceId: "origin",
       workspaceName: "Origin",
-      repoPath: "/origin",
+      checkout: testWorkspaceRecordCheckout("/origin"),
     });
     const session: WorkspaceSession = {
       id: "saved-session",
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: "codex",
       externalSessionId: "native-session",
       executionTarget: {
@@ -71,7 +77,8 @@ test.each([
       archivedAt: null,
     };
     const ref = {
-      repoPath: workspace.repoPath,
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: workspace.workspaceId,
       runtimeKind: session.runtimeKind,
       workingDirectory: "/origin/worktree",
       externalSessionId: "native-session",
@@ -108,20 +115,23 @@ test.each([
     const id = connection.startupAttempts.begin({
       origin: {
         workspaceId: workspace.workspaceId,
-        repoPath: workspace.repoPath,
+        runnerId: TEST_RUNNER_ID,
         scope,
       },
       label: "Saved session",
       presentation: "dialog",
     });
-    await observeStartupPreparation(connection.queryClient, workspace.repoPath, id);
+    await observeStartupPreparation(
+      connection.queryClient,
+      testRunnerWorkspace(workspace.workspaceId),
+      id,
+    );
     const outcome = await connection.startupAttempts.operation(id, async (context) => ({
       startupProgress: {
         context,
         hostInstanceId: "host",
         revision: 1,
         workspaceId: workspace.workspaceId,
-        repoPath: workspace.repoPath,
         scope,
         phase: phase === "ready" ? ("completed" as const) : phase,
         ownership: {
@@ -273,11 +283,14 @@ type PendingStartupNavigation = { apply?: () => void | Promise<void | boolean> }
 
 test("queued Open rechecks the current attempt before leaving the transition guard", async () => {
   const connection = createTestClientConnection();
-  const workspace = createWorkspaceRecordFixture({ workspaceId: "origin", repoPath: "/origin" });
+  const workspace = createWorkspaceRecordFixture({
+    workspaceId: "origin",
+    checkout: testWorkspaceRecordCheckout("/origin"),
+  });
   const id = connection.startupAttempts.begin({
     origin: {
       workspaceId: workspace.workspaceId,
-      repoPath: workspace.repoPath,
+      runnerId: TEST_RUNNER_ID,
       scope: { kind: "workspace" },
     },
     label: "Saved session",
@@ -289,6 +302,7 @@ test("queued Open rechecks the current attempt before leaving the transition gua
       kind: "workspace",
       record: {
         id: "saved",
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "codex",
         externalSessionId: "native-saved",
         executionTarget: { kind: "local_repo_root", workingDirectory: "/origin" },

@@ -9,9 +9,7 @@ import {
   parsePromptOverrideKey,
   type AgentRoleDefinition,
   type AutopilotRule,
-  type GlobalConfig,
   type NotificationKindSetting,
-  type RepoConfig,
   type SharedMapSettingName,
 } from "@openducktor/contracts";
 import {
@@ -22,7 +20,7 @@ import {
   type TaskWorkflow,
 } from "@openducktor/workflows";
 import { HostValidationError } from "../effect/host-errors";
-import type { GlobalSettings } from "../ports/settings-config-port";
+import type { GlobalSettings, ServerConfig, ServerRepoConfig } from "../ports/settings-config-port";
 import { settingEntryText } from "./setting-entry-text";
 
 /**
@@ -55,7 +53,7 @@ export type SavedWorkflowSettingKeys = {
 export type WorkflowSettingsMode = "read" | { readonly saved: SavedWorkflowSettingKeys };
 
 /** The workflow-keyed settings of saved settings, so that a save keeps the keys of older versions. */
-export const savedWorkflowSettingKeys = (config: GlobalConfig): SavedWorkflowSettingKeys => ({
+export const savedWorkflowSettingKeys = (config: ServerConfig): SavedWorkflowSettingKeys => ({
   prompts: new Set([
     ...Object.keys(config.globalPromptOverrides),
     ...Object.keys(config.globalPromptAppends),
@@ -180,14 +178,14 @@ const requireKnownPrompts = (keys: Iterable<string>, host: HostOwners, field: st
  * latest versions. Settings cover every workflow of the host, because the tasks of one workspace
  * can follow different workflows. A key without an owner fails, so the user fixes the setting.
  */
-export const applyGlobalTaskWorkflowSettings = (
-  config: GlobalSettings,
+export const applyGlobalTaskWorkflowSettings = <Settings extends GlobalSettings>(
+  config: Settings,
   source: WorkflowSettingsSource,
   mode: WorkflowSettingsMode,
-): GlobalSettings => {
+): Settings => {
   const host = hostOwners(source, mode);
   for (const [kind, runtime] of Object.entries(config.agentRuntimes)) {
-    if ("roleOverrides" in runtime) {
+    if ("roleOverrides" in runtime && runtime.roleOverrides instanceof Object) {
       requireKnownKeys(
         Object.keys(runtime.roleOverrides),
         host.roles,
@@ -306,7 +304,7 @@ export const applyGlobalTaskWorkflowSettings = (
  * shares the workflow. Saved keys stay, as for older versions of host workflows.
  */
 const requireOwnRepositoryKeys = (
-  workspace: RepoConfig,
+  workspace: ServerRepoConfig,
   source: WorkflowSettingsSource,
   saved: SavedWorkflowSettingKeys,
   field: string,
@@ -328,11 +326,11 @@ const requireOwnRepositoryKeys = (
     }
 };
 
-export const validateRepoTaskWorkflowSettings = (
-  workspace: RepoConfig,
+export const validateRepoTaskWorkflowSettings = <Repo extends ServerRepoConfig>(
+  workspace: Repo,
   source: WorkflowSettingsSource,
   mode: WorkflowSettingsMode,
-): RepoConfig => {
+): Repo => {
   const host = hostOwners(source, mode);
   const field = `workspaces.${workspace.workspaceId}`;
   if (mode !== "read") requireOwnRepositoryKeys(workspace, source, mode.saved, field);
@@ -357,8 +355,8 @@ export const validateRepoTaskWorkflowSettings = (
  * a deleted role never stops a read or a save. A preference write names only a known new role.
  */
 export const requireKnownActiveRole = (
-  current: RepoConfig,
-  next: RepoConfig["agentStudioState"],
+  current: ServerRepoConfig,
+  next: ServerRepoConfig["agentStudioState"],
   source: WorkflowSettingsSource,
 ): void => {
   const role = next.activeTask?.role;
@@ -370,11 +368,11 @@ export const requireKnownActiveRole = (
     );
 };
 
-export const applyTaskWorkflowSettings = (
-  config: GlobalConfig,
+export const applyTaskWorkflowSettings = <Config extends ServerConfig>(
+  config: Config,
   source: WorkflowSettingsSource,
   mode: WorkflowSettingsMode,
-): GlobalConfig => {
+): Config => {
   const global = applyGlobalTaskWorkflowSettings(config, source, mode);
   for (const workspace of Object.values(config.workspaces))
     validateRepoTaskWorkflowSettings(workspace, source, mode);

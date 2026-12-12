@@ -2,6 +2,7 @@ import type {
   TerminalActivity,
   TerminalRestartRequest,
   TerminalRestartResponse,
+  RunnerId,
 } from "@openducktor/contracts";
 import type { TerminalActivityState } from "./terminal-activity-store";
 
@@ -20,13 +21,14 @@ export const findTerminalActivity = (
  * the command changed belongs to the old command, so the restart then resolves.
  */
 export const restartTerminalCommand = async (
+  runnerId: RunnerId,
   activity: TerminalActivity,
   readActivity: () => TerminalActivityState,
   restart: (request: TerminalRestartRequest) => Promise<TerminalRestartResponse>,
 ): Promise<void> => {
   const terminalId = activity.summary.terminalId;
   try {
-    await restart({ terminalId, expectedCommand: activity.command });
+    await restart({ runnerId, terminalId, expectedCommand: activity.command });
   } catch (cause) {
     const latest = findTerminalActivity(readActivity(), terminalId);
     if (latest !== undefined && latest.command !== activity.command) return;

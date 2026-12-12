@@ -56,8 +56,8 @@ export function useWorkspaceSessionChatActions(
   const recordIdentity = workspaceSessionIdentity(record);
   const title = workspaceSessionTitle(record);
   const isCurrentWorkspace = useCallback(
-    () => store.getActivitySnapshot().workspaceRepoPath === workspace.repoPath,
-    [store, workspace.repoPath],
+    () => store.getActivitySnapshot().workspaceId === workspace.workspaceId,
+    [store, workspace.workspaceId],
   );
   // An existing session queues later sends in the host, so several sends can run at once.
   const activity = useAsyncActivityTracker();
@@ -86,10 +86,7 @@ export function useWorkspaceSessionChatActions(
   );
   useLayoutEffect(() => {
     const previous = latestRecord.current;
-    if (
-      latestWorkspace.current.workspaceId !== workspace.workspaceId ||
-      latestWorkspace.current.repoPath !== workspace.repoPath
-    )
+    if (latestWorkspace.current.workspaceId !== workspace.workspaceId)
       recipientVersion.current += 1;
     latestWorkspace.current = workspace;
     if (
@@ -132,18 +129,10 @@ export function useWorkspaceSessionChatActions(
       host,
       store,
       queryClient,
-      workspace: { workspaceId: workspace.workspaceId, repoPath: workspace.repoPath },
+      workspace: { workspaceId: workspace.workspaceId },
       sessionId: record.id,
     });
-  }, [
-    draftModelWrites,
-    host,
-    queryClient,
-    record.id,
-    store,
-    workspace.repoPath,
-    workspace.workspaceId,
-  ]);
+  }, [draftModelWrites, host, queryClient, record.id, store, workspace.workspaceId]);
   const hasTrackedStartupAttempt = useWorkspaceSessionHasStartupAttempt(
     workspace.workspaceId,
     record.id,
@@ -158,7 +147,7 @@ export function useWorkspaceSessionChatActions(
     record.archivedAt === null &&
     !(hasTrackedStartupAttempt && (isStartupPending || record.externalSessionId === null));
   const preparation = useChatSessionPreparation({
-    repoPath: workspace.repoPath,
+    workspaceId: workspace.workspaceId,
     identity: recordIdentity,
     targetKey: JSON.stringify([workspace.workspaceId, record.id, visitKey]),
     enabled: shouldAutoPrepare,

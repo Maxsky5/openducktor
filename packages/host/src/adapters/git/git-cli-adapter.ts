@@ -73,7 +73,7 @@ import {
   buildWorktreeStatusData,
   buildWorktreeStatusSummaryData,
 } from "../../infrastructure/git/git-worktree-status";
-import type { GitFileListEntry, GitPort, GitRemote, GitRemoteEndpoint } from "../../ports/git-port";
+import type * as Git from "../../ports/git-port";
 
 export type { GitCommandRunner } from "../../infrastructure/git/git-command-runner";
 
@@ -88,9 +88,9 @@ const FILE_LIST_ARGS = ["ls-files", "-t", "-s", "-co", "-k", "--exclude-standard
 
 const parseMaterializedGitFiles = (
   output: string,
-): Effect.Effect<GitFileListEntry[], HostOperationError<{ entry: string }>> =>
+): Effect.Effect<Git.GitFileListEntry[], HostOperationError<{ entry: string }>> =>
   Effect.gen(function* () {
-    const filesByPath = new Map<string, GitFileListEntry>();
+    const filesByPath = new Map<string, Git.GitFileListEntry>();
     for (const entry of output.split("\0")) {
       if (entry.length === 0) {
         continue;
@@ -143,7 +143,7 @@ const parseMaterializedGitFiles = (
       }
       const path = stagedEntry[2]!;
       const worktreeKind = filesByPath.get(path)?.worktreeKind;
-      const listedFile: GitFileListEntry = {
+      const listedFile: Git.GitFileListEntry = {
         kind: stagedEntry[1] === "160000" ? "directory" : "file",
         path,
       };
@@ -155,7 +155,7 @@ const parseMaterializedGitFiles = (
     return [...filesByPath.values()];
   });
 
-export const createGitCliAdapter = (input: CreateGitCliAdapterInput): GitPort => {
+export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.MachineGitPort => {
   const readEnv = input.readEnv ?? (() => process.env);
   const runner =
     input.runner ?? createDefaultGitRunner(readEnv, { resolveCommand: input.resolveCommand });
@@ -202,7 +202,7 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): GitPort =>
     getFileTreeContext: (dir, target) => readFileTreeContext(runner, dir, target),
     listFileRegions(dir, regions) {
       return Effect.gen(function* () {
-        const files = new Map<string, GitFileListEntry>();
+        const files = new Map<string, Git.GitFileListEntry>();
         for (const args of regionCommands(regions)) {
           const output = yield* runGit(runner, dir, args);
           const batch = yield* parseMaterializedGitFiles(output);
@@ -259,7 +259,7 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): GitPort =>
     listRemotes(workingDirectory) {
       return Effect.gen(function* () {
         const remoteNames = parseRemoteNames(yield* runGit(runner, workingDirectory, ["remote"]));
-        const remotes: GitRemote[] = [];
+        const remotes: Git.GitRemote[] = [];
 
         for (const name of remoteNames) {
           const result = yield* runGitAllowFailure(runner, workingDirectory, [
@@ -279,7 +279,7 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): GitPort =>
     listRemoteEndpoints(workingDirectory) {
       return Effect.gen(function* () {
         const remoteNames = parseRemoteNames(yield* runGit(runner, workingDirectory, ["remote"]));
-        const remotes: GitRemoteEndpoint[] = [];
+        const remotes: Git.GitRemoteEndpoint[] = [];
         for (const name of remoteNames) {
           const fetchUrls = parseRemoteUrls(
             yield* runGit(runner, workingDirectory, ["remote", "get-url", "--all", name]),

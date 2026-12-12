@@ -11,6 +11,7 @@ import { createHookHarness } from "../../../test-support/react-hook-harness";
 import { createRuntimeCatalogFixture } from "../../../test-support/shared-test-fixtures";
 import type { ChatComposerPromptInputRuntime } from "./chat-composer-prompt-input-runtime";
 import { useChatComposerSubagents } from "./use-chat-composer-subagents";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 enableReactActEnvironment();
 
@@ -25,7 +26,8 @@ const sessionRuntime: ChatComposerPromptInputRuntime = {
   state: "available",
   scope: "session",
   runtimeRef: {
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-1",
     runtimeKind: "opencode",
     workingDirectory: "/repo/worktree",
   },
@@ -146,7 +148,8 @@ describe("useChatComposerSubagents", () => {
       await harness.waitFor((state) => state.subagents.length === 1);
 
       expect(loadRuntimeCatalog).toHaveBeenCalledWith({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktree",
       });

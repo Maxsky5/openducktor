@@ -1,4 +1,4 @@
-import { runtimeOperationFailureSchema } from "@openducktor/contracts";
+import { runtimeOperationFailureSchema, type HostErrorResponse } from "@openducktor/contracts";
 import { Cause, Data, Option } from "effect";
 import { z } from "zod";
 
@@ -10,14 +10,6 @@ export class HostValidationError<Details extends object = never> extends Data.Ta
   readonly message: string;
   readonly field?: string | undefined;
   readonly cause?: unknown | undefined;
-  readonly details?: HostErrorDetails<Details>;
-}> {}
-
-class HostCommandError<Details extends object = never> extends Data.TaggedError(
-  "HostCommandError",
-)<{
-  readonly message: string;
-  readonly command?: string | undefined;
   readonly details?: HostErrorDetails<Details>;
 }> {}
 
@@ -87,7 +79,27 @@ export class SettingsFileError extends Data.TaggedError("SettingsFileError")<{
   readonly cause?: unknown | undefined;
 }> {}
 
-export type HostCommandErrorAggregate = HostCommandError<object>;
+/**
+ * The other end of a runner link ran an operation, and it failed. It keeps the error response of
+ * that end, so the user sees its cause and next action unchanged.
+ */
+export class RunnerOperationError extends Data.TaggedError("RunnerOperationError")<{
+  readonly message: string;
+  readonly operation: string;
+  readonly response: HostErrorResponse;
+}> {}
+
+/** The failure of `operation` on the other end of a runner link, with its error response. */
+export const runnerOperationError = (
+  operation: string,
+  response: HostErrorResponse,
+): RunnerOperationError =>
+  new RunnerOperationError({
+    operation,
+    message: response.message ?? response.error ?? `${operation} failed on the other end.`,
+    response,
+  });
+
 export type HostDependencyErrorAggregate = HostDependencyError<object>;
 export type HostInvariantErrorAggregate = HostInvariantError<object>;
 export type HostOperationErrorAggregate = HostOperationError<object>;
@@ -96,27 +108,51 @@ export type HostPathNotFoundErrorAggregate = HostPathNotFoundError<object>;
 export type HostResourceErrorAggregate = HostResourceError<object>;
 export type HostValidationErrorAggregate = HostValidationError<object>;
 
-export type HostError =
-  | HostCommandErrorAggregate
-  | HostDependencyErrorAggregate
-  | HostInvariantErrorAggregate
-  | HostOperationErrorAggregate
-  | HostPathAccessErrorAggregate
-  | HostPathNotFoundErrorAggregate
-  | HostResourceErrorAggregate
-  | HostValidationErrorAggregate
-  | SettingsFileError;
+/** The classes of the typed errors of a port. */
+export type ErrorClasses = readonly (abstract new (...args: never[]) => Error)[];
+/** The union of the errors of a class tuple. */
+export type ErrorOf<Classes extends ErrorClasses> = InstanceType<Classes[number]>;
+
+export const HOST_ERRORS = [
+  HostDependencyError,
+  HostInvariantError,
+  HostOperationError,
+  HostPathAccessError,
+  HostPathNotFoundError,
+  HostResourceError,
+  HostValidationError,
+  SettingsFileError,
+] as const satisfies ErrorClasses;
+export type HostError = ErrorOf<typeof HOST_ERRORS>;
 
 export const isHostError = (cause: unknown): cause is HostError =>
-  cause instanceof HostCommandError ||
-  cause instanceof HostDependencyError ||
-  cause instanceof HostInvariantError ||
-  cause instanceof HostOperationError ||
-  cause instanceof HostPathAccessError ||
-  cause instanceof HostPathNotFoundError ||
-  cause instanceof HostResourceError ||
-  cause instanceof HostValidationError ||
-  cause instanceof SettingsFileError;
+  HOST_ERRORS.some((ErrorClass) => cause instanceof ErrorClass);
+
+/**
+ * Narrows a failure to the errors of a port: it keeps a failure of one of `classes` or a
+ * `HostOperationError`, and wraps any other failure in a `HostOperationError` of `operation`. The
+ * wrapper keeps the failure as its cause, so a client gets the error response of a runner failure
+ * unchanged.
+ */
+export const keepOrWrap =
+  <const Classes extends ErrorClasses>(classes: Classes) =>
+  (operation: string, failure: Error): ErrorOf<Classes> | HostOperationErrorAggregate => {
+    if (failure instanceof HostOperationError) return failure;
+    if (classes.some((ErrorClass) => failure instanceof ErrorClass)) {
+      // SAFETY: the failure is an instance of one of the classes.
+      return failure as ErrorOf<Classes>;
+    }
+    return new HostOperationError({ operation, message: failure.message, cause: failure });
+  };
+
+/** Keeps a failure of `ErrorClass`, and wraps any other failure with `wrap`. */
+export const keepOr =
+  <Kept extends Error, Wrapped extends Error>(
+    ErrorClass: abstract new (...args: never[]) => Kept,
+    wrap: (failure: Error) => Wrapped,
+  ) =>
+  (failure: Error): Kept | Wrapped =>
+    failure instanceof ErrorClass ? failure : wrap(failure);
 
 export const errorMessage = (cause: unknown): string =>
   cause instanceof Error ? cause.message : String(cause);

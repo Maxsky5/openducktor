@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { adaptRemoteCommandArgs } from "./capability-adapters";
 import { RemoteConnectionError } from "./transport";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
 const captureRemoteError = (run: () => void): RemoteConnectionError => {
   try {
     run();
@@ -17,7 +19,7 @@ describe("adaptRemoteCommandArgs", () => {
     const adapted = adaptRemoteCommandArgs({
       command: "workspace_session_start",
       args: {
-        repoPath: "/repo",
+        runnerId: RUNNER_ID,
         runtimeKind: "codex",
         runtimeProfileId: "codex",
         nested: { runtimeProfileId: "claude", keep: true },
@@ -27,7 +29,7 @@ describe("adaptRemoteCommandArgs", () => {
       runtimeProfiles: false,
     });
     expect(adapted).toEqual({
-      repoPath: "/repo",
+      runnerId: RUNNER_ID,
       runtimeKind: "codex",
       nested: { keep: true },
       items: [{ id: 1 }],
@@ -57,7 +59,7 @@ describe("adaptRemoteCommandArgs", () => {
           snapshot: {
             workspaces: {
               ws1: {
-                expectedRepoPath: "/repo",
+                checkout: { runnerId: RUNNER_ID, expectedRepoPath: "/repo" },
                 defaultModel: {
                   type: "set",
                   value: {
@@ -111,7 +113,7 @@ describe("adaptRemoteCommandArgs", () => {
         snapshot: {
           workspaces: {
             ws1: {
-              expectedRepoPath: "/repo",
+              checkout: { runnerId: RUNNER_ID, expectedRepoPath: "/repo" },
               defaultModel: {
                 type: "set",
                 value: {
@@ -180,7 +182,7 @@ describe("adaptRemoteCommandArgs", () => {
             snapshot: {
               workspaces: {
                 ws1: {
-                  expectedRepoPath: "/repo",
+                  checkout: { runnerId: RUNNER_ID, expectedRepoPath: "/repo" },
                   ...patch,
                 },
               },
@@ -214,7 +216,7 @@ describe("adaptRemoteCommandArgs", () => {
           snapshot: {
             workspaces: {
               ws1: {
-                expectedRepoPath: "/repo",
+                checkout: { runnerId: RUNNER_ID, expectedRepoPath: "/repo" },
                 defaultModel: {
                   type: "set",
                   value: {
@@ -333,7 +335,7 @@ describe("adaptRemoteCommandArgs", () => {
       snapshot: {
         workspaces: {
           ws1: {
-            expectedRepoPath: "/repo",
+            checkout: { runnerId: RUNNER_ID, expectedRepoPath: "/repo" },
             defaultModel: {
               type: "set",
               value: {

@@ -1,3 +1,4 @@
+import { testWorkspaceRecordCheckout } from "./runner-fixture";
 import { type ComponentType, createElement, type PropsWithChildren } from "react";
 import { ActiveWorkspaceContext } from "../app-state/app-state-contexts";
 import type { ClientConnection } from "../connection/client-connection";
@@ -7,7 +8,7 @@ import type { ActiveWorkspace } from "../types/session-slices";
 export const TEST_ACTIVE_WORKSPACE: ActiveWorkspace = {
   workspaceId: "workspace-a",
   workspaceName: "Workspace A",
-  repoPath: "/repo",
+  checkout: testWorkspaceRecordCheckout("/repo"),
 };
 
 /** A test wrapper with a client connection and a fixed active workspace. */

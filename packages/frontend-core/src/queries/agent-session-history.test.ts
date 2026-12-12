@@ -5,6 +5,9 @@ import type { AgentSessionLiveEnvelope, AgentSessionLiveSnapshot } from "@opendu
 import { createLiveSnapshotEnvelope } from "../test-support/agent-session-live-fixture";
 import { getSessionHistoryFreshnessTracker } from "./agent-session-history-freshness-tracker";
 import { agentSessionHistoryQueryKeys, sessionHistoryQueryOptions } from "./agent-session-history";
+import { TEST_RUNNER_ID, testRunnerWorkspace } from "../test-support/runner-fixture";
+
+const SCOPE = testRunnerWorkspace("workspace-1");
 import { formatSessionLink, type SessionAddress } from "@openducktor/contracts";
 import {
   sessionDirectoryWorkspaceConnection,
@@ -13,7 +16,7 @@ import {
 import { sessionDirectoryQueryKeys } from "./session-directory";
 
 const sessionRefFixture: LoadAgentSessionHistoryInput = {
-  repoPath: "/repo",
+  ...SCOPE,
   runtimeKind: "opencode",
   workingDirectory: "/repo/worktree",
   externalSessionId: "session-1",
@@ -43,7 +46,7 @@ describe("agent session history queries", () => {
 
   test("reuses current history on reopen and reads again after activity, a gap, or observation teardown", async () => {
     const client = new QueryClient();
-    const observation = getSessionHistoryFreshnessTracker(client).observeWorkspace("/repo");
+    const observation = getSessionHistoryFreshnessTracker(client).observeWorkspace(SCOPE);
     observation.recordEvent(createLiveSnapshotEnvelope({ sessions: [snapshot] }));
     const reader = mock(async () => [{ ...historyMessageFixture }]);
     const options = sessionHistoryQueryOptions(sessionRefFixture, reader, client);
@@ -101,10 +104,10 @@ describe("agent session history queries", () => {
     const client = new QueryClient();
     const freshnessTracker = getSessionHistoryFreshnessTracker(client);
     const resets: string[] = [];
-    const unsubscribe = freshnessTracker.subscribeWorkspaceResets((repoPath) =>
-      resets.push(repoPath),
+    const unsubscribe = freshnessTracker.subscribeWorkspaceResets((scope) =>
+      resets.push(scope.workspaceId),
     );
-    const observation = freshnessTracker.observeWorkspace("/repo");
+    const observation = freshnessTracker.observeWorkspace(SCOPE);
     try {
       observation.recordEvent(
         createLiveSnapshotEnvelope({ sessions: [snapshot], isConnectionSnapshot: true }),
@@ -117,7 +120,7 @@ describe("agent session history queries", () => {
       observation.recordEvent(
         createLiveSnapshotEnvelope({ sessions: [snapshot], isConnectionSnapshot: true }),
       );
-      expect(resets).toEqual(["/repo"]);
+      expect(resets).toEqual(["workspace-1"]);
     } finally {
       unsubscribe();
       observation.close();
@@ -135,10 +138,10 @@ describe("agent session history queries", () => {
     });
     const otherRepo = agentSessionHistoryQueryKeys.history({
       ...sessionRefFixture,
-      repoPath: "/other",
+      workspaceId: "other",
     });
     client.setQueryData(history, [historyMessageFixture]);
-    const observation = getSessionHistoryFreshnessTracker(client).observeWorkspace("/repo");
+    const observation = getSessionHistoryFreshnessTracker(client).observeWorkspace(SCOPE);
     try {
       expect(client.getQueryState(history)?.isInvalidated).toBe(true);
       observation.recordEvent(createLiveSnapshotEnvelope({ sessions: [snapshot] }));
@@ -180,11 +183,12 @@ describe("agent session history queries", () => {
     async (type, nextParent) => {
       const client = new QueryClient();
       const freshnessTracker = getSessionHistoryFreshnessTracker(client);
-      const observation = freshnessTracker.observeWorkspace("/repo");
+      const observation = freshnessTracker.observeWorkspace(SCOPE);
       const session = (externalSessionId: string, parentExternalSessionId?: string) => ({
         ...snapshot,
         ref: {
-          repoPath: sessionRefFixture.repoPath,
+          runnerId: sessionRefFixture.runnerId,
+          workspaceId: sessionRefFixture.workspaceId,
           runtimeKind: sessionRefFixture.runtimeKind,
           workingDirectory: sessionRefFixture.workingDirectory,
           externalSessionId,
@@ -204,7 +208,7 @@ describe("agent session history queries", () => {
       historyProgress.recordEvent(initial);
       const histories = [oldParent, newParent, ancestor, peer].map((entry) => {
         const reader = mock(async () => [historyMessageFixture]);
-        historyProgress.captureReadVersion("/repo", entry.ref);
+        historyProgress.captureReadVersion("workspace-1", entry.ref);
         return {
           ref: entry.ref,
           reader,
@@ -224,9 +228,9 @@ describe("agent session history queries", () => {
             ? { type, sequence: 1, session: updated }
             : {
                 type,
+                runnerId: TEST_RUNNER_ID,
                 workspaceId: "workspace-1",
                 sequence: 1,
-                repoPath: "/repo",
                 taskId: "task-1",
                 agentSessions: [],
                 liveSession: updated,
@@ -238,9 +242,9 @@ describe("agent session history queries", () => {
             ref.externalSessionId === "ancestor" ||
             ref.externalSessionId === nextParent;
           // A selected attachment that has not applied the update cannot retain these histories.
-          expect(freshnessTracker.isCurrent("/repo", ref, historyProgress.getVersion(ref))).toBe(
-            !affected,
-          );
+          expect(
+            freshnessTracker.isCurrent("workspace-1", ref, historyProgress.getVersion(ref)),
+          ).toBe(!affected);
         }
         await reopen();
         expect(histories.map(({ reader }) => reader.mock.calls.length)).toEqual([
@@ -251,9 +255,9 @@ describe("agent session history queries", () => {
         ]);
         historyProgress.recordEvent(structuredClone(envelope));
         for (const { ref } of histories) {
-          expect(freshnessTracker.isCurrent("/repo", ref, historyProgress.getVersion(ref))).toBe(
-            true,
-          );
+          expect(
+            freshnessTracker.isCurrent("workspace-1", ref, historyProgress.getVersion(ref)),
+          ).toBe(true);
         }
         observation.recordEvent({
           type: "transcript_event",
@@ -291,7 +295,7 @@ describe("agent session history queries", () => {
     "does not reuse a raced read with warm cache %s and prior unsequenced fault %s",
     async (warm, priorFault) => {
       const client = new QueryClient();
-      const observation = getSessionHistoryFreshnessTracker(client).observeWorkspace("/repo");
+      const observation = getSessionHistoryFreshnessTracker(client).observeWorkspace(SCOPE);
       observation.recordEvent(createLiveSnapshotEnvelope({ sessions: [snapshot] }));
       const transcript = (sequence: number) =>
         ({
@@ -310,7 +314,7 @@ describe("agent session history queries", () => {
         observation.recordEvent(transcript(1));
         observation.recordEvent({
           type: "fault",
-          repoPath: "/repo",
+          ...SCOPE,
           ref: snapshot.ref,
           message: "Read failed",
         });
@@ -364,7 +368,8 @@ describe("agent session history queries", () => {
   test("keys session history by the concrete runtime session identity", () => {
     expect(agentSessionHistoryQueryKeys.history(sessionRefFixture)).toEqual([
       "agent-session-history",
-      "/repo",
+      TEST_RUNNER_ID,
+      "workspace-1",
       "opencode",
       "/repo/worktree",
       "session-1",

@@ -3,6 +3,7 @@ import type {
   AgentSessionLiveRef,
   AgentSessionLiveAttachInput,
   TaskCompletionObservation,
+  WorkspaceRecord,
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
 import type { HostClient } from "@openducktor/host-client";
@@ -74,6 +75,8 @@ import {
 import { useTaskSessionRecords } from "../session-read-model/use-task-session-records";
 import { runOrchestratorSideEffect } from "../support/async-side-effects";
 import { createRepoStaleGuard } from "../support/core";
+import { useWorkspaceCheckout } from "../../../workspaces/use-workspace-checkout";
+import { workspaceCheckoutMissingMessage } from "../../../workspaces/workspace-runner";
 import { useWorkspaceSessionRecords } from "../session-read-model/use-workspace-session-records";
 import {
   applyWorkspaceSessionRecords,
@@ -89,18 +92,18 @@ export type AgentSessionLiveFrontendPort = Pick<HostClient, "agentSessionLiveRep
 };
 
 type UseRepoSessionReadModelArgs = {
-  workspaceRepoPath: string | null;
-  workspaceId?: string | null;
+  /** The workspace of the sessions. Its live stream belongs to the runner of its checkout. */
+  workspace: Pick<WorkspaceRecord, "workspaceId" | "workspaceName" | "checkout"> | null;
   taskIds: string[];
   isLoadingTasks: boolean;
-  currentWorkspaceRepoPathRef: MutableRefObject<string | null>;
+  currentWorkspaceIdRef: MutableRefObject<string | null>;
   repoEpochRef: MutableRefObject<number>;
   commitSessionCollection: AgentSessionsStore["commitSessionCollection"];
   applyLiveSessionEnvelope: AgentSessionsStore["applyLiveSessionEnvelope"];
   recordHistoryEnvelope: AgentSessionsStore["recordHistoryEnvelope"];
   messageQueues: Pick<
     AgentMessageQueuesStore,
-    "replaceRepository" | "apply" | "removeAccepted" | "getQueue"
+    "replaceWorkspace" | "apply" | "removeAccepted" | "getQueue"
   >;
   liveSessionPort: AgentSessionLiveFrontendPort;
   transcriptEvents: AgentSessionTranscriptEventConsumer;
@@ -119,14 +122,12 @@ export type RepoSessionReadModelState = {
 type TaskRecordApplyState =
   | {
       kind: "ready";
-      repoPath: string;
       workspaceId: string;
       taskIdsKey: string;
       records: TaskSessionRecords;
     }
   | {
       kind: "failed";
-      repoPath: string;
       workspaceId: string;
       taskIdsKey: string;
       failedAt: "load" | "apply";
@@ -136,7 +137,6 @@ type TaskRecordApplyState =
 type RecordRetryKey = {
   workspaceId: string;
   retryId: number;
-  repoPath: string;
   repoEpoch: number;
   taskIdsKey: string;
 };
@@ -166,22 +166,21 @@ const shownCompletionIdsOf = (queryClient: QueryClient): Set<string> => {
   return ids;
 };
 
-type LiveStreamFailure = { readonly repoPath: string; readonly message: string };
+type LiveStreamFailure = { readonly workspaceId: string; readonly message: string };
 
 const liveStreamFailureOf = (
   failure: MutableRefObject<LiveStreamFailure | null>,
-  repoPath: string,
-): string | null => (failure.current?.repoPath === repoPath ? failure.current.message : null);
+  workspaceId: string,
+): string | null => (failure.current?.workspaceId === workspaceId ? failure.current.message : null);
 
 const taskIdsScopeKey = (taskIds: string[]): string =>
   JSON.stringify(normalizeAgentSessionTaskIds(taskIds));
 
 export const useRepoSessionReadModel = ({
-  workspaceRepoPath,
-  workspaceId = null,
+  workspace,
   taskIds,
   isLoadingTasks,
-  currentWorkspaceRepoPathRef,
+  currentWorkspaceIdRef,
   repoEpochRef,
   commitSessionCollection,
   applyLiveSessionEnvelope,
@@ -193,19 +192,21 @@ export const useRepoSessionReadModel = ({
   sessionReadPort,
   feedback,
 }: UseRepoSessionReadModelArgs): RepoSessionReadModelState => {
+  const workspaceId = workspace?.workspaceId ?? null;
+  const checkout = useWorkspaceCheckout(workspace);
   const [reloadGeneration, setReloadGeneration] = useState(0);
   const workspaceRecords = useWorkspaceSessionRecords(workspaceId, queryClient, reloadGeneration);
   const [sessionFaults, setSessionFaults] = useState<
     ReadonlyMap<string, AgentSessionTransientFault>
   >(() => new Map());
   const updateWorkspaceTargetFaults = useEffectEvent((collection: AgentSessionCollection) => {
-    if (!workspaceRepoPath) return;
+    if (!workspaceId) return;
     setSessionFaults((current) =>
       reconcileWorkspaceSessionTargetFaults(
         current,
         collection,
         workspaceRecords.records.data ?? [],
-        workspaceRepoPath,
+        workspaceId,
       ),
     );
   });
@@ -223,13 +224,7 @@ export const useRepoSessionReadModel = ({
   // Hydrates the shared session store from the durable query, without copying transcripts.
   useEffect(() => {
     const records = workspaceRecords.records.data;
-    if (
-      !records ||
-      !workspaceId ||
-      !workspaceRepoPath ||
-      currentWorkspaceRepoPathRef.current !== workspaceRepoPath
-    )
-      return;
+    if (!records || !workspaceId || currentWorkspaceIdRef.current !== workspaceId) return;
     const collection = commitSessionCollection((current) => {
       const next = applyWorkspaceSessionRecords(current, records, workspaceId);
       return { collection: next, result: next };
@@ -237,13 +232,7 @@ export const useRepoSessionReadModel = ({
     // Check durable target identity after the shared store commit, not during render.
     // react-doctor-disable-next-line react-doctor/no-pass-live-state-to-parent
     updateWorkspaceTargetFaults(collection);
-  }, [
-    commitSessionCollection,
-    currentWorkspaceRepoPathRef,
-    workspaceRecords.records.data,
-    workspaceRepoPath,
-    workspaceId,
-  ]);
+  }, [commitSessionCollection, currentWorkspaceIdRef, workspaceRecords.records.data, workspaceId]);
   const [sessionReadModelLoadState, setSessionReadModelLoadState] =
     useState<AgentSessionReadModelLoadState>(unavailableAgentSessionReadModelLoadState);
   const [recordRetryResult, setRecordRetryResult] = useState<RecordRetryResult | null>(null);
@@ -322,16 +311,16 @@ export const useRepoSessionReadModel = ({
   }, []);
   const getSessionFault = useCallback(
     (session: AgentSessionIdentity | null): AgentSessionTransientFault | null => {
-      if (!workspaceRepoPath || !session) {
+      if (!workspaceId || !session) {
         return null;
       }
       return (
-        sessionFaults.get(workspaceSessionTargetFaultKey(workspaceRepoPath, session)) ??
-        sessionFaults.get(agentSessionRefKey({ repoPath: workspaceRepoPath, ...session })) ??
+        sessionFaults.get(workspaceSessionTargetFaultKey(workspaceId, session)) ??
+        sessionFaults.get(agentSessionRefKey({ workspaceId, ...session })) ??
         null
       );
     },
-    [sessionFaults, workspaceRepoPath],
+    [sessionFaults, workspaceId],
   );
   // Commits task records. It throws when a record conflicts with a known session association.
   const commitTaskRecords = useCallback(
@@ -347,49 +336,48 @@ export const useRepoSessionReadModel = ({
     },
     [commitSessionCollection],
   );
-  const publishTaskRecordFailure = useCallback((repoPath: string, message: string): void => {
-    setSessionReadModelLoadState(
-      failedTaskRecordsLoadState({
-        workspaceRepoPath: repoPath,
-        message,
-        liveStreamFailure: liveStreamFailureOf(liveStreamFailureRef, repoPath),
-      }),
-    );
-  }, []);
+  const publishTaskRecordFailure = useCallback(
+    (failedWorkspaceId: string, message: string): void => {
+      setSessionReadModelLoadState(
+        failedTaskRecordsLoadState({
+          workspaceId: failedWorkspaceId,
+          message,
+          liveStreamFailure: liveStreamFailureOf(liveStreamFailureRef, failedWorkspaceId),
+        }),
+      );
+    },
+    [],
+  );
   const failTaskRecordApply = useCallback(
     ({
-      repoPath,
       workspaceId: recordsWorkspaceId,
       taskIdsKey,
       cause,
     }: {
-      repoPath: string;
       workspaceId: string;
       taskIdsKey: string;
       cause: unknown;
     }): void => {
-      const message = `Failed to reconcile task session records for repo '${repoPath}': ${errorMessage(cause)}`;
+      const message = `Failed to reconcile task session records for workspace '${recordsWorkspaceId}': ${errorMessage(cause)}`;
       taskRecordApplyRef.current = {
         kind: "failed",
         workspaceId: recordsWorkspaceId,
-        repoPath,
         taskIdsKey,
         failedAt: "apply",
         message,
       };
-      publishTaskRecordFailure(repoPath, message);
+      publishTaskRecordFailure(recordsWorkspaceId, message);
     },
     [publishTaskRecordFailure],
   );
   // Applies the records of every task in the current set, so the task records become ready.
   const applyTaskRecords = useCallback(
-    (repoPath: string, records: TaskSessionRecords): boolean => {
+    (records: TaskSessionRecords): boolean => {
       const taskIdsKey = taskIdsScopeKey(records.taskIds);
       try {
         commitTaskRecords(records);
       } catch (error: unknown) {
         failTaskRecordApply({
-          repoPath,
           workspaceId: records.workspaceId,
           taskIdsKey,
           cause: error,
@@ -399,7 +387,6 @@ export const useRepoSessionReadModel = ({
       taskRecordApplyRef.current = {
         kind: "ready",
         workspaceId: records.workspaceId,
-        repoPath,
         taskIdsKey,
         records,
       };
@@ -411,52 +398,46 @@ export const useRepoSessionReadModel = ({
     const retryId = retryIdRef.current + 1;
     retryIdRef.current = retryId;
     setRecordRetryResult(null);
-    if (!workspaceRepoPath || !workspaceId) {
+    if (!workspaceId) {
       setReloadGeneration((current) => current + 1);
       return;
     }
-    const repoPath = workspaceRepoPath;
     const repoEpoch = repoEpochRef.current;
     const retryTaskIds = normalizeAgentSessionTaskIds(taskIds);
     const retryKey: RecordRetryKey = {
       retryId,
       workspaceId,
-      repoPath,
       repoEpoch,
       taskIdsKey,
     };
     const taskRecordState = taskRecordApplyRef.current;
     const retriesApplyFailure =
       taskRecordState?.kind === "failed" &&
-      taskRecordState.repoPath === repoPath &&
       taskRecordState.workspaceId === workspaceId &&
       taskRecordState.failedAt === "apply";
     const isCurrentRetry = (): boolean =>
       retryIdRef.current === retryId &&
-      currentWorkspaceRepoPathRef.current === repoPath &&
+      currentWorkspaceIdRef.current === workspaceId &&
       repoEpochRef.current === repoEpoch;
     const retryFailureMessage = (cause: unknown): string =>
-      `Failed to retry task session records for repo '${repoPath}': ${errorMessage(cause)}`;
+      `Failed to retry task session records for workspace '${workspaceId}': ${errorMessage(cause)}`;
     // While the live stream is down, its failure stays public during the retry. A successful
     // retry restarts the observation, which opens the loading window.
-    if (!liveStreamFailureOf(liveStreamFailureRef, repoPath)) {
-      setSessionReadModelLoadState(loadingAgentSessionReadModelLoadState(repoPath));
+    if (!liveStreamFailureOf(liveStreamFailureRef, workspaceId)) {
+      setSessionReadModelLoadState(loadingAgentSessionReadModelLoadState(workspaceId));
     }
     // Query exposes the chat error separately. Wait for its result before the new snapshot,
     // but do not classify a chat failure as a failed task-record retry.
-    const workspaceRetry =
-      workspaceId === null
-        ? Promise.resolve()
-        : queryClient
-            .fetchQuery({
-              ...workspaceSessionListQueryOptions(workspaceId),
-              staleTime: 0,
-            })
-            .catch(() => undefined);
+    const workspaceRetry = queryClient
+      .fetchQuery({
+        ...workspaceSessionListQueryOptions(workspaceId),
+        staleTime: 0,
+      })
+      .catch(() => undefined);
     if (retriesApplyFailure) {
       void Promise.all([
         workspaceRetry,
-        loadAgentSessionListsFromQuery(queryClient, { workspaceId, repoPath }, retryTaskIds, {
+        loadAgentSessionListsFromQuery(queryClient, { workspaceId }, retryTaskIds, {
           forceFresh: true,
           readPort: sessionReadPort,
         }),
@@ -485,12 +466,7 @@ export const useRepoSessionReadModel = ({
     }
     void Promise.all([
       workspaceRetry,
-      retryAgentSessionListQueries(
-        queryClient,
-        { workspaceId, repoPath },
-        retryTaskIds,
-        sessionReadPort,
-      ),
+      retryAgentSessionListQueries(queryClient, { workspaceId }, retryTaskIds, sessionReadPort),
     ]).then(
       () => {
         if (isCurrentRetry()) {
@@ -501,11 +477,11 @@ export const useRepoSessionReadModel = ({
         if (!isCurrentRetry()) {
           return;
         }
-        publishTaskRecordFailure(repoPath, retryFailureMessage(cause));
+        publishTaskRecordFailure(workspaceId, retryFailureMessage(cause));
       },
     );
   }, [
-    currentWorkspaceRepoPathRef,
+    currentWorkspaceIdRef,
     publishTaskRecordFailure,
     queryClient,
     repoEpochRef,
@@ -513,26 +489,24 @@ export const useRepoSessionReadModel = ({
     taskIds,
     taskIdsKey,
     workspaceId,
-    workspaceRepoPath,
   ]);
   // react-doctor-disable-next-line react-doctor/no-derived-state-effect
   useEffect(() => {
-    if (!workspaceRepoPath || !workspaceId) {
+    if (!workspaceId) {
       clearSessionFaults();
     }
-  }, [clearSessionFaults, workspaceRepoPath, workspaceId]);
+  }, [clearSessionFaults, workspaceId]);
   const currentSessionReadModelLoadState = useMemo(() => {
     const state = currentAgentSessionReadModelLoadState({
-      workspaceRepoPath,
+      workspaceId,
       state: sessionReadModelLoadState,
     });
-    return state.kind === "loading" && unconfirmedLiveFailure?.repoPath === state.workspaceRepoPath
+    return state.kind === "loading" && unconfirmedLiveFailure?.workspaceId === state.workspaceId
       ? { ...state, liveStreamFailure: unconfirmedLiveFailure.message }
       : state;
-  }, [sessionReadModelLoadState, unconfirmedLiveFailure, workspaceRepoPath]);
+  }, [sessionReadModelLoadState, unconfirmedLiveFailure, workspaceId]);
   const taskRecords = useTaskSessionRecords({
     workspaceId,
-    repoPath: workspaceRepoPath,
     taskIds,
     enabled: !isLoadingTasks,
     queryClient,
@@ -542,7 +516,7 @@ export const useRepoSessionReadModel = ({
   // Synchronizes an async query lifecycle with the parent-owned session read model.
   // react-doctor-disable-next-line react-doctor/no-derived-state-effect
   useEffect(() => {
-    if (!workspaceRepoPath || !workspaceId) {
+    if (!workspaceId) {
       return;
     }
     // Only the complete set makes the task records ready.
@@ -552,7 +526,6 @@ export const useRepoSessionReadModel = ({
         commitTaskRecords(taskRecords.loaded);
       } catch (error: unknown) {
         failTaskRecordApply({
-          repoPath: workspaceRepoPath,
           workspaceId,
           taskIdsKey: readCurrentTaskIdsKey(),
           cause: error,
@@ -566,38 +539,36 @@ export const useRepoSessionReadModel = ({
       // own lifecycle.
       const appliedRecords = taskRecordApplyRef.current;
       const staleScopeFailure =
-        !liveStreamFailureOf(liveStreamFailureRef, workspaceRepoPath) &&
+        !liveStreamFailureOf(liveStreamFailureRef, workspaceId) &&
         appliedRecords &&
-        appliedRecords.repoPath === workspaceRepoPath &&
         appliedRecords.workspaceId === workspaceId &&
         appliedRecords.kind === "failed" &&
         appliedRecords.taskIdsKey !== readCurrentTaskIdsKey();
       if (staleScopeFailure) {
         demotedStaleFailureRef.current = true;
         // react-doctor-disable-next-line react-doctor/no-adjust-state-on-prop-change, react-doctor/no-derived-state
-        setSessionReadModelLoadState(loadingAgentSessionReadModelLoadState(workspaceRepoPath));
+        setSessionReadModelLoadState(loadingAgentSessionReadModelLoadState(workspaceId));
       }
       return;
     }
     if (taskRecords.kind === "failed") {
-      const message = `Failed to load task session records for repo '${workspaceRepoPath}': ${errorMessage(
+      const message = `Failed to load task session records for workspace '${workspaceId}': ${errorMessage(
         taskRecords.error,
       )}`;
       taskRecordApplyRef.current = {
         kind: "failed",
-        repoPath: workspaceRepoPath,
         workspaceId,
         taskIdsKey: readCurrentTaskIdsKey(),
         failedAt: "load",
         message,
       };
-      publishTaskRecordFailure(workspaceRepoPath, message);
+      publishTaskRecordFailure(workspaceId, message);
       return;
     }
 
     // This is the sole task-query-to-session-store write path.
     // react-doctor-disable-next-line react-doctor/no-pass-data-to-parent, react-doctor/no-pass-live-state-to-parent
-    const applied = applyTaskRecords(workspaceRepoPath, taskRecords.records);
+    const applied = applyTaskRecords(taskRecords.records);
     if (!applied) {
       return;
     }
@@ -606,7 +577,7 @@ export const useRepoSessionReadModel = ({
     // until the stream itself recovers through a fresh snapshot. A loading
     // window created by a stale-scope or recovered live failure ends with this
     // success.
-    const liveMessage = liveStreamFailureOf(liveStreamFailureRef, workspaceRepoPath);
+    const liveMessage = liveStreamFailureOf(liveStreamFailureRef, workspaceId);
     const staleFailureWasDemoted = demotedStaleFailureRef.current;
     const liveFailureWasRecovered = recoveredLiveFailureRef.current;
     const snapshotAwaitedRecords = snapshotAwaitsRecordsRef.current;
@@ -615,25 +586,25 @@ export const useRepoSessionReadModel = ({
     snapshotAwaitsRecordsRef.current = false;
     const recoveredLoadState = (): AgentSessionReadModelLoadState => {
       if (liveMessage) {
-        return failedAgentSessionReadModelLoadState(workspaceRepoPath, liveMessage, "live-stream");
+        return failedAgentSessionReadModelLoadState(workspaceId, liveMessage, "live-stream");
       }
       if (!initialLiveSnapshotReceivedRef.current) {
-        return loadingAgentSessionReadModelLoadState(workspaceRepoPath);
+        return loadingAgentSessionReadModelLoadState(workspaceId);
       }
-      return readyAgentSessionReadModelLoadState(workspaceRepoPath);
+      return readyAgentSessionReadModelLoadState(workspaceId);
     };
     // react-doctor-disable-next-line react-doctor/no-adjust-state-on-prop-change
     setSessionReadModelLoadState((currentLoadState) => {
       if (
         currentLoadState.kind === "failed" &&
         currentLoadState.source === "task-records" &&
-        currentLoadState.workspaceRepoPath === workspaceRepoPath
+        currentLoadState.workspaceId === workspaceId
       ) {
         return recoveredLoadState();
       }
       if (
         currentLoadState.kind === "loading" &&
-        currentLoadState.workspaceRepoPath === workspaceRepoPath &&
+        currentLoadState.workspaceId === workspaceId &&
         (staleFailureWasDemoted || liveFailureWasRecovered || snapshotAwaitedRecords)
       ) {
         // The failure this window replaced resolved; an unresolved live-stream
@@ -645,12 +616,11 @@ export const useRepoSessionReadModel = ({
   }, [
     applyTaskRecords,
     commitTaskRecords,
-    currentWorkspaceRepoPathRef,
+    currentWorkspaceIdRef,
     failTaskRecordApply,
     publishTaskRecordFailure,
     repoEpochRef,
     taskRecords,
-    workspaceRepoPath,
     workspaceId,
   ]);
 
@@ -661,7 +631,6 @@ export const useRepoSessionReadModel = ({
     }
     const retryIsCurrent =
       recordRetryResult.retryId === retryIdRef.current &&
-      recordRetryResult.repoPath === workspaceRepoPath &&
       recordRetryResult.workspaceId === workspaceId &&
       recordRetryResult.repoEpoch === repoEpochRef.current;
     if (!retryIsCurrent) {
@@ -674,13 +643,12 @@ export const useRepoSessionReadModel = ({
       setRecordRetryResult(null);
       taskRecordApplyRef.current = {
         kind: "failed",
-        repoPath: recordRetryResult.repoPath,
         workspaceId: recordRetryResult.workspaceId,
         taskIdsKey: recordRetryResult.taskIdsKey,
         failedAt: "apply",
         message: recordRetryResult.message,
       };
-      publishTaskRecordFailure(recordRetryResult.repoPath, recordRetryResult.message);
+      publishTaskRecordFailure(recordRetryResult.workspaceId, recordRetryResult.message);
       return;
     }
     if (taskRecords.kind === "loading") {
@@ -688,19 +656,18 @@ export const useRepoSessionReadModel = ({
     }
     // react-doctor-disable-next-line react-doctor/no-adjust-state-on-prop-change
     setRecordRetryResult(null);
-    if (taskRecords.kind === "failed" || !workspaceRepoPath) {
+    if (taskRecords.kind === "failed" || !workspaceId) {
       return;
     }
     const lastApply = taskRecordApplyRef.current;
     const recordsAreCurrent =
       lastApply?.kind === "ready" &&
-      lastApply.repoPath === workspaceRepoPath &&
       lastApply.workspaceId === workspaceId &&
       lastApply.records === taskRecords.records;
     let recordsApplied = recordsAreCurrent;
     if (!recordsApplied) {
       // react-doctor-disable-next-line react-doctor/no-pass-data-to-parent, react-doctor/no-pass-live-state-to-parent
-      recordsApplied = applyTaskRecords(workspaceRepoPath, taskRecords.records);
+      recordsApplied = applyTaskRecords(taskRecords.records);
     }
     if (recordsApplied) {
       setReloadGeneration((current) => current + 1);
@@ -712,41 +679,55 @@ export const useRepoSessionReadModel = ({
     taskIdsKey,
     recordRetryResult,
     taskRecords,
-    workspaceRepoPath,
     workspaceId,
   ]);
 
   useEffect(() => {
-    if (!workspaceRepoPath || !workspaceId) {
+    if (!workspaceId) {
       return;
     }
     return () => transcriptEvents.close();
   }, [
     commitSessionCollection,
-    currentWorkspaceRepoPathRef,
+    currentWorkspaceIdRef,
     queryClient,
     reloadGeneration,
     repoEpochRef,
     transcriptEvents,
-    workspaceRepoPath,
     workspaceId,
   ]);
+
+  // The effect reads the runner and the text, not the workspace, so a rename does not restart
+  // the live stream.
+  const workspaceRunnerId = checkout?.runnerId ?? null;
+  const checkoutMissingMessage =
+    workspace !== null && checkout === null
+      ? workspaceCheckoutMissingMessage(workspace.workspaceName)
+      : null;
 
   // Owns the async stream lifecycle; its loading state is not render-derived.
   // Observation starts without waiting for record reads, so live fields show as soon as the
   // snapshot arrives.
   // react-doctor-disable-next-line react-doctor/no-derived-state-effect
   useEffect(() => {
-    if (!workspaceRepoPath || !workspaceId) {
+    if (!workspaceId) {
+      return;
+    }
+    if (!workspaceRunnerId) {
+      // A workspace without a checkout has no runner, so it has no live sessions to observe.
+      if (checkoutMissingMessage !== null)
+        setSessionReadModelLoadState(
+          failedAgentSessionReadModelLoadState(workspaceId, checkoutMissingMessage, "live-stream"),
+        );
       return;
     }
 
-    const repoPath = workspaceRepoPath;
+    const liveScope = { runnerId: workspaceRunnerId, workspaceId };
     clearSessionFaults();
     const isRepoStale = createRepoStaleGuard({
-      repoPath,
+      workspaceId,
       repoEpochRef,
-      currentWorkspaceRepoPathRef,
+      currentWorkspaceIdRef,
     });
     const effectReloadGeneration = reloadGeneration;
     let cancelled = false;
@@ -758,19 +739,14 @@ export const useRepoSessionReadModel = ({
       }
       const cached = readCachedTaskSessionRecords(
         queryClient,
-        { workspaceId, repoPath },
+        { workspaceId },
         readCurrentTaskIds(),
       );
       if (cached) {
         return toLoadedWorkflowSessionRecords(cached);
       }
       const current = taskRecordApplyRef.current;
-      if (
-        !current ||
-        current.repoPath !== repoPath ||
-        current.workspaceId !== workspaceId ||
-        current.kind !== "ready"
-      ) {
+      if (!current || current.workspaceId !== workspaceId || current.kind !== "ready") {
         return null;
       }
       // Records applied for a prior task set are stale: the current set stays
@@ -833,10 +809,10 @@ export const useRepoSessionReadModel = ({
     const failObservation = (message: string): void => {
       if (!isStaleRepoOperation()) {
         markHistories(markSessionHistoriesStale);
-        liveStreamFailureRef.current = { repoPath, message };
+        liveStreamFailureRef.current = { workspaceId, message };
         setUnconfirmedLiveFailure(liveStreamFailureRef.current);
         setSessionReadModelLoadState(
-          failedAgentSessionReadModelLoadState(repoPath, message, "live-stream"),
+          failedAgentSessionReadModelLoadState(workspaceId, message, "live-stream"),
         );
       }
     };
@@ -844,7 +820,7 @@ export const useRepoSessionReadModel = ({
     const markHistories = (
       mark: (collection: AgentSessionCollection) => AgentSessionCollection,
     ): void => {
-      const filters = { queryKey: agentSessionHistoryQueryKeys.workspace(repoPath) };
+      const filters = { queryKey: agentSessionHistoryQueryKeys.workspace(liveScope) };
       const cancelledReads = queryClient.cancelQueries(filters);
       commitSessionCollection((current) => ({
         collection: mark(current),
@@ -855,7 +831,7 @@ export const useRepoSessionReadModel = ({
         cancelledReads.then(() =>
           queryClient.invalidateQueries({ ...filters, refetchType: "active" }),
         ),
-        { tags: { repoPath } },
+        { tags: { workspaceId } },
       );
     };
     const markScopedHistoryStale = (ref: AgentSessionLiveRef): void => {
@@ -884,7 +860,7 @@ export const useRepoSessionReadModel = ({
       if (
         envelope.isConnectionSnapshot &&
         (envelope.historyReplayGap ||
-          !getSessionHistoryFreshnessTracker(queryClient).isWorkspaceObserved(repoPath))
+          !getSessionHistoryFreshnessTracker(queryClient).isWorkspaceObserved(liveScope))
       )
         markHistories(markSessionHistoriesUnverified);
       commitProjected((current) => {
@@ -900,11 +876,13 @@ export const useRepoSessionReadModel = ({
         return;
       }
       // Any fresh authoritative snapshot proves the stream recovered.
-      const recoveredLiveFailure = liveStreamFailureOf(liveStreamFailureRef, repoPath) !== null;
+      const recoveredLiveFailure = liveStreamFailureOf(liveStreamFailureRef, workspaceId) !== null;
       if (recoveredLiveFailure) liveStreamFailureRef.current = null;
-      setUnconfirmedLiveFailure((current) => (current?.repoPath === repoPath ? null : current));
+      setUnconfirmedLiveFailure((current) =>
+        current?.workspaceId === workspaceId ? null : current,
+      );
       if (readLoadedWorkflowRecords()) {
-        setSessionReadModelLoadState(readyAgentSessionReadModelLoadState(repoPath));
+        setSessionReadModelLoadState(readyAgentSessionReadModelLoadState(workspaceId));
         return;
       }
       // A healthy stream must not mask a failed task-record read, and a
@@ -912,13 +890,12 @@ export const useRepoSessionReadModel = ({
       const appliedRecords = taskRecordApplyRef.current;
       if (
         appliedRecords &&
-        appliedRecords.repoPath === repoPath &&
         appliedRecords.workspaceId === workspaceId &&
         appliedRecords.kind === "failed" &&
         appliedRecords.taskIdsKey === readCurrentTaskIdsKey()
       ) {
         setSessionReadModelLoadState(
-          failedAgentSessionReadModelLoadState(repoPath, appliedRecords.message, "task-records"),
+          failedAgentSessionReadModelLoadState(workspaceId, appliedRecords.message, "task-records"),
         );
         return;
       }
@@ -927,8 +904,8 @@ export const useRepoSessionReadModel = ({
         setSessionReadModelLoadState((currentLoadState) =>
           currentLoadState.kind === "failed" &&
           currentLoadState.source === "live-stream" &&
-          currentLoadState.workspaceRepoPath === repoPath
-            ? loadingAgentSessionReadModelLoadState(repoPath)
+          currentLoadState.workspaceId === workspaceId
+            ? loadingAgentSessionReadModelLoadState(workspaceId)
             : currentLoadState,
         );
       }
@@ -936,9 +913,9 @@ export const useRepoSessionReadModel = ({
       snapshotAwaitsRecordsRef.current = true;
     };
     const shownCompletionIds = shownCompletionIdsOf(queryClient);
-    const completionPrefix = `task-completion:${JSON.stringify([workspaceId, repoPath])}:`;
+    const completionPrefix = `task-completion:${JSON.stringify([workspaceId, workspaceRunnerId])}:`;
     const completionMatchesWorkspace = (observation: TaskCompletionObservation): boolean =>
-      observation.workspaceId === workspaceId && observation.repoPath === repoPath;
+      observation.workspaceId === workspaceId && observation.runnerId === workspaceRunnerId;
     const projectCompletion = (observation: TaskCompletionObservation) => {
       if (!completionMatchesWorkspace(observation)) return;
       const id = `${completionPrefix}${observation.taskId}`;
@@ -968,7 +945,7 @@ export const useRepoSessionReadModel = ({
           }
         }
         for (const observation of completions) projectCompletion(observation);
-        messageQueues.replaceRepository(envelope.repoPath, envelope.messageQueues);
+        messageQueues.replaceWorkspace(liveScope, envelope.messageQueues);
         applyLiveEnvelopeToStore(envelope);
         commitInitialSnapshot(envelope);
         return;
@@ -1096,7 +1073,7 @@ export const useRepoSessionReadModel = ({
           invalidateAgentAssetReadsOfRuntime(queryClient, envelope.scope.runtimeKind),
           {
             tags: {
-              repoPath: envelope.scope.repoPath,
+              workspaceId: envelope.scope.workspaceId,
               runtimeKind: envelope.scope.runtimeKind,
             },
           },
@@ -1108,7 +1085,7 @@ export const useRepoSessionReadModel = ({
           }),
           {
             tags: {
-              repoPath: envelope.scope.repoPath,
+              workspaceId: envelope.scope.workspaceId,
               runtimeKind: envelope.scope.runtimeKind,
             },
           },
@@ -1124,7 +1101,7 @@ export const useRepoSessionReadModel = ({
           }),
           {
             tags: {
-              repoPath: envelope.scope.repoPath,
+              workspaceId: envelope.scope.workspaceId,
               runtimeKind: envelope.scope.runtimeKind,
             },
           },
@@ -1142,12 +1119,12 @@ export const useRepoSessionReadModel = ({
       }
       if (envelope.type === "snapshot") {
         failObservation(
-          `Failed to apply initial live-session snapshot for repo '${repoPath}': ${errorMessage(cause)}`,
+          `Failed to apply initial live-session snapshot for workspace '${workspaceId}': ${errorMessage(cause)}`,
         );
         return;
       }
       failObservation(
-        `Failed to apply live-session '${envelope.type}' event for repo '${repoPath}': ${errorMessage(cause)}`,
+        `Failed to apply live-session '${envelope.type}' event for workspace '${workspaceId}': ${errorMessage(cause)}`,
       );
     };
 
@@ -1161,11 +1138,13 @@ export const useRepoSessionReadModel = ({
     setSessionReadModelLoadState((current) =>
       current.kind === "failed" &&
       current.source === "task-records" &&
-      current.workspaceRepoPath === repoPath
+      current.workspaceId === workspaceId
         ? current
-        : loadingAgentSessionReadModelLoadState(repoPath),
+        : loadingAgentSessionReadModelLoadState(workspaceId),
     );
-    void observeLiveSessions({ repoPath }, (envelope) => {
+    // The live scope names the checkout of the workspace prop. It is not state of this hook.
+    // react-doctor-disable-next-line react-doctor/no-pass-live-state-to-parent
+    void observeLiveSessions(liveScope, (envelope) => {
       if (isStaleRepoOperation()) {
         return;
       }
@@ -1185,7 +1164,7 @@ export const useRepoSessionReadModel = ({
       })
       .catch((error) => {
         failObservation(
-          `Failed to observe live sessions for repo '${repoPath}': ${errorMessage(error)}`,
+          `Failed to observe live sessions for workspace '${workspaceId}': ${errorMessage(error)}`,
         );
       });
 
@@ -1200,7 +1179,7 @@ export const useRepoSessionReadModel = ({
   }, [
     commitSessionCollection,
     recordHistoryEnvelope,
-    currentWorkspaceRepoPathRef,
+    currentWorkspaceIdRef,
     feedback,
     messageQueues,
     queryClient,
@@ -1209,15 +1188,16 @@ export const useRepoSessionReadModel = ({
     clearSessionFault,
     clearSessionFaults,
     recordSessionFault,
-    workspaceRepoPath,
     workspaceId,
+    workspaceRunnerId,
+    checkoutMissingMessage,
   ]);
 
   return useMemo(
     () => ({
       sessionReadModelLoadState: currentSessionReadModelLoadState,
       workspaceSessionRecordsError:
-        workspaceId !== null && workspaceRepoPath
+        workspaceId !== null
           ? workspaceRecords.records.error
             ? `Failed to load workspace session records: ${errorMessage(workspaceRecords.records.error)}`
             : workspaceRecords.subscriptionError
@@ -1232,7 +1212,6 @@ export const useRepoSessionReadModel = ({
       workspaceRecords.subscriptionError,
       workspaceRecords.records.error,
       workspaceId,
-      workspaceRepoPath,
     ],
   );
 };

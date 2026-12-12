@@ -20,7 +20,6 @@ import {
 import type { TaskService } from "../tasks/task-service";
 
 type WorkflowSessionInput = {
-  repoPath: string;
   sessionScope: AgentSessionWorkflowScope;
   runtimeProfileId?: RuntimeProfileId | undefined;
   model: AgentTranscriptModelSelection | undefined;
@@ -30,10 +29,11 @@ type WorkflowSessionInput = {
 };
 
 export const toControlSessionRef = (
-  repoPath: string,
+  workspaceId: string,
   summary: AgentSessionControlSummary,
 ): AgentSessionControlStopInput => ({
-  repoPath,
+  runnerId: summary.runnerId,
+  workspaceId,
   runtimeKind: summary.runtimeKind,
   workingDirectory: summary.workingDirectory,
   externalSessionId: summary.externalSessionId,
@@ -61,7 +61,7 @@ export const storeWorkflowSession = <Saved, Failure>(
       cause instanceof TaskSessionOwnershipCommittedError
         ? cause
         : toHostOperationError(cause, "task-workflow-session.create", {
-            repoPath: input.repoPath,
+            workspaceId: input.sessionScope.workspaceId,
             taskId: input.sessionScope.taskId,
           }),
     ),
@@ -90,13 +90,12 @@ export const readStoredWorkflowSession = (
   return tasks
     .agentSessionsList({
       workspaceId: scope.workspaceId,
-      repoPath: input.repoPath,
       taskId: scope.taskId,
     })
     .pipe(
       Effect.mapError((cause) =>
         toHostOperationError(cause, `task-workflow-session.${operation}`, {
-          repoPath: input.repoPath,
+          workspaceId: scope.workspaceId,
           taskId: scope.taskId,
           externalSessionId: input.externalSessionId,
         }),
@@ -109,7 +108,7 @@ export const readStoredWorkflowSession = (
               field: "externalSessionId",
               message: `Task '${scope.taskId}' does not own session '${input.externalSessionId}' for role '${scope.role}'.`,
               details: {
-                repoPath: input.repoPath,
+                workspaceId: scope.workspaceId,
                 taskId: scope.taskId,
                 externalSessionId: input.externalSessionId,
               },
@@ -131,6 +130,7 @@ export const workflowSessionRecord = (input: WorkflowSessionInput) => {
     input.selectedModel?.runtimeProfileId ??
     defaultRuntimeProfileId(input.summary.runtimeKind);
   const session: AgentSessionRecord = {
+    runnerId: input.summary.runnerId,
     externalSessionId: input.summary.externalSessionId,
     role: input.sessionScope.role,
     startedAt: input.summary.startedAt,
@@ -148,7 +148,6 @@ export const workflowSessionRecord = (input: WorkflowSessionInput) => {
   }
   return {
     workspaceId: input.sessionScope.workspaceId,
-    repoPath: input.repoPath,
     taskId: input.sessionScope.taskId,
     session,
   };

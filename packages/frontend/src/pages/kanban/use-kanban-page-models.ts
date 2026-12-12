@@ -27,7 +27,6 @@ export function useKanbanPageModels({
 }: UseKanbanPageModelsArgs): KanbanPageModels {
   const { activeWorkspace, isSwitchingWorkspace } = useWorkspaceState();
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
-  const workspaceRepoPath = activeWorkspace?.repoPath ?? null;
   const {
     refreshTasks,
     linkMergedPullRequest,
@@ -36,10 +35,7 @@ export function useKanbanPageModels({
     pendingMergedPullRequest,
   } = useTasksState();
   const reportedSettingsErrorRef = useRef<string | null>(null);
-  const board = useKanbanBoardData({
-    workspaceId: activeWorkspaceId,
-    repoPath: workspaceRepoPath,
-  });
+  const board = useKanbanBoardData({ workspaceId: activeWorkspaceId });
   const { settingsQuery: settingsSnapshotQuery, filter } = board;
   const taskCardViewState = useKanbanTaskCardView();
   const horizontalScrollbarVisibility =
@@ -61,7 +57,7 @@ export function useKanbanPageModels({
     });
   }, [board.workflowError, settingsSnapshotQuery.error, settingsSnapshotQuery.isError]);
   const showHorizontalScrollbars =
-    workspaceRepoPath !== null && !settingsSnapshotQuery.isPending && !settingsSnapshotQuery.isError
+    activeWorkspaceId !== null && !settingsSnapshotQuery.isPending && !settingsSnapshotQuery.isError
       ? showsHorizontalScrollbars(horizontalScrollbarVisibility)
       : null;
 

@@ -15,6 +15,7 @@ import {
 } from "./agent-session-control-schemas";
 import { BUILTIN_WORKFLOW_DESIGNER_ROLE_ID } from "./workspace-session-builtin-roles";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
 const workflowScope = {
   kind: "workflow" as const,
   workspaceId: "repo",
@@ -26,7 +27,8 @@ const repositoryScope = { kind: "repository" as const, workspaceId: "repo" };
 describe("agent session control contracts", () => {
   test("keeps completed-reply forks separate from legacy history-anchor forks", () => {
     const prepared = {
-      repoPath: "/repo",
+      runnerId: RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo/fork",
       sessionScope: workflowScope,
@@ -53,7 +55,8 @@ describe("agent session control contracts", () => {
 
   test("workflow fork intents require an exact reply and leave model preparation to the host", () => {
     const intent = {
-      repoPath: "/repo",
+      runnerId: RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo/source",
       externalSessionId: "source",
@@ -75,7 +78,8 @@ describe("agent session control contracts", () => {
   test("parses one host-owned workflow start request without a working directory", () => {
     expect(
       agentWorkflowSessionStartInputSchema.parse({
-        repoPath: "/repo",
+        runnerId: RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "opencode",
         sessionScope: workflowScope,
         systemPrompt: "Build the feature",
@@ -84,7 +88,8 @@ describe("agent session control contracts", () => {
     ).toMatchObject({ sessionScope: workflowScope, runtimeKind: "opencode" });
     expect(() =>
       agentWorkflowSessionStartInputSchema.parse({
-        repoPath: "/repo",
+        runnerId: RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "opencode",
         workingDirectory: "/repo/task",
         sessionScope: workflowScope,
@@ -97,7 +102,8 @@ describe("agent session control contracts", () => {
   test("rejects a workflow start when the selected model belongs to another runtime", () => {
     expect(
       agentWorkflowSessionStartInputSchema.safeParse({
-        repoPath: "/repo",
+        runnerId: RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "opencode",
         sessionScope: workflowScope,
         systemPrompt: "Build the feature",
@@ -113,7 +119,8 @@ describe("agent session control contracts", () => {
   test("parses a strict normalized start command", () => {
     expect(
       agentSessionControlStartInputSchema.parse({
-        repoPath: "/repo",
+        runnerId: RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo/task",
         sessionScope: workflowScope,
@@ -125,7 +132,8 @@ describe("agent session control contracts", () => {
   test("limits the public repository start command to repository scope", () => {
     expect(
       agentRepositorySessionStartInputSchema.safeParse({
-        repoPath: "/repo",
+        runnerId: RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "opencode",
         workingDirectory: "/repo",
         sessionScope: repositoryScope,
@@ -134,7 +142,8 @@ describe("agent session control contracts", () => {
     ).toBe(true);
     expect(
       agentRepositorySessionStartInputSchema.safeParse({
-        repoPath: "/repo",
+        runnerId: RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "opencode",
         workingDirectory: "/repo/task",
         sessionScope: workflowScope,
@@ -148,7 +157,8 @@ describe("agent session control contracts", () => {
     };
     expect(
       agentRepositorySessionStartInputSchema.safeParse({
-        repoPath: "/repo",
+        runnerId: RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "opencode",
         workingDirectory: "/repo",
         sessionScope: builtinRoleScope,
@@ -160,7 +170,8 @@ describe("agent session control contracts", () => {
   test("rejects runtime-native routing fields", () => {
     expect(() =>
       agentSessionControlStartInputSchema.parse({
-        repoPath: "/repo",
+        runnerId: RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         runtimeId: "runtime-native",
         workingDirectory: "/repo/task",
@@ -172,7 +183,8 @@ describe("agent session control contracts", () => {
 
   test("rejects runtime-specific policy bindings from every normalized control", () => {
     const ref = {
-      repoPath: "/repo",
+      runnerId: RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo/task",
       externalSessionId: "session-1",
@@ -182,7 +194,8 @@ describe("agent session control contracts", () => {
       {
         schema: agentSessionControlStartInputSchema,
         input: {
-          repoPath: ref.repoPath,
+          runnerId: ref.runnerId,
+          workspaceId: ref.workspaceId,
           runtimeKind: ref.runtimeKind,
           workingDirectory: ref.workingDirectory,
           runtimePolicy: { kind: "codex" },
@@ -197,7 +210,8 @@ describe("agent session control contracts", () => {
       {
         schema: agentSessionControlForkInputSchema,
         input: {
-          repoPath: ref.repoPath,
+          runnerId: ref.runnerId,
+          workspaceId: ref.workspaceId,
           runtimeKind: ref.runtimeKind,
           workingDirectory: ref.workingDirectory,
           runtimePolicy: { kind: "codex" },
@@ -223,7 +237,8 @@ describe("agent session control contracts", () => {
 
   test("requires workflow scope when resuming or sending to an existing session", () => {
     const ref = {
-      repoPath: "/repo",
+      runnerId: RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo/task",
       externalSessionId: "session-1",
@@ -240,7 +255,8 @@ describe("agent session control contracts", () => {
 
   test("accepts normalized resume and send controls with workflow scope", () => {
     const ref = {
-      repoPath: "/repo",
+      runnerId: RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo/task",
       externalSessionId: "session-1",
@@ -265,7 +281,8 @@ describe("agent session control contracts", () => {
 
   test("requires a resume mode on every resume control", () => {
     const ref = {
-      repoPath: "/repo",
+      runnerId: RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "claude" as const,
       workingDirectory: "/repo/task",
       externalSessionId: "session-1",
@@ -285,7 +302,8 @@ describe("agent session control contracts", () => {
 
   test("rejects send controls that combine a slash command with an attachment", () => {
     const ref = {
-      repoPath: "/repo",
+      runnerId: RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "claude" as const,
       workingDirectory: "/repo/task",
       externalSessionId: "session-1",
@@ -329,7 +347,8 @@ describe("agent session control contracts", () => {
 
   test("accepts repository scope for every normalized scoped control", () => {
     const ref = {
-      repoPath: "/repo",
+      runnerId: RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo",
       externalSessionId: "session-1",
@@ -338,7 +357,8 @@ describe("agent session control contracts", () => {
 
     expect(
       agentSessionControlStartInputSchema.parse({
-        repoPath: ref.repoPath,
+        runnerId: ref.runnerId,
+        workspaceId: ref.workspaceId,
         runtimeKind: ref.runtimeKind,
         workingDirectory: ref.workingDirectory,
         sessionScope: repositoryScope,
@@ -349,7 +369,8 @@ describe("agent session control contracts", () => {
     expect(agentSessionControlResumeInputSchema.parse(resumeRef)).toEqual(resumeRef);
     expect(
       agentSessionControlForkInputSchema.parse({
-        repoPath: ref.repoPath,
+        runnerId: ref.runnerId,
+        workspaceId: ref.workspaceId,
         runtimeKind: ref.runtimeKind,
         workingDirectory: ref.workingDirectory,
         sessionScope: repositoryScope,
@@ -374,7 +395,8 @@ describe("agent session control contracts", () => {
 
   test("requires task scope for workflow model persistence", () => {
     const input = {
-      repoPath: "/repo",
+      runnerId: RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "opencode" as const,
       workingDirectory: "/repo/worktree",
       externalSessionId: "session-1",
@@ -392,7 +414,8 @@ describe("agent session control contracts", () => {
 
   test("limits live model changes to model settings", () => {
     const session = {
-      repoPath: "/repo",
+      runnerId: RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "opencode" as const,
       workingDirectory: "/repo/worktree",
       externalSessionId: "session-1",
@@ -429,7 +452,8 @@ describe("agent session control contracts", () => {
   test("rejects unbound scope from startable controls", () => {
     expect(
       agentSessionControlStartInputSchema.safeParse({
-        repoPath: "/repo",
+        runnerId: RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         sessionScope: { kind: "unbound" },
@@ -440,6 +464,7 @@ describe("agent session control contracts", () => {
 
   test("returns runtime metadata without task ownership in control summaries", () => {
     const summary = {
+      runnerId: RUNNER_ID,
       externalSessionId: "session-1",
       runtimeKind: "codex",
       workingDirectory: "/repo",
@@ -466,7 +491,8 @@ describe("agent session control contracts", () => {
   test("rejects missing workflow scope at the command boundary", () => {
     expect(() =>
       agentSessionControlStartInputSchema.parse({
-        repoPath: "/repo",
+        runnerId: RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo/task",
         systemPrompt: "Build the feature",
@@ -477,7 +503,8 @@ describe("agent session control contracts", () => {
   test("rejects native user-message payloads", () => {
     expect(() =>
       agentSessionControlSendInputSchema.parse({
-        repoPath: "/repo",
+        runnerId: RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "opencode",
         workingDirectory: "/repo/task",
         externalSessionId: "session-1",

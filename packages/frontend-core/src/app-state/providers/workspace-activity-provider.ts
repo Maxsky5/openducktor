@@ -37,9 +37,7 @@ export function WorkspaceActivityProvider({ children }: PropsWithChildren): Reac
         async (input, listener) => {
           const updateLists = createAgentSessionListLiveSync(queryClient);
           const git = createAgentTurnGitSync(queryClient);
-          const history = getSessionHistoryFreshnessTracker(queryClient).observeWorkspace(
-            input.repoPath,
-          );
+          const history = getSessionHistoryFreshnessTracker(queryClient).observeWorkspace(input);
           try {
             const stop = await host.observeAgentSessionLive(input, (envelope) => {
               history.recordEvent(envelope);
@@ -96,14 +94,9 @@ export function WorkspaceActivityProvider({ children }: PropsWithChildren): Reac
   useEffect(() => {
     retainStartupPreparationWorkspaces(
       queryClient,
-      workspaces.map((workspace) => workspace.repoPath),
+      workspaces.map((workspace) => workspace.workspaceId),
     );
-    observer.syncWorkspaces(
-      workspaces.map((workspace) => ({
-        workspaceId: workspace.workspaceId,
-        repoPath: workspace.repoPath,
-      })),
-    );
+    observer.syncWorkspaces(workspaces);
   }, [observer, workspaces, queryClient]);
 
   useEffect(() => () => observer.dispose(), [observer]);

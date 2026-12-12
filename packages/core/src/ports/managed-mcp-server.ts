@@ -4,8 +4,5 @@ export type ManagedMcpServer = {
   readonly environment: Readonly<Record<string, string>>;
 };
 
-/** Resolves the managed MCP server for the workspace that owns `repoPath`. */
-export type ManagedMcpServerResolver = (
-  repoPath: string,
-  workspaceId?: string,
-) => Promise<ManagedMcpServer>;
+/** Resolves the managed MCP server for one workspace. */
+export type ManagedMcpServerResolver = (workspaceId: string) => Promise<ManagedMcpServer>;

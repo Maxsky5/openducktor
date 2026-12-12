@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import {
   createTaskCardFixture,
@@ -21,6 +22,7 @@ const paletteChat = (id: string, title: string, lastActivityAt: number): Palette
   workspace,
   session: {
     id,
+    runnerId: TEST_RUNNER_ID,
     runtimeKind: "codex",
     externalSessionId: `native-${id}`,
     executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },

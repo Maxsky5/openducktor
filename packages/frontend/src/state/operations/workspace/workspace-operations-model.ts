@@ -3,7 +3,8 @@ import { z } from "zod";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 
 type ProbeBranchChangeParams = {
-  activeWorkspaceRepoPath: string | null;
+  /** The active workspace when it has a checkout on this computer. */
+  activeCheckoutWorkspaceId: string | null;
   isSwitchingWorkspace: boolean;
   isSwitchingBranch: boolean;
   isLoadingBranches: boolean;
@@ -36,20 +37,20 @@ export type BranchProbeOutcome =
       error: BranchProbeError;
     };
 
-export const shouldResetBranchStateForRepoChange = (
-  previousActiveRepo: string | null,
-  nextActiveRepo: string | null,
-): boolean => previousActiveRepo !== null && previousActiveRepo !== nextActiveRepo;
+export const shouldResetBranchStateForWorkspaceChange = (
+  previousWorkspaceId: string | null,
+  nextWorkspaceId: string | null,
+): boolean => previousWorkspaceId !== null && previousWorkspaceId !== nextWorkspaceId;
 
 export const shouldProbeExternalBranchChange = ({
-  activeWorkspaceRepoPath,
+  activeCheckoutWorkspaceId,
   isSwitchingWorkspace,
   isSwitchingBranch,
   isLoadingBranches,
   isSyncInFlight,
 }: ProbeBranchChangeParams): boolean => {
   return Boolean(
-    activeWorkspaceRepoPath &&
+    activeCheckoutWorkspaceId &&
     !isSwitchingWorkspace &&
     !isSwitchingBranch &&
     !isLoadingBranches &&

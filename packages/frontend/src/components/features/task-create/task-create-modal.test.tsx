@@ -12,6 +12,7 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import * as taskDetailsFormModule from "@/components/features/task-composer/task-details-form";
 import * as taskCreateModalControllerModule from "./use-task-create-modal-controller";
+import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const taskCreateDiscardDialogModule = await import("./task-create-discard-dialog");
 const taskDocumentEditorModule =
@@ -81,7 +82,6 @@ const controllerMock: ReturnType<
   },
   mode: "edit",
   workspaceId: "workspace-1",
-  workspaceRepoPath: "/workspace/repo",
   onDialogOpenChange: (_open: boolean) => {},
   isBusy: false,
   isFormDisabled: false,
@@ -388,12 +388,12 @@ describe("TaskCreateModal", () => {
     const alphaWork = createWorkspaceRecordFixture({
       workspaceId: "alpha-1",
       workspaceName: "Alpha",
-      repoPath: "/work/alpha",
+      checkout: testWorkspaceRecordCheckout("/work/alpha"),
     });
     const alphaFork = createWorkspaceRecordFixture({
       workspaceId: "alpha-2",
       workspaceName: "Alpha",
-      repoPath: "/forks/alpha",
+      checkout: testWorkspaceRecordCheckout("/forks/alpha"),
     });
     controllerForTest = {
       ...controllerMock,
@@ -601,7 +601,6 @@ describe("TaskCreateModal", () => {
         expect(formSpy.mock.calls[0]?.[0].disabled).toBe(false);
         expect(formSpy.mock.calls[0]?.[0].issueImageContext).toEqual({
           workspaceId: "workspace-1",
-          repoPath: "/workspace/repo",
           sourceId: "132",
           providerId: "github",
           taskId: "TASK-123",

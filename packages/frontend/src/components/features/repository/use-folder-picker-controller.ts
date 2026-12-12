@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useReducer } from "react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { directoryListingQueryOptions } from "@openducktor/frontend-core/queries/filesystem";
+import { useEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
 
 export type FolderPickerCommonProps = {
   title: string;
@@ -76,8 +77,10 @@ export function useFolderPickerController({
   const { requestedPath, manualPath, filterText, selectedFilePath, submitError, isSubmitting } =
     state;
 
+  // The picker lists the folders of the runner of the host process.
+  const runnerId = useEmbeddedRunnerId();
   const listingQuery = useQuery({
-    ...directoryListingQueryOptions(requestedPath, selectionMode === "file"),
+    ...directoryListingQueryOptions(runnerId, requestedPath, selectionMode === "file"),
     enabled: open,
   });
   const listing = listingQuery.data ?? null;

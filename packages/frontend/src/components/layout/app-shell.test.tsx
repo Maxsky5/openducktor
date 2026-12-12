@@ -128,6 +128,10 @@ import type {
 } from "@/types/state-slices";
 import { AppShell } from "./app-shell";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 // The tour host loads the dialog lazily. Load it here, so no test pays for the first load.
 await import("@/features/feature-tour/feature-tour-dialog");
@@ -142,19 +146,15 @@ const activeWorkspace = {
   workspaceName: "OpenDucktor",
   abbreviation: null,
   tileColor: null,
-  repoPath: "/repo",
   iconDataUrl: undefined,
   isActive: true,
-  hasConfig: true,
-  configuredWorktreeBasePath: null,
-  defaultWorktreeBasePath: null,
-  effectiveWorktreeBasePath: null,
+  checkout: testWorkspaceRecordCheckout("/repo"),
 } satisfies WorkspaceRecord;
 
 const activeRepoConfig = {
   workspaceId: activeWorkspace.workspaceId,
   workspaceName: activeWorkspace.workspaceName,
-  repoPath: activeWorkspace.repoPath,
+  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -304,7 +304,7 @@ type RenderAppShellForTestOptions = {
   storage?: ClientStorage;
   sessionContent?: ReactElement;
   /** Tasks that the task state shows for the active workspace, by repository path. */
-  tasksByRepoPath?: Record<string, TaskCard[]>;
+  tasksByWorkspaceId?: Record<string, TaskCard[]>;
   taskWorkflowActions?: Partial<TaskWorkflowActions>;
 };
 
@@ -466,7 +466,7 @@ function AppShellTestEnvironment({
                         <ChecksStateContext.Provider value={createChecksState()}>
                           <TasksStateContext.Provider
                             value={createTasksState(
-                              options.tasksByRepoPath?.[currentWorkspace?.repoPath ?? ""],
+                              options.tasksByWorkspaceId?.[currentWorkspace?.workspaceId ?? ""],
                             )}
                           >
                             <TaskControlContext.Provider value={taskControlValue}>
@@ -591,7 +591,7 @@ const renderAppShellForTest = (
   }
   // Keep the seeded listing fresh for the whole test. A stale refetch would call the unconfigured test host.
   queryClient.setQueryData(
-    filesystemQueryKeys.directory(),
+    filesystemQueryKeys.directory(TEST_RUNNER_ID),
     {
       currentPath: "/repo",
       currentPathIsGitRepo: true,
@@ -843,7 +843,7 @@ describe("AppShell", () => {
       workspaceAdd,
       prepareQueryClient: (queryClient) => {
         void queryClient.fetchQuery({
-          ...repoTaskDataQueryOptions(workspaceRefFixture(createdWorkspace.repoPath)),
+          ...repoTaskDataQueryOptions(workspaceRefFixture(createdWorkspace.workspaceId)),
           queryFn: async () => {
             await initialTaskLoad.promise;
             return { tasks: [] };
@@ -1076,11 +1076,12 @@ describe("AppShell session navigation", () => {
     ...activeWorkspace,
     workspaceId: "workspace-2",
     workspaceName: "Fairnest",
-    repoPath: "/fairnest",
+    checkout: testWorkspaceRecordCheckout("/fairnest"),
     isActive: false,
   } satisfies WorkspaceRecord;
   const chat = (id: string, workingDirectory: string) => ({
     id,
+    runnerId: TEST_RUNNER_ID,
     runtimeKind: "codex" as const,
     externalSessionId: `native-${id}`,
     executionTarget: { kind: "local_repo_root" as const, workingDirectory },
@@ -1102,8 +1103,8 @@ describe("AppShell session navigation", () => {
       workspaceGetGitProviderContext: async () => null,
       workspaceSessionListActive: async (workspaceId) =>
         workspaceId === activeWorkspace.workspaceId
-          ? [chat("mine", activeWorkspace.repoPath)]
-          : [chat("theirs", secondWorkspace.repoPath)],
+          ? [chat("mine", "/repo")]
+          : [chat("theirs", "/fairnest")],
     });
   });
 
@@ -1149,7 +1150,7 @@ describe("AppShell session navigation", () => {
       incompleteRemovals: [
         {
           workspace: { ...secondWorkspace, workspaceId: "workspace-3", workspaceName: "Old" },
-          record: { removeTaskWorktrees: false, phase: "attachments", pendingWorktreePath: null },
+          record: { removeTaskWorktrees: false, phase: "attachments" },
         },
       ],
     });
@@ -1274,7 +1275,7 @@ describe("AppShell session navigation", () => {
     const sessions = [activeWorkspace, secondWorkspace].map((workspace) =>
       buildSession({
         externalSessionId: "same-native-id",
-        workingDirectory: workspace.repoPath,
+        workingDirectory: workspace.checkout.repoPath,
         messages: createSessionMessagesState(
           "same-native-id",
           Array.from({ length: MAX_SYNC_MESSAGES + 1 }, (_, index) =>
@@ -1317,7 +1318,7 @@ describe("AppShell session navigation", () => {
           ...activeRepoConfig,
           workspaceId: secondWorkspace.workspaceId,
           workspaceName: secondWorkspace.workspaceName,
-          repoPath: secondWorkspace.repoPath,
+          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/fairnest" },
         });
       },
     });
@@ -1372,7 +1373,7 @@ describe("Command palette", () => {
     ...activeWorkspace,
     workspaceId: "workspace-2",
     workspaceName: "Fairnest",
-    repoPath: "/fairnest",
+    checkout: testWorkspaceRecordCheckout("/fairnest"),
     isActive: false,
   } satisfies WorkspaceRecord;
   const ownTask = createTaskCardFixture({
@@ -1396,6 +1397,7 @@ describe("Command palette", () => {
     availableActions: [],
   });
   const builderSession = {
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "build-1",
     role: "build",
     startedAt: "2026-03-01T00:00:00.000Z",
@@ -1417,24 +1419,23 @@ describe("Command palette", () => {
   };
 
   const seedPaletteQueries = (queryClient: QueryClient): void => {
-    queryClient.setQueryData(repoTaskDataQueryOptions(workspaceRefFixture("/repo")).queryKey, {
+    queryClient.setQueryData(repoTaskDataQueryOptions(workspaceRefFixture()).queryKey, {
       tasks: [ownTask, closedTask],
     });
+    queryClient.setQueryData(agentSessionQueryKeys.list(workspaceRefFixture(), closedTask.id), [
+      { ...builderSession, externalSessionId: "build-closed" },
+    ]);
     queryClient.setQueryData(
-      agentSessionQueryKeys.list(workspaceRefFixture("/repo"), closedTask.id),
-      [{ ...builderSession, externalSessionId: "build-closed" }],
-    );
-    queryClient.setQueryData(
-      repoTaskDataQueryOptions(workspaceRefFixture("/fairnest", "workspace-2")).queryKey,
+      repoTaskDataQueryOptions(workspaceRefFixture("workspace-2")).queryKey,
       {
         tasks: [fairnestTask],
       },
     );
-    queryClient.setQueryData(agentSessionQueryKeys.list(workspaceRefFixture("/repo"), ownTask.id), [
+    queryClient.setQueryData(agentSessionQueryKeys.list(workspaceRefFixture(), ownTask.id), [
       builderSession,
     ]);
     queryClient.setQueryData(
-      agentSessionQueryKeys.list(workspaceRefFixture("/fairnest", "workspace-2"), fairnestTask.id),
+      agentSessionQueryKeys.list(workspaceRefFixture("workspace-2"), fairnestTask.id),
       [],
     );
   };
@@ -1447,7 +1448,7 @@ describe("Command palette", () => {
     return renderAppShellForTest({
       routeElement: <PaletteTestRoute />,
       extraWorkspaces: [fairnest],
-      tasksByRepoPath: { "/repo": [ownTask, closedTask], "/fairnest": [fairnestTask] },
+      tasksByWorkspaceId: { "workspace-1": [ownTask, closedTask], "workspace-2": [fairnestTask] },
       prepareQueryClient: seedPaletteQueries,
       ...options,
     });
@@ -1465,10 +1466,7 @@ describe("Command palette", () => {
       ...options,
       prepareQueryClient: (queryClient) => {
         seedPaletteQueries(queryClient);
-        for (const scope of [
-          workspaceRefFixture("/repo"),
-          workspaceRefFixture("/fairnest", "workspace-2"),
-        ])
+        for (const scope of [workspaceRefFixture(), workspaceRefFixture("workspace-2")])
           queryClient.setQueryData(repositoryGitProviderContextQueryKeys.repo(scope), context);
       },
     });
@@ -1576,9 +1574,7 @@ describe("Command palette", () => {
       await within(chooser).findByRole("button", { name: "Sync workspace Fairnest" }),
     );
     await waitFor(() =>
-      expect(sync).toHaveBeenCalledWith(
-        expect.objectContaining({ workspaceId: "workspace-2", repoPath: "/fairnest" }),
-      ),
+      expect(sync).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: "workspace-2" })),
     );
     expect(screen.getByRole("button", { name: "New task in OpenDucktor" })).toBeTruthy();
     expect(screen.getByTestId("current-route").textContent).toBe("/kanban");
@@ -1590,16 +1586,22 @@ describe("Command palette", () => {
     configurePaletteHost({
       workspaceGetGitProviderContext: async () => createGitProviderContextFixture(),
       repoPullRequestSync: async (scope) => {
-        calls.push([scope.repoPath, scope.workspaceId]);
-        return scope.repoPath === "/repo" ? first.promise : { ok: true };
+        calls.push(scope.workspaceId);
+        return scope.workspaceId === "workspace-1" ? first.promise : { ok: true };
       },
     });
     await renderSyncPalette(createGitProviderContextFixture(), {
-      closedWorkspaces: [{ ...fairnest, workspaceId: "closed", repoPath: "/closed" }],
+      closedWorkspaces: [
+        { ...fairnest, workspaceId: "closed", checkout: testWorkspaceRecordCheckout("/closed") },
+      ],
       incompleteRemovals: [
         {
-          workspace: { ...fairnest, workspaceId: "removing", repoPath: "/removing" },
-          record: { phase: "worktrees", removeTaskWorktrees: true, pendingWorktreePath: null },
+          workspace: {
+            ...fairnest,
+            workspaceId: "removing",
+            checkout: testWorkspaceRecordCheckout("/removing"),
+          },
+          record: { phase: "worktrees", removeTaskWorktrees: true },
         },
       ],
     });
@@ -1618,14 +1620,9 @@ describe("Command palette", () => {
         "true",
       );
       expect(reopened.textContent).toContain("all open workspaces");
-      expect(calls).toEqual([["/repo", "workspace-1"]]);
+      expect(calls).toEqual(["workspace-1"]);
       await act(async () => first.resolve({ ok: true }));
-      await waitFor(() =>
-        expect(calls).toEqual([
-          ["/repo", "workspace-1"],
-          ["/fairnest", "workspace-2"],
-        ]),
-      );
+      await waitFor(() => expect(calls).toEqual(["workspace-1", "workspace-2"]));
       await waitFor(() =>
         expect(actionOption(reopened, "Sync pull requests").getAttribute("aria-disabled")).toBe(
           "false",
@@ -1651,7 +1648,7 @@ describe("Command palette", () => {
     configurePaletteHost({
       taskMergeStatusGet: async (scope) => ({ ...scope, tasks: [], autoCloseFailures: [] }),
       taskMergeStatusCheck: async (scope) => {
-        calls.push(scope.repoPath);
+        calls.push(scope.workspaceId);
         return check.promise;
       },
     });
@@ -1665,7 +1662,7 @@ describe("Command palette", () => {
       const chooser = await screen.findByRole("dialog", { name: "Check merged tasks" });
       expect(calls).toEqual([]);
       fireEvent.click(within(chooser).getByRole("button", { name: "Check workspace OpenDucktor" }));
-      await waitFor(() => expect(calls).toEqual(["/repo"]));
+      await waitFor(() => expect(calls).toEqual(["workspace-1"]));
       // The fetch can take seconds, so a loading toast shows until the check ends.
       expect(toastLoading).toHaveBeenCalledWith("Checking merged tasks: workspace OpenDucktor", {
         description: "OpenDucktor fetches the target branches, then checks each task branch.",
@@ -1681,7 +1678,6 @@ describe("Command palette", () => {
       await act(async () =>
         check.resolve({
           workspaceId: "workspace-1",
-          repoPath: "/repo",
           tasks: [],
           autoCloseFailures: [],
         }),
@@ -1695,7 +1691,6 @@ describe("Command palette", () => {
     } finally {
       check.resolve({
         workspaceId: "workspace-1",
-        repoPath: "/repo",
         tasks: [],
         autoCloseFailures: [],
       });
@@ -1709,8 +1704,9 @@ describe("Command palette", () => {
     configurePaletteHost({
       taskMergeStatusGet: async (scope) => ({ ...scope, tasks: [], autoCloseFailures: [] }),
       taskMergeStatusCheck: async (scope) => {
-        calls.push(scope.repoPath);
-        if (scope.repoPath === "/fairnest") throw new Error("Workspace removal is incomplete.");
+        calls.push(scope.workspaceId);
+        if (scope.workspaceId === "workspace-2")
+          throw new Error("Workspace removal is incomplete.");
         return { ...scope, tasks: [], autoCloseFailures: [] };
       },
     });
@@ -1729,7 +1725,7 @@ describe("Command palette", () => {
           expect.objectContaining({ id: "merge-check", duration: Infinity }),
         ),
       );
-      expect([...calls].sort()).toEqual(["/fairnest", "/repo"]);
+      expect([...calls].sort()).toEqual(["workspace-1", "workspace-2"]);
     } finally {
       toastLoading.mockRestore();
       toastWarning.mockRestore();
@@ -1822,21 +1818,17 @@ describe("Command palette", () => {
       }),
     );
     await renderPalette({
-      tasksByRepoPath: { "/repo": tasks },
+      tasksByWorkspaceId: { "workspace-1": tasks },
       prepareQueryClient: (client) => {
         queryClient = client;
-        client.setQueryData(repoTaskDataQueryOptions(workspaceRefFixture("/repo")).queryKey, {
+        client.setQueryData(repoTaskDataQueryOptions(workspaceRefFixture()).queryKey, {
           tasks,
         });
-        client.setQueryData(
-          repoTaskDataQueryOptions(workspaceRefFixture("/fairnest", "workspace-2")).queryKey,
-          { tasks: [] },
-        );
+        client.setQueryData(repoTaskDataQueryOptions(workspaceRefFixture("workspace-2")).queryKey, {
+          tasks: [],
+        });
         for (const task of tasks) {
-          client.setQueryData(
-            agentSessionQueryKeys.list(workspaceRefFixture("/repo"), task.id),
-            [],
-          );
+          client.setQueryData(agentSessionQueryKeys.list(workspaceRefFixture(), task.id), []);
         }
       },
     });
@@ -1867,7 +1859,7 @@ describe("Command palette", () => {
       // A data update keeps the highlighted option, so it keeps the wheel scroll.
       scrolled.length = 0;
       await act(async () => {
-        queryClient?.setQueryData(repoTaskDataQueryOptions(workspaceRefFixture("/repo")).queryKey, {
+        queryClient?.setQueryData(repoTaskDataQueryOptions(workspaceRefFixture()).queryKey, {
           tasks: tasks.filter((task) => task.id !== "alpha-10"),
         });
       });
@@ -1931,7 +1923,7 @@ describe("Command palette", () => {
     providerUnavailable = false;
     await act(async () => {
       await queryClient?.refetchQueries({
-        queryKey: repositoryGitProviderContextQueryKeys.repo(workspaceRefFixture("/repo")),
+        queryKey: repositoryGitProviderContextQueryKeys.repo(workspaceRefFixture()),
         exact: true,
       });
     });
@@ -1953,27 +1945,18 @@ describe("Command palette", () => {
     await renderPalette({
       prepareQueryClient: (client) => {
         queryClient = client;
-        client.setQueryData(repoTaskDataQueryOptions(workspaceRefFixture("/repo")).queryKey, {
+        client.setQueryData(repoTaskDataQueryOptions(workspaceRefFixture()).queryKey, {
           tasks: [ownTask, closedTask],
         });
-        client.setQueryData(
-          repoTaskDataQueryOptions(workspaceRefFixture("/fairnest", "workspace-2")).queryKey,
-          {
-            tasks: [fairnestTask],
-          },
-        );
-        client.setQueryData(agentSessionQueryKeys.list(workspaceRefFixture("/repo"), ownTask.id), [
+        client.setQueryData(repoTaskDataQueryOptions(workspaceRefFixture("workspace-2")).queryKey, {
+          tasks: [fairnestTask],
+        });
+        client.setQueryData(agentSessionQueryKeys.list(workspaceRefFixture(), ownTask.id), [
           builderSession,
         ]);
+        client.setQueryData(agentSessionQueryKeys.list(workspaceRefFixture(), closedTask.id), []);
         client.setQueryData(
-          agentSessionQueryKeys.list(workspaceRefFixture("/repo"), closedTask.id),
-          [],
-        );
-        client.setQueryData(
-          agentSessionQueryKeys.list(
-            workspaceRefFixture("/fairnest", "workspace-2"),
-            fairnestTask.id,
-          ),
+          agentSessionQueryKeys.list(workspaceRefFixture("workspace-2"), fairnestTask.id),
           [],
         );
       },
@@ -1982,7 +1965,7 @@ describe("Command palette", () => {
 
     await act(async () => {
       await queryClient?.refetchQueries({
-        queryKey: agentSessionQueryKeys.list(workspaceRefFixture("/repo"), ownTask.id),
+        queryKey: agentSessionQueryKeys.list(workspaceRefFixture(), ownTask.id),
         exact: true,
       });
     });
@@ -2131,6 +2114,7 @@ describe("Command palette", () => {
 
   const chatSession: WorkspaceSession = {
     id: "chat-1",
+    runnerId: TEST_RUNNER_ID,
     runtimeKind: "codex",
     externalSessionId: "native-chat-1",
     executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },

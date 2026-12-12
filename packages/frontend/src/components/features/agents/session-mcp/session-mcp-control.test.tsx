@@ -14,6 +14,10 @@ import {
   createTestClientConnection,
   createTestHostConnection,
 } from "@openducktor/frontend-core/test-support/test-client-connection";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { startWorkspaceSessionRuntime } from "@openducktor/frontend-core/workspace-sessions/create/launch-workspace-session";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { act, createElement, type ReactElement } from "react";
@@ -26,7 +30,7 @@ afterEach(() => {
   cleanup();
 });
 
-const workspace = { workspaceId: "ws-1", repoPath: "/repo" };
+const workspace = testWorkspaceCheckout("/repo", "ws-1");
 
 const renderWithProviders = (
   element: ReactElement,
@@ -179,9 +183,9 @@ describe("SessionMcpControl", () => {
     const view = renderWithProviders(
       createElement(SessionMcpControl, {
         mode: "readonly",
-        workspace,
         session: {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "ws-1",
           runtimeKind: "opencode",
           workingDirectory: "/repo",
           externalSessionId: "ses_1",
@@ -216,9 +220,9 @@ describe("SessionMcpControl", () => {
       createElement(SessionMcpControl, {
         mode: "readonly",
         variant: "header",
-        workspace,
         session: {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "ws-1",
           runtimeKind: "opencode",
           workingDirectory: "/repo",
           externalSessionId: "ses_hover",
@@ -273,9 +277,9 @@ describe("SessionMcpControl", () => {
         contextUsage: { totalTokens: 53600, contextWindow: 270000 },
         mcp: {
           mode: "readonly",
-          workspace,
           session: {
-            repoPath: "/repo",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "ws-1",
             runtimeKind: "opencode",
             workingDirectory: "/repo/worktrees/task-1",
             externalSessionId: "ses_overlay_1",
@@ -360,9 +364,9 @@ describe("SessionMcpControl", () => {
         onOpenDiffs,
         mcp: {
           mode: "readonly",
-          workspace,
           session: {
-            repoPath: "/repo",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "ws-1",
             runtimeKind: "opencode",
             workingDirectory: "/repo/worktrees/clean-task",
             externalSessionId: "ses_err_1",
@@ -422,6 +426,7 @@ describe("SessionMcpControl", () => {
     const baseRecord: WorkspaceSession = {
       id: "ws-draft-1",
       runtimeKind: "codex",
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: null,
       executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
       roleSnapshot: null,

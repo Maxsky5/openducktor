@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, mock, test } from "bun:test";
 import type {
   AgentInfo,
@@ -349,7 +350,8 @@ describe("toClaudeSkillCatalog", () => {
 
 describe("loadClaudeRuntimeCatalog", () => {
   const catalogInput = {
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "repo",
     runtimeKind: "claude" as const,
     workingDirectory: "/repo/worktree",
   };

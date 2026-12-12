@@ -162,7 +162,7 @@ function IssueImportFlow({
   const openLink = useLinkOpener(undefined);
   const { tasks } = useRequiredContext(TasksStateContext, "IssueImportFlow");
   const knownLabels = useMemo(() => collectKnownLabels(tasks), [tasks]);
-  const { workspaceId, repoPath } = workspace;
+  const { workspaceId } = workspace;
   const [step, setStep] = useState<IssueImportStep>("select");
   const selection = useIssueSelectionState();
   const unavailableReason = issueImportUnavailableReason(provider);
@@ -172,7 +172,6 @@ function IssueImportFlow({
     selectedItems,
     reviews: selection.reviews,
     workspaceId,
-    repoPath,
     providerId: provider.config.id,
     providerScope: provider.config,
     onComplete: (createdCount) => {

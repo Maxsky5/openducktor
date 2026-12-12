@@ -1,3 +1,4 @@
+import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import { withMaxUtf16Length } from "./string-schemas";
 import { agentSessionLiveRefSchema } from "./agent-session-schemas";
@@ -80,6 +81,7 @@ export const agentGeneratedImageIdentitySchema = z
 
 export const agentGeneratedImageReadInputSchema = z
   .object({
+    runnerId: runnerIdSchema,
     ref: agentSessionLiveRefSchema,
     itemId: z.string().min(1),
     turnId: z.string().optional(),
@@ -100,6 +102,7 @@ export type AgentGeneratedImageReadResult = z.infer<typeof agentGeneratedImageRe
 
 export const agentGeneratedImageBatchInputSchema = z
   .object({
+    runnerId: runnerIdSchema,
     ref: agentSessionLiveRefSchema,
     images: z
       .array(agentGeneratedImageIdentitySchema.extend({ revision: z.string().min(1) }))
@@ -117,6 +120,10 @@ export const agentGeneratedImageBatchSchema = z
   .strict();
 export type AgentGeneratedImageBatch = z.infer<typeof agentGeneratedImageBatchSchema>;
 
+export const agentGeneratedImageBatchReleaseInputSchema = agentGeneratedImageBatchSchema
+  .extend({ runnerId: runnerIdSchema })
+  .strict();
+
 export const agentGeneratedImageBatchResultSchema = agentGeneratedImageBatchSchema
   .extend({
     admittedImages: agentGeneratedImageBatchInputSchema.shape.images,
@@ -126,6 +133,7 @@ export type AgentGeneratedImageBatchResult = z.infer<typeof agentGeneratedImageB
 
 export const agentGeneratedImageDescribeInputSchema = z
   .object({
+    runnerId: runnerIdSchema,
     ref: agentSessionLiveRefSchema,
     images: z.array(agentGeneratedImageIdentitySchema).min(1).max(64),
   })

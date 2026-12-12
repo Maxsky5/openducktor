@@ -222,11 +222,13 @@ test("only an admitted app entry point opens the production config directory", a
       beforeAdmission: refusal,
       accountRootBeforeAdmission: refusal,
       databaseBeforeAdmission: refusal,
+      runnerStoreBeforeAdmission: refusal,
       developmentAdmission: null,
       afterDevelopmentAdmission: refusal,
       productionAdmission: null,
       afterProductionAdmission: productionRoot,
       databaseAfterAdmission: path.join(productionRoot, "database.sqlite"),
+      runnerStoreAfterAdmission: path.join(productionRoot, "runner.sqlite"),
     });
   } finally {
     await rm(homeDir, { recursive: true, force: true });

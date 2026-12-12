@@ -7,6 +7,7 @@ import {
 } from "../../../test-support/runtime-hook-harness";
 import { createRuntimeCatalogFixture } from "../../../test-support/shared-test-fixtures";
 import { useSessionPromptInput } from "./use-session-prompt-input";
+import { TEST_RUNNER_ID, testWorkspaceCheckout } from "../../../test-support/runner-fixture";
 
 const catalog: AgentRuntimeCatalog = createRuntimeCatalogFixture({
   skills: {
@@ -22,6 +23,7 @@ const catalog: AgentRuntimeCatalog = createRuntimeCatalogFixture({
 });
 
 const sessionIdentity = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "external-1",
   runtimeKind: "opencode" as const,
   workingDirectory: "/repo/.worktrees/chat",
@@ -33,7 +35,7 @@ describe("useSessionPromptInput", () => {
     const harness = createRuntimeHookHarness(
       useSessionPromptInput,
       {
-        repoPath: "/repo",
+        checkout: testWorkspaceCheckout("/repo"),
         runtimeKind: "opencode",
         workingDirectory: "/repo/.worktrees/chat",
         identity: sessionIdentity,
@@ -50,7 +52,8 @@ describe("useSessionPromptInput", () => {
 
       expect(harness.getLatest().support.supportsSkillReferences).toBe(true);
       expect(loadRepoRuntimeCatalog).toHaveBeenCalledWith({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo/.worktrees/chat",
       });
@@ -64,7 +67,7 @@ describe("useSessionPromptInput", () => {
     const harness = createRuntimeHookHarness(
       useSessionPromptInput,
       {
-        repoPath: "/repo",
+        checkout: testWorkspaceCheckout("/repo"),
         runtimeKind: "opencode",
         workingDirectory: "/repo",
         identity: null,

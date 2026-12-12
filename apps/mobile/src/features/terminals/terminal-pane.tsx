@@ -101,6 +101,7 @@ export function TerminalPane({
           routeContext={routeContext}
           tab={status.tab}
           scopeKey={model.scopeKey}
+          runnerId={model.runnerId}
           controller={model.controller}
           platform={model.platform}
           platformError={model.platformError}

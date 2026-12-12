@@ -1,3 +1,4 @@
+import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import { workspaceIdSchema } from "./workspace-id-schemas";
 import {
@@ -98,6 +99,8 @@ const agentSessionRecordFields = {
   lastActivityAt: z.number().int().nonnegative().optional(),
   runtimeKind: runtimeKindSchema,
   runtimeProfileId: optionalFromNullable(runtimeProfileIdSchema),
+  /** The runner that runs the session. */
+  runnerId: runnerIdSchema,
   workingDirectory: nonEmptyStringSchema,
   handoff: chatHandoffReadSchema.optional(),
   selectedModel: z.preprocess(
@@ -111,7 +114,7 @@ export const agentSessionRecordSchema = z.object(agentSessionRecordFields);
 export type AgentSessionRecord = z.infer<typeof agentSessionRecordSchema>;
 export type AgentSessionIdentity = Pick<
   AgentSessionRecord,
-  "externalSessionId" | "runtimeKind" | "workingDirectory"
+  "runnerId" | "externalSessionId" | "runtimeKind" | "workingDirectory"
 >;
 
 export const taskAgentSessionsSchema = z.object({
@@ -122,7 +125,7 @@ export type TaskAgentSessions = z.infer<typeof taskAgentSessionsSchema>;
 
 export const agentSessionStopTargetSchema = z.object({
   workspaceId: workspaceIdSchema,
-  repoPath: nonEmptyStringSchema,
+  runnerId: runnerIdSchema,
   taskId: nonEmptyStringSchema,
   externalSessionId: nonEmptyStringSchema,
   runtimeKind: runtimeKindSchema,

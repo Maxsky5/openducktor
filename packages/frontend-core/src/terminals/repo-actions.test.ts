@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type { RepoAction, SharedSettingName } from "@openducktor/contracts";
 import { repoConfigFixture } from "../test-support/repo-config-fixture";
@@ -38,7 +39,10 @@ describe("splitRepoActions", () => {
 });
 
 const effective = (blockedNames: SharedSettingName[] | null) => ({
-  ...repoConfigFixture({ actions: { items: [action("test")], defaultActionId: "test" } }),
+  ...repoConfigFixture({
+    checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
+    actions: { items: [action("test")], defaultActionId: "test" },
+  }),
   blockedSharedSettings: blockedNames && {
     names: blockedNames,
     problem: {

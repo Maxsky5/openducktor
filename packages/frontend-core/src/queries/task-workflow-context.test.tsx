@@ -8,7 +8,7 @@ import { useTaskWorkflowContextQuery } from "./task-workflow-context";
 import { taskQueryKeys } from "./tasks";
 
 test("keeps the same task unavailable error across renders after deletion", async () => {
-  const scope = { workspaceId: "workspace-1", repoPath: "/repo" };
+  const scope = { workspaceId: "workspace-1" };
   const task = createTaskCardFixture({ id: "task-1" });
   const queryClient = new QueryClient();
   const queryKey = taskQueryKeys.unfilteredRepoData(scope);

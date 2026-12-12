@@ -17,6 +17,10 @@ import { createTestClientConnection } from "@openducktor/frontend-core/test-supp
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 import { SettingsGitSection } from "./settings-git-section";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { RepositoryGitSection } from "./settings-repository-git-section";
 import type { GitProviderState } from "./use-repository-git-section-model";
 
@@ -44,11 +48,12 @@ const loadedState = (health: GitProviderHealth): GitProviderState => ({
   },
 });
 
+const REPO_CHECKOUT = testWorkspaceCheckout("/repo", "repo");
+
 const baseRepoConfig: SettingsRepoConfig = {
   workspaceId: "repo",
   workspaceName: "Repo",
-  repoPath: "/repo",
-  worktreeBasePath: undefined,
+  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {
@@ -117,7 +122,7 @@ describe("settings git sections", () => {
   test("renders repository readiness blockers when GitHub auth is missing", () => {
     const html = renderToStaticMarkup(
       createElement(RepositoryGitSection, {
-        selectedRepoPath: "/repo",
+        selectedCheckout: REPO_CHECKOUT,
         selectedRepoConfig: baseRepoConfig,
         providerState: loadedState({
           ...authenticatedGitProviderHealth,
@@ -144,7 +149,7 @@ describe("settings git sections", () => {
     const giteaProvider = createGiteaProvider();
     const html = renderToStaticMarkup(
       createElement(RepositoryGitSection, {
-        selectedRepoPath: "/repo",
+        selectedCheckout: REPO_CHECKOUT,
         selectedRepoConfig: {
           ...baseRepoConfig,
           git: { provider: giteaProvider },
@@ -189,7 +194,7 @@ describe("settings git sections", () => {
     const giteaProvider = createGiteaProvider();
     const html = renderToStaticMarkup(
       createElement(RepositoryGitSection, {
-        selectedRepoPath: "/repo",
+        selectedCheckout: REPO_CHECKOUT,
         selectedRepoConfig: {
           ...baseRepoConfig,
           git: { provider: giteaProvider },
@@ -212,7 +217,7 @@ describe("settings git sections", () => {
   test("does not report a missing CLI while GitHub is disabled", () => {
     const html = renderToStaticMarkup(
       createElement(RepositoryGitSection, {
-        selectedRepoPath: "/repo",
+        selectedCheckout: REPO_CHECKOUT,
         selectedRepoConfig: {
           ...baseRepoConfig,
           git: {
@@ -236,7 +241,7 @@ describe("settings git sections", () => {
   test("shows a pending GitHub health check without reporting a missing CLI", () => {
     const html = renderToStaticMarkup(
       createElement(RepositoryGitSection, {
-        selectedRepoPath: "/repo",
+        selectedCheckout: REPO_CHECKOUT,
         selectedRepoConfig: baseRepoConfig,
         providerState: { status: "pending" },
         disabled: false,
@@ -252,7 +257,7 @@ describe("settings git sections", () => {
   test("shows a failed GitHub health check without reporting a missing CLI", () => {
     const html = renderToStaticMarkup(
       createElement(RepositoryGitSection, {
-        selectedRepoPath: "/repo",
+        selectedCheckout: REPO_CHECKOUT,
         selectedRepoConfig: baseRepoConfig,
         providerState: { status: "error", message: "Health command failed." },
         disabled: false,
@@ -269,7 +274,7 @@ describe("settings git sections", () => {
   test("does not use saved health for an unsaved GitHub provider", () => {
     const html = renderToStaticMarkup(
       createElement(RepositoryGitSection, {
-        selectedRepoPath: "/repo",
+        selectedCheckout: REPO_CHECKOUT,
         selectedRepoConfig: baseRepoConfig,
         providerState: { status: "draft" },
         disabled: false,
@@ -287,7 +292,7 @@ describe("settings git sections", () => {
   test("renders enterprise host repository readiness without assuming github.com auth", () => {
     const html = renderToStaticMarkup(
       createElement(RepositoryGitSection, {
-        selectedRepoPath: "/repo",
+        selectedCheckout: REPO_CHECKOUT,
         selectedRepoConfig: {
           ...baseRepoConfig,
           git: {
@@ -334,7 +339,7 @@ describe("settings git sections", () => {
       });
 
       return createElement(RepositoryGitSection, {
-        selectedRepoPath: "/repo",
+        selectedCheckout: REPO_CHECKOUT,
         selectedRepoConfig: repoConfig,
         providerState: loadedState(authenticatedGitProviderHealth),
         disabled: false,
@@ -396,7 +401,7 @@ describe("settings git sections", () => {
 
     const rendered = render(
       createElement(RepositoryGitSection, {
-        selectedRepoPath: "/repo",
+        selectedCheckout: REPO_CHECKOUT,
         selectedRepoConfig: repoConfig,
         providerState: loadedState(authenticatedGitProviderHealth),
         disabled: false,
@@ -448,7 +453,7 @@ describe("settings git sections", () => {
           repoConfig.git.provider?.id ?? "none",
         ),
         createElement(RepositoryGitSection, {
-          selectedRepoPath: "/repo",
+          selectedCheckout: REPO_CHECKOUT,
           selectedRepoConfig: repoConfig,
           providerState: loadedState(authenticatedGitProviderHealth),
           disabled: false,
@@ -501,7 +506,7 @@ describe("settings git sections", () => {
       return repoConfig;
     };
     const props = () => ({
-      selectedRepoPath: "/repo",
+      selectedCheckout: REPO_CHECKOUT,
       selectedRepoConfig: repoConfig,
       providerState: loadedState(authenticatedGitProviderHealth),
       disabled: false,
@@ -568,7 +573,7 @@ describe("settings git sections", () => {
 
     const rendered = render(
       createElement(RepositoryGitSection, {
-        selectedRepoPath: "/repo",
+        selectedCheckout: REPO_CHECKOUT,
         selectedRepoConfig: repoConfig,
         providerState: loadedState(authenticatedGitProviderHealth),
         disabled: false,
@@ -629,7 +634,7 @@ describe("settings git sections", () => {
       });
 
       return createElement(RepositoryGitSection, {
-        selectedRepoPath: "/repo",
+        selectedCheckout: REPO_CHECKOUT,
         selectedRepoConfig: repoConfig,
         providerState: loadedState(authenticatedGitProviderHealth),
         disabled: false,
@@ -685,7 +690,7 @@ describe("settings git sections", () => {
     await act(async () => {
       rendered = render(
         createElement(RepositoryGitSection, {
-          selectedRepoPath: "/repo",
+          selectedCheckout: REPO_CHECKOUT,
           selectedRepoConfig: null,
           providerState: loadedState(authenticatedGitProviderHealth),
           disabled: false,
@@ -704,7 +709,7 @@ describe("settings git sections", () => {
       await act(async () => {
         rendered?.rerender(
           createElement(RepositoryGitSection, {
-            selectedRepoPath: "/repo",
+            selectedCheckout: REPO_CHECKOUT,
             selectedRepoConfig: {
               ...baseRepoConfig,
               git: {
@@ -753,7 +758,7 @@ describe("settings git sections", () => {
     };
     const rendered = render(
       createElement(RepositoryGitSection, {
-        selectedRepoPath: "/repo",
+        selectedCheckout: REPO_CHECKOUT,
         selectedRepoConfig: repoConfig,
         providerState: { status: "idle" },
         disabled: false,
@@ -810,7 +815,7 @@ describe("settings git sections", () => {
         QueryProvider,
         { connection },
         createElement(RepositoryGitSection, {
-          selectedRepoPath: "/repo",
+          selectedCheckout: REPO_CHECKOUT,
           selectedRepoConfig: repoConfig,
           providerState: { status: "draft" },
           disabled: false,
@@ -849,7 +854,7 @@ describe("settings git sections", () => {
         QueryProvider,
         { connection },
         createElement(RepositoryGitSection, {
-          selectedRepoPath: "/repo",
+          selectedCheckout: REPO_CHECKOUT,
           selectedRepoConfig: state.repoConfig,
           providerState: { status: "draft" },
           disabled: false,
@@ -936,7 +941,7 @@ describe("settings git sections", () => {
         QueryProvider,
         { connection },
         createElement(RepositoryGitSection, {
-          selectedRepoPath: "/repo",
+          selectedCheckout: REPO_CHECKOUT,
           selectedRepoConfig: repoConfig,
           providerState: { status: "draft" },
           disabled: false,
@@ -1004,7 +1009,7 @@ describe("settings git sections", () => {
         QueryProvider,
         { connection },
         createElement(RepositoryGitSection, {
-          selectedRepoPath: "/repo",
+          selectedCheckout: REPO_CHECKOUT,
           selectedRepoConfig: repoConfig,
           providerState: { status: "draft" },
           disabled: false,
@@ -1055,7 +1060,7 @@ describe("settings git sections", () => {
         QueryProvider,
         { connection },
         createElement(RepositoryGitSection, {
-          selectedRepoPath: "/repo",
+          selectedCheckout: REPO_CHECKOUT,
           selectedRepoConfig: repoConfig,
           providerState: { status: "draft" },
           disabled: false,
@@ -1112,7 +1117,7 @@ describe("settings git sections", () => {
         QueryProvider,
         { connection },
         createElement(RepositoryGitSection, {
-          selectedRepoPath: "/repo",
+          selectedCheckout: REPO_CHECKOUT,
           selectedRepoConfig: repoConfig,
           providerState: { status: "draft" },
           disabled: false,
@@ -1182,7 +1187,7 @@ describe("settings git sections", () => {
     const rendered = render(
       <QueryProvider connection={connection}>
         <RepositoryGitSection
-          selectedRepoPath="/repo"
+          selectedCheckout={REPO_CHECKOUT}
           selectedRepoConfig={draftConfig}
           providerState={{
             status: "loaded",
@@ -1284,7 +1289,7 @@ describe("settings git sections", () => {
           : { status: "draft" };
       return (
         <RepositoryGitSection
-          selectedRepoPath="/repo"
+          selectedCheckout={REPO_CHECKOUT}
           selectedRepoConfig={repoConfig}
           providerState={providerState}
           disabled={false}
@@ -1338,7 +1343,7 @@ describe("settings git sections", () => {
         QueryProvider,
         null,
         createElement(RepositoryGitSection, {
-          selectedRepoPath: "/repo",
+          selectedCheckout: REPO_CHECKOUT,
           selectedRepoConfig: azureRepoConfig,
           providerState: { status: "draft" },
           disabled: false,
@@ -1405,7 +1410,7 @@ describe("settings git sections", () => {
         null,
         createElement("output", { "data-testid": "azure-config" }, JSON.stringify(repoConfig)),
         createElement(RepositoryGitSection, {
-          selectedRepoPath: "/repo",
+          selectedCheckout: REPO_CHECKOUT,
           selectedRepoConfig: repoConfig,
           providerState: { status: "draft" },
           disabled: false,
@@ -1505,7 +1510,7 @@ describe("settings git sections", () => {
     const ControlledRepositoryGitSection = (): ReturnType<typeof createElement> => {
       const [repoConfig, setRepoConfig] = useState(initialRepoConfig);
       return createElement(RepositoryGitSection, {
-        selectedRepoPath: "/repo",
+        selectedCheckout: REPO_CHECKOUT,
         selectedRepoConfig: repoConfig,
         providerState: { status: "draft" },
         disabled: false,
@@ -1590,7 +1595,7 @@ describe("settings git sections", () => {
         null,
         createElement("output", { "data-testid": "azure-config" }, JSON.stringify(repoConfig)),
         createElement(RepositoryGitSection, {
-          selectedRepoPath: "/repo",
+          selectedCheckout: REPO_CHECKOUT,
           selectedRepoConfig: repoConfig,
           providerState: { status: "draft" },
           disabled: false,
@@ -1656,7 +1661,7 @@ describe("settings git sections", () => {
         QueryProvider,
         { connection },
         createElement(RepositoryGitSection, {
-          selectedRepoPath: "/repo",
+          selectedCheckout: REPO_CHECKOUT,
           selectedRepoConfig: repoConfig,
           providerState: {
             status: "loaded",
@@ -1731,7 +1736,7 @@ describe("settings git sections", () => {
         QueryProvider,
         { connection },
         createElement(RepositoryGitSection, {
-          selectedRepoPath: "/repo",
+          selectedCheckout: REPO_CHECKOUT,
           selectedRepoConfig: azureRepoConfig,
           providerState: {
             status: "loaded",
@@ -1822,7 +1827,7 @@ describe("settings git sections", () => {
         QueryProvider,
         { connection },
         createElement(RepositoryGitSection, {
-          selectedRepoPath: "/repo",
+          selectedCheckout: REPO_CHECKOUT,
           selectedRepoConfig: azureRepoConfig,
           providerState: {
             status: "loaded",
@@ -1895,7 +1900,7 @@ describe("settings git sections", () => {
         QueryProvider,
         { connection },
         createElement(RepositoryGitSection, {
-          selectedRepoPath: "/repo",
+          selectedCheckout: REPO_CHECKOUT,
           selectedRepoConfig: azureRepoConfig,
           providerState: {
             status: "loaded",
@@ -1965,7 +1970,7 @@ describe("settings git sections", () => {
         QueryProvider,
         { connection },
         createElement(RepositoryGitSection, {
-          selectedRepoPath: "/repo",
+          selectedCheckout: REPO_CHECKOUT,
           selectedRepoConfig: repoConfig,
           savedGitProvider: savedProvider,
           providerState: { status: "draft" },

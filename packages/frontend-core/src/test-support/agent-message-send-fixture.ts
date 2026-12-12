@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "./runner-fixture";
 import type {
   AgentMessageQueuePause,
   AgentMessageQueueSnapshot,
@@ -11,6 +12,7 @@ import type {
 
 export const createAgentMessageSendReceipt = (
   recipient: AgentSessionIdentity = {
+    runnerId: TEST_RUNNER_ID,
     runtimeKind: "opencode",
     externalSessionId: "builder",
     workingDirectory: "/tmp/worktree/task-10",

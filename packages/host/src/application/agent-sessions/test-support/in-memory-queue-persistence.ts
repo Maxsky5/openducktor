@@ -15,7 +15,6 @@ export const inMemoryQueuePersistence = (
     sweep: () => Effect.void,
   },
   ownsQueue: () => Effect.succeed(true),
-  canonicalizeRepoPath: Effect.succeed,
   onBackgroundFailure: () => {},
   ...overrides,
 });

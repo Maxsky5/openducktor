@@ -1,5 +1,5 @@
 import { agentMessageTargetSchema } from "@openducktor/contracts";
-import { and, eq, exists, inArray, isNull, ne, or } from "drizzle-orm";
+import { and, eq, exists, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import {
   ACCEPTANCE_UNKNOWN_ERROR,
@@ -9,8 +9,11 @@ import {
   sessionMessageQueueEntries as entries,
   sessionMessageQueues as queues,
 } from "./sqlite-session-message-queue-schema";
-import type { HostDatabaseSession } from "./sqlite-host-database-schema";
-import { workspaces } from "./sqlite-host-settings-schema";
+import {
+  taskSessions,
+  workspaceSessions,
+  type HostDatabaseSession,
+} from "./sqlite-host-database-schema";
 import type { SqliteHostDatabaseManager } from "./sqlite-task-repository-context";
 import {
   invalidQueue,
@@ -84,20 +87,29 @@ export const createSqliteSessionMessageQueueStore = (
                 db
                   .select({
                     queue: queues,
-                    repoPath: workspaces.repoPath,
-                    closed: workspaces.closed,
+                    // The runner of the session that owns the queue.
+                    runnerId: sql<string | null>`coalesce(
+                      (select ${taskSessions.runnerId} from ${taskSessions}
+                        where ${taskSessions.workspaceId} = ${queues.workspaceId}
+                          and ${taskSessions.taskId} = ${queues.taskId}
+                          and ${taskSessions.runtimeKind} = ${queues.runtimeKind}
+                          and ${taskSessions.externalSessionId} = ${queues.externalSessionId}
+                        limit 1),
+                      (select ${workspaceSessions.runnerId} from ${workspaceSessions}
+                        where ${workspaceSessions.workspaceId} = ${queues.workspaceId}
+                          and ${workspaceSessions.id} = ${queues.workspaceSessionId}))`,
                   })
-                  .from(queues)
-                  .innerJoin(workspaces, eq(queues.workspaceId, workspaces.workspaceId)),
+                  .from(queues),
               operation,
             );
-            return yield* Effect.forEach(rows, ({ queue, repoPath, closed }) =>
+            return yield* Effect.forEach(rows, ({ queue, runnerId }) =>
               readEntries(tx, queue).pipe(
                 Effect.flatMap((pending) =>
                   Effect.try({
                     try: () => ({
                       target: agentMessageTargetSchema.parse({
-                        repoPath,
+                        runnerId,
+                        workspaceId: queue.workspaceId,
                         runtimeKind: queue.runtimeKind,
                         workingDirectory: queue.workingDirectory,
                         externalSessionId: queue.externalSessionId,
@@ -111,7 +123,6 @@ export const createSqliteSessionMessageQueueStore = (
                               }
                             : { kind: queue.ownerKind, workspaceId: queue.workspaceId },
                       }),
-                      closed,
                       entries: pending.map(readEntry),
                       pause: readPause(queue),
                     }),
@@ -127,7 +138,7 @@ export const createSqliteSessionMessageQueueStore = (
   write: (write) =>
     database
       .withDatabase(
-        { repoPath: write.target.repoPath, workspaceId: write.target.sessionScope.workspaceId },
+        { workspaceId: write.target.sessionScope.workspaceId },
         operation,
         ({ session }) => session.transaction(operation, (tx) => saveQueue(tx, write)),
       )

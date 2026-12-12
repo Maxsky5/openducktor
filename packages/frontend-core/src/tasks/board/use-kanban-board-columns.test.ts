@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { SPEC_PLAN_BUILD_BOARD } from "@openducktor/workflows";
 type TaskStatus = string;
 import { describe, expect, test } from "bun:test";
@@ -8,6 +9,7 @@ import { buildKanbanBoardColumns } from "./use-kanban-board-columns";
 const task = (id: string, status: TaskStatus) => createTaskCardFixture({ id, status });
 
 const session = (activityState: KanbanTaskSession["activityState"]): KanbanTaskSession => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: `session-${activityState}`,
   runtimeKind: "opencode",
   workingDirectory: "/repo",

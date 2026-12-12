@@ -76,7 +76,8 @@ describe("agent-session-runtime-snapshot", () => {
   test("builds runtime snapshot source from a runtime snapshot source", () => {
     const snapshot = toAgentSessionRuntimeSnapshot({
       ref: {
-        repoPath: "/repo",
+        runnerId: "00000000-0000-4000-8000-000000000001",
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
@@ -98,7 +99,8 @@ describe("agent-session-runtime-snapshot", () => {
       classification: "running",
       foregroundTurnActive: false,
       ref: {
-        repoPath: "/repo",
+        runnerId: "00000000-0000-4000-8000-000000000001",
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
@@ -113,7 +115,8 @@ describe("agent-session-runtime-snapshot", () => {
   test("preserves runtime-owned parent session evidence", () => {
     const snapshot = toAgentSessionRuntimeSnapshot({
       ref: {
-        repoPath: "/repo",
+        runnerId: "00000000-0000-4000-8000-000000000001",
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktree",
         externalSessionId: "child-session",
@@ -139,7 +142,8 @@ describe("agent-session-runtime-snapshot", () => {
 
   test("builds missing snapshot when a runtime snapshot is absent", () => {
     const ref = {
-      repoPath: "/repo",
+      runnerId: "00000000-0000-4000-8000-000000000001",
+      workspaceId: "workspace-1",
       runtimeKind: "opencode" as const,
       workingDirectory: "/repo/worktree",
       externalSessionId: "session-1",
@@ -161,7 +165,8 @@ describe("agent-session-runtime-snapshot", () => {
 
   test("builds missing snapshot for records without a live runtime", () => {
     const ref = {
-      repoPath: "/repo",
+      runnerId: "00000000-0000-4000-8000-000000000001",
+      workspaceId: "workspace-1",
       runtimeKind: "opencode" as const,
       workingDirectory: "/repo/worktree",
       externalSessionId: "session-1",

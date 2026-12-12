@@ -1,12 +1,14 @@
-import type { WorkspaceRef } from "@openducktor/contracts";
+import type { AgentAssetScope as AgentAssetHostScope, WorkspaceRef } from "@openducktor/contracts";
 import {
   type AgentAssetActions,
   useAgentAssetActions,
 } from "@openducktor/frontend-core/agent-assets/agent-asset-actions";
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { createContext, type ReactElement, type ReactNode, use, useMemo } from "react";
 
 type AgentAssetScope = {
   readonly workspace: WorkspaceRef | null;
+  readonly checkout: WorkspaceCheckoutRef | null;
   readonly repoPath: string | null;
   readonly actions: AgentAssetActions;
 };
@@ -14,18 +16,25 @@ type AgentAssetScope = {
 const AgentAssetScopeContext = createContext<AgentAssetScope | null>(null);
 
 export function AgentAssetScopeProvider({
-  workspace,
+  scope,
+  checkout,
   children,
 }: {
-  workspace: WorkspaceRef | null;
+  scope: AgentAssetHostScope;
+  checkout: WorkspaceCheckoutRef | null;
   children: ReactNode;
 }): ReactElement {
-  const actions = useAgentAssetActions(workspace);
-  const scope = useMemo(
-    () => ({ workspace, repoPath: workspace?.repoPath ?? null, actions }),
-    [workspace, actions],
+  const actions = useAgentAssetActions(scope);
+  const value = useMemo(
+    () => ({
+      workspace: scope.workspace,
+      checkout,
+      repoPath: checkout?.repoPath ?? null,
+      actions,
+    }),
+    [scope.workspace, checkout, actions],
   );
-  return <AgentAssetScopeContext value={scope}>{children}</AgentAssetScopeContext>;
+  return <AgentAssetScopeContext value={value}>{children}</AgentAssetScopeContext>;
 }
 
 export const useAgentAssetScope = (): AgentAssetScope => {

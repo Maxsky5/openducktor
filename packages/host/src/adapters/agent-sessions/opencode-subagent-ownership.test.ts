@@ -81,7 +81,7 @@ describe("OpenCode subagent ownership", () => {
           if (path === "/api/location")
             return Response.json({
               directory: ref.workingDirectory,
-              project: { id: "project-1", directory: ref.repoPath, canonical: ref.repoPath },
+              project: { id: "project-1", directory: "/repo", canonical: "/repo" },
             });
           if (path === "/api/session/active") return Response.json({ data: {} });
           if (path.endsWith("/message") || path === "/api/session")
@@ -153,7 +153,7 @@ describe("OpenCode subagent ownership", () => {
         const refresh = prepared.adapter.refreshSnapshots;
         if (!refresh) throw new Error("Expected OpenCode to refresh snapshots.");
         await Effect.runPromise(
-          refresh(ref.repoPath, [
+          refresh({ runnerId: ref.runnerId, workspaceId: ref.workspaceId }, [
             { ...ref, sessionScope: scope },
             ...(registration === "registered"
               ? [{ ...other, sessionScope: { kind: "repository" as const, workspaceId: "repo" } }]
@@ -204,8 +204,12 @@ describe("OpenCode subagent ownership", () => {
         const read = await Effect.runPromise(
           Effect.result(
             requireSessionScope(
-              { getTaskMetadata: () => Effect.succeed(metadata) },
               prepared.adapter,
+              {
+                kind: "task",
+                acceptedHandoff: false,
+                records: metadata.agentSessions,
+              },
               input,
               "loadSessionHistory",
             ).pipe(Effect.andThen(prepared.adapter.queries.loadSessionHistory(input))),

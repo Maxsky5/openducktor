@@ -21,7 +21,6 @@ import { type RetainedTaskWorkspace, taskEditorDraftKey } from "./task-editor-dr
 export type TaskCreateDestination = {
   workspaceId: string;
   workspaceName: string;
-  repoPath?: string;
 };
 
 /**
@@ -39,7 +38,6 @@ type TaskEditorTarget =
 type ResolvedTaskEditorWorkspace = {
   workspaceId: string | null;
   workspaceName: string | null;
-  workspaceRepoPath: string | null;
   draftKey: string | null;
   /** The workspace that stages description images. */
   imageWorkspaceId: string | null;
@@ -54,13 +52,10 @@ const resolveEditWorkspace = (
 ): ResolvedTaskEditorWorkspace => {
   const workspaceId = destination?.workspaceId ?? activeWorkspace?.workspaceId ?? null;
   const isOtherWorkspace =
-    destination !== null &&
-    (destination.workspaceId !== activeWorkspace?.workspaceId ||
-      (destination.repoPath !== undefined && destination.repoPath !== activeWorkspace?.repoPath));
+    destination !== null && destination.workspaceId !== activeWorkspace?.workspaceId;
   return {
     workspaceId,
     workspaceName: destination?.workspaceName ?? activeWorkspace?.workspaceName ?? null,
-    workspaceRepoPath: destination?.repoPath ?? activeWorkspace?.repoPath ?? null,
     draftKey: workspaceId === null ? null : taskEditorDraftKey(workspaceId, task.id),
     imageWorkspaceId: workspaceId,
     target: {
@@ -88,7 +83,6 @@ const resolveCreateWorkspace = (
   return {
     workspaceId: open?.workspaceId ?? null,
     workspaceName: open?.workspaceName ?? null,
-    workspaceRepoPath: open?.repoPath ?? null,
     draftKey: destination === null ? null : taskEditorDraftKey(destination.workspaceId, null),
     imageWorkspaceId: workspace?.workspaceId ?? null,
     target: {
@@ -114,9 +108,8 @@ export function useTaskEditorWorkspace({
   const resolved = task
     ? resolveEditWorkspace(task, destination, activeWorkspace)
     : resolveCreateWorkspace(destination, workspacePick, workspaces);
-  const { workspaceId, workspaceName, workspaceRepoPath } = resolved;
-  const workspaceScope: WorkspaceRef | null =
-    workspaceId && workspaceRepoPath ? { workspaceId, repoPath: workspaceRepoPath } : null;
+  const { workspaceId, workspaceName } = resolved;
+  const workspaceScope: WorkspaceRef | null = workspaceId ? { workspaceId } : null;
   /** The workspace that a save writes to. Queries use `workspaceScope`, which has no name. */
   const saveWorkspace: TaskCreateWorkspace | null =
     workspaceScope && workspaceName !== null ? { ...workspaceScope, workspaceName } : null;

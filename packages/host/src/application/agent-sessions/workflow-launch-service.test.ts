@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { expect, test } from "bun:test";
 import { Deferred, Effect, Fiber } from "effect";
 import {
@@ -5,7 +6,7 @@ import {
   startupOperationSnapshotSchema,
   type StartupOperationSnapshot,
 } from "@openducktor/contracts";
-import { createStartupProgressRecorder, CurrentStartupProgress } from "./session-startup-progress";
+import { createStartupProgressRecorder, withStartupProgress } from "./session-startup-progress";
 import type {
   AgentSessionControlSendInput,
   AgentSessionLiveRef,
@@ -19,14 +20,15 @@ import {
   timestamp,
   failure,
 } from "./test-support/workflow-launch-harness";
-import { createNodeSessionLaunchControls } from "../../composition/node/node-session-launch-controls";
+import { createNodeSessionLaunchControls } from "../../composition/node/server/node-session-launch-controls";
 import { agentSessionRefKey } from "@openducktor/core";
-import { createNodeSessionStartupTracker } from "../../composition/node/node-session-startup-progress";
+import { createNodeSessionStartupTracker } from "../../composition/node/server/node-session-startup-progress";
 import { builtinTaskWorkflows, reviewTaskWorkflows } from "../../test-support/task-workflows";
 
 const runtimeKinds: RuntimeKind[] = ["opencode", "codex", "claude"];
 const createdRef: AgentSessionLiveRef = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace",
   runtimeKind: "codex",
   workingDirectory: "/worktrees/task",
   externalSessionId: "session-1",
@@ -76,7 +78,6 @@ test("startup reports saved ownership, native preparation and accepted instructi
       context: { startupAttemptId: "attempt", operationId: "operation" },
       hostInstanceId: "host",
       workspaceId: "workspace",
-      repoPath: "/repo",
       scope: { kind: "task", taskId: "task", role: "build" },
     },
     (snapshot) => snapshots.push(startupOperationSnapshotSchema.parse(snapshot)),
@@ -84,9 +85,7 @@ test("startup reports saved ownership, native preparation and accepted instructi
     () => Effect.void,
   );
   const result = await Effect.runPromise(
-    h.service
-      .launch(requestFor("codex"))
-      .pipe(Effect.provideService(CurrentStartupProgress, progress)),
+    h.service.launch(requestFor("codex")).pipe(withStartupProgress(progress)),
   );
   expect(result.status).toBe("completed");
   expect(result.startupProgress).toMatchObject({
@@ -135,7 +134,6 @@ test("startup publishes every setup step of a new task worktree in one snapshot"
       context: { startupAttemptId: "attempt", operationId: "operation" },
       hostInstanceId: "host",
       workspaceId: "workspace",
-      repoPath: "/repo",
       scope: { kind: "task", taskId: "task", role: "build" },
     },
     (snapshot) => snapshots.push(startupOperationSnapshotSchema.parse(snapshot)),
@@ -143,9 +141,7 @@ test("startup publishes every setup step of a new task worktree in one snapshot"
     () => Effect.void,
   );
   await Effect.runPromise(
-    h.service
-      .launch(requestFor("codex"))
-      .pipe(Effect.provideService(CurrentStartupProgress, progress)),
+    h.service.launch(requestFor("codex")).pipe(withStartupProgress(progress)),
   );
 
   const planned = snapshots.find((snapshot) =>
@@ -418,7 +414,7 @@ const pausePoint = async () => {
 };
 
 const reuseRequest = (
-  sourceSession: Omit<AgentSessionLiveRef, "repoPath">,
+  sourceSession: Omit<AgentSessionLiveRef, "runnerId" | "workspaceId">,
   parts: AgentSessionControlSendInput["parts"] = [{ kind: "text", text: "Resolve the conflict." }],
 ): WorkflowLaunchRequest => ({
   ...requestFor("codex"),
@@ -432,9 +428,9 @@ const reuseRequest = (
 
 const completeTurn = async (
   h: Awaited<ReturnType<typeof createLaunchHarness>>,
-  source: Omit<AgentSessionLiveRef, "repoPath">,
+  source: Omit<AgentSessionLiveRef, "runnerId" | "workspaceId">,
 ): Promise<void> => {
-  const ref = { repoPath: "/repo", ...source };
+  const ref = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace", ...source };
   h.live.get(agentSessionRefKey(ref))!.activity = "idle";
   Effect.runSync(
     h.messageDelivery.observeChanges([
@@ -484,7 +480,10 @@ test.each(["pull_request", "build_rebase_conflict_resolution"] as const)(
     });
     expect(result.acceptedMessage).toBeUndefined();
     expect(result.unsentInstruction).toBeUndefined();
-    const queued = h.messageDelivery.listQueues("/repo")[0]?.entries;
+    const queued = h.messageDelivery.listQueues({
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace",
+    })[0]?.entries;
     expect(queued).toEqual([
       expect.objectContaining({
         state: "queued",
@@ -502,7 +501,9 @@ test.each(["pull_request", "build_rebase_conflict_resolution"] as const)(
         delivery: "new_turn",
       }),
     ]);
-    expect(h.messageDelivery.listQueues("/repo")).toEqual([]);
+    expect(
+      h.messageDelivery.listQueues({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace" }),
+    ).toEqual([]);
   },
 );
 
@@ -534,7 +535,7 @@ test.each([
       working: true,
       role: custom ? "writer" : "build",
     });
-    const ref = { repoPath: "/repo", ...sourceSession };
+    const ref = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace", ...sourceSession };
     const kickoff = "Apply review feedback.";
     const result = await Effect.runPromise(
       Effect.gen(function* () {
@@ -579,7 +580,10 @@ test.each([
         expect(result.failure?.message).toBe("Ownership publication failed");
       expect(h.getTask().status).toBe(activeStatus);
       expect(h.appliedEvents).toEqual([eventId]);
-      expect(h.messageDelivery.listQueues("/repo")[0]?.entries).toEqual([
+      expect(
+        h.messageDelivery.listQueues({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace" })[0]
+          ?.entries,
+      ).toEqual([
         expect.objectContaining({ state: "queued", parts: [{ kind: "text", text: kickoff }] }),
       ]);
       if (admission === "admitted") {
@@ -590,14 +594,18 @@ test.each([
             parts: [{ kind: "text", text: kickoff }],
           }),
         ]);
-        expect(h.messageDelivery.listQueues("/repo")).toEqual([]);
+        expect(
+          h.messageDelivery.listQueues({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace" }),
+        ).toEqual([]);
       }
     } else {
       expect(result.status).toBe(admission === "blocked" ? "failed" : "canceled");
       if (admission === "blocked") expect(result.failure?.message).toContain("pending request");
       expect(h.getTask().status).toBe(reviewStatus);
       expect(h.appliedEvents).toEqual([]);
-      expect(h.messageDelivery.listQueues("/repo")).toEqual([]);
+      expect(
+        h.messageDelivery.listQueues({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace" }),
+      ).toEqual([]);
     }
   },
 );
@@ -629,15 +637,16 @@ test.each(runtimeKinds)("Autopilot queues a message for a working %s session", a
       observation: expect.objectContaining({ failure: expect.anything() }),
     }),
   );
-  expect(h.messageDelivery.listQueues("/repo")[0]?.entries).toEqual([
-    expect.objectContaining({ parts, state: "queued" }),
-  ]);
+  expect(
+    h.messageDelivery.listQueues({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace" })[0]
+      ?.entries,
+  ).toEqual([expect.objectContaining({ parts, state: "queued" })]);
   expect(h.starts).toEqual([]);
   expect(h.resumes).toEqual([]);
   await h.runBackground();
   expect(h.sends).toHaveLength(1);
 
-  const ref = { repoPath: "/repo", ...source };
+  const ref = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace", ...source };
   const live = h.live.get(agentSessionRefKey(ref))!;
   live.pendingQuestions = [{ requestId: "late-question", questions: [], blocking: false }];
   h.setTaskStatus("blocked");
@@ -652,7 +661,9 @@ test.each(runtimeKinds)("Autopilot queues a message for a working %s session", a
   expect(h.sends[1]?.systemPrompt).toContain("Task context");
   expect(h.sends[1]?.systemPrompt).toContain("- currentStatus: blocked");
   expect(h.sends[1]?.resolvedQuestionRequestIds).toEqual(["late-question"]);
-  expect(h.messageDelivery.listQueues("/repo")).toEqual([]);
+  expect(
+    h.messageDelivery.listQueues({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace" }),
+  ).toEqual([]);
 });
 
 test.each(["codex", "claude", "opencode"] as const)(
@@ -669,8 +680,8 @@ test.each(["codex", "claude", "opencode"] as const)(
           h.envelopes.map((event) => agentSessionLiveEnvelopeSchema.parse(event)),
         ).toContainEqual({
           type: "task_session_records_updated",
+          runnerId: TEST_RUNNER_ID,
           workspaceId: "workspace",
-          repoPath: "/repo",
           taskId: "task",
           agentSessions: h.records,
           liveSession: expect.objectContaining({
@@ -693,13 +704,13 @@ test.each(runtimeKinds)(
     const result = await Effect.runPromise(h.service.launch(requestFor(kind)));
     expect(result).toEqual({
       workspaceId: "workspace",
-      repoPath: "/repo",
       taskId: "task",
       role: "build",
       startMode: "fresh",
       status: "completed",
       model: modelFor(kind),
       session: {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "session-1",
         runtimeKind: kind,
         workingDirectory: "/worktrees/task",
@@ -721,7 +732,7 @@ test.each(runtimeKinds)(
     expect(h.sends[0]?.systemPrompt).toContain("Task context");
     expect(h.getTask().status).toBe("in_progress");
     const state = await Effect.runPromise(
-      h.runtime.read({ repoPath: "/repo", ...result.session! }),
+      h.runtime.read({ workspaceId: "workspace", ...result.session! }),
     );
     expect(state.type === "live" && state.session.activity).toBe("waiting_for_question");
   },
@@ -1052,10 +1063,11 @@ test.each(["before its first native send", "after native acceptance"] as const)(
         yield* Deferred.await(wait.entered);
         expect(h.sends).toHaveLength(point === "after native acceptance" ? 1 : 0);
         yield* Effect.scoped(
-          h.lifecycle.acquireLifecycle("/repo", ["task"], "run a task lifecycle operation"),
+          h.lifecycle.acquireLifecycle("workspace", ["task"], "run a task lifecycle operation"),
         );
         const accepted = yield* h.commands.sendUserMessage({
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace",
           ...other,
           sessionScope: builderScope,
           parts: [{ kind: "text", text: "Message for another Builder session" }],
@@ -1111,7 +1123,9 @@ test.each([
     expect(h.records).toHaveLength(1);
     expect(h.sends).toHaveLength(1);
     expect(h.stops).toEqual([]);
-    expect(h.messageDelivery.listQueues("/repo")).toEqual([]);
+    expect(
+      h.messageDelivery.listQueues({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace" }),
+    ).toEqual([]);
     h.setSendFailure(null);
     const next = await Effect.runPromise(
       h.messageDelivery.submit({
@@ -1162,9 +1176,10 @@ test("a reused session with unknown delivery keeps a locked queue entry and offe
     startupProgress: { instruction: { state: "unknown" } },
   });
   expect(result.unsentInstruction).toBeUndefined();
-  expect(h.messageDelivery.listQueues("/repo")[0]?.entries).toEqual([
-    expect.objectContaining({ state: "acceptance_unknown" }),
-  ]);
+  expect(
+    h.messageDelivery.listQueues({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace" })[0]
+      ?.entries,
+  ).toEqual([expect.objectContaining({ state: "acceptance_unknown" })]);
 });
 
 test("the first send reaches the runtime adapter with its native admission options", async () => {
@@ -1220,7 +1235,12 @@ test("a browser that attaches after the caller left sees the launch failure in t
   ).toEqual([]);
   const published = h.envelopes.length;
 
-  await Effect.runPromise(h.runtime.refresh({ repoPath: failure.ref.repoPath }));
+  await Effect.runPromise(
+    h.runtime.refresh({
+      runnerId: failure.ref.runnerId,
+      workspaceId: failure.ref.workspaceId,
+    }),
+  );
   const attached = h.envelopes
     .slice(published)
     .map((event) => agentSessionLiveEnvelopeSchema.parse(event))
@@ -1257,7 +1277,11 @@ test("canceling a reuse target cancels its queued launch without a send or a sto
       yield* Deferred.await(h.sendEntered);
       const queued = yield* Effect.forkChild(h.service.launch(reuseRequest(sourceSession)));
       yield* yieldToFibers;
-      h.service.cancelSessionLaunches({ repoPath: "/repo", ...sourceSession });
+      h.service.cancelSessionLaunches({
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace",
+        ...sourceSession,
+      });
       yield* send.open;
       expect((yield* Fiber.join(first)).status).toBe("completed");
       const canceled = yield* Fiber.join(queued);
@@ -1295,7 +1319,9 @@ test("a canceled reuse launch does not stop the reused session", async () => {
     }).pipe(Effect.ensuring(send.open)),
   );
   expect(h.stops).toEqual([]);
-  const state = await Effect.runPromise(h.runtime.read({ repoPath: "/repo", ...sourceSession }));
+  const state = await Effect.runPromise(
+    h.runtime.read({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace", ...sourceSession }),
+  );
   expect(state.type).toBe("live");
 });
 
@@ -1304,7 +1330,7 @@ test("shutdown cancels a reused session's pending speed change", async () => {
   const h = await createLaunchHarness("claude", { beforeModelUpdate: model.pause });
   h.setTaskStatus("in_progress");
   const sourceSession = h.addTaskSession("builder", { live: true });
-  const ref = { repoPath: "/repo", ...sourceSession };
+  const ref = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace", ...sourceSession };
   const before = await Effect.runPromise(h.runtime.read(ref));
   await Effect.runPromise(
     Effect.gen(function* () {
@@ -1345,12 +1371,12 @@ test.each(["before", "during"] as const)(
       {
         ...h.runtime,
         stopSession: (ref, options) =>
-          Effect.suspend(() => {
-            options?.onValidated(ref);
-            return h.runtime.stopSession(ref);
-          }),
+          (options ? options.onValidated(ref) : Effect.void).pipe(
+            Effect.andThen(h.runtime.stopSession(ref)),
+          ),
       },
       [h.service],
+      () => Effect.void,
     );
     await Effect.runPromise(
       Effect.gen(function* () {
@@ -1604,7 +1630,7 @@ test("Goal mode sends the goal instead of the kickoff", async () => {
 });
 
 const goalReuseRequest = (
-  sourceSession: Omit<AgentSessionLiveRef, "repoPath">,
+  sourceSession: Omit<AgentSessionLiveRef, "runnerId" | "workspaceId">,
 ): WorkflowLaunchRequest => ({
   ...requestFor("codex"),
   policy: {
@@ -1632,7 +1658,9 @@ test("Goal mode reuses a session whose goal drives the running turn", async () =
   const h = await createLaunchHarness("codex");
   h.setTaskStatus("in_progress");
   const source = h.addTaskSession("source", { live: true, working: true });
-  h.live.get(agentSessionRefKey({ repoPath: "/repo", ...source }))!.goal = {
+  h.live.get(
+    agentSessionRefKey({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace", ...source }),
+  )!.goal = {
     objective: "Ship the release.",
     status: "active",
   };

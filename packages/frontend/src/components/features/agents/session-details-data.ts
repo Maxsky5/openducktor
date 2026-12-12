@@ -16,8 +16,9 @@ import {
   runtimeCatalogQueryKeys,
 } from "@openducktor/frontend-core/queries/runtime-catalog";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { notifyManager, type Query, type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { SessionPanelsModel } from "@/features/session-panels";
 
 export type SessionDetailsGitSummary = {
@@ -164,26 +165,22 @@ const pickFreshestQueryData = <TData>(
 
 const readCachedGitSummary = ({
   queryClient,
-  repoPath,
+  checkout,
   workingDirectory,
   fallbackBranch,
 }: {
   queryClient: QueryClient;
-  repoPath: string;
+  checkout: WorkspaceCheckoutRef;
   workingDirectory: string;
   fallbackBranch: string | null;
 }): SessionDetailsGitSummary | null => {
-  const isRepoRoot = workingDirectory === repoPath;
+  const isRepoRoot = workingDirectory === checkout.repoPath;
   const cache = queryClient.getQueryCache();
 
   const status = pickFreshestQueryData<GitWorktreeStatus>(
     queryClient,
     cache.findAll({
-      queryKey: gitQueryKeys.all,
-      predicate: (query) =>
-        query.queryKey[1] === "worktree-status" &&
-        query.queryKey[2] === repoPath &&
-        query.queryKey[4] === workingDirectory,
+      queryKey: gitQueryKeys.directory("worktree-status", checkout, workingDirectory),
     }),
   );
 
@@ -204,11 +201,7 @@ const readCachedGitSummary = ({
   const localChanges = pickFreshestQueryData<GitLocalChanges>(
     queryClient,
     cache.findAll({
-      queryKey: gitQueryKeys.all,
-      predicate: (query) =>
-        query.queryKey[1] === "local-changes" &&
-        query.queryKey[2] === repoPath &&
-        query.queryKey[3] === workingDirectory,
+      queryKey: gitQueryKeys.directory("local-changes", checkout, workingDirectory),
     }),
   );
 
@@ -234,17 +227,10 @@ const readCachedGitSummary = ({
     };
   }
 
-  const currentBranch = pickFreshestQueryData<GitCurrentBranch>(
-    queryClient,
-    cache.findAll({
-      queryKey: gitQueryKeys.all,
-      predicate: (query) => {
-        if (query.queryKey[2] !== repoPath) return false;
-        if (query.queryKey[1] === "worktree-branch") return query.queryKey[3] === workingDirectory;
-        return isRepoRoot && query.queryKey[1] === "current-branch";
-      },
-    }),
-  );
+  const currentBranch = pickFreshestQueryData<GitCurrentBranch>(queryClient, [
+    ...cache.findAll({ queryKey: gitQueryKeys.worktreeBranch(checkout, workingDirectory) }),
+    ...(isRepoRoot ? cache.findAll({ queryKey: gitQueryKeys.currentBranch(checkout) }) : []),
+  ]);
 
   const branch = normalizeBranchLabel(currentBranch) ?? fallbackBranch;
   if (!branch) return null;
@@ -285,40 +271,32 @@ const gitSummariesEqual = (
  * populated by the session tools panel, without triggering extra host RPCs.
  */
 export const useCachedSessionGitSummary = ({
-  repoPath,
+  checkout,
   workingDirectory,
   fallbackBranch = null,
 }: {
-  repoPath: string;
+  /** The checkout of the workspace, or null when the workspace has no checkout. */
+  checkout: WorkspaceCheckoutRef | null;
   workingDirectory: string | null;
   fallbackBranch?: string | null | undefined;
 }): SessionDetailsGitSummary | null => {
   const queryClient = useQueryClient();
-  const [summary, setSummary] = useState<SessionDetailsGitSummary | null>(() =>
-    workingDirectory
-      ? readCachedGitSummary({
-          queryClient,
-          repoPath,
-          workingDirectory,
-          fallbackBranch,
-        })
-      : null,
+  const read = useCallback(
+    (): SessionDetailsGitSummary | null =>
+      checkout && workingDirectory
+        ? readCachedGitSummary({ queryClient, checkout, workingDirectory, fallbackBranch })
+        : null,
+    [checkout, fallbackBranch, queryClient, workingDirectory],
   );
+  const [summary, setSummary] = useState<SessionDetailsGitSummary | null>(read);
 
   useEffect(() => {
     const sync = (): void => {
-      const next = workingDirectory
-        ? readCachedGitSummary({
-            queryClient,
-            repoPath,
-            workingDirectory,
-            fallbackBranch,
-          })
-        : null;
+      const next = read();
       setSummary((previous) => (gitSummariesEqual(previous, next) ? previous : next));
     };
     sync();
-    if (!workingDirectory) return;
+    if (!checkout || !workingDirectory) return;
     // A query that another component adds while it renders notifies the cache at once. The batched
     // call runs after that render, as the listeners of `useQuery` do. A call that runs after the
     // cleanup does nothing, because it reads the old working directory.
@@ -335,7 +313,7 @@ export const useCachedSessionGitSummary = ({
       isSubscribed = false;
       unsubscribe();
     };
-  }, [fallbackBranch, queryClient, repoPath, workingDirectory]);
+  }, [checkout, queryClient, read, workingDirectory]);
 
   return summary;
 };
@@ -345,12 +323,14 @@ export const useCachedSessionGitSummary = ({
  * giving the Session Details overlay access to contextWindow and human-readable model names.
  */
 export const useCachedRuntimeModelCatalog = ({
-  repoPath,
+  runnerId,
+  workspaceId,
   runtimeKind,
   runtimeProfileId,
   workingDirectory,
 }: {
-  repoPath: string;
+  runnerId: string;
+  workspaceId: string;
   runtimeKind: RuntimeKind;
   runtimeProfileId?: RuntimeProfileId | undefined;
   workingDirectory: string | null;
@@ -360,7 +340,8 @@ export const useCachedRuntimeModelCatalog = ({
     if (!workingDirectory) return null;
     const cached = queryClient.getQueryData<CachedRuntimeCatalog>(
       runtimeCatalogQueryKeys.catalog({
-        repoPath,
+        runnerId,
+        workspaceId,
         runtimeKind,
         runtimeProfileId,
         workingDirectory,
@@ -375,7 +356,8 @@ export const useCachedRuntimeModelCatalog = ({
       return;
     }
     const key = runtimeCatalogQueryKeys.catalog({
-      repoPath,
+      runnerId,
+      workspaceId,
       runtimeKind,
       runtimeProfileId,
       workingDirectory,
@@ -386,12 +368,21 @@ export const useCachedRuntimeModelCatalog = ({
       setCatalog((previous) => (previous === next ? previous : next));
     };
     sync();
-    return queryClient.getQueryCache().subscribe((event) => {
-      if (event.query.queryKey[0] === runtimeCatalogQueryKeys.all[0]) {
-        sync();
-      }
-    });
-  }, [queryClient, repoPath, runtimeKind, runtimeProfileId, workingDirectory]);
+    // A chat that adds a catalog query while it renders notifies the cache at once. The batched
+    // call runs after that render. A call that runs after the cleanup does nothing.
+    let isSubscribed = true;
+    const unsubscribe = queryClient.getQueryCache().subscribe(
+      notifyManager.batchCalls((event) => {
+        if (isSubscribed && event.query.queryKey[0] === runtimeCatalogQueryKeys.all[0]) {
+          sync();
+        }
+      }),
+    );
+    return () => {
+      isSubscribed = false;
+      unsubscribe();
+    };
+  }, [queryClient, runnerId, runtimeKind, runtimeProfileId, workingDirectory, workspaceId]);
 
   return catalog;
 };

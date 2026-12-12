@@ -1,3 +1,7 @@
+import {
+  createExistingPathsFilesystemTestDouble,
+  createWorkspaceSettingsServiceTestDouble,
+} from "../../test-support/service-test-doubles";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import type { IssueType } from "@openducktor/contracts";
@@ -20,7 +24,6 @@ import {
 } from "../../test-support/workflow-library-fixtures";
 import type { TaskWorkflowResolver } from "../../ports/task-workflow-port";
 import { reviewTaskWorkflows, singleTaskWorkflow } from "../../test-support/task-workflows";
-import { createWorkspaceSettingsServiceTestDouble } from "../../test-support/service-test-doubles";
 import { HostOperationError } from "../../effect/host-errors";
 import type { WorkflowArtifactSaveInput } from "./task-inputs";
 import {
@@ -46,10 +49,12 @@ const service = (taskWorkflows: TaskWorkflowResolver = reviewTaskWorkflows) =>
     atomicTaskStore: harness.store,
     taskWorkflows,
     gitPort: createBuildStartGitPort({ calls: [] }),
-    settingsConfig: createBuildSettingsConfig(new Set([harness.repoPath])),
+    settingsConfig: createBuildSettingsConfig(),
+    filesystem: createExistingPathsFilesystemTestDouble(new Set([harness.repoPath])),
     systemCommands: createBuildSystemCommands([]),
     workspaceSettingsService: createBuildWorkspaceSettingsService({
-      ...harness.scope,
+      workspaceId: harness.workspaceId,
+      repoPath: harness.repoPath,
       hooks: { beforeWorktreeRemoval: [] },
     }),
   });
@@ -57,14 +62,14 @@ const service = (taskWorkflows: TaskWorkflowResolver = reviewTaskWorkflows) =>
 const createArticle = () =>
   Effect.runPromise(
     service().createTask({
-      ...harness.scope,
+      workspaceId: harness.workspaceId,
       task: { title: "Launch post", issueType: "feature", priority: 2 },
     }),
   );
 
 const save = (taskId: string, code: string, updatedBy: string, verdict?: string) => {
   const input: WorkflowArtifactSaveInput = {
-    ...harness.scope,
+    workspaceId: harness.workspaceId,
     taskId,
     code,
     markdown: `# ${code} by ${updatedBy}`,
@@ -77,7 +82,9 @@ const save = (taskId: string, code: string, updatedBy: string, verdict?: string)
 };
 
 const status = async (taskId: string): Promise<string | undefined> => {
-  const card = await Effect.runPromise(service().findTask({ ...harness.scope, taskId }));
+  const card = await Effect.runPromise(
+    service().findTask({ workspaceId: harness.workspaceId, taskId }),
+  );
   return card?.status;
 };
 
@@ -120,7 +127,7 @@ describe("task service with a custom task workflow", () => {
   test("rejects an issue type that the workflow does not support", async () => {
     const result = await Effect.runPromiseExit(
       service().createTask({
-        ...harness.scope,
+        workspaceId: harness.workspaceId,
         task: { title: "Task", issueType: "task", priority: 2 },
       }),
     );
@@ -141,7 +148,7 @@ describe("task service with a custom task workflow", () => {
     const create = (issueType: IssueType) =>
       Effect.runPromiseExit(
         service(taskWorkflows).createTask({
-          ...harness.scope,
+          workspaceId: harness.workspaceId,
           task: { title: issueType, issueType, priority: 2 },
         }),
       );
@@ -161,7 +168,11 @@ describe("task service with a custom task workflow", () => {
     const { id } = await createArticle();
 
     await Effect.runPromise(
-      service().applyStartEvent({ ...harness.scope, taskId: id, eventId: "start-writing" }),
+      service().applyStartEvent({
+        workspaceId: harness.workspaceId,
+        taskId: id,
+        eventId: "start-writing",
+      }),
     );
     expect(await status(id)).toBe("writing");
 
@@ -189,7 +200,7 @@ describe("task service with a custom task workflow", () => {
     ]);
     const card = await Effect.runPromise(
       service().findTask({
-        ...harness.scope,
+        workspaceId: harness.workspaceId,
         taskId: id,
       }),
     );
@@ -201,7 +212,7 @@ describe("task service with a custom task workflow", () => {
 
     const result = await Effect.runPromiseExit(
       service().workflowArtifactSave({
-        ...harness.scope,
+        workspaceId: harness.workspaceId,
         taskId: id,
         code: "review",
         markdown: "# Review",
@@ -219,14 +230,18 @@ describe("task service with a custom task workflow", () => {
   test("applies an event action without a host effect", async () => {
     const { id } = await createArticle();
     await Effect.runPromise(
-      service().applyStartEvent({ ...harness.scope, taskId: id, eventId: "start-writing" }),
+      service().applyStartEvent({
+        workspaceId: harness.workspaceId,
+        taskId: id,
+        eventId: "start-writing",
+      }),
     );
     await save(id, "draft", "writer");
     await save(id, "review", "editor", "accept");
 
     const card = await Effect.runPromise(
       service().applyTaskEvent({
-        ...harness.scope,
+        workspaceId: harness.workspaceId,
         taskId: id,
         eventId: "hold",
       }),
@@ -238,13 +253,17 @@ describe("task service with a custom task workflow", () => {
   test("rejects an event whose action is not available for the task", async () => {
     const { id } = await createArticle();
     await Effect.runPromise(
-      service().applyStartEvent({ ...harness.scope, taskId: id, eventId: "start-writing" }),
+      service().applyStartEvent({
+        workspaceId: harness.workspaceId,
+        taskId: id,
+        eventId: "start-writing",
+      }),
     );
     await save(id, "draft", "writer");
 
     const result = await Effect.runPromiseExit(
       service().applyTaskEvent({
-        ...harness.scope,
+        workspaceId: harness.workspaceId,
         taskId: id,
         eventId: "hold",
       }),
@@ -263,7 +282,7 @@ describe("task service with a custom task workflow", () => {
 
     const result = await Effect.runPromiseExit(
       service().applyTaskEvent({
-        ...harness.scope,
+        workspaceId: harness.workspaceId,
         taskId: id,
         eventId,
       }),
@@ -275,7 +294,7 @@ describe("task service with a custom task workflow", () => {
 
   test("pauses, resumes, and completes the writing with the agent events of the workflow", async () => {
     const { id } = await createArticle();
-    const input = { ...harness.scope, taskId: id };
+    const input = { workspaceId: harness.workspaceId, taskId: id };
     await Effect.runPromise(service().applyStartEvent({ ...input, eventId: "start-writing" }));
 
     await Effect.runPromise(service().applyAgentEvent({ ...input, eventId: "pause-writing" }));
@@ -306,7 +325,11 @@ describe("task service with a custom task workflow", () => {
   test("rejects an event that agents cannot send through the agent event command", async () => {
     const { id } = await createArticle();
     const result = await Effect.runPromiseExit(
-      service().applyAgentEvent({ ...harness.scope, taskId: id, eventId: "drop-review" }),
+      service().applyAgentEvent({
+        workspaceId: harness.workspaceId,
+        taskId: id,
+        eventId: "drop-review",
+      }),
     );
     expect(String(result)).toContain(
       'Event drop-review is not an agent event of task workflow "review".',
@@ -316,7 +339,7 @@ describe("task service with a custom task workflow", () => {
 
   test("requests changes on a reviewed task with a plain event", async () => {
     const { id } = await createArticle();
-    const input = { ...harness.scope, taskId: id };
+    const input = { workspaceId: harness.workspaceId, taskId: id };
     await Effect.runPromise(service().applyStartEvent({ ...input, eventId: "start-writing" }));
     await save(id, "draft", "writer");
     await save(id, "review", "editor", "accept");
@@ -329,13 +352,15 @@ describe("task service with a custom task workflow", () => {
     const { actions, events } = reviewTaskDefinition();
     expect([...actions, ...events].map(({ id }) => id).join(" ")).not.toMatch(/close|reset/);
     const close = (taskId: string) =>
-      Effect.runPromise(service().closeTask({ ...harness.scope, taskId, removeWorktree: true }));
+      Effect.runPromise(
+        service().closeTask({ workspaceId: harness.workspaceId, taskId, removeWorktree: true }),
+      );
     const fresh = await createArticle();
     expect((await close(fresh.id)).status).toBe("closed");
     expect((await close(fresh.id)).status).toBe("closed");
 
     const reviewed = await createArticle();
-    const input = { ...harness.scope, taskId: reviewed.id };
+    const input = { workspaceId: harness.workspaceId, taskId: reviewed.id };
     await Effect.runPromise(service().applyStartEvent({ ...input, eventId: "start-writing" }));
     await save(reviewed.id, "draft", "writer");
     expect(await status(reviewed.id)).toBe("reviewing");
@@ -353,7 +378,7 @@ describe("task service with a custom task workflow", () => {
 
   test("an unpublished local merge blocks workflow events and Reset Task until Close Task", async () => {
     const { id } = await createArticle();
-    const input = { ...harness.scope, taskId: id };
+    const input = { workspaceId: harness.workspaceId, taskId: id };
     await Effect.runPromise(service().applyStartEvent({ ...input, eventId: "start-writing" }));
     await save(id, "draft", "writer");
     await save(id, "review", "editor", "accept");
@@ -400,7 +425,7 @@ describe("task service with a custom task workflow", () => {
 
   test("an unpublished local merge allows an event with the worktree.reset effect", async () => {
     const { id } = await createArticle();
-    const input = { ...harness.scope, taskId: id };
+    const input = { workspaceId: harness.workspaceId, taskId: id };
     await Effect.runPromise(service().applyStartEvent({ ...input, eventId: "start-writing" }));
     await save(id, "draft", "writer");
     await save(id, "review", "editor", "accept");
@@ -426,7 +451,7 @@ describe("task service with a custom task workflow", () => {
 
   test("runs the worktree.reset effect of an event, then commits the target state of the event", async () => {
     const { id } = await createArticle();
-    const input = { ...harness.scope, taskId: id };
+    const input = { workspaceId: harness.workspaceId, taskId: id };
     await Effect.runPromise(service().applyStartEvent({ ...input, eventId: "start-writing" }));
     await save(id, "draft", "writer");
     await save(id, "review", "editor", "accept");
@@ -445,7 +470,7 @@ describe("task service with a custom task workflow", () => {
 
   test("commits nothing when a host effect of the event fails", async () => {
     const { id } = await createArticle();
-    const input = { ...harness.scope, taskId: id };
+    const input = { workspaceId: harness.workspaceId, taskId: id };
     await Effect.runPromise(service().applyStartEvent({ ...input, eventId: "start-writing" }));
     await save(id, "draft", "writer");
     await save(id, "review", "editor", "accept");
@@ -453,7 +478,8 @@ describe("task service with a custom task workflow", () => {
       atomicTaskStore: harness.store,
       taskWorkflows: reviewTaskWorkflows,
       gitPort: createBuildStartGitPort({ calls: [] }),
-      settingsConfig: createBuildSettingsConfig(new Set([harness.repoPath])),
+      settingsConfig: createBuildSettingsConfig(),
+      filesystem: createExistingPathsFilesystemTestDouble(new Set([harness.repoPath])),
       workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
         readRepoSettings: () =>
           Effect.fail(
@@ -476,7 +502,7 @@ describe("task service with a custom task workflow", () => {
 
   test("commits the start event of a role step and rejects other events", async () => {
     const { id } = await createArticle();
-    const input = { ...harness.scope, taskId: id };
+    const input = { workspaceId: harness.workspaceId, taskId: id };
 
     const rejected = await Effect.runPromiseExit(
       service().applyStartEvent({ ...input, eventId: "hold" }),
@@ -506,7 +532,7 @@ describe("task service with a workflow for each task", () => {
     const insert = (issueType: IssueType, status: string) =>
       Effect.runPromise(
         harness.store.createTask({
-          ...harness.scope,
+          workspaceId: harness.workspaceId,
           task: { title: issueType, issueType, priority: 2 },
           workflow:
             issueType === "feature"
@@ -518,9 +544,7 @@ describe("task service with a workflow for each task", () => {
     const article = await insert("feature", "open");
     const builtinTask = await insert("task", "open");
 
-    const cards = await Effect.runPromise(
-      tasks.listTasks({ workspaceId: harness.workspaceId, repoPath: harness.repoPath }),
-    );
+    const cards = await Effect.runPromise(tasks.listTasks({ workspaceId: harness.workspaceId }));
     const card = (id: string) => cards.find((entry) => entry.id === id);
     expect(Object.keys(card(article.id)?.agentWorkflows ?? {})).toEqual(["writer", "editor"]);
     expect(Object.keys(card(article.id)?.artifactSummary ?? {})).toEqual(["draft", "review"]);
@@ -531,10 +555,10 @@ describe("task service with a workflow for each task", () => {
     ]);
 
     const search = () =>
-      Effect.runPromise(harness.store.searchTasks({ ...harness.scope, limit: 10 }));
+      Effect.runPromise(harness.store.searchTasks({ workspaceId: harness.workspaceId, limit: 10 }));
     expect((await search()).totalCount).toBe(2);
     const input = (taskId: string) => ({
-      ...harness.scope,
+      workspaceId: harness.workspaceId,
       taskId,
     });
     const moved = await Effect.runPromise(
@@ -551,7 +575,7 @@ describe("task service with a workflow for each task", () => {
     expect((await Effect.runPromise(tasks.findTask(input(article.id))))?.status).toBe("closed");
     expect((await Effect.runPromise(tasks.findTask(input(builtinTask.id))))?.status).toBe("closed");
     const visible = await Effect.runPromise(
-      harness.store.listTasks({ ...harness.scope, doneVisibleDays: 0 }),
+      harness.store.listTasks({ workspaceId: harness.workspaceId, doneVisibleDays: 0 }),
     );
     expect(visible).toEqual([]);
     expect(await search()).toEqual({ tasks: [], totalCount: 0 });

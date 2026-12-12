@@ -39,7 +39,10 @@ import {
 
 export type { TaskSyncLoopHandle } from "./task-sync-loop";
 export type TaskSyncService = TaskSyncLoop & {
-  runMutation<A, E, R>(repoPath: string, mutation: Effect.Effect<A, E, R>): Effect.Effect<A, E, R>;
+  runMutation<A, E, R>(
+    workspaceId: string,
+    mutation: Effect.Effect<A, E, R>,
+  ): Effect.Effect<A, E, R>;
   /**
    * Runs a task mutation in the repository mutation gate. It reports each status change when it
    * commits, so a later failure or interruption keeps the report. `afterCommit` runs next in the
@@ -67,13 +70,12 @@ export type TaskSyncService = TaskSyncLoop & {
     artifactChanges?: TaskArtifactChange[],
   ): Effect.Effect<TaskEventCursor, HostOperationErrorAggregate>;
   syncRepoPullRequests(
-    repoPath: string,
-    expectedWorkspaceId: string,
+    workspaceId: string,
   ): Effect.Effect<RepoPullRequestSyncResult, TaskServiceError>;
 };
 type TaskEventPublicationFailureBase = {
   operation: string;
-  repoPath: string;
+  workspaceId: string;
   changes: TaskChangeSet;
   cause: unknown;
 };
@@ -122,10 +124,10 @@ export const createTaskSyncService = ({
   settingsConfig,
   workspaceSettingsService,
 }: CreateTaskSyncServiceInput): TaskSyncService => {
-  // Mutations of one repository run in arrival order.
+  // Mutations of one workspace run in arrival order.
   const mutationGate = createSerialGate();
-  const runMutation: TaskSyncService["runMutation"] = (repoPath, mutation) =>
-    backgroundGate(mutationGate, repoPath, mutation, "Wait for other task changes");
+  const runMutation: TaskSyncService["runMutation"] = (workspaceId, mutation) =>
+    backgroundGate(mutationGate, workspaceId, mutation, "Wait for other task changes");
   const runStatusMutation: TaskSyncService["runStatusMutation"] = (
     workspace,
     operation,
@@ -176,12 +178,12 @@ export const createTaskSyncService = ({
         observeStatusChanges?.(change);
       },
     ).pipe(Effect.flatMap(afterCommit));
-    return runMutation(workspace.repoPath, commitAndPublish);
+    return runMutation(workspace.workspaceId, commitAndPublish);
   };
   const publish = (
     event: ExternalTaskSyncEvent,
     operation: string,
-    repoPath: string,
+    workspaceId: string,
     changes: TaskChangeSet,
     mutationFailure?: TaskServiceError,
   ): Effect.Effect<TaskEventCursor, HostOperationErrorAggregate> =>
@@ -195,7 +197,7 @@ export const createTaskSyncService = ({
       if (result._tag === "Failure") {
         const failure: TaskEventPublicationFailure = {
           operation,
-          repoPath,
+          workspaceId,
           changes,
           event,
           stage: "acceptance",
@@ -206,32 +208,27 @@ export const createTaskSyncService = ({
       }
       return result.success;
     });
-  const readBoardChanges = (workspaceId: string, repoPath: string, taskIds: string[]) =>
+  const readBoardChanges = (workspaceId: string, taskIds: string[]) =>
     Effect.gen(function* () {
       const settings = yield* settingsConfig.readGlobalConfig();
       const doneVisibleDays = settings.kanban.doneVisibleDays;
       const cards =
-        taskIds.length > 0 ? yield* taskService.listTasks({ workspaceId, repoPath, taskIds }) : [];
+        taskIds.length > 0 ? yield* taskService.listTasks({ workspaceId, taskIds }) : [];
       return { cards, doneVisibleDays };
     });
   const publishExternalTaskCreated: TaskSyncService["publishExternalTaskCreated"] = (
-    { workspaceId, repoPath },
+    { workspaceId },
     taskSnapshot,
   ) =>
     Effect.gen(function* () {
-      const event = buildExternalTaskCreatedEvent(
-        eventIdFactory,
-        workspaceId,
-        repoPath,
-        taskSnapshot,
-      );
+      const event = buildExternalTaskCreatedEvent(eventIdFactory, workspaceId, taskSnapshot);
       acceptNotificationInput?.(event);
       const changes = { taskIds: [taskSnapshot.id], removedTaskIds: [] };
-      const board = yield* Effect.result(readBoardChanges(workspaceId, repoPath, changes.taskIds));
+      const board = yield* Effect.result(readBoardChanges(workspaceId, changes.taskIds));
       if (board._tag === "Failure") {
         const failure: TaskEventPublicationFailure = {
           operation: "create-task",
-          repoPath,
+          workspaceId,
           changes,
           stage: "snapshot",
           cause: board.failure,
@@ -242,12 +239,12 @@ export const createTaskSyncService = ({
       yield* publish(
         { ...event, boardChanges: { ...board.success, artifactChanges: [] } },
         "create-task",
-        repoPath,
+        workspaceId,
         changes,
       );
     });
   const publishTasksUpdated: TaskSyncService["publishTasksUpdated"] = (
-    { workspaceId, repoPath },
+    { workspaceId },
     changes: TaskChangeSet,
     operation: TaskMutationOperation,
     statusChanges: readonly TaskEventStatusChange[],
@@ -255,28 +252,21 @@ export const createTaskSyncService = ({
     artifactChanges: TaskArtifactChange[] = [],
   ): Effect.Effect<TaskEventCursor, HostOperationErrorAggregate> =>
     Effect.gen(function* () {
-      const event = buildTasksUpdatedEvent(
-        eventIdFactory,
-        workspaceId,
-        repoPath,
-        changes,
-        statusChanges,
-      );
+      const event = buildTasksUpdatedEvent(eventIdFactory, workspaceId, changes, statusChanges);
       acceptNotificationInput?.(event);
       if (operation.startsWith("agent-session-") && statusChanges.length === 0) {
-        return yield* publish(event, operation, repoPath, changes, mutationFailure);
+        return yield* publish(event, operation, workspaceId, changes, mutationFailure);
       }
       const tasks = yield* Effect.result(
         readBoardChanges(
           workspaceId,
-          repoPath,
           changes.taskIds.filter((id) => !changes.removedTaskIds.includes(id)),
         ),
       );
       if (tasks._tag === "Failure") {
         const failure: TaskEventPublicationFailure = {
           operation,
-          repoPath,
+          workspaceId,
           changes,
           stage: "snapshot",
           cause: tasks.failure,
@@ -289,26 +279,22 @@ export const createTaskSyncService = ({
       return yield* publish(
         { ...event, taskSnapshots, boardChanges: { ...tasks.success, artifactChanges } },
         operation,
-        repoPath,
+        workspaceId,
         changes,
         mutationFailure,
       );
     });
   const syncRepoPullRequests = (
-    repoPath: string,
     expectedWorkspaceId: string,
   ): Effect.Effect<RepoPullRequestSyncResult, TaskServiceError> =>
     runStatusMutation(
-      { workspaceId: expectedWorkspaceId, repoPath },
+      { workspaceId: expectedWorkspaceId },
       "repo-pull-request-sync",
       Effect.gen(function* () {
         const catalog = yield* workspaceSettingsService.getWorkspaceCatalog();
-        const skip = workspaceSyncSkip(catalog, repoPath, expectedWorkspaceId);
+        const skip = workspaceSyncSkip(catalog, expectedWorkspaceId);
         if (skip) return skip;
-        return yield* taskService.repoPullRequestSyncDetailed({
-          workspaceId: expectedWorkspaceId,
-          repoPath,
-        });
+        return yield* taskService.repoPullRequestSyncDetailed({ workspaceId: expectedWorkspaceId });
       }),
       ({ result: syncResult, statusChanges }) =>
         Effect.gen(function* () {
@@ -316,7 +302,7 @@ export const createTaskSyncService = ({
             const changes = { taskIds: syncResult.success.changedTaskIds, removedTaskIds: [] };
             if (changes.taskIds.length > 0) {
               yield* publishTasksUpdated(
-                { workspaceId: expectedWorkspaceId, repoPath },
+                { workspaceId: expectedWorkspaceId },
                 changes,
                 "repo-pull-request-sync",
                 statusChanges,
@@ -324,7 +310,7 @@ export const createTaskSyncService = ({
             }
             if (!syncResult.success.ran) return syncResult.success;
             const { autoCloseFailures } = syncResult.success;
-            const workspace = { workspaceId: expectedWorkspaceId, repoPath };
+            const workspace = { workspaceId: expectedWorkspaceId };
             const blocked = yield* mergeDetection.recordAutoCloseFailures(
               workspace,
               autoCloseFailures.map(({ taskId, failure }) => ({
@@ -339,7 +325,7 @@ export const createTaskSyncService = ({
           }
           if (syncResult.failure instanceof TaskMutationProgressFailure) {
             yield* publishTasksUpdated(
-              { workspaceId: expectedWorkspaceId, repoPath },
+              { workspaceId: expectedWorkspaceId },
               syncResult.failure.changes,
               syncResult.failure.operation,
               statusChanges,
@@ -372,13 +358,11 @@ const nowIso = (): string => new Date().toISOString();
 const buildExternalTaskCreatedEvent = (
   eventIdFactory: () => string,
   workspaceId: string,
-  repoPath: string,
   taskSnapshot: TaskEventTaskSnapshot,
 ): ExternalTaskSyncEvent => ({
   eventId: eventIdFactory(),
   kind: "external_task_created",
   workspaceId,
-  repoPath,
   taskId: taskSnapshot.id,
   taskSnapshot: {
     id: taskSnapshot.id,
@@ -392,14 +376,12 @@ const buildExternalTaskCreatedEvent = (
 const buildTasksUpdatedEvent = (
   eventIdFactory: () => string,
   workspaceId: string,
-  repoPath: string,
   changes: TaskChangeSet,
   statusChanges: readonly TaskEventStatusChange[],
 ): Extract<ExternalTaskSyncEvent, { kind: "tasks_updated" }> => ({
   eventId: eventIdFactory(),
   kind: "tasks_updated",
   workspaceId,
-  repoPath,
   ...changes,
   taskSnapshots: [],
   statusChanges: [...statusChanges],
@@ -421,7 +403,7 @@ const publicationError = (
   failure: TaskEventPublicationFailure,
   mutationFailure?: TaskServiceError,
 ): HostOperationErrorAggregate => {
-  const { operation, repoPath, changes, stage } = failure;
+  const { operation, workspaceId, changes, stage } = failure;
   let cause = failure.cause;
   if (mutationFailure) {
     cause =
@@ -435,6 +417,6 @@ const publicationError = (
     operation: `${operation}.publish-task-update`,
     message: mutationFailure ? `${mutationFailure.message} ${message}` : message,
     cause,
-    details: { durableState: "committed", stage, repoPath, changes },
+    details: { durableState: "committed", stage, workspaceId, changes },
   });
 };

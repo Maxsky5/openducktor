@@ -29,6 +29,7 @@ import { Stream, Effect } from "effect";
 import { WorkspaceTextFileWriteError } from "../../host/src/application/filesystem/workspace-text-file-service";
 import type { HostCommandHandlerError } from "../../host/src/interface/router/host-command-router";
 import type { WebLogger } from "./logger";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   startNodeFetchServer,
   type NodeFetchServer,
@@ -177,6 +178,7 @@ const createTestNodeHostCommandRouter = (): EffectNodeHostCommandRouter => ({
     detach: () => unexpectedTerminalOperation("detach"),
     dispose: () => unexpectedTerminalOperation("dispose"),
     restart: () => unexpectedTerminalOperation("restart"),
+    runnerId: TEST_RUNNER_ID,
     hostInstanceId: "test-instance",
     inspectWorkspaceActivity: () => unexpectedTerminalOperation("inspectWorkspaceActivity"),
     list: () => unexpectedTerminalOperation("list"),
@@ -1349,7 +1351,8 @@ describe("TypeScript web host backend", () => {
     const failure = {
       code: "invalid_runtime_response" as const,
       operation: "load session history",
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo/worktree",
       externalSessionId: "thread-1",
@@ -1369,7 +1372,8 @@ describe("TypeScript web host backend", () => {
     );
     const reply = await invokeTestCommand(hostCommandRouter, "agent_runtime_load_session_history", {
       input: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "codex",
         workingDirectory: "/repo/worktree",
         externalSessionId: "thread-1",

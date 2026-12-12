@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { savedTestAuthorizationStore } from "../../../host-client/src/remote/test-support/authorization";
 import { describe, expect, test } from "bun:test";
 import {
@@ -41,6 +42,7 @@ describe("createRemoteTerminalBridge", () => {
       host.emit(
         serverFrame({
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: TEST_RUNNER_ID,
           type: "title",
           terminalId: TERMINAL_ID,
           title: "zsh",
@@ -119,12 +121,15 @@ describe("createRemoteTerminalBridge", () => {
       () => undefined,
     );
     const received: TerminalServerMessage[] = [];
-    const stop = controller.subscribe(TERMINAL_ID, (message) => received.push(message));
+    const stop = controller.subscribe(
+      { runnerId: TEST_RUNNER_ID, terminalId: TERMINAL_ID },
+      (message) => received.push(message),
+    );
     try {
       await controller.connect();
       await waitForExpectation(() => expect(host.attachments()).toBe(1));
       expect(host.connection.remote.readState().status).toBe("synchronizing");
-      await controller.acknowledge(TERMINAL_ID, 3);
+      await controller.acknowledge({ runnerId: TEST_RUNNER_ID, terminalId: TERMINAL_ID }, 3);
       await host.connected();
 
       host.closeSocket({ code: "transport_failure", message: "Lost.", nextAction: "Retry." });
@@ -133,7 +138,7 @@ describe("createRemoteTerminalBridge", () => {
       await Promise.resolve();
       expect(host.connection.remote.readState().status).toBe("synchronizing");
 
-      await controller.acknowledge(TERMINAL_ID, 6);
+      await controller.acknowledge({ runnerId: TEST_RUNNER_ID, terminalId: TERMINAL_ID }, 6);
       await retry;
       expect(host.connection.remote.readState().status).toBe("connected");
       expect(received.filter((message) => message.type === "snapshot")).toHaveLength(2);
@@ -177,6 +182,7 @@ const createRemoteFixture = () => {
             onFrame?.(
               serverFrame({
                 version: TERMINAL_PROTOCOL_VERSION,
+                runnerId: TEST_RUNNER_ID,
                 type: "snapshot",
                 terminalId: TERMINAL_ID,
                 earliestRetainedSequence: 0,
@@ -190,6 +196,7 @@ const createRemoteFixture = () => {
               serverFrame(
                 {
                   version: TERMINAL_PROTOCOL_VERSION,
+                  runnerId: TEST_RUNNER_ID,
                   type: "output",
                   terminalId: TERMINAL_ID,
                   sequenceStart: start,

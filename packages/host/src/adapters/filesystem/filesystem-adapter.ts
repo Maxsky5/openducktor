@@ -131,6 +131,20 @@ const verifyOpenFileContainment = async (
   }
 };
 
+/** The methods of `FilesystemPort` that only compute path text. They read no file. */
+export const filesystemPathText: Pick<
+  FilesystemPort,
+  "join" | "relative" | "parent" | "extension"
+> = {
+  join: (...paths) => path.join(...paths),
+  relative: (from, to) => path.relative(from, to),
+  parent: (inputPath) => {
+    const parentPath = path.dirname(inputPath);
+    return parentPath === inputPath ? null : parentPath;
+  },
+  extension: (inputPath) => path.extname(inputPath),
+};
+
 export const createFilesystemAdapter = (): FilesystemPort => ({
   homeDirectory() {
     const home = homedir();
@@ -250,17 +264,5 @@ export const createFilesystemAdapter = (): FilesystemPort => ({
       Effect.catchTag("HostPathNotFoundError", () => Effect.succeed(false)),
     );
   },
-  join(...paths) {
-    return path.join(...paths);
-  },
-  relative(from, to) {
-    return path.relative(from, to);
-  },
-  parent(inputPath) {
-    const parentPath = path.dirname(inputPath);
-    return parentPath === inputPath ? null : parentPath;
-  },
-  extension(inputPath) {
-    return path.extname(inputPath);
-  },
+  ...filesystemPathText,
 });

@@ -43,7 +43,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession,
@@ -139,7 +139,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
 
       await listenToAgentSessionEvents({
         adapter,
-        repoPath: "/tmp/repo",
+        workspaceId: "workspace-1",
         externalSessionId: "session-1",
         sessionsRef,
         updateSession,
@@ -292,7 +292,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession: createSessionUpdater(sessionsRef),
@@ -353,7 +353,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession,
@@ -467,7 +467,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession,
@@ -739,7 +739,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession,
@@ -809,7 +809,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession: createSessionUpdater(sessionsRef),
@@ -913,7 +913,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
       session: {
         identity: session,
         key: sessionKey,
-        repoPath: "/tmp/repo",
+        workspaceId: "workspace-1",
       },
       store: {
         updateSession: createSessionUpdater(sessionsRef),
@@ -979,7 +979,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       sessionsRef,
       externalSessionId: "session-1",
       updateSession,
@@ -1037,7 +1037,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       sessionsRef,
       externalSessionId: "session-1",
       updateSession,
@@ -1122,7 +1122,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       sessionsRef,
       externalSessionId: "session-1",
       updateSession,
@@ -1192,7 +1192,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       sessionsRef,
       externalSessionId: "session-1",
       updateSession,
@@ -1303,7 +1303,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       sessionsRef,
       externalSessionId: "session-1",
       updateSession,
@@ -1390,7 +1390,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       sessionsRef,
       externalSessionId: "session-1",
       updateSession,
@@ -1479,7 +1479,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       sessionsRef,
       externalSessionId: "session-1",
       updateSession,
@@ -1584,7 +1584,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession,

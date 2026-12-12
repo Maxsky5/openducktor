@@ -8,11 +8,14 @@ import {
   type TerminalServerMessage,
   terminalServerMessageSchema,
 } from "@openducktor/contracts";
+import { DEMO_RUNNER_ID } from "./demo-world";
 import { createManualTimers } from "../test-support/manual-timers";
 import { createDemoSessionAdapter } from "./demo-session-adapter";
 import { SIMULATED_TERMINAL_NOTICE, UNKNOWN_COMMAND_TEXT } from "./demo-terminals";
 
-const FIELDNOTES = { workspaceId: "fieldnotes", repoPath: "/Users/sam/code/fieldnotes" };
+const FIELDNOTES = { workspaceId: "fieldnotes" };
+const FIELDNOTES_CHECKOUT = { runnerId: DEMO_RUNNER_ID, workspaceId: "fieldnotes" };
+const FIELDNOTES_REPO = "/Users/sam/code/fieldnotes";
 
 const lifetimes: AbortController[] = [];
 afterEach(() => {
@@ -30,9 +33,8 @@ const openDemo = () => {
 /** Observes the live stream of Fieldnotes, as the workspace activity of the app does. */
 const observeLive = async (demo: ReturnType<typeof openDemo>) => {
   const envelopes: AgentSessionLiveEnvelope[] = [];
-  const stop = await demo.adapter.host.observeAgentSessionLive(
-    { repoPath: FIELDNOTES.repoPath },
-    (envelope) => envelopes.push(envelope),
+  const stop = await demo.adapter.host.observeAgentSessionLive(FIELDNOTES_CHECKOUT, (envelope) =>
+    envelopes.push(envelope),
   );
   await demo.advance(0);
   return { envelopes, stop };
@@ -64,11 +66,11 @@ describe("demo backend", () => {
     ]);
     const settings = await client.workspaceGetSettingsSnapshot();
     expect(settings.agentRuntimes.opencode.enabled).toBe(true);
-    const status = await client.runtimeStatus();
+    const status = await client.runtimeStatus(DEMO_RUNNER_ID);
     expect(status.runtimes.every((runtime) => runtime.state === "ready")).toBe(true);
     await client.workflowCatalogGet();
     for (const workspace of workspaces) {
-      const scope = { workspaceId: workspace.workspaceId, repoPath: workspace.repoPath };
+      const scope = { workspaceId: workspace.workspaceId };
       const context = await client.workspaceWorkflowGet(scope);
       const tasks = await client.tasksList(scope);
       expect(tasks.length).toBeGreaterThan(0);
@@ -80,14 +82,17 @@ describe("demo backend", () => {
       );
       await client.workspaceSessionListActive(workspace.workspaceId);
       await client.workspaceSessionListArchived(workspace.workspaceId);
-      await client.agentSessionLiveAttach({ repoPath: workspace.repoPath });
+      await client.agentSessionLiveAttach({
+        runnerId: DEMO_RUNNER_ID,
+        workspaceId: workspace.workspaceId,
+      });
       await client.workspaceGetRepoConfig(workspace.workspaceId);
     }
     for (const runtimeKind of ["opencode", "codex", "claude"] as const) {
       const catalog = await client.agentRuntimeLoadCatalog({
-        repoPath: FIELDNOTES.repoPath,
+        ...FIELDNOTES_CHECKOUT,
         runtimeKind,
-        workingDirectory: FIELDNOTES.repoPath,
+        workingDirectory: FIELDNOTES_REPO,
       });
       expect(catalog.models?.status).toBe("available");
     }
@@ -104,8 +109,8 @@ describe("demo backend", () => {
     ]) {
       expect(statuses.has(state)).toBe(true);
     }
-    await client.pathCheck(false);
-    await client.gitCheck();
+    await client.pathCheck(DEMO_RUNNER_ID, false);
+    await client.gitCheck(DEMO_RUNNER_ID);
     await client.taskStoreCheck(FIELDNOTES);
   });
 
@@ -115,23 +120,24 @@ describe("demo backend", () => {
     const task = await taskOf(demo, "Open search with a keyboard shortcut");
     const worktree = await client.taskWorktreeGet(FIELDNOTES, task.id);
     if (!worktree) throw new Error("The reviewed task has no worktree.");
-    const branch = await client.gitGetCurrentBranch(FIELDNOTES.repoPath, worktree.workingDirectory);
+    const branch = await client.gitGetCurrentBranch(FIELDNOTES_CHECKOUT, worktree.workingDirectory);
     const target = await client.gitGetComparisonTarget(
-      FIELDNOTES.repoPath,
+      FIELDNOTES_CHECKOUT,
       worktree.workingDirectory,
       { remote: "origin", branch: "main" },
     );
     if (target.kind !== "available") throw new Error("The comparison target is unavailable.");
     const branchChanges = await client.gitGetWorktreeStatus(
-      FIELDNOTES.repoPath,
+      FIELDNOTES_CHECKOUT,
       target.reference,
       "target",
       worktree.workingDirectory,
     );
     expect(branchChanges.fileDiffs.length).toBeGreaterThan(0);
-    const local = await client.gitGetLocalChanges(FIELDNOTES.repoPath, worktree.workingDirectory);
+    const local = await client.gitGetLocalChanges(FIELDNOTES_CHECKOUT, worktree.workingDirectory);
     expect(local.fileStatuses).toEqual([]);
     const tree = await client.filesystemRefreshTree({
+      runnerId: DEMO_RUNNER_ID,
       rootPath: worktree.workingDirectory,
       refreshId: "1",
       mode: "full",
@@ -141,11 +147,13 @@ describe("demo backend", () => {
     const changed = branchChanges.fileDiffs.find((diff) => diff.type === "added")?.file ?? "";
     expect(tree.entries.find((entry) => entry.path === changed)?.gitStatus).toBe("added");
     const file = await client.filesystemReadTextFile({
+      runnerId: DEMO_RUNNER_ID,
       rootPath: worktree.workingDirectory,
       relativePath: changed,
     });
     expect(file.kind).toBe("text");
     const image = await client.filesystemReadTextFile({
+      runnerId: DEMO_RUNNER_ID,
       rootPath: worktree.workingDirectory,
       relativePath: "assets/logo.png",
     });
@@ -193,7 +201,7 @@ describe("demo backend", () => {
     const { envelopes } = await observeLive(demo);
     const { chat, externalSessionId } = await chatOf(demo, "Why do tags drop on sync?");
     const ref = {
-      repoPath: FIELDNOTES.repoPath,
+      ...FIELDNOTES_CHECKOUT,
       runtimeKind: chat.runtimeKind,
       workingDirectory: chat.executionTarget.workingDirectory,
       externalSessionId,
@@ -226,7 +234,7 @@ describe("demo backend", () => {
     const answer = history.at(-1);
     expect(answer?.text).toContain('Done: "Add a note about tag sync"');
     const status = await demo.client.gitGetWorktreeStatus(
-      FIELDNOTES.repoPath,
+      FIELDNOTES_CHECKOUT,
       "refs/remotes/origin/main",
       "target",
       ref.workingDirectory,
@@ -320,7 +328,7 @@ describe("demo backend", () => {
       externalSessionId: builder.externalSessionId,
     };
     const target = {
-      repoPath: FIELDNOTES.repoPath,
+      ...FIELDNOTES_CHECKOUT,
       ...sourceSession,
       sessionScope: {
         kind: "workflow" as const,
@@ -358,7 +366,7 @@ describe("demo backend", () => {
     expect(launch.startupProgress?.instruction).toEqual({ state: "queued" });
     expect((await taskOf(demo, task.title)).pullRequest).toBeUndefined();
 
-    const snapshot = await demo.client.agentSessionLiveAttach({ repoPath: FIELDNOTES.repoPath });
+    const snapshot = await demo.client.agentSessionLiveAttach(FIELDNOTES_CHECKOUT);
     const queue = snapshot.messageQueues.find(
       ({ target }) => target.externalSessionId === builder.externalSessionId,
     );
@@ -413,7 +421,7 @@ describe("demo backend", () => {
     if (!session) throw new Error("No session.");
     await demo.advance(2_000);
     await demo.client.agentSessionControlStop({
-      repoPath: FIELDNOTES.repoPath,
+      ...FIELDNOTES_CHECKOUT,
       runtimeKind: session.runtimeKind,
       workingDirectory: session.workingDirectory,
       externalSessionId: session.externalSessionId,
@@ -478,18 +486,26 @@ describe("demo backend", () => {
         encodeTerminalProtocolFrame({ message, payload: new TextEncoder().encode(text) }),
       );
     const created = await demo.client.terminalCreate({
-      workingDir: FIELDNOTES.repoPath,
+      runnerId: DEMO_RUNNER_ID,
+      workingDir: FIELDNOTES_REPO,
       context: {},
     });
     const terminalId = created.ref.terminalId;
     await send({
       version: TERMINAL_PROTOCOL_VERSION,
+      runnerId: DEMO_RUNNER_ID,
       type: "attach",
       terminalId,
       lastConsumedSequence: null,
     });
-    await send({ version: TERMINAL_PROTOCOL_VERSION, type: "input", terminalId }, "help\r");
-    await send({ version: TERMINAL_PROTOCOL_VERSION, type: "input", terminalId }, "rm -rf /\r");
+    await send(
+      { version: TERMINAL_PROTOCOL_VERSION, runnerId: DEMO_RUNNER_ID, type: "input", terminalId },
+      "help\r",
+    );
+    await send(
+      { version: TERMINAL_PROTOCOL_VERSION, runnerId: DEMO_RUNNER_ID, type: "input", terminalId },
+      "rm -rf /\r",
+    );
     await demo.advance(0);
     expect(frames[0]?.message.type).toBe("snapshot");
     const output = frames
@@ -544,7 +560,7 @@ describe("demo backend", () => {
     const { chat, externalSessionId } = await chatOf(demo, "Why do tags drop on sync?");
     const historyOf = (sessionId: string, workingDirectory: string) =>
       demo.client.agentRuntimeLoadSessionHistory({
-        repoPath: FIELDNOTES.repoPath,
+        ...FIELDNOTES_CHECKOUT,
         runtimeKind: "claude",
         workingDirectory,
         externalSessionId: sessionId,
@@ -591,7 +607,7 @@ describe("demo backend", () => {
     await observeLive(demo);
     const { chat, externalSessionId } = await chatOf(demo, "How does search rank notes?");
     const target = {
-      repoPath: FIELDNOTES.repoPath,
+      ...FIELDNOTES_CHECKOUT,
       runtimeKind: chat.runtimeKind,
       workingDirectory: chat.executionTarget.workingDirectory,
       externalSessionId,
@@ -627,7 +643,6 @@ describe("demo backend", () => {
     await observeLive(demo);
     const launchPromise = demo.client.workspaceSessionLaunch({
       workspaceId: FIELDNOTES.workspaceId,
-      repoPath: FIELDNOTES.repoPath,
       draftId: "draft-demo-1",
       runtimeKind: "codex",
       selectedModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-6-astra" },

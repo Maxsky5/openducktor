@@ -21,7 +21,7 @@ const observeSession = async (session = buildSession()) => {
 
   await listenToAgentSessionEvents({
     adapter,
-    repoPath: "/tmp/repo",
+    workspaceId: "workspace-1",
     externalSessionId: session.externalSessionId,
     sessionsRef,
     updateSession: createSessionUpdater(sessionsRef),

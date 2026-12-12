@@ -653,7 +653,8 @@ describe("OpenCode V2 controls and accepted input", () => {
     "removes only a known new conversation when $operation fails at $stage",
     async ({ operation, stage }) => {
       const input = {
-        repoPath: workflow.repoPath,
+        runnerId: workflow.runnerId,
+        workspaceId: workflow.workspaceId,
         runtimeKind: workflow.runtimeKind,
         runtimePolicy: workflow.runtimePolicy,
         sessionScope: workflow.sessionScope,
@@ -761,7 +762,8 @@ describe("OpenCode V2 controls and accepted input", () => {
       });
       const failure = await controller
         .forkSession({
-          repoPath: repository.repoPath,
+          runnerId: repository.runnerId,
+          workspaceId: repository.workspaceId,
           workingDirectory: repository.workingDirectory,
           runtimeKind: repository.runtimeKind,
           runtimePolicy: repository.runtimePolicy,
@@ -844,7 +846,8 @@ describe("OpenCode V2 controls and accepted input", () => {
       const prompt =
         role === "repository" ? "Custom workspace instructions." : workflow.systemPrompt;
       const input = {
-        repoPath: repository.repoPath,
+        runnerId: repository.runnerId,
+        workspaceId: repository.workspaceId,
         runtimeKind: repository.runtimeKind,
         workingDirectory: repository.workingDirectory,
         runtimePolicy: repository.runtimePolicy,

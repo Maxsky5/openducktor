@@ -15,11 +15,7 @@ import {
 } from "@openducktor/contracts";
 import { RUNTIME_PROFILE_RULES } from "@openducktor/core";
 import { Effect } from "effect";
-import {
-  HostValidationError,
-  type HostOperationErrorAggregate,
-  type HostValidationErrorAggregate,
-} from "../../effect/host-errors";
+import { HostOperationError, HostValidationError, type ErrorOf } from "../../effect/host-errors";
 import type {
   RuntimeProfileSecretMap,
   RuntimeProfileSecretStorePort,
@@ -36,11 +32,11 @@ import {
 } from "../../domain/runtimes/runtime-profile-launch-fields";
 import type { DirectoryCheck } from "../../ports/runtime-profile-launch-port";
 
-export type SecretChangeAction =
+/** The next secrets of a profile: the saved values that it keeps, and the new values. */
+type SecretChangeAction =
   | {
       readonly kind: "save";
-      readonly profileName: string;
-      readonly keepNames: readonly string[];
+      readonly keptSecrets: RuntimeProfileSecretMap;
       readonly setSecrets: RuntimeProfileSecretMap;
     }
   | { readonly kind: "delete" };
@@ -64,7 +60,8 @@ export type PlannedRuntimeProfilePatch = {
 
 export type { DirectoryCheck };
 
-export type RuntimeProfileServiceError = HostOperationErrorAggregate | HostValidationErrorAggregate;
+export const RUNTIME_PROFILE_SERVICE_ERRORS = [HostOperationError, HostValidationError] as const;
+export type RuntimeProfileServiceError = ErrorOf<typeof RUNTIME_PROFILE_SERVICE_ERRORS>;
 
 const toStoredVariableList = (
   entries: readonly RuntimeProfileVariableInput[],
@@ -81,7 +78,7 @@ const validationError = (message: string, field = "runtimeProfiles") =>
 const validateProfileFields = (
   profile: RuntimeProfileSettings,
   checkDirectory: DirectoryCheck,
-): Effect.Effect<void, HostValidationErrorAggregate | HostOperationErrorAggregate> =>
+): Effect.Effect<void, RuntimeProfileServiceError> =>
   Effect.gen(function* () {
     const rules = RUNTIME_PROFILE_RULES[profile.runtimeKind];
     const label = `Runtime profile "${profile.name}"`;
@@ -150,7 +147,7 @@ const buildSecretsForInput = (
       ? ((yield* secretStore.read(profileId)) ?? {})
       : {};
 
-    const keepNames: string[] = [];
+    const keptSecrets: Record<string, string> = {};
     const setSecrets: Record<string, string> = {};
     let secretValuesChanged = false;
     const nextSecretNames = new Set<string>();
@@ -164,7 +161,7 @@ const buildSecretsForInput = (
             "runtimeProfiles.environment",
           );
         }
-        keepNames.push(entry.name);
+        keptSecrets[entry.name] = existingSecrets[entry.name]!;
       } else if ("value" in entry) {
         setSecrets[entry.name] = entry.value;
         secretValuesChanged = true;
@@ -177,9 +174,7 @@ const buildSecretsForInput = (
       }
     }
 
-    return secretValuesChanged
-      ? { kind: "save" as const, profileName, keepNames, setSecrets }
-      : null;
+    return secretValuesChanged ? { kind: "save" as const, keptSecrets, setSecrets } : null;
   });
 
 const synthesizeLegacyProfileUpdates = (

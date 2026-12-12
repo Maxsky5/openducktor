@@ -4,6 +4,7 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import { TaskWorkflowActionsContext } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { describe, expect, mock, test } from "bun:test";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { withAnimationFrameTestDriver } from "@openducktor/frontend-core/test-support/animation-frame-test-driver";
 import { createElement } from "react";
@@ -159,6 +160,7 @@ describe("KanbanPageContent", () => {
           task.id,
           [
             {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: "planner",
               runtimeKind: "codex",
               workingDirectory: "/repo",

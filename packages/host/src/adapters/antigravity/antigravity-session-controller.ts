@@ -67,7 +67,8 @@ export type AntigravitySessionControllerOptions = {
 };
 
 export type AntigravityStartInput = {
-  readonly repoPath: string;
+  readonly runnerId: string;
+  readonly workspaceId: string;
   readonly workingDirectory: string;
   readonly sessionScope: RuntimeSessionScope;
   readonly systemPrompt: string;
@@ -236,7 +237,8 @@ export class AntigravitySessionController {
         (result) => result.sessionId,
       );
       const ref: AgentSessionLiveRef = {
-        repoPath: input.repoPath,
+        runnerId: input.runnerId,
+        workspaceId: input.workspaceId,
         runtimeKind: "antigravity",
         workingDirectory: input.workingDirectory,
         externalSessionId: response.sessionId,
@@ -285,7 +287,8 @@ export class AntigravitySessionController {
         };
         const session = this.createSession({
           ref: {
-            repoPath: input.repoPath,
+            runnerId: input.runnerId,
+            workspaceId: input.workspaceId,
             runtimeKind: "antigravity",
             workingDirectory: input.workingDirectory,
             externalSessionId: input.externalSessionId,

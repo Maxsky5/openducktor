@@ -32,6 +32,8 @@ import {
   toRepoSettingsInput,
 } from "@openducktor/frontend-core/queries/workspace";
 import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import { type WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRoute } from "expo-router";
 import {
@@ -99,7 +101,11 @@ export type WorkOwner = {
   /** A stable key of the owner, for view state. */
   key: string;
   workspace: WorkspaceRecord;
-  repoPath: string;
+  /**
+   * The checkout of the workspace, or null when the workspace has no repository folder. A chat
+   * owner always has one. Views that read the folder show `workspaceCheckoutMissingFailure` without it.
+   */
+  checkout: WorkspaceCheckoutRef | null;
   title: string;
   task: TaskCard | null;
   record: WorkspaceSession | null;
@@ -109,6 +115,9 @@ export type WorkOwner = {
   feedback: WorkOwnerFeedbackTarget;
   git: WorkOwnerGit;
 };
+
+/** A work owner whose workspace has a repository folder on the host. */
+export type CheckedOutWorkOwner = WorkOwner & { checkout: WorkspaceCheckoutRef };
 
 export type WorkOwnerState =
   | { status: "loading"; label: string }
@@ -156,8 +165,6 @@ export function WorkOwnerProvider({
   );
 }
 
-const NO_REPO = "__no_workspace__";
-
 const toOwnerState = <Owner,>(
   resolution: OwnerResolution<Owner>,
   retry: () => void,
@@ -183,13 +190,15 @@ type TaskOwnerRef = Extract<WorkOwnerRef, { kind: "task" }>;
  */
 const useTaskWorkGit = ({
   ownerRef,
-  repoPath,
+  workspaceResolved,
+  checkout,
   task,
   commentOwner,
   showsDiffs,
 }: {
   ownerRef: TaskOwnerRef;
-  repoPath: string | null;
+  workspaceResolved: boolean;
+  checkout: WorkspaceCheckoutRef | null;
   task: TaskCard | null;
   commentOwner: InlineCommentOwner | null;
   showsDiffs: boolean;
@@ -197,7 +206,7 @@ const useTaskWorkGit = ({
   const queryClient = useQueryClient();
   const repoConfig = useQuery({
     ...repoConfigQueryOptions(ownerRef.workspaceId),
-    enabled: repoPath !== null,
+    enabled: workspaceResolved,
   });
   const repoSettings = useMemo(
     () => (repoConfig.data ? toRepoSettingsInput(repoConfig.data) : null),
@@ -214,12 +223,11 @@ const useTaskWorkGit = ({
     [ownerRef.workspaceId, queryClient],
   );
   const panel = useTaskGitPanel({
-    workspaceId: task ? ownerRef.workspaceId : null,
-    repoPath: task ? repoPath : null,
+    repo: task ? checkout : null,
     taskId: task?.id ?? null,
     contextMode: "worktree",
     sessionWorktreePath: null,
-    viewKey: JSON.stringify([repoPath, ownerRef.taskId]),
+    viewKey: JSON.stringify([ownerRef.workspaceId, ownerRef.taskId]),
     repositoryBranchKey: null,
     savedTarget: task?.targetBranch,
     savedTargetError: task?.targetBranchError ?? null,
@@ -242,7 +250,7 @@ const useTaskWorkGit = ({
     loadedScopesByScope: diffData.loadedScopesByScope,
   });
   const fileRoot = resolveTaskExecutionFileExplorerRoot({
-    workspaceRepoPath: repoPath,
+    workspaceRepoPath: checkout?.repoPath ?? null,
     contextMode: "worktree",
     worktreePath: worktree.path,
     isWorktreeResolving: worktree.isResolving,
@@ -297,12 +305,14 @@ function TaskOwnerSource({
 }: PropsWithChildren<{ ownerRef: TaskOwnerRef; diffs: boolean }>) {
   const { isPreloaded } = useRoute();
   const showsDiffs = useScreenInView() && diffs;
-  const { resolution, repoPath, retry } = useTaskOwnerResolution(ownerRef);
+  const { resolution, workspace, retry } = useTaskOwnerResolution(ownerRef);
+  const checkout = useWorkspaceCheckout(workspace);
   const resolved = resolution.status === "ready" ? resolution.owner : null;
   const task = resolved?.task ?? null;
   const { panel, fileRoot, workingDirectoryPending, fileTreeTargetBranch } = useTaskWorkGit({
     ownerRef,
-    repoPath,
+    workspaceResolved: workspace !== null,
+    checkout,
     task,
     commentOwner: isPreloaded ? null : (resolved?.commentOwner ?? null),
     showsDiffs,
@@ -315,11 +325,8 @@ function TaskOwnerSource({
   });
   const comparisonChoice = useTaskComparisonChoice(ownerRef, panel.comparison.target);
   const sessionsQuery = useQuery({
-    ...agentSessionListQueryOptions(
-      { workspaceId: ownerRef.workspaceId, repoPath: repoPath ?? NO_REPO },
-      ownerRef.taskId,
-    ),
-    enabled: repoPath !== null && task !== null,
+    ...agentSessionListQueryOptions({ workspaceId: ownerRef.workspaceId }, ownerRef.taskId),
+    enabled: workspace !== null && task !== null,
   });
   const { refetch: refetchSessions } = sessionsQuery;
   const retrySessions = useCallback(() => {
@@ -367,7 +374,7 @@ function TaskOwnerSource({
         ref: ownerRef,
         key: workOwnerRefKey(ownerRef),
         workspace: resolved.workspace,
-        repoPath: resolved.workspace.repoPath,
+        checkout,
         title: workOwnerTitle(resolved),
         task: resolved.task,
         record: null,
@@ -393,6 +400,7 @@ function TaskOwnerSource({
       },
     };
   }, [
+    checkout,
     comparisonChoice,
     diffData,
     feedback,
@@ -446,6 +454,7 @@ function ChatOwnerSource({
       ownerRef={ownerRef}
       diffs={diffs}
       workspace={resolution.owner.workspace}
+      checkout={resolution.owner.checkout}
       record={resolution.owner.record}
       commentOwner={resolution.owner.commentOwner}
       title={workOwnerTitle(resolution.owner)}
@@ -459,6 +468,7 @@ function ChatGitSource({
   ownerRef,
   diffs,
   workspace,
+  checkout,
   record,
   commentOwner,
   title,
@@ -467,6 +477,7 @@ function ChatGitSource({
   ownerRef: Extract<WorkOwnerRef, { kind: "chat" }>;
   diffs: boolean;
   workspace: WorkspaceRecord;
+  checkout: WorkspaceCheckoutRef;
   record: WorkspaceSession;
   commentOwner: InlineCommentOwner;
   title: string;
@@ -475,16 +486,16 @@ function ChatGitSource({
   const isRepositoryRoot = record.executionTarget.kind === "local_repo_root";
   // The repository root uses the workspace checkout, as the desktop workspace branch does.
   const rootBranch = useQuery({
-    ...currentBranchQueryOptions(workspace.repoPath),
+    ...currentBranchQueryOptions(checkout),
     enabled: isRepositoryRoot,
   });
   const activeWorkspace = useMemo(
     () => ({
       workspaceId: workspace.workspaceId,
       workspaceName: workspace.workspaceName,
-      repoPath: workspace.repoPath,
+      checkout: workspace.checkout,
     }),
-    [workspace.repoPath, workspace.workspaceId, workspace.workspaceName],
+    [workspace.checkout, workspace.workspaceId, workspace.workspaceName],
   );
   const sessionGit = useWorkspaceSessionGit({
     workspace: activeWorkspace,
@@ -496,8 +507,7 @@ function ChatGitSource({
   const { branch, workingDirectory } = sessionGit;
   const panel = useWorkspaceSessionGitPanel({
     isVisible: showsDiffs,
-    repoPath: workspace.repoPath,
-    workspaceId: workspace.workspaceId,
+    repo: checkout,
     sessionId: record.id,
     git: sessionGit,
     visibility: appStateVisibility,
@@ -531,7 +541,7 @@ function ChatGitSource({
         ref: ownerRef,
         key: workOwnerRefKey(ownerRef),
         workspace,
-        repoPath: workspace.repoPath,
+        checkout,
         title,
         task: null,
         record,
@@ -561,6 +571,7 @@ function ChatGitSource({
       branch.branchKey,
       branch.branchReady,
       branch.currentBranch,
+      checkout,
       commentOwner,
       comparisonChoice,
       isRepositoryRoot,

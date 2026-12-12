@@ -46,7 +46,7 @@ import { useSessionStartWorkflowRunner } from "@openducktor/frontend-core/sessio
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { WorkOwner } from "@/features/work-owner/work-owner-context";
+import type { CheckedOutWorkOwner } from "@/features/work-owner/work-owner-context";
 import { unknownOutcomeGuidance } from "./conflict-model";
 
 /** A notice next to the conflict actions, such as a failure or an unknown result. */
@@ -70,14 +70,13 @@ export type GitConflictActions = {
 /** The Builder sessions of a task from the live session state of its workspace. */
 const useTaskBuilderSessions = (
   workspaceId: string,
-  repoPath: string,
   taskId: string | null,
   role: string | null,
 ): AgentSessionSummary[] | null => {
   const sessions = useAgentSessionsContext();
   const getSnapshot = useCallback(
-    () => sessions.getWorkspaceStore(repoPath)?.getActivitySnapshot() ?? null,
-    [repoPath, sessions],
+    () => sessions.getWorkspaceStore(workspaceId)?.getActivitySnapshot() ?? null,
+    [sessions, workspaceId],
   );
   const snapshot = useSyncExternalStore(sessions.subscribe, getSnapshot, getSnapshot);
   return useMemo(
@@ -106,7 +105,7 @@ export function useGitConflictActions({
   conflict,
   onOpenSession,
 }: {
-  owner: WorkOwner;
+  owner: CheckedOutWorkOwner;
   conflict: GitConflict | null;
   onOpenSession: (session: AgentSessionIdentity) => void;
 }): GitConflictActions {
@@ -120,15 +119,14 @@ export function useGitConflictActions({
   const [notice, setNotice] = useState<ConflictNotice | null>(null);
   const running = useRef(false);
   const { workspaceId } = owner.workspace;
-  const { repoPath, task, record } = owner;
+  const { checkout, task, record } = owner;
   const conflictLaunch = task ? taskGitConflictLaunch(task) : null;
   const builderSessions = useTaskBuilderSessions(
     workspaceId,
-    repoPath,
     task?.id ?? null,
     conflictLaunch?.role ?? null,
   );
-  const runWorkflow = useSessionStartWorkflowRunner({ workspaceId, repoPath });
+  const runWorkflow = useSessionStartWorkflowRunner({ workspace: owner.workspace });
 
   const startConflictResolutionSession = useCallback(
     async (request: StartGitConflictResolutionSessionInput) => {
@@ -144,14 +142,14 @@ export function useGitConflictActions({
             role: request.role,
             roleLabel: task.taskWorkflow.role(request.role).label,
             repoSettings: toRepoSettingsInput(config),
-            repoPath,
+            checkout,
             loadRepoRuntimeCatalog,
           }),
         };
       }
       return runWorkflow({ request: toConflictResolutionStartRequest(request), decision, task });
     },
-    [loadRepoRuntimeCatalog, queryClient, repoPath, runWorkflow, task, workspaceId],
+    [checkout, loadRepoRuntimeCatalog, queryClient, runWorkflow, task, workspaceId],
   );
   const { handleResolveGitConflict } = useGitConflictResolution({
     workspaceId,
@@ -202,7 +200,7 @@ export function useGitConflictActions({
           });
           return;
         }
-        const result = await abortGitConflict(host, repoPath, conflict);
+        const result = await abortGitConflict(host, checkout, conflict);
         if (result.kind === "failed") {
           const guidance = unknownOutcomeGuidance(result.error);
           if (guidance !== null) {
@@ -223,7 +221,7 @@ export function useGitConflictActions({
           feedback.show("error", CONFLICT_ABORT_REFRESH_FAILED_TITLE, { description: message });
         }
       }),
-    [conflict, feedback, host, owner.git, repoPath, run],
+    [checkout, conflict, feedback, host, owner.git, run],
   );
 
   const showReceipt = useCallback(

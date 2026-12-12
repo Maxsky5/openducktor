@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { posix } from "node:path";
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -7,6 +8,12 @@ import { HostOperationError } from "../../effect/host-errors";
 import type { FilesystemPort, FilesystemStats } from "../../ports/filesystem-port";
 import type { GitChangedFile, GitFileListEntry, GitFileStatus } from "../../ports/git-port";
 import { createWorkspaceFilesService } from "./workspace-files-service";
+
+const readInput = (relativePath: string) => ({
+  runnerId: TEST_RUNNER_ID,
+  rootPath: "/repo",
+  relativePath,
+});
 
 type FakeFilesystemInput = {
   canonical?: Record<string, string>;
@@ -382,7 +389,7 @@ describe("createWorkspaceFilesService", () => {
     );
 
     await expect(
-      Effect.runPromise(service.readTextFile({ rootPath: "/repo", relativePath: "src/index.ts" })),
+      Effect.runPromise(service.readTextFile(readInput("src/index.ts"))),
     ).resolves.toMatchObject({
       kind: "text",
       rootPath: "/repo",
@@ -408,7 +415,7 @@ describe("createWorkspaceFilesService", () => {
     );
 
     await expect(
-      Effect.runPromise(service.readTextFile({ rootPath: "/repo", relativePath: " padded.ts " })),
+      Effect.runPromise(service.readTextFile(readInput(" padded.ts "))),
     ).resolves.toMatchObject({
       kind: "text",
       relativePath: " padded.ts ",
@@ -431,7 +438,7 @@ describe("createWorkspaceFilesService", () => {
     );
 
     await expect(
-      Effect.runPromise(service.readTextFile({ rootPath: "/repo", relativePath: "image.bin" })),
+      Effect.runPromise(service.readTextFile(readInput("image.bin"))),
     ).resolves.toMatchObject({
       kind: "unsupported",
       rootPath: "/repo",
@@ -461,7 +468,7 @@ describe("createWorkspaceFilesService", () => {
     );
 
     await expect(
-      Effect.runPromise(service.readTextFile({ rootPath: "/repo", relativePath: "growing.txt" })),
+      Effect.runPromise(service.readTextFile(readInput("growing.txt"))),
     ).resolves.toMatchObject({
       kind: "unsupported",
       reason: "too_large",
@@ -484,7 +491,7 @@ describe("createWorkspaceFilesService", () => {
     );
 
     await expect(
-      Effect.runPromise(service.readTextFile({ rootPath: "/repo", relativePath: "../secret.txt" })),
+      Effect.runPromise(service.readTextFile(readInput("../secret.txt"))),
     ).rejects.toThrow("outside the selected workspace root");
   });
 
@@ -502,9 +509,9 @@ describe("createWorkspaceFilesService", () => {
       createFakeGitPort({ files: ["README.md"] }),
     );
 
-    await expect(
-      Effect.runPromise(service.readTextFile({ rootPath: "/repo", relativePath: ".env" })),
-    ).rejects.toThrow("not available in the workspace file tree");
+    await expect(Effect.runPromise(service.readTextFile(readInput(".env")))).rejects.toThrow(
+      "not available in the workspace file tree",
+    );
   });
 
   test("rejects tracked symlinks whose canonical targets are not exposed", async () => {
@@ -524,9 +531,9 @@ describe("createWorkspaceFilesService", () => {
       createFakeGitPort({ files: ["secrets"] }),
     );
 
-    await expect(
-      Effect.runPromise(service.readTextFile({ rootPath: "/repo", relativePath: "secrets" })),
-    ).rejects.toThrow("target is not available in the workspace file tree");
+    await expect(Effect.runPromise(service.readTextFile(readInput("secrets")))).rejects.toThrow(
+      "target is not available in the workspace file tree",
+    );
   });
 
   test("allows tracked symlinks whose canonical targets are also exposed", async () => {
@@ -547,7 +554,7 @@ describe("createWorkspaceFilesService", () => {
     );
 
     await expect(
-      Effect.runPromise(service.readTextFile({ rootPath: "/repo", relativePath: "config-link" })),
+      Effect.runPromise(service.readTextFile(readInput("config-link"))),
     ).resolves.toMatchObject({ kind: "text", relativePath: "config-link", contents: "ok" });
   });
 
@@ -562,9 +569,9 @@ describe("createWorkspaceFilesService", () => {
       createFakeGitPort({ isRepository: false, files: ["README.md"] }),
     );
 
-    await expect(
-      Effect.runPromise(service.readTextFile({ rootPath: "/repo", relativePath: "README.md" })),
-    ).rejects.toThrow("File explorer requires a Git repository root");
+    await expect(Effect.runPromise(service.readTextFile(readInput("README.md")))).rejects.toThrow(
+      "File explorer requires a Git repository root",
+    );
   });
 
   test("accepts contained files whose names begin with two dots", async () => {
@@ -580,7 +587,7 @@ describe("createWorkspaceFilesService", () => {
     );
 
     await expect(
-      Effect.runPromise(service.readTextFile({ rootPath: "/repo", relativePath: "..config" })),
+      Effect.runPromise(service.readTextFile(readInput("..config"))),
     ).resolves.toMatchObject({ kind: "text", relativePath: "..config", contents: "ok" });
   });
 
@@ -598,9 +605,9 @@ describe("createWorkspaceFilesService", () => {
       createFakeGitPort({ files: ["link.txt"] }),
     );
 
-    await expect(
-      Effect.runPromise(service.readTextFile({ rootPath: "/repo", relativePath: "link.txt" })),
-    ).rejects.toThrow("outside the selected workspace root");
+    await expect(Effect.runPromise(service.readTextFile(readInput("link.txt")))).rejects.toThrow(
+      "outside the selected workspace root",
+    );
   });
 
   test("uses the renamed destination path from git status", async () => {

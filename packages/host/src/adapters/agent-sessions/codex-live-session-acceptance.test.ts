@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { EventEmitter } from "node:events";
 import { createInterface } from "node:readline";
@@ -99,7 +100,8 @@ const nativeResults = {
   },
 };
 const ref = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "codex" as const,
   workingDirectory: "/repo",
   externalSessionId: threadId,

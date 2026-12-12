@@ -11,11 +11,12 @@ import {
   createEffectHostCommandRouter,
   toPromiseHostCommandRouter,
 } from "../router/host-command-router";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 import { createFilesystemCommandHandlers } from "./filesystem-command-handlers";
 
-const createHostCommandRouter = (input: CreateHostCommandRouterInput) =>
-  toPromiseHostCommandRouter(createEffectHostCommandRouter(input));
+const createHostCommandRouter = (input: Omit<CreateHostCommandRouterInput, "runnerId">) =>
+  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
 
 describe("createFilesystemCommandHandlers", () => {
   test("resolves an owner alias and returns null after its directory is removed", async () => {
@@ -28,20 +29,23 @@ describe("createFilesystemCommandHandlers", () => {
     try {
       await mkdir(directory);
       await symlink(directory, alias, process.platform === "win32" ? "junction" : "dir");
-      await expect(router.invoke("filesystem_resolve_path", { path: alias })).resolves.toBe(
-        await realpath(directory),
-      );
+      await expect(
+        router.invoke("filesystem_resolve_path", { runnerId: TEST_RUNNER_ID, path: alias }),
+      ).resolves.toBe(await realpath(directory));
       await rm(directory, { recursive: true });
-      await expect(router.invoke("filesystem_resolve_path", { path: alias })).resolves.toBeNull();
+      await expect(
+        router.invoke("filesystem_resolve_path", { runnerId: TEST_RUNNER_ID, path: alias }),
+      ).resolves.toBeNull();
       await writeFile(directory, "replaced worktree");
       await expect(
         router.invoke("filesystem_resolve_path", {
+          runnerId: TEST_RUNNER_ID,
           path: path.join(directory, "nested"),
         }),
       ).resolves.toBeNull();
-      await expect(router.invoke("filesystem_resolve_path", { path: 123 })).rejects.toThrow(
-        "filesystem_resolve_path input is invalid",
-      );
+      await expect(
+        router.invoke("filesystem_resolve_path", { runnerId: TEST_RUNNER_ID, path: 123 }),
+      ).rejects.toThrow("filesystem_resolve_path input is invalid");
     } finally {
       await rm(folder, { recursive: true, force: true });
     }
@@ -60,9 +64,9 @@ describe("createFilesystemCommandHandlers", () => {
       const router = createHostCommandRouter({
         handlers: createFilesystemCommandHandlers(createFilesystemService(filesystem)),
       });
-      await expect(router.invoke("filesystem_resolve_path", { path: "/repo" })).rejects.toThrow(
-        `Cannot resolve /repo: ${code}`,
-      );
+      await expect(
+        router.invoke("filesystem_resolve_path", { runnerId: TEST_RUNNER_ID, path: "/repo" }),
+      ).rejects.toThrow(`Cannot resolve /repo: ${code}`);
     });
   }
   test("routes filesystem_list_directory through the filesystem service", async () => {
@@ -85,14 +89,16 @@ describe("createFilesystemCommandHandlers", () => {
     const router = createHostCommandRouter({
       handlers: createFilesystemCommandHandlers(filesystemService),
     });
-    await expect(router.invoke("filesystem_list_directory", { path: "/repo" })).resolves.toEqual({
+    await expect(
+      router.invoke("filesystem_list_directory", { runnerId: TEST_RUNNER_ID, path: "/repo" }),
+    ).resolves.toEqual({
       currentPath: "/repo",
       currentPathIsGitRepo: true,
       parentPath: "/",
       homePath: "/home/dev",
       entries: [],
     });
-    expect(calls).toEqual([{ path: "/repo" }]);
+    expect(calls).toEqual([{ runnerId: TEST_RUNNER_ID, path: "/repo" }]);
   });
   test("rejects malformed filesystem_list_directory args", async () => {
     const filesystemService: FilesystemService = {
@@ -104,8 +110,8 @@ describe("createFilesystemCommandHandlers", () => {
     const router = createHostCommandRouter({
       handlers: createFilesystemCommandHandlers(filesystemService),
     });
-    await expect(router.invoke("filesystem_list_directory", { path: 123 })).rejects.toThrow(
-      "filesystem_list_directory received invalid arguments.",
-    );
+    await expect(
+      router.invoke("filesystem_list_directory", { runnerId: TEST_RUNNER_ID, path: 123 }),
+    ).rejects.toThrow("filesystem_list_directory received invalid arguments.");
   });
 });

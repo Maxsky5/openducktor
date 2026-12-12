@@ -121,7 +121,7 @@ function DraftWorkspaceHeading({
   const fallbackWorkspace: WorkspacePickerWorkspace = {
     workspaceId: workspace.workspaceId,
     workspaceName: workspace.workspaceName,
-    repoPath: workspace.repoPath,
+    checkout: workspace.checkout,
     abbreviation: workspaceTile.abbreviation,
     tileColor: workspaceTile.tileColor,
   };
@@ -237,7 +237,7 @@ function DraftComposerStage({
       {showingTranscript ? (
         <div className="hide-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-4">
           <InlineStartup
-            scope={{ kind: "workspace", repoPath: workspace.repoPath, draftId: draft.id }}
+            scope={{ kind: "workspace", workspaceId: workspace.workspaceId, draftId: draft.id }}
           />
           <DraftSubmittedMessageBubble composer={submittedComposer} />
         </div>

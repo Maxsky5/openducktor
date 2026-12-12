@@ -16,6 +16,8 @@ import type { ChatCitationSelector, ChatCitationSource } from "./chat-citations"
 import {
   type ChatCitationOwner,
   chatCitationCodec,
+  moveLegacyChatCitations,
+  parseChatCitationStorageKey,
   type PersistedChatCitation,
   toChatCitationStorageKey,
 } from "./chat-citation-storage";
@@ -207,6 +209,14 @@ export const createChatCitationStore = ({
     hydrate: (ownerKey) => {
       if (hydratedOwners.has(ownerKey)) return;
       hydratedOwners.add(ownerKey);
+      const owner = parseChatCitationStorageKey(ownerKey);
+      if (owner && "runnerId" in owner) {
+        try {
+          moveLegacyChatCitations({ storage, owner });
+        } catch (error) {
+          reportPersistenceError(error instanceof Error ? error : new Error(String(error)));
+        }
+      }
       const restored = persistence.read(ownerKey);
       if (restored && !get().citationsByOwner[ownerKey]) {
         setOwner(

@@ -6,58 +6,31 @@ import {
   type FilesystemListDirectoryInput,
   filesystemListDirectoryInputSchema,
   filesystemResolvePathInputSchema,
+  type RunnerId,
   type WorkspaceFileTree,
+  type WorkspaceFileTreeInput,
+  workspaceFileTreeInputSchema,
   type WorkspaceTextFileReadResult,
   type WorkspaceTextFileReadInput,
   type WorkspaceTextFileWriteInput,
   type WorkspaceTextFileWriteResult,
 } from "@openducktor/contracts";
 import type { HostCommandInvoke } from "./invoke-utils";
-import { z } from "zod";
-
-type WorkspaceFileTreeInput = {
-  rootPath: string;
-  targetBranch?: string | null;
-};
-
-const workspaceFileTreeInputSchema = z.union([
-  z.string().transform((rootPath): WorkspaceFileTreeInput => ({ rootPath })),
-  z.object({
-    rootPath: z.string(),
-    targetBranch: z.string().nullable().optional(),
-  }),
-]);
-const filesystemListDirectoryArgsSchema = z.union([
-  z.string().transform((path): FilesystemListDirectoryInput => ({ path })),
-  filesystemListDirectoryInputSchema,
-  z.undefined(),
-]);
-
-const normalizeWorkspaceFileTreeInput = (
-  input: string | WorkspaceFileTreeInput,
-): WorkspaceFileTreeInput => {
-  const parsed = workspaceFileTreeInputSchema.parse(input);
-  const normalized: WorkspaceFileTreeInput = { rootPath: parsed.rootPath };
-  if (parsed.targetBranch !== undefined) {
-    normalized.targetBranch = parsed.targetBranch;
-  }
-  return normalized;
-};
 
 const filesystemListDirectory = async (
   invokeFn: HostCommandInvoke,
-  input?: string | FilesystemListDirectoryInput,
+  input: FilesystemListDirectoryInput,
 ): Promise<DirectoryListing> => {
-  const args = filesystemListDirectoryArgsSchema.parse(input);
-  return invokeFn("filesystem_list_directory", args);
+  return invokeFn("filesystem_list_directory", filesystemListDirectoryInputSchema.parse(input));
 };
 
 const filesystemListTree = async (
   invokeFn: HostCommandInvoke,
-  input: string | WorkspaceFileTreeInput,
+  input: WorkspaceFileTreeInput,
 ): Promise<WorkspaceFileTree> => {
-  const treeInput = normalizeWorkspaceFileTreeInput(input);
+  const treeInput = workspaceFileTreeInputSchema.parse(input);
   const args: WorkspaceFileTreeInput = {
+    runnerId: treeInput.runnerId,
     rootPath: treeInput.rootPath,
   };
   if (treeInput.targetBranch) {
@@ -83,20 +56,18 @@ const filesystemWriteTextFile = async (
 export class HostFilesystemClient {
   constructor(private readonly invokeFn: HostCommandInvoke) {}
 
-  async filesystemResolvePath(path: string): Promise<string | null> {
+  async filesystemResolvePath(runnerId: RunnerId, path: string): Promise<string | null> {
     return this.invokeFn(
       "filesystem_resolve_path",
-      filesystemResolvePathInputSchema.parse({ path }),
+      filesystemResolvePathInputSchema.parse({ runnerId, path }),
     );
   }
 
-  async filesystemListDirectory(
-    input?: string | FilesystemListDirectoryInput,
-  ): Promise<DirectoryListing> {
+  async filesystemListDirectory(input: FilesystemListDirectoryInput): Promise<DirectoryListing> {
     return filesystemListDirectory(this.invokeFn, input);
   }
 
-  async filesystemListTree(input: string | WorkspaceFileTreeInput): Promise<WorkspaceFileTree> {
+  async filesystemListTree(input: WorkspaceFileTreeInput): Promise<WorkspaceFileTree> {
     return filesystemListTree(this.invokeFn, input);
   }
 

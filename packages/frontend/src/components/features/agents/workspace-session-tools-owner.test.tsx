@@ -15,6 +15,7 @@ import {
   workspaceSessionGitSource,
 } from "@/test-utils/workspace-session-git-source";
 import { useWorkspaceSessionTools } from "./use-workspace-session-tools";
+import { testWorkspaceCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 setupTestingLibraryFakeTimers();
 
@@ -101,7 +102,7 @@ test("returning to a session checks fresh comparison data while its previous rea
   };
   const args: ToolsOwnerProps = {
     isVisible: true,
-    repoPath: "/repo",
+    checkout: testWorkspaceCheckout("/repo", "workspace"),
     workspaceSession: { workspaceId: "workspace", sessionId: "session-a" },
     workingDirectory: "/repo",
     contextMode: "worktree",
@@ -215,7 +216,7 @@ test("keeps a rebase lock and captured target while the panel closes and reopens
         <SettingsModalProvider>
           <ToolsOwner
             isVisible={isOpen}
-            repoPath="/repo"
+            checkout={testWorkspaceCheckout("/repo", "workspace")}
             workspaceSession={{ workspaceId: "workspace", sessionId: "session" }}
             workingDirectory="/repo/a"
             contextMode="worktree"
@@ -243,7 +244,11 @@ test("keeps a rebase lock and captured target while the panel closes and reopens
       ),
     );
     await act(async () => fireEvent.click(screen.getByTestId("agent-studio-git-rebase-button")));
-    expect(rebase).toHaveBeenCalledWith("/repo", "refs/heads/release", "/repo/a");
+    expect(rebase).toHaveBeenCalledWith(
+      testWorkspaceCheckout("/repo", "workspace"),
+      "refs/heads/release",
+      "/repo/a",
+    );
     await act(async () => rendered.rerender(panel(false, "next")));
     expect(screen.queryByTestId("agent-studio-git-rebase-button")).toBeNull();
     await act(async () => rendered.rerender(panel(true, "next")));
@@ -296,8 +301,8 @@ test.each(["session", "directory", "branch"] as const)(
     }));
     const toolsHost: Partial<HostClient> = {
       gitGetComparisonTarget: async () => ({ kind: "available", reference: "origin/main" }),
-      gitGetWorktreeStatus: async (_repoPath, _target, _scope, workingDir) => status(workingDir),
-      gitGetLocalChanges: async (_repoPath, workingDir) => toLocalChanges(status(workingDir)),
+      gitGetWorktreeStatus: async (_workspace, _target, _scope, workingDir) => status(workingDir),
+      gitGetLocalChanges: async (_workspace, workingDir) => toLocalChanges(status(workingDir)),
       gitGetBranches: async () => [],
       gitPullBranch: pull,
     };
@@ -320,7 +325,7 @@ test.each(["session", "directory", "branch"] as const)(
             <ToolsOwner
               isVisible={isVisible}
               applyTarget={async () => {}}
-              repoPath="/repo"
+              checkout={testWorkspaceCheckout("/repo", "workspace")}
               workspaceSession={{ workspaceId: "workspace", sessionId: sessionId }}
               workingDirectory={workingDirectory}
               contextMode="worktree"
@@ -380,7 +385,7 @@ test.each(["session", "directory", "branch"] as const)(
       await act(async () =>
         fireEvent.click(screen.getByRole("button", { name: "Pull with rebase" })),
       );
-      expect(pull).toHaveBeenCalledWith("/repo", nextDirectory);
+      expect(pull).toHaveBeenCalledWith(testWorkspaceCheckout("/repo", "workspace"), nextDirectory);
     } finally {
       await act(async () => {
         rendered.unmount();

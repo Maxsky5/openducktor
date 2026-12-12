@@ -5,9 +5,13 @@ import type {
   AgentSessionLiveSnapshot,
 } from "../index";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+const scope = { runnerId: RUNNER_ID, workspaceId: "workspace-1" };
+
 const snapshot: AgentSessionLiveSnapshot = {
   ref: {
-    repoPath: "/repo",
+    runnerId: RUNNER_ID,
+    workspaceId: "workspace-1",
     runtimeKind: "codex",
     workingDirectory: "/repo/worktree",
     externalSessionId: "thread-1",
@@ -34,10 +38,16 @@ describe("AgentSessionLivePort", () => {
         return { type: "live", session: snapshot };
       },
       async observeLiveSessions(input, listener) {
-        calls.push(`observe:${input.repoPath}`);
-        listener({ type: "snapshot", repoPath: input.repoPath, sessions: [snapshot] });
+        calls.push(`observe:${input.workspaceId}`);
+        listener({
+          type: "snapshot",
+          runnerId: input.runnerId,
+          workspaceId: input.workspaceId,
+          sessions: [snapshot],
+          messageQueues: [],
+        });
         return () => {
-          calls.push(`unsubscribe:${input.repoPath}`);
+          calls.push(`unsubscribe:${input.workspaceId}`);
         };
       },
       async loadLiveSessionContext() {
@@ -52,9 +62,9 @@ describe("AgentSessionLivePort", () => {
       },
     };
 
-    expect(await port.listLiveSessions({ repoPath: "/repo" })).toEqual([snapshot]);
+    expect(await port.listLiveSessions(scope)).toEqual([snapshot]);
     expect(await port.readLiveSession(snapshot.ref)).toEqual({ type: "live", session: snapshot });
-    const unsubscribe = await port.observeLiveSessions({ repoPath: "/repo" }, (envelope) =>
+    const unsubscribe = await port.observeLiveSessions(scope, (envelope) =>
       envelopes.push(envelope),
     );
     unsubscribe();
@@ -70,12 +80,14 @@ describe("AgentSessionLivePort", () => {
       answers: [["Yes"]],
     });
 
-    expect(envelopes).toEqual([{ type: "snapshot", repoPath: "/repo", sessions: [snapshot] }]);
+    expect(envelopes).toEqual([
+      { type: "snapshot", ...scope, sessions: [snapshot], messageQueues: [] },
+    ]);
     expect(calls).toEqual([
       "list",
       "read",
-      "observe:/repo",
-      "unsubscribe:/repo",
+      "observe:workspace-1",
+      "unsubscribe:workspace-1",
       "context",
       "approval:opaque-approval",
       "question:opaque-question",

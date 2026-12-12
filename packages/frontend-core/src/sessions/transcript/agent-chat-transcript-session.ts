@@ -6,6 +6,7 @@ import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
 
 type AgentChatTranscriptSessionSource = Pick<
   AgentSessionState,
+  | "runnerId"
   | "externalSessionId"
   | "title"
   | "runtimeKind"

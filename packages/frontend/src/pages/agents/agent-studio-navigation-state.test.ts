@@ -14,6 +14,7 @@ import {
   createAgentStudioRouteSelectionState,
   toAgentStudioSessionSelection,
 } from "./shell/agent-studio-selection-state";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const createTask = (id: string) => createTaskCardFixture({ id, title: id });
 
@@ -116,6 +117,7 @@ describe("resolveAgentStudioNavigationState", () => {
       session,
     });
     expect(state.view.sessionIdentity).toEqual({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: session.externalSessionId,
       runtimeKind: session.runtimeKind,
       workingDirectory: session.workingDirectory,
@@ -195,6 +197,7 @@ describe("resolveAgentStudioNavigationState", () => {
       hasExplicitRoleParam: true,
       roleFromQuery: "build",
       selectionState: toAgentStudioSessionSelection({
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "session-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktrees/stale",
@@ -204,6 +207,7 @@ describe("resolveAgentStudioNavigationState", () => {
     });
 
     expect(state.view.sessionIdentity).toEqual({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-1",
       runtimeKind: "opencode",
       workingDirectory: "/repo/worktrees/stale",
@@ -250,6 +254,7 @@ describe("resolveAgentStudioNavigationState", () => {
 
 test("resolves the exact notification session when native IDs collide", () => {
   const first = createAgentSessionSummaryFixture({
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "shared",
     runtimeKind: "opencode",
     workingDirectory: "/repo/first",
@@ -261,6 +266,7 @@ test("resolves the exact notification session when native IDs collide", () => {
     },
   });
   const second = createAgentSessionSummaryFixture({
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "shared",
     runtimeKind: "codex",
     workingDirectory: "/repo/second",
@@ -281,6 +287,7 @@ test("resolves the exact notification session when native IDs collide", () => {
   });
   expect(state.routeSessionResolution).toEqual({ kind: "found", session: second });
   expect(state.view.sessionIdentity).toEqual({
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "shared",
     runtimeKind: "codex",
     workingDirectory: "/repo/second",
@@ -290,6 +297,7 @@ test("resolves the exact notification session when native IDs collide", () => {
 
 test("reports an address without identity that matches more than one session", () => {
   const first = createAgentSessionSummaryFixture({
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "shared",
     runtimeKind: "opencode",
     workingDirectory: "/repo/first",
@@ -301,6 +309,7 @@ test("reports an address without identity that matches more than one session", (
     },
   });
   const second = createAgentSessionSummaryFixture({
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "shared",
     runtimeKind: "codex",
     workingDirectory: "/repo/second",

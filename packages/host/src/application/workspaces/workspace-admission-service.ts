@@ -1,5 +1,4 @@
 import { Context, Effect } from "effect";
-import { normalizePathForComparison } from "../../domain/path-comparison";
 import { type WorkspaceAccess, workspaceAccessBlock } from "../../domain/workspace-access";
 import {
   HostOperationError,
@@ -12,20 +11,13 @@ type WorkspaceBlockReason = "closed" | "removal";
 
 type WorkspaceReservationOperation = "close" | "reopen" | "remove";
 
-export type WithProcessStartAdmission = <A, E, R>(
-  repoPath: string,
-  effect: Effect.Effect<A, E, R>,
-) => Effect.Effect<A, E | HostValidationErrorAggregate, R>;
-
 type BlockedWorkspace = {
-  repoPath: string;
   reason: WorkspaceBlockReason;
   workspaceId: string;
 };
 
 type WorkspaceReservation = {
   operation: WorkspaceReservationOperation;
-  repoPath: string;
   workspaceId: string;
 };
 
@@ -34,7 +26,6 @@ export type WorkspaceAdmissionService = {
   isWorkspaceBlocked(workspaceId: string): boolean;
   reserveWorkspace(input: {
     operation: WorkspaceReservationOperation;
-    repoPath: string;
     workspaceId: string;
   }): Effect.Effect<void, HostValidationErrorAggregate>;
   releaseReservation(workspaceId: string): void;
@@ -47,15 +38,20 @@ export type WorkspaceAdmissionService = {
   resolveTaskStoreAccess(input: {
     access: WorkspaceAccess;
     operation: string;
-    repoPath: string;
     workspaceId: string;
   }): Effect.Effect<WorkspaceAccess, HostValidationErrorAggregate>;
-  withProcessStartAdmission: WithProcessStartAdmission;
-  blockWorkspace(input: {
-    reason: WorkspaceBlockReason;
-    repoPath: string;
-    workspaceId: string;
-  }): void;
+  /**
+   * Admits a process start in a workspace that no lifecycle action holds. The start counts until
+   * `releaseProcessStart`, so a reservation waits for it.
+   */
+  acquireProcessStart(workspaceId: string): Effect.Effect<void, HostValidationErrorAggregate>;
+  releaseProcessStart(workspaceId: string): void;
+  /**
+   * Applies the rule of `acquireProcessStart` and counts no start. Input to a running process,
+   * such as a terminal write, ends at once, so it holds no start.
+   */
+  checkProcessStart(workspaceId: string): Effect.Effect<void, HostValidationErrorAggregate>;
+  blockWorkspace(input: { reason: WorkspaceBlockReason; workspaceId: string }): void;
   unblockWorkspace(workspaceId: string): void;
   forgetWorkspace(workspaceId: string): void;
   withAdministrativeAccess<A, E, R>(
@@ -75,7 +71,7 @@ export const createWorkspaceAdmissionService = ({
 }): WorkspaceAdmissionService => {
   const blockedByWorkspaceId = new Map<string, BlockedWorkspace>();
   const reservationsByWorkspaceId = new Map<string, WorkspaceReservation>();
-  const activeProcessStartsByRepoPath = new Map<string, number>();
+  const activeProcessStartsByWorkspaceId = new Map<string, number>();
   nextAdministrativeAccessId += 1;
   const AdministrativeWorkspaceIds = Context.Reference<ReadonlySet<string>>(
     `@openducktor/host/WorkspaceAdministrativeAccess/${nextAdministrativeAccessId}`,
@@ -103,12 +99,10 @@ export const createWorkspaceAdmissionService = ({
         Effect.sync(() =>
           replaceBlocked([
             ...catalog.closedWorkspaces.map((workspace) => ({
-              repoPath: workspace.repoPath,
               reason: "closed" as const,
               workspaceId: workspace.workspaceId,
             })),
             ...catalog.incompleteRemovals.map((removal) => ({
-              repoPath: removal.workspace.repoPath,
               reason: "removal" as const,
               workspaceId: removal.workspace.workspaceId,
             })),
@@ -139,54 +133,50 @@ export const createWorkspaceAdmissionService = ({
       }),
     );
 
-  const processStartError = (normalizedRepoPath: string): HostValidationError | null => {
-    const reservation = [...reservationsByWorkspaceId.values()].find(
-      (candidate) => normalizePathForComparison(candidate.repoPath) === normalizedRepoPath,
-    );
+  const processStartError = (workspaceId: string): HostValidationError | null => {
+    const reservation = reservationsByWorkspaceId.get(workspaceId);
     if (reservation) {
       return reservedWorkspaceError(reservation);
     }
-    for (const blocked of blockedByWorkspaceId.values()) {
-      if (normalizePathForComparison(blocked.repoPath) !== normalizedRepoPath) continue;
-      const message = workspaceAccessBlock(
-        blocked.workspaceId,
-        { closed: blocked.reason === "closed", removal: blocked.reason === "removal" },
-        "open",
-      );
-      if (message !== null) return new HostValidationError({ message, field: "workspaceId" });
-    }
-    return null;
+    const blocked = blockedByWorkspaceId.get(workspaceId);
+    if (!blocked) return null;
+    const message = workspaceAccessBlock(
+      blocked.workspaceId,
+      { closed: blocked.reason === "closed", removal: blocked.reason === "removal" },
+      "open",
+    );
+    return message === null ? null : new HostValidationError({ message, field: "workspaceId" });
   };
 
-  const withProcessStartAdmission: WithProcessStartAdmission = (repoPath, effect) =>
-    Effect.acquireUseRelease(
-      refreshBlockedWorkspaces().pipe(
-        Effect.flatMap(() =>
-          Effect.suspend(() => {
-            const normalizedRepoPath = normalizePathForComparison(repoPath);
-            const error = processStartError(normalizedRepoPath);
-            if (error) {
-              return Effect.fail(error);
-            }
-            activeProcessStartsByRepoPath.set(
-              normalizedRepoPath,
-              (activeProcessStartsByRepoPath.get(normalizedRepoPath) ?? 0) + 1,
-            );
-            return Effect.succeed(normalizedRepoPath);
-          }),
-        ),
-      ),
-      () => effect,
-      (normalizedRepoPath) =>
-        Effect.sync(() => {
-          const remaining = (activeProcessStartsByRepoPath.get(normalizedRepoPath) ?? 1) - 1;
-          if (remaining === 0) {
-            activeProcessStartsByRepoPath.delete(normalizedRepoPath);
-          } else {
-            activeProcessStartsByRepoPath.set(normalizedRepoPath, remaining);
+  // The check and the count run in one step, so a reservation cannot start between them.
+  const admitProcessStart = (workspaceId: string, count: boolean) =>
+    refreshBlockedWorkspaces().pipe(
+      Effect.flatMap(() =>
+        Effect.suspend(() => {
+          const error = processStartError(workspaceId);
+          if (error) {
+            return Effect.fail(error);
           }
+          if (count) {
+            activeProcessStartsByWorkspaceId.set(
+              workspaceId,
+              (activeProcessStartsByWorkspaceId.get(workspaceId) ?? 0) + 1,
+            );
+          }
+          return Effect.void;
         }),
+      ),
     );
+  const acquireProcessStart = (workspaceId: string) => admitProcessStart(workspaceId, true);
+  const checkProcessStart = (workspaceId: string) => admitProcessStart(workspaceId, false);
+  const releaseProcessStart = (workspaceId: string) => {
+    const remaining = (activeProcessStartsByWorkspaceId.get(workspaceId) ?? 1) - 1;
+    if (remaining === 0) {
+      activeProcessStartsByWorkspaceId.delete(workspaceId);
+    } else {
+      activeProcessStartsByWorkspaceId.set(workspaceId, remaining);
+    }
+  };
 
   return {
     initialize,
@@ -197,8 +187,7 @@ export const createWorkspaceAdmissionService = ({
         if (existing) {
           return Effect.fail(reservedWorkspaceError(existing));
         }
-        const normalizedRepoPath = normalizePathForComparison(input.repoPath);
-        if ((activeProcessStartsByRepoPath.get(normalizedRepoPath) ?? 0) > 0) {
+        if ((activeProcessStartsByWorkspaceId.get(input.workspaceId) ?? 0) > 0) {
           return Effect.fail(
             new HostValidationError({
               message: `A process is starting for ${input.workspaceId}. Wait for it to finish and retry.`,
@@ -213,7 +202,9 @@ export const createWorkspaceAdmissionService = ({
       reservationsByWorkspaceId.delete(workspaceId);
     },
     resolveTaskStoreAccess,
-    withProcessStartAdmission,
+    acquireProcessStart,
+    releaseProcessStart,
+    checkProcessStart,
     blockWorkspace: (input) => {
       blockedByWorkspaceId.set(input.workspaceId, input);
     },

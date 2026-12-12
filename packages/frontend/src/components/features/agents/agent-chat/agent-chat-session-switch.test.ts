@@ -26,6 +26,7 @@ import type { AgentSessionHistoryLoadContextValue } from "@/types/state-slices";
 import { buildMessage } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
 import { toAgentChatTranscriptSession } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-session";
 import { useAgentChatTranscriptModel } from "@openducktor/frontend-core/sessions/transcript/use-agent-chat-transcript-model";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 test.each([
   [false, false],
@@ -52,7 +53,8 @@ test.each([
     externalSessionId: session.externalSessionId,
     runtimeKind: session.runtimeKind,
     workingDirectory: session.workingDirectory,
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-1",
   };
   const timestamp = "2026-10-01T08:00:05Z";
   const messageId = "assistant-idle-first";
@@ -210,7 +212,7 @@ test.each([
             AgentSessionReadModelStateContext.Provider,
             {
               value: {
-                sessionReadModelLoadState: { kind: "ready", workspaceRepoPath: "/repo" },
+                sessionReadModelLoadState: { kind: "ready", workspaceId: "workspace-1" },
                 reloadSessionReadModel: () => {},
                 getSessionFault: () => null,
                 workspaceSessionRecordsError: null,
@@ -266,7 +268,8 @@ test.each([
       externalSessionId: firstSession.externalSessionId,
       runtimeKind: firstSession.runtimeKind,
       workingDirectory: firstSession.workingDirectory,
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
     };
     const receive = (event: AgentSessionTranscriptEvent) =>
       consumer.handle(agentSessionTranscriptEventSchema.parse(event));

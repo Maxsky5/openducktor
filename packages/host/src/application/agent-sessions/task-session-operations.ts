@@ -1,6 +1,6 @@
 import type { AgentSessionControlSummary, SessionMcpServerOverrides } from "@openducktor/contracts";
-import { Cause, Effect, Exit, type Scope } from "effect";
-import type { PreparedRolePolicy } from "./session-role-policies";
+import type { WorkflowRolePolicy } from "@openducktor/core";
+import { Cause, Effect, Exit } from "effect";
 import {
   causeMessage,
   HostOperationError,
@@ -13,7 +13,7 @@ import type { TaskRecordData } from "@openducktor/contracts";
 import type { TaskStorePort } from "../../ports/task-repository-ports";
 import type { TaskWorkflowResolver } from "../../ports/task-workflow-port";
 import type { TaskSessionStartPreparationService } from "../tasks/worktrees/task-session-start-preparation-service";
-import type { AgentSessionLiveStateService } from "./agent-session-live-state-service";
+import type { AgentSessionLiveControlPort } from "./agent-session-live-state-service";
 import type { TaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
 import { createStartTaskWorkflowSession } from "./task-workflow-session-start";
 import {
@@ -29,7 +29,7 @@ import { startupStep, stopStartupSession } from "./session-startup-progress";
 import type { AgentSessionWorkflowScope } from "@openducktor/contracts";
 
 export type RuntimeControl = Pick<
-  AgentSessionLiveStateService,
+  AgentSessionLiveControlPort,
   | "startSession"
   | "resumeSession"
   | "forkSession"
@@ -41,15 +41,13 @@ export type RuntimeControl = Pick<
 
 export type TaskLifecycle = Pick<TaskSessionLifecycleCoordinator, "acquireLifecycle">;
 /**
- * Reads the task workflow with current role copies and holds the role policy of the session that
- * starts, forks, or resumes now, while the scope is open. A new session has no runtime identity
- * yet, so it passes `externalSessionId: null` and keeps the policy once the runtime returns its
- * identity. Other live sessions keep their policy, so a role save reaches later sessions only.
+ * Reads the policy of the role of a session that starts, forks, or resumes now, from the task
+ * workflow with current role copies. The control sends it to the runner, which binds it to the
+ * session. Other live sessions keep their policy, so a role save reaches later sessions only.
  */
 export type PrepareRolePolicy = (
-  scope: AgentSessionWorkflowScope & { repoPath: string; externalSessionId: string | null },
-) => Effect.Effect<PreparedRolePolicy, HostError, Scope.Scope>;
-export type CanonicalizeRepoPath = (repoPath: string) => Effect.Effect<string, HostError>;
+  scope: AgentSessionWorkflowScope,
+) => Effect.Effect<WorkflowRolePolicy, HostError>;
 export type PreparedTaskSession = {
   session: AgentSessionControlSummary;
   mcpServerOverrides?: SessionMcpServerOverrides | undefined;
@@ -75,7 +73,6 @@ export type TaskSessionWrites = {
   >;
 };
 export type TaskSessionOperationDependencies = {
-  canonicalizeRepoPath: CanonicalizeRepoPath;
   runtime: Pick<
     RuntimeControl,
     "startSession" | "forkSession" | "resumeSession" | "releaseSession"
@@ -93,7 +90,6 @@ export type TaskSessionOperationDependencies = {
 /** Creates native sessions and saves ownership before returning publication work. */
 export const createTaskSessionOperations = (deps: TaskSessionOperationDependencies) => {
   const {
-    canonicalizeRepoPath,
     runtime,
     taskReader,
     taskWorkflows,
@@ -106,23 +102,31 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
   return {
     start: createStartTaskWorkflowSession(deps),
     completeSavedStart: (input: {
-      repoPath: string;
       sessionScope: AgentSessionWorkflowScope;
       session: AgentSessionControlSummary;
     }) =>
       Effect.scoped(
         Effect.gen(function* () {
-          const repoPath = yield* canonicalizeRepoPath(input.repoPath);
           const scope = input.sessionScope;
-          yield* taskLifecycle.acquireLifecycle(repoPath, [scope.taskId], "repair session startup");
+          yield* taskLifecycle.acquireLifecycle(
+            scope.workspaceId,
+            [scope.taskId],
+            "repair session startup",
+          );
           yield* readStoredWorkflowSession(
             tasks,
-            { ...input.session, repoPath, sessionScope: scope },
+            {
+              runnerId: input.session.runnerId,
+              workspaceId: scope.workspaceId,
+              runtimeKind: input.session.runtimeKind,
+              workingDirectory: input.session.workingDirectory,
+              externalSessionId: input.session.externalSessionId,
+              sessionScope: scope,
+            },
             "read-resume",
           );
           const task = yield* taskReader.getTask({
             workspaceId: scope.workspaceId,
-            repoPath,
             taskId: scope.taskId,
           });
           yield* startupStep(
@@ -130,7 +134,6 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
             deps.taskSessionStart.complete(
               {
                 workspaceId: scope.workspaceId,
-                canonicalRepoPath: repoPath,
                 task,
                 preparedStatus: task.status,
                 role: scope.role,
@@ -157,21 +160,20 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
               .resumeSession(input)
               .pipe(Effect.map((session) => ({ session, publish: Effect.void })));
           const scope = input.sessionScope;
-          const repoPath = yield* canonicalizeRepoPath(input.repoPath);
-          yield* taskLifecycle.acquireLifecycle(repoPath, [scope.taskId], "resume session");
-          yield* prepareRolePolicy({
-            ...scope,
-            repoPath,
-            externalSessionId: input.externalSessionId,
-          });
+          yield* taskLifecycle.acquireLifecycle(
+            scope.workspaceId,
+            [scope.taskId],
+            "resume session",
+          );
+          const rolePolicy = yield* prepareRolePolicy(scope);
           const stored = yield* readStoredWorkflowSession(
             tasks,
-            { ...input, repoPath, sessionScope: scope },
+            { ...input, sessionScope: scope },
             "read-resume",
           );
           const resolvedMcp = stored.mcpServerOverrides
             ? yield* sessionMcp.resolveLenient({
-                repoPath,
+                workspaceId: scope.workspaceId,
                 runtimeKind: stored.runtimeKind,
                 runtimeProfileId: stored.runtimeProfileId,
                 sessionDirectory: stored.workingDirectory,
@@ -182,10 +184,10 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
             ? resolvedMcp.prunedOverrides
             : stored.mcpServerOverrides;
           return yield* resumeAndSaveSession({
-            ref: { ...input, repoPath },
+            ref: input,
             resume: runtime.resumeSession({
               ...input,
-              repoPath,
+              rolePolicy,
               runtimeKind: stored.runtimeKind,
               workingDirectory: stored.workingDirectory,
               mcpPlan: resolvedMcp?.plan,
@@ -193,7 +195,6 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
             }),
             save: (session) =>
               storeWorkflowSession(writes.saveSession, {
-                repoPath,
                 sessionScope: scope,
                 runtimeProfileId: stored.runtimeProfileId,
                 model: input.model,
@@ -225,19 +226,14 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
       const scope = input.sessionScope;
       return Effect.scoped(
         Effect.gen(function* () {
-          const repoPath = yield* canonicalizeRepoPath(input.repoPath);
-          yield* taskLifecycle.acquireLifecycle(repoPath, [scope.taskId], "fork session");
-          const rolePolicy = yield* prepareRolePolicy({
-            ...scope,
-            repoPath,
-            externalSessionId: null,
-          });
+          yield* taskLifecycle.acquireLifecycle(scope.workspaceId, [scope.taskId], "fork session");
+          const rolePolicy = yield* prepareRolePolicy(scope);
           const task = yield* taskReader
-            .getTask({ workspaceId: scope.workspaceId, repoPath, taskId: scope.taskId })
+            .getTask({ workspaceId: scope.workspaceId, taskId: scope.taskId })
             .pipe(
               Effect.mapError((cause) =>
                 toHostOperationError(cause, "task-workflow-session.read-fork-task", {
-                  repoPath,
+                  workspaceId: scope.workspaceId,
                   taskId: scope.taskId,
                 }),
               ),
@@ -247,12 +243,13 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
               taskWorkflows.forTask(task),
               task,
               scope.role,
-              repoPath,
+              scope.workspaceId,
             );
           const parent = yield* readStoredWorkflowSession(
             tasks,
             {
-              repoPath,
+              runnerId: input.runnerId,
+              workspaceId: input.workspaceId,
               runtimeKind: input.runtimeKind,
               workingDirectory: input.sourceWorkingDirectory ?? input.workingDirectory,
               externalSessionId: input.parentExternalSessionId,
@@ -265,7 +262,7 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
           if (input.forkPoint) {
             if (parent.mcpServerOverrides) {
               const lenient = yield* sessionMcp.resolveLenient({
-                repoPath,
+                workspaceId: scope.workspaceId,
                 runtimeKind: parent.runtimeKind,
                 runtimeProfileId: parent.runtimeProfileId,
                 sessionDirectory: parent.workingDirectory,
@@ -279,7 +276,7 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
             }
           } else if (input.mcpServerOverrides) {
             const strict = yield* sessionMcp.resolveStrict({
-              repoPath,
+              workspaceId: scope.workspaceId,
               runtimeKind: parent.runtimeKind,
               runtimeProfileId: parent.runtimeProfileId,
               sessionDirectory: parent.workingDirectory,
@@ -294,10 +291,10 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
           }
           const runtimeInput: Parameters<typeof runtime.forkSession>[0] = {
             ...input,
-            repoPath,
             runtimeKind: parent.runtimeKind,
             workingDirectory: parent.workingDirectory,
             workStartGuard: progress.workStartGuard ?? input.workStartGuard,
+            rolePolicy,
             ...mcpLaunchOptions,
           };
           if (parent.runtimeProfileId) {
@@ -325,11 +322,9 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
                       message:
                         "The runtime did not return a distinct idle fork in the source checkout. Reopen the source session and retry.",
                     });
-                  yield* rolePolicy.keep(summary.externalSessionId);
                   yield* progress.created(summary);
                   yield* progress.checkCanceled();
                   const stored = yield* storeWorkflowSession(writes.saveSession, {
-                    repoPath,
                     sessionScope: scope,
                     runtimeProfileId: parent.runtimeProfileId,
                     model: input.model,
@@ -359,7 +354,7 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
                 (!input.forkPoint && saved.cause.reasons.some(Cause.isDieReason))
               )
                 return yield* Effect.failCause(saved.cause);
-              const ref = toControlSessionRef(repoPath, summary);
+              const ref = toControlSessionRef(scope.workspaceId, summary);
               const stopped = yield* Effect.exit(stopStartupSession(ref, progress.stop(ref)));
               if (
                 !input.forkPoint &&
@@ -390,7 +385,7 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
                     cleanupFailures,
                   },
                   details: {
-                    repoPath,
+                    workspaceId: scope.workspaceId,
                     externalSessionId: summary.externalSessionId,
                     storeFailure: saved.cause,
                     cleanupFailures,

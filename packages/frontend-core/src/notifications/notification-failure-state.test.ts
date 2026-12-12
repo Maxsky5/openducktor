@@ -15,8 +15,8 @@ const failure = (
 ): NotificationDispatchFailure => ({
   channel: "os",
   kind: "agent.session_idle",
+  workspaceId: "workspace-1",
   occurrenceId,
-  repoPath: "/repo",
   message,
 });
 

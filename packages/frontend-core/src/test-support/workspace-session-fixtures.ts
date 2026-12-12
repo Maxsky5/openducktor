@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "./runner-fixture";
 import type { WorkspaceSession } from "@openducktor/contracts";
 
 /** A saved chat in the repository root. Tests replace the fields they need. */
@@ -6,6 +7,7 @@ export const workspaceSessionRecord = (
   overrides: Partial<WorkspaceSession> = {},
 ): WorkspaceSession => ({
   id,
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "codex",
   externalSessionId: `native-${id}`,
   executionTarget: { kind: "local_repo_root", workingDirectory: "/repos/alpha" },

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../test-support/runner-fixture";
 import "../test-support/dom-environment";
 import { describe, expect, test } from "bun:test";
 import type { GitCheck, PathCheck, TaskStoreCheck } from "@openducktor/contracts";
@@ -13,7 +14,7 @@ import { useDiagnosticsChecks } from "./use-diagnostics-checks";
 const WORKSPACE: ActiveWorkspace = {
   workspaceId: "repo-a",
   workspaceName: "Repo A",
-  repoPath: "/repo-a",
+  checkout: testWorkspaceRecordCheckout("/repo-a"),
 };
 
 const GIT: GitCheck = {
@@ -26,19 +27,23 @@ const GIT: GitCheck = {
 type HostCalls = {
   path: boolean[];
   git: number;
+  /** The runner of each PATH and Git check. */
+  runners: string[];
   taskStore: import("@openducktor/contracts").WorkspaceRef[];
   runtime: number;
 };
 
 const setup = (activeWorkspace: ActiveWorkspace | null, client: Partial<HostClient> = {}) => {
-  const calls: HostCalls = { path: [], git: 0, taskStore: [], runtime: 0 };
+  const calls: HostCalls = { path: [], git: 0, runners: [], taskStore: [], runtime: 0 };
   const connection = createTestClientConnection({
     client: {
-      pathCheck: async (force = false): Promise<PathCheck> => {
+      pathCheck: async (runnerId: string, force = false): Promise<PathCheck> => {
+        calls.runners.push(runnerId);
         calls.path.push(force);
         return { ok: true, error: null };
       },
-      gitCheck: async (): Promise<GitCheck> => {
+      gitCheck: async (runnerId: string): Promise<GitCheck> => {
+        calls.runners.push(runnerId);
         calls.git += 1;
         return GIT;
       },
@@ -88,9 +93,10 @@ describe("useDiagnosticsChecks", () => {
       failureKind: null,
     });
     expect(result.current.pathCheck.observedAt).not.toBeNull();
-    expect(result.current.checksRepoPath).toBe("/repo-a");
+    expect(result.current.checksWorkspaceId).toBe("repo-a");
     expect(calls.path).toEqual([false]);
-    expect(calls.taskStore).toEqual([{ workspaceId: "repo-a", repoPath: "/repo-a" }]);
+    expect(calls.runners).toEqual([TEST_RUNNER_ID, TEST_RUNNER_ID]);
+    expect(calls.taskStore).toEqual([{ workspaceId: "repo-a" }]);
   });
 
   test("without a workspace, the task store is not read", async () => {
@@ -100,7 +106,7 @@ describe("useDiagnosticsChecks", () => {
     await waitFor(() => {
       expect(result.current.gitCheck.data).toEqual(GIT);
     });
-    expect(result.current.checksRepoPath).toBeNull();
+    expect(result.current.checksWorkspaceId).toBeNull();
     expect(result.current.taskStoreCheck).toEqual({
       data: null,
       error: null,
@@ -142,10 +148,7 @@ describe("useDiagnosticsChecks", () => {
     expect(calls.runtime).toBe(1);
     expect(calls.path).toEqual([false, true]);
     expect(calls.git).toBe(2);
-    expect(calls.taskStore).toEqual([
-      { workspaceId: "repo-a", repoPath: "/repo-a" },
-      { workspaceId: "repo-a", repoPath: "/repo-a" },
-    ]);
+    expect(calls.taskStore).toEqual([{ workspaceId: "repo-a" }, { workspaceId: "repo-a" }]);
     expect(result.current.isRefreshingChecks).toBe(false);
   });
 });

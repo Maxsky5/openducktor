@@ -15,6 +15,7 @@ import {
 } from "./task-mutation-progress-failure";
 import type { TaskServiceWithMutationProgress } from "./task-service";
 import { createTaskServiceWithMutationProgressTestDouble } from "../../test-support/task-service-test-double";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const taskCard = (): TaskCard => ({
   id: "task-1",
@@ -24,6 +25,7 @@ const taskCard = (): TaskCard => ({
   priority: 2,
   issueType: "task",
   removeWorktreeOnClose: null,
+  runnerId: null,
   workflow: specPlanBuildReference(),
   workflowSteps: [],
   availableActions: [],
@@ -59,11 +61,11 @@ const sync = (
   | "syncRepoPullRequests"
   | "runMutation"
 > => ({
-  runMutation: (_repoPath, mutation) => mutation,
-  runStatusMutation: (_repoPath, _operation, mutation, afterCommit) =>
+  runMutation: (_workspaceId, mutation) => mutation,
+  runStatusMutation: (_workspace, _operation, mutation, afterCommit) =>
     collectTaskStatusChanges(mutation).pipe(Effect.flatMap(afterCommit)),
   publishExternalTaskCreated: () => Effect.void,
-  publishTasksUpdated: (_repoPath, changes) =>
+  publishTasksUpdated: (_workspace, changes) =>
     Effect.sync(() => {
       events.push({ changes });
       return { epoch: "11111111-1111-4111-8111-111111111111", sequence: 1 };
@@ -79,9 +81,9 @@ describe("createEventPublishingTaskService", () => {
       taskService: fakeTaskService({}),
       taskSyncService: {
         ...sync([]),
-        syncRepoPullRequests: (repoPath, expectedWorkspaceId) =>
+        syncRepoPullRequests: (workspaceId) =>
           Effect.sync(() => {
-            calls.push({ repoPath, expectedWorkspaceId });
+            calls.push({ workspaceId });
             return {
               ran: false,
               changedTaskIds: [],
@@ -91,17 +93,13 @@ describe("createEventPublishingTaskService", () => {
           }),
       },
     });
-    const input = {
-      workspaceId: "workspace-1",
-      repoPath: "/repo",
-      expectedWorkspaceId: "workspace-1",
-    };
+    const input = { workspaceId: "workspace-1" };
     expect(await Effect.runPromise(service.repoPullRequestSync(input))).toEqual({
       ok: false,
       reason: "workspace_closed",
       message: "Reopen the workspace.",
     });
-    expect(calls).toEqual([{ repoPath: "/repo", expectedWorkspaceId: "workspace-1" }]);
+    expect(calls).toEqual([{ workspaceId: "workspace-1" }]);
   });
 
   test("publishes a successful workflow artifact save once with its result changes", async () => {
@@ -115,7 +113,7 @@ describe("createEventPublishingTaskService", () => {
       taskService: fakeTaskService({ workflowArtifactSave: () => Effect.succeed(plan) }),
       taskSyncService: {
         ...sync([]),
-        publishTasksUpdated: (_repoPath, changes, operation) =>
+        publishTasksUpdated: (_workspace, changes, operation) =>
           Effect.sync(() => {
             publications.push({ operation, ...changes });
             return { epoch: "11111111-1111-4111-8111-111111111111", sequence: 1 };
@@ -128,7 +126,6 @@ describe("createEventPublishingTaskService", () => {
         sourceTool: "workflow_artifact_save",
         updatedBy: "user",
         workspaceId: "repo",
-        repoPath: "/repo",
         taskId: "task-1",
         markdown: "# Plan",
         code: "plan",
@@ -164,7 +161,7 @@ describe("createEventPublishingTaskService", () => {
       }),
       taskSyncService: {
         ...taskSyncService,
-        runStatusMutation: (_repoPath, _operation, mutation, afterCommit) =>
+        runStatusMutation: (_workspace, _operation, mutation, afterCommit) =>
           Effect.gen(function* () {
             gateActive = true;
             const result = yield* collectTaskStatusChanges(mutation).pipe(
@@ -179,7 +176,6 @@ describe("createEventPublishingTaskService", () => {
       sourceTool: "workflow_artifact_save",
       updatedBy: "user",
       workspaceId: "repo",
-      repoPath: "/repo",
       taskId: "task-1",
       markdown: "# Plan",
       code: "plan",
@@ -215,10 +211,10 @@ describe("createEventPublishingTaskService", () => {
     });
     const input = {
       workspaceId: "repo",
-      repoPath: "/repo",
       taskId: "task-1",
       identity: {
         externalSessionId: "session-1",
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "codex" as const,
         workingDirectory: "/repo",
       },
@@ -248,10 +244,10 @@ describe("createEventPublishingTaskService", () => {
       service
         .agentSessionUpdateModelDeferredPublication({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           identity: {
             externalSessionId: "session-1",
+            runnerId: TEST_RUNNER_ID,
             runtimeKind: "codex",
             workingDirectory: "/repo",
           },
@@ -312,12 +308,11 @@ describe("createEventPublishingTaskService", () => {
       });
       const calls = {
         updateTask: service
-          .updateTask({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1", patch: {} })
+          .updateTask({ workspaceId: "repo", taskId: "task-1", patch: {} })
           .pipe(Effect.asVoid),
         directMerge: service
           .directMerge({
             workspaceId: "repo",
-            repoPath: "/repo",
             taskId: "task-1",
             input: {
               removeWorktree: true,
@@ -335,7 +330,6 @@ describe("createEventPublishingTaskService", () => {
             sourceTool: "workflow_artifact_save",
             updatedBy: "user",
             workspaceId: "repo",
-            repoPath: "/repo",
             taskId: "task-1",
             code: "plan",
             markdown: "Plan",
@@ -384,15 +378,12 @@ describe("createEventPublishingTaskService", () => {
       Effect.runPromise(
         service.createTask({
           workspaceId: "repo",
-          repoPath: "/repo",
           task: { title: "Task", issueType: "task", priority: 2 },
         }),
       ),
     ).resolves.toEqual(taskCard());
     await expect(
-      Effect.runPromise(
-        service.updateTask({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1", patch: {} }),
-      ),
+      Effect.runPromise(service.updateTask({ workspaceId: "repo", taskId: "task-1", patch: {} })),
     ).resolves.toEqual(taskCard());
     expect(reports).toEqual(["acceptance failure reported"]);
   });
@@ -418,10 +409,10 @@ describe("createEventPublishingTaskService", () => {
           ),
       }),
       taskSyncService: {
-        runMutation: (_repoPath, mutation) => mutation,
-        runStatusMutation: (_repoPath, _operation, mutation, afterCommit) =>
+        runMutation: (_workspaceId, mutation) => mutation,
+        runStatusMutation: (_workspace, _operation, mutation, afterCommit) =>
           collectTaskStatusChanges(mutation).pipe(Effect.flatMap(afterCommit)),
-        publishExternalTaskCreated: (_repoPath, taskSnapshot) =>
+        publishExternalTaskCreated: (_workspace, taskSnapshot) =>
           Effect.sync(() => {
             publishedTaskIds.push(taskSnapshot.id);
           }),
@@ -436,7 +427,6 @@ describe("createEventPublishingTaskService", () => {
         service
           .createTask({
             workspaceId: "repo",
-            repoPath: "/repo",
             task: { title: "Task", issueType: "task", priority: 2 },
           })
           .pipe(Effect.flip),
@@ -469,7 +459,6 @@ describe("createEventPublishingTaskService", () => {
         service
           .linkMergedPullRequest({
             workspaceId: "repo",
-            repoPath: "/repo",
             taskId: "task-1",
             removeWorktree: true,
             pullRequest: {
@@ -511,7 +500,6 @@ describe("createEventPublishingTaskService", () => {
         service
           .directMerge({
             workspaceId: "repo",
-            repoPath: "/repo",
             taskId: "task-1",
             input: {
               removeWorktree: true,
@@ -543,9 +531,7 @@ describe("createEventPublishingTaskService", () => {
 
     await expect(
       Effect.runPromise(
-        service
-          .updateTask({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1", patch: {} })
-          .pipe(Effect.flip),
+        service.updateTask({ workspaceId: "repo", taskId: "task-1", patch: {} }).pipe(Effect.flip),
       ),
     ).resolves.toBe(failure);
     expect(events).toEqual([]);
@@ -565,9 +551,7 @@ describe("createEventPublishingTaskService", () => {
 
     await expect(
       Effect.runPromise(
-        service
-          .deleteTask({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" })
-          .pipe(Effect.flip),
+        service.deleteTask({ workspaceId: "repo", taskId: "task-1" }).pipe(Effect.flip),
       ),
     ).resolves.toBe(failure);
     expect(events).toEqual([]);
@@ -585,7 +569,7 @@ describe("createEventPublishingTaskService", () => {
     });
 
     const detected = await Effect.runPromise(
-      service.detectPullRequest({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+      service.detectPullRequest({ workspaceId: "repo", taskId: "task-1" }),
     );
 
     expect(detected).toEqual(result);
@@ -606,9 +590,7 @@ describe("createEventPublishingTaskService", () => {
 
     await expect(
       Effect.runPromise(
-        service
-          .detectPullRequest({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" })
-          .pipe(Effect.flip),
+        service.detectPullRequest({ workspaceId: "repo", taskId: "task-1" }).pipe(Effect.flip),
       ),
     ).resolves.toBe(failure);
     expect(events).toEqual([]);
@@ -633,7 +615,6 @@ describe("createEventPublishingTaskService", () => {
             sourceTool: "workflow_artifact_save",
             updatedBy: "user",
             workspaceId: "repo",
-            repoPath: "/repo",
             taskId: "task-1",
             markdown: "# Plan",
             code: "plan",
@@ -656,9 +637,7 @@ describe("createEventPublishingTaskService", () => {
       }),
       taskSyncService: sync(events),
     });
-    await Effect.runPromise(
-      service.deleteTask({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
-    );
+    await Effect.runPromise(service.deleteTask({ workspaceId: "repo", taskId: "task-1" }));
     expect(events).toEqual([{ changes: { taskIds: ["task-1"], removedTaskIds: ["task-1"] } }]);
   });
 });

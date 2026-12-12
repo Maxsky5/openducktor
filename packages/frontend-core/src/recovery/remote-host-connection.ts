@@ -180,7 +180,7 @@ export const createRemoteHostConnection = ({
     const gaps = new Set(context.hostReplay.gaps);
     await Promise.all(
       [...live].map((owner) => {
-        if (hostChanged || gaps.has(liveSessionStreamEventName(owner.input.repoPath)))
+        if (hostChanged || gaps.has(liveSessionStreamEventName(owner.input)))
           return restoreLive(owner, true);
         owner.attachment.resume();
         return owner.restoring;
@@ -336,7 +336,7 @@ export const createRemoteHostConnection = ({
     observeAgentSessionLive: async (input, listener) => {
       const owner: LiveOwner = {
         input,
-        attachment: createAgentSessionLiveAttachment(input.repoPath, listener),
+        attachment: createAgentSessionLiveAttachment(input, listener),
         restoring: null,
       };
       live.add(owner);

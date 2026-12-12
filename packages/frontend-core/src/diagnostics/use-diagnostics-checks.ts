@@ -14,8 +14,6 @@ import {
 import type { ObservedCheck } from "../types/diagnostics";
 import type { ActiveWorkspace } from "../types/session-slices";
 
-const DISABLED_REPO_PATH = "__disabled__";
-
 export type UseDiagnosticsChecksArgs = {
   activeWorkspace: ActiveWorkspace | null;
   refreshHostRuntimeStatus: () => Promise<void>;
@@ -28,8 +26,8 @@ export type UseDiagnosticsChecksArgs = {
 export type DiagnosticsChecks = {
   pathCheck: ObservedCheck<PathCheck>;
   gitCheck: ObservedCheck<GitCheck>;
-  /** The repository that `taskStoreCheck` describes. */
-  checksRepoPath: string | null;
+  /** The workspace that `taskStoreCheck` describes. */
+  checksWorkspaceId: string | null;
   taskStoreCheck: ObservedCheck<TaskStoreCheck>;
   isRefreshingChecks: boolean;
   refreshTaskStoreCheckForRepo: (scope: WorkspaceRef, force?: boolean) => Promise<TaskStoreCheck>;
@@ -46,7 +44,6 @@ export function useDiagnosticsChecks({
   taskStoreCheck,
   scheduleTask,
 }: UseDiagnosticsChecksArgs): DiagnosticsChecks {
-  const activeRepoPath = activeWorkspace?.repoPath ?? null;
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
   const queryClient = useQueryClient();
   const [isRefreshingChecks, setIsRefreshingChecks] = useState(false);
@@ -54,14 +51,11 @@ export function useDiagnosticsChecks({
   const gitCheckQuery = useQuery(gitCheckQueryOptions(gitCheck, scheduleTask));
   const taskStoreCheckQuery = useQuery({
     ...taskStoreCheckQueryOptions(
-      {
-        workspaceId: activeWorkspaceId ?? "__disabled__",
-        repoPath: activeRepoPath ?? DISABLED_REPO_PATH,
-      },
+      { workspaceId: activeWorkspaceId ?? "__disabled__" },
       taskStoreCheck,
       scheduleTask,
     ),
-    enabled: activeRepoPath !== null,
+    enabled: activeWorkspaceId !== null,
   });
 
   const refreshTaskStoreCheckForRepo = useCallback(
@@ -77,20 +71,14 @@ export function useDiagnosticsChecks({
         refreshHostRuntimeStatus(),
         refreshPathAndGitChecks(queryClient, pathCheck, gitCheck, scheduleTask),
       ];
-      if (activeRepoPath !== null && activeWorkspaceId !== null) {
-        checks.push(
-          refreshTaskStoreCheckForRepo(
-            { workspaceId: activeWorkspaceId, repoPath: activeRepoPath },
-            true,
-          ),
-        );
+      if (activeWorkspaceId !== null) {
+        checks.push(refreshTaskStoreCheckForRepo({ workspaceId: activeWorkspaceId }, true));
       }
       await Promise.allSettled(checks);
     } finally {
       setIsRefreshingChecks(false);
     }
   }, [
-    activeRepoPath,
     activeWorkspaceId,
     refreshHostRuntimeStatus,
     queryClient,
@@ -114,9 +102,9 @@ export function useDiagnosticsChecks({
       taskStoreCheckQuery.dataUpdatedAt,
       taskStoreCheckQuery.error,
     );
-    return activeRepoPath === null ? { ...check, data: null } : check;
+    return activeWorkspaceId === null ? { ...check, data: null } : check;
   }, [
-    activeRepoPath,
+    activeWorkspaceId,
     taskStoreCheckQuery.data,
     taskStoreCheckQuery.dataUpdatedAt,
     taskStoreCheckQuery.error,
@@ -125,7 +113,7 @@ export function useDiagnosticsChecks({
   return {
     pathCheck: pathCheckState,
     gitCheck: gitCheckState,
-    checksRepoPath: activeRepoPath,
+    checksWorkspaceId: activeWorkspaceId,
     taskStoreCheck: taskStoreCheckState,
     isRefreshingChecks,
     refreshTaskStoreCheckForRepo,

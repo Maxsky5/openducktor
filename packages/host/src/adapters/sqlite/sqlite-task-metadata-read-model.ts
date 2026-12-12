@@ -47,7 +47,7 @@ export const taskMetadata = (
       if (artifactRow) artifacts[code] = toMetadataArtifact(artifactRow);
     }
     const agentSessions = yield* readTaskSessions(session, row.workspaceId, row.id);
-    const delivery = yield* taskDelivery(session, row.workspaceId, row.id, "");
+    const delivery = yield* taskDelivery(session, row.workspaceId, row.id);
     const targetBranch = yield* taskTargetBranchFromRow(row, row.workspaceId);
     return yield* validateWithSchema(
       taskMetadataPayloadSchema,
@@ -62,12 +62,7 @@ export const taskMetadata = (
     );
   });
 
-export const taskDelivery = (
-  session: HostDatabaseSession,
-  workspaceId: string,
-  taskId: string,
-  repoPath: string,
-) =>
+export const taskDelivery = (session: HostDatabaseSession, workspaceId: string, taskId: string) =>
   Effect.gen(function* () {
     const [row] = yield* session.execute(
       (database) =>
@@ -96,7 +91,7 @@ export const taskDelivery = (
         resource: "task",
         operation: "sqliteTaskRepository.getTask",
         message: `Task not found: ${taskId}`,
-        details: { repoPath, taskId },
+        details: { workspaceId, taskId },
       });
     return yield* validateWithSchema(
       z.object({

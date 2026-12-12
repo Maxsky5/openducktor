@@ -1,6 +1,6 @@
 import {
   agentGeneratedImageBatchInputSchema,
-  agentGeneratedImageBatchSchema,
+  agentGeneratedImageBatchReleaseInputSchema,
   agentGeneratedImageDescribeInputSchema,
 } from "@openducktor/contracts";
 import { agentGeneratedImageReadInputSchema } from "@openducktor/contracts";
@@ -22,7 +22,10 @@ export const createGeneratedImageCommandHandlers = (service: GeneratedImageReadS
       }).pipe(Effect.flatMap(service.beginBatch)),
     agent_session_release_generated_image_batch: (args) =>
       Effect.try({
-        try: () => agentGeneratedImageBatchSchema.parse(args),
+        try: () => {
+          const { ref, batchId } = agentGeneratedImageBatchReleaseInputSchema.parse(args);
+          return { ref, batchId };
+        },
         catch: () =>
           new HostValidationError({
             field: "args",

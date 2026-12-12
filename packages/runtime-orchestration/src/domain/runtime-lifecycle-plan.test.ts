@@ -11,7 +11,8 @@ const snapshot = (
   overrides: Partial<AgentSessionLiveSnapshot> = {},
 ): AgentSessionLiveSnapshot => ({
   ref: {
-    repoPath: "/repo",
+    runnerId: "00000000-0000-4000-8000-000000000001",
+    workspaceId: "w1",
     runtimeKind: "opencode",
     workingDirectory: "/repo",
     externalSessionId,
@@ -28,7 +29,7 @@ const snapshot = (
 describe("groupSessionsByWorkspace", () => {
   test("marks only a session that waits on background tasks", () => {
     const [group] = groupSessionsByWorkspace(
-      [{ workspaceId: "w1", workspaceName: "Repo", repoPath: "/repo" }],
+      [{ workspaceId: "w1", workspaceName: "Repo" }],
       [
         snapshot("replying", { foregroundTurnActive: true }),
         snapshot("waiting", {

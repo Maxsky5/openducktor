@@ -8,8 +8,10 @@ import {
 } from "./agent-session-snapshots";
 import { createSessionMessagesState } from "./agent-orchestrator/support/messages";
 import { createAgentSessionsStore } from "./agent-sessions-store";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 const session = (overrides: Partial<AgentSessionState> = {}): AgentSessionState => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-1",
   sessionAssociation: {
     kind: "workflow",
@@ -77,8 +79,8 @@ describe("createAgentActivitySnapshot", () => {
   test("publishes a task-bound session from its task and role", () => {
     const snapshot = createAgentActivitySnapshot({
       collection: createAgentSessionCollection([session()]),
-      previous: createEmptyAgentActivitySnapshot("/repo"),
-      workspaceRepoPath: "/repo",
+      previous: createEmptyAgentActivitySnapshot("workspace-1"),
+      workspaceId: "workspace-1",
     });
 
     expect(snapshot.sessions).toHaveLength(1);
@@ -109,8 +111,8 @@ describe("createAgentActivitySnapshot", () => {
     });
     const snapshot = createAgentActivitySnapshot({
       collection: createAgentSessionCollection([liveSession]),
-      previous: createEmptyAgentActivitySnapshot("/repo"),
-      workspaceRepoPath: "/repo",
+      previous: createEmptyAgentActivitySnapshot("workspace-1"),
+      workspaceId: "workspace-1",
     });
 
     expect(getAgentSessionActivityStateFromSession(liveSession)).toBe("waiting_input");
@@ -128,8 +130,8 @@ describe("createAgentActivitySnapshot", () => {
           sessionAssociation: { kind: "unbound" },
         }),
       ]),
-      previous: createEmptyAgentActivitySnapshot("/repo"),
-      workspaceRepoPath: "/repo",
+      previous: createEmptyAgentActivitySnapshot("workspace-1"),
+      workspaceId: "workspace-1",
     });
 
     expect(snapshot.sessions).toEqual([]);

@@ -1,9 +1,5 @@
 import type { WorkspaceRef } from "@openducktor/contracts";
 
-export const workspaceRefFixture = (
-  repoPath: string,
-  workspaceId = "workspace-1",
-): WorkspaceRef => ({
+export const workspaceRefFixture = (workspaceId = "workspace-1"): WorkspaceRef => ({
   workspaceId,
-  repoPath,
 });

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { listSessionSubagents } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
@@ -5,6 +6,7 @@ import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-or
 import { buildSubagentRows, subagentsMenuDetail, subagentsSummaryLabel } from "./subagent-rows";
 
 const parent = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "parent",
   runtimeKind: "opencode",
   workingDirectory: "/repo",
@@ -42,7 +44,12 @@ describe("buildSubagentRows", () => {
       pendingInputCount: 1,
       active: true,
       summary: "Map the code",
-      session: { externalSessionId: "child-1", runtimeKind: "opencode", workingDirectory: "/repo" },
+      session: {
+        runnerId: TEST_RUNNER_ID,
+        externalSessionId: "child-1",
+        runtimeKind: "opencode",
+        workingDirectory: "/repo",
+      },
     });
     expect(rows[1]).toMatchObject({
       name: "Subagent",

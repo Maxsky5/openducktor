@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import "../test-support/dom-environment";
 import { expect, mock, test } from "bun:test";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -12,6 +13,8 @@ import { createTestClientConnection } from "../test-support/test-client-connecti
 import type { HostRuntimeStatusContextValue } from "../types/session-slices";
 import { useAgentAssetSnapshots } from "./agent-asset-queries";
 import { NO_NATIVE_FIELDS } from "../test-support/agent-asset-fixtures";
+
+const userScope = { runnerId: TEST_RUNNER_ID, workspace: null };
 
 const statusOf = (): HostRuntimeStatusContextValue =>
   createHostRuntimeStatusContextValue({
@@ -43,7 +46,7 @@ test("a runtime status event or a status check keeps the loaded snapshots", asyn
       </QueryClientProvider>
     );
   }
-  const harness = createHookHarness(useAgentAssetSnapshots, null, { wrapper: Wrapper });
+  const harness = createHookHarness(useAgentAssetSnapshots, userScope, { wrapper: Wrapper });
   try {
     await harness.mount();
     await harness.waitFor(
@@ -54,12 +57,12 @@ test("a runtime status event or a status check keeps the loaded snapshots", asyn
     expect(before.map((snapshot) => snapshot.runtimeKind)).toEqual(["claude", "codex", "opencode"]);
 
     runtimeStatus = statusOf();
-    await harness.update(null);
+    await harness.update(userScope);
 
     expect(harness.getLatest()).toBe(before);
 
     runtimeStatus = { ...statusOf(), isCurrent: false };
-    await harness.update(null);
+    await harness.update(userScope);
     expect(harness.getLatest()).toBe(before);
   } finally {
     await harness.unmount();

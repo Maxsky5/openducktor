@@ -28,10 +28,10 @@ import { resolveWorkspaceSelection } from "./workspace-selection-model";
 
 const EMPTY_WORKSPACES: WorkspaceRecord[] = [];
 
-const activeWorkspaceOf = ({ workspaceId, workspaceName, repoPath }: WorkspaceRecord) => ({
+const activeWorkspaceOf = ({ workspaceId, workspaceName, checkout }: WorkspaceRecord) => ({
   workspaceId,
   workspaceName,
-  repoPath,
+  checkout,
 });
 
 export type MobileWorkspacesValue = {

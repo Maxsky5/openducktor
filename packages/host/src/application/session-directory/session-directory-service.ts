@@ -60,8 +60,9 @@ export type SessionDirectoryDependencies = {
   ) => Effect.Effect<WorkspaceSession[], SessionDirectoryError>;
   /** The label of each catalog role, by role ID. */
   readonly roleLabels: () => Effect.Effect<ReadonlyMap<string, string>, SessionDirectoryError>;
+  /** The live sessions of a workspace on its runners. */
   readonly liveSnapshots: (
-    repoPath: string,
+    workspaceId: string,
   ) => Effect.Effect<ReadonlyArray<AgentSessionLiveSnapshot>, SessionDirectoryError>;
 };
 
@@ -108,16 +109,16 @@ const activeTaskRecords = (records: readonly AgentSessionRecord[]) => {
     const links = record.handoff?.links ?? [];
     const last = links.at(-1);
     if (!last) continue;
-    for (const { from } of links)
-      earlier.add(sessionSendTargetKey(from.runtimeKind, from.externalSessionId));
-    const activeKey = sessionSendTargetKey(last.to.runtimeKind, last.to.externalSessionId);
+    for (const { runnerId, from } of links)
+      earlier.add(sessionSendTargetKey({ ...from, runnerId }));
+    const activeKey = sessionSendTargetKey({ ...last.to, runnerId: last.runnerId });
     membersOfActive.set(activeKey, [
       ...(membersOfActive.get(activeKey) ?? []),
       ...links.map(({ from }) => from.externalSessionId),
     ]);
   }
   return records.flatMap((record) => {
-    const key = sessionSendTargetKey(record.runtimeKind, record.externalSessionId);
+    const key = sessionSendTargetKey(record);
     return earlier.has(key) ? [] : [{ record, earlierSessionIds: membersOfActive.get(key) ?? [] }];
   });
 };
@@ -208,10 +209,7 @@ const buildSessionDirectorySources = (input: {
   snapshots: ReadonlyArray<AgentSessionLiveSnapshot>;
 }): DirectorySource[] => {
   const snapshots = new Map(
-    input.snapshots.map((snapshot) => [
-      sessionSendTargetKey(snapshot.ref.runtimeKind, snapshot.ref.externalSessionId),
-      snapshot,
-    ]),
+    input.snapshots.map((snapshot) => [sessionSendTargetKey(snapshot.ref), snapshot]),
   );
   const titles = new Map(input.tasks.map((task) => [task.id, task.title]));
   const sources: DirectorySource[] = [];
@@ -230,13 +228,12 @@ const buildSessionDirectorySources = (input: {
         entry: directoryEntry(address, record.externalSessionId, {
           workspaceName: input.workspaceName,
           displayName: `${title} · ${input.roleLabels.get(record.role) ?? record.role}`,
+          runnerId: record.runnerId,
           runtimeKind: record.runtimeKind,
           ...(record.runtimeProfileId && { runtimeProfileId: record.runtimeProfileId }),
           ...directoryModel(record.selectedModel),
           workingDirectory: record.workingDirectory,
-          status: liveStatus(
-            snapshots.get(sessionSendTargetKey(record.runtimeKind, record.externalSessionId)),
-          ),
+          status: liveStatus(snapshots.get(sessionSendTargetKey(record))),
           lastActivityAt: new Date(recordActivity(record)).toISOString(),
           archived: false,
         }),
@@ -258,12 +255,15 @@ const buildSessionDirectorySources = (input: {
       entry: directoryEntry(address, chat.externalSessionId, {
         workspaceName: input.workspaceName,
         displayName: displayTitle(chat),
+        runnerId: chat.runnerId,
         runtimeKind: chat.runtimeKind,
         ...(chat.runtimeProfileId && { runtimeProfileId: chat.runtimeProfileId }),
         ...directoryModel(chat.selectedModel),
         workingDirectory: chat.executionTarget.workingDirectory,
         status: liveStatus(
-          snapshots.get(sessionSendTargetKey(chat.runtimeKind, chat.externalSessionId)),
+          snapshots.get(
+            sessionSendTargetKey({ ...chat, externalSessionId: chat.externalSessionId }),
+          ),
         ),
         lastActivityAt: new Date(chat.lastActivityAt ?? chat.updatedAt).toISOString(),
         archived: chat.archivedAt !== null,
@@ -373,7 +373,7 @@ export const createSessionDirectory = (deps: SessionDirectoryDependencies): Sess
           taskIds.length === 0
             ? Effect.succeed<ReadonlyMap<string, string>>(new Map())
             : deps.roleLabels(),
-          deps.liveSnapshots(scope.repoPath),
+          deps.liveSnapshots(scope.workspaceId),
         ],
         { concurrency: "unbounded" },
       );

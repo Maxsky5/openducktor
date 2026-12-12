@@ -56,7 +56,8 @@ const toAgentSessionAcceptedError = (
   cause: Error,
 ): AgentSessionMessageAcceptedError | AgentSessionCommandAcceptedError => {
   const sessionRef = {
-    repoPath: input.repoPath,
+    runnerId: input.runnerId,
+    workspaceId: input.workspaceId,
     runtimeKind: input.runtimeKind,
     workingDirectory: input.workingDirectory,
     externalSessionId: input.externalSessionId,

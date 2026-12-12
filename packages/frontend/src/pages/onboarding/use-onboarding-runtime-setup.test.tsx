@@ -13,6 +13,7 @@ import {
   runtimeQueryKeys,
 } from "@openducktor/frontend-core/queries/runtime";
 import { filesystemQueryKeys } from "@openducktor/frontend-core/queries/filesystem";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 import {
   createCheck,
@@ -115,7 +116,7 @@ describe("useOnboardingRuntimeSetup", () => {
     expect(opencodeSection().textContent).not.toContain("OC");
 
     const directory = "/Users/dev/.local/bin";
-    queryClient.setQueryData(filesystemQueryKeys.directory(directory, true), {
+    queryClient.setQueryData(filesystemQueryKeys.directory(TEST_RUNNER_ID, directory, true), {
       currentPath: directory,
       currentPathIsGitRepo: false,
       parentPath: "/Users/dev/.local",

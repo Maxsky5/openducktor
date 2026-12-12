@@ -56,7 +56,6 @@ export type WorkspaceSessionDraftFieldErrors = {
 
 export type WorkspaceSessionDraftValidationInput = {
   workspaceId: string;
-  repoPath: string;
   isConnected: boolean;
   connectionBlockedReason?: string | null;
   options: WorkspaceSessionDraftOptions;
@@ -100,7 +99,6 @@ export function validateWorkspaceSessionDraft(
 ): WorkspaceSessionDraftValidation {
   const {
     workspaceId,
-    repoPath,
     isConnected,
     connectionBlockedReason,
     options,
@@ -295,7 +293,6 @@ export function validateWorkspaceSessionDraft(
       : undefined;
     const baseFields = {
       workspaceId,
-      repoPath,
       draftId,
       runtimeKind: effectiveSelection.runtimeKind,
       selectedModel: { ...effectiveSelection, runtimeKind: effectiveSelection.runtimeKind },

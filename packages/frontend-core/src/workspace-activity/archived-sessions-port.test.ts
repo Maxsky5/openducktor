@@ -4,9 +4,11 @@ import { QueryClient } from "@tanstack/react-query";
 import { agentSessionIdentityKey } from "../lib/agent-session-identity";
 import { workspaceSessionQueryKeys } from "../queries/workspace-sessions";
 import { createWorkspaceArchivedSessionsPort } from "./archived-sessions-port";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 const archivedRecord = (externalSessionId: string): WorkspaceSession => ({
   id: externalSessionId,
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "codex",
   externalSessionId,
   executionTarget: { kind: "local_repo_root", workingDirectory: "/alpha" },
@@ -22,6 +24,7 @@ const archivedRecord = (externalSessionId: string): WorkspaceSession => ({
 
 const archivedKey = (externalSessionId: string): string =>
   agentSessionIdentityKey({
+    runnerId: TEST_RUNNER_ID,
     runtimeKind: "codex",
     externalSessionId,
     workingDirectory: "/alpha",

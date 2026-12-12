@@ -29,7 +29,6 @@ type TaskDocumentPayload = {
 type UseTaskDocumentEditorStateArgs = {
   open: boolean;
   taskId: string | null;
-  repoPath: string | null;
   activeSection: TaskDocumentSection | null;
   documentCodes: readonly string[];
   loadDocument: (taskId: string, code: TaskDocumentSection) => Promise<TaskDocumentPayload>;
@@ -53,7 +52,6 @@ const DOCUMENT_LOAD_TIMEOUT_MS = 15000;
 type TaskDocumentEditorContext = {
   open: boolean;
   taskId: string | null;
-  repoPath: string | null;
   documentCodes: readonly string[];
   workspaceId: string | null;
   queryClient: QueryClient;
@@ -280,7 +278,6 @@ const toErrorMessage = (cause: unknown): string =>
 export function useTaskDocumentEditorState({
   open,
   taskId,
-  repoPath,
   activeSection,
   documentCodes,
   loadDocument,
@@ -290,8 +287,8 @@ export function useTaskDocumentEditorState({
 }: UseTaskDocumentEditorStateArgs): UseTaskDocumentEditorStateResult {
   const queryClient = useQueryClient();
   const editorContext = useMemo<TaskDocumentEditorContext>(
-    () => ({ open, taskId, repoPath, workspaceId, documentCodes, queryClient, retainedDrafts }),
-    [open, taskId, repoPath, workspaceId, documentCodes, queryClient, retainedDrafts],
+    () => ({ open, taskId, workspaceId, documentCodes, queryClient, retainedDrafts }),
+    [open, taskId, workspaceId, documentCodes, queryClient, retainedDrafts],
   );
   const [localState, dispatchLocalState] = useReducer(
     taskDocumentEditorReducer,
@@ -504,10 +501,10 @@ function freshDocument(
   context: TaskDocumentEditorContext,
   code: TaskDocumentSection,
 ): TaskDocumentPayload | undefined {
-  const { open, repoPath, workspaceId, taskId } = context;
-  if (!open || !repoPath || !workspaceId || !taskId) return undefined;
+  const { open, workspaceId, taskId } = context;
+  if (!open || !workspaceId || !taskId) return undefined;
   const query = context.queryClient.getQueryCache().find({
-    queryKey: documentQueryKeys.document({ workspaceId, repoPath }, taskId, code),
+    queryKey: documentQueryKeys.document({ workspaceId }, taskId, code),
     exact: true,
   });
   return query && !query.isStaleByTime(TASK_DOCUMENT_STALE_TIME_MS)

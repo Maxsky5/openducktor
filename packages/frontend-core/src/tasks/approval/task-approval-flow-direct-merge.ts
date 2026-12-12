@@ -17,8 +17,7 @@ import type { HostClient } from "@openducktor/host-client";
 type DirectMergeApprovalArgs = {
   approval: TaskApprovalFlowReadyState;
   queryClient: QueryClient;
-  repoPath: string;
-  workspaceId: string | null;
+  workspaceId: string;
   /** The close that the merge completes removes the task worktree and its local branch. */
   removeWorktree: boolean;
 };
@@ -55,17 +54,15 @@ const normalizeConflict = (
 export async function submitDirectMergeApproval({
   approval,
   queryClient,
-  repoPath,
   workspaceId,
   removeWorktree,
 }: DirectMergeApprovalArgs): Promise<SubmitDirectMergeApprovalResult> {
   const host = connectionHost(queryClient);
-  const scope = requireWorkspaceRef(repoPath, workspaceId);
+  const scope = requireWorkspaceRef(workspaceId);
   const approvalContext = approval.approvalContext;
   const directMergeResult = await runTaskMutationWithChatDraftCleanup({
     agentSessionReadPort: host,
     queryClient,
-    repoPath,
     workspaceId,
     taskIds: [approval.taskId],
     mutation: async () => {
@@ -134,19 +131,17 @@ export async function submitDirectMergeApproval({
 export async function completeDirectMergeApproval({
   approval,
   queryClient,
-  repoPath,
   workspaceId,
   removeWorktree,
 }: DirectMergeApprovalArgs): Promise<{ successDescription: string; committed: TaskCard }> {
   const host = connectionHost(queryClient);
-  const scope = requireWorkspaceRef(repoPath, workspaceId);
+  const scope = requireWorkspaceRef(workspaceId);
   const approvalContext = approval.approvalContext;
   const publishTarget = approvalContext.publishTarget;
 
   const committed = await runTaskMutationWithChatDraftCleanup({
     agentSessionReadPort: host,
     queryClient,
-    repoPath,
     workspaceId,
     taskIds: [approval.taskId],
     mutation: async () => {

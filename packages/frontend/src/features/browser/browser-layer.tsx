@@ -1,3 +1,4 @@
+import type { RunnerId } from "@openducktor/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
@@ -43,9 +44,10 @@ function ElectronSurfaces({ runtime }: { runtime: ElectronBrowserRuntime }) {
   const { bridge, focus, overlays, pans, slots } = runtime;
   const occluders = usePageOccluders();
   const devToolsDocks = useBrowserDevToolsStore((state) => state.docks);
-  const devToolsTabIds = Object.keys(devToolsDocks).filter(
-    (tabId) => devToolsDocks[tabId]?.open && tabs.get(tabId)?.live,
-  );
+  const devToolsTabs = Object.keys(devToolsDocks).flatMap((tabId) => {
+    const tab = tabs.get(tabId);
+    return devToolsDocks[tabId]?.open && tab?.live ? [tab] : [];
+  });
   return (
     <>
       {Array.from(tabs.values()).map((tab) => {
@@ -72,8 +74,13 @@ function ElectronSurfaces({ runtime }: { runtime: ElectronBrowserRuntime }) {
           </SurfaceFrame>
         );
       })}
-      {devToolsTabIds.map((tabId) => (
-        <DevToolsSurface key={tabId} slots={slots} browserTabId={tabId} />
+      {devToolsTabs.map((tab) => (
+        <DevToolsSurface
+          key={tab.tabId}
+          slots={slots}
+          runnerId={tab.runnerId}
+          browserTabId={tab.tabId}
+        />
       ))}
     </>
   );
@@ -99,6 +106,7 @@ function FrameSurfaces({ runtime }: { runtime: FrameBrowserRuntime }) {
             frames={frames}
             focus={runtime.focus}
             controls={runtime.frameControls}
+            runnerId={tab.runnerId}
             tabId={tab.tabId}
             initialUrl={tab.url}
           />
@@ -158,12 +166,14 @@ function SurfaceFrame({
 
 function DevToolsSurface({
   slots,
+  runnerId,
   browserTabId,
 }: {
   slots: BrowserSurfaceRegistry<BrowserSlot>;
+  runnerId: RunnerId;
   browserTabId: string;
 }) {
-  const { data: frontendUrl } = useQuery(browserDevToolsUrlQueryOptions(browserTabId));
+  const { data: frontendUrl } = useQuery(browserDevToolsUrlQueryOptions(runnerId, browserTabId));
   return (
     <SurfaceFrame slots={slots} surfaceKey={devToolsSurfaceKey(browserTabId)} overlaps={null}>
       {() =>

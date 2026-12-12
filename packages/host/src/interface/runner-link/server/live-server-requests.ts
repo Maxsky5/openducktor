@@ -1,0 +1,184 @@
+import type {
+  AgentMessageQueueSnapshot,
+  AgentSessionAuthorizedRoot,
+  AgentSessionControlSummary,
+  AgentSessionLiveEnvelope,
+  AgentSessionResumeIntent,
+  HostEventEnvelope,
+  RunnerWorkspaceRef,
+} from "@openducktor/contracts";
+import type {
+  SESSION_AUTOMATION_SERVER_REQUESTS,
+  SESSION_SERVER_REQUESTS,
+} from "@openducktor/contracts/runner-link";
+import { type Cause, Effect, Queue } from "effect";
+import {
+  readOnlyRejectionWith,
+  readSessionRolePolicies,
+} from "../../../application/agent-sessions/session-role-policies";
+import { createLiveChangeQueueFeed } from "../../../application/agent-sessions/server-message-queue-live";
+import type { createSessionTurnPreparation } from "../../../application/agent-sessions/session-turn-preparation";
+import type { WorkspaceAdmissionService } from "../../../application/workspaces/workspace-admission-service";
+import {
+  causeMessage,
+  HostOperationError,
+  type HostError,
+  type HostOperationErrorAggregate,
+} from "../../../effect/host-errors";
+import type { OperationHandlers } from "../runner-link-operations";
+import type { RunnerLinkServerSide } from "../../../ports/runner-link-channel-port";
+import type { RuntimeProfileSessionsPort } from "../../../ports/runtime-profile-store-port";
+import type { WorkspaceWorkflowPort } from "../../../ports/task-workflow-port";
+
+/** The server requests of the live sessions of a runner. */
+export type LiveServerRequestHandlers = OperationHandlers<
+  typeof SESSION_SERVER_REQUESTS & typeof SESSION_AUTOMATION_SERVER_REQUESTS
+>;
+
+export type LiveServerRequestsInput = {
+  readonly readSessionRootRefs: (
+    scope: RunnerWorkspaceRef,
+  ) => Effect.Effect<AgentSessionAuthorizedRoot[], HostError>;
+  readonly workspaceWorkflows: Pick<WorkspaceWorkflowPort, "sessionTaskWorkflow">;
+  readonly profiles: Pick<RuntimeProfileSessionsPort, "findSessionProfileId">;
+  readonly admission: Pick<
+    WorkspaceAdmissionService,
+    "acquireProcessStart" | "releaseProcessStart" | "checkProcessStart"
+  >;
+  /** The prompt settings of the read-only rejection text of a workflow approval. */
+  readonly promptSettings: ReturnType<typeof createSessionTurnPreparation>["promptSettings"];
+  readonly resumeSession: (
+    intent: AgentSessionResumeIntent,
+  ) => Effect.Effect<AgentSessionControlSummary, HostError>;
+  readonly readAutoResumeEnabled: () => Effect.Effect<boolean, HostError>;
+  /** The open workspaces of the server. The runner keeps their checkouts. */
+  readonly listOpenWorkspaceIds: () => Effect.Effect<string[], HostError>;
+};
+
+/**
+ * Serves the server data that the live sessions of a runner read, with the server services that
+ * served them in one process.
+ */
+export const createLiveServerRequests = (
+  input: LiveServerRequestsInput,
+): LiveServerRequestHandlers => {
+  return {
+    "session.rootsRead": ({ scope }) => input.readSessionRootRefs(scope),
+    "session.policyRead": ({ workspaceId, sessions, includeRejection }) =>
+      readSessionRolePolicies(
+        input.workspaceWorkflows.sessionTaskWorkflow,
+        workspaceId,
+        sessions,
+        includeRejection ? readOnlyRejectionWith(input.promptSettings) : undefined,
+      ).pipe(Effect.map((reads) => ({ sessions: reads }))),
+    "session.profileRead": (query) => input.profiles.findSessionProfileId(query),
+    // The start counts while the call runs. A cancel of the runner or a closed link interrupts the
+    // call, and the release runs.
+    "admission.processStartHold": ({ workspaceId }, _signal, emit) =>
+      Effect.acquireUseRelease(
+        input.admission.acquireProcessStart(workspaceId),
+        () => Effect.sync(() => emit?.({ type: "admitted" })).pipe(Effect.andThen(Effect.never)),
+        () => Effect.sync(() => input.admission.releaseProcessStart(workspaceId)),
+      ),
+    "admission.processStartCheck": ({ workspaceId }) =>
+      input.admission.checkProcessStart(workspaceId),
+    "session.resume": ({ intent }) => input.resumeSession(intent),
+    "settings.autoResumeRead": () =>
+      input.readAutoResumeEnabled().pipe(Effect.map((enabled) => ({ enabled }))),
+    "workspace.openScopesRead": () =>
+      input.listOpenWorkspaceIds().pipe(Effect.map((workspaceIds) => ({ workspaceIds }))),
+  };
+};
+
+/** The message queues of the server, which read the live changes of the runners. */
+export type ForwardedMessageQueues = {
+  listQueues(scope: RunnerWorkspaceRef): AgentMessageQueueSnapshot[];
+  observeChanges(envelopes: ReadonlyArray<AgentSessionLiveEnvelope>): Effect.Effect<void>;
+};
+
+/** The forwarder of the host events of a runner. */
+export type RunnerHostEventForwarder = Pick<
+  RunnerLinkServerSide,
+  "onHostEvent" | "onHostEventBatch"
+> & {
+  /**
+   * Takes no more host events. The forwarder forwards the events that it has, and reports their
+   * failures, and then stops. Call it after the runner link closed.
+   */
+  close(): void;
+};
+
+/**
+ * Republishes the host events of a runner for the clients of the server, one at a time in their
+ * order. The message queues belong to the server, so it fills them in each live snapshot, and the
+ * queues read each live change. A batch of the runner holds the live changes of one adapter batch,
+ * and the queues read them as one batch. Then `observeLive` reads the published live change.
+ */
+export const createRunnerHostEventForwarder = ({
+  publish,
+  messageQueues,
+  observeLive,
+  reportFailure,
+}: {
+  publish: (envelope: HostEventEnvelope) => void;
+  messageQueues: ForwardedMessageQueues;
+  observeLive: (envelope: AgentSessionLiveEnvelope) => void;
+  reportFailure: (failure: HostOperationErrorAggregate) => Effect.Effect<void>;
+}): RunnerHostEventForwarder => {
+  const queueFeed = createLiveChangeQueueFeed(messageQueues);
+  const forward = (envelope: HostEventEnvelope): Effect.Effect<void> => {
+    if (envelope.channel !== "openducktor://agent-session-live-event")
+      return Effect.sync(() => publish(envelope));
+    // The forwarder reads the queues of a snapshot when it forwards the snapshot.
+    const payload =
+      envelope.payload.type === "snapshot"
+        ? { ...envelope.payload, messageQueues: messageQueues.listQueues(envelope.payload) }
+        : envelope.payload;
+    return queueFeed.publish(
+      payload,
+      Effect.sync(() => {
+        publish({ channel: envelope.channel, payload });
+        observeLive(payload);
+      }),
+    );
+  };
+  const forwardReported = (item: HostEventEnvelope | "start" | "end"): Effect.Effect<void> =>
+    (item === "start"
+      ? Effect.sync(() => queueFeed.openBatch())
+      : item === "end"
+        ? queueFeed.closeBatch()
+        : Effect.suspend(() => forward(item))
+    ).pipe(
+      Effect.catchCause((cause) =>
+        reportFailure(
+          new HostOperationError({
+            operation: "runner.host-event.forward",
+            message: `A host event of the runner did not reach the clients: ${causeMessage(cause)}`,
+            cause,
+          }),
+        ),
+      ),
+    );
+  // One consumer forwards the host events and the batch boundaries in their order. A pause can
+  // wait for its queue write, so the later events wait in the queue behind it.
+  const queue = Effect.runSync(Queue.unbounded<HostEventEnvelope | "start" | "end", Cause.Done>());
+  Effect.runFork(
+    Queue.takeAll(queue).pipe(
+      Effect.flatMap((items) => Effect.forEach(items, forwardReported, { discard: true })),
+      Effect.forever,
+      // The queue fails only with `Done`, after `close` and the last event.
+      Effect.ignore,
+    ),
+  );
+  return {
+    onHostEvent: (envelope) => {
+      Queue.offerUnsafe(queue, envelope);
+    },
+    onHostEventBatch: (boundary) => {
+      Queue.offerUnsafe(queue, boundary);
+    },
+    close: () => {
+      Queue.endUnsafe(queue);
+    },
+  };
+};

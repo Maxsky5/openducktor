@@ -4,6 +4,7 @@ import type {
   TerminalContext,
 } from "@openducktor/contracts";
 import { replaceEqualDeep } from "@tanstack/react-query";
+import { terminalRefKey } from "./terminal-ref";
 
 export type TerminalActivityState = {
   status: "loading" | "ready" | "unavailable";
@@ -19,15 +20,9 @@ export const EMPTY_TERMINAL_ACTIVITY: TerminalActivityState = {
 };
 
 export const terminalActivityOwnerKey = (context: TerminalContext): string => {
-  if ("taskId" in context)
-    return JSON.stringify(["task", context.workspaceId, context.repoPath, context.taskId]);
+  if ("taskId" in context) return JSON.stringify(["task", context.workspaceId, context.taskId]);
   if ("kind" in context)
-    return JSON.stringify([
-      "workspace_session",
-      context.repoPath,
-      context.workspaceId,
-      context.sessionId,
-    ]);
+    return JSON.stringify(["workspace_session", context.workspaceId, context.sessionId]);
   return "unassociated";
 };
 
@@ -89,8 +84,14 @@ export const createTerminalActivityStore = () => {
       } else {
         const target = pending ?? records;
         if (message.type === "activity_updated")
-          target.set(message.activity.summary.terminalId, message.activity);
-        else if (!target.delete(message.terminalId)) return;
+          target.set(
+            terminalRefKey({
+              runnerId: message.runnerId,
+              terminalId: message.activity.summary.terminalId,
+            }),
+            message.activity,
+          );
+        else if (!target.delete(terminalRefKey(message))) return;
         if (pending !== null) return;
       }
       groupRecords();

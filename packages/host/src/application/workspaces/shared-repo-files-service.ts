@@ -7,7 +7,6 @@ import {
   sharedWorkflowFilePath,
   sharedWorkflowFilePathSchema,
   sharedRepoSettingsValuesSchema,
-  type RepoConfig,
   type RepoSharedSettingsReview,
   type SharedFileSaveResult,
   type SharedRepoSettingsFile,
@@ -22,11 +21,13 @@ import type {
   RepositoryFileError,
   RepositoryFilesPort,
 } from "../../ports/repository-files-port";
+import type { FilesystemPort } from "../../ports/filesystem-port";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
+import type { TaskBranchClaimsPort } from "../../ports/task-branch-claims-port";
+import type { WorkspaceCheckoutsPort } from "../../ports/workspace-checkouts-port";
+import { requireCheckout } from "../../domain/workspace-checkout";
 import type { WorkspaceWorkflowPort } from "../../ports/task-workflow-port";
-import type { GitPort } from "../../ports/git-port";
 import type { TaskStorePort } from "../../ports/task-repository-ports";
-import { claimBranchesUnderPrefix } from "../tasks/support/task-branch-claims";
 import type { WorkflowLibraryService } from "../workflow-library/workflow-library-service";
 import {
   hostWorkflowDefinitions,
@@ -39,10 +40,13 @@ import { resolveSharedRepoSettings } from "./shared-repo-settings-resolver";
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
 
 export type SharedRepoFilesServiceDependencies = {
-  readonly settingsConfig: Pick<
-    SettingsConfigPort,
-    "readRepoConfig" | "readSharedFilesTrust" | "join"
-  >;
+  readonly settingsConfig: Pick<SettingsConfigPort, "readRepoConfig">;
+  /** The path text that joins a checkout folder and a repository file for a shown path. */
+  readonly pathText: Pick<FilesystemPort, "join">;
+  /** The runner of the checkouts. */
+  readonly runnerId: string;
+  /** The checkouts of the runner, which keep the folder and the trust of each checkout. */
+  readonly checkouts: Pick<WorkspaceCheckoutsPort, "read" | "readTrust">;
   /** Writes the trust through the serialized workspace settings writes. */
   readonly settings: Pick<WorkspaceSettingsService, "changeSharedFilesTrust">;
   readonly workflows: Pick<WorkspaceWorkflowPort, "settingsOwners">;
@@ -51,8 +55,8 @@ export type SharedRepoFilesServiceDependencies = {
   readonly exportPublishedVersions: WorkflowLibraryService["exportPublishedVersions"];
   /** Tells clients to read the workflow choices again. */
   readonly publishLibraryChanged: () => void;
-  readonly gitPort: Pick<GitPort, "listBranches">;
-  readonly taskStore: Pick<TaskStorePort, "listTaskIds" | "claimTaskBranches">;
+  readonly taskStore: Pick<TaskStorePort, "listTaskIds">;
+  readonly branchClaims: Pick<TaskBranchClaimsPort, "claimUnderPrefix">;
 };
 
 /** A failed repository file operation, with its fix. */
@@ -92,18 +96,34 @@ const workflowFilePath = (workflowId: string) => {
  */
 export const createSharedRepoFilesService = ({
   settingsConfig,
+  pathText,
   settings,
   workflows,
   repositoryFiles,
   exportLatestVersion,
   exportPublishedVersions,
   publishLibraryChanged,
-  gitPort,
   taskStore,
+  branchClaims,
+  runnerId,
+  checkouts,
 }: SharedRepoFilesServiceDependencies) => {
-  const readScoped = (scope: WorkspaceRef) => readSavedRepoConfig(settingsConfig, scope);
+  /** The saved settings of the workspace with the folder of its checkout. */
+  const readScoped = (scope: WorkspaceRef) =>
+    readSavedRepoConfig({ settingsConfig, runnerId, checkouts }, scope).pipe(
+      Effect.flatMap((config) =>
+        requireCheckout(config).pipe(
+          Effect.map((checkout) => ({
+            ...config,
+            runnerId: checkout.runnerId,
+            repoPath: checkout.repoPath,
+          })),
+        ),
+      ),
+    );
+  type CheckoutConfig = Effect.Success<ReturnType<typeof readScoped>>;
 
-  const openCheckout = (config: RepoConfig) =>
+  const openCheckout = (config: CheckoutConfig) =>
     repositoryFiles
       .openCheckout(config.repoPath)
       .pipe(Effect.mapError((error) => fileProblem(error, "repoPath")));
@@ -117,7 +137,7 @@ export const createSharedRepoFilesService = ({
       Effect.catchTag("RepositoryFileError", (error) => Effect.fail(fileProblem(error))),
     );
 
-  const reviewOf = (config: RepoConfig) =>
+  const reviewOf = (config: CheckoutConfig) =>
     Effect.gen(function* () {
       const source = yield* workflows.settingsOwners();
       const checkout = yield* repositoryFiles.openCheckout(config.repoPath).pipe(Effect.result);
@@ -130,7 +150,7 @@ export const createSharedRepoFilesService = ({
             checkout,
             config.workspaceId,
           ),
-          readCheckoutTrust(settingsConfig, config),
+          readCheckoutTrust(checkouts, config),
         ],
         { concurrency: "unbounded" },
       );
@@ -154,9 +174,10 @@ export const createSharedRepoFilesService = ({
       );
       return {
         workspaceId: config.workspaceId,
+        runnerId: config.runnerId,
         repoPath: config.repoPath,
-        settingsPath: settingsConfig.join(config.repoPath, SHARED_SETTINGS_FILE_PATH),
-        workflowsPath: settingsConfig.join(config.repoPath, SHARED_WORKFLOWS_DIRECTORY),
+        settingsPath: pathText.join(config.repoPath, SHARED_SETTINGS_FILE_PATH),
+        workflowsPath: pathText.join(config.repoPath, SHARED_WORKFLOWS_DIRECTORY),
         trust,
         reviewRevision,
         settings: file.state,
@@ -187,7 +208,7 @@ export const createSharedRepoFilesService = ({
           message: `${SHARED_SETTINGS_FILE_PATH} of ${config.workspaceName} cannot hold ${settingEntryText(foreign.name, foreign.entry, yield* workflows.settingsOwners())}, because it belongs to a repository workflow of another workspace. Set it in the Repository settings of that workspace.`,
         });
       const checkout = yield* openCheckout(config);
-      const trust = yield* readCheckoutTrust(settingsConfig, config);
+      const trust = yield* readCheckoutTrust(checkouts, config);
       // Commands that changed outside OpenDucktor stay unreviewed, also in a merged draft.
       const trustsCommands =
         trust !== null &&
@@ -207,7 +228,7 @@ export const createSharedRepoFilesService = ({
           commandsDigest: commandsDigestOf(repositoryFiles.revisionOf, input.file),
         });
       const result: SharedFileSaveResult = {
-        path: settingsConfig.join(config.repoPath, SHARED_SETTINGS_FILE_PATH),
+        path: pathText.join(config.repoPath, SHARED_SETTINGS_FILE_PATH),
         revision,
       };
       return result;
@@ -240,11 +261,14 @@ export const createSharedRepoFilesService = ({
               "The shared files changed after you reviewed them. Review them again, then trust the checkout.",
           });
         // A trusted file can change the branch prefix, so the tasks claim their branches first.
-        yield* claimBranchesUnderPrefix(
-          { gitPort, taskStore },
-          { workspaceId: config.workspaceId, repoPath: config.repoPath },
-          config.branchPrefix,
-        );
+        const taskIds = yield* taskStore.listTaskIds({ workspaceId: config.workspaceId });
+        if (taskIds.length > 0)
+          yield* branchClaims.claimUnderPrefix({
+            workspaceId: config.workspaceId,
+            repoPath: config.repoPath,
+            taskIds,
+            branchPrefix: config.branchPrefix,
+          });
         yield* settings.changeSharedFilesTrust(input.scope, {
           kind: "trust",
           commandsDigest: current.commands.digest,
@@ -287,7 +311,7 @@ export const createSharedRepoFilesService = ({
         text: exported.text,
       });
       publishLibraryChanged();
-      return { path: settingsConfig.join(config.repoPath, relativePath), revision };
+      return { path: pathText.join(config.repoPath, relativePath), revision };
     });
 
   /**

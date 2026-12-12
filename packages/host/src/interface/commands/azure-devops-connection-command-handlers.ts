@@ -32,7 +32,6 @@ const parseConnectionInput = (args: HostCommandArgs, command: string) => {
       commandInputStringSchema.safeParse(record.workspaceId),
       "workspaceId",
     ),
-    repoPath: requireString(commandInputStringSchema.safeParse(record.repoPath), "repoPath"),
     repository: repository.data,
   };
   return { input, record };

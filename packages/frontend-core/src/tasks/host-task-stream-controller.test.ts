@@ -1,3 +1,4 @@
+import { testWorkspaceRecordCheckout } from "../test-support/runner-fixture";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import { workspaceRefFixture } from "../test-support/workspace-ref-fixture";
 
@@ -32,7 +33,7 @@ describe("createHostTaskStreamController", () => {
       },
     });
     const { queryClient } = createTestClientConnection({ host });
-    queryClient.setQueryData<RepoTaskData>(taskQueryKeys.repoData(workspaceRefFixture("/repo")), {
+    queryClient.setQueryData<RepoTaskData>(taskQueryKeys.repoData(workspaceRefFixture()), {
       tasks: [saved],
     });
     const onDegraded = mock(() => {});
@@ -41,8 +42,13 @@ describe("createHostTaskStreamController", () => {
       { listSessionTaskIds: () => [], removeTaskSessions: () => {} },
       {
         queryClient,
-        getOpenRepoPaths: () => [workspaceRefFixture("/repo")],
-        getActiveRepoPath: () => workspaceRefFixture("/repo"),
+        getOpenWorkspaces: () => [workspaceRefFixture()],
+        getActiveWorkspace: () => workspaceRefFixture(),
+        getWorkspace: (workspaceId) => ({
+          workspaceId,
+          workspaceName: "Workspace",
+          checkout: testWorkspaceRecordCheckout("/repo"),
+        }),
         onDegraded,
         onWorkspaceFailures: () => {},
       },
@@ -58,7 +64,6 @@ describe("createHostTaskStreamController", () => {
         workspaceId: "workspace-1",
         boardChanges: { artifactChanges: [], cards: [toWireTaskCard(edited)], doneVisibleDays: 1 },
         eventId: "event-1",
-        repoPath: "/repo",
         taskIds: ["task-1"],
         removedTaskIds: [],
         statusChanges: [],
@@ -76,7 +81,7 @@ describe("createHostTaskStreamController", () => {
     await flush();
 
     const cached = queryClient.getQueryData<RepoTaskData>(
-      taskQueryKeys.repoData(workspaceRefFixture("/repo")),
+      taskQueryKeys.repoData(workspaceRefFixture()),
     );
     expect(cached?.tasks.map((task) => task.description)).toEqual(["New"]);
     expect(onDegraded).not.toHaveBeenCalled();

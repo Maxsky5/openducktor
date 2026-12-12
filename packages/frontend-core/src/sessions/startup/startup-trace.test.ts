@@ -8,6 +8,7 @@ import {
   startupStepCounts,
   startupTraceRows,
 } from "./startup-trace";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const step = (id: string, extra: Partial<StartupStep> = {}): StartupStep => ({
   id,
@@ -28,7 +29,6 @@ const operation = (operationId: string, steps: StartupStep[]): StartupOperationS
   hostInstanceId: "host",
   revision: 1,
   workspaceId: "workspace",
-  repoPath: "/repo",
   scope: { kind: "workspace" },
   phase: "completed",
   steps,
@@ -40,7 +40,7 @@ const attempt = (
   overrides: Partial<StartupAttempt> = {},
 ): StartupAttempt => ({
   id: "attempt",
-  origin: { workspaceId: "workspace", repoPath: "/repo", scope: { kind: "workspace" } },
+  origin: { workspaceId: "workspace", runnerId: TEST_RUNNER_ID, scope: { kind: "workspace" } },
   label: "Start chat",
   status: { phase: "ready", confirmation: "current" },
   operations,
@@ -82,7 +82,7 @@ test.each(["removed", "retained", "unknown"] as const)(
       actionId: "setup",
       command: "bun install",
       waitBeforeAgentStart: true,
-      terminalId: "setup-terminal",
+      terminal: { runnerId: TEST_RUNNER_ID, terminalId: "setup-terminal" },
       result: {
         type: "exited" as const,
         exitCode: 1,
@@ -102,10 +102,10 @@ test.each(["removed", "retained", "unknown"] as const)(
 
     for (const rows of [startupTraceRows(startup), startupFailureRows(startup)]) {
       const shown = rows.find((row) => row.id === "create:action:setup")!.step.action!;
-      expect(shown.terminalId).toBe(state === "removed" ? undefined : "setup-terminal");
+      expect(shown.terminal?.terminalId).toBe(state === "removed" ? undefined : "setup-terminal");
       expect(shown.result?.outputTail).toEqual(["Setup failed before cleanup"]);
     }
-    expect(action.terminalId).toBe("setup-terminal");
+    expect(action.terminal.terminalId).toBe("setup-terminal");
   },
 );
 

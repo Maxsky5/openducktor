@@ -5,7 +5,7 @@ import type { AzureDevOpsConnectionPort } from "../../../ports/azure-devops-conn
 import type { GitProviderRepositoryPort } from "../../../ports/git-provider-port";
 import { createAzureDevOpsHealthPort } from "./health";
 import { createAzureDevOpsRestClient } from "./rest-client";
-import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
+import { providerWorkspaceFixture } from "../provider-workspace.test-support";
 
 const repository = azureDevOpsRepositorySchema.parse({
   providerId: "azure_devops",
@@ -15,7 +15,7 @@ const repository = azureDevOpsRepositorySchema.parse({
   project: "app",
   name: "app",
 });
-const repoConfig = repoConfigFixture({
+const repoConfig = providerWorkspaceFixture({
   git: { provider: { id: "azure_devops", enabled: true, repository } },
 });
 const connection: AzureDevOpsConnectionPort = {

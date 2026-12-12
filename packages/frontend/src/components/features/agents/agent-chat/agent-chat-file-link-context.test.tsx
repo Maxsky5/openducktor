@@ -6,6 +6,7 @@ import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import { taskWorktreeQueryOptions } from "@openducktor/frontend-core/queries/build-runtime";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { ChatFileLinkProvider } from "./agent-chat-file-link-provider";
 import { toast } from "sonner";
 import type { ChatFileLinkOwner } from "./agent-chat-file-link-context";
@@ -14,8 +15,8 @@ import { AgentChatMarkdownRenderer } from "./agent-chat-markdown-renderer";
 setupTestingLibraryFakeTimers();
 
 const defaultHost: Partial<HostClient> = {
-  gitCanonicalizePath: async (path) => path,
-  filesystemResolvePath: async (path) => path,
+  gitCanonicalizePath: async (_runnerId, path) => path,
+  filesystemResolvePath: async (_runnerId, path) => path,
 };
 
 test.each([
@@ -32,6 +33,7 @@ test.each([
           owner={{
             kind: "workspace",
             workspaceId: "workspace-1",
+            runnerId: TEST_RUNNER_ID,
             repoPath: root,
             workingDirectory: root,
             ownerKey: "main",
@@ -70,6 +72,7 @@ for (const ownerScope of ["task", "missing-task", "workspace"] as const) {
         ? {
             kind: "workspace",
             workspaceId: "workspace-1",
+            runnerId: TEST_RUNNER_ID,
             repoPath: null,
             workingDirectory: null,
             ownerKey: "main",
@@ -77,6 +80,7 @@ for (const ownerScope of ["task", "missing-task", "workspace"] as const) {
           }
         : {
             workspaceId: "workspace-1",
+            runnerId: TEST_RUNNER_ID,
             repoPath: "/repo",
             taskId: ownerScope === "task" ? "a" : null,
             ownerKey: "main",
@@ -96,7 +100,7 @@ for (const ownerScope of ["task", "missing-task", "workspace"] as const) {
         relativePath: "screenshot.png",
         access: "local",
       });
-      expect(canonicalize).toHaveBeenCalledWith("/tmp/screenshot.png");
+      expect(canonicalize).toHaveBeenCalledWith(TEST_RUNNER_ID, "/tmp/screenshot.png");
       expect(worktree).not.toHaveBeenCalled();
     } finally {
       view.unmount();
@@ -108,7 +112,7 @@ for (const ownerScope of ["task", "missing-task", "workspace"] as const) {
 test("absolute external links open after the recorded worktree is removed", async () => {
   const connection = createTestClientConnection({
     client: {
-      gitCanonicalizePath: async (path) => {
+      gitCanonicalizePath: async (_runnerId, path) => {
         if (path === "/repo/removed-worktree") {
           throw Object.assign(new Error("Worktree no longer exists"), { code: "ENOENT" });
         }
@@ -124,6 +128,7 @@ test("absolute external links open after the recorded worktree is removed", asyn
       <ChatFileLinkProvider
         owner={{
           workspaceId: "workspace-1",
+          runnerId: TEST_RUNNER_ID,
           repoPath: "/repo",
           taskId: "a",
           workingDirectory: "/repo/removed-worktree",
@@ -157,6 +162,7 @@ test("links use each Task's Build Worktree", async () => {
       <ChatFileLinkProvider
         owner={{
           workspaceId: "workspace-1",
+          runnerId: TEST_RUNNER_ID,
           repoPath: "/repo",
           taskId,
           ownerKey: taskId,
@@ -169,7 +175,7 @@ test("links use each Task's Build Worktree", async () => {
   );
   for (const taskId of ["a", "b"])
     client.setQueryData(
-      taskWorktreeQueryOptions({ workspaceId: "workspace-1", repoPath: "/repo", taskId }).queryKey,
+      taskWorktreeQueryOptions({ workspaceId: "workspace-1", taskId }).queryKey,
       () => ({
         workingDirectory: `/repo/${taskId}`,
       }),
@@ -207,13 +213,13 @@ for (const departure of ["session", "task", "repository", "close"] as const) {
     const client = connection.queryClient;
     const options = taskWorktreeQueryOptions({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       taskId: "a",
     });
     const pending = client.fetchQuery(options);
     const onSelectFile = mock<ChatFileLinkOwner["onSelectFile"]>(() => {});
     const owner: ChatFileLinkOwner = {
       workspaceId: "workspace-1",
+      runnerId: TEST_RUNNER_ID,
       repoPath: "/repo",
       taskId: "a",
       ownerKey: "session-a",
@@ -263,8 +269,7 @@ for (const [href, message] of [
     const connection = createTestClientConnection({ client: defaultHost });
     const client = connection.queryClient;
     client.setQueryData(
-      taskWorktreeQueryOptions({ workspaceId: "workspace-1", repoPath: "/repo", taskId: "a" })
-        .queryKey,
+      taskWorktreeQueryOptions({ workspaceId: "workspace-1", taskId: "a" }).queryKey,
       () => ({ workingDirectory: "/repo/task" }),
     );
     const onSelectFile = mock<ChatFileLinkOwner["onSelectFile"]>(() => {});
@@ -274,6 +279,7 @@ for (const [href, message] of [
           <ChatFileLinkProvider
             owner={{
               workspaceId: "workspace-1",
+              runnerId: TEST_RUNNER_ID,
               repoPath: "/repo",
               taskId: "a",
               ownerKey: "main",
@@ -315,7 +321,6 @@ for (const failure of ["missing-task", "absent-worktree", "rejected-worktree"] a
     const taskId = failure === "missing-task" ? null : "a";
     const options = taskWorktreeQueryOptions({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       taskId: "a",
     });
     if (failure === "absent-worktree") client.setQueryData(options.queryKey, () => null);
@@ -328,6 +333,7 @@ for (const failure of ["missing-task", "absent-worktree", "rejected-worktree"] a
         <ChatFileLinkProvider
           owner={{
             workspaceId: "workspace-1",
+            runnerId: TEST_RUNNER_ID,
             repoPath: "/repo",
             taskId,
             ownerKey: "main",
@@ -368,13 +374,13 @@ for (const departure of ["session", "task", "repository", "close"] as const) {
     const client = connection.queryClient;
     const options = taskWorktreeQueryOptions({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       taskId: "a",
     });
     const pending = client.fetchQuery(options).catch(() => undefined);
     const onSelectFile = mock<ChatFileLinkOwner["onSelectFile"]>(() => {});
     const owner: ChatFileLinkOwner = {
       workspaceId: "workspace-1",
+      runnerId: TEST_RUNNER_ID,
       repoPath: "/repo",
       taskId: "a",
       ownerKey: "main",
@@ -431,8 +437,7 @@ for (const [href, rootPath, relativePath] of [
     const connection = createTestClientConnection({ client: defaultHost });
     const client = connection.queryClient;
     client.setQueryData(
-      taskWorktreeQueryOptions({ workspaceId: "workspace-1", repoPath: "C:/repo", taskId: "a" })
-        .queryKey,
+      taskWorktreeQueryOptions({ workspaceId: "workspace-1", taskId: "a" }).queryKey,
       () => ({ workingDirectory: rootPath }),
     );
     const onSelectFile = mock<ChatFileLinkOwner["onSelectFile"]>(() => {});
@@ -442,6 +447,7 @@ for (const [href, rootPath, relativePath] of [
           <ChatFileLinkProvider
             owner={{
               workspaceId: "workspace-1",
+              runnerId: TEST_RUNNER_ID,
               repoPath: "C:/repo",
               taskId: "a",
               workingDirectory: rootPath,
@@ -477,10 +483,10 @@ for (const [stage, pendingPath, href] of [
   for (const departure of ["session", "task", "repository", "directory", "close"] as const) {
     test(`late ${stage} canonicalization cannot select after ${departure}`, async () => {
       const deferred = Promise.withResolvers<string>();
-      const canonicalize = mock(async (path: string) =>
+      const canonicalize = mock(async (_runnerId: string, path: string) =>
         stage === "file" || (stage === "outside" && path !== "/repo/a") ? deferred.promise : path,
       );
-      const resolvePath = mock(async (path: string) =>
+      const resolvePath = mock(async (_runnerId: string, path: string) =>
         stage === "root" ? deferred.promise : path,
       );
       const connection = createTestClientConnection({
@@ -488,8 +494,7 @@ for (const [stage, pendingPath, href] of [
       });
       const client = connection.queryClient;
       client.setQueryData(
-        taskWorktreeQueryOptions({ workspaceId: "workspace-1", repoPath: "/repo", taskId: "a" })
-          .queryKey,
+        taskWorktreeQueryOptions({ workspaceId: "workspace-1", taskId: "a" }).queryKey,
         () => ({
           workingDirectory: "/repo/a",
         }),
@@ -497,6 +502,7 @@ for (const [stage, pendingPath, href] of [
       const onSelectFile = mock<ChatFileLinkOwner["onSelectFile"]>(() => {});
       const owner: ChatFileLinkOwner = {
         workspaceId: "workspace-1",
+        runnerId: TEST_RUNNER_ID,
         repoPath: "/repo",
         taskId: "a",
         workingDirectory: "/repo/a",
@@ -514,7 +520,10 @@ for (const [stage, pendingPath, href] of [
       try {
         expect(canonicalize).not.toHaveBeenCalled();
         await act(async () => fireEvent.click(view.getByRole("link")));
-        expect(stage === "root" ? resolvePath : canonicalize).toHaveBeenCalledWith(pendingPath);
+        expect(stage === "root" ? resolvePath : canonicalize).toHaveBeenCalledWith(
+          TEST_RUNNER_ID,
+          pendingPath,
+        );
         if (departure === "close") view.unmount();
         else {
           const next = { ...owner };
@@ -537,7 +546,7 @@ for (const [stage, pendingPath, href] of [
 test("relative outside links select the canonical local root", async () => {
   const connection = createTestClientConnection({
     client: {
-      gitCanonicalizePath: async (path) =>
+      gitCanonicalizePath: async (_runnerId, path) =>
         path === "/repo/task/../../tmp/report.md" ? "/private/tmp/report.md" : path,
     },
   });
@@ -549,6 +558,7 @@ test("relative outside links select the canonical local root", async () => {
         owner={{
           kind: "workspace",
           workspaceId: "workspace-1",
+          runnerId: TEST_RUNNER_ID,
           repoPath: "/repo",
           workingDirectory: "/repo/task",
           ownerKey: "main",
@@ -579,14 +589,15 @@ for (const scope of ["task", "workspace"] as const) {
   ] as const) {
     test(`relative outside symlinks select the full canonical target: ${scope}, ${rootPath}`, async () => {
       const requestedPath = `${rootPath}/../outside/alias%20report.md`;
-      const canonicalize = mock(async (path: string) => (path === requestedPath ? target : path));
+      const canonicalize = mock(async (_runnerId: string, path: string) =>
+        path === requestedPath ? target : path,
+      );
       const connection = createTestClientConnection({
         client: { gitCanonicalizePath: canonicalize },
       });
       const client = connection.queryClient;
       client.setQueryData(
-        taskWorktreeQueryOptions({ workspaceId: "workspace-1", repoPath: "/repo", taskId: "a" })
-          .queryKey,
+        taskWorktreeQueryOptions({ workspaceId: "workspace-1", taskId: "a" }).queryKey,
         () => ({
           workingDirectory: rootPath,
         }),
@@ -594,6 +605,7 @@ for (const scope of ["task", "workspace"] as const) {
       const onSelectFile = mock<ChatFileLinkOwner["onSelectFile"]>(() => {});
       const common = {
         workspaceId: "workspace-1",
+        runnerId: TEST_RUNNER_ID,
         repoPath: "/repo",
         ownerKey: "main",
         workingDirectory: rootPath,
@@ -615,7 +627,7 @@ for (const scope of ["task", "workspace"] as const) {
           relativePath: "final%20report.md",
           access: "local",
         });
-        expect(canonicalize).toHaveBeenCalledWith(requestedPath);
+        expect(canonicalize).toHaveBeenCalledWith(TEST_RUNNER_ID, requestedPath);
         expect(onSelectFile).toHaveBeenCalledTimes(1);
       } finally {
         view.unmount();
@@ -627,14 +639,13 @@ for (const scope of ["task", "workspace"] as const) {
 
 test("canonical file resolution decodes once and opens an outside symlink target", async () => {
   const error = spyOn(toast, "error").mockReturnValue("error");
-  const canonicalize = mock(async (path: string) =>
+  const canonicalize = mock(async (_runnerId: string, path: string) =>
     path === "/alias/a" ? "/real/a" : "/other/a%20b.ts",
   );
   const connection = createTestClientConnection({ client: { gitCanonicalizePath: canonicalize } });
   const client = connection.queryClient;
   client.setQueryData(
-    taskWorktreeQueryOptions({ workspaceId: "workspace-1", repoPath: "/repo", taskId: "a" })
-      .queryKey,
+    taskWorktreeQueryOptions({ workspaceId: "workspace-1", taskId: "a" }).queryKey,
     () => ({
       workingDirectory: "/alias/a",
     }),
@@ -645,6 +656,7 @@ test("canonical file resolution decodes once and opens an outside symlink target
       <ChatFileLinkProvider
         owner={{
           workspaceId: "workspace-1",
+          runnerId: TEST_RUNNER_ID,
           repoPath: "/repo",
           taskId: "a",
           ownerKey: "main",
@@ -657,7 +669,7 @@ test("canonical file resolution decodes once and opens an outside symlink target
   );
   try {
     await act(async () => fireEvent.click(view.getByRole("link")));
-    expect(canonicalize).toHaveBeenCalledWith("/alias/a/a%20b.ts");
+    expect(canonicalize).toHaveBeenCalledWith(TEST_RUNNER_ID, "/alias/a/a%20b.ts");
     expect(error).not.toHaveBeenCalled();
     expect(onSelectFile.mock.calls.at(-1)?.[0]).toEqual({
       rootPath: "/other",
@@ -684,8 +696,7 @@ for (const [href, failure] of [
       });
       const client = connection.queryClient;
       client.setQueryData(
-        taskWorktreeQueryOptions({ workspaceId: "workspace-1", repoPath: "/repo", taskId: "a" })
-          .queryKey,
+        taskWorktreeQueryOptions({ workspaceId: "workspace-1", taskId: "a" }).queryKey,
         () => ({
           workingDirectory: "/alias/a",
         }),
@@ -696,6 +707,7 @@ for (const [href, failure] of [
           <ChatFileLinkProvider
             owner={{
               workspaceId: "workspace-1",
+              runnerId: TEST_RUNNER_ID,
               repoPath: "/repo",
               taskId: "a",
               ownerKey: "main",
@@ -728,7 +740,7 @@ for (const [href, failure] of [
 test("streaming invalid and partial links do not read or report errors before activation", async () => {
   const error = spyOn(toast, "error").mockReturnValue("error");
   const worktree = mock(async () => ({ workingDirectory: "/repo/a" }));
-  const canonicalize = mock(async (path: string) => path);
+  const canonicalize = mock(async (_runnerId: string, path: string) => path);
   const connection = createTestClientConnection({
     client: {
       taskWorktreeGet: worktree,
@@ -742,6 +754,7 @@ test("streaming invalid and partial links do not read or report errors before ac
       <ChatFileLinkProvider
         owner={{
           workspaceId: "workspace-1",
+          runnerId: TEST_RUNNER_ID,
           repoPath: "/repo",
           taskId: "a",
           ownerKey: "main",

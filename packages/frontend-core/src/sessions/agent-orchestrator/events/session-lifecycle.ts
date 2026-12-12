@@ -6,7 +6,7 @@ import type {
   AgentChatMessageMeta,
   AgentSessionState,
 } from "../../../types/agent-orchestrator";
-import { settleDanglingTodoToolMessages } from "../agent-tool-messages";
+import { settleDanglingTodoToolMessages, settleStoppedToolMessages } from "../agent-tool-messages";
 import { toAssistantMessageMeta, toSessionContextUsage } from "../support/assistant-meta";
 import { closeBackgroundQuestions } from "../support/background-questions";
 import {
@@ -311,7 +311,7 @@ export const handleSessionTodosUpdated = (
   }));
 
   context.todos.updateSessionTodos(
-    { ...context.session.identity, repoPath: context.session.repoPath },
+    { ...context.session.identity, workspaceId: context.session.workspaceId },
     (todos) => mergeTodoListPreservingOrder(todos, event.todos),
   );
 };
@@ -344,33 +344,19 @@ export const handleSessionCompactionStarted = (
   }));
 };
 
-const settleTerminalMessages = (
+// A user stop ends the turn, so every tool call that still runs ends with the stop reason.
+const settleUserStopMessages = (
   session: Pick<AgentSessionState, "externalSessionId" | "messages">,
   timestamp: string,
-  options?: {
-    outcome?: "completed" | "error";
-    errorMessage?: string;
-    appendUserStoppedNotice?: boolean;
-  },
-) => {
-  const settleOptions: Parameters<typeof settleDanglingTodoToolMessages>[2] = {};
-  if (options?.outcome) {
-    settleOptions.outcome = options.outcome;
-  }
-  if (options?.errorMessage) {
-    settleOptions.errorMessage = options.errorMessage;
-  }
-  const settledMessages = settleDanglingTodoToolMessages(session, timestamp, settleOptions);
-
-  if (!options?.appendUserStoppedNotice) {
-    return settledMessages;
-  }
-
-  return appendSessionMessage(
-    { externalSessionId: session.externalSessionId, messages: settledMessages },
+  stopReason: string,
+) =>
+  appendSessionMessage(
+    {
+      externalSessionId: session.externalSessionId,
+      messages: settleStoppedToolMessages(session, timestamp, stopReason),
+    },
     buildUserStoppedNoticeMessage(timestamp),
   );
-};
 
 export const handleSessionError = (
   context: SessionLifecycleEventContext,
@@ -388,17 +374,13 @@ export const handleSessionError = (
       stopRequestedAt: null,
       messages: userStopAborted
         ? removeRunningSessionCompactionNotices(
-            settleTerminalMessages(current, event.timestamp, {
-              outcome: "error",
-              errorMessage: sessionErrorMessage,
-              appendUserStoppedNotice: true,
-            }),
+            settleUserStopMessages(current, event.timestamp, sessionErrorMessage),
           )
         : appendSessionMessage(
             {
               externalSessionId: current.externalSessionId,
               messages: removeRunningSessionCompactionNotices(
-                settleTerminalMessages(current, event.timestamp, {
+                settleDanglingTodoToolMessages(current, event.timestamp, {
                   outcome: "error",
                   errorMessage: sessionErrorMessage,
                 }),
@@ -425,7 +407,7 @@ export const handleTurnError = (
         {
           externalSessionId: current.externalSessionId,
           messages: removeRunningSessionCompactionNotices(
-            settleTerminalMessages(current, event.timestamp, {
+            settleDanglingTodoToolMessages(current, event.timestamp, {
               outcome: "error",
               errorMessage: message,
             }),
@@ -494,17 +476,9 @@ export const handleSessionFinished = (
     const appendUserStoppedNotice = Boolean(current.stopRequestedAt);
     return {
       ...current,
-      messages: settleTerminalMessages(
-        current,
-        event.timestamp,
-        appendUserStoppedNotice
-          ? {
-              outcome: "error" as const,
-              errorMessage: USER_STOPPED_NOTICE,
-              appendUserStoppedNotice: true,
-            }
-          : {},
-      ),
+      messages: appendUserStoppedNotice
+        ? settleUserStopMessages(current, event.timestamp, USER_STOPPED_NOTICE)
+        : settleDanglingTodoToolMessages(current, event.timestamp),
       stopRequestedAt: null,
     };
   });

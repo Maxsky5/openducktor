@@ -16,11 +16,9 @@ import { createTaskEventStream } from "../../host/src/events/task-event-stream";
 import { createHostChannelSession } from "@openducktor/host-client/channel";
 import { WebSocket } from "ws";
 import { HostValidationError } from "../../host/src/effect/host-errors";
-import {
-  createHostChannelSocketData,
-  hostErrorResponse,
-  type HostChannelOptions,
-} from "./host-channel";
+import { TEST_RUNNER_ID } from "../../host/src/test-support/runner-id";
+import { hostErrorResponse } from "@openducktor/host";
+import { createHostChannelSocketData, type HostChannelOptions } from "./host-channel";
 import { hostWebSocketHandler, type HostWebSocketData } from "./host-websocket-handler";
 import { startNodeFetchServer } from "./node-fetch-server";
 import { createFakeChannelSocket, type FakeChannelSocket } from "./host-channel.test-support";
@@ -37,9 +35,15 @@ const runEvent = (index: number): HostEventEnvelope => ({
   channel: "openducktor://run-event",
   payload: { type: "autopilot_failure", failure: `failure ${index}` },
 });
-const liveEvent = (repoPath: string, index: number): HostEventEnvelope => ({
+const liveEvent = (workspaceId: string, index: number): HostEventEnvelope => ({
   channel: "openducktor://agent-session-live-event",
-  payload: { type: "fault", repoPath, operation: "test", message: `fault ${index}` },
+  payload: {
+    type: "fault",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId,
+    operation: "test",
+    message: `fault ${index}`,
+  },
 });
 const browserEvent = (limit: number): HostEventEnvelope => ({
   channel: "openducktor://browser-event",
@@ -57,7 +61,6 @@ const startupEvent: HostEventEnvelope = {
     hostInstanceId: "host-1",
     revision: 1,
     workspaceId: "workspace-1",
-    repoPath: "/repo",
     scope: { kind: "workspace" },
     phase: "running",
     steps: [],
@@ -125,7 +128,6 @@ const createHost = (overrides: Partial<HostChannelOptions> = {}) => {
         kind: "external_task_created",
         boardChanges: null,
         workspaceId: "repo",
-        repoPath: "/repo",
         taskId: `task-${sequence}`,
         taskSnapshot: {
           workflow: { id: "test-workflow", revision: 1 },
@@ -198,10 +200,10 @@ test("replays retained host events before the open result, then sends live event
 test.each([
   {
     label: "a busy event name cannot evict the replay of another one",
-    quiet: liveEvent("/quiet", 0),
-    busy: (index: number) => liveEvent("/busy", index),
-    quietName: liveSessionStreamEventName("/quiet"),
-    busyName: liveSessionStreamEventName("/busy"),
+    quiet: liveEvent("quiet", 0),
+    busy: (index: number) => liveEvent("busy", index),
+    quietName: liveSessionStreamEventName({ runnerId: TEST_RUNNER_ID, workspaceId: "quiet" }),
+    busyName: liveSessionStreamEventName({ runnerId: TEST_RUNNER_ID, workspaceId: "busy" }),
   },
   {
     label: "browser tab events use their own event name",

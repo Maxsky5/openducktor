@@ -3,7 +3,7 @@ import { Data } from "effect";
 
 export type RuntimeQueryIdentity = Pick<
   RuntimeQueryFailure,
-  "repoPath" | "runtimeKind" | "workingDirectory" | "externalSessionId"
+  "runnerId" | "workspaceId" | "runtimeKind" | "workingDirectory" | "externalSessionId"
 >;
 
 export class RuntimeQueryError extends Data.TaggedError("RuntimeQueryError")<{
@@ -24,7 +24,8 @@ export const runtimeQueryError = (
     failure: {
       code,
       operation,
-      repoPath: input.repoPath,
+      runnerId: input.runnerId,
+      workspaceId: input.workspaceId,
       runtimeKind: input.runtimeKind,
       workingDirectory: input.workingDirectory,
       externalSessionId: input.externalSessionId,

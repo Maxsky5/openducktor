@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type {
   StartupAttempt,
@@ -17,7 +18,7 @@ const workspaceAttempt = (overrides: {
     id: "attempt-1",
     origin: {
       workspaceId: "ws-1",
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
       scope: { kind: "workspace", draftId: "draft-1" },
     },
     label: "Start workspace session",
@@ -35,6 +36,7 @@ const workspaceAttempt = (overrides: {
             kind: "workspace",
             record: {
               id: "saved-1",
+              runnerId: TEST_RUNNER_ID,
               runtimeKind: "codex",
               externalSessionId:
                 overrides.externalSessionId === undefined ? null : overrides.externalSessionId,
@@ -76,7 +78,7 @@ describe("canOpenStartupAttempt", () => {
       id: "task-attempt",
       origin: {
         workspaceId: "ws-1",
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
         scope: { kind: "task", taskId: "task-1", role: "build" },
       },
       label: "Start build session",

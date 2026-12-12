@@ -1,15 +1,21 @@
 import { passthroughSessionMcpService } from "../../../test-support/agent-asset-test-doubles";
+import { createTestRunnerPorts } from "../../../test-support/test-runner-ports";
 import { prepareNoRolePolicy } from "../../../test-support/workflow-role-policy";
-import { allowAllGoalCommands } from "../../../test-support/service-test-doubles";
 import {
-  workspaceSessionCatalog,
-  workspaceSessionOwnership,
-} from "../../../test-support/workspace-session-ownership";
+  allowAllGoalCommands,
+  createAgentSessionRuntimeAdapterTestDouble,
+  createClaudeSessionMetadataTestDouble,
+  createFilesystemPortTestDouble,
+  createGitPortTestDouble,
+  createWorktreeFilePortTestDouble,
+  unexpectedEffectCall,
+} from "../../../test-support/service-test-doubles";
+import { workspaceSessionOwnership } from "../../../test-support/workspace-session-ownership";
 import { builtinTaskWorkflows } from "../../../test-support/task-workflows";
 import { commandPreparationFixture } from "../../agent-sessions/test-support/command-preparation-fixture";
 import { createWorkspaceSessionLaunchService } from "../workspace-session-launch-service";
 import { resolveSessionMessageParts } from "../../attachments/resolve-session-message-parts";
-import { noMessageQueues } from "../../../test-support/message-queue-observer-test-double";
+import { unbatchedPublications } from "../../../test-support/live-publication-test-double";
 import type {
   AcceptedAgentUserMessage,
   AgentSessionControlResumeInput,
@@ -40,19 +46,15 @@ import type {
   AgentSessionRuntimeAdapterPort,
   AgentSessionTitleUpdateOutcome,
 } from "../../../ports/agent-session-live-adapter-port";
-import {
-  createAgentSessionRuntimeAdapterTestDouble,
-  createClaudeSessionMetadataTestDouble,
-  createGitPortTestDouble,
-  createSettingsConfigTestDouble,
-  createWorktreeFilePortTestDouble,
-} from "../../../test-support/service-test-doubles";
-import { createAgentSessionActivityPersistence } from "../../agent-sessions/agent-session-activity-persistence";
-import { createAgentSessionTurnRecorder } from "../../agent-sessions/agent-session-turn-recorder";
+import { createSessionFactConsumer } from "../../agent-sessions/session-fact-consumer";
+import { createInProcessSessionFacts } from "../../agent-sessions/test-support/in-process-session-facts";
 import { createMemoryAgentSessionTurnStore } from "../../../ports/agent-session-turn-store.test-support";
 import { createAgentSessionCommandService } from "../../agent-sessions/agent-session-command-service";
 import { createAgentSessionLiveStateService } from "../../agent-sessions/agent-session-live-state-service";
-import { createTaskSessionLifecycleCoordinator } from "../../tasks/worktrees/task-session-lifecycle-coordinator";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "../../tasks/worktrees/task-session-lifecycle-coordinator";
 import { createWorkspaceSessionOperationGate } from "../workspace-session-operation-gate";
 import { createWorkspaceSessionRuntimePersistence } from "../workspace-session-runtime-persistence";
 import {
@@ -60,7 +62,10 @@ import {
   createWorkspaceSessionService,
 } from "../workspace-session-service";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
+import { workspaceCheckoutCatalog } from "./workspace-checkout-catalog";
 import { createNamingTestDependencies } from "../../../test-support/naming-test-doubles";
+import { createInMemoryProcessStartAdmission } from "../../../test-support/in-memory-process-start-admission";
 
 type NativeTitleState = { nativeTitle: string | null };
 
@@ -93,22 +98,21 @@ export const createPersistenceHarness = async (
   runtimeProfileId: string = runtimeKind,
 ) => {
   const ref: AgentSessionLiveRef = {
-    repoPath: database.repoPath,
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "fairnest",
     runtimeKind,
     externalSessionId: runtimeKind === "claude" ? randomUUID() : "native",
     workingDirectory: `${database.repoPath}/session-worktree`,
   };
   const storeRef = {
-    repoPath: database.repoPath,
     workspaceId: "fairnest",
     sessionId: "session-1",
-    ownershipScope: workspaceSessionOwnership({
-      workspaceId: "fairnest",
-      repoPath: database.repoPath,
-    }),
+    ownershipScope: workspaceSessionOwnership({ workspaceId: "fairnest" }),
   };
+  const catalog = workspaceCheckoutCatalog("fairnest", database.repoPath);
   const record: WorkspaceSession = {
     id: "session-1",
+    runnerId: TEST_RUNNER_ID,
     runtimeKind,
     runtimeProfileId,
     externalSessionId: draft ? null : ref.externalSessionId,
@@ -264,21 +268,17 @@ export const createPersistenceHarness = async (
       },
     },
     settings: {
-      getWorkspaceCatalog: () =>
-        Effect.succeed(
-          workspaceSessionCatalog({
-            workspaceId: "fairnest",
-            repoPath: database.repoPath,
-          }),
-        ),
+      getWorkspaceCatalog: () => Effect.succeed(catalog),
     },
-    git: createGitPortTestDouble({
-      canonicalizePath: (value) => Effect.succeed(value),
-      isGitRepository: () => Effect.succeed(true),
-      readCheckout: (path: string) =>
-        Effect.succeed({ root: path, commonDirectory: "/shared/.git" }),
-      isRegisteredWorktree: () => Effect.succeed(state.registered),
-    }),
+    checkoutReads: createTestRunnerPorts({
+      git: createGitPortTestDouble({
+        canonicalizePath: (value) => Effect.succeed(value),
+        isGitRepository: () => Effect.succeed(true),
+        readCheckout: (path: string) =>
+          Effect.succeed({ root: path, commonDirectory: "/shared/.git" }),
+        isRegisteredWorktree: () => Effect.succeed(state.registered),
+      }),
+    }).checkoutReads,
     publishUpdated: (workspaceId, session) =>
       Effect.suspend(() =>
         state.failPublish
@@ -292,25 +292,25 @@ export const createPersistenceHarness = async (
         renameFailures.push(message);
       }),
   });
-  const persistence = {
-    ...workspacePersistence,
-    ...createAgentSessionActivityPersistence({
-      readTaskWorkspace: () =>
-        Effect.succeed({ workspaceId: database.workspaceId, repoPath: database.repoPath }),
-      workspace: workspacePersistence,
-      turns: createAgentSessionTurnRecorder(createMemoryAgentSessionTurnStore().store),
-      tasks: database.store,
-      publishTaskRecords: (scope, records) =>
-        Effect.sync(() => {
-          events.push({ type: "task_session_records_updated", ...scope, ...records });
-        }),
-    }),
-  };
+  const persistence = workspacePersistence;
+  const sessionFacts = createSessionFactConsumer({
+    workspace: workspacePersistence,
+    readOpenWorkspace: () => Effect.succeed({ workspaceId: database.workspaceId }),
+    turns: createMemoryAgentSessionTurnStore().store,
+    tasks: database.store,
+    publishActivityRecords: (scope, records) =>
+      Effect.sync(() => {
+        events.push({ type: "task_session_records_updated", ...scope, ...records });
+      }),
+    reportPersistenceFault: (ref, message) => live.reportPersistenceFault(ref, message),
+    log: () => Effect.void,
+  });
   const live = createAgentSessionLiveStateService({
-    messageQueues: noMessageQueues,
+    processStartAdmission: createInMemoryProcessStartAdmission(),
+    batchPublications: unbatchedPublications,
     adapterRegistry: createLiveSessionAdapterRegistry(),
     runtimeAdmission: { admit: (_runtimeKind, effect) => effect },
-    persistence,
+    persistence: createInProcessSessionFacts(sessionFacts),
     faultLog: () => Effect.void,
     publish: (event) => {
       events.push(event);
@@ -368,6 +368,7 @@ export const createPersistenceHarness = async (
               nativeAttached = true;
               starts.push(input);
               return {
+                runnerId: input.runnerId,
                 runtimeKind,
                 externalSessionId: ref.externalSessionId,
                 workingDirectory: ref.workingDirectory,
@@ -385,6 +386,7 @@ export const createPersistenceHarness = async (
                   inputs.push(input);
                   nativeAttached = true;
                   return {
+                    runnerId: input.runnerId,
                     externalSessionId: input.externalSessionId,
                     runtimeKind: input.runtimeKind,
                     workingDirectory: input.workingDirectory,
@@ -459,11 +461,9 @@ export const createPersistenceHarness = async (
           sessionScope: { kind: "repository" as const, workspaceId: storeRef.workspaceId },
         },
       ]),
-    approvalPolicy: { reply: live.replyApproval },
     pauseForStop: () => Effect.void,
     runtime: live,
     repositoryPolicy: persistence,
-    canonicalizeRepoPath: (repoPath) => Effect.succeed(repoPath),
     taskReader: { getTask: () => Effect.die(new Error("unexpected task read")) },
     tasks: {
       agentSessionsList: () => Effect.die(new Error("unexpected task session read")),
@@ -502,68 +502,85 @@ export const createPersistenceHarness = async (
   const config = repoConfigFixture({
     workspaceId: "fairnest",
     workspaceName: "Fairnest",
-    repoPath: database.repoPath,
+    checkout: { runnerId: TEST_RUNNER_ID, repoPath: database.repoPath },
   });
+  // The server gives the Workspace Session service the live port of the runner. Only resume and
+  // fork go through the session commands.
+  const workspaceLive = {
+    ...live,
+    resumeSession: commands.resumeSession,
+    forkSession: commands.prepareSessionCreation.forkSession,
+  };
   const workspaceDependencies = (): WorkspaceSessionServiceDependencies & {
+    runnerId: string;
     runtime: Pick<RuntimeRegistryPort, "status">;
-  } => ({
-    sessionMcp: passthroughSessionMcpService(),
-    taskOwnership: database.taskOwnership,
-    claudeSessionMetadata: createClaudeSessionMetadataTestDouble(),
-    runtimeAdmission: { admit: (_kind, work) => work },
-    runForkSourceOperation: commands.runForkSourceOperation,
-    browserTabs: { closeOwnerTabs: () => Effect.succeed(false) },
-    terminalService: {
-      acquireWorkspaceSessionCleanup: () => Effect.succeed({ closedTerminalIds: [] }),
-    },
-    lifecycle: createTaskSessionLifecycleCoordinator(),
-    operationGate,
-    hasUnresolvedHandoff: () => false,
-    sessionTitleGate,
-    isTitleSyncPending: persistence.isTitleSyncPending,
-    markTitleSyncPending: persistence.markTitleSyncPending,
-    store: {
-      ...store,
-      bindRuntimeSession: (input) =>
-        state.beforeBind.pipe(Effect.andThen(store.bindRuntimeSession(input))),
-    },
-    settings: {
-      ...savedRepoSettingsReads(config),
-      getWorkspaceCatalog: () => Effect.succeed(workspaceSessionCatalog(config)),
-      listCustomAgentRoles: () => Effect.succeed([]),
-    },
-    runtime: {
-      requireReady: () =>
-        Effect.succeed({
-          runtimeId: "runtime",
-          kind: runtimeKind,
-          descriptor: RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind],
-          runtimeRoute: { type: "local_http", endpoint: "http://localhost:1234" },
-          startedAt: "2026-09-07T10:00:00Z",
-        }),
-      status: () => Effect.succeed(runtimeStatusFixture(runtimeKind, state.runtimeVersion)),
-    },
-    live: { ...live, ...commands },
-    git: createGitPortTestDouble({
-      canonicalizePath: (value) => Effect.succeed(value),
-      isGitRepository: () => Effect.succeed(true),
-      readCheckout: (path: string) =>
-        Effect.succeed({ root: path, commonDirectory: "/shared/.git" }),
-      isRegisteredWorktree: () => Effect.succeed(state.registered),
-    }),
-    settingsConfig: createSettingsConfigTestDouble({}),
-    worktreeFiles: createWorktreeFilePortTestDouble({}),
-    worktreeActions: {
-      createRun: () => {
-        throw new Error("unused");
+  } => {
+    const machine = {
+      git: createGitPortTestDouble({
+        canonicalizePath: (value) => Effect.succeed(value),
+        isGitRepository: () => Effect.succeed(true),
+        readCheckout: (path: string) =>
+          Effect.succeed({ root: path, commonDirectory: "/shared/.git" }),
+        isRegisteredWorktree: () => Effect.succeed(state.registered),
+      }),
+      filesystem: createFilesystemPortTestDouble({}),
+      worktreeFiles: createWorktreeFilePortTestDouble({}),
+    };
+    const runner = createTestRunnerPorts(machine);
+    return {
+      ...machine,
+      checkoutReads: runner.checkoutReads,
+      worktreeStart: runner.worktreeStart,
+      sessionWorktrees: runner.sessionWorktrees,
+      ownerPaths: runner.taskCleanup,
+      runnerId: TEST_RUNNER_ID,
+      sessionMcp: passthroughSessionMcpService(),
+      taskOwnership: database.taskOwnership,
+      checkoutSettings: { readConfig: unexpectedEffectCall("checkout settings", "readConfig") },
+      claudeSessionMetadata: createClaudeSessionMetadataTestDouble(),
+      runtimeAdmission: { admit: (_kind, work) => work },
+      runForkSourceOperation: commands.runForkSourceOperation,
+      browserTabs: { closeOwnerTabs: () => Effect.succeed(false) },
+      terminalService: {
+        acquireWorkspaceSessionCleanup: () => Effect.succeed({ closedTerminalIds: [] }),
       },
-    },
-  });
+      lifecycle: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
+      operationGate,
+      hasUnresolvedHandoff: () => false,
+      sessionTitleGate,
+      isTitleSyncPending: persistence.isTitleSyncPending,
+      markTitleSyncPending: persistence.markTitleSyncPending,
+      store: {
+        ...store,
+        bindRuntimeSession: (input) =>
+          state.beforeBind.pipe(Effect.andThen(store.bindRuntimeSession(input))),
+      },
+      settings: {
+        ...savedRepoSettingsReads(config),
+        getWorkspaceCatalog: () => Effect.succeed(catalog),
+        listCustomAgentRoles: () => Effect.succeed([]),
+      },
+      runtime: {
+        requireReady: () =>
+          Effect.succeed({
+            runtimeId: "runtime",
+            kind: runtimeKind,
+            descriptor: RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind],
+            runtimeRoute: { type: "local_http", endpoint: "http://localhost:1234" },
+            startedAt: "2026-09-07T10:00:00Z",
+          }),
+        status: () => Effect.succeed(runtimeStatusFixture(runtimeKind, state.runtimeVersion)),
+      },
+      live: workspaceLive,
+    };
+  };
   return {
     operationGate,
     sessionTitleGate,
+    workspaceLive,
     naming,
     config,
+    catalog,
     ref,
     storeRef,
     record,

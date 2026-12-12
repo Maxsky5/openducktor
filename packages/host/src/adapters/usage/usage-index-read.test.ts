@@ -18,6 +18,7 @@ import { HostOperationError } from "../../effect/host-errors";
 import type { UsageIndexPort, UsageSourceLocation } from "../../ports/usage-index-port";
 import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
 import { removeTestDirectory } from "../../test-support/temp-directory";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createUsageIndexQueue } from "./usage-index-queue";
 import { createUsageCheckMemo, createUsageIndexReader } from "./usage-index-read";
 import { createUsageIndexStore, type UsageIndexStore } from "./usage-index-store";
@@ -31,6 +32,7 @@ import type {
   UsageParseReply,
   UsageParseRun,
 } from "./usage-worker-protocol";
+import { createTestWorktreeBases } from "../../test-support/worktree-bases";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -167,11 +169,18 @@ const createTestUsageReportService = ({
     settingsConfig: {
       readWorkspaceCatalogSnapshot:
         readWorkspaceCatalogSnapshot ??
-        (() => Effect.succeed({ catalogRevision: 1, workspaceOrder: [], workspaces: [] })),
+        (() =>
+          Effect.succeed({
+            catalogRevision: 1,
+            workspaceOrder: [],
+            workspaces: [],
+          })),
+    },
+    worktreeBases: createTestWorktreeBases({
       defaultWorktreeBasePath: () => path.join(directory, "worktrees"),
       resolveConfiguredPath: (value) => value,
       join: path.join,
-    },
+    }),
     taskOwnership: { listTaskDirectoriesForWorktreeOwnership: () => Effect.succeed([]) },
     timeZone: () => "UTC",
     now: () => Date.parse("2026-11-22T12:00:00Z"),
@@ -475,7 +484,12 @@ describe("createUsageIndexReader", () => {
 
     // Read claude only; catch-up starts for opencode and pauses before discovery.
     await Effect.runPromise(
-      service.read({ range: { kind: "last_30_days" }, runtime: "claude", refresh: true }),
+      service.read({
+        runnerId: TEST_RUNNER_ID,
+        range: { kind: "last_30_days" },
+        runtime: "claude",
+        refresh: true,
+      }),
     );
     await catchUpWaitingOnRates.promise;
 
@@ -483,7 +497,7 @@ describe("createUsageIndexReader", () => {
     config.agentRuntimes.claude.enabled = false;
     config.agentRuntimes.opencode.enabled = false;
     const emptyReport = await Effect.runPromise(
-      service.read({ range: { kind: "last_30_days" }, runtime: null }),
+      service.read({ runnerId: TEST_RUNNER_ID, range: { kind: "last_30_days" }, runtime: null }),
     );
     expect(emptyReport.coverage).toEqual([]);
 
@@ -625,13 +639,19 @@ describe("createUsageIndexReader", () => {
         Effect.suspend(() => {
           catalogStarted.resolve();
           return Effect.promise(() => catalogGate.promise).pipe(
-            Effect.as({ catalogRevision: 1, workspaceOrder: [], workspaces: [] }),
+            Effect.as({
+              catalogRevision: 1,
+              workspaceOrder: [],
+              workspaces: [],
+            }),
           );
         }),
     });
 
     const readPromise = Effect.runPromise(
-      Effect.flip(service.read({ range: { kind: "last_30_days" }, runtime: null })),
+      Effect.flip(
+        service.read({ runnerId: TEST_RUNNER_ID, range: { kind: "last_30_days" }, runtime: null }),
+      ),
     );
     await catalogStarted.promise;
     // Deliver an authoritative empty runtime set to the index while the catalog read is pending.
@@ -669,13 +689,17 @@ describe("createUsageIndexReader", () => {
         Effect.suspend(() => {
           catalogStarted.resolve();
           return Effect.promise(() => catalogGate.promise).pipe(
-            Effect.as({ catalogRevision: 1, workspaceOrder: [], workspaces: [] }),
+            Effect.as({
+              catalogRevision: 1,
+              workspaceOrder: [],
+              workspaces: [],
+            }),
           );
         }),
     });
 
     const reportPromise = Effect.runPromise(
-      service.read({ range: { kind: "last_30_days" }, runtime: null }),
+      service.read({ runnerId: TEST_RUNNER_ID, range: { kind: "last_30_days" }, runtime: null }),
     );
     await catalogStarted.promise;
     config.agentRuntimes.opencode.enabled = false;
@@ -765,7 +789,7 @@ describe("createUsageIndexReader", () => {
     });
 
     const initialReport = await Effect.runPromise(
-      service.read({ range: { kind: "last_30_days" }, runtime: null }),
+      service.read({ runnerId: TEST_RUNNER_ID, range: { kind: "last_30_days" }, runtime: null }),
     );
     expect(initialReport.coverage.map((entry) => entry.runtime)).toEqual(["codex", "claude"]);
 
@@ -773,7 +797,12 @@ describe("createUsageIndexReader", () => {
     parsedRuntimes.length = 0;
     config.agentRuntimes.codex.enabled = false;
     const refreshed = await Effect.runPromise(
-      service.read({ range: { kind: "last_30_days" }, runtime: null, refresh: true }),
+      service.read({
+        runnerId: TEST_RUNNER_ID,
+        range: { kind: "last_30_days" },
+        runtime: null,
+        refresh: true,
+      }),
     );
     expect(refreshed.coverage.map((entry) => entry.runtime)).toEqual(["claude"]);
     expect(parsedRuntimes).not.toContain("codex");

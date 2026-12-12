@@ -3,6 +3,7 @@ import {
   createHarness,
   defaultCodexEffectivePolicy,
   RecordingTransport,
+  TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 import { resolveCodexThreadConfig } from "./codex-managed-mcp";
 
@@ -15,9 +16,8 @@ describe("resolveCodexThreadConfig per-session MCP overrides", () => {
   test("preserves dotted server names in nested mcp_servers alongside managed openducktor keys", async () => {
     const config = await resolveCodexThreadConfig(
       resolveManaged,
-      "/repo",
-      ["odt_read_task"],
       "ws-1",
+      ["odt_read_task"],
       false,
       [
         { name: "my.dotted.server", enabled: false },
@@ -61,7 +61,8 @@ describe("CodexAppServerAdapter resume and context-usage MCP overrides", () => {
     const transport = new RecordingTransport("runtime-live", false);
     const { adapter } = createHarness({ transportFactory: () => transport });
     await adapter.resumeSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "ws-1",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: threadId,
@@ -87,7 +88,8 @@ describe("CodexAppServerAdapter resume and context-usage MCP overrides", () => {
     const transport = new RecordingTransport("runtime-live", false);
     const { adapter } = createHarness({ transportFactory: () => transport });
     await adapter.resumeSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "ws-1",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread-live-context",

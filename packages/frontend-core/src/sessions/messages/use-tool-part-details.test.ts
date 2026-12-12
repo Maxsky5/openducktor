@@ -10,9 +10,11 @@ import type { AgentOperationsContextValue } from "../../types/session-slices";
 import { AgentOperationsContext } from "../session-contexts";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import { ToolPartSessionContext, useToolPartDetails } from "./use-tool-part-details";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const session: ToolPartSession = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "opencode",
   workingDirectory: "/repo/worktree",
   externalSessionId: "session-1",
@@ -76,7 +78,8 @@ describe("useToolPartDetails", () => {
     view.rerender({ meta: cutMeta, read: true });
     await waitFor(() => expect(view.result.current.meta.output).toBe("full output"));
     expect(read).toHaveBeenCalledWith({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "opencode",
       runtimePolicy: { kind: "opencode" },
       workingDirectory: "/repo/worktree",

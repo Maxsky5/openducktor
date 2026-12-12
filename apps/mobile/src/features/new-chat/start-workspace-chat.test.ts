@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { WorkspaceSession, WorkspaceSessionStartResult } from "@openducktor/contracts";
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
@@ -8,8 +9,9 @@ import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/
 import { RemoteConnectionError } from "@openducktor/host-client/remote";
 import { CHAT_START_WITHOUT_SESSION, startWorkspaceChat } from "./start-workspace-chat";
 
-const WORKSPACE = { workspaceId: "workspace-1", repoPath: "/repos/alpha" };
+const WORKSPACE = { workspaceId: "workspace-1" };
 const RUNTIME_SESSION = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "native-started",
   runtimeKind: "codex" as const,
   workingDirectory: "/repos/alpha",
@@ -26,7 +28,7 @@ const start = (
   connection = createTestClientConnection({ client: { workspaceSessionStart } });
   const { queryClient } = connection;
   queryClient.setQueryData(workspaceSessionQueryKeys.list(WORKSPACE.workspaceId, false), [saved]);
-  const store = createAgentSessionsStore(WORKSPACE.repoPath);
+  const store = createAgentSessionsStore(WORKSPACE.workspaceId);
   const started = startWorkspaceChat({
     host: { workspaceSessionStart },
     store,
@@ -51,6 +53,7 @@ describe("startWorkspaceChat", () => {
     }));
     expect(await started).toEqual({
       runtimeKind: "codex",
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "native-started",
       workingDirectory: "/repos/alpha",
     });
@@ -64,6 +67,7 @@ describe("startWorkspaceChat", () => {
     }));
     expect(await started).toEqual({
       runtimeKind: "codex",
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "native-started",
       workingDirectory: "/repos/alpha",
     });

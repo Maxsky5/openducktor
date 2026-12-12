@@ -75,7 +75,7 @@ function WorkspaceGroup({ workspace }: { workspace: DiagnosticsWorkspaceModel })
               <p className="truncate text-sm font-medium text-foreground">{workspace.name}</p>
               <p
                 className="truncate font-mono text-[11px] font-normal text-muted-foreground"
-                title={workspace.path}
+                title={workspace.path ?? undefined}
               >
                 {workspace.path}
               </p>

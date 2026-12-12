@@ -98,7 +98,8 @@ const createAgentEngine = (hostClient: HostClient, queryClient: QueryClient): Ag
         );
       }
       const startInput: AgentRepositorySessionStartInput = {
-        repoPath: input.repoPath,
+        runnerId: input.runnerId,
+        workspaceId: input.workspaceId,
         runtimeKind: input.runtimeKind,
         workingDirectory: input.workingDirectory,
         sessionScope: input.sessionScope,

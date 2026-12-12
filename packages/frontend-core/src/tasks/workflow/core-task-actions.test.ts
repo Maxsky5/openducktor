@@ -10,6 +10,7 @@ import {
   buildRoleEnabledMapForTask,
 } from "../../sessions/start/agent-studio-quick-actions";
 import { CLOSE_TASK_ACTION, coreTaskActions, RESET_TASK_ACTION } from "./core-task-actions";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const footer = (task: ReturnType<typeof createTaskCardFixture>, mergedTarget?: string) =>
   getTaskFooter({
@@ -68,7 +69,10 @@ describe("core task actions", () => {
 
   test("apply to a workflow that declares no close or reset action", () => {
     const { alpha, board } = createSharedBoardWorkflows();
-    const task = createWorkflowTaskCardFixture(alpha, board, { status: "alpha_work" });
+    const task = createWorkflowTaskCardFixture(alpha, board, {
+      runnerId: TEST_RUNNER_ID,
+      status: "alpha_work",
+    });
     expect(task.taskWorkflow.definition.actions.map(({ id }) => id).join(" ")).not.toMatch(
       /close|reset/,
     );

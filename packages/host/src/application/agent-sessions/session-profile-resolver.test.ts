@@ -3,16 +3,18 @@ import { Effect } from "effect";
 import { createLiveSessionAdapterRegistry } from "../../adapters/agent-sessions/live-session-adapter-registry";
 import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/service-test-doubles";
 import { createSessionProfileResolver } from "./session-profile-resolver";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 describe("createSessionProfileResolver", () => {
   test("resolves from started roots, persisted store, and normalized transcript refs in order", async () => {
     const persisted = new Map<string, string>([["claude:root-session", "claude-work"]]);
     const resolver = createSessionProfileResolver({
-      readStartedRoots: (repoPath) =>
-        repoPath === "/repo"
+      readStartedRoots: (scope) =>
+        scope.workspaceId === "ws-1"
           ? [
               {
-                repoPath: "/repo",
+                runnerId: TEST_RUNNER_ID,
+                workspaceId: "ws-1",
                 runtimeKind: "codex",
                 runtimeProfileId: "codex-work",
                 workingDirectory: "/repo/wt",
@@ -34,7 +36,8 @@ describe("createSessionProfileResolver", () => {
     expect(
       await Effect.runPromise(
         resolver.findPersistedProfileId({
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "ws-1",
           runtimeKind: "codex",
           workingDirectory: "/repo/wt",
           externalSessionId: "started-1",
@@ -45,7 +48,8 @@ describe("createSessionProfileResolver", () => {
     expect(
       await Effect.runPromise(
         resolver.findPersistedProfileId({
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "ws-1",
           runtimeKind: "claude",
           externalSessionId: "root-session/subagent-42",
         }),
@@ -82,7 +86,8 @@ describe("createSessionProfileResolver", () => {
       await Effect.runPromise(
         resolver.findOwnerProfileId(
           {
-            repoPath: "/repo",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "ws-1",
             runtimeKind: "opencode",
             workingDirectory: "/repo/wt",
             externalSessionId: "child-1",

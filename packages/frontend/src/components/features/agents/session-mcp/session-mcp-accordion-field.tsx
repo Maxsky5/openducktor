@@ -4,7 +4,6 @@ import type {
   SessionMcpOptionsTarget,
   SessionMcpServerOption,
   SessionMcpServerOverrides,
-  WorkspaceRef,
 } from "@openducktor/contracts";
 import { useSessionMcpCapability } from "@openducktor/frontend-core/session-mcp/session-mcp-capabilities";
 import {
@@ -14,6 +13,7 @@ import {
   toggleSessionMcpOverride,
 } from "@openducktor/frontend-core/session-mcp/session-mcp-overrides";
 import { useSessionMcpOptions } from "@openducktor/frontend-core/session-mcp/session-mcp-queries";
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { ChevronDown, Plug, RotateCcw } from "lucide-react";
 import { type ReactElement, useId, useState } from "react";
 import { useNavigate } from "react-router";
@@ -24,7 +24,8 @@ import { EditableServerRow } from "./session-mcp-control";
 import { SessionMcpQueryState } from "./session-mcp-popover";
 
 export type SessionMcpAccordionFieldProps = {
-  workspace: WorkspaceRef | null;
+  /** The checkout of the workspace on the runner that runs the session. */
+  workspace: WorkspaceCheckoutRef | null;
   runtimeKind: RuntimeKind | null;
   runtimeProfileId?: RuntimeProfileId | undefined;
   target: SessionMcpOptionsTarget | null;

@@ -25,7 +25,7 @@ export function useForkNavigation(ownerKey: string, visible = true) {
   );
   return useCallback(() => {
     const revision = current.current.revision;
-    return (target: SessionNavigationTarget, repoPath: string) => {
+    return (target: SessionNavigationTarget, workspaceId: string) => {
       if (
         !current.current.mounted ||
         !current.current.active ||
@@ -38,7 +38,7 @@ export function useForkNavigation(ownerKey: string, visible = true) {
             ? {
                 notificationTarget: {
                   type: "agent_session",
-                  repoPath,
+                  workspaceId,
                   taskId: target.taskId,
                   session: target.identity,
                 },

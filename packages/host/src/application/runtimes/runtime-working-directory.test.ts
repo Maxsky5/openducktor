@@ -1,4 +1,3 @@
-import { workspaceMatchesScope, workspaceScopeMismatch } from "../../domain/workspace-scope";
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,7 +13,6 @@ import {
 } from "../../effect/host-errors";
 import {
   createGitPortTestDouble,
-  createSettingsConfigTestDouble,
   createWorkspaceSettingsServiceTestDouble,
 } from "../../test-support/service-test-doubles";
 import {
@@ -29,6 +27,8 @@ import {
   type RuntimeHistoryWorkingDirectoryDependencies,
 } from "./runtime-history-working-directory";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { createTestWorktreeBases } from "../../test-support/worktree-bases";
 
 const canonicalizePath = (inputPath: string) =>
   Effect.tryPromise({
@@ -51,32 +51,34 @@ test("checks real legacy directories when the workspace base is absent and rejec
     ]);
     const escapedDirectory = join(workingDirectory, "escape");
     await symlink(outsideDirectory, escapedDirectory, "junction");
-    const dependencies = {
+    const dependenciesFor = (checkoutPath: string) => ({
       gitPort: createGitPortTestDouble({ readCheckout: () => Effect.succeed(null) }),
-      settingsConfig: createSettingsConfigTestDouble({
-        canonicalizePath,
+      filesystem: { canonicalize: canonicalizePath },
+      worktreeBases: createTestWorktreeBases({
         defaultWorktreeBasePath: () => join(root, "missing-workspace-base"),
         defaultRepoWorktreeBasePath: () => legacyBase,
       }),
       workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-        getLocalRepoConfigByRepoPath: () =>
+        getLocalRepoConfig: () =>
           Effect.succeed(
             repoConfigFixture({
               workspaceId: "workspace",
               workspaceName: "Workspace",
-              repoPath,
+              checkout: { runnerId: TEST_RUNNER_ID, repoPath: checkoutPath },
             }),
           ),
       }),
-    };
+    });
+    const dependencies = dependenciesFor(repoPath);
+    const workspace = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace" };
 
     await Effect.runPromise(
-      requireRuntimeWorkingDirectory(dependencies, { repoPath, workingDirectory }),
+      requireRuntimeWorkingDirectory(dependencies, { ...workspace, workingDirectory }),
     );
     const escapeError = await Effect.runPromise(
       Effect.flip(
         requireRuntimeWorkingDirectory(dependencies, {
-          repoPath,
+          ...workspace,
           workingDirectory: escapedDirectory,
         }),
       ),
@@ -85,7 +87,7 @@ test("checks real legacy directories when the workspace base is absent and rejec
     const missingDirectoryError = await Effect.runPromise(
       Effect.flip(
         requireRuntimeWorkingDirectory(dependencies, {
-          repoPath,
+          ...workspace,
           workingDirectory: join(legacyBase, "missing-task"),
         }),
       ),
@@ -94,8 +96,8 @@ test("checks real legacy directories when the workspace base is absent and rejec
 
     const missingRepoError = await Effect.runPromise(
       Effect.flip(
-        requireRuntimeWorkingDirectory(dependencies, {
-          repoPath: join(root, "missing-repo"),
+        requireRuntimeWorkingDirectory(dependenciesFor(join(root, "missing-repo")), {
+          ...workspace,
           workingDirectory,
         }),
       ),
@@ -106,7 +108,7 @@ test("checks real legacy directories when the workspace base is absent and rejec
     const outsideError = await Effect.runPromise(
       Effect.flip(
         requireRuntimeWorkingDirectory(dependencies, {
-          repoPath,
+          ...workspace,
           workingDirectory: outsideDirectory,
         }),
       ),
@@ -136,33 +138,34 @@ test("accepts registered worktrees outside the managed worktree roots", async ()
         readEnv: () => gitFixtureEnv,
         resolveCommand: () => Effect.succeed("git"),
       }),
-      settingsConfig: createSettingsConfigTestDouble({
-        canonicalizePath,
+      filesystem: { canonicalize: canonicalizePath },
+      worktreeBases: createTestWorktreeBases({
         defaultWorktreeBasePath: () => join(root, "managed"),
         defaultRepoWorktreeBasePath: () => join(root, "legacy"),
       }),
       workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-        getLocalRepoConfigByRepoPath: () =>
+        getLocalRepoConfig: () =>
           Effect.succeed(
             repoConfigFixture({
               workspaceId: "workspace",
               workspaceName: "Workspace",
-              repoPath,
+              checkout: { runnerId: TEST_RUNNER_ID, repoPath },
             }),
           ),
       }),
     };
+    const workspace = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace" };
 
     await Effect.runPromise(
       requireRuntimeWorkingDirectory(dependencies, {
-        repoPath,
+        ...workspace,
         workingDirectory: externalWorktreeAlias,
       }),
     );
     const otherRepositoryError = await Effect.runPromise(
       Effect.flip(
         requireRuntimeWorkingDirectory(dependencies, {
-          repoPath,
+          ...workspace,
           workingDirectory: otherRepository,
         }),
       ),
@@ -177,7 +180,7 @@ for (const base of ["/workspace", "/legacy"]) {
   for (const code of ["EACCES", "EIO", "ENOTDIR"]) {
     test(`preserves ${code} from allowed base ${base}`, async () => {
       const failure = new HostOperationError({
-        operation: "settingsConfig.canonicalizePath",
+        operation: "filesystem.canonicalize",
         message: `Cannot resolve ${base}`,
         cause: Object.assign(new Error(code), { code }),
       });
@@ -187,16 +190,18 @@ for (const base of ["/workspace", "/legacy"]) {
           requireRuntimeWorkingDirectory(
             {
               gitPort: createGitPortTestDouble({}),
-              settingsConfig: createSettingsConfigTestDouble({
-                canonicalizePath: (path) => {
+              filesystem: {
+                canonicalize: (path) => {
                   paths.push(path);
                   return path === base ? Effect.fail(failure) : Effect.succeed(path);
                 },
+              },
+              worktreeBases: createTestWorktreeBases({
                 defaultWorktreeBasePath: () => "/workspace",
                 defaultRepoWorktreeBasePath: () => "/legacy",
               }),
               workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-                getLocalRepoConfigByRepoPath: () =>
+                getLocalRepoConfig: () =>
                   Effect.succeed(
                     repoConfigFixture({
                       workspaceId: "workspace",
@@ -205,7 +210,11 @@ for (const base of ["/workspace", "/legacy"]) {
                   ),
               }),
             },
-            { repoPath: "/repo", workingDirectory: "/legacy/task" },
+            {
+              runnerId: TEST_RUNNER_ID,
+              workspaceId: "workspace",
+              workingDirectory: "/legacy/task",
+            },
           ),
         ),
       );
@@ -220,7 +229,7 @@ for (const base of ["/workspace", "/legacy"]) {
 }
 
 test.each(["workflow", "repository"] as const)(
-  "uses the selected %s workspace for live and recorded directories with a shared repository path",
+  "uses the selected %s workspace for live and recorded directories",
   async (kind) => {
     const sessionScope: AgentSessionScope =
       kind === "workflow"
@@ -228,34 +237,34 @@ test.each(["workflow", "repository"] as const)(
         : { kind, workspaceId: "selected" };
     const dependencies: RuntimeHistoryWorkingDirectoryDependencies = {
       gitPort: createGitPortTestDouble({ readCheckout: () => Effect.succeed(null) }),
-      settingsConfig: createSettingsConfigTestDouble({
-        canonicalizePath: (path) => Effect.succeed(path),
+      filesystem: { canonicalize: (path) => Effect.succeed(path) },
+      worktreeBases: createTestWorktreeBases({
         defaultRepoWorktreeBasePath: () => "/legacy",
         defaultWorktreeBasePath: () => "/unselected",
         resolveConfiguredPath: (path) => path,
       }),
       workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-        // The resolver reads the selected workspace with its repository scope. The settings
-        // service fails a read whose scope no longer matches the workspace.
-        getLocalRepoConfig: (workspace) => {
-          if (!(workspace instanceof Object))
-            return Effect.die(new Error("unexpected unscoped workspace read"));
-          const { workspaceId } = workspace;
-          const config = repoConfigFixture({
-            workspaceId,
-            workspaceName: workspaceId,
-            worktreeBasePath: `/worktrees/${workspaceId}`,
-          });
-          return workspaceMatchesScope(workspace, config)
-            ? Effect.succeed(config)
-            : Effect.fail(workspaceScopeMismatch());
-        },
-        getLocalRepoConfigByRepoPath: () =>
-          Effect.fail(
-            new HostValidationError({
-              message: "Several workspaces share this path. Select a workspace.",
+        // The resolver reads the workspace of the input. A workspace without a checkout is in an
+        // incomplete removal.
+        getLocalRepoConfig: (workspaceId) => {
+          // The resolver reads a workspace by its ID.
+          if (!(workspaceId === "selected" || workspaceId === "removed"))
+            return Effect.die(new Error("unexpected workspace read"));
+          return Effect.succeed(
+            repoConfigFixture({
+              workspaceId,
+              workspaceName: workspaceId,
+              checkout:
+                workspaceId === "removed"
+                  ? null
+                  : {
+                      runnerId: TEST_RUNNER_ID,
+                      repoPath: "/repo",
+                      worktreeBasePath: `/worktrees/${workspaceId}`,
+                    },
             }),
-          ),
+          );
+        },
       }),
       worktreeFiles: {
         resolvePathWithinRoot: (root, candidate) =>
@@ -268,7 +277,8 @@ test.each(["workflow", "repository"] as const)(
       },
     };
     const selected = {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "selected",
       workingDirectory: "/worktrees/selected/task",
       sessionScope,
     };
@@ -294,18 +304,19 @@ test.each(["workflow", "repository"] as const)(
       Effect.runPromise(
         requireRuntimeWorkingDirectory(dependencies, {
           ...selected,
-          repoPath: "/moved/repo",
-          workingDirectory: "/moved/repo",
-        }),
-      ),
-    ).rejects.toThrow("no longer matches");
-    await expect(
-      Effect.runPromise(
-        requireRuntimeWorkingDirectory(dependencies, {
-          repoPath: "/repo",
+          workspaceId: "removed",
           workingDirectory: "/repo",
         }),
       ),
-    ).rejects.toThrow("Select a workspace");
+    ).rejects.toThrow("has no checkout");
+    await expect(
+      Effect.runPromise(
+        requireManagedHistoryDirectory(dependencies, {
+          ...selected,
+          workspaceId: "removed",
+          workingDirectory: "/worktrees/selected/task",
+        }),
+      ),
+    ).rejects.toThrow("has no checkout");
   },
 );

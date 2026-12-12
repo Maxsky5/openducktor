@@ -8,6 +8,7 @@ import {
 } from "./agent-studio-test-utils";
 import { useAgentStudioHumanReviewFeedbackFlow } from "./use-agent-studio-human-review-feedback-flow";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type HookArgs = Parameters<typeof useAgentStudioHumanReviewFeedbackFlow>[0];
 
@@ -38,6 +39,7 @@ const createHookHarness = (initialProps: HookArgs) =>
   createSharedHookHarness(useAgentStudioHumanReviewFeedbackFlow, initialProps);
 
 const sessionWorkflowResult = (externalSessionId: string) => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   runtimeKind: "opencode" as const,
   workingDirectory: `/repo/worktrees/${externalSessionId}`,
@@ -47,7 +49,6 @@ const sessionWorkflowResult = (externalSessionId: string) => ({
 const createBaseArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
   workspaceId: "workspace-1",
   taskId: "task-1",
-  workspaceRepoPath: "/repo",
   sessionsForTask: [],
   selectedTask: createTask(),
   startSessionRequest: async () => undefined,
@@ -207,6 +208,7 @@ describe("useAgentStudioHumanReviewFeedbackFlow", () => {
       role: "build",
       launchActionId: "build_after_human_request_changes",
       initialSourceSession: {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "session-build-existing",
         runtimeKind: "opencode",
         workingDirectory: "/repo",

@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { Database } from "bun:sqlite";
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,14 +8,25 @@ import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { openSqliteDrizzleConnection } from "../../infrastructure/sqlite/sqlite-drizzle-client";
 import { ensureSchema } from "./sqlite-host-database-migrations";
-import { hostDatabaseSchema } from "./sqlite-host-database-schema";
+import { type HostDatabaseSession, hostDatabaseSchema } from "./sqlite-host-database-schema";
 import { applyMigrations } from "./sqlite-migrations";
+import { resolveRunnerStorePath } from "./runner-store/sqlite-runner-store-connection";
+import { prepareTestRunnerStore } from "./sqlite-task-store-test-support";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const cleanups = new Set<() => Promise<void>>();
 afterEach(async () => {
   await Promise.all(Array.from(cleanups, (cleanup) => cleanup()));
   cleanups.clear();
 });
+
+/** Migrates as the host connection does: it prepares the runner store next to the database first. */
+const ensureHostSchema = (session: HostDatabaseSession, databasePath: string) => {
+  const runnerStorePath = resolveRunnerStorePath(path.dirname(databasePath));
+  return prepareTestRunnerStore(runnerStorePath).pipe(
+    Effect.andThen(ensureSchema(session, databasePath, runnerStorePath)),
+  );
+};
 
 const migrationsFolder = fileURLToPath(new URL("./drizzle-host", import.meta.url));
 
@@ -55,10 +67,10 @@ test("a migration that rebuilds a parent table keeps the child rows", async () =
         });
         const { session } = connection;
         const run = (query: string) => session.execute((db) => db.run(sql.raw(query)), "test.run");
-        yield* ensureSchema(session, databasePath);
+        yield* ensureHostSchema(session, databasePath);
         yield* run(
-          `INSERT INTO workspaces (workspace_id, workspace_name, repo_path, branch_prefix, default_target_branch, closed)
-           VALUES ('ws', 'Workspace', '/repo', 'odt', 'main', 0)`,
+          `INSERT INTO workspaces (workspace_id, workspace_name, branch_prefix, default_target_branch, closed)
+           VALUES ('ws', 'Workspace', 'odt', 'main', 0)`,
         );
         yield* run(
           `INSERT INTO tasks (workspace_id, id, title, status, issue_type, priority, created_at_ms, updated_at_ms)
@@ -169,8 +181,8 @@ test.each(["main", "handoff preview"])(
                      'claude', 'second', 'first-message', 0)`,
             );
           }
-          yield* ensureSchema(session, databasePath);
-          yield* ensureSchema(session, databasePath);
+          yield* ensureHostSchema(session, databasePath);
+          yield* ensureHostSchema(session, databasePath);
           return {
             handoffs: yield* read("SELECT target_session_id FROM runtime_handoffs"),
             tasks: yield* read("SELECT title, workflow_id FROM tasks"),
@@ -239,7 +251,7 @@ test("0002 moves prompt overrides to their owners, Autopilot rules to the built-
            ('openducktor', 'taskProgressedToSpecReady', 1, 'startBuilder'),
            ('custom', 'taskProgressedToSpecReady', 0, 'startPlanner')`,
         );
-        yield* ensureSchema(session, databasePath);
+        yield* ensureHostSchema(session, databasePath);
         return {
           globalOverrides: yield* read(
             "SELECT owner_kind, owner_id, prompt_id, template, base_version, enabled FROM global_prompt_overrides ORDER BY owner_kind, prompt_id",
@@ -321,7 +333,7 @@ test("0004 keeps the prompt layers, accepts a new owner kind, and stores naming 
           `INSERT INTO workspace_prompt_appends (workspace_id, owner_kind, owner_id, prompt_id, text, enabled)
            VALUES ('ws', 'role', 'qa', 'instructions', 'workspace qa', 0)`,
         );
-        yield* ensureSchema(session, databasePath);
+        yield* ensureHostSchema(session, databasePath);
         yield* run(
           `INSERT INTO global_prompt_appends (owner_kind, owner_id, prompt_id, text, enabled)
            VALUES ('feature', 'naming', 'branch-name', 'Use Jira keys.', 1)`,
@@ -372,12 +384,12 @@ test("rejects a database whose applied migration differs from the migration file
           configureHostDatabase: true,
           config: { schema: hostDatabaseSchema },
         });
-        yield* ensureSchema(session, databasePath);
+        yield* ensureHostSchema(session, databasePath);
         yield* session.execute(
           (db) => db.run(sql`UPDATE __drizzle_migrations SET hash = 'changed'`),
           "test.changeHistory",
         );
-        return yield* Effect.flip(ensureSchema(session, databasePath));
+        return yield* Effect.flip(ensureHostSchema(session, databasePath));
       }),
     ),
   );
@@ -413,7 +425,7 @@ test("0006 adds the workflow library, the built-in default workflow, and keeps t
           `INSERT INTO tasks (workspace_id, id, title, status, issue_type, priority, created_at_ms, updated_at_ms)
            VALUES ('one', 'one-1', 'Task', 'open', 'task', 2, 1, 1)`,
         );
-        yield* ensureSchema(session, databasePath);
+        yield* ensureHostSchema(session, databasePath);
         const tasks = yield* read("SELECT id, workflow_id, workflow_version FROM tasks");
         const tables = yield* read(
           "SELECT name FROM sqlite_schema WHERE type = 'table' AND name LIKE 'workflow%' ORDER BY name",
@@ -477,7 +489,7 @@ test("0009 removes the display rules of stored workflow steps and keeps the rest
           `INSERT INTO workflow_versions (workflow_id, version, published_at_ms, document_json)
            VALUES ('flow', 1, 1, '${withRules}')`,
         );
-        yield* ensureSchema(session, databasePath);
+        yield* ensureHostSchema(session, databasePath);
         return {
           drafts: yield* read("SELECT workflow_id, document_json FROM workflow_drafts ORDER BY 1"),
           versions: yield* read("SELECT document_json FROM workflow_versions"),
@@ -511,6 +523,8 @@ test("0010 creates runtime_profiles, backfills sessions and defaults, and enforc
   cleanups.add(() => rm(directory, { recursive: true, force: true }));
   const databasePath = path.join(directory, "database.sqlite");
   const initialFolder = await copyMigrationsUpTo(directory, 9);
+  // 0015 moves runtime_profiles to the runner store, so this test stops at 0010.
+  const migratedFolder = await copyMigrationsUpTo(directory, 10);
 
   const result = await Effect.runPromise(
     Effect.scoped(
@@ -562,7 +576,7 @@ test("0010 creates runtime_profiles, backfills sessions and defaults, and enforc
            (workspace_id, workspace_session_id, working_directory, ordinal, source_runtime, source_session_id, target_runtime, target_session_id, first_message_id, partial_history)
            VALUES ('ws', 'chat-1', '/repo', 0, 'codex', 'ext-src', 'claude', 'ext-chat', 'msg-1', 0)`,
         );
-        yield* ensureSchema(session, databasePath);
+        yield* applyMigrations(session, migratedFolder, databasePath, "exact");
 
         const defaultRemoval = yield* Effect.result(
           run("UPDATE runtime_profiles SET removed_at_ms = 123, enabled = 0 WHERE id = 'codex'"),
@@ -648,6 +662,8 @@ test("0012 lets the default action name any action and keeps the workspaces and 
   cleanups.add(() => rm(directory, { recursive: true, force: true }));
   const databasePath = path.join(directory, "database.sqlite");
   const initialFolder = await copyMigrationsUpTo(directory, 11);
+  // 0015 moves the trust and the folder of a workspace to the runner store, so this test stops at 0012.
+  const migratedFolder = await copyMigrationsUpTo(directory, 12);
 
   const result = await Effect.runPromise(
     Effect.scoped(
@@ -674,7 +690,7 @@ test("0012 lets the default action name any action and keeps the workspaces and 
         yield* run(
           "INSERT INTO workspace_copy_paths (workspace_id, position, path) VALUES ('ws', 0, '.env')",
         );
-        yield* ensureSchema(session, databasePath);
+        yield* applyMigrations(session, migratedFolder, databasePath, "exact");
         const kept = yield* read(
           "SELECT default_action_id, shared_files_trusted_repo_path FROM workspaces",
         );
@@ -701,4 +717,353 @@ test("0012 lets the default action name any action and keeps the workspaces and 
     index: [["idx_workspaces_repo_path"]],
     foreignKeys: [],
   });
+});
+
+/** Reads rows of the runner store file with a separate connection. */
+const readRunnerStore = (runnerStorePath: string, query: string) => {
+  const database = new Database(runnerStorePath, { readonly: true });
+  try {
+    return database.query(query).values();
+  } finally {
+    database.close();
+  }
+};
+
+/**
+ * Fills a database at migration 0014 with machine-local values of two workspaces, session MCP
+ * overrides, and a saved message queue of each session.
+ */
+const seedRunnerSplitSource = (
+  run: (query: string) => Effect.Effect<unknown, unknown>,
+  customWorktreeBase: string,
+) =>
+  Effect.gen(function* () {
+    yield* run(
+      `INSERT INTO workspaces (workspace_id, workspace_name, repo_path, worktree_base_path, branch_prefix, default_target_branch, closed, shared_files_trusted_repo_path, shared_files_trusted_commands_digest)
+       VALUES ('one', 'One', '/repos/one', '${customWorktreeBase}', 'odt', 'main', 0, '/repos/one', 'digest-one'),
+              ('two', 'Two', '/repos/two', NULL, 'odt', 'main', 1, NULL, NULL)`,
+    );
+    yield* run(
+      `INSERT INTO workspace_removals (workspace_id, remove_task_worktrees, phase, pending_worktree_path)
+       VALUES ('two', 1, 'worktrees', '/worktrees/two/stopped')`,
+    );
+    for (const [workspaceId, taskId] of [
+      ["one", "one-session"],
+      ["one", "one-claim"],
+      ["one", "one-folder"],
+      ["one", "one-default-folder"],
+      ["one", "one-none"],
+      ["two", "two-folder"],
+      ["two", "two-chat"],
+    ])
+      yield* run(
+        `INSERT INTO tasks (workspace_id, id, title, status, issue_type, priority, created_at_ms, updated_at_ms)
+         VALUES ('${workspaceId}', '${taskId}', 'Task', 'open', 'task', 2, 1, 1)`,
+      );
+    yield* run(
+      `INSERT INTO task_branch_claims (workspace_id, task_id, branch_name)
+       VALUES ('one', 'one-claim', 'odt/one-claim'), ('one', 'one-claim', 'odt/one-claim-2')`,
+    );
+    yield* run(
+      "UPDATE runtime_profiles SET enabled = 1, executable_path = '/bin/codex' WHERE id = 'codex'",
+    );
+    yield* run(
+      `INSERT INTO runtime_profiles (id, runtime_kind, name, enabled, executable_path, login_folder, arguments_json, environment_json, created_at_ms, removed_at_ms)
+       VALUES ('codex-work', 'codex', 'Work', 0, '/bin/codex-work', '/logins/work', '["--fast"]', '[{"name":"A","value":"1"}]', 5, 9)`,
+    );
+    yield* run(
+      `INSERT INTO task_sessions (workspace_id, task_id, position, external_session_id, role, started_at_ms, runtime_kind, runtime_profile_id, working_directory, mcp_server_overrides)
+       VALUES ('one', 'one-session', 0, 'ext-task', 'build', 1000, 'codex', 'codex', '/repos/one', '{"github":false}')`,
+    );
+    yield* run(
+      `INSERT INTO workspace_sessions (workspace_id, id, runtime_kind, runtime_profile_id, external_session_id, execution_kind, working_directory, created_at_ms, updated_at_ms, mcp_server_overrides)
+       VALUES ('two', 'chat-1', 'claude', 'claude', 'ext-chat', 'local_repo_root', '/repos/two', 1000, 1000, '{"linear":true}')`,
+    );
+    yield* run(
+      `INSERT INTO session_message_queues (workspace_id, runtime_kind, working_directory, external_session_id, owner_kind, task_id, task_role, workspace_session_id, pause_cause, pause_detail, updated_at_ms)
+       VALUES ('one', 'codex', '/repos/one', 'ext-task', 'workflow', 'one-session', 'build', NULL, 'stopped', NULL, 1000),
+              ('two', 'claude', '/repos/two', 'ext-chat', 'repository', NULL, NULL, 'chat-1', NULL, NULL, 1000)`,
+    );
+    yield* run(
+      `INSERT INTO session_message_queue_entries (submission_id, workspace_id, runtime_kind, working_directory, external_session_id, position, queued_at, state, parts_json)
+       VALUES ('queued-task', 'one', 'codex', '/repos/one', 'ext-task', 0, '2026-12-01T10:00:00.000Z', 'queued', '[{"kind":"text","text":"Fix the review"}]'),
+              ('queued-chat', 'two', 'claude', '/repos/two', 'ext-chat', 0, '2026-12-01T10:00:00.000Z', 'acceptance_unknown', '[{"kind":"text","text":"Continue"}]')`,
+    );
+    yield* run(
+      `INSERT INTO runtime_handoffs
+       (workspace_id, workspace_session_id, working_directory, ordinal, source_runtime, source_runtime_profile_id, source_session_id, target_runtime, target_runtime_profile_id, target_session_id, first_message_id, partial_history)
+       VALUES ('two', 'chat-1', '/repos/two', 0, 'codex', 'codex', 'ext-src', 'claude', 'claude', 'ext-chat', 'msg-1', 0)`,
+    );
+  });
+
+test("0015 moves the machine-local values to the runner store and keeps the session overrides and queues", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "odt-host-migration-"));
+  cleanups.add(() => rm(directory, { recursive: true, force: true }));
+  const databasePath = path.join(directory, "database.sqlite");
+  const runnerStorePath = resolveRunnerStorePath(directory);
+  const initialFolder = await copyMigrationsUpTo(directory, 14);
+  const customWorktreeBase = path.join(directory, "custom-worktrees");
+  // A task folder counts only under the effective worktree base of its workspace.
+  await mkdir(path.join(customWorktreeBase, "one-folder"), { recursive: true });
+  await mkdir(path.join(directory, "worktrees", "one", "one-default-folder"), { recursive: true });
+  await mkdir(path.join(directory, "worktrees", "two", "two-folder"), { recursive: true });
+
+  const host = await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { session } = yield* openSqliteDrizzleConnection({
+          databasePath,
+          configureWal: false,
+          configureHostDatabase: true,
+          config: { schema: hostDatabaseSchema },
+        });
+        const run = (query: string) => session.execute((db) => db.run(sql.raw(query)), "test.run");
+        const read = (query: string) =>
+          session.execute((db) => db.values(sql.raw(query)), "test.read");
+        yield* applyMigrations(session, initialFolder, databasePath, "exact");
+        yield* seedRunnerSplitSource(run, customWorktreeBase);
+        yield* ensureHostSchema(session, databasePath);
+        return {
+          runners: yield* read("SELECT runner_id FROM runners"),
+          tasks: yield* read("SELECT id, runner_id FROM tasks ORDER BY id"),
+          taskSessions: yield* read("SELECT external_session_id, runner_id FROM task_sessions"),
+          workspaceSessions: yield* read("SELECT id, runner_id FROM workspace_sessions"),
+          handoffs: yield* read("SELECT target_session_id, runner_id FROM runtime_handoffs"),
+          taskSessionOverrides: yield* read(
+            "SELECT external_session_id, mcp_server_overrides FROM task_sessions",
+          ),
+          workspaceSessionOverrides: yield* read(
+            "SELECT id, mcp_server_overrides FROM workspace_sessions",
+          ),
+          queues: yield* read(
+            "SELECT workspace_id, external_session_id, owner_kind, task_id, workspace_session_id, pause_cause FROM session_message_queues ORDER BY workspace_id",
+          ),
+          queueEntries: yield* read(
+            "SELECT submission_id, workspace_id, state, parts_json FROM session_message_queue_entries ORDER BY submission_id",
+          ),
+          workspaces: yield* read(
+            "SELECT workspace_id, workspace_name, closed FROM workspaces ORDER BY workspace_id",
+          ),
+          removals: yield* read("SELECT workspace_id, phase FROM workspace_removals"),
+          movedTables: yield* read(
+            "SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ('task_branch_claims', 'runtime_profiles')",
+          ),
+          workspaceColumns: yield* read(
+            "SELECT name FROM pragma_table_info('workspaces') WHERE name IN ('repo_path', 'worktree_base_path', 'shared_files_trusted_repo_path', 'shared_files_trusted_commands_digest')",
+          ),
+          foreignKeys: yield* read("PRAGMA foreign_key_check"),
+        };
+      }),
+    ),
+  );
+
+  expect(host).toEqual({
+    runners: [[TEST_RUNNER_ID]],
+    tasks: [
+      ["one-claim", TEST_RUNNER_ID],
+      ["one-default-folder", null],
+      ["one-folder", TEST_RUNNER_ID],
+      ["one-none", null],
+      ["one-session", TEST_RUNNER_ID],
+      ["two-chat", null],
+      ["two-folder", TEST_RUNNER_ID],
+    ],
+    taskSessions: [["ext-task", TEST_RUNNER_ID]],
+    workspaceSessions: [["chat-1", TEST_RUNNER_ID]],
+    handoffs: [["ext-chat", TEST_RUNNER_ID]],
+    taskSessionOverrides: [["ext-task", '{"github":false}']],
+    workspaceSessionOverrides: [["chat-1", '{"linear":true}']],
+    queues: [
+      ["one", "ext-task", "workflow", "one-session", null, "stopped"],
+      ["two", "ext-chat", "repository", null, "chat-1", null],
+    ],
+    queueEntries: [
+      ["queued-chat", "two", "acceptance_unknown", '[{"kind":"text","text":"Continue"}]'],
+      ["queued-task", "one", "queued", '[{"kind":"text","text":"Fix the review"}]'],
+    ],
+    workspaces: [
+      ["one", "One", 0],
+      ["two", "Two", 1],
+    ],
+    removals: [["two", "worktrees"]],
+    movedTables: [],
+    workspaceColumns: [],
+    foreignKeys: [],
+  });
+  expect(
+    readRunnerStore(
+      runnerStorePath,
+      "SELECT workspace_id, repo_path, worktree_base_path, trusted_repo_path, trusted_commands_digest, pending_removal_worktree_path FROM checkouts ORDER BY workspace_id",
+    ),
+  ).toEqual([
+    ["one", "/repos/one", customWorktreeBase, "/repos/one", "digest-one", null],
+    ["two", "/repos/two", null, null, null, "/worktrees/two/stopped"],
+  ]);
+  expect(
+    readRunnerStore(
+      runnerStorePath,
+      "SELECT workspace_id, task_id, branch_name FROM task_branch_claims ORDER BY branch_name",
+    ),
+  ).toEqual([
+    ["one", "one-claim", "odt/one-claim"],
+    ["one", "one-claim", "odt/one-claim-2"],
+  ]);
+  expect(
+    readRunnerStore(
+      runnerStorePath,
+      "SELECT id, runtime_kind, name, enabled, executable_path, login_folder, arguments_json, environment_json, created_at_ms, removed_at_ms FROM runtime_profiles ORDER BY id",
+    ),
+  ).toEqual([
+    ["antigravity", "antigravity", "Antigravity", 0, "", null, "[]", "[]", 0, null],
+    ["claude", "claude", "Claude", 0, "", null, "[]", "[]", 0, null],
+    ["codex", "codex", "Codex", 1, "/bin/codex", null, "[]", "[]", 0, null],
+    [
+      "codex-work",
+      "codex",
+      "Work",
+      0,
+      "/bin/codex-work",
+      "/logins/work",
+      '["--fast"]',
+      '[{"name":"A","value":"1"}]',
+      5,
+      9,
+    ],
+    ["opencode", "opencode", "OpenCode", 0, "", null, "[]", "[]", 0, null],
+  ]);
+});
+
+test("a failed 0015 migration rolls back the host database and the runner store", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "odt-host-migration-"));
+  cleanups.add(() => rm(directory, { recursive: true, force: true }));
+  const databasePath = path.join(directory, "database.sqlite");
+  const runnerStorePath = resolveRunnerStorePath(directory);
+  const initialFolder = await copyMigrationsUpTo(directory, 14);
+  await Effect.runPromise(prepareTestRunnerStore(runnerStorePath));
+  // The migration replaces every checkout, so a kept row shows that the runner store rolled back.
+  const store = new Database(runnerStorePath);
+  store.run("INSERT INTO checkouts (workspace_id, repo_path) VALUES ('earlier', '/repos/earlier')");
+  store.close();
+
+  const result = await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { session } = yield* openSqliteDrizzleConnection({
+          databasePath,
+          configureWal: false,
+          configureHostDatabase: true,
+          config: { schema: hostDatabaseSchema },
+        });
+        const run = (query: string) => session.execute((db) => db.run(sql.raw(query)), "test.run");
+        const read = (query: string) =>
+          session.execute((db) => db.values(sql.raw(query)), "test.read");
+        yield* applyMigrations(session, initialFolder, databasePath, "exact");
+        yield* seedRunnerSplitSource(run, path.join(directory, "custom-worktrees"));
+        // A broken reference makes the foreign key check at the end of the migration fail.
+        yield* run("PRAGMA foreign_keys = OFF");
+        yield* run(
+          "INSERT INTO task_labels (workspace_id, task_id, position, label) VALUES ('one', 'missing', 0, 'orphan')",
+        );
+        yield* run("PRAGMA foreign_keys = ON");
+        const failure = yield* Effect.flip(ensureHostSchema(session, databasePath));
+        return {
+          failure: failure.message,
+          migrations: yield* read("SELECT COUNT(*) FROM __drizzle_migrations"),
+          workspaces: yield* read(
+            "SELECT workspace_id, repo_path, shared_files_trusted_repo_path FROM workspaces ORDER BY workspace_id",
+          ),
+          claims: yield* read("SELECT branch_name FROM task_branch_claims ORDER BY branch_name"),
+          runnersTable: yield* read(
+            "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'runners'",
+          ),
+          taskSessionColumns: yield* read(
+            "SELECT name FROM pragma_table_info('task_sessions') WHERE name = 'runner_id'",
+          ),
+        };
+      }),
+    ),
+  );
+
+  expect(result).toEqual({
+    failure: expect.stringContaining("broken reference"),
+    migrations: [[15]],
+    workspaces: [
+      ["one", "/repos/one", "/repos/one"],
+      ["two", "/repos/two", null],
+    ],
+    claims: [["odt/one-claim"], ["odt/one-claim-2"]],
+    runnersTable: [],
+    taskSessionColumns: [],
+  });
+  expect(readRunnerStore(runnerStorePath, "SELECT workspace_id, repo_path FROM checkouts")).toEqual(
+    [["earlier", "/repos/earlier"]],
+  );
+  expect(readRunnerStore(runnerStorePath, "SELECT COUNT(*) FROM runtime_profiles")).toEqual([[0]]);
+});
+
+test("an unreadable worktree base stops 0015 with the folder to correct", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "odt-host-migration-"));
+  // Two links to each other make a folder that no read resolves. A folder mode cannot deny a read
+  // on Windows.
+  const customWorktreeBase = path.join(directory, "custom-worktrees");
+  const loop = path.join(directory, "loop");
+  await symlink(loop, customWorktreeBase, "junction");
+  await symlink(customWorktreeBase, loop, "junction");
+  cleanups.add(() => rm(directory, { recursive: true, force: true }));
+  const databasePath = path.join(directory, "database.sqlite");
+  const initialFolder = await copyMigrationsUpTo(directory, 14);
+
+  const result = await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { session } = yield* openSqliteDrizzleConnection({
+          databasePath,
+          configureWal: false,
+          configureHostDatabase: true,
+          config: { schema: hostDatabaseSchema },
+        });
+        const run = (query: string) => session.execute((db) => db.run(sql.raw(query)), "test.run");
+        yield* applyMigrations(session, initialFolder, databasePath, "exact");
+        yield* seedRunnerSplitSource(run, customWorktreeBase);
+        const failure = yield* Effect.flip(ensureHostSchema(session, databasePath));
+        return {
+          failure: failure.message,
+          migrations: yield* session.execute(
+            (db) => db.values(sql`SELECT COUNT(*) FROM __drizzle_migrations`),
+            "test.read",
+          ),
+        };
+      }),
+    ),
+  );
+
+  expect(result).toEqual({
+    failure: expect.stringContaining(`Cannot read the worktree folder ${customWorktreeBase}.`),
+    migrations: [[15]],
+  });
+});
+
+test("the server does not open the runner store after 0015", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "odt-host-migration-"));
+  cleanups.add(() => rm(directory, { recursive: true, force: true }));
+  const databasePath = path.join(directory, "database.sqlite");
+  const runnerStorePath = resolveRunnerStorePath(directory);
+
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { session } = yield* openSqliteDrizzleConnection({
+          databasePath,
+          configureWal: false,
+          configureHostDatabase: true,
+          config: { schema: hostDatabaseSchema },
+        });
+        yield* ensureHostSchema(session, databasePath);
+        yield* Effect.promise(() => rm(runnerStorePath));
+        yield* ensureSchema(session, databasePath, runnerStorePath);
+      }),
+    ),
+  );
+
+  expect(await Bun.file(runnerStorePath).exists()).toBe(false);
 });

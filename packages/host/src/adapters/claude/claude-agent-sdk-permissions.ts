@@ -101,7 +101,8 @@ const SESSION_PATH_INPUT_KEYS = [
 const claudePathInputSchema = z.string().refine((value) => value.trim().length > 0);
 
 const rewriteSessionPath = (session: ClaudeSessionContext, value: string): string => {
-  const { repoPath, workingDirectory } = session.input;
+  const repoPath = session.checkoutPath;
+  const { workingDirectory } = session.input;
   if (normalizePathForComparison(repoPath) === normalizePathForComparison(workingDirectory)) {
     return value;
   }

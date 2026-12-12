@@ -21,9 +21,11 @@ import {
 } from "./session-events-test-harness";
 import { createFeedbackFake } from "../../../test-support/feedback-fake";
 import { createAgentSessionTranscriptEventConsumer } from "./session-transcript-events";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const sessionRef = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "codex",
   workingDirectory: "/tmp/repo",
   externalSessionId: "session-1",
@@ -626,7 +628,7 @@ describe("agent session transcript event consumer", () => {
             historyLoadState: "stale",
           }));
           await loadSessionHistoryIntoStore({
-            repoPath: liveRef.repoPath,
+            workspaceId: liveRef.workspaceId,
             identity: liveRef,
             loadSettingsSnapshot: async () => createSettingsSnapshotFixture(),
             loadWorkflowRole: async (_taskId, roleId) =>

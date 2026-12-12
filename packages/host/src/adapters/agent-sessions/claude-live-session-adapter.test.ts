@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { claudeDeniedActionConsent } from "../claude/claude-agent-sdk-tool-denials";
 import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
 import { unexpectedRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
@@ -50,6 +51,19 @@ import {
 } from "./claude-live-session-adapter";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { unexpectedTextGeneration } from "../../test-support/text-generation-test-doubles";
+import { createTestWorktreeBases } from "../../test-support/worktree-bases";
+
+const claudeRepoScope = {
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
+  runtimeKind: "claude",
+} as const;
+const otherRepoScope = { runnerId: TEST_RUNNER_ID, workspaceId: "other-repo" } as const;
+const claudeOtherRepoScope = {
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "other-repo",
+  runtimeKind: "claude",
+} as const;
 
 const runtime = {
   kind: "claude" as const,
@@ -65,26 +79,30 @@ const workingDirectoryDependencies = {
     isGitRepository: () => Effect.succeed(false),
     readCheckout: () => Effect.succeed(null),
   }),
-  settingsConfig: {
-    canonicalizePath: (path: string) => Effect.succeed(path),
+  filesystem: { canonicalize: (path: string) => Effect.succeed(path) },
+  worktreeBases: createTestWorktreeBases({
     defaultRepoWorktreeBasePath: () => "/legacy-worktrees/repo",
     defaultWorktreeBasePath: () => "/worktrees/repo",
     resolveConfiguredPath: (path: string) => path,
-  },
+  }),
   workspaceSettingsService: {
     getLocalRepoConfig: (workspaceId: string) =>
       Effect.succeed(
         repoConfigFixture(
           workspaceId === "other-repo"
-            ? { workspaceId, workspaceName: "Other", repoPath: "/other-repo" }
-            : { worktreeBasePath: "/worktrees/repo" },
+            ? {
+                workspaceId,
+                workspaceName: "Other",
+                checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/other-repo" },
+              }
+            : {
+                checkout: {
+                  runnerId: TEST_RUNNER_ID,
+                  repoPath: "/repo",
+                  worktreeBasePath: "/worktrees/repo",
+                },
+              },
         ),
-      ),
-    getLocalRepoConfigByRepoPath: () =>
-      Effect.succeed(
-        repoConfigFixture({
-          worktreeBasePath: "/worktrees/repo",
-        }),
       ),
   },
 };
@@ -101,13 +119,13 @@ const summary = {
 
 const session: ClaudeSessionContext = {
   acceptedUserMessages: [],
+  checkoutPath: "/repo",
   activeSdkUserTurnCount: 0,
   abortController: new AbortController(),
   activity: "idle",
   externalSessionId: "session-1",
   input: {
-    repoPath: "/repo",
-    runtimeKind: "claude",
+    ...claudeRepoScope,
     workingDirectory: "/repo/worktree",
     runtimePolicy: { kind: "claude" },
     sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -151,7 +169,7 @@ const otherSession: ClaudeSessionContext = {
   externalSessionId: "session-2",
   input: {
     ...session.input,
-    repoPath: "/other-repo",
+    ...otherRepoScope,
     workingDirectory: "/other-repo",
     sessionScope: { kind: "repository", workspaceId: "other-repo" },
   },
@@ -160,23 +178,20 @@ const otherSession: ClaudeSessionContext = {
 };
 
 const otherStartInput = {
-  repoPath: "/other-repo",
-  runtimeKind: "claude" as const,
+  ...claudeOtherRepoScope,
   workingDirectory: "/other-repo",
   sessionScope: { kind: "repository" as const, workspaceId: "other-repo" },
   systemPrompt: "Help",
 };
 
 const sessionRef = {
-  repoPath: "/repo",
-  runtimeKind: "claude" as const,
+  ...claudeRepoScope,
   workingDirectory: "/repo/worktree",
   externalSessionId: "session-1",
 };
 
 const otherSessionRef = {
-  repoPath: "/other-repo",
-  runtimeKind: "claude" as const,
+  ...claudeOtherRepoScope,
   workingDirectory: "/other-repo",
   externalSessionId: "session-2",
 };
@@ -192,8 +207,7 @@ const sessionsById = new Map([
 ]);
 
 const startInput = {
-  repoPath: "/repo",
-  runtimeKind: "claude" as const,
+  ...claudeRepoScope,
   workingDirectory: "/repo/worktree",
   sessionScope: {
     kind: "workflow" as const,
@@ -779,7 +793,8 @@ describe("Claude host live-session adapter", () => {
     });
     expect(calls).toHaveLength(1);
     expect(calls[0]?.input).toMatchObject({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       externalSessionId: "session-1",
       workingDirectory: "/repo/worktree",
       runtimeKind: "claude",
@@ -796,8 +811,7 @@ describe("Claude host live-session adapter", () => {
       stopBackgroundTask: (input) => Effect.sync(() => void stopped.push(input)),
     });
     const input = {
-      repoPath: "/repo",
-      runtimeKind: "claude" as const,
+      ...claudeRepoScope,
       workingDirectory: "/repo/worktree",
       externalSessionId: "session-1",
       taskId: "dev",
@@ -1241,8 +1255,7 @@ describe("Claude host live-session adapter", () => {
     expect(
       await Effect.runPromise(
         harness.adapter.readSnapshot({
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
         }),
@@ -1287,8 +1300,7 @@ describe("Claude host live-session adapter", () => {
 
     const current = await Effect.runPromise(
       harness.adapter.readSnapshot({
-        repoPath: "/repo",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
       }),
@@ -1362,8 +1374,7 @@ describe("Claude host live-session adapter", () => {
     await Effect.runPromise(harness.adapter.startSession(startInput));
     await Effect.runPromise(
       harness.adapter.stopSession({
-        repoPath: "/repo",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
       }),
@@ -1430,8 +1441,7 @@ describe("Claude host live-session adapter", () => {
     await expect(
       Effect.runPromise(
         harness.adapter.readSnapshot({
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
         }),
@@ -1466,8 +1476,7 @@ describe("Claude host live-session adapter", () => {
     await expect(
       Effect.runPromise(
         harness.adapter.readSnapshot({
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
         }),
@@ -1502,8 +1511,7 @@ describe("Claude host live-session adapter", () => {
     await expect(
       Effect.runPromise(
         harness.adapter.readSnapshot({
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
         }),
@@ -1544,8 +1552,7 @@ describe("Claude host live-session adapter", () => {
     await expect(
       Effect.runPromise(
         harness.adapter.readSnapshot({
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
         }),
@@ -1604,8 +1611,7 @@ describe("Claude host live-session adapter", () => {
     await expect(
       Effect.runPromise(
         harness.adapter.readSnapshot({
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
         }),
@@ -1631,8 +1637,7 @@ describe("Claude host live-session adapter", () => {
     await expect(
       Effect.runPromise(
         harness.adapter.readSnapshot({
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
         }),
@@ -1689,8 +1694,7 @@ describe("Claude host live-session adapter", () => {
     await expect(
       Effect.runPromise(
         harness.adapter.readSnapshot({
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
         }),
@@ -1716,8 +1720,7 @@ describe("Claude host live-session adapter", () => {
     await expect(
       Effect.runPromise(
         harness.adapter.readSnapshot({
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
         }),
@@ -1774,8 +1777,7 @@ describe("Claude host live-session adapter", () => {
     await expect(
       Effect.runPromise(
         harness.adapter.readSnapshot({
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: childExternalSessionId,
         }),
@@ -1838,8 +1840,7 @@ describe("Claude host live-session adapter", () => {
     await expect(
       Effect.runPromise(
         harness.adapter.readSnapshot({
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: childExternalSessionId,
         }),
@@ -1865,8 +1866,7 @@ describe("Claude host live-session adapter", () => {
     await expect(
       Effect.runPromise(
         harness.adapter.readSnapshot({
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
         }),
@@ -1895,8 +1895,7 @@ describe("Claude host live-session adapter", () => {
 
     const loadPromise = Effect.runPromise(
       harness.adapter.loadContext({
-        repoPath: "/repo",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
       }),
@@ -1920,8 +1919,7 @@ describe("Claude host live-session adapter", () => {
 
     const loadPromise = Effect.runPromise(
       harness.adapter.loadContext({
-        repoPath: "/repo",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
       }),
@@ -1947,8 +1945,7 @@ describe("Claude host live-session adapter", () => {
     );
     await Effect.runPromise(
       harness.adapter.loadContext({
-        repoPath: "/repo",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
       }),
@@ -1965,8 +1962,7 @@ describe("Claude host live-session adapter", () => {
 
     const loadPromise = Effect.runPromise(
       harness.adapter.loadContext({
-        repoPath: "/repo",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
       }),
@@ -2007,8 +2003,7 @@ describe("Claude host live-session adapter", () => {
 
     await Effect.runPromise(
       harness.adapter.releaseSession({
-        repoPath: "/repo",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
       }),
@@ -2025,8 +2020,7 @@ describe("Claude host live-session adapter", () => {
       {
         type: "session_removed",
         ref: {
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
         },
@@ -2057,8 +2051,7 @@ describe("Claude host live-session adapter", () => {
 
     await Effect.runPromise(
       harness.adapter.stopSession({
-        repoPath: "/repo",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
       }),
@@ -2113,8 +2106,7 @@ describe("Claude host live-session adapter", () => {
 
     await expect(Effect.runPromise(harness.adapter.releaseRuntime())).resolves.toEqual([
       {
-        repoPath: "/repo",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
       },
@@ -2150,8 +2142,7 @@ describe("Claude host live-session adapter", () => {
     await expect(
       Effect.runPromise(
         harness.adapter.readSnapshot({
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
         }),
@@ -2160,8 +2151,7 @@ describe("Claude host live-session adapter", () => {
 
     await expect(Effect.runPromise(harness.adapter.releaseRuntime())).resolves.toEqual([
       {
-        repoPath: "/repo",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
       },
@@ -2193,8 +2183,7 @@ describe("Claude host live-session adapter", () => {
       }),
     );
     const controlRef = {
-      repoPath: "/repo",
-      runtimeKind: "claude" as const,
+      ...claudeRepoScope,
       workingDirectory: "/repo/worktree",
       externalSessionId: "session-1",
     };
@@ -2250,8 +2239,7 @@ describe("Claude host live-session adapter", () => {
       }),
     );
     const controlRef = {
-      repoPath: "/repo",
-      runtimeKind: "claude" as const,
+      ...claudeRepoScope,
       workingDirectory: "/repo/worktree",
       externalSessionId: "session-1",
       title: "Renamed",
@@ -2261,7 +2249,8 @@ describe("Claude host live-session adapter", () => {
 
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       externalSessionId: "session-1",
       workingDirectory: "/repo/worktree",
       title: "Renamed",
@@ -2286,8 +2275,7 @@ describe("Claude host live-session adapter", () => {
 
     await Effect.runPromise(
       harness.adapter.updateSessionTitle({
-        repoPath: "/repo",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-1",
         title: "Renamed",
@@ -2297,8 +2285,7 @@ describe("Claude host live-session adapter", () => {
     await expect(
       Effect.runPromise(
         harness.adapter.readSnapshot({
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
         }),
@@ -2318,8 +2305,7 @@ describe("Claude host live-session adapter", () => {
     await expect(
       Effect.runPromise(
         harness.adapter.updateSessionTitle({
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
           title: "Renamed",
@@ -2331,8 +2317,7 @@ describe("Claude host live-session adapter", () => {
     await expect(
       Effect.runPromise(
         harness.adapter.readSnapshot({
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
         }),
@@ -2351,8 +2336,7 @@ describe("Claude host live-session adapter", () => {
     await expect(
       Effect.runPromise(
         harness.adapter.updateSessionTitle({
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
           title: "Renamed",
@@ -2364,8 +2348,7 @@ describe("Claude host live-session adapter", () => {
     await expect(
       Effect.runPromise(
         harness.adapter.readSnapshot({
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
         }),
@@ -2376,7 +2359,7 @@ describe("Claude host live-session adapter", () => {
   describe("with sessions from two repositories", () => {
     const startBothSessions = async (harness: Awaited<ReturnType<typeof createHarness>>) => {
       harness.setStartSession((input) =>
-        Effect.succeed(input.repoPath === "/other-repo" ? otherSummary : summary),
+        Effect.succeed(input.workspaceId === "other-repo" ? otherSummary : summary),
       );
       await Effect.runPromise(harness.adapter.startSession(startInput));
       await Effect.runPromise(harness.adapter.startSession(otherStartInput));
@@ -2418,8 +2401,7 @@ describe("Claude host live-session adapter", () => {
 
       expect(harness.changes).toContainEqual({
         type: "slash_command_catalog_updated",
-        repoPath: "/other-repo",
-        runtimeKind: "claude",
+        ...claudeOtherRepoScope,
         workingDirectory: "/other-repo",
         catalog,
       });
@@ -2450,7 +2432,7 @@ describe("Claude host live-session adapter", () => {
       expect(harness.changes).toEqual([
         {
           type: "fault",
-          repoPath: "/other-repo",
+          ...otherRepoScope,
           ref: otherSessionRef,
           operation: "test.publish",
           message: "Publication failed.",
@@ -2479,7 +2461,7 @@ describe("Claude host live-session adapter", () => {
       expect(harness.changes).toEqual([
         {
           type: "fault",
-          repoPath: "/other-repo",
+          ...otherRepoScope,
           operation: "claude-live-session.update-session-title",
           message: "Publication failed.",
         },

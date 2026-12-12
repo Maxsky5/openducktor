@@ -15,7 +15,7 @@ export const createTaskAgentEventUseCase = ({
 }: CreateTaskServiceInput): Pick<TaskService, "applyAgentEvent"> => ({
   applyAgentEvent(input) {
     return Effect.gen(function* () {
-      const { repoPath, taskId, eventId } = input;
+      const { workspaceId, taskId, eventId } = input;
       const updated = yield* commitWorkflowEvent<TaskPolicyError | HostValidationErrorAggregate>(
         taskStore,
         input,
@@ -26,7 +26,7 @@ export const createTaskAgentEventUseCase = ({
               new HostValidationError({
                 field: "eventId",
                 message: `Event ${eventId} is not an agent event of task workflow "${workflow.definition.id}".`,
-                details: { repoPath, taskId, eventId },
+                details: { workspaceId, taskId, eventId },
               }),
             );
           return decideTaskTransition(workflow, eventId, current);

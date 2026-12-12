@@ -1,6 +1,10 @@
 import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import path from "node:path";
-import type { GlobalConfig } from "@openducktor/contracts";
+import { globalConfigSchema, type GlobalConfig } from "@openducktor/contracts";
+import type { LegacyGlobalConfig } from "../../config/global-config";
+import { ATTACHED_RUNNER_STORE, withAttachedRunnerStore } from "./sqlite-host-database-migrations";
+import { defaultRuntimeProfileRow } from "./runner-store/sqlite-runtime-profiles-store";
+import { resolveRunnerStorePath } from "./runner-store/sqlite-runner-store-connection";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { z } from "zod";
@@ -20,6 +24,7 @@ import {
   type LegacyTaskStoreSession,
 } from "./sqlite-legacy-task-store-schema";
 import { importLegacyWorkspaceTaskData } from "./sqlite-legacy-workspace-import";
+import { legacyWorktreeBasePath, readWorktreeBaseEntries } from "./task-worktree-folders";
 import { hostMetadata, type HostDatabaseSession } from "./sqlite-host-database-schema";
 
 const operation = "hostDatabase.import";
@@ -45,7 +50,7 @@ const legacyTaskStorePath = (configRoot: string, workspaceId: string) =>
   path.join(configRoot, "task-stores", workspaceId, "database.sqlite");
 
 /** Reports whether the import copies at least one registered legacy task store. */
-export const hasLegacyTaskStores = (configRoot: string, config: GlobalConfig) =>
+export const hasLegacyTaskStores = (configRoot: string, config: LegacyGlobalConfig) =>
   Effect.gen(function* () {
     for (const workspaceId of Object.keys(config.workspaces))
       if (yield* existingSource(legacyTaskStorePath(configRoot, workspaceId))) return true;
@@ -144,7 +149,63 @@ const removeSnapshotRoot = (snapshotRoot: string) =>
       }),
   });
 
-/** The startup transaction owns the single completion marker and every imported row. */
+/** The server settings of a legacy config. Each workspace folder goes to the runner store. */
+const serverConfigOf = (legacy: LegacyGlobalConfig): GlobalConfig =>
+  globalConfigSchema.parse({
+    ...legacy,
+    workspaces: Object.fromEntries(
+      Object.entries(legacy.workspaces).map(
+        ([
+          workspaceId,
+          { repoPath: _repoPath, worktreeBasePath: _base, removal, ...workspace },
+        ]) => [
+          workspaceId,
+          {
+            ...workspace,
+            removal: removal && {
+              removeTaskWorktrees: removal.removeTaskWorktrees,
+              phase: removal.phase,
+            },
+            checkout: null,
+          },
+        ],
+      ),
+    ),
+  });
+
+/**
+ * Writes the machine-local values of a legacy config to the attached runner store: the checkout of
+ * each workspace, and the default runtime profile of each runtime kind.
+ */
+const importRunnerValues = (transaction: HostDatabaseSession, legacy: LegacyGlobalConfig) =>
+  Effect.gen(function* () {
+    const runner = sql.raw(ATTACHED_RUNNER_STORE);
+    for (const workspace of Object.values(legacy.workspaces))
+      yield* transaction.execute(
+        (db) =>
+          db.run(
+            sql`INSERT OR REPLACE INTO ${runner}.checkouts (workspace_id, repo_path, worktree_base_path, pending_removal_worktree_path) VALUES (${workspace.workspaceId}, ${workspace.repoPath}, ${workspace.worktreeBasePath ?? null}, ${workspace.removal?.pendingWorktreePath ?? null})`,
+          ),
+        operation,
+      );
+    for (const [runtimeKind, runtime] of Object.entries(legacy.agentRuntimes)) {
+      if (!runtime) continue;
+      const row = defaultRuntimeProfileRow(runtimeKind, runtime);
+      // The runner store is attached under a schema name, so this insert names it in raw SQL.
+      yield* transaction.execute(
+        (db) =>
+          db.run(
+            sql`INSERT INTO ${runner}.runtime_profiles (id, runtime_kind, name, enabled, executable_path, login_folder, arguments_json, environment_json, created_at_ms, removed_at_ms) VALUES (${row.id}, ${row.runtimeKind}, ${row.name}, ${row.enabled ? 1 : 0}, ${row.executablePath}, ${row.loginFolder}, ${row.argumentsJson}, ${row.environmentJson}, ${row.createdAt}, ${row.removedAt}) ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled, executable_path = excluded.executable_path`,
+          ),
+        operation,
+      );
+    }
+  });
+
+/**
+ * The startup transaction owns the single completion marker and every imported row. The runner
+ * store of the config root is attached, so its checkouts commit in the same transaction.
+ */
 export const importHostDatabase = ({
   session,
   configRoot,
@@ -152,8 +213,30 @@ export const importHostDatabase = ({
 }: {
   session: HostDatabaseSession;
   configRoot: string;
-  config: GlobalConfig;
+  config: LegacyGlobalConfig;
 }) =>
+  Effect.gen(function* () {
+    // The folder reads run before the write transaction, so the lock is not held during them.
+    const worktreeBaseEntries = new Map<string, ReadonlySet<string>>();
+    for (const workspace of Object.values(config.workspaces))
+      worktreeBaseEntries.set(
+        workspace.workspaceId,
+        yield* readWorktreeBaseEntries(
+          legacyWorktreeBasePath(configRoot, workspace.workspaceId, workspace.worktreeBasePath),
+        ),
+      );
+    return yield* withAttachedRunnerStore(session, resolveRunnerStorePath(configRoot), (runnerId) =>
+      importAttached(session, configRoot, config, worktreeBaseEntries, runnerId),
+    );
+  });
+
+const importAttached = (
+  session: HostDatabaseSession,
+  configRoot: string,
+  config: LegacyGlobalConfig,
+  worktreeBaseEntries: ReadonlyMap<string, ReadonlySet<string>>,
+  runnerId: string,
+) =>
   session.transaction(operation, (transaction) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -176,7 +259,8 @@ export const importHostDatabase = ({
             Effect.catch((error) => Effect.logWarning(error.message)),
           ),
         );
-        yield* importHostSharedConfig(transaction, config);
+        yield* importHostSharedConfig(transaction, serverConfigOf(config));
+        yield* importRunnerValues(transaction, config);
         for (const workspace of Object.values(config.workspaces)) {
           const sourcePath = legacyTaskStorePath(configRoot, workspace.workspaceId);
           yield* Effect.gen(function* () {
@@ -187,6 +271,9 @@ export const importHostDatabase = ({
                 target: transaction,
                 workspaceId: workspace.workspaceId,
                 sourcePath,
+                runnerId,
+                worktreeBaseEntries:
+                  worktreeBaseEntries.get(workspace.workspaceId) ?? new Set<string>(),
               }),
             );
           }).pipe(Effect.mapError((cause) => migrationError(sourcePath, cause)));

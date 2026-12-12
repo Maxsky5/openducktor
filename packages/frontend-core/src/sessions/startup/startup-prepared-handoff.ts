@@ -4,9 +4,10 @@ import {
   type AgentSessionLiveRef,
   type StartupOperationSnapshot,
   type StartupPreparedHandoff,
+  type RunnerWorkspaceRef,
   type RuntimeProfileId,
 } from "@openducktor/contracts";
-import { agentSessionRefKey } from "@openducktor/core";
+import { agentSessionRefKey, runnerWorkspaceKey } from "@openducktor/core";
 import type { QueryClient } from "@tanstack/react-query";
 import type { WorkspaceSessionLiveSource } from "../../workspace-activity/workspace-session-live-source";
 import { runtimeProfilesOfSnapshot } from "../../lib/runtime-profile-labels";
@@ -14,6 +15,7 @@ import { hostRuntimeStatusQueryKeys } from "../../queries/host-runtime-status";
 import type { HostStatusSnapshot } from "../../types/diagnostics";
 
 type RepositoryEvidence = {
+  scope: RunnerWorkspaceRef;
   epoch: number;
   ready: Promise<void>;
   stop?: () => void;
@@ -26,10 +28,11 @@ type RepositoryEvidence = {
 type Receipt = { handoff: StartupPreparedHandoff; epoch: number };
 type Owner = {
   source: WorkspaceSessionLiveSource | null;
+  /** The live evidence of each workspace checkout, by `runnerWorkspaceKey`. */
   repositories: Map<string, RepositoryEvidence>;
   attempts: Map<
     string,
-    { repoPath: string; epoch: number; runtimes: Map<RuntimeProfileId, number> }
+    { scopeKey: string; epoch: number; runtimes: Map<RuntimeProfileId, number> }
   >;
   runtimeEpochs: Map<RuntimeProfileId, number>;
   runtimeStates: Map<RuntimeProfileId, { state: string; runtimeId: string | null }>;
@@ -71,17 +74,19 @@ export function registerStartupLiveSource(
 /** Observe the existing repository source before dispatch. This sends no native session command. */
 export async function observeStartupPreparation(
   queryClient: QueryClient,
-  repoPath: string,
+  scope: RunnerWorkspaceRef,
   startupAttemptId: string,
 ): Promise<void> {
+  const scopeKey = runnerWorkspaceKey(scope);
   const owner = ownerFor(queryClient);
   if (!owner.source)
     throw new Error(
       "Session progress is not connected. Reopen the workspace before starting a session.",
     );
-  let evidence = owner.repositories.get(repoPath);
+  let evidence = owner.repositories.get(scopeKey);
   if (!evidence) {
     const entry: RepositoryEvidence = {
+      scope: { runnerId: scope.runnerId, workspaceId: scope.workspaceId },
       epoch: 0,
       ready: Promise.resolve(),
       closed: false,
@@ -90,9 +95,9 @@ export async function observeStartupPreparation(
       targets: new Set(),
       removed: new Map(),
     };
-    owner.repositories.set(repoPath, entry);
+    owner.repositories.set(scopeKey, entry);
     entry.ready = owner.source
-      .observeAgentSessionLive({ repoPath }, (envelope) => accept(owner, repoPath, entry, envelope))
+      .observeAgentSessionLive(entry.scope, (envelope) => accept(owner, scopeKey, entry, envelope))
       .then((stop) => {
         if (entry.closed || owner.released) stop();
         else entry.stop = stop;
@@ -100,13 +105,13 @@ export async function observeStartupPreparation(
     evidence = entry;
   }
   const existing = owner.attempts.get(startupAttemptId);
-  const attempt = existing ?? { repoPath, epoch: 0, runtimes: new Map<RuntimeProfileId, number>() };
+  const attempt = existing ?? { scopeKey, epoch: 0, runtimes: new Map<RuntimeProfileId, number>() };
   if (!existing) owner.attempts.set(startupAttemptId, attempt);
   try {
     await evidence.ready;
   } catch (cause) {
     evidence.closed = true;
-    if (owner.repositories.get(repoPath) === evidence) owner.repositories.delete(repoPath);
+    if (owner.repositories.get(scopeKey) === evidence) owner.repositories.delete(scopeKey);
     if (owner.attempts.get(startupAttemptId) === attempt) owner.attempts.delete(startupAttemptId);
     throw cause;
   }
@@ -129,7 +134,7 @@ export async function adoptStartupPreparedHandoff(
   if (!handoff) return;
   const owner = ownerFor(queryClient);
   const attempt = owner.attempts.get(snapshot.context.startupAttemptId);
-  const evidence = owner.repositories.get(snapshot.repoPath);
+  const evidence = owner.repositories.get(runnerWorkspaceKey(handoff.ref));
   if (!attempt || !evidence || owner.released)
     throw new Error(
       "Session preparation is no longer observed. Inspect the saved session before starting it again.",
@@ -189,7 +194,7 @@ export function hasStartupPreparedHandoff(
   if (!ref) return false;
   const owner = owners.get(queryClient);
   const receipt = owner?.receipts.get(agentSessionRefKey(ref));
-  const evidence = owner?.repositories.get(ref.repoPath);
+  const evidence = owner?.repositories.get(runnerWorkspaceKey(ref));
   return (
     receipt !== undefined &&
     evidence !== undefined &&
@@ -205,13 +210,13 @@ export function isStartupPreparedHandoffCurrent(
 ): boolean {
   const owner = owners.get(queryClient);
   const attempt = owner?.attempts.get(startupAttemptId);
-  const evidence = owner?.repositories.get(handoff.ref.repoPath);
+  const evidence = owner?.repositories.get(runnerWorkspaceKey(handoff.ref));
   const receipt = owner?.receipts.get(agentSessionRefKey(handoff.ref));
   if (!owner || !attempt || !evidence || !receipt) return false;
   const status = queryClient.getQueryData<HostStatusSnapshot>(hostRuntimeStatusQueryKeys.snapshot);
   const profileId = handoffProfileId(owner, status, handoff);
   return (
-    attempt.repoPath === handoff.ref.repoPath &&
+    attempt.scopeKey === runnerWorkspaceKey(handoff.ref) &&
     attempt.epoch === evidence.epoch &&
     receipt.epoch === evidence.epoch &&
     (attempt.runtimes.get(profileId) ?? 0) === (owner.runtimeEpochs.get(profileId) ?? 0) &&
@@ -243,18 +248,18 @@ export function releaseStartupPreparationAttempt(
 
 export function retainStartupPreparationWorkspaces(
   queryClient: QueryClient,
-  repoPaths: readonly string[],
+  workspaceIds: readonly string[],
 ): void {
   const owner = owners.get(queryClient);
   if (!owner) return;
-  const retained = new Set(repoPaths);
-  for (const [repoPath, evidence] of owner.repositories) {
-    if (retained.has(repoPath)) continue;
+  const retained = new Set(workspaceIds);
+  for (const [scopeKey, evidence] of owner.repositories) {
+    if (retained.has(evidence.scope.workspaceId)) continue;
     evidence.closed = true;
     evidence.stop?.();
-    owner.repositories.delete(repoPath);
+    owner.repositories.delete(scopeKey);
     for (const [key, receipt] of owner.receipts)
-      if (receipt.handoff.ref.repoPath === repoPath) owner.receipts.delete(key);
+      if (runnerWorkspaceKey(receipt.handoff.ref) === scopeKey) owner.receipts.delete(key);
   }
   notify(owner);
 }
@@ -341,7 +346,7 @@ function notify(owner: Owner): void {
 
 function accept(
   owner: Owner,
-  repoPath: string,
+  scopeKey: string,
   evidence: RepositoryEvidence,
   envelope: AgentSessionLiveEnvelope,
 ): void {
@@ -350,7 +355,7 @@ function accept(
     if (envelope.historyReplayGap) {
       evidence.epoch += 1;
       for (const [key, receipt] of owner.receipts)
-        if (receipt.handoff.ref.repoPath === repoPath) owner.receipts.delete(key);
+        if (runnerWorkspaceKey(receipt.handoff.ref) === scopeKey) owner.receipts.delete(key);
     }
     if (envelope.sequence !== undefined) {
       evidence.baseline = envelope.sequence;
@@ -387,7 +392,10 @@ function accept(
     }
   }
   for (const [key, receipt] of owner.receipts)
-    if (receipt.handoff.ref.repoPath === repoPath && !isCovered(evidence, receipt.handoff))
+    if (
+      runnerWorkspaceKey(receipt.handoff.ref) === scopeKey &&
+      !isCovered(evidence, receipt.handoff)
+    )
       owner.receipts.delete(key);
   notify(owner);
 }

@@ -2,6 +2,7 @@ import { describe, expect, jest, mock, spyOn, test } from "bun:test";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { AgentChatInterruptedTurnResume } from "./agent-chat-interrupted-turn-resume";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 setupTestingLibraryFakeTimers();
 
@@ -146,7 +147,8 @@ describe("AgentChatInterruptedTurnResume", () => {
     const now = Date.parse("2026-10-08T00:24:00.000Z");
     const nowSpy = spyOn(Date, "now").mockImplementation(() => now);
     const ref = {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "claude" as const,
       workingDirectory: "/repo/worktree",
       externalSessionId: "session-1",

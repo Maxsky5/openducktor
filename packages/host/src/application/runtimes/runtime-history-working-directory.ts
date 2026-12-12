@@ -1,29 +1,49 @@
 import { Effect } from "effect";
 import { hasNestedNodeErrorCode, HostValidationError } from "../../effect/host-errors";
-import type { WorktreeFilePort } from "../../ports/worktree-file-port";
-import { managedWorktreeRoots } from "../git/managed-worktree-roots";
+import type { MachineWorktreeFilePort } from "../../ports/worktree-file-port";
+import type { RepoConfig } from "@openducktor/contracts";
+import { requireCheckout } from "../../domain/workspace-checkout";
 import {
   requireRuntimeWorkingDirectory,
-  resolveRuntimeRepoConfig,
   type RuntimeWorkingDirectoryDependencies,
   type RuntimeWorkingDirectoryInput,
 } from "./runtime-working-directory";
 
 export type RuntimeHistoryWorkingDirectoryDependencies = RuntimeWorkingDirectoryDependencies & {
-  worktreeFiles: Pick<WorktreeFilePort, "resolvePathWithinRoot">;
+  worktreeFiles: Pick<MachineWorktreeFilePort, "resolvePathWithinRoot">;
 };
 
 export const requireManagedHistoryDirectory = (
-  dependencies: RuntimeHistoryWorkingDirectoryDependencies,
+  dependencies: Omit<RuntimeHistoryWorkingDirectoryDependencies, "gitPort">,
+  input: RuntimeWorkingDirectoryInput,
+) =>
+  dependencies.workspaceSettingsService
+    .getLocalRepoConfig(input.workspaceId)
+    .pipe(
+      Effect.flatMap((repoConfig) =>
+        requireManagedHistoryDirectoryOf(dependencies, repoConfig, input),
+      ),
+    );
+
+/**
+ * Requires a recorded session directory to sit under the managed worktree roots of the checkout of
+ * `repoConfig`, without a symlink.
+ */
+export const requireManagedHistoryDirectoryOf = (
+  dependencies: Pick<
+    RuntimeHistoryWorkingDirectoryDependencies,
+    "filesystem" | "worktreeBases" | "worktreeFiles"
+  >,
+  repoConfig: Pick<RepoConfig, "workspaceId" | "checkout">,
   input: RuntimeWorkingDirectoryInput,
 ) =>
   Effect.gen(function* () {
-    const repoPath = yield* dependencies.settingsConfig.canonicalizePath(input.repoPath);
-    const repoConfig = yield* resolveRuntimeRepoConfig(dependencies.workspaceSettingsService, {
-      ...input,
-      repoPath,
-    });
-    for (const root of managedWorktreeRoots(dependencies.settingsConfig, repoConfig, repoPath)) {
+    const checkout = yield* requireCheckout(repoConfig);
+    const canonicalRepoPath = yield* dependencies.filesystem.canonicalize(checkout.repoPath);
+    for (const root of dependencies.worktreeBases.managedRoots(
+      { workspaceId: repoConfig.workspaceId, worktreeBasePath: checkout.worktreeBasePath },
+      canonicalRepoPath,
+    )) {
       const resolved = yield* dependencies.worktreeFiles.resolvePathWithinRoot(
         root,
         input.workingDirectory,
@@ -39,7 +59,7 @@ export const requireManagedHistoryDirectory = (
   });
 
 /**
- * Requires a recorded session directory to belong to the workspace of `repoPath`. A removed
+ * Requires a recorded session directory to belong to the workspace of `workspaceId`. A removed
  * worktree still qualifies when it sits under the managed worktree roots.
  */
 export const requireRecordedSessionDirectory = (

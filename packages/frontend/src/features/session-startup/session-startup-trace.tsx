@@ -86,7 +86,7 @@ function StartupTraceHeader({
 }): ReactElement {
   return (
     <div className="flex min-w-0 items-center justify-between gap-3 text-xs text-muted-foreground">
-      <p title={attempt.origin.repoPath} className="min-w-0 truncate">
+      <p title={startupOrigin(attempt)} className="min-w-0 truncate">
         {startupOrigin(attempt)}
       </p>
       {hasRows ? (
@@ -367,7 +367,7 @@ function StartupStepRow({
     step.state === "running" && "bg-info-surface/65",
     warned && "bg-warning-surface/50",
   );
-  const preloadActionOutput = step.action?.terminalId
+  const preloadActionOutput = step.action?.terminal
     ? () => {
         void loadStartupActionOutput();
       }
@@ -548,7 +548,7 @@ function StartupActionDetails({
           </span>
         ) : null}
       </div>
-      {expanded && action.terminalId ? (
+      {expanded && action.terminal ? (
         <Suspense
           fallback={
             <div className="flex min-w-0 max-w-full flex-col overflow-hidden rounded-md border border-border">
@@ -567,10 +567,10 @@ function StartupActionDetails({
             </div>
           }
         >
-          <StartupActionOutput terminalId={action.terminalId} presentation={presentation} />
+          <StartupActionOutput terminal={action.terminal} presentation={presentation} />
         </Suspense>
       ) : null}
-      {!action.terminalId && result?.outputTail.length ? (
+      {!action.terminal && result?.outputTail.length ? (
         <pre className="max-h-52 max-w-full overflow-auto rounded-md border border-border/80 bg-muted/70 p-2.5 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-foreground">
           {result.outputTail.join("\n")}
         </pre>

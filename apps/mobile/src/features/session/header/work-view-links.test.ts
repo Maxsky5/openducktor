@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import { buildWorkViewLinks } from "./work-view-links";
 
@@ -21,6 +22,7 @@ describe("buildWorkViewLinks", () => {
   test("lists the chat work views", () => {
     const owner = {
       workspaceId: "ws",
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-1",
       runtimeKind: "opencode" as const,
       workingDirectory: "/repo",

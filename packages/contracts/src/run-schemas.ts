@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { runnerIdSchema } from "./runner-id-schemas";
 import {
   runtimeDescriptorSchema,
   runtimeKindSchema,
@@ -20,9 +21,10 @@ export const runtimeHealthSchema = z.object({
 export type RuntimeHealth = z.infer<typeof runtimeHealthSchema>;
 
 export const runtimeExecutableCheckInputSchema = z.discriminatedUnion("mode", [
-  z.object({ mode: z.literal("discover") }).strict(),
+  z.object({ runnerId: runnerIdSchema, mode: z.literal("discover") }).strict(),
   z
     .object({
+      runnerId: runnerIdSchema,
       mode: z.literal("validate"),
       paths: z.partialRecord(runtimeKindSchema, z.string()).optional(),
       profiles: z.array(runtimeProfileValidationInputSchema).min(1).optional(),
@@ -99,6 +101,12 @@ export const pathCheckSchema = z
   })
   .strict();
 export type PathCheck = z.infer<typeof pathCheckSchema>;
+
+export const pathCheckInputSchema = z.strictObject({
+  runnerId: runnerIdSchema,
+  /** True to read the user environment of the runner again before the check. */
+  force: z.boolean().optional(),
+});
 
 export const gitCheckSchema = z
   .object({

@@ -1,3 +1,6 @@
+import { createFilesystemPortTestDouble } from "../../test-support/service-test-doubles";
+import { createTestWorktreeBases } from "../../test-support/worktree-bases";
+import { createCheckoutReads } from "../runner-steps/git/checkout-reads";
 import { createRepositoryFilesAdapter } from "../../adapters/filesystem/repository-files-adapter";
 import { withSettingsConfigMutationTestMethods } from "../../test-support/settings-config-mutations";
 import type {
@@ -16,25 +19,22 @@ import type {
 } from "@openducktor/contracts";
 import { globalConfigSchema } from "@openducktor/contracts";
 import { Effect } from "effect";
-import {
-  HostDependencyError,
-  HostOperationError,
-  HostValidationError,
-} from "../../effect/host-errors";
+import { HostOperationError, HostValidationError } from "../../effect/host-errors";
 import type {
-  GitPort,
+  MachineGitPort,
   GitPushBranchOptions,
   GitRemote,
   GitWorktreeStatusData,
 } from "../../ports/git-port";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
-import type { WorktreeFilePort } from "../../ports/worktree-file-port";
-import { createGitService as createEffectGitService } from "./git-service";
+import type { ServerConfig, SettingsConfigPort } from "../../ports/settings-config-port";
+import type { MachineWorktreeFilePort } from "../../ports/worktree-file-port";
 import { createRemoteFetchService } from "./remote-fetch-service";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { createCheckoutGitService, gitTestCheckout } from "./test-support/git-service";
+import { createGitWorktreeCreationService } from "./workspace-worktree-creation";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { createWorkspaceCheckoutsTestDouble } from "../../test-support/runner-store-test-doubles";
 
-const createGitService = (...args: Parameters<typeof createEffectGitService>) =>
-  createEffectGitService(...args);
 type FakeGitPortInput = {
   canonicalPaths?: Record<string, string>;
   gitRepositories?: string[];
@@ -89,7 +89,7 @@ const createFakeGitPort = ({
   removeWorktreeErrors = {},
   ancestorResults = {},
   existingRefs,
-}: FakeGitPortInput = {}): GitPort =>
+}: FakeGitPortInput = {}): MachineGitPort =>
   ({
     isMergeIncluded: () => Effect.die(new Error("unexpected merge inclusion")),
     renameCheckedOutBranch: () => Effect.die(new Error("unexpected branch rename")),
@@ -541,11 +541,8 @@ const createFakeGitPort = ({
           }),
       });
     },
-  }) satisfies GitPort;
-const createFakeSettingsConfig = (
-  config: GlobalConfig,
-  existingPaths?: Set<string>,
-): SettingsConfigPort =>
+  }) satisfies MachineGitPort;
+const createFakeSettingsConfig = (config: ServerConfig): SettingsConfigPort =>
   withSettingsConfigMutationTestMethods({
     readConfig() {
       return Effect.tryPromise({
@@ -577,36 +574,8 @@ const createFakeSettingsConfig = (
           }),
       });
     },
-    defaultWorktreeBasePath(workspaceId) {
-      return `/managed/${workspaceId}`;
-    },
-    defaultRepoWorktreeBasePath(repoPath) {
-      return `/managed/${repoPath.split("/").at(-1) ?? "repo"}`;
-    },
-    resolveConfiguredPath(rawPath) {
-      return rawPath === "~/worktrees" ? "/home/user/worktrees" : rawPath;
-    },
-    canonicalizePath(path) {
-      return Effect.tryPromise({
-        try: async () => {
-          return path;
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    pathExists(path) {
-      return Effect.succeed(existingPaths === undefined || existingPaths.has(path));
-    },
-    join(...paths) {
-      return paths.join("/");
-    },
   });
-const createFakeWorktreeFiles = (calls: string[] = []): WorktreeFilePort => ({
+const createFakeWorktreeFiles = (calls: string[] = []): MachineWorktreeFilePort => ({
   prepareWorktreeAliasRemoval: () => Effect.die(new Error("Unexpected alias removal")),
   resolveWorktreeRemovalPath: () => Effect.die(new Error("Unexpected removal path resolution")),
   ensureDirectory(path) {
@@ -680,13 +649,16 @@ const createConfig = (): GlobalConfig =>
   globalConfigSchema.parse({
     version: 4,
     workspaces: {
-      repo: repoConfigFixture({ repoPath: "/canonical/repo", worktreeCopyPaths: [".env"] }),
+      repo: repoConfigFixture({
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/canonical/repo" },
+        worktreeCopyPaths: [".env"],
+      }),
     },
   });
 describe("createGitService", () => {
   test("resolves the selected branch upstream and the worktree default target", async () => {
     const calls: string[] = [];
-    const service = createGitService(
+    const service = createCheckoutGitService(
       createFakeGitPort({
         canonicalPaths: { "/repo": "/repo", "/worktree": "/worktree" },
         gitRepositories: ["/repo", "/worktree"],
@@ -698,16 +670,17 @@ describe("createGitService", () => {
         existingRefs: ["/repo:refs/remotes/origin/main", "/worktree:refs/remotes/origin/main"],
         calls,
       }),
+      () => "/repo",
     );
     await expect(
       Effect.runPromise(
-        service.getComparisonTarget({ repoPath: "/repo", target: { branch: "@{upstream}" } }),
+        service.getComparisonTarget({ ...gitTestCheckout, target: { branch: "@{upstream}" } }),
       ),
     ).resolves.toEqual({ kind: "available", reference: "refs/remotes/origin/main" });
     await expect(
       Effect.runPromise(
         service.getComparisonTarget({
-          repoPath: "/repo",
+          ...gitTestCheckout,
           workingDir: "/worktree",
           target: { remote: "origin", branch: "main" },
         }),
@@ -716,7 +689,7 @@ describe("createGitService", () => {
     expect(calls).toContain("referenceExists:/worktree:refs/remotes/origin/main");
   });
   test("reports an unavailable target without replacing the selected working directory", async () => {
-    const service = createGitService(
+    const service = createCheckoutGitService(
       createFakeGitPort({
         canonicalPaths: { "/repo": "/repo", "/worktree": "/worktree" },
         gitRepositories: ["/repo", "/worktree"],
@@ -724,11 +697,12 @@ describe("createGitService", () => {
         currentBranches: { "/worktree": { name: "feature", detached: false, revision: "def" } },
         existingRefs: [],
       }),
+      () => "/repo",
     );
     await expect(
       Effect.runPromise(
         service.getComparisonTarget({
-          repoPath: "/repo",
+          ...gitTestCheckout,
           workingDir: "/worktree",
           target: { remote: "origin", branch: "main" },
         }),
@@ -740,7 +714,7 @@ describe("createGitService", () => {
     await expect(
       Effect.runPromise(
         service.getComparisonTarget({
-          repoPath: "/repo",
+          ...gitTestCheckout,
           workingDir: "/worktree",
           target: { branch: "@{upstream}" },
         }),
@@ -752,7 +726,7 @@ describe("createGitService", () => {
   });
   test("compares a detached worktree with an explicit target", async () => {
     const calls: string[] = [];
-    const service = createGitService(
+    const service = createCheckoutGitService(
       createFakeGitPort({
         canonicalPaths: { "/repo": "/repo", "/worktree": "/worktree" },
         gitRepositories: ["/repo", "/worktree"],
@@ -761,11 +735,12 @@ describe("createGitService", () => {
         existingRefs: ["/worktree:refs/remotes/origin/main"],
         calls,
       }),
+      () => "/repo",
     );
     await expect(
       Effect.runPromise(
         service.getComparisonTarget({
-          repoPath: "/repo",
+          ...gitTestCheckout,
           workingDir: "/worktree",
           target: { remote: "origin", branch: "main" },
         }),
@@ -774,7 +749,7 @@ describe("createGitService", () => {
     await expect(
       Effect.runPromise(
         service.getComparisonTarget({
-          repoPath: "/repo",
+          ...gitTestCheckout,
           workingDir: "/worktree",
           target: { branch: "@{upstream}" },
         }),
@@ -783,7 +758,7 @@ describe("createGitService", () => {
     expect(calls).toContain("referenceExists:/worktree:refs/remotes/origin/main");
   });
   test("returns branches from the canonical repository path", async () => {
-    const service = createGitService(
+    const service = createCheckoutGitService(
       createFakeGitPort({
         canonicalPaths: { "/repo": "/canonical/repo" },
         gitRepositories: ["/canonical/repo"],
@@ -794,14 +769,15 @@ describe("createGitService", () => {
           ],
         },
       }),
+      () => "/repo",
     );
-    await expect(Effect.runPromise(service.getBranches({ repoPath: "/repo" }))).resolves.toEqual([
+    await expect(Effect.runPromise(service.getBranches(gitTestCheckout))).resolves.toEqual([
       { name: "main", isCurrent: true, isRemote: false },
       { name: "origin/main", isCurrent: false, isRemote: true },
     ]);
   });
   test("uses an authorized linked worktree for current branch reads", async () => {
-    const service = createGitService(
+    const service = createCheckoutGitService(
       createFakeGitPort({
         canonicalPaths: {
           "/repo": "/canonical/repo",
@@ -817,9 +793,10 @@ describe("createGitService", () => {
           },
         },
       }),
+      () => "/repo",
     );
     await expect(
-      Effect.runPromise(service.getCurrentBranch({ repoPath: "/repo", workingDir: "/worktree" })),
+      Effect.runPromise(service.getCurrentBranch({ ...gitTestCheckout, workingDir: "/worktree" })),
     ).resolves.toEqual({
       name: "feature/electron",
       detached: false,
@@ -827,7 +804,7 @@ describe("createGitService", () => {
     });
   });
   test("returns file statuses from the canonical repository path", async () => {
-    const service = createGitService(
+    const service = createCheckoutGitService(
       createFakeGitPort({
         canonicalPaths: { "/repo": "/canonical/repo" },
         gitRepositories: ["/canonical/repo"],
@@ -838,14 +815,15 @@ describe("createGitService", () => {
           ],
         },
       }),
+      () => "/repo",
     );
-    await expect(Effect.runPromise(service.getStatus({ repoPath: "/repo" }))).resolves.toEqual([
+    await expect(Effect.runPromise(service.getStatus(gitTestCheckout))).resolves.toEqual([
       { path: "src/main.ts", status: "modified", staged: false },
       { path: "src/new.ts", status: "added", staged: true },
     ]);
   });
   test("rejects a working directory outside the authorized repository", async () => {
-    const service = createGitService(
+    const service = createCheckoutGitService(
       createFakeGitPort({
         canonicalPaths: {
           "/repo": "/canonical/repo",
@@ -853,15 +831,16 @@ describe("createGitService", () => {
         },
         gitRepositories: ["/canonical/repo", "/canonical/outside"],
       }),
+      () => "/repo",
     );
     await expect(
-      Effect.runPromise(service.getStatus({ repoPath: "/repo", workingDir: "/outside" })),
+      Effect.runPromise(service.getStatus({ ...gitTestCheckout, workingDir: "/outside" })),
     ).rejects.toThrow(
       "working_dir is not within authorized repository or linked worktrees: /outside",
     );
   });
   test("rejects a checkout that shares the repository but is no longer a registered worktree", async () => {
-    const service = createGitService(
+    const service = createCheckoutGitService(
       createFakeGitPort({
         canonicalPaths: { "/repo": "/canonical/repo", "/stale": "/canonical/stale" },
         gitRepositories: ["/canonical/repo", "/canonical/stale"],
@@ -869,30 +848,32 @@ describe("createGitService", () => {
         unregisteredWorktrees: ["/canonical/stale"],
         statuses: { "/canonical/stale": [] },
       }),
+      () => "/repo",
     );
     await expect(
-      Effect.runPromise(service.getStatus({ repoPath: "/repo", workingDir: "/stale" })),
+      Effect.runPromise(service.getStatus({ ...gitTestCheckout, workingDir: "/stale" })),
     ).rejects.toThrow(
       "working_dir is in a checkout that Git no longer lists as a worktree of the repository: /stale. If you moved this worktree, run git worktree repair in it and retry.",
     );
   });
   test("reads a directory inside the repository checkout without worktree checks", async () => {
     const statuses: FileStatus[] = [{ path: "a.ts", status: "modified", staged: false }];
-    const service = createGitService(
+    const service = createCheckoutGitService(
       createFakeGitPort({
         canonicalPaths: { "/repo": "/canonical/repo", "/repo/src": "/canonical/repo/src" },
         repositoryRoots: { "/canonical/repo/src": "/canonical/repo" },
         gitRepositories: ["/canonical/repo", "/canonical/repo/src"],
         statuses: { "/canonical/repo/src": statuses },
       }),
+      () => "/repo",
     );
     await expect(
-      Effect.runPromise(service.getStatus({ repoPath: "/repo", workingDir: "/repo/src" })),
+      Effect.runPromise(service.getStatus({ ...gitTestCheckout, workingDir: "/repo/src" })),
     ).resolves.toEqual(statuses);
   });
   test("reads a directory inside a registered worktree at the requested directory", async () => {
     const statuses: FileStatus[] = [{ path: "src/a.ts", status: "modified", staged: false }];
-    const service = createGitService(
+    const service = createCheckoutGitService(
       createFakeGitPort({
         canonicalPaths: {
           "/repo": "/canonical/repo",
@@ -904,13 +885,14 @@ describe("createGitService", () => {
         linkedWorktrees: { "/canonical/worktree": "/canonical/repo" },
         statuses: { "/canonical/worktree/src": statuses },
       }),
+      () => "/repo",
     );
     await expect(
-      Effect.runPromise(service.getStatus({ repoPath: "/repo", workingDir: "/worktree/src" })),
+      Effect.runPromise(service.getStatus({ ...gitTestCheckout, workingDir: "/worktree/src" })),
     ).resolves.toEqual(statuses);
   });
   test("returns commits ahead and behind from an authorized worktree", async () => {
-    const service = createGitService(
+    const service = createCheckoutGitService(
       createFakeGitPort({
         canonicalPaths: {
           "/repo": "/canonical/repo",
@@ -922,11 +904,12 @@ describe("createGitService", () => {
           "/canonical/worktree|origin/main": { ahead: 3, behind: 2 },
         },
       }),
+      () => "/repo",
     );
     await expect(
       Effect.runPromise(
         service.commitsAheadBehind({
-          repoPath: "/repo",
+          ...gitTestCheckout,
           targetBranch: "origin/main",
           workingDir: "/worktree",
         }),
@@ -934,7 +917,7 @@ describe("createGitService", () => {
     ).resolves.toEqual({ ahead: 3, behind: 2 });
   });
   test("switches a repository branch", async () => {
-    const service = createGitService(
+    const service = createCheckoutGitService(
       createFakeGitPort({
         canonicalPaths: { "/repo": "/canonical/repo" },
         gitRepositories: ["/canonical/repo"],
@@ -946,11 +929,12 @@ describe("createGitService", () => {
           },
         },
       }),
+      () => "/repo",
     );
     await expect(
       Effect.runPromise(
         service.switchBranch({
-          repoPath: "/repo",
+          ...gitTestCheckout,
           branch: "feature/electron",
           create: false,
         }),
@@ -962,7 +946,7 @@ describe("createGitService", () => {
     });
   });
   test("forwards switch branch create flag", async () => {
-    const service = createGitService(
+    const service = createCheckoutGitService(
       createFakeGitPort({
         canonicalPaths: { "/repo": "/canonical/repo" },
         gitRepositories: ["/canonical/repo"],
@@ -973,11 +957,12 @@ describe("createGitService", () => {
           },
         },
       }),
+      () => "/repo",
     );
     await expect(
       Effect.runPromise(
         service.switchBranch({
-          repoPath: "/repo",
+          ...gitTestCheckout,
           branch: "feature/new",
           create: true,
         }),
@@ -999,11 +984,13 @@ describe("createGitService", () => {
       fetchRemotes: { "/canonical/worktree|origin/main": ["origin"] },
       calls,
     });
-    const service = createGitService({ gitPort, remoteFetch: createRemoteFetchService(gitPort) });
+    const service = createCheckoutGitService(gitPort, () => "/repo", {
+      remoteFetch: createRemoteFetchService(gitPort),
+    });
     const fetch = (force: boolean) =>
       Effect.runPromise(
         service.fetchRemote({
-          repoPath: "/repo",
+          ...gitTestCheckout,
           targetBranch: "origin/main",
           workingDir: "/worktree",
           force,
@@ -1027,10 +1014,12 @@ describe("createGitService", () => {
       canonicalPaths: { "/repo": "/canonical/repo" },
       gitRepositories: ["/canonical/repo"],
     });
-    const service = createGitService({ gitPort, remoteFetch: createRemoteFetchService(gitPort) });
+    const service = createCheckoutGitService(gitPort, () => "/repo", {
+      remoteFetch: createRemoteFetchService(gitPort),
+    });
     await expect(
       Effect.runPromise(
-        service.fetchRemote({ repoPath: "/repo", targetBranch: "main", force: true }),
+        service.fetchRemote({ ...gitTestCheckout, targetBranch: "main", force: true }),
       ),
     ).resolves.toEqual({
       outcome: "skipped_no_remote",
@@ -1039,7 +1028,7 @@ describe("createGitService", () => {
     });
   });
   test("pulls an authorized worktree branch", async () => {
-    const service = createGitService(
+    const service = createCheckoutGitService(
       createFakeGitPort({
         canonicalPaths: {
           "/repo": "/canonical/repo",
@@ -1054,11 +1043,12 @@ describe("createGitService", () => {
           },
         },
       }),
+      () => "/repo",
     );
     await expect(
       Effect.runPromise(
         service.pullBranch({
-          repoPath: "/repo",
+          ...gitTestCheckout,
           workingDir: "/worktree",
         }),
       ),
@@ -1068,7 +1058,7 @@ describe("createGitService", () => {
     });
   });
   test("commits all changes in an authorized worktree", async () => {
-    const service = createGitService(
+    const service = createCheckoutGitService(
       createFakeGitPort({
         canonicalPaths: {
           "/repo": "/canonical/repo",
@@ -1084,11 +1074,12 @@ describe("createGitService", () => {
           },
         },
       }),
+      () => "/repo",
     );
     await expect(
       Effect.runPromise(
         service.commitAll({
-          repoPath: "/repo",
+          ...gitTestCheckout,
           message: "Ship Electron host",
           workingDir: "/worktree",
         }),
@@ -1100,7 +1091,7 @@ describe("createGitService", () => {
     });
   });
   test("pushes an authorized worktree branch", async () => {
-    const service = createGitService(
+    const service = createCheckoutGitService(
       createFakeGitPort({
         canonicalPaths: {
           "/repo": "/canonical/repo",
@@ -1117,11 +1108,12 @@ describe("createGitService", () => {
           },
         },
       }),
+      () => "/repo",
     );
     await expect(
       Effect.runPromise(
         service.pushBranch({
-          repoPath: "/repo",
+          ...gitTestCheckout,
           branch: "feature/electron",
           remote: "origin",
           setUpstream: true,
@@ -1136,7 +1128,7 @@ describe("createGitService", () => {
     });
   });
   test("rebases an authorized worktree branch and preserves conflict results", async () => {
-    const service = createGitService(
+    const service = createCheckoutGitService(
       createFakeGitPort({
         canonicalPaths: {
           "/repo": "/canonical/repo",
@@ -1152,11 +1144,12 @@ describe("createGitService", () => {
           },
         },
       }),
+      () => "/repo",
     );
     await expect(
       Effect.runPromise(
         service.rebaseBranch({
-          repoPath: "/repo",
+          ...gitTestCheckout,
           targetBranch: "origin/main",
           workingDir: "/worktree",
         }),
@@ -1168,7 +1161,7 @@ describe("createGitService", () => {
     });
   });
   test("aborts rebase and conflict operations from an authorized worktree", async () => {
-    const service = createGitService(
+    const service = createCheckoutGitService(
       createFakeGitPort({
         canonicalPaths: {
           "/repo": "/canonical/repo",
@@ -1188,11 +1181,12 @@ describe("createGitService", () => {
           },
         },
       }),
+      () => "/repo",
     );
     await expect(
       Effect.runPromise(
         service.rebaseAbort({
-          repoPath: "/repo",
+          ...gitTestCheckout,
           workingDir: "/worktree",
         }),
       ),
@@ -1203,7 +1197,7 @@ describe("createGitService", () => {
     await expect(
       Effect.runPromise(
         service.abortConflict({
-          repoPath: "/repo",
+          ...gitTestCheckout,
           operation: "direct_merge_squash",
           workingDir: "/worktree",
         }),
@@ -1212,160 +1206,23 @@ describe("createGitService", () => {
       output: "HEAD is now at abc123 feature",
     });
   });
-  test("creates a worktree and copies configured paths", async () => {
+  test("removes a worktree in the managed folder of the checkout", async () => {
     const calls: string[] = [];
-    const service = createGitService({
-      gitPort: createFakeGitPort({
+    const service = createCheckoutGitService(
+      createFakeGitPort({
         canonicalPaths: { "/repo": "/canonical/repo" },
         gitRepositories: ["/canonical/repo"],
         calls,
       }),
-      settingsConfig: createFakeSettingsConfig(createConfig()),
-      worktreeFiles: createFakeWorktreeFiles(calls),
-      repositoryFiles: createRepositoryFilesAdapter(),
-    });
-    await expect(
-      Effect.runPromise(
-        service.createWorktree({
-          repoPath: "/repo",
-          worktreePath: "/worktrees/repo-task",
-          branch: "feature/task",
-          createBranch: true,
-        }),
-      ),
-    ).resolves.toEqual({
-      branch: "feature/task",
-      worktreePath: "/worktrees/repo-task",
-    });
-    expect(calls).toEqual([
-      "createWorktree:/canonical/repo|/worktrees/repo-task|feature/task|true",
-      "copyConfiguredPaths:/canonical/repo|/worktrees/repo-task|.env",
-    ]);
-  });
-  test("rejects dot segments before creating a worktree", async () => {
-    const calls: string[] = [];
-    const service = createGitService({
-      gitPort: createFakeGitPort({ calls }),
-      settingsConfig: createFakeSettingsConfig(createConfig()),
-      worktreeFiles: createFakeWorktreeFiles(calls),
-      repositoryFiles: createRepositoryFilesAdapter(),
-    });
-    await expect(
-      Effect.runPromise(
-        service.createWorktree({
-          repoPath: "/repo",
-          worktreePath: "/worktrees/link/./repo-task",
-          branch: "feature/task",
-          createBranch: true,
-        }),
-      ),
-    ).rejects.toThrow("worktree path cannot contain '.' or '..' segments");
-    expect(calls).toEqual([]);
-  });
-  test("fails create worktree through the Effect channel when settings config is missing", async () => {
-    const calls: string[] = [];
-    const service = createGitService({
-      gitPort: createFakeGitPort({
-        canonicalPaths: { "/repo": "/canonical/repo" },
-        gitRepositories: ["/canonical/repo"],
-        calls,
-      }),
-      worktreeFiles: createFakeWorktreeFiles(calls),
-      repositoryFiles: createRepositoryFilesAdapter(),
-    });
-    const error = await Effect.runPromise(
-      Effect.flip(
-        service.createWorktree({
-          repoPath: "/repo",
-          worktreePath: "/worktrees/repo-task",
-          branch: "feature/task",
-          createBranch: true,
-        }),
-      ),
+      () => "/repo",
+      {
+        filesystem: createFilesystemPortTestDouble({ exists: () => Effect.succeed(true) }),
+        worktreeFiles: createFakeWorktreeFiles(calls),
+      },
     );
-    expect(error).toBeInstanceOf(HostDependencyError);
-    expect(error).toMatchObject({ dependency: "settingsConfig" });
-    expect(calls).toEqual([]);
-  });
-  test("fails create worktree through the Effect channel when worktree files are missing", async () => {
-    const calls: string[] = [];
-    const service = createGitService({
-      gitPort: createFakeGitPort({
-        canonicalPaths: { "/repo": "/canonical/repo" },
-        gitRepositories: ["/canonical/repo"],
-        calls,
-      }),
-      settingsConfig: createFakeSettingsConfig(createConfig()),
-    });
-    const error = await Effect.runPromise(
-      Effect.flip(
-        service.createWorktree({
-          repoPath: "/repo",
-          worktreePath: "/worktrees/repo-task",
-          branch: "feature/task",
-          createBranch: true,
-        }),
-      ),
-    );
-    expect(error).toBeInstanceOf(HostDependencyError);
-    expect(error).toMatchObject({ dependency: "worktreeFiles" });
-    expect(calls).toEqual([]);
-  });
-  test("fails create worktree through the Effect channel when workspace config is missing", async () => {
-    const calls: string[] = [];
-    const service = createGitService({
-      gitPort: createFakeGitPort({
-        canonicalPaths: { "/repo": "/canonical/repo" },
-        gitRepositories: ["/canonical/repo"],
-        calls,
-      }),
-      settingsConfig: createFakeSettingsConfig(globalConfigSchema.parse({ version: 4 })),
-      worktreeFiles: createFakeWorktreeFiles(calls),
-      repositoryFiles: createRepositoryFilesAdapter(),
-    });
-    const error = await Effect.runPromise(
-      Effect.flip(
-        service.createWorktree({
-          repoPath: "/repo",
-          worktreePath: "/worktrees/repo-task",
-          branch: "feature/task",
-          createBranch: true,
-        }),
-      ),
-    );
-    expect(error).toBeInstanceOf(HostValidationError);
-    expect(error.message).toBe(
-      "Repository is not registered in OpenDucktor settings: /canonical/repo",
-    );
-    expect(calls).toEqual([]);
-  });
-  test("removes a worktree when an unrelated registered repository is missing", async () => {
-    const calls: string[] = [];
-    const config = createConfig();
-    config.workspaces = {
-      missing: { ...config.workspaces.repo!, workspaceId: "missing", repoPath: "/missing" },
-      ...config.workspaces,
-    };
-    const settingsConfig = createFakeSettingsConfig(config);
-    settingsConfig.canonicalizePath = (path) =>
-      path === "/missing"
-        ? Effect.fail(
-            new HostOperationError({ operation: "realpath", message: "ENOENT: /missing" }),
-          )
-        : Effect.succeed(path);
-    const service = createGitService({
-      gitPort: createFakeGitPort({
-        canonicalPaths: { "/repo": "/canonical/repo" },
-        gitRepositories: ["/canonical/repo"],
-        calls,
-      }),
-      settingsConfig,
-      worktreeFiles: createFakeWorktreeFiles(calls),
-      repositoryFiles: createRepositoryFilesAdapter(),
-    });
     const result = await Effect.runPromise(
       service.removeWorktree({
-        repoPath: "/repo",
+        ...gitTestCheckout,
         worktreePath: "/managed/repo/task-1",
         force: true,
       }),
@@ -1378,21 +1235,23 @@ describe("createGitService", () => {
   });
   test("refuses existing paths outside managed roots before calling Git", async () => {
     const calls: string[] = [];
-    const service = createGitService({
-      gitPort: createFakeGitPort({
+    const service = createCheckoutGitService(
+      createFakeGitPort({
         canonicalPaths: { "/repo": "/canonical/repo" },
         gitRepositories: ["/canonical/repo"],
         calls,
       }),
-      settingsConfig: createFakeSettingsConfig(createConfig()),
-      worktreeFiles: createFakeWorktreeFiles(calls),
-      repositoryFiles: createRepositoryFilesAdapter(),
-    });
+      () => "/repo",
+      {
+        filesystem: createFilesystemPortTestDouble({ exists: () => Effect.succeed(true) }),
+        worktreeFiles: createFakeWorktreeFiles(calls),
+      },
+    );
 
     await expect(
       Effect.runPromise(
         service.removeWorktree({
-          repoPath: "/repo",
+          ...gitTestCheckout,
           worktreePath: "/outside/recreated-data",
           force: true,
         }),
@@ -1400,55 +1259,31 @@ describe("createGitService", () => {
     ).rejects.toThrow("outside managed roots");
     expect(calls).toEqual([]);
   });
-  test("fails remove worktree through the Effect channel when settings config is missing", async () => {
-    const calls: string[] = [];
-    const service = createGitService({
-      gitPort: createFakeGitPort({
-        canonicalPaths: { "/repo": "/canonical/repo" },
-        gitRepositories: ["/canonical/repo"],
-        calls,
-      }),
-      worktreeFiles: createFakeWorktreeFiles(calls),
-      repositoryFiles: createRepositoryFilesAdapter(),
+  test("names an unknown workspace and a workspace without a checkout with the server settings", async () => {
+    const service = createCheckoutGitService(createFakeGitPort(), () => "/repo", {
+      checkouts: createWorkspaceCheckoutsTestDouble(),
+      workspaceSettings: {
+        getLocalRepoConfig: (workspace) =>
+          workspace === "known"
+            ? Effect.succeed(repoConfigFixture({ workspaceId: "known", checkout: null }))
+            : Effect.fail(
+                new HostValidationError({
+                  field: "workspaceId",
+                  message: `Workspace is not configured: ${String(workspace)}`,
+                }),
+              ),
+      },
     });
-    const error = await Effect.runPromise(
-      Effect.flip(
-        service.removeWorktree({
-          repoPath: "/repo",
-          worktreePath: "/managed/repo/task-1",
-          force: true,
-        }),
-      ),
+    const failure = (workspaceId: string) =>
+      Effect.runPromise(Effect.flip(service.getStatus({ workspaceId })));
+
+    expect((await failure("unknown")).message).toBe("Workspace is not configured: unknown");
+    expect((await failure("known")).message).toBe(
+      "Workspace known has no checkout on its runner. Retry the workspace removal, or add the workspace again.",
     );
-    expect(error).toBeInstanceOf(HostDependencyError);
-    expect(error).toMatchObject({ dependency: "settingsConfig" });
-    expect(calls).toEqual([]);
-  });
-  test("fails remove worktree through the Effect channel when worktree files are missing", async () => {
-    const calls: string[] = [];
-    const service = createGitService({
-      gitPort: createFakeGitPort({
-        canonicalPaths: { "/repo": "/canonical/repo" },
-        gitRepositories: ["/canonical/repo"],
-        calls,
-      }),
-      settingsConfig: createFakeSettingsConfig(createConfig()),
-    });
-    const error = await Effect.runPromise(
-      Effect.flip(
-        service.removeWorktree({
-          repoPath: "/repo",
-          worktreePath: "/managed/repo/task-1",
-          force: true,
-        }),
-      ),
-    );
-    expect(error).toBeInstanceOf(HostDependencyError);
-    expect(error).toMatchObject({ dependency: "worktreeFiles" });
-    expect(calls).toEqual([]);
   });
   test("returns file diffs from an authorized worktree", async () => {
-    const service = createGitService(
+    const service = createCheckoutGitService(
       createFakeGitPort({
         canonicalPaths: {
           "/repo": "/canonical/repo",
@@ -1468,11 +1303,12 @@ describe("createGitService", () => {
           ],
         },
       }),
+      () => "/repo",
     );
     await expect(
       Effect.runPromise(
         service.getDiff({
-          repoPath: "/repo",
+          ...gitTestCheckout,
           targetBranch: "origin/main",
           workingDir: "/worktree",
         }),
@@ -1488,7 +1324,7 @@ describe("createGitService", () => {
     ]);
   });
   test("returns worktree status snapshots from an authorized worktree", async () => {
-    const service = createGitService(
+    const service = createCheckoutGitService(
       createFakeGitPort({
         canonicalPaths: {
           "/repo": "/canonical/repo",
@@ -1525,10 +1361,11 @@ describe("createGitService", () => {
           },
         },
       }),
+      () => "/repo",
     );
     const status = await Effect.runPromise(
       service.getWorktreeStatus({
-        repoPath: "/repo",
+        ...gitTestCheckout,
         targetBranch: "origin/main",
         diffScope: "target",
         workingDir: "/worktree",
@@ -1544,5 +1381,71 @@ describe("createGitService", () => {
     });
     expect(status.snapshot.statusHash).toMatch(/^[0-9a-f]{16}$/);
     expect(status.snapshot.diffHash).toMatch(/^[0-9a-f]{16}$/);
+  });
+});
+
+describe("createGitWorktreeCreationService", () => {
+  const createService = (config: GlobalConfig, calls: string[]) => {
+    const git = createFakeGitPort({
+      canonicalPaths: { "/canonical/repo": "/canonical/repo" },
+      gitRepositories: ["/canonical/repo"],
+      calls,
+    });
+    const checkouts = createWorkspaceCheckoutsTestDouble(
+      Object.values(config.workspaces).flatMap(({ workspaceId, checkout }) =>
+        checkout ? [{ workspaceId, repoPath: checkout.repoPath, worktreeBasePath: null }] : [],
+      ),
+    );
+    return createGitWorktreeCreationService({
+      git,
+      checkoutReads: createCheckoutReads({
+        git,
+        filesystem: createFilesystemPortTestDouble({}),
+        worktreeBases: createTestWorktreeBases(),
+        checkouts,
+      }),
+      worktreeFiles: createFakeWorktreeFiles(calls),
+      settings: { files: createRepositoryFilesAdapter(), checkouts },
+      repoConfigs: {
+        settingsConfig: createFakeSettingsConfig(config),
+        runnerId: TEST_RUNNER_ID,
+        checkouts,
+      },
+    });
+  };
+  const request = (worktreePath: string) => ({
+    ...gitTestCheckout,
+    worktreePath,
+    branch: "feature/task",
+    createBranch: true,
+  });
+  test("creates a worktree in the checkout and copies the configured paths", async () => {
+    const calls: string[] = [];
+    const service = createService(createConfig(), calls);
+    await expect(
+      Effect.runPromise(service.createWorktree(request("/worktrees/repo-task"))),
+    ).resolves.toEqual({ branch: "feature/task", worktreePath: "/worktrees/repo-task" });
+    expect(calls).toEqual([
+      "createWorktree:/canonical/repo|/worktrees/repo-task|feature/task|true",
+      "copyConfiguredPaths:/canonical/repo|/worktrees/repo-task|.env",
+    ]);
+  });
+  test("rejects dot segments before it reads the settings", async () => {
+    const calls: string[] = [];
+    const service = createService(createConfig(), calls);
+    await expect(
+      Effect.runPromise(service.createWorktree(request("/worktrees/link/./repo-task"))),
+    ).rejects.toThrow("worktree path cannot contain '.' or '..' segments");
+    expect(calls).toEqual([]);
+  });
+  test("fails for a workspace that the server does not know", async () => {
+    const calls: string[] = [];
+    const service = createService(globalConfigSchema.parse({ version: 4 }), calls);
+    const error = await Effect.runPromise(
+      Effect.flip(service.createWorktree(request("/worktrees/repo-task"))),
+    );
+    expect(error).toBeInstanceOf(HostValidationError);
+    expect(error.message).toBe("Workspace is not configured: repo");
+    expect(calls).toEqual([]);
   });
 });

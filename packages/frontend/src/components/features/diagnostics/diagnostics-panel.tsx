@@ -63,7 +63,7 @@ export function DiagnosticsPanelProvider({ children }: PropsWithChildren): React
         pathCheck: checks.pathCheck,
         gitCheck: checks.gitCheck,
         workspace: activeWorkspace,
-        checksRepoPath: checks.checksRepoPath,
+        checksWorkspaceId: checks.checksWorkspaceId,
         taskStoreCheck: checks.taskStoreCheck,
       }),
     [

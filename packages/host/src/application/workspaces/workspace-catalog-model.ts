@@ -6,17 +6,19 @@ import {
 } from "@openducktor/contracts";
 import { HostInvariantError } from "../../effect/host-errors";
 import type {
-  SettingsConfigPort,
-  WorkspaceCatalogRepo,
+  ReportedCatalogRepo,
+  ServerCatalogRepo,
   WorkspaceCatalogSnapshot,
 } from "../../ports/settings-config-port";
 
-type CatalogConfig = Pick<WorkspaceCatalogSnapshot, "workspaceOrder" | "activeWorkspace"> & {
-  workspaces: Record<string, WorkspaceCatalogRepo>;
+type CatalogConfig<Repo extends ServerCatalogRepo = ReportedCatalogRepo> = Pick<
+  WorkspaceCatalogSnapshot,
+  "workspaceOrder" | "activeWorkspace"
+> & {
+  workspaces: Record<string, Repo>;
 };
 
 export const workspaceRecordForId = (
-  settingsConfig: SettingsConfigPort,
   config: CatalogConfig,
   workspaceId: string,
 ): WorkspaceRecord => {
@@ -27,9 +29,10 @@ export const workspaceRecordForId = (
       message: "Workspace disappeared from config.",
     });
   }
-  return workspaceRecordFromRepo(settingsConfig, config, workspaceId, repo);
+  return workspaceRecordFromRepo(config, workspaceId, repo);
 };
-const sortedWorkspaceIds = (config: CatalogConfig): string[] => {
+/** The workspace IDs in the order of the workspace rail. */
+export const sortedWorkspaceIds = (config: CatalogConfig<ServerCatalogRepo>): string[] => {
   const orderedIds: string[] = [];
   const seenIds = new Set<string>();
   for (const workspaceId of config.workspaceOrder) {
@@ -53,34 +56,29 @@ const sortedWorkspaceIds = (config: CatalogConfig): string[] => {
   return orderedIds;
 };
 const workspaceRecordFromRepo = (
-  settingsConfig: SettingsConfigPort,
   config: Pick<WorkspaceCatalogSnapshot, "activeWorkspace">,
   workspaceId: string,
-  repo: WorkspaceCatalogRepo,
+  repo: ReportedCatalogRepo,
 ): WorkspaceRecord => {
-  const defaultWorktreeBasePath = settingsConfig.defaultWorktreeBasePath(workspaceId);
-  const effectiveWorktreeBasePath =
-    repo.worktreeBasePath !== undefined
-      ? settingsConfig.resolveConfiguredPath(repo.worktreeBasePath)
-      : defaultWorktreeBasePath;
+  const { checkout } = repo;
   return workspaceRecordSchema.parse({
     workspaceId: repo.workspaceId,
     workspaceName: repo.workspaceName,
     abbreviation: repo.abbreviation ?? null,
     tileColor: repo.tileColor ?? null,
-    repoPath: repo.repoPath,
     iconDataUrl: null,
     isActive: config.activeWorkspace === workspaceId,
-    hasConfig: true,
-    configuredWorktreeBasePath: repo.worktreeBasePath ?? null,
-    defaultWorktreeBasePath,
-    effectiveWorktreeBasePath,
+    checkout: checkout && {
+      runnerId: checkout.runnerId,
+      repoPath: checkout.repoPath,
+      hasConfig: true,
+      configuredWorktreeBasePath: checkout.worktreeBasePath ?? null,
+      defaultWorktreeBasePath: checkout.defaultWorktreeBasePath,
+      effectiveWorktreeBasePath: checkout.effectiveWorktreeBasePath,
+    },
   });
 };
-export const workspaceRecordsInEffectiveOrder = (
-  settingsConfig: SettingsConfigPort,
-  config: CatalogConfig,
-): WorkspaceRecord[] =>
+const workspaceRecordsInEffectiveOrder = (config: CatalogConfig): WorkspaceRecord[] =>
   sortedWorkspaceIds(config).map((workspaceId) => {
     const repo = config.workspaces[workspaceId];
     if (!repo) {
@@ -89,32 +87,31 @@ export const workspaceRecordsInEffectiveOrder = (
         message: "Workspace disappeared from config.",
       });
     }
-    return workspaceRecordFromRepo(settingsConfig, config, workspaceId, repo);
+    return workspaceRecordFromRepo(config, workspaceId, repo);
   });
-const isClosedWorkspace = (config: CatalogConfig, workspaceId: string): boolean =>
+type CatalogState = CatalogConfig<ServerCatalogRepo>;
+const isClosedWorkspace = (config: CatalogState, workspaceId: string): boolean =>
   config.workspaces[workspaceId]?.closed === true;
-const isIncompleteRemoval = (config: CatalogConfig, workspaceId: string): boolean =>
+const isIncompleteRemoval = (config: CatalogState, workspaceId: string): boolean =>
   config.workspaces[workspaceId]?.removal !== undefined;
-const isBlockedWorkspace = (config: CatalogConfig, workspaceId: string): boolean =>
+const isBlockedWorkspace = (config: CatalogState, workspaceId: string): boolean =>
   isClosedWorkspace(config, workspaceId) || isIncompleteRemoval(config, workspaceId);
-export const openWorkspaceRecordsInEffectiveOrder = (
-  settingsConfig: SettingsConfigPort,
-  config: CatalogConfig,
-): WorkspaceRecord[] =>
-  workspaceRecordsInEffectiveOrder(settingsConfig, config).filter(
-    (record) => !isBlockedWorkspace(config, record.workspaceId),
-  );
-export const buildWorkspaceCatalog = (
-  settingsConfig: SettingsConfigPort,
-  snapshot: WorkspaceCatalogSnapshot,
-): WorkspaceCatalog => {
+/** The open workspaces in the order of the workspace rail. */
+export const openWorkspacesInEffectiveOrder = <Repo extends ServerCatalogRepo>(
+  config: CatalogConfig<Repo>,
+): Repo[] =>
+  sortedWorkspaceIds(config).flatMap((workspaceId) => {
+    const workspace = config.workspaces[workspaceId];
+    return workspace && !isBlockedWorkspace(config, workspaceId) ? [workspace] : [];
+  });
+export const buildWorkspaceCatalog = (snapshot: WorkspaceCatalogSnapshot): WorkspaceCatalog => {
   const config: CatalogConfig = {
     ...snapshot,
     workspaces: Object.fromEntries(
       snapshot.workspaces.map((workspace) => [workspace.workspaceId, workspace]),
     ),
   };
-  const records = workspaceRecordsInEffectiveOrder(settingsConfig, config);
+  const records = workspaceRecordsInEffectiveOrder(config);
   return {
     catalogRevision: snapshot.catalogRevision,
     openWorkspaces: records.filter((record) => !isBlockedWorkspace(config, record.workspaceId)),
@@ -130,7 +127,7 @@ export const buildWorkspaceCatalog = (
   };
 };
 export const firstOpenWorkspaceId = (
-  config: CatalogConfig,
+  config: CatalogState,
   excludedWorkspaceId?: string,
 ): string | undefined =>
   sortedWorkspaceIds(config).find(
@@ -140,26 +137,20 @@ export const firstOpenWorkspaceId = (
       !isBlockedWorkspace(config, workspaceId),
   );
 export const workspacePathResolution = (
-  settingsConfig: SettingsConfigPort,
   config: Pick<WorkspaceCatalogSnapshot, "activeWorkspace">,
-  repoConfig: WorkspaceCatalogRepo,
+  repoConfig: ReportedCatalogRepo,
 ): WorkspacePathResolution => {
   if (repoConfig.removal) {
     return {
       kind: "removing",
       removal: {
-        workspace: workspaceRecordFromRepo(
-          settingsConfig,
-          config,
-          repoConfig.workspaceId,
-          repoConfig,
-        ),
+        workspace: workspaceRecordFromRepo(config, repoConfig.workspaceId, repoConfig),
         record: repoConfig.removal,
       },
     };
   }
   return {
     kind: repoConfig.closed ? "closed" : "open",
-    workspace: workspaceRecordFromRepo(settingsConfig, config, repoConfig.workspaceId, repoConfig),
+    workspace: workspaceRecordFromRepo(config, repoConfig.workspaceId, repoConfig),
   };
 };

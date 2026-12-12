@@ -1,4 +1,5 @@
 import { createWireTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, mock, test } from "bun:test";
 import {
   createTaskCardFixture,
@@ -24,6 +25,7 @@ const task: PaletteTask = {
   }),
 };
 const builderIdentity = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "build-1",
   runtimeKind: "opencode",
   workingDirectory: "/repo/worktree",

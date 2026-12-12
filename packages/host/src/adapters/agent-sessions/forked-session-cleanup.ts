@@ -8,7 +8,7 @@ import type { AgentSessionControlAdapterPort } from "../../ports/agent-session-l
 export const withForkedSessionCleanup = <A, R>(
   source: Pick<
     AgentSessionControlForkInput,
-    "repoPath" | "runtimeKind" | "parentExternalSessionId"
+    "runnerId" | "workspaceId" | "runtimeKind" | "parentExternalSessionId"
   >,
   controls: Pick<AgentSessionControlAdapterPort, "stopSession" | "releaseSession">,
   run: (
@@ -29,7 +29,8 @@ export const withForkedSessionCleanup = <A, R>(
         if (!child || child.externalSessionId === source.parentExternalSessionId)
           return yield* Effect.failCause(result.cause);
         const ref = {
-          repoPath: source.repoPath,
+          runnerId: source.runnerId,
+          workspaceId: source.workspaceId,
           runtimeKind: source.runtimeKind,
           workingDirectory: child.workingDirectory,
           externalSessionId: child.externalSessionId,

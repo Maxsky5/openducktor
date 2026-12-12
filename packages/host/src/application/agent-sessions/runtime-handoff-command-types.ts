@@ -30,6 +30,8 @@ export type RuntimeHandoffOwner = {
 };
 
 export type RuntimeHandoffCommandDependencies = {
+  /** The runner of the chat sessions. */
+  runnerId: string;
   runtime: Pick<
     AgentSessionLiveStateService,
     "list" | "read" | "sendUserMessage" | "releaseSession" | "publishOperation" | "retainOperation"

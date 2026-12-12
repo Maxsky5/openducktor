@@ -11,36 +11,46 @@ import {
 } from "@openducktor/contracts";
 import type { AgentSessionMcpLaunchPlan, AgentSessionMcpOverride } from "@openducktor/core";
 import { Effect } from "effect";
-import { workspaceMatchesScope, workspaceScopeMismatch } from "../../domain/workspace-scope";
+import { requireCheckout } from "../../domain/workspace-checkout";
 import { type HostError, HostValidationError } from "../../effect/host-errors";
 import type { AgentSessionLiveAdapterScope } from "../../ports/agent-session-live-adapter-port";
 import type { GitPort } from "../../ports/git-port";
 import type { RuntimeAgentAssetPort } from "../../ports/runtime-agent-asset-port";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
 import {
   classifyWorkspaceCheckout,
   type WorkspaceCheckoutGitPort,
 } from "../git/workspace-checkout";
-import { resolveTaskSessionStartTarget } from "../tasks/worktrees/task-session-start-target";
+import type { WorktreeStartPort } from "../../ports/worktree-start-port";
 
 export type SessionMcpGitPort = Pick<GitPort, "canonicalizePath"> & WorkspaceCheckoutGitPort;
+
+/** The folder of a session in a workspace checkout of the runner, with its saved overrides. */
+type SessionMcpResolveInput = {
+  readonly workspaceId: string;
+  readonly runtimeKind: RuntimeKind;
+  readonly runtimeProfileId?: RuntimeProfileId | undefined;
+  readonly sessionDirectory: string;
+  readonly overrides?: SessionMcpServerOverrides | undefined;
+};
 
 type Dependencies = {
   runtimeRegistry: {
     requireReady: (profileId: RuntimeProfileId) => Effect.Effect<object, HostError>;
   };
   adapterRegistry: {
-    resolveForScope: (
-      scope: AgentSessionLiveAdapterScope,
-    ) => Effect.Effect<{ readonly agentAssets: RuntimeAgentAssetPort }, HostError>;
+    resolveForScope(
+      scope: Pick<AgentSessionLiveAdapterScope, "runtimeKind" | "runtimeProfileId">,
+    ): Effect.Effect<{ readonly agentAssets: RuntimeAgentAssetPort }, HostError>;
   };
   settings: {
+    /** The saved workspace of a scope. It fails when the workspace no longer matches the scope. */
     getLocalRepoConfig(
       workspace: WorkspaceRef,
-    ): Effect.Effect<Pick<RepoConfig, "workspaceId" | "repoPath" | "worktreeBasePath">, HostError>;
+    ): Effect.Effect<Pick<RepoConfig, "workspaceId" | "checkout">, HostError>;
   };
-  settingsConfig: SettingsConfigPort;
-  git: GitPort;
+  /** Resolves the task worktree of a session start on this runner. */
+  taskTargets: Pick<WorktreeStartPort, "resolveTaskTarget">;
+  git: SessionMcpGitPort;
   homeDirectory: () => string | null;
 };
 
@@ -109,50 +119,46 @@ export const createSessionMcpService = (dependencies: Dependencies) => {
   ): Effect.Effect<{ canonicalRepoPath: string; sessionDirectory: string }, HostError> =>
     Effect.gen(function* () {
       const repoConfig = yield* dependencies.settings.getLocalRepoConfig(input.workspace);
-      if (!workspaceMatchesScope(input.workspace, repoConfig)) {
-        return yield* workspaceScopeMismatch();
-      }
+      const { repoPath } = yield* requireCheckout(repoConfig);
       if ("workingDirectory" in input.target) {
         return yield* resolveWorkspaceSessionDirectory(
           dependencies.git,
-          repoConfig.repoPath,
+          repoPath,
           input.target.workingDirectory,
         );
       }
-      const canonicalRepoPath = yield* dependencies.git.canonicalizePath(repoConfig.repoPath);
-      const { worktreePath } = yield* resolveTaskSessionStartTarget({
-        settingsConfig: dependencies.settingsConfig,
-        gitPort: dependencies.git,
-        repoConfig,
+      const canonicalRepoPath = yield* dependencies.git.canonicalizePath(repoPath);
+      const { worktreePath, worktreeExists } = yield* dependencies.taskTargets.resolveTaskTarget({
+        workspaceId: repoConfig.workspaceId,
         taskId: input.target.taskId,
         role: input.target.role,
+        targetWorkingDirectory: null,
       });
-      const exists = yield* dependencies.settingsConfig.pathExists(worktreePath);
-      const sessionDirectory = exists
+      const sessionDirectory = worktreeExists
         ? yield* dependencies.git.canonicalizePath(worktreePath)
         : canonicalRepoPath;
       return { canonicalRepoPath, sessionDirectory };
     });
 
-  const resolveOverrides = (input: {
-    readonly repoPath: string;
-    readonly runtimeKind: RuntimeKind;
-    readonly runtimeProfileId?: RuntimeProfileId | undefined;
-    readonly sessionDirectory: string;
-    readonly overrides: SessionMcpServerOverrides | undefined;
-    readonly mode: "strict" | "lenient";
-    readonly inheritedOverrides?: SessionMcpServerOverrides | undefined;
-    readonly onRuntimeFailure: "fail" | "notice";
-  }) =>
+  const resolveOverrides = (
+    input: SessionMcpResolveInput & {
+      readonly mode: "strict" | "lenient";
+      readonly inheritedOverrides?: SessionMcpServerOverrides | undefined;
+      readonly onRuntimeFailure: "fail" | "notice";
+    },
+  ) =>
     Effect.gen(function* () {
       if (!input.overrides || Object.keys(input.overrides).length === 0) {
         return { overrides: undefined, changed: false, notices: [], plan: undefined };
       }
       const homeDir = yield* requireHomeDir();
-      const canonicalRepoPath = yield* dependencies.git.canonicalizePath(input.repoPath);
+      const repoConfig = yield* dependencies.settings.getLocalRepoConfig({
+        workspaceId: input.workspaceId,
+      });
+      const { repoPath } = yield* requireCheckout(repoConfig);
+      const canonicalRepoPath = yield* dependencies.git.canonicalizePath(repoPath);
       const canonicalSessionDir = yield* dependencies.git.canonicalizePath(input.sessionDirectory);
       const { agentAssets } = yield* dependencies.adapterRegistry.resolveForScope({
-        repoPath: canonicalRepoPath,
         runtimeKind: input.runtimeKind,
         runtimeProfileId: input.runtimeProfileId ?? defaultRuntimeProfileId(input.runtimeKind),
       });
@@ -227,7 +233,6 @@ export const createSessionMcpService = (dependencies: Dependencies) => {
           input.runtimeProfileId ?? defaultRuntimeProfileId(input.runtimeKind);
         yield* dependencies.runtimeRegistry.requireReady(runtimeProfileId);
         const { agentAssets } = yield* dependencies.adapterRegistry.resolveForScope({
-          repoPath: canonicalRepoPath,
           runtimeKind: input.runtimeKind,
           runtimeProfileId,
         });
@@ -244,14 +249,11 @@ export const createSessionMcpService = (dependencies: Dependencies) => {
         };
       }),
 
-    resolveStrict: (input: {
-      readonly repoPath: string;
-      readonly runtimeKind: RuntimeKind;
-      readonly runtimeProfileId?: RuntimeProfileId | undefined;
-      readonly sessionDirectory: string;
-      readonly overrides: SessionMcpServerOverrides | undefined;
-      readonly inheritedOverrides?: SessionMcpServerOverrides | undefined;
-    }): Effect.Effect<StrictSessionMcpResolution, HostError> =>
+    resolveStrict: (
+      input: SessionMcpResolveInput & {
+        readonly inheritedOverrides?: SessionMcpServerOverrides | undefined;
+      },
+    ): Effect.Effect<StrictSessionMcpResolution, HostError> =>
       resolveOverrides({ ...input, mode: "strict", onRuntimeFailure: "fail" }).pipe(
         Effect.map(({ overrides, notices, plan }) => ({
           effectiveOverrides: overrides,
@@ -260,14 +262,11 @@ export const createSessionMcpService = (dependencies: Dependencies) => {
         })),
       ),
 
-    resolveLenient: (input: {
-      readonly repoPath: string;
-      readonly runtimeKind: RuntimeKind;
-      readonly runtimeProfileId?: RuntimeProfileId | undefined;
-      readonly sessionDirectory: string;
-      readonly overrides: SessionMcpServerOverrides | undefined;
-      readonly onRuntimeFailure?: "fail" | "notice" | undefined;
-    }): Effect.Effect<LenientSessionMcpResolution, HostError> =>
+    resolveLenient: (
+      input: SessionMcpResolveInput & {
+        readonly onRuntimeFailure?: "fail" | "notice" | undefined;
+      },
+    ): Effect.Effect<LenientSessionMcpResolution, HostError> =>
       resolveOverrides({
         ...input,
         mode: "lenient",

@@ -10,11 +10,10 @@ import { failedActiveSessionListFilters } from "./use-task-board";
 /** One notice for failed session reads that a view observes in this workspace. */
 export const BoardHistoryNotice = memo(function BoardHistoryNotice({
   workspaceId,
-  repoPath,
 }: WorkspaceRef): ReactElement | null {
   const cache = useQueryClient().getQueryCache();
   const source = useMemo(() => {
-    const filters = failedActiveSessionListFilters({ workspaceId, repoPath });
+    const filters = failedActiveSessionListFilters({ workspaceId });
     let failed = cache.find(filters);
     let error = failed?.state.error ?? null;
 
@@ -41,7 +40,7 @@ export const BoardHistoryNotice = memo(function BoardHistoryNotice({
         return unsubscribe;
       },
     };
-  }, [cache, repoPath, workspaceId]);
+  }, [cache, workspaceId]);
   const error = useSyncExternalStore(source.subscribe, source.read);
   if (!error) return null;
 

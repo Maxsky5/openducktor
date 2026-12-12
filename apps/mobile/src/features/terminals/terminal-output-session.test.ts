@@ -1,5 +1,6 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { expect, test } from "bun:test";
-import { TERMINAL_PROTOCOL_VERSION } from "@openducktor/contracts";
+import { TERMINAL_PROTOCOL_VERSION, type TerminalRef } from "@openducktor/contracts";
 import type { TerminalFrameListener } from "@openducktor/frontend-core/terminals/terminal-transport-controller";
 import type { TerminalPageInbound } from "@/rich-content/isolated-page/terminal-page-messages";
 import { decodeBase64 } from "@/rich-content/isolated-page/terminal-bytes";
@@ -11,7 +12,7 @@ const setup = () => {
   let listener: TerminalFrameListener | null = null;
   let frame: ((time: number) => void) | null = null;
   const transport = {
-    subscribe: (_terminalId: string, next: TerminalFrameListener) => {
+    subscribe: (_terminal: TerminalRef, next: TerminalFrameListener) => {
       calls.push("subscribe");
       listener = next;
       return () => {
@@ -19,7 +20,7 @@ const setup = () => {
         listener = null;
       };
     },
-    acknowledge: async (_terminalId: string, sequenceEnd: number) => {
+    acknowledge: async (_terminal: TerminalRef, sequenceEnd: number) => {
       calls.push(`ack:${sequenceEnd}`);
     },
     releaseEmulator: () => {
@@ -33,7 +34,7 @@ const setup = () => {
     },
   };
   const session = createTerminalOutputSession({
-    terminalId: "action",
+    terminal: { runnerId: TEST_RUNNER_ID, terminalId: "action" },
     transport,
     frames: {
       requestFrame: (callback) => {
@@ -56,6 +57,7 @@ const setup = () => {
       listener?.(
         {
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: TEST_RUNNER_ID,
           type: "output",
           terminalId: "action",
           sequenceStart: 0,

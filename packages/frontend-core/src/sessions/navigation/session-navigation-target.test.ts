@@ -3,8 +3,10 @@ import {
   type SessionNavigationTarget,
   sessionNavigationTargetKey,
 } from "./session-navigation-target";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const identity = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "native",
   runtimeKind: "claude",
   workingDirectory: "/repo/worktrees/task-1",

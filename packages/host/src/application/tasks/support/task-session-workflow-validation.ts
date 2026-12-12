@@ -6,7 +6,7 @@ export const validateTaskSessionWorkflowAvailable = (
   workflow: TaskWorkflow,
   task: TaskFacts,
   role: string,
-  repoPath: string,
+  workspaceId: string,
 ) => {
   if (workflow.project(task).agentWorkflows[role]?.available) {
     return Effect.void;
@@ -16,7 +16,7 @@ export const validateTaskSessionWorkflowAvailable = (
     new HostValidationError({
       field: "role",
       message: `${role} workflow is not available for task ${task.id}.`,
-      details: { repoPath, taskId: task.id, role, status: task.status },
+      details: { workspaceId, taskId: task.id, role, status: task.status },
     }),
   );
 };

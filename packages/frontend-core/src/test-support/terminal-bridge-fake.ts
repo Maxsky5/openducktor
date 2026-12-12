@@ -10,6 +10,7 @@ import {
 } from "@openducktor/contracts";
 import { waitFor } from "@testing-library/react";
 import type { TerminalBridge } from "../terminals/terminal-bridge";
+import { TEST_RUNNER_ID } from "./runner-fixture";
 
 type TerminalBridgeFake = {
   terminalBridge: TerminalBridge;
@@ -89,7 +90,7 @@ export const terminalCreation = (
   terminals = [summary],
   revision = 2,
 ): TerminalCreateResponse => ({
-  ref: { terminalId: summary.terminalId },
+  ref: { runnerId: TEST_RUNNER_ID, terminalId: summary.terminalId },
   summary,
   list: { hostInstanceId: "host-1", revision, terminals },
 });

@@ -46,7 +46,7 @@ import { errorMessageFromUnknown } from "./runtime-transcript-error";
 
 type UseRuntimeTranscriptSessionHistoryArgs = {
   isOpen: boolean;
-  repoPath: string | null;
+  workspaceId: string | null;
   target: AgentSessionTranscriptTarget | null;
   runtimeReadinessState: RuntimeReadinessState;
   liveSession: AgentSessionState | null;
@@ -67,7 +67,7 @@ type RuntimeTranscriptSessionHistory = {
 
 export function useRuntimeTranscriptSessionHistory({
   isOpen,
-  repoPath,
+  workspaceId,
   target,
   runtimeReadinessState,
   liveSession,
@@ -79,7 +79,7 @@ export function useRuntimeTranscriptSessionHistory({
   const { stableTarget, emptyReason, matchingSession, targetRuntimeKind } =
     useTranscriptTargetResolution({
       isOpen,
-      repoPath,
+      workspaceId,
       target,
       liveSession,
     });
@@ -96,15 +96,15 @@ export function useRuntimeTranscriptSessionHistory({
   const storedSession = scopeResult.storedSession;
   useSelectedSessionHistoryLoad({ session: storedSession, runtimeReadinessState });
   const runtimeSessionRefInput = useMemo(() => {
-    if (repoPath === null || stableTarget === null || scopeResult.kind === "conflict") {
+    if (workspaceId === null || stableTarget === null || scopeResult.kind === "conflict") {
       return null;
     }
     return {
       ...stableTarget,
-      repoPath,
+      workspaceId,
       sessionScope,
     };
-  }, [repoPath, scopeResult.kind, sessionScope, stableTarget]);
+  }, [workspaceId, scopeResult.kind, sessionScope, stableTarget]);
   const loadSettingsSnapshot = useCallback(
     () => queryClient.ensureQueryData(settingsSnapshotQueryOptions()),
     [queryClient],
@@ -120,7 +120,8 @@ export function useRuntimeTranscriptSessionHistory({
       runtimeSessionRef === null
         ? null
         : toRuntimeWorkingDirectoryRef({
-            repoPath: runtimeSessionRef.repoPath,
+            runnerId: runtimeSessionRef.runnerId,
+            workspaceId: runtimeSessionRef.workspaceId,
             runtimeKind: runtimeSessionRef.runtimeKind,
             runtimeProfileId: stableTarget?.runtimeProfileId,
             workingDirectory: runtimeSessionRef.workingDirectory,
@@ -242,15 +243,16 @@ export function useRuntimeTranscriptSessionHistory({
 
 const useTranscriptTargetResolution = ({
   isOpen,
-  repoPath,
+  workspaceId,
   target,
   liveSession,
 }: {
   isOpen: boolean;
-  repoPath: string | null;
+  workspaceId: string | null;
   target: AgentSessionTranscriptTarget | null;
   liveSession: AgentSessionState | null;
 }) => {
+  const targetRunnerId = target?.runnerId ?? null;
   const targetExternalSessionId = target?.externalSessionId ?? null;
   const targetRuntimeKind = target?.runtimeKind ?? null;
   const targetRuntimeProfileId = target?.runtimeProfileId;
@@ -258,6 +260,7 @@ const useTranscriptTargetResolution = ({
   const targetSessionScope = useStableAgentSessionScope(target?.sessionScope);
   const stableTarget = useMemo<AgentSessionTranscriptTarget | null>(() => {
     if (
+      targetRunnerId === null ||
       targetExternalSessionId === null ||
       targetRuntimeKind === null ||
       targetWorkingDirectory === null
@@ -265,6 +268,7 @@ const useTranscriptTargetResolution = ({
       return null;
     }
     const stableTarget: AgentSessionTranscriptTarget = {
+      runnerId: targetRunnerId,
       externalSessionId: targetExternalSessionId,
       runtimeKind: targetRuntimeKind,
       workingDirectory: targetWorkingDirectory,
@@ -278,6 +282,7 @@ const useTranscriptTargetResolution = ({
     return stableTarget;
   }, [
     targetExternalSessionId,
+    targetRunnerId,
     targetRuntimeKind,
     targetRuntimeProfileId,
     targetSessionScope,
@@ -286,7 +291,7 @@ const useTranscriptTargetResolution = ({
   let emptyReason: AgentSessionTranscriptEmptyReason | null = null;
   if (!isOpen) {
     emptyReason = "inactive";
-  } else if (repoPath === null || stableTarget === null) {
+  } else if (workspaceId === null || stableTarget === null) {
     emptyReason = "unavailable";
   }
   const matchingSession =

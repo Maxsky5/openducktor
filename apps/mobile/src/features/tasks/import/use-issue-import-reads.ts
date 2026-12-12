@@ -26,10 +26,8 @@ export type IssueImportReads = {
 
 /** Keeps one loader running while the provider and first issue page load. */
 export function useIssueImportReads(workspace: WorkspaceRef): IssueImportReads {
-  const { workspaceId, repoPath } = workspace;
-  const providerQuery = useQuery(
-    repositoryGitProviderContextQueryOptions({ workspaceId, repoPath }),
-  );
+  const { workspaceId } = workspace;
+  const providerQuery = useQuery(repositoryGitProviderContextQueryOptions({ workspaceId }));
   const state = toIssueImportState(providerQuery.data, providerQuery.error);
   const provider = state.kind === "ready" ? state.provider : null;
   const canList = provider !== null && issueImportUnavailableReason(provider) === null;
@@ -37,7 +35,6 @@ export function useIssueImportReads(workspace: WorkspaceRef): IssueImportReads {
   const query = useQuery({
     ...issueImportListQueryOptions({
       workspaceId,
-      repoPath,
       provider,
       search: search.search,
       cursor: search.cursors[search.pageIndex],

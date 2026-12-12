@@ -1,4 +1,5 @@
 import type { WorkspaceSession } from "@openducktor/contracts";
+import { workspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   type Dispatch,
@@ -32,7 +33,8 @@ import type { HeaderChromeReveal } from "./workspace-session-header";
 type HandedOffSession = {
   id: string;
   workspaceId: string;
-  record: WorkspaceSession;
+  /** The saved record, until the session list holds the session. */
+  record: WorkspaceSession | null;
   revealed: boolean;
 };
 
@@ -131,8 +133,9 @@ export function useWorkspaceSessionDraftLifecycle({
       const movingDraftId = matchingDraft.id;
       const nextWorkspace = workspaces.find((entry) => entry.workspaceId === nextWorkspaceId);
       void queryClient.prefetchQuery(repoConfigQueryOptions(nextWorkspaceId));
-      if (nextWorkspace) {
-        void queryClient.prefetchQuery(repoBranchesQueryOptions(nextWorkspace.repoPath));
+      const nextCheckout = nextWorkspace ? workspaceCheckoutRef(nextWorkspace) : null;
+      if (nextCheckout) {
+        void queryClient.prefetchQuery(repoBranchesQueryOptions(nextCheckout));
       }
       void selectWorkspace(
         nextWorkspaceId,
@@ -179,6 +182,14 @@ export function useWorkspaceSessionDraftLifecycle({
   );
 
   const [handedOffSession, setHandedOffSession] = useState<HandedOffSession | null>(null);
+  // After the list holds the session, the list owns its record, also when an archive removes it.
+  if (
+    handedOffSession?.record &&
+    handedOffSession.workspaceId === workspaceId &&
+    sessions.some((entry) => entry.id === handedOffSession.id)
+  ) {
+    setHandedOffSession({ ...handedOffSession, record: null });
+  }
 
   const handleSavedDraftRecord = useCallback(
     (record: WorkspaceSession, _startupAttemptId: string, savedDraftId: string): boolean => {

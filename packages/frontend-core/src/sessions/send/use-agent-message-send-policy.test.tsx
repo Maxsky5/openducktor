@@ -84,7 +84,7 @@ async function mountPolicy(fault: AgentSessionTransientFault | null = null) {
       <HostRuntimeStatusContext value={status}>
         <AgentSessionReadModelStateContext
           value={{
-            sessionReadModelLoadState: { kind: "ready", workspaceRepoPath: "/tmp/repo" },
+            sessionReadModelLoadState: { kind: "ready", workspaceId: "workspace-1" },
             workspaceSessionRecordsError: null,
             reloadSessionReadModel: () => {},
             getSessionFault: () => fault,

@@ -1,17 +1,15 @@
 import {
   AGENT_ASSET_COMMAND_CONTRACTS,
   SESSION_MCP_COMMAND_CONTRACTS,
+  runnerCommandEnvelopeSchema,
   type SchemaCommandContract,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { z } from "zod";
 import type { AgentAssetService } from "../../application/agent-assets/agent-asset-service";
 import type { SessionMcpService } from "../../application/agent-assets/session-mcp-service";
 import { type HostError, HostValidationError } from "../../effect/host-errors";
 import type { HostCommandHandlerDefinitions } from "../router/host-command-router";
 import type { HostCommandArgs } from "./command-inputs";
-
-const envelopeSchema = z.object({ input: z.unknown() }).strict();
 
 const handler =
   <Input, Result>(
@@ -21,7 +19,7 @@ const handler =
   (args: HostCommandArgs): Effect.Effect<Result, HostError> =>
     Effect.gen(function* () {
       const input = yield* Effect.try({
-        try: () => contract.inputSchema.parse(envelopeSchema.parse(args).input),
+        try: () => contract.inputSchema.parse(runnerCommandEnvelopeSchema.parse(args).input),
         catch: (cause) =>
           new HostValidationError({
             field: "input",

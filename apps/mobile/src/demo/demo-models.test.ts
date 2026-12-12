@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { AgentSessionModelSelection } from "@openducktor/contracts";
 import { createManualTimers } from "../test-support/manual-timers";
 import { createDemoSessionAdapter } from "./demo-session-adapter";
+import { DEMO_RUNNER_ID } from "./demo-world";
 
 const lifetimes: AbortController[] = [];
 afterEach(() => {
@@ -21,7 +22,7 @@ describe("demo models", () => {
     const client = openClient();
     const selections: AgentSessionModelSelection[] = [];
     for (const workspace of await client.workspaceList()) {
-      const scope = { workspaceId: workspace.workspaceId, repoPath: workspace.repoPath };
+      const scope = { workspaceId: workspace.workspaceId };
       const tasks = await client.tasksList(scope);
       const records = await client.agentSessionsListForTasks(
         scope,
@@ -37,7 +38,8 @@ describe("demo models", () => {
     const workingDirectory = "/Users/sam/code/fieldnotes";
     for (const selection of selections) {
       const catalog = await client.agentRuntimeLoadCatalog({
-        repoPath: workingDirectory,
+        runnerId: DEMO_RUNNER_ID,
+        workspaceId: "fieldnotes",
         runtimeKind: selection.runtimeKind ?? "opencode",
         workingDirectory,
       });

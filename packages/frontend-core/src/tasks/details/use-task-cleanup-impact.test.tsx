@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionRecord } from "@openducktor/contracts";
 import {
@@ -8,6 +9,7 @@ import {
 } from "./use-task-cleanup-impact";
 
 const makeSession = (overrides: Partial<AgentSessionRecord> = {}): AgentSessionRecord => ({
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "opencode",
   externalSessionId: overrides.externalSessionId ?? "session-1",
   role: overrides.role ?? "build",

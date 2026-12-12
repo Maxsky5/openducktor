@@ -1,3 +1,4 @@
+import { workspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type {
   SessionMcpServerOverrides,
   WorkspaceRecord,
@@ -229,7 +230,7 @@ function ForkChatForm({
               />
             ) : null}
             <SessionMcpFormField
-              workspace={workspace}
+              workspace={workspaceCheckoutRef(workspace)}
               runtimeKind={record.runtimeKind}
               runtimeProfileId={record.runtimeProfileId}
               target={mcpTarget}
@@ -277,7 +278,7 @@ const useForkChatCommand = (
   const source = workspaceSessionIdentity(record);
   const pending =
     source !== null &&
-    pendingRequests.has(sessionForkRequestKey(workspace.repoPath, source, { messageId }));
+    pendingRequests.has(sessionForkRequestKey(workspace.workspaceId, source, { messageId }));
   const showProgress = startupShowsProgress(attempt);
   const running = pending || startupIsPending(attempt) || (attemptId !== null && !showProgress);
   const close = useGuardedStartupSheetClose(navigation, running);
@@ -290,7 +291,7 @@ const useForkChatCommand = (
     if (running || !source) return;
     setFailure(null);
     let submittedAttemptId: string | null = null;
-    void forkWorkspaceSession(queryClient, store, workspace.repoPath, source, input, {
+    void forkWorkspaceSession(queryClient, store, source, input, {
       presentation: "dialog",
       onAttempt: (id) => {
         submittedAttemptId = id;

@@ -33,10 +33,11 @@ import {
   agentChatHandoffCheckSchema,
   type AgentChatHandoffResult,
 } from "@openducktor/contracts";
+import type { HostApprovalPolicy } from "../../application/agent-sessions/host-approval-policy";
 import type { UsageLimitAutoResumeService } from "../../application/agent-sessions/usage-limit-auto-resume-service";
 import { Effect } from "effect";
 import type { AgentMessageDeliveryService } from "../../application/agent-sessions/agent-message-delivery-service";
-import type { AgentSessionLiveStateService } from "../../application/agent-sessions/agent-session-live-state-service";
+import type { AgentSessionLiveControlPort } from "../../application/agent-sessions/agent-session-live-state-service";
 import type { TaskServiceError } from "../../application/tasks/task-service";
 import { type HostError, HostValidationError } from "../../effect/host-errors";
 import type { HostCommandHandlerDefinitions } from "../router/host-command-router";
@@ -62,7 +63,23 @@ const parseCommandInput = <Output>(
       }),
   });
 
-type AgentSessionCommandService = Omit<AgentSessionLiveStateService, "startSession"> & {
+type AgentSessionCommandService = Pick<
+  AgentSessionLiveControlPort,
+  | "allowDeniedAction"
+  | "attach"
+  | "forkSession"
+  | "list"
+  | "loadContext"
+  | "loadSessionDiff"
+  | "read"
+  | "refresh"
+  | "releaseSession"
+  | "replyQuestion"
+  | "resumeSession"
+  | "stopBackgroundTask"
+  | "stopSession"
+  | "updateSessionModel"
+> & {
   startSession: (
     input: AgentRepositorySessionStartInput,
   ) => Effect.Effect<AgentSessionControlSummary, HostError | TaskServiceError>;
@@ -176,16 +193,6 @@ export const createAgentSessionLiveCommandHandlers = (
       parseCommandInput(agentSessionLiveAttachInputSchema, args, "agent_session_live_attach").pipe(
         Effect.flatMap(service.attach),
       ),
-    agent_session_live_refresh: (args) =>
-      parseCommandInput(
-        agentSessionLiveRefreshInputSchema,
-        args,
-        "agent_session_live_refresh",
-      ).pipe(Effect.flatMap(service.refresh)),
-    agent_session_live_list: (args) =>
-      parseCommandInput(agentSessionLiveListInputSchema, args, "agent_session_live_list").pipe(
-        Effect.flatMap(service.list),
-      ),
     agent_session_live_load_context: (args) =>
       parseCommandInput(
         agentSessionLiveLoadContextInputSchema,
@@ -198,16 +205,6 @@ export const createAgentSessionLiveCommandHandlers = (
         args,
         "agent_session_live_load_diff",
       ).pipe(Effect.flatMap(service.loadSessionDiff)),
-    agent_session_live_read: (args) =>
-      parseCommandInput(agentSessionLiveReadInputSchema, args, "agent_session_live_read").pipe(
-        Effect.flatMap(service.read),
-      ),
-    agent_session_live_reply_approval: (args) =>
-      parseCommandInput(
-        agentSessionLiveReplyApprovalInputSchema,
-        args,
-        "agent_session_live_reply_approval",
-      ).pipe(Effect.flatMap(service.replyApproval)),
     agent_session_live_allow_denied_action: (args) =>
       parseCommandInput(
         agentSessionLiveAllowDeniedActionInputSchema,
@@ -222,6 +219,27 @@ export const createAgentSessionLiveCommandHandlers = (
       ).pipe(Effect.flatMap(service.replyQuestion)),
   }) satisfies HostCommandHandlerDefinitions;
 
+/** Runs the live session reads on the runner, with its live sessions. */
+export const createAgentSessionLiveReadCommandHandlers = (
+  service: Pick<AgentSessionLiveControlPort, "list" | "read" | "refresh">,
+) =>
+  ({
+    agent_session_live_refresh: (args) =>
+      parseCommandInput(
+        agentSessionLiveRefreshInputSchema,
+        args,
+        "agent_session_live_refresh",
+      ).pipe(Effect.flatMap(service.refresh)),
+    agent_session_live_list: (args) =>
+      parseCommandInput(agentSessionLiveListInputSchema, args, "agent_session_live_list").pipe(
+        Effect.flatMap(service.list),
+      ),
+    agent_session_live_read: (args) =>
+      parseCommandInput(agentSessionLiveReadInputSchema, args, "agent_session_live_read").pipe(
+        Effect.flatMap(service.read),
+      ),
+  }) satisfies HostCommandHandlerDefinitions;
+
 export const createWorkflowLaunchCommandHandlers = (workflowLaunchService: WorkflowLaunchService) =>
   ({
     agent_session_workflow_launch: (args) =>
@@ -230,21 +248,22 @@ export const createWorkflowLaunchCommandHandlers = (workflowLaunchService: Workf
       ),
   }) satisfies HostCommandHandlerDefinitions;
 
-export const createUsageLimitAutoResumeCommandHandlers = (
-  service: Pick<UsageLimitAutoResumeService, "cancel">,
-  canonicalizeRepoPath: (repoPath: string) => Effect.Effect<string, HostError>,
+/** Runs the approval replies and the auto-resume cancel on the runner. */
+export const createSessionAutomationCommandHandlers = (
+  approval: Pick<HostApprovalPolicy, "reply">,
+  autoResume: Pick<UsageLimitAutoResumeService, "cancel">,
 ) =>
   ({
+    agent_session_live_reply_approval: (args) =>
+      parseCommandInput(
+        agentSessionLiveReplyApprovalInputSchema,
+        args,
+        "agent_session_live_reply_approval",
+      ).pipe(Effect.flatMap(approval.reply)),
     agent_session_usage_limit_auto_resume_cancel: (args) =>
       parseCommandInput(
         agentSessionUsageLimitAutoResumeCancelInputSchema,
         args,
         "agent_session_usage_limit_auto_resume_cancel",
-      ).pipe(
-        Effect.flatMap((input) =>
-          canonicalizeRepoPath(input.repoPath).pipe(
-            Effect.flatMap((repoPath) => service.cancel({ ...input, repoPath })),
-          ),
-        ),
-      ),
+      ).pipe(Effect.flatMap((input) => autoResume.cancel(input))),
   }) satisfies HostCommandHandlerDefinitions;

@@ -9,7 +9,7 @@ import { Effect } from "effect";
 import { HostValidationError, type HostValidationErrorAggregate } from "../../effect/host-errors";
 import type { FilesystemPort } from "../../ports/filesystem-port";
 import type {
-  GitPort,
+  MachineGitPort,
   GitChangedFile,
   GitFileStatus,
   GitFileListEntry,
@@ -26,7 +26,7 @@ import { topPaths, inRegion, parentPath, WorkspaceTreeIndex } from "./workspace-
 import { createSerialGate } from "../../effect/serial-gate";
 
 type TreeGit = Pick<
-  GitPort,
+  MachineGitPort,
   | "getFileTreeContext"
   | "listFileRegions"
   | "readCheckout"

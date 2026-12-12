@@ -4,12 +4,12 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { createElement, useState } from "react";
 import type { SettingsContentFocusRequest } from "./settings-deep-link";
 import { RepositoryScriptsSection } from "./settings-repository-scripts-section";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const createRepoConfig = (overrides: Partial<SettingsRepoConfig> = {}): SettingsRepoConfig => ({
   workspaceId: "repo",
   workspaceName: "Repo",
-  repoPath: "/repo",
-  worktreeBasePath: undefined,
+  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},

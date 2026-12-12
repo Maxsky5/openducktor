@@ -30,7 +30,6 @@ const readTransitionMetadata = (session: HostDatabaseSession, workspaceId: strin
       (db) =>
         db
           .select({
-            repoPath: settingsSchema.workspaces.repoPath,
             workspaceName: settingsSchema.workspaces.workspaceName,
           })
           .from(settingsSchema.workspaces)
@@ -67,7 +66,6 @@ export const createSqliteTaskWorkflowMutations = ({
                 session,
                 context.workspaceId,
                 input.taskId,
-                input.repoPath,
                 context.taskWorkflows,
               );
               const decision = input.decide(current);
@@ -102,7 +100,6 @@ export const createSqliteTaskWorkflowMutations = ({
                 session,
                 context.workspaceId,
                 input.taskId,
-                input.repoPath,
                 context.taskWorkflows,
               );
               const metadata = yield* readTransitionMetadata(session, context.workspaceId);
@@ -147,7 +144,6 @@ export const createSqliteTaskWorkflowMutations = ({
                 session,
                 context.workspaceId,
                 input.taskId,
-                input.repoPath,
                 context.taskWorkflows,
               );
               const decision = input.decide(current);
@@ -183,7 +179,6 @@ export const createSqliteTaskWorkflowMutations = ({
                 session,
                 context.workspaceId,
                 input.taskId,
-                input.repoPath,
                 context.taskWorkflows,
               );
               const metadata = yield* readTransitionMetadata(session, context.workspaceId);

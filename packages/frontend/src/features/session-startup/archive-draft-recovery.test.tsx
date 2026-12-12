@@ -5,6 +5,7 @@ import { expect, test } from "bun:test";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   workspaceSessionRecord,
   worktreeExecutionTarget,
@@ -17,7 +18,7 @@ import { createFileEditorStore } from "@/components/features/agents/file-preview
 import { Toaster } from "sonner";
 import { BackgroundOperationNotifications } from "./background-operation-notifications";
 
-const workspace = { workspaceId: "workspace", repoPath: "/repo" };
+const workspace = { workspaceId: "workspace" };
 const target = { kind: "chat", sessionId: "chat" } as const;
 const workspaceSession = { workspaceId: workspace.workspaceId, sessionId: target.sessionId };
 const file = { rootPath: "/worktrees/chat", relativePath: "notes.md" };
@@ -35,6 +36,7 @@ function ArchiveEditor() {
   const archiveDraftRef = useRef<ArchiveFileDraft | null>(null);
   const [store] = useState(createFileEditorStore);
   const editor = useTaskExecutionFileEditor({
+    runnerId: TEST_RUNNER_ID,
     selectedFile: file,
     readyResult: baseline,
     branch,
@@ -60,6 +62,7 @@ function ArchiveEditor() {
           archive.submit(
             {
               ...workspace,
+              runnerId: TEST_RUNNER_ID,
               sessionId: target.sessionId,
               confirmStop: true,
               removeWorktree: true,

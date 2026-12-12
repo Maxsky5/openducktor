@@ -1,9 +1,20 @@
+import { unbatchedPublications } from "../../../test-support/live-publication-test-double";
+import { createMachinePathsTestDouble } from "../../../test-support/worktree-bases";
 import { inMemoryQueuePersistence } from "./in-memory-queue-persistence";
+import { createTestRunnerPorts } from "../../../test-support/test-runner-ports";
 import { blockSharedSettings } from "../../../test-support/repo-settings-test-doubles";
 import { passthroughSessionMcpService } from "../../../test-support/agent-asset-test-doubles";
 import { prepareNoRolePolicy } from "../../../test-support/workflow-role-policy";
 import { BUILTIN_TASK_ASSIGNMENT } from "../../tasks/task-workflows";
-import { allowAllGoalCommands } from "../../../test-support/service-test-doubles";
+import {
+  allowAllGoalCommands,
+  createAgentSessionRuntimeAdapterTestDouble,
+  createFilesystemPortTestDouble,
+  createGitPortTestDouble,
+  createSettingsConfigTestDouble,
+  createWorkspaceSettingsServiceTestDouble,
+  createWorktreeFilePortTestDouble,
+} from "../../../test-support/service-test-doubles";
 import { disabledNamingService } from "../../../test-support/naming-test-doubles";
 import { builtinTaskWorkflows } from "../../../test-support/task-workflows";
 import { promptSettingsOf } from "@openducktor/workflows";
@@ -13,7 +24,6 @@ import type { TaskWorkflowResolver } from "../../../ports/task-workflow-port";
 import { commandPreparationFixture } from "./command-preparation-fixture";
 import { createAgentMessageDeliveryService } from "../agent-message-delivery-service";
 import { createTaskSessionOperations } from "../task-session-operations";
-import { createWorktreeActionRunner } from "../../actions/worktree-action-runner";
 import { createRuntimeRegistryPort } from "../../tasks/test-support/task-workflow-harness";
 import { createTestRuntimeAdmissionGate } from "../../../test-support/runtime-admission-test-gate";
 import { type AgentModelCatalog, agentSessionRefKey } from "@openducktor/core";
@@ -39,18 +49,14 @@ import {
 } from "../../workspaces/shared-repo-settings-reads";
 import { Deferred, Effect } from "effect";
 import { collectTaskStatusChanges } from "../../../ports/task-status-changes";
-import {
-  createAgentSessionRuntimeAdapterTestDouble,
-  createGitPortTestDouble,
-  createSettingsConfigTestDouble,
-  createWorkspaceSettingsServiceTestDouble,
-  createWorktreeFilePortTestDouble,
-} from "../../../test-support/service-test-doubles";
 import { createTaskStoreTestDouble } from "../../../test-support/task-store-test-double";
 import { createTaskServiceWithMutationProgressTestDouble } from "../../../test-support/task-service-test-double";
 import { createEventPublishingTaskService } from "../../tasks/event-publishing-task-service";
 import { createTaskSessionStartPreparationService } from "../../tasks/worktrees/task-session-start-preparation-service";
-import { createTaskSessionLifecycleCoordinator } from "../../tasks/worktrees/task-session-lifecycle-coordinator";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "../../tasks/worktrees/task-session-lifecycle-coordinator";
 import { createAgentSessionCommandService } from "../agent-session-command-service";
 import { createAgentSessionLiveStateService } from "../agent-session-live-state-service";
 import { createLiveSessionAdapterRegistry } from "../../../adapters/agent-sessions/live-session-adapter-registry";
@@ -74,6 +80,8 @@ import { HostOperationError, HostValidationError } from "../../../effect/host-er
 import { taskCardFixture } from "../../../test-support/task-card-fixture";
 import { toSettingsSnapshot } from "../../workspaces/workspace-settings-model";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
+import { createInMemoryProcessStartAdmission } from "../../../test-support/in-memory-process-start-admission";
 
 const unexpected = (operation: string) => () =>
   Effect.die(new Error(`Unexpected ${operation} in the workflow launch harness.`));
@@ -108,6 +116,7 @@ export const createLaunchHarness = async (
   let task = taskCardFixture(
     {
       artifactSummary: workflow.emptyArtifactSummary(),
+      runnerId: null,
       id: "task",
       title: "Task",
       description: "Task context",
@@ -123,7 +132,7 @@ export const createLaunchHarness = async (
     workspaceId: "workspace",
     workspaceName: "Workspace",
     defaultModel: modelFor(runtimeKind),
-    worktreeBasePath: "/worktrees",
+    checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo", worktreeBasePath: "/worktrees" },
   });
   const settings = createDefaultGlobalConfig();
   const readGlobalConfig = mock(() => Effect.succeed(settings));
@@ -160,12 +169,12 @@ export const createLaunchHarness = async (
   let storeGate: Effect.Effect<void> = Effect.void;
   let publicationGate: Effect.Effect<void> = Effect.void;
   const liveSnapshot = (
-    repoPath: string,
+    { runnerId, workspaceId }: { runnerId: string; workspaceId: string },
     workingDirectory: string,
     externalSessionId: string,
     title: string,
   ): AgentSessionLiveSnapshot => ({
-    ref: { repoPath, runtimeKind, workingDirectory, externalSessionId },
+    ref: { runnerId, workspaceId, runtimeKind, workingDirectory, externalSessionId },
     activity: "idle",
     title,
     startedAt: timestamp,
@@ -188,14 +197,10 @@ export const createLaunchHarness = async (
         Effect.sync(() => {
           const externalSessionId = `session-${starts.length + 1}`;
           starts.push(externalSessionId);
-          const session = liveSnapshot(
-            input.repoPath,
-            input.workingDirectory,
-            externalSessionId,
-            "Native",
-          );
+          const session = liveSnapshot(input, input.workingDirectory, externalSessionId, "Native");
           live.set(agentSessionRefKey(session.ref), session);
           return {
+            runnerId: input.runnerId,
             externalSessionId,
             runtimeKind,
             workingDirectory: input.workingDirectory,
@@ -209,14 +214,10 @@ export const createLaunchHarness = async (
         Effect.sync(() => {
           const externalSessionId = `fork-${forks.length + 1}`;
           forks.push(input.parentExternalSessionId);
-          const session = liveSnapshot(
-            input.repoPath,
-            input.workingDirectory,
-            externalSessionId,
-            "Child",
-          );
+          const session = liveSnapshot(input, input.workingDirectory, externalSessionId, "Child");
           live.set(agentSessionRefKey(session.ref), session);
           return {
+            runnerId: input.runnerId,
             externalSessionId,
             runtimeKind,
             workingDirectory: input.workingDirectory,
@@ -230,13 +231,14 @@ export const createLaunchHarness = async (
         Effect.sync(() => {
           resumes.push(input.externalSessionId);
           const session = liveSnapshot(
-            input.repoPath,
+            input,
             input.workingDirectory,
             input.externalSessionId,
             "Resumed",
           );
           live.set(agentSessionRefKey(session.ref), session);
           return {
+            runnerId: input.runnerId,
             externalSessionId: input.externalSessionId,
             runtimeKind: input.runtimeKind,
             workingDirectory: input.workingDirectory,
@@ -327,7 +329,6 @@ export const createLaunchHarness = async (
   const messageDelivery = createAgentMessageDeliveryService({
     persistence: inMemoryQueuePersistence(),
     submissionFingerprint: JSON.stringify,
-    canonicalizeRepoPath: (repoPath) => Effect.succeed(repoPath),
     prepare: (content) =>
       (gates.beforeMessagePreparation ?? Effect.void).pipe(
         Effect.andThen(commands.prepareUserMessage(content)),
@@ -345,7 +346,8 @@ export const createLaunchHarness = async (
     now: () => timestamp,
   });
   const runtime = createAgentSessionLiveStateService({
-    messageQueues: messageDelivery,
+    processStartAdmission: createInMemoryProcessStartAdmission(),
+    batchPublications: unbatchedPublications,
     adapterRegistry: createLiveSessionAdapterRegistry(),
     runtimeAdmission,
     publish: (event) => envelopes.push(event),
@@ -433,8 +435,9 @@ export const createLaunchHarness = async (
   /** The reads of the trusted settings file of the checkout. */
   let settingsFileReads = 0;
   const repositoryFiles: RepositoryFilesPort = {
-    openCheckout: () =>
+    openCheckout: (root) =>
       Effect.succeed({
+        root,
         readFile: () =>
           Effect.sync(() => {
             settingsFileReads += 1;
@@ -456,9 +459,8 @@ export const createLaunchHarness = async (
       return readRepoSettingsOf(
         {
           files: repositoryFiles,
-          settingsConfig: {
-            readSharedFilesTrust: () =>
-              Effect.succeed({ repoPath: config.repoPath, commandsDigest: null }),
+          checkouts: {
+            readTrust: () => Effect.succeed({ repoPath: "/repo", commandsDigest: null }),
           },
         },
         config,
@@ -495,14 +497,12 @@ export const createLaunchHarness = async (
         deletedBranches.push(branch);
       }),
   });
-  const settingsConfig = createSettingsConfigTestDouble({
-    readGlobalConfig,
+  const settingsConfig = createSettingsConfigTestDouble({ readGlobalConfig });
+  const filesystem = createFilesystemPortTestDouble({
+    exists: (path) => Effect.sync(() => (path === "/worktrees/task" ? worktreeExists : true)),
     join: (...parts) => parts.join("/"),
-    defaultWorktreeBasePath: () => "/worktrees",
-    resolveConfiguredPath: (path) => path,
-    pathExists: (path) => Effect.sync(() => (path === "/worktrees/task" ? worktreeExists : true)),
   });
-  const lifecycle = createTaskSessionLifecycleCoordinator();
+  const lifecycle = createTaskSessionLifecycleCoordinator(createWorktreeGates());
   const descriptor = RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind];
   const readyProfileIds: string[] = [];
   const catalogLoadProfileIds: (string | undefined)[] = [];
@@ -534,16 +534,9 @@ export const createLaunchHarness = async (
         };
       }),
   });
-  const preparation = createTaskSessionStartPreparationService({
-    naming: disabledNamingService,
-    taskWorkflows,
-    taskStore: taskReader,
-    gitPort: git,
-    settingsConfig,
-    workspaceSettingsService: workspaceSettings,
-    runtimeRegistry: registry,
-    runtimeDefinitionsService: { listRuntimeDefinitions: () => [descriptor] },
-    taskSessionLifecycleCoordinator: lifecycle,
+  const { worktreeStart } = createTestRunnerPorts({
+    git,
+    filesystem,
     worktreeFiles: createWorktreeFilePortTestDouble({
       ensureDirectory: () => Effect.void,
       copyConfiguredPaths: () => Effect.void,
@@ -558,11 +551,24 @@ export const createLaunchHarness = async (
         }),
       removePathIfPresent: () => Effect.void,
     }),
-    worktreeActions: createWorktreeActionRunner({
-      startCommandInPreparedTarget: () => Effect.die(new Error("unexpected worktree action")),
-      close: () => Effect.die(new Error("unexpected terminal close")),
-      readOutputTail: () => Effect.die(new Error("unexpected terminal output")),
+    paths: createMachinePathsTestDouble({
+      join: (...parts) => parts.join("/"),
+      defaultWorktreeBasePath: () => "/worktrees",
+      resolveConfiguredPath: (path) => path,
     }),
+  });
+  const preparation = createTaskSessionStartPreparationService({
+    naming: disabledNamingService,
+    taskWorkflows,
+    taskStore: taskReader,
+    runnerId: TEST_RUNNER_ID,
+    gitPort: git,
+    settingsConfig,
+    workspaceSettingsService: workspaceSettings,
+    runtimeRegistry: registry,
+    runtimeDefinitionsService: { listRuntimeDefinitions: () => [descriptor] },
+    taskSessionLifecycleCoordinator: lifecycle,
+    worktreeStart,
   });
   // The first instruction uses the same workflow send policy as a composer message.
   const commands = createAgentSessionCommandService({
@@ -588,11 +594,11 @@ export const createLaunchHarness = async (
           }).prompt;
         }),
     },
-    readSessionRootRefs: (repoPath) =>
-      tasks.agentSessionsList({ workspaceId: "workspace", repoPath, taskId: "task" }).pipe(
+    readSessionRootRefs: (scope) =>
+      tasks.agentSessionsList({ workspaceId: scope.workspaceId, taskId: "task" }).pipe(
         Effect.map((records) =>
           records.map((record) => ({
-            repoPath,
+            workspaceId: scope.workspaceId,
             ...record,
             sessionScope: {
               kind: "workflow" as const,
@@ -607,8 +613,6 @@ export const createLaunchHarness = async (
             new HostOperationError({ operation: "test.read-roots", message: cause.message }),
         ),
       ),
-    approvalPolicy: { reply: runtime.replyApproval },
-    canonicalizeRepoPath: git.canonicalizePath,
     runtime,
     tasks,
     taskReader,
@@ -637,6 +641,7 @@ export const createLaunchHarness = async (
     },
   });
   const service = createWorkflowLaunchService({
+    runnerId: TEST_RUNNER_ID,
     taskWorkflows,
     messageDelivery,
     resolveParts: (parts) => Effect.succeed(parts),
@@ -700,7 +705,6 @@ export const createLaunchHarness = async (
       sessionMcp: passthroughSessionMcpService(),
       taskWorkflows,
       prepareRolePolicy: prepareNoRolePolicy,
-      canonicalizeRepoPath: git.canonicalizePath,
       runtime,
       tasks: {
         ...tasks,
@@ -789,6 +793,7 @@ export const createLaunchHarness = async (
     ) => {
       const workingDirectory = "/worktrees/task";
       const record: (typeof records)[number] = {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId,
         runtimeKind,
         workingDirectory,
@@ -801,7 +806,12 @@ export const createLaunchHarness = async (
       }
       records.push(record);
       if (options.live) {
-        const snapshot = liveSnapshot("/repo", workingDirectory, externalSessionId, "Existing");
+        const snapshot = liveSnapshot(
+          { runnerId: TEST_RUNNER_ID, workspaceId: "workspace" },
+          workingDirectory,
+          externalSessionId,
+          "Existing",
+        );
         if (options.working) snapshot.activity = "running";
         if (options.pendingQuestion)
           snapshot.pendingQuestions = [
@@ -903,7 +913,6 @@ export const modelFor = (runtimeKind: RuntimeKind) => ({
 });
 export const requestFor = (runtimeKind: RuntimeKind): WorkflowLaunchRequest => ({
   workspaceId: "workspace",
-  repoPath: "/repo",
   taskId: "task",
   policy: {
     kind: "manual",

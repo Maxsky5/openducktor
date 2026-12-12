@@ -9,34 +9,34 @@ import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "./skipped-query"
 
 const taskMergeStatusQueryKeys = {
   all: ["task-merge-status"] as const,
-  repo: (repoPath: WorkspaceRef) =>
-    [...taskMergeStatusQueryKeys.all, "repo", workspaceScopeValue(repoPath)] as const,
+  repo: (workspace: WorkspaceRef) =>
+    [...taskMergeStatusQueryKeys.all, "repo", workspaceScopeValue(workspace)] as const,
   skipped: ["task-merge-status", SKIPPED_QUERY_KEY_SEGMENT] as const,
 };
 
-export const taskMergeStatusQueryOptions = (repoPath: WorkspaceRef) =>
+export const taskMergeStatusQueryOptions = (workspace: WorkspaceRef) =>
   queryOptions<TaskMergeStatusSnapshot, Error, TaskMergeStatusSnapshot, QueryKey>({
-    queryKey: taskMergeStatusQueryKeys.repo(repoPath),
-    queryFn: ({ client }) => connectionHost(client).taskMergeStatusGet(repoPath),
+    queryKey: taskMergeStatusQueryKeys.repo(workspace),
+    queryFn: ({ client }) => connectionHost(client).taskMergeStatusGet(workspace),
     // The host event stream replaces this snapshot, so the read never goes stale on its own.
     staleTime: Number.POSITIVE_INFINITY,
   });
 
 /** The merge status read of the active workspace, or a skipped read without a workspace. */
-export const workspaceTaskMergeStatusQueryOptions = (repoPath: WorkspaceRef | null) =>
-  repoPath === null
+export const workspaceTaskMergeStatusQueryOptions = (workspace: WorkspaceRef | null) =>
+  workspace === null
     ? skippedQueryOptions<TaskMergeStatusSnapshot, QueryKey>({
         queryKey: taskMergeStatusQueryKeys.skipped,
         staleTime: Number.POSITIVE_INFINITY,
       })
-    : taskMergeStatusQueryOptions(repoPath);
+    : taskMergeStatusQueryOptions(workspace);
 
 /** Fetches and runs a host detection pass for the workspace, then stores its snapshot. */
 export const checkTaskMergeStatus = async (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
 ): Promise<TaskMergeStatusSnapshot> => {
-  const snapshot = await connectionHost(queryClient).taskMergeStatusCheck(repoPath);
+  const snapshot = await connectionHost(queryClient).taskMergeStatusCheck(workspace);
   await replaceTaskMergeStatus(queryClient, snapshot);
   return snapshot;
 };

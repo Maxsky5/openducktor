@@ -1685,7 +1685,8 @@ export class CodexRuntimeSessionEvents {
     if (
       sessionRef &&
       (!root ||
-        root.repoPath !== sessionRef.repoPath ||
+        root.runnerId !== sessionRef.runnerId ||
+        root.workspaceId !== sessionRef.workspaceId ||
         root.workingDirectory !== sessionRef.workingDirectory)
     )
       return [];
@@ -1711,7 +1712,8 @@ export class CodexRuntimeSessionEvents {
         )?.targetSession;
         if (
           child &&
-          child.repoPath === session.repoPath &&
+          child.runnerId === session.runnerId &&
+          child.workspaceId === session.workspaceId &&
           child.workingDirectory === session.workingDirectory
         )
           targets.set(child.threadId, child);

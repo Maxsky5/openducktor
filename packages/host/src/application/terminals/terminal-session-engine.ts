@@ -1,6 +1,5 @@
 import { type TerminalContext, type TerminalListFilter } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { normalizePathForComparison } from "../../domain/path-comparison";
 import type { TerminalGrid, TerminalPtyPort } from "../../ports/terminal-pty-port";
 import {
   type TerminalTaskScope,
@@ -36,21 +35,25 @@ export type TerminalWorkspaceActivity = {
 };
 
 export const createTerminalSessionEngine = ({
+  runnerId,
   hostInstanceId,
   now,
   ptyPort,
   scheduleTitleSettlement,
 }: {
+  /** The runner that runs the terminals. */
+  runnerId: string;
   hostInstanceId: string;
   now: () => Date;
   ptyPort: TerminalPtyPort;
   scheduleTitleSettlement?: TerminalTitleSettlementScheduler;
 }) => {
   const sessions = new Map<string, TerminalSession>();
-  const metadata = createTerminalMetadata(sessions);
+  const metadata = createTerminalMetadata(runnerId, sessions);
   const lifecycle = createTerminalSessionLifecycle({ now, sessions, metadata });
   const { applyStreamEvents, closeSession, closeSessions, getSession, pruneExited } = lifecycle;
   const producer = createTerminalSessionProducer({
+    runnerId,
     hostInstanceId,
     sessions,
     ptyPort,
@@ -85,19 +88,19 @@ export const createTerminalSessionEngine = ({
       ).length;
     },
     inspectWorkspaceActivity: (
-      repoPath: string,
+      workspaceId: string,
     ): Effect.Effect<TerminalWorkspaceActivity, TerminalServiceError> =>
       Effect.gen(function* () {
         pruneExited();
-        const normalizedRepoPath = normalizePathForComparison(repoPath);
         const activeTerminalIds: string[] = [];
         const unknownTerminalIds: string[] = [];
         for (const session of sessions.values()) {
           const context = session.summary.context;
-          if (!isLiveTerminal(session) || !("repoPath" in context)) {
-            continue;
-          }
-          if (normalizePathForComparison(context.repoPath) !== normalizedRepoPath) {
+          if (
+            !isLiveTerminal(session) ||
+            !("workspaceId" in context) ||
+            context.workspaceId !== workspaceId
+          ) {
             continue;
           }
           if (isCommandRunning(session)) {

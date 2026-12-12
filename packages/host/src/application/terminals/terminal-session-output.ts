@@ -1,6 +1,7 @@
 import {
   TERMINAL_PROTOCOL_VERSION,
   type TerminalFailure,
+  type TerminalRef,
   type TerminalServerMessage,
   type TerminalSummary,
 } from "@openducktor/contracts";
@@ -84,7 +85,7 @@ export class TerminalSessionOutput {
   private readonly flowOperations = createSerialLane();
 
   constructor(
-    private readonly terminalId: string,
+    private readonly ref: TerminalRef,
     private readonly replayByteLimit: number,
     private readonly screenSnapshot: () => TerminalScreenSnapshot,
   ) {}
@@ -128,7 +129,7 @@ export class TerminalSessionOutput {
       this.publishTo(attachment, {
         version: TERMINAL_PROTOCOL_VERSION,
         type: "snapshot",
-        terminalId: this.terminalId,
+        ...this.ref,
         earliestRetainedSequence: this.earliestRetainedSequence,
         snapshotSequenceEnd: this.sequence,
         lifecycle: summary.lifecycle,
@@ -156,7 +157,7 @@ export class TerminalSessionOutput {
     this.failureFrame = {
       version: TERMINAL_PROTOCOL_VERSION,
       type: "protocol_error",
-      terminalId: this.terminalId,
+      ...this.ref,
       failure,
     };
     return this.publish(this.failureFrame);
@@ -380,7 +381,7 @@ export class TerminalSessionOutput {
       {
         version: TERMINAL_PROTOCOL_VERSION,
         type: "output",
-        terminalId: this.terminalId,
+        ...this.ref,
         sequenceStart: start,
         sequenceEnd: chunk.sequenceEnd,
         replay,
@@ -417,11 +418,11 @@ export class TerminalSessionOutput {
         const failed = this.tryPublish(attachment, {
           version: TERMINAL_PROTOCOL_VERSION,
           type: "protocol_error",
-          terminalId: this.terminalId,
+          ...this.ref,
           failure: {
             code: "protocol_error",
             message,
-            terminalId: this.terminalId,
+            terminalId: this.ref.terminalId,
           },
         });
         this.attachments.delete(attachment.attachmentId);
@@ -436,7 +437,7 @@ export class TerminalSessionOutput {
         {
           version: TERMINAL_PROTOCOL_VERSION,
           type: "screen_restore",
-          terminalId: this.terminalId,
+          ...this.ref,
           sequenceEnd: this.sequence,
           columns: snapshot.columns,
           rows: snapshot.rows,
@@ -463,7 +464,7 @@ export class TerminalSessionOutput {
       const published = this.tryPublish(attachment, {
         version: TERMINAL_PROTOCOL_VERSION,
         type: "lifecycle",
-        terminalId: this.terminalId,
+        ...this.ref,
         lifecycle: summary.lifecycle,
         exitCode: summary.exit.exitCode,
         signal: summary.exit.signal,

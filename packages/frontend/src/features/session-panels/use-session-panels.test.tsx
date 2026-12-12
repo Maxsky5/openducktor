@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { type BrowserTabSummary, type RepoAction } from "@openducktor/contracts";
 import { act, fireEvent, renderHook, waitFor } from "@testing-library/react";
@@ -100,7 +101,7 @@ describe("useSessionPanels", () => {
     const tab = terminalTab("terminal-1");
     const view = renderPanels(owner, {
       tabs: [tab],
-      mountedTabs: [{ scopeKey: sessionPanelOwnerKey(owner), tab }],
+      mountedTabs: [{ scopeKey: sessionPanelOwnerKey(owner), runnerId: TEST_RUNNER_ID, tab }],
     });
     const { right, bottom } = view.result.current;
     const store = layoutStore();
@@ -154,7 +155,7 @@ describe("useSessionPanels", () => {
     const tab = terminalTab("terminal-1");
     const view = renderPanels(owner, {
       tabs: [tab],
-      mountedTabs: [{ scopeKey: sessionPanelOwnerKey(owner), tab }],
+      mountedTabs: [{ scopeKey: sessionPanelOwnerKey(owner), runnerId: TEST_RUNNER_ID, tab }],
     });
     expect(view.result.current.bottom.isVisible).toBe(true);
     const entryId = entryIdOf(view.result.current.bottom.tabs, "terminal");
@@ -184,7 +185,7 @@ describe("useSessionPanels", () => {
       taskId: "task-2",
     };
     const tab = terminalTab("terminal-1");
-    const mountedTabs = [{ scopeKey: sessionPanelOwnerKey(first), tab }];
+    const mountedTabs = [{ scopeKey: sessionPanelOwnerKey(first), runnerId: TEST_RUNNER_ID, tab }];
     const terminalsFor = (owner: SessionPanelOwner) =>
       createTerminalSessionsFixture({
         scopeKey: sessionPanelOwnerKey(owner),

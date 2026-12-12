@@ -1,3 +1,4 @@
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import type { RuntimeProfileId } from "@openducktor/contracts";
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import {
@@ -30,6 +31,7 @@ import type {
 import { useLocalSearchParams } from "expo-router";
 import { type ReactElement, useCallback, useMemo, useState } from "react";
 import { useHandoffModelSelection } from "@openducktor/frontend-core/sessions/send/runtime-handoff";
+import { type WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
@@ -55,6 +57,10 @@ const NO_RUNTIMES: readonly ModelPickerRuntime[] = [];
 export function ComposerOptionsSheet(): ReactElement {
   const route = readSessionRoute(useLocalSearchParams());
   const { workspaces, selectedWorkspace } = useMobileWorkspaces();
+  const workspace = route.ok
+    ? workspaces.find((entry) => entry.workspaceId === route.route.workspaceId)
+    : undefined;
+  const checkout = useWorkspaceCheckout(workspace);
   if (!route.ok) {
     return (
       <SheetScreen title={TITLE} closeLabel="Done" draggable>
@@ -62,7 +68,6 @@ export function ComposerOptionsSheet(): ReactElement {
       </SheetScreen>
     );
   }
-  const workspace = workspaces.find((entry) => entry.workspaceId === route.route.workspaceId);
   if (!workspace || selectedWorkspace?.workspaceId !== workspace.workspaceId) {
     return (
       <SheetScreen title={TITLE} closeLabel="Done" draggable>
@@ -77,7 +82,8 @@ export function ComposerOptionsSheet(): ReactElement {
   return (
     <SheetScreen title={TITLE} closeLabel="Done" draggable>
       <SessionOptions
-        repoPath={workspace.repoPath}
+        workspaceId={workspace.workspaceId}
+        checkout={checkout}
         identity={route.route.identity}
         readOnly={route.route.readOnly}
       />
@@ -109,7 +115,7 @@ const selectOptionsFacts = (session: AgentSessionState | null): OptionsFacts =>
 const noDraftSelection = (): void => {};
 
 function useSessionModelField({
-  repoPath,
+  checkout,
   identity,
   runtimeProfileId,
   profiles,
@@ -119,7 +125,7 @@ function useSessionModelField({
   refreshCatalog,
   handleSelectModelPair,
 }: {
-  repoPath: string;
+  checkout: WorkspaceCheckoutRef | null;
   identity: AgentSessionIdentity;
   runtimeProfileId: RuntimeProfileId | undefined;
   profiles: readonly RuntimeProfileDescriptorLike[];
@@ -140,7 +146,7 @@ function useSessionModelField({
     [handleSelectModelPair, runtime],
   );
   const modelSelection = useHandoffModelSelection({
-    repoPath,
+    checkout,
     identity: readOnly ? null : identity,
     runtimeProfileId: runtimeProfileId ?? selection?.runtimeProfileId,
     open: pickerOpen,
@@ -183,11 +189,13 @@ function useSessionModelField({
 }
 
 function SessionOptions({
-  repoPath,
+  workspaceId,
+  checkout,
   identity: routeIdentity,
   readOnly,
 }: {
-  repoPath: string;
+  workspaceId: string;
+  checkout: WorkspaceCheckoutRef | null;
   identity: AgentSessionIdentity;
   readOnly: boolean;
 }): ReactElement {
@@ -202,7 +210,8 @@ function SessionOptions({
   const sessionProfileId = facts.runtimeProfileId ?? facts.selectedModel?.runtimeProfileId;
   const runtimeRef = useMemo<RuntimeCatalogRef>(() => {
     const ref: RuntimeCatalogRef = {
-      repoPath,
+      runnerId: routeIdentity.runnerId,
+      workspaceId,
       runtimeKind,
       workingDirectory: routeIdentity.workingDirectory,
     };
@@ -210,7 +219,13 @@ function SessionOptions({
       ref.runtimeProfileId = sessionProfileId;
     }
     return ref;
-  }, [repoPath, routeIdentity.workingDirectory, runtimeKind, sessionProfileId]);
+  }, [
+    routeIdentity.runnerId,
+    routeIdentity.workingDirectory,
+    runtimeKind,
+    sessionProfileId,
+    workspaceId,
+  ]);
   const catalogQuery = useRuntimeModelCatalogQuery({
     runtimeRef,
     loadRuntimeCatalog: loadRepoRuntimeCatalog,
@@ -276,7 +291,7 @@ function SessionOptions({
     sessionProfileId,
   ]);
   const { handoffPending, ...modelField } = useSessionModelField({
-    repoPath,
+    checkout,
     identity: routeIdentity,
     runtimeProfileId: sessionProfileId,
     profiles: hostProfiles,

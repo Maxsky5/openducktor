@@ -1,6 +1,6 @@
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { createWorkflowDesignerApprovalLedger } from "../../application/mcp/workflows/designer-approval-ledger";
-import { noMessageQueues } from "../../test-support/message-queue-observer-test-double";
+import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import { createAgentSessionLiveStateService } from "../../application/agent-sessions/agent-session-live-state-service";
@@ -16,6 +16,7 @@ import {
   runtimeConnection,
   testAgentAssets,
 } from "./opencode-live-session-adapter.test-support";
+import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 
 /** Composes the production live-state service with the production OpenCode adapter. */
 const setup = async (
@@ -25,7 +26,8 @@ const setup = async (
   const harness = createRuntimeHarness({ release });
   const adapterRegistry = createLiveSessionAdapterRegistry();
   const service = createAgentSessionLiveStateService({
-    messageQueues: noMessageQueues,
+    processStartAdmission: createInMemoryProcessStartAdmission(),
+    batchPublications: unbatchedPublications,
     adapterRegistry,
     faultLog: () => Effect.void,
     runtimeAdmission: { admit: (_runtimeKind, effect) => effect },

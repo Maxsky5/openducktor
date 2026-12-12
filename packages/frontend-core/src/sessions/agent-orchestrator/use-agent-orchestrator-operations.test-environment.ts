@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { AgentRuntimeTestAdapter } from "../../test-support/agent-runtime-test-adapter";
 import { spyOn } from "bun:test";
 import type { HostClient } from "@openducktor/host-client";
@@ -18,7 +19,7 @@ export const setupOrchestratorOperationsTestEnvironment =
     const repoConfig: Awaited<ReturnType<HostClient["workspaceGetRepoConfig"]>> = {
       workspaceId: "repo",
       workspaceName: "Repo",
-      repoPath: "/tmp/repo",
+      checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/tmp/repo" },
       branchPrefix: "odt",
       defaultTargetBranch: { remote: "origin", branch: "main" },
       git: {},

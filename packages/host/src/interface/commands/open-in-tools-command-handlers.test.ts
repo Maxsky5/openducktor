@@ -6,11 +6,12 @@ import {
   createEffectHostCommandRouter,
   toPromiseHostCommandRouter,
 } from "../router/host-command-router";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 import { createOpenInToolsCommandHandlers } from "./open-in-tools-command-handlers";
 
-const createHostCommandRouter = (input: CreateHostCommandRouterInput) =>
-  toPromiseHostCommandRouter(createEffectHostCommandRouter(input));
+const createHostCommandRouter = (input: Omit<CreateHostCommandRouterInput, "runnerId">) =>
+  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
 
 const createRecordingService = () => {
   const calls: Array<{
@@ -61,24 +62,26 @@ describe("createOpenInToolsCommandHandlers", () => {
       handlers: createOpenInToolsCommandHandlers(service),
     });
     await expect(
-      router.invoke("system_list_open_in_tools", { forceRefresh: true }),
+      router.invoke("system_list_open_in_tools", { runnerId: TEST_RUNNER_ID, forceRefresh: true }),
     ).resolves.toEqual([{ toolId: "finder", iconDataUrl: null }]);
     await expect(
       router.invoke("system_open_directory_in_tool", {
+        runnerId: TEST_RUNNER_ID,
         directoryPath: "/repo",
         toolId: "finder",
       }),
     ).resolves.toEqual({ ok: true });
     await expect(
       router.invoke("open_external_url", {
+        runnerId: TEST_RUNNER_ID,
         url: "https://example.com",
       }),
     ).resolves.toEqual({ ok: true });
     expect(calls).toEqual([
-      { method: "listOpenInTools", input: { forceRefresh: true } },
+      { method: "listOpenInTools", input: { runnerId: TEST_RUNNER_ID, forceRefresh: true } },
       {
         method: "openDirectoryInTool",
-        input: { directoryPath: "/repo", toolId: "finder" },
+        input: { runnerId: TEST_RUNNER_ID, directoryPath: "/repo", toolId: "finder" },
       },
       { method: "openExternalUrl", input: { url: "https://example.com" } },
     ]);

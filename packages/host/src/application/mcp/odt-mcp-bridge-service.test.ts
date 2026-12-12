@@ -1,3 +1,4 @@
+import { managedCallerStubs } from "../../test-support/managed-caller-stubs";
 import { unexpectedSessionTools } from "../../test-support/unexpected-session-tools";
 import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
 import { specPlanBuildReference } from "@openducktor/workflows/test-support";
@@ -24,11 +25,12 @@ import type { CreateTaskUseCaseInput } from "../tasks/task-inputs";
 import { createEventPublishingTaskService } from "../tasks/event-publishing-task-service";
 import { type TaskSyncService } from "../tasks/sync/task-sync-service";
 import { createOdtMcpBridgeService } from "./odt-mcp-bridge-service";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const repoConfig: RepoConfig = {
   workspaceId: "repo",
   workspaceName: "Repo",
-  repoPath: "/repo",
+  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -42,6 +44,7 @@ const repoConfig: RepoConfig = {
 };
 const taskCard = (overrides: Partial<TaskCard> = {}): TaskCard => ({
   id: "task-1",
+  runnerId: null,
   title: "Add bridge",
   description: "Wire the bridge",
   status: "open",
@@ -93,12 +96,15 @@ const createWorkspaceSettingsService = (): OdtWorkspaceSettingsService =>
               workspaceName: "Repo",
               abbreviation: null,
               tileColor: null,
-              repoPath: "/repo",
               isActive: true,
-              hasConfig: true,
-              configuredWorktreeBasePath: null,
-              defaultWorktreeBasePath: null,
-              effectiveWorktreeBasePath: null,
+              checkout: {
+                runnerId: TEST_RUNNER_ID,
+                repoPath: "/repo",
+                hasConfig: true,
+                configuredWorktreeBasePath: null,
+                defaultWorktreeBasePath: null,
+                effectiveWorktreeBasePath: null,
+              },
             },
           ];
         },
@@ -131,7 +137,8 @@ type TestOdtMcpBridgeServiceInput = Omit<
   | "sessionHtmlPreviews"
   | "browserAgentTools"
   | "browserCallers"
-  | "managedCallers"
+  | "callerChains"
+  | "savedOwners"
   | "sessionTools"
   | "taskWorkflows"
   | "workspaceWorkflows"
@@ -155,10 +162,8 @@ const createOdtMcpBridgeServiceForTest = (input: TestOdtMcpBridgeServiceInput) =
     browserAgentTools: {
       runAgentTool: () => Effect.die(new Error("Task tools never run browser tools.")),
     },
+    ...managedCallerStubs(),
     sessionTools: unexpectedSessionTools,
-    managedCallers: {
-      resolve: () => Effect.die(new Error("This tool does not resolve managed callers.")),
-    },
     browserCallers: {
       resolve: () => Effect.die(new Error("Task tools never resolve a browser caller.")),
     },
@@ -187,7 +192,7 @@ describe("createOdtMcpBridgeService", () => {
       ],
     });
     await expect(Effect.runPromise(service.listWorkspaces({}))).resolves.toMatchObject({
-      workspaces: [{ workspaceId: "repo", repoPath: "/repo" }],
+      workspaces: [{ workspaceId: "repo", name: "Repo" }],
     });
   });
   test("reports the active states of the versions that tasks still use", async () => {
@@ -487,7 +492,6 @@ describe("createOdtMcpBridgeService", () => {
         type: "save",
         input: {
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           code: "spec",
           markdown: "## Spec",
@@ -622,7 +626,6 @@ describe("createOdtMcpBridgeService", () => {
           try: async () => {
             expect(input).toEqual({
               workspaceId: "repo",
-              repoPath: "/repo",
               task: {
                 title: "New task",
                 issueType: "task",
@@ -662,7 +665,7 @@ describe("createOdtMcpBridgeService", () => {
   test("returns the task service search page and exact count", async () => {
     const taskService = createTaskServiceTestDouble({
       searchTasks(input) {
-        expect(input).toEqual({ workspaceId: "repo", repoPath: "/repo", limit: 2 });
+        expect(input).toEqual({ workspaceId: "repo", limit: 2 });
         return Effect.succeed({
           tasks: [taskCard({ id: "recent-progress" }), taskCard({ id: "open-newer" })],
           totalCount: 4,
@@ -727,7 +730,6 @@ describe("createOdtMcpBridgeService", () => {
     expect(linkPullRequestCalls).toEqual([
       {
         workspaceId: "repo",
-        repoPath: "/repo",
         taskId: "task-1",
         number: 42,
       },
@@ -770,7 +772,6 @@ describe("createOdtMcpBridgeService", () => {
     expect(updateCalls).toEqual([
       {
         workspaceId: "repo",
-        repoPath: "/repo",
         taskId: "task-1",
         patch: { title: "Updated title" },
       },

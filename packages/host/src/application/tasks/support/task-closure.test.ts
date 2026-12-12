@@ -11,7 +11,10 @@ import { builtinTaskWorkflows, singleTaskWorkflow } from "../../../test-support/
 import { Deferred, Effect, Fiber } from "effect";
 import { HostOperationError } from "../../../effect/host-errors";
 import type { TaskStorePort } from "../../../ports/task-repository-ports";
-import { createTaskSessionLifecycleCoordinator } from "../worktrees/task-session-lifecycle-coordinator";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "../worktrees/task-session-lifecycle-coordinator";
 import { completeTaskClosure } from "./task-closure";
 import { coreTaskTransition } from "./task-workflow-events";
 
@@ -22,10 +25,7 @@ const closeDecision = coreTaskTransition(builtinTaskWorkflows, "close");
 const closureDependencies = () => ({
   workspaceId: "repo",
   taskActivityGuard: undefined,
-  gitPort: {
-    canonicalizePath: (path: string) => Effect.succeed(path),
-  },
-  taskSessionLifecycleCoordinator: createTaskSessionLifecycleCoordinator(),
+  taskSessionLifecycleCoordinator: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
   decide: closeDecision,
 });
 
@@ -38,6 +38,7 @@ const closedTask = (): StoredTaskCard => ({
   priority: 2,
   issueType: "task",
   removeWorktreeOnClose: null,
+  runnerId: null,
   workflow: specPlanBuildReference(),
   workflowSteps: [],
   availableActions: [],
@@ -86,7 +87,6 @@ test("keeps cleanup resources acquired until the task is closed", async () => {
         ...closureDependencies(),
         cleanup,
         operation: "close task",
-        repoPath: "/repo",
         taskId: "task-1",
         taskStore,
       }),
@@ -116,7 +116,6 @@ test("does not close the task when cleanup fails", async () => {
         ...closureDependencies(),
         cleanup,
         operation: "close task",
-        repoPath: "/repo",
         taskId: "task-1",
         taskStore,
       }),
@@ -126,13 +125,14 @@ test("does not close the task when cleanup fails", async () => {
 });
 
 test("holds the task lifecycle guard across cleanup and closure", async () => {
-  const taskSessionLifecycleCoordinator = createTaskSessionLifecycleCoordinator();
+  const taskSessionLifecycleCoordinator =
+    createTaskSessionLifecycleCoordinator(createWorktreeGates());
   let lifecycleWasBlocked = false;
   const cleanup = Effect.gen(function* () {
     const lifecycle = yield* Effect.result(
       Effect.scoped(
         taskSessionLifecycleCoordinator.acquireLifecycle(
-          "/canonical/repo",
+          "repo",
           ["task-1"],
           "start workflow session",
         ),
@@ -149,11 +149,7 @@ test("holds the task lifecycle guard across cleanup and closure", async () => {
       workspaceId: "repo",
       taskActivityGuard: undefined,
       cleanup,
-      gitPort: {
-        canonicalizePath: () => Effect.succeed("/canonical/repo"),
-      },
       operation: "close task",
-      repoPath: "/repo-link",
       taskId: "task-1",
       taskSessionLifecycleCoordinator,
       decide: closeDecision,
@@ -165,14 +161,15 @@ test("holds the task lifecycle guard across cleanup and closure", async () => {
 });
 
 test("does not begin cleanup while another task lifecycle operation is active", async () => {
-  const taskSessionLifecycleCoordinator = createTaskSessionLifecycleCoordinator();
+  const taskSessionLifecycleCoordinator =
+    createTaskSessionLifecycleCoordinator(createWorktreeGates());
   const acquired = await Effect.runPromise(Deferred.make<void>());
   const release = await Effect.runPromise(Deferred.make<void>());
   const holder = Effect.runFork(
     Effect.scoped(
       Effect.gen(function* () {
         yield* taskSessionLifecycleCoordinator.acquireLifecycle(
-          "/canonical/repo",
+          "repo",
           ["task-1"],
           "start workflow session",
         );
@@ -199,11 +196,7 @@ test("does not begin cleanup while another task lifecycle operation is active", 
         cleanup: Effect.sync(() => {
           cleanupStarted = true;
         }),
-        gitPort: {
-          canonicalizePath: () => Effect.succeed("/canonical/repo"),
-        },
         operation: "close task",
-        repoPath: "/repo-link",
         taskId: "task-1",
         taskSessionLifecycleCoordinator,
         decide: closeDecision,
@@ -233,7 +226,7 @@ test("closes a task of a workflow that declares no close event", async () => {
       ).pipe(
         Effect.map((decision) => {
           transitions.push({
-            repoPath: input.repoPath,
+            workspaceId: input.workspaceId,
             taskId: input.taskId,
             status: decision.status,
             cause: decision.cause,
@@ -248,7 +241,6 @@ test("closes a task of a workflow that declares no close event", async () => {
       ...closureDependencies(),
       cleanup: Effect.void,
       operation: "close task",
-      repoPath: "/repo",
       decide: coreTaskTransition(singleTaskWorkflow(workflow), "close"),
       taskId: "task-1",
       taskStore,
@@ -257,7 +249,7 @@ test("closes a task of a workflow that declares no close event", async () => {
 
   expect(transitions).toEqual([
     {
-      repoPath: "/repo",
+      workspaceId: "repo",
       taskId: "task-1",
       status: "closed",
       cause: {},

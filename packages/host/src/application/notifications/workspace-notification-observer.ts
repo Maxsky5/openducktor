@@ -1,21 +1,22 @@
+import type { ServerCatalogRepo } from "../../ports/settings-config-port";
 import type { TaskWorkflowResolver } from "../../ports/task-workflow-port";
 import type {
+  AgentSessionLiveEnvelope,
   AgentSessionScope,
   NotificationOccurrence,
   TaskEventTaskSnapshot,
-  WorkspaceRecord,
   WorkspaceSession,
   ExternalTaskSyncEvent,
-  AgentSessionLiveEnvelope,
   TaskAutoCloseFailure,
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
 import { createSessionOccurrenceProjector } from "./session-occurrence-projector";
+import type { SessionNotificationOccurrence } from "./session-notification-builder";
 import { createTaskOccurrenceProjector } from "./task-occurrence-projector";
 import { Effect, Fiber, Queue } from "effect";
 import type { HostOperationError } from "../../effect/host-errors";
 import type { TaskService } from "../tasks/task-service";
-import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
+import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service.types";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import { displayTitle } from "../../domain/workspace-sessions/workspace-session-title";
 export type WorkspaceNotificationInput =
@@ -24,11 +25,14 @@ export type WorkspaceNotificationInput =
   | { type: "association"; session: WorkspaceSession }
   | { type: "auto_close_blocked"; failure: TaskAutoCloseFailure };
 
+/** The workspace of a notification observer: its ID and the name that notifications show. */
+export type NotificationWorkspace = Pick<ServerCatalogRepo, "workspaceId" | "workspaceName">;
+
 /** The health source that a failed input reports. */
 export const notificationInputSource = (input: WorkspaceNotificationInput): "task" | "session" =>
   input.type === "task" || input.type === "auto_close_blocked" ? "task" : "session";
 type WorkspaceState = {
-  record: WorkspaceRecord;
+  record: NotificationWorkspace;
   active: boolean;
   queue: Queue.Queue<WorkspaceNotificationInput>;
   fiber: Fiber.Fiber<void, never> | null;
@@ -47,6 +51,7 @@ type WorkspaceState = {
  */
 export const createWorkspaceNotificationObserver = ({
   record,
+  runnerId,
   taskWorkflows,
   tasks,
   live,
@@ -55,7 +60,9 @@ export const createWorkspaceNotificationObserver = ({
   failure,
   recovered,
 }: {
-  record: WorkspaceRecord;
+  record: NotificationWorkspace;
+  /** The runner whose live sessions the observer reads. */
+  runnerId: string;
   taskWorkflows: TaskWorkflowResolver;
   tasks: Pick<TaskService, "listTasks" | "agentSessionsListForTasks">;
   live: Pick<AgentSessionLiveStateService, "attach">;
@@ -77,26 +84,34 @@ export const createWorkspaceNotificationObserver = ({
       taskOwners: new Map(),
       workspaceOwners: new Map(),
       taskProjector: createTaskOccurrenceProjector({
-        repoPath: record.repoPath,
         repositoryLabel: record.workspaceName,
         taskWorkflows,
       }),
       projector: createSessionOccurrenceProjector({
-        repositoryLabel: record.workspaceName,
-        resolveTask: (id) => {
-          const task = state.tasks.get(id);
-          return task ? { id: task.id, title: task.title } : null;
-        },
         resolveAssociation: (ref) => {
           if (!state.initialized) return null;
           const key = agentSessionRefKey(ref);
           const task = state.taskOwners.get(key);
           if (task) return task.scope;
           return state.workspaceOwners.has(key)
-            ? { kind: "repository", workspaceId: record.workspaceId }
+            ? { kind: "repository", workspaceId: state.record.workspaceId }
             : null;
         },
       }),
+    };
+    /** Adds the workspace name and the task title to a session notification. */
+    const decorateSessionOccurrence = ({
+      taskId,
+      ...occurrence
+    }: SessionNotificationOccurrence): NotificationOccurrence => {
+      const decorated: NotificationOccurrence = {
+        ...occurrence,
+        repositoryLabel: state.record.workspaceName,
+      };
+      if (taskId === undefined) return decorated;
+      const task = state.tasks.get(taskId);
+      decorated.task = task ? { id: task.id, title: task.title } : { id: taskId };
+      return decorated;
     };
     const addWorkspaceSessionTitle = (
       occurrence: NotificationOccurrence,
@@ -129,7 +144,7 @@ export const createWorkspaceNotificationObserver = ({
       }
 
       const sessionKey = agentSessionRefKey({
-        repoPath: state.record.repoPath,
+        workspaceId: state.record.workspaceId,
         ...target.session,
       });
       const workspaceSession = state.workspaceOwners.get(sessionKey);
@@ -158,7 +173,9 @@ export const createWorkspaceNotificationObserver = ({
       });
     const publish = (occurrences: NotificationOccurrence[]) =>
       Effect.forEach(occurrences, publishOccurrence, { discard: true });
-    const refreshOwners = () => publish(state.projector.reconcileAssociations());
+    const publishSession = (occurrences: SessionNotificationOccurrence[]) =>
+      publish(occurrences.map(decorateSessionOccurrence));
+    const refreshOwners = () => publishSession(state.projector.reconcileAssociations());
     const setWorkspaceSession = (session: WorkspaceSession) => {
       for (const [key, existing] of state.workspaceOwners) {
         if (existing.id === session.id) {
@@ -173,7 +190,8 @@ export const createWorkspaceNotificationObserver = ({
       if (session.archivedAt === null && session.externalSessionId) {
         state.workspaceOwners.set(
           agentSessionRefKey({
-            repoPath: state.record.repoPath,
+            runnerId: session.runnerId,
+            workspaceId: state.record.workspaceId,
             runtimeKind: session.runtimeKind,
             workingDirectory: session.executionTarget.workingDirectory,
             externalSessionId: session.externalSessionId,
@@ -187,7 +205,6 @@ export const createWorkspaceNotificationObserver = ({
         if (taskIds.length === 0) return;
         const records = yield* tasks.agentSessionsListForTasks({
           workspaceId: state.record.workspaceId,
-          repoPath: state.record.repoPath,
           taskIds,
         });
         if (!state.active) return;
@@ -198,7 +215,7 @@ export const createWorkspaceNotificationObserver = ({
         const retained = new Set<string>();
         for (const { taskId, agentSessions } of records) {
           for (const session of agentSessions) {
-            const key = agentSessionRefKey({ ...session, repoPath: state.record.repoPath });
+            const key = agentSessionRefKey({ ...session, workspaceId: state.record.workspaceId });
             retained.add(key);
             state.taskOwners.set(key, {
               taskId,
@@ -219,18 +236,17 @@ export const createWorkspaceNotificationObserver = ({
       taskId,
       failedAt,
     }: TaskAutoCloseFailure): NotificationOccurrence => {
-      const { workspaceId, repoPath, workspaceName } = state.record;
+      const { workspaceId, workspaceName } = state.record;
       const title = state.tasks.get(taskId)?.title;
       return {
-        occurrenceId: `task.auto_close_blocked:${repoPath}:${taskId}:${failedAt}`,
+        occurrenceId: `task.auto_close_blocked:${workspaceId}:${taskId}:${failedAt}`,
         kind: "task.auto_close_blocked",
         workspaceId,
-        repoPath,
         repositoryLabel: workspaceName,
         task: title ? { id: taskId, title } : { id: taskId },
         // The task shows the full reason, which can be longer than a notification.
         status: "Its pull request merged, but the task could not close. Open the task to see why.",
-        navigationTarget: { type: "kanban_task", workspaceId, repoPath, taskId },
+        navigationTarget: { type: "kanban_task", workspaceId, taskId },
       };
     };
     const process = (input: WorkspaceNotificationInput) =>
@@ -248,15 +264,11 @@ export const createWorkspaceNotificationObserver = ({
         if (input.type === "live") {
           // A fault reports a session or runtime read, and the session views show it.
           // The projector only marks the session status as unavailable.
-          yield* publish(state.projector.accept(input.envelope, input.provenance));
+          yield* publishSession(state.projector.accept(input.envelope, input.provenance));
           return;
         }
         const event = input.event;
-        if (
-          event.workspaceId !== state.record.workspaceId ||
-          event.repoPath !== state.record.repoPath
-        )
-          return;
+        if (event.workspaceId !== state.record.workspaceId) return;
         if (event.kind === "external_task_created") {
           state.tasks.set(event.taskId, event.taskSnapshot);
           yield* refreshTaskOwners([event.taskId]);
@@ -281,15 +293,12 @@ export const createWorkspaceNotificationObserver = ({
       });
     const consume = (input: WorkspaceNotificationInput) => {
       const report = (cause: unknown) =>
-        Effect.sync(() => failure(state.record.repoPath, notificationInputSource(input), cause));
+        Effect.sync(() => failure(state.record.workspaceId, notificationInputSource(input), cause));
       return process(input).pipe(Effect.catch(report), Effect.catchDefect(report));
     };
     const initialize = () =>
       Effect.gen(function* () {
-        const baseline = yield* tasks.listTasks({
-          workspaceId: state.record.workspaceId,
-          repoPath: state.record.repoPath,
-        });
+        const baseline = yield* tasks.listTasks({ workspaceId: state.record.workspaceId });
         if (!state.active) return;
         for (const task of baseline) state.tasks.set(task.id, task);
         yield* refreshTaskOwners(baseline.map(({ id }) => id));
@@ -297,12 +306,14 @@ export const createWorkspaceNotificationObserver = ({
         if (!state.active) return;
         for (const session of sessions) setWorkspaceSession(session);
         // Observe the workspace so the shared runtime restores its saved sessions when it starts.
-        const snapshot = yield* live.attach({ repoPath: state.record.repoPath });
+        const snapshot = yield* live.attach({ runnerId, workspaceId: state.record.workspaceId });
         if (!state.active) return;
         for (const session of snapshot.sessions) {
           // Captured live inputs, including removals, take precedence over read-derived state.
           if (!state.liveKeys.has(agentSessionRefKey(session.ref))) {
-            yield* publish(state.projector.accept({ type: "session_upsert", session }, "baseline"));
+            yield* publishSession(
+              state.projector.accept({ type: "session_upsert", session }, "baseline"),
+            );
           }
         }
         // Drain captured changes without ownership so resolved requests cannot alert.
@@ -315,20 +326,20 @@ export const createWorkspaceNotificationObserver = ({
         state.initialized = true;
         yield* refreshOwners();
         state.liveKeys.clear();
-        recovered(state.record.repoPath);
+        recovered(state.record.workspaceId);
       });
     // A failed baseline cannot observe changes. A config commit can create a fresh observer.
     const initializationFailed = (cause: unknown) =>
       Effect.sync(() => {
         state.active = false;
-        failure(state.record.repoPath, "initialization", cause);
+        failure(state.record.workspaceId, "initialization", cause);
       });
     const enqueue = (input: WorkspaceNotificationInput) => {
       if (!state.active) return;
       if (!Queue.offerUnsafe(state.queue, input)) {
         state.active = false;
         failure(
-          state.record.repoPath,
+          state.record.workspaceId,
           notificationInputSource(input),
           new Error("Notification observation queue is full."),
         );
@@ -336,9 +347,8 @@ export const createWorkspaceNotificationObserver = ({
     };
     return {
       isActive: () => state.active,
-      updateRecord(next: WorkspaceRecord) {
+      updateRecord(next: NotificationWorkspace) {
         state.record = next;
-        state.projector.setRepositoryLabel(next.workspaceName);
         state.taskProjector.setRepositoryLabel(next.workspaceName);
       },
       accept(input: WorkspaceNotificationInput) {

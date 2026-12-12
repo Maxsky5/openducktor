@@ -36,29 +36,29 @@ export type TaskDocument = {
 
 /** Reads one workflow artifact of a task by its code. */
 export type TaskDocumentReader = (
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskId: string,
   code: string,
 ) => Promise<TaskDocument>;
 
 export const documentQueryKeys = {
   all: ["task-documents"] as const,
-  document: (repoPath: WorkspaceRef, taskId: string, code: string) =>
-    [...documentQueryKeys.all, code, workspaceScopeValue(repoPath), taskId] as const,
+  document: (workspace: WorkspaceRef, taskId: string, code: string) =>
+    [...documentQueryKeys.all, code, workspaceScopeValue(workspace), taskId] as const,
 };
 
 export const taskDocumentQueryOptions = (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskId: string,
   code: string,
   readDocument?: TaskDocumentReader,
 ) => {
-  const queryKey = documentQueryKeys.document(repoPath, taskId, code);
+  const queryKey = documentQueryKeys.document(workspace, taskId, code);
   return queryOptions({
     queryKey,
     queryFn: async (): Promise<TaskDocumentPayload> => {
-      if (!repoPath.workspaceId || !repoPath.repoPath) {
+      if (!workspace.workspaceId) {
         throw new Error("Select a repository before loading task artifacts.");
       }
       const query = queryClient.getQueryCache().find({ queryKey, exact: true });
@@ -66,7 +66,7 @@ export const taskDocumentQueryOptions = (
       // The host connection is read at fetch time, as in the other host reads. A view that only
       // shows cached data needs no connection.
       const read = readDocument ?? connectionHost(queryClient).workflowArtifactGet;
-      const incoming = await read(repoPath, taskId, code);
+      const incoming = await read(workspace, taskId, code);
       if (queryClient.getQueryCache().find({ queryKey, exact: true }) !== query) {
         throw new Error(
           "The task artifact changed while loading. Open it again to load the current artifact.",
@@ -150,11 +150,11 @@ export const recordDocumentCommit = (
 /** Capture the query and its save owner before the host write starts. */
 export const createDocumentSaveGuard = (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskId: string,
   code: string,
 ): ((incoming: TaskArtifactSaveResult & { markdown: string }) => void) => {
-  const options = taskDocumentQueryOptions(queryClient, repoPath, taskId, code);
+  const options = taskDocumentQueryOptions(queryClient, workspace, taskId, code);
   // Query's tagged key needs its plain key type at this cache boundary.
   const queryKey: ReturnType<typeof documentQueryKeys.document> = options.queryKey;
   // Create the query without fetching so a reset can also block a first save.
@@ -185,20 +185,20 @@ export const createDocumentSaveGuard = (
 
 export const fetchFreshTaskDocumentFromQuery = (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskId: string,
   code: string,
   readDocument?: TaskDocumentReader,
 ): Promise<TaskDocumentPayload> => {
   return queryClient.fetchQuery({
-    ...taskDocumentQueryOptions(queryClient, repoPath, taskId, code, readDocument),
+    ...taskDocumentQueryOptions(queryClient, workspace, taskId, code, readDocument),
     staleTime: 0,
   });
 };
 
 export const invalidateCachedTaskDocumentQueries = async (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskIds: string[],
 ): Promise<void> => {
   const taskIdSet = new Set(taskIds);
@@ -206,11 +206,11 @@ export const invalidateCachedTaskDocumentQueries = async (
     queryKey: documentQueryKeys.all,
     exact: false,
     predicate: (query) => {
-      const [scope, _section, _cachedRepoPath, cachedTaskId] = query.queryKey;
+      const [scope, _section, _cachedWorkspace, cachedTaskId] = query.queryKey;
       const cachedTaskIdResult = queryKeyStringSchema.safeParse(cachedTaskId);
       return (
         scope === documentQueryKeys.all[0] &&
-        queryMatchesWorkspace(query, repoPath) &&
+        queryMatchesWorkspace(query, workspace) &&
         cachedTaskIdResult.success &&
         taskIdSet.has(cachedTaskIdResult.data)
       );
@@ -221,8 +221,8 @@ export const invalidateCachedTaskDocumentQueries = async (
 
 export const loadTaskDocumentFromQuery = (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskId: string,
   code: string,
 ): Promise<TaskDocument> =>
-  queryClient.fetchQuery(taskDocumentQueryOptions(queryClient, repoPath, taskId, code));
+  queryClient.fetchQuery(taskDocumentQueryOptions(queryClient, workspace, taskId, code));

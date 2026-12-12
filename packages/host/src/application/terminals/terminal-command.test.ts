@@ -18,6 +18,9 @@ import {
   workspaceTerminalDependencies,
 } from "./test-support/terminal-service-harness";
 
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
+
 afterAll(removeFakeShell);
 
 const decode = (data: Uint8Array): string => new TextDecoder().decode(data);
@@ -32,9 +35,10 @@ const waitForLaunches = async (pty: ReturnType<typeof makePty>, count: number) =
 const commandRequest = (
   label: string,
   commandLines: TerminalCommandLines,
-  context: TerminalOwnedContext = { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
+  context: TerminalOwnedContext = { workspaceId: "repo", taskId: "task-1" },
   startedBy: TerminalStartedBy = "user",
 ): TerminalCommandRequest => ({
+  runnerId: TEST_RUNNER_ID,
   context,
   workingDir: "/repo",
   label,
@@ -180,7 +184,11 @@ describe("TerminalService command terminals", () => {
     const closed = await start("Closed");
     pty.emit(new TextEncoder().encode("resolving packages\r\n"));
     await Effect.runPromise(
-      service.close({ terminalId: closed.response.ref.terminalId, confirmTerminate: true }),
+      service.close({
+        runnerId: TEST_RUNNER_ID,
+        terminalId: closed.response.ref.terminalId,
+        confirmTerminate: true,
+      }),
     );
     expect(await Effect.runPromise(closed.result)).toEqual({
       type: "closed",
@@ -214,6 +222,8 @@ describe("TerminalService command terminals", () => {
     });
     const service = await Effect.runPromise(
       createTerminalService({
+        runnerId: TEST_RUNNER_ID,
+        processStartAdmission: createInMemoryProcessStartAdmission(),
         filesystem,
         git: targets.git,
         taskWorktrees: { getTaskWorktree: () => Effect.succeed(null) },
@@ -241,7 +251,6 @@ describe("TerminalService command terminals", () => {
       kind: "workspace_session",
       workspaceId: "workspace-1",
       sessionId: "new-chat",
-      repoPath: "/repo",
     };
     const request = commandRequest("Install", ["bun install"], chat);
 
@@ -263,14 +272,18 @@ describe("TerminalService command terminals", () => {
     );
     const terminalId = started.response.ref.terminalId;
     const unconfirmed = await Effect.runPromise(
-      Effect.result(service.close({ terminalId, confirmTerminate: false })),
+      Effect.result(
+        service.close({ runnerId: TEST_RUNNER_ID, terminalId, confirmTerminate: false }),
+      ),
     );
     expect(unconfirmed._tag === "Failure" && unconfirmed.failure.code).toBe(
       "confirmation_required",
     );
     expect(pty.operations).not.toContain("inspect-children");
 
-    await Effect.runPromise(service.close({ terminalId, confirmTerminate: true }));
+    await Effect.runPromise(
+      service.close({ runnerId: TEST_RUNNER_ID, terminalId, confirmTerminate: true }),
+    );
     expect(await Effect.runPromise(started.result)).toEqual({
       type: "closed",
       outputTail: ["$ bun run dev"],
@@ -285,12 +298,11 @@ describe("TerminalService command terminals", () => {
       service.startCommandInPreparedTarget(
         commandRequest("Dev", ["bun run dev"], {
           workspaceId: "repo",
-          repoPath: "/canonical/repo",
           taskId: "task-1",
         }),
       ),
     );
-    expect(await Effect.runPromise(service.inspectWorkspaceActivity("/canonical/repo"))).toEqual({
+    expect(await Effect.runPromise(service.inspectWorkspaceActivity("repo"))).toEqual({
       activeTerminalIds: [started.response.ref.terminalId],
       unknownTerminalIds: [],
     });

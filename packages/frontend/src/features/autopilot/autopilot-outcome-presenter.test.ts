@@ -7,6 +7,7 @@ import type {
   WorkflowLaunchResult,
 } from "@openducktor/contracts";
 import { toast } from "sonner";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type {
   AgentMessageSendReceipt,
   AgentSessionIdentity,
@@ -17,6 +18,7 @@ import {
 } from "./autopilot-outcome-presenter";
 
 const session = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-1",
   runtimeKind: "codex" as const,
   workingDirectory: "/worktrees/task-1",
@@ -25,7 +27,6 @@ const session = {
 };
 const launch = (patch: Partial<WorkflowLaunchResult> = {}): WorkflowLaunchResult => ({
   workspaceId: "alpha",
-  repoPath: "/repos/alpha",
   taskId: "task-1",
   role: "build",
   status: "failed",
@@ -33,7 +34,6 @@ const launch = (patch: Partial<WorkflowLaunchResult> = {}): WorkflowLaunchResult
 });
 const fields = {
   workspaceId: "alpha",
-  repoPath: "/repos/alpha",
   task: { id: "task-1", title: "Task" },
   workflowId: "openducktor-spec-plan-build",
   eventId: "taskRejectedByQa" as const,
@@ -140,10 +140,7 @@ describe("Autopilot outcome presenter", () => {
 
     expect(info).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
-    expect(ports.refreshTaskViews).toHaveBeenCalledWith(
-      { workspaceId: "alpha", repoPath: "/repos/alpha" },
-      "task-1",
-    );
+    expect(ports.refreshTaskViews).toHaveBeenCalledWith({ workspaceId: "alpha" }, "task-1");
   });
 
   test("a failure without first-message recovery stays until dismissed and names the next step", () => {
@@ -161,10 +158,7 @@ describe("Autopilot outcome presenter", () => {
         duration: Infinity,
       },
     );
-    expect(ports.refreshTaskViews).toHaveBeenCalledWith(
-      { workspaceId: "alpha", repoPath: "/repos/alpha" },
-      "task-1",
-    );
+    expect(ports.refreshTaskViews).toHaveBeenCalledWith({ workspaceId: "alpha" }, "task-1");
   });
 
   test("Retry message claims the recovery once and sends the unsent instruction", async () => {
@@ -196,6 +190,7 @@ describe("Autopilot outcome presenter", () => {
 
     expect(claims).toEqual([{ workspaceId: "alpha", outcomeId: "failed-1" }]);
     const identity: AgentSessionIdentity = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-1",
       runtimeKind: "codex",
       workingDirectory: "/worktrees/task-1",

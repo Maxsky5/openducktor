@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionAssociation } from "@openducktor/contracts";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
@@ -9,18 +10,21 @@ import {
 import { resolveTerminalChatDestination } from "./terminal-chat-destination";
 
 const chatSession: AgentSessionIdentity = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "ext-chat-1",
   runtimeKind: "opencode",
   workingDirectory: "/repo",
 };
 
 const taskSession: AgentSessionIdentity = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "ext-task-1",
   runtimeKind: "codex",
   workingDirectory: "/repo/wt",
 };
 
 const taskAnchorSession: AgentSessionIdentity = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "ext-task-anchor",
   runtimeKind: "opencode",
   workingDirectory: "/repo/wt",
@@ -43,6 +47,7 @@ describe("terminal route params and work view links", () => {
     expect(params).toEqual({
       workspaceId: "ws-1",
       taskId: "task-1",
+      originRunnerId: TEST_RUNNER_ID,
       originExternalSessionId: "ext-task-1",
       originRuntimeKind: "codex",
       originWorkingDirectory: "/repo/wt",
@@ -60,6 +65,7 @@ describe("terminal route params and work view links", () => {
       readTerminalRouteContext({
         workspaceId: "ws-1",
         taskId: "task-1",
+        originRunnerId: TEST_RUNNER_ID,
         originExternalSessionId: "ext-task-1",
         originRuntimeKind: "codex",
       }),
@@ -72,6 +78,7 @@ describe("terminal route params and work view links", () => {
       readTerminalRouteContext({
         workspaceId: "ws-1",
         taskId: "task-1",
+        originRunnerId: TEST_RUNNER_ID,
         originExternalSessionId: "ext-task-1",
         originRuntimeKind: "not-a-runtime",
         originWorkingDirectory: "/repo/wt",
@@ -106,6 +113,7 @@ describe("terminal route params and work view links", () => {
     expect(taskTerminalRoute?.params).toEqual({
       workspaceId: "ws-1",
       taskId: "task-1",
+      originRunnerId: TEST_RUNNER_ID,
       originExternalSessionId: "ext-task-1",
       originRuntimeKind: "codex",
       originWorkingDirectory: "/repo/wt",

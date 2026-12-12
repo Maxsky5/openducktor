@@ -20,11 +20,13 @@ import {
   reviewTaskPromptTemplates,
   reviewTaskRoles,
 } from "@openducktor/workflows/test-support";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const noop = (): void => {};
 const session = (role: WorkflowRoleId): AgentSessionRecord & { role: WorkflowRoleId } => ({
   externalSessionId: `${role}-session`,
   runtimeKind: "codex",
+  runnerId: TEST_RUNNER_ID,
   workingDirectory: `/repo/${role}`,
   role,
   startedAt: "2026-10-01T10:00:00Z",

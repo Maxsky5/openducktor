@@ -1,4 +1,4 @@
-import type { WorkspaceSession } from "@openducktor/contracts";
+import type { RunnerWorkspaceRef, WorkspaceSession } from "@openducktor/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useHostClient } from "../connection/client-connection-react";
 import { useSingleFlightMutation } from "../lib/use-single-flight";
@@ -50,13 +50,8 @@ export const filterWorkspaceSessions = (
  * Restore an archived chat and refresh the chat lists, its terminals, and the branches. It
  * restores one chat at a time.
  */
-export const useRestoreWorkspaceSession = ({
-  workspaceId,
-  repoPath,
-}: {
-  workspaceId: string;
-  repoPath: string;
-}) => {
+export const useRestoreWorkspaceSession = (checkout: RunnerWorkspaceRef) => {
+  const { workspaceId } = checkout;
   const host = useHostClient();
   const queryClient = useQueryClient();
   return useSingleFlightMutation({
@@ -76,7 +71,7 @@ export const useRestoreWorkspaceSession = ({
       ]);
     },
     onSettled: () => {
-      void invalidateRepoBranchesQuery(queryClient, repoPath);
+      void invalidateRepoBranchesQuery(queryClient, checkout);
     },
   });
 };

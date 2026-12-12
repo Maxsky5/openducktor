@@ -121,21 +121,18 @@ describe("CI Checks state", () => {
     expect(
       ciReviewQueryInput({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskId: "task-1",
         pullRequest,
         unavailableReason: null,
       }),
     ).toEqual({
       workspaceId: "repo",
-      repoPath: "/repo",
       taskId: "task-1",
       pullRequest: { providerId: "github", number: 7 },
     });
     expect(
       ciReviewQueryInput({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskId: "task-1",
         pullRequest: undefined,
         unavailableReason: null,
@@ -144,7 +141,6 @@ describe("CI Checks state", () => {
     expect(
       ciReviewQueryInput({
         workspaceId: "repo",
-        repoPath: "/repo",
         taskId: "task-1",
         pullRequest,
         unavailableReason: "Sign in.",

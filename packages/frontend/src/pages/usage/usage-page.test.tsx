@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, jest, mock, test } from "bun:test";
 import {
   defaultRuntimeProfileFromSetting,
@@ -35,6 +36,7 @@ describe("UsagePage", () => {
     expect(screen.getAllByText("2.01M").length).toBeGreaterThan(0);
     expect(screen.getByText("4 sessions · $12.50")).toBeTruthy();
     expect(read.mock.calls[0]?.[0]).toEqual({
+      runnerId: TEST_RUNNER_ID,
       range: { kind: "last_30_days" },
       runtime: null,
     });
@@ -198,6 +200,7 @@ describe("UsagePage", () => {
     fireEvent.click(screen.getByRole("radio", { name: "90 days" }));
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     expect(read.mock.calls[1]?.[0]).toEqual({
+      runnerId: TEST_RUNNER_ID,
       range: { kind: "last_90_days" },
       runtime: null,
     });
@@ -273,6 +276,7 @@ describe("UsagePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(await screen.findByText("Nov 10 – Nov 15, 2026")).toBeTruthy();
     expect(read.mock.calls[1]?.[0]).toEqual({
+      runnerId: TEST_RUNNER_ID,
       range: { kind: "custom", start: "2026-11-10", end: "2026-11-15" },
       runtime: null,
     });
@@ -585,6 +589,7 @@ describe("UsagePage", () => {
       await flushQueryResult();
       advanceClock(SKELETON_MIN_MS);
       expect(read.mock.calls.at(-1)?.[0]).toEqual({
+        runnerId: TEST_RUNNER_ID,
         range: { kind: "last_30_days" },
         runtime: null,
         refresh: true,

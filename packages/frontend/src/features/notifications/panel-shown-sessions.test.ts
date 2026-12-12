@@ -1,12 +1,18 @@
 import { describe, expect, test } from "bun:test";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { NotificationNavigationTarget } from "@openducktor/contracts";
 import { renderHook } from "@testing-library/react";
 import { isShownInPanel, usePanelShownSession } from "./panel-shown-sessions";
 
 const target = (externalSessionId: string): NotificationNavigationTarget => ({
   type: "agent_session",
-  repoPath: "/repo",
-  session: { externalSessionId, runtimeKind: "opencode", workingDirectory: "/repo" },
+  workspaceId: "workspace-1",
+  session: {
+    runnerId: TEST_RUNNER_ID,
+    externalSessionId,
+    runtimeKind: "opencode",
+    workingDirectory: "/repo",
+  },
 });
 
 describe("panel shown sessions", () => {

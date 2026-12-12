@@ -1,3 +1,4 @@
+import { testRunnerWorkspace } from "../../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type { GitConflict } from "../contracts";
 import { abortGitConflict, isAbortableGitConflict } from "./abort-git-conflict";
@@ -34,11 +35,13 @@ describe("abortGitConflict", () => {
           return { output: "" };
         },
       },
-      "/repo",
+      testRunnerWorkspace("workspace-1"),
       target,
     );
 
-    expect(calls).toEqual([["/repo", "direct_merge_squash", "/repo/wt"]]);
+    expect(calls).toEqual([
+      [testRunnerWorkspace("workspace-1"), "direct_merge_squash", "/repo/wt"],
+    ]);
     expect(result).toEqual({ kind: "aborted", title: "Merge aborted" });
   });
 
@@ -53,7 +56,7 @@ describe("abortGitConflict", () => {
           throw failure;
         },
       },
-      "/repo",
+      testRunnerWorkspace("workspace-1"),
       target,
     );
 

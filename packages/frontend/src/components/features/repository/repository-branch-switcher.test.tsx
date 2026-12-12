@@ -10,6 +10,7 @@ import { WorkspaceBranchStateContext } from "@/state/app-state-contexts";
 import type { WorkspaceBranchStateContextValue } from "@/types/state-slices";
 import { SessionViewShownContext } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { RepositoryBranchSwitcher } from "./repository-branch-switcher";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const actualBranchSelectorModule = await import("@/components/features/repository/branch-selector");
 let branchSelectorSpy: { mockRestore(): void };
@@ -33,12 +34,15 @@ const resetBranchState = (): void => {
       workspaceName: "Repo",
       abbreviation: null,
       tileColor: null,
-      repoPath: "/repo",
       isActive: true,
-      hasConfig: true,
-      configuredWorktreeBasePath: null,
-      defaultWorktreeBasePath: "/tmp/default-worktrees",
-      effectiveWorktreeBasePath: "/tmp/default-worktrees",
+      checkout: {
+        runnerId: TEST_RUNNER_ID,
+        repoPath: "/repo",
+        hasConfig: true,
+        configuredWorktreeBasePath: null,
+        defaultWorktreeBasePath: "/tmp/default-worktrees",
+        effectiveWorktreeBasePath: "/tmp/default-worktrees",
+      },
     },
     branches: [
       {
@@ -509,12 +513,15 @@ describe("RepositoryBranchSwitcher", () => {
             workspaceName: "Repo B",
             abbreviation: null,
             tileColor: null,
-            repoPath: "/repo-b",
             isActive: true,
-            hasConfig: true,
-            configuredWorktreeBasePath: null,
-            defaultWorktreeBasePath: "/tmp/default-worktrees",
-            effectiveWorktreeBasePath: "/tmp/default-worktrees",
+            checkout: {
+              runnerId: TEST_RUNNER_ID,
+              repoPath: "/repo-b",
+              hasConfig: true,
+              configuredWorktreeBasePath: null,
+              defaultWorktreeBasePath: "/tmp/default-worktrees",
+              effectiveWorktreeBasePath: "/tmp/default-worktrees",
+            },
           },
           branches: [
             { name: "release", isCurrent: true, isRemote: false },

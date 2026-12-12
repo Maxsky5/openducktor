@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
@@ -84,10 +85,15 @@ test("invalidates the visible file when the panel is hidden", async () => {
     relativePath: "src/index.ts",
   };
   const selectedFileQueryKey = filesystemQueryKeys.textFile(
+    TEST_RUNNER_ID,
     selectedFile.rootPath,
     selectedFile.relativePath,
   );
-  const unrelatedFileQueryKey = filesystemQueryKeys.textFile("/other-workspace", "src/other.ts");
+  const unrelatedFileQueryKey = filesystemQueryKeys.textFile(
+    TEST_RUNNER_ID,
+    "/other-workspace",
+    "src/other.ts",
+  );
   render(
     <QueryProvider>
       <SeedQueryData
@@ -98,6 +104,7 @@ test("invalidates the visible file when the panel is hidden", async () => {
         ]}
       >
         <AgentsPageSelectedFileRefreshRuntime
+          runnerId={TEST_RUNNER_ID}
           rootPaths={[selectedFile.rootPath]}
           selectedView={{ role: "build", loadedSession: null }}
         />

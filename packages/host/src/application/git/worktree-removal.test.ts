@@ -1,8 +1,10 @@
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
-import type { GitPort } from "../../ports/git-port";
-import type { ResolvedPathWithinRoot, WorktreeFilePort } from "../../ports/worktree-file-port";
-import { createSettingsConfigTestDouble } from "../../test-support/service-test-doubles";
+import type { MachineGitPort } from "../../ports/git-port";
+import type {
+  ResolvedPathWithinRoot,
+  MachineWorktreeFilePort,
+} from "../../ports/worktree-file-port";
 import { removeWorktreeAndFilesystemPath } from "./worktree-removal";
 
 type CleanupResolution = ResolvedPathWithinRoot & { cleanupPath: string };
@@ -51,11 +53,9 @@ const createCleanupHarness = ({
           : Effect.void;
       });
     },
-  } satisfies Pick<GitPort, "isRegisteredWorktree" | "removeWorktree">;
-  const settingsConfig = createSettingsConfigTestDouble({
-    pathExists: () => Effect.sync(pathExists),
-  });
-  const worktreeFiles: WorktreeFilePort = {
+  } satisfies Pick<MachineGitPort, "isRegisteredWorktree" | "removeWorktree">;
+  const filesystem = { exists: () => Effect.sync(pathExists) };
+  const worktreeFiles: MachineWorktreeFilePort = {
     prepareWorktreeAliasRemoval: () => Effect.die(new Error("Unexpected alias removal")),
     resolveWorktreeRemovalPath: () => Effect.die(new Error("Unexpected removal path resolution")),
     ensureDirectory: () => Effect.void,
@@ -81,7 +81,7 @@ const createCleanupHarness = ({
   };
   return {
     calls,
-    dependencies: { gitPort, settingsConfig, worktreeFiles },
+    dependencies: { gitPort, filesystem, worktreeFiles },
   };
 };
 const removeForcedWorktree = (

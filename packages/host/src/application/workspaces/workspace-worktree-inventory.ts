@@ -3,15 +3,17 @@ import { pathStartsWith } from "@openducktor/path-support";
 import { Effect } from "effect";
 import { normalizePathForComparison } from "../../domain/path-comparison";
 import { HostValidationError } from "../../effect/host-errors";
+import { requireCheckout } from "../../domain/workspace-checkout";
+import type { TaskBranchClaimsPort } from "../../ports/task-branch-claims-port";
 import type { GitPort, GitPortError } from "../../ports/git-port";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
+import type { FilesystemPort } from "../../ports/filesystem-port";
+import type { TaskCleanupPort } from "../../ports/task-cleanup-port";
 import type {
   TaskStoreError,
   TaskStorePort,
   TaskOwnershipReader,
 } from "../../ports/task-repository-ports";
-import { managedWorktreeBaseForRepoConfig } from "../git/managed-worktree-roots";
-import { ownsTaskBranch } from "../tasks/support/task-branch-claims";
+import { ownsTaskBranch } from "../tasks/support/task-branch-ownership";
 import type { WorkspaceSettingsError, WorkspaceSettingsService } from "./workspace-settings-model";
 
 export type WorkspaceWorktreeInventoryError =
@@ -22,11 +24,28 @@ export type WorkspaceWorktreeInventoryError =
 
 export type WorkspaceWorktreeInventoryDependencies = {
   gitPort: Pick<GitPort, "canonicalizePath" | "listWorktrees">;
-  settingsConfig: SettingsConfigPort;
-  taskStore: Pick<TaskStorePort, "listTaskBranchClaims" | "listAgentSessionsForTasks">;
+  filesystem: Pick<FilesystemPort, "exists">;
+  /** Resolves the managed worktree base and the task worktrees on the runner of the checkout. */
+  taskWorktrees: Pick<TaskCleanupPort, "readTaskWorktrees">;
+  taskStore: Pick<TaskStorePort, "listTaskIds" | "listAgentSessionsForTasks">;
+  branchClaims: Pick<TaskBranchClaimsPort, "list">;
   taskOwnership: Pick<TaskOwnershipReader, "listTaskDirectoriesForWorktreeOwnership">;
   workspaceSettingsService: Pick<WorkspaceSettingsService, "getWorkspaceCatalog">;
 };
+
+/**
+ * The managed worktree base of a workspace and the task worktree of each task, as the runner of the
+ * checkout resolves them in one call.
+ */
+const readTaskWorktrees = (
+  dependencies: Pick<WorkspaceWorktreeInventoryDependencies, "taskWorktrees">,
+  workspaceId: string,
+  tasks: ReadonlyArray<{ workspaceId: string; taskId: string }>,
+) =>
+  dependencies.taskWorktrees.readTaskWorktrees({
+    workspaceId,
+    tasks: tasks.map((task) => ({ workspaceId: task.workspaceId, taskId: task.taskId })),
+  });
 
 const branchMatchesTaskId = (branchName: string, taskId: string): boolean => {
   const branchLeaf = branchName.slice(branchName.lastIndexOf("/") + 1);
@@ -39,46 +58,64 @@ export const collectWorkspaceTaskWorktreePaths = (
   pendingWorktreePath: string | null = null,
 ) =>
   Effect.gen(function* () {
-    const { repoPath, workspaceId } = repoConfig;
-    const tasks = yield* dependencies.taskStore.listTaskBranchClaims({ workspaceId, repoPath });
-    const taskIds = tasks.map(({ taskId }) => taskId);
+    const { workspaceId } = repoConfig;
+    const { repoPath } = yield* requireCheckout(repoConfig);
+    const taskIds = yield* dependencies.taskStore.listTaskIds({ workspaceId });
+    const claimsByTask = new Map(
+      (yield* dependencies.branchClaims.list({ workspaceId })).map(({ taskId, branchClaims }) => [
+        taskId,
+        branchClaims,
+      ]),
+    );
+    const tasks = taskIds.map((taskId) => ({
+      taskId,
+      branchClaims: claimsByTask.get(taskId) ?? [],
+    }));
     const sessionsByTask =
       taskIds.length === 0
         ? []
-        : yield* dependencies.taskStore.listAgentSessionsForTasks({
+        : yield* dependencies.taskStore.listAgentSessionsForTasks({ workspaceId, taskIds });
+    const [{ managedWorktreeBase: managedWorktreeBasePath, taskWorktrees }, catalog] =
+      yield* Effect.all(
+        [
+          readTaskWorktrees(
+            dependencies,
             workspaceId,
-            repoPath,
-            taskIds,
-          });
-    const managedWorktreeBasePath = managedWorktreeBaseForRepoConfig(
-      dependencies.settingsConfig,
-      repoConfig,
-    );
-    const catalog = yield* dependencies.workspaceSettingsService.getWorkspaceCatalog();
+            taskIds.map((taskId) => ({ workspaceId, taskId })),
+          ),
+          dependencies.workspaceSettingsService.getWorkspaceCatalog(),
+        ],
+        { concurrency: 2 },
+      );
     const completeWorkspaces = [...catalog.openWorkspaces, ...catalog.closedWorkspaces];
     const otherWorkspaces = [
       ...completeWorkspaces,
       ...catalog.incompleteRemovals.map((removal) => removal.workspace),
     ].filter((workspace) => workspace.workspaceId !== workspaceId);
+    // Workspaces without a checkout have no folder on this runner.
+    const otherCheckouts = otherWorkspaces.flatMap((workspace) =>
+      workspace.checkout ? [{ workspace, checkout: workspace.checkout }] : [],
+    );
     const otherWorkspacePaths = new Set(
-      otherWorkspaces.map((workspace) => normalizePathForComparison(workspace.repoPath)),
+      otherCheckouts.map(({ checkout }) => normalizePathForComparison(checkout.repoPath)),
     );
     const overlapsOtherWorkspace = (candidatePath: string): boolean =>
-      otherWorkspaces.some(
-        (workspace) =>
-          pathStartsWith(candidatePath, workspace.repoPath) ||
-          pathStartsWith(workspace.repoPath, candidatePath),
+      otherCheckouts.some(
+        ({ checkout }) =>
+          pathStartsWith(candidatePath, checkout.repoPath) ||
+          pathStartsWith(checkout.repoPath, candidatePath),
       );
-    const sharedBaseWorkspaces = otherWorkspaces.filter(
-      (workspace) =>
-        workspace.effectiveWorktreeBasePath !== null &&
-        normalizePathForComparison(workspace.effectiveWorktreeBasePath) ===
-          normalizePathForComparison(managedWorktreeBasePath),
+    const sharedBaseWorkspaces = otherCheckouts.flatMap(({ workspace, checkout }) =>
+      checkout.effectiveWorktreeBasePath !== null &&
+      normalizePathForComparison(checkout.effectiveWorktreeBasePath) ===
+        normalizePathForComparison(managedWorktreeBasePath)
+        ? [workspace]
+        : [],
     );
     const otherWorkspaceClaims =
       sharedBaseWorkspaces.length === 0
         ? new Set<string>()
-        : yield* collectWorkspaceClaims(dependencies, sharedBaseWorkspaces);
+        : yield* collectWorkspaceClaims(dependencies, workspaceId, sharedBaseWorkspaces);
 
     const candidates = new Map<string, { path: string; taskId: string | null }>();
     if (pendingWorktreePath !== null) {
@@ -87,12 +124,8 @@ export const collectWorkspaceTaskWorktreePaths = (
         taskId: null,
       });
     }
-    for (const taskId of taskIds) {
-      const canonicalPath = dependencies.settingsConfig.join(managedWorktreeBasePath, taskId);
-      candidates.set(normalizePathForComparison(canonicalPath), {
-        path: canonicalPath,
-        taskId,
-      });
+    for (const { taskId, worktreePath } of taskWorktrees) {
+      candidates.set(normalizePathForComparison(worktreePath), { path: worktreePath, taskId });
     }
     for (const record of sessionsByTask) {
       for (const session of record.agentSessions) {
@@ -139,7 +172,7 @@ export const collectWorkspaceTaskWorktreePaths = (
       ) {
         continue;
       }
-      if (!(yield* dependencies.settingsConfig.pathExists(candidate.path))) {
+      if (!(yield* dependencies.filesystem.exists(candidate.path))) {
         continue;
       }
       const canonicalPath = yield* dependencies.gitPort.canonicalizePath(candidate.path);
@@ -192,7 +225,7 @@ export const collectWorkspaceTaskWorktreePaths = (
       if (otherWorkspaceClaims.has(normalized)) {
         continue;
       }
-      if (!(yield* dependencies.settingsConfig.pathExists(worktree.worktreePath))) {
+      if (!(yield* dependencies.filesystem.exists(worktree.worktreePath))) {
         continue;
       }
       unclassifiedPaths.push(worktree.worktreePath);
@@ -214,24 +247,20 @@ export const collectWorkspaceTaskWorktreePaths = (
 
 const collectWorkspaceClaims = (
   dependencies: WorkspaceWorktreeInventoryDependencies,
+  workspaceId: string,
   workspaces: WorkspaceRecord[],
 ) =>
   Effect.gen(function* () {
     const claims = new Set<string>();
-    const basePaths = new Map(
-      workspaces.map((workspace) => [workspace.workspaceId, workspace.effectiveWorktreeBasePath]),
-    );
     const tasks = yield* dependencies.taskOwnership.listTaskDirectoriesForWorktreeOwnership({
       workspaces,
     });
-    for (const task of tasks) {
-      const basePath = basePaths.get(task.workspaceId) ?? null;
-      if (basePath !== null)
-        claims.add(
-          normalizePathForComparison(dependencies.settingsConfig.join(basePath, task.taskId)),
-        );
+    // These workspaces share the worktree base, so each task worktree is in it.
+    const { taskWorktrees } = yield* readTaskWorktrees(dependencies, workspaceId, tasks);
+    for (const { worktreePath } of taskWorktrees)
+      claims.add(normalizePathForComparison(worktreePath));
+    for (const task of tasks)
       for (const directory of task.sessionDirectories)
         claims.add(normalizePathForComparison(directory));
-    }
     return claims;
   });

@@ -30,7 +30,7 @@ type TaskTransition = Result.Result.Success<ReturnType<typeof decideTaskTransiti
 const decideEventAction = (
   workflow: TaskWorkflow,
   task: TaskRecord,
-  { repoPath, taskId, eventId }: ApplyTaskEventInput,
+  { workspaceId, taskId, eventId }: ApplyTaskEventInput,
 ): Result.Result<TaskTransition, TaskPolicyError | HostValidationErrorAggregate> => {
   const actionIds = workflow.definition.actions.flatMap((action) =>
     action.kind === "event" && action.eventId === eventId ? [action.id] : [],
@@ -40,7 +40,7 @@ const decideEventAction = (
       new HostValidationError({
         field: "eventId",
         message: `Event ${eventId} is not sent by an event action of task workflow "${workflow.definition.id}".`,
-        details: { repoPath, taskId, eventId },
+        details: { workspaceId, taskId, eventId },
       }),
     );
   const available = workflow.project(task).availableActions;
@@ -118,8 +118,8 @@ export const createTaskEventUseCase = (
           ),
           (updated) => updated.status !== current.status && {},
         );
-        const { workspaceId, repoPath, taskId, eventId } = request;
-        const context = { input: { workspaceId, repoPath, taskId }, eventId, artifactChanges };
+        const { workspaceId, taskId, eventId } = request;
+        const context = { input: { workspaceId, taskId }, eventId, artifactChanges };
         const task = yield* effects.reduceRight(
           (next, effect) => hostEffects[effect.id]({ ...context, effect }, next),
           commit,

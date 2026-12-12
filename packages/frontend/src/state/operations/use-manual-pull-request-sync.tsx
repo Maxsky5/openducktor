@@ -15,10 +15,10 @@ export function useManualPullRequestSync(client: Pick<HostClient, "repoPullReque
       const captured = {
         kind: scope.kind,
         label: scope.label,
-        targets: scope.targets.map(({ workspaceId, workspaceName, repoPath }) => ({
+        targets: scope.targets.map(({ workspaceId, workspaceName, checkout }) => ({
           workspaceId,
           workspaceName,
-          repoPath,
+          checkout,
         })),
       };
       pendingRef.current = true;
@@ -33,10 +33,7 @@ export function useManualPullRequestSync(client: Pick<HostClient, "repoPullReque
           try {
             // Check each workspace at its turn; it may close while an earlier sync runs.
             // react-doctor-disable-next-line react-doctor/async-await-in-loop
-            const result = await client.repoPullRequestSync({
-              workspaceId: target.workspaceId,
-              repoPath: target.repoPath,
-            });
+            const result = await client.repoPullRequestSync({ workspaceId: target.workspaceId });
             if (
               captured.kind === "all" &&
               !result.ok &&

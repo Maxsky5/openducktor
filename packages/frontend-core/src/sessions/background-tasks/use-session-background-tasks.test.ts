@@ -14,10 +14,12 @@ import { createTestClientConnection } from "../../test-support/test-client-conne
 import { createAgentSessionsStore } from "../agent-sessions-store";
 import { AgentSessionReadModelStateContext, AgentSessionsContext } from "../session-contexts";
 import { useBackgroundTaskStops, useSessionBackgroundTasks } from "./use-session-background-tasks";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 enableReactActEnvironment();
 
 const identity = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-1",
   runtimeKind: "opencode" as const,
   workingDirectory: "/repo",
@@ -35,7 +37,7 @@ const mountStops = (stop: (input: AgentSessionBackgroundTaskStopInput) => Promis
     ReturnType<typeof useBackgroundTaskStops>
   >(
     useBackgroundTaskStops,
-    { repoPath: "/repo", identity, tasks: [server] },
+    { workspaceId: "workspace-1", identity, tasks: [server] },
     {
       wrapper: createActiveWorkspaceWrapper(
         createTestClientConnection({ client: { agentSessionBackgroundTaskStop: stop } }),
@@ -53,17 +55,17 @@ describe("useBackgroundTaskStops", () => {
       await harness.mount();
       await harness.run((model) => model?.onStop("shell-1"));
 
-      expect(calls).toEqual([{ ...identity, repoPath: "/repo", taskId: "shell-1" }]);
+      expect(calls).toEqual([{ ...identity, workspaceId: "workspace-1", taskId: "shell-1" }]);
       expect(harness.getLatest()?.rows[0]?.stop).toEqual({
         control: { label: "Stopping", busy: true },
         note: null,
       });
 
-      await harness.update({ repoPath: "/repo", identity, tasks: undefined });
+      await harness.update({ workspaceId: "workspace-1", identity, tasks: undefined });
       expect(harness.getLatest()).toBeNull();
 
       // A task that runs again under the same ID can stop again.
-      await harness.update({ repoPath: "/repo", identity, tasks: [server] });
+      await harness.update({ workspaceId: "workspace-1", identity, tasks: [server] });
       expect(harness.getLatest()?.rows[0]?.stop).toEqual({
         control: { label: "Stop", busy: false },
         note: null,
@@ -86,7 +88,7 @@ describe("useBackgroundTaskStops", () => {
       if (!confirmedStop) throw new Error("The model has a running task.");
 
       // The confirmed run ends and a replacement run starts before the user confirms.
-      await harness.update({ repoPath: "/repo", identity, tasks: [replacement] });
+      await harness.update({ workspaceId: "workspace-1", identity, tasks: [replacement] });
       await harness.run(() => confirmedStop("shell-1"));
 
       expect(calls).toEqual([]);
@@ -96,7 +98,7 @@ describe("useBackgroundTaskStops", () => {
       });
 
       await harness.run(() => confirmedStop("shell-2"));
-      expect(calls).toEqual([{ ...identity, repoPath: "/repo", taskId: "shell-2" }]);
+      expect(calls).toEqual([{ ...identity, workspaceId: "workspace-1", taskId: "shell-2" }]);
     } finally {
       await harness.unmount();
     }
@@ -134,7 +136,7 @@ describe("useBackgroundTaskStops", () => {
     try {
       await harness.mount();
       await harness.run((model) => model?.onStop("shell-1"));
-      await harness.update({ repoPath: "/repo", identity: other, tasks: [server] });
+      await harness.update({ workspaceId: "workspace-1", identity: other, tasks: [server] });
       await harness.run((model) => model?.onStop("shell-1"));
 
       await harness.run(() => rejectFirst(new Error("Session A failed")));
@@ -161,7 +163,7 @@ const mountSessionTasks = () => {
   const calls: AgentSessionBackgroundTaskStopInput[] = [];
   const sessionStore = createAgentSessionsStore("/repo");
   sessionStore.replaceSession(backgroundSession);
-  let loadState: AgentSessionReadModelLoadState = { kind: "ready", workspaceRepoPath: "/repo" };
+  let loadState: AgentSessionReadModelLoadState = { kind: "ready", workspaceId: "workspace-1" };
   const setLoadState = (next: AgentSessionReadModelLoadState) => {
     loadState = next;
   };
@@ -191,7 +193,7 @@ const mountSessionTasks = () => {
         createElement(AgentSessionsContext, { value: sessionStore }, children),
       ),
     );
-  const props = { repoPath: "/repo", identity };
+  const props = { workspaceId: "workspace-1", identity };
   const harness = createHookHarness(useSessionBackgroundTasks, props, { wrapper });
   return { calls, sessionStore, setLoadState, props, harness };
 };
@@ -231,7 +233,7 @@ describe("useSessionBackgroundTasks", () => {
 
       setLoadState({
         kind: "failed",
-        workspaceRepoPath: "/repo",
+        workspaceId: "workspace-1",
         message: "Live stream ended",
         source: "live-stream",
       });
@@ -244,7 +246,7 @@ describe("useSessionBackgroundTasks", () => {
       // A retry loads again. The rows stay hidden until a new snapshot confirms the session.
       setLoadState({
         kind: "loading",
-        workspaceRepoPath: "/repo",
+        workspaceId: "workspace-1",
         liveStreamFailure: "Live stream ended",
       });
       await harness.update(props);
@@ -252,11 +254,11 @@ describe("useSessionBackgroundTasks", () => {
       await harness.run(() => confirmedStop("shell-1"));
       expect(calls).toEqual([]);
 
-      setLoadState({ kind: "loading", workspaceRepoPath: "/repo" });
+      setLoadState({ kind: "loading", workspaceId: "workspace-1" });
       await harness.update(props);
       expect(harness.getLatest()?.rows.map((row) => row.title)).toEqual(["bun run dev"]);
 
-      setLoadState({ kind: "ready", workspaceRepoPath: "/repo" });
+      setLoadState({ kind: "ready", workspaceId: "workspace-1" });
       await harness.update(props);
       expect(harness.getLatest()?.rows.map((row) => row.title)).toEqual(["bun run dev"]);
     } finally {

@@ -9,13 +9,13 @@ import { useClientConnection } from "@openducktor/frontend-core/connection/clien
 import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { useWorkspaceChatSettings } from "@openducktor/frontend-core/queries/use-workspace-chat-settings";
 import { updateWorkspaceSessionQueries } from "@openducktor/frontend-core/queries/workspace-sessions";
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useNewSessionDraftLaunch } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-session-draft-core";
 import { repoRootRoleDraftChoices } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-draft-validation";
 import { useCallback, useMemo } from "react";
 import { useCreateModelPickerProps } from "@/pages/workspace-sessions/use-workspace-session-model-picker";
 import { useSessionMentionScope } from "@openducktor/frontend-core/sessions/composer/session-mentions";
 import { useNewDraftComposerModel } from "@/pages/workspace-sessions/workspace-session-chat-composer";
-import type { ActiveWorkspace } from "@/types/state-slices";
 import { useEditorChat, useEditorChatStore, workspaceChatOf } from "./editor-chat-store";
 
 const DESIGNER_DRAFT_CHOICES = repoRootRoleDraftChoices(BUILTIN_WORKFLOW_DESIGNER_ROLE_ID);
@@ -26,13 +26,14 @@ const DESIGNER_DRAFT_CHOICES = repoRootRoleDraftChoices(BUILTIN_WORKFLOW_DESIGNE
  * session at the repository root, and the panel then shows that session.
  */
 export function useDesignerNewChat({
-  workspace,
+  checkout,
   decorateParts,
 }: {
-  workspace: ActiveWorkspace;
+  /** The checkout of the workspace. The new session starts at its repository root. */
+  checkout: WorkspaceCheckoutRef;
   decorateParts: (parts: AgentUserMessagePart[]) => AgentUserMessagePart[];
 }) {
-  const { workspaceId, repoPath } = workspace;
+  const { workspaceId } = checkout;
   const connection = useClientConnection();
   const store = useEditorChatStore();
   const { newChat } = useEditorChat((state) => workspaceChatOf(state, workspaceId));
@@ -51,8 +52,7 @@ export function useDesignerNewChat({
     [store, workspaceId],
   );
   const launch = useNewSessionDraftLaunch({
-    workspaceId,
-    repoPath,
+    checkout,
     draftId: newChat.draftId,
     launchDraftId,
     composer: newChat.composer,
@@ -82,10 +82,7 @@ export function useDesignerNewChat({
     () => store.getState().newChatComposer(workspaceId, newChat.generation),
     [store, workspaceId, newChat.generation],
   );
-  const pullRequestSource = useMemo(
-    () => ({ workspace: { workspaceId, repoPath } }),
-    [repoPath, workspaceId],
-  );
+  const pullRequestSource = useMemo(() => ({ workspace: { workspaceId } }), [workspaceId]);
   const sessionMentionScope = useSessionMentionScope(workspaceId, null);
   const composerModel = useNewDraftComposerModel({
     displayedSessionKey: `workflow-designer-new-chat:${workspaceId}:${newChat.generation}`,

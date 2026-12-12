@@ -4,6 +4,7 @@ import { chmod, mkdir, mkdtemp, realpath, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type WorkspaceSession } from "@openducktor/contracts";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { Effect } from "effect";
 import { createGitCliAdapter } from "../../adapters/git/git-cli-adapter";
 import {
@@ -13,8 +14,11 @@ import {
 } from "../../test-support/git-repository-fixture";
 import { removeTestDirectory } from "../../test-support/temp-directory";
 import type { WorkspaceFilesService } from "../filesystem/workspace-files-service";
-import { resolveGitWorkingDirectory } from "./git-service-inputs";
-import { createTaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
+import { resolveGitWorkingDirectory } from "../runner-steps/git/checkout-reads";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "../tasks/worktrees/task-session-lifecycle-coordinator";
 import { classifyWorkspaceCheckout } from "./workspace-checkout";
 import {
   createWorkspaceSessionFileAccess,
@@ -157,6 +161,7 @@ test("Git requests and chat file reads of one refresh share their Git reads", as
         }),
     });
     const session: WorkspaceSession = {
+      runnerId: TEST_RUNNER_ID,
       id: "chat",
       runtimeKind: "opencode",
       externalSessionId: null,
@@ -200,15 +205,15 @@ test("Git requests and chat file reads of one refresh share their Git reads", as
               repoConfigFixture({
                 workspaceId: "fairnest",
                 workspaceName: "Fair",
-                repoPath,
+                checkout: { runnerId: TEST_RUNNER_ID, repoPath },
               }),
             ),
         },
         store: { get: () => Effect.succeed(session) },
         git: counted,
-        settingsConfig: { pathExists: () => Effect.succeed(true) },
+        filesystem: { exists: () => Effect.succeed(true) },
         worktreeFiles: { resolveWorktreeRemovalPath: (value) => Effect.succeed(value) },
-        lifecycle: createTaskSessionLifecycleCoordinator(),
+        lifecycle: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
       }),
     );
     const scope = {
@@ -220,16 +225,29 @@ test("Git requests and chat file reads of one refresh share their Git reads", as
 
     await Effect.runPromise(resolveGitWorkingDirectory(counted, repoPath, worktree, readContext));
     await Effect.runPromise(
-      files.refreshTree({ scope, rootPath: worktree, refreshId: "refresh", mode: "full" }),
+      files.refreshTree({
+        runnerId: TEST_RUNNER_ID,
+        scope,
+        rootPath: worktree,
+        refreshId: "refresh",
+        mode: "full",
+      }),
     );
     await Effect.runPromise(
-      files.readTextFile({ scope, rootPath: worktree, relativePath: "a.ts", readContext }),
+      files.readTextFile({
+        runnerId: TEST_RUNNER_ID,
+        scope,
+        rootPath: worktree,
+        relativePath: "a.ts",
+        readContext,
+      }),
     );
     expect(commands).toEqual(sharedCheck);
 
     // A save must check the directory at write time, so it shares no refresh.
     await Effect.runPromise(
       files.writeTextFile({
+        runnerId: TEST_RUNNER_ID,
         scope,
         rootPath: worktree,
         relativePath: "a.ts",

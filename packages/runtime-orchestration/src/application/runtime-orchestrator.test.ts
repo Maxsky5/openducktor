@@ -39,7 +39,8 @@ const session = (
   overrides: Partial<AgentSessionLiveSnapshot> = {},
 ): AgentSessionLiveSnapshot => ({
   ref: {
-    repoPath: "/repos/alpha",
+    runnerId: "00000000-0000-4000-8000-000000000001",
+    workspaceId: "alpha",
     runtimeKind: "opencode",
     workingDirectory: "/repos/alpha",
     externalSessionId,
@@ -123,10 +124,7 @@ const createHarness = (
         Effect.suspend(() =>
           profiles instanceof TestError ? Effect.fail(profiles) : Effect.succeed(profiles),
         ),
-      listWorkspaces: () =>
-        Effect.succeed([
-          { workspaceId: "alpha", workspaceName: "Alpha", repoPath: "/repos/alpha" },
-        ]),
+      listWorkspaces: () => Effect.succeed([{ workspaceId: "alpha", workspaceName: "Alpha" }]),
     },
     liveSessions: { listAffectedSessions: () => Effect.succeed(sessions) },
     observer: {

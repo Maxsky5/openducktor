@@ -6,10 +6,10 @@ import type {
   TerminalSummary,
 } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
-import { HostOperationError, HostValidationError } from "../../effect/host-errors";
+import { HostOperationError } from "../../effect/host-errors";
 import type { FilesystemPort } from "../../ports/filesystem-port";
 import { TerminalPtyError } from "../../ports/terminal-pty-port";
-import type { WithProcessStartAdmission } from "../workspaces/workspace-admission-service";
+import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 import { TERMINAL_LIMITS } from "./terminal-limits";
 import { TerminalScreenState } from "./terminal-screen-state";
 import type { TerminalWorkspaceActivity } from "./terminal-session-engine";
@@ -23,6 +23,20 @@ import {
   workspaceSessionRecord,
   workspaceTerminalDependencies,
 } from "./test-support/terminal-service-harness";
+
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+
+const plainTerminal = { runnerId: TEST_RUNNER_ID, workingDir: "/repo", context: {} };
+const taskTerminal = (taskId: string) => ({
+  runnerId: TEST_RUNNER_ID,
+  workingDir: "/repo",
+  context: { workspaceId: "repo", taskId },
+});
+const closeInput = (terminalId: string, confirmTerminate: boolean) => ({
+  runnerId: TEST_RUNNER_ID,
+  terminalId,
+  confirmTerminate,
+});
 
 afterAll(removeFakeShell);
 
@@ -40,12 +54,7 @@ describe("TerminalService", () => {
         ),
       );
     const { service } = await makeService(pty);
-    const fiber = Effect.runFork(
-      service.create({
-        workingDir: "/repo",
-        context: { workspaceId: "repo", repoPath: "/repo", taskId: "task" },
-      }),
-    );
+    const fiber = Effect.runFork(service.create(taskTerminal("task")));
     try {
       await Effect.runPromise(Deferred.await(started));
       fiber.interruptUnsafe();
@@ -72,17 +81,10 @@ describe("TerminalService", () => {
         Effect.andThen(start(plan, handlers)),
       );
     const { service } = await makeService(pty);
-    const creating = Effect.runFork(
-      service.create({
-        workingDir: "/repo",
-        context: { workspaceId: "repo", repoPath: "/repo", taskId: "task" },
-      }),
-    );
+    const creating = Effect.runFork(service.create(taskTerminal("task")));
     try {
       await Effect.runPromise(Deferred.await(started));
-      const closing = Effect.runFork(
-        service.close({ terminalId: "terminal-1", confirmTerminate: true }),
-      );
+      const closing = Effect.runFork(service.close(closeInput("terminal-1", true)));
       await Effect.runPromise(Deferred.succeed(release, undefined));
       await Effect.runPromise(Fiber.join(creating));
       await Effect.runPromise(Fiber.join(closing));
@@ -105,7 +107,7 @@ describe("TerminalService", () => {
     const other: string[] = [];
     const stop = await Effect.runPromise(
       service.observeList(
-        { kind: "task", workspaceId: "repo", repoPath: "/repo", taskId: "task" },
+        { kind: "task", workspaceId: "repo", taskId: "task" },
         {
           snapshot: (list) => {
             expect(list.hostInstanceId).toBe("host-1");
@@ -135,12 +137,7 @@ describe("TerminalService", () => {
       ),
     );
     try {
-      const terminal = await Effect.runPromise(
-        service.create({
-          workingDir: "/repo",
-          context: { workspaceId: "repo", repoPath: "/repo", taskId: "task" },
-        }),
-      );
+      const terminal = await Effect.runPromise(service.create(taskTerminal("task")));
       expect([...summaries.keys()]).toEqual([terminal.ref.terminalId]);
       expect(summaries.get(terminal.ref.terminalId)?.lifecycle).toBe("running");
       expect(other).toEqual([]);
@@ -150,17 +147,10 @@ describe("TerminalService", () => {
       expect(summaries.get(terminal.ref.terminalId)?.label).toBe("new title");
       pty.exit();
       expect(summaries.get(terminal.ref.terminalId)?.lifecycle).toBe("exited");
-      await Effect.runPromise(
-        service.close({ terminalId: terminal.ref.terminalId, confirmTerminate: false }),
-      );
+      await Effect.runPromise(service.close(closeInput(terminal.ref.terminalId, false)));
       expect([...summaries.keys()]).toEqual([]);
       stop();
-      await Effect.runPromise(
-        service.create({
-          workingDir: "/repo",
-          context: { workspaceId: "repo", repoPath: "/repo", taskId: "task" },
-        }),
-      );
+      await Effect.runPromise(service.create(taskTerminal("task")));
       expect([...summaries.keys()]).toEqual([]);
       expect(other).toEqual([]);
     } finally {
@@ -172,12 +162,7 @@ describe("TerminalService", () => {
 
   test("counts a command only between shell execution and completion, without process inspection", async () => {
     const { service, pty } = await makeService();
-    const terminal = await Effect.runPromise(
-      service.create({
-        workingDir: "/repo",
-        context: { workspaceId: "repo", repoPath: "/repo", taskId: "task" },
-      }),
-    );
+    const terminal = await Effect.runPromise(service.create(taskTerminal("task")));
     const messages: TerminalActivityMessage[] = [];
     const started = Promise.withResolvers<void>();
     const completed = Promise.withResolvers<void>();
@@ -238,12 +223,7 @@ describe("TerminalService", () => {
 
   test("observes live metadata and settled titles without attaching output or inspecting processes", async () => {
     const { service, pty, settleTitles } = await makeService();
-    const terminal = await Effect.runPromise(
-      service.create({
-        workingDir: "/repo",
-        context: { workspaceId: "repo", repoPath: "/repo", taskId: "task" },
-      }),
-    );
+    const terminal = await Effect.runPromise(service.create(taskTerminal("task")));
     const messages: TerminalActivityMessage[] = [];
     const started = Promise.withResolvers<void>();
     const stop = await Effect.runPromise(
@@ -294,9 +274,7 @@ describe("TerminalService", () => {
 
       stop();
       const count = messages.length;
-      await Effect.runPromise(
-        service.close({ terminalId: terminal.ref.terminalId, confirmTerminate: true }),
-      );
+      await Effect.runPromise(service.close(closeInput(terminal.ref.terminalId, true)));
       expect(messages).toHaveLength(count);
     } finally {
       stop();
@@ -306,7 +284,7 @@ describe("TerminalService", () => {
 
   test("keeps failed stops visible and isolates broken observers from process cleanup", async () => {
     const { service, pty } = await makeService();
-    const terminal = await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    const terminal = await Effect.runPromise(service.create(plainTerminal));
     const messages: TerminalActivityMessage[] = [];
     const started = Promise.withResolvers<void>();
     let rejectDelivery = false;
@@ -339,9 +317,7 @@ describe("TerminalService", () => {
       pty.failNextTerminate();
       rejectDelivery = true;
       const failure = await Effect.runPromise(
-        Effect.result(
-          service.close({ terminalId: terminal.ref.terminalId, confirmTerminate: true }),
-        ),
+        Effect.result(service.close(closeInput(terminal.ref.terminalId, true))),
       );
       expect(failure._tag).toBe("Failure");
       expect(messages.at(-1)).toMatchObject({
@@ -358,9 +334,7 @@ describe("TerminalService", () => {
         ["close_failed", false],
       ]);
       expect(rejected).toBe(1);
-      await Effect.runPromise(
-        service.close({ terminalId: terminal.ref.terminalId, confirmTerminate: true }),
-      );
+      await Effect.runPromise(service.close(closeInput(terminal.ref.terminalId, true)));
       expect(messages.at(-1)).toMatchObject({
         type: "activity_removed",
         terminalId: terminal.ref.terminalId,
@@ -410,21 +384,25 @@ describe("TerminalService", () => {
       kind: "workspace_session" as const,
       workspaceId: "workspace-1",
       sessionId,
-      repoPath: "/repo",
     });
     const root = await Effect.runPromise(
-      service.create({ workingDir: "/repo", context: owner("root") }),
+      service.create({ runnerId: TEST_RUNNER_ID, workingDir: "/repo", context: owner("root") }),
     );
     const worktree = await Effect.runPromise(
-      service.create({ workingDir: "/repo-worktree", context: owner("worktree") }),
+      service.create({
+        runnerId: TEST_RUNNER_ID,
+        workingDir: "/repo-worktree",
+        context: owner("worktree"),
+      }),
     );
     await Effect.runPromise(
       service.create({
+        runnerId: TEST_RUNNER_ID,
         workingDir: "/repo",
-        context: { workspaceId: "repo", repoPath: "/repo", taskId: "task" },
+        context: { workspaceId: "workspace-1", taskId: "task" },
       }),
     );
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
     expect(pty.startDirectories).toEqual(["/repo", "/repo-worktree", "/repo", "/repo"]);
     expect(root.summary.context).toEqual(owner("root"));
     expect(worktree.summary.initialWorkingDir).toBe("/repo-worktree");
@@ -454,7 +432,7 @@ describe("TerminalService", () => {
       (await Effect.runPromise(service.list({ kind: "unassociated" }))).terminals,
     ).toHaveLength(1);
     expect(
-      (await Effect.runPromise(service.inspectWorkspaceActivity("/repo"))).activeTerminalIds,
+      (await Effect.runPromise(service.inspectWorkspaceActivity("workspace-1"))).activeTerminalIds,
     ).toEqual([root.ref.terminalId, worktree.ref.terminalId, "terminal-3"]);
   });
 
@@ -482,11 +460,12 @@ describe("TerminalService", () => {
       undefined,
       dependencies,
     );
-    const create = (sessionId: string, workingDir: string, repoPath = "/repo") =>
+    const create = (sessionId: string, workingDir: string) =>
       Effect.runPromise(
         service.create({
+          runnerId: TEST_RUNNER_ID,
           workingDir,
-          context: { kind: "workspace_session", workspaceId: "workspace-1", sessionId, repoPath },
+          context: { kind: "workspace_session", workspaceId: "workspace-1", sessionId },
         }),
       );
     await expect(create("missing", "/repo")).rejects.toThrow("no longer exists");
@@ -504,9 +483,11 @@ describe("TerminalService", () => {
     await expect(create("worktree", "/repo-worktree")).rejects.toThrow("removed");
     records.set("worktree", worktree);
     await expect(create("worktree", "/other")).rejects.toThrow("does not match");
-    await expect(create("worktree", "/repo-worktree", "/other-repo")).rejects.toThrow(
-      "repository changed",
-    );
+    const readCheckout = dependencies.settings.getLocalRepoConfig;
+    dependencies.settings.getLocalRepoConfig = () =>
+      readCheckout().pipe(Effect.map((config) => ({ ...config, checkout: null })));
+    await expect(create("worktree", "/repo-worktree")).rejects.toThrow("has no checkout");
+    dependencies.settings.getLocalRepoConfig = readCheckout;
     dependencies.git.isRegisteredWorktree = () => Effect.succeed(false);
     await expect(create("worktree", "/repo-worktree")).rejects.toThrow("registered worktree");
     expect(pty.startDirectories).toEqual([]);
@@ -526,22 +507,26 @@ describe("TerminalService", () => {
           Effect.succeed(worktree === null ? null : { workingDirectory: worktree }),
       },
     );
-    const context = { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" };
+    const context = { workspaceId: "repo", taskId: "task-1" };
 
     await expect(
-      Effect.runPromise(service.create({ workingDir: "/other", context })),
+      Effect.runPromise(
+        service.create({ runnerId: TEST_RUNNER_ID, workingDir: "/other", context }),
+      ),
     ).rejects.toThrow("does not match task task-1's worktree");
     expect(pty.startDirectories).toEqual([]);
 
     const created = await Effect.runPromise(
-      service.create({ workingDir: "/task-worktree", context }),
+      service.create({ runnerId: TEST_RUNNER_ID, workingDir: "/task-worktree", context }),
     );
     expect(created.summary.initialWorkingDir).toBe("/task-worktree");
     expect(pty.startDirectories).toEqual(["/task-worktree"]);
 
     worktree = null;
     await expect(
-      Effect.runPromise(service.create({ workingDir: "/task-worktree", context })),
+      Effect.runPromise(
+        service.create({ runnerId: TEST_RUNNER_ID, workingDir: "/task-worktree", context }),
+      ),
     ).rejects.toThrow("Create or restore its worktree");
     expect(pty.startDirectories).toEqual(["/task-worktree"]);
   });
@@ -567,8 +552,9 @@ describe("TerminalService", () => {
     const create = () =>
       Effect.runPromise(
         service.create({
+          runnerId: TEST_RUNNER_ID,
           workingDir: "/task-worktree",
-          context: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
+          context: { workspaceId: "repo", taskId: "task-1" },
         }),
       );
 
@@ -602,12 +588,12 @@ describe("TerminalService", () => {
     const create = (sessionId: string) =>
       Effect.runPromise(
         service.create({
+          runnerId: TEST_RUNNER_ID,
           workingDir: "/repo",
           context: {
             kind: "workspace_session",
             workspaceId: "workspace-1",
             sessionId,
-            repoPath: "/repo",
           },
         }),
       );
@@ -707,12 +693,12 @@ describe("TerminalService", () => {
     );
     const create = (sessionId: string) =>
       service.create({
+        runnerId: TEST_RUNNER_ID,
         workingDir: "/repo",
         context: {
           kind: "workspace_session",
           workspaceId: "workspace-1",
           sessionId,
-          repoPath: "/repo",
         },
       });
     const first = Effect.runPromise(create("first"));
@@ -767,84 +753,51 @@ describe("TerminalService", () => {
         workspaceSessionRecord("chat", { kind: "local_repo_root", workingDirectory: "/repo" }),
       ],
     ]);
-    const admittedRepos: string[] = [];
-    let blocked = true;
-    const withProcessStartAdmission: WithProcessStartAdmission = (repoPath, effect) => {
-      admittedRepos.push(repoPath);
-      return blocked
-        ? Effect.fail(
-            new HostValidationError({
-              message: "Workspace is closed. Reopen it.",
-              field: "workspaceId",
-            }),
-          )
-        : effect;
-    };
+    const processStartAdmission = createInMemoryProcessStartAdmission();
+    processStartAdmission.close("workspace-1");
     const pty = makePty();
     const { service } = await makeService(
       pty,
       undefined,
       { ...filesystem, canonicalize: (path) => Effect.succeed(path) },
-      withProcessStartAdmission,
+      processStartAdmission,
       workspaceTerminalDependencies(records),
     );
     const request = {
+      runnerId: TEST_RUNNER_ID,
       workingDir: "/repo",
       context: {
         kind: "workspace_session" as const,
         workspaceId: "workspace-1",
         sessionId: "chat",
-        repoPath: "/repo",
       },
     };
     await expect(Effect.runPromise(service.create(request))).rejects.toThrow("Workspace is closed");
     expect(pty.startDirectories).toEqual([]);
-    blocked = false;
+    processStartAdmission.reopen("workspace-1");
     const created = await Effect.runPromise(service.create(request));
-    blocked = true;
+    await Effect.runPromise(service.write(created.ref.terminalId, new TextEncoder().encode("ls")));
+    processStartAdmission.close("workspace-1");
     await expect(
       Effect.runPromise(service.write(created.ref.terminalId, new TextEncoder().encode("pwd"))),
     ).rejects.toThrow("Workspace is closed");
+    expect(pty.operations).toContain("write:ls");
     expect(pty.operations).not.toContain("write:pwd");
-    expect(admittedRepos).toEqual(["/repo", "/repo", "/repo"]);
   });
 
   test("rejects task terminal creation and input for a blocked workspace", async () => {
-    let blocked = true;
-    const withProcessStartAdmission: WithProcessStartAdmission = (_repoPath, effect) =>
-      blocked
-        ? Effect.fail(
-            new HostValidationError({
-              message: "Workspace is closed: ws. Reopen it before using it.",
-              field: "workspaceId",
-            }),
-          )
-        : effect;
-    const { service, pty } = await makeService(
-      makePty(),
-      undefined,
-      undefined,
-      withProcessStartAdmission,
-    );
+    const admission = createInMemoryProcessStartAdmission();
+    admission.close("repo");
+    const { service, pty } = await makeService(makePty(), undefined, undefined, admission);
 
-    await expect(
-      Effect.runPromise(
-        service.create({
-          workingDir: "/repo",
-          context: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
-        }),
-      ),
-    ).rejects.toThrow("Workspace is closed");
+    await expect(Effect.runPromise(service.create(taskTerminal("task-1")))).rejects.toThrow(
+      "Workspace is closed",
+    );
     expect(pty.operations).not.toContain("write:/repo");
 
-    blocked = false;
-    const created = await Effect.runPromise(
-      service.create({
-        workingDir: "/repo",
-        context: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
-      }),
-    );
-    blocked = true;
+    admission.reopen("repo");
+    const created = await Effect.runPromise(service.create(taskTerminal("task-1")));
+    admission.close("repo");
     await expect(
       Effect.runPromise(service.write(created.ref.terminalId, new TextEncoder().encode("ls"))),
     ).rejects.toThrow("Workspace is closed");
@@ -883,17 +836,10 @@ describe("TerminalService", () => {
               ),
       });
       try {
-        await Effect.runPromise(
-          service.create({
-            workingDir: "/repo",
-            context: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
-          }),
-        );
+        await Effect.runPromise(service.create(taskTerminal("task-1")));
         accessible = false;
 
-        expect(
-          await Effect.runPromise(service.inspectWorkspaceActivity("/canonical/repo")),
-        ).toEqual(expected);
+        expect(await Effect.runPromise(service.inspectWorkspaceActivity("repo"))).toEqual(expected);
       } finally {
         await Effect.runPromise(service.dispose());
       }
@@ -902,7 +848,7 @@ describe("TerminalService", () => {
 
   test("retains PTY failure details for live attachments and attachments after exit", async () => {
     const { service, pty } = await makeService();
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
     const live: TerminalServerMessage[] = [];
     const attach = (attachmentId: string, events: TerminalServerMessage[]) =>
       Effect.runPromise(
@@ -941,7 +887,7 @@ describe("TerminalService", () => {
   });
   test("creates a taskless terminal and keeps its canonical initial directory immutable", async () => {
     const { service, pty } = await makeService();
-    const created = await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    const created = await Effect.runPromise(service.create(plainTerminal));
     expect(created.summary.label).toBe("/canonical/repo");
     await Effect.runPromise(
       service.write(created.ref.terminalId, new TextEncoder().encode("cd /tmp\n")),
@@ -953,7 +899,7 @@ describe("TerminalService", () => {
 
   test("lists the latest terminal title without changing the initial directory", async () => {
     const { service, pty, settleTitles } = await makeService();
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
 
     pty.emit(new TextEncoder().encode("\u001b]0;user@host:~/projects/openducktor\u0007"));
     settleTitles();
@@ -974,7 +920,7 @@ describe("TerminalService", () => {
 
   test("publishes the current title on attach and later title changes as metadata", async () => {
     const { service, pty, settleTitles } = await makeService();
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
     pty.emit(new TextEncoder().encode("\u001b]0;user@host:~/repo\u0007"));
     settleTitles();
     const events: unknown[] = [];
@@ -999,7 +945,7 @@ describe("TerminalService", () => {
 
   test("publishes only the settled title for a fast shell command", async () => {
     const { service, pty, settleTitles } = await makeService();
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
     const events: Array<{ type: string; title?: string }> = [];
 
     await Effect.runPromise(
@@ -1023,7 +969,7 @@ describe("TerminalService", () => {
 
   test("cancels an unsettled title when the terminal closes", async () => {
     const { service, pty, settleTitles } = await makeService();
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
     const events: Array<{ type: string }> = [];
     await Effect.runPromise(
       service.attach({
@@ -1035,7 +981,7 @@ describe("TerminalService", () => {
     );
 
     pty.emit(new TextEncoder().encode("\u001b]2;pnpm run dev\u0007"));
-    await Effect.runPromise(service.close({ terminalId: "terminal-1", confirmTerminate: true }));
+    await Effect.runPromise(service.close(closeInput("terminal-1", true)));
     settleTitles();
 
     expect(events.some((event) => event.type === "title")).toBe(false);
@@ -1043,12 +989,7 @@ describe("TerminalService", () => {
 
   test("publishes output before exit with monotonic byte ranges", async () => {
     const { service, pty } = await makeService();
-    await Effect.runPromise(
-      service.create({
-        workingDir: "/repo",
-        context: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
-      }),
-    );
+    await Effect.runPromise(service.create(taskTerminal("task-1")));
     const events: Array<{ type: string; start?: number; end?: number }> = [];
     await Effect.runPromise(
       service.attach({
@@ -1080,7 +1021,7 @@ describe("TerminalService", () => {
 
   test("preserves input and resize barriers", async () => {
     const { service, pty } = await makeService();
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
     await Effect.runPromise(
       Effect.all(
         [
@@ -1096,7 +1037,7 @@ describe("TerminalService", () => {
 
   test("restores the current screen after old replay bytes are evicted", async () => {
     const { service, pty } = await makeService();
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
     await emitEvictedReplay(pty);
     const tui = new TextEncoder().encode("\u001b[?1049h\u001b[HREADY");
     pty.emit(tui);
@@ -1124,7 +1065,7 @@ describe("TerminalService", () => {
     "pauses PTY output before a replay-gap restore and releases it after %s",
     async (result) => {
       const { service, pty } = await makeService();
-      await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+      await Effect.runPromise(service.create(plainTerminal));
       await emitEvictedReplay(pty);
       const drainGate = Promise.withResolvers<void>();
       const originalDrained = TerminalScreenState.prototype.drained;
@@ -1193,7 +1134,7 @@ describe("TerminalService", () => {
         })),
       );
     const { service } = await makeService(pty);
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
     await emitEvictedReplay(pty);
     const attach = () =>
       Effect.runPromise(
@@ -1213,7 +1154,7 @@ describe("TerminalService", () => {
 
   test("keeps output paused until concurrent replay-gap restores finish", async () => {
     const { service, pty } = await makeService();
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
     await emitEvictedReplay(pty);
     const gates = [Promise.withResolvers<void>(), Promise.withResolvers<void>()] as const;
     const bothDraining = Promise.withResolvers<void>();
@@ -1267,7 +1208,7 @@ describe("TerminalService", () => {
 
   test("replays retained output without waiting for the screen parser", async () => {
     const { service, pty } = await makeService();
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
     pty.emit(new TextEncoder().encode("A"));
     let releaseDrain!: () => void;
     const drain = new Promise<void>((resolve) => {
@@ -1299,7 +1240,7 @@ describe("TerminalService", () => {
 
   test("rejects an attachment position beyond published output", async () => {
     const { service } = await makeService();
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
     await expect(
       Effect.runPromise(
         service.attach({
@@ -1314,7 +1255,7 @@ describe("TerminalService", () => {
 
   test("rolls back an attachment when its initial sink throws", async () => {
     const { service, pty } = await makeService();
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
     let sinkCalls = 0;
 
     await expect(
@@ -1337,7 +1278,7 @@ describe("TerminalService", () => {
 
   test("isolates a stale attachment while continuing output delivery", async () => {
     const { service, pty } = await makeService();
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
     let staleSinkShouldThrow = false;
     const healthyEvents: string[] = [];
 
@@ -1378,7 +1319,7 @@ describe("TerminalService", () => {
       },
     };
     const { service } = await makeService(makePty(), () => "terminal-1", countingFilesystem);
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
     const callsAfterCreate = statCalls;
     await Effect.runPromise(service.list({ kind: "all" }));
     expect(statCalls).toBe(callsAfterCreate);
@@ -1386,7 +1327,7 @@ describe("TerminalService", () => {
 
   test("does not advance pending output until ACK and pauses at the hard bound", async () => {
     const { service, pty } = await makeService();
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
     await Effect.runPromise(
       service.attach({
         terminalId: "terminal-1",
@@ -1406,7 +1347,7 @@ describe("TerminalService", () => {
 
   test("resumes output when the pressure-causing attachment detaches", async () => {
     const { service, pty } = await makeService();
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
     await Effect.runPromise(
       service.attach({
         terminalId: "terminal-1",
@@ -1453,7 +1394,7 @@ describe("TerminalService", () => {
           })),
         );
       const { service } = await makeService(pty);
-      await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+      await Effect.runPromise(service.create(plainTerminal));
       await Effect.runPromise(
         service.attach({
           terminalId: "terminal-1",
@@ -1487,7 +1428,7 @@ describe("TerminalService", () => {
 
   test("resumes output when a failed sink removes the last attachment", async () => {
     const { service, pty, settleTitles } = await makeService();
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
     await Effect.runPromise(
       service.attach({
         terminalId: "terminal-1",
@@ -1513,7 +1454,7 @@ describe("TerminalService", () => {
   test("terminates with overflow when output pause is unsupported", async () => {
     let id = 0;
     const { service, pty } = await makeService(makePty(false), () => `terminal-${++id}`);
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
     const events: string[] = [];
     await Effect.runPromise(
       service.attach({
@@ -1532,8 +1473,9 @@ describe("TerminalService", () => {
     for (let index = 0; index < TERMINAL_LIMITS.livePerHost; index += 1) {
       await Effect.runPromise(
         service.create({
+          runnerId: TEST_RUNNER_ID,
           workingDir: "/repo",
-          context: { workspaceId: "repo", repoPath: "/repo", taskId: `replacement-${index}` },
+          context: { workspaceId: "repo", taskId: `replacement-${index}` },
         }),
       );
     }
@@ -1541,13 +1483,13 @@ describe("TerminalService", () => {
 
   test("requires confirmation and keeps close failures retryable", async () => {
     const { service, pty } = await makeService();
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
     await expect(
-      Effect.runPromise(service.close({ terminalId: "terminal-1", confirmTerminate: false })),
+      Effect.runPromise(service.close(closeInput("terminal-1", false))),
     ).rejects.toThrow();
     pty.failTerminate();
     await expect(
-      Effect.runPromise(service.close({ terminalId: "terminal-1", confirmTerminate: true })),
+      Effect.runPromise(service.close(closeInput("terminal-1", true))),
     ).rejects.toThrow();
     const listed = await Effect.runPromise(service.list({ kind: "all" }));
     expect(listed.terminals[0]?.lifecycle).toBe("close_failed");
@@ -1567,14 +1509,16 @@ describe("TerminalService", () => {
           if (index % 2 === 0) {
             await Effect.runPromise(
               service.create({
+                runnerId: TEST_RUNNER_ID,
                 workingDir: "/repo",
-                context: { workspaceId: "repo", repoPath: "/repo", taskId },
+                context: { workspaceId: "repo", taskId },
               }),
             );
           } else {
             await Effect.runPromise(
               service.startCommand({
-                context: { workspaceId: "repo", repoPath: "/repo", taskId },
+                runnerId: TEST_RUNNER_ID,
+                context: { workspaceId: "repo", taskId },
                 workingDir: "/repo",
                 label: "Dev",
                 commandLines: ["bun run dev"],
@@ -1588,8 +1532,9 @@ describe("TerminalService", () => {
         );
         const create = () =>
           service.create({
+            runnerId: TEST_RUNNER_ID,
             workingDir: "/repo",
-            context: { workspaceId: "repo", repoPath: "/repo", taskId: taskIdFor(limit) },
+            context: { workspaceId: "repo", taskId: taskIdFor(limit) },
           });
         const rejected = await Effect.runPromise(Effect.result(create()));
         expect(rejected._tag).toBe("Failure");
@@ -1598,9 +1543,7 @@ describe("TerminalService", () => {
         expect(rejected.failure.message).toContain(`${limit}/${limit}`);
         expect(rejected.failure.message).toContain("Close a terminal to free a slot.");
         expect(rejected.failure.message).not.toContain("dev server");
-        await Effect.runPromise(
-          service.close({ terminalId: "terminal-1", confirmTerminate: true }),
-        );
+        await Effect.runPromise(service.close(closeInput("terminal-1", true)));
         expect((await Effect.runPromise(create())).ref.terminalId).toBeTruthy();
       } finally {
         await Effect.runPromise(service.dispose());
@@ -1610,9 +1553,9 @@ describe("TerminalService", () => {
 
   test("closes an idle shell without confirmation", async () => {
     const { service, pty } = await makeService(makePty(true, false));
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
 
-    await Effect.runPromise(service.close({ terminalId: "terminal-1", confirmTerminate: false }));
+    await Effect.runPromise(service.close(closeInput("terminal-1", false)));
 
     expect((await Effect.runPromise(service.list({ kind: "all" }))).terminals).toEqual([]);
     expect(pty.operations).toEqual(["inspect-children", "terminate"]);
@@ -1623,14 +1566,16 @@ describe("TerminalService", () => {
     const { service } = await makeService(makePty(true, false), () => `terminal-${++terminalId}`);
     await Effect.runPromise(
       service.create({
+        runnerId: TEST_RUNNER_ID,
         workingDir: "/repo",
-        context: { workspaceId: "workspace-a", repoPath: "/repo", taskId: "shared-task" },
+        context: { workspaceId: "workspace-a", taskId: "shared-task" },
       }),
     );
     await Effect.runPromise(
       service.create({
+        runnerId: TEST_RUNNER_ID,
         workingDir: "/repo",
-        context: { workspaceId: "workspace-b", repoPath: "/repo", taskId: "shared-task" },
+        context: { workspaceId: "workspace-b", taskId: "shared-task" },
       }),
     );
     const events: string[] = [];
@@ -1647,7 +1592,6 @@ describe("TerminalService", () => {
       Effect.scoped(
         service.acquireTaskCleanup({
           workspaceId: "workspace-a",
-          repoPath: "/repo",
           taskIds: ["shared-task"],
         }),
       ),
@@ -1660,7 +1604,6 @@ describe("TerminalService", () => {
           service.list({
             kind: "task",
             workspaceId: "workspace-a",
-            repoPath: "/repo",
             taskId: "shared-task",
           }),
         )
@@ -1672,7 +1615,6 @@ describe("TerminalService", () => {
           service.list({
             kind: "task",
             workspaceId: "workspace-b",
-            repoPath: "/repo",
             taskId: "shared-task",
           }),
         )
@@ -1680,33 +1622,42 @@ describe("TerminalService", () => {
     ).toEqual(["terminal-2"]);
   });
 
-  test("uses canonical repository identity for task listing and cleanup", async () => {
+  test("resolves the checkout link of a task terminal and keys it by workspace", async () => {
     const canonicalFilesystem: FilesystemPort = {
       ...filesystem,
       canonicalize: (path) =>
         Effect.succeed(path === "/repo-link" || path === "/repo" ? "/repo" : path),
     };
+    const dependencies = workspaceTerminalDependencies(new Map());
+    const readConfig = dependencies.settings.getLocalRepoConfig;
+    dependencies.settings.getLocalRepoConfig = () =>
+      readConfig().pipe(
+        Effect.map((config) => ({
+          ...config,
+          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo-link" },
+        })),
+      );
     const { service } = await makeService(
       makePty(true, false),
       () => "terminal-1",
       canonicalFilesystem,
+      undefined,
+      dependencies,
     );
     const created = await Effect.runPromise(
       service.create({
+        runnerId: TEST_RUNNER_ID,
         workingDir: "/repo-link",
-        context: { workspaceId: "repo", repoPath: "/repo-link", taskId: "task-1" },
+        context: { workspaceId: "repo", taskId: "task-1" },
       }),
     );
 
-    expect(created.summary.context).toEqual({
-      workspaceId: "repo",
-      repoPath: "/repo",
-      taskId: "task-1",
-    });
+    expect(created.summary.context).toEqual({ workspaceId: "repo", taskId: "task-1" });
+    expect(created.summary.initialWorkingDir).toBe("/repo");
     expect(
       (
         await Effect.runPromise(
-          service.list({ kind: "task", workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+          service.list({ kind: "task", workspaceId: "repo", taskId: "task-1" }),
         )
       ).terminals.map((terminal) => terminal.terminalId),
     ).toEqual(["terminal-1"]);
@@ -1715,7 +1666,6 @@ describe("TerminalService", () => {
       Effect.scoped(
         service.acquireTaskCleanup({
           workspaceId: "repo",
-          repoPath: "/repo-link",
           taskIds: ["task-1"],
         }),
       ),
@@ -1724,7 +1674,7 @@ describe("TerminalService", () => {
     expect(
       (
         await Effect.runPromise(
-          service.list({ kind: "task", workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+          service.list({ kind: "task", workspaceId: "repo", taskId: "task-1" }),
         )
       ).terminals,
     ).toEqual([]);
@@ -1732,17 +1682,17 @@ describe("TerminalService", () => {
 
   test("removes a close-failed session after its PTY cleanup retry succeeds", async () => {
     const { service, pty } = await makeService();
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
     pty.failNextTerminate();
 
     await expect(
-      Effect.runPromise(service.close({ terminalId: "terminal-1", confirmTerminate: true })),
+      Effect.runPromise(service.close(closeInput("terminal-1", true))),
     ).rejects.toThrow();
     expect((await Effect.runPromise(service.list({ kind: "all" }))).terminals[0]?.lifecycle).toBe(
       "close_failed",
     );
 
-    await Effect.runPromise(service.close({ terminalId: "terminal-1", confirmTerminate: true }));
+    await Effect.runPromise(service.close(closeInput("terminal-1", true)));
 
     expect((await Effect.runPromise(service.list({ kind: "all" }))).terminals).toEqual([]);
     expect(pty.operations).toContain("terminate");
@@ -1751,9 +1701,11 @@ describe("TerminalService", () => {
   test("preserves the terminals that closed when task terminal cleanup partly fails", async () => {
     let id = 0;
     const { service, pty } = await makeService(makePty(), () => `terminal-${++id}`);
-    const scope = { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" };
+    const scope = { workspaceId: "repo", taskId: "task-1" };
     for (const _ of [1, 2]) {
-      await Effect.runPromise(service.create({ workingDir: "/repo", context: scope }));
+      await Effect.runPromise(
+        service.create({ runnerId: TEST_RUNNER_ID, workingDir: "/repo", context: scope }),
+      );
     }
     pty.failNextTerminate();
     const result = await Effect.runPromise(
@@ -1761,7 +1713,6 @@ describe("TerminalService", () => {
         Effect.scoped(
           service.acquireTaskCleanup({
             workspaceId: scope.workspaceId,
-            repoPath: scope.repoPath,
             taskIds: [scope.taskId],
           }),
         ),
@@ -1782,11 +1733,11 @@ describe("TerminalService", () => {
 
   test("keeps tracking titles while a failed close remains retryable", async () => {
     const { service, pty, settleTitles } = await makeService();
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
     pty.failNextTerminate();
 
     await expect(
-      Effect.runPromise(service.close({ terminalId: "terminal-1", confirmTerminate: true })),
+      Effect.runPromise(service.close(closeInput("terminal-1", true))),
     ).rejects.toThrow();
 
     pty.emit(new TextEncoder().encode("\u001b]0;user@host:~/still-running\u0007"));
@@ -1798,7 +1749,7 @@ describe("TerminalService", () => {
       lifecycle: "close_failed",
     });
 
-    await Effect.runPromise(service.close({ terminalId: "terminal-1", confirmTerminate: true }));
+    await Effect.runPromise(service.close(closeInput("terminal-1", true)));
     expect((await Effect.runPromise(service.list({ kind: "all" }))).terminals).toEqual([]);
   });
 
@@ -1825,8 +1776,8 @@ describe("TerminalService", () => {
           }),
       });
     const { service } = await makeService(pty, () => `terminal-${++terminalId}`);
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
-    await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+    await Effect.runPromise(service.create(plainTerminal));
+    await Effect.runPromise(service.create(plainTerminal));
 
     const disposing = Effect.runPromise(service.dispose());
     try {
@@ -1858,12 +1809,7 @@ describe("TerminalService", () => {
     };
     const { service, pty } = await makeService(makePty(), () => "terminal-1", delayedFilesystem);
 
-    const creating = Effect.runPromise(
-      service.create({
-        workingDir: "/repo",
-        context: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
-      }),
-    );
+    const creating = Effect.runPromise(service.create(taskTerminal("task-1")));
     await canonicalizeStarted;
     let disposed = false;
     const disposing = Effect.runPromise(service.dispose()).then(() => {
@@ -1908,14 +1854,7 @@ describe("TerminalService", () => {
     );
 
     const creations = Array.from({ length: TERMINAL_LIMITS.livePerTask + 1 }, () =>
-      Effect.runPromise(
-        Effect.result(
-          service.create({
-            workingDir: "/repo",
-            context: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
-          }),
-        ),
-      ),
+      Effect.runPromise(Effect.result(service.create(taskTerminal("task-1")))),
     );
     await allCanonicalizing;
     releaseCanonicalize();
@@ -1957,12 +1896,7 @@ describe("TerminalService", () => {
       () => `terminal-${++terminalId}`,
       delayedFilesystem,
     );
-    const creating = Effect.runPromise(
-      service.create({
-        workingDir: "/repo",
-        context: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
-      }),
-    );
+    const creating = Effect.runPromise(service.create(taskTerminal("task-1")));
     await canonicalizeStarted;
     let releaseCleanup = (): void => undefined;
     const cleanupReleased = new Promise<void>((resolve) => {
@@ -1977,7 +1911,6 @@ describe("TerminalService", () => {
         Effect.gen(function* () {
           yield* service.acquireTaskCleanup({
             workspaceId: "repo",
-            repoPath: "/repo",
             taskIds: ["task-1"],
           });
           reportCleanupAcquired();
@@ -1987,14 +1920,7 @@ describe("TerminalService", () => {
     );
 
     await Bun.sleep(0);
-    const blocked = await Effect.runPromise(
-      Effect.result(
-        service.create({
-          workingDir: "/repo",
-          context: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
-        }),
-      ),
-    );
+    const blocked = await Effect.runPromise(Effect.result(service.create(taskTerminal("task-1"))));
     expect(blocked._tag).toBe("Failure");
     if (blocked._tag === "Failure") expect(blocked.failure.code).toBe("close_failed");
 
@@ -2004,7 +1930,7 @@ describe("TerminalService", () => {
     expect(
       (
         await Effect.runPromise(
-          service.list({ kind: "task", workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+          service.list({ kind: "task", workspaceId: "repo", taskId: "task-1" }),
         )
       ).terminals,
     ).toEqual([]);
@@ -2012,15 +1938,9 @@ describe("TerminalService", () => {
     shouldDelayCanonicalize = false;
     releaseCleanup();
     await cleanup;
-    const createdAfterCleanup = await Effect.runPromise(
-      service.create({
-        workingDir: "/repo",
-        context: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
-      }),
-    );
+    const createdAfterCleanup = await Effect.runPromise(service.create(taskTerminal("task-1")));
     expect(createdAfterCleanup.summary.context).toEqual({
       workspaceId: "repo",
-      repoPath: "/canonical/repo",
       taskId: "task-1",
     });
   });
@@ -2063,33 +1983,28 @@ describe("TerminalService", () => {
       undefined,
       workspaceTerminalDependencies(records),
     );
-    const taskStart = Effect.runPromise(
-      service.create({
-        workingDir: "/repo",
-        context: { workspaceId: "repo", repoPath: "/repo", taskId: "task" },
-      }),
-    );
+    const taskStart = Effect.runPromise(service.create(taskTerminal("task")));
     await repoRead;
     const cleanup = Effect.runPromise(
-      Effect.scoped(
-        service.acquireTaskCleanup({ workspaceId: "repo", repoPath: "/repo", taskIds: ["task"] }),
-      ),
+      Effect.scoped(service.acquireTaskCleanup({ workspaceId: "repo", taskIds: ["task"] })),
     );
     await Bun.sleep(0);
 
     try {
       const chat = await Effect.runPromise(
         service.create({
+          runnerId: TEST_RUNNER_ID,
           workingDir: "/chat-worktree",
           context: {
             kind: "workspace_session",
             workspaceId: "workspace-1",
             sessionId: "chat",
-            repoPath: "/repo",
           },
         }),
       );
-      const global = await Effect.runPromise(service.create({ workingDir: "/other", context: {} }));
+      const global = await Effect.runPromise(
+        service.create({ runnerId: TEST_RUNNER_ID, workingDir: "/other", context: {} }),
+      );
       expect(chat.summary.initialWorkingDir).toBe("/chat-worktree");
       expect(global.summary.initialWorkingDir).toBe("/other");
     } finally {

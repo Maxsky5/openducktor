@@ -38,7 +38,7 @@ describe("agent-orchestrator session errors and terminal state", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession: createSessionUpdater(sessionsRef),
@@ -113,7 +113,7 @@ describe("agent-orchestrator session errors and terminal state", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession: createSessionUpdater(sessionsRef),
@@ -183,7 +183,7 @@ describe("agent-orchestrator session errors and terminal state", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession: createSessionUpdater(sessionsRef),
@@ -302,7 +302,7 @@ describe("agent-orchestrator session errors and terminal state", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession,
@@ -359,7 +359,7 @@ describe("agent-orchestrator session errors and terminal state", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession: createSessionUpdater(sessionsRef),
@@ -421,7 +421,7 @@ describe("agent-orchestrator session errors and terminal state", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession,
@@ -526,7 +526,7 @@ describe("agent-orchestrator session errors and terminal state", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession,
@@ -606,7 +606,7 @@ describe("agent-orchestrator session errors and terminal state", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession,
@@ -662,7 +662,7 @@ describe("agent-orchestrator session errors and terminal state", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession,
@@ -760,7 +760,7 @@ describe("agent-orchestrator session errors and terminal state", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession,
@@ -829,7 +829,7 @@ describe("agent-orchestrator session errors and terminal state", () => {
 
     await listenToAgentSessionEvents({
       adapter,
-      repoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       externalSessionId: "session-1",
       sessionsRef,
       updateSession,

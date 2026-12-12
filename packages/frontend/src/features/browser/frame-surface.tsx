@@ -1,3 +1,4 @@
+import type { RunnerId } from "@openducktor/contracts";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
@@ -30,12 +31,14 @@ export function FrameBrowserSurface({
   frames,
   focus,
   controls,
+  runnerId,
   tabId,
   initialUrl,
 }: {
   frames: BrowserFrameBridge;
   focus: Pick<BrowserFocusRegistry, "registerPage" | "focusAddressBar">;
   controls: BrowserSurfaceRegistry<BrowserFrameControls>;
+  runnerId: RunnerId;
   tabId: string;
   /** The tab URL when the frame mounts. Later pages come from the toolbar and the page itself. */
   initialUrl: string;
@@ -57,14 +60,14 @@ export function FrameBrowserSurface({
       startUrl,
       setChecking,
       reportState: (state) =>
-        hostClient.browserTabFrameState({ tabId, ...state }).catch((cause: unknown) => {
+        hostClient.browserTabFrameState({ runnerId, tabId, ...state }).catch((cause: unknown) => {
           toast.error("Could not update the browser tab", {
             id: `browser-frame-state:${tabId}`,
             description: errorMessage(cause),
           });
         }),
     });
-  }, [element, frames, focus, controls, hostClient, tabId, startUrl]);
+  }, [element, frames, focus, controls, hostClient, runnerId, tabId, startUrl]);
 
   return (
     <iframe

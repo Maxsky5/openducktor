@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { type GitlabAccount, repoConfigSchema } from "@openducktor/contracts";
+import { type GitlabAccount } from "@openducktor/contracts";
+import { providerWorkspaceFixture } from "../provider-workspace.test-support";
 import { Effect } from "effect";
 import { HostOperationError } from "../../../effect/host-errors";
 import type {
@@ -359,10 +360,9 @@ describe("GitLab connection adapter", () => {
       refreshToken: "old-refresh",
       accessTokenExpiresAt: "2026-11-03T12:00:30Z",
     });
-    const repoConfig = repoConfigSchema.parse({
+    const repoConfig = providerWorkspaceFixture({
       workspaceId: "repo",
       workspaceName: "Repo",
-      repoPath: "/repo",
       defaultTargetBranch: { remote: "origin", branch: "main" },
       git: {
         provider: {

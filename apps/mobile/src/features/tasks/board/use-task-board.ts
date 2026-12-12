@@ -74,28 +74,24 @@ export type TaskBoard = {
 export function useTaskBoard(workspace: WorkspaceRecord): TaskBoard {
   const queryClient = useQueryClient();
   const { refreshTasks } = useRequiredContext(TasksStateContext, "useTaskBoard");
-  const { workspaceId, repoPath } = workspace;
+  const { workspaceId } = workspace;
   const board = useKanbanBoardTasks({
     workspaceId,
-    repoPath,
   });
   const { settingsQuery, filter, matchingTasks } = board;
   const { refetch: refetchSettings } = settingsQuery;
   // Observe the task list read of the task owner without starting another read.
   const taskRead = useQuery({
-    ...repoTaskDataQueryOptions({
-      workspaceId: workspace.workspaceId,
-      repoPath: workspace.repoPath,
-    }),
+    ...repoTaskDataQueryOptions({ workspaceId: workspace.workspaceId }),
     enabled: false,
   });
 
   const mergedTargetByTaskId = useMergedTaskTargets(
-    { workspaceId: workspace.workspaceId, repoPath: workspace.repoPath },
+    { workspaceId: workspace.workspaceId },
     board.kanbanTasks,
   );
   const autoCloseFailureByTaskId = useAutoCloseFailures(
-    { workspaceId: workspace.workspaceId, repoPath: workspace.repoPath },
+    { workspaceId: workspace.workspaceId },
     board.kanbanTasks,
   );
   const allSummaries = useAgentSessionSummaries();
@@ -161,8 +157,8 @@ export function useTaskBoard(workspace: WorkspaceRecord): TaskBoard {
 
   const refresh = useCallback(async () => {
     await Promise.all([refreshTasks(), refetchSettings()]);
-    await queryClient.refetchQueries(failedActiveSessionListFilters({ workspaceId, repoPath }));
-  }, [queryClient, refreshTasks, refetchSettings, repoPath, workspaceId]);
+    await queryClient.refetchQueries(failedActiveSessionListFilters({ workspaceId }));
+  }, [queryClient, refreshTasks, refetchSettings, workspaceId]);
 
   return {
     state,

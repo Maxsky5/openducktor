@@ -30,6 +30,8 @@ export class RepositoryFileConflictError extends Data.TaggedError("RepositoryFil
  * or folder that resolves outside the root fails before the host reads or changes it.
  */
 export type CheckoutFiles = {
+  /** The canonical checkout root that `openCheckout` resolved. */
+  readonly root: string;
   readFile(relativePath: string): Effect.Effect<RepositoryFileRead, RepositoryFileError>;
   /** The relative paths of the files in a folder whose names end with the suffix, sorted. */
   listFiles(
@@ -61,4 +63,10 @@ export type RepositoryFilesPort = {
   openCheckout(repoPath: string): Effect.Effect<CheckoutFiles, RepositoryFileError>;
   /** The revision of a text, as `readFile` gives it. */
   revisionOf(text: string): string;
+};
+
+/** The shared files of the checkouts on the machine of the runner. */
+export type MachineRepositoryFilesPort = RepositoryFilesPort & {
+  /** The files under a root that `openCheckout` resolved before. */
+  checkoutAt(root: string): CheckoutFiles;
 };

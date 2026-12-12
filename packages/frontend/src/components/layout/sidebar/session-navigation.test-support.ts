@@ -11,13 +11,17 @@ import type {
   SessionNavigationWorkspace,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 export const NOW = Date.parse("2026-09-30T12:00:00.000Z");
 
 export const alphaWorkspace: SessionNavigationWorkspace = {
   workspaceId: "alpha",
   workspaceName: "openducktor",
-  repoPath: "/repos/alpha",
+  checkout: testWorkspaceRecordCheckout("/repos/alpha"),
   abbreviation: "OP",
   tileColor: "#7c3aed",
   iconDataUrl: null,
@@ -26,7 +30,7 @@ export const alphaWorkspace: SessionNavigationWorkspace = {
 export const betaWorkspace: SessionNavigationWorkspace = {
   workspaceId: "beta",
   workspaceName: "fairnest",
-  repoPath: "/repos/beta",
+  checkout: testWorkspaceRecordCheckout("/repos/beta"),
   abbreviation: null,
   tileColor: null,
   iconDataUrl: null,
@@ -65,7 +69,12 @@ export const taskSessionEntry = (
       workspaceId: workspace.workspaceId,
       taskId,
       role,
-      identity: { externalSessionId, runtimeKind, workingDirectory: "/repos/alpha" },
+      identity: {
+        runnerId: TEST_RUNNER_ID,
+        externalSessionId,
+        runtimeKind,
+        workingDirectory: "/repos/alpha",
+      },
     },
     workspace,
     {
@@ -77,6 +86,7 @@ export const taskSessionEntry = (
         }),
         sessions: [
           {
+            runnerId: TEST_RUNNER_ID,
             externalSessionId,
             role,
             runtimeKind,
@@ -112,9 +122,13 @@ export const workspaceSessionEntry = (
         kind: "workspace",
         session: {
           id: sessionId,
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: sessionId,
           runtimeKind: "codex",
-          executionTarget: { kind: "local_repo_root", workingDirectory: workspace.repoPath },
+          executionTarget: {
+            kind: "local_repo_root",
+            workingDirectory: workspace.checkout?.repoPath ?? "/repos/alpha",
+          },
           roleSnapshot: null,
           selectedModel: null,
           targetBranch: null,

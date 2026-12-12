@@ -18,6 +18,7 @@ import {
   expectedThreadConfig,
   testManagedMcpServer,
   testWorkflowRolePolicy,
+  TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 import { codexSandboxPolicy } from "./codex-session-policy";
 import { toCodexTurnInputList } from "./codex-user-inputs";
@@ -29,8 +30,8 @@ const expectedThreadPolicy = {
   approvalsReviewer: "auto_review",
   sandbox: "workspace-write",
 };
-const workflowThreadConfig = (role: AgentRole, repoPath = "/repo") =>
-  expectedThreadConfig(repoPath, specPlanBuildWorkflow.role(role).tools);
+const workflowThreadConfig = (role: AgentRole, workspaceId = "repo") =>
+  expectedThreadConfig(workspaceId, specPlanBuildWorkflow.role(role).tools);
 const expectedTurnPolicy = (workingDirectory: string) => ({
   approvalPolicy: "on-request",
   approvalsReviewer: "auto_review",
@@ -93,10 +94,10 @@ describe("CodexAppServerAdapter lifecycle", () => {
       const cancellation = new Error("Launch canceled");
       let canceled = false;
       const { adapter, transports } = createHarness({
-        resolveManagedMcpServer: async (repoPath) => {
+        resolveManagedMcpServer: async (workspaceId) => {
           entered.resolve();
           await release.promise;
-          return testManagedMcpServer(repoPath);
+          return testManagedMcpServer(workspaceId);
         },
       });
       const starting = adapter
@@ -158,7 +159,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
     });
 
     const catalog = await adapter.loadRuntimeCatalog({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
     });
@@ -181,7 +183,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
     const { adapter, transports } = createHarness();
 
     const summary = await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -224,7 +227,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
     const { adapter, transports } = createHarness();
 
     await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "spec" },
@@ -249,7 +253,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
     const { adapter, transports } = createHarness();
 
     const catalog = await adapter.loadRuntimeCatalog({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
     });
@@ -276,7 +281,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
     });
 
     const catalog = await adapter.loadRuntimeCatalog({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
     });
@@ -300,7 +306,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
 
     await expect(
       adapter.loadRuntimeCatalog({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
       }),
@@ -312,7 +319,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
     const { adapter, transports } = createHarness({ logSessionPolicy });
 
     await adapter.resumeSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "planner" },
@@ -323,7 +331,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
     });
 
     const forkSummary = await adapter.forkSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "qa" },
@@ -389,7 +398,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
   test("preserves a resumed workflow title when applying later session context", async () => {
     const { adapter } = createHarness();
     const input = {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo",
       sessionScope: {
@@ -425,7 +435,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
     const { adapter, transports } = createHarness();
 
     await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "spec" },
@@ -483,7 +494,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
     const runtimePolicy = codexPolicy(config, "build");
 
     await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -535,7 +547,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
     const runtimePolicy = codexPolicy(config, "build");
 
     await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -586,7 +599,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
     const { adapter, transports } = createHarness();
 
     await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -606,7 +620,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
     const { adapter, transports } = createHarness();
 
     await adapter.resumeSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -641,7 +656,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
     const runtimePolicy = codexPolicy(config, "spec");
 
     await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "spec" },
@@ -702,7 +718,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
     const { adapter, transports } = createHarness();
 
     await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "spec" },
@@ -712,7 +729,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
     });
 
     adapter.updateSessionModel({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "thread/start-runtime-live",
@@ -764,7 +782,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
     ]);
     await expect(
       adapter.loadSessionDiff({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread-saved",
@@ -785,7 +804,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
       'diff --git "a/src/my\\040file.ts" "b/src/my\\040file.ts"\n--- "a/src/my\\040file.ts"\n+++ "b/src/my\\040file.ts"\n@@ -1 +1 @@\n-old\n+new';
 
     await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -805,7 +825,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
 
     await expect(
       adapter.loadSessionDiff({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread/start-runtime-live",
@@ -836,7 +857,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
 
     await expect(
       adapter.loadSessionDiff({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread/start-runtime-live",
@@ -849,7 +871,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
     const { adapter } = createHarness();
 
     await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -870,7 +893,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
     const { adapter } = createHarness();
 
     await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -910,7 +934,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
     const { adapter } = createHarness();
 
     await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -931,7 +956,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
     const { adapter } = createHarness();
 
     await adapter.startSession({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -961,7 +987,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
 
     await expect(
       missingVariant.adapter.startSession({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -975,7 +1002,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
 
     await expect(
       unsupportedVariant.adapter.startSession({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -1003,7 +1031,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
 
     await expect(
       adapter.startSession({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo/worktree-task-1",
         sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
@@ -1038,7 +1067,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
 
     expect(() =>
       adapter.loadFileStatus({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
       }),

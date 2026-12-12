@@ -6,7 +6,6 @@ import {
   type EffectiveRepoConfig,
   type GlobalConfig,
   type KanbanTaskCardView,
-  globalConfigSchema,
   type RepoConfig,
   type RemoteAccessSettings,
   type RepoHooks,
@@ -28,13 +27,17 @@ import {
   type WorkspaceRef,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
+import type { FilesystemPort } from "../../ports/filesystem-port";
 import type { LoadedGlobalConfig } from "../../config/global-config";
-import type { PreparedRuntimeProfilePlan } from "../runtimes/runtime-profile-patch-planner";
+import { serverConfigSchema } from "../../config/server-settings";
+import type { RuntimeProfilePlan } from "../runtimes/runtime-profile-settings";
+import type { ReviewedRunnerSettingsCommit } from "./runner-settings-commit";
 import { workspaceRecordForId } from "./workspace-catalog-model";
 import type { LocalRepoConfig, RepoSettingsRead } from "./shared-repo-settings-reads";
 import type { SharedFilesTrustChange } from "./shared-files-trust";
 import {
   type HostInvariantErrorAggregate,
+  HostOperationError,
   type HostOperationErrorAggregate,
   HostValidationError,
   type HostValidationErrorAggregate,
@@ -44,16 +47,20 @@ import type {
   SettingsConfigPort,
   SettingsConfigChange,
   SettingsConfigPersistence,
+  WorkspaceCatalogCheckout,
 } from "../../ports/settings-config-port";
 
 type RequiredRepoConfigDraftKey =
   | "defaultModel"
   | "defaultTargetBranch"
-  | "repoPath"
   | "workspaceId"
   | "workspaceName";
+/** A new workspace: its server settings and the folder of its checkout on the runner. */
 export type RepoConfigDraft = Pick<RepoConfig, RequiredRepoConfigDraftKey> &
-  Partial<Omit<RepoConfig, RequiredRepoConfigDraftKey>>;
+  Partial<Omit<RepoConfig, RequiredRepoConfigDraftKey | "checkout">> & {
+    repoPath: string;
+    worktreeBasePath?: string | undefined;
+  };
 
 export type WorkspaceSettingsError =
   | HostOperationErrorAggregate
@@ -79,31 +86,31 @@ export type WorkspaceSettingsService = {
   getWorkspaceCatalog(): Effect.Effect<WorkspaceCatalog, WorkspaceSettingsError>;
   addWorkspace(input: WorkspaceAddInput): Effect.Effect<WorkspaceRecord, WorkspaceSettingsError>;
   selectWorkspace(workspaceId: string): Effect.Effect<WorkspaceRecord, WorkspaceSettingsError>;
-  closeWorkspace(
-    workspaceId: string,
-    expectedRepoPath: string,
-  ): Effect.Effect<WorkspaceCatalog, WorkspaceSettingsError>;
-  reopenWorkspace(
-    workspaceId: string,
-    expectedRepoPath: string,
-  ): Effect.Effect<WorkspaceCatalog, WorkspaceSettingsError>;
+  closeWorkspace(workspaceId: string): Effect.Effect<WorkspaceCatalog, WorkspaceSettingsError>;
+  reopenWorkspace(workspaceId: string): Effect.Effect<WorkspaceCatalog, WorkspaceSettingsError>;
   resolveWorkspacePath(
     repoPath: string,
   ): Effect.Effect<WorkspacePathResolution, WorkspaceSettingsError>;
   removeWorkspaceRegistration(
     workspaceId: string,
-    expectedRepoPath: string,
   ): Effect.Effect<WorkspaceCatalog, WorkspaceSettingsError>;
   beginWorkspaceRemoval(input: {
     workspaceId: string;
-    expectedRepoPath: string;
     removeTaskWorktrees: boolean;
   }): Effect.Effect<WorkspaceRemovalRecord, WorkspaceSettingsError>;
+  /**
+   * Saves the phase of a removal on the server and its pending worktree on the runner, so a retry
+   * continues with the same worktree.
+   */
   recordWorkspaceRemovalProgress(input: {
     workspaceId: string;
     phase: WorkspaceRemovalPhase;
     pendingWorktreePath: string | null;
   }): Effect.Effect<void, WorkspaceSettingsError>;
+  /** The worktree that a stopped removal removes next. */
+  readPendingRemovalWorktree(
+    workspaceId: string,
+  ): Effect.Effect<string | null, WorkspaceSettingsError>;
   reorderWorkspaces(
     workspaceOrder: string[],
   ): Effect.Effect<WorkspaceRecord[], WorkspaceSettingsError>;
@@ -185,7 +192,12 @@ export type PreparedSettingsSnapshot = {
   readonly edits: SettingsSnapshotSaveInput;
   readonly current: GlobalConfig;
   readonly next: GlobalConfig;
-  readonly profilePlan: PreparedRuntimeProfilePlan;
+  readonly profilePlan: RuntimeProfilePlan;
+  /**
+   * The runner part of the save: the profile edit, which the runner plans again, the machine
+   * settings, and the checkouts. It is null when the save changes nothing on the runner.
+   */
+  readonly runnerCommit: ReviewedRunnerSettingsCommit | null;
 };
 type WorkspaceAddInput = {
   repoPath: string;
@@ -217,12 +229,13 @@ const normalizeHooks = (value: RepoHooks): RepoHooks => {
 };
 const normalizeWorktreeCopyPaths = (value: string[]): string[] =>
   value.map((entry) => entry.trim()).filter(Boolean);
-const normalizeRepoConfigInput = (input: RepoConfigDraft): RepoConfig => {
-  const rawWorktreeBasePath = normalizeOptionalNonEmptyString(input.worktreeBasePath);
+const normalizeRepoConfigInput = (input: RepoConfigDraft, runnerId: string): RepoConfig => {
+  const { repoPath, worktreeBasePath, ...fields } = input;
+  const rawWorktreeBasePath = normalizeOptionalNonEmptyString(worktreeBasePath);
   const rawBranchPrefix = input.branchPrefix?.trim() || DEFAULT_BRANCH_PREFIX;
   return repoConfigSchema.parse({
-    ...input,
-    worktreeBasePath: rawWorktreeBasePath,
+    ...fields,
+    checkout: { runnerId, repoPath, worktreeBasePath: rawWorktreeBasePath },
     branchPrefix: rawBranchPrefix,
     hooks: input.hooks === undefined ? undefined : normalizeHooks(input.hooks),
     worktreeCopyPaths:
@@ -275,9 +288,12 @@ export const toSettingsSnapshot = (
   }
   return settingsSnapshotSchema.parse(snapshotInput);
 };
-export const validateGitRepoPath = (settingsConfig: SettingsConfigPort, repoPath: string) =>
+export const validateGitRepoPath = (
+  filesystem: Pick<FilesystemPort, "canonicalize" | "exists" | "join">,
+  repoPath: string,
+) =>
   Effect.gen(function* () {
-    if (!(yield* settingsConfig.pathExists(repoPath))) {
+    if (!(yield* filesystem.exists(repoPath))) {
       return yield* Effect.fail(
         new HostValidationError({
           message: `Workspace path does not exist: ${repoPath}`,
@@ -285,7 +301,7 @@ export const validateGitRepoPath = (settingsConfig: SettingsConfigPort, repoPath
         }),
       );
     }
-    if (!(yield* settingsConfig.pathExists(settingsConfig.join(repoPath, ".git")))) {
+    if (!(yield* filesystem.exists(filesystem.join(repoPath, ".git")))) {
       return yield* Effect.fail(
         new HostValidationError({
           message: `Workspace is not a git repository: ${repoPath}`,
@@ -293,7 +309,7 @@ export const validateGitRepoPath = (settingsConfig: SettingsConfigPort, repoPath
         }),
       );
     }
-    return yield* settingsConfig.canonicalizePath(repoPath).pipe(
+    return yield* filesystem.canonicalize(repoPath).pipe(
       Effect.mapError(
         (error) =>
           new HostValidationError({
@@ -305,25 +321,23 @@ export const validateGitRepoPath = (settingsConfig: SettingsConfigPort, repoPath
     );
   });
 export const validateAndNormalizeRepoConfig = (
-  settingsConfig: SettingsConfigPort,
+  filesystem: Parameters<typeof validateGitRepoPath>[0],
   rawRepoConfig: RepoConfigDraft,
+  runnerId: string,
 ) =>
   Effect.gen(function* () {
-    const parsed = yield* Effect.try({
-      try: () => normalizeRepoConfigInput(rawRepoConfig),
+    yield* Effect.try({
+      try: () => normalizeRepoConfigInput(rawRepoConfig, runnerId),
       catch: (cause) =>
         new HostValidationError({
           message: cause instanceof Error ? cause.message : String(cause),
           cause,
         }),
     });
-    const canonicalRepoPath = yield* validateGitRepoPath(settingsConfig, parsed.repoPath);
+    const canonicalRepoPath = yield* validateGitRepoPath(filesystem, rawRepoConfig.repoPath);
     return yield* Effect.try({
       try: () =>
-        normalizeRepoConfigInput({
-          ...parsed,
-          repoPath: canonicalRepoPath,
-        }),
+        normalizeRepoConfigInput({ ...rawRepoConfig, repoPath: canonicalRepoPath }, runnerId),
       catch: (cause) =>
         new HostValidationError({
           message: cause instanceof Error ? cause.message : String(cause),
@@ -332,13 +346,13 @@ export const validateAndNormalizeRepoConfig = (
     });
   });
 export const ensureRepoPathAvailable = (
-  config: { workspaces: Record<string, { repoPath: string }> },
+  config: { workspaces: Record<string, Pick<RepoConfig, "checkout">> },
   repoPath: string,
   currentWorkspaceId?: string,
 ): void => {
   const conflict = Object.entries(config.workspaces).find(
     ([workspaceId, workspace]) =>
-      workspace.repoPath === repoPath && workspaceId !== currentWorkspaceId,
+      workspace.checkout?.repoPath === repoPath && workspaceId !== currentWorkspaceId,
   );
   if (conflict) {
     throw new HostValidationError({
@@ -347,25 +361,64 @@ export const ensureRepoPathAvailable = (
     });
   }
 };
+/** Fails when the catalog has the workspace ID, or another workspace with the repository path. */
+export const requireRegistrable = (
+  catalog: readonly Pick<RepoConfig, "workspaceId" | "checkout">[],
+  workspaceId: string,
+  repoPath: string,
+): void => {
+  if (catalog.some((workspace) => workspace.workspaceId === workspaceId))
+    throw new HostValidationError({
+      field: "workspaceId",
+      message: `Workspace already exists in config: ${workspaceId}`,
+    });
+  ensureRepoPathAvailable(
+    {
+      workspaces: Object.fromEntries(
+        catalog.map((workspace) => [workspace.workspaceId, workspace]),
+      ),
+    },
+    repoPath,
+  );
+};
+/**
+ * Saves a workspace change, and returns the workspace with `checkout`, its checkout on the runner
+ * with the worktree bases that the runner resolved for it.
+ */
 export const saveAndReturnWorkspaceRecord = (
   settingsConfig: SettingsConfigPort,
   change: SettingsConfigChange,
   workspaceId: string,
+  checkout: WorkspaceCatalogCheckout | null,
   onRegistered?: (workspace: WorkspaceRecord) => void,
 ) =>
   Effect.gen(function* () {
-    const config = yield* settingsConfig.updateConfig(
-      (current, catalog) => globalConfigSchema.parse(change(current, catalog)),
+    const result = yield* settingsConfig.applyConfigChange(
+      (current, catalog) => serverConfigSchema.parse(change(current, catalog)),
       [workspaceId],
     );
-    const record = workspaceRecordForId(settingsConfig, config, workspaceId);
+    const saved = result.config.workspaces[workspaceId];
+    // The server committed the workspace. Report it before a failed preferences step, so that
+    // the caller keeps the saved registration.
+    const record = workspaceRecordForId(
+      {
+        ...result.config,
+        workspaces: saved ? { [workspaceId]: { ...saved, checkout } } : {},
+      },
+      workspaceId,
+    );
     onRegistered?.(record);
+    if (result.preferences !== "saved" && result.preferences !== "unchanged")
+      return yield* new HostOperationError({
+        operation: "settingsConfig.updateConfig",
+        message: `Shared settings saved, but preferences could not be saved. Reload to confirm the saved settings before retrying. ${result.preferences.message}`,
+      });
     return record;
   });
-export const requireConfiguredWorkspace = (
-  config: LoadedGlobalConfig,
+export const requireConfiguredWorkspace = <Workspace>(
+  config: { readonly workspaces: Record<string, Workspace> },
   workspaceId: string,
-): RepoConfig => {
+): Workspace => {
   const existing = config.workspaces[workspaceId];
   if (!existing) {
     throw new HostValidationError({

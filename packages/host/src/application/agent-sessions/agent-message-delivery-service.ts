@@ -25,6 +25,7 @@ import type {
   AgentSessionLiveRef,
   AgentMessageTarget,
   RuntimeKind,
+  RunnerWorkspaceRef,
 } from "@openducktor/contracts";
 import {
   type AgentDeliveryAvailability,
@@ -66,7 +67,6 @@ import type { AgentSessionSendContent } from "./agent-session-operation-policy";
 
 export type AgentMessageDeliveryDependencies = {
   readonly submissionFingerprint: (input: AgentMessageSubmitInput) => string;
-  readonly canonicalizeRepoPath: (repoPath: string) => Effect.Effect<string, HostError>;
   /** Checks the destination and prepares the owned message content. */
   readonly prepare: (
     content: AgentSessionSendContent,
@@ -108,8 +108,8 @@ export type AgentMessageDeliveryService = {
   readonly manage: (
     input: AgentMessageQueueManageInput,
   ) => Effect.Effect<AgentMessageQueueManageResult, HostError>;
-  /** Lists the queues of one repository for a connection snapshot. */
-  readonly listQueues: (repoPath: string) => AgentMessageQueueSnapshot[];
+  /** Lists the queues of one workspace checkout for a connection snapshot. */
+  readonly listQueues: (scope: RunnerWorkspaceRef) => AgentMessageQueueSnapshot[];
   /** Reads live changes in their published order. A completed turn delivers the next message. */
   readonly observeChanges: (
     envelopes: ReadonlyArray<AgentSessionLiveEnvelope>,
@@ -125,7 +125,6 @@ export type AgentMessageDeliveryService = {
    */
   readonly pauseInterruptedTurns: () => Effect.Effect<void>;
   readonly evict: (cleared: ClearedQueues) => void;
-  readonly reopenWorkspace: (repoPath: string) => Effect.Effect<void, HostError>;
   readonly evictWorkspace: (workspaceId: string) => void;
   /** A stop keeps the queue, but delivery waits until the user resumes it. */
   readonly pauseForStop: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>;
@@ -151,7 +150,6 @@ export const createAgentMessageDeliveryService = (
       mutateObserved,
       holdAfterWriteFailure,
       commitQueueResume: dependencies.commitQueueResume,
-      canonicalizeRepoPath: dependencies.canonicalizeRepoPath,
       ignorePause: (queue) =>
         !!(
           dependencies.isClosing?.() ||
@@ -343,11 +341,10 @@ export const createAgentMessageDeliveryService = (
         dependencies.runOperation(
           input,
           Effect.gen(function* () {
-            const repoPath = yield* dependencies.canonicalizeRepoPath(input.repoPath);
-            if (conditions.isBlockedOnInput(agentSessionRefKey({ ...input, repoPath })))
+            if (conditions.isBlockedOnInput(agentSessionRefKey(input)))
               return yield* blockedOnInputError();
             // The prepared message carries the stored destination, which keys its queue.
-            const prepared = yield* dependencies.prepare({ ...contentOf(input), repoPath });
+            const prepared = yield* dependencies.prepare(contentOf(input));
             delete prepared.systemPrompt;
             delete prepared.resolvedQuestionRequestIds;
             const content = { ...prepared, submissionId: input.submissionId };
@@ -368,8 +365,7 @@ export const createAgentMessageDeliveryService = (
       ),
     manage: (input) =>
       Effect.gen(function* () {
-        const repoPath = yield* dependencies.canonicalizeRepoPath(input.repoPath);
-        const target = { ...input, repoPath };
+        const target = input;
         const { action } = input;
         const queue = registry.findFor(target);
         const maintenance =
@@ -443,15 +439,6 @@ export const createAgentMessageDeliveryService = (
       );
       dependencies.runInBackground(persistence.removeEntries(cleared.entries));
     },
-    reopenWorkspace: (repoPath) =>
-      Effect.gen(function* () {
-        const canonical = yield* dependencies.canonicalizeRepoPath(repoPath);
-        for (const queue of registry.all()) {
-          if (queue.target.repoPath !== repoPath || canonical === repoPath) continue;
-          const restored = registry.rekey(queue, canonical);
-          conditions.recover(restored.key);
-        }
-      }),
     evictWorkspace: (workspaceId) =>
       evictMatching((target) => target.sessionScope.workspaceId === workspaceId),
     observeChanges: (envelopes) =>

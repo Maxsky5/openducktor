@@ -32,8 +32,13 @@ import {
   isRemotePairingFailure,
   readBearerToken,
   remoteConnectionTokenSchema,
+  remoteFailure,
 } from "@openducktor/contracts";
-import { type EffectNodeHostCommandRouter } from "@openducktor/host";
+import {
+  hostCommandFailure,
+  hostErrorResponse,
+  type EffectNodeHostCommandRouter,
+} from "@openducktor/host";
 import { Effect } from "effect";
 import { randomBytes } from "node:crypto";
 import type { RemoteAdmissionPort } from "./remote-admission";
@@ -41,13 +46,7 @@ import { localAttachmentPreviewResponse } from "./local-attachment-preview";
 import { routeTaskAssetHttpRequest } from "./task-asset-http-server";
 import { createTaskEventLeaseManager, type TaskEventLeaseManager } from "./task-event-leases";
 import { type BufferedHostEventBus } from "./host-event-bus";
-import {
-  createHostChannelSocketData,
-  hostCommandFailure,
-  hostErrorResponse,
-  remoteFailure,
-  type HostChannelReply,
-} from "./host-channel";
+import { createHostChannelSocketData, type HostChannelReply } from "./host-channel";
 import { HOST_SOCKET_PROTOCOLS, type HostWebSocketData } from "./host-websocket-handler";
 import { offeredSubprotocols, tokensMatch } from "./socket-offer";
 import { stripMountPath } from "./request-path";

@@ -1,3 +1,5 @@
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import { WorkspaceCheckoutMissingState } from "@/features/workspaces/no-open-workspace";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
@@ -158,6 +160,7 @@ export function NewChatDraftScreen({
     ),
   );
   const [savedUnbound, setSavedUnbound] = useState<SavedUnboundState | null>(null);
+  const checkout = useWorkspaceCheckout(workspace);
 
   if (savedUnbound) {
     return <SavedUnboundRecoveryView workspace={workspace} recovery={savedUnbound} />;
@@ -214,7 +217,22 @@ export function NewChatDraftScreen({
     );
   }
 
-  return <NewChatDraftView workspace={workspace} draft={draft} onSavedUnbound={setSavedUnbound} />;
+  if (!checkout) {
+    return (
+      <Screen>
+        <Stack.Screen options={{ title: "New Session" }} />
+        <WorkspaceCheckoutMissingState workspace={workspace} />
+      </Screen>
+    );
+  }
+  return (
+    <NewChatDraftView
+      workspace={workspace}
+      checkout={checkout}
+      draft={draft}
+      onSavedUnbound={setSavedUnbound}
+    />
+  );
 }
 
 function StartupTranscriptScroll({

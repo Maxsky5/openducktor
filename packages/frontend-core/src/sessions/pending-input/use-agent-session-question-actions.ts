@@ -28,6 +28,7 @@ export function useAgentSessionQuestionActions({
   const [submittingQuestionBySessionKey, setSubmittingQuestionBySessionKey] = useState<
     AgentSessionRequestState<boolean>
   >({});
+  const sessionRunnerId = sessionIdentity?.runnerId ?? null;
   const sessionExternalSessionId = sessionIdentity?.externalSessionId ?? null;
   const sessionRuntimeKind = sessionIdentity?.runtimeKind ?? null;
   const sessionWorkingDirectory = sessionIdentity?.workingDirectory ?? null;
@@ -50,6 +51,7 @@ export function useAgentSessionQuestionActions({
     async (requestId: string, answers: string[][]): Promise<void> => {
       if (
         !sessionKey ||
+        sessionRunnerId === null ||
         sessionExternalSessionId === null ||
         sessionRuntimeKind === null ||
         sessionWorkingDirectory === null ||
@@ -58,6 +60,7 @@ export function useAgentSessionQuestionActions({
         return;
       }
       const sessionActionTarget = toAgentSessionIdentity({
+        runnerId: sessionRunnerId,
         externalSessionId: sessionExternalSessionId,
         runtimeKind: sessionRuntimeKind,
         workingDirectory: sessionWorkingDirectory,
@@ -89,6 +92,7 @@ export function useAgentSessionQuestionActions({
       canAnswerQuestions,
       sessionExternalSessionId,
       sessionKey,
+      sessionRunnerId,
       sessionRuntimeKind,
       sessionScope,
       sessionWorkingDirectory,

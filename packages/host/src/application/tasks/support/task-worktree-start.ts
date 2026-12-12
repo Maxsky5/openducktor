@@ -2,30 +2,26 @@ import type { RepoConfig } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostValidationError } from "../../../effect/host-errors";
 import { classifyWorkspaceCheckout } from "../../git/workspace-checkout";
-import { startupStep, updateStartup } from "../../agent-sessions/session-startup-progress";
-import {
-  copyWorktreeConfiguredFiles,
-  planWorktreeSetup,
-} from "../../agent-sessions/worktree-setup-plan";
+import { planWorktreeSetup } from "../../agent-sessions/worktree-setup-plan";
 import type { requireBuildStartDependencies } from "./required-task-dependencies";
-import { resolveTaskWorktreeStartPoint, type TaskTargetSettings } from "./task-branches";
 import {
-  failOperationAfterRollback,
-  rollbackFailedTaskWorktree,
-  type TaskStartRollbackError,
-} from "./task-worktree-rollback";
-import type { OwnedTrackingRef } from "../../../ports/git-port";
+  pickStartPoint,
+  type TaskTargetSettings,
+  type TaskWorktreeStartPoint,
+  type TaskWorktreeStartPointPlan,
+} from "./task-branches";
+import { failOperationAfterRollback } from "./start-rollback-failure";
+import type { HostError } from "../../../effect/host-errors";
 import type { TaskRecord, TaskStorePort } from "../../../ports/task-repository-ports";
-import { createTaskBranch } from "./task-branch-claims";
+import type { ReferenceRead, WorktreeStartPort } from "../../../ports/worktree-start-port";
 
 type BuildStartDependencies = ReturnType<typeof requireBuildStartDependencies>;
-type TaskWorktreeStartPoint = Effect.Success<ReturnType<typeof resolveTaskWorktreeStartPoint>>;
 /** The settings of a new task worktree, which `taskWorktreeSetupSettings` requires. */
 type TaskWorktreeSetupConfig = TaskTargetSettings &
   Pick<RepoConfig, "workspaceId" | "worktreeCopyPaths" | "actions">;
 
 export type PreparedTaskWorktree = {
-  rollback: () => Effect.Effect<void, TaskStartRollbackError>;
+  rollback: () => Effect.Effect<void, HostError>;
   worktreePath: string;
 };
 
@@ -64,18 +60,16 @@ export const validateExistingGitTaskWorktree = (
  * naming model writes the branch. Returns the start point of the worktree.
  */
 export const planNewTaskWorktree = (
-  dependencies: Pick<BuildStartDependencies, "gitPort">,
+  startPoints: TaskWorktreeStartPointPlan,
+  /** The reads of the start point references, which the runner made with the inspection. */
+  references: readonly ReferenceRead[],
   repoConfig: TaskWorktreeSetupConfig,
-  task: TaskRecord,
   canonicalRepoPath: string,
   worktreePath: string,
   namingStep: { id: string; label: string } | null,
 ) =>
   Effect.gen(function* () {
-    const startPoint = yield* resolveTaskWorktreeStartPoint(dependencies.gitPort, repoConfig, {
-      repoPath: canonicalRepoPath,
-      task,
-    });
+    const startPoint = yield* pickStartPoint(startPoints, references, canonicalRepoPath);
     yield* planWorktreeSetup({
       label: "Create task worktree",
       worktreePath,
@@ -87,143 +81,65 @@ export const planNewTaskWorktree = (
     return startPoint;
   });
 
+/**
+ * Prepares a new task worktree on the runner in one operation, then gives the task the runner. The
+ * runner rolls back its own failure. An interruption cancels the operation, which also rolls back.
+ * After a later failure, the caller rolls the worktree back with `rollback`.
+ */
 export const prepareNewTaskWorktree = (
-  dependencies: BuildStartDependencies & {
-    taskStore: Pick<TaskStorePort, "claimTaskBranches" | "releaseTaskBranchClaims">;
+  dependencies: {
+    taskStore: Pick<TaskStorePort, "assignTaskRunner">;
+    worktreeStart: Pick<WorktreeStartPort, "prepareTask" | "rollbackTask">;
+    /** The embedded runner, which the task gets with its first worktree. */
+    runnerId: string;
   },
   repoConfig: TaskWorktreeSetupConfig,
   task: TaskRecord,
   canonicalRepoPath: string,
-  worktreeBase: string,
+  /** The task worktree, as the runner resolved it. */
   worktreePath: string,
   /** A free branch, as `nameTaskBranch` chose it. An existing remote branch of it is a collision. */
   branch: string,
   /** The start point that `planNewTaskWorktree` resolved. */
   startPoint: TaskWorktreeStartPoint,
 ) =>
-  Effect.gen(function* () {
-    yield* dependencies.worktreeFiles.ensureDirectory(worktreeBase);
-
-    let ownedTrackingRef: OwnedTrackingRef | null = null;
-    let createdTaskWorktree = false;
-    const actionRun = dependencies.worktreeActions.createRun({ worktreePath, branch });
-    const rollback = (): Effect.Effect<void, TaskStartRollbackError> =>
-      startupStep(
-        {
-          id: "cleanup",
-          label: "Clean up new worktree",
-          resources: [
-            { kind: "worktree", value: worktreePath, state: "retained" },
-            { kind: "branch", value: branch, state: "retained" },
-          ],
-        },
-        Effect.gen(function* () {
-          if (!createdTaskWorktree) return;
-          yield* updateStartup((progress) => progress.phase("settling"));
-          yield* actionRun.stopTerminals();
-          yield* rollbackFailedTaskWorktree(
-            dependencies,
-            { workspaceId: repoConfig.workspaceId, repoPath: canonicalRepoPath },
-            worktreePath,
-            branch,
-            ownedTrackingRef,
-            worktreeBase,
-          );
-          yield* updateStartup((progress) =>
-            progress.step({
-              id: "cleanup",
-              label: "Clean up new worktree",
-              state: "completed",
-              resources: [
-                { kind: "worktree", value: worktreePath, state: "removed" },
-                { kind: "branch", value: branch, state: "removed" },
-              ],
-            }),
-          );
+  Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* () {
+      const { workspaceId } = repoConfig;
+      const prepared = yield* restore(
+        dependencies.worktreeStart.prepareTask({
+          workspaceId,
+          taskId: task.id,
+          repoPath: canonicalRepoPath,
+          branch,
+          startPoint: startPoint.reference,
+          upstreamRemote: startPoint.upstreamRemote,
+          copyPaths: repoConfig.worktreeCopyPaths,
+          actions: repoConfig.actions,
         }),
       );
-    const setupResult = yield* Effect.result(
-      Effect.gen(function* () {
-        // The task owns the new branch, so a later prefix change keeps it a task branch. A
-        // rollback that deletes the branch drops the claim. A failed claim also leaves the
-        // worktree for the rollback.
-        const created = Effect.sync(() => {
-          createdTaskWorktree = true;
+      const rollback = () =>
+        dependencies.worktreeStart.rollbackTask({
+          workspaceId,
+          taskId: task.id,
+          repoPath: canonicalRepoPath,
+          branch,
+          ...prepared,
         });
-        yield* startupStep(
-          { id: "checkout", label: "Create task worktree", details: [worktreePath, branch] },
-          createTaskBranch(
-            dependencies,
-            { workspaceId: repoConfig.workspaceId, repoPath: canonicalRepoPath, taskId: task.id },
-            { branch, worktreePath, startPoint: startPoint.reference },
-          ).pipe(
-            Effect.tap(() => created),
-            Effect.catchTag("TaskBranchClaimError", ({ cause }) =>
-              created.pipe(Effect.andThen(Effect.fail(cause))),
-            ),
-          ),
-        );
-        yield* updateStartup((progress) =>
-          progress.step({
-            id: "checkout",
-            label: "Create task worktree",
-            state: "completed",
-            resources: [
-              { kind: "worktree", value: worktreePath, state: "created" },
-              { kind: "branch", value: branch, state: "created" },
-            ],
-          }),
-        );
-
-        if (startPoint.upstreamRemote) {
-          // Uninterruptible until the rollback owns the tracking ref: the setup undoes its own
-          // writes when it fails, and an interruption waits for the setup to finish.
-          yield* startupStep(
-            { id: "upstream", label: "Set branch upstream", details: [startPoint.upstreamRemote] },
-            dependencies.gitPort.configureBranchUpstream(
-              canonicalRepoPath,
-              worktreePath,
-              branch,
-              startPoint.upstreamRemote,
-              true,
-            ),
-          ).pipe(
-            Effect.tap((owned) =>
-              Effect.sync(() => {
-                ownedTrackingRef = owned;
-              }),
-            ),
-            Effect.uninterruptible,
-          );
-        }
-
-        yield* copyWorktreeConfiguredFiles(
-          dependencies.worktreeFiles,
-          canonicalRepoPath,
-          worktreePath,
-          repoConfig.worktreeCopyPaths,
-        );
-
-        yield* actionRun.run({
-          context: {
-            workspaceId: repoConfig.workspaceId,
-            repoPath: canonicalRepoPath,
-            taskId: task.id,
-          },
-          actions: repoConfig.actions,
+      // The task runs on the runner of its first worktree.
+      const assigned = yield* Effect.result(
+        dependencies.taskStore.assignTaskRunner({
+          workspaceId,
+          taskId: task.id,
+          runnerId: dependencies.runnerId,
+        }),
+      );
+      if (assigned._tag === "Failure") {
+        return yield* failOperationAfterRollback(rollback(), assigned.failure, {
+          operation: "task.build_start.prepare_worktree",
+          details: { repoPath: canonicalRepoPath, taskId: task.id, worktreePath },
         });
-      }).pipe(
-        // An interrupted setup has no caller that holds this rollback yet.
-        Effect.onInterrupt(() => rollback().pipe(Effect.orDie)),
-      ),
-    );
-
-    if (setupResult._tag === "Failure") {
-      return yield* failOperationAfterRollback(rollback(), setupResult.failure, {
-        operation: "task.build_start.prepare_worktree",
-        details: { repoPath: canonicalRepoPath, taskId: task.id, worktreePath },
-      });
-    }
-
-    return { rollback, worktreePath } satisfies PreparedTaskWorktree;
-  });
+      }
+      return { rollback, worktreePath } satisfies PreparedTaskWorktree;
+    }),
+  );

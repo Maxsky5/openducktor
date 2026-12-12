@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { describe, expect, mock, test } from "bun:test";
 import type { AgentSessionRecord } from "@openducktor/contracts";
 import { QueryClient } from "@tanstack/react-query";
@@ -6,6 +7,7 @@ import { createTaskChatDraftCleanup } from "./task-chat-draft-cleanup";
 import { createFeedbackFake } from "../../test-support/feedback-fake";
 
 const session: AgentSessionRecord = {
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "opencode",
   externalSessionId: "session-1",
   role: "build",
@@ -19,7 +21,7 @@ const createQueryClient = (): QueryClient =>
 
 const createSessionReadPort = (
   agentSessionsListForTasks: AgentSessionReadPort["agentSessionsListForTasks"] = async (
-    _repoPath,
+    _workspace,
     taskIds,
   ) => taskIds.map((taskId) => ({ taskId, agentSessions: [session] })),
 ): AgentSessionReadPort => ({
@@ -39,7 +41,6 @@ describe("createTaskChatDraftCleanup", () => {
     await expect(
       cleanup.runMutation({
         queryClient: createQueryClient(),
-        repoPath: "/repo",
         workspaceId: "workspace-1",
         taskIds: ["task-1"],
         mutation: async () => {
@@ -68,7 +69,6 @@ describe("createTaskChatDraftCleanup", () => {
     await expect(
       cleanup.runMutation({
         queryClient: createQueryClient(),
-        repoPath: "/repo",
         workspaceId: "workspace-1",
         taskIds: ["task-1"],
         mutation,
@@ -102,7 +102,6 @@ describe("createTaskChatDraftCleanup", () => {
     await expect(
       cleanup.runMutation({
         queryClient: createQueryClient(),
-        repoPath: "/repo",
         workspaceId: "workspace-1",
         taskIds: ["task-1"],
         mutation,

@@ -37,7 +37,6 @@ import {
   type WorkspaceSessionRecordReaderDependencies,
 } from "./workspace-session-record-reader";
 import {
-  validateWorkspaceSessionTarget,
   withWorkspaceSessionTarget,
   type WorkspaceSessionTargetCreationDependencies,
   type WorkspaceSessionTargetValidationDependencies,
@@ -88,7 +87,8 @@ export const createWorkspaceSessionFork = (deps: WorkspaceSessionForkDependencie
           message: "Open a session with a completed reply before forking.",
         });
       const sourceRef = {
-        repoPath: initial.ref.repoPath,
+        runnerId: initial.session.runnerId,
+        workspaceId: input.workspaceId,
         runtimeKind: initial.session.runtimeKind,
         workingDirectory: initial.session.executionTarget.workingDirectory,
         externalSessionId: initial.session.externalSessionId,
@@ -133,7 +133,10 @@ export const createWorkspaceSessionFork = (deps: WorkspaceSessionForkDependencie
               deps.lifecycle.runWorktreeRead(
                 sourcePath,
                 Effect.gen(function* () {
-                  yield* validateWorkspaceSessionTarget(deps, ref.repoPath, source.executionTarget);
+                  yield* deps.checkoutReads.validateSessionTarget(
+                    ref.repoPath,
+                    source.executionTarget,
+                  );
                   if (!source.selectedModel)
                     return yield* new HostValidationError({
                       field: "model",
@@ -150,6 +153,7 @@ export const createWorkspaceSessionFork = (deps: WorkspaceSessionForkDependencie
                     forkAndSave(deps, {
                       workspaceId: input.workspaceId,
                       repoPath: ref.repoPath,
+                      runnerId: source.runnerId,
                       id,
                       source,
                       target,
@@ -203,7 +207,7 @@ export const createWorkspaceSessionFork = (deps: WorkspaceSessionForkDependencie
                     deps,
                     {
                       owner: { workspaceId: input.workspaceId, sessionId: id },
-                      repoConfig: { ...config, repoPath: ref.repoPath },
+                      repoConfig: config,
                       destination,
                       targetBranch,
                       startPoint: head.revision,
@@ -224,7 +228,10 @@ const forkAndSave = (
   deps: WorkspaceSessionForkDependencies,
   input: {
     workspaceId: string;
+    /** The canonical checkout folder of the workspace. */
     repoPath: string;
+    /** The runner of the source session, which also runs the fork. */
+    runnerId: string;
     id: string;
     source: WorkspaceSession;
     target: WorkspaceSessionExecutionTarget;
@@ -239,7 +246,7 @@ const forkAndSave = (
   Effect.gen(function* () {
     const resolvedMcp = input.mcpServerOverrides
       ? yield* deps.sessionMcp.resolveStrict({
-          repoPath: input.repoPath,
+          workspaceId: input.workspaceId,
           runtimeKind: input.source.runtimeKind,
           runtimeProfileId: input.source.runtimeProfileId,
           sessionDirectory: input.target.workingDirectory,
@@ -257,7 +264,8 @@ const forkAndSave = (
         const child = yield* startupStep(
           { id: "prepare", label: "Fork session" },
           deps.live.forkSession({
-            repoPath: input.repoPath,
+            runnerId: input.runnerId,
+            workspaceId: input.workspaceId,
             runtimeKind: input.source.runtimeKind,
             runtimeProfileId: sourceProfileId,
             sourceWorkingDirectory: input.source.executionTarget.workingDirectory,
@@ -292,6 +300,7 @@ const forkAndSave = (
             const ownershipScope = yield* resolveRuntimeOwnershipScope(deps, input);
             const record: WorkspaceSession = {
               id: input.id,
+              runnerId: input.runnerId,
               runtimeKind: input.source.runtimeKind,
               runtimeProfileId: sourceProfileId,
               externalSessionId: child.externalSessionId,
@@ -313,7 +322,6 @@ const forkAndSave = (
               deps.store
                 .create({
                   workspaceId: input.workspaceId,
-                  repoPath: input.repoPath,
                   ownershipScope,
                   session: record,
                 })
@@ -334,7 +342,7 @@ const forkAndSave = (
             }),
           );
           if (syncsTitleAfterTurn(input.source.runtimeKind))
-            deps.markTitleSyncPending(toRef(input.repoPath, child));
+            deps.markTitleSyncPending(toRef(input.workspaceId, child));
           return { record: saved.value, runtimeSession: child };
         }
         if (child.externalSessionId === input.parentExternalSessionId)
@@ -349,7 +357,7 @@ const forkAndSave = (
             details: [child.externalSessionId],
           });
         });
-        const childRef = toRef(input.repoPath, child);
+        const childRef = toRef(input.workspaceId, child);
         const stopped = yield* Effect.exit(
           stopStartupSession(childRef, deps.live.stopSession(childRef)),
         );
@@ -415,8 +423,9 @@ const forkTitle = (source: WorkspaceSession): string | null => {
   return prefix.trimEnd() + suffix;
 };
 
-const toRef = (repoPath: string, summary: AgentSessionControlSummary) => ({
-  repoPath,
+const toRef = (workspaceId: string, summary: AgentSessionControlSummary) => ({
+  runnerId: summary.runnerId,
+  workspaceId,
   runtimeKind: summary.runtimeKind,
   workingDirectory: summary.workingDirectory,
   externalSessionId: summary.externalSessionId,

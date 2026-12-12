@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import { type UsageReportReadInput, usageReportSchema } from "@openducktor/contracts";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import {
   createTestClientConnection,
   createTestHostConnection,
@@ -9,6 +10,7 @@ import {
   pruneUsageReportsForRuntimes,
   sameUsageReportRuntimes,
   usageReportQueryOptions,
+  type UsageReportSelection,
 } from "./usage";
 
 const EMPTY_REPORT = usageReportSchema.parse({
@@ -37,7 +39,7 @@ describe("usageReportQueryOptions", () => {
     const connection = createTestClientConnection({
       host: createTestHostConnection({ client: { usageReportRead } }),
     });
-    const input: UsageReportReadInput = { range: { kind: "last_30_days" }, runtime: null };
+    const input: UsageReportSelection = { range: { kind: "last_30_days" }, runtime: null };
     const optionsA = usageReportQueryOptions(input, ["claude", "codex"]);
     const optionsB = usageReportQueryOptions(input, ["codex", "claude", "codex"]);
 
@@ -46,7 +48,11 @@ describe("usageReportQueryOptions", () => {
 
     markUsageReportRefresh(connection.queryClient, input, ["codex", "claude"]);
     await connection.queryClient.fetchQuery(optionsA);
-    expect(usageReportRead.mock.calls[0]?.[0]).toEqual({ ...input, refresh: true });
+    expect(usageReportRead.mock.calls[0]?.[0]).toEqual({
+      ...input,
+      runnerId: TEST_RUNNER_ID,
+      refresh: true,
+    });
   });
 
   test("prunes pending refresh markers from another runtime set while preserving matching ones", async () => {
@@ -54,18 +60,22 @@ describe("usageReportQueryOptions", () => {
     const connection = createTestClientConnection({
       host: createTestHostConnection({ client: { usageReportRead } }),
     });
-    const input: UsageReportReadInput = { range: { kind: "last_30_days" }, runtime: null };
+    const input: UsageReportSelection = { range: { kind: "last_30_days" }, runtime: null };
 
     // Pruning for the same runtime set preserves the newly handed-off refresh marker.
     markUsageReportRefresh(connection.queryClient, input, ["claude"]);
     pruneUsageReportsForRuntimes(connection.queryClient, ["claude"]);
     await connection.queryClient.fetchQuery(usageReportQueryOptions(input, ["claude"]));
-    expect(usageReportRead.mock.calls[0]?.[0]).toEqual({ ...input, refresh: true });
+    expect(usageReportRead.mock.calls[0]?.[0]).toEqual({
+      ...input,
+      runnerId: TEST_RUNNER_ID,
+      refresh: true,
+    });
 
     // Pruning for a different runtime set clears any stale pending refresh marker.
     markUsageReportRefresh(connection.queryClient, input, ["codex"]);
     pruneUsageReportsForRuntimes(connection.queryClient, ["claude"]);
     await connection.queryClient.fetchQuery(usageReportQueryOptions(input, ["codex"]));
-    expect(usageReportRead.mock.calls[1]?.[0]).toEqual(input);
+    expect(usageReportRead.mock.calls[1]?.[0]).toEqual({ ...input, runnerId: TEST_RUNNER_ID });
   });
 });

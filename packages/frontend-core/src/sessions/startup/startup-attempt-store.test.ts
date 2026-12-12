@@ -10,10 +10,11 @@ import { createTestHostConnection } from "../../test-support/test-client-connect
 import { createStartupAttemptStore, type StartupPresentation } from "./startup-attempt-store";
 import { HostInvokeError } from "@openducktor/host-client";
 import { canOpenStartupSession } from "./startup-navigation";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const origin = {
   workspaceId: "workspace",
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
   scope: { kind: "workspace" as const },
 };
 const progress = (
@@ -21,7 +22,8 @@ const progress = (
   revision: number,
   extra: Partial<StartupOperationSnapshot> = {},
 ): StartupOperationSnapshot => ({
-  ...origin,
+  workspaceId: origin.workspaceId,
+  scope: origin.scope,
   context,
   hostInstanceId: "host",
   revision,
@@ -32,6 +34,7 @@ const progress = (
 });
 const savedRecord = (): WorkspaceSession => ({
   id: "saved",
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "codex",
   externalSessionId: "native",
   executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
@@ -53,7 +56,8 @@ const preparedProgress = (
     ownership: { state: "saved", target: { kind: "workspace", record: savedRecord() } },
     prepared: {
       ref: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace",
         runtimeKind: "codex",
         externalSessionId: "native",
         workingDirectory: "/repo",

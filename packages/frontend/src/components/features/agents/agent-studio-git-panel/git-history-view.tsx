@@ -1,4 +1,8 @@
-import type { GitCurrentBranch, GitHistoryComparison } from "@openducktor/contracts";
+import type {
+  GitCurrentBranch,
+  GitHistoryComparison,
+  RunnerWorkspaceRef,
+} from "@openducktor/contracts";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import {
   memo,
@@ -46,7 +50,7 @@ export type GitHistoryViewProps = {
   contextKey: string;
   /** True while the panel reads the branch or checks the comparison again. */
   pending: boolean;
-  repoPath: string | null;
+  repo: RunnerWorkspaceRef | null;
   workingDir: string | null;
   checkout: GitCurrentBranch | null;
   /** The resolved comparison ref, or null while the comparison is unavailable or pending. */
@@ -56,24 +60,25 @@ export type GitHistoryViewProps = {
 };
 
 type HistoryInputs = {
-  repoPath: string;
+  repo: RunnerWorkspaceRef;
   workingDir: string;
   checkout: GitCurrentBranch;
   targetReference: string;
 };
 
 const readyInputs = ({
-  repoPath,
+  repo,
   workingDir,
   checkout,
   targetReference,
 }: GitHistoryViewProps): HistoryInputs | null =>
-  repoPath && workingDir && checkout && targetReference
-    ? { repoPath, workingDir, checkout, targetReference }
+  repo && workingDir && checkout && targetReference
+    ? { repo, workingDir, checkout, targetReference }
     : null;
 
 const sameInputs = (left: HistoryInputs, right: HistoryInputs): boolean =>
-  left.repoPath === right.repoPath &&
+  left.repo.runnerId === right.repo.runnerId &&
+  left.repo.workspaceId === right.repo.workspaceId &&
   left.workingDir === right.workingDir &&
   left.targetReference === right.targetReference &&
   left.checkout.name === right.checkout.name &&
@@ -116,14 +121,14 @@ export const GitHistoryView = memo(function GitHistoryView(
 });
 
 function GitHistoryComparisonView({
-  repoPath,
+  repo,
   workingDir,
   checkout,
   targetReference,
   targetLabel,
 }: HistoryInputs & { targetLabel: string }): ReactElement {
   const history = useInfiniteQuery(
-    gitHistoryQueryOptions({ repoPath, workingDir, checkout, targetReference }),
+    gitHistoryQueryOptions({ repo, workingDir, checkout, targetReference }),
   );
   const firstPage = history.data?.pages[0];
   const commits = useMemo(
@@ -150,8 +155,8 @@ function GitHistoryComparisonView({
   const queryClient = useQueryClient();
   // A retry reads the checkout too, so a branch that moved since the last read reads again.
   const retry = useCallback(() => {
-    void refreshGitWorkingDirectory(queryClient, repoPath, workingDir).catch(() => undefined);
-  }, [queryClient, repoPath, workingDir]);
+    void refreshGitWorkingDirectory(queryClient, repo, workingDir).catch(() => undefined);
+  }, [queryClient, repo, workingDir]);
   const { fetchNextPage } = history;
   // A page load during a refresh joins that refresh instead of cancelling it.
   const loadNext = useCallback(() => void fetchNextPage({ cancelRefetch: false }), [fetchNextPage]);

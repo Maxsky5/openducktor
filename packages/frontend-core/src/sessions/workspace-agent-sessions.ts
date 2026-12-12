@@ -10,25 +10,25 @@ export const createWorkspaceAgentSessions = (): WorkspaceAgentSessions => {
   const notify = () => {
     for (const listener of Array.from(listeners)) listener();
   };
-  const getStore = (repoPath: string): AgentSessionsStore | null =>
-    controllers.get(repoPath)?.controller.sessionStore ?? null;
+  const getStore = (workspaceId: string): AgentSessionsStore | null =>
+    controllers.get(workspaceId)?.controller.sessionStore ?? null;
   const listSessionTaskIds = (scope: WorkspaceRef) =>
-    getStore(scope.repoPath)?.listSessionTaskIds(scope) ?? [];
+    getStore(scope.workspaceId)?.listSessionTaskIds(scope) ?? [];
   const removeTaskSessions = (scope: WorkspaceRef, taskIds: string[]) =>
-    getStore(scope.repoPath)?.removeTaskSessions(scope, taskIds);
+    getStore(scope.workspaceId)?.removeTaskSessions(scope, taskIds);
   const subscribe: AgentSessionsStore["subscribe"] = (listener) => {
     listeners.add(listener);
     return () => {
       listeners.delete(listener);
     };
   };
-  const createView = (repoPath: string | null): AgentSessionsStore => {
-    const selectedStore = () => getStore(repoPath ?? "") ?? empty;
+  const createView = (workspaceId: string | null): AgentSessionsStore => {
+    const selectedStore = () => getStore(workspaceId ?? "") ?? empty;
     const requireStore = () => {
-      const store = getStore(repoPath ?? "");
+      const store = getStore(workspaceId ?? "");
       if (!store)
         throw new Error(
-          `Session state for workspace '${repoPath}' is unavailable. Reopen the workspace before changing a session.`,
+          `Session state for workspace '${workspaceId}' is unavailable. Reopen the workspace before changing a session.`,
         );
       return store;
     };
@@ -66,19 +66,20 @@ export const createWorkspaceAgentSessions = (): WorkspaceAgentSessions => {
   return {
     subscribe,
     createView,
-    getController: (repoPath: string | null) => controllers.get(repoPath ?? "")?.controller ?? null,
-    publish: (repoPath: string, controller: AgentOrchestratorState) => {
-      const current = controllers.get(repoPath);
+    getController: (workspaceId: string | null) =>
+      controllers.get(workspaceId ?? "")?.controller ?? null,
+    publish: (workspaceId: string, controller: AgentOrchestratorState) => {
+      const current = controllers.get(workspaceId);
       if (current?.controller === controller) return;
-      controllers.set(repoPath, {
+      controllers.set(workspaceId, {
         controller,
         stop: current?.stop ?? controller.sessionStore.subscribe(notify),
       });
       notify();
     },
-    release: (repoPath: string) => {
-      controllers.get(repoPath)?.stop();
-      controllers.delete(repoPath);
+    release: (workspaceId: string) => {
+      controllers.get(workspaceId)?.stop();
+      controllers.delete(workspaceId);
       notify();
     },
   };
@@ -86,8 +87,8 @@ export const createWorkspaceAgentSessions = (): WorkspaceAgentSessions => {
 
 export type WorkspaceAgentSessions = {
   subscribe: AgentSessionsStore["subscribe"];
-  createView: (repoPath: string | null) => AgentSessionsStore;
-  getController: (repoPath: string | null) => AgentOrchestratorState | null;
-  publish: (repoPath: string, controller: AgentOrchestratorState) => void;
-  release: (repoPath: string) => void;
+  createView: (workspaceId: string | null) => AgentSessionsStore;
+  getController: (workspaceId: string | null) => AgentOrchestratorState | null;
+  publish: (workspaceId: string, controller: AgentOrchestratorState) => void;
+  release: (workspaceId: string) => void;
 };

@@ -42,7 +42,7 @@ export const CARD_ACTIONS = {
 } as const satisfies Record<string, CardActionsData>;
 
 /**
- * The origin of the startup notification of the Planner: the repository and the task. The
+ * The origin of the startup notification of the Planner: the workspace and the task. The
  * Planner works in the repository folder, so its startup has no worktree steps.
  */
 export const PLANNER_ORIGIN = `${WORKSPACE} · ${taskId(CARDS.titles.task)}`;

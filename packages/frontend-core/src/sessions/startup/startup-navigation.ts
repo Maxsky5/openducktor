@@ -8,21 +8,18 @@ import type { SessionNavigationTarget } from "../navigation/session-navigation-t
 export type StartupScopeMatcher =
   | {
       kind: "task";
-      repoPath?: string | null;
       workspaceId?: string | null;
       taskId: string | null | undefined;
       role: AgentRole | null;
     }
   | {
       kind: "workspace";
-      repoPath?: string | null;
       workspaceId?: string | null;
       sessionId?: string | null | undefined;
       draftId?: string | null | undefined;
     };
 
 export function matchesStartupScope(attempt: StartupAttempt, scope: StartupScopeMatcher): boolean {
-  if (scope.repoPath !== undefined && attempt.origin.repoPath !== scope.repoPath) return false;
   if (scope.workspaceId !== undefined && attempt.origin.workspaceId !== scope.workspaceId) {
     return false;
   }

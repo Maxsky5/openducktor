@@ -23,6 +23,10 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import { SettingsModalContent } from "./settings-modal-content";
 import { EMPTY_RUNTIME_PROFILE_VALIDATION_RESULT } from "./settings-runtime-profiles-model";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const createMockSnapshot = (overrides: Partial<SettingsSnapshot> = {}): SettingsSnapshot =>
   createSettingsSnapshotFixture(overrides);
@@ -77,8 +81,9 @@ const createMockController = (snapshot: SettingsSnapshot) => ({
   repositorySharing: null,
   savedSelectedRepoGitProvider: null,
   requiredWorkspaceSelectionUnresolved: false,
-  requiredWorkspaceRepoPath: null,
+  requiredWorkspaceId: null,
   selectedWorkspace: null,
+  selectedCheckout: null,
   selectedRepoDefaultWorktreeBasePath: null,
   selectedRepoEffectiveWorktreeBasePath: null,
   selectedRepoBranches: [],
@@ -261,7 +266,7 @@ describe("settings modal content", () => {
         repo: {
           workspaceId: "repo",
           workspaceName: "Repo",
-          repoPath: "/repo",
+          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
           branchPrefix: "odt",
           defaultTargetBranch: { remote: "origin", branch: "main" },
           git: {},
@@ -336,7 +341,7 @@ describe("settings modal content", () => {
     savedSnapshot.workspaces.repo = {
       workspaceId: "repo",
       workspaceName: "Repo",
-      repoPath: "/repo",
+      checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
       branchPrefix: "odt",
       defaultTargetBranch: { remote: "origin", branch: "main" },
       git: {
@@ -363,12 +368,15 @@ describe("settings modal content", () => {
       workspaceName: "Repo",
       abbreviation: null,
       tileColor: null,
-      repoPath: "/repo",
       isActive: true,
-      hasConfig: true,
-      configuredWorktreeBasePath: null,
-      defaultWorktreeBasePath: "/tmp/worktrees",
-      effectiveWorktreeBasePath: "/tmp/worktrees",
+      checkout: {
+        runnerId: TEST_RUNNER_ID,
+        repoPath: "/repo",
+        hasConfig: true,
+        configuredWorktreeBasePath: null,
+        defaultWorktreeBasePath: "/tmp/worktrees",
+        effectiveWorktreeBasePath: "/tmp/worktrees",
+      },
     };
     const controller = {
       ...createMockController(draftSnapshot),
@@ -376,13 +384,14 @@ describe("settings modal content", () => {
       workspaceIds: ["repo"],
       selectedWorkspaceId: "repo",
       selectedWorkspace: workspace,
+      selectedCheckout: testWorkspaceCheckout("/repo", "repo"),
       selectedRepoConfig: draftSnapshot.workspaces.repo!,
     };
     const connection = createTestClientConnection();
     const { queryClient } = connection;
     queryClient.setQueryData(settingsSnapshotQueryOptions().queryKey, savedSnapshot);
     queryClient.setQueryData(
-      repositoryGitProviderContextQueryKeys.repo({ workspaceId: "repo", repoPath: "/repo" }),
+      repositoryGitProviderContextQueryKeys.repo({ workspaceId: "repo" }),
       (): RepositoryGitProviderContext => ({
         descriptor: GITHUB_PROVIDER_DESCRIPTOR,
         config: savedSnapshot.workspaces.repo!.git.provider!,
@@ -431,7 +440,7 @@ describe("settings modal content", () => {
     const controller = {
       ...createMockController(snapshot),
       requiredWorkspaceSelectionUnresolved: true,
-      requiredWorkspaceRepoPath: "/missing/repo",
+      requiredWorkspaceId: "missing-repo",
     };
     const html = renderToStaticMarkup(
       createElement(
@@ -456,7 +465,7 @@ describe("settings modal content", () => {
     );
 
     expect(html).toContain("Add a repository first");
-    expect(html).not.toContain("/missing/repo");
+    expect(html).not.toContain("requested repository is not available");
     expect(html).not.toContain("Choose a repository explicitly or close Settings");
     expect(html).not.toContain("Select a repository to edit repository scripts");
   });

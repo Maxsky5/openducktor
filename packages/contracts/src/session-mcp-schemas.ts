@@ -3,6 +3,7 @@ import { agentAssetMcpConnectionStateSchema } from "./agent-asset-schemas";
 import { runtimeKindSchema } from "./agent-runtime-schemas";
 import { agentRoleSchema } from "./agent-workflow-schemas";
 import { isManagedOdtMcpServerName } from "./odt-tool-names";
+import { runnerIdSchema } from "./runner-id-schemas";
 import { runtimeProfileIdSchema } from "./runtime-profile-schemas";
 import type { SchemaCommandContract } from "./schema-command-contract";
 import { workspaceRefSchema } from "./workspace-id-schemas";
@@ -25,6 +26,22 @@ export const sessionMcpNoticeSchema = z.strictObject({
 });
 export type SessionMcpNotice = z.infer<typeof sessionMcpNoticeSchema>;
 
+/**
+ * The MCP server changes that a runtime applies when it starts, resumes, or forks a session. A
+ * definition is the native JSON entry of an enabled server.
+ */
+export const sessionMcpLaunchPlanSchema = z.strictObject({
+  overrides: z.array(
+    z.strictObject({
+      name: z.string().min(1),
+      enabled: z.boolean(),
+      definition: z.record(z.string(), z.json()).nullable(),
+    }),
+  ),
+  onRuntimeFailure: z.enum(["fail", "notice"]),
+});
+export type SessionMcpLaunchPlan = z.infer<typeof sessionMcpLaunchPlanSchema>;
+
 export const sessionMcpSettingsActionSchema = z.enum(["agent_assets"]);
 export type SessionMcpSettingsAction = z.infer<typeof sessionMcpSettingsActionSchema>;
 
@@ -43,6 +60,8 @@ export const sessionMcpOptionsTargetSchema = z.union([
 export type SessionMcpOptionsTarget = z.infer<typeof sessionMcpOptionsTargetSchema>;
 
 export const sessionMcpOptionsInputSchema = z.strictObject({
+  /** The runner that reads the native MCP files of the session folder. */
+  runnerId: runnerIdSchema,
   workspace: workspaceRefSchema,
   runtimeKind: runtimeKindSchema,
   runtimeProfileId: runtimeProfileIdSchema.optional(),

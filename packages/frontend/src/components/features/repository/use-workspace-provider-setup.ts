@@ -28,6 +28,7 @@ import type { HostConnection } from "@openducktor/frontend-core/connection/host-
 import { applyGitlabOrigin, gitlabDraftInstanceUrl } from "../settings/gitlab-provider-model";
 import { singleGitlabAccountId } from "@openducktor/frontend-core/queries/gitlab";
 import { useHostConnection } from "@openducktor/frontend-core/connection/client-connection-react";
+import { loadEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
 
 type Operation = { label: string; signInStartup: boolean };
 
@@ -342,7 +343,9 @@ export function useWorkspaceProviderSetup(
     if (sessionRef.current?.repoPath === repoPath) return sessionRef.current;
     if (sessionRef.current && !(await discard()))
       throw new Error("Retry provider setup cleanup before selecting another repository.");
-    const next = await client.workspaceProviderSetupBegin({ repoPath });
+    // The folder picker lists the folders of the runner of the host process.
+    const runnerId = await loadEmbeddedRunnerId(queryClient);
+    const next = await client.workspaceProviderSetupBegin({ runnerId, repoPath });
     if (!mounted.current) {
       await client.workspaceProviderSetupDiscard({ setupId: next.setupId });
       throw new Error("Workspace setup was cancelled.");

@@ -1,5 +1,6 @@
 import { request } from "node:http";
 import type { RepoConfig } from "@openducktor/contracts";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { Effect } from "effect";
 import type { OdtMcpBridgeService } from "../../../application/mcp/odt-mcp-bridge-service";
 import type { WorkspaceSettingsService } from "../../../application/workspaces/workspace-settings-service";
@@ -9,7 +10,7 @@ import { createWorkspaceSettingsServiceTestDouble } from "../../../test-support/
 export const repoConfig: RepoConfig = {
   workspaceId: "repo",
   workspaceName: "Repo",
-  repoPath: "/repo",
+  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -29,11 +30,12 @@ export const unexpectedSessionTool: OdtMcpBridgeService["invokeSessionTool"] = (
   Effect.die(new Error("unexpected session tool invocation"));
 export const createWorkspaceSettingsService = (): WorkspaceSettingsService =>
   createWorkspaceSettingsServiceTestDouble({
-    getLocalRepoConfigByRepoPath(repoPath: string) {
+    getLocalRepoConfig(workspace) {
+      const workspaceId = workspace instanceof Object ? workspace.workspaceId : workspace;
       return Effect.tryPromise({
         try: async () => {
-          if (repoPath !== "/repo") {
-            throw new Error(`Workspace repo path is not configured: ${String(repoPath)}`);
+          if (workspaceId !== "repo") {
+            throw new Error(`Workspace is not configured: ${workspaceId}`);
           }
           return repoConfig;
         },

@@ -105,7 +105,6 @@ function ChecksContent({
   workspace: WorkspaceRef;
   task: TaskCard;
 }): ReactElement {
-  const { repoPath } = workspace;
   const inView = useScreenInView();
   const gate = useCommandGate();
   const provider = useQuery(repositoryGitProviderContextQueryOptionsOrSkip(workspace));
@@ -117,7 +116,6 @@ function ChecksContent({
   const availability = ciReviewAvailability(providerRead, task.pullRequest);
   const queryInput = ciReviewQueryInput({
     workspaceId: workspace.workspaceId,
-    repoPath,
     taskId: task.id,
     pullRequest: task.pullRequest,
     unavailableReason: availability.unavailableReason,

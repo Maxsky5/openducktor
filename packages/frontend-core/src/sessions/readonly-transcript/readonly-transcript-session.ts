@@ -40,13 +40,14 @@ const transcriptHistoryVersion = (history: AgentSessionHistoryMessage[]): number
 };
 
 export const createReadonlyTranscriptSession = ({
+  runnerId,
   externalSessionId,
   runtimeKind,
   workingDirectory,
   history,
 }: ReadonlyTranscriptSessionInput): AgentChatTranscriptSession => {
   return {
-    ...toAgentSessionIdentity({ externalSessionId, runtimeKind, workingDirectory }),
+    ...toAgentSessionIdentity({ runnerId, externalSessionId, runtimeKind, workingDirectory }),
     activityState: null,
     runtimeStatusMessage: null,
     pendingQuestions: projectBackgroundQuestions(history),

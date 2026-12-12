@@ -20,7 +20,7 @@ import {
 } from "drizzle-orm/sqlite-core";
 import type { SqliteDrizzleSession } from "../../infrastructure/sqlite/sqlite-drizzle-client";
 import type { HostValidationError } from "../../effect/host-errors";
-import { hostSettingsSchema, runtimeProfiles } from "./sqlite-host-settings-schema";
+import { hostSettingsSchema, runners } from "./sqlite-host-settings-schema";
 import { booleanCheck, column } from "./sqlite-schema-sql";
 import { workspaceSessions } from "./sqlite-workspace-session-schema";
 import { agentSessionTurns } from "./sqlite-agent-session-turn-schema";
@@ -77,6 +77,9 @@ export const taskSessions = sqliteTable(
     lastActivityAt: integer("last_activity_at_ms"),
     runtimeKind: text("runtime_kind").notNull(),
     runtimeProfileId: text("runtime_profile_id").notNull(),
+    runnerId: text("runner_id")
+      .notNull()
+      .references(() => runners.runnerId),
     workingDirectory: text("working_directory").notNull(),
     ...modelFields(),
     mcpServerOverrides: text("mcp_server_overrides"),
@@ -84,10 +87,6 @@ export const taskSessions = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.taskId, table.position] }),
     taskForeignKey(table),
-    foreignKey({
-      columns: [table.runtimeKind, table.runtimeProfileId],
-      foreignColumns: [runtimeProfiles.runtimeKind, runtimeProfiles.id],
-    }),
     index("idx_task_sessions_runtime_identity").on(
       table.workspaceId,
       table.runtimeKind,
@@ -116,6 +115,9 @@ export const runtimeHandoffs = sqliteTable(
     workspaceSessionId: text("workspace_session_id"),
     taskId: text("task_id"),
     taskRole: text("task_role"),
+    runnerId: text("runner_id")
+      .notNull()
+      .references(() => runners.runnerId),
     firstRuntime: text("first_runtime"),
     firstSessionId: text("first_session_id"),
     workingDirectory: text("working_directory").notNull(),
@@ -137,14 +139,6 @@ export const runtimeHandoffs = sqliteTable(
       foreignColumns: [workspaceSessions.workspaceId, workspaceSessions.id],
     }).onDelete("cascade"),
     taskForeignKey(table),
-    foreignKey({
-      columns: [table.sourceRuntime, table.sourceRuntimeProfileId],
-      foreignColumns: [runtimeProfiles.runtimeKind, runtimeProfiles.id],
-    }),
-    foreignKey({
-      columns: [table.targetRuntime, table.targetRuntimeProfileId],
-      foreignColumns: [runtimeProfiles.runtimeKind, runtimeProfiles.id],
-    }),
     uniqueIndex("idx_runtime_handoffs_workspace_chat").on(
       table.workspaceId,
       table.workspaceSessionId,
@@ -206,23 +200,6 @@ export const taskDirectMerges = sqliteTable(
     mergedAt: integer("merged_at_ms").notNull(),
   },
   (table) => [primaryKey({ columns: [table.workspaceId, table.taskId] }), taskForeignKey(table)],
-);
-
-/**
- * A local branch that the setup of a task worktree created. The task owns it even when its name
- * no longer matches the branch prefix.
- */
-export const taskBranchClaims = sqliteTable(
-  "task_branch_claims",
-  {
-    ...taskIdentity(),
-    branchName: text("branch_name").notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.workspaceId, table.taskId, table.branchName] }),
-    index("idx_task_branch_claims_branch").on(table.workspaceId, table.branchName),
-    taskForeignKey(table),
-  ],
 );
 
 export const taskIssueLinks = sqliteTable(
@@ -360,7 +337,6 @@ export const hostDatabaseSchema = {
   runtimeHandoffs,
   taskPullRequests,
   taskDirectMerges,
-  taskBranchClaims,
   taskIssueLinks,
   taskArtifacts,
   taskAssets,

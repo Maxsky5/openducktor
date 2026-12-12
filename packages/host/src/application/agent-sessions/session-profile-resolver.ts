@@ -3,6 +3,7 @@ import {
   resolveRuntimeProfileId,
   type AgentSessionAuthorizedRoot,
   type AgentSessionLiveRef,
+  type RunnerWorkspaceRef,
   type RuntimeProfileId,
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
@@ -12,11 +13,11 @@ import type {
   AgentSessionLiveAdapterPort,
   AgentSessionLiveAdapterRegistryPort,
 } from "../../ports/agent-session-live-adapter-port";
-import type { RuntimeProfileStorePort } from "../../ports/runtime-profile-store-port";
+import type { RuntimeProfileSessionsPort } from "../../ports/runtime-profile-store-port";
 
 export type SessionProfileLookupRef = Pick<
   AgentSessionLiveRef,
-  "repoPath" | "runtimeKind" | "externalSessionId"
+  "runnerId" | "workspaceId" | "runtimeKind" | "externalSessionId"
 > & {
   readonly workingDirectory?: string | undefined;
 };
@@ -31,10 +32,10 @@ type SessionProfileLiveProbeOptions = {
 };
 
 export type CreateSessionProfileResolverInput = {
-  readonly profileStore?: Pick<RuntimeProfileStorePort, "findSessionProfileId"> | undefined;
+  readonly profileStore?: Pick<RuntimeProfileSessionsPort, "findSessionProfileId"> | undefined;
   readonly lookupPersisted?: SessionProfileIdLookup | undefined;
   readonly readStartedRoots?:
-    | ((repoPath: string) => readonly AgentSessionAuthorizedRoot[])
+    | ((scope: RunnerWorkspaceRef) => readonly AgentSessionAuthorizedRoot[])
     | undefined;
   readonly normalizeSessionRef?:
     | ((ref: SessionProfileLookupRef) => SessionProfileLookupRef | null)
@@ -122,7 +123,7 @@ export const createSessionProfileResolver = ({
         if (resolved !== null) return resolved;
       }
       if (readStartedRoots) {
-        const started = findStartedRootProfileId(readStartedRoots(ref.repoPath), ref);
+        const started = findStartedRootProfileId(readStartedRoots(ref), ref);
         if (started !== null) return started;
       }
       if (profileStore) {
@@ -163,7 +164,8 @@ export const createSessionProfileResolver = ({
       }
 
       const startRef: AgentSessionLiveRef = {
-        repoPath: ref.repoPath,
+        runnerId: ref.runnerId,
+        workspaceId: ref.workspaceId,
         runtimeKind: ref.runtimeKind,
         workingDirectory: ref.workingDirectory,
         externalSessionId: ref.externalSessionId,

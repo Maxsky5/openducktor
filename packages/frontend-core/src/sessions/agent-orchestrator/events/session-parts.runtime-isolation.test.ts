@@ -20,7 +20,7 @@ const createPartContext = (
   session: {
     identity: session,
     key: agentSessionIdentityKey(session),
-    repoPath: "/tmp/repo",
+    workspaceId: "workspace-1",
   },
   store: {
     updateSession: createSessionUpdater(sessionsRef),

@@ -7,6 +7,8 @@ import {
   workspaceTextFileWriteResultSchema,
 } from "./index";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
 const textResult = {
   kind: "text" as const,
   rootPath: "/repo",
@@ -23,6 +25,7 @@ describe("workspace text file contracts", () => {
     expect(workspaceTextFileWriteResultSchema.parse(textResult)).toEqual(textResult);
     expect(
       workspaceTextFileWriteInputSchema.parse({
+        runnerId: RUNNER_ID,
         rootPath: textResult.rootPath,
         relativePath: textResult.relativePath,
         contents: textResult.contents,
@@ -37,6 +40,7 @@ describe("workspace text file contracts", () => {
   test("rejects unknown write input fields", () => {
     expect(
       workspaceTextFileWriteInputSchema.safeParse({
+        runnerId: RUNNER_ID,
         rootPath: "/repo",
         relativePath: "README.md",
         contents: "ok",
@@ -47,7 +51,7 @@ describe("workspace text file contracts", () => {
   });
 
   test("accepts a chat scope and rejects a local scope with a session", () => {
-    const fields = { rootPath: "/repo", relativePath: "README.md" };
+    const fields = { runnerId: RUNNER_ID, rootPath: "/repo", relativePath: "README.md" };
     const session = { workspaceId: "fairnest", sessionId: "chat-1" };
     expect(
       workspaceTextFileReadInputSchema.parse({ ...fields, scope: { kind: "chat", session } }),

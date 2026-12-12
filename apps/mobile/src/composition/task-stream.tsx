@@ -14,7 +14,6 @@ export function TaskStreamOwner(): null {
   useHostTaskStream({
     openWorkspaces: workspaces,
     activeWorkspaceId: selectedWorkspace?.workspaceId ?? null,
-    activeRepoPath: selectedWorkspace?.repoPath ?? null,
     createController,
     events: {
       onDegraded: (description) =>

@@ -4,14 +4,13 @@ import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-poli
 import { builtinTaskWorkflows, reviewTaskWorkflows } from "../../test-support/task-workflows";
 import { withTaskWorkflowSettings } from "../workspaces/task-workflow-settings";
 import type { TaskWorkflowResolver } from "../../ports/task-workflow-port";
-import { noMessageQueues } from "../../test-support/message-queue-observer-test-double";
+import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { expect, mock, test } from "bun:test";
 import {
   globalConfigSchema,
   type AgentSessionLiveSnapshot,
   type AgentSessionLiveRef,
   type ExternalTaskSyncEvent,
-  type GlobalConfig,
   type NotificationActionOccurrence,
   type NotificationStreamFrame,
   type WorkspaceSession,
@@ -36,24 +35,33 @@ import { createNotificationService } from "./notification-service";
 import type { TaskService } from "../tasks/task-service";
 import { taskCardFixture } from "../../test-support/task-card-fixture";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
-const config = () =>
-  globalConfigSchema.parse({
-    version: 4,
-    workspaces: {
-      alpha: repoConfigFixture({
-        workspaceId: "alpha",
-        workspaceName: "Alpha",
-        repoPath: "/alpha",
-      }),
-      beta: repoConfigFixture({
-        workspaceId: "beta",
-        workspaceName: "Beta",
-        repoPath: "/beta",
-      }),
-    },
-  });
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { serverConfigOf } from "../../config/server-settings";
+import type { ServerConfig } from "../../ports/settings-config-port";
+import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
+// The server settings hold no checkout, so the notifications route by workspace ID only.
+const config = (): ServerConfig =>
+  serverConfigOf(
+    globalConfigSchema.parse({
+      version: 4,
+      workspaces: {
+        alpha: repoConfigFixture({
+          workspaceId: "alpha",
+          workspaceName: "Alpha",
+          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/alpha" },
+        }),
+        beta: repoConfigFixture({
+          workspaceId: "beta",
+          workspaceName: "Beta",
+          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/beta" },
+        }),
+      },
+    }),
+  );
+/** The ref of a session in the checkout folder `repoPath`, whose workspace has the folder name. */
 const ref = (repoPath = "/alpha", externalSessionId = "root") => ({
-  repoPath,
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: repoPath.slice(1),
   externalSessionId,
   workingDirectory: repoPath,
   runtimeKind: "codex" as const,
@@ -76,6 +84,7 @@ const question = (requestId: string, blocking = true) => ({
 });
 const association = (repoPath = "/alpha", externalSessionId = "root"): WorkspaceSession => ({
   id: `association-${externalSessionId}`,
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "codex",
   externalSessionId,
   executionTarget: { kind: "local_repo_root", workingDirectory: repoPath },
@@ -96,7 +105,6 @@ const transition = (
   workspaceId: repoPath.slice(1),
   boardChanges: null,
   eventId: id,
-  repoPath,
   taskIds: ["task"],
   removedTaskIds: [],
   taskSnapshots: [],
@@ -137,15 +145,9 @@ const harness = (
         saved = change(structuredClone(saved), Object.values(structuredClone(saved).workspaces));
         return saved;
       }),
-    defaultWorktreeBasePath: (id) => `/${id}/worktrees`,
-    defaultRepoWorktreeBasePath: (path) => `${path}/worktrees`,
-    resolveConfiguredPath: (path) => path,
-    canonicalizePath: (path) => Effect.succeed(path),
-    pathExists: () => Effect.succeed(true),
-    join: (...parts) => parts.join("/"),
   });
-  const listTasks = mock<TaskService["listTasks"]>(({ repoPath }) => {
-    if (repoPath === options.failWorkspace)
+  const listTasks = mock<TaskService["listTasks"]>(({ workspaceId }) => {
+    if (workspaceId === options.failWorkspace)
       return Effect.fail(
         new HostOperationError({ operation: "test.read", message: "Task store unavailable" }),
       );
@@ -154,14 +156,15 @@ const harness = (
       : Effect.succeed([]);
   });
   const listAssociations = mock<TaskService["agentSessionsListForTasks"]>(() => Effect.succeed([]));
-  const listActive = mock(({ repoPath }: { repoPath: string }) =>
-    Effect.succeed([association(repoPath)]),
+  const listActive = mock(({ workspaceId }: { workspaceId: string }) =>
+    Effect.succeed([association(`/${workspaceId}`)]),
   );
-  const attachLive = mock(({ repoPath }: { repoPath: string }) =>
+  const attachLive = mock(({ runnerId, workspaceId }: { runnerId: string; workspaceId: string }) =>
     Effect.succeed({
       type: "snapshot" as const,
-      repoPath,
-      sessions: (options.baseline ?? []).filter((entry) => entry.ref.repoPath === repoPath),
+      runnerId,
+      workspaceId,
+      sessions: (options.baseline ?? []).filter((entry) => entry.ref.workspaceId === workspaceId),
       messageQueues: [],
     }),
   );
@@ -172,6 +175,7 @@ const harness = (
       ? withTaskWorkflowSettings(port, testWorkflowSettings(options.taskWorkflows))
       : port,
     tasks: { listTasks, agentSessionsListForTasks: listAssociations },
+    runnerId: TEST_RUNNER_ID,
     live: options.live ?? { attach: attachLive },
     workspaceSessions: { listActive },
     boundIdentity: (id) => id,
@@ -204,17 +208,14 @@ const harness = (
     config: saved,
   };
 };
-test("routes committed task changes by workspace when repository paths and task IDs match", async () => {
+test("routes committed task changes by workspace when task IDs match", async () => {
   const h = harness();
-  const next = structuredClone(h.config);
-  next.workspaces.beta!.repoPath = "/alpha";
-  await Effect.runPromise(h.port.updateConfig(() => next));
   try {
     await Effect.runPromise(h.service.initialize());
     await flush();
     expect(h.listTasks.mock.calls.map(([scope]) => scope)).toEqual([
-      { workspaceId: "alpha", repoPath: "/alpha" },
-      { workspaceId: "beta", repoPath: "/alpha" },
+      { workspaceId: "alpha" },
+      { workspaceId: "beta" },
     ]);
     h.service.acceptTask({ ...transition("only-beta"), workspaceId: "beta" });
     await flush();
@@ -229,14 +230,14 @@ test("routes committed task changes by workspace when repository paths and task 
     const action: NotificationActionOccurrence = {
       occurrenceId: "duplicate-path-action",
       kind: "agent.session_error",
-      repoPath: "/alpha",
+      workspaceId: "beta",
       repositoryLabel: "Beta",
       task: { id: "task" },
       status: "Launch failed",
-      navigationTarget: { type: "agent_studio_task", repoPath: "/alpha", taskId: "task" },
+      navigationTarget: { type: "agent_studio_task", workspaceId: "beta", taskId: "task" },
     };
-    await expect(Effect.runPromise(h.service.publishAction(action))).rejects.toThrow(
-      "Several workspaces use this repository",
+    await expect(Effect.runPromise(h.service.publishAction(action, "alpha"))).rejects.toThrow(
+      "Notification workspace identities do not match",
     );
     expect(
       (await Effect.runPromise(h.service.publishAction(action, "beta"))).occurrence,
@@ -249,7 +250,6 @@ test("routes committed task changes by workspace when repository paths and task 
           workspaceId: "alpha",
           navigationTarget: {
             type: "agent_studio_task",
-            repoPath: "/alpha",
             taskId: "task",
             workspaceId: "beta",
           },
@@ -277,7 +277,7 @@ test("a task change with an unavailable workflow reports health and keeps notify
       h.frames.some(
         (frame) =>
           frame.type === "health" &&
-          frame.health.scope === "/alpha" &&
+          frame.health.scope === "alpha" &&
           frame.health.message?.includes(`"openducktor-spec-plan-build" version 999`),
       ),
     ).toBe(true);
@@ -295,7 +295,7 @@ test("a merged task that the pull request sync cannot close notifies and opens t
     await Effect.runPromise(h.service.initialize());
     await flush();
     h.service.acceptAutoCloseBlocked(
-      { workspaceId: "alpha", repoPath: "/alpha" },
+      { workspaceId: "alpha" },
       {
         taskId: "task",
         message: "Saved chats work in a removed worktree.",
@@ -314,7 +314,6 @@ test("a merged task that the pull request sync cannot close notifies and opens t
         navigationTarget: {
           type: "kanban_task",
           workspaceId: "alpha",
-          repoPath: "/alpha",
           taskId: "task",
         },
       },
@@ -356,32 +355,32 @@ test.each(["before", "after"])(
       ...savedRef,
       sessionScope: { kind: "repository" as const, workspaceId: "beta" },
     };
-    const readRoots = mock((repoPath: string) =>
+    const readRoots = mock(({ workspaceId }: { runnerId: string; workspaceId: string }) =>
       Effect.succeed(
-        repoPath === savedRoot.repoPath
+        workspaceId === savedRoot.workspaceId
           ? [savedRoot, { ...savedRoot, runtimeKind: "codex" as const }]
           : [],
       ),
     );
     const live = createAgentSessionLiveStateService({
-      messageQueues: noMessageQueues,
+      processStartAdmission: createInMemoryProcessStartAdmission(),
+      batchPublications: unbatchedPublications,
       adapterRegistry: createLiveSessionAdapterRegistry(),
       runtimeAdmission: { admit: (_runtimeKind, effect) => effect },
       readSessionRootRefs: readRoots,
       faultLog: () => Effect.void,
-      publish: () => {},
-      observeNotificationInput: (envelope, provenance) =>
-        h.service.acceptLive(envelope, provenance),
+      publish: (envelope) => h.service.acceptLive(envelope),
     });
     const h = harness({ live });
     h.config.activeWorkspace = "alpha";
-    h.listActive.mockImplementation(({ repoPath }) =>
-      Effect.succeed([{ ...association(repoPath), runtimeKind: "opencode" as const }]),
+    h.listActive.mockImplementation(({ workspaceId }) =>
+      Effect.succeed([{ ...association(`/${workspaceId}`), runtimeKind: "opencode" as const }]),
     );
     const native = createRuntimeHarness({
       sessionSources: [
         {
-          repoPath: savedRef.repoPath,
+          runnerId: savedRef.runnerId,
+          workspaceId: savedRef.workspaceId,
           externalSessionId: savedRef.externalSessionId,
           workingDirectory: savedRef.workingDirectory,
           sessionAssociation: { kind: "repository", workspaceId: "beta" },
@@ -393,7 +392,7 @@ test.each(["before", "after"])(
         },
       ],
     });
-    const rootBatches: Array<{ repoPath: string; roots: AgentSessionLiveRef[] }> = [];
+    const rootBatches: Array<{ workspaceId: string; roots: AgentSessionLiveRef[] }> = [];
     const prepared = await Effect.runPromise(
       createOpenCodeLiveSessionAdapterPreparer({
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
@@ -404,9 +403,9 @@ test.each(["before", "after"])(
             ...prepared,
             connection: {
               ...prepared.connection,
-              readSessionSources: async (repoPath, roots) => {
-                rootBatches.push({ repoPath, roots: roots ?? [] });
-                const read = await prepared.connection.readSessionSources(repoPath, roots);
+              readSessionSources: async (workspace, roots) => {
+                rootBatches.push({ workspaceId: workspace.workspaceId, roots: roots ?? [] });
+                const read = await prepared.connection.readSessionSources(workspace, roots);
                 return {
                   ...read,
                   sources: read.sources.filter((source) =>
@@ -432,17 +431,17 @@ test.each(["before", "after"])(
       await Effect.runPromise(prepared.startForwarding());
       if (order === "before") await Effect.runPromise(h.service.initialize());
       await flush();
-      expect(readRoots).toHaveBeenCalledWith("/beta");
+      expect(readRoots).toHaveBeenCalledWith({ runnerId: TEST_RUNNER_ID, workspaceId: "beta" });
       // The shared runtime restores the saved roots of every open workspace exactly once.
       expect(
-        rootBatches.toSorted((left, right) => left.repoPath.localeCompare(right.repoPath)),
+        rootBatches.toSorted((left, right) => left.workspaceId.localeCompare(right.workspaceId)),
       ).toEqual([
-        { repoPath: "/alpha", roots: [] },
-        { repoPath: "/beta", roots: [savedRoot] },
+        { workspaceId: "alpha", roots: [] },
+        { workspaceId: "beta", roots: [savedRoot] },
       ]);
-      expect(await Effect.runPromise(live.list({ repoPath: "/beta" }))).toMatchObject([
-        { ref: savedRef, title: "Saved session" },
-      ]);
+      expect(
+        await Effect.runPromise(live.list({ runnerId: TEST_RUNNER_ID, workspaceId: "beta" })),
+      ).toMatchObject([{ ref: savedRef, title: "Saved session" }]);
       expect(occurrences(h.frames)).toEqual([]);
       const rootReads = readRoots.mock.calls.length;
       const sourceReads = native.sessionSourceReadCalls;
@@ -461,11 +460,12 @@ test.each(["before", "after"])(
       expect(occurrences(h.frames).map((frame) => frame.selected.occurrence)).toMatchObject([
         {
           kind: "agent.question_asked",
-          repoPath: "/beta",
+          workspaceId: "beta",
           repositoryLabel: "Beta",
           navigationTarget: {
             inputKind: "question",
             session: {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: savedRef.externalSessionId,
               runtimeKind: savedRef.runtimeKind,
               workingDirectory: savedRef.workingDirectory,
@@ -606,7 +606,8 @@ test("a session read fault is not a notification observation failure", async () 
     h.service.acceptLive(
       {
         type: "fault",
-        repoPath: "/alpha",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "alpha",
         ref: ref(),
         operation: "opencode-live-session.refresh-session",
         message: "The linked working directory is unavailable.",
@@ -636,8 +637,8 @@ test.each(["baseline", "committed", "deferred"] as const)(
       manualTitle: "Manual title",
     };
     const h = harness({ baseline: [snapshot()] });
-    h.listActive.mockImplementation(({ repoPath }) =>
-      Effect.succeed(repoPath === "/alpha" && source === "baseline" ? [session] : []),
+    h.listActive.mockImplementation(({ workspaceId }) =>
+      Effect.succeed(workspaceId === "alpha" && source === "baseline" ? [session] : []),
     );
     try {
       await Effect.runPromise(h.service.initialize());
@@ -730,23 +731,26 @@ test.each(["baseline", "committed"] as const)(
       description: "Private task description",
       status: "in_progress",
       issueType: "task",
+      runnerId: TEST_RUNNER_ID,
       createdAt: "2026-09-01T00:00:00Z",
       updatedAt: "2026-09-01T00:00:00Z",
     });
     const h = harness({ baseline: [snapshot()] });
-    h.listTasks.mockImplementation(({ repoPath }) =>
-      Effect.succeed(repoPath === "/alpha" ? [task] : []),
+    h.listTasks.mockImplementation(({ workspaceId }) =>
+      Effect.succeed(workspaceId === "alpha" ? [task] : []),
     );
-    h.listAssociations.mockImplementation(({ repoPath }) =>
+    h.listAssociations.mockImplementation(({ workspaceId }) =>
       Effect.succeed(
-        repoPath === "/alpha"
+        workspaceId === "alpha"
           ? [
               {
                 taskId: task.id,
                 agentSessions: [
                   {
+                    runnerId: TEST_RUNNER_ID,
                     externalSessionId: "root",
                     runtimeKind: "codex",
+                    runtimeProfileId: "codex",
                     workingDirectory: "/alpha",
                     role: "build",
                     startedAt: "2026-09-01T00:00:00Z",
@@ -807,8 +811,12 @@ test.each(["question", "error", "task", "resolved"])(
   "startup handles %s input received before workspace observers exist",
   async (kind) => {
     const h = harness();
-    h.port.defaultWorktreeBasePath = (id) => {
-      if (id === "beta") {
+    const listTasks = h.listTasks.getMockImplementation()!;
+    let injected = false;
+    // The input arrives while the first workspace observer starts, before the beta observer exists.
+    h.listTasks.mockImplementation((input) => {
+      if (!injected) {
+        injected = true;
         if (kind === "task") h.service.acceptTask(transition("startup-transition", "/beta"));
         else {
           h.service.acceptLive(
@@ -839,8 +847,8 @@ test.each(["question", "error", "task", "resolved"])(
             );
         }
       }
-      return `/${id}/worktrees`;
-    };
+      return listTasks(input);
+    });
     try {
       await Effect.runPromise(h.service.initialize());
       await flush();
@@ -885,8 +893,12 @@ test("baseline pending input is silent; live input during initialization survive
       {
         type: "pending_input",
         workspaceId: "alpha",
-        repoPath: "/alpha",
-        session: { externalSessionId: "root", runtimeKind: "codex", workingDirectory: "/alpha" },
+        session: {
+          runnerId: TEST_RUNNER_ID,
+          externalSessionId: "root",
+          runtimeKind: "codex",
+          workingDirectory: "/alpha",
+        },
         inputKind: "question",
         requestId: "live",
       },
@@ -996,18 +1008,23 @@ test.each(["config", "preferences"] as const)(
       const action: NotificationActionOccurrence = {
         occurrenceId: "start",
         kind: "agent.session_started",
-        repoPath: "/alpha",
+        workspaceId: "alpha",
         repositoryLabel: "Untrusted label",
         status: "Started",
         navigationTarget: {
           type: "agent_session",
-          repoPath: "/alpha",
-          session: { externalSessionId: "root", runtimeKind: "codex", workingDirectory: "/alpha" },
+          workspaceId: "alpha",
+          session: {
+            runnerId: TEST_RUNNER_ID,
+            externalSessionId: "root",
+            runtimeKind: "codex",
+            workingDirectory: "/alpha",
+          },
         },
       };
       const first = await Effect.runPromise(h.service.publishAction(action));
       expect(first.occurrence.repositoryLabel).toBe("Alpha");
-      const changed: GlobalConfig = structuredClone(h.config);
+      const changed = structuredClone(h.config);
       changed.notifications.volumePercent = 0;
       const wrapped = withConfigCommit(h.port, h.service.configCommitted);
       if (store === "config") {
@@ -1070,7 +1087,7 @@ test("workspace failure is scoped; removal discards late work and re-entry seeds
   const gate = Promise.withResolvers<void>();
   const h = harness({
     initialRead: gate.promise,
-    failWorkspace: "/beta",
+    failWorkspace: "beta",
     baseline: [snapshot({ pendingQuestions: [question("existing")] })],
   });
   try {
@@ -1086,7 +1103,7 @@ test("workspace failure is scoped; removal discards late work and re-entry seeds
       h.frames.some(
         (frame) =>
           frame.type === "health" &&
-          frame.health.scope === "/beta" &&
+          frame.health.scope === "beta" &&
           frame.health.message?.includes("Task store unavailable"),
       ),
     ).toBe(true);
@@ -1116,7 +1133,7 @@ test.each(["missing folder", "permission denied"])(
     const error =
       reason === "missing folder"
         ? new HostOperationError({
-            operation: "settingsConfig.canonicalizePath",
+            operation: "filesystem.canonicalize",
             message: "ENOENT: no such file or directory, realpath '/beta'",
           })
         : new HostPathAccessError({
@@ -1124,10 +1141,8 @@ test.each(["missing folder", "permission denied"])(
             operation: "taskStore.listTasks",
             message: "Permission denied for /beta",
           });
-    h.port.pathExists = (path) =>
-      Effect.succeed(path !== "/beta" || reason !== "missing folder" || restored);
-    h.listTasks.mockImplementation(({ repoPath }) =>
-      repoPath === "/beta" && !restored ? Effect.fail(error) : Effect.succeed([]),
+    h.listTasks.mockImplementation(({ workspaceId }) =>
+      workspaceId === "beta" && !restored ? Effect.fail(error) : Effect.succeed([]),
     );
     try {
       await Effect.runPromise(h.service.initialize());
@@ -1138,27 +1153,25 @@ test.each(["missing folder", "permission denied"])(
       const failures = h.frames.flatMap((frame) =>
         frame.type === "health" && frame.health.message ? [frame.health] : [],
       );
-      expect(failures).toMatchObject([{ scope: "/beta", source: "initialization" }]);
+      expect(failures).toMatchObject([{ scope: "beta", source: "initialization" }]);
       expect(failures[0]?.message).toContain(error.message);
       expect(failures[0]?.message).toContain("close and reopen the workspace");
-      expect(occurrences(h.frames).map((frame) => frame.selected.occurrence.repoPath)).toEqual([
-        "/alpha",
+      expect(occurrences(h.frames).map((frame) => frame.selected.occurrence.workspaceId)).toEqual([
+        "alpha",
       ]);
       restored = true;
       await Effect.runPromise(h.service.configCommitted(h.config));
       await flush();
       h.service.acceptTask(transition("restored", "/beta"));
       await flush();
-      expect(occurrences(h.frames).map((frame) => frame.selected.occurrence.repoPath)).toEqual([
-        "/alpha",
-        "/beta",
+      expect(occurrences(h.frames).map((frame) => frame.selected.occurrence.workspaceId)).toEqual([
+        "alpha",
+        "beta",
       ]);
       expect(
-        h.frames
-          .filter((frame) => frame.type === "health" && frame.health.scope === "/beta")
-          .at(-1),
+        h.frames.filter((frame) => frame.type === "health" && frame.health.scope === "beta").at(-1),
       ).toMatchObject({
-        health: { scope: "/beta", source: "initialization", message: null },
+        health: { scope: "beta", source: "initialization", message: null },
       });
     } finally {
       await Effect.runPromise(h.service.dispose());
@@ -1168,11 +1181,11 @@ test.each(["missing folder", "permission denied"])(
 
 test("closing a workspace clears its initialization failure", async () => {
   const h = harness();
-  h.listTasks.mockImplementation(({ repoPath }) =>
-    repoPath === "/beta"
+  h.listTasks.mockImplementation(({ workspaceId }) =>
+    workspaceId === "beta"
       ? Effect.fail(
           new HostPathAccessError({
-            path: repoPath,
+            path: "/beta",
             operation: "taskStore.listTasks",
             message: "Permission denied for /beta",
           }),
@@ -1184,15 +1197,15 @@ test("closing a workspace clears its initialization failure", async () => {
     await flush();
     h.service.acceptTask(transition("present"));
     await flush();
-    expect(occurrences(h.frames).map((frame) => frame.selected.occurrence.repoPath)).toEqual([
-      "/alpha",
+    expect(occurrences(h.frames).map((frame) => frame.selected.occurrence.workspaceId)).toEqual([
+      "alpha",
     ]);
     expect(
       h.frames.filter((frame) => frame.type === "health" && frame.health.message),
     ).toMatchObject([
       {
         health: {
-          scope: "/beta",
+          scope: "beta",
           source: "initialization",
           message: expect.stringContaining("Permission denied"),
         },
@@ -1207,12 +1220,12 @@ test("closing a workspace clears its initialization failure", async () => {
         .filter(
           (frame) =>
             frame.type === "health" &&
-            frame.health.scope === "/beta" &&
+            frame.health.scope === "beta" &&
             frame.health.source === "initialization",
         )
         .at(-1),
     ).toMatchObject({
-      health: { scope: "/beta", source: "initialization", message: null },
+      health: { scope: "beta", source: "initialization", message: null },
     });
   } finally {
     await Effect.runPromise(h.service.dispose());

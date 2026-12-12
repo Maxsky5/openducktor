@@ -88,17 +88,17 @@ export const createSessionLaunchService = <Request, Result extends SessionLaunch
     targetSession: (ref) => {
       attempt.target = ref;
     },
-    createdSession: (repoPath, summary, { hold }) =>
+    createdSession: (workspaceId, summary, { hold }) =>
       Effect.suspend(() => {
-        const ref = toControlSessionRef(repoPath, summary);
+        const ref = toControlSessionRef(workspaceId, summary);
         attempt.session = { ref, summary, created: true };
         if (!hold) return Effect.void;
         // Settlement also releases a hold that failed after it was taken.
         attempt.held = true;
         return deps.runtime.holdWorkflowLaunch(ref, true);
       }),
-    reusedSession: (repoPath, summary) => {
-      attempt.session = { ref: toControlSessionRef(repoPath, summary), summary, created: false };
+    reusedSession: (workspaceId, summary) => {
+      attempt.session = { ref: toControlSessionRef(workspaceId, summary), summary, created: false };
       attempt.ownershipSaved = true;
     },
     ownershipSaved: () => {
@@ -346,7 +346,8 @@ export const createSessionLaunchService = <Request, Result extends SessionLaunch
       for (const attempt of active) {
         const target = attempt.session?.ref ?? attempt.target;
         if (
-          target?.repoPath === ref.repoPath &&
+          target?.runnerId === ref.runnerId &&
+          target.workspaceId === ref.workspaceId &&
           target.runtimeKind === ref.runtimeKind &&
           target.workingDirectory === ref.workingDirectory &&
           target.externalSessionId === ref.externalSessionId

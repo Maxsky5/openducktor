@@ -14,7 +14,6 @@ import type { WorkflowDocumentSource } from "./documents-panel-model";
 export function useTaskDescriptionSource(
   task: TaskCard,
   workspaceId: string,
-  repoPath: string,
 ): DocumentSource | ChunkedDocumentSource {
   const description = useMemo(
     () => taskDescriptionForReading(task.description),
@@ -32,9 +31,9 @@ export function useTaskDescriptionSource(
     () => ({
       workspaceId,
       taskId: task.id,
-      issue: providerId ? { repoPath, providerId } : null,
+      issue: providerId ? { providerId } : null,
     }),
-    [providerId, repoPath, task.id, workspaceId],
+    [providerId, task.id, workspaceId],
   );
   return useMemo<DocumentSource | ChunkedDocumentSource>(
     () => ({
@@ -63,13 +62,11 @@ export type TaskDocumentSources = {
 export function useTaskDocumentSources({
   task,
   workspaceId,
-  repoPath,
 }: {
   task: TaskCard;
   workspaceId: string;
-  repoPath: string;
 }): TaskDocumentSources {
-  const { documents, reloadDocument } = useTaskDocuments(task, true, { workspaceId, repoPath });
+  const { documents, reloadDocument } = useTaskDocuments(task, true, { workspaceId });
   const sources = useMemo<ReadonlyMap<string, WorkflowDocumentSource>>(
     () =>
       new Map(
@@ -91,7 +88,7 @@ export function useTaskDocumentSources({
               isLoading: payload.isLoading,
               error: payload.error,
               markdown: payload.loaded ? payload.markdown : null,
-              revision: `${repoPath}:${task.id}:${artifact.id}:${payload.updatedAt ?? ""}`,
+              revision: `${workspaceId}:${task.id}:${artifact.id}:${payload.updatedAt ?? ""}`,
               badge: verdict
                 ? { label: verdict.label, tone: verdict.passes ? "success" : "destructive" }
                 : null,
@@ -99,7 +96,7 @@ export function useTaskDocumentSources({
           ];
         }),
       ),
-    [task, repoPath, documents],
+    [task, workspaceId, documents],
   );
   const reload = useCallback(
     (key: string) => {

@@ -10,9 +10,9 @@ describe("Claude permission path routing", () => {
   test("routes Windows descendant and blocked paths through the session worktree", async () => {
     const events: AgentEvent[] = [];
     const session = createSession("build");
+    session.checkoutPath = "C:\\Repo\\Fairnest";
     session.input = {
       ...session.input,
-      repoPath: "C:\\Repo\\Fairnest",
       workingDirectory: "C:\\Repo\\Fairnest-task-worktree",
     };
     const canUseTool = createClaudeCanUseTool({
@@ -51,9 +51,9 @@ describe("Claude permission path routing", () => {
 
   test("routes the exact Windows repository path through the session worktree", async () => {
     const session = createSession("build");
+    session.checkoutPath = "C:\\Repo\\Fairnest";
     session.input = {
       ...session.input,
-      repoPath: "C:\\Repo\\Fairnest",
       workingDirectory: "C:\\Repo\\Fairnest-task-worktree",
     };
     const canUseTool = createClaudeCanUseTool({
@@ -83,9 +83,9 @@ describe("Claude permission path routing", () => {
 
   test("routes mixed-separator Windows descendants without matching sibling prefixes", async () => {
     const session = createSession("build");
+    session.checkoutPath = "C:\\Repo\\Fairnest";
     session.input = {
       ...session.input,
-      repoPath: "C:\\Repo\\Fairnest",
       workingDirectory: "C:\\Repo\\Fairnest-task-worktree",
     };
     const canUseTool = createClaudeCanUseTool({
@@ -140,9 +140,9 @@ describe("Claude permission path routing", () => {
       notifyApproval = resolve;
     });
     const session = createSession("build");
+    session.checkoutPath = "/repo/fairnest";
     session.input = {
       ...session.input,
-      repoPath: "/repo/fairnest",
       workingDirectory: "/repo/fairnest-task-worktree",
     };
     const canUseTool = createClaudeCanUseTool({
@@ -185,9 +185,9 @@ describe("Claude permission path routing", () => {
       notifyApproval = resolve;
     });
     const session = createSession("build");
+    session.checkoutPath = "/repo/fairnest";
     session.input = {
       ...session.input,
-      repoPath: "/repo/fairnest",
       workingDirectory: "/repo/fairnest/.worktrees/task",
     };
     const canUseTool = createClaudeCanUseTool({
@@ -220,9 +220,9 @@ describe("Claude permission path routing", () => {
   test("preserves Bash commands exactly while routing non-shell file paths", async () => {
     const events: AgentEvent[] = [];
     const session = createSession("build");
+    session.checkoutPath = "/repo/fairnest";
     session.input = {
       ...session.input,
-      repoPath: "/repo/fairnest",
       workingDirectory: "/repo/fairnest-task-worktree",
     };
     const canUseTool = createClaudeCanUseTool({
@@ -272,9 +272,9 @@ describe("Claude permission path routing", () => {
   test("does not rewrite sibling worktree names that only share the durable repo prefix", async () => {
     const events: AgentEvent[] = [];
     const session = createSession("build");
+    session.checkoutPath = "/Users/maxsky5/projects/perso/fairnest";
     session.input = {
       ...session.input,
-      repoPath: "/Users/maxsky5/projects/perso/fairnest",
       workingDirectory: "/Users/maxsky5/projects/perso/fairnest-io69",
     };
     const canUseTool = createClaudeCanUseTool({

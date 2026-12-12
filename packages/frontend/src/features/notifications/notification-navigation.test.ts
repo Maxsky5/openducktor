@@ -8,8 +8,10 @@ import {
   notificationTargetReplacesContent,
 } from "./notification-navigation-logic";
 import { createTaskCardFixture } from "@/test-utils/shared-test-fixtures";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const session: AgentSessionRecord = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-1",
   role: "build",
   startedAt: "2026-08-31T10:00:00.000Z",
@@ -20,9 +22,10 @@ const session: AgentSessionRecord = {
 
 const target: Extract<NotificationNavigationTarget, { type: "pending_input" }> = {
   type: "pending_input",
-  repoPath: "/repo",
+  workspaceId: "workspace",
   taskId: "task-1",
   session: {
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "session-1",
     runtimeKind: "codex",
     workingDirectory: "/repo/worktree",
@@ -61,65 +64,46 @@ test.each(['"]', "unknown", "error][id]"])("rejects malformed attention kind %s"
 });
 
 describe("notification navigation", () => {
-  test.each([undefined, "two"])(
-    "requires workspace attribution for duplicate repository paths (%s)",
-    async (workspaceId) => {
-      const selected: string[] = [];
-      const reads: unknown[] = [];
-      const stale: string[] = [];
-      const navigated: string[] = [];
-      await navigateToNotificationTarget(
-        {
-          type: "kanban_task",
-          repoPath: "/repo",
-          taskId: "same-task",
-          ...(workspaceId !== undefined && { workspaceId }),
+  test("opens the workspace that the target names", async () => {
+    const selected: string[] = [];
+    const reads: unknown[] = [];
+    const stale: string[] = [];
+    const navigated: string[] = [];
+    await navigateToNotificationTarget(
+      { type: "kanban_task", workspaceId: "two", taskId: "same-task" },
+      {
+        activeWorkspaceId: null,
+        workspaces: [{ workspaceId: "one" }, { workspaceId: "two" }],
+        selectWorkspace: async (id) => {
+          selected.push(id);
         },
-        {
-          activeWorkspaceId: null,
-          workspaces: [
-            { workspaceId: "one", repoPath: "/repo" },
-            { workspaceId: "two", repoPath: "/repo" },
-          ],
-          selectWorkspace: async (id) => {
-            selected.push(id);
-          },
-          loadTasks: async (scope) => {
-            reads.push(scope);
-            return [createTaskCardFixture({ id: "same-task" })];
-          },
-          loadTaskSessions: async () => [],
-          loadWorkspaceSessions: async () => [],
-          navigate: (href) => {
-            navigated.push(href);
-          },
-          reportStale: (message) => {
-            stale.push(message);
-          },
-          openSettings: () => {},
+        loadTasks: async (scope) => {
+          reads.push(scope);
+          return [createTaskCardFixture({ id: "same-task" })];
         },
-      );
-      if (workspaceId === undefined) {
-        expect(stale).toEqual([
-          "Several workspaces use this repository. Open this task from its workspace.",
-        ]);
-        expect(selected).toEqual([]);
-        expect(reads).toEqual([]);
-        expect(navigated).toEqual([]);
-      } else {
-        expect(stale).toEqual([]);
-        expect(selected).toEqual(["two"]);
-        expect(reads).toEqual([{ workspaceId: "two", repoPath: "/repo" }]);
-        expect(navigated).toHaveLength(1);
-      }
-    },
-  );
+        loadTaskSessions: async () => [],
+        loadWorkspaceSessions: async () => [],
+        navigate: (href) => {
+          navigated.push(href);
+        },
+        reportStale: (message) => {
+          stale.push(message);
+        },
+        openSettings: () => {},
+      },
+    );
+    expect(stale).toEqual([]);
+    expect(selected).toEqual(["two"]);
+    expect(reads).toEqual([{ workspaceId: "two" }]);
+    expect(navigated).toHaveLength(1);
+  });
   test("matches a task-scoped session by its external ID", () => {
     expect(matchesNotificationSession(session, target)).toBe(true);
     expect(
       matchesNotificationSession(session, {
         ...target,
         session: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "session-other",
           runtimeKind: "codex",
           workingDirectory: "/repo/worktree",
@@ -155,12 +139,12 @@ describe("notification navigation", () => {
     await navigateToNotificationTarget(
       {
         type: "agent_session",
-        repoPath: "/repo",
+        workspaceId: "workspace-repo",
         session: target.session,
       },
       {
         activeWorkspaceId: "workspace-other",
-        workspaces: [{ workspaceId: "workspace-repo", repoPath: "/repo" }],
+        workspaces: [{ workspaceId: "workspace-repo" }],
         selectWorkspace,
         loadTasks,
         loadWorkspaceSessions: async () => [],
@@ -192,13 +176,13 @@ describe("notification navigation", () => {
     const navigation = navigateToNotificationTarget(
       {
         type: "agent_studio_task",
-        repoPath: "/repo",
+        workspaceId: "workspace-repo",
         taskId: "task-1",
         preferredRole: "build",
       },
       {
         activeWorkspaceId: "workspace-other",
-        workspaces: [{ workspaceId: "workspace-repo", repoPath: "/repo" }],
+        workspaces: [{ workspaceId: "workspace-repo" }],
         selectWorkspace,
         loadTasks,
         loadWorkspaceSessions: async () => [],
@@ -211,7 +195,7 @@ describe("notification navigation", () => {
 
     await Promise.resolve();
     expect(selectWorkspace).toHaveBeenCalledWith("workspace-repo");
-    expect(loadTasks).toHaveBeenCalledWith({ workspaceId: "workspace-repo", repoPath: "/repo" });
+    expect(loadTasks).toHaveBeenCalledWith({ workspaceId: "workspace-repo" });
     expect(navigate).not.toHaveBeenCalled();
 
     finishSelection?.();
@@ -245,8 +229,13 @@ describe("notification navigation", () => {
 test("asks about unsaved edits only when a target replaces the Sessions content", () => {
   const chatTarget: NotificationNavigationTarget = {
     type: "pending_input",
-    repoPath: "/repo",
-    session: { externalSessionId: "native", runtimeKind: "codex", workingDirectory: "/repo" },
+    workspaceId: "alpha",
+    session: {
+      runnerId: TEST_RUNNER_ID,
+      externalSessionId: "native",
+      runtimeKind: "codex",
+      workingDirectory: "/repo",
+    },
     inputKind: "question",
     requestId: "request-1",
   };
@@ -259,7 +248,7 @@ test("asks about unsaved edits only when a target replaces the Sessions content"
   expect(notificationTargetReplacesContent(chatTarget, "beta", "alpha", "workspace")).toBe(true);
   expect(
     notificationTargetReplacesContent(
-      { type: "kanban_task", repoPath: "/repo", taskId: "task-1" },
+      { type: "kanban_task", workspaceId: "alpha", taskId: "task-1" },
       "alpha",
       "alpha",
       "task",
@@ -279,7 +268,7 @@ test("passes the exact session identity through transient navigation state", asy
   const navigate = mock(() => {});
   await navigateToNotificationTarget(target, {
     activeWorkspaceId: "workspace",
-    workspaces: [{ workspaceId: "workspace", repoPath: "/repo" }],
+    workspaces: [{ workspaceId: "workspace" }],
     selectWorkspace: async () => {},
     loadTasks: async () => [createTaskCardFixture({ id: "task-1" })],
     loadWorkspaceSessions: async () => [],
@@ -311,10 +300,10 @@ test.each(["missing", "failed"])(
 
     const { openNotificationTarget } = await import("./notification-navigation-logic");
     await openNotificationTarget(
-      { type: "kanban_task", repoPath: "/repo", taskId: "missing" },
+      { type: "kanban_task", workspaceId: "new", taskId: "missing" },
       {
         activeWorkspaceId: "old",
-        workspaces: [{ workspaceId: "new", repoPath: "/repo" }],
+        workspaces: [{ workspaceId: "new" }],
         beforeNavigate,
         selectWorkspace,
         loadTasks,
@@ -340,10 +329,10 @@ test("a deleted chat notification cannot clear a dirty preview", async () => {
   const selectWorkspace = mock(async () => {});
   const reportStale = mock(() => {});
   await navigateToNotificationTarget(
-    { type: "agent_session", repoPath: "/repo", session: target.session },
+    { type: "agent_session", workspaceId: "new", session: target.session },
     {
       activeWorkspaceId: "old",
-      workspaces: [{ workspaceId: "new", repoPath: "/repo" }],
+      workspaces: [{ workspaceId: "new" }],
       beforeNavigate,
       selectWorkspace,
       loadTasks: async () => [],
@@ -373,7 +362,7 @@ test.each(["workspace", "tasks", "sessions"])(
         target,
         {
           activeWorkspaceId: null,
-          workspaces: [{ workspaceId: "workspace", repoPath: "/repo" }],
+          workspaces: [{ workspaceId: "workspace" }],
           selectWorkspace: stage === "workspace" ? fail : async () => {},
           loadTasks:
             stage === "tasks" ? fail : async () => [createTaskCardFixture({ id: "task-1" })],

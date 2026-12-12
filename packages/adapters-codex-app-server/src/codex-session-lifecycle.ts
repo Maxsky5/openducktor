@@ -58,7 +58,8 @@ const buildSessionState = (
     summary,
     systemPrompt: input.systemPrompt ?? "",
     runtimeId,
-    repoPath: input.repoPath,
+    runnerId: input.runnerId,
+    workspaceId: input.workspaceId,
     threadId: summary.externalSessionId,
     workingDirectory: input.workingDirectory,
     runtimePolicy: codexSessionRuntimePolicy(summary.sessionAssociation, input.runtimePolicy),
@@ -83,7 +84,8 @@ const buildSessionState = (
 export const assertCodexSessionRef = (
   session: CodexSessionState,
   input: {
-    repoPath: string;
+    runnerId: string;
+    workspaceId: string;
     runtimeKind: AgentSessionSummary["runtimeKind"];
     workingDirectory: string;
     externalSessionId: string;
@@ -93,7 +95,7 @@ export const assertCodexSessionRef = (
   const registeredSessionRef = codexSessionRef(session);
   if (!agentSessionRefsEqual(registeredSessionRef, input)) {
     throw new Error(
-      `Cannot ${action} Codex session '${input.externalSessionId}' from repo '${input.repoPath}' and working directory '${input.workingDirectory}' because the registered session belongs to repo '${registeredSessionRef.repoPath}' and working directory '${registeredSessionRef.workingDirectory}'.`,
+      `Cannot ${action} Codex session '${input.externalSessionId}' from workspace '${input.workspaceId}' and working directory '${input.workingDirectory}' because the registered session belongs to workspace '${registeredSessionRef.workspaceId}' and working directory '${registeredSessionRef.workingDirectory}'.`,
     );
   }
 };

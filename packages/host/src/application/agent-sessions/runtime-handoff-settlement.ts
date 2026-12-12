@@ -48,10 +48,17 @@ export const releaseStagedHandoff = (
   release: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>,
 ) => {
   if (!attempt.staged) return Effect.void;
-  const { repoPath, runtimeKind, runtimeProfileId, workingDirectory, externalSessionId } =
-    attempt.staged;
+  const {
+    runnerId,
+    workspaceId,
+    runtimeKind,
+    runtimeProfileId,
+    workingDirectory,
+    externalSessionId,
+  } = attempt.staged;
   const ref: AgentSessionLiveRef = {
-    repoPath,
+    runnerId,
+    workspaceId,
     runtimeKind,
     workingDirectory,
     externalSessionId,
@@ -106,6 +113,8 @@ export const settleAcceptedHandoff =
     publishOwner: (chat: AgentChatRef) => Effect.Effect<void, HostError>;
     publish: (attempt: PendingHandoff) => Effect.Effect<void, HostError>;
     onCommit: (chat: AgentChatRef) => void;
+    /** Releases the live session of the previous runtime, if it is still live. */
+    releaseSource: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>;
   }) =>
   (attempt: PendingHandoff, firstMessageId: string) =>
     Effect.gen(function* () {
@@ -124,6 +133,7 @@ export const settleAcceptedHandoff =
         linkTarget.runtimeProfileId = staged.runtimeProfileId;
       }
       const link: HandoffLink = result.handoff.acceptedLink ?? {
+        runnerId: staged.runnerId,
         from: result.handoff.expectedActive,
         to: linkTarget,
         firstMessageId,
@@ -166,6 +176,18 @@ export const settleAcceptedHandoff =
               "publish",
               publication.failure.message,
               "Reopen the chat to see the committed handoff.",
+            ),
+          );
+        // The saved link makes the source a previous runtime of the chat. No work can go to it
+        // again, and its history reads do not need a live session. So release its agent process.
+        const released = yield* Effect.result(deps.releaseSource(result.ref));
+        if (released._tag === "Failure")
+          attempt.result.failure = keepAcceptedFailure(
+            attempt.result.failure,
+            failure(
+              "release",
+              released.failure.message,
+              "Restart OpenDucktor to stop the previous runtime session.",
             ),
           );
       }

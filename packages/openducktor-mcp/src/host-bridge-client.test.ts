@@ -229,7 +229,7 @@ describe("OdtHostBridgeClient", () => {
           error: {
             code: "ODT_HOST_BRIDGE_ERROR",
             message: "Task not found: task-1",
-            details: { repoPath: "/repo", taskId: "task-1" },
+            details: { workspaceId: "repo", taskId: "task-1" },
           },
         },
         { status: 400, statusText: "Bad Request" },
@@ -252,7 +252,7 @@ describe("OdtHostBridgeClient", () => {
       expect(error.code).toBe("ODT_HOST_BRIDGE_ERROR");
       expect(error.message).toBe("Task not found: task-1");
       expect(error.details).toEqual({
-        repoPath: "/repo",
+        workspaceId: "repo",
         taskId: "task-1",
       });
     }
@@ -365,7 +365,6 @@ describe("OdtHostBridgeClient", () => {
           {
             workspaceId: "repo",
             name: "Repo",
-            repoPath: "/repo",
           },
         ],
       });
@@ -378,7 +377,6 @@ describe("OdtHostBridgeClient", () => {
         {
           workspaceId: "repo",
           name: "Repo",
-          repoPath: "/repo",
         },
       ],
     });

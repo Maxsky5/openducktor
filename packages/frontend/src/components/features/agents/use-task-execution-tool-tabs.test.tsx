@@ -21,6 +21,7 @@ import type { AgentStudioGitPanelModel } from "./agent-studio-git-panel";
 import { SessionPanel, type ToolTabKind } from "@/features/session-panels";
 import { createSessionPanelFixture } from "@/test-utils/session-panel-fixtures";
 import type { TaskExecutionToolsModel } from "./use-task-execution-tool-tabs";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type TaskRightPanelModel = TaskExecutionToolsModel & {
   tabs: ToolTabKind[];
@@ -169,7 +170,6 @@ const linkedPullRequest = {
 
 const ciQueryInput = {
   workspaceId: "workspace-1",
-  repoPath: "/repo",
   taskId: "task-12",
   workingDirectory: "/tmp/worktree/task-12",
 };
@@ -204,13 +204,13 @@ const basePanelModel = {
   activeTabId: "document",
   documentModel: {
     workspaceId: "workspace-1",
-    repoPath: "/repo",
     taskId: "task-1",
     selection: { kind: "collection" },
     onSelectionChange: () => {},
   } satisfies TaskArtifactsViewProps,
   gitModel: diffModel,
   fileExplorerModel: {
+    runnerId: null,
     rootPath: null,
     targetBranch: null,
     unavailableReason: "No repository is selected.",
@@ -435,6 +435,7 @@ describe("useTaskExecutionToolTabs", () => {
       activeTabId: "files",
       documentModel: null,
       fileExplorerModel: {
+        runnerId: TEST_RUNNER_ID,
         rootPath: "/repo/.worktrees/task-12",
         targetBranch: "origin/main",
         unavailableReason: null,
@@ -468,7 +469,10 @@ describe("useTaskExecutionToolTabs", () => {
     };
     const connection = createTestClientConnection();
     const queryClient = connection.queryClient;
-    queryClient.setQueryData(filesystemQueryKeys.tree(requestedRoot, "origin/main"), fileTree);
+    queryClient.setQueryData(
+      filesystemQueryKeys.tree(TEST_RUNNER_ID, requestedRoot, "origin/main"),
+      fileTree,
+    );
     await renderAsync(
       createElement(
         ClientConnectionProvider,
@@ -483,6 +487,7 @@ describe("useTaskExecutionToolTabs", () => {
               activeTabId: "files",
               documentModel: null,
               fileExplorerModel: {
+                runnerId: TEST_RUNNER_ID,
                 rootPath: requestedRoot,
                 targetBranch: "origin/main",
                 unavailableReason: null,
@@ -518,7 +523,10 @@ describe("useTaskExecutionToolTabs", () => {
         null,
         createElement(
           SeedQueryData,
-          { queryKey: filesystemQueryKeys.tree(rootPath, "origin/main"), data: fileTree },
+          {
+            queryKey: filesystemQueryKeys.tree(TEST_RUNNER_ID, rootPath, "origin/main"),
+            data: fileTree,
+          },
           createElement(
             ThemeProvider,
             null,
@@ -529,6 +537,7 @@ describe("useTaskExecutionToolTabs", () => {
                 activeTabId: "files",
                 documentModel: null,
                 fileExplorerModel: {
+                  runnerId: TEST_RUNNER_ID,
                   rootPath,
                   targetBranch: "origin/main",
                   unavailableReason: null,

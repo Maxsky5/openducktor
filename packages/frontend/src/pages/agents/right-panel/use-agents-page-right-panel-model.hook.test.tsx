@@ -40,6 +40,11 @@ import {
   createGitActionsFixture,
   createBuildToolsFixture,
 } from "../shell/agents-page-build-tools.test-support";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceCheckout,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type UseAgentsPageRightPanelModel =
   (typeof import("./use-agents-page-right-panel-model"))["useAgentsPageRightPanelModel"];
@@ -198,7 +203,7 @@ const createHookArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
   activeWorkspace: {
     workspaceId: "workspace-repo",
     workspaceName: "Repo",
-    repoPath: "/repo",
+    checkout: testWorkspaceRecordCheckout(),
   },
   buildTools: createBuildToolsFixture({
     buildToolsSnapshot: buildToolsSnapshotState.current,
@@ -208,7 +213,10 @@ const createHookArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
   panel: rightPanel("document", false),
   pullRequestReviewUnavailableReason: null,
   documentsModel: null,
-  fileContext: taskSessionFileContext(buildToolsSnapshotState.current, "/repo"),
+  fileContext: taskSessionFileContext(
+    buildToolsSnapshotState.current,
+    testWorkspaceCheckout("/repo", "workspace-repo"),
+  ),
   files: { open: () => {}, openFiles: [], openRootPaths: [] },
   detectingPullRequestTaskIds: new Set<string>(),
   onDetectPullRequest: () => {},
@@ -286,6 +294,7 @@ describe("useAgentsPageRightPanelModel", () => {
       const model = harness.getLatest().toolsModel.fileExplorerModel;
       if (!model?.rootPath) throw new Error("Expected a file explorer root.");
       const options = workspaceFileTreeQueryOptions(
+        TEST_RUNNER_ID,
         model.rootPath,
         model.targetBranch,
         model.branchKey,
@@ -315,13 +324,18 @@ describe("useAgentsPageRightPanelModel", () => {
     expect(subjectKey()).toBe(firstKey);
 
     const otherSession = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-2",
       runtimeKind: "opencode",
       workingDirectory: "/repo",
     } as const;
     for (const args of [
       createHookArgs({
-        activeWorkspace: { workspaceId: "workspace-2", workspaceName: "Repo", repoPath: "/repo" },
+        activeWorkspace: {
+          workspaceId: "workspace-2",
+          workspaceName: "Repo",
+          checkout: testWorkspaceRecordCheckout(),
+        },
       }),
       createHookArgs({ selectedView: createSelectedView({ taskId: "task-2" }) }),
       createHookArgs({
@@ -357,7 +371,6 @@ describe("useAgentsPageRightPanelModel", () => {
     expect(prefetchPullRequestReviewContextMock.mock.calls[0]?.[0]).toBe(queryClient);
     expect(prefetchPullRequestReviewContextMock.mock.calls[0]?.[1]).toEqual({
       workspaceId: "workspace-repo",
-      repoPath: "/repo",
       taskId: "task-1",
       pullRequest: { providerId: "github", number: 42 },
     });
@@ -379,8 +392,12 @@ describe("useAgentsPageRightPanelModel", () => {
       },
     };
     const selectedFile = { rootPath: canonicalRootPath, relativePath: "src/index.ts" };
-    const treeKey = filesystemQueryKeys.tree(requestedRootPath, "origin/main");
-    const textFileKey = filesystemQueryKeys.textFile(canonicalRootPath, selectedFile.relativePath);
+    const treeKey = filesystemQueryKeys.tree(TEST_RUNNER_ID, requestedRootPath, "origin/main");
+    const textFileKey = filesystemQueryKeys.textFile(
+      TEST_RUNNER_ID,
+      canonicalRootPath,
+      selectedFile.relativePath,
+    );
     queryClient.setQueryData(treeKey, { entries: [] });
     queryClient.setQueryData(textFileKey, { kind: "text" });
     const harness = createHookHarness(
@@ -430,7 +447,7 @@ describe("useAgentsPageRightPanelModel", () => {
     );
     try {
       await harness.mount();
-      expect(withFileQueries.mock.calls.at(-1)?.[1]).toEqual([rootPath, "/outside"]);
+      expect(withFileQueries.mock.calls.at(-1)?.[2]).toEqual([rootPath, "/outside"]);
     } finally {
       withFileQueries.mockRestore();
       await harness.unmount();
@@ -445,8 +462,12 @@ describe("useAgentsPageRightPanelModel", () => {
     snapshot.worktree.path = rootPath;
     buildToolsSnapshotState.current = snapshot;
     const selectedFile = { rootPath, relativePath: "src/index.ts" };
-    const treeKey = filesystemQueryKeys.tree(rootPath, "origin/main");
-    const textKey = filesystemQueryKeys.textFile(rootPath, selectedFile.relativePath);
+    const treeKey = filesystemQueryKeys.tree(TEST_RUNNER_ID, rootPath, "origin/main");
+    const textKey = filesystemQueryKeys.textFile(
+      TEST_RUNNER_ID,
+      rootPath,
+      selectedFile.relativePath,
+    );
     queryClient.setQueryData(treeKey, { entries: [] });
     queryClient.setQueryData(textKey, { kind: "text" });
     const harness = createHookHarness(
@@ -585,8 +606,20 @@ for (const outcome of [
     buildToolsSnapshotState.current.gitPanelContextMode =
       outcome === "repository-view" ? "repository" : "worktree";
     let changeSelection: (next: HookArgs | null) => void = () => {};
-    const initialArgs = createHookArgs({ selectedView: createSelectedView({ taskId: "a" }) });
-    const hiddenArgs = createHookArgs({ selectedView: createSelectedView({ taskId: "b" }) });
+    // The dialog harness saves the files of workspace "workspace".
+    const activeWorkspace = {
+      workspaceId: "workspace",
+      workspaceName: "Repo",
+      checkout: testWorkspaceRecordCheckout(),
+    };
+    const initialArgs = createHookArgs({
+      activeWorkspace,
+      selectedView: createSelectedView({ taskId: "a" }),
+    });
+    const hiddenArgs = createHookArgs({
+      activeWorkspace,
+      selectedView: createSelectedView({ taskId: "b" }),
+    });
     function GitPanel({ args }: { args: HookArgs }) {
       const refreshWorktreeRef = useRef<GitDiffRefresh | null>(null);
       return (
@@ -624,13 +657,19 @@ for (const outcome of [
       expect(refreshWorktreeMock).not.toHaveBeenCalled();
       if (outcome === "task-changed")
         act(() =>
-          changeSelection(createHookArgs({ selectedView: createSelectedView({ taskId: "b" }) })),
+          changeSelection(
+            createHookArgs({ activeWorkspace, selectedView: createSelectedView({ taskId: "b" }) }),
+          ),
         );
       if (outcome === "repository-changed")
         act(() =>
           changeSelection({
             ...initialArgs,
-            activeWorkspace: { workspaceId: "other", workspaceName: "Other", repoPath: "/other" },
+            activeWorkspace: {
+              workspaceId: "other",
+              workspaceName: "Other",
+              checkout: testWorkspaceRecordCheckout("/other"),
+            },
           }),
         );
       if (outcome === "unmounted") act(() => changeSelection(null));

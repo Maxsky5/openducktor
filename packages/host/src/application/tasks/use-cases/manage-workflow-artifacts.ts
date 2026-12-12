@@ -78,7 +78,7 @@ export const createWorkflowArtifactUseCases = ({
     input: WorkflowArtifactSaveInput,
   ): Effect.Effect<WorkflowArtifactSaveResult, TaskServiceError> {
     return Effect.gen(function* () {
-      const { repoPath, taskId, code, markdown, submit, sourceTool, updatedBy } = input;
+      const { workspaceId, taskId, code, markdown, submit, sourceTool, updatedBy } = input;
       const current = yield* taskStore.getTask(input);
       const workflow = taskWorkflows.forTask(current);
       const artifact = yield* requireWorkflowArtifact(workflow, code);
@@ -89,8 +89,7 @@ export const createWorkflowArtifactUseCases = ({
         ? yield* taskStore.getTaskDelivery(input)
         : { directMerge: undefined };
       const save: AtomicWorkflowArtifactWrite<HostValidationErrorAggregate> = {
-        workspaceId: input.workspaceId,
-        repoPath,
+        workspaceId,
         taskId,
         code,
         markdown,
@@ -109,9 +108,9 @@ export const createWorkflowArtifactUseCases = ({
           return eventId === undefined
             ? Result.succeed({ status: current.status, workflowId: workflow.definition.id })
             : Result.map(
-                blockUnpublishedDirectMerge(directMerge, repoPath, (task) =>
+                blockUnpublishedDirectMerge(directMerge, workspaceId, (task) =>
                   decideTaskEventInput(`Saving the ${artifact.label} is`, workflow, eventId, task, {
-                    repoPath,
+                    workspaceId,
                     taskId,
                     code,
                     issueType: task.issueType,

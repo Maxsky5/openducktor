@@ -7,7 +7,8 @@ import type {
 } from "@openducktor/core";
 
 export type OpencodeRuntimeSnapshotSource = AgentSessionRuntimeSnapshotSource & {
-  repoPath: string;
+  runnerId: string;
+  workspaceId: string;
   externalSessionId: string;
   workingDirectory: string;
   sessionAssociation: RuntimeSessionAssociation;
@@ -17,7 +18,8 @@ export type OpencodeRuntimeSnapshotSource = AgentSessionRuntimeSnapshotSource & 
   goal?: AgentSessionGoal | null;
 };
 export type OpencodeRuntimeSnapshotFailure = {
-  repoPath: string;
+  runnerId: string;
+  workspaceId: string;
   externalSessionId: string;
   workingDirectory: string;
   message: string;

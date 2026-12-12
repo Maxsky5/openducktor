@@ -34,7 +34,7 @@ import type {
   HostStatusSnapshot,
 } from "./diagnostics";
 
-export type ActiveWorkspace = Pick<WorkspaceRecord, "workspaceId" | "workspaceName" | "repoPath">;
+export type ActiveWorkspace = Pick<WorkspaceRecord, "workspaceId" | "workspaceName" | "checkout">;
 
 export type RepoAgentDefaultInput = {
   runtimeKind?: RuntimeKind | null;

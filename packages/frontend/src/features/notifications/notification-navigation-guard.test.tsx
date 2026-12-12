@@ -1,4 +1,5 @@
 import { expect, mock, test } from "bun:test";
+import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { NotificationNavigationTarget, WorkspaceRecord } from "@openducktor/contracts";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
@@ -28,13 +29,9 @@ test("notification workspace selection keeps the draft on cancel and failure", a
     workspaceName: "Second",
     abbreviation: null,
     tileColor: null,
-    repoPath: "/second",
     iconDataUrl: undefined,
     isActive: false,
-    hasConfig: true,
-    configuredWorktreeBasePath: null,
-    defaultWorktreeBasePath: null,
-    effectiveWorktreeBasePath: null,
+    checkout: testWorkspaceRecordCheckout("/second"),
   } satisfies WorkspaceRecord;
   const workspaceState = {
     activeWorkspace: null,
@@ -127,7 +124,7 @@ test("notification workspace selection keeps the draft on cancel and failure", a
     await act(async () => {
       navigation = navigateToNotification?.({
         type: "kanban_task",
-        repoPath: "/second",
+        workspaceId: "second",
         taskId: "task-1",
       });
       await Promise.resolve();
@@ -148,7 +145,7 @@ test("notification workspace selection keeps the draft on cancel and failure", a
     await act(async () => {
       navigation = navigateToNotification?.({
         type: "kanban_task",
-        repoPath: "/second",
+        workspaceId: "second",
         taskId: "task-1",
       });
       await Promise.resolve();

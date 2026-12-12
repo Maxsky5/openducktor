@@ -8,20 +8,14 @@ import {
   createTaskSyncServiceForTest,
   createEventBus,
   noMergeDetection,
+  syncWorkspace,
   task,
 } from "./task-sync-service.test-support";
 
 const workspace = (repoPath: string, isActive = false): WorkspaceRecord => ({
-  workspaceId: repoPath.slice(1),
+  ...syncWorkspace(repoPath, repoPath.slice(1)),
   workspaceName: repoPath.slice(1),
-  abbreviation: null,
-  tileColor: null,
-  repoPath,
   isActive,
-  hasConfig: true,
-  configuredWorktreeBasePath: null,
-  defaultWorktreeBasePath: null,
-  effectiveWorktreeBasePath: null,
 });
 
 describe("task mutation gate and pull request sync", () => {
@@ -39,7 +33,7 @@ describe("task mutation gate and pull request sync", () => {
     });
     await Effect.runPromise(
       service.publishTasksUpdated(
-        { workspaceId: "repo", repoPath: "/repo" },
+        { workspaceId: "repo" },
         { taskIds: [closed.id], removedTaskIds: [] },
         "update-task",
         [],
@@ -47,15 +41,14 @@ describe("task mutation gate and pull request sync", () => {
     );
     expect(events[0]?.boardChanges?.cards).toEqual([closed]);
   });
-  test.each(["closed", "missing", "moved", "replaced", "removing"] as const)(
+  test.each(["closed", "missing", "replaced", "removing"] as const)(
     "skips a captured workspace that is %s without starting provider work",
     async (state) => {
       const { eventBus, events } = createEventBus();
       let attempts = 0;
       const captured = workspace("/repo");
       let openWorkspaces: WorkspaceRecord[] = [];
-      if (state === "moved") openWorkspaces = [{ ...captured, repoPath: "/new" }];
-      else if (state === "replaced") openWorkspaces = [{ ...captured, workspaceId: "replacement" }];
+      if (state === "replaced") openWorkspaces = [{ ...captured, workspaceId: "replacement" }];
       const service = createTaskSyncServiceForTest({
         eventBus,
         taskService: {
@@ -80,7 +73,6 @@ describe("task mutation gate and pull request sync", () => {
                         record: {
                           phase: "worktrees",
                           removeTaskWorktrees: true,
-                          pendingWorktreePath: null,
                         },
                       },
                     ]
@@ -88,7 +80,7 @@ describe("task mutation gate and pull request sync", () => {
             }),
         },
       });
-      const result = await Effect.runPromise(service.syncRepoPullRequests("/repo", "repo"));
+      const result = await Effect.runPromise(service.syncRepoPullRequests("repo"));
       expect(result).toMatchObject({
         ran: false,
         changedTaskIds: [],
@@ -130,7 +122,7 @@ describe("task mutation gate and pull request sync", () => {
           const release = yield* Deferred.make<void>();
           const mutation = yield* Effect.forkScoped(
             service.runMutation(
-              "/repo",
+              "repo",
               Effect.gen(function* () {
                 yield* Deferred.succeed(entered, undefined);
                 yield* Deferred.await(release);
@@ -139,7 +131,7 @@ describe("task mutation gate and pull request sync", () => {
             ),
           );
           yield* Deferred.await(entered);
-          const sync = yield* Effect.forkScoped(service.syncRepoPullRequests("/repo", "repo"));
+          const sync = yield* Effect.forkScoped(service.syncRepoPullRequests("repo"));
           yield* Effect.yieldNow;
           yield* Deferred.succeed(release, undefined);
           yield* Fiber.join(mutation);
@@ -179,12 +171,12 @@ describe("task mutation gate and pull request sync", () => {
               }),
       },
     });
-    expect(
-      await Effect.runPromise(service.syncRepoPullRequests("/repo", "repo").pipe(Effect.flip)),
-    ).toBe(failure);
+    expect(await Effect.runPromise(service.syncRepoPullRequests("repo").pipe(Effect.flip))).toBe(
+      failure,
+    );
     expect(attempts).toBe(0);
     fail = false;
-    expect(await Effect.runPromise(service.syncRepoPullRequests("/repo", "repo"))).toEqual({
+    expect(await Effect.runPromise(service.syncRepoPullRequests("repo"))).toEqual({
       ran: true,
       changedTaskIds: [],
       autoCloseFailures: [],
@@ -215,7 +207,7 @@ describe("task mutation gate and pull request sync", () => {
             const release = yield* Deferred.make<void>();
             const first = yield* Effect.forkScoped(
               sync.runMutation(
-                "/repo",
+                "repo",
                 Effect.gen(function* () {
                   yield* Deferred.succeed(entered, undefined);
                   yield* Deferred.await(release);
@@ -225,9 +217,9 @@ describe("task mutation gate and pull request sync", () => {
             );
             yield* Deferred.await(entered);
             const queued = yield* Effect.forkScoped(
-              sync.runMutation("/repo", Effect.succeed("next")),
+              sync.runMutation("repo", Effect.succeed("next")),
             );
-            expect(yield* sync.runMutation("/other-repo", Effect.succeed("independent"))).toBe(
+            expect(yield* sync.runMutation("other-repo", Effect.succeed("independent"))).toBe(
               "independent",
             );
             if (outcome === "interruption") {
@@ -263,13 +255,11 @@ describe("task mutation gate and pull request sync", () => {
       },
     });
 
-    await expect(Effect.runPromise(service.syncRepoPullRequests("/repo", "repo"))).resolves.toEqual(
-      {
-        ran: true,
-        changedTaskIds: [],
-        autoCloseFailures: [],
-      },
-    );
+    await expect(Effect.runPromise(service.syncRepoPullRequests("repo"))).resolves.toEqual({
+      ran: true,
+      changedTaskIds: [],
+      autoCloseFailures: [],
+    });
 
     expect(events).toEqual([]);
     expect(reports).toEqual([]);
@@ -314,26 +304,26 @@ describe("task mutation gate and pull request sync", () => {
 
     for (let run = 0; run < 2; run += 1) {
       // The sync still fails, so a manual sync shows why.
-      expect(
-        await Effect.runPromise(service.syncRepoPullRequests("/repo", "repo").pipe(Effect.flip)),
-      ).toBe(blocked);
+      expect(await Effect.runPromise(service.syncRepoPullRequests("repo").pipe(Effect.flip))).toBe(
+        blocked,
+      );
     }
 
     // The merged pull request is saved, so each sync publishes the task.
     expect(events).toHaveLength(2);
     expect(recorded).toEqual([
       {
-        scope: { workspaceId: "repo", repoPath: "/repo" },
+        scope: { workspaceId: "repo" },
         failures: [{ taskId: "task-1", message: "Saved chats work in a removed worktree." }],
       },
       {
-        scope: { workspaceId: "repo", repoPath: "/repo" },
+        scope: { workspaceId: "repo" },
         failures: [{ taskId: "task-1", message: "Saved chats work in a removed worktree." }],
       },
     ]);
     expect(notified).toEqual([
       {
-        scope: { workspaceId: "repo", repoPath: "/repo" },
+        scope: { workspaceId: "repo" },
         failure: {
           taskId: "task-1",
           message: "Saved chats work in a removed worktree.",
@@ -369,17 +359,11 @@ describe("task mutation gate and pull request sync", () => {
         },
       });
       await Effect.runPromise(service.syncOpenWorkspaces());
-      expect(calls).toEqual(
-        ["/first", "/repo", "/last"].map((repoPath) => ({
-          workspaceId: repoPath.slice(1),
-          repoPath,
-        })),
-      );
+      expect(calls).toEqual(["first", "repo", "last"].map((workspaceId) => ({ workspaceId })));
       expect(events).toMatchObject(
-        ["/first", "/repo", "/last"].map((repoPath) => ({
+        ["first", "repo", "last"].map((workspaceId) => ({
           kind: "tasks_updated",
-          workspaceId: repoPath.slice(1),
-          repoPath,
+          workspaceId,
           taskIds: ["task-1", "task-2"],
         })),
       );
@@ -394,20 +378,20 @@ describe("task mutation gate and pull request sync", () => {
       eventBus,
       logger: { error: (message) => Effect.sync(() => logs.push(message)) },
       taskService: {
-        repoPullRequestSyncDetailed: ({ repoPath }) =>
+        repoPullRequestSyncDetailed: ({ workspaceId }) =>
           Effect.sync(() => {
-            steps.push(`sync:${repoPath}`);
+            steps.push(`sync:${workspaceId}`);
             return { ran: true, changedTaskIds: [], autoCloseFailures: [] };
           }),
       },
       mergeDetection: {
         ...noMergeDetection,
-        runPass: ({ workspaceId, repoPath }) =>
+        runPass: ({ workspaceId }) =>
           Effect.suspend(() => {
-            steps.push(`detect:${repoPath}`);
-            return repoPath === "/first"
+            steps.push(`detect:${workspaceId}`);
+            return workspaceId === "first"
               ? Effect.fail(new HostOperationError({ operation: "test", message: "Git failed." }))
-              : Effect.succeed({ workspaceId, repoPath, tasks: [], autoCloseFailures: [] });
+              : Effect.succeed({ workspaceId, tasks: [], autoCloseFailures: [] });
           }),
       },
       workspaceSettingsService: {
@@ -417,9 +401,9 @@ describe("task mutation gate and pull request sync", () => {
 
     await Effect.runPromise(service.syncOpenWorkspaces());
 
-    expect(steps).toEqual(["sync:/first", "detect:/first", "sync:/last", "detect:/last"]);
+    expect(steps).toEqual(["sync:first", "detect:first", "sync:last", "detect:last"]);
     expect(logs).toEqual([
-      "Merge detection iteration failed; the scheduler will retry on the next interval: /first: Git failed.",
+      "Merge detection iteration failed; the scheduler will retry on the next interval: workspace first: Git failed.",
     ]);
   });
 
@@ -429,18 +413,18 @@ describe("task mutation gate and pull request sync", () => {
     const service = createTaskSyncServiceForTest({
       eventBus,
       taskService: {
-        repoPullRequestSyncDetailed: ({ repoPath }) =>
+        repoPullRequestSyncDetailed: ({ workspaceId }) =>
           Effect.sync(() => {
-            steps.push(`sync:${repoPath}`);
+            steps.push(`sync:${workspaceId}`);
             return { ran: true, changedTaskIds: [], autoCloseFailures: [] };
           }),
       },
       mergeDetection: {
         ...noMergeDetection,
-        runPass: ({ workspaceId, repoPath }) =>
+        runPass: ({ workspaceId }) =>
           Effect.sync(() => {
-            steps.push(`detect:${repoPath}`);
-            return { workspaceId, repoPath, tasks: [], autoCloseFailures: [] };
+            steps.push(`detect:${workspaceId}`);
+            return { workspaceId, tasks: [], autoCloseFailures: [] };
           }),
       },
       workspaceSettingsService: {
@@ -458,7 +442,7 @@ describe("task mutation gate and pull request sync", () => {
 
     await Effect.runPromise(service.syncOpenWorkspaces());
 
-    expect(steps).toEqual(["sync:/open", "detect:/open"]);
+    expect(steps).toEqual(["sync:open", "detect:open"]);
   });
 
   test("publishes partial sync progress once and returns the original failure", async () => {
@@ -484,12 +468,12 @@ describe("task mutation gate and pull request sync", () => {
     });
 
     await expect(
-      Effect.runPromise(service.syncRepoPullRequests("/repo", "repo").pipe(Effect.flip)),
+      Effect.runPromise(service.syncRepoPullRequests("repo").pipe(Effect.flip)),
     ).resolves.toBe(mutationFailure);
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
       kind: "tasks_updated",
-      repoPath: "/repo",
+      workspaceId: "repo",
       taskIds: ["task-1", "task-2"],
     });
   });
@@ -519,9 +503,7 @@ describe("task mutation gate and pull request sync", () => {
       },
       workspaceSettingsService: { listWorkspaces: () => Effect.succeed([workspace("/repo")]) },
     });
-    const failure = await Effect.runPromise(
-      service.syncRepoPullRequests("/repo", "repo").pipe(Effect.flip),
-    );
+    const failure = await Effect.runPromise(service.syncRepoPullRequests("repo").pipe(Effect.flip));
     expect(failure.message).toContain(mutationFailure.message);
     expect(failure.message).toContain("Task changes were saved");
     expect(failure).toMatchObject({ cause: { mutationFailure, snapshotFailure } });
@@ -554,7 +536,7 @@ describe("task mutation gate and pull request sync", () => {
     });
 
     await expect(
-      Effect.runPromise(service.syncRepoPullRequests("/repo", "repo").pipe(Effect.flip)),
+      Effect.runPromise(service.syncRepoPullRequests("repo").pipe(Effect.flip)),
     ).resolves.toMatchObject({
       _tag: "HostOperationError",
       message: expect.stringContaining("second task failed"),
@@ -582,17 +564,17 @@ describe("task mutation gate and pull request sync", () => {
               }),
           },
           taskService: {
-            repoPullRequestSyncDetailed: ({ repoPath }) =>
+            repoPullRequestSyncDetailed: ({ workspaceId }) =>
               Effect.gen(function* () {
-                calls.push(repoPath);
-                if (repoPath === "/partial") {
+                calls.push(workspaceId);
+                if (workspaceId === "partial") {
                   return yield* new TaskMutationProgressFailure({
                     operation: "repo-pull-request-sync",
                     changes: { taskIds: ["task-1"], removedTaskIds: [] },
                     failure: mutationFailure,
                   });
                 }
-                if (repoPath === "/failed") {
+                if (workspaceId === "failed") {
                   return yield* new HostOperationError({
                     operation: "task.repo-pull-request-sync",
                     message: "provider unavailable",
@@ -617,18 +599,18 @@ describe("task mutation gate and pull request sync", () => {
       }).pipe(Effect.provide(TestClock.layer())),
     );
 
-    expect(calls).toEqual(["/partial", "/failed", "/healthy"]);
+    expect(calls).toEqual(["partial", "failed", "healthy"]);
     expect(logs).toHaveLength(2);
-    expect(logs[0]).toContain("/partial");
+    expect(logs[0]).toContain("workspace partial");
     expect(logs[0]).toContain("second task failed");
-    expect(logs[1]).toContain("/failed");
+    expect(logs[1]).toContain("workspace failed");
     expect(logs[1]).toContain("provider unavailable");
     expect(
       logs.every((message) => message.includes("the scheduler will retry on the next interval")),
     ).toBe(true);
     expect(events).toMatchObject([
-      { workspaceId: "partial", repoPath: "/partial", taskIds: ["task-1"] },
-      { workspaceId: "healthy", repoPath: "/healthy", taskIds: ["task-2"] },
+      { workspaceId: "partial", taskIds: ["task-1"] },
+      { workspaceId: "healthy", taskIds: ["task-2"] },
     ]);
   });
 
@@ -672,24 +654,10 @@ describe("task mutation gate and pull request sync", () => {
       }).pipe(Effect.provide(TestClock.layer())),
     );
     expect(snapshots).toEqual({
-      startup: [
-        { workspaceId: "repo", repoPath: "/repo" },
-        { workspaceId: "other", repoPath: "/other" },
-      ],
-      beforeInterval: [
-        { workspaceId: "repo", repoPath: "/repo" },
-        { workspaceId: "other", repoPath: "/other" },
-      ],
-      nextInterval: [
-        { workspaceId: "repo", repoPath: "/repo" },
-        { workspaceId: "other", repoPath: "/other" },
-        { workspaceId: "other", repoPath: "/other" },
-      ],
-      afterStop: [
-        { workspaceId: "repo", repoPath: "/repo" },
-        { workspaceId: "other", repoPath: "/other" },
-        { workspaceId: "other", repoPath: "/other" },
-      ],
+      startup: [{ workspaceId: "repo" }, { workspaceId: "other" }],
+      beforeInterval: [{ workspaceId: "repo" }, { workspaceId: "other" }],
+      nextInterval: [{ workspaceId: "repo" }, { workspaceId: "other" }, { workspaceId: "other" }],
+      afterStop: [{ workspaceId: "repo" }, { workspaceId: "other" }, { workspaceId: "other" }],
     });
   });
 
@@ -719,9 +687,9 @@ describe("task mutation gate and pull request sync", () => {
             onBackgroundFailure: (failure) =>
               Deferred.succeed(failureReported, failure).pipe(Effect.asVoid),
             taskService: {
-              repoPullRequestSyncDetailed({ repoPath }) {
+              repoPullRequestSyncDetailed({ workspaceId }) {
                 return Effect.gen(function* () {
-                  calls.push(repoPath);
+                  calls.push(workspaceId);
                   return yield* new HostOperationError({
                     operation: "test.task-sync.provider",
                     message: "provider unavailable",
@@ -757,7 +725,7 @@ describe("task mutation gate and pull request sync", () => {
         cause: persistenceError,
       });
       expect(logs).toHaveLength(1);
-      expect(calls).toEqual(failureStage === "workspace sync" ? ["/repo"] : []);
+      expect(calls).toEqual(failureStage === "workspace sync" ? ["repo"] : []);
       expect(stopResult._tag).toBe("Failure");
       if (stopResult._tag === "Success") {
         throw new Error("expected task-sync loop logging failure");
@@ -910,10 +878,10 @@ describe("task mutation gate and pull request sync", () => {
           eventBus,
           intervalMs: 1,
           taskService: {
-            repoPullRequestSyncDetailed({ repoPath }) {
+            repoPullRequestSyncDetailed({ workspaceId }) {
               return Effect.uninterruptible(
                 Effect.gen(function* () {
-                  calls.push(repoPath);
+                  calls.push(workspaceId);
                   yield* Deferred.succeed(syncStarted, undefined);
                   yield* Deferred.await(releaseSync);
                   yield* Deferred.succeed(syncFinished, undefined);
@@ -943,6 +911,6 @@ describe("task mutation gate and pull request sync", () => {
 
     expect(eventsBeforeAndAfterRelease).toEqual({ beforeRelease: [], afterRelease: [] });
     // Workspaces sync in parallel, so both syncs were in flight at the stop.
-    expect(calls).toEqual(["/repo", "/other"]);
+    expect(calls).toEqual(["repo", "other"]);
   });
 });

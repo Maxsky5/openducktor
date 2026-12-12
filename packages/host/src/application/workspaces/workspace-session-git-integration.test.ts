@@ -1,16 +1,22 @@
+import { createLocalSessionWorktreeRemoval } from "../runner-steps/workspaces/workspace-session-worktree-removal";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
-import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
+import { createTestRunnerPorts } from "../../test-support/test-runner-ports";
+import { admitProcessStarts } from "../../test-support/runner-link-stubs";
 import {
-  workspaceSessionCatalog,
-  workspaceSessionOwnership,
-} from "../../test-support/workspace-session-ownership";
+  createCommandPtyTestDouble,
+  createRunnerWorkspaceToolsTestDouble,
+} from "../../test-support/runner-machine-test-ports";
+import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
+import { workspaceSessionOwnership } from "../../test-support/workspace-session-ownership";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { createDefaultGlobalConfig } from "../../config/global-config";
+import { workspaceCheckoutCatalog } from "./test-support/workspace-checkout-catalog";
 import { gitFixtureCommand, gitFixtureEnv } from "../../test-support/git-repository-fixture";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
 import {
   withWorkspaceSessionTarget,
   type WorkspaceSessionDestination,
 } from "./workspace-session-target";
-import { WorktreeActionExitError } from "../actions/worktree-action-runner";
 import { createWorkspaceSessionImportService } from "./workspace-session-import-service";
 import { createLiveSessionAdapterRegistry } from "../../adapters/agent-sessions/live-session-adapter-registry";
 import {
@@ -18,7 +24,10 @@ import {
   createClaudeSessionMetadataTestDouble,
 } from "../../test-support/service-test-doubles";
 import { removeWorkspaceSessionWorktree } from "./workspace-session-worktree-lifecycle";
-import { createTaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "../tasks/worktrees/task-session-lifecycle-coordinator";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
@@ -44,6 +53,7 @@ import {
 } from "@openducktor/contracts";
 import { Cause, Deferred, Effect, Exit } from "effect";
 import { z } from "zod";
+import { createFilesystemAdapter } from "../../adapters/filesystem/filesystem-adapter";
 import { createWorktreeFileAdapter } from "../../adapters/filesystem/worktree-file-adapter";
 import { createGitCliAdapter } from "../../adapters/git/git-cli-adapter";
 import { createSettingsConfigAdapter } from "../../adapters/settings/settings-config-adapter";
@@ -63,10 +73,11 @@ import {
   type WorkspaceSessionServiceDependencies,
 } from "./workspace-session-service";
 import { createWorkspaceSessionOperationGate } from "./workspace-session-operation-gate";
-import type {
-  WorktreeActionRunInput,
-  WorktreeActionRunner,
-} from "../actions/worktree-action-runner";
+import {
+  createRunnerStoreTestPorts,
+  createWorkspaceCheckoutsTestDouble,
+} from "../../test-support/runner-store-test-doubles";
+import { createMachinePaths } from "../../adapters/filesystem/machine-paths-adapter";
 
 const commitIdentity = [
   "-c",
@@ -145,16 +156,20 @@ describe("Workspace Session commands with real Git and SQLite", () => {
   const setup = ({ actions = true } = {}) => {
     const starts: AgentSessionControlStartInput[] = [];
     const events: WorkspaceSession[] = [];
-    // Each run records the copied `.env` that the worktree held when its actions started.
-    const actionRuns: Array<WorktreeActionRunInput & { worktreePath: string; env: string | null }> =
-      [];
+    // Each action records the copied `.env` that the worktree held when it started.
+    const actionRuns: Array<{ worktreePath: string; env: string | null }> = [];
+    // The exit code of each action command.
+    const actionCommand = { exit: (): Effect.Effect<number> => Effect.succeed(0) };
     const config = repoConfigSchema.parse({
       workspaceId: "fairnest",
       workspaceName: "Test",
-      repoPath,
+      checkout: {
+        runnerId: TEST_RUNNER_ID,
+        repoPath,
+        worktreeBasePath: path.join(root, "worktrees"),
+      },
       defaultTargetBranch: { remote: null, branch: "main" },
       branchPrefix: "odt",
-      worktreeBasePath: path.join(root, "worktrees"),
       worktreeCopyPaths: [".env"],
       hooks: { beforeWorktreeRemoval: [] },
       actions: actions
@@ -173,32 +188,61 @@ describe("Workspace Session commands with real Git and SQLite", () => {
           }
         : { items: [], defaultActionId: null },
     });
-    const worktreeActions: WorktreeActionRunner = {
-      createRun: ({ worktreePath }) => ({
-        run: (input) =>
-          Effect.promise(async () => {
-            const env = await readFile(path.join(worktreePath, ".env"), "utf8").catch(() => null);
-            actionRuns.push({ ...input, worktreePath, env });
-          }),
-        stopTerminals: () => Effect.void,
-      }),
-    };
+    const git = createGitCliAdapter({
+      resolveCommand: () => Effect.succeed(gitFixtureCommand),
+      readEnv: () => gitFixtureEnv,
+    });
+    const worktreeFiles = createWorktreeFileAdapter();
+    const filesystem = createFilesystemAdapter();
+    const settingsConfig = createSettingsConfigAdapter({
+      configPath: path.join(root, "settings.json"),
+      sharedSettings: createSqliteSharedSettingsDatabase(database),
+    });
+    const runner = createTestRunnerPorts(
+      {
+        git,
+        filesystem,
+        // The runner keeps its worktrees below the config root of the test.
+        paths: createMachinePaths(root),
+        // The runner keeps the checkout of the settings.
+        store: createRunnerStoreTestPorts({
+          checkouts: createWorkspaceCheckoutsTestDouble([
+            { workspaceId: "fairnest", repoPath, worktreeBasePath: path.join(root, "worktrees") },
+          ]),
+        }),
+        worktreeFiles,
+        workspaceTools: createRunnerWorkspaceToolsTestDouble({
+          terminalPty: createCommandPtyTestDouble(({ cwd }) =>
+            Effect.promise(async () => {
+              const env = await readFile(path.join(cwd, ".env"), "utf8").catch(() => null);
+              actionRuns.push({ worktreePath: cwd, env });
+            }).pipe(Effect.andThen(actionCommand.exit())),
+          ),
+        }),
+      },
+      admitProcessStarts,
+    );
     const targetDependencies = {
-      git: createGitCliAdapter({
-        resolveCommand: () => Effect.succeed(gitFixtureCommand),
-        readEnv: () => gitFixtureEnv,
-      }),
-      settingsConfig: createSettingsConfigAdapter({
-        configPath: path.join(root, "settings.json"),
-        sharedSettings: createSqliteSharedSettingsDatabase(database),
-      }),
-      worktreeFiles: createWorktreeFileAdapter(),
-      worktreeActions,
+      git,
+      filesystem,
+      checkoutReads: runner.checkoutReads,
+      worktreeStart: runner.worktreeStart,
+      sessionWorktrees: runner.sessionWorktrees,
+      ownerPaths: runner.taskCleanup,
+      settingsConfig,
+      worktreeFiles,
     };
     const store = createSqliteWorkspaceSessionStore(database);
     const dependencies: WorkspaceSessionServiceDependencies = {
       sessionMcp: passthroughSessionMcpService(),
       taskOwnership: database.taskOwnership,
+      checkoutSettings: {
+        readConfig: () =>
+          Effect.succeed({
+            ...createDefaultGlobalConfig(),
+            workspaces: { [config.workspaceId]: config },
+          }),
+      },
       claudeSessionMetadata: createClaudeSessionMetadataTestDouble(),
       runtimeAdmission: { admit: (_kind, work) => work },
       runForkSourceOperation: (_target, work) => work,
@@ -206,7 +250,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       terminalService: {
         acquireWorkspaceSessionCleanup: () => Effect.succeed({ closedTerminalIds: [] }),
       },
-      lifecycle: createTaskSessionLifecycleCoordinator(),
+      lifecycle: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
       operationGate: createWorkspaceSessionOperationGate(),
       hasUnresolvedHandoff: () => false,
       sessionTitleGate: createWorkspaceSessionOperationGate(),
@@ -216,7 +260,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       store,
       settings: {
         ...savedRepoSettingsReads(config),
-        getWorkspaceCatalog: () => Effect.succeed(workspaceSessionCatalog(config)),
+        getWorkspaceCatalog: () => Effect.succeed(workspaceCheckoutCatalog("fairnest", repoPath)),
         listCustomAgentRoles: () => Effect.succeed([]),
       },
       runtime: {
@@ -233,6 +277,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
         forkSession: () => Effect.die(new Error("unexpected fork")),
         resumeSession: (request) =>
           Effect.succeed({
+            runnerId: request.runnerId,
             externalSessionId: request.externalSessionId,
             runtimeKind: request.runtimeKind,
             workingDirectory: request.workingDirectory,
@@ -243,6 +288,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
           Effect.suspend(() => {
             starts.push(input);
             return Effect.succeed({
+              runnerId: input.runnerId,
               externalSessionId: "native-1",
               runtimeKind: input.runtimeKind,
               workingDirectory: input.workingDirectory,
@@ -259,6 +305,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     const service = createWorkspaceSessionService(dependencies);
     const router = toPromiseHostCommandRouter(
       createEffectHostCommandRouter({
+        runnerId: TEST_RUNNER_ID,
         handlers: createWorkspaceSessionCommandHandlers(service, (_workspaceId, session) =>
           Effect.sync(() => {
             events.push(session);
@@ -306,9 +353,9 @@ describe("Workspace Session commands with real Git and SQLite", () => {
             store
               .create({
                 workspaceId: input.workspaceId,
-                repoPath: config.repoPath,
                 session: {
                   id: sessionId,
+                  runnerId: TEST_RUNNER_ID,
                   runtimeKind: input.runtimeKind,
                   selectedModel: input.selectedModel,
                   externalSessionId: null,
@@ -339,6 +386,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       targetDependencies,
       dependencies,
       actionRuns,
+      actionCommand,
       config,
     };
   };
@@ -378,6 +426,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
               Effect.runPromise(h.dependencies.lifecycle.runWorktreeRead(destination, Effect.void)),
             );
             return {
+              runnerId: request.runnerId,
               externalSessionId: "fork-native",
               runtimeKind: request.runtimeKind,
               workingDirectory: destination,
@@ -403,11 +452,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     expect(await readFile(path.join(source, "tracked.txt"), "utf8")).toBe(
       "uncommitted source change\n",
     );
-    expect(h.actionRuns.at(-1)).toMatchObject({
-      worktreePath: destination,
-      env: "ROOT_ENV=1\n",
-      context: { kind: "workspace_session", sessionId: fork.record.id },
-    });
+    expect(h.actionRuns.at(-1)).toEqual({ worktreePath: destination, env: "ROOT_ENV=1\n" });
     expect(
       (
         await Effect.runPromise(
@@ -546,21 +591,11 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     const h = setup();
     const entered = Effect.runSync(Deferred.make<void>());
     const release = Effect.runSync(Deferred.make<void>());
-    h.targetDependencies.worktreeActions.createRun = () => ({
-      run: () =>
-        Effect.gen(function* () {
-          yield* Deferred.succeed(entered, undefined);
-          yield* Deferred.await(release);
-          return yield* new WorktreeActionExitError({
-            actionName: "Install",
-            outputTail: [],
-            message: "Install failed.",
-            exitCode: 1,
-            signal: null,
-          });
-        }),
-      stopTerminals: () => Effect.void,
-    });
+    h.actionCommand.exit = () =>
+      Deferred.succeed(entered, undefined).pipe(
+        Effect.andThen(Deferred.await(release)),
+        Effect.as(1),
+      );
     const settingUp = Effect.runPromiseExit(
       Effect.tryPromise({
         try: () => h.create(h.createInput),
@@ -588,7 +623,9 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     const failedSetup = await settingUp;
     expect(Exit.isFailure(failedSetup)).toBe(true);
     if (Exit.isFailure(failedSetup))
-      expect(Cause.pretty(failedSetup.cause)).toContain("Install failed.");
+      expect(Cause.pretty(failedSetup.cause)).toContain(
+        'Worktree action "Install" exited with code 1.',
+      );
     const failedAdoption = await adopting;
     expect(Exit.isFailure(failedAdoption)).toBe(true);
     if (Exit.isFailure(failedAdoption))
@@ -656,9 +693,9 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     const archived = await Effect.runPromise(
       createSqliteWorkspaceSessionStore(database).create({
         workspaceId: "fairnest",
-        repoPath,
         session: {
           id: crypto.randomUUID(),
+          runnerId: TEST_RUNNER_ID,
           runtimeKind: "opencode",
           externalSessionId: null,
           executionTarget: {
@@ -754,19 +791,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       await expect(readFile(path.join(directory, file), "utf8")).rejects.toThrow("ENOENT");
     }
     expect(await readFile(path.join(directory, ".env"), "utf8")).toBe("TEST_VALUE=local\n");
-    expect(h.actionRuns).toEqual([
-      {
-        context: {
-          kind: "workspace_session",
-          workspaceId: "fairnest",
-          sessionId: session.id,
-          repoPath: await realpath(repoPath),
-        },
-        worktreePath: directory,
-        actions: h.config.actions,
-        env: "TEST_VALUE=local\n",
-      },
-    ]);
+    expect(h.actionRuns).toEqual([{ worktreePath: directory, env: "TEST_VALUE=local\n" }]);
     expect(
       gitCommand("-C", directory, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD").split("\n"),
     ).toEqual([initialHead, `refs/heads/${branchName}`]);
@@ -789,6 +814,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
         }),
         session: {
           id: crypto.randomUUID(),
+          runnerId: TEST_RUNNER_ID,
           runtimeKind: "opencode",
           externalSessionId,
           executionTarget,
@@ -856,7 +882,6 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     const sibling = await Effect.runPromise(
       createSqliteWorkspaceSessionStore(database).create({
         workspaceId: "fairnest",
-        repoPath,
         session: { ...archived, id: crypto.randomUUID() },
       }),
     );
@@ -879,19 +904,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       "new default branch content\n",
     );
     expect(await readFile(path.join(directory, ".env"), "utf8")).toBe("TEST_VALUE=local\n");
-    expect(h.actionRuns).toEqual([
-      {
-        context: {
-          kind: "workspace_session",
-          workspaceId: "fairnest",
-          sessionId: archived.id,
-          repoPath: await realpath(repoPath),
-        },
-        worktreePath: directory,
-        actions: h.config.actions,
-        env: "TEST_VALUE=local\n",
-      },
-    ]);
+    expect(h.actionRuns).toEqual([{ worktreePath: directory, env: "TEST_VALUE=local\n" }]);
     await expect(readFile(path.join(directory, "untracked.txt"), "utf8")).rejects.toThrow();
     await writeFile(path.join(directory, "tracked.txt"), "Keep the restored chat's edit.\n");
     gitCommand("-C", directory, "checkout", "-b", "feature/current-chat");
@@ -1026,6 +1039,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     );
     const importer = createWorkspaceSessionImportService({
       ...h.dependencies,
+      runnerId: TEST_RUNNER_ID,
       registry,
       publishUpdated: () => Effect.void,
     });
@@ -1117,12 +1131,18 @@ describe("Workspace Session commands with real Git and SQLite", () => {
             message: `Injected ${stage} failure`,
           }),
         );
-        const failingService = createWorkspaceSessionService({
-          ...h.dependencies,
+        // The runner removes the worktree, so the failures go into its machine ports.
+        const failingSessionWorktrees = createLocalSessionWorktreeRemoval({
+          git: {
+            ...h.targetDependencies.git,
+            deleteLocalBranch: (...args) =>
+              stage === "branch deletion"
+                ? failure
+                : h.targetDependencies.git.deleteLocalBranch(...args),
+          },
           worktreeFiles: {
-            ...h.dependencies.worktreeFiles,
             prepareWorktreeAliasRemoval: (aliasPath, canonicalPath) =>
-              h.dependencies.worktreeFiles
+              h.targetDependencies.worktreeFiles
                 .prepareWorktreeAliasRemoval(aliasPath, canonicalPath)
                 .pipe(
                   Effect.map((prepared) => ({
@@ -1130,11 +1150,10 @@ describe("Workspace Session commands with real Git and SQLite", () => {
                   })),
                 ),
           },
-          git: {
-            ...h.dependencies.git,
-            deleteLocalBranch: (...args) =>
-              stage === "branch deletion" ? failure : h.dependencies.git.deleteLocalBranch(...args),
-          },
+        });
+        const failingService = createWorkspaceSessionService({
+          ...h.dependencies,
+          sessionWorktrees: failingSessionWorktrees,
           store: {
             ...h.dependencies.store,
             setExecutionTarget: (input) =>
@@ -1168,6 +1187,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
 
       const retryRouter = toPromiseHostCommandRouter(
         createEffectHostCommandRouter({
+          runnerId: TEST_RUNNER_ID,
           handlers: createWorkspaceSessionCommandHandlers(
             createWorkspaceSessionService(h.dependencies),
             () => Effect.void,
@@ -1243,7 +1263,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       Effect.runPromise(
         removeWorkspaceSessionWorktree(
           h.targetDependencies,
-          h.config,
+          { ...h.config, repoPath },
           session.executionTarget,
           directory,
         ),

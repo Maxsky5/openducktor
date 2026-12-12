@@ -17,7 +17,7 @@ export function AzureSetupFields({ provider, disabled }: FieldProps): ReactEleme
   const parsed = parseAzureRepositoryDraft(draft.azure);
   const collectionUrl = parsed.success ? azureDevOpsHttpConsentCollectionUrl(parsed.data) : null;
   const repoPath = provider.session?.repoPath ?? "";
-  const connectionInput = parsed.success ? { repoPath, repository: parsed.data } : null;
+  const connectionInput = parsed.success ? { repository: parsed.data } : null;
   const connected = provider.connection.status === "connected";
   const controller: ComponentProps<typeof AzureDevOpsRepositorySettings>["controller"] &
     ComponentProps<typeof AzureDevOpsConnectionSettings>["controller"] &

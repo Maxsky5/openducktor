@@ -23,9 +23,12 @@ import { LoaderSpinner } from "@/ui/loader-spinner";
  * the host guidance, because the host may have restarted the command.
  */
 export function TerminalRestartButton({
+  runnerId,
   summary,
   controller,
 }: {
+  /** The runner of the terminal. */
+  runnerId: string;
   summary: TerminalSummary;
   controller: Pick<TerminalTransportController, "readActivity" | "subscribeActivity">;
 }): ReactElement | null {
@@ -45,7 +48,9 @@ export function TerminalRestartButton({
     void flight.start(async () => {
       setPending(true);
       try {
-        await restartTerminalCommand(activity, read, (request) => host.terminalRestart(request));
+        await restartTerminalCommand(runnerId, activity, read, (request) =>
+          host.terminalRestart(request),
+        );
       } catch (cause) {
         const failure = toCommandFailure(cause, "The command did not restart.");
         feedback.show(failure.kind === "unknown" ? "warning" : "error", failure.title, {

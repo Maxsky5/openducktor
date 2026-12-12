@@ -13,14 +13,16 @@ import { getProductionTaskViewSync } from "./task-view-sync";
 import { boardEvent, eventCursor } from "./task-view-sync.test-support";
 import { applyWorkflowLibraryChange } from "./workflow-library-changes";
 import { resolveTaskCards, workspaceWorkflowQueryOptions, workflowQueryKeys } from "./workflows";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
-const scope = { workspaceId: "repo", repoPath: "/repo" };
-const removed = { workspaceId: "removed", repoPath: "/repo" };
-const closed = { workspaceId: "closed", repoPath: "/repo" };
+const scope = { workspaceId: "repo" };
+const removed = { workspaceId: "removed" };
+const closed = { workspaceId: "closed" };
 
 const card = (workflow: TaskWorkflow, id: string, status = "shared_review"): TaskCard => {
   const task = {
     id,
+    runnerId: TEST_RUNNER_ID,
     title: id,
     description: "",
     priority: 2,

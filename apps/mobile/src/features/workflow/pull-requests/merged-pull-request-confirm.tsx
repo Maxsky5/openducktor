@@ -1,4 +1,4 @@
-import type { PullRequest, TaskCard } from "@openducktor/contracts";
+import type { PullRequest, RunnerId, TaskCard } from "@openducktor/contracts";
 import { formatActiveSessionStopMessage } from "@openducktor/frontend-core/tasks/details/task-cleanup-impact-model";
 import {
   closeChoiceState,
@@ -25,6 +25,7 @@ import { PullRequestLinkButton } from "./pull-request-link-button";
 export type MergedPullRequestLink = {
   taskId: string;
   taskTitle: string | null;
+  taskRunnerId: RunnerId | null;
   taskRemoveWorktreeOnClose: TaskCard["removeWorktreeOnClose"];
   pullRequest: PullRequest;
 };
@@ -48,14 +49,14 @@ export function MergedPullRequestConfirm({
   onCancel: () => void;
   onConfirm: (options: CloseTaskOptions) => void;
 }): ReactElement {
-  const { taskId, taskTitle, pullRequest } = link;
+  const { taskId, taskTitle, taskRunnerId, pullRequest } = link;
   // Each confirmation starts from the task override or the global setting.
   const { removeWorktree, onRemoveWorktreeChange } = useTaskCloseChoice(
     link.taskRemoveWorktreeOnClose,
   );
   // The link stops the task terminals and live sessions, as a close does.
   const impact = useTaskCloseImpact({
-    task: { id: taskId, title: taskTitle ?? "" },
+    task: { id: taskId, title: taskTitle ?? "", runnerId: taskRunnerId },
     keepWorktreeNeedsAllReads: true,
     enabled: visible,
   });

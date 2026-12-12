@@ -16,6 +16,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import type { RunnerWorkspaceRef, WorkspaceRecord } from "@openducktor/contracts";
+import {
+  workspaceCheckoutMissingMessage,
+  workspaceCheckoutRef,
+} from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { repoConfigQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { repoBranchesQueryOptions } from "@openducktor/frontend-core/queries/git";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
@@ -29,30 +34,68 @@ import {
 } from "@openducktor/frontend-core/workspace-sessions/archived-workspace-sessions";
 import { WorkspaceSessionRemovedWorktreeTarget } from "./workspace-session-removed-worktree-target";
 
+type HistoryDialogProps = {
+  workspace: Pick<WorkspaceRecord, "workspaceId" | "workspaceName" | "checkout">;
+  onClose: () => void;
+  onCloseAutoFocus?: ((event: Event) => void) | undefined;
+};
+
 export function WorkspaceSessionHistoryDialog({
-  workspaceId,
-  repoPath,
+  workspace,
   onClose,
   onCloseAutoFocus,
-}: {
-  workspaceId: string;
-  repoPath: string;
-  onClose: () => void;
-  onCloseAutoFocus?: (event: Event) => void;
-}) {
+}: HistoryDialogProps) {
+  const checkout = workspaceCheckoutRef(workspace);
+  if (checkout === null) {
+    return (
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+      >
+        <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
+          <DialogHeader>
+            <DialogTitle>{ARCHIVED_CHATS_TEXT.title}</DialogTitle>
+            <DialogDescription>{ARCHIVED_CHATS_TEXT.description}</DialogDescription>
+          </DialogHeader>
+          <DialogBody className="mt-4">
+            <p role="alert" className="text-sm text-destructive">
+              {workspaceCheckoutMissingMessage(workspace.workspaceName)}
+            </p>
+          </DialogBody>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+  return (
+    <ArchivedSessionsDialog
+      checkout={checkout}
+      onClose={onClose}
+      onCloseAutoFocus={onCloseAutoFocus}
+    />
+  );
+}
+
+function ArchivedSessionsDialog({
+  checkout,
+  onClose,
+  onCloseAutoFocus,
+}: Omit<HistoryDialogProps, "workspace"> & { checkout: RunnerWorkspaceRef }) {
+  const { workspaceId } = checkout;
   const archived = useQuery(workspaceSessionListQueryOptions(workspaceId, true));
   const needsTarget = archived.data?.some(isArchivedWorktreeRemoved) ?? false;
   const repoConfig = useQuery({ ...repoConfigQueryOptions(workspaceId), enabled: needsTarget });
   const defaultTarget = repoConfig.data?.defaultTargetBranch ?? null;
   const branches = useQuery({
-    ...repoBranchesQueryOptions(repoPath),
+    ...repoBranchesQueryOptions(checkout),
     enabled: needsTarget,
   });
   const [filter, setFilter] = useState("");
   const filteredSessions = archived.data
     ? filterWorkspaceSessions(archived.data, filter)
     : undefined;
-  const restore = useRestoreWorkspaceSession({ workspaceId, repoPath });
+  const restore = useRestoreWorkspaceSession(checkout);
   const isArchiveSettled = archived.isSuccess && !archived.isFetching && !restore.isPending;
   return (
     <Dialog

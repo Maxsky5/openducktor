@@ -1,3 +1,4 @@
+import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import { workspaceIdSchema } from "./workspace-id-schemas";
 import {
@@ -57,8 +58,8 @@ export const submissionAcknowledgementSchema = z.discriminatedUnion("kind", [
 ]);
 export type SubmissionAcknowledgement = z.infer<typeof submissionAcknowledgementSchema>;
 export const taskCompletionObservationSchema = z.strictObject({
+  runnerId: runnerIdSchema,
   workspaceId: workspaceIdSchema,
-  repoPath: text,
   taskId: text,
   phase: z.enum(["publishing", "cleanup", "settled"]),
   confirmedDestinations: z.array(text),

@@ -22,14 +22,14 @@ import { useComparisonView } from "../session-comparison-view";
 import { useSessionComparison } from "../use-session-comparison";
 import type { TaskGitContextMode } from "./task-worktree-paths";
 import { type TaskWorktreeState, useTaskWorktree } from "./use-task-worktree";
+import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 
 /** The repository default target branch. Null until the repository settings load. */
 type TaskGitRepoSettings = { defaultTargetBranch?: GitTargetBranch | null | undefined };
 
 export type TaskGitPanelInput = {
-  workspaceId: string | null;
-  /** The repository of the task, or null while the task or workspace is unknown. */
-  repoPath: string | null;
+  /** The checkout of the task workspace, or null while the task or workspace is unknown. */
+  repo: WorkspaceCheckoutRef | null;
   taskId: string | null;
   contextMode: TaskGitContextMode;
   /** A session directory outside the repository root. It replaces the task worktree read. */
@@ -78,7 +78,9 @@ export type TaskGitPanel = {
  * repository default, the local and branch changes, and their refresh.
  */
 export function useTaskGitPanel(input: TaskGitPanelInput): TaskGitPanel {
-  const { workspaceId, repoPath, taskId, contextMode, viewKey, savedTarget } = input;
+  const { repo, taskId, contextMode, viewKey, savedTarget } = input;
+  const workspaceId = repo?.workspaceId ?? null;
+  const repoPath = repo?.repoPath ?? null;
   const targetBranchState = useMemo(
     () =>
       resolveTaskTargetBranchState({
@@ -102,7 +104,7 @@ export function useTaskGitPanel(input: TaskGitPanelInput): TaskGitPanel {
   const directory = contextMode === "repository" ? repoPath : worktree.path;
   const { comparison, currentBranch, branchSettled, readBranch, retryDefault } =
     useTaskSessionComparison({
-      repoPath,
+      repo,
       directory,
       viewKey,
       contextMode,
@@ -116,7 +118,7 @@ export function useTaskGitPanel(input: TaskGitPanelInput): TaskGitPanel {
   const canReadDiff = !worktree.shouldBlockDiffLoading;
   const isWaitingForCheckout = canReadDiff && directory !== null && !branchSettled;
   const reads = useGitPanelReads({
-    repoPath,
+    checkout: repo,
     workingDir: worktree.path,
     comparisonReference: comparison.resolvedTarget,
     cacheKey: comparison.cacheKey,
@@ -124,7 +126,7 @@ export function useTaskGitPanel(input: TaskGitPanelInput): TaskGitPanel {
     enabled: canReadDiff && !isWaitingForCheckout,
   });
   const comparisonView = useComparisonView(reads, comparison, {
-    repoPath,
+    repo,
     worktreePath: worktree.path,
     label: taskComparisonLabel(contextMode, comparison.target, targetBranchState),
     checkout: currentBranch,
@@ -202,7 +204,7 @@ function taskComparisonLabel(
 }
 
 type TaskComparisonInput = {
-  repoPath: string | null;
+  repo: WorkspaceCheckoutRef | null;
   directory: string | null;
   viewKey: string;
   contextMode: TaskGitContextMode;
@@ -215,11 +217,9 @@ type TaskComparisonInput = {
 };
 
 function useTaskSessionComparison(input: TaskComparisonInput) {
-  const repoPath = input.repoPath ?? "__no_repo__";
-  const directory = input.directory ?? "__no_directory__";
+  const { repo, directory } = input;
   const branch = useQuery({
-    ...worktreeBranchQueryOptions(repoPath, directory),
-    enabled: input.directory !== null,
+    ...worktreeBranchQueryOptions(repo, directory),
     staleTime: Infinity,
     refetchOnMount: false,
   });
@@ -231,8 +231,8 @@ function useTaskSessionComparison(input: TaskComparisonInput) {
   const comparison = useSessionComparison({
     enabled: true,
     viewKey: input.viewKey,
-    repoPath,
-    workingDirectory: input.directory,
+    repo,
+    workingDirectory: directory,
     target,
     targetError,
     branchError: branch.isError ? errorMessage(branch.error) : null,
@@ -244,12 +244,16 @@ function useTaskSessionComparison(input: TaskComparisonInput) {
   const queryClient = useQueryClient();
   // The read uses this render's directory, so a late result cannot enter another task.
   const readBranch = useCallback(async () => {
+    // A refresh starts only after the branch read of the directory settled.
+    if (repo === null || directory === null) {
+      throw new Error("Cannot read the branch before the task checkout and folder are known.");
+    }
     const data = await queryClient.fetchQuery({
-      ...worktreeBranchQueryOptions(repoPath, directory),
+      ...worktreeBranchQueryOptions(repo, directory),
       staleTime: 0,
     });
     return JSON.stringify(data);
-  }, [directory, queryClient, repoPath]);
+  }, [directory, queryClient, repo]);
   return {
     comparison,
     currentBranch: branch.isError ? null : (branch.data ?? null),

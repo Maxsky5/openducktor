@@ -1,3 +1,4 @@
+import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import type { SchemaCommandContract } from "./schema-command-contract";
 import {
@@ -32,6 +33,8 @@ import { sessionLiveMcpServersResponseSchema } from "./session-mcp-schemas";
 
 export const agentRuntimePreviewModelsInputSchema = z
   .object({
+    runnerId: runnerIdSchema,
+    /** The folder on the runner. It can be a repository that is not a workspace yet. */
     repoPath: z.string().trim().min(1),
     runtimeKind: knownRuntimeKindSchema,
     runtimeProfileId: runtimeProfileIdSchema.optional(),

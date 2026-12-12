@@ -1,3 +1,5 @@
+import { checkoutRuntimeRef } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-runtime-ref";
+import { workspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import type { RuntimeCatalogRef } from "@openducktor/frontend-core/queries/runtime-catalog";
@@ -246,9 +248,10 @@ function resolveSessionPreviewRuntimeRef(
   draftModel: SessionPreviewModel["model"],
 ): RuntimeCatalogRef | null {
   if (entry.target.kind === "task_session") {
-    const { runtimeKind, workingDirectory } = entry.target.identity;
+    const { runnerId, runtimeKind, workingDirectory } = entry.target.identity;
     const ref: RuntimeCatalogRef = {
-      repoPath: entry.workspace.repoPath,
+      runnerId,
+      workspaceId: entry.workspace.workspaceId,
       runtimeKind,
       workingDirectory,
     };
@@ -256,23 +259,22 @@ function resolveSessionPreviewRuntimeRef(
     return ref;
   }
   if (entry.context.kind === "workspace") {
-    const { runtimeKind, runtimeProfileId, executionTarget } = entry.context.session;
+    const { runnerId, runtimeKind, runtimeProfileId, executionTarget } = entry.context.session;
     const ref: RuntimeCatalogRef = {
-      repoPath: entry.workspace.repoPath,
+      runnerId,
+      workspaceId: entry.workspace.workspaceId,
       runtimeKind,
       workingDirectory: executionTarget.workingDirectory,
     };
     if (runtimeProfileId) ref.runtimeProfileId = runtimeProfileId;
     return ref;
   }
-  if (entry.context.kind === "workspace_draft" && draftModel?.runtimeKind) {
-    const ref: RuntimeCatalogRef = {
-      repoPath: entry.workspace.repoPath,
+  const checkout = workspaceCheckoutRef(entry.workspace);
+  if (entry.context.kind === "workspace_draft" && draftModel?.runtimeKind && checkout) {
+    return checkoutRuntimeRef(checkout, {
       runtimeKind: draftModel.runtimeKind,
-      workingDirectory: entry.workspace.repoPath,
-    };
-    if (draftModel.runtimeProfileId) ref.runtimeProfileId = draftModel.runtimeProfileId;
-    return ref;
+      runtimeProfileId: draftModel.runtimeProfileId,
+    });
   }
   return null;
 }

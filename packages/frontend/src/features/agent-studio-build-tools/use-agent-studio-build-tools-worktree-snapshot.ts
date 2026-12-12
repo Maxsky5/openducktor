@@ -11,6 +11,7 @@ import { useTaskGitPanel } from "@openducktor/frontend-core/git/task/use-task-gi
 import type { TaskWorktreeState } from "@openducktor/frontend-core/git/task/use-task-worktree";
 import type { useSessionComparison } from "@openducktor/frontend-core/git/use-session-comparison";
 import type { TaskTargetBranchState } from "@openducktor/frontend-core/lib/target-branch";
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { windowReturnVisibility } from "@/lib/window-return-visibility";
 import {
   type BuildToolsOpenInTarget,
@@ -29,8 +30,8 @@ import {
 } from "./use-agent-studio-build-tools-bootstrap";
 
 type UseAgentStudioBuildToolsWorktreeSnapshotArgs = {
-  workspaceId: string | null;
-  workspaceRepoPath: string | null;
+  /** The checkout of the active workspace, or null when it has none on this computer. */
+  workspaceCheckout: WorkspaceCheckoutRef | null;
   activeBranch: GitCurrentBranch | null;
   selectedView: BuildToolsSelectedView;
   isGitTabActive: boolean;
@@ -67,8 +68,7 @@ export type AgentStudioBuildToolsWorktreeSnapshot = {
 };
 
 export function useAgentStudioBuildToolsWorktreeSnapshot({
-  workspaceId,
-  workspaceRepoPath,
+  workspaceCheckout,
   activeBranch,
   selectedView,
   isGitTabActive,
@@ -77,6 +77,7 @@ export function useAgentStudioBuildToolsWorktreeSnapshot({
   repoSettingsError,
   loadRepoSettings,
 }: UseAgentStudioBuildToolsWorktreeSnapshotArgs): AgentStudioBuildToolsWorktreeSnapshot {
+  const workspaceRepoPath = workspaceCheckout?.repoPath ?? null;
   const buildToolsBootstrap = useAgentStudioBuildToolsBootstrap({
     workspaceRepoPath,
     selectedView,
@@ -94,12 +95,15 @@ export function useAgentStudioBuildToolsWorktreeSnapshot({
     taskWorktreeVersion,
   } = taskGitContext(workspaceRepoPath, activeBranch, selectedView, buildToolsBootstrap);
   const panel = useTaskGitPanel({
-    workspaceId,
-    repoPath,
+    repo: repoPath === null ? null : workspaceCheckout,
     taskId,
     contextMode: gitPanelContextMode,
     sessionWorktreePath,
-    viewKey: JSON.stringify([repoPath, taskId, selectedView.selectedSession.identity]),
+    viewKey: JSON.stringify([
+      workspaceCheckout?.workspaceId ?? null,
+      taskId,
+      selectedView.selectedSession.identity,
+    ]),
     repositoryBranchKey: repositoryBranchIdentityKey,
     savedTarget: selectedView.selectedTask?.targetBranch,
     savedTargetError: selectedView.selectedTask?.targetBranchError ?? null,

@@ -3,10 +3,12 @@ import { expect, test } from "bun:test";
 import type { UsageLimitAutoResume } from "@openducktor/contracts";
 import { act, renderHook } from "@testing-library/react";
 import { useUsageLimitAutoResumeCancel } from "./use-usage-limit-auto-resume-cancel";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const planned = (stopId: string): UsageLimitAutoResume => ({
   ref: {
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-1",
     runtimeKind: "claude",
     workingDirectory: "/repo/worktree",
     externalSessionId: "session-1",

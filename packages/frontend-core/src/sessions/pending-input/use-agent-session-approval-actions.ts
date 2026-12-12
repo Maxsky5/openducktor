@@ -33,6 +33,7 @@ export function useAgentSessionApprovalActions({
   const [approvalReplyErrorBySessionKey, setApprovalReplyErrorBySessionKey] = useState<
     AgentSessionRequestState<string>
   >({});
+  const sessionRunnerId = sessionIdentity?.runnerId ?? null;
   const sessionExternalSessionId = sessionIdentity?.externalSessionId ?? null;
   const sessionRuntimeKind = sessionIdentity?.runtimeKind ?? null;
   const sessionWorkingDirectory = sessionIdentity?.workingDirectory ?? null;
@@ -76,6 +77,7 @@ export function useAgentSessionApprovalActions({
     async (requestId: string, outcome: RuntimeApprovalReplyOutcome): Promise<void> => {
       if (
         !sessionKey ||
+        sessionRunnerId === null ||
         sessionExternalSessionId === null ||
         sessionRuntimeKind === null ||
         sessionWorkingDirectory === null ||
@@ -84,6 +86,7 @@ export function useAgentSessionApprovalActions({
         return;
       }
       const sessionActionTarget = toAgentSessionIdentity({
+        runnerId: sessionRunnerId,
         externalSessionId: sessionExternalSessionId,
         runtimeKind: sessionRuntimeKind,
         workingDirectory: sessionWorkingDirectory,
@@ -121,6 +124,7 @@ export function useAgentSessionApprovalActions({
       replyAgentApproval,
       sessionExternalSessionId,
       sessionKey,
+      sessionRunnerId,
       sessionRuntimeKind,
       sessionWorkingDirectory,
     ],

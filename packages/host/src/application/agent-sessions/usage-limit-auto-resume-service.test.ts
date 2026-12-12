@@ -1,9 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  type AgentSessionLiveEnvelope,
-  type AgentSessionLiveRef,
-  globalConfigSchema,
-} from "@openducktor/contracts";
+import { type AgentSessionLiveEnvelope, type AgentSessionLiveRef } from "@openducktor/contracts";
 import type { UsageLimitStop } from "@openducktor/core";
 import { Deferred, Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
@@ -251,18 +247,16 @@ describe("usage-limit auto-resume", () => {
 
   test("the setting holds planned resumes while it is off", async () => {
     const h = createHarness();
-    const config = (enabled: boolean) =>
-      globalConfigSchema.parse({ version: 4, chat: { autoResumeAfterUsageLimits: enabled } });
     await h.run(
       Effect.gen(function* () {
         yield* h.stop();
-        yield* h.service.configCommitted(config(false));
+        yield* h.service.setEnabled(false);
         yield* flush;
         expect(h.published.at(-1)).toBeNull();
-        yield* h.service.configCommitted(config(true));
+        yield* h.service.setEnabled(true);
         yield* flush;
         expect(h.published.at(-1)).toMatchObject({ state: "scheduled" });
-        yield* h.service.configCommitted(config(false));
+        yield* h.service.setEnabled(false);
         yield* h.advanceTo(DUE);
         expect(h.resumes).toEqual([]);
       }),

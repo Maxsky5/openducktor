@@ -22,6 +22,7 @@ import type { SessionStartFlowRequest } from "./session-start-types";
 import { startSessionWorkflow } from "./session-start-workflow";
 import { useSessionStartKickoffDraft } from "./use-session-start-kickoff-draft";
 import { useSessionStartKickoffPrompt } from "./use-session-start-kickoff-prompt";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 /** A review task in approval. Request rewrite moves it to writing and starts the feedback launch. */
 const approvalTask = (kind: "kickoff" | "message"): ResolvedTaskCard => {
@@ -46,6 +47,7 @@ const approvalTask = (kind: "kickoff" | "message"): ResolvedTaskCard => {
   );
   const board = resolveWorkspaceBoard([{ workflow, latest: true }]);
   return createWorkflowTaskCardFixture(workflow, board, {
+    runnerId: TEST_RUNNER_ID,
     issueType: "feature",
     status: "approval",
   });
@@ -67,13 +69,21 @@ const connectionFor = () => {
   const connection = createTestClientConnection({
     client: {
       workspaceGetRepoConfig: async () =>
-        effectiveRepoConfigFixture({ workspaceId: "a", workspaceName: "a", repoPath: "/a" }),
+        effectiveRepoConfigFixture({
+          workspaceId: "a",
+          workspaceName: "a",
+          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/a" },
+        }),
       workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
     },
   });
   connection.queryClient.setQueryData(
     workspaceQueryKeys.repoConfig("a"),
-    effectiveRepoConfigFixture({ workspaceId: "a", workspaceName: "a", repoPath: "/a" }),
+    effectiveRepoConfigFixture({
+      workspaceId: "a",
+      workspaceName: "a",
+      checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/a" },
+    }),
   );
   connection.queryClient.setQueryData(
     workspaceQueryKeys.settingsSnapshot(),
@@ -86,12 +96,12 @@ const connectionFor = () => {
 const hostInstruction = async (request: SessionStartFlowRequest, kickoffPrompt?: string) => {
   const hostLaunch = mock(async (launch: WorkflowLaunchRequest) => ({
     workspaceId: launch.workspaceId,
-    repoPath: launch.repoPath,
     taskId: launch.taskId,
     role: request.role,
     status: "completed" as const,
     startMode: "fresh" as const,
     session: {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-new",
       runtimeKind: "opencode" as const,
       workingDirectory: "/a/worktree",
@@ -108,7 +118,6 @@ const hostInstruction = async (request: SessionStartFlowRequest, kickoffPrompt?:
     request,
     decision,
     workspaceId: "a",
-    repoPath: "/a",
     client: { agentSessionWorkflowLaunch: hostLaunch },
     sendAgentMessage: async () => null,
   });

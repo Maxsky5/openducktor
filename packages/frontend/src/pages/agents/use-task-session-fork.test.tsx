@@ -24,12 +24,14 @@ import {
   createWorkspaceStateFixture,
 } from "@/test-utils/shared-test-fixtures";
 import { useTaskSessionFork } from "./use-task-session-fork";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 setupTestingLibraryFakeTimers();
 
 const SOURCE_HREF = "/sessions?workspace=workspace&kind=task&task=task&session=source&agent=build";
 const CHILD_HREF = "/sessions?workspace=workspace&kind=task&task=task&session=child&agent=build";
 const childRecord = (): AgentSessionRecord => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "child",
   runtimeKind: "codex",
   workingDirectory: "/repo/worktrees/task",
@@ -71,7 +73,6 @@ function createForkHarness({
               hostInstanceId: "host",
               revision: 1,
               workspaceId: "workspace",
-              repoPath: input.repoPath,
               scope: { kind: "task", taskId: "task", role: "build" },
               phase: "failed",
               ownership: { state: "saved", target: { kind: "task", record } },
@@ -82,7 +83,6 @@ function createForkHarness({
         const startupProgress = live.prepared({
           context: input.startup,
           workspaceId: "workspace",
-          repoPath: input.repoPath,
           scope: { kind: "task", taskId: "task", role: "build" },
           ownership: { state: "saved", target: { kind: "task", record, runtimeSession } },
         });
@@ -104,7 +104,6 @@ function createForkHarness({
         const startupProgress = live.prepared({
           context: input.startup,
           workspaceId: "workspace",
-          repoPath: input.repoPath,
           scope: { kind: "task", taskId: "task", role: "build" },
           ownership: { state: "saved", target: { kind: "task", record, runtimeSession } },
         });
@@ -124,13 +123,13 @@ function createForkHarness({
   });
   const connection = createTestClientConnection({ host, scheduleTask: () => () => {} });
   const live = createStartupLiveSourceFake(connection.queryClient);
-  const store = createAgentSessionsStore("/repo");
-  const workspace = createWorkspaceRecordFixture({ workspaceId: "workspace", repoPath: "/repo" });
+  const store = createAgentSessionsStore("workspace");
+  const workspace = createWorkspaceRecordFixture({ workspaceId: "workspace" });
   function Source({ source }: { source: string }) {
     const { actions, error } = useTaskSessionFork({
-      repoPath: "/repo",
       workspaceId: "workspace",
       identity: {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: source,
         runtimeKind: "codex",
         workingDirectory: "/repo/worktrees/task",
@@ -144,7 +143,9 @@ function createForkHarness({
           Fork reply
         </button>
         <output aria-label="Fork error">{error}</output>
-        <InlineStartup scope={{ kind: "task", repoPath: "/repo", taskId: "task", role: "build" }} />
+        <InlineStartup
+          scope={{ kind: "task", workspaceId: "workspace", taskId: "task", role: "build" }}
+        />
       </>
     );
   }
@@ -255,7 +256,8 @@ test("a reply fork shows inline progress and opens the exact child once before r
     expect(harness.connection.startupAttempts.getSnapshot()).toEqual([]);
     expect(
       hasStartupPreparedHandoff(harness.connection.queryClient, {
-        repoPath: "/repo",
+        workspaceId: "workspace",
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "child",
         runtimeKind: "codex",
         workingDirectory: "/repo/worktrees/task",
@@ -298,6 +300,7 @@ test.each(["Leave page", "Switch source session", "Hide view"])(
         taskId: "task",
         role: "build",
         identity: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "child",
           runtimeKind: "codex",
           workingDirectory: "/repo/worktrees/task",
@@ -373,7 +376,7 @@ test.each(["fork", "repair"] as const)(
       expect(harness.view.getByLabelText("Fork error").textContent).toBe("");
       expect(
         hasStartupPreparedHandoff(harness.connection.queryClient, {
-          repoPath: "/repo",
+          workspaceId: "workspace",
           ...childRecord(),
         }),
       ).toBe(true);

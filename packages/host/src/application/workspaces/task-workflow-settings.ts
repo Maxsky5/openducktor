@@ -1,4 +1,3 @@
-import type { RepoConfig } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
   applyGlobalTaskWorkflowSettings,
@@ -9,7 +8,11 @@ import {
   type WorkflowSettingsSource,
 } from "../../config/workflow-settings";
 import { HostValidationError, type HostOperationErrorAggregate } from "../../effect/host-errors";
-import type { SettingsConfigError, SettingsConfigPort } from "../../ports/settings-config-port";
+import type {
+  ServerRepoConfig,
+  SettingsConfigError,
+  SettingsConfigPort,
+} from "../../ports/settings-config-port";
 
 /** Reads the latest workflow versions and the role catalog from the database. */
 export type ReadWorkflowSettingsSource = () => Effect.Effect<
@@ -33,7 +36,7 @@ export const withTaskWorkflowSettings = (
           ? cause
           : new HostValidationError({ message: String(cause), cause }),
     });
-  const readRepoValidated = (read: Effect.Effect<RepoConfig | null, SettingsConfigError>) =>
+  const readRepoValidated = (read: Effect.Effect<ServerRepoConfig | null, SettingsConfigError>) =>
     Effect.gen(function* () {
       const workspace = yield* read;
       if (workspace === null) return null;
@@ -62,8 +65,6 @@ export const withTaskWorkflowSettings = (
         return yield* validate(() => applyGlobalTaskWorkflowSettings(config, source, "read"));
       }),
     readRepoConfig: (workspaceId) => readRepoValidated(settingsConfig.readRepoConfig(workspaceId)),
-    readRepoConfigByRepoPath: (repoPath) =>
-      readRepoValidated(settingsConfig.readRepoConfigByRepoPath(repoPath)),
     updateWorkspacePreferences: (workspaceId, edit) =>
       readSource().pipe(
         Effect.flatMap((source) =>
@@ -79,10 +80,10 @@ export const withTaskWorkflowSettings = (
       readSource().pipe(
         Effect.flatMap((source) => settingsConfig.updateConfig(change(source, edit), workspaceIds)),
       ),
-    applyConfigChange: (edit, workspaceIds, options) =>
+    applyConfigChange: (edit, workspaceIds) =>
       readSource().pipe(
         Effect.flatMap((source) =>
-          settingsConfig.applyConfigChange(change(source, edit), workspaceIds, options),
+          settingsConfig.applyConfigChange(change(source, edit), workspaceIds),
         ),
       ),
     readConfig: (workspaceIds) =>

@@ -89,11 +89,14 @@ export const issueImportBlockedReason = (state: IssueImportState): string | null
 export const issueImportActionHint = (state: IssueImportState): string | undefined =>
   state.kind === "setup_missing" ? state.reason : (issueImportBlockedReason(state) ?? undefined);
 
-/** Open the import of a ready provider, or Settings for missing setup. Other states do nothing. */
+/**
+ * Open the import of a ready provider. For missing setup, open the Git settings of the repository,
+ * where the user selects the provider. Other states do nothing.
+ */
 export const runIssueImport = (
   state: IssueImportState,
-  handlers: { openImport: (provider: IssueImportProvider) => void; openSettings: () => void },
+  handlers: { openImport: (provider: IssueImportProvider) => void; openGitSettings: () => void },
 ): void => {
   if (state.kind === "ready") handlers.openImport(state.provider);
-  else if (state.kind === "setup_missing") handlers.openSettings();
+  else if (state.kind === "setup_missing") handlers.openGitSettings();
 };

@@ -1,13 +1,13 @@
 import {
   ODT_HTML_PREVIEW_MAX_STORED_BYTES,
   odtHtmlPreviewByteSize,
-  type OdtCaller,
   type OdtPublishHtmlInput,
   type OdtPublishHtmlResult,
   type SessionHtmlPreviewReadRequest,
   type SessionHtmlPreviewReadResult,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
+import { requireCheckout } from "../../domain/workspace-checkout";
 import { HostValidationError, type HostError } from "../../effect/host-errors";
 import type { HtmlPreviewFilePort } from "../../ports/html-preview-file-port";
 import type {
@@ -15,12 +15,7 @@ import type {
   SessionHtmlPreviewStoreReadError,
   SessionHtmlPreviewStoreWriteError,
 } from "../../ports/session-html-preview-store-port";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
-import type { TaskStoreError } from "../../ports/task-repository-ports";
-import type {
-  ManagedCallerResolver,
-  ManagedCallerResolverError,
-} from "../agent-sessions/managed-caller-resolver";
+import type { WorktreeBasesPort } from "../../ports/worktree-bases-port";
 import type {
   WorkspaceSettingsError,
   WorkspaceSettingsService,
@@ -28,24 +23,25 @@ import type {
 import { inlineLocalHtmlPreviewImages } from "./html-preview-image-inliner";
 import { findHtmlPreviewViewportHeight } from "./html-preview-validation";
 
-type SessionHtmlPreviewPublishError =
+export type SessionHtmlPreviewPublishError =
   | HostError
   | HostValidationError
-  | ManagedCallerResolverError
   | SessionHtmlPreviewStoreWriteError
-  | TaskStoreError
   | WorkspaceSettingsError;
 
 type SessionHtmlPreviewReadError = SessionHtmlPreviewStoreReadError | WorkspaceSettingsError;
 
-type SessionHtmlPreviewSource =
+export type SessionHtmlPreviewSource =
   | { readonly kind: "html"; readonly html: string; readonly baseDir?: string | undefined }
   | { readonly kind: "path"; readonly path: string };
 
+/**
+ * The HTML previews of the workspaces of a runner. `publish` reads local files, so it runs where
+ * the files are. The server checks the caller before it calls `publish`.
+ */
 export type SessionHtmlPreviewService = {
   publish(input: {
     workspaceId: string;
-    caller: OdtCaller;
     title: OdtPublishHtmlInput["title"];
     source: SessionHtmlPreviewSource;
   }): Effect.Effect<OdtPublishHtmlResult, SessionHtmlPreviewPublishError>;
@@ -57,28 +53,28 @@ export type SessionHtmlPreviewService = {
 export type CreateSessionHtmlPreviewServiceInput = {
   store: SessionHtmlPreviewStorePort;
   filePort: HtmlPreviewFilePort;
-  managedCallers: ManagedCallerResolver;
   workspaceSettingsService: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
-  settingsConfig: Pick<SettingsConfigPort, "resolveConfiguredPath" | "defaultWorktreeBasePath">;
+  /** The worktree folders of the runner. */
+  worktreeBases: Pick<WorktreeBasesPort, "managedBase">;
   createPreviewId?: () => string;
 };
 
 export const createSessionHtmlPreviewService = ({
   store,
   filePort,
-  managedCallers,
   workspaceSettingsService,
-  settingsConfig,
+  worktreeBases,
   createPreviewId = () => crypto.randomUUID(),
 }: CreateSessionHtmlPreviewServiceInput): SessionHtmlPreviewService => ({
-  publish: ({ workspaceId, caller, title, source }) =>
+  publish: ({ workspaceId, title, source }) =>
     Effect.gen(function* () {
       const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(workspaceId);
-      yield* managedCallers.resolve({ workspaceId, caller });
-      const worktreeBase = repoConfig.worktreeBasePath
-        ? settingsConfig.resolveConfiguredPath(repoConfig.worktreeBasePath)
-        : settingsConfig.defaultWorktreeBasePath(repoConfig.workspaceId);
-      const workspaceRoots = [repoConfig.repoPath, worktreeBase];
+      const checkout = yield* requireCheckout(repoConfig);
+      const worktreeBase = worktreeBases.managedBase({
+        workspaceId: repoConfig.workspaceId,
+        worktreeBasePath: checkout.worktreeBasePath,
+      });
+      const workspaceRoots = [checkout.repoPath, worktreeBase];
       const { html: rawHtml, baseDir } =
         source.kind === "path" ? yield* filePort.readHtmlFile(source.path, workspaceRoots) : source;
       if (source.kind === "html" && baseDir !== undefined) {

@@ -2,9 +2,11 @@ import { expect, test } from "bun:test";
 import type { AgentSessionLiveRef, AgentToolPart } from "@openducktor/contracts";
 import type { AgentSessionHistoryMessage } from "@openducktor/core";
 import { createDeniedToolPartRecords } from "./denied-tool-part-records";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const ref: AgentSessionLiveRef = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "codex",
   workingDirectory: "/repo",
   externalSessionId: "thread-1",

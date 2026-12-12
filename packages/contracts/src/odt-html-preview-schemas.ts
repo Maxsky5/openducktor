@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { odtToolWorkspaceIdSchema } from "./odt-tool-workspace-id-schema";
-import { workspaceRefSchema } from "./workspace-id-schemas";
+import { runnerWorkspaceRefSchema } from "./workspace-id-schemas";
 
 /** The title of a published preview. */
 export const ODT_HTML_PREVIEW_TITLE_MAX_CHARS = 200;
@@ -93,7 +93,7 @@ export const odtPublishHtmlResultSchema = z.strictObject({
 });
 export type OdtPublishHtmlResult = z.infer<typeof odtPublishHtmlResultSchema>;
 
-export const sessionHtmlPreviewReadRequestSchema = workspaceRefSchema
+export const sessionHtmlPreviewReadRequestSchema = runnerWorkspaceRefSchema
   .extend({
     previewId: sessionHtmlPreviewIdSchema,
   })

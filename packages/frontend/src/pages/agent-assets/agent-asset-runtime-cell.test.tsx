@@ -6,6 +6,9 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { type AgentAssetAddAction, AgentAssetRuntimeCell } from "./agent-asset-runtime-cell";
 import { AgentAssetScopeProvider } from "./agent-asset-scope";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+
+const USER_SCOPE = { runnerId: TEST_RUNNER_ID, workspace: null };
 
 type Client = NonNullable<Parameters<typeof createTestClientConnection>[0]>["client"];
 
@@ -35,7 +38,7 @@ const renderCell = (
 ) =>
   render(
     <QueryProvider connection={createTestClientConnection({ client })}>
-      <AgentAssetScopeProvider workspace={null}>
+      <AgentAssetScopeProvider scope={USER_SCOPE} checkout={null}>
         <TooltipProvider>
           <AgentAssetRuntimeCell runtimeKind="codex" name="docs" cell={cell} add={add} />
         </TooltipProvider>
@@ -65,6 +68,7 @@ describe("AgentAssetRuntimeCell", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Disable docs in Codex" }));
     await screen.findByRole("switch", { name: "Disable docs in Codex" });
     expect(agentAssetSetEnabled).toHaveBeenCalledWith({
+      runnerId: TEST_RUNNER_ID,
       workspace: null,
       definition: { runtimeKind: "codex", id: "docs" },
       enabled: false,
@@ -96,6 +100,7 @@ describe("AgentAssetRuntimeCell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign in to docs with Codex" }));
     expect(await screen.findByText("The runtime refused the sign-in.")).toBeTruthy();
     expect(agentAssetMcpSignIn).toHaveBeenCalledWith({
+      runnerId: TEST_RUNNER_ID,
       workspace: null,
       runtimeKind: "codex",
       serverName: "docs",

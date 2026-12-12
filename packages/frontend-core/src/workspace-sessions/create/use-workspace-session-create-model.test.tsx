@@ -21,6 +21,7 @@ import {
 } from "../../test-support/shared-test-fixtures";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import { useWorkspaceSessionCreateModel } from "./use-workspace-session-create-model";
+import { TEST_RUNNER_ID, testWorkspaceCheckout } from "../../test-support/runner-fixture";
 
 const catalog: AgentModelCatalog = {
   models: [
@@ -37,7 +38,8 @@ const catalog: AgentModelCatalog = {
 };
 
 const runtimeRef = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "opencode" as const,
   workingDirectory: "/repo",
 };
@@ -74,7 +76,7 @@ const renderCreateModel = (
     </ClientConnectionProvider>
   );
   return createHookHarness(
-    () => useWorkspaceSessionCreateModel("/repo", defaultSelection),
+    () => useWorkspaceSessionCreateModel(testWorkspaceCheckout("/repo"), defaultSelection),
     undefined,
     {
       wrapper: Wrapper,

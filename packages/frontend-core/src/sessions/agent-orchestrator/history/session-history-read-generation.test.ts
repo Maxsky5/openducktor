@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionIdentity } from "../../../types/agent-orchestrator";
 import { createSessionHistoryReadGeneration } from "./session-history-read-generation";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const sessionTarget: AgentSessionIdentity = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "external-1",
   runtimeKind: "opencode",
   workingDirectory: "/repo/worktree",

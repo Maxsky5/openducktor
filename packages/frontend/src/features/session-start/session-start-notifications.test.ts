@@ -6,6 +6,7 @@ import { type NotificationOccurrence } from "@openducktor/contracts";
 import { navigateToNotificationTarget } from "@/features/notifications/notification-navigation-logic";
 import { buildSessionStartErrorOccurrence } from "@openducktor/core";
 import { createTaskCardFixture } from "@/test-utils/shared-test-fixtures";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   isSessionStartFailureFeedbackHandled,
   type SessionStartNotificationPublisher,
@@ -22,6 +23,7 @@ const selection = {
 };
 
 const session = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-1",
   runtimeKind: "opencode" as const,
   workingDirectory: "/repo/worktree",
@@ -193,7 +195,6 @@ describe("session-start notifications", () => {
     const notifications = createPublisher();
     const runner = createRunner({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       launchAttemptId: "launch-accepted",
       sendAgentMessage: async () => {
         throw new Error("Unexpected resend");
@@ -201,7 +202,6 @@ describe("session-start notifications", () => {
       client: {
         agentSessionWorkflowLaunch: async (request) => ({
           workspaceId: request.workspaceId,
-          repoPath: request.repoPath,
           taskId: request.taskId,
           role: "build",
           status: "failed",
@@ -272,7 +272,7 @@ describe("session-start notifications", () => {
         async (input: Parameters<SessionStartNotificationPublisher["publishSessionError"]>[0]) => {
           occurrences.push(
             buildSessionStartErrorOccurrence(
-              { repoPath: "/tmp/repo", repositoryLabel: "OpenDucktor" },
+              { workspaceId: "workspace-1", repositoryLabel: "OpenDucktor" },
               {
                 ...input,
                 roleLabel: specPlanBuildWorkflow.roles.find(({ id }) => id === input.role)!.label,
@@ -288,12 +288,10 @@ describe("session-start notifications", () => {
     // The host reports only failed launches, so the frontend still reports a canceled one.
     const runner = createRunner({
       workspaceId: "workspace-1",
-      repoPath: "/tmp/repo",
       sendAgentMessage: async () => null,
       client: {
         agentSessionWorkflowLaunch: async (request) => ({
           workspaceId: request.workspaceId,
-          repoPath: request.repoPath,
           taskId: request.taskId,
           role: "build",
           status: "canceled",
@@ -326,7 +324,7 @@ describe("session-start notifications", () => {
     let href = "";
     await navigateToNotificationTarget(target, {
       activeWorkspaceId: "workspace-1",
-      workspaces: [{ workspaceId: "workspace-1", repoPath: "/tmp/repo" }],
+      workspaces: [{ workspaceId: "workspace-1" }],
       selectWorkspace: async () => {},
       loadTasks: async () => [baseInput.task],
       loadWorkspaceSessions: async () => [],

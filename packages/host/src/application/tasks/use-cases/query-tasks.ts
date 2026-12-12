@@ -2,20 +2,18 @@ import { loadTaskSessions } from "../support/task-sessions";
 import { Effect } from "effect";
 import { HostDependencyError } from "../../../effect/host-errors";
 import { requireAgentSessionDependencies } from "../support/required-task-dependencies";
-import {
-  enrichTask,
-  enrichTasks,
-  validateAgentSessionWorkingDirectory,
-} from "../support/task-workflow-helpers";
+import { enrichTask, enrichTasks } from "../support/task-workflow-helpers";
 import type { CreateTaskServiceInput, TaskService } from "../task-service";
-import { resolveRuntimeOwnershipScope } from "../../workspaces/workspace-session-import-owners";
+import { resolveRuntimeOwnershipScopeInCatalog } from "../../workspaces/workspace-session-import-owners";
+import { requireCheckout } from "../../../domain/workspace-checkout";
 
 export const createTaskQueryUseCases = ({
   taskStore,
   taskWorkflows,
   settingsConfig,
   workspaceSettingsService,
-  gitPort,
+  checkoutReads,
+  runnerId,
 }: CreateTaskServiceInput): Pick<
   TaskService,
   | "searchTasks"
@@ -64,6 +62,7 @@ export const createTaskQueryUseCases = ({
             }),
           );
         }
+        // The board settings belong to the server, so the read needs no runner operation.
         const settings = yield* settingsConfig.readGlobalConfig();
         const tasks = yield* taskStore.listTasks({
           ...input,
@@ -92,38 +91,46 @@ export const createTaskQueryUseCases = ({
 
     agentSessionUpsert(input) {
       return Effect.gen(function* () {
-        const { repoPath, taskId, session } = input;
+        const { taskId, session } = input;
         const dependencies = requireAgentSessionDependencies(
           taskStore,
           settingsConfig,
           workspaceSettingsService,
         );
 
-        const workspace = yield* dependencies.workspaceSettingsService.getLocalRepoConfig(input);
-        yield* validateAgentSessionWorkingDirectory(
-          dependencies.settingsConfig,
-          workspace,
-          session,
+        // The three reads run together. Their failures keep the order of the checks: the
+        // workspace, the session folder, the checkout, and then the catalog.
+        const [workspaceRead, directoryCheck, catalogRead] = yield* Effect.all(
+          [
+            dependencies.workspaceSettingsService.getLocalRepoConfig(input),
+            // The runner checks the folder against the checkout and the worktree roots in one call.
+            checkoutReads.validateTaskSessionDirectory({
+              workspaceId: input.workspaceId,
+              workingDirectory: session.workingDirectory,
+            }),
+            dependencies.workspaceSettingsService.getWorkspaceCatalog(),
+          ],
+          { concurrency: "unbounded", mode: "result" },
         );
-        if (!gitPort)
-          return yield* new HostDependencyError({
-            dependency: "gitPort",
-            operation: "agent_session_upsert",
-            message: "Git port is required to check session ownership before saving it.",
-          });
-        const ownershipScope = yield* resolveRuntimeOwnershipScope(
-          {
-            settings: dependencies.workspaceSettingsService,
-            git: gitPort,
-          },
+        const workspace = yield* Effect.fromResult(workspaceRead);
+        yield* Effect.fromResult(directoryCheck);
+        const { repoPath } = yield* requireCheckout(workspace);
+        const ownershipScope = yield* resolveRuntimeOwnershipScopeInCatalog(
+          checkoutReads,
+          yield* Effect.fromResult(catalogRead),
           { workspaceId: workspace.workspaceId, repoPath },
         );
         yield* dependencies.upsertAgentSession({
           workspaceId: input.workspaceId,
-          repoPath,
           taskId,
           session,
           ownershipScope,
+        });
+        // The task runs on the runner of its first session. A task with a runner keeps it.
+        yield* taskStore.assignTaskRunner({
+          workspaceId: input.workspaceId,
+          taskId,
+          runnerId,
         });
 
         return true;

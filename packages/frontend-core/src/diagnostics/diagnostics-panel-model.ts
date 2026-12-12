@@ -192,7 +192,8 @@ export type DiagnosticsWorkspaceModel =
   | {
       kind: "selected";
       name: string;
-      path: string;
+      /** The repository folder, or null when the workspace has no checkout. */
+      path: string | null;
       /** Repository setup and task store. */
       checks: DiagnosticsCheckModel[];
     };
@@ -243,7 +244,7 @@ export type BuildDiagnosticsPanelModelInput = {
   pathCheck: ObservedCheck<PathCheck>;
   gitCheck: ObservedCheck<GitCheck>;
   workspace: WorkspaceRecord | null;
-  /** The repository that the task store check below describes. */
-  checksRepoPath: string | null;
+  /** The workspace that the task store check below describes. */
+  checksWorkspaceId: string | null;
   taskStoreCheck: ObservedCheck<TaskStoreCheck>;
 };

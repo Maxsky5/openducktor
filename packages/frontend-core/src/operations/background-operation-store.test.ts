@@ -7,7 +7,7 @@ import {
 import { createBackgroundOperationStore } from "./background-operation-store";
 
 test("keeps a lost operation's evidence and accepts only a matching late result", async () => {
-  const workspace = { workspaceId: "workspace", repoPath: "/repo" };
+  const workspace = { workspaceId: "workspace" };
   const target = { kind: "task", taskId: "task" } as const;
   const origin = { workspace, target, action: "Delete task" };
   const subscription = Promise.withResolvers<void>();
@@ -70,7 +70,7 @@ test("keeps a lost operation's evidence and accepts only a matching late result"
       },
     } satisfies BackgroundOperationSnapshot;
     emit({ ...terminal, hostInstanceId: "different-host" });
-    emit({ ...terminal, workspace: { ...workspace, repoPath: "/other" } });
+    emit({ ...terminal, workspace: { workspaceId: "other-workspace" } });
     emit({ ...terminal, revision: 1 });
     expect(store.getSnapshot()[0]?.phase).toBe("unconfirmed");
     emit(terminal);
@@ -88,7 +88,7 @@ test.each(["no edit", "same file", "another file"] as const)(
   "a successful archive discards only the consented version with %s",
   async (edit) => {
     const { backgroundOperations } = createTestClientConnection();
-    const workspace = { workspaceId: "workspace", repoPath: "/repo" };
+    const workspace = { workspaceId: "workspace" };
     const target = { kind: "chat", sessionId: "chat" } as const;
     const consented = {
       fileId: "notes.md",
@@ -172,7 +172,7 @@ test("shows final steps after a success reply without repeating settlement", asy
   });
   const settled = mock(() => {});
   const store = createBackgroundOperationStore(host, settled);
-  const workspace = { workspaceId: "workspace", repoPath: "/repo" };
+  const workspace = { workspaceId: "workspace" };
   const target = { kind: "task", taskId: "task" } as const;
   try {
     const running = await store.run(
@@ -225,7 +225,7 @@ test.each(["expiry", "dismissal"])(
         },
       }),
     );
-    const workspace = { workspaceId: "workspace", repoPath: "/repo" };
+    const workspace = { workspaceId: "workspace" };
     const target = { kind: "chat", sessionId: "chat" } as const;
     const onProgress = mock(() => {});
     jest.useFakeTimers();

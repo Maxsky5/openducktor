@@ -4,7 +4,8 @@ import { z } from "zod";
 import { createController, response } from "./opencode-v2.test-support";
 
 const input = {
-  repoPath: "/repo",
+  runnerId: "00000000-0000-4000-8000-000000000001",
+  workspaceId: "repo",
   model: { runtimeKind: "opencode", providerId: "openai", modelId: "mini" },
   instructions: "Name the branch.",
   prompt: "First message:\nFix login",

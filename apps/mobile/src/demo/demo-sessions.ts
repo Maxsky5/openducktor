@@ -23,6 +23,7 @@ import {
   type AgentTranscriptUserMessageDisplayPart,
   GOAL_SLASH_COMMAND,
   MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
+  type RunnerWorkspaceRef,
   type RuntimeKind,
   type WorkspaceSession,
 } from "@openducktor/contracts";
@@ -37,9 +38,10 @@ import type { DemoRunScript, DemoRunStep } from "./demo-script";
 import {
   type DemoWorkspace,
   type DemoWorld,
+  DEMO_RUNNER_ID,
   demoUuid,
+  findTask,
   findWorkspace,
-  findWorkspaceByRepo,
 } from "./demo-world";
 
 /** The time between two steps of a scripted run. A run of eight steps ends within 15 seconds. */
@@ -149,9 +151,10 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
   let messageNumber = 1;
   let editNumber = 1;
 
-  const nextSequence = (repoPath: string): number => {
-    const next = (liveSequence.get(repoPath) ?? 0) + 1;
-    liveSequence.set(repoPath, next);
+  /** The demo has one runner, so the live stream of a workspace counts its own sequence. */
+  const nextSequence = (workspaceId: string): number => {
+    const next = (liveSequence.get(workspaceId) ?? 0) + 1;
+    liveSequence.set(workspaceId, next);
     return next;
   };
 
@@ -224,7 +227,7 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
 
   /** Publishes the live state of a session. Returns its live sequence. */
   const upsert = (session: DemoSession): number => {
-    const sequence = nextSequence(session.ref.repoPath);
+    const sequence = nextSequence(session.ref.workspaceId);
     if (!session.quiet)
       events.live({ type: "session_upsert", session: snapshotOf(session), sequence });
     return sequence;
@@ -719,6 +722,7 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
   };
 
   const summaryOf = (session: DemoSession): AgentSessionControlSummary => ({
+    runnerId: session.ref.runnerId,
     externalSessionId: session.ref.externalSessionId,
     runtimeKind: session.ref.runtimeKind,
     workingDirectory: session.ref.workingDirectory,
@@ -732,6 +736,7 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
   const taskRecordOf = (session: DemoSession): AgentSessionRecord => {
     if (session.owner.kind !== "task") throw new Error("This session belongs to no task.");
     return {
+      runnerId: session.ref.runnerId,
       externalSessionId: session.ref.externalSessionId,
       role: session.owner.role,
       startedAt: session.startedAt,
@@ -752,11 +757,11 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
 
   /** Publishes the session records of a task, with the live state of one of its sessions. */
   const publishTaskRecords = (workspace: DemoWorkspace, taskId: string, live?: DemoSession) => {
-    const sequence = nextSequence(workspace.record.repoPath);
+    const sequence = nextSequence(workspace.record.workspaceId);
     const envelope: TaskSessionRecordsEnvelope = {
       type: "task_session_records_updated",
+      runnerId: DEMO_RUNNER_ID,
       workspaceId: workspace.record.workspaceId,
-      repoPath: workspace.record.repoPath,
       taskId,
       agentSessions: taskSessions(workspace, taskId).map(taskRecordOf),
       sequence,
@@ -779,7 +784,8 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
   }): DemoSession & { owner: Owner } => {
     const session: DemoSession & { owner: Owner } = {
       ref: {
-        repoPath: input.workspace.record.repoPath,
+        runnerId: DEMO_RUNNER_ID,
+        workspaceId: input.workspace.record.workspaceId,
         runtimeKind: input.runtimeKind,
         workingDirectory: input.workingDirectory,
         externalSessionId: input.externalSessionId,
@@ -801,13 +807,18 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
       quiet: input.quiet ?? false,
     };
     sessions.set(input.externalSessionId, session);
+    // A task names the runner of its first session.
+    if (input.owner.kind === "task") {
+      const task = findTask(input.workspace, input.owner.taskId);
+      if (task.record.runnerId === null) task.record = { ...task.record, runnerId: DEMO_RUNNER_ID };
+    }
     return session;
   };
 
   /** Ends the live state of a session, as an archive does. The record stays. */
   const retire = (session: DemoSession) => {
     stopRun(session);
-    const sequence = nextSequence(session.ref.repoPath);
+    const sequence = nextSequence(session.ref.workspaceId);
     events.live({ type: "session_removed", ref: session.ref, sequence });
   };
 
@@ -817,16 +828,23 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
     sessions.delete(keyOf(session.ref));
   };
 
-  const snapshotEnvelope = (repoPath: string): AgentSessionLiveSnapshotEnvelope => {
-    const inRepo = [...sessions.values()].filter(
-      (session) => session.ref.repoPath === repoPath && isLive(session),
+  const snapshotEnvelope = ({
+    runnerId,
+    workspaceId,
+  }: RunnerWorkspaceRef): AgentSessionLiveSnapshotEnvelope => {
+    const inWorkspace = [...sessions.values()].filter(
+      (session) =>
+        session.ref.runnerId === runnerId &&
+        session.ref.workspaceId === workspaceId &&
+        isLive(session),
     );
     return {
       type: "snapshot",
-      repoPath,
-      sessions: inRepo.map(snapshotOf),
-      messageQueues: inRepo.filter((session) => session.queue.revision > 0).map(queueOf),
-      sequence: liveSequence.get(repoPath) ?? 0,
+      runnerId,
+      workspaceId,
+      sessions: inWorkspace.map(snapshotOf),
+      messageQueues: inWorkspace.filter((session) => session.queue.revision > 0).map(queueOf),
+      sequence: liveSequence.get(workspaceId) ?? 0,
     };
   };
 
@@ -840,8 +858,8 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
   const historyOf = (session: DemoSession) => structuredClone(session.history);
 
   const handlers = {
-    agentSessionLiveAttach: async ({ repoPath }) => snapshotEnvelope(repoPath),
-    agentSessionLiveList: async ({ repoPath }) => snapshotEnvelope(repoPath).sessions,
+    agentSessionLiveAttach: async (scope) => snapshotEnvelope(scope),
+    agentSessionLiveList: async (scope) => snapshotEnvelope(scope).sessions,
     agentSessionLiveRefresh: async () => {},
     agentSessionLiveRead: async (ref) => {
       const session = sessions.get(keyOf(ref));
@@ -1072,7 +1090,6 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
       promptScript = build;
     },
     findWorkspace: (workspaceId: string) => findWorkspace(world, workspaceId),
-    findWorkspaceByRepo: (repoPath: string) => findWorkspaceByRepo(world, repoPath),
     /** Ends the sample data setup: the session sends live events from now on. */
     goLive(session: DemoSession) {
       session.quiet = false;

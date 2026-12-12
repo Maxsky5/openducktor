@@ -1,3 +1,4 @@
+import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 import {
   type AgentSessionModelSelection,
   type CustomAgentRole,
@@ -354,11 +355,11 @@ type DraftModelReadinessResolver = (input: {
 
 function resolvePromptWorkingDirectory(
   options: WorkspaceSessionDraftOptions,
-  repoPath: string,
+  checkout: WorkspaceCheckoutRef,
 ): string {
   return options.location === "existing_worktree" && options.existingWorktreeDirectory
     ? options.existingWorktreeDirectory
-    : repoPath;
+    : checkout.repoPath;
 }
 
 function useDraftStartupState(
@@ -403,8 +404,7 @@ function useWorkspacePreSaveError(workspaceId: string) {
  * status, and first send. The New Workspace Session draft and the Workflow designer chat use it.
  */
 export function useNewSessionDraftLaunch({
-  workspaceId,
-  repoPath,
+  checkout,
   draftId,
   launchDraftId,
   composer,
@@ -416,8 +416,8 @@ export function useNewSessionDraftLaunch({
   isDraftAlive,
   decorateParts,
 }: {
-  workspaceId: string;
-  repoPath: string;
+  /** The checkout of the workspace on the runner that runs the new session, a stable object. */
+  checkout: WorkspaceCheckoutRef;
   /** The ID of the draft, or null before the first send of a draft that makes its ID then. */
   draftId: string | null;
   /** The draft ID of a launch. A draft without an ID makes it here. */
@@ -438,6 +438,7 @@ export function useNewSessionDraftLaunch({
   const sessions = useAgentSessionsContext();
   const includeBuiltinRoles = useHostCapability(REMOTE_WORKFLOW_DESIGNER_CAPABILITY);
   const { options } = choices;
+  const { workspaceId } = checkout;
   // A new session has no session yet, so every session of the workspace can be mentioned.
   const sessionMentionScope = useSessionMentionScope(workspaceId, null);
 
@@ -466,7 +467,7 @@ export function useNewSessionDraftLaunch({
     () => ({ selection: selectedModel, onSelectionChange: handleModelSelectionChange }),
     [handleModelSelectionChange, selectedModel],
   );
-  const model = useWorkspaceSessionCreateModel(repoPath, defaultModelSelection, modelControl);
+  const model = useWorkspaceSessionCreateModel(checkout, defaultModelSelection, modelControl);
   const modelReadiness: WorkspaceSessionDraftModelReadiness = resolveModelReadiness
     ? resolveModelReadiness({ model, defaultModelSelection, repoConfig })
     : { available: Boolean(model.selectedModelEntry), isLoading: model.isLoading, error: null };
@@ -481,10 +482,10 @@ export function useNewSessionDraftLaunch({
   const supportsSessionMcp = useSessionMcpCapability();
 
   const promptInput = useSessionPromptInput({
-    repoPath,
+    checkout,
     runtimeKind: model.runtimeKind,
     runtimeProfileId: model.runtimeProfileId,
-    workingDirectory: resolvePromptWorkingDirectory(options, repoPath),
+    workingDirectory: resolvePromptWorkingDirectory(options, checkout),
     identity: null,
     runtimeReadinessState: runtimeReadiness.state,
     reusablePrompts,
@@ -510,7 +511,6 @@ export function useNewSessionDraftLaunch({
         ...choices,
         options,
         workspaceId,
-        repoPath,
         isConnected,
         connectionBlockedReason,
         composer,
@@ -537,7 +537,6 @@ export function useNewSessionDraftLaunch({
       modelReadiness.isLoading,
       options,
       repoConfigState,
-      repoPath,
       runtimeSelectionError,
       supportsSessionMcp,
       workspaceId,
@@ -567,6 +566,7 @@ export function useNewSessionDraftLaunch({
         const submitArgs: SubmitWorkspaceSessionDraftArgs = {
           connection,
           sessions,
+          checkout,
           draftId: launchDraftId(),
           submittedComposer,
           reusablePrompts,
@@ -587,6 +587,7 @@ export function useNewSessionDraftLaunch({
       }
     },
     [
+      checkout,
       connection,
       decorateParts,
       goals,
@@ -674,15 +675,14 @@ function useDraftActions({
  * draft launch.
  */
 export function useWorkspaceSessionDraftCore({
-  workspaceId,
-  repoPath,
+  checkout,
   draft,
   composer,
   isHostConnected = true,
   resolveModelReadiness,
 }: {
-  workspaceId: string;
-  repoPath: string;
+  /** The checkout of the workspace on the runner that runs the new session. */
+  checkout: WorkspaceCheckoutRef;
   draft: WorkspaceSessionDraft;
   composer?: AgentChatComposerDraft;
   isHostConnected?: boolean;
@@ -693,9 +693,10 @@ export function useWorkspaceSessionDraftCore({
   const includeBuiltinRoles = useHostCapability(REMOTE_WORKFLOW_DESIGNER_CAPABILITY);
   const draftId = draft.id;
   const { options } = draft;
+  const { workspaceId } = checkout;
 
   const roles = useQuery(customAgentRolesQueryOptions());
-  const branches = useQuery(repoBranchesQueryOptions(repoPath));
+  const branches = useQuery(repoBranchesQueryOptions(checkout));
   const worktrees = useQuery({
     ...workspaceSessionWorktreesQueryOptions(workspaceId),
     enabled: options.location === "existing_worktree",
@@ -720,8 +721,7 @@ export function useWorkspaceSessionDraftCore({
     [draftId, draftStore],
   );
   const launch = useNewSessionDraftLaunch({
-    workspaceId,
-    repoPath,
+    checkout,
     draftId,
     launchDraftId,
     composer: composer ?? draft.composer,

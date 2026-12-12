@@ -1,6 +1,11 @@
 import "../../test-support/dom-environment";
 import { describe, expect, mock, test } from "bun:test";
-import { useQueryClient } from "@tanstack/react-query";
+import type { GitLocalChanges } from "@openducktor/contracts";
+import type { HostClient } from "@openducktor/host-client";
+import { QueryObserver, useQueryClient } from "@tanstack/react-query";
+import { localChangesQueryOptions } from "../../queries/git";
+import { testWorkspaceCheckout } from "../../test-support/runner-fixture";
+import { waitForExpectation } from "../../test-support/wait-for-expectation";
 import { taskStopImpactQueryOptions } from "../../queries/task-stop-impact";
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
 import { createFeedbackFake } from "../../test-support/feedback-fake";
@@ -15,10 +20,12 @@ const createHarness = ({
   agentSessionsListForTasks,
   refreshTaskData,
   taskResetImplementationError,
+  client = {},
 }: {
   agentSessionsListForTasks: AgentSessionReadPort["agentSessionsListForTasks"];
   refreshTaskData: UseTaskOperationsResult["refreshTaskData"];
   taskResetImplementationError?: Error;
+  client?: Partial<HostClient>;
 }) => {
   const taskReset = mock(async () => createTaskCardFixture({ id: "A", status: "open" }));
   const taskApplyEvent = mock(async () => {
@@ -29,14 +36,13 @@ const createHarness = ({
   });
   const feedback = createFeedbackFake();
   const connection = createTestClientConnection({
-    client: { taskReset, taskApplyEvent },
+    client: { taskReset, taskApplyEvent, ...client },
     feedback,
   });
   const harness = createHookHarness(
     () => {
       const queryClient = useQueryClient();
       const operations = useTaskResetOperations({
-        activeRepoPath: "/repo",
         activeWorkspaceId: "workspace-1",
         agentSessionReadPort: { agentSessionsListForTasks },
         refreshTaskData,
@@ -52,6 +58,7 @@ const createHarness = ({
   );
 
   return {
+    connection,
     feedback,
     harness,
     taskReset,
@@ -76,7 +83,7 @@ describe("useTaskResetOperations", () => {
       });
 
       expect(setup.taskApplyEvent).toHaveBeenCalledWith(
-        { workspaceId: "workspace-1", repoPath: "/repo" },
+        { workspaceId: "workspace-1" },
         "A",
         "reset-implementation",
         { operationId: expect.any(String) },
@@ -85,7 +92,7 @@ describe("useTaskResetOperations", () => {
         {
           kind: "error",
           message: "Implementation reset, but metadata refresh failed",
-          options: { description: "/repo · A: metadata unavailable" },
+          options: { description: "workspace-1 · A: metadata unavailable" },
         },
       ]);
     } finally {
@@ -109,23 +116,70 @@ describe("useTaskResetOperations", () => {
         await operations.resetTask("A");
       });
 
-      expect(setup.taskReset).toHaveBeenCalledWith(
-        { workspaceId: "workspace-1", repoPath: "/repo" },
-        "A",
-        { operationId: expect.any(String) },
-      );
+      expect(setup.taskReset).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "A", {
+        operationId: expect.any(String),
+      });
       expect(setup.feedback.shownOf("error")).toEqual([
         {
           kind: "error",
           message: "Task reset, but metadata refresh failed",
           options: {
             description:
-              "/repo · A: Post-reset metadata refreshes failed: metadata unavailable; task state unavailable",
+              "workspace-1 · A: Post-reset metadata refreshes failed: metadata unavailable; task state unavailable",
           },
         },
       ]);
     } finally {
       await setup.harness.unmount();
+    }
+  });
+
+  test("reads the shown Git changes of the workspace again after Reset Implementation", async () => {
+    const worktree = "/repo/.worktrees/A";
+    let fileName = "before-reset.ts";
+    const gitGetLocalChanges = mock(async () => localChanges(worktree, fileName));
+    const setup = createHarness({
+      agentSessionsListForTasks: async () => [],
+      refreshTaskData: async () => undefined,
+      client: { gitGetLocalChanges },
+    });
+    const { queryClient } = setup.connection;
+    // The session Git panel keeps its reads until a refresh or a Git change.
+    const panelRead = (workspaceId: string) =>
+      new QueryObserver(queryClient, {
+        ...localChangesQueryOptions(
+          testWorkspaceCheckout("/repo", workspaceId),
+          worktree,
+          "branch:odt/A",
+        ),
+        staleTime: Number.POSITIVE_INFINITY,
+      });
+    const taskPanel = panelRead("workspace-1");
+    const otherPanel = panelRead("workspace-2");
+    const stopTaskPanel = taskPanel.subscribe(() => {});
+    const stopOtherPanel = otherPanel.subscribe(() => {});
+    try {
+      await setup.harness.mount();
+      const shownFile = (panel: typeof taskPanel) =>
+        panel.getCurrentResult().data?.fileStatuses[0]?.path;
+      await waitForExpectation(() => {
+        expect(shownFile(taskPanel)).toBe("before-reset.ts");
+        expect(shownFile(otherPanel)).toBe("before-reset.ts");
+      });
+      fileName = "after-reset.ts";
+
+      await setup.harness.run(async ({ operations }) => {
+        await operations.resetTaskImplementation("A", "reset-implementation");
+      });
+
+      await waitForExpectation(() => expect(shownFile(taskPanel)).toBe("after-reset.ts"));
+      expect(shownFile(otherPanel)).toBe("before-reset.ts");
+      expect(gitGetLocalChanges).toHaveBeenCalledTimes(3);
+    } finally {
+      stopTaskPanel();
+      stopOtherPanel();
+      await setup.harness.unmount();
+      queryClient.clear();
     }
   });
 
@@ -137,7 +191,6 @@ describe("useTaskResetOperations", () => {
     });
     const queryKey = taskStopImpactQueryOptions({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
       taskIds: ["A"],
       preview: { operation: "reset_implementation", eventId: "reset-implementation" },
     }).queryKey;
@@ -162,3 +215,24 @@ describe("useTaskResetOperations", () => {
     }
   });
 });
+
+/** Local changes of one modified file. */
+const localChanges = (workingDir: string, path: string): GitLocalChanges => {
+  const fileStatuses = [{ path, status: "modified", staged: false }];
+  const snapshot = { hashVersion: 2, statusHash: "0123456789abcdef", diffHash: "fedcba9876543210" };
+  return {
+    currentBranch: { name: "odt/A", detached: false },
+    fileStatuses,
+    unstaged: { fileStatuses, fileDiffs: [], snapshot },
+    staged: { fileStatuses: [], fileDiffs: [], snapshot },
+    conflicted: { fileStatuses: [], fileDiffs: [] },
+    upstreamAheadBehind: { outcome: "untracked", ahead: 0 },
+    snapshot: {
+      effectiveWorkingDir: workingDir,
+      targetBranch: "origin/main",
+      diffScope: "uncommitted",
+      observedAtMs: 1,
+      ...snapshot,
+    },
+  };
+};

@@ -32,6 +32,7 @@ export const createClaudeServiceFixture = (
       resolve: () => Effect.succeed({}),
     },
     onBackgroundFailure: () => Effect.void,
+    resolveCheckoutPath: () => Effect.succeed("/repo"),
     resolveMcpBridgeConnection: () => {
       throw new Error("unused");
     },

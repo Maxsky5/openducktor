@@ -4,6 +4,11 @@ import { useHostCapability } from "@openducktor/frontend-core/connection/use-hos
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import {
+  workspaceCheckoutMissingMessage,
+  type WorkspaceCheckoutRef,
+} from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, CircleAlert, MessageCirclePlus, Workflow } from "lucide-react";
 import { type ReactElement, type ReactNode, useCallback, useMemo } from "react";
@@ -130,13 +135,13 @@ const newChatNotice = (
 
 /** The first message of a new chat, with the runtime and model choice of the composer. */
 function DesignerNewChat({
-  workspace,
+  checkout,
   decorateParts,
 }: {
-  workspace: ActiveWorkspace;
+  checkout: WorkspaceCheckoutRef;
   decorateParts: (parts: AgentUserMessagePart[]) => AgentUserMessagePart[];
 }): ReactElement {
-  const chat = useDesignerNewChat({ workspace, decorateParts });
+  const chat = useDesignerNewChat({ checkout, decorateParts });
   const notice = newChatNotice(chat);
   return (
     <AgentChatSettingsProvider value={chat.chatSettings.value}>
@@ -144,7 +149,11 @@ function DesignerNewChat({
         {chat.showingTranscript ? (
           <div className="hide-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-4">
             <InlineStartup
-              scope={{ kind: "workspace", repoPath: workspace.repoPath, draftId: chat.draftId }}
+              scope={{
+                kind: "workspace",
+                workspaceId: checkout.workspaceId,
+                draftId: chat.draftId,
+              }}
             />
             <DraftSubmittedMessageBubble composer={chat.submittedComposer} />
           </div>
@@ -191,6 +200,7 @@ function WorkspaceDesignerChat({
   toolbarSlot: HTMLElement | null | undefined;
 }): ReactElement {
   const { workspaceId } = workspace;
+  const checkout = useWorkspaceCheckout(workspace);
   const navigate = useNavigate();
   const store = useEditorChatStore();
   const chatSession = useDesignerChatSession(workspaceId);
@@ -267,8 +277,13 @@ function WorkspaceDesignerChat({
             onSelectFile={openSessionPage}
             decorateOutgoingParts={decorateParts}
           />
+        ) : checkout ? (
+          <DesignerNewChat checkout={checkout} decorateParts={decorateParts} />
         ) : (
-          <DesignerNewChat workspace={workspace} decorateParts={decorateParts} />
+          // A new chat starts at the repository root, which this computer does not have.
+          <p role="alert" className="p-4 text-sm text-destructive">
+            {workspaceCheckoutMissingMessage(workspace.workspaceName)}
+          </p>
         )}
       </div>
     </div>

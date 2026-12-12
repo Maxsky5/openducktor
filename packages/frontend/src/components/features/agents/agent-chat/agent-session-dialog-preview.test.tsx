@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { HostInvokeError } from "@openducktor/host-client";
 import { toast } from "sonner";
 import { taskWorktreeQueryOptions } from "@openducktor/frontend-core/queries/build-runtime";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   createDialogPreviewHarness,
   dialogTargets,
@@ -13,17 +14,20 @@ for (const href of ["src/file.ts", "/alias/a/src/file.ts:42"]) {
   test(`an aliased task worktree opens the canonical preview for ${href}`, async () => {
     const h = createDialogPreviewHarness(href);
     h.client.setQueryData(
-      taskWorktreeQueryOptions({ workspaceId: "workspace", repoPath: "/repo", taskId: "a" })
-        .queryKey,
+      taskWorktreeQueryOptions({ workspaceId: "workspace", taskId: "a" }).queryKey,
       () => ({
         workingDirectory: "/alias/a",
       }),
     );
-    h.canonicalize.mockImplementation(async (path) =>
+    h.canonicalize.mockImplementation(async (_runnerId, path) =>
       path.replace("/alias/a", "/real/a").replace("/repo/a", "/real/a"),
     );
     h.resolvePath.mockResolvedValue("/real/a");
-    const expectedFile = { rootPath: "/real/a", relativePath: "src/file.ts" };
+    const expectedFile = {
+      runnerId: TEST_RUNNER_ID,
+      rootPath: "/real/a",
+      relativePath: "src/file.ts",
+    };
     h.read.mockImplementation(async ({ rootPath, relativePath }) => ({
       ...dialogTextFile(rootPath),
       relativePath,
@@ -95,6 +99,7 @@ test("dialog host keeps main and child links on their shared task root and isola
         screen.getByDisplayValue(`Contents of /repo/${target.sessionScope.taskId}`),
       ).toBeTruthy();
       expect(h.read).toHaveBeenLastCalledWith({
+        runnerId: TEST_RUNNER_ID,
         rootPath: `/repo/${target.sessionScope.taskId}`,
         relativePath: "src/file.ts",
       });
@@ -181,6 +186,7 @@ test.each([
     expect(h.write.mock.calls).toEqual([
       [
         {
+          runnerId: TEST_RUNNER_ID,
           rootPath: "/repo/a",
           relativePath: "src/file.ts",
           contents: "Local draft",
@@ -212,7 +218,6 @@ test.each([
     h.client.removeQueries({
       queryKey: taskWorktreeQueryOptions({
         workspaceId: "workspace",
-        repoPath: "/repo",
         taskId: "a",
       }).queryKey,
     });

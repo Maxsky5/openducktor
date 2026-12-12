@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import type { WorkspaceFilesService } from "../../application/filesystem/workspace-files-service";
 import { createEffectHostCommandRouter } from "../router/host-command-router";
 import { createWorkspaceFilesCommandHandlers } from "./workspace-files-command-handlers";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 describe("createWorkspaceFilesCommandHandlers", () => {
   test("validates the incremental cursor before dispatching the refresh", async () => {
@@ -20,9 +21,15 @@ describe("createWorkspaceFilesCommandHandlers", () => {
       },
     };
     const router = createEffectHostCommandRouter({
+      runnerId: TEST_RUNNER_ID,
       handlers: createWorkspaceFilesCommandHandlers(service),
     });
-    const input = { rootPath: " /repo ", mode: "incremental", refreshId: "read" };
+    const input = {
+      runnerId: TEST_RUNNER_ID,
+      rootPath: " /repo ",
+      mode: "incremental",
+      refreshId: "read",
+    };
     await expect(
       Effect.runPromise(router.invoke("filesystem_refresh_tree", input)),
     ).rejects.toThrow("invalid");
@@ -62,12 +69,16 @@ describe("createWorkspaceFilesCommandHandlers", () => {
       writeTextFile: () => Effect.die("not used"),
     };
     const router = createEffectHostCommandRouter({
+      runnerId: TEST_RUNNER_ID,
       handlers: createWorkspaceFilesCommandHandlers(service),
     });
 
-    await Effect.runPromise(router.invoke("filesystem_list_tree", { rootPath: " /repo " }));
+    await Effect.runPromise(
+      router.invoke("filesystem_list_tree", { runnerId: TEST_RUNNER_ID, rootPath: " /repo " }),
+    );
     await Effect.runPromise(
       router.invoke("filesystem_read_text_file", {
+        runnerId: TEST_RUNNER_ID,
         rootPath: " /repo ",
         relativePath: "README.md",
       }),
@@ -99,11 +110,13 @@ describe("createWorkspaceFilesCommandHandlers", () => {
       writeTextFile: () => Effect.die("not used"),
     };
     const router = createEffectHostCommandRouter({
+      runnerId: TEST_RUNNER_ID,
       handlers: createWorkspaceFilesCommandHandlers(service),
     });
 
     await Effect.runPromise(
       router.invoke("filesystem_read_text_file", {
+        runnerId: TEST_RUNNER_ID,
         rootPath: "/repo",
         relativePath: " padded.ts ",
         scope: { kind: "local" },
@@ -114,6 +127,7 @@ describe("createWorkspaceFilesCommandHandlers", () => {
     expect(receivedScopes).toEqual([{ kind: "local" }]);
     const invalid = await Effect.runPromiseExit(
       router.invoke("filesystem_read_text_file", {
+        runnerId: TEST_RUNNER_ID,
         rootPath: "/repo",
         relativePath: "file.ts",
         scope: { kind: "unrestricted" },
@@ -144,11 +158,13 @@ describe("createWorkspaceFilesCommandHandlers", () => {
       },
     };
     const router = createEffectHostCommandRouter({
+      runnerId: TEST_RUNNER_ID,
       handlers: createWorkspaceFilesCommandHandlers(service),
     });
 
     const result = await Effect.runPromise(
       router.invoke("filesystem_write_text_file", {
+        runnerId: TEST_RUNNER_ID,
         rootPath: "/repo",
         relativePath: "file.txt",
         contents: "saved",
@@ -158,6 +174,7 @@ describe("createWorkspaceFilesCommandHandlers", () => {
 
     expect(received).toEqual([
       {
+        runnerId: TEST_RUNNER_ID,
         rootPath: "/repo",
         relativePath: "file.txt",
         contents: "saved",
@@ -180,11 +197,13 @@ describe("createWorkspaceFilesCommandHandlers", () => {
       },
     };
     const router = createEffectHostCommandRouter({
+      runnerId: TEST_RUNNER_ID,
       handlers: createWorkspaceFilesCommandHandlers(service),
     });
 
     const exit = await Effect.runPromiseExit(
       router.invoke("filesystem_write_text_file", {
+        runnerId: TEST_RUNNER_ID,
         rootPath: "/repo",
         relativePath: "file.txt",
         contents: "saved",

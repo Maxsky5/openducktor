@@ -1,7 +1,11 @@
+import type { WorkspaceCheckoutRef } from "../../../workspaces/workspace-runner";
 import type { RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
 import type { RuntimeReadinessState } from "../../../lib/runtime-readiness";
 import type { RuntimeCatalogRef } from "../../../queries/runtime-catalog";
-import { toRuntimeWorkingDirectoryRef } from "../../agent-orchestrator/support/session-runtime-ref";
+import {
+  checkoutRuntimeRef,
+  toRuntimeWorkingDirectoryRef,
+} from "../../agent-orchestrator/support/session-runtime-ref";
 import type { AgentSessionIdentity } from "../../../types/agent-orchestrator";
 
 export type ChatComposerPromptInputRuntime =
@@ -34,7 +38,8 @@ export type ChatComposerPromptInputRuntimeSource =
     };
 
 type ResolveChatComposerPromptInputRuntimeArgs = {
-  workspaceRepoPath: string | null;
+  /** The checkout of the workspace. Null without a workspace. */
+  checkout: WorkspaceCheckoutRef | null;
   runtimeReadinessState: RuntimeReadinessState;
   source: ChatComposerPromptInputRuntimeSource;
 };
@@ -42,17 +47,17 @@ type ResolveChatComposerPromptInputRuntimeArgs = {
 const runtimeWaitingMessage = "File search is unavailable until the runtime is ready.";
 
 export const resolveChatComposerPromptInputRuntime = ({
-  workspaceRepoPath,
+  checkout,
   runtimeReadinessState,
   source,
 }: ResolveChatComposerPromptInputRuntimeArgs): ChatComposerPromptInputRuntime => {
   if (source.kind === "session") {
     const runtimeKind = source.session.runtimeKind;
-    if (!workspaceRepoPath) {
+    if (!checkout) {
       return {
         state: "unavailable",
         runtimeKind,
-        error: "Repository path is required to read selected session runtime data.",
+        error: "A workspace is required to read selected session runtime data.",
       };
     }
     if (runtimeReadinessState !== "ready") {
@@ -68,7 +73,8 @@ export const resolveChatComposerPromptInputRuntime = ({
       state: "available",
       scope: "session",
       runtimeRef: toRuntimeWorkingDirectoryRef({
-        repoPath: workspaceRepoPath,
+        runnerId: session.runnerId,
+        workspaceId: checkout.workspaceId,
         runtimeKind: session.runtimeKind,
         runtimeProfileId: source.runtimeProfileId ?? undefined,
         workingDirectory: session.workingDirectory,
@@ -77,7 +83,7 @@ export const resolveChatComposerPromptInputRuntime = ({
     };
   }
 
-  if (!workspaceRepoPath) {
+  if (!checkout) {
     return {
       state: "unavailable",
       runtimeKind: null,
@@ -101,12 +107,9 @@ export const resolveChatComposerPromptInputRuntime = ({
   return {
     state: "available",
     scope: "repo",
-    runtimeRef: toRuntimeWorkingDirectoryRef({
-      repoPath: workspaceRepoPath,
+    runtimeRef: checkoutRuntimeRef(checkout, {
       runtimeKind: source.runtimeKind,
-      runtimeProfileId: source.runtimeProfileId ?? undefined,
-      workingDirectory: workspaceRepoPath,
-      action: "read repo runtime data",
+      runtimeProfileId: source.runtimeProfileId,
     }),
   };
 };

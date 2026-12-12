@@ -7,9 +7,9 @@ import {
   hasNestedNodeErrorCode,
   toHostOperationError,
 } from "../../effect/host-errors";
-import type { WorktreeFilePort } from "../../ports/worktree-file-port";
+import type { MachineWorktreeFilePort } from "../../ports/worktree-file-port";
 
-export const prepareWorktreeAliasRemoval: WorktreeFilePort["prepareWorktreeAliasRemoval"] = (
+export const prepareWorktreeAliasRemoval: MachineWorktreeFilePort["prepareWorktreeAliasRemoval"] = (
   aliasPath,
   canonicalWorktreePath,
 ) =>

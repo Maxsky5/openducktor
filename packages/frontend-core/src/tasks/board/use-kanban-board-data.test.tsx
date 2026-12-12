@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { createWireTaskCardFixture } from "../../test-support/shared-test-fixtures";
 import { workspaceRefFixture } from "../../test-support/workspace-ref-fixture";
 import { workflowQueryKeys } from "../../queries/workflows";
@@ -49,6 +50,7 @@ const tasksState = (tasks: TaskCard[]): TasksStateContextValue => ({
 });
 
 const session = (externalSessionId: string): AgentSessionRecord => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   role: "build",
   startedAt: "2026-10-01T08:00:00.000Z",
@@ -67,7 +69,7 @@ const renderBoardData = (
   });
   for (const task of tasks) {
     connection.queryClient.setQueryData(
-      agentSessionQueryKeys.list(workspaceRefFixture("/repo"), task.id),
+      agentSessionQueryKeys.list(workspaceRefFixture(), task.id),
       [],
     );
   }
@@ -83,7 +85,7 @@ const renderBoardData = (
   };
 };
 
-const BOARD = { workspaceId: "workspace-1", repoPath: "/repo" };
+const BOARD = { workspaceId: "workspace-1" };
 
 describe("useKanbanBoardData", () => {
   test("shows the tasks and the saved sessions of each task", async () => {
@@ -100,7 +102,7 @@ describe("useKanbanBoardData", () => {
           createSettingsSnapshotFixture(),
         );
         connection.queryClient.setQueryData(
-          agentSessionQueryKeys.list(workspaceRefFixture("/repo"), "TASK-1"),
+          agentSessionQueryKeys.list(workspaceRefFixture(), "TASK-1"),
           [session("build-1")],
         );
       },

@@ -10,11 +10,12 @@ import {
   type ManagedMcpServerResolver,
   toWorkflowsMcpEnvironment,
 } from "@openducktor/core";
-import { operationError, type OperationIdentity } from "./opencode-client";
+import { operationError } from "./opencode-client";
 
 /** The workspace binding of the OpenDucktor MCP servers of one directory. */
 type McpOwner = {
-  repoPath: string;
+  runnerId: string;
+  workspaceId: string;
   workingDirectory: string;
   sessionScope?: RuntimeSessionScope | undefined;
 };
@@ -74,14 +75,12 @@ export const createChangeWaiter = (timeoutMs: number) => {
 export const createOpenCodeMcpBridge = ({
   client,
   resolveMcpServerConfig,
-  runtimeIdentity,
   serverVersion,
   isClosed,
 }: {
   readonly client: () => OpenCodeClient;
   /** Resolves `openducktor`. `openducktor_workflows` runs the same command in its server mode. */
   readonly resolveMcpServerConfig: ManagedMcpServerResolver;
-  readonly runtimeIdentity: OperationIdentity;
   readonly serverVersion: () => string;
   /** Tells if the runtime connection was released or closed. */
   readonly isClosed: () => boolean;
@@ -95,17 +94,16 @@ export const createOpenCodeMcpBridge = ({
   /** Resolves the `openducktor` config of `owner` once, on the first install that needs it. */
   const lazyBaseConfig = (owner: McpOwner): BaseConfig => {
     let config: Promise<ManagedMcpServer> | undefined;
-    return () =>
-      (config ??= resolveMcpServerConfig(owner.repoPath, owner.sessionScope?.workspaceId));
+    return () => (config ??= resolveMcpServerConfig(owner.workspaceId));
   };
   const key = (server: McpServerName, directory: string) => JSON.stringify([server, directory]);
 
   const changed = waiter.wake;
 
-  const waitForChange = (seen: number, server: McpServerName) =>
+  const waitForChange = (seen: number, server: McpServerName, identity: McpOwner) =>
     waiter.wait(seen, () =>
       operationError(
-        runtimeIdentity,
+        identity,
         `connect the '${server}' MCP server`,
         "runtime_unavailable",
         "The native MCP connection remained pending.",
@@ -188,7 +186,7 @@ export const createOpenCodeMcpBridge = ({
             : `Native MCP status: ${listed.status.status}.`,
           "Check the workspace MCP bridge command, then restart the selected runtime.",
         );
-      await waitForChange(seen, server);
+      await waitForChange(seen, server, identity);
     }
     throw operationError(
       identity,
@@ -206,17 +204,13 @@ export const createOpenCodeMcpBridge = ({
   ): Promise<void> => {
     const directory = ref.workingDirectory;
     let owner = owners.get(directory);
-    if (
-      owner &&
-      (owner.repoPath !== ref.repoPath ||
-        owner.sessionScope?.workspaceId !== ref.sessionScope?.workspaceId)
-    )
+    if (owner && (owner.runnerId !== ref.runnerId || owner.workspaceId !== ref.workspaceId))
       return Promise.reject(
         operationError(
           ref,
           `bind the '${server}' MCP server`,
           "identity_mismatch",
-          `The directory belongs to repository '${owner.repoPath}'. Open it from its owning workspace, or restart OpenCode after its sessions end.`,
+          `The directory belongs to workspace '${owner.workspaceId}'. Open it from its owning workspace, or restart OpenCode after its sessions end.`,
         ),
       );
     if (!owner) {

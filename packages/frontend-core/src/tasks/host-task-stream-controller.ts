@@ -1,4 +1,4 @@
-import type { WorkspaceRef } from "@openducktor/contracts";
+import type { WorkspaceRecord, WorkspaceRef } from "@openducktor/contracts";
 import { workspaceScopeKey } from "../queries/workspace-scope";
 import type { QueryClient } from "@tanstack/react-query";
 import type { HostConnection } from "../connection/host-connection";
@@ -6,14 +6,19 @@ import { createAgentSessionViewSync } from "../queries/agent-session-view-sync";
 import { getProductionTaskViewSync } from "../queries/task-view-sync";
 import type { AgentSessionsStore } from "../sessions/agent-sessions-store";
 import { createTaskStreamController, type TaskStreamController } from "./task-stream-controller";
+import { requireWorkspaceCheckoutRef } from "../workspaces/workspace-runner";
 
 export type HostTaskStreamInput = {
   queryClient: QueryClient;
-  getOpenRepoPaths: () => readonly WorkspaceRef[];
-  getActiveRepoPath: () => WorkspaceRef | null;
+  getOpenWorkspaces: () => readonly WorkspaceRef[];
+  getActiveWorkspace: () => WorkspaceRef | null;
+  /** The record of an open workspace, or null when the workspace is not open. */
+  getWorkspace: (
+    workspaceId: string,
+  ) => Pick<WorkspaceRecord, "workspaceId" | "workspaceName" | "checkout"> | null;
   onDegraded: (cause: unknown) => void;
-  onSnapshotFinished?: (repoPath: WorkspaceRef, succeeded: boolean) => void;
-  onSnapshotStarted?: (repoPath: WorkspaceRef) => void;
+  onSnapshotFinished?: (workspace: WorkspaceRef, succeeded: boolean) => void;
+  onSnapshotStarted?: (workspace: WorkspaceRef) => void;
   onWorkspaceFailures: (failures: ReadonlyMap<WorkspaceRef, unknown>) => void;
 };
 
@@ -24,7 +29,13 @@ export type HostTaskStreamInput = {
 export const createHostTaskStreamController = (
   host: HostConnection,
   sessionStore: Pick<AgentSessionsStore, "listSessionTaskIds" | "removeTaskSessions">,
-  { queryClient, getOpenRepoPaths, getActiveRepoPath, ...callbacks }: HostTaskStreamInput,
+  {
+    queryClient,
+    getOpenWorkspaces,
+    getActiveWorkspace,
+    getWorkspace,
+    ...callbacks
+  }: HostTaskStreamInput,
 ): TaskStreamController =>
   createTaskStreamController({
     transport: host,
@@ -34,16 +45,18 @@ export const createHostTaskStreamController = (
       readPort: host.client,
       listSessionTaskIds: (scope) => sessionStore.listSessionTaskIds(scope),
       removeTaskSessions: (scope, taskIds) => sessionStore.removeTaskSessions(scope, taskIds),
-      refreshLiveSessions: (repoPath) =>
-        host.client.agentSessionLiveRefresh({ repoPath: repoPath.repoPath }),
-      isWorkspaceOpen: (repoPath) =>
-        getOpenRepoPaths().some(
-          (scope) => workspaceScopeKey(scope) === workspaceScopeKey(repoPath),
+      refreshLiveSessions: ({ workspaceId }) => {
+        const workspace = getWorkspace(workspaceId);
+        if (workspace === null) throw new Error(`Workspace "${workspaceId}" is no longer open.`);
+        const { runnerId } = requireWorkspaceCheckoutRef(workspace);
+        return host.client.agentSessionLiveRefresh({ runnerId, workspaceId });
+      },
+      isWorkspaceOpen: (workspace) =>
+        getOpenWorkspaces().some(
+          (scope) => workspaceScopeKey(scope) === workspaceScopeKey(workspace),
         ),
-      isWorkspaceActive: (repoPath) =>
-        getActiveRepoPath()?.workspaceId === repoPath.workspaceId &&
-        getActiveRepoPath()?.repoPath === repoPath.repoPath,
+      isWorkspaceActive: (workspace) => getActiveWorkspace()?.workspaceId === workspace.workspaceId,
     }),
-    getOpenRepoPaths,
+    getOpenWorkspaces,
     ...callbacks,
   });

@@ -13,9 +13,15 @@ import type {
   WorkspaceTextFileReadInput,
   WorkspaceTextFileWriteInput,
   WorkspaceTextFileWriteResult,
+  RunnerId,
 } from "@openducktor/contracts";
 import { imagePreviewMime } from "@openducktor/contracts";
-import { mutationOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
+import {
+  mutationOptions,
+  type QueryClient,
+  type QueryKey,
+  queryOptions,
+} from "@tanstack/react-query";
 import {
   type WorkspaceGitRefresh,
   scheduleWorkspaceRefresh,
@@ -24,6 +30,7 @@ import {
 } from "./workspace-refresh";
 import { connectionHost } from "../connection/client-connection";
 import { runImagePreview } from "../lib/image-preview-queue";
+import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "./skipped-query";
 
 const DIRECTORY_LISTING_STALE_TIME_MS = 1_000;
 const DEFAULT_PATH_QUERY_KEY = "__default__";
@@ -31,32 +38,52 @@ const NO_TARGET_BRANCH_QUERY_KEY = "__no_target_branch__";
 
 export const filesystemQueryKeys = {
   all: ["filesystem"] as const,
-  resolvedPath: (path: string) => [...filesystemQueryKeys.all, "resolved-path", path] as const,
-  directory: (path?: string, includeFiles = false) =>
+  resolvedPath: (runnerId: RunnerId, path: string) =>
+    [...filesystemQueryKeys.all, "resolved-path", runnerId, path] as const,
+  directory: (runnerId: RunnerId, path?: string, includeFiles = false) =>
     [
       ...filesystemQueryKeys.all,
       "directory",
+      runnerId,
       path ?? DEFAULT_PATH_QUERY_KEY,
       includeFiles,
     ] as const,
-  treeRoot: (rootPath: string) => [...filesystemQueryKeys.all, "tree", rootPath] as const,
+  /** The key of a read without a runner or a folder. It matches no live read. */
+  skipped: (kind: "directory" | "tree") =>
+    [...filesystemQueryKeys.all, kind, SKIPPED_QUERY_KEY_SEGMENT] as const,
+  treeRoot: (runnerId: RunnerId, rootPath: string) =>
+    [...filesystemQueryKeys.all, "tree", runnerId, rootPath] as const,
   tree: (
+    runnerId: RunnerId,
     rootPath: string,
     targetBranch?: string | null,
     branchKey?: string,
     scope?: ChatFileScope,
   ) =>
     [
-      ...filesystemQueryKeys.treeRoot(rootPath),
+      ...filesystemQueryKeys.treeRoot(runnerId, rootPath),
       targetBranch ?? NO_TARGET_BRANCH_QUERY_KEY,
       ...(branchKey === undefined ? [] : [branchKey]),
       ...scopeKeyPart(scope),
     ] as const,
-  textFileRoot: (rootPath: string) => [...filesystemQueryKeys.all, "text-file", rootPath] as const,
-  textFile: (rootPath: string, relativePath: string, scope?: WorkspaceFileScope) =>
-    [...filesystemQueryKeys.textFileRoot(rootPath), relativePath, ...scopeKeyPart(scope)] as const,
-  image: (rootPath: string, relativePath: string, scope?: WorkspaceFileScope) =>
-    [...filesystemQueryKeys.textFile(rootPath, relativePath, scope), "image-preview"] as const,
+  textFileRoot: (runnerId: RunnerId, rootPath: string) =>
+    [...filesystemQueryKeys.all, "text-file", runnerId, rootPath] as const,
+  textFile: (
+    runnerId: RunnerId,
+    rootPath: string,
+    relativePath: string,
+    scope?: WorkspaceFileScope,
+  ) =>
+    [
+      ...filesystemQueryKeys.textFileRoot(runnerId, rootPath),
+      relativePath,
+      ...scopeKeyPart(scope),
+    ] as const,
+  image: (runnerId: RunnerId, rootPath: string, relativePath: string, scope?: WorkspaceFileScope) =>
+    [
+      ...filesystemQueryKeys.textFile(runnerId, rootPath, relativePath, scope),
+      "image-preview",
+    ] as const,
 };
 
 /** A scoped read keeps its own entry, after the directory segments that refreshes invalidate. */
@@ -64,37 +91,41 @@ function scopeKeyPart<Scope>(scope: Scope | undefined) {
   return scope ? [scope] : [];
 }
 
-export const resolvedPathQueryOptions = (path: string) =>
+export const resolvedPathQueryOptions = (runnerId: RunnerId, path: string) =>
   queryOptions({
-    queryKey: filesystemQueryKeys.resolvedPath(path),
-    queryFn: ({ client }) => connectionHost(client).filesystemResolvePath(path),
+    queryKey: filesystemQueryKeys.resolvedPath(runnerId, path),
+    queryFn: ({ client }) => connectionHost(client).filesystemResolvePath(runnerId, path),
     staleTime: 0,
     retry: false,
   });
 
 export const refreshWorkspaceFileQueries = (
   queryClient: QueryClient,
+  runnerId: RunnerId,
   rootPath: string,
   mode: "full" | "incremental" = "incremental",
   refreshGit?: WorkspaceGitRefresh,
 ): Promise<void> => {
   if (mode === "full") {
     // Stop old reads now, even while the previous refresh waits for Git.
-    void queryClient.cancelQueries({ queryKey: filesystemQueryKeys.treeRoot(rootPath) });
-    void queryClient.cancelQueries({ queryKey: filesystemQueryKeys.textFileRoot(rootPath) });
+    void queryClient.cancelQueries({ queryKey: filesystemQueryKeys.treeRoot(runnerId, rootPath) });
+    void queryClient.cancelQueries({
+      queryKey: filesystemQueryKeys.textFileRoot(runnerId, rootPath),
+    });
   }
   return scheduleWorkspaceRefresh(
     queryClient,
+    runnerId,
     rootPath,
     mode,
     async () => {
-      const treeKey = filesystemQueryKeys.treeRoot(rootPath);
-      const textKey = filesystemQueryKeys.textFileRoot(rootPath);
+      const treeKey = filesystemQueryKeys.treeRoot(runnerId, rootPath);
+      const textKey = filesystemQueryKeys.textFileRoot(runnerId, rootPath);
       await Promise.all([
         queryClient.cancelQueries({ queryKey: treeKey }),
         queryClient.cancelQueries({ queryKey: textKey }),
       ]);
-      if (workspaceRefreshMode(queryClient, rootPath) === "full") {
+      if (workspaceRefreshMode(queryClient, runnerId, rootPath) === "full") {
         // Inactive trees cannot read during this refresh. Drop their cursors for the next read.
         queryClient.removeQueries({ queryKey: treeKey, type: "inactive" });
       }
@@ -109,8 +140,9 @@ export const refreshWorkspaceFileQueries = (
 
 export const invalidateWorkspaceFileQueries = (
   queryClient: QueryClient,
+  runnerId: RunnerId,
   rootPath: string,
-): Promise<void> => refreshWorkspaceFileQueries(queryClient, rootPath, "full");
+): Promise<void> => refreshWorkspaceFileQueries(queryClient, runnerId, rootPath, "full");
 
 export type WorkspaceFileTreeView = WorkspaceFileTree & {
   cursor?: WorkspaceFileTreeCursor;
@@ -118,46 +150,64 @@ export type WorkspaceFileTreeView = WorkspaceFileTree & {
 };
 type RefreshFields = Pick<
   WorkspaceFileTreeRefreshInput,
-  "rootPath" | "refreshId" | "targetBranch" | "scope"
+  "runnerId" | "rootPath" | "refreshId" | "targetBranch" | "scope"
 >;
-export const directoryListingQueryOptions = (path?: string, includeFiles = false) => {
-  let listDirectoryInput: string | FilesystemListDirectoryInput | undefined = path;
-  if (includeFiles) {
-    const input: FilesystemListDirectoryInput = { includeFiles: true };
-    if (path) {
-      input.path = path;
-    }
-    listDirectoryInput = input;
+/** The listing of a folder of a runner. A null runner reads nothing. */
+export const directoryListingQueryOptions = (
+  runnerId: RunnerId | null,
+  path?: string,
+  includeFiles = false,
+) => {
+  if (runnerId === null) {
+    return skippedQueryOptions<DirectoryListing, QueryKey>({
+      queryKey: filesystemQueryKeys.skipped("directory"),
+      staleTime: DIRECTORY_LISTING_STALE_TIME_MS,
+    });
   }
-  return queryOptions({
-    queryKey: filesystemQueryKeys.directory(path, includeFiles),
+  const listDirectoryInput: FilesystemListDirectoryInput = { runnerId };
+  if (path) listDirectoryInput.path = path;
+  if (includeFiles) listDirectoryInput.includeFiles = true;
+  // A plain key type lets a view swap these options for the skipped options.
+  return queryOptions<DirectoryListing, Error, DirectoryListing, QueryKey>({
+    queryKey: filesystemQueryKeys.directory(runnerId, path, includeFiles),
     queryFn: ({ client }): Promise<DirectoryListing> =>
       connectionHost(client).filesystemListDirectory(listDirectoryInput),
     staleTime: DIRECTORY_LISTING_STALE_TIME_MS,
   });
 };
 
+/** The file tree of a folder of a runner. A null runner or folder reads nothing. */
 export const workspaceFileTreeQueryOptions = (
-  rootPath: string,
+  runnerId: RunnerId | null,
+  rootPath: string | null,
   targetBranch?: string | null,
   branchKey?: string,
   scope?: ChatFileScope,
 ) => {
-  const queryKey = filesystemQueryKeys.tree(rootPath, targetBranch, branchKey, scope);
-  return queryOptions({
+  if (runnerId === null || rootPath === null) {
+    return skippedQueryOptions<WorkspaceFileTreeView, QueryKey>({
+      queryKey: filesystemQueryKeys.skipped("tree"),
+      staleTime: 0,
+    });
+  }
+  const queryKey = filesystemQueryKeys.tree(runnerId, rootPath, targetBranch, branchKey, scope);
+  // A plain key type lets a view swap these options for the skipped options.
+  return queryOptions<WorkspaceFileTreeView, Error, WorkspaceFileTreeView, QueryKey>({
     queryKey,
     queryFn: async ({ client, signal }): Promise<WorkspaceFileTreeView> => {
       const host = connectionHost(client);
       const prior = client.getQueryData<WorkspaceFileTreeView>(queryKey);
-      const refreshId = workspaceReadContext(client, rootPath)?.refreshId ?? crypto.randomUUID();
+      const refreshId =
+        workspaceReadContext(client, runnerId, rootPath)?.refreshId ?? crypto.randomUUID();
       const common: RefreshFields = {
+        runnerId,
         rootPath,
         refreshId,
       };
       if (targetBranch) common.targetBranch = targetBranch;
       if (scope) common.scope = scope;
       const input: WorkspaceFileTreeRefreshInput =
-        prior?.cursor && workspaceRefreshMode(client, rootPath) !== "full"
+        prior?.cursor && workspaceRefreshMode(client, runnerId, rootPath) !== "full"
           ? { ...common, mode: "incremental", base: prior.cursor }
           : { ...common, mode: "full" };
       const result = await host.filesystemRefreshTree(input);
@@ -183,22 +233,25 @@ export const workspaceFileTreeQueryOptions = (
 };
 
 export const workspaceTextFileQueryOptions = (
+  runnerId: RunnerId,
   rootPath: string,
   relativePath: string,
   scope?: WorkspaceFileScope,
 ) =>
   queryOptions({
-    queryKey: filesystemQueryKeys.textFile(rootPath, relativePath, scope),
-    ...fileReadOptions(rootPath, relativePath, scope),
+    queryKey: filesystemQueryKeys.textFile(runnerId, rootPath, relativePath, scope),
+    ...fileReadOptions(runnerId, rootPath, relativePath, scope),
   });
 
 export const workspaceImageFileQueryOptions = (
+  runnerId: RunnerId,
   rootPath: string,
   relativePath: string,
   scope?: WorkspaceFileScope,
-) => queryOptions(imageReadOptions(rootPath, relativePath, scope));
+) => queryOptions(imageReadOptions(runnerId, rootPath, relativePath, scope));
 
 export const workspaceFilePreviewQueryOptions = (
+  runnerId: RunnerId,
   rootPath: string,
   relativePath: string,
   scope?: WorkspaceFileScope,
@@ -208,10 +261,10 @@ export const workspaceFilePreviewQueryOptions = (
   const mime = dot > 0 ? imagePreviewMime(filename.slice(dot)) : undefined;
   return queryOptions<WorkspaceTextFileReadResult>({
     ...(mime
-      ? imageReadOptions(rootPath, relativePath, scope)
+      ? imageReadOptions(runnerId, rootPath, relativePath, scope)
       : {
-          queryKey: filesystemQueryKeys.textFile(rootPath, relativePath, scope),
-          ...fileReadOptions(rootPath, relativePath, scope),
+          queryKey: filesystemQueryKeys.textFile(runnerId, rootPath, relativePath, scope),
+          ...fileReadOptions(runnerId, rootPath, relativePath, scope),
         }),
   });
 };
@@ -222,6 +275,7 @@ export const workspaceTextFileWriteMutationOptions = (queryClient: QueryClient) 
       connectionHost(queryClient).filesystemWriteTextFile(input),
     onSuccess: async (result, input) => {
       const textKey = filesystemQueryKeys.textFile(
+        input.runnerId,
         result.rootPath,
         result.relativePath,
         input.scope,
@@ -230,17 +284,22 @@ export const workspaceTextFileWriteMutationOptions = (queryClient: QueryClient) 
       queryClient.setQueryData(textKey, result);
       // Keep tree read errors in the explorer so a completed write still counts as saved.
       await queryClient.invalidateQueries({
-        queryKey: filesystemQueryKeys.treeRoot(result.rootPath),
+        queryKey: filesystemQueryKeys.treeRoot(input.runnerId, result.rootPath),
         refetchType: "none",
       });
     },
   });
 
-const imageReadOptions = (rootPath: string, relativePath: string, scope?: WorkspaceFileScope) => {
-  const read = fileReadOptions(rootPath, relativePath, scope);
+const imageReadOptions = (
+  runnerId: RunnerId,
+  rootPath: string,
+  relativePath: string,
+  scope?: WorkspaceFileScope,
+) => {
+  const read = fileReadOptions(runnerId, rootPath, relativePath, scope);
   return {
     ...read,
-    queryKey: filesystemQueryKeys.image(rootPath, relativePath, scope),
+    queryKey: filesystemQueryKeys.image(runnerId, rootPath, relativePath, scope),
     queryFn: (context: { client: QueryClient; signal: AbortSignal }) =>
       runImagePreview(context.signal, () => read.queryFn(context)),
     // Large image data must leave the cache when its last preview closes.
@@ -248,7 +307,12 @@ const imageReadOptions = (rootPath: string, relativePath: string, scope?: Worksp
   };
 };
 
-const fileReadOptions = (rootPath: string, relativePath: string, scope?: WorkspaceFileScope) => ({
+const fileReadOptions = (
+  runnerId: RunnerId,
+  rootPath: string,
+  relativePath: string,
+  scope?: WorkspaceFileScope,
+) => ({
   queryFn: async ({
     client,
     signal,
@@ -256,9 +320,9 @@ const fileReadOptions = (rootPath: string, relativePath: string, scope?: Workspa
     client: QueryClient;
     signal: AbortSignal;
   }): Promise<WorkspaceTextFileReadResult> => {
-    const input: WorkspaceTextFileReadInput = { rootPath, relativePath };
+    const input: WorkspaceTextFileReadInput = { runnerId, rootPath, relativePath };
     if (scope) input.scope = scope;
-    const readContext = workspaceReadContext(client, rootPath);
+    const readContext = workspaceReadContext(client, runnerId, rootPath);
     if (readContext) input.readContext = readContext;
     const result = await connectionHost(client).filesystemReadTextFile(input);
     signal.throwIfAborted();

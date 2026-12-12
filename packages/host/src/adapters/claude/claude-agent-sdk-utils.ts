@@ -132,7 +132,8 @@ export const claudeWorkflowRole = (input: ClaudeSessionInput): AgentRole | null 
   claudeWorkflowScope(input)?.role ?? null;
 
 export const claudeSessionRef = (session: ClaudeSessionContext): SessionRef => ({
-  repoPath: session.input.repoPath,
+  runnerId: session.input.runnerId,
+  workspaceId: session.input.workspaceId,
   runtimeKind: "claude",
   workingDirectory: session.input.workingDirectory,
   externalSessionId: session.externalSessionId,

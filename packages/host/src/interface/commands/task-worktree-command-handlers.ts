@@ -18,7 +18,6 @@ const parseTaskWorktreeInput = (args: HostCommandArgs): TaskWorktreeInput => {
       commandInputStringSchema.safeParse(record.workspaceId),
       "workspaceId",
     ),
-    repoPath: requireString(commandInputStringSchema.safeParse(record.repoPath), "repoPath"),
     taskId: requireString(commandInputStringSchema.safeParse(record.taskId), "taskId"),
   };
 };

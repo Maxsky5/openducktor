@@ -8,6 +8,7 @@ import type {
   TerminalListResponse,
   TerminalOwnedContext,
   TerminalOwnedLaunchSpec,
+  RunnerId,
 } from "@openducktor/contracts";
 import { type HostClient, HostTerminalClientError } from "@openducktor/host-client";
 import { isOutcomeUnknown } from "../lib/command-outcome";
@@ -58,6 +59,8 @@ export type TerminalDependencies = {
 
 export type TerminalScope = {
   key: string;
+  /** The runner that runs the terminals of the scope. */
+  runnerId: RunnerId;
   context: TerminalOwnedContext;
   workingDirectory: string | null;
   workingDirectoryError: string;
@@ -65,6 +68,8 @@ export type TerminalScope = {
 
 export type TerminalSessionsModel = {
   scopeKey: string | null;
+  /** The runner of the scope, or null when no scope is selected. */
+  runnerId: RunnerId | null;
   isAvailable: boolean;
   /** Why a new terminal or action run cannot start now, or null when it can. */
   startBlockedReason: string | null;
@@ -143,6 +148,7 @@ export const useTerminals = (
   const connectionHostClient = useHostClient();
   const hostClient = suppliedHostClient ?? connectionHostClient;
   const scopeKey = scope?.key ?? null;
+  const scopeRunnerId = scope?.runnerId ?? null;
   const queryClient = useQueryClient();
   const { visibleState, readState, dispatch, cancelledCreates } = useTerminalPresentation(scopeKey);
   const { controller, transportError } = useTerminalTransport(terminalBridge);
@@ -153,20 +159,21 @@ export const useTerminals = (
   );
   const listFilter = useMemo(() => filterForContext(scope?.context ?? null), [scope?.context]);
   const terminalOptions = terminalListByFilterQueryOptions({
+    runnerId: scopeRunnerId,
     filter: scope === null ? null : listFilter,
   });
   const terminalQuery = useQuery<TerminalListResponse>(terminalOptions);
   const platformQuery = useQuery(platformQueryOptions());
 
   useEffect(() => {
-    if (scopeKey === null || controller === null) return;
-    return watchTerminalList(queryClient, controller, listFilter, (terminalId) => {
+    if (scopeKey === null || scopeRunnerId === null || controller === null) return;
+    return watchTerminalList(queryClient, controller, scopeRunnerId, listFilter, (terminalId) => {
       for (const tab of readState().tabs) {
         if (tabTerminalId(tab) === terminalId)
           dispatch({ type: "closeCompleted", scopeKey, tabId: tab.tabId });
       }
     });
-  }, [controller, dispatch, listFilter, queryClient, readState, scopeKey]);
+  }, [controller, dispatch, listFilter, queryClient, readState, scopeKey, scopeRunnerId]);
 
   const isStarting = hasPendingStart(visibleState.tabs);
   // A settled start syncs again, so the new user terminals that its pending tab held back get tabs.
@@ -185,8 +192,11 @@ export const useTerminals = (
     [visibleState.closingTabIds],
   );
   const mountedTabs = useMemo(
-    () => (scopeKey === null ? [] : visibleState.tabs.map((tab) => ({ scopeKey, tab }))),
-    [scopeKey, visibleState.tabs],
+    () =>
+      scopeKey === null || scopeRunnerId === null
+        ? []
+        : visibleState.tabs.map((tab) => ({ scopeKey, runnerId: scopeRunnerId, tab })),
+    [scopeKey, scopeRunnerId, visibleState.tabs],
   );
   const isSynced = useMemo(() => {
     const list = terminalQuery.data;
@@ -219,13 +229,14 @@ export const useTerminals = (
       }
       try {
         const created = await startHostTerminal(hostClient, {
+          runnerId: scope.runnerId,
           workingDir,
           context: scope.context,
           actionId,
         });
-        cacheTerminalList(queryClient, listFilter, created.list);
+        cacheTerminalList(queryClient, scope.runnerId, listFilter, created.list);
         const summary = queryClient
-          .getQueryData<TerminalListResponse>(terminalQueryKeys.filter(listFilter))
+          .getQueryData<TerminalListResponse>(terminalQueryKeys.list(scope.runnerId, listFilter))
           ?.terminals.find((known) => known.terminalId === created.ref.terminalId);
         if (!summary) {
           cancelledCreates.delete(tabId);
@@ -237,11 +248,13 @@ export const useTerminals = (
           let closed = false;
           try {
             const closeResult = await hostClient.terminalClose({
+              runnerId: scope.runnerId,
               terminalId: created.ref.terminalId,
               confirmTerminate: true,
             });
             closed = closeResult.closed;
-            if (closeResult.closed) cacheTerminalList(queryClient, listFilter, closeResult.list);
+            if (closeResult.closed)
+              cacheTerminalList(queryClient, scope.runnerId, listFilter, closeResult.list);
           } finally {
             dispatch({ type: closed ? "closeCompleted" : "closeRejected", scopeKey, tabId });
           }
@@ -297,7 +310,7 @@ export const useTerminals = (
   );
   const closeTerminal = useCallback(
     async (tab: TerminalTab, confirmTerminate: boolean): Promise<TerminalCloseResult> => {
-      if (!scopeKey) throw new Error("Terminal scope is unavailable.");
+      if (!scopeKey || !scopeRunnerId) throw new Error("Terminal scope is unavailable.");
       if (!tab.terminalId) {
         if (tab.requestState === "creating") {
           cancelledCreates.add(tab.tabId);
@@ -314,8 +327,9 @@ export const useTerminals = (
       dispatch({ type: "closeStarted", scopeKey, tabId: tab.tabId });
       let closeResult: TerminalCloseResponse;
       try {
-        closeResult = await controller.closeTerminal(terminalId, () =>
+        closeResult = await controller.closeTerminal({ runnerId: scopeRunnerId, terminalId }, () =>
           hostClient.terminalClose({
+            runnerId: scopeRunnerId,
             terminalId,
             confirmTerminate,
           }),
@@ -328,11 +342,20 @@ export const useTerminals = (
         dispatch({ type: "closeRejected", scopeKey, tabId: tab.tabId });
         return closeResult;
       }
-      cacheTerminalList(queryClient, listFilter, closeResult.list);
+      cacheTerminalList(queryClient, scopeRunnerId, listFilter, closeResult.list);
       dispatch({ type: "closeCompleted", scopeKey, tabId: tab.tabId });
       return closeResult;
     },
-    [cancelledCreates, dispatch, controller, hostClient, listFilter, queryClient, scopeKey],
+    [
+      cancelledCreates,
+      dispatch,
+      controller,
+      hostClient,
+      listFilter,
+      queryClient,
+      scopeKey,
+      scopeRunnerId,
+    ],
   );
   const changeLifecycle = useCallback(
     (ownerScopeKey: string, terminalId: string, lifecycle: TerminalLifecycle): void => {
@@ -380,6 +403,7 @@ export const useTerminals = (
   return useMemo(
     () => ({
       scopeKey,
+      runnerId: scopeRunnerId,
       isAvailable: scope !== null,
       startBlockedReason,
       tabs: visibleState.tabs,
@@ -428,6 +452,7 @@ export const useTerminals = (
       retryDiscovery,
       scope,
       scopeKey,
+      scopeRunnerId,
       startBlockedReason,
       transportNotice.dismiss,
       transportNotice.visible,
@@ -438,6 +463,7 @@ export const useTerminals = (
 
 type MountedTab = {
   scopeKey: string;
+  runnerId: RunnerId;
   tab: TerminalTab;
 };
 
@@ -452,11 +478,16 @@ type TerminalCreation = {
 
 const startHostTerminal = (
   hostClient: TerminalHostClient,
-  { workingDir, context, actionId }: TerminalOwnedLaunchSpec & { actionId: string | null },
+  {
+    runnerId,
+    workingDir,
+    context,
+    actionId,
+  }: TerminalOwnedLaunchSpec & { actionId: string | null },
 ): Promise<TerminalCreateResponse> =>
   actionId === null
-    ? hostClient.terminalCreate({ workingDir, context })
-    : hostClient.terminalRunAction({ workingDir, context, actionId });
+    ? hostClient.terminalCreate({ runnerId, workingDir, context })
+    : hostClient.terminalRunAction({ runnerId, workingDir, context, actionId });
 
 /** The host starts at most this many terminals for one task or chat. */
 export const MAX_SCOPE_TERMINALS = 8;
@@ -492,7 +523,6 @@ const filterForContext = (context: TerminalOwnedContext | null): TerminalListFil
     return {
       kind: "task",
       workspaceId: context.workspaceId,
-      repoPath: context.repoPath,
       taskId: context.taskId,
     };
   }

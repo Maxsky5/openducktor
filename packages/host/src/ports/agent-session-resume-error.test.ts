@@ -3,10 +3,12 @@ import type { AgentSessionLiveRef } from "@openducktor/contracts";
 import { interruptedTurnResumeError } from "@openducktor/core";
 import { HostOperationError } from "../effect/host-errors";
 import { AgentSessionResumeError, toAgentSessionResumeError } from "./agent-session-resume-error";
+import { TEST_RUNNER_ID } from "../test-support/runner-id";
 
 const sessionRef: AgentSessionLiveRef = {
   runtimeKind: "claude",
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   workingDirectory: "/repo/worktree",
   externalSessionId: "session-1",
 };

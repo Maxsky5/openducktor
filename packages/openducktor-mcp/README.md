@@ -119,12 +119,9 @@ Example response:
     {
       "workspaceId": "my-workspace",
       "workspaceName": "My Workspace",
-      "repoPath": "/Users/maxsky5/code/my-repo",
-      "isActive": true,
-      "hasConfig": true,
-      "configuredWorktreeBasePath": null,
-      "defaultWorktreeBasePath": null,
-      "effectiveWorktreeBasePath": null
+      "abbreviation": "MW",
+      "tileColor": null,
+      "isActive": true
     }
   ]
 }

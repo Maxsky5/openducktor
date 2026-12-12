@@ -11,6 +11,7 @@ import { render, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { createShellBridgeFixture } from "@/test-utils/focused-fixture";
 import { createShellConnection, releaseShellConnection } from "./shell-connection";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const REMOTE_A = { kind: "remote", endpoint: "https://host-a.example.com" } as const;
 const REMOTE_B = { kind: "remote", endpoint: "https://host-b.example.com" } as const;
@@ -19,8 +20,10 @@ describe("createShellConnection", () => {
   test("uses the selected bridge and query client, and page memory for a remote host", async () => {
     const workspaceStageLocalAttachment = mock(async () => ({ path: "/host/staged/image.png" }));
     const dispose = mock(async () => {});
+    // Staged files go to the embedded runner of the host.
+    const runnersList = async () => ({ runners: [{ runnerId: TEST_RUNNER_ID, embedded: true }] });
     const bridge = createShellBridgeFixture({
-      client: { workspaceStageLocalAttachment },
+      client: { workspaceStageLocalAttachment, runnersList },
       bridge: { dispose },
     });
     const queryClient = createClientQueryClient();
@@ -39,6 +42,9 @@ describe("createShellConnection", () => {
       connection.stageAttachment(new File(["image"], "image.png", { type: "image/png" })),
     ).resolves.toBe("/host/staged/image.png");
     expect(workspaceStageLocalAttachment).toHaveBeenCalledTimes(1);
+    expect(workspaceStageLocalAttachment).toHaveBeenCalledWith(
+      expect.objectContaining({ runnerId: TEST_RUNNER_ID }),
+    );
 
     await connection.dispose();
     expect(dispose).toHaveBeenCalledTimes(1);

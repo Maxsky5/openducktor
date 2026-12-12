@@ -1,4 +1,5 @@
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { expect, jest, test } from "bun:test";
 import type { WorkspaceSession, WorkspaceSessionArchivePreview } from "@openducktor/contracts";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
@@ -10,6 +11,7 @@ import { WorkspaceSessionArchiveDialog } from "./workspace-session-archive-dialo
 setupTestingLibraryFakeTimers();
 
 const record = (): WorkspaceSession => ({
+  runnerId: TEST_RUNNER_ID,
   id: "chat",
   runtimeKind: "codex",
   externalSessionId: null,

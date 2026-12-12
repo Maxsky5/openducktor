@@ -6,11 +6,12 @@ import {
   createEffectHostCommandRouter,
   toPromiseHostCommandRouter,
 } from "../router/host-command-router";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 import { createGitProviderCommandHandlers } from "./git-provider-command-handlers";
 
-const createHostCommandRouter = (input: CreateHostCommandRouterInput) =>
-  toPromiseHostCommandRouter(createEffectHostCommandRouter(input));
+const createHostCommandRouter = (input: Omit<CreateHostCommandRouterInput, "runnerId">) =>
+  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
 
 describe("createGitProviderCommandHandlers", () => {
   test("routes workspace_detect_github_repository to the detection service", async () => {
@@ -20,8 +21,8 @@ describe("createGitProviderCommandHandlers", () => {
         calls.push(input);
         return Effect.succeed({ host: "github.com", owner: "openai", name: "openducktor" });
       },
-      getContext(repoPath) {
-        calls.push(repoPath);
+      getContext(workspace) {
+        calls.push(workspace);
         return Effect.succeed(null);
       },
     };
@@ -33,7 +34,6 @@ describe("createGitProviderCommandHandlers", () => {
     await expect(
       router.invoke("workspace_detect_github_repository", {
         workspaceId: "repo",
-        repoPath: "/repo",
       }),
     ).resolves.toEqual({
       host: "github.com",
@@ -43,7 +43,6 @@ describe("createGitProviderCommandHandlers", () => {
     expect(calls).toEqual([
       {
         workspaceId: "repo",
-        repoPath: "/repo",
         providerId: "github",
       },
     ]);
@@ -51,10 +50,9 @@ describe("createGitProviderCommandHandlers", () => {
     await expect(
       router.invoke("workspace_get_git_provider_context", {
         workspaceId: "repo",
-        repoPath: "/repo",
       }),
     ).resolves.toBeNull();
-    expect(calls.at(-1)).toEqual({ workspaceId: "repo", repoPath: "/repo" });
+    expect(calls.at(-1)).toEqual({ workspaceId: "repo" });
   });
 
   test("preserves typed provider failures", async () => {
@@ -70,13 +68,14 @@ describe("createGitProviderCommandHandlers", () => {
       getContext: () => Effect.die("unexpected provider context read"),
     };
     const router = createEffectHostCommandRouter({
+      runnerId: TEST_RUNNER_ID,
       handlers: createGitProviderCommandHandlers({ service }),
     });
 
     await expect(
       Effect.runPromise(
         router
-          .invoke("workspace_detect_github_repository", { workspaceId: "repo", repoPath: "/repo" })
+          .invoke("workspace_detect_github_repository", { workspaceId: "repo" })
           .pipe(Effect.flip),
       ),
     ).resolves.toBe(failure);

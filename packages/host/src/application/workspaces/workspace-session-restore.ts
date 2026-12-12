@@ -14,10 +14,7 @@ import {
   createWorkspaceSessionRecordReader,
   type WorkspaceSessionRecordReaderDependencies,
 } from "./workspace-session-record-reader";
-import {
-  validateWorkspaceSessionTarget,
-  type WorkspaceSessionTargetDependencies,
-} from "./workspace-session-target";
+import { type WorkspaceSessionTargetDependencies } from "./workspace-session-target";
 import { withRestoredWorkspaceSessionWorktree } from "./workspace-session-worktree-lifecycle";
 
 export type WorkspaceSessionRestoreDependencies = WorkspaceSessionTargetDependencies &
@@ -49,7 +46,7 @@ export const createWorkspaceSessionRestore = (
           if (
             target.kind === "local_worktree" &&
             (target.worktreeState === "removed" || target.branchName !== null) &&
-            !(yield* dependencies.settingsConfig.pathExists(target.workingDirectory))
+            !(yield* dependencies.filesystem.exists(target.workingDirectory))
           ) {
             const config = yield* requireShared(
               yield* settings.readRepoSettings(input.workspaceId),
@@ -76,7 +73,7 @@ export const createWorkspaceSessionRestore = (
               (executionTarget) => store.restore({ ...ref, executionTarget }),
             );
           }
-          yield* validateWorkspaceSessionTarget(dependencies, ref.repoPath, target);
+          yield* dependencies.checkoutReads.validateSessionTarget(ref.repoPath, target);
           if (target.kind === "local_worktree" && target.worktreeState === "removed") {
             return yield* store.restore({
               ...ref,

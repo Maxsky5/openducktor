@@ -5,7 +5,6 @@ import type { HostClient } from "@openducktor/host-client";
 type SubmitPullRequestApprovalArgs = {
   host: Pick<HostClient, "taskPullRequestUpsert">;
   approval: TaskApprovalFlowReadyState;
-  repoPath: string;
   workspaceId: string;
   requestPullRequestGeneration: (taskId: string) => Promise<string | undefined>;
 };
@@ -21,7 +20,6 @@ export type SubmitPullRequestApprovalResult =
 export async function submitPullRequestApproval({
   host,
   approval,
-  repoPath,
   workspaceId,
   requestPullRequestGeneration,
 }: SubmitPullRequestApprovalArgs): Promise<SubmitPullRequestApprovalResult> {
@@ -33,7 +31,7 @@ export async function submitPullRequestApproval({
   }
 
   const pullRequest = await host.taskPullRequestUpsert(
-    requireWorkspaceRef(repoPath, workspaceId),
+    requireWorkspaceRef(workspaceId),
     approval.taskId,
     approval.title,
     approval.body,

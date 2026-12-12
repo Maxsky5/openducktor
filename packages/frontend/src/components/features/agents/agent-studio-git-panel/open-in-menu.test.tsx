@@ -16,6 +16,7 @@ import { toRightPanelStorageKey } from "@/pages/agents/agents-page-selection";
 import { workspaceQueryKeys } from "@openducktor/frontend-core/queries/workspace";
 import { withMockedToast } from "@/test-utils/mock-toast";
 import { OpenInMenu } from "./open-in-menu";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 describe("OpenInMenu", () => {
   setupTestingLibraryFakeTimers();
@@ -439,7 +440,7 @@ describe("OpenInMenu", () => {
   });
 
   test("retry forces a fresh discovery request after a discovery error", async () => {
-    const systemListOpenInTools = mock(async (forceRefresh = false) => {
+    const systemListOpenInTools = mock(async (_runnerId: string, forceRefresh = false) => {
       if (!forceRefresh) {
         throw new Error("initial discovery failed");
       }
@@ -477,8 +478,8 @@ describe("OpenInMenu", () => {
     });
 
     expect(await screen.findByTestId("agent-studio-git-open-in-icon-finder")).toBeTruthy();
-    expect(systemListOpenInTools).toHaveBeenNthCalledWith(1);
-    expect(systemListOpenInTools).toHaveBeenNthCalledWith(2, true);
+    expect(systemListOpenInTools).toHaveBeenNthCalledWith(1, TEST_RUNNER_ID);
+    expect(systemListOpenInTools).toHaveBeenNthCalledWith(2, TEST_RUNNER_ID, true);
   });
 
   test("retry surfaces a toast when refresh discovery also fails", async () => {

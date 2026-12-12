@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1796885567734,
+      "tag": "0000_runner_store",
+      "breakpoints": true
+    }
+  ]
+}

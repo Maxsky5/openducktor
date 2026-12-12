@@ -80,7 +80,6 @@ export const createTaskAssetAwareCreate =
         if (
           yield* registry.assetIdExists({
             workspaceId,
-            repoPath: input.repoPath,
             assetId: asset.assetId,
           })
         ) {
@@ -97,7 +96,6 @@ export const createTaskAssetAwareCreate =
       }
       const created = yield* assetPersistence.createTaskWithDescriptionAssets({
         workspaceId: resolvedWorkspaceId,
-        repoPath: input.repoPath,
         task: input.task,
         workflow: input.workflow,
         status: input.status,

@@ -1,5 +1,6 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
-import { noMessageQueues } from "../../test-support/message-queue-observer-test-double";
+import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { unexpectedNativeRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
 import {
   AgentSessionLiveRegistration,
@@ -67,6 +68,13 @@ import type { RuntimeLiveSessionLifecyclePort } from "../../ports/runtime-live-s
 import { createCodexLiveSessionAdapterPreparer } from "./codex-live-session-adapter";
 import type { CodexSessionController } from "./codex-live-session-adapter-contract";
 import { createLiveSessionAdapterRegistry } from "./live-session-adapter-registry";
+import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
+
+const codexRepoScope = {
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
+  runtimeKind: "codex",
+} as const;
 
 type CodexLiveApprovalReplyInput = Parameters<CodexAppServerAdapter["replyLiveApproval"]>[0];
 
@@ -120,8 +128,7 @@ const threadReadResult = (threadId: string, cwd: string) =>
   });
 
 const ref = {
-  repoPath: "/repo",
-  runtimeKind: "codex" as const,
+  ...codexRepoScope,
   workingDirectory: "/repo/worktree",
   externalSessionId: "thread-1",
 };
@@ -134,7 +141,7 @@ const codexPolicy: CodexEffectivePolicy = {
   approvalsReviewerApplies: true,
 };
 
-const resolveRuntimePolicy = (_input: { repoPath: string; sessionScope: AgentSessionScope }) =>
+const resolveRuntimePolicy = (_input: { sessionScope: AgentSessionScope }) =>
   Effect.succeed(codexPolicy);
 
 const noBackgroundFailure = () => Effect.void;
@@ -143,10 +150,10 @@ const directoriesMatch = createCodexDirectoryMatcher({
   canonicalize: (path) => Effect.succeed(path),
 });
 
-const mcpServerConfigFor = (repoPath: string) => ({
+const mcpServerConfigFor = (workspaceId: string) => ({
   command: ["odt-mcp", "--stdio"] as const,
   environment: {
-    ODT_WORKSPACE_ID: `workspace:${repoPath}`,
+    ODT_WORKSPACE_ID: workspaceId,
     ODT_HOST_URL: "http://127.0.0.1:4000",
     ODT_HOST_TOKEN: "host-token",
     ODT_FORBID_WORKSPACE_ID_INPUT: "true",
@@ -155,7 +162,8 @@ const mcpServerConfigFor = (repoPath: string) => ({
   },
 });
 
-const resolveMcpServerConfig = (repoPath: string) => Effect.succeed(mcpServerConfigFor(repoPath));
+const resolveMcpServerConfig = (workspaceId: string) =>
+  Effect.succeed(mcpServerConfigFor(workspaceId));
 
 const liveSnapshot = (): AgentSessionLiveSnapshot => ({
   ref,
@@ -365,7 +373,8 @@ const createControllerHarness = ({
           const nextSnapshot: AgentSessionLiveSnapshot = {
             ...liveSnapshot(),
             ref: {
-              repoPath: input.repoPath,
+              runnerId: input.runnerId,
+              workspaceId: input.workspaceId,
               runtimeKind: "codex",
               workingDirectory: input.workingDirectory,
               externalSessionId: input.externalSessionId,
@@ -680,13 +689,16 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
       const sessionScope = { kind: "repository" as const, workspaceId: "repo" };
       const publishedRoots: AgentSessionAuthorizedRoot[][] = [];
       const service = createAgentSessionLiveStateService({
-        messageQueues: noMessageQueues,
+        processStartAdmission: createInMemoryProcessStartAdmission(),
+        batchPublications: unbatchedPublications,
         adapterRegistry: createLiveSessionAdapterRegistry(),
         runtimeAdmission: { admit: (_kind, effect) => effect },
         faultLog: () => Effect.void,
         publish: (event) => {
           if (event.type === "session_upsert")
-            publishedRoots.push(service.readStartedRoots(ref.repoPath));
+            publishedRoots.push(
+              service.readStartedRoots({ runnerId: ref.runnerId, workspaceId: ref.workspaceId }),
+            );
         },
       });
       const harness = createControllerHarness({ initialSnapshots: [] });
@@ -737,28 +749,31 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
             service.forkSession({ ...input, parentExternalSessionId: "parent-1" }),
           );
         const root = { ...ref, runtimeProfileId: "codex", sessionScope };
-        expect(service.readStartedRoots(ref.repoPath)).toEqual([root]);
+        expect(
+          service.readStartedRoots({ runnerId: ref.runnerId, workspaceId: ref.workspaceId }),
+        ).toEqual([root]);
         expect(publishedRoots).toEqual([[root]]);
         await Effect.runPromise(service.releaseSession(ref));
-        expect(service.readStartedRoots(ref.repoPath)).toEqual([]);
+        expect(
+          service.readStartedRoots({ runnerId: ref.runnerId, workspaceId: ref.workspaceId }),
+        ).toEqual([]);
       } finally {
         await Effect.runPromise(service.releaseRuntime(runtime.runtimeId));
       }
     },
   );
 
-  test("binds the native controller to the workspace MCP server of each session repository", async () => {
+  test("binds the native controller to the workspace MCP server of each session workspace", async () => {
     const harness = createControllerHarness();
-    const resolvedRepos: string[] = [];
-    const resolvedWorkspaces: Array<string | undefined> = [];
+    const resolvedWorkspaces: string[] = [];
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
         readEnv: () => ({}),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
-        resolveMcpServerConfig: (repoPath, workspaceId) =>
-          repoPath === "/repo-missing"
+        resolveMcpServerConfig: (workspaceId) =>
+          workspaceId === "workspace-missing"
             ? Effect.fail(
                 new HostOperationError({
                   operation: "test.resolveMcpServerConfig",
@@ -766,9 +781,8 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
                 }),
               )
             : Effect.sync(() => {
-                resolvedRepos.push(repoPath);
                 resolvedWorkspaces.push(workspaceId);
-                return mcpServerConfigFor(repoPath);
+                return mcpServerConfigFor(workspaceId);
               }),
         prepareImageGenerations: async () => {
           throw new Error("Unexpected image preparation.");
@@ -782,13 +796,12 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     );
     const resolve = harness.getOptions().resolveManagedMcpServer;
 
-    await expect(resolve("/repo-a", "workspace-a")).resolves.toEqual(mcpServerConfigFor("/repo-a"));
-    await expect(resolve("/repo-b")).resolves.toEqual(mcpServerConfigFor("/repo-b"));
-    await expect(resolve("/repo-missing")).rejects.toThrow(
+    await expect(resolve("workspace-a")).resolves.toEqual(mcpServerConfigFor("workspace-a"));
+    await expect(resolve("workspace-b")).resolves.toEqual(mcpServerConfigFor("workspace-b"));
+    await expect(resolve("workspace-missing")).rejects.toThrow(
       "Workspace is not registered. Add the repository in OpenDucktor.",
     );
-    expect(resolvedRepos).toEqual(["/repo-a", "/repo-b"]);
-    expect(resolvedWorkspaces).toEqual(["workspace-a", undefined]);
+    expect(resolvedWorkspaces).toEqual(["workspace-a", "workspace-b"]);
     await Effect.runPromise(prepared.discard());
   });
 
@@ -819,7 +832,8 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
       })(runtime),
     );
     const reader = prepared.adapter.sessionImport.scanSessions({
-      repoPath: "/repo-b",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo-b",
       signal: new AbortController().signal,
     });
 
@@ -1528,8 +1542,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
 
     await Effect.runPromise(
       prepared.adapter.startSession({
-        repoPath: "/repo",
-        runtimeKind: "codex",
+        ...codexRepoScope,
         workingDirectory: "/repo/worktree",
         sessionScope,
         systemPrompt: "Build",
@@ -1546,8 +1559,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     );
     await Effect.runPromise(
       prepared.adapter.forkSession({
-        repoPath: "/repo",
-        runtimeKind: "codex",
+        ...codexRepoScope,
         workingDirectory: "/repo/worktree",
         sessionScope,
         systemPrompt: "Build",
@@ -1726,7 +1738,8 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
   test("releases through the host lifecycle without re-entering its coordinator", async () => {
     const events: AgentSessionLiveEnvelope[] = [];
     const service = createAgentSessionLiveStateService({
-      messageQueues: noMessageQueues,
+      processStartAdmission: createInMemoryProcessStartAdmission(),
+      batchPublications: unbatchedPublications,
       adapterRegistry: createLiveSessionAdapterRegistry(),
       runtimeAdmission: { admit: (_runtimeKind, effect) => effect },
       faultLog: () => Effect.void,
@@ -1760,13 +1773,15 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
       transcriptEvents: [],
       catalogInvalidated: false,
     });
-    await Effect.runPromise(service.refresh({ repoPath: "/repo" }));
+    await Effect.runPromise(service.refresh({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }));
 
     await expect(
       Effect.runPromise(service.releaseRuntime("runtime-1").pipe(Effect.timeout("100 millis"))),
     ).resolves.toEqual([ref]);
     expect(events.at(-1)).toMatchObject({ type: "session_removed", ref });
-    await expect(Effect.runPromise(service.list({ repoPath: "/repo" }))).resolves.toEqual([]);
+    await expect(
+      Effect.runPromise(service.list({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" })),
+    ).resolves.toEqual([]);
   });
 
   test("invalidates the catalogs of live and catalog-only repositories when Codex reports changed skills", async () => {
@@ -1794,7 +1809,8 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     await Effect.runPromise(
       Effect.result(
         prepared.adapter.queries.loadRuntimeCatalog({
-          repoPath: "/repo-b",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "repo-b",
           runtimeKind: "codex",
           workingDirectory: "/repo-b",
         }),
@@ -1810,10 +1826,11 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
       catalogInvalidated: true,
     });
 
-    for (const repoPath of ["/repo", "/repo-b"]) {
+    for (const workspaceId of ["repo", "repo-b"]) {
       expect(changes).toContainEqual({
         type: "catalog_invalidated",
-        repoPath,
+        runnerId: TEST_RUNNER_ID,
+        workspaceId,
         runtimeKind: "codex",
       });
     }
@@ -1879,7 +1896,8 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     });
     const events: AgentSessionLiveEnvelope[] = [];
     const service = createAgentSessionLiveStateService({
-      messageQueues: noMessageQueues,
+      processStartAdmission: createInMemoryProcessStartAdmission(),
+      batchPublications: unbatchedPublications,
       adapterRegistry: createLiveSessionAdapterRegistry(),
       runtimeAdmission: { admit: (_runtimeKind, effect) => effect },
       faultLog: () => Effect.void,
@@ -1915,13 +1933,14 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     });
 
     events.length = 0;
-    await Effect.runPromise(service.refresh({ repoPath: "/repo" }));
-    await Effect.runPromise(service.refresh({ repoPath: "/repo" }));
+    await Effect.runPromise(service.refresh({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }));
+    await Effect.runPromise(service.refresh({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }));
 
     expect(events).toHaveLength(2);
     expect(events[1]).toMatchObject({
       type: "snapshot",
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       sessions: snapshots,
     });
     expect(harness.liveContextLoads).toEqual([]);
@@ -2151,7 +2170,8 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     ).resolves.toBeUndefined();
     expect(changes).toContainEqual({
       type: "fault",
-      repoPath: ref.repoPath,
+      runnerId: ref.runnerId,
+      workspaceId: ref.workspaceId,
       operation: "codex-live-session.process-event",
       message: "Codex event processing failed.",
       ref,
@@ -2459,7 +2479,8 @@ for (const action of ["stop", "release", "runtime"] as const) {
   test(`publishes settled image output before ${action} removes the session`, async () => {
     const events: AgentSessionLiveEnvelope[] = [];
     const service = createAgentSessionLiveStateService({
-      messageQueues: noMessageQueues,
+      processStartAdmission: createInMemoryProcessStartAdmission(),
+      batchPublications: unbatchedPublications,
       adapterRegistry: createLiveSessionAdapterRegistry(),
       runtimeAdmission: { admit: (_runtimeKind, effect) => effect },
       faultLog: () => Effect.void,
@@ -2650,7 +2671,12 @@ test("interrupting an image read aborts the controller's preparation signal", as
     })(runtime),
   );
   const fiber = Effect.runFork(
-    prepared.adapter.resolveGeneratedImageSource({ ref, itemId: "image", revision: "revision" }),
+    prepared.adapter.resolveGeneratedImageSource({
+      runnerId: TEST_RUNNER_ID,
+      ref,
+      itemId: "image",
+      revision: "revision",
+    }),
   );
   try {
     const signal = await started.promise;

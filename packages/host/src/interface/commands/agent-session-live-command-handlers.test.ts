@@ -1,4 +1,4 @@
-import { noMessageQueues } from "../../test-support/message-queue-observer-test-double";
+import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { unexpectedSessionImport } from "../../test-support/session-import-test-doubles";
 import { unexpectedTextGeneration } from "../../test-support/text-generation-test-doubles";
 import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
@@ -22,9 +22,12 @@ import { createAgentSessionLiveStateService } from "../../application/agent-sess
 import type { AgentSessionRuntimeAdapterPort } from "../../ports/agent-session-live-adapter-port";
 import { createEffectHostCommandRouter } from "../router/host-command-router";
 import { createAgentSessionLiveCommandHandlers } from "./agent-session-live-command-handlers";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 
 const startInput: AgentRepositorySessionStartInput = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "opencode",
   workingDirectory: "/repo/worktree",
   sessionScope: { kind: "repository", workspaceId: "repo" },
@@ -35,6 +38,7 @@ const controlSummary = (
   input: Pick<AgentSessionControlStartInput, "runtimeKind" | "workingDirectory" | "sessionScope">,
   externalSessionId: string,
 ) => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   runtimeKind: input.runtimeKind,
   workingDirectory: input.workingDirectory,
@@ -44,13 +48,14 @@ const controlSummary = (
 });
 
 const emptyQueue = ({
-  repoPath,
+  runnerId,
+  workspaceId,
   runtimeKind,
   workingDirectory,
   externalSessionId,
   sessionScope,
 }: AgentMessageSubmitInput | AgentMessageQueueManageInput) => ({
-  target: { repoPath, runtimeKind, workingDirectory, externalSessionId, sessionScope },
+  target: { runnerId, workspaceId, runtimeKind, workingDirectory, externalSessionId, sessionScope },
   revision: 1,
   entries: [],
   pause: null,
@@ -119,7 +124,8 @@ const createHarness = async (
         starts.push(input);
         const snapshot: AgentSessionLiveSnapshot = {
           ref: {
-            repoPath: input.repoPath,
+            runnerId: input.runnerId,
+            workspaceId: input.workspaceId,
             runtimeKind: input.runtimeKind,
             workingDirectory: input.workingDirectory,
             externalSessionId: "session-1",
@@ -172,7 +178,8 @@ const createHarness = async (
   const runtimeAdmission = createTestRuntimeAdmissionGate();
   runtimeAdmission.open("opencode");
   const service = createAgentSessionLiveStateService({
-    messageQueues: noMessageQueues,
+    processStartAdmission: createInMemoryProcessStartAdmission(),
+    batchPublications: unbatchedPublications,
     adapterRegistry: createLiveSessionAdapterRegistry(),
     runtimeAdmission,
     faultLog: () => Effect.void,
@@ -185,6 +192,7 @@ const createHarness = async (
     forks,
     resumes,
     router: createEffectHostCommandRouter({
+      runnerId: TEST_RUNNER_ID,
       handlers: createAgentSessionLiveCommandHandlers(
         {
           ...service,
@@ -232,7 +240,8 @@ describe("createAgentSessionLiveCommandHandlers", () => {
     await expect(
       Effect.runPromise(
         router.invoke("agent_session_workflow_start", {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "repo",
           runtimeKind: "opencode",
           sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
           systemPrompt: "Build the feature",
@@ -263,7 +272,8 @@ describe("createAgentSessionLiveCommandHandlers", () => {
     await expect(
       Effect.runPromise(
         router.invoke("agent_session_workflow_start", {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "repo",
           runtimeKind: "opencode",
           sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
           systemPrompt: "Build the feature",
@@ -278,7 +288,8 @@ describe("createAgentSessionLiveCommandHandlers", () => {
     const { diffLoads, router } = await createHarness();
     await Effect.runPromise(router.invoke("agent_session_control_start", { ...startInput }));
     const input: AgentSessionLiveLoadDiffInput = {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "opencode",
       workingDirectory: "/repo/worktree",
       externalSessionId: "session-1",
@@ -303,7 +314,8 @@ describe("createAgentSessionLiveCommandHandlers", () => {
 
     const sessionScope = { kind: "repository", workspaceId: "repo" } as const;
     const resumeInput = {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "opencode" as const,
       workingDirectory: "/repo/worktree",
       externalSessionId: "session-1",
@@ -311,7 +323,8 @@ describe("createAgentSessionLiveCommandHandlers", () => {
       resumeMode: "reattach",
     };
     const forkInput = {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "opencode" as const,
       workingDirectory: "/repo/worktree",
       parentExternalSessionId: "session-1",
@@ -345,7 +358,8 @@ describe("createAgentSessionLiveCommandHandlers", () => {
   test("routes a goal row action and rejects an unknown action", async () => {
     const { router, goalActions } = await createHarness();
     const target = {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "session-1",
@@ -365,7 +379,8 @@ describe("createAgentSessionLiveCommandHandlers", () => {
   test("routes a background task stop to the adapter and rejects a missing task", async () => {
     const { router, backgroundTaskStops } = await createHarness();
     const target = {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "opencode",
       workingDirectory: "/repo",
       externalSessionId: "session-1",
@@ -414,7 +429,8 @@ describe("createAgentSessionLiveCommandHandlers", () => {
     const input = {
       submissionId: "submission-1",
       mode: "default" as const,
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "opencode" as const,
       workingDirectory: "/repo/worktree",
       externalSessionId: "session-1",
@@ -446,7 +462,8 @@ describe("createAgentSessionLiveCommandHandlers", () => {
   test("passes edited attachment intent and edit identity to the queue owner", async () => {
     const { router, queueActions } = await createHarness();
     const target = {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "opencode" as const,
       workingDirectory: "/repo/worktree",
       externalSessionId: "session-1",

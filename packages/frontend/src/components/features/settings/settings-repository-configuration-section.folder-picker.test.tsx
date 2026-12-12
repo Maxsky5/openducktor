@@ -7,12 +7,12 @@ import { QueryProvider } from "@/test-utils/query-provider";
 import { filesystemQueryKeys } from "@openducktor/frontend-core/queries/filesystem";
 import { RepositoryConfigurationSection } from "./settings-repository-configuration-section";
 import { resolveFolderPickerInitialPath } from "./settings-repository-configuration-section-model";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const createRepoConfig = (overrides: Partial<SettingsRepoConfig> = {}): SettingsRepoConfig => ({
   workspaceId: "repo",
   workspaceName: "Repo",
-  repoPath: "/repo",
-  worktreeBasePath: undefined,
+  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -45,8 +45,8 @@ function SeedFilesystemDirectory({
       entries: [],
     };
 
-    queryClient.setQueryData(filesystemQueryKeys.directory(), listing);
-    queryClient.setQueryData(filesystemQueryKeys.directory(path), listing);
+    queryClient.setQueryData(filesystemQueryKeys.directory(TEST_RUNNER_ID), listing);
+    queryClient.setQueryData(filesystemQueryKeys.directory(TEST_RUNNER_ID, path), listing);
   }, [currentPathIsGitRepo, path, queryClient]);
 
   return null;
@@ -166,7 +166,9 @@ test("RepositoryConfigurationSection applies the confirmed repository rebind pat
 test("resolveFolderPickerInitialPath falls back to the effective worktree path when the override is blank", () => {
   expect(
     resolveFolderPickerInitialPath(
-      createRepoConfig({ worktreeBasePath: "   " }),
+      createRepoConfig({
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo", worktreeBasePath: "   " },
+      }),
       "/effective/worktrees",
     ),
   ).toBe("/effective/worktrees");

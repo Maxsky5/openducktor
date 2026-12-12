@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
+import { browserPreviewFrameScript } from "./browser-preview-frame-script";
 
 let view: Bun.WebView;
 
@@ -109,3 +110,48 @@ test("a web runner tab opens, takes keyboard focus and keeps its iframe when hid
       document.querySelector('iframe[title="Page"]') === window.testFrame`),
   ).toBe(true);
 }, 10_000);
+
+test("the frame script attaches a resource frame and goes back without an error", async () => {
+  const html = (content: string) =>
+    new Response(`<!doctype html><html><head>${content}</html>`, {
+      headers: { "content-type": "text/html" },
+    });
+  // Each page records its errors in the app page, before the frame script runs.
+  const head =
+    '<script>addEventListener("error", (event) => top.errors.push(event.message));</script><script src="/frame.js"></script>';
+  let appOrigin = "";
+  using app = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    routes: {
+      "/": html('<script>window.errors = [];</script></head><body><iframe src="/notes/"></iframe>'),
+      "/frame.js": () =>
+        new Response(
+          browserPreviewFrameScript({ targetOrigin: appOrigin, appOrigins: [appOrigin] }),
+          {
+            headers: { "content-type": "text/javascript" },
+          },
+        ),
+      "/notes/": html(`${head}</head><body><a href="/notes/a.txt">a.txt</a>`),
+      // The preview wraps a text file in a page with a resource frame.
+      "/notes/a.txt": html(
+        `${head}</head><body><iframe title="Resource" src="/raw/a.txt"></iframe>`,
+      ),
+      "/raw/a.txt": new Response("alpha", { headers: { "content-type": "text/plain" } }),
+      "/favicon.ico": new Response(null, { status: 204 }),
+    },
+  });
+  appOrigin = app.url.origin;
+  await view.navigate(app.url.href);
+  const navigate = (action: string) =>
+    view.evaluate(`new Promise((resolve) => {
+      const frame = document.querySelector("iframe");
+      frame.addEventListener("load", () => resolve(frame.contentWindow.location.pathname), { once: true });
+      ${action}
+    })`);
+
+  expect(await navigate(`frame.contentDocument.querySelector("a").click();`)).toBe("/notes/a.txt");
+  expect(await navigate("frame.contentWindow.history.back();")).toBe("/notes/");
+  expect(await navigate("frame.contentWindow.history.forward();")).toBe("/notes/a.txt");
+  expect(await view.evaluate("window.errors")).toEqual([]);
+});

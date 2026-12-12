@@ -4,6 +4,11 @@ import {
   useOnSessionViewHide,
 } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { expect, mock, spyOn, test } from "bun:test";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceCheckout,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import { QueryClient, useQuery } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -69,7 +74,12 @@ function mockTools(
   return spyOn(toolsModule, "useWorkspaceSessionTools").mockImplementation((props) => ({
     diffsContent: <></>,
     filesContent: renderTools(props),
-    fileContext: { rootPath: "/repo", targetBranch: null, unavailableReason: null },
+    fileContext: {
+      runnerId: TEST_RUNNER_ID,
+      rootPath: "/repo",
+      targetBranch: null,
+      unavailableReason: null,
+    },
     refresh: null,
   }));
 }
@@ -77,11 +87,12 @@ function mockTools(
 const workspace = {
   workspaceId: "workspace",
   workspaceName: "Workspace",
-  repoPath: "/repo",
+  checkout: testWorkspaceRecordCheckout("/repo"),
 };
 const record = {
   id: "chat",
   runtimeKind: "opencode" as const,
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "native-chat",
   executionTarget: { kind: "local_repo_root" as const, workingDirectory: "/repo" },
   roleSnapshot: null,
@@ -278,6 +289,7 @@ test("conflict assistance follows the selected chat after switching away and bac
   const send = mock(
     async (id: string, _parts: Parameters<WorkspaceConflictChatActions["send"]>[0]) =>
       createAgentMessageSendReceipt({
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "opencode",
         externalSessionId: `native-${id}`,
         workingDirectory: "/repo",
@@ -422,7 +434,7 @@ test("changing the workspace owner resets its chat input and active effects", ()
   const otherWorkspace = {
     workspaceId: "other",
     workspaceName: "Other",
-    repoPath: "/other",
+    checkout: testWorkspaceRecordCheckout("/other"),
   };
   for (const scope of [workspace, otherWorkspace]) {
     queryClient.setQueryData(
@@ -540,7 +552,7 @@ test.each([
   "$name chat links open repo files and outside files",
   async ({ sessionRecord, rootPath, outsideRoot }) => {
     const hostClient: Partial<HostClient> = {
-      gitCanonicalizePath: async (path) => path,
+      gitCanonicalizePath: async (_runnerId, path) => path,
       gitGetCurrentBranch: async () => ({ name: "main", detached: false }),
     };
     const chat = spyOn(sessionChat, "WorkspaceSessionChat").mockImplementation(() => (
@@ -549,10 +561,13 @@ test.each([
     const error = spyOn(toast, "error").mockReturnValue("error");
     const preview = mockFilePreview(() => <div>File preview</div>);
     const queryClient = newQueryClient(hostClient);
-    queryClient.setQueryData(currentBranchQueryOptions("/repo").queryKey, {
-      name: "main",
-      detached: false,
-    });
+    queryClient.setQueryData(
+      currentBranchQueryOptions(testWorkspaceCheckout("/repo", "workspace")).queryKey,
+      {
+        name: "main",
+        detached: false,
+      },
+    );
     const view = renderClosedSession(queryClient, "main", undefined, sessionRecord, null);
     try {
       fireEvent.click(screen.getByRole("link", { name: "outside" }));
@@ -607,7 +622,7 @@ test("an outside branch change keeps a dirty preview and refreshes file queries"
   try {
     const input = screen.getByRole("textbox", { name: "File draft" });
     fireEvent.change(input, { target: { value: "unsaved draft" } });
-    const textKey = filesystemQueryKeys.textFile("/repo", "file.ts");
+    const textKey = filesystemQueryKeys.textFile(TEST_RUNNER_ID, "/repo", "file.ts");
     queryClient.setQueryData(textKey, "old branch");
 
     view.setBranch("feature");
@@ -675,7 +690,7 @@ test("the tools panel stays beside the chat", () => {
 });
 
 test("a branch change and later refresh each obtain a current read", async () => {
-  const treeKey = filesystemQueryKeys.tree("/repo");
+  const treeKey = filesystemQueryKeys.tree(TEST_RUNNER_ID, "/repo");
   let treeReads = 0;
   function ChatWithTree() {
     useQuery({
@@ -694,7 +709,7 @@ test("a branch change and later refresh each obtain a current read", async () =>
 
     await act(async () => view.setBranch("feature", undefined, true));
     await act(async () => {
-      await invalidateWorkspaceFileQueries(queryClient, "/repo");
+      await invalidateWorkspaceFileQueries(queryClient, TEST_RUNNER_ID, "/repo");
     });
     expect(treeReads).toBe(2);
 
@@ -734,7 +749,7 @@ test("a closed worktree panel tracks branch changes without losing a draft", asy
   let holdBranchRead = false;
   let releaseBranchRead: (() => void) | null = null;
   const hostClient: Partial<HostClient> = {
-    gitGetCurrentBranch: async (_repoPath, workingDir) => {
+    gitGetCurrentBranch: async (_workspace, workingDir) => {
       if (holdBranchRead) {
         await new Promise<void>((resolve) => (releaseBranchRead = resolve));
       }
@@ -760,7 +775,7 @@ test("a closed worktree panel tracks branch changes without losing a draft", asy
     await waitFor(() => expect(preview.mock.calls.at(-1)?.[0].branch).toBe("branch:main"));
     const input = screen.getByRole("textbox", { name: "File draft" });
     fireEvent.change(input, { target: { value: "unsaved draft" } });
-    const textKey = filesystemQueryKeys.textFile(worktreePath, "file.ts");
+    const textKey = filesystemQueryKeys.textFile(TEST_RUNNER_ID, worktreePath, "file.ts");
     queryClient.setQueryData(textKey, "old branch");
 
     worktreeBranch = "feature";
@@ -831,10 +846,13 @@ test("a root chat checks the branch after a tool runs and keeps its draft on rea
     },
   };
   const queryClient = newQueryClient(hostClient);
-  queryClient.setQueryData(currentBranchQueryOptions("/repo").queryKey, {
-    name: "main",
-    detached: false,
-  });
+  queryClient.setQueryData(
+    currentBranchQueryOptions(testWorkspaceCheckout("/repo", "workspace")).queryKey,
+    {
+      name: "main",
+      detached: false,
+    },
+  );
   const view = renderClosedSession(queryClient, "main");
   try {
     const input = screen.getByRole("textbox", { name: "File draft" });
@@ -886,10 +904,13 @@ test("a root chat waits for its first branch before opening a file draft", async
     expect(screen.getByText("Checking repository branch…").getAttribute("role")).toBe("status");
 
     act(() => {
-      queryClient.setQueryData(currentBranchQueryOptions("/repo").queryKey, {
-        name: "main",
-        detached: false,
-      });
+      queryClient.setQueryData(
+        currentBranchQueryOptions(testWorkspaceCheckout("/repo", "workspace")).queryKey,
+        {
+          name: "main",
+          detached: false,
+        },
+      );
     });
     await waitFor(() => expect(screen.getByRole("textbox", { name: "File draft" })).toBeTruthy());
   } finally {
@@ -937,8 +958,8 @@ test("a file edit refreshes file queries while the tools panel is closed", async
   const queryClient = newQueryClient();
   const view = renderClosedSession(queryClient, "main");
   try {
-    const textKey = filesystemQueryKeys.textFile("/repo", "file.ts");
-    const treeKey = filesystemQueryKeys.tree("/repo");
+    const textKey = filesystemQueryKeys.textFile(TEST_RUNNER_ID, "/repo", "file.ts");
+    const treeKey = filesystemQueryKeys.tree(TEST_RUNNER_ID, "/repo");
     queryClient.setQueryData(textKey, "old text");
     queryClient.setQueryData(treeKey, "old tree");
 
@@ -967,11 +988,11 @@ test.each(["records", "live"] as const)(
             source === "live"
               ? {
                   kind: "failed",
-                  workspaceRepoPath: "/repo",
+                  workspaceId: "workspace",
                   message: "Live status failed",
                   source: "live-stream",
                 }
-              : { kind: "ready", workspaceRepoPath: "/repo" },
+              : { kind: "ready", workspaceId: "workspace" },
           workspaceSessionRecordsError: "Chat records failed",
           getSessionFault: () => null,
           reloadSessionReadModel: () => {

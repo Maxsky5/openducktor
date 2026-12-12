@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import { type WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 import { resolveWorkspaceBoard } from "@openducktor/workflows";
@@ -122,6 +123,7 @@ describe("resolveTaskActionDestination", () => {
   test("opens the requested historical session even when its role cannot start", () => {
     const task = createTaskCardFixture({ id: "T-1", status: "closed" });
     const session = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "build-session",
       runtimeKind: "opencode" as const,
       workingDirectory: "/repo/worktree",
@@ -148,7 +150,10 @@ describe("resolveTaskActionDestination", () => {
   test("routes the events of a custom workflow by their effects and following launches", () => {
     const workflow = createReviewTaskWorkflow();
     const board = resolveWorkspaceBoard([{ workflow, latest: true }]);
-    const task = createWorkflowTaskCardFixture(workflow, board, { status: "approval" });
+    const task = createWorkflowTaskCardFixture(workflow, board, {
+      runnerId: TEST_RUNNER_ID,
+      status: "approval",
+    });
     expect(resolveTaskActionDestination(task, "drop_review")).toEqual({
       kind: "confirm",
       action: "reset_implementation",
@@ -173,13 +178,21 @@ describe("resolveTaskActionDestination", () => {
       eventId: "drop-review",
       label: "Drop review",
     });
-    const open = createWorkflowTaskCardFixture(workflow, board, { status: "open" });
+    const open = createWorkflowTaskCardFixture(workflow, board, {
+      runnerId: TEST_RUNNER_ID,
+      status: "open",
+    });
     expect(availableWorktreeResetAction(open)).toBeNull();
   });
 });
 
 const builder: SessionTargetOptions = {
-  session: { externalSessionId: "b-1", runtimeKind: "opencode", workingDirectory: "/wt/task-1" },
+  session: {
+    runnerId: TEST_RUNNER_ID,
+    externalSessionId: "b-1",
+    runtimeKind: "opencode",
+    workingDirectory: "/wt/task-1",
+  },
 };
 const sessions = (role: AgentRole) => (role === "build" ? builder : undefined);
 
@@ -337,13 +350,19 @@ describe("taskActionSendsCommand", () => {
 
 test("dispatch keeps the actions of each workflow in a shared lane", () => {
   const { alpha, beta, board } = createSharedBoardWorkflows();
-  const task = createWorkflowTaskCardFixture(alpha, board, { status: "shared_review" });
+  const task = createWorkflowTaskCardFixture(alpha, board, {
+    runnerId: TEST_RUNNER_ID,
+    status: "shared_review",
+  });
   expect(resolveTaskActionDestination(task, "alpha_hold", () => undefined)).toEqual({
     kind: "event",
     eventId: "alpha_hold",
     launchActionIds: [],
   });
-  const other = createWorkflowTaskCardFixture(beta, board, { status: "shared_review" });
+  const other = createWorkflowTaskCardFixture(beta, board, {
+    runnerId: TEST_RUNNER_ID,
+    status: "shared_review",
+  });
   expect(() => resolveTaskActionDestination(other, "alpha_hold", () => undefined)).toThrow(
     "has no action",
   );

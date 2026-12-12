@@ -10,7 +10,10 @@ import { type FormPage, formPages } from "./agent-asset-form-pages";
 import { FormSidebar } from "./agent-asset-form-sidebar";
 import { RuntimePage } from "./agent-asset-runtime-page";
 import { AgentAssetScopeProvider } from "./agent-asset-scope";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { useAgentAssetForm } from "./use-agent-asset-form";
+
+const USER_SCOPE = { runnerId: TEST_RUNNER_ID, workspace: null };
 
 const field = (overrides: Partial<AgentAssetNativeField>): AgentAssetNativeField => ({
   key: "background",
@@ -100,7 +103,7 @@ function Editor(): ReactElement {
 const renderEditor = () =>
   render(
     <QueryProvider connection={createTestClientConnection({ client: {} })}>
-      <AgentAssetScopeProvider workspace={null}>
+      <AgentAssetScopeProvider scope={USER_SCOPE} checkout={null}>
         <Editor />
       </AgentAssetScopeProvider>
     </QueryProvider>,

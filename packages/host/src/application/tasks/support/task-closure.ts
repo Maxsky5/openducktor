@@ -5,7 +5,6 @@ import {
   type HostOperationError,
   type HostValidationErrorAggregate,
 } from "../../../effect/host-errors";
-import type { GitPort } from "../../../ports/git-port";
 import type { TaskActivityGuardPort } from "../../../ports/task-activity-guard-port";
 import type {
   DecideTaskTransition,
@@ -21,9 +20,7 @@ type TaskClosureStore = Pick<TaskStorePort, "transitionTask">;
 export const completeTaskClosure = <CleanupError, DecideError>({
   cleanup,
   decide,
-  gitPort,
   operation,
-  repoPath,
   taskId,
   workspaceId,
   taskActivityGuard,
@@ -32,9 +29,7 @@ export const completeTaskClosure = <CleanupError, DecideError>({
 }: {
   cleanup: Effect.Effect<void, CleanupError, Scope.Scope>;
   decide: DecideTaskTransition<DecideError>;
-  gitPort: Pick<GitPort, "canonicalizePath"> | undefined;
   operation: string;
-  repoPath: string;
   taskId: string;
   workspaceId: string;
   taskActivityGuard: TaskActivityGuardPort | undefined;
@@ -51,15 +46,6 @@ export const completeTaskClosure = <CleanupError, DecideError>({
 > =>
   Effect.scoped(
     Effect.gen(function* () {
-      if (!gitPort) {
-        return yield* Effect.fail(
-          new HostDependencyError({
-            dependency: "gitPort",
-            operation,
-            message: `Git port is required to ${operation}.`,
-          }),
-        );
-      }
       if (!taskSessionLifecycleCoordinator) {
         return yield* Effect.fail(
           new HostDependencyError({
@@ -69,19 +55,14 @@ export const completeTaskClosure = <CleanupError, DecideError>({
           }),
         );
       }
-      const canonicalRepoPath = yield* gitPort.canonicalizePath(repoPath);
-      yield* taskSessionLifecycleCoordinator.acquireLifecycle(
-        canonicalRepoPath,
-        [taskId],
-        operation,
-      );
+      yield* taskSessionLifecycleCoordinator.acquireLifecycle(workspaceId, [taskId], operation);
       if (taskActivityGuard) {
         yield* taskActivityGuard.ensureNoUnresolvedHandoff({ workspaceId, taskId });
       }
       yield* cleanup;
       return yield* backgroundStep(
         { id: "task-close", label: "Close task" },
-        Effect.suspend(() => taskStore.transitionTask({ repoPath, taskId, workspaceId, decide })),
+        Effect.suspend(() => taskStore.transitionTask({ taskId, workspaceId, decide })),
       );
     }),
   );

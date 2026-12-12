@@ -1,7 +1,10 @@
 import type { WorkspaceSession } from "@openducktor/contracts";
 import type { WorkflowRoleId } from "@openducktor/workflows";
 import { useMemo } from "react";
-import { matchesAgentSessionIdentity } from "../../lib/agent-session-identity";
+import {
+  matchesAgentSessionIdentity,
+  handoffLinkIdentities,
+} from "../../lib/agent-session-identity";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import { useRuntimeHandoff } from "./runtime-handoff";
 import { useTaskRuntimeHandoff } from "./use-task-runtime-handoff";
@@ -10,13 +13,11 @@ export type SessionHandoffOwner =
   | {
       readonly kind: "chat";
       readonly workspaceId: string;
-      readonly repoPath: string;
       readonly record: WorkspaceSession;
     }
   | {
       readonly kind: "task";
       readonly workspaceId: string;
-      readonly repoPath: string;
       readonly taskId: string;
       readonly role: WorkflowRoleId;
     };
@@ -45,7 +46,6 @@ export function useSessionHandoffEditability(
       owner?.kind === "task"
         ? {
             workspaceId: owner.workspaceId,
-            repoPath: owner.repoPath,
             taskId: owner.taskId,
             role: owner.role,
           }
@@ -60,7 +60,6 @@ export function useSessionHandoffEditability(
         ? {
             kind: "workspace_session" as const,
             workspaceId: owner.workspaceId,
-            repoPath: owner.repoPath,
             sessionId: owner.record.id,
           }
         : taskChat,
@@ -71,8 +70,8 @@ export function useSessionHandoffEditability(
   if (identity !== null) {
     if (owner?.kind === "chat") {
       isHistoricalRuntime =
-        owner.record.handoff?.links.some(({ from }) =>
-          matchesAgentSessionIdentity(from, identity),
+        owner.record.handoff?.links.some((link) =>
+          matchesAgentSessionIdentity(handoffLinkIdentities(link).from, identity),
         ) ?? false;
     } else if (taskHandoff) {
       isHistoricalRuntime = !matchesAgentSessionIdentity(taskHandoff.savedActive, identity);

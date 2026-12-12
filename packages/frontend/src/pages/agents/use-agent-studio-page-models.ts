@@ -1,3 +1,4 @@
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import type { SessionCreateOption } from "./agents-page-session-tabs";
 import type { ChatSettings, RuntimeDescriptor } from "@openducktor/contracts";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
@@ -110,7 +111,6 @@ export function useAgentStudioPageModels({
   }, [selectedSession.role, selectedSession.selectedTask]);
   const roleSessionKey = JSON.stringify([
     artifactScope?.workspaceId ?? null,
-    artifactScope?.repoPath ?? null,
     artifactScope?.taskId ?? selectedSession.taskId,
     selectedSession.role,
     identity ? agentSessionIdentityKey(identity) : null,
@@ -138,24 +138,16 @@ export function useAgentStudioPageModels({
 
   const activeWorkspace = useActiveWorkspace();
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
-  const activeWorkspaceRepoPath = activeWorkspace?.repoPath ?? null;
-  const mcpWorkspaceRef = useMemo(
-    () =>
-      activeWorkspaceId && activeWorkspaceRepoPath
-        ? { workspaceId: activeWorkspaceId, repoPath: activeWorkspaceRepoPath }
-        : null,
-    [activeWorkspaceId, activeWorkspaceRepoPath],
-  );
+  const mcpWorkspaceRef = useWorkspaceCheckout(activeWorkspace);
   const selectedSessionIdentity = selectedSession.selectedSession.identity;
   const mcpNotices = selectedSession.selectedSession.loadedSession?.mcpNotices;
   const runtimeKind = modelSelection.selectedModelSelection?.runtimeKind ?? null;
   const runtimeProfileId = modelSelection.selectedModelSelection?.runtimeProfileId;
   const sessionMcpControl = useMemo<SessionMcpControlProps | null>(() => {
-    if (selectedSessionIdentity && activeWorkspaceRepoPath) {
+    if (selectedSessionIdentity && activeWorkspaceId) {
       return {
         mode: "readonly",
-        workspace: mcpWorkspaceRef,
-        session: { repoPath: activeWorkspaceRepoPath, ...selectedSessionIdentity },
+        session: { workspaceId: activeWorkspaceId, ...selectedSessionIdentity },
         mcpNotices,
       };
     }
@@ -178,7 +170,7 @@ export function useAgentStudioPageModels({
     }
     return null;
   }, [
-    activeWorkspaceRepoPath,
+    activeWorkspaceId,
     mcpNotices,
     mcpWorkspaceRef,
     runtimeKind,

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { expect, spyOn, test } from "bun:test";
 import { act, render, waitFor } from "@testing-library/react";
 import { Profiler, useState } from "react";
@@ -39,7 +40,7 @@ const tab: TerminalTab = {
   summary: {
     terminalId: "shell",
     label: "Shell",
-    context: { workspaceId: "repo", repoPath: "/repo", taskId: "task" },
+    context: { workspaceId: "repo", taskId: "task" },
     initialWorkingDir: "/repo",
     createdAt: "2026-10-18T00:00:00.000Z",
     lifecycle: "running",
@@ -54,7 +55,9 @@ test("task views share one viewport from the first shown frame through eviction 
     tabs: [{ id: tab.tabId, kind: "terminal", terminal: tab }],
     selectedTabId: tab.tabId,
     terminals: createTerminalSessionsFixture({ scopeKey }),
-    terminalMounts: [{ key: "terminal", scopeKey, tab, value: tab.tabId }],
+    terminalMounts: [
+      { key: "terminal", scopeKey, runnerId: TEST_RUNNER_ID, tab, value: tab.tabId },
+    ],
     activeTerminalKey: "terminal",
   });
   const content = (
@@ -108,7 +111,9 @@ test("a surface update that keeps its terminals does not render the host again",
   const model = createSessionPanelFixture({
     selectedTabId: tab.tabId,
     terminals: createTerminalSessionsFixture({ scopeKey }),
-    terminalMounts: [{ key: "terminal", scopeKey, tab, value: tab.tabId }],
+    terminalMounts: [
+      { key: "terminal", scopeKey, runnerId: TEST_RUNNER_ID, tab, value: tab.tabId },
+    ],
     activeTerminalKey: "terminal",
   });
   let renderAgain = () => {};
@@ -145,7 +150,9 @@ test("a panel render with the same terminals does not render its terminals again
     tabs: [{ id: tab.tabId, kind: "terminal", terminal: tab }],
     selectedTabId: tab.tabId,
     terminals: createTerminalSessionsFixture({ scopeKey }),
-    terminalMounts: [{ key: "terminal", scopeKey, tab, value: tab.tabId }],
+    terminalMounts: [
+      { key: "terminal", scopeKey, runnerId: TEST_RUNNER_ID, tab, value: tab.tabId },
+    ],
     activeTerminalKey: "terminal",
   });
   let renderAgain = () => {};
@@ -185,7 +192,9 @@ test("a terminal tab and its moved content link to each other in each kept view"
       tabs: [{ id: tab.tabId, kind: "terminal", terminal: tab }],
       selectedTabId: tab.tabId,
       terminals: createTerminalSessionsFixture({ scopeKey }),
-      terminalMounts: [{ key: "terminal", scopeKey, tab, value: tab.tabId }],
+      terminalMounts: [
+        { key: "terminal", scopeKey, runnerId: TEST_RUNNER_ID, tab, value: tab.tabId },
+      ],
       activeTerminalKey: "terminal",
     });
   const panels = { planner: panelOf("planner-panel"), build: panelOf("build-panel") };
@@ -254,7 +263,8 @@ test.each(["discovered", "created", "stale-failed", "evict-created"] as const)(
     const key = sessionPanelOwnerKey(owner);
     const scope = {
       key,
-      context: { workspaceId: "repo", repoPath: `/repo-${mode}`, taskId: "task" },
+      runnerId: TEST_RUNNER_ID,
+      context: { workspaceId: `repo-${mode}`, taskId: "task" },
       workingDirectory: "/repo",
       workingDirectoryError: "Missing directory",
     };
@@ -285,6 +295,7 @@ test.each(["discovered", "created", "stale-failed", "evict-created"] as const)(
                 encodeTerminalProtocolFrame({
                   message: {
                     version: TERMINAL_PROTOCOL_VERSION,
+                    runnerId: TEST_RUNNER_ID,
                     type: "snapshot",
                     terminalId: summary.terminalId,
                     earliestRetainedSequence: 0,
@@ -312,7 +323,7 @@ test.each(["discovered", "created", "stale-failed", "evict-created"] as const)(
         terminalCreate: async () => {
           summaries = [summary];
           return {
-            ref: { terminalId: summary.terminalId },
+            ref: { runnerId: TEST_RUNNER_ID, terminalId: summary.terminalId },
             summary,
             list: { hostInstanceId: "host", revision: 2, terminals: summaries },
           };
@@ -320,11 +331,10 @@ test.each(["discovered", "created", "stale-failed", "evict-created"] as const)(
         systemGetPlatform: async () => "darwin",
       },
     });
-    connection.queryClient.setQueryData(terminalQueryKeys.task(scope.context), {
-      hostInstanceId: "host",
-      revision: 1,
-      terminals: summaries,
-    });
+    connection.queryClient.setQueryData(
+      terminalQueryKeys.list(TEST_RUNNER_ID, { kind: "task", ...scope.context }),
+      { hostInstanceId: "host", revision: 1, terminals: summaries },
+    );
     const models = new Map<string, ReturnType<typeof useTerminals>>();
     type Role = "build" | "qa" | "planner" | "spec";
     const model = (id: string) => {

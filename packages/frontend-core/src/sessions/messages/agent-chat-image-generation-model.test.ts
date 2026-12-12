@@ -10,9 +10,11 @@ import {
   imageGenerationStatusLabel,
   resolveGeneratedImagePreviewPlan,
 } from "./agent-chat-image-generation-model";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const ref: AgentSessionLiveRef = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "codex",
   workingDirectory: "/repo",
   externalSessionId: "session-1",

@@ -10,7 +10,6 @@ import type { SessionCreateOption } from "./agents-page-session-tabs";
 
 type UseAgentStudioHumanReviewFeedbackFlowArgs = {
   taskId: string;
-  workspaceRepoPath: string | null;
   workspaceId: string | null;
   sessionsForTask: AgentSessionSummary[];
   selectedTask: TaskCard | null;
@@ -28,17 +27,13 @@ type UseAgentStudioHumanReviewFeedbackFlowResult = {
 /** The shared human feedback form for the selected task of Agent Studio. */
 export function useAgentStudioHumanReviewFeedbackFlow({
   taskId,
-  workspaceRepoPath,
   workspaceId,
   sessionsForTask,
   selectedTask,
   startSessionRequest,
 }: UseAgentStudioHumanReviewFeedbackFlowArgs): UseAgentStudioHumanReviewFeedbackFlowResult {
   const tasks = useMemo(() => (selectedTask ? [selectedTask] : []), [selectedTask]);
-  const scope = useMemo(
-    () => (workspaceId && workspaceRepoPath ? { workspaceId, repoPath: workspaceRepoPath } : null),
-    [workspaceId, workspaceRepoPath],
-  );
+  const scope = useMemo(() => (workspaceId ? { workspaceId } : null), [workspaceId]);
   const { modal: humanReviewFeedbackModal, open } = useHumanReviewFeedback({
     tasks,
     scope,

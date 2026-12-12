@@ -30,6 +30,7 @@ import {
   RuntimePolicyRoleOverrides,
 } from "./settings-runtime-policy-layout";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
+import { useEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
 
 function isReadyClaudeProfile(profile: RuntimeProfileEntry): boolean {
   return profile.status?.state === "ready" && profile.status.runtimeId !== null;
@@ -87,12 +88,13 @@ export function ClaudeToolAvailabilitySettings({
 }: SettingsProps): ReactElement {
   const status = useHostRuntimeStatusContext();
   const hostClient = useHostClient();
+  const runnerId = useEmbeddedRunnerId();
   const { runtimeId, sourceProfileName, hostInstanceId } = resolveClaudeCatalogTarget(status);
-  const canQueryCatalog = Boolean(runtimeId && hostInstanceId);
+  const canQueryCatalog = Boolean(runtimeId && hostInstanceId && runnerId);
   const query = useQuery(
-    runtimeId && hostInstanceId
+    runtimeId && hostInstanceId && runnerId
       ? claudeToolCatalogQueryOptions(hostInstanceId, runtimeId, (input) =>
-          hostClient.agentRuntimeClaudeToolCatalog(input),
+          hostClient.agentRuntimeClaudeToolCatalog({ ...input, runnerId }),
         )
       : skippedClaudeToolCatalogQueryOptions(),
   );

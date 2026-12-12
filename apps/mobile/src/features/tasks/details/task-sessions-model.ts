@@ -1,6 +1,9 @@
 import type { WorkflowIcon } from "@openducktor/contracts";
 import { type AgentSessionRecord, RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
-import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
+import {
+  agentSessionIdentityKey,
+  handoffLinkIdentities,
+} from "@openducktor/frontend-core/lib/agent-session-identity";
 import {
   type AgentSessionRecencySummary,
   buildRoleSessionSequenceByIdentity,
@@ -104,6 +107,7 @@ const toEntry = (
   session: AgentSessionRecord | AgentSessionSummary,
   live: AgentSessionSummary | undefined,
 ): SessionEntry => ({
+  runnerId: session.runnerId,
   externalSessionId: session.externalSessionId,
   runtimeKind: session.runtimeKind,
   workingDirectory: session.workingDirectory,
@@ -156,8 +160,8 @@ export const groupTaskSessions = (
   for (const record of records) {
     const key = agentSessionIdentityKey(record);
     entries.set(key, toEntry(record, liveByKey.get(key)));
-    for (const { from } of record.handoff?.links ?? []) {
-      historical.add(agentSessionIdentityKey(from));
+    for (const link of record.handoff?.links ?? []) {
+      historical.add(agentSessionIdentityKey(handoffLinkIdentities(link).from));
     }
   }
   for (const [key, summary] of liveByKey) {
@@ -179,6 +183,7 @@ export const groupTaskSessions = (
       return {
         key,
         identity: {
+          runnerId: entry.runnerId,
           externalSessionId: entry.externalSessionId,
           runtimeKind: entry.runtimeKind,
           workingDirectory: entry.workingDirectory,

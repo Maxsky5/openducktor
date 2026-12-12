@@ -15,10 +15,7 @@ export class HostPullRequestReviewClient {
       taskId?: string;
     },
   ): Promise<PullRequestReviewContext> {
-    const request: WorkspaceRef & { taskId?: string } = {
-      workspaceId: input.workspaceId,
-      repoPath: input.repoPath,
-    };
+    const request: WorkspaceRef & { taskId?: string } = { workspaceId: input.workspaceId };
     if (input.taskId !== undefined) request.taskId = input.taskId;
     return this.invokeFn("pull_request_review_context_get", request);
   }

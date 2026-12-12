@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import type { AgentEvent } from "@openducktor/core";
 import {
@@ -11,12 +12,14 @@ import type { ClaudeSessionContext } from "./claude-agent-sdk-types";
 const createSession = (): ClaudeSessionContext => ({
   acceptedUserMessages: [],
   transcriptEnvironment: {},
+  checkoutPath: "/repo",
   activeSdkUserTurnCount: 0,
   abortController: new AbortController(),
   activity: "idle",
   externalSessionId: "session-1",
   input: {
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "repo",
     runtimeKind: "claude",
     workingDirectory: "/repo",
     externalSessionId: "session-1",

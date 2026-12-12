@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { describe, expect, mock, test } from "bun:test";
 import {
   TERMINAL_PROTOCOL_VERSION,
@@ -104,20 +105,25 @@ describe("createTerminalOutputSequencer", () => {
     let unsubscribe: (() => void) | null = null;
     const sequencer = createTerminalOutputSequencer({
       write: parser.write,
-      onConsumed: (sequence) => void controller.acknowledge(terminalId, sequence),
+      onConsumed: (sequence) =>
+        void controller.acknowledge({ runnerId: TEST_RUNNER_ID, terminalId }, sequence),
       onHydrated: () => {
         sequencer.detach();
         unsubscribe?.();
       },
     });
-    unsubscribe = controller.subscribe(terminalId, (message: TerminalServerMessage, payload) => {
-      if (message.type === "snapshot") sequencer.setSnapshotBoundary(message.snapshotSequenceEnd);
-      if (message.type === "output") void sequencer.enqueue(message, payload);
-    });
+    unsubscribe = controller.subscribe(
+      { runnerId: TEST_RUNNER_ID, terminalId },
+      (message: TerminalServerMessage, payload) => {
+        if (message.type === "snapshot") sequencer.setSnapshotBoundary(message.snapshotSequenceEnd);
+        if (message.type === "output") void sequencer.enqueue(message, payload);
+      },
+    );
     const deliver = (message: TerminalServerMessage, payload = new Uint8Array()) =>
       receive(encodeTerminalProtocolFrame({ message, payload }));
     deliver({
       version: TERMINAL_PROTOCOL_VERSION,
+      runnerId: TEST_RUNNER_ID,
       type: "snapshot",
       terminalId,
       earliestRetainedSequence: 0,
@@ -129,6 +135,7 @@ describe("createTerminalOutputSequencer", () => {
     deliver(
       {
         version: TERMINAL_PROTOCOL_VERSION,
+        runnerId: TEST_RUNNER_ID,
         type: "output",
         terminalId,
         sequenceStart: 0,

@@ -19,6 +19,7 @@ import type { TaskDetailsSheetControllerHandle } from "./task-details-sheet-cont
 
 import { QueryProvider } from "@/test-utils/query-provider";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 const render = (element: ReactElement) =>
   renderUi(element, {
     wrapper: ({ children }) => createElement(QueryProvider, null, children),
@@ -35,7 +36,7 @@ type TaskDetailsSheetControllerComponent =
 const activeWorkspace = {
   workspaceId: "workspace-a",
   workspaceName: "Workspace A",
-  repoPath: "/repo-a",
+  checkout: testWorkspaceRecordCheckout("/repo-a"),
 };
 
 const taskDetailsSheetRenderMock = mock((_props: TaskDetailsSheetRenderProps) => null);
@@ -143,7 +144,7 @@ describe("TaskDetailsSheetController", () => {
         });
         await act(async () => ref.current?.openTask(task.id));
         expect(toastErrorMock).toHaveBeenCalledWith("The task no longer exists", {
-          id: "task-details-unavailable:/repo-a:task-1",
+          id: "task-details-unavailable:workspace-a:task-1",
           description: "The task was removed from this workspace.",
         });
       });
@@ -199,7 +200,7 @@ describe("TaskDetailsSheetController", () => {
           expect.objectContaining({ task: null, open: false }),
         );
         expect(toastErrorMock).toHaveBeenCalledWith("The task no longer exists", {
-          id: "task-details-unavailable:/repo-a:task-1",
+          id: "task-details-unavailable:workspace-a:task-1",
           description: "The task was removed from this workspace.",
         });
       });
@@ -264,7 +265,7 @@ describe("TaskDetailsSheetController", () => {
           } else {
             expect(toastErrorMock).toHaveBeenCalledTimes(1);
             expect(toastErrorMock).toHaveBeenCalledWith("Could not load the task", {
-              id: "task-details-unavailable:/repo-a:task-1",
+              id: "task-details-unavailable:workspace-a:task-1",
               description: "Reload and open the task again.",
             });
           }
@@ -275,10 +276,8 @@ describe("TaskDetailsSheetController", () => {
       }
     },
   );
-  test.each([
-    { name: "repository path", next: { workspaceId: "workspace-a", repoPath: "/repo-b" } },
-    { name: "workspace ID", next: { workspaceId: "workspace-b", repoPath: "/repo-a" } },
-  ])("opens a closed task and clears selection when its $name changes", async ({ next }) => {
+  test("opens a closed task and clears selection when its workspace ID changes", async () => {
+    const next = { workspaceId: "workspace-b" };
     const TaskDetailsSheetController = await importMockedTaskDetailsSheetController();
     const task = createTaskCardFixture({ id: "closed-task", status: "closed" });
     const connection = createTestClientConnection({

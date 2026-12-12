@@ -7,6 +7,7 @@ import {
   codexThreadStartResultFixture,
   defaultCodexEffectivePolicy,
   expectedThreadConfig,
+  TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 
 // Codex 0.155 filters.rs has no source kind that matches SessionSource::Custom.
@@ -32,7 +33,8 @@ const matchesNativeSourceFilter = (
 };
 
 const ref = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   workingDirectory: "/repo",
   runtimeKind: "codex" as const,
   externalSessionId: "native",
@@ -232,7 +234,7 @@ describe("external Codex sessions", () => {
       expect(transport.calls.map((call) => call.method)).toEqual(["thread/read", "thread/resume"]);
       expect(transport.calls[0]?.params).toEqual({ threadId: "native", includeTurns: false });
       expect(transport.calls[1]?.params).toEqual({
-        config: expectedThreadConfig("/repo", ODT_MCP_TOOL_NAMES),
+        config: expectedThreadConfig("repo", ODT_MCP_TOOL_NAMES),
         threadId: "native",
         excludeTurns: true,
       });
@@ -274,7 +276,7 @@ describe("external Codex sessions", () => {
         {
           method: "thread/resume",
           params: {
-            config: expectedThreadConfig("/repo", ODT_MCP_TOOL_NAMES),
+            config: expectedThreadConfig("repo", ODT_MCP_TOOL_NAMES),
             threadId: "native",
             excludeTurns: false,
           },

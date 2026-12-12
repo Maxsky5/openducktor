@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const REMOTE_PROTOCOL_VERSION = 22;
+export const REMOTE_PROTOCOL_VERSION = 23;
 export const REMOTE_BASELINE_CAPABILITIES = [
   "host.work.v1",
   "host.channel.v1",
@@ -152,6 +152,12 @@ export const remoteFailureSchema = z.object({
   missingCapabilities: z.array(z.object({ name: z.string(), reason: z.string() })).optional(),
   updateSide: z.enum(["client", "host", "both"]).optional(),
 });
+/** A remote failure with only its code, its reason, and its next action. */
+export const remoteFailure = (
+  code: RemoteFailure["code"],
+  message: string,
+  nextAction: string,
+): RemoteFailure => ({ code, message, nextAction });
 /** The reason and the next action of a remote failure, as one sentence pair. */
 export const remoteFailureText = (failure: Pick<RemoteFailure, "message" | "nextAction">): string =>
   `${failure.message} ${failure.nextAction}`;

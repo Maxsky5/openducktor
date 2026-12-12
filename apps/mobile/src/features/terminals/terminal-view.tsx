@@ -82,6 +82,7 @@ const buildConfigureMessage = (input: {
 type TerminalViewModel = Pick<
   TerminalSessionsModel,
   | "scopeKey"
+  | "runnerId"
   | "controller"
   | "platform"
   | "platformError"
@@ -169,6 +170,7 @@ export const TerminalView = memo(function TerminalView({
   routeContext,
   tab,
   scopeKey,
+  runnerId,
   controller,
   platform: hostPlatform,
   platformError,
@@ -216,6 +218,7 @@ export const TerminalView = memo(function TerminalView({
   );
   const { session, generation, state } = useTerminalSession({
     controller,
+    runnerId,
     terminalId,
     active: inView,
     commandsOpen: gate.open,

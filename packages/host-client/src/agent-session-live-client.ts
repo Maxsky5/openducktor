@@ -86,10 +86,11 @@ export class HostAgentSessionLiveClient {
   }
 
   async agentSessionReleaseGeneratedImageBatch(input: AgentGeneratedImageBatch) {
-    return this.invokeFn(
-      "agent_session_release_generated_image_batch",
-      agentGeneratedImageBatchSchema.parse(input),
-    );
+    const batch = agentGeneratedImageBatchSchema.parse(input);
+    return this.invokeFn("agent_session_release_generated_image_batch", {
+      runnerId: batch.ref.runnerId,
+      ...batch,
+    });
   }
 
   async agentSessionDescribeGeneratedImages(input: AgentGeneratedImageDescribeInput) {

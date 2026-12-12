@@ -8,6 +8,7 @@ import {
   type AgentSessionUsageLimitAutoResumeCancelInput,
   type RuntimeProfileId,
   type WorkflowFailure,
+  type RunnerWorkspaceRef,
 } from "@openducktor/contracts";
 import { agentSessionRefKey, type UsageLimitRecovery } from "@openducktor/core";
 import { Cause, Clock, Deferred, Effect, Exit, type Fiber, FiberSet, Scope } from "effect";
@@ -24,9 +25,9 @@ import { createSerialLane } from "../../effect/serial-gate";
 import type { AgentRuntimeQueryAdapterPort } from "../../ports/agent-runtime-query-port";
 import type { RuntimeQueryError } from "../../ports/runtime-query-error";
 import type { AgentSessionLiveAdapterPort } from "../../ports/agent-session-live-adapter-port";
-import type { SettingsConfigPort, SettingsConfigView } from "../../ports/settings-config-port";
 import { SessionOperationError } from "../../ports/session-operation-error";
 import { sessionLiveRef } from "./agent-session-continuation-errors";
+import { runnerWorkspaceScopeOf } from "./runner-workspace-scope";
 import type { AgentSessionLiveStateService } from "./agent-session-live-state-service";
 import { hasBlockingInput, hasForegroundTurn } from "./session-foreground-readiness";
 import { resolveOwnedSessionRoot } from "./session-owner-resolution";
@@ -54,15 +55,16 @@ export type UsageLimitAutoResumeServiceDependencies = {
   live: Pick<AgentSessionLiveStateService, "publishUsageLimitAutoResume" | "read">;
   /** The resume of the Resume button. */
   resume: (input: AgentSessionResumeIntent) => Effect.Effect<AgentSessionControlSummary, HostError>;
-  /** The saved session roots of the open workspaces of a repository. */
-  readRoots: (repoPath: string) => Effect.Effect<AgentSessionAuthorizedRoot[], HostError>;
-  /** The repository paths of the open workspaces. */
-  listRepoPaths: () => Effect.Effect<readonly string[], HostError>;
+  /** The saved session roots of an open workspace checkout. */
+  readRoots: (scope: RunnerWorkspaceRef) => Effect.Effect<AgentSessionAuthorizedRoot[], HostError>;
+  /** The workspace checkouts of the open workspaces. */
+  listWorkspaceScopes: () => Effect.Effect<readonly RunnerWorkspaceRef[], HostError>;
   /** Asks the runtime of the session, just before the resume, if the account works again. */
   readUsageLimitRecovery: (
     ref: AgentSessionLiveRef & { runtimeProfileId?: RuntimeProfileId | undefined },
   ) => Effect.Effect<UsageLimitRecovery, HostError | RuntimeQueryError>;
-  settingsConfig: Pick<SettingsConfigPort, "readConfig">;
+  /** Reads the saved setting of the auto-resume after a usage limit. */
+  readEnabled: () => Effect.Effect<boolean, HostError>;
   /** Host failures. The shells stop the host on them. */
   onBackgroundFailure: (failure: HostOperationErrorAggregate) => Effect.Effect<void>;
   /**
@@ -141,7 +143,7 @@ export const createUsageLimitAutoResumeService = (
   const findRoot = (ref: AgentSessionLiveRef) => {
     const key = agentSessionRefKey(ref);
     return deps
-      .readRoots(ref.repoPath)
+      .readRoots(runnerWorkspaceScopeOf(ref))
       .pipe(Effect.map((roots) => roots.find((root) => agentSessionRefKey(root) === key) ?? null));
   };
 
@@ -235,7 +237,7 @@ export const createUsageLimitAutoResumeService = (
   /** Plans the stops that runtime history reports for the roots of one runtime. */
   const rebuild = (adapter: RegisteredAdapter): Effect.Effect<void, HostError> =>
     Effect.gen(function* () {
-      const roots = yield* Effect.forEach(yield* deps.listRepoPaths(), deps.readRoots, {
+      const roots = yield* Effect.forEach(yield* deps.listWorkspaceScopes(), deps.readRoots, {
         concurrency: REBUILD_CONCURRENCY,
       });
       const adapterProfileId = resolveRuntimeProfileId(
@@ -260,20 +262,20 @@ export const createUsageLimitAutoResumeService = (
     initialize: (): Effect.Effect<void> =>
       Effect.gen(function* () {
         if (phase !== "pending") return;
-        const loaded = yield* Effect.result(deps.settingsConfig.readConfig());
+        const loaded = yield* Effect.result(deps.readEnabled());
         if (loaded._tag === "Failure") {
           yield* report("initialize", loaded.failure);
           return;
         }
         phase = "ready";
         runFork = Effect.runForkWith(yield* Effect.context<never>());
-        stops.setEnabled(loaded.success.chat.autoResumeAfterUsageLimits);
+        stops.setEnabled(loaded.success);
         runBackground("schedule", scheduler);
       }),
     /** Applies a saved setting at once to every pending stop. */
-    configCommitted: (config: SettingsConfigView): Effect.Effect<void> =>
+    setEnabled: (enabled: boolean): Effect.Effect<void> =>
       Effect.sync(() => {
-        if (phase === "ready") stops.setEnabled(config.chat.autoResumeAfterUsageLimits);
+        if (phase === "ready") stops.setEnabled(enabled);
       }),
     observe: (envelope: AgentSessionLiveEnvelope): void => {
       if (phase !== "stopped") plan(stops.observe(envelope));
@@ -285,7 +287,7 @@ export const createUsageLimitAutoResumeService = (
     },
     cancel: (input: AgentSessionUsageLimitAutoResumeCancelInput): Effect.Effect<void, HostError> =>
       Effect.gen(function* () {
-        const roots = yield* deps.readRoots(input.repoPath);
+        const roots = yield* deps.readRoots(runnerWorkspaceScopeOf(input));
         yield* resolveOwnedSessionRoot({ ref: input, roots, sessions: [] });
         if (!stops.cancel(input, input.stopId))
           return yield* new HostValidationError({

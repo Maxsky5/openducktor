@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import {
   type BrowserAnnotationCapture,
@@ -255,6 +256,7 @@ describe("BrowserTabContent", () => {
     expect(runtime().slots.get(browserSurfaceKey(TAB_ID))?.visible).toBe(false);
     await waitFor(() =>
       expect(navigate).toHaveBeenCalledWith({
+        runnerId: TEST_RUNNER_ID,
         tabId: TAB_ID,
         navigation: { kind: "address", address: "http://localhost:5173/" },
       }),
@@ -290,7 +292,11 @@ describe("BrowserTabContent", () => {
     expect(screen.getByText("The connection was refused.")).toBeTruthy();
     expect(runtime().slots.get(browserSurfaceKey(TAB_ID))?.visible).toBe(false);
     await waitFor(() =>
-      expect(navigate).toHaveBeenCalledWith({ tabId: TAB_ID, navigation: { kind: "reload" } }),
+      expect(navigate).toHaveBeenCalledWith({
+        runnerId: TEST_RUNNER_ID,
+        tabId: TAB_ID,
+        navigation: { kind: "reload" },
+      }),
     );
   });
 
@@ -323,7 +329,9 @@ describe("BrowserTabContent", () => {
     fireEvent.click(errorReload);
 
     expect(screen.getByText("This Workspace Session is archived.")).toBeTruthy();
-    await waitFor(() => expect(start).toHaveBeenCalledWith({ tabId: TAB_ID }));
+    await waitFor(() =>
+      expect(start).toHaveBeenCalledWith({ runnerId: TEST_RUNNER_ID, tabId: TAB_ID }),
+    );
     expect(navigate).not.toHaveBeenCalled();
   });
 
@@ -355,7 +363,13 @@ describe("BrowserTabContent", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Annotate" }));
-    await waitFor(() => expect(pickerSet).toHaveBeenCalledWith({ tabId: TAB_ID, enabled: true }));
+    await waitFor(() =>
+      expect(pickerSet).toHaveBeenCalledWith({
+        runnerId: TEST_RUNNER_ID,
+        tabId: TAB_ID,
+        enabled: true,
+      }),
+    );
     const picker = await screen.findByTestId("browser-picker-overlay");
     spyOn(picker, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 300));
     const target = (nodeRef: string, x: number) =>
@@ -386,7 +400,11 @@ describe("BrowserTabContent", () => {
     fireEvent.click(screen.getByRole("button", { name: /save/i }));
 
     await waitFor(() =>
-      expect(annotationCapture).toHaveBeenCalledWith({ tabId: TAB_ID, nodeRefs: ["node-7"] }),
+      expect(annotationCapture).toHaveBeenCalledWith({
+        runnerId: TEST_RUNNER_ID,
+        tabId: TAB_ID,
+        nodeRefs: ["node-7"],
+      }),
     );
     await waitFor(() =>
       expect(
@@ -488,6 +506,7 @@ describe("BrowserTabContent page size", () => {
 
     await waitFor(() =>
       expect(setViewport).toHaveBeenCalledWith({
+        runnerId: TEST_RUNNER_ID,
         tabId: TAB_ID,
         viewport: { width: 1280, height: null },
       }),

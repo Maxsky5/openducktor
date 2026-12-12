@@ -50,21 +50,21 @@ import {
 const queryKeyStringSchema = z.string();
 
 export type TaskViewSyncPorts = {
-  listTasks: (repoPath: WorkspaceRef) => Promise<TaskCard[]>;
+  listTasks: (workspace: WorkspaceRef) => Promise<TaskCard[]>;
   loadFreshDocument: TaskDocumentReader;
 };
 
 export type TaskViewSync = {
-  loadWorkspace: (repoPath: WorkspaceRef, options?: { forceFresh?: boolean }) => Promise<void>;
-  refreshManually: (repoPath: WorkspaceRef) => Promise<void>;
+  loadWorkspace: (workspace: WorkspaceRef, options?: { forceFresh?: boolean }) => Promise<void>;
+  refreshManually: (workspace: WorkspaceRef) => Promise<void>;
   /** Read the lists of every open workspace again. Other cached lists read when a view needs them. */
-  refreshAfterTaskRetentionChange: (openRepoPaths: readonly WorkspaceRef[]) => Promise<void>;
-  refreshDocumentsForTasks: (repoPath: WorkspaceRef, taskIds: string[]) => Promise<void>;
+  refreshAfterTaskRetentionChange: (openWorkspaces: readonly WorkspaceRef[]) => Promise<void>;
+  refreshDocumentsForTasks: (workspace: WorkspaceRef, taskIds: string[]) => Promise<void>;
   reconcileExternalEvent: (event: ExternalTaskSyncEvent, cursor: TaskEventCursor) => Promise<void>;
   /** Read the task list of every open workspace again. One failed workspace does not stop the others. */
-  reconcileStreamSnapshot: (openRepoPaths: readonly WorkspaceRef[]) => Promise<TaskSnapshotResult>;
+  reconcileStreamSnapshot: (openWorkspaces: readonly WorkspaceRef[]) => Promise<TaskSnapshotResult>;
   /** Drop the cached task lists and artifacts of a workspace that closed. */
-  releaseWorkspace: (repoPath: WorkspaceRef) => Promise<void>;
+  releaseWorkspace: (workspace: WorkspaceRef) => Promise<void>;
 };
 
 /** A workspace that a release superseded during the snapshot appears in neither map. */
@@ -82,7 +82,7 @@ type CachedDocument = {
 };
 
 /** A task list read, with the workspace epoch when the read was requested. */
-type ListRequest = { repoPath: WorkspaceRef; workspaceEpoch: number };
+type ListRequest = { workspace: WorkspaceRef; workspaceEpoch: number };
 
 type PendingPatch =
   | { kind: "board"; changes: TaskQueryChanges<TaskCard[]> }
@@ -98,14 +98,14 @@ export const createTaskViewSync = ({
   const repoRefreshes = new Map<string, Promise<unknown>>();
   // Each release of a workspace advances its epoch and supersedes the reads requested before it.
   const workspaceEpochs = new Map<string, number>();
-  const workspaceEpochOf = (repoPath: WorkspaceRef): number =>
-    workspaceEpochs.get(workspaceScopeKey(repoPath)) ?? 0;
-  const listRequest = (repoPath: WorkspaceRef): ListRequest => ({
-    repoPath: workspaceScopeValue(repoPath),
-    workspaceEpoch: workspaceEpochOf(repoPath),
+  const workspaceEpochOf = (workspace: WorkspaceRef): number =>
+    workspaceEpochs.get(workspaceScopeKey(workspace)) ?? 0;
+  const listRequest = (workspace: WorkspaceRef): ListRequest => ({
+    workspace: workspaceScopeValue(workspace),
+    workspaceEpoch: workspaceEpochOf(workspace),
   });
-  const isSuperseded = ({ repoPath, workspaceEpoch }: ListRequest): boolean =>
-    workspaceEpochOf(repoPath) !== workspaceEpoch;
+  const isSuperseded = ({ workspace, workspaceEpoch }: ListRequest): boolean =>
+    workspaceEpochOf(workspace) !== workspaceEpoch;
 
   const recordCardVersion = (entry: CachedDocument, card: TaskCard): void => {
     const summary = card.artifactSummary[entry.code];
@@ -116,15 +116,15 @@ export const createTaskViewSync = ({
   const fetchTasks = async (request: ListRequest): Promise<TaskCard[]> => {
     // A closed workspace keeps no list, also when older work for it runs late.
     if (isSuperseded(request)) throw new CancelledError();
-    const { repoPath } = request;
-    const queryKey = taskQueryKeys.repoData(repoPath);
+    const { workspace } = request;
+    const queryKey = taskQueryKeys.repoData(workspace);
     const taskData = await queryClient.fetchQuery({
       queryKey,
-      queryFn: async () => ({ tasks: await ports.listTasks(repoPath) }),
+      queryFn: async () => ({ tasks: await ports.listTasks(workspace) }),
       staleTime: 0,
     });
     const cardById = new Map(taskData.tasks.map((card) => [card.id, card]));
-    for (const entry of cachedDocuments(queryClient, repoPath)) {
+    for (const entry of cachedDocuments(queryClient, workspace)) {
       const card = cardById.get(entry.taskId);
       if (card) recordCardVersion(entry, card);
     }
@@ -190,14 +190,14 @@ export const createTaskViewSync = ({
   };
 
   const refreshDocuments = async (
-    repoPath: WorkspaceRef,
+    workspace: WorkspaceRef,
     entries: CachedDocument[],
   ): Promise<void> => {
     await Promise.all(
       entries.map((entry) =>
         fetchFreshTaskDocumentFromQuery(
           queryClient,
-          repoPath,
+          workspace,
           entry.taskId,
           entry.code,
           ports.loadFreshDocument,
@@ -207,7 +207,7 @@ export const createTaskViewSync = ({
   };
 
   const updateDocuments = async (
-    repoPath: WorkspaceRef,
+    workspace: WorkspaceRef,
     cards: TaskCard[],
     removed = new Set<string>(),
     eventTime = Date.now(),
@@ -216,7 +216,7 @@ export const createTaskViewSync = ({
   ): Promise<void> => {
     const cardById = new Map(cards.map((card) => [card.id, card]));
     await Promise.all(
-      cachedDocuments(queryClient, repoPath).map(async (entry) => {
+      cachedDocuments(queryClient, workspace).map(async (entry) => {
         const card = cardById.get(entry.taskId);
         if (!card || removed.has(entry.taskId)) return;
         const query = queryClient.getQueryCache().find({ queryKey: entry.queryKey, exact: true });
@@ -309,29 +309,29 @@ export const createTaskViewSync = ({
           exact: true,
           refetchType: "none",
         });
-        if (query?.isActive()) await refreshDocuments(repoPath, [entry]);
+        if (query?.isActive()) await refreshDocuments(workspace, [entry]);
       }),
     );
   };
 
   /** The cached documents of a repository, or only those of the given tasks. */
-  const documentsOf = (repoPath: WorkspaceRef, taskIds?: string[]): CachedDocument[] => {
+  const documentsOf = (workspace: WorkspaceRef, taskIds?: string[]): CachedDocument[] => {
     const taskIdSet = taskIds ? new Set(taskIds) : null;
-    return cachedDocuments(queryClient, repoPath).filter(
+    return cachedDocuments(queryClient, workspace).filter(
       (entry) => !taskIdSet || taskIdSet.has(entry.taskId),
     );
   };
 
-  const cancelDocuments = async (repoPath: WorkspaceRef, taskIds?: string[]): Promise<void> => {
+  const cancelDocuments = async (workspace: WorkspaceRef, taskIds?: string[]): Promise<void> => {
     await Promise.all(
-      documentsOf(repoPath, taskIds).map((entry) =>
+      documentsOf(workspace, taskIds).map((entry) =>
         queryClient.cancelQueries({ queryKey: entry.queryKey, exact: true }, { silent: true }),
       ),
     );
   };
 
-  const cancelRepoTaskQueries = (repoPath: WorkspaceRef): Promise<void> => {
-    const filters = { queryKey: taskQueryKeys.repoDataPrefix(repoPath), exact: false };
+  const cancelRepoTaskQueries = (workspace: WorkspaceRef): Promise<void> => {
+    const filters = { queryKey: taskQueryKeys.repoDataPrefix(workspace), exact: false };
     for (const query of queryClient.getQueryCache().findAll(filters)) {
       waitingPatches.delete(query);
       if (query.queryKey[3] === "unfiltered") incompleteLists.add(query);
@@ -339,15 +339,18 @@ export const createTaskViewSync = ({
     return queryClient.cancelQueries(filters, { silent: true });
   };
 
-  const removeDocuments = (repoPath: WorkspaceRef, taskIds?: string[]): void => {
-    for (const entry of documentsOf(repoPath, taskIds)) {
+  const removeDocuments = (workspace: WorkspaceRef, taskIds?: string[]): void => {
+    for (const entry of documentsOf(workspace, taskIds)) {
       queryClient.removeQueries({ queryKey: entry.queryKey, exact: true });
     }
   };
 
-  const invalidateDocuments = async (repoPath: WorkspaceRef, taskIds?: string[]): Promise<void> => {
+  const invalidateDocuments = async (
+    workspace: WorkspaceRef,
+    taskIds?: string[],
+  ): Promise<void> => {
     await Promise.all(
-      documentsOf(repoPath, taskIds).map((entry) =>
+      documentsOf(workspace, taskIds).map((entry) =>
         queryClient.invalidateQueries({
           queryKey: entry.queryKey,
           exact: true,
@@ -357,8 +360,8 @@ export const createTaskViewSync = ({
     );
   };
 
-  const refreshUnfilteredTasks = async (repoPath: WorkspaceRef): Promise<void> => {
-    const queryKey = taskQueryKeys.unfilteredRepoData(repoPath);
+  const refreshUnfilteredTasks = async (workspace: WorkspaceRef): Promise<void> => {
+    const queryKey = taskQueryKeys.unfilteredRepoData(workspace);
     const query = queryClient.getQueryCache().find({ queryKey, exact: true });
     if (!query) return;
     incompleteLists.add(query);
@@ -370,32 +373,32 @@ export const createTaskViewSync = ({
   };
 
   const runForRepo = <Result>(
-    repoPath: WorkspaceRef,
+    workspace: WorkspaceRef,
     operation: () => Promise<Result>,
   ): Promise<Result> => {
-    const previous = repoRefreshes.get(workspaceScopeKey(repoPath)) ?? Promise.resolve();
+    const previous = repoRefreshes.get(workspaceScopeKey(workspace)) ?? Promise.resolve();
     let current!: Promise<Result>;
     current = previous.then(operation, operation).finally(() => {
-      if (repoRefreshes.get(workspaceScopeKey(repoPath)) === current) {
-        repoRefreshes.delete(workspaceScopeKey(repoPath));
+      if (repoRefreshes.get(workspaceScopeKey(workspace)) === current) {
+        repoRefreshes.delete(workspaceScopeKey(workspace));
       }
     });
-    repoRefreshes.set(workspaceScopeKey(repoPath), current);
+    repoRefreshes.set(workspaceScopeKey(workspace), current);
     return current;
   };
 
   /** Queue work that reads a task list. A release after this call supersedes the read. */
   const runListRead = <Result>(
-    repoPath: WorkspaceRef,
+    workspace: WorkspaceRef,
     operation: (request: ListRequest) => Promise<Result>,
   ): Promise<Result> => {
-    const request = listRequest(repoPath);
-    return runForRepo(repoPath, () => operation(request));
+    const request = listRequest(workspace);
+    return runForRepo(workspace, () => operation(request));
   };
 
   const refreshTasks = async (request: ListRequest): Promise<TaskCard[]> => {
-    await cancelRepoTaskQueries(request.repoPath);
-    await invalidateRepoTaskQueries(queryClient, request.repoPath);
+    await cancelRepoTaskQueries(request.workspace);
+    await invalidateRepoTaskQueries(queryClient, request.workspace);
     return fetchTasks(request);
   };
 
@@ -409,15 +412,15 @@ export const createTaskViewSync = ({
     } catch (error) {
       const query = queryClient
         .getQueryCache()
-        .find({ queryKey: taskQueryKeys.repoData(request.repoPath), exact: true });
+        .find({ queryKey: taskQueryKeys.repoData(request.workspace), exact: true });
       // A superseded read failed because of the release. A later list is not incomplete.
       if (query && !isSuperseded(request)) incompleteLists.add(query);
       throw error;
     }
   };
 
-  const observedDocumentsOf = (repoPath: WorkspaceRef): CachedDocument[] =>
-    cachedDocuments(queryClient, repoPath).filter(
+  const observedDocumentsOf = (workspace: WorkspaceRef): CachedDocument[] =>
+    cachedDocuments(queryClient, workspace).filter(
       (entry) =>
         queryClient.getQueryCache().find({ queryKey: entry.queryKey, exact: true })?.isActive() ===
         true,
@@ -425,84 +428,87 @@ export const createTaskViewSync = ({
 
   /** Read the task list and the observed documents of an open workspace after a stream gap. */
   const reloadRepo = (request: ListRequest, observedDocuments: CachedDocument[]) =>
-    runForRepo(request.repoPath, async () => {
-      await cancelDocuments(request.repoPath);
-      await invalidateDocuments(request.repoPath);
+    runForRepo(request.workspace, async () => {
+      await cancelDocuments(request.workspace);
+      await invalidateDocuments(request.workspace);
       const tasks = await replaceIncompleteList(request);
       const taskIds = tasks.map((task) => task.id);
       // Read each observed view even if another read fails.
       const documentReads = await Promise.allSettled([
-        ...observedDocuments.map((entry) => refreshDocuments(request.repoPath, [entry])),
-        refreshUnfilteredTasks(request.repoPath),
-        refreshArtifactQueries(queryClient, request.repoPath),
+        ...observedDocuments.map((entry) => refreshDocuments(request.workspace, [entry])),
+        refreshUnfilteredTasks(request.workspace),
+        refreshArtifactQueries(queryClient, request.workspace),
       ]);
       const documentFailure = documentReads.find((read) => read.status === "rejected");
       return { taskIds, documentFailure };
     });
 
   /** Mark the cached views of a workspace that is not open stale. Observed views read again. */
-  const markRepoStale = (repoPath: WorkspaceRef): Promise<void> =>
-    runForRepo(repoPath, async () => {
-      await Promise.all([cancelDocuments(repoPath), cancelRepoTaskQueries(repoPath)]);
+  const markRepoStale = (workspace: WorkspaceRef): Promise<void> =>
+    runForRepo(workspace, async () => {
+      await Promise.all([cancelDocuments(workspace), cancelRepoTaskQueries(workspace)]);
       await Promise.all([
-        invalidateRepoTaskQueries(queryClient, repoPath),
-        invalidateDocuments(repoPath),
-        refreshUnfilteredTasks(repoPath),
-        refreshArtifactQueries(queryClient, repoPath),
+        invalidateRepoTaskQueries(queryClient, workspace),
+        invalidateDocuments(workspace),
+        refreshUnfilteredTasks(workspace),
+        refreshArtifactQueries(queryClient, workspace),
       ]);
       await queryClient.refetchQueries({
-        queryKey: taskQueryKeys.repoData(repoPath),
+        queryKey: taskQueryKeys.repoData(workspace),
         exact: true,
         type: "active",
       });
     });
 
   return {
-    loadWorkspace: (repoPath, options) =>
-      runListRead(repoPath, async (request) => {
-        const state = queryClient.getQueryState(taskQueryKeys.repoData(repoPath));
+    loadWorkspace: (workspace, options) =>
+      runListRead(workspace, async (request) => {
+        const state = queryClient.getQueryState(taskQueryKeys.repoData(workspace));
         if (options?.forceFresh || state?.status !== "success") {
           await fetchTasks(request);
         }
       }),
-    refreshManually: (repoPath) =>
-      runListRead(repoPath, async (request) => {
+    refreshManually: (workspace) =>
+      runListRead(workspace, async (request) => {
         await refreshTasks(request);
-        await refreshUnfilteredTasks(repoPath);
+        await refreshUnfilteredTasks(workspace);
       }),
-    refreshAfterTaskRetentionChange: async (openRepoPaths) => {
-      const openRepos = new Set(openRepoPaths.map(workspaceScopeKey));
+    refreshAfterTaskRetentionChange: async (openWorkspaces) => {
+      const openRepos = new Set(openWorkspaces.map(workspaceScopeKey));
       const repos = new Map<string, WorkspaceRef>(
         [
-          ...openRepoPaths,
-          ...cachedRepoPaths(
+          ...openWorkspaces,
+          ...cachedWorkspaces(
             queryClient.getQueryCache().findAll({ queryKey: taskQueryKeys.all, exact: false }),
           ),
         ].map((scope) => [workspaceScopeKey(scope), scope]),
       );
       await Promise.all(
-        [...repos.values()].map((repoPath) =>
-          openRepos.has(workspaceScopeKey(repoPath))
-            ? runListRead(repoPath, async (request) => {
+        [...repos.values()].map((workspace) =>
+          openRepos.has(workspaceScopeKey(workspace))
+            ? runListRead(workspace, async (request) => {
                 try {
                   await replaceIncompleteList(request);
-                  await refreshUnfilteredTasks(request.repoPath);
+                  await refreshUnfilteredTasks(request.workspace);
                 } catch {
                   // TanStack Query keeps the failure for the views of this workspace to report.
                 }
               })
-            : runForRepo(repoPath, async () => {
-                await cancelRepoTaskQueries(repoPath);
-                await invalidateRepoTaskQueries(queryClient, repoPath);
+            : runForRepo(workspace, async () => {
+                await cancelRepoTaskQueries(workspace);
+                await invalidateRepoTaskQueries(queryClient, workspace);
               }),
         ),
       );
     },
-    refreshDocumentsForTasks: (repoPath, taskIds) =>
-      runForRepo(repoPath, async () => {
-        const data = queryClient.getQueryData<RepoTaskData>(taskQueryKeys.repoData(repoPath));
+    refreshDocumentsForTasks: (workspace, taskIds) =>
+      runForRepo(workspace, async () => {
+        const data = queryClient.getQueryData<RepoTaskData>(taskQueryKeys.repoData(workspace));
         const taskIdSet = new Set(taskIds);
-        await updateDocuments(repoPath, data?.tasks.filter((card) => taskIdSet.has(card.id)) ?? []);
+        await updateDocuments(
+          workspace,
+          data?.tasks.filter((card) => taskIdSet.has(card.id)) ?? [],
+        );
       }),
     reconcileExternalEvent: async (event, cursor) => {
       const { taskIds: changedTaskIds, removedTaskIds: removedIds } = toEventChanges(event);
@@ -531,7 +537,7 @@ export const createTaskViewSync = ({
         ]);
         const cards = await resolveTaskCards(
           queryClient,
-          { workspaceId: event.workspaceId, repoPath: event.repoPath },
+          { workspaceId: event.workspaceId },
           event.boardChanges!.cards,
         );
         const change: TaskQueryChange = {
@@ -565,13 +571,13 @@ export const createTaskViewSync = ({
         });
       });
     },
-    reconcileStreamSnapshot: async (openRepoPaths) => {
+    reconcileStreamSnapshot: async (openWorkspaces) => {
       waitingPatches.clear();
       void invalidateSessionDirectory(queryClient);
       // Take the request and the observed documents of each workspace before the first await.
-      const openRepos = openRepoPaths.map((repoPath) => ({
-        request: listRequest(repoPath),
-        observedDocuments: observedDocumentsOf(repoPath),
+      const openRepos = openWorkspaces.map((workspace) => ({
+        request: listRequest(workspace),
+        observedDocuments: observedDocumentsOf(workspace),
       }));
       const taskQueries = queryClient
         .getQueryCache()
@@ -586,13 +592,13 @@ export const createTaskViewSync = ({
       const artifactQueries = queryClient
         .getQueryCache()
         .findAll({ queryKey: artifactQueryKeys.all });
-      const openRepoPathSet = new Set(openRepoPaths.map(workspaceScopeKey));
+      const openWorkspaceKeys = new Set(openWorkspaces.map(workspaceScopeKey));
       const otherRepos = new Set(
         [
-          ...cachedRepoPaths(taskQueries),
-          ...cachedRepoPaths(documentQueries),
-          ...cachedRepoPaths(artifactQueries),
-        ].filter((repoPath) => !openRepoPathSet.has(workspaceScopeKey(repoPath))),
+          ...cachedWorkspaces(taskQueries),
+          ...cachedWorkspaces(documentQueries),
+          ...cachedWorkspaces(artifactQueries),
+        ].filter((workspace) => !openWorkspaceKeys.has(workspaceScopeKey(workspace))),
       );
       // On first connect the snapshot can arrive before any workspace or workflow read. The
       // first board read loads its workflow metadata when the workspace becomes available.
@@ -615,27 +621,30 @@ export const createTaskViewSync = ({
         if (isSuperseded(request)) return;
         const result = results[index]!;
         if (result.status === "rejected") {
-          failures.set(request.repoPath, result.reason);
+          failures.set(request.workspace, result.reason);
           return;
         }
         const { taskIds, documentFailure } = result.value;
-        taskIdsByRepo.set(request.repoPath, taskIds);
-        if (documentFailure) failures.set(request.repoPath, documentFailure.reason);
+        taskIdsByRepo.set(request.workspace, taskIds);
+        if (documentFailure) failures.set(request.workspace, documentFailure.reason);
       });
       return { taskIdsByRepo, failures };
     },
-    releaseWorkspace: async (repoPath) => {
-      workspaceEpochs.set(workspaceScopeKey(repoPath), workspaceEpochOf(repoPath) + 1);
+    releaseWorkspace: async (workspace) => {
+      workspaceEpochs.set(workspaceScopeKey(workspace), workspaceEpochOf(workspace) + 1);
       // Cancel before removal so late reads cannot restore workspace data.
       const cancelled = Promise.all([
-        cancelRepoTaskQueries(repoPath),
-        cancelDocuments(repoPath),
-        queryClient.cancelQueries({ queryKey: workflowQueryKeys.workspace(repoPath), exact: true }),
-        removeArtifactQueries(queryClient, repoPath),
+        cancelRepoTaskQueries(workspace),
+        cancelDocuments(workspace),
+        queryClient.cancelQueries({
+          queryKey: workflowQueryKeys.workspace(workspace),
+          exact: true,
+        }),
+        removeArtifactQueries(queryClient, workspace),
       ]);
-      queryClient.removeQueries({ queryKey: taskQueryKeys.repoDataPrefix(repoPath) });
-      removeDocuments(repoPath);
-      queryClient.removeQueries({ queryKey: workflowQueryKeys.workspace(repoPath), exact: true });
+      queryClient.removeQueries({ queryKey: taskQueryKeys.repoDataPrefix(workspace) });
+      removeDocuments(workspace);
+      queryClient.removeQueries({ queryKey: workflowQueryKeys.workspace(workspace), exact: true });
       await cancelled;
     },
   };
@@ -653,8 +662,8 @@ export const getProductionTaskViewSync = (queryClient: QueryClient): TaskViewSyn
     queryClient,
     ports: {
       listTasks: (scope) => resolveTaskCards(queryClient, scope, host.tasksList(scope)),
-      loadFreshDocument: (repoPath, taskId, code) =>
-        host.workflowArtifactGet(repoPath, taskId, code),
+      loadFreshDocument: (workspace, taskId, code) =>
+        host.workflowArtifactGet(workspace, taskId, code),
     },
   });
   productionTaskViewSyncs.set(queryClient, taskViewSync);
@@ -666,23 +675,23 @@ const toEventChanges = (event: ExternalTaskSyncEvent) =>
     ? { taskIds: [event.taskId], removedTaskIds: [] }
     : { taskIds: event.taskIds, removedTaskIds: event.removedTaskIds };
 
-const cachedRepoPaths = (queries: Query[]): WorkspaceRef[] =>
+const cachedWorkspaces = (queries: Query[]): WorkspaceRef[] =>
   queries.flatMap((query) => {
     const scope = queryWorkspaceScope(query);
     return scope ? [scope] : [];
   });
 
-const cachedDocuments = (queryClient: QueryClient, repoPath: WorkspaceRef): CachedDocument[] =>
+const cachedDocuments = (queryClient: QueryClient, workspace: WorkspaceRef): CachedDocument[] =>
   queryClient
     .getQueryCache()
     .findAll({ queryKey: documentQueryKeys.all, exact: false })
     .flatMap<CachedDocument>((query) => {
-      const [scope, code, _cachedRepoPath, taskId] = query.queryKey;
+      const [scope, code, _cachedWorkspace, taskId] = query.queryKey;
       const codeResult = queryKeyStringSchema.safeParse(code);
       const taskIdResult = queryKeyStringSchema.safeParse(taskId);
       if (
         scope !== documentQueryKeys.all[0] ||
-        !queryMatchesWorkspace(query, repoPath) ||
+        !queryMatchesWorkspace(query, workspace) ||
         !codeResult.success ||
         !taskIdResult.success
       ) {

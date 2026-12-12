@@ -1,4 +1,8 @@
 import "@openducktor/frontend-core/test-support/dom-environment";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import { RuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
@@ -29,7 +33,7 @@ import { createTestClientConnection } from "@openducktor/frontend-core/test-supp
 import { RemoteConnectionError } from "@openducktor/host-client/remote";
 import { act, renderHook } from "@testing-library/react";
 import { createElement, type PropsWithChildren } from "react";
-import type { WorkOwner } from "@/features/work-owner/work-owner-context";
+import type { CheckedOutWorkOwner } from "@/features/work-owner/work-owner-context";
 import { useGitConflictActions } from "./use-git-conflict-actions";
 
 const conflict = (overrides: Partial<GitConflict> = {}): GitConflict => ({
@@ -59,11 +63,11 @@ const diffData = (): DiffDataState => ({
   isLoading: false,
 });
 
-const taskOwner = (refresh: GitRefresh): WorkOwner => ({
+const taskOwner = (refresh: GitRefresh): CheckedOutWorkOwner => ({
   ref: { kind: "task", workspaceId: "workspace-1", taskId: "task-1" },
   key: "task-1",
   workspace: createWorkspaceRecordFixture(),
-  repoPath: "/repo",
+  checkout: testWorkspaceCheckout(),
   title: "Fix parser",
   task: createTaskCardFixture({ id: "task-1" }),
   record: null,
@@ -94,26 +98,26 @@ const lostResult = () =>
   });
 
 /**
- * Renders the hook with the contexts that it reads. `sessionsRepoPath` is the workspace whose
+ * Renders the hook with the contexts that it reads. `sessionsWorkspaceId` is the workspace whose
  * live sessions loaded: another path leaves the Builder sessions of the task unknown.
  */
 const render = ({
   connection,
   owner,
   gitConflict,
-  sessionsRepoPath = "/repo",
+  sessionsWorkspaceId = "workspace-1",
 }: {
   connection: ClientConnection;
-  owner: WorkOwner;
+  owner: CheckedOutWorkOwner;
   gitConflict: GitConflict | null;
-  sessionsRepoPath?: string;
+  sessionsWorkspaceId?: string;
 }) => {
   const runtimes = createRuntimeDefinitionsContextValue();
   const runtimeStatus = createHostRuntimeStatusContextValue();
   const operations = createAgentOperationsFixture();
-  const sessions = createAgentSessionsStore(sessionsRepoPath);
+  const sessions = createAgentSessionsStore(sessionsWorkspaceId);
   const readModel = {
-    sessionReadModelLoadState: { kind: "ready", workspaceRepoPath: "/repo" },
+    sessionReadModelLoadState: { kind: "ready", workspaceId: "workspace-1" },
     workspaceSessionRecordsError: null,
     reloadSessionReadModel: () => {},
     getSessionFault: () => null,
@@ -154,8 +158,8 @@ describe("Git conflict abort", () => {
     const connection = createTestClientConnection({
       feedback,
       client: {
-        gitAbortConflict: async (repoPath, operation, workingDir) => {
-          aborts.push([repoPath, operation, workingDir ?? ""]);
+        gitAbortConflict: async (checkout, operation, workingDir) => {
+          aborts.push([checkout.runnerId, checkout.workspaceId, operation, workingDir ?? ""]);
           return { output: "" };
         },
       },
@@ -170,7 +174,7 @@ describe("Git conflict abort", () => {
 
     await act(() => view.result.current.abort());
 
-    expect(aborts).toEqual([["/repo", "rebase", "/repo/wt"]]);
+    expect(aborts).toEqual([[TEST_RUNNER_ID, "workspace-1", "rebase", "/repo/wt"]]);
     expect(refreshes).toEqual(["soft"]);
     expect(feedback.shownOf("success").map((entry) => entry.message)).toEqual(["Rebase aborted"]);
     expect(view.result.current.notice).toBeNull();
@@ -270,7 +274,7 @@ describe("Git conflict request", () => {
       connection,
       owner: taskOwner(async () => {}),
       gitConflict: conflict(),
-      sessionsRepoPath: "/other-repo",
+      sessionsWorkspaceId: "other-workspace",
     });
     const reason = view.result.current.askBlockedReason;
     expect(reason).toContain("still loading");

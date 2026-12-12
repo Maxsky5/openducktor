@@ -6,7 +6,7 @@ export type TaskReadLoadingState = {
 };
 
 type TaskReadLoadingStateInput = {
-  activeRepoPath: string | null;
+  activeWorkspaceId: string | null;
   isManualLoadingTasks: boolean;
   isSettingsLoadingForActiveRepo: boolean;
   isTaskQueryLoadingForActiveRepo: boolean;
@@ -15,14 +15,14 @@ type TaskReadLoadingStateInput = {
 };
 
 export const getTaskReadLoadingState = ({
-  activeRepoPath,
+  activeWorkspaceId,
   isManualLoadingTasks,
   isSettingsLoadingForActiveRepo,
   isTaskQueryLoadingForActiveRepo,
   isTaskQueryFetchingForActiveRepo,
   isTaskQuerySuccessForActiveRepo,
 }: TaskReadLoadingStateInput): TaskReadLoadingState => {
-  const hasActiveRepo = activeRepoPath !== null;
+  const hasActiveRepo = activeWorkspaceId !== null;
   const isForegroundLoadingTasks =
     hasActiveRepo &&
     (isManualLoadingTasks || isSettingsLoadingForActiveRepo || isTaskQueryLoadingForActiveRepo);

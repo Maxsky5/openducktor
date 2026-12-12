@@ -1,4 +1,4 @@
-import type { WorkspaceRecord, WorkspaceSessionArchiveInput } from "@openducktor/contracts";
+import type { RunnerId, WorkspaceSessionArchiveInput } from "@openducktor/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { useClientConnection } from "../connection/client-connection-react";
@@ -10,7 +10,8 @@ import { terminalQueryKeys } from "../queries/terminals";
 import { updateWorkspaceSessionQueries } from "../queries/workspace-sessions";
 
 export type ArchiveWorkspaceSessionInput = WorkspaceSessionArchiveInput & {
-  repoPath: WorkspaceRecord["repoPath"];
+  /** The runner of the checkout of the workspace. */
+  runnerId: RunnerId;
 };
 
 export const useArchiveWorkspaceSession = (workspaceId: string, sessionId: string | null) => {
@@ -25,11 +26,12 @@ export const useArchiveWorkspaceSession = (workspaceId: string, sessionId: strin
     isPending,
     /** Resolves true when the host archived the chat, and false when the archive failed. */
     submit(
-      { repoPath, ...input }: ArchiveWorkspaceSessionInput,
+      { runnerId, ...input }: ArchiveWorkspaceSessionInput,
       labels: { workspaceLabel: string; targetLabel: string },
       archiveDrafts?: readonly ArchiveFileDraft[],
     ): Promise<boolean> {
-      const workspace = { workspaceId: input.workspaceId, repoPath };
+      const workspace = { workspaceId: input.workspaceId };
+      const checkout = { runnerId, workspaceId: input.workspaceId };
       const target = { kind: "chat", sessionId: input.sessionId } as const;
       const clearedDirectories = new Set<string>();
       const reportRefreshFailure = (cause: unknown) => {
@@ -42,9 +44,13 @@ export const useArchiveWorkspaceSession = (workspaceId: string, sessionId: strin
           if (!directory || clearedDirectories.has(directory)) continue;
           clearedDirectories.add(directory);
           void Promise.all([
-            resetGitWorkingDirectoryQueries(queryClient, repoPath, directory),
-            queryClient.resetQueries({ queryKey: filesystemQueryKeys.treeRoot(directory) }),
-            queryClient.resetQueries({ queryKey: filesystemQueryKeys.textFileRoot(directory) }),
+            resetGitWorkingDirectoryQueries(queryClient, checkout, directory),
+            queryClient.resetQueries({
+              queryKey: filesystemQueryKeys.treeRoot(runnerId, directory),
+            }),
+            queryClient.resetQueries({
+              queryKey: filesystemQueryKeys.textFileRoot(runnerId, directory),
+            }),
           ]).catch(reportRefreshFailure);
         }
       };
@@ -67,7 +73,7 @@ export const useArchiveWorkspaceSession = (workspaceId: string, sessionId: strin
             },
             onSettled: () => {
               void Promise.all([
-                invalidateRepoBranchesQuery(queryClient, repoPath),
+                invalidateRepoBranchesQuery(queryClient, checkout),
                 queryClient.invalidateQueries({
                   queryKey: terminalQueryKeys.workspaceSession(input),
                 }),

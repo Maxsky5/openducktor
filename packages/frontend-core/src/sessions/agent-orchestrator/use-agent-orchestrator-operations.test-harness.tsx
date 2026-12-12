@@ -15,6 +15,7 @@ import {
 import type { AgentSessionState } from "../../types/agent-orchestrator";
 import { useAgentOrchestratorOperations } from "./use-agent-orchestrator-operations";
 import { createLiveSnapshotEnvelope } from "../../test-support/agent-session-live-fixture";
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
 export type OrchestratorDependencies = NonNullable<
@@ -29,7 +30,8 @@ export const createAgentSessionLiveSnapshotFixture = (
   const { ref: refOverrides, ...snapshotOverrides } = overrides;
   return {
     ref: {
-      repoPath: "/tmp/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "opencode",
       workingDirectory: "/tmp/repo/worktree",
       externalSessionId: "external-1",
@@ -56,7 +58,11 @@ export const createLiveSessionStreamFixture = (
       observeCount += 1;
       listener = nextListener;
       nextListener(
-        createLiveSnapshotEnvelope({ repoPath: input.repoPath, sessions: initialSessions }),
+        createLiveSnapshotEnvelope({
+          runnerId: input.runnerId,
+          workspaceId: input.workspaceId,
+          sessions: initialSessions,
+        }),
       );
       return () => {
         if (listener === nextListener) {
@@ -67,7 +73,8 @@ export const createLiveSessionStreamFixture = (
     agentSessionLiveRead: async (ref) => {
       const session = initialSessions.find(
         (candidate) =>
-          candidate.ref.repoPath === ref.repoPath &&
+          candidate.ref.runnerId === ref.runnerId &&
+          candidate.ref.workspaceId === ref.workspaceId &&
           candidate.ref.runtimeKind === ref.runtimeKind &&
           candidate.ref.workingDirectory === ref.workingDirectory &&
           candidate.ref.externalSessionId === ref.externalSessionId,
@@ -109,15 +116,15 @@ export const createTestDependencies = (
   return {
     queryClient,
     hostPort: {
-      agentSessionsListForTasks: async (_repoPath, taskIds) =>
+      agentSessionsListForTasks: async (_workspace, taskIds) =>
         taskIds.map((taskId) => ({ taskId, agentSessions: [] })),
       taskMetadataGet: (...args) => host.taskMetadataGet(...args),
       taskWorktreeGet: (...args) => host.taskWorktreeGet(...args),
       ...hostOverrides,
     },
     liveSessionHostPort: {
-      observeAgentSessionLive: async ({ repoPath }, listener) => {
-        listener(createLiveSnapshotEnvelope({ repoPath, sessions: [] }));
+      observeAgentSessionLive: async ({ runnerId, workspaceId }, listener) => {
+        listener(createLiveSnapshotEnvelope({ runnerId, workspaceId, sessions: [] }));
         return () => {};
       },
       agentSessionLiveLoadContext: async () => null,
@@ -136,7 +143,7 @@ const createDefaultActiveWorkspace = (activeRepo: string | null) =>
     : {
         workspaceId: activeRepo.split("/").filter(Boolean).at(-1) ?? "workspace",
         workspaceName: "Workspace",
-        repoPath: activeRepo,
+        checkout: testWorkspaceRecordCheckout(activeRepo),
         branchPrefix: "odt",
         defaultTargetBranch: null,
         defaultBuildProfileId: null,
@@ -150,10 +157,6 @@ const createDefaultActiveWorkspace = (activeRepo: string | null) =>
         git: {},
         hooks: { beforeWorktreeRemoval: [] },
         isActive: true,
-        hasConfig: true,
-        defaultWorktreeBasePath: null,
-        configuredWorktreeBasePath: null,
-        effectiveWorktreeBasePath: null,
       };
 
 type ActiveWorkspace = ReturnType<typeof createDefaultActiveWorkspace>;

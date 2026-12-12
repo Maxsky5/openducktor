@@ -29,6 +29,7 @@ import { createWorkspaceSessionChatDraftPersistence } from "../composer/workspac
 import { useAgentChatComposerDraftState } from "../composer/use-agent-chat-composer-draft-state";
 import { useAgentChatComposerSubmit } from "../composer/use-agent-chat-composer-submit";
 import { subscribeHandoffCommit, useHandoffSelection, useRuntimeHandoff } from "./runtime-handoff";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const model = {
   ...destination,
@@ -40,7 +41,7 @@ const model = {
 
 const setup = (client: Pick<HostClient, "agentChatHandoffSend" | "agentChatHandoffCheck">) => {
   const connection = createTestClientConnection({ client });
-  const sessions = createAgentSessionsStore(chat.repoPath);
+  const sessions = createAgentSessionsStore(chat.workspaceId);
   attach(sessions, "host-one");
   const wrapper = ({ children }: PropsWithChildren) => (
     <ClientConnectionProvider connection={connection}>
@@ -51,7 +52,7 @@ const setup = (client: Pick<HostClient, "agentChatHandoffSend" | "agentChatHando
     renderHook(
       () => ({
         delivery: useRuntimeHandoff(chat, identity),
-        selection: useHandoffSelection(chat.repoPath, identity),
+        selection: useHandoffSelection(chat.workspaceId, identity),
       }),
       { wrapper },
     );
@@ -173,13 +174,14 @@ test("opening a source does not follow its already committed link from the initi
     agentChatHandoffCheck: async ({ submissionId }) => outcome(submissionId, "committed"),
   });
   const follow = mock((_link: HandoffLink) => {});
-  const stop = subscribeHandoffCommit(connection, sessions, chat.repoPath, source, follow);
+  const stop = subscribeHandoffCommit(connection, sessions, chat.workspaceId, source, follow);
   try {
     act(() => {
       sessions.applyLiveSessionEnvelope({
         type: "snapshot",
         isConnectionSnapshot: true,
-        repoPath: chat.repoPath,
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: chat.workspaceId,
         sessions: [],
         messageQueues: [],
         sessionOperations: [outcome("existing-commit", "committed")],

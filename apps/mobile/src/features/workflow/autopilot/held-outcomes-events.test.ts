@@ -10,7 +10,6 @@ const skipped = (workspaceId: string): AutopilotOutcome => ({
   kind: "skipped",
   outcomeId: "outcome-1",
   workspaceId,
-  repoPath: "/repo",
   task: { id: "TASK-1", title: "Export" },
   workflowId: "openducktor-spec-plan-build",
   eventId: "taskRejectedByQa",

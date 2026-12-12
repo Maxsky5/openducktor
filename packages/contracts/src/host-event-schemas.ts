@@ -1,3 +1,4 @@
+import { runnerIdSchema } from "./runner-id-schemas";
 import { backgroundOperationProgressEventSchema } from "./background-operation-schemas";
 import { z } from "zod";
 import { sessionStartupProgressEventSchema } from "./session-startup-schemas";
@@ -62,6 +63,7 @@ export const hostEventEnvelopeSchema = z.discriminatedUnion("channel", [
     channel: z.literal("openducktor://workspace-provider-setup-updated"),
     payload: z.strictObject({
       setupId: z.string().uuid(),
+      runnerId: runnerIdSchema,
       repoPath: z.string().min(1),
       revision: z.number().int().nonnegative(),
       configurationFingerprint: z.string().min(1),
@@ -90,7 +92,6 @@ export const hostEventEnvelopeSchema = z.discriminatedUnion("channel", [
     channel: z.literal("openducktor://azure-devops-connection-updated"),
     payload: z.strictObject({
       workspaceId: z.string().min(1),
-      repoPath: z.string().min(1),
       providerId: z.literal("azure_devops"),
       configurationFingerprint: z.string().min(1),
       attemptId: z.string().uuid(),
@@ -133,34 +134,51 @@ export const BACKGROUND_OPERATION_EVENT_STREAM_NAME = "background-operation";
 /** Usage progress has its own replay buffer, so a long first read cannot evict other events. */
 export const USAGE_EVENT_STREAM_NAME = "usage";
 
-export const liveSessionStreamEventName = (repoPath: string): string =>
-  `agent-session-live:${JSON.stringify(repoPath)}`;
+/** The checkout of a workspace on one runner, which names a live session stream. */
+export type LiveSessionStreamScope = { runnerId: string; workspaceId: string };
 
-export const agentSessionLiveEnvelopeRepoPath = (envelope: AgentSessionLiveEnvelope): string => {
+export const liveSessionStreamEventName = ({
+  runnerId,
+  workspaceId,
+}: LiveSessionStreamScope): string =>
+  `agent-session-live:${JSON.stringify([runnerId, workspaceId])}`;
+
+const liveScopeOf = ({
+  runnerId,
+  workspaceId,
+}: LiveSessionStreamScope): LiveSessionStreamScope => ({
+  runnerId,
+  workspaceId,
+});
+
+/** The live stream of an envelope: the checkout of the workspace of its session. */
+export const agentSessionLiveEnvelopeScope = (
+  envelope: AgentSessionLiveEnvelope,
+): LiveSessionStreamScope => {
   switch (envelope.type) {
     case "session_operation_updated":
-      return envelope.observation.ref.repoPath;
+      return liveScopeOf(envelope.observation.ref);
     case "submission_acknowledged":
-      return envelope.acknowledgement.ref.repoPath;
+      return liveScopeOf(envelope.acknowledgement.ref);
     case "task_completion_updated":
-      return envelope.observation.repoPath;
+      return liveScopeOf(envelope.observation);
     case "task_session_records_updated":
     case "snapshot":
     case "fault":
-      return envelope.repoPath;
+      return liveScopeOf(envelope);
     case "session_upsert":
-      return envelope.session.ref.repoPath;
+      return liveScopeOf(envelope.session.ref);
     case "session_removed":
     case "usage_limit_auto_resume_updated":
-      return envelope.ref.repoPath;
+      return liveScopeOf(envelope.ref);
     case "transcript_event":
-      return envelope.event.sessionRef.repoPath;
+      return liveScopeOf(envelope.event.sessionRef);
     case "message_queue_updated":
-      return envelope.queue.target.repoPath;
+      return liveScopeOf(envelope.queue.target);
     case "catalog_invalidated":
     case "runtime_notice":
     case "slash_command_catalog_updated":
-      return envelope.scope.repoPath;
+      return liveScopeOf(envelope.scope);
   }
 };
 
@@ -168,7 +186,7 @@ export const agentSessionLiveEnvelopeRepoPath = (envelope: AgentSessionLiveEnvel
 export const hostEventStreamEventName = (envelope: HostEventEnvelope): string => {
   switch (envelope.channel) {
     case "openducktor://agent-session-live-event":
-      return liveSessionStreamEventName(agentSessionLiveEnvelopeRepoPath(envelope.payload));
+      return liveSessionStreamEventName(agentSessionLiveEnvelopeScope(envelope.payload));
     case "openducktor://browser-event":
       return BROWSER_EVENT_STREAM_NAME;
     case "openducktor://background-operation-progress":

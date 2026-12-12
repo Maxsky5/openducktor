@@ -33,7 +33,7 @@ describe("OpenCode V2 message order", () => {
     const observed = Promise.withResolvers<void>();
     const replay: OpencodeSessionRuntimeSignal[] = [];
     try {
-      await runtime.connection.readSessionSources(ref.repoPath, [
+      await runtime.connection.readSessionSources(ref, [
         { ...ref, sessionScope: { kind: "repository", workspaceId: "workspace-1" } },
       ]);
       await runtime.startForwarding((signal) => {

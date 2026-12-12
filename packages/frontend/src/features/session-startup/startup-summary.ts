@@ -1,7 +1,6 @@
 import type { StartupStep } from "@openducktor/contracts";
 import type { StartupAttempt } from "@openducktor/frontend-core/sessions/startup/startup-attempt-store";
 import { terminalCommandSucceeded } from "@openducktor/frontend-core/terminals/terminal-command-result";
-import { basenameForPath } from "@openducktor/path-support";
 import { actionResultText } from "./action-result-text";
 import {
   startupActiveStep,
@@ -69,7 +68,7 @@ export function startupTitle(attempt: StartupAttempt): string {
 
 export function startupOrigin(attempt: StartupAttempt): string {
   const scope = attempt.origin.scope;
-  const workspace = basenameForPath(attempt.origin.repoPath) || attempt.origin.repoPath;
+  const workspace = attempt.origin.workspaceId;
   return scope.kind === "task"
     ? `${workspace} · ${scope.taskId}`
     : `${workspace} · Workspace session`;

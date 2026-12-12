@@ -11,6 +11,7 @@ import { useAgentStudioRebaseConflictResolution } from "../use-agent-studio-reba
 import type { AgentsPageRouteSessionModel } from "./use-agents-page-route-session-model";
 import { useAgentSessionsContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 
 type UseAgentsPageOrchestrationShellModelArgs = {
   activeWorkspaceId: string | null;
@@ -21,7 +22,8 @@ type UseAgentsPageOrchestrationShellModelArgs = {
   repoSettings: RepoSettingsInput | null;
   gitProviderContext: RepositoryGitProviderContext | undefined;
   gitProviderReadError: string | null;
-  workspaceRepoPath: string | null;
+  workspaceName: string | null;
+  workspaceCheckout: WorkspaceCheckoutRef | null;
   isForegroundLoadingTasks: boolean;
   routeSession: AgentsPageRouteSessionModel;
   openTaskDetails: () => void;
@@ -55,7 +57,8 @@ export function useAgentsPageOrchestrationShellModel({
   repoSettings,
   gitProviderContext,
   gitProviderReadError,
-  workspaceRepoPath,
+  workspaceName,
+  workspaceCheckout,
   isForegroundLoadingTasks,
   routeSession,
   openTaskDetails,
@@ -110,7 +113,8 @@ export function useAgentsPageOrchestrationShellModel({
     repoSettings,
     gitProviderContext,
     gitProviderReadError,
-    workspaceRepoPath,
+    workspaceName,
+    workspaceCheckout,
     selection: orchestrationSelection,
     composer,
     actions: {

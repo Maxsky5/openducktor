@@ -16,7 +16,12 @@ export type AgentSessionGoalRowModel = AgentSessionGoalRow & {
 
 export type AgentSessionGoalSource = Pick<
   AgentSessionState,
-  "externalSessionId" | "runtimeKind" | "workingDirectory" | "sessionAssociation" | "goal"
+  | "runnerId"
+  | "externalSessionId"
+  | "runtimeKind"
+  | "workingDirectory"
+  | "sessionAssociation"
+  | "goal"
 >;
 
 type ActionState = {
@@ -30,11 +35,11 @@ type ActionState = {
  * changes the row when the runtime reports the new goal state.
  */
 export const useAgentSessionGoalRow = ({
-  repoPath,
+  workspaceId,
   session,
   runtimeDescriptor,
 }: {
-  repoPath: string | null;
+  workspaceId: string | null;
   session: AgentSessionGoalSource | null;
   runtimeDescriptor: Pick<RuntimeDescriptor, "capabilities"> | null;
 }): AgentSessionGoalRowModel | null => {
@@ -52,13 +57,13 @@ export const useAgentSessionGoalRow = ({
   );
   const onAction = useCallback(
     (action: AgentSessionGoalControlAction) => {
-      if (!session || !repoPath) return;
+      if (!session || !workspaceId) return;
       const target = { sessionId: session.externalSessionId };
       setState({ ...target, pendingAction: action, error: null });
       void (async () => {
         try {
           await host.agentSessionGoalControl({
-            ...toBoundRuntimeSessionRef(repoPath, session, `${action} the goal`),
+            ...toBoundRuntimeSessionRef(workspaceId, session, `${action} the goal`),
             action,
           });
           setState({ ...target, pendingAction: null, error: null });
@@ -67,7 +72,7 @@ export const useAgentSessionGoalRow = ({
         }
       })();
     },
-    [host, repoPath, session],
+    [host, workspaceId, session],
   );
   return useMemo(
     () =>
@@ -88,11 +93,11 @@ export const useAgentSessionGoalRow = ({
  * so streamed text does not render it again.
  */
 export const useSessionGoalRow = ({
-  repoPath,
+  workspaceId,
   identity,
   runtimeDescriptor,
 }: {
-  repoPath: string | null;
+  workspaceId: string | null;
   identity: AgentSessionIdentity | null;
   runtimeDescriptor: Pick<RuntimeDescriptor, "capabilities"> | null;
 }): AgentSessionGoalRowModel | null => {
@@ -102,7 +107,7 @@ export const useSessionGoalRow = ({
     () => (identity && sessionAssociation ? { ...identity, sessionAssociation, goal } : null),
     [goal, identity, sessionAssociation],
   );
-  return useAgentSessionGoalRow({ repoPath, session, runtimeDescriptor });
+  return useAgentSessionGoalRow({ workspaceId, session, runtimeDescriptor });
 };
 
 /**

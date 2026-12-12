@@ -5,10 +5,12 @@ import { presentRegularToolCall } from "./agent-chat-test-fixtures";
 import { buildMessage } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
 import { AgentChatThreadRow } from "./agent-chat-thread-row";
 import type { AgentChatTranscriptRow } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const createBaseProps = () => ({
   isStreamingAssistantMessage: false,
   sessionIdentity: {
+    runnerId: TEST_RUNNER_ID,
     runtimeKind: "opencode" as const,
     workingDirectory: "/repo",
     externalSessionId: "session-1",

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import { TERMINAL_PROTOCOL_VERSION } from "@openducktor/contracts";
 import { createTerminalOutputSequencer } from "./terminal-output-sequencer";
@@ -403,6 +404,7 @@ describe("InteractiveTerminal policies", () => {
       handleTerminalMetadataFrame(
         {
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: TEST_RUNNER_ID,
           type: "lifecycle",
           terminalId: "terminal-1",
           lifecycle: "exited",
@@ -435,6 +437,7 @@ describe("InteractiveTerminal policies", () => {
       handleTerminalMetadataFrame(
         {
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: TEST_RUNNER_ID,
           type: "snapshot",
           terminalId: "terminal-1",
           earliestRetainedSequence: 10,
@@ -450,6 +453,7 @@ describe("InteractiveTerminal policies", () => {
       handleTerminalMetadataFrame(
         {
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: TEST_RUNNER_ID,
           type: "title",
           terminalId: "terminal-1",
           title: "pnpm run dev",
@@ -461,6 +465,7 @@ describe("InteractiveTerminal policies", () => {
       handleTerminalMetadataFrame(
         {
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: TEST_RUNNER_ID,
           type: "screen_restore",
           terminalId: "terminal-1",
           sequenceEnd: 20,
@@ -474,6 +479,7 @@ describe("InteractiveTerminal policies", () => {
     const outputHandled = handleTerminalMetadataFrame(
       {
         version: TERMINAL_PROTOCOL_VERSION,
+        runnerId: TEST_RUNNER_ID,
         type: "output",
         terminalId: "terminal-1",
         sequenceStart: 10,
@@ -500,6 +506,7 @@ describe("InteractiveTerminal policies", () => {
     handleTerminalMetadataFrame(
       {
         version: TERMINAL_PROTOCOL_VERSION,
+        runnerId: TEST_RUNNER_ID,
         type: "terminal_forgotten",
         terminalId: "terminal-1",
       },
@@ -508,6 +515,7 @@ describe("InteractiveTerminal policies", () => {
     handleTerminalMetadataFrame(
       {
         version: TERMINAL_PROTOCOL_VERSION,
+        runnerId: TEST_RUNNER_ID,
         type: "protocol_error",
         terminalId: "terminal-1",
         failure: {
@@ -521,6 +529,7 @@ describe("InteractiveTerminal policies", () => {
     handleTerminalMetadataFrame(
       {
         version: TERMINAL_PROTOCOL_VERSION,
+        runnerId: TEST_RUNNER_ID,
         type: "protocol_error",
         terminalId: "terminal-1",
         failure: {
@@ -534,6 +543,7 @@ describe("InteractiveTerminal policies", () => {
     handleTerminalMetadataFrame(
       {
         version: TERMINAL_PROTOCOL_VERSION,
+        runnerId: TEST_RUNNER_ID,
         type: "protocol_error",
         terminalId: "terminal-1",
         failure: {

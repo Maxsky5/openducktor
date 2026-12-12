@@ -6,6 +6,7 @@ import {
   type TextFileResult,
 } from "./file-preview/file-editor-state";
 import type {
+  RunnerId,
   WorkspaceFileScope,
   WorkspaceSessionRefInput,
   WorkspaceTextFileWriteInput,
@@ -46,15 +47,17 @@ const editorSaveStatus = (
   requireBranch: boolean,
 ) => {
   const branchUnavailable = requireBranch && branch === null;
-  // The branch is null while a branch check runs. A save waits for the check, but a draft of a
-  // checked file shows no error, because the check gives back the same branch in most cases.
+  // The branch is null while a branch check runs. A draft of a checked file shows no error and no
+  // conflict, because the check gives back the same branch in most cases.
   const isCheckingBranch = branchUnavailable && state.session?.branch != null;
   const hasBranchConflict =
-    state.isDirty && (state.session?.branch !== branch || branchUnavailable);
+    state.isDirty && !isCheckingBranch && (state.session?.branch !== branch || branchUnavailable);
   const hasStaleConflict = state.saveFailure?.code === "stale_revision" || hasBranchConflict;
   const canReviewConflict = hasStaleConflict && !branchUnavailable;
   let saveError = state.saveFailure?.message ?? null;
-  if (isCheckingBranch) return { hasStaleConflict, canReviewConflict, saveError };
+  if (isCheckingBranch) {
+    return { isCheckingBranch, hasStaleConflict, canReviewConflict, saveError };
+  }
   if (branchUnavailable && state.isDirty) {
     saveError = "Could not verify the current branch. Retry the branch read before saving.";
   } else if (!saveError && hasBranchConflict) {
@@ -62,10 +65,12 @@ const editorSaveStatus = (
       "This draft has not been checked for the current branch. Review the file before saving.";
   }
 
-  return { hasStaleConflict, canReviewConflict, saveError };
+  return { isCheckingBranch, hasStaleConflict, canReviewConflict, saveError };
 };
 
 type UseTaskExecutionFileEditorInput = {
+  /** The runner that reads and saves the file. */
+  runnerId: RunnerId;
   selectedFile: TaskExecutionSelectedFile | null;
   readyResult: TextFileResult | null;
   branch: string | null;
@@ -83,6 +88,7 @@ type UseTaskExecutionFileEditorInput = {
 };
 
 export const useTaskExecutionFileEditor = ({
+  runnerId,
   selectedFile,
   readyResult,
   branch,
@@ -198,7 +204,7 @@ export const useTaskExecutionFileEditor = ({
     [onContentsChange, state.session],
   );
 
-  const { hasStaleConflict, canReviewConflict, saveError } = editorSaveStatus(
+  const { isCheckingBranch, hasStaleConflict, canReviewConflict, saveError } = editorSaveStatus(
     state,
     branch,
     requireBranch,
@@ -210,8 +216,9 @@ export const useTaskExecutionFileEditor = ({
       session.id !== selectedFileId ||
       !state.isDirty ||
       hasStaleConflict ||
-      session.branch !== branchRef.current ||
-      (requireBranch && !session.branch) ||
+      // During a branch check, the host refuses a write on a branch other than `session.branch`.
+      (!isCheckingBranch &&
+        (session.branch !== branchRef.current || (requireBranch && !session.branch))) ||
       editorStore.get().isSaving
     ) {
       return;
@@ -222,6 +229,7 @@ export const useTaskExecutionFileEditor = ({
     let didSaveActiveSession = false;
     try {
       const input: WorkspaceTextFileWriteInput = {
+        runnerId,
         rootPath: session.baseline.rootPath,
         relativePath: session.baseline.relativePath,
         contents: contentsToSave,
@@ -264,8 +272,10 @@ export const useTaskExecutionFileEditor = ({
     editorStore,
     mutation,
     hasStaleConflict,
+    isCheckingBranch,
     requireBranch,
     onFileSaved,
+    runnerId,
     selectedFileId,
     scope,
     state.isDirty,
@@ -289,6 +299,7 @@ export const useTaskExecutionFileEditor = ({
     try {
       const result = await queryClient.fetchQuery({
         ...workspaceTextFileQueryOptions(
+          runnerId,
           session.baseline.rootPath,
           session.baseline.relativePath,
           scope,
@@ -325,6 +336,7 @@ export const useTaskExecutionFileEditor = ({
     hasStaleConflict,
     queryClient,
     requireBranch,
+    runnerId,
     scope,
     state.isReviewingConflict,
     state.session,

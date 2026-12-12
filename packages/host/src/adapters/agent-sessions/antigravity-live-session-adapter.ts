@@ -188,10 +188,7 @@ export const createAntigravityLiveSessionAdapterPreparer =
           const open = sessions.find(input);
           if (open) return open.summary();
           const nativeSession = yield* readNativeSession(input, operation);
-          const managedMcpServer = yield* resolveMcpServerConfig(
-            input.repoPath,
-            input.sessionScope.workspaceId,
-          );
+          const managedMcpServer = yield* resolveMcpServerConfig(input.workspaceId);
           const mode = yield* resolveSessionMode(input.sessionScope);
           return yield* run(operation, input, () =>
             controller.reattachSession({ ...input, nativeSession, managedMcpServer, mode }),
@@ -357,15 +354,13 @@ export const createAntigravityLiveSessionAdapterPreparer =
             input.workingDirectory,
             "antigravity-live-session.start-session",
             Effect.gen(function* () {
-              const managedMcpServer = yield* resolveMcpServerConfig(
-                input.repoPath,
-                input.sessionScope.workspaceId,
-              );
+              const managedMcpServer = yield* resolveMcpServerConfig(input.workspaceId);
               const mode = yield* resolveSessionMode(input.sessionScope);
               return yield* Effect.tryPromise({
                 try: () =>
                   controller.startSession({
-                    repoPath: input.repoPath,
+                    runnerId: input.runnerId,
+                    workspaceId: input.workspaceId,
                     workingDirectory: input.workingDirectory,
                     sessionScope: input.sessionScope,
                     systemPrompt: input.systemPrompt,
@@ -378,7 +373,11 @@ export const createAntigravityLiveSessionAdapterPreparer =
             }),
           ).pipe(
             Effect.flatMap((summary) =>
-              toAgentSessionControlSummary(summary, "antigravity-live-session.start-session"),
+              toAgentSessionControlSummary(
+                summary,
+                input.runnerId,
+                "antigravity-live-session.start-session",
+              ),
             ),
           ),
         resumeSession: (input) =>
@@ -400,7 +399,11 @@ export const createAntigravityLiveSessionAdapterPreparer =
                 ),
               ).pipe(
                 Effect.flatMap((summary) =>
-                  toAgentSessionControlSummary(summary, "antigravity-live-session.resume-session"),
+                  toAgentSessionControlSummary(
+                    summary,
+                    input.runnerId,
+                    "antigravity-live-session.resume-session",
+                  ),
                 ),
               ),
         continueInterruptedTurn: () =>

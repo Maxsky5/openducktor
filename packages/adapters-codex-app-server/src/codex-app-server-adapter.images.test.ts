@@ -252,7 +252,8 @@ for (const outcome of ["interrupted", "failed", "completed", "stop"] as const) {
         expect(settled[1]).toMatchObject({
           type: "assistant_part",
           sessionRef: {
-            repoPath: ref.repoPath,
+            runnerId: ref.runnerId,
+            workspaceId: ref.workspaceId,
             runtimeKind: ref.runtimeKind,
             workingDirectory: ref.workingDirectory,
             externalSessionId: ref.externalSessionId,

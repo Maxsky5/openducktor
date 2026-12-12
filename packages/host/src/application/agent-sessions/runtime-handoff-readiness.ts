@@ -70,7 +70,10 @@ export const requireHandoffSourceReady = (
       return yield* invalid(
         "Reopen the source session to confirm its runtime status before switching.",
       );
-    const snapshots = yield* runtime.list({ repoPath: source.repoPath });
+    const snapshots = yield* runtime.list({
+      runnerId: source.runnerId,
+      workspaceId: source.workspaceId,
+    });
     const memberIds = new Set([source.externalSessionId]);
     const descendants = [live.session];
     for (let index = 0; index < descendants.length; index++) {

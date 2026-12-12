@@ -11,7 +11,7 @@ export const createAgentChatModelFixture = (): AgentChatModel => {
       transcript: {
         kind: "empty",
         target: null,
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         displayedSessionKey: null,
         notice: null,
         session: null,

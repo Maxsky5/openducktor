@@ -107,7 +107,6 @@ describe("taskStoreCheckQueryOptionsOrSkip", () => {
     const skipped = taskStoreCheckQueryOptionsOrSkip(null);
     const live = taskStoreCheckQueryOptionsOrSkip({
       workspaceId: "workspace-1",
-      repoPath: "/repo",
     });
 
     expect(Array.from(skipped.queryKey)).toEqual(["checks", "skipped", "task-store"]);
@@ -115,10 +114,10 @@ describe("taskStoreCheckQueryOptionsOrSkip", () => {
     expect(Array.from(live.queryKey)).toEqual([
       "checks",
       "task-store",
-      { workspaceId: "workspace-1", repoPath: "/repo" },
+      { workspaceId: "workspace-1" },
     ]);
     expect(live.queryKey).not.toEqual(
-      taskStoreCheckQueryOptionsOrSkip({ workspaceId: "workspace-2", repoPath: "/repo" }).queryKey,
+      taskStoreCheckQueryOptionsOrSkip({ workspaceId: "workspace-2" }).queryKey,
     );
   });
 });

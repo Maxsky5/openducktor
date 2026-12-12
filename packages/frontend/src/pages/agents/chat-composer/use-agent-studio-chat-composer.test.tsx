@@ -39,6 +39,10 @@ import {
 import type { HostRuntimeStatusContextValue, RepoSettingsInput } from "@/types/state-slices";
 import { createAgentSessionFixture } from "../agent-studio-test-utils";
 import { useAgentStudioChatComposer } from "./use-agent-studio-chat-composer";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 let messageCounter = 0;
 
@@ -366,7 +370,7 @@ const createBaseProps = (overrides: BasePropsOverrides = {}): HookArgs => {
       : (loadedSession?.selectedModel ?? selectedSessionSummary?.selectedModel ?? null);
 
   return {
-    workspaceRepoPath: "/repo",
+    workspaceCheckout: testWorkspaceCheckout(),
     selectedSession: {
       preparation: { ready: true, error: null },
       identity: selectedSessionIdentity,
@@ -411,6 +415,7 @@ const createSelectedSessionSummary = ({
   runtimeKind: RuntimeKind;
   selectedModel: AgentModelSelection;
 }): AgentSessionSummary => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "external-1",
   workspaceId: "workspace-1",
   runtimeKind,
@@ -574,7 +579,8 @@ describe("useAgentStudioChatComposer", () => {
       await harness.mount();
       await harness.waitFor((state) => state.modelPicker.runtimes[0]?.resource.catalog !== null);
       expect(loadCatalog).not.toHaveBeenCalledWith({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "codex",
         workingDirectory: "/repo",
       });
@@ -597,7 +603,8 @@ describe("useAgentStudioChatComposer", () => {
 
       expect(harness.getLatest().selectionForNewSession?.runtimeKind).toBe("codex");
       expect(loadCatalog).toHaveBeenCalledWith({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "codex",
         workingDirectory: "/repo",
       });
@@ -825,6 +832,7 @@ describe("useAgentStudioChatComposer", () => {
       createBaseProps({
         loadedSession: null,
         selectedSessionIdentity: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "external-1",
           workingDirectory: "/repo/worktrees/session-1",
           runtimeKind: "opencode",
@@ -928,6 +936,7 @@ describe("useAgentStudioChatComposer", () => {
       createBaseProps({
         loadedSession: null,
         selectedSessionIdentity: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "external-codex",
           workingDirectory: "/repo",
           runtimeKind: "codex",
@@ -986,7 +995,8 @@ describe("useAgentStudioChatComposer", () => {
       expect(results).toEqual(FILE_SEARCH_RESULTS);
       expect(loadFileSearch).toHaveBeenCalledWith(
         {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           runtimeKind: "opencode",
           workingDirectory: "/repo",
         },
@@ -1015,7 +1025,8 @@ describe("useAgentStudioChatComposer", () => {
       expect(harness.getLatest().supportsSubagentReferences).toBe(true);
       expect(harness.getLatest().subagents).toEqual(SUBAGENT_CATALOG.subagents);
       expect(loadCatalog).toHaveBeenCalledWith({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo",
       });
@@ -1085,7 +1096,8 @@ describe("useAgentStudioChatComposer", () => {
       expect(results).toEqual(FILE_SEARCH_RESULTS);
       expect(loadFileSearch).toHaveBeenCalledWith(
         {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           runtimeKind: "codex",
           workingDirectory: "/repo",
         },
@@ -1099,6 +1111,7 @@ describe("useAgentStudioChatComposer", () => {
   test("uses selected-session identity for file search before the full session is loaded", async () => {
     const loadFileSearch = mock(async () => FILE_SEARCH_RESULTS);
     const selectedSessionIdentity = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "selected-codex-session",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo/codex-worktree",
@@ -1125,7 +1138,8 @@ describe("useAgentStudioChatComposer", () => {
       expect(results).toEqual(FILE_SEARCH_RESULTS);
       expect(loadFileSearch).toHaveBeenCalledWith(
         {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           runtimeKind: "codex",
           workingDirectory: "/repo/codex-worktree",
         },
@@ -1164,7 +1178,8 @@ describe("useAgentStudioChatComposer", () => {
       expect(results).toEqual(FILE_SEARCH_RESULTS);
       expect(loadFileSearch).toHaveBeenCalledWith(
         {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           runtimeKind: "opencode",
           workingDirectory: "/repo/session-worktree",
         },
@@ -1182,6 +1197,7 @@ describe("useAgentStudioChatComposer", () => {
       workingDirectory: "/repo/opencode-worktree",
     });
     const selectedSessionIdentity = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "selected-codex-session",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo/codex-worktree",
@@ -1210,7 +1226,8 @@ describe("useAgentStudioChatComposer", () => {
       expect(results).toEqual(FILE_SEARCH_RESULTS);
       expect(loadFileSearch).toHaveBeenCalledWith(
         {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           runtimeKind: "codex",
           workingDirectory: "/repo/codex-worktree",
         },
@@ -1259,7 +1276,8 @@ describe("useAgentStudioChatComposer", () => {
       expect(results).toEqual(FILE_SEARCH_RESULTS);
       expect(loadFileSearch).toHaveBeenCalledWith(
         {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           runtimeKind: "codex",
           workingDirectory: "/repo/codex-worktree",
         },
@@ -1278,7 +1296,7 @@ describe("useAgentStudioChatComposer", () => {
     });
     const harness = createHookHarness(
       createBaseProps({
-        workspaceRepoPath: "/active/repo",
+        workspaceCheckout: testWorkspaceCheckout("/active/repo"),
         loadedSession,
         loadFileSearch,
       }),
@@ -1300,7 +1318,8 @@ describe("useAgentStudioChatComposer", () => {
       expect(results).toEqual(FILE_SEARCH_RESULTS);
       expect(loadFileSearch).toHaveBeenCalledWith(
         {
-          repoPath: "/active/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           runtimeKind: "opencode",
           workingDirectory: "/repo/session-worktree",
         },
@@ -1321,7 +1340,7 @@ describe("useAgentStudioChatComposer", () => {
     );
     const harness = createHookHarness(
       createBaseProps({
-        workspaceRepoPath: null,
+        workspaceCheckout: null,
         loadedSession: createLoadedSession({
           runtimeKind: "opencode",
           workingDirectory: "/repo/session-worktree",
@@ -1339,7 +1358,7 @@ describe("useAgentStudioChatComposer", () => {
 
       expect(loadCatalog).not.toHaveBeenCalled();
       expect(harness.getLatest().slashCommandsError).toBe(
-        "Repository path is required to read selected session runtime data.",
+        "A workspace is required to read selected session runtime data.",
       );
     } finally {
       await harness.unmount();
@@ -1536,7 +1555,8 @@ describe("useAgentStudioChatComposer", () => {
       expect(loadFileSearch).toHaveBeenCalledTimes(1);
       expect(loadFileSearch).toHaveBeenCalledWith(
         {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           runtimeKind: "opencode",
           workingDirectory: "/repo/session-worktree",
         },
@@ -1791,20 +1811,20 @@ describe("useAgentStudioChatComposer", () => {
     const repoALoad = Promise.withResolvers<AgentRuntimeCatalog>();
     const repoBLoad = Promise.withResolvers<AgentRuntimeCatalog>();
     const loadCatalog = mock(
-      ({ repoPath }: RuntimeWorkingDirectoryRef): Promise<AgentRuntimeCatalog> => {
-        if (repoPath === "/repo-a") {
+      ({ workspaceId }: RuntimeWorkingDirectoryRef): Promise<AgentRuntimeCatalog> => {
+        if (workspaceId === "workspace-a") {
           return repoALoad.promise;
         }
-        if (repoPath === "/repo-b") {
+        if (workspaceId === "workspace-b") {
           return repoBLoad.promise;
         }
-        return Promise.reject(new Error(`Unexpected repo path: ${repoPath}`));
+        return Promise.reject(new Error(`Unexpected workspace: ${workspaceId}`));
       },
     );
 
     const harness = createHookHarness(
       createBaseProps({
-        workspaceRepoPath: "/repo-a",
+        workspaceCheckout: testWorkspaceCheckout("/repo-a", "workspace-a"),
         loadCatalog,
       }),
     );
@@ -1815,7 +1835,7 @@ describe("useAgentStudioChatComposer", () => {
 
       await harness.update(
         createBaseProps({
-          workspaceRepoPath: "/repo-b",
+          workspaceCheckout: testWorkspaceCheckout("/repo-b", "workspace-b"),
           loadCatalog,
         }),
       );
@@ -1823,14 +1843,16 @@ describe("useAgentStudioChatComposer", () => {
       expect(loadCatalog).toHaveBeenCalledTimes(2);
       expect(loadCatalog.mock.calls[0]).toEqual([
         {
-          repoPath: "/repo-a",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-a",
           runtimeKind: "opencode",
           workingDirectory: "/repo-a",
         },
       ]);
       expect(loadCatalog.mock.calls[1]).toEqual([
         {
-          repoPath: "/repo-b",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-b",
           runtimeKind: "opencode",
           workingDirectory: "/repo-b",
         },
@@ -1885,20 +1907,20 @@ describe("useAgentStudioChatComposer", () => {
 
   test("uses defaults from the newly selected repository after switching repos", async () => {
     const loadCatalog = mock(
-      async ({ repoPath }: RuntimeWorkingDirectoryRef): Promise<AgentRuntimeCatalog> => {
-        if (repoPath === "/repo-a") {
+      async ({ workspaceId }: RuntimeWorkingDirectoryRef): Promise<AgentRuntimeCatalog> => {
+        if (workspaceId === "workspace-a") {
           return runtimeCatalog({ models: CATALOG });
         }
-        if (repoPath === "/repo-b") {
+        if (workspaceId === "workspace-b") {
           return runtimeCatalog({ models: ALTERNATE_CATALOG });
         }
-        throw new Error(`Unexpected repo path: ${repoPath}`);
+        throw new Error(`Unexpected workspace: ${workspaceId}`);
       },
     );
 
     const harness = createHookHarness(
       createBaseProps({
-        workspaceRepoPath: "/repo-a",
+        workspaceCheckout: testWorkspaceCheckout("/repo-a", "workspace-a"),
         repoSettings: createRepoSettings({
           runtimeKind: "opencode",
           providerId: "openai",
@@ -1930,7 +1952,7 @@ describe("useAgentStudioChatComposer", () => {
 
       await harness.update(
         createBaseProps({
-          workspaceRepoPath: "/repo-b",
+          workspaceCheckout: testWorkspaceCheckout("/repo-b", "workspace-b"),
           repoSettings: createRepoSettings({
             runtimeKind: "opencode",
             providerId: "anthropic",
@@ -1966,7 +1988,7 @@ describe("useAgentStudioChatComposer", () => {
   test("does not reuse stale repo defaults while waiting for the next repo settings", async () => {
     const harness = createHookHarness(
       createBaseProps({
-        workspaceRepoPath: "/repo-a",
+        workspaceCheckout: testWorkspaceCheckout("/repo-a", "workspace-a"),
         repoSettings: createRepoSettings({
           runtimeKind: "opencode",
           providerId: "openai",
@@ -1990,7 +2012,7 @@ describe("useAgentStudioChatComposer", () => {
 
       await harness.update(
         createBaseProps({
-          workspaceRepoPath: "/repo-b",
+          workspaceCheckout: testWorkspaceCheckout("/repo-b", "workspace-b"),
           repoSettings: null,
           loadCatalog: async () => {
             throw new Error("catalog unavailable");
@@ -2007,7 +2029,7 @@ describe("useAgentStudioChatComposer", () => {
 
       await harness.update(
         createBaseProps({
-          workspaceRepoPath: "/repo-b",
+          workspaceCheckout: testWorkspaceCheckout("/repo-b", "workspace-b"),
           repoSettings: createRepoSettings({
             runtimeKind: "opencode",
             providerId: "anthropic",

@@ -89,7 +89,7 @@ export const createNotificationRuntime = ({
   const testOccurrence: NotificationOccurrence = {
     occurrenceId: "notification-settings-test",
     kind: "agent.session_started",
-    repoPath: "notification-settings-test",
+    workspaceId: "notification-settings-test",
     repositoryLabel: "OpenDucktor",
     sessionLabel: "Test session",
     status: "Notification settings test",
@@ -120,7 +120,7 @@ export const createNotificationRuntime = ({
       channel: "coordination",
       kind: occurrence.kind,
       occurrenceId: occurrence.occurrenceId,
-      repoPath: occurrence.repoPath,
+      workspaceId: occurrence.workspaceId,
       message: message.slice(0, 500),
     });
   };

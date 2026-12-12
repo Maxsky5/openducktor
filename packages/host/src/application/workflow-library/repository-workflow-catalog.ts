@@ -8,6 +8,7 @@ import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
 import type { RepositoryFilesPort } from "../../ports/repository-files-port";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
+import type { WorkspaceCheckoutsPort } from "../../ports/workspace-checkouts-port";
 import type {
   WorkflowSettingsOwners,
   WorkspaceWorkflowPort,
@@ -22,7 +23,9 @@ import {
 } from "./repository-workflow-files";
 
 export type RepositoryWorkflowCatalogDependencies = {
-  readonly settingsConfig: Pick<SettingsConfigPort, "readRepoConfig" | "readSharedFilesTrust">;
+  readonly settingsConfig: Pick<SettingsConfigPort, "readRepoConfig">;
+  readonly runnerId: string;
+  readonly checkouts: Pick<WorkspaceCheckoutsPort, "read" | "readTrust">;
   readonly repositoryFiles: RepositoryFilesPort;
 };
 
@@ -60,17 +63,17 @@ export const readCheckoutWorkflowFiles = (
  */
 export const withRepositoryWorkflows = (
   store: WorkspaceWorkflowStore,
-  { settingsConfig, repositoryFiles }: RepositoryWorkflowCatalogDependencies,
+  { settingsConfig, runnerId, checkouts, repositoryFiles }: RepositoryWorkflowCatalogDependencies,
 ): WorkspaceWorkflowPort => {
   /** The workflow files of a trusted checkout, or null for a checkout that is not trusted. */
   const trustedFiles = (scope: WorkspaceRef) =>
     Effect.gen(function* () {
-      const config = yield* readSavedRepoConfig(settingsConfig, scope);
-      if (!(yield* readCheckoutTrust(settingsConfig, config))) return null;
+      const config = yield* readSavedRepoConfig({ settingsConfig, runnerId, checkouts }, scope);
+      if (!config.checkout || !(yield* readCheckoutTrust(checkouts, config))) return null;
       return yield* readCheckoutWorkflowFiles(
         yield* store.hostWorkflows(),
         repositoryFiles,
-        yield* repositoryFiles.openCheckout(config.repoPath).pipe(Effect.result),
+        yield* repositoryFiles.openCheckout(config.checkout.repoPath).pipe(Effect.result),
         scope.workspaceId,
       );
     });

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "./runner-fixture";
 import type { BrowserTabSummary } from "@openducktor/contracts";
 
 /** A browser tab ID for tests. Each number gives one fixed UUID. */
@@ -8,6 +9,7 @@ export const browserTabIdFixture = (number: number): string =>
 export const createBrowserTabSummaryFixture = (
   overrides: Partial<BrowserTabSummary> = {},
 ): BrowserTabSummary => ({
+  runnerId: TEST_RUNNER_ID,
   tabId: browserTabIdFixture(1),
   revision: 1,
   owner: { kind: "task", workspaceId: "workspace-1", taskId: "task-1" },

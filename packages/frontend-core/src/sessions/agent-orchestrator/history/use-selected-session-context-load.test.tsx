@@ -12,8 +12,10 @@ import type { AgentOperationsContextValue } from "../../../types/session-slices"
 import { createSessionMessagesState } from "../support/messages";
 import { useSelectedSessionContextLoad } from "./use-selected-session-context-load";
 import { createAgentOperationsFixture } from "../../../test-support/agent-operations-fixture";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const session = (externalSessionId: string): AgentSessionState => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   sessionAssociation: {
     kind: "workflow",
@@ -63,6 +65,7 @@ describe("useSelectedSessionContextLoad", () => {
       await harness.mount();
       await harness.waitFor(() => loadAgentSessionContext.mock.calls.length === 1);
       expect(loadAgentSessionContext.mock.calls[0]?.[0]).toEqual({
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "thread-1",
         runtimeKind: "codex",
         workingDirectory: "/repo/worktree",
@@ -100,6 +103,7 @@ describe("useSelectedSessionContextLoad", () => {
       await harness.mount();
       await harness.waitFor(() => loadAgentSessionContext.mock.calls.length === 1);
       expect(loadAgentSessionContext.mock.calls[0]?.[0]).toEqual({
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "child-thread",
         runtimeKind: "codex",
         workingDirectory: "/repo/worktree",
@@ -129,6 +133,7 @@ describe("useSelectedSessionContextLoad", () => {
       await harness.mount();
       await harness.waitFor(() => loadAgentSessionContext.mock.calls.length === 1);
       expect(loadAgentSessionContext.mock.calls[0]?.[0]).toEqual({
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "repository-thread",
         runtimeKind: "codex",
         workingDirectory: "/repo/worktree",

@@ -75,6 +75,7 @@ export const optionalBoolean = (
   return result.data ?? undefined;
 };
 
+/** The error of a command input that its contract schema refused. It names the command. */
 const invalidCommandInput = (command: string, error: z.ZodError) =>
   new HostValidationError({
     field: command,

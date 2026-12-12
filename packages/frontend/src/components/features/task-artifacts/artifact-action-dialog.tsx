@@ -44,20 +44,21 @@ const actionLabels = {
 export function ArtifactActionDialog({
   action,
   workspaceId,
-  repoPath,
   taskId,
   canManage,
   open,
   onOpenChange,
+  onDeleted,
   onCloseAutoFocus,
 }: {
   action: ArtifactAction;
   workspaceId: string;
-  repoPath: string;
   taskId: string;
   canManage: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Runs after the host deletes the artifact, with its ID. */
+  onDeleted: (artifactId: string) => void;
   onCloseAutoFocus?: (event: Event) => void;
 }): ReactElement {
   const host = useHostClient();
@@ -77,9 +78,10 @@ export function ArtifactActionDialog({
     if (!canSubmit) return;
     setIsSaving(true);
     setError(null);
-    const accept = createArtifactSaveGuard(queryClient, { workspaceId, repoPath }, taskId);
+    const accept = createArtifactSaveGuard(queryClient, { workspaceId }, taskId);
     try {
-      await accept(await saveChange(host, { workspaceId, repoPath, taskId }, action, name, file));
+      await accept(await saveChange(host, { workspaceId, taskId }, action, name, file));
+      if (action.kind === "delete") onDeleted(action.artifact.artifactId);
       onOpenChange(false);
     } catch (cause) {
       const message =

@@ -1,51 +1,64 @@
+import { createExistingPathsFilesystemTestDouble } from "../../../test-support/service-test-doubles";
 import { builtinTaskWorkflows } from "../../../test-support/task-workflows";
+import { createTestRunnerPorts } from "../../../test-support/test-runner-ports";
+import { admitProcessStarts } from "../../../test-support/runner-link-stubs";
+import {
+  createCommandPtyTestDouble,
+  createRunnerWorkspaceToolsTestDouble,
+} from "../../../test-support/runner-machine-test-ports";
+import { makePty } from "../../terminals/test-support/terminal-service-harness";
+import type { TerminalPtyPort } from "../../../ports/terminal-pty-port";
 import { disabledNamingService } from "../../../test-support/naming-test-doubles";
 import { describe, expect, test } from "bun:test";
 import type { GitCurrentBranch, RepoActions } from "@openducktor/contracts";
 import { Effect, Fiber } from "effect";
 import { z } from "zod";
-import type { GitPort } from "../../../ports/git-port";
+import type { MachineGitPort } from "../../../ports/git-port";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { createTaskStoreTestDouble } from "../../../test-support/task-store-test-double";
-import type { WorktreeActionRunner } from "../../actions/worktree-action-runner";
 import {
   createBuildSettingsConfig,
   createBuildStartGitPort,
   createBuildStartRuntimeRegistry,
   createBuildStartWorktreeFiles,
   createBuildWorkspaceSettingsService,
-  createBuildWorktreeActions,
   createRuntimeDefinitionsService,
   task,
 } from "../test-support/task-workflow-harness";
-import { createTaskSessionLifecycleCoordinator } from "./task-session-lifecycle-coordinator";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "./task-session-lifecycle-coordinator";
 import { createTaskSessionStartPreparationService } from "./task-session-start-preparation-service";
 
 const worktreePath = "/worktrees/repo/task-1";
 
-const createService = (gitOverrides: Partial<GitPort>) => {
+const createService = (gitOverrides: Partial<MachineGitPort>) => {
   const calls: unknown[] = [];
+  const gitPort: MachineGitPort = {
+    ...createBuildStartGitPort({ calls }),
+    createWorktree: () => Effect.die(new Error("must keep the existing worktree")),
+    removeWorktree: () => Effect.die(new Error("must keep the existing worktree")),
+    deleteLocalBranch: () => Effect.die(new Error("must keep the existing branch")),
+    configureBranchUpstream: () => Effect.die(new Error("must keep the existing branch")),
+    ...gitOverrides,
+  };
+  const settingsConfig = createBuildSettingsConfig();
   return createTaskSessionStartPreparationService({
     naming: disabledNamingService,
+    runnerId: TEST_RUNNER_ID,
     taskWorkflows: builtinTaskWorkflows,
     taskStore: createTaskStoreTestDouble({
       getTask: () => Effect.succeed(task({ status: "human_review" })),
     }),
-    gitPort: {
-      ...createBuildStartGitPort({ calls }),
-      createWorktree: () => Effect.die(new Error("must keep the existing worktree")),
-      removeWorktree: () => Effect.die(new Error("must keep the existing worktree")),
-      deleteLocalBranch: () => Effect.die(new Error("must keep the existing branch")),
-      configureBranchUpstream: () => Effect.die(new Error("must keep the existing branch")),
-      ...gitOverrides,
-    },
-    settingsConfig: createBuildSettingsConfig(new Set(["/repo", worktreePath])),
-    worktreeActions: {
-      createRun: () => ({
-        run: () => Effect.die(new Error("must not run worktree actions in an existing worktree")),
-        stopTerminals: () => Effect.die(new Error("must not stop worktree action terminals")),
-      }),
-    },
-    worktreeFiles: createBuildStartWorktreeFiles(calls),
+    gitPort,
+    settingsConfig,
+    worktreeStart: createTestRunnerPorts({
+      git: gitPort,
+      filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo", worktreePath])),
+      worktreeFiles: createBuildStartWorktreeFiles(calls),
+      paths: settingsConfig,
+    }).worktreeStart,
     workspaceSettingsService: createBuildWorkspaceSettingsService({
       workspaceId: "repo",
       repoPath: "/repo",
@@ -53,7 +66,7 @@ const createService = (gitOverrides: Partial<GitPort>) => {
     }),
     runtimeDefinitionsService: createRuntimeDefinitionsService(),
     runtimeRegistry: createBuildStartRuntimeRegistry(calls),
-    taskSessionLifecycleCoordinator: createTaskSessionLifecycleCoordinator(),
+    taskSessionLifecycleCoordinator: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
   });
 };
 
@@ -72,7 +85,6 @@ describe("task session preparation in an existing worktree", () => {
     const prepared = await Effect.runPromise(
       service.prepare({
         workspaceId: "repo",
-        canonicalRepoPath: "/repo",
         taskId: "task-1",
         role,
         runtimeKind: "opencode",
@@ -87,9 +99,31 @@ describe("task session preparation in an existing worktree", () => {
     await expect(Effect.runPromise(prepared.rollback())).resolves.toBeUndefined();
   });
 
+  test("rejects a target folder that is not the task worktree", async () => {
+    const result = await Effect.runPromise(
+      Effect.result(
+        createService({}).prepare({
+          workspaceId: "repo",
+          taskId: "task-1",
+          role: "build",
+          runtimeKind: "opencode",
+          targetWorkingDirectory: "/repo",
+        }),
+      ),
+    );
+
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: {
+        field: "targetWorkingDirectory",
+        message: `Fresh build sessions must use canonical task worktree ${worktreePath}.`,
+      },
+    });
+  });
+
   test.each<{
     reason: string;
-    gitOverrides: Partial<GitPort>;
+    gitOverrides: Partial<MachineGitPort>;
     error: string;
   }>([
     {
@@ -128,7 +162,6 @@ describe("task session preparation in an existing worktree", () => {
       Effect.result(
         createService(gitOverrides).prepare({
           workspaceId: "repo",
-          canonicalRepoPath: "/repo",
           taskId: "task-1",
           role: "qa",
           runtimeKind: "opencode",
@@ -143,7 +176,7 @@ describe("task session preparation in an existing worktree", () => {
   });
 });
 
-const actions: RepoActions = {
+const action = (waitBeforeAgentStart: boolean): RepoActions => ({
   items: [
     {
       id: "install",
@@ -151,27 +184,65 @@ const actions: RepoActions = {
       name: "Install",
       command: "bun install",
       runOnWorktreeCreate: true,
-      waitBeforeAgentStart: true,
+      waitBeforeAgentStart,
     },
   ],
   defaultActionId: "install",
-};
+});
+
+/** An action command that records its start in `calls` and exits with `exitCode`. */
+const recordedCommand = (calls: unknown[], exitCode = 0) =>
+  createCommandPtyTestDouble(({ cwd }) =>
+    Effect.sync(() => {
+      calls.push({ type: "runWorktreeActions", worktreePath: cwd });
+      return exitCode;
+    }),
+  );
 
 const createNewWorktreeService = (
   calls: unknown[],
-  worktreeActions: WorktreeActionRunner,
-  gitOverrides: Partial<GitPort> = {},
-) =>
-  createTaskSessionStartPreparationService({
+  terminalPty: TerminalPtyPort,
+  actions = action(true),
+  gitOverrides: Partial<MachineGitPort> = {},
+) => {
+  // The folders on the runner. Git adds the worktree that it creates.
+  const paths = new Set(["/repo"]);
+  const git = createBuildStartGitPort({ calls });
+  const gitPort: MachineGitPort = {
+    ...git,
+    createWorktree: (...args) =>
+      git.createWorktree(...args).pipe(Effect.tap(() => Effect.sync(() => paths.add(args[1])))),
+    ...gitOverrides,
+  };
+  const settingsConfig = createBuildSettingsConfig();
+  return createTaskSessionStartPreparationService({
     naming: disabledNamingService,
     taskWorkflows: builtinTaskWorkflows,
     taskStore: createTaskStoreTestDouble({
       getTask: () => Effect.succeed(task({ status: "ready_for_dev" })),
+      assignTaskRunner: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "assignTaskRunner", ...input });
+          return input.runnerId;
+        }),
     }),
-    gitPort: { ...createBuildStartGitPort({ calls }), ...gitOverrides },
-    settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
-    worktreeActions,
-    worktreeFiles: createBuildStartWorktreeFiles(calls),
+    runnerId: TEST_RUNNER_ID,
+    gitPort,
+    settingsConfig,
+    worktreeStart: createTestRunnerPorts(
+      {
+        git: gitPort,
+        filesystem: {
+          ...createExistingPathsFilesystemTestDouble(paths),
+          stat: (path) => Effect.succeed({ isDirectory: paths.has(path) }),
+          homeDirectory: () => "/home",
+        },
+        worktreeFiles: createBuildStartWorktreeFiles(calls),
+        paths: settingsConfig,
+        workspaceTools: createRunnerWorkspaceToolsTestDouble({ terminalPty }),
+      },
+      admitProcessStarts,
+    ).worktreeStart,
     workspaceSettingsService: createBuildWorkspaceSettingsService({
       workspaceId: "repo",
       repoPath: "/repo",
@@ -181,12 +252,12 @@ const createNewWorktreeService = (
     }),
     runtimeDefinitionsService: createRuntimeDefinitionsService(),
     runtimeRegistry: createBuildStartRuntimeRegistry(calls),
-    taskSessionLifecycleCoordinator: createTaskSessionLifecycleCoordinator(),
+    taskSessionLifecycleCoordinator: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
   });
+};
 
 const buildPreparation = {
   workspaceId: "repo",
-  canonicalRepoPath: "/repo",
   taskId: "task-1",
   role: "build",
   runtimeKind: "opencode",
@@ -200,17 +271,19 @@ const callTypes = (calls: unknown[]): Array<string | null> =>
 describe("task session preparation in a new worktree", () => {
   test("runs the worktree actions in the new worktree after configured files are copied", async () => {
     const calls: unknown[] = [];
-    const service = createNewWorktreeService(calls, createBuildWorktreeActions(calls));
+    const service = createNewWorktreeService(calls, recordedCommand(calls));
 
     const prepared = await Effect.runPromise(service.prepare(buildPreparation));
 
     expect(prepared.workingDirectory).toBe(worktreePath);
+    // The task runs on the runner of its first worktree.
     expect(calls).toContainEqual({
-      type: "runWorktreeActions",
-      context: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
-      worktreePath: worktreePath,
-      actions,
+      type: "assignTaskRunner",
+      workspaceId: "repo",
+      taskId: "task-1",
+      runnerId: TEST_RUNNER_ID,
     });
+    expect(calls).toContainEqual({ type: "runWorktreeActions", worktreePath });
     const types = callTypes(calls);
     expect(types.filter((type) => type === "runWorktreeActions")).toHaveLength(1);
     expect(types.indexOf("copyConfiguredPaths")).toBeGreaterThan(types.indexOf("createWorktree"));
@@ -221,18 +294,14 @@ describe("task session preparation in a new worktree", () => {
 
   test("fails with the action message and removes the new worktree and branch", async () => {
     const calls: unknown[] = [];
-    const service = createNewWorktreeService(
-      calls,
-      createBuildWorktreeActions(calls, {
-        failMessage: 'Worktree action "Install" exited with code 1.',
-      }),
-    );
+    const service = createNewWorktreeService(calls, recordedCommand(calls, 1));
 
     const result = await Effect.runPromise(Effect.result(service.prepare(buildPreparation)));
 
     expect(result._tag).toBe("Failure");
     if (result._tag === "Failure") {
-      expect(result.failure.message).toBe('Worktree action "Install" exited with code 1.');
+      // The last output in the message depends on the shell of the machine.
+      expect(result.failure.message).toStartWith('Worktree action "Install" exited with code 1.');
     }
     expect(calls).toContainEqual({
       type: "removeWorktree",
@@ -259,7 +328,7 @@ describe("task session preparation in a new worktree", () => {
     const calls: unknown[] = [];
     const setupStarted = Promise.withResolvers<void>();
     const finishSetup = Promise.withResolvers<void>();
-    const service = createNewWorktreeService(calls, createBuildWorktreeActions(calls), {
+    const service = createNewWorktreeService(calls, recordedCommand(calls), action(true), {
       configureBranchUpstream: () =>
         Effect.gen(function* () {
           setupStarted.resolve();
@@ -285,20 +354,20 @@ describe("task session preparation in a new worktree", () => {
 
   test("closes the action terminals before a later rollback removes the worktree", async () => {
     const calls: unknown[] = [];
-    const service = createNewWorktreeService(calls, createBuildWorktreeActions(calls));
+    const pty = makePty();
+    // For each worktree removal, whether the action terminal was already stopped.
+    const stoppedAtRemoval: boolean[] = [];
+    const service = createNewWorktreeService(calls, pty.port, action(false), {
+      removeWorktree: () =>
+        Effect.sync(() => {
+          stoppedAtRemoval.push(pty.operations.includes("terminate"));
+        }),
+    });
     const prepared = await Effect.runPromise(service.prepare(buildPreparation));
 
     await Effect.runPromise(prepared.rollback());
 
-    const types = callTypes(calls);
-    expect(calls).toContainEqual({
-      type: "stopWorktreeActionTerminals",
-      worktreePath,
-      branch: "odt/task-1-task-1",
-    });
-    expect(types.indexOf("stopWorktreeActionTerminals")).toBeLessThan(
-      types.indexOf("removeWorktree"),
-    );
+    expect(stoppedAtRemoval).toEqual([true]);
     expect(calls).toContainEqual({
       type: "deleteLocalBranch",
       repoPath: "/repo",
@@ -309,18 +378,14 @@ describe("task session preparation in a new worktree", () => {
 
   test("keeps the worktree and branch when an action terminal cannot stop", async () => {
     const calls: unknown[] = [];
-    const service = createNewWorktreeService(
-      calls,
-      createBuildWorktreeActions(calls, { stopFailMessage: "Failed to stop terminal-1." }),
-    );
+    const pty = makePty();
+    pty.failTerminate();
+    const service = createNewWorktreeService(calls, pty.port, action(false));
     const prepared = await Effect.runPromise(service.prepare(buildPreparation));
 
-    expect(await Effect.runPromise(Effect.flip(prepared.rollback()))).toMatchObject({
-      _tag: "WorktreeKeptForRunningActionsError",
-      worktreePath,
-      branch: "odt/task-1-task-1",
-      message: "Failed to stop terminal-1.",
-    });
+    expect((await Effect.runPromise(Effect.flip(prepared.rollback()))).message).toContain(
+      `OpenDucktor kept the worktree at ${worktreePath}`,
+    );
     expect(calls).not.toContainEqual(expect.objectContaining({ type: "removeWorktree" }));
     expect(calls).not.toContainEqual(expect.objectContaining({ type: "deleteLocalBranch" }));
   });

@@ -6,16 +6,13 @@ import type { UseTaskReadFlowResult } from "./use-task-read-flow";
 
 type UseTaskRefreshFlowArgs = {
   activeWorkspaceId: string | null;
-  activeRepoPath: string | null;
   refreshTaskData: UseTaskReadFlowResult["refreshTaskData"];
   lastTaskRefreshToastRef: MutableRefObject<{
     workspaceId: string;
-    repoPath: string;
     description: string;
   } | null>;
   lastTaskLoadErrorToastRef: MutableRefObject<{
     workspaceId: string;
-    repoPath: string;
     description: string;
   } | null>;
 };
@@ -30,7 +27,6 @@ export type TaskRefreshFlow = {
 
 export function useTaskRefreshFlow({
   activeWorkspaceId,
-  activeRepoPath,
   refreshTaskData,
   lastTaskRefreshToastRef,
   lastTaskLoadErrorToastRef,
@@ -48,18 +44,17 @@ export function useTaskRefreshFlow({
 
   const refreshTasksWithOptions = useCallback(
     async (options?: TaskRefreshOptions): Promise<void> => {
-      if (!activeRepoPath || !activeWorkspaceId) {
+      if (!activeWorkspaceId) {
         return;
       }
 
       await refreshController.refresh({
         workspaceId: activeWorkspaceId,
-        repoPath: activeRepoPath,
         trigger: options?.trigger ?? "manual",
         refreshTaskData,
       });
     },
-    [activeWorkspaceId, activeRepoPath, refreshController, refreshTaskData],
+    [activeWorkspaceId, refreshController, refreshTaskData],
   );
 
   const refreshTasks = useCallback(async (): Promise<void> => {

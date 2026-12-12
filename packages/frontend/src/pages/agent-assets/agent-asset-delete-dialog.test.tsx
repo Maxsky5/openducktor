@@ -13,7 +13,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { AgentAssetDeleteDialog } from "./agent-asset-delete-dialog";
 import { AgentAssetScopeProvider } from "./agent-asset-scope";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { NO_NATIVE_FIELDS } from "@openducktor/frontend-core/test-support/agent-asset-fixtures";
+
+const USER_SCOPE = { runnerId: TEST_RUNNER_ID, workspace: null };
 
 const server = (runtimeKind: RuntimeKind, deletable = true): AgentAssetDefinition => ({
   id: `${runtimeKind}-docs`,
@@ -61,7 +64,7 @@ describe("AgentAssetDeleteDialog", () => {
     ]);
     render(
       <QueryProvider connection={createTestClientConnection({ client: { agentAssetDelete } })}>
-        <AgentAssetScopeProvider workspace={null}>
+        <AgentAssetScopeProvider scope={USER_SCOPE} checkout={null}>
           <AgentAssetDeleteDialog
             open
             onOpenChange={() => {}}
@@ -94,7 +97,7 @@ describe("AgentAssetDeleteDialog", () => {
     const onOpenChange = mock((_open: boolean) => {});
     render(
       <QueryProvider connection={createTestClientConnection({ client: { agentAssetDelete } })}>
-        <AgentAssetScopeProvider workspace={null}>
+        <AgentAssetScopeProvider scope={USER_SCOPE} checkout={null}>
           <AgentAssetDeleteDialog
             open
             onOpenChange={onOpenChange}

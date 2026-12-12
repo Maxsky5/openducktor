@@ -1,4 +1,9 @@
-import type { AgentSessionLiveEnvelope, AgentSessionLiveSnapshot } from "@openducktor/contracts";
+import type {
+  AgentSessionLiveEnvelope,
+  AgentSessionLiveSnapshot,
+  RunnerWorkspaceRef,
+} from "@openducktor/contracts";
+import { runnerWorkspaceKey } from "@openducktor/core";
 import { notifyManager, partialMatchKey, type QueryClient } from "@tanstack/react-query";
 import { agentSessionIdentityKey } from "../lib/agent-session-identity";
 import { normalizeWorkingDirectory } from "../lib/working-directory";
@@ -12,22 +17,23 @@ type HistoryEventObserver = {
 };
 
 type HistoryProgressTracker = {
-  captureReadVersion: (repoPath: string, identity: AgentSessionIdentity) => void;
+  captureReadVersion: (workspaceId: string, identity: AgentSessionIdentity) => void;
   getVersion: (identity: AgentSessionIdentity) => SessionHistoryVersion | null;
   recordEvent: (envelope: AgentSessionLiveEnvelope) => void;
 };
 
+/** The live stream of one workspace on one runner. */
 export type SessionHistoryFreshnessTracker = {
-  getVersion: (repoPath: string, identity: AgentSessionIdentity) => SessionHistoryVersion | null;
+  getVersion: (workspaceId: string, identity: AgentSessionIdentity) => SessionHistoryVersion | null;
   isCurrent: (
-    repoPath: string,
+    workspaceId: string,
     identity: AgentSessionIdentity,
     version: SessionHistoryVersion | null,
   ) => boolean;
-  isWorkspaceObserved: (repoPath: string) => boolean;
-  observeWorkspace: (repoPath: string) => HistoryEventObserver;
+  isWorkspaceObserved: (scope: RunnerWorkspaceRef) => boolean;
+  observeWorkspace: (scope: RunnerWorkspaceRef) => HistoryEventObserver;
   createHistoryProgressTracker: () => HistoryProgressTracker;
-  subscribeWorkspaceResets: (listener: (repoPath: string) => void) => () => void;
+  subscribeWorkspaceResets: (listener: (scope: RunnerWorkspaceRef) => void) => () => void;
 };
 
 type WorkspaceHistoryState = {
@@ -120,15 +126,17 @@ const createSessionHistoryFreshnessTracker = (
     if (type === "removed") historyQueries.delete(query);
   });
   const workspaceStates = new Map<string, WorkspaceHistoryState>();
-  const resetListeners = new Set<(repoPath: string) => void>();
-  const notifyReset = (repoPath: string): void => {
-    for (const listener of resetListeners) listener(repoPath);
+  const resetListeners = new Set<(scope: RunnerWorkspaceRef) => void>();
+  const notifyReset = (scope: RunnerWorkspaceRef): void => {
+    for (const listener of resetListeners) listener(scope);
   };
   const getVersion = (
-    repoPath: string,
+    workspaceId: string,
     identity: AgentSessionIdentity,
   ): SessionHistoryVersion | null => {
-    const workspaceState = workspaceStates.get(normalizeWorkingDirectory(repoPath));
+    const workspaceState = workspaceStates.get(
+      runnerWorkspaceKey({ runnerId: identity.runnerId, workspaceId }),
+    );
     if (!workspaceState?.ready || !workspaceState.sessions.has(agentSessionIdentityKey(identity))) {
       return null;
     }
@@ -138,11 +146,11 @@ const createSessionHistoryFreshnessTracker = (
     };
   };
   const isCurrent = (
-    repoPath: string,
+    workspaceId: string,
     identity: AgentSessionIdentity,
     version: SessionHistoryVersion | null,
   ): boolean => {
-    const current = getVersion(repoPath, identity);
+    const current = getVersion(workspaceId, identity);
     return (
       version !== null &&
       current !== null &&
@@ -151,8 +159,8 @@ const createSessionHistoryFreshnessTracker = (
     );
   };
 
-  const observeWorkspace = (repoPath: string): HistoryEventObserver => {
-    const repo = normalizeWorkingDirectory(repoPath);
+  const observeWorkspace = (scope: RunnerWorkspaceRef): HistoryEventObserver => {
+    const repo = runnerWorkspaceKey(scope);
     const previous = workspaceStates.get(repo);
     const workspaceState: WorkspaceHistoryState = {
       ready: false,
@@ -162,18 +170,19 @@ const createSessionHistoryFreshnessTracker = (
     };
     workspaceStates.set(repo, workspaceState);
     let localRevision = 0;
-    if (previous) notifyReset(repo);
+    if (previous) notifyReset(scope);
     const invalidate = (identity?: AgentSessionIdentity): void => {
       if (historyQueries.size === 0) return;
       const key = identity
         ? [
             "agent-session-history",
-            repo,
+            scope.runnerId,
+            scope.workspaceId,
             identity.runtimeKind,
             normalizeWorkingDirectory(identity.workingDirectory),
             identity.externalSessionId,
           ]
-        : ["agent-session-history", repo];
+        : ["agent-session-history", scope.runnerId, scope.workspaceId];
       notifyManager.batch(() => {
         for (const query of historyQueries) {
           if (!query.state.isInvalidated && partialMatchKey(query.queryKey, key)) {
@@ -200,7 +209,7 @@ const createSessionHistoryFreshnessTracker = (
             }
             workspaceState.ready = true;
             invalidate();
-            if (resets) notifyReset(repo);
+            if (resets) notifyReset(scope);
             return;
           }
           case "fault":
@@ -208,7 +217,7 @@ const createSessionHistoryFreshnessTracker = (
               workspaceState.ready = false;
               workspaceState.epoch += 1;
               invalidate();
-              notifyReset(repo);
+              notifyReset(scope);
             }
             break;
         }
@@ -229,18 +238,18 @@ const createSessionHistoryFreshnessTracker = (
         workspaceState.ready = false;
         workspaceState.epoch += 1;
         invalidate();
-        notifyReset(repo);
+        notifyReset(scope);
       },
     };
   };
-  const isWorkspaceObserved = (repoPath: string): boolean =>
-    workspaceStates.get(normalizeWorkingDirectory(repoPath))?.ready === true;
+  const isWorkspaceObserved = (scope: RunnerWorkspaceRef): boolean =>
+    workspaceStates.get(runnerWorkspaceKey(scope))?.ready === true;
   const createHistoryProgressTracker = (): HistoryProgressTracker => {
     const sessions: SessionHistoryMetadata = new Map();
     const versions = new Map<string, SessionHistoryVersion>();
     return {
-      captureReadVersion(repoPath: string, identity: AgentSessionIdentity): void {
-        const version = getVersion(repoPath, identity);
+      captureReadVersion(workspaceId: string, identity: AgentSessionIdentity): void {
+        const version = getVersion(workspaceId, identity);
         const key = agentSessionIdentityKey(identity);
         if (version) versions.set(key, version);
         else versions.delete(key);
@@ -262,7 +271,9 @@ const createSessionHistoryFreshnessTracker = (
       },
     };
   };
-  const subscribeWorkspaceResets = (listener: (repoPath: string) => void): (() => void) => {
+  const subscribeWorkspaceResets = (
+    listener: (scope: RunnerWorkspaceRef) => void,
+  ): (() => void) => {
     resetListeners.add(listener);
     return () => {
       resetListeners.delete(listener);

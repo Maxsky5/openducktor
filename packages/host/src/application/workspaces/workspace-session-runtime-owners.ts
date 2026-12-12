@@ -2,10 +2,9 @@ import { Effect } from "effect";
 import { HostValidationError, isHostError, toHostOperationError } from "../../effect/host-errors";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import type { ScopedAgentSessionRef } from "../agent-sessions/agent-session-operation-policy";
-import { openWorkspacesAtRepoPath } from "./workspace-session-import-owners";
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
 
-/** Finds the saved Workspace Session of a runtime session. A repository path has one workspace. */
+/** Finds the saved Workspace Session of a runtime session in its open workspace. */
 export const findWorkspaceSessionOwner = (
   {
     store,
@@ -22,10 +21,12 @@ export const findWorkspaceSessionOwner = (
       runtimeRef.sessionScope?.kind === "repository"
         ? runtimeRef.sessionScope.workspaceId
         : undefined;
-    const workspaces = openWorkspacesAtRepoPath(catalog, runtimeRef.repoPath).filter(
-      (workspace) =>
-        selectedWorkspaceId === undefined || workspace.workspaceId === selectedWorkspaceId,
+    const workspace = catalog.openWorkspaces.find(
+      ({ workspaceId }) =>
+        workspaceId === runtimeRef.workspaceId &&
+        (selectedWorkspaceId === undefined || workspaceId === selectedWorkspaceId),
     );
+    const workspaces = workspace ? [{ workspaceId: workspace.workspaceId }] : [];
     if (selectedWorkspaceId !== undefined && workspaces.length === 0)
       return yield* new HostValidationError({
         field: "workspaceId",
@@ -43,12 +44,12 @@ export const findWorkspaceSessionOwner = (
           isHostError(cause) ? cause : toHostOperationError(cause, "workspaceSession.persist"),
         ),
       );
-    if (!match) return null;
+    if (!match || !workspace) return null;
     const { session, ...scope } = match;
     if (session.executionTarget.workingDirectory !== runtimeRef.workingDirectory)
       return yield* new HostValidationError({
         field: "workingDirectory",
         message: `Runtime directory does not match Workspace Session ${session.id}: ${runtimeRef.workingDirectory}`,
       });
-    return { ref: { ...scope, sessionId: session.id }, session };
+    return { ref: { ...scope, sessionId: session.id }, session, workspace };
   });

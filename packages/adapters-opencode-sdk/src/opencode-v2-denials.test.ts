@@ -178,7 +178,7 @@ describe("OpenCode automatic denials", () => {
     const parts: Array<Extract<AgentTranscriptStreamPart, { kind: "tool" }>> = [];
     const failed = Promise.withResolvers<void>();
     try {
-      await runtime.connection.readSessionSources(ref.repoPath, [
+      await runtime.connection.readSessionSources(ref, [
         { ...ref, sessionScope: { kind: "repository", workspaceId: "repo" } },
       ]);
       await runtime.startForwarding((signal: OpencodeSessionRuntimeSignal) => {

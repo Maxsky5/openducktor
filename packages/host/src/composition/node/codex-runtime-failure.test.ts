@@ -28,13 +28,16 @@ import { createDefaultGlobalConfig } from "../../config/global-config";
 import { createGitPortTestDouble } from "../../test-support/service-test-doubles";
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
 import { removeTestDirectory } from "../../test-support/temp-directory";
+import { embeddedRunnerId } from "../../test-support/embedded-runner";
 import type { HostLifecycleLogger } from "../host-lifecycle";
 import { createNodeEffectHostCommandRouter } from "./create-node-effect-host-command-router";
 import type { EffectNodeHostCommandRouter } from "./node-host-command-router-types";
 
 const codexStatus = async (router: EffectNodeHostCommandRouter): Promise<HostRuntimeStatus> => {
   const snapshot = hostRuntimeSnapshotSchema.parse(
-    await Effect.runPromise(router.invoke("runtime_status")),
+    await Effect.runPromise(
+      router.invoke("runtime_status", { runnerId: await embeddedRunnerId(router) }),
+    ),
   );
   const status = snapshot.runtimes.find((runtime) => runtime.kind === "codex");
   if (!status) throw new Error("runtime_status has no codex entry.");
@@ -108,6 +111,7 @@ describe("Codex runtime failure reporting", () => {
             }),
         );
         const firstRuntimeId = await startHostRuntime(router, eventBus);
+        const runnerId = await embeddedRunnerId(router);
         const pid = Number(await readFile(join(root, "runtime.pid"), "utf8"));
         const fatalPath = join(root, "fatal.json");
         await writeFile(fatalPath, "{invalid JSON");
@@ -123,13 +127,13 @@ describe("Codex runtime failure reporting", () => {
           failure: { trigger: "crash", phase: "run", message: expect.stringContaining(message) },
         });
         await expect(
-          Effect.runPromise(router.invoke("runtime_require", { runtimeKind: "codex" })),
+          Effect.runPromise(router.invoke("runtime_require", { runnerId, runtimeKind: "codex" })),
         ).rejects.toThrow();
 
         await rm(fatalPath, { force: true });
         const impact = runtimeLifecycleImpactSchema.parse(
           await Effect.runPromise(
-            router.invoke("runtime_restart_impact", { runtimeKind: "codex" }),
+            router.invoke("runtime_restart_impact", { runnerId, runtimeKind: "codex" }),
           ),
         );
         expect(impact.kinds).toEqual([
@@ -139,6 +143,7 @@ describe("Codex runtime failure reporting", () => {
         const restart = runtimeRestartResultSchema.parse(
           await Effect.runPromise(
             router.invoke("runtime_restart", {
+              runnerId,
               runtimeKind: "codex",
               confirmation: impact.confirmation,
             }),

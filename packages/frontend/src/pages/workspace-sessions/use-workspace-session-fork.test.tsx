@@ -1,4 +1,8 @@
 import { expect, test } from "bun:test";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import { act, fireEvent, render, renderHook } from "@testing-library/react";
 import { type ComponentProps, type PropsWithChildren, Profiler, isValidElement, memo } from "react";
@@ -15,6 +19,7 @@ import { WorkspaceSessionForkDialog } from "./workspace-session-fork-dialog";
 import { useWorkspaceSessionFork } from "./use-workspace-session-fork";
 
 const source: WorkspaceSession = {
+  runnerId: TEST_RUNNER_ID,
   id: "source",
   runtimeKind: "codex",
   externalSessionId: "native-source",
@@ -42,7 +47,11 @@ test("keeps historical fork buttons idle for record updates and publishes change
     client: { workspaceSessionFork: () => completion.promise },
   });
   const live = createStartupLiveSourceFake(connection.queryClient);
-  const workspace = { workspaceId: "workspace", workspaceName: "Workspace", repoPath: "/repo" };
+  const workspace = {
+    workspaceId: "workspace",
+    workspaceName: "Workspace",
+    checkout: testWorkspaceRecordCheckout("/repo"),
+  };
   const point = { messageId: "reply" };
   let commits = 0;
   let fork!: ReturnType<typeof useWorkspaceSessionFork>;
@@ -102,9 +111,13 @@ test("keeps historical fork buttons idle for record updates and publishes change
     act(() => {
       pendingRequest = forkWorkspaceSession(
         connection.queryClient,
-        createAgentSessionsStore("/repo"),
-        workspace.repoPath,
-        { runtimeKind: "codex", workingDirectory: "/repo", externalSessionId: "native-other" },
+        createAgentSessionsStore(workspace.workspaceId),
+        {
+          runnerId: TEST_RUNNER_ID,
+          runtimeKind: "codex",
+          workingDirectory: "/repo",
+          externalSessionId: "native-other",
+        },
         {
           workspaceId: workspace.workspaceId,
           sessionId: source.id,
@@ -151,7 +164,11 @@ test("closes the committed workspace fork dialog before navigation lets the chil
     () => {
       const location = useLocation();
       const fork = useWorkspaceSessionFork({
-        workspace: { workspaceId: "workspace", workspaceName: "Workspace", repoPath: "/repo" },
+        workspace: {
+          workspaceId: "workspace",
+          workspaceName: "Workspace",
+          checkout: testWorkspaceRecordCheckout("/repo"),
+        },
         record: source,
         visible: true,
         disabledReason: null,

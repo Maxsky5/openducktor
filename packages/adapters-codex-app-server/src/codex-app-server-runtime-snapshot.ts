@@ -76,7 +76,8 @@ const toRuntimeSnapshot = (
     classification,
     ref: {
       externalSessionId: session.threadId,
-      repoPath: session.repoPath,
+      runnerId: session.runnerId,
+      workspaceId: session.workspaceId,
       runtimeKind: "codex",
       workingDirectory: session.workingDirectory,
     },
@@ -113,7 +114,8 @@ export const toRuntimeSnapshotFromThread = (
     }),
     ref: {
       externalSessionId: ref.externalSessionId,
-      repoPath: ref.repoPath,
+      runnerId: ref.runnerId,
+      workspaceId: ref.workspaceId,
       runtimeKind: "codex",
       workingDirectory: ref.workingDirectory,
     },
@@ -130,7 +132,8 @@ export const toRuntimeSnapshotFromThread = (
 
 const codexRuntimeSnapshotRef = (session: CodexSessionState): ReadSessionRuntimeSnapshotInput => ({
   externalSessionId: session.threadId,
-  repoPath: session.repoPath,
+  runnerId: session.runnerId,
+  workspaceId: session.workspaceId,
   runtimeKind: "codex",
   workingDirectory: session.workingDirectory,
 });

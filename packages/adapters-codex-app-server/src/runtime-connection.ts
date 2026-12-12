@@ -12,12 +12,12 @@ export const resolveCodexRuntimeClientInput = (
   }
   if (runtime.kind !== "codex") {
     throw new Error(
-      `Resolved runtime kind '${runtime.kind}' cannot be used to ${action}; 'codex' was requested for repo '${ref.repoPath}'.`,
+      `Resolved runtime kind '${runtime.kind}' cannot be used to ${action}; 'codex' was requested for workspace '${ref.workspaceId}'.`,
     );
   }
   if (runtime.runtimeRoute.type !== "stdio") {
     throw new Error(
-      `Codex runtime '${runtime.runtimeId}' is missing required route contract 'stdio' for repo '${ref.repoPath}' while attempting to ${action}; received route '${runtime.runtimeRoute.type}'.`,
+      `Codex runtime '${runtime.runtimeId}' is missing required route contract 'stdio' for workspace '${ref.workspaceId}' while attempting to ${action}; received route '${runtime.runtimeRoute.type}'.`,
     );
   }
 

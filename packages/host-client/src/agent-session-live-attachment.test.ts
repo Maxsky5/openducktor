@@ -2,9 +2,14 @@ import { describe, expect, test } from "bun:test";
 import type { AgentSessionLiveEnvelope } from "@openducktor/contracts";
 import { createAgentSessionLiveAttachment } from "./agent-session-live-attachment";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+const WORKSPACE_ID = "workspace-1";
+const scope = { runnerId: RUNNER_ID, workspaceId: WORKSPACE_ID };
+
 const snapshot = {
   type: "snapshot",
-  repoPath: "/repo",
+  runnerId: RUNNER_ID,
+  workspaceId: WORKSPACE_ID,
   sessions: [],
   messageQueues: [],
 } as const satisfies AgentSessionLiveEnvelope;
@@ -19,7 +24,8 @@ const transcriptEvent = (messageId: string): AgentSessionLiveEnvelope => ({
     message: messageId,
     timestamp: "2026-07-17T08:00:00.000Z",
     sessionRef: {
-      repoPath: "/repo",
+      runnerId: RUNNER_ID,
+      workspaceId: WORKSPACE_ID,
       runtimeKind: "codex",
       workingDirectory: "/repo/worktree",
       externalSessionId: "child-thread",
@@ -31,7 +37,8 @@ type LiveSession = Extract<AgentSessionLiveEnvelope, { type: "session_upsert" }>
 
 const session: LiveSession = {
   ref: {
-    repoPath: "/repo",
+    runnerId: RUNNER_ID,
+    workspaceId: WORKSPACE_ID,
     runtimeKind: "codex",
     workingDirectory: "/repo/worktree",
     externalSessionId: "thread",
@@ -51,7 +58,7 @@ const upsert = (sequence: number): AgentSessionLiveEnvelope => ({
 
 const createRecorder = () => {
   const received: AgentSessionLiveEnvelope[] = [];
-  const attachment = createAgentSessionLiveAttachment("/repo", (envelope) => {
+  const attachment = createAgentSessionLiveAttachment(scope, (envelope) => {
     received.push(envelope);
   });
   return { attachment, received };
@@ -60,7 +67,7 @@ const createRecorder = () => {
 describe("agent session live attachment", () => {
   test("installs the snapshot first and delivers held changes it does not cover", () => {
     const { attachment, received } = createRecorder();
-    const fault = { type: "fault", repoPath: "/repo", message: "Status read failed" } as const;
+    const fault = { type: "fault", ...scope, message: "Status read failed" } as const;
 
     attachment.accept(upsert(3));
     attachment.accept(transcriptEvent("first"));
@@ -83,7 +90,12 @@ describe("agent session live attachment", () => {
     const { attachment, received } = createRecorder();
 
     attachment.install({ ...snapshot, sequence: 5 });
-    attachment.accept({ ...snapshot, repoPath: "/other", sequence: 9 });
+    attachment.accept({ ...snapshot, workspaceId: "other-workspace", sequence: 9 });
+    attachment.accept({
+      ...snapshot,
+      runnerId: "00000000-0000-4000-8000-000000000002",
+      sequence: 9,
+    });
     attachment.accept({ ...snapshot, sequence: 4 });
     attachment.accept(upsert(5));
     attachment.accept({ ...snapshot, sequence: 7 });
@@ -118,7 +130,7 @@ describe("agent session live attachment", () => {
 
   test("a suspended attachment holds changes until a resume delivers them in order", () => {
     const { attachment, received } = createRecorder();
-    const fault = { type: "fault", repoPath: "/repo", message: "Status read failed" } as const;
+    const fault = { type: "fault", ...scope, message: "Status read failed" } as const;
 
     attachment.install({ ...snapshot, sequence: 5 });
     attachment.suspend();
@@ -174,8 +186,8 @@ describe("agent session live attachment", () => {
     const { attachment, received } = createRecorder();
     const records = (sequence: number): AgentSessionLiveEnvelope => ({
       type: "task_session_records_updated",
-      workspaceId: "workspace-1",
-      repoPath: "/repo",
+      workspaceId: WORKSPACE_ID,
+      runnerId: RUNNER_ID,
       taskId: "task-1",
       agentSessions: [],
       liveSession: session,
@@ -190,8 +202,8 @@ describe("agent session live attachment", () => {
       { ...snapshot, sequence: 5, isConnectionSnapshot: true },
       {
         type: "task_session_records_updated",
-        workspaceId: "workspace-1",
-        repoPath: "/repo",
+        workspaceId: WORKSPACE_ID,
+        runnerId: RUNNER_ID,
         taskId: "task-1",
         agentSessions: [],
         sequence: 4,
@@ -208,17 +220,18 @@ describe("agent session live attachment", () => {
 
   test("forwards complete repository session events unchanged", () => {
     const received: AgentSessionLiveEnvelope[] = [];
-    const attachment = createAgentSessionLiveAttachment("/repo", (envelope) => {
+    const attachment = createAgentSessionLiveAttachment(scope, (envelope) => {
       received.push(envelope);
     });
     const session: LiveSession = {
       ref: {
-        repoPath: "/repo",
+        runnerId: RUNNER_ID,
+        workspaceId: WORKSPACE_ID,
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "repository-thread",
       },
-      repositoryScope: { kind: "repository", workspaceId: "workspace-1" },
+      repositoryScope: { kind: "repository", workspaceId: WORKSPACE_ID },
       activity: "idle",
       title: "Repository session",
       startedAt: "2026-07-17T08:00:00.000Z",

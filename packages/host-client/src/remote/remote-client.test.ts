@@ -39,6 +39,7 @@ import {
 } from "./index";
 import { openRemoteSocket } from "./socket";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
 const encoder = new TextEncoder();
 const hello: RemoteClientHello = {
   appVersion: "mobile-7",
@@ -208,7 +209,6 @@ test("does not invoke a handoff when the remote channel opens on a replacement h
           chat: {
             kind: "workspace_session",
             workspaceId: "workspace",
-            repoPath: "/repo",
             sessionId: "chat",
           },
           expectedActive: {
@@ -352,7 +352,7 @@ test("a canceled negotiation releases its admission without disturbing the next 
     expect(stopped).toBe(true);
     expect(released).toEqual([id]);
     expect(remote.readState().status).toBe("connected");
-    expect(await remote.client.systemGetPlatform()).toBe("linux");
+    expect(await remote.client.systemGetPlatform(RUNNER_ID)).toBe("linux");
   } finally {
     reply.resolve();
     await canceled;
@@ -608,7 +608,7 @@ test("an aborted command rejects with the caller reason and keeps the connection
     await remote.connect();
     const caller = new AbortController();
     const check = remote.client
-      .gitCheck({ signal: caller.signal })
+      .gitCheck(RUNNER_ID, { signal: caller.signal })
       .catch((cause: unknown) => cause);
     await started.promise;
     const timeout = new Error("Timed out after 15000ms");
@@ -638,9 +638,9 @@ test("a command aborted before it is sent is never sent", async () => {
     const caller = new AbortController();
     const reason = new Error("The view closed.");
     caller.abort(reason);
-    expect(await remote.client.gitCheck({ signal: caller.signal }).catch((cause) => cause)).toBe(
-      reason,
-    );
+    expect(
+      await remote.client.gitCheck(RUNNER_ID, { signal: caller.signal }).catch((cause) => cause),
+    ).toBe(reason);
     expect(f.channel.requests.some((request) => request.method === "invoke")).toBe(false);
   } finally {
     await remote.disconnect();
@@ -1257,7 +1257,7 @@ test("a result of a newer host drops its added fields and list items", async () 
   try {
     await remote.connect();
     expect(remote.readState().newerHostData).toBeUndefined();
-    expect(await remote.client.systemListOpenInTools()).toEqual([{ toolId: "vscode" }]);
+    expect(await remote.client.systemListOpenInTools(RUNNER_ID)).toEqual([{ toolId: "vscode" }]);
     expect(remote.readState().newerHostData).toBe(true);
   } finally {
     await remote.disconnect();
@@ -1280,7 +1280,7 @@ test("an error of a newer kind fails only its command, and the connection stays"
   try {
     await remote.connect();
     for (const command of [
-      () => remote.client.systemGetPlatform(),
+      () => remote.client.systemGetPlatform(RUNNER_ID),
       () => remote.client.setTheme("dark"),
     ])
       expect(await command().catch((cause: unknown) => cause)).toMatchObject({
@@ -1635,7 +1635,8 @@ test.each([
   ["the client did not ask for the capability", true, false, false],
 ] as const)("compact history: %s", async (_name, hostHas, clientAsks, compact) => {
   const input = {
-    repoPath: "/repo",
+    runnerId: RUNNER_ID,
+    workspaceId: "workspace-1",
     runtimeKind: "opencode",
     runtimePolicy: { kind: "opencode" },
     workingDirectory: "/repo",
@@ -1656,7 +1657,9 @@ test.each([
   try {
     await remote.connect();
     await remote.client.agentRuntimeLoadSessionHistory(input);
-    expect(bodies).toEqual([{ input: compact ? { ...input, toolDetails: "on_demand" } : input }]);
+    expect(bodies).toEqual([
+      { runnerId: RUNNER_ID, input: compact ? { ...input, toolDetails: "on_demand" } : input },
+    ]);
     expect(remote.readState().capabilities).toEqual(
       compact ? [REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY] : [],
     );
@@ -1685,10 +1688,11 @@ test("reads a compact task list and rejects invalid records on the same connecti
     status: "open",
     issueType: "feature" as const,
     artifactSummary: {},
+    runnerId: null,
     createdAt: "2026-11-28T00:00:00.000Z",
     updatedAt: "2026-11-28T00:00:00.000Z",
   };
-  const scope = { workspaceId: "workspace-1", repoPath: "/repo" };
+  const scope = { workspaceId: "workspace-1" };
   const compactRow = {
     ...row,
     artifactSummary: { plan: { present: true, updatedAt: null } },
@@ -1806,7 +1810,6 @@ test("a startup failure keeps progress and its existing typed validation detail"
     hostInstanceId: "instance-1",
     revision: 2,
     workspaceId: "workspace",
-    repoPath: "/repo",
     scope: { kind: "workspace" },
     phase: "failed",
     ownership: { state: "not_saved" },

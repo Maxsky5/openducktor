@@ -12,6 +12,8 @@ import { resolveUsageSourcesAsync } from "../adapters/usage/usage-locations";
 import { createUsageReportService } from "../application/usage/usage-report-service";
 import { createDefaultGlobalConfig } from "../config/global-config";
 import { createTestRuntimeProfileService } from "../test-support/runtime-profile-test-support";
+import { TEST_RUNNER_ID } from "../test-support/runner-id";
+import { createWorktreeBases } from "../application/runner-steps/worktrees/worktree-locations";
 
 // The adapter starts the index and parser bundles next to this bundle.
 const root = mkdtempSync(path.join(tmpdir(), "odt-usage-bundle-"));
@@ -130,11 +132,20 @@ try {
     }),
     settingsConfig: {
       readWorkspaceCatalogSnapshot: () =>
-        Effect.succeed({ catalogRevision: 0, workspaces: [], workspaceOrder: [] }),
+        Effect.succeed({
+          catalogRevision: 0,
+          workspaces: [],
+          workspaceOrder: [],
+        }),
+    },
+    worktreeBases: createWorktreeBases({
       defaultWorktreeBasePath: () => path.join(root, "worktrees"),
       resolveConfiguredPath: (value) => value,
       join: path.join,
-    },
+      defaultRepoWorktreeBasePath: () => {
+        throw new Error("The usage fixture reads no repository worktree base.");
+      },
+    }),
     taskOwnership: { listTaskDirectoriesForWorktreeOwnership: () => Effect.succeed([]) },
     timeZone: () => "UTC",
     now: () => Date.parse("2026-03-03T00:00:00.000Z"),
@@ -143,6 +154,7 @@ try {
   // shows the selected runtime only.
   const codexOnly = await Effect.runPromise(
     service.read({
+      runnerId: TEST_RUNNER_ID,
       range: { kind: "custom", start: "2026-03-01", end: "2026-03-03" },
       runtime: "codex",
     }),
@@ -171,6 +183,7 @@ try {
   assert.equal(progressEvents.at(-1)?.phase, "summarizing");
   const report = await Effect.runPromise(
     service.read({
+      runnerId: TEST_RUNNER_ID,
       range: { kind: "custom", start: "2026-03-01", end: "2026-03-03" },
       runtime: null,
     }),
@@ -202,6 +215,7 @@ try {
   globalConfig.agentRuntimes.codex.enabled = false;
   const afterExternalEdit = await Effect.runPromise(
     service.read({
+      runnerId: TEST_RUNNER_ID,
       range: { kind: "custom", start: "2026-03-01", end: "2026-03-03" },
       runtime: null,
       refresh: true,

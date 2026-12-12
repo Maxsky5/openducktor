@@ -7,8 +7,11 @@ import {
 import { acceptedAgentInputSchema } from "./agent-session-control-schemas";
 import type { AgentSessionLiveRef } from "./agent-session-schemas";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
 const ref = {
-  repoPath: "/repo",
+  runnerId: RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "codex",
   workingDirectory: "/repo/worktree",
   externalSessionId: "thread-1",

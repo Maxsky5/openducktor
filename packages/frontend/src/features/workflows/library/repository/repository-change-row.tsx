@@ -247,7 +247,9 @@ export function RepositoryChangeRow({
         <WorkspaceTile workspace={workspace} size="xs" className={WORKSPACE_TILE_ON_CARD} />
         <label
           htmlFor={id}
-          title={locked ? `${workspace.repoPath}\n${locked}` : workspace.repoPath}
+          title={
+            [workspace.checkout?.repoPath, locked].filter((line) => line).join("\n") || undefined
+          }
           className="min-w-0 flex-1 truncate text-sm font-medium"
         >
           {workspace.workspaceName}

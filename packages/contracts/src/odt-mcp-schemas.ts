@@ -34,7 +34,7 @@ import { workflowArtifactIdSchema, workflowIdSchema } from "./workflow-condition
 
 const odtToolErrorDetailsSchema = z.record(z.string(), z.json());
 
-export const ODT_MCP_BRIDGE_VERSION = 4;
+export const ODT_MCP_BRIDGE_VERSION = 5;
 
 export const ODT_READ_TASK_ASSETS_MAX_TOTAL_BYTES = 20 * 1024 * 1024;
 
@@ -343,9 +343,12 @@ export const readTaskAssetsResultSchema = z
   });
 export type ReadTaskAssetsResult = z.infer<typeof readTaskAssetsResultSchema>;
 
-/** A workspace as a tool shows it: its ID for tool inputs, its name, and its repository. */
+/**
+ * A workspace as a tool shows it: its ID for tool inputs and its name. Folder paths belong to the
+ * checkout of a runner, so it has none.
+ */
 export const publicWorkspaceSchema = z
-  .object({ workspaceId: z.string(), name: z.string(), repoPath: z.string() })
+  .object({ workspaceId: z.string(), name: z.string() })
   .strict();
 export type PublicWorkspace = z.infer<typeof publicWorkspaceSchema>;
 

@@ -304,11 +304,11 @@ describe("notification delivery and previews", () => {
       occurrenceId: "workflow.closed:/repo:task-1:event-focus-failure",
       kind: "workflow.closed",
       ...builtinNotificationPresentation("workflow.closed"),
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       repositoryLabel: "Repo",
       task: { id: "task-1", title: "Build notifications" },
       status: "Task moved to Closed.",
-      navigationTarget: { type: "kanban_task", repoPath: "/repo", taskId: "task-1" },
+      navigationTarget: { type: "kanban_task", workspaceId: "workspace-1", taskId: "task-1" },
     });
 
     expect(selectSettings).toHaveBeenCalledTimes(1);
@@ -318,7 +318,7 @@ describe("notification delivery and previews", () => {
       channel: "coordination",
       kind: "workflow.closed",
       occurrenceId: "workflow.closed:/repo:task-1:event-focus-failure",
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       message: "Focus lock query failed.",
     });
   });

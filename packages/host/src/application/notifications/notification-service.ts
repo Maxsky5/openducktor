@@ -8,7 +8,6 @@ import {
   type NotificationSettings,
   type SelectedNotification,
   type TaskAutoCloseFailure,
-  type WorkspaceRecord,
   type WorkspaceRef,
   type WorkspaceSession,
 } from "@openducktor/contracts";
@@ -16,14 +15,15 @@ import { prepareNotificationOccurrence } from "@openducktor/core";
 import { Effect } from "effect";
 import { HostOperationError, type HostError } from "../../effect/host-errors";
 import type { TaskService } from "../tasks/task-service";
-import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
+import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service.types";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import type { SettingsConfigView, SettingsConfigPort } from "../../ports/settings-config-port";
 import type { TaskWorkflowResolver } from "../../ports/task-workflow-port";
-import { openWorkspaceRecordsInEffectiveOrder } from "../workspaces/workspace-catalog-model";
+import { openWorkspacesInEffectiveOrder } from "../workspaces/workspace-catalog-model";
 import { createNotificationStream } from "./notification-stream";
 import {
   createWorkspaceNotificationObserver,
+  type NotificationWorkspace,
   type WorkspaceNotificationObserver,
   type WorkspaceNotificationInput,
   notificationInputSource,
@@ -33,6 +33,7 @@ export const createNotificationService = ({
   settingsConfig,
   taskWorkflows,
   tasks,
+  runnerId,
   live,
   workspaceSessions,
   boundIdentity,
@@ -40,6 +41,8 @@ export const createNotificationService = ({
   settingsConfig: SettingsConfigPort;
   taskWorkflows: TaskWorkflowResolver;
   tasks: Pick<TaskService, "listTasks" | "agentSessionsListForTasks">;
+  /** The runner whose live sessions the workspaces watch. */
+  runnerId: string;
   live: Pick<AgentSessionLiveStateService, "attach">;
   workspaceSessions: Pick<WorkspaceSessionStorePort, "listActive">;
   boundIdentity(identity: string): string;
@@ -47,7 +50,7 @@ export const createNotificationService = ({
   const stream = createNotificationStream();
   const workspaces = new Map<
     string,
-    { record: WorkspaceRecord; observer: WorkspaceNotificationObserver }
+    { record: NotificationWorkspace; observer: WorkspaceNotificationObserver }
   >();
   const selections = new Map<string, SelectedNotification>();
   let preferences: NotificationSettings | null = null;
@@ -55,7 +58,7 @@ export const createNotificationService = ({
   let stopped = false;
   let committedConfig: SettingsConfigView | null = null;
   let startup: "pending" | "starting" | "ready" = "pending";
-  let startupInputs: Array<{ repoPath: string; input: WorkspaceNotificationInput }> = [];
+  let startupInputs: Array<{ workspaceId: string; input: WorkspaceNotificationInput }> = [];
 
   const failure = (
     scope: string,
@@ -73,16 +76,16 @@ export const createNotificationService = ({
       message: `${message.slice(0, 850)} ${recovery}`,
     });
   };
-  const captureStartup = (repoPath: string, input: WorkspaceNotificationInput) => {
+  const captureStartup = (workspaceId: string, input: WorkspaceNotificationInput) => {
     if (startupInputs.length >= 1024) {
       failure(
-        repoPath,
+        workspaceId,
         notificationInputSource(input),
         new Error("Notification startup queue is full."),
       );
       return;
     }
-    startupInputs.push({ repoPath, input });
+    startupInputs.push({ workspaceId, input });
   };
   const select = (
     raw: NotificationOccurrence,
@@ -118,20 +121,17 @@ export const createNotificationService = ({
           cause,
         }),
     });
-  const updateWorkspaces = (records: WorkspaceRecord[]) =>
+  const updateWorkspaces = (records: NotificationWorkspace[]) =>
     Effect.gen(function* () {
       const removed = [...workspaces.values()].filter(
-        ({ record }) =>
-          !records.some(
-            (next) => next.workspaceId === record.workspaceId && next.repoPath === record.repoPath,
-          ),
+        ({ record }) => !records.some((next) => next.workspaceId === record.workspaceId),
       );
       // Stop all removed observers before interrupting a worker, which can yield.
       for (const { record, observer } of removed) {
         observer.deactivate();
         workspaces.delete(record.workspaceId);
         for (const source of ["initialization", "task", "session"] as const)
-          stream.publishHealth({ scope: record.repoPath, source, message: null });
+          stream.publishHealth({ scope: record.workspaceId, source, message: null });
       }
       for (const { observer } of removed) yield* observer.dispose();
       for (const record of records) {
@@ -144,6 +144,7 @@ export const createNotificationService = ({
         if (existing) yield* existing.observer.dispose();
         const observer = yield* createWorkspaceNotificationObserver({
           record,
+          runnerId,
           taskWorkflows,
           tasks,
           live,
@@ -157,14 +158,7 @@ export const createNotificationService = ({
         // Queue earlier inputs before starting the baseline read or accepting later live inputs.
         const pending = startupInputs;
         for (const entry of pending)
-          if (
-            entry.repoPath === record.repoPath &&
-            (entry.input.type !== "task" || entry.input.event.workspaceId === record.workspaceId) &&
-            (entry.input.type !== "live" ||
-              !("workspaceId" in entry.input.envelope) ||
-              entry.input.envelope.workspaceId === record.workspaceId)
-          )
-            observer.accept(entry.input);
+          if (entry.workspaceId === record.workspaceId) observer.accept(entry.input);
         yield* observer.start();
       }
     });
@@ -190,8 +184,7 @@ export const createNotificationService = ({
     Effect.gen(function* () {
       if (stopped) return;
       yield* acceptPreferences(config.notifications);
-      if (startup !== "pending")
-        yield* updateWorkspaces(openWorkspaceRecordsInEffectiveOrder(settingsConfig, config));
+      if (startup !== "pending") yield* updateWorkspaces(openWorkspacesInEffectiveOrder(config));
     });
   return {
     stream,
@@ -222,34 +215,36 @@ export const createNotificationService = ({
     acceptTask(event: ExternalTaskSyncEvent) {
       if (stopped) return;
       const state = workspaces.get(event.workspaceId);
-      if (state?.record.repoPath === event.repoPath) state.observer.accept({ type: "task", event });
-      else if (startup !== "ready") captureStartup(event.repoPath, { type: "task", event });
+      if (state) state.observer.accept({ type: "task", event });
+      else if (startup !== "ready") captureStartup(event.workspaceId, { type: "task", event });
     },
     acceptAutoCloseBlocked(workspace: WorkspaceRef, failure: TaskAutoCloseFailure) {
       if (stopped) return;
       const state = workspaces.get(workspace.workspaceId);
       const input: WorkspaceNotificationInput = { type: "auto_close_blocked", failure };
-      if (state?.record.repoPath === workspace.repoPath) state.observer.accept(input);
-      else if (startup !== "ready") captureStartup(workspace.repoPath, input);
+      if (state) state.observer.accept(input);
+      else if (startup !== "ready") captureStartup(workspace.workspaceId, input);
     },
-    acceptLive(envelope: AgentSessionLiveEnvelope, provenance: "baseline" | "live") {
-      if (stopped) return;
-      let path: string | null;
-      if (envelope.type === "session_upsert") path = envelope.session.ref.repoPath;
-      else if (envelope.type === "session_removed") path = envelope.ref.repoPath;
-      else if (envelope.type === "transcript_event") path = envelope.event.sessionRef.repoPath;
-      else path = "repoPath" in envelope ? envelope.repoPath : null;
-      if (!path) return;
-      const matches = [...workspaces.values()].filter(
-        (state) =>
-          state.record.repoPath === path &&
-          (!("workspaceId" in envelope) || envelope.workspaceId === state.record.workspaceId),
-      );
-      if (matches.length === 0) {
-        if (startup !== "ready") captureStartup(path, { type: "live", envelope, provenance });
-        return;
-      }
-      for (const state of matches) state.observer.accept({ type: "live", envelope, provenance });
+    /**
+     * Reads a published live change. A baseline change seeds the notifications without an alert.
+     * The snapshot of a live read is no change.
+     */
+    acceptLive(
+      envelope: AgentSessionLiveEnvelope,
+      provenance: "baseline" | "live" = ("provenance" in envelope && envelope.provenance) || "live",
+    ) {
+      if (stopped || envelope.type === "snapshot") return;
+      let workspaceId: string | null;
+      if (envelope.type === "session_upsert") workspaceId = envelope.session.ref.workspaceId;
+      else if (envelope.type === "session_removed") workspaceId = envelope.ref.workspaceId;
+      else if (envelope.type === "transcript_event")
+        workspaceId = envelope.event.sessionRef.workspaceId;
+      else workspaceId = "workspaceId" in envelope ? envelope.workspaceId : null;
+      if (!workspaceId) return;
+      const input: WorkspaceNotificationInput = { type: "live", envelope, provenance };
+      const state = workspaces.get(workspaceId);
+      if (state) state.observer.accept(input);
+      else if (startup !== "ready") captureStartup(workspaceId, input);
     },
     acceptWorkspaceSession(workspaceId: string, session: WorkspaceSession) {
       for (const state of workspaces.values())
@@ -261,42 +256,20 @@ export const createNotificationService = ({
       workspaceId?: string,
     ): Effect.Effect<SelectedNotification, HostError> {
       return Effect.gen(function* () {
-        if (
-          workspaceId !== undefined &&
-          occurrence.workspaceId !== undefined &&
-          workspaceId !== occurrence.workspaceId
-        )
+        if (workspaceId !== undefined && workspaceId !== occurrence.workspaceId)
           return yield* new HostOperationError({
             operation: "notifications.action",
             message: "Notification workspace identities do not match. Reload the application.",
           });
-        workspaceId ??=
-          occurrence.workspaceId ??
-          ("workspaceId" in occurrence.navigationTarget
-            ? occurrence.navigationTarget.workspaceId
-            : undefined);
-        const candidates = [...workspaces.values()].filter(
-          (state) =>
-            state.record.repoPath === occurrence.repoPath &&
-            (workspaceId === undefined || state.record.workspaceId === workspaceId),
-        );
-        if (candidates.length > 1)
-          return yield* new HostOperationError({
-            operation: "notifications.action",
-            message:
-              "Several workspaces use this repository. Publish the notification with its workspace identity.",
-          });
-        const state = candidates[0];
+        const state = workspaces.get(occurrence.workspaceId);
         if (!state?.observer.isActive())
           return yield* new HostOperationError({
             operation: "notifications.action",
             message: "The notification workspace is no longer open. Reopen the workspace.",
           });
         if (
-          "repoPath" in occurrence.navigationTarget &&
-          (occurrence.navigationTarget.repoPath !== occurrence.repoPath ||
-            (occurrence.navigationTarget.workspaceId !== undefined &&
-              occurrence.navigationTarget.workspaceId !== state.record.workspaceId))
+          "workspaceId" in occurrence.navigationTarget &&
+          occurrence.navigationTarget.workspaceId !== state.record.workspaceId
         )
           return yield* new HostOperationError({
             operation: "notifications.action",

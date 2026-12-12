@@ -2,7 +2,6 @@ import {
   type BrowserAnnotationCapture,
   type BrowserAnnotationCaptureRequest,
   type BrowserDevToolsOpenResponse,
-  type BrowserDownloadRef,
   type BrowserEngineState,
   type BrowserFailure,
   type BrowserPickerSetRequest,
@@ -13,7 +12,6 @@ import {
   type BrowserTabFrameStateRequest,
   type BrowserTabNavigateRequest,
   type BrowserTabOpenRequest,
-  type BrowserTabRef,
   type BrowserTabSetSharedRequest,
   type BrowserTabSetViewportRequest,
   type BrowserTabSummary,
@@ -22,7 +20,6 @@ import {
   type HostCommandName,
   type HostCommandResult,
   browserAnnotationCaptureRequestSchema,
-  browserDownloadRefSchema,
   browserPickerSetRequestSchema,
   browserPromptAnswerRequestSchema,
   browserSitePermissionsRequestSchema,
@@ -30,9 +27,13 @@ import {
   browserTabFrameStateRequestSchema,
   browserTabNavigateRequestSchema,
   browserTabOpenRequestSchema,
-  browserTabRefSchema,
   browserTabSetSharedRequestSchema,
   browserTabSetViewportRequestSchema,
+  type RunnerBrowserDownloadRef,
+  type RunnerBrowserTabRef,
+  type RunnerId,
+  runnerBrowserDownloadRefSchema,
+  runnerBrowserTabRefSchema,
 } from "@openducktor/contracts";
 import { HostInvokeError, type HostCommandInvoke } from "./invoke-utils";
 
@@ -68,12 +69,12 @@ export class HostBrowserClient {
     }
   }
 
-  async browserStateRead(): Promise<BrowserEngineState> {
-    return this.invoke("browser_state_read", undefined);
+  async browserStateRead(runnerId: RunnerId): Promise<BrowserEngineState> {
+    return this.invoke("browser_state_read", { runnerId });
   }
 
-  async browserTabsList(): Promise<BrowserTabsListResponse> {
-    return this.invoke("browser_tabs_list", undefined);
+  async browserTabsList(runnerId: RunnerId): Promise<BrowserTabsListResponse> {
+    return this.invoke("browser_tabs_list", { runnerId });
   }
 
   async browserTabOpen(input: BrowserTabOpenRequest): Promise<BrowserTabSummary> {
@@ -81,8 +82,8 @@ export class HostBrowserClient {
   }
 
   /** Gives a saved tab its page. A tab that started stays as it is. */
-  async browserTabStart(input: BrowserTabRef): Promise<BrowserTabSummary> {
-    return this.invoke("browser_tab_start", browserTabRefSchema.parse(input));
+  async browserTabStart(input: RunnerBrowserTabRef): Promise<BrowserTabSummary> {
+    return this.invoke("browser_tab_start", runnerBrowserTabRefSchema.parse(input));
   }
 
   /** Reports the page state of a tab that this client shows in a frame. */
@@ -90,8 +91,8 @@ export class HostBrowserClient {
     return this.invoke("browser_tab_frame_state", browserTabFrameStateRequestSchema.parse(input));
   }
 
-  async browserTabClose(input: BrowserTabRef): Promise<void> {
-    return this.invoke("browser_tab_close", browserTabRefSchema.parse(input));
+  async browserTabClose(input: RunnerBrowserTabRef): Promise<void> {
+    return this.invoke("browser_tab_close", runnerBrowserTabRefSchema.parse(input));
   }
 
   async browserTabNavigate(input: BrowserTabNavigateRequest): Promise<void> {
@@ -139,15 +140,15 @@ export class HostBrowserClient {
     );
   }
 
-  async browserDownloadReveal(input: BrowserDownloadRef): Promise<void> {
-    return this.invoke("browser_download_reveal", browserDownloadRefSchema.parse(input));
+  async browserDownloadReveal(input: RunnerBrowserDownloadRef): Promise<void> {
+    return this.invoke("browser_download_reveal", runnerBrowserDownloadRefSchema.parse(input));
   }
 
-  async browserPopupWindowShow(input: BrowserTabRef): Promise<void> {
-    return this.invoke("browser_popup_window_show", browserTabRefSchema.parse(input));
+  async browserPopupWindowShow(input: RunnerBrowserTabRef): Promise<void> {
+    return this.invoke("browser_popup_window_show", runnerBrowserTabRefSchema.parse(input));
   }
 
-  async browserDevToolsOpen(input: BrowserTabRef): Promise<BrowserDevToolsOpenResponse> {
-    return this.invoke("browser_devtools_open", browserTabRefSchema.parse(input));
+  async browserDevToolsOpen(input: RunnerBrowserTabRef): Promise<BrowserDevToolsOpenResponse> {
+    return this.invoke("browser_devtools_open", runnerBrowserTabRefSchema.parse(input));
   }
 }

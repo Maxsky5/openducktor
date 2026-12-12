@@ -1,10 +1,12 @@
 import {
+  type AgentSessionLiveEnvelope,
   type AgentSessionLiveRef,
   type AgentSessionLiveSnapshot,
   agentSessionLiveRefSchema,
   agentSessionLiveSnapshotSchema,
+  type RunnerWorkspaceRef,
 } from "@openducktor/contracts";
-import { agentSessionRefKey } from "@openducktor/core";
+import { agentSessionRefKey, runnerWorkspaceKey } from "@openducktor/core";
 import { Effect, Exit } from "effect";
 import { causeMessage, type HostError, HostOperationError } from "../../effect/host-errors";
 import { parseAdapterOutput } from "../../effect/zod-output";
@@ -13,8 +15,8 @@ import type {
   AgentSessionLiveAdapterPort,
   AgentSessionLiveAdapterRegistryPort,
 } from "../../ports/agent-session-live-adapter-port";
-import type { AgentSessionLiveEnvelopeDraft } from "./agent-session-live-envelope";
 import type { LiveStateCoordinator } from "./live-state-coordinator";
+import { runnerWorkspaceScopeOf } from "./runner-workspace-scope";
 
 type Refs = ReadonlyArray<AgentSessionLiveRef>;
 
@@ -49,7 +51,7 @@ export const createLiveRuntimeRelease = ({
   publishChanges,
   publishEnvelope,
   listSnapshots,
-  observedRepoPaths,
+  observedScopes,
   markDetached,
 }: {
   readonly adapterRegistry: AgentSessionLiveAdapterRegistryPort;
@@ -57,13 +59,11 @@ export const createLiveRuntimeRelease = ({
   readonly publishChanges: (
     changes: ReadonlyArray<AgentSessionLiveAdapterChange>,
   ) => Effect.Effect<void, HostError>;
-  readonly publishEnvelope: (
-    envelope: AgentSessionLiveEnvelopeDraft,
-  ) => Effect.Effect<void, HostError>;
+  readonly publishEnvelope: (envelope: AgentSessionLiveEnvelope) => Effect.Effect<void, HostError>;
   readonly listSnapshots: (
-    repoPath: string,
+    scope: RunnerWorkspaceRef,
   ) => Effect.Effect<ReadonlyArray<AgentSessionLiveSnapshot>, HostError>;
-  readonly observedRepoPaths: () => ReadonlyArray<string>;
+  readonly observedScopes: () => ReadonlyArray<RunnerWorkspaceRef>;
   /** Stops new operations and publications through the adapter's registration. */
   readonly markDetached: (adapter: AgentSessionLiveAdapterPort) => void;
 }) => {
@@ -190,15 +190,24 @@ export const createLiveRuntimeRelease = ({
     coordinator.run(
       Effect.gen(function* () {
         const { snapshots, settlement, detachedPublication } = detached;
-        // Reset every observed repository, including when a replacement registered meanwhile.
+        // Reset every observed workspace, including when a replacement registered meanwhile.
         const reset = Exit.isFailure(snapshots)
           ? yield* Effect.exit(
               Effect.forEach(
-                [...new Set([...observedRepoPaths(), ...released.refs.map((ref) => ref.repoPath)])],
-                (repoPath) =>
-                  listSnapshots(repoPath).pipe(
+                new Map(
+                  [...observedScopes(), ...released.refs.map(runnerWorkspaceScopeOf)].map(
+                    (scope) => [runnerWorkspaceKey(scope), scope],
+                  ),
+                ).values(),
+                (scope) =>
+                  listSnapshots(scope).pipe(
                     Effect.flatMap((sessions) =>
-                      publishEnvelope({ type: "snapshot", repoPath, sessions: [...sessions] }),
+                      publishEnvelope({
+                        type: "snapshot",
+                        ...scope,
+                        sessions: [...sessions],
+                        messageQueues: [],
+                      }),
                     ),
                   ),
                 { discard: true },

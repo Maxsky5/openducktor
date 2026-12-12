@@ -39,7 +39,7 @@ type SettingsModalSnapshotState = {
   settingsError: string | null;
   retrySettings: () => void;
   requiredWorkspaceSelectionUnresolved: boolean;
-  requiredWorkspaceRepoPath: string | null;
+  requiredWorkspaceId: string | null;
 };
 
 export type SettingsSnapshotDraftUpdater = (
@@ -281,7 +281,7 @@ function getWorkspaceSelection(
     workspaceIds: draft ? Object.keys(draft.workspaces).sort() : [],
     requiredWorkspaceSelectionUnresolved:
       policy.kind === "required" && draft !== null && workspaceId === null,
-    requiredWorkspaceRepoPath: policy.kind === "required" ? policy.repoPath : null,
+    requiredWorkspaceId: policy.kind === "required" ? policy.workspaceId : null,
   };
 }
 

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { expect, test } from "bun:test";
 import {
   decodeTerminalProtocolFrame,
@@ -46,7 +47,7 @@ test("detaches a hidden terminal and catches it up when it shows again", async (
     summary: {
       terminalId,
       label: "Shell",
-      context: { workspaceId: "workspace", repoPath: "/repo", taskId: "task" },
+      context: { workspaceId: "workspace", taskId: "task" },
       initialWorkingDir: "/repo",
       createdAt: "2026-11-07T00:00:00.000Z",
       lifecycle: "running",
@@ -71,6 +72,7 @@ test("detaches a hidden terminal and catches it up when it shows again", async (
                 encodeTerminalProtocolFrame({
                   message: {
                     version: TERMINAL_PROTOCOL_VERSION,
+                    runnerId: TEST_RUNNER_ID,
                     type: "snapshot",
                     terminalId,
                     earliestRetainedSequence: 0,
@@ -92,7 +94,9 @@ test("detaches a hidden terminal and catches it up when it shows again", async (
   );
   const connection = createTestClientConnection({ scheduleTask: () => () => {} });
   const terminals = createTerminalSessionsFixture({ scopeKey: "task", controller });
-  const mounts = [{ key: terminalId, scopeKey: "task", tab, value: tab.tabId }];
+  const mounts = [
+    { key: terminalId, scopeKey: "task", runnerId: TEST_RUNNER_ID, tab, value: tab.tabId },
+  ];
   const content = (isVisible: boolean) => (
     <QueryProvider connection={connection}>
       <Tabs value={tab.tabId}>
@@ -127,6 +131,7 @@ test("detaches a hidden terminal and catches it up when it shows again", async (
         encodeTerminalProtocolFrame({
           message: {
             version: TERMINAL_PROTOCOL_VERSION,
+            runnerId: TEST_RUNNER_ID,
             type: "output",
             terminalId,
             sequenceStart: 0,

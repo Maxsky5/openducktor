@@ -16,6 +16,7 @@ import { createTaskCardFixture } from "@/pages/agents/agent-studio-test-utils";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { withAnimationFrameTestDriver } from "@openducktor/frontend-core/test-support/animation-frame-test-driver";
 import { KanbanColumn } from "./kanban-column";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const renderColumnMarkup = (element: Parameters<typeof renderToStaticMarkup>[0]): string =>
   renderToStaticMarkup(
@@ -84,6 +85,7 @@ describe("KanbanColumn", () => {
               {
                 externalSessionId: "planner",
                 runtimeKind: "codex",
+                runnerId: TEST_RUNNER_ID,
                 workingDirectory: "/repo",
                 role: "planner",
                 startedAt: "2026-10-01T10:00:00Z",
@@ -141,6 +143,7 @@ describe("KanbanColumn", () => {
         [
           {
             runtimeKind: "opencode",
+            runnerId: TEST_RUNNER_ID,
             workingDirectory: "/repo/worktrees/waiting",
             externalSessionId: "session-waiting",
             role: "build",
@@ -153,6 +156,7 @@ describe("KanbanColumn", () => {
         [
           {
             runtimeKind: "opencode",
+            runnerId: TEST_RUNNER_ID,
             workingDirectory: "/repo/worktrees/active",
             externalSessionId: "session-active",
             role: "build",

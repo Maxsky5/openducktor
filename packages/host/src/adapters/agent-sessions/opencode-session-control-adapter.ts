@@ -1,10 +1,12 @@
 import { liveSessionRefKey, toLiveSessionRef } from "./live-session-ref";
+import { runnerWorkspaceScopeOf } from "../../application/agent-sessions/runner-workspace-scope";
 import type { AgentTextGenerationPort } from "../../ports/agent-text-generation-port";
 import type { OpencodeSessionRuntimeConnection } from "@openducktor/adapters-opencode-sdk";
 import type { AgentJsonGenerationInput } from "@openducktor/contracts";
 import {
   type AcceptedAgentInput,
   type AgentSessionLiveRef,
+  type RunnerWorkspaceRef,
   type RuntimeSessionScope,
   type AgentSessionUserMessagePart,
   acceptedAgentInputSchema,
@@ -95,7 +97,7 @@ export const createOpenCodeSessionControlAdapter = ({
 
   const runSummary = (
     operation: string,
-    repoPath: string,
+    scope: RunnerWorkspaceRef,
     run: () => Promise<AgentSessionSummary>,
     sessionScope?: RuntimeSessionScope,
   ): Effect.Effect<AgentSessionControlLaunchSummary, HostError> =>
@@ -111,12 +113,17 @@ export const createOpenCodeSessionControlAdapter = ({
           commit(`${operation}.commit`, () => ({
             value: summary,
             admittedRoot: sessionScope
-              ? toStartedSessionRoot({ repoPath, sessionScope }, summary)
+              ? toStartedSessionRoot(
+                  { runnerId: scope.runnerId, workspaceId: scope.workspaceId, sessionScope },
+                  summary,
+                )
               : undefined,
-            changes: state.applyControlSummary(repoPath, summary),
+            changes: state.applyControlSummary(scope, summary),
           })),
         ),
-        Effect.flatMap((summary) => toAgentSessionControlLaunchSummary(summary, operation)),
+        Effect.flatMap((summary) =>
+          toAgentSessionControlLaunchSummary(summary, scope.runnerId, operation),
+        ),
       ),
     );
 
@@ -139,7 +146,9 @@ export const createOpenCodeSessionControlAdapter = ({
             (summary) =>
               commit(`${operation}.commit`, () => ({
                 value: summary,
-                changes: state.applyControlSummary(ref.repoPath, summary, { keepActivity: true }),
+                changes: state.applyControlSummary(runnerWorkspaceScopeOf(ref), summary, {
+                  keepActivity: true,
+                }),
               })),
             (failure) =>
               commit(`${operation}.report-projection-failure`, () => ({
@@ -147,7 +156,8 @@ export const createOpenCodeSessionControlAdapter = ({
                 changes: [
                   {
                     type: "fault",
-                    repoPath: ref.repoPath,
+                    runnerId: ref.runnerId,
+                    workspaceId: ref.workspaceId,
                     ref,
                     operation,
                     message: failure.message,
@@ -192,7 +202,8 @@ export const createOpenCodeSessionControlAdapter = ({
     },
     startSession: (input) => {
       const request: Parameters<typeof connection.startSession>[0] = {
-        repoPath: input.repoPath,
+        runnerId: input.runnerId,
+        workspaceId: input.workspaceId,
         runtimeKind: "opencode",
         runtimePolicy: { kind: "opencode" },
         workingDirectory: input.workingDirectory,
@@ -210,7 +221,7 @@ export const createOpenCodeSessionControlAdapter = ({
       }
       return runSummary(
         "opencode-live-session.start-session",
-        input.repoPath,
+        runnerWorkspaceScopeOf(input),
         () => connection.startSession(request),
         input.sessionScope,
       );
@@ -234,7 +245,7 @@ export const createOpenCodeSessionControlAdapter = ({
       if (input.mcpPlan) {
         request.mcpPlan = input.mcpPlan;
       }
-      return runSummary("opencode-live-session.resume-session", input.repoPath, () =>
+      return runSummary("opencode-live-session.resume-session", runnerWorkspaceScopeOf(input), () =>
         connection.resumeSession(request),
       );
     },
@@ -261,8 +272,10 @@ export const createOpenCodeSessionControlAdapter = ({
       return sendGate
         .run(
           liveSessionRefKey(sessionRef),
-          runSummary("opencode-live-session.continue-interrupted-turn", input.repoPath, () =>
-            connection.continueInterruptedTurn(request),
+          runSummary(
+            "opencode-live-session.continue-interrupted-turn",
+            runnerWorkspaceScopeOf(input),
+            () => connection.continueInterruptedTurn(request),
           ),
         )
         .pipe(
@@ -277,7 +290,8 @@ export const createOpenCodeSessionControlAdapter = ({
     },
     forkSession: (input) => {
       const request: Parameters<typeof connection.forkSession>[0] = {
-        repoPath: input.repoPath,
+        runnerId: input.runnerId,
+        workspaceId: input.workspaceId,
         runtimeKind: "opencode",
         runtimePolicy: { kind: "opencode" },
         workingDirectory: input.workingDirectory,
@@ -306,7 +320,7 @@ export const createOpenCodeSessionControlAdapter = ({
       return withForkedSessionCleanup(input, controls, (capture) =>
         runSummary(
           "opencode-live-session.fork-session",
-          input.repoPath,
+          runnerWorkspaceScopeOf(input),
           () => connection.forkSession(request).then(capture),
           input.sessionScope,
         ),

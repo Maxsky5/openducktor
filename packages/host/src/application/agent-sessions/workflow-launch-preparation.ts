@@ -23,6 +23,7 @@ import { resolveRuntimeGoalAvailability } from "@openducktor/core";
 import { hasForegroundTurn, isGoalDrivingWork } from "./session-foreground-readiness";
 import { Effect } from "effect";
 import { normalizePathForComparison } from "../../domain/path-comparison";
+import { requireCheckout } from "../../domain/workspace-checkout";
 import { errorMessage, HostValidationError, toHostOperationError } from "../../effect/host-errors";
 import type { TaskRecord } from "../../ports/task-repository-ports";
 import { validateTaskSessionWorkflowAvailable } from "../tasks/support/task-session-workflow-validation";
@@ -71,7 +72,6 @@ export const prepareWorkflowLaunch = (
   Effect.gen(function* () {
     let task = yield* deps.taskReader.getTask({
       workspaceId: request.workspaceId,
-      repoPath,
       taskId: request.taskId,
     });
     const workflow = deps.taskWorkflows.forTask(task);
@@ -82,7 +82,7 @@ export const prepareWorkflowLaunch = (
             action: yield* requireLaunchAction(workflow, { policy: request.policy }),
             latest: undefined,
           }
-        : yield* resolveAutomaticLaunch(deps, workflow, request, request.policy.actionId, repoPath);
+        : yield* resolveAutomaticLaunch(deps, workflow, request, request.policy.actionId);
     if (launch.kind === "skipped") return launch;
     const { action } = launch;
     const config = yield* requireShared(
@@ -105,7 +105,7 @@ export const prepareWorkflowLaunch = (
             try: () => workflow.taskAfterEvent(beforeStartEventId, task),
             catch: (cause) => launchValidationError(errorMessage(cause)),
           });
-    yield* validateLaunchAvailable(workflow, launchTask, action, repoPath);
+    yield* validateLaunchAvailable(workflow, launchTask, action, request.workspaceId);
     const globalConfig = yield* deps.settingsConfig.readGlobalConfig();
     const promptSettings = promptSettingsOf(globalConfig, config);
     // Validate input before any task mutation or runtime creation. A launch builds the kickoff of
@@ -138,7 +138,6 @@ export const prepareWorkflowLaunch = (
     if (isPullRequestLaunch(action.id)) {
       const unavailable = yield* pullRequestUnavailableReason(deps, {
         workspaceId: config.workspaceId,
-        repoPath,
       });
       if (unavailable) {
         if (request.policy.kind === "automatic")
@@ -189,12 +188,16 @@ export const prepareWorkflowLaunch = (
       return yield* launchValidationError(
         `Action '${actionId}' does not permit '${decision.startMode}'.`,
       );
-    if (decision.startMode === "reuse") onReuse({ repoPath, ...decision.sourceSession });
+    if (decision.startMode === "reuse")
+      onReuse({
+        runnerId: deps.runnerId,
+        workspaceId: request.workspaceId,
+        ...decision.sourceSession,
+      });
     // A fresh start checks its worktree settings before the launch commits an event or a target.
     if (decision.startMode === "fresh") {
       const freshStart: Parameters<typeof deps.startPreparation.validateFreshStart>[0] = {
         workspaceId: request.workspaceId,
-        canonicalRepoPath: repoPath,
         taskId: request.taskId,
         role: action.role,
         runtimeKind: decision.selectedModel.runtimeKind,
@@ -213,7 +216,6 @@ export const prepareWorkflowLaunch = (
       const source = decision.sourceSession;
       const records = yield* deps.tasks.agentSessionsList({
         workspaceId: request.workspaceId,
-        repoPath,
         taskId: request.taskId,
       });
       const stored = findWorkflowSession(records, action.role, source);
@@ -240,7 +242,11 @@ export const prepareWorkflowLaunch = (
         model = { ...decision.selectedModel, runtimeProfileId: sourceProfileId };
         prepared = decision;
       } else {
-        const live = yield* deps.runtime.read({ repoPath, ...source });
+        const live = yield* deps.runtime.read({
+          runnerId: deps.runnerId,
+          workspaceId: request.workspaceId,
+          ...source,
+        });
         if (
           live.type === "live" &&
           (live.session.pendingApprovals.length > 0 ||
@@ -315,7 +321,6 @@ export const prepareWorkflowLaunch = (
     if (beforeStartEventId !== undefined && queuedFeedbackEvent === undefined) {
       yield* deps.tasks.applyTaskEvent({
         workspaceId: request.workspaceId,
-        repoPath,
         taskId: request.taskId,
         eventId: beforeStartEventId,
       });
@@ -323,14 +328,12 @@ export const prepareWorkflowLaunch = (
     if (request.targetBranch) {
       yield* deps.tasks.updateTask({
         workspaceId: request.workspaceId,
-        repoPath,
         taskId: request.taskId,
         patch: { targetBranch: request.targetBranch },
       });
     }
     task = yield* deps.taskReader.getTask({
       workspaceId: request.workspaceId,
-      repoPath,
       taskId: request.taskId,
     });
     if (queuedFeedbackEvent !== undefined)
@@ -338,7 +341,7 @@ export const prepareWorkflowLaunch = (
         try: () => workflow.taskAfterEvent(queuedFeedbackEvent, task),
         catch: (cause) => launchValidationError(errorMessage(cause)),
       });
-    yield* validateLaunchAvailable(workflow, task, action, repoPath);
+    yield* validateLaunchAvailable(workflow, task, action, request.workspaceId);
     const systemPrompt = workflow.prompts.systemPrompt({
       role: action.role,
       task: toPromptTask(task),
@@ -405,10 +408,10 @@ const validateLaunchAvailable = (
   workflow: TaskWorkflow,
   task: TaskFacts,
   action: TaskWorkflowLaunchAction,
-  repoPath: string,
+  workspaceId: string,
 ) => {
   if (!isPullRequestLaunch(action.id))
-    return validateTaskSessionWorkflowAvailable(workflow, task, action.role, repoPath);
+    return validateTaskSessionWorkflowAvailable(workflow, task, action.role, workspaceId);
   return workflow.pullRequestLaunchAvailable(task)
     ? Effect.void
     : Effect.fail(
@@ -420,17 +423,13 @@ const validateLaunchAvailable = (
 
 export const resolveLaunchWorkspace = (
   deps: Pick<WorkflowLaunchPreparationDependencies, "settings" | "git">,
-  request: Pick<WorkflowLaunchRequest, "workspaceId" | "repoPath">,
+  request: Pick<WorkflowLaunchRequest, "workspaceId">,
 ) =>
   Effect.gen(function* () {
     // The launch reads its settings once. Each step requires only the shared settings it uses.
     const repoSettings = yield* deps.settings.readRepoSettings(request.workspaceId);
-    const repoPath = yield* deps.git.canonicalizePath(repoSettings.local.repoPath);
-    const asserted = yield* deps.git.canonicalizePath(request.repoPath);
-    if (normalizePathForComparison(repoPath) !== normalizePathForComparison(asserted))
-      return yield* launchValidationError(
-        `Workspace '${request.workspaceId}' belongs to '${repoPath}', not '${request.repoPath}'.`,
-      );
+    const checkout = yield* requireCheckout(repoSettings.local);
+    const repoPath = yield* deps.git.canonicalizePath(checkout.repoPath);
     return { repoPath, repoSettings };
   });
 
@@ -440,7 +439,7 @@ export const resolveLaunchWorkspace = (
  */
 const pullRequestUnavailableReason = (
   deps: Pick<WorkflowLaunchPreparationDependencies, "provider">,
-  workspace: { workspaceId: string; repoPath: string },
+  workspace: { workspaceId: string },
 ) =>
   deps.provider.getContext(workspace).pipe(
     Effect.map((context) => {

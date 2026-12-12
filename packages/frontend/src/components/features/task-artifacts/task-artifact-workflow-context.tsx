@@ -6,18 +6,16 @@ import { Button } from "@/components/ui/button";
 
 const ArtifactWorkflowContext = createContext<TaskWorkflow | null>(null);
 export function TaskArtifactWorkflowScope({
-  repoPath,
   workspaceId,
   taskId,
   task,
   children,
 }: PropsWithChildren<{
-  repoPath: string;
   workspaceId: string;
   taskId: string;
   task?: ResolvedTaskCard | undefined;
 }>): ReactElement {
-  const query = useTaskWorkflowContextQuery({ workspaceId, repoPath }, taskId, !task);
+  const query = useTaskWorkflowContextQuery({ workspaceId }, taskId, !task);
   if (task && task.id !== taskId)
     throw new Error("Artifact workflow does not match this task. Reload the task.");
   const taskWorkflow = task?.taskWorkflow ?? query.data?.taskWorkflow;

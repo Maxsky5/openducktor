@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { expect, jest, test } from "bun:test";
 import { Effect } from "effect";
 import { loadClaudeRuntimeCatalog } from "../claude/claude-agent-sdk-catalog";
@@ -7,7 +8,8 @@ import { unexpectedRuntimeQueries } from "../../test-support/runtime-query-test-
 import { createClaudeRuntimeQueryAdapter } from "./runtime-query-adapter";
 
 const catalogInput = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "claude",
   workingDirectory: "/repo",
 } as const;

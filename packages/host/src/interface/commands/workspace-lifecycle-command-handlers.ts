@@ -1,3 +1,4 @@
+import { workspaceResolvePathInputSchema } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { z } from "zod";
 import type { WorkspaceLifecycleService } from "../../application/workspaces/workspace-lifecycle-service";
@@ -9,6 +10,7 @@ import {
   commandInputStringSchema,
   type CommandInputRecord,
   type HostCommandArgs,
+  parseCommandInput,
   requireNoArgs,
   requireRecord,
   requireString,
@@ -16,7 +18,6 @@ import {
 
 const workspaceRemoveInputSchema = z.object({
   workspaceId: commandInputStringSchema,
-  expectedRepoPath: commandInputStringSchema,
   removeTaskWorktrees: z.boolean(),
 });
 
@@ -29,10 +30,6 @@ const requireWorkspaceTarget = (command: string, args: HostCommandArgs) => {
     workspaceId: requireString(
       commandInputStringSchema.safeParse(record.workspaceId),
       "workspaceId",
-    ),
-    expectedRepoPath: requireString(
-      commandInputStringSchema.safeParse(record.expectedRepoPath),
-      "expectedRepoPath",
     ),
   };
 };
@@ -52,15 +49,10 @@ export const createWorkspaceLifecycleCommandHandlers = (
       requireNoArgs("workspace_catalog_get", args);
       return workspaceSettingsService.getWorkspaceCatalog();
     },
-    workspace_resolve_path: (args) => {
-      const record: CommandInputRecord = requireRecord(
-        commandInputRecordSchema.safeParse(args),
-        "workspace_resolve_path input",
-      );
-      return workspaceSettingsService.resolveWorkspacePath(
-        requireString(commandInputStringSchema.safeParse(record.repoPath), "repoPath"),
-      );
-    },
+    workspace_resolve_path: (args) =>
+      workspaceSettingsService.resolveWorkspacePath(
+        parseCommandInput(workspaceResolvePathInputSchema, args, "workspace_resolve_path").repoPath,
+      ),
     workspace_close: (args) =>
       lifecycleService.closeWorkspace(requireWorkspaceTarget("workspace_close", args)),
     workspace_reopen: (args) =>

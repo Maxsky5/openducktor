@@ -4,6 +4,8 @@ import { act, fireEvent, render, within } from "@testing-library/react";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { MINIMUM_LOADER_MS } from "@openducktor/frontend-core/lib/use-minimum-loader";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { runnersListQueryOptions } from "@openducktor/frontend-core/queries/runners";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import { startHostRuntimeEventsHarness } from "@/test-utils/host-runtime-events-harness";
@@ -34,12 +36,13 @@ const impactWithSession = (confirmation: string): RuntimeLifecycleImpact => ({
   workspaces: [
     {
       workspaceId: "workspace-a",
+      runnerId: TEST_RUNNER_ID,
       workspaceName: "Repo A",
-      repoPath: "/repo-a",
       sessions: [
         {
           ref: {
-            repoPath: "/repo-a",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "workspace-a",
             runtimeKind: "opencode",
             workingDirectory: "/worktrees/task-1",
             externalSessionId: "session-1",
@@ -50,7 +53,8 @@ const impactWithSession = (confirmation: string): RuntimeLifecycleImpact => ({
         },
         {
           ref: {
-            repoPath: "/repo-a",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "workspace-a",
             runtimeKind: "opencode",
             workingDirectory: "/worktrees/task-1",
             externalSessionId: "session-2",
@@ -75,6 +79,10 @@ const renderControl = (
   isLifecycleBusy = false,
 ) => {
   const connection = createTestClientConnection();
+  // The control restarts the runtime on the embedded runner that the host lists.
+  connection.queryClient.setQueryData(runnersListQueryOptions().queryKey, {
+    runners: [{ runnerId: TEST_RUNNER_ID, embedded: true }],
+  });
   const view = render(
     <ClientConnectionProvider connection={connection}>
       <HostRuntimeStatusContext.Provider
@@ -134,13 +142,17 @@ describe("RuntimeRestartControl", () => {
     expect(restart).not.toHaveBeenCalled();
     await confirmRestart(view);
 
-    expect(restart).toHaveBeenCalledWith("opencode", "confirm-1");
+    expect(restart).toHaveBeenCalledWith(TEST_RUNNER_ID, "opencode", "confirm-1");
     view.unmount();
   });
 
   test("requires a new confirmation when the impact changed", async () => {
     const restart = mock(
-      async (_kind: string, confirmation: string): Promise<RuntimeRestartResult> =>
+      async (
+        _runnerId: string,
+        _kind: string,
+        confirmation: string,
+      ): Promise<RuntimeRestartResult> =>
         confirmation === "confirm-1"
           ? { type: "impact_changed", impact: impactWithSession("confirm-2") }
           : { type: "completed", status: createHostRuntimeStatusFixture({ kind: "opencode" }) },
@@ -161,7 +173,7 @@ describe("RuntimeRestartControl", () => {
     expect(restart).toHaveBeenCalledTimes(1);
 
     await confirmRestart(view);
-    expect(restart).toHaveBeenLastCalledWith("opencode", "confirm-2");
+    expect(restart).toHaveBeenLastCalledWith(TEST_RUNNER_ID, "opencode", "confirm-2");
     view.unmount();
   });
 
@@ -214,7 +226,7 @@ describe("RuntimeRestartControl", () => {
     expect(getConfirmButton(view).hasAttribute("disabled")).toBe(false);
 
     await confirmRestart(view);
-    expect(restart).toHaveBeenCalledWith("opencode", "confirm-2");
+    expect(restart).toHaveBeenCalledWith(TEST_RUNNER_ID, "opencode", "confirm-2");
     view.unmount();
   });
 

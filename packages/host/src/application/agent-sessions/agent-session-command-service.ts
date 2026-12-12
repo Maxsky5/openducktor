@@ -9,6 +9,7 @@ import type {
   AgentSessionResumeIntent,
   AgentWorkflowSessionForkInput,
   AgentSessionControlForkInput,
+  RunnerWorkspaceRef,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
@@ -29,6 +30,7 @@ import { createSessionOperationOwner } from "./session-operation-owner";
 import { deliverWithOwner } from "./session-owner-delivery";
 import { resolveOwnedSessionRoot } from "./session-owner-resolution";
 import { withSavedRootScope } from "./session-saved-scope";
+import { runnerWorkspaceScopeOf } from "./runner-workspace-scope";
 import type { createSessionTurnPreparation } from "./session-turn-preparation";
 import { hasForegroundTurn } from "./session-foreground-readiness";
 import { startupStep, completeStartupSession } from "./session-startup-progress";
@@ -46,7 +48,6 @@ type ObservedSessionCommands = Pick<
   | "continueInterruptedTurn"
   | "loadContext"
   | "loadSessionDiff"
-  | "replyApproval"
   | "replyQuestion"
   | "stopBackgroundTask"
 >;
@@ -57,7 +58,6 @@ export const createAgentSessionCommandService = ({
   queueHoldsSubmission,
   turnPreparation,
   readSessionRootRefs,
-  approvalPolicy,
   goalRules,
   createHandoff,
   ...dependencies
@@ -66,11 +66,9 @@ export const createAgentSessionCommandService = ({
   pauseForStop: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>;
   queueHoldsSubmission?: (ref: AgentSessionLiveRef, submissionId: string) => boolean;
   turnPreparation: ReturnType<typeof createSessionTurnPreparation>;
-  readSessionRootRefs: (repoPath: string) => Effect.Effect<AgentSessionAuthorizedRoot[], HostError>;
-  approvalPolicy: Pick<
-    ReturnType<typeof import("./host-approval-policy").createHostApprovalPolicy>,
-    "reply"
-  >;
+  readSessionRootRefs: (
+    scope: RunnerWorkspaceRef,
+  ) => Effect.Effect<AgentSessionAuthorizedRoot[], HostError>;
   goalRules: SessionGoalRules;
   createHandoff?: RuntimeHandoffFactory;
   runtime: Parameters<typeof createTaskWorkflowSessionPolicy>[0]["runtime"] &
@@ -80,7 +78,7 @@ export const createAgentSessionCommandService = ({
       "read" | "list" | "publishOperation" | "retainOperation" | "controlGoal"
     >;
 }) => {
-  const { runtime, canonicalizeRepoPath } = dependencies;
+  const { runtime } = dependencies;
   const creation = createSessionCreationPreparation({
     runtime,
     turnPreparation,
@@ -100,8 +98,8 @@ export const createAgentSessionCommandService = ({
   const owner: ReturnType<typeof createSessionOperationOwner> = createSessionOperationOwner({
     resolveRoot: (ref) =>
       Effect.all({
-        roots: readSessionRootRefs(ref.repoPath),
-        sessions: runtime.list({ repoPath: ref.repoPath }),
+        roots: readSessionRootRefs(runnerWorkspaceScopeOf(ref)),
+        sessions: runtime.list(runnerWorkspaceScopeOf(ref)),
       }).pipe(
         Effect.flatMap(({ roots, sessions }) => resolveOwnedSessionRoot({ ref, roots, sessions })),
       ),
@@ -130,10 +128,10 @@ export const createAgentSessionCommandService = ({
     runtime,
     turnPreparation,
     checkPending,
-    canonicalizeRepoPath,
     policyFor,
   });
 
+  /** Runs a command on a session ref, under the policy of the session root. */
   const runScopedCommand = <Input extends AgentSessionLiveRef, A>(
     input: Input,
     operation: string,
@@ -141,9 +139,8 @@ export const createAgentSessionCommandService = ({
   ) =>
     owner.supervise(
       Effect.gen(function* () {
-        const repoPath = yield* canonicalizeRepoPath(input.repoPath);
-        const root = yield* owner.root({ ...input, repoPath });
-        const ref = withSavedRootScope({ ...input, repoPath }, root);
+        const root = yield* owner.root(input);
+        const ref = withSavedRootScope(input, root);
         return yield* policyFor(root.sessionScope).run(ref, operation, run(ref));
       }),
     );
@@ -155,13 +152,7 @@ export const createAgentSessionCommandService = ({
       input: AgentMessageTarget,
       effect: Effect.Effect<A, E>,
       submissionId?: string,
-    ) =>
-      owner.supervise(
-        Effect.gen(function* () {
-          const repoPath = yield* canonicalizeRepoPath(input.repoPath);
-          return yield* owner.run({ ...input, repoPath }, "submission", effect, submissionId);
-        }),
-      ),
+    ) => owner.supervise(owner.run(input, "submission", effect, submissionId)),
     shutdownOperations: () => Effect.andThen(handoff?.shutdown() ?? Effect.void, owner.shutdown()),
     observeOperation: (envelope: import("@openducktor/contracts").AgentSessionLiveEnvelope) =>
       Effect.sync(() => {
@@ -203,8 +194,7 @@ export const createAgentSessionCommandService = ({
     ) =>
       owner.supervise(
         Effect.gen(function* () {
-          const repoPath = yield* canonicalizeRepoPath(input.repoPath);
-          const source = { ...input, repoPath };
+          const source = input;
           return yield* owner.withRootLock(
             source,
             Effect.gen(function* () {
@@ -216,7 +206,8 @@ export const createAgentSessionCommandService = ({
                     "The source session has no accepted model settings. Select its model before forking.",
                 });
               return yield* use({
-                repoPath,
+                runnerId: input.runnerId,
+                workspaceId: input.workspaceId,
                 runtimeKind: input.runtimeKind,
                 workingDirectory: input.workingDirectory,
                 sourceWorkingDirectory: input.workingDirectory,
@@ -233,18 +224,20 @@ export const createAgentSessionCommandService = ({
     startSession: (input: Parameters<typeof runtime.startSession>[0]) =>
       owner.supervise(creation.startSession(input)),
     startWorkflowSession: (input: Parameters<typeof workflow.startWorkflowSession>[0]) =>
-      owner.supervise(completeStartupSession(workflow.startWorkflowSession(input), input.repoPath)),
+      owner.supervise(
+        completeStartupSession(workflow.startWorkflowSession(input), input.workspaceId),
+      ),
     forkSession: (input: Parameters<typeof workflow.forkSession>[0]) =>
       owner.supervise(
         Effect.gen(function* () {
-          const repoPath = yield* canonicalizeRepoPath(input.repoPath);
           if (!input.workingDirectory)
             return yield* new HostValidationError({
               field: "workingDirectory",
               message: "Select the owned checkout before forking.",
             });
           const parent = {
-            repoPath,
+            runnerId: input.runnerId,
+            workspaceId: input.workspaceId,
             runtimeKind: input.runtimeKind,
             workingDirectory: input.workingDirectory,
             externalSessionId: input.parentExternalSessionId,
@@ -252,14 +245,13 @@ export const createAgentSessionCommandService = ({
           const root = yield* owner.root(parent);
           const work = workflow.forkSession({
             ...input,
-            repoPath,
             workStartGuard: owner.captureGuard(parent),
           });
           return yield* completeStartupSession(
             root.sessionScope.kind === "repository"
               ? policyFor(root.sessionScope).run(parent, "fork session", work)
               : work,
-            repoPath,
+            input.workspaceId,
           );
         }),
       ),
@@ -277,13 +269,11 @@ export const createAgentSessionCommandService = ({
         "load session diff",
         owner.root(input).pipe(Effect.andThen(runtime.loadSessionDiff(input))),
       ),
-    replyApproval: approvalPolicy.reply,
     replyQuestion: (input: Parameters<typeof runtime.replyQuestion>[0]) =>
       runScopedCommand(input, "reply to question", runtime.replyQuestion),
     allowDeniedAction: (input: Parameters<typeof runtime.allowDeniedAction>[0]) =>
       runScopedCommand(input, "allow denied action", runtime.allowDeniedAction),
     stopSession: createSessionStop({
-      canonicalizeRepoPath,
       owner,
       cancelModelUpdate,
       pauseForStop,
@@ -297,8 +287,7 @@ export const createAgentSessionCommandService = ({
       input: AgentSessionResumeIntent & import("@openducktor/core").AgentWorkStartOptions,
     ) =>
       Effect.gen(function* () {
-        const repoPath = yield* canonicalizeRepoPath(input.repoPath);
-        const ref = { ...input, repoPath };
+        const ref = input;
         const policy = policyFor(input.sessionScope);
         const continuesTurn = input.resumeMode === "continue_interrupted_turn";
         return yield* owner.run(
@@ -364,7 +353,7 @@ export const createAgentSessionCommandService = ({
                 Effect.map(({ session }) => session),
               );
             }),
-            repoPath,
+            input.workspaceId,
           ),
           undefined,
           input.workStartGuard?.assertCurrent,
@@ -372,8 +361,7 @@ export const createAgentSessionCommandService = ({
       }),
     prepareUserMessage: (input: AgentSessionSendContent) =>
       Effect.gen(function* () {
-        const repoPath = yield* canonicalizeRepoPath(input.repoPath);
-        const ref = { ...input, repoPath };
+        const ref = input;
         const policy = policyFor(input.sessionScope);
         return yield* owner.run(
           ref,
@@ -390,8 +378,7 @@ export const createAgentSessionCommandService = ({
       }),
     sendUserMessage: (input: AgentSessionControlSendInput, options?: SessionLaunchSendOptions) =>
       Effect.gen(function* () {
-        const repoPath = yield* canonicalizeRepoPath(input.repoPath);
-        const ref = { ...input, repoPath };
+        const ref = input;
         const policy = policyFor(input.sessionScope);
         return yield* owner.run(
           ref,
@@ -448,8 +435,7 @@ export const createAgentSessionCommandService = ({
     applyGoalAction: goals.applyAction,
     updateSessionModel: (input: Parameters<typeof runtime.updateSessionModel>[0]) =>
       Effect.gen(function* () {
-        const repoPath = yield* canonicalizeRepoPath(input.repoPath);
-        const ref = { ...input, repoPath };
+        const ref = input;
         const policy = policyFor(input.sessionScope);
         return yield* owner.run(
           ref,

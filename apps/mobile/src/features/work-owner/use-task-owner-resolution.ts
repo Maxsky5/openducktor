@@ -1,3 +1,4 @@
+import type { WorkspaceRecord } from "@openducktor/contracts";
 import { workspaceListQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
@@ -18,8 +19,8 @@ export const useWorkspaceListRead = () => {
  */
 export type TaskOwnerResolution = {
   resolution: OwnerResolution<ResolvedTaskOwner>;
-  /** The repository of the workspace, or null until the workspace resolves. */
-  repoPath: string | null;
+  /** The workspace of the task, or null until the workspace resolves. */
+  workspace: WorkspaceRecord | null;
   retry: () => void;
 };
 
@@ -29,9 +30,8 @@ export const useTaskOwnerResolution = (
   const workspaces = useWorkspaceListRead();
   const workspace =
     workspaces.read.data?.find((entry) => entry.workspaceId === ownerRef.workspaceId) ?? null;
-  const repoPath = workspace?.repoPath ?? null;
   const taskRead = useRepoTask(
-    workspace ? { workspaceId: workspace.workspaceId, repoPath: workspace.repoPath } : null,
+    workspace ? { workspaceId: workspace.workspaceId } : null,
     ownerRef.taskId,
   );
   const { tasks, error, isPending } = taskRead;
@@ -45,5 +45,5 @@ export const useTaskOwnerResolution = (
     void refetchWorkspaces();
     refetchTask();
   }, [refetchTask, refetchWorkspaces]);
-  return { resolution, repoPath, retry };
+  return { resolution, workspace, retry };
 };

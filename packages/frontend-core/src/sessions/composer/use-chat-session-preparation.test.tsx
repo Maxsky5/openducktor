@@ -10,8 +10,10 @@ import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import { useChatSessionPreparation } from "./use-chat-session-preparation";
 import { SessionViewContext } from "../navigation/session-view-context";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const identity: AgentSessionIdentity = {
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "claude",
   workingDirectory: "/repo",
   externalSessionId: "session",
@@ -30,7 +32,7 @@ const setup = (livePresence: "present" | "unobserved" = "present") => {
     store.setSessionCollection((current) =>
       applyAgentSessionLiveDelta({
         current,
-        envelope: { type: "session_removed", ref: { repoPath: "/repo", ...identity } },
+        envelope: { type: "session_removed", ref: { workspaceId: "workspace-1", ...identity } },
       }),
     );
   const attach = () =>
@@ -115,6 +117,40 @@ test("a hidden view waits to reopen a closed session and reuses a live preparati
   } finally {
     view.unmount();
     next.resolve();
+  }
+});
+
+// A startup that already prepared the session, or a hidden view, keeps the first attempt from
+// starting. A stop then closes the session before the attempt starts, so it is not a failure.
+test("a session that closes before its preparation starts prepares again without a failure", async () => {
+  const h = setup();
+  let isActive = false;
+  const pending = Promise.withResolvers<void>();
+  const prepare = mock(() => pending.promise);
+  const wrapper = ({ children }: PropsWithChildren) => (
+    <h.wrapper>
+      <SessionViewContext value={{ id: "view", isActive }}>{children}</SessionViewContext>
+    </h.wrapper>
+  );
+  const view = renderHook(
+    () => useChatSessionPreparation({ identity, targetKey: "A", enabled: true, prepare }),
+    { wrapper },
+  );
+  try {
+    expect(prepare).toHaveBeenCalledTimes(0);
+    act(h.remove);
+    isActive = true;
+    view.rerender();
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(view.result.current).toEqual({ ready: false, error: null });
+    await act(async () => {
+      h.attach();
+      pending.resolve();
+    });
+    expect(view.result.current).toEqual({ ready: true, error: null });
+  } finally {
+    view.unmount();
+    pending.resolve();
   }
 });
 

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { hostInvokeFailureSchema } from "./host-invoke-failure-schemas";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
 test.each(["worktree.name", "worktree.branchName"])("accepts validation for %s", (field) => {
   const failure = { kind: "workspace_session_validation", field };
   expect(hostInvokeFailureSchema.parse(failure)).toEqual(failure);
@@ -19,7 +21,8 @@ describe("accepted-message failure", () => {
   const failure = {
     kind: "agent_session_message_accepted",
     sessionRef: {
-      repoPath: "/repo",
+      runnerId: RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
       externalSessionId: "native",

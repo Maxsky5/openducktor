@@ -2,13 +2,12 @@ import type { MutableRefObject } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type AgentSessionsStore, createAgentSessionsStore } from "../../agent-sessions-store";
 import type { SessionHistoryFreshnessTracker } from "../../../queries/agent-session-history-freshness-tracker";
-import { normalizeWorkingDirectory } from "../../../lib/working-directory";
 import { markSessionHistoriesUnverified } from "../history/session-history-freshness";
 import { createSessionTurnState, type SessionTurnState } from "../support/session-turn-state";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
 type UseOrchestratorSessionStateArgs = {
-  workspaceRepoPath: string | null;
+  workspaceId: string | null;
   tasks: TaskCard[];
   historyFreshness: SessionHistoryFreshnessTracker;
   store?: AgentSessionsStore | undefined;
@@ -17,22 +16,22 @@ type UseOrchestratorSessionStateArgs = {
 type UseOrchestratorSessionStateResult = {
   sessionStore: AgentSessionsStore;
   taskRef: MutableRefObject<TaskCard[]>;
-  currentWorkspaceRepoPathRef: MutableRefObject<string | null>;
+  currentWorkspaceIdRef: MutableRefObject<string | null>;
   repoEpochRef: MutableRefObject<number>;
   sessionTurnState: SessionTurnState;
 };
 
 export const useOrchestratorSessionState = ({
-  workspaceRepoPath,
+  workspaceId,
   tasks,
   historyFreshness,
   store,
 }: UseOrchestratorSessionStateArgs): UseOrchestratorSessionStateResult => {
   const [sessionStore] = useState(
-    () => store ?? createAgentSessionsStore(workspaceRepoPath, historyFreshness),
+    () => store ?? createAgentSessionsStore(workspaceId, historyFreshness),
   );
   const taskRef = useRef(tasks);
-  const currentWorkspaceRepoPathRef = useRef<string | null>(workspaceRepoPath);
+  const currentWorkspaceIdRef = useRef<string | null>(workspaceId);
   const repoEpochRef = useRef(0);
   const sessionTurnState = useMemo(() => createSessionTurnState(), []);
 
@@ -42,9 +41,8 @@ export const useOrchestratorSessionState = ({
 
   useEffect(
     () =>
-      historyFreshness.subscribeWorkspaceResets((repoPath) => {
-        const currentRepoPath = currentWorkspaceRepoPathRef.current;
-        if (currentRepoPath && normalizeWorkingDirectory(currentRepoPath) === repoPath) {
+      historyFreshness.subscribeWorkspaceResets((scope) => {
+        if (currentWorkspaceIdRef.current === scope.workspaceId) {
           // Activity recovery can finish after this controller restores its collection.
           sessionStore.setSessionCollection(markSessionHistoriesUnverified);
         }
@@ -53,10 +51,10 @@ export const useOrchestratorSessionState = ({
   );
 
   useEffect(() => {
-    currentWorkspaceRepoPathRef.current = sessionStore.getActivitySnapshot().workspaceRepoPath;
+    currentWorkspaceIdRef.current = sessionStore.getActivitySnapshot().workspaceId;
     return () => {
       repoEpochRef.current += 1;
-      currentWorkspaceRepoPathRef.current = null;
+      currentWorkspaceIdRef.current = null;
       sessionTurnState.clearAll();
     };
   }, [sessionStore, sessionTurnState]);
@@ -65,7 +63,7 @@ export const useOrchestratorSessionState = ({
     () => ({
       sessionStore,
       taskRef,
-      currentWorkspaceRepoPathRef,
+      currentWorkspaceIdRef,
       repoEpochRef,
       sessionTurnState,
     }),

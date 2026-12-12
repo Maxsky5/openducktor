@@ -107,13 +107,15 @@ export type OpenCodeSessionBinding = {
 export type OpenCodeControlHooks = {
   readDirectory: ReadOpencodeDirectory;
   ensureMcp: (ref: {
-    repoPath: string;
+    runnerId: string;
+    workspaceId: string;
     workingDirectory: string;
     sessionScope?: RuntimeSessionScope | undefined;
   }) => Promise<void>;
   /** Installs the bridge again after OpenCode shut down the services of its directory. */
   restoreMcp: (ref: {
-    repoPath: string;
+    runnerId: string;
+    workspaceId: string;
     workingDirectory: string;
     sessionScope?: RuntimeSessionScope | undefined;
   }) => Promise<void>;
@@ -318,7 +320,8 @@ export class OpencodeSdkAdapter {
     const previous = this.bindings.get(detail.id);
     if (
       previous &&
-      (previous.ref.repoPath !== ref.repoPath ||
+      (previous.ref.runnerId !== ref.runnerId ||
+        previous.ref.workspaceId !== ref.workspaceId ||
         previous.ref.workingDirectory !== ref.workingDirectory ||
         !agentSessionScopesEqual(previous.scope, scope))
     )
@@ -374,7 +377,8 @@ export class OpencodeSdkAdapter {
     const previous = this.bindings.get(input.externalSessionId);
     if (
       previous &&
-      (previous.ref.repoPath !== input.repoPath ||
+      (previous.ref.runnerId !== input.runnerId ||
+        previous.ref.workspaceId !== input.workspaceId ||
         previous.ref.workingDirectory !== input.workingDirectory ||
         !agentSessionScopesEqual(previous.scope, input.sessionScope))
     )
@@ -424,7 +428,6 @@ export class OpencodeSdkAdapter {
             identity: input,
             scope: input.sessionScope,
             policySessionId: this.policySessionId(detail),
-            repoPath: input.repoPath,
             resolveWorkflowRolePolicy: this.options.resolveWorkflowRolePolicy,
             systemPrompt: input.systemPrompt,
             mcpDenyRules: preparedMcp.mcpDenyRules,
@@ -475,7 +478,8 @@ export class OpencodeSdkAdapter {
       const detail = await this.client.session.create(request);
       const sessionID = newSessionIdSchema.parse(detail).id;
       const ref: SessionRef = {
-        repoPath: input.repoPath,
+        runnerId: input.runnerId,
+        workspaceId: input.workspaceId,
         runtimeKind: "opencode",
         workingDirectory: input.workingDirectory,
         externalSessionId: sessionID,
@@ -496,7 +500,6 @@ export class OpencodeSdkAdapter {
               identity: ref,
               scope: input.sessionScope,
               policySessionId: sessionID,
-              repoPath: ref.repoPath,
               resolveWorkflowRolePolicy: this.options.resolveWorkflowRolePolicy,
               systemPrompt: input.systemPrompt,
               creationSettings: settings,
@@ -707,7 +710,6 @@ export class OpencodeSdkAdapter {
               identity: ref,
               scope: input.sessionScope,
               policySessionId: sessionID,
-              repoPath: ref.repoPath,
               resolveWorkflowRolePolicy: this.options.resolveWorkflowRolePolicy,
               systemPrompt: input.systemPrompt,
               creationSettings: settings,
@@ -943,7 +945,7 @@ export class OpencodeSdkAdapter {
    */
   async generateText(input: AgentTextGenerationInput, signal: AbortSignal): Promise<string> {
     const model = nativeModelSelection(input.model);
-    const identity = { repoPath: input.repoPath };
+    const identity = { runnerId: input.runnerId, workspaceId: input.workspaceId };
     return this.request(identity, "generate text", async () => {
       await this.hooks.awaitGenerationModel(identity, model, signal);
       return (
@@ -1091,7 +1093,8 @@ export class OpencodeSdkAdapter {
       for (const child of this.bindings.values())
         if (
           child.detail.parentID === parent.externalSessionId &&
-          child.ref.repoPath === input.repoPath &&
+          child.ref.runnerId === input.runnerId &&
+          child.ref.workspaceId === input.workspaceId &&
           child.ref.workingDirectory === input.workingDirectory &&
           child.ref.runtimeKind === input.runtimeKind &&
           !seen.has(child.detail.id)

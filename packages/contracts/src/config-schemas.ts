@@ -1,3 +1,4 @@
+import { runnerIdSchema } from "./runner-id-schemas";
 import {
   keyedSettingsEditsSchema,
   setOrClearSchema,
@@ -251,7 +252,7 @@ export type AntigravityRuntimeConfig = z.infer<typeof antigravityRuntimeConfigSc
  * read-only role, the mode decides only about commands and other tools: file edits stay refused.
  */
 export const resolveAntigravitySessionMode = (
-  config: AntigravityRuntimeConfig,
+  config: Pick<AntigravityRuntimeConfig, "defaults" | "roleOverrides">,
   role: string | null,
 ): AntigravityMode => {
   const override = role ? config.roleOverrides[role] : undefined;
@@ -369,7 +370,7 @@ export type CodexPolicyResolution =
  * the session decides the access of the role, so the check runs at each resolution.
  */
 export const resolveCodexEffectivePolicy = (
-  config: CodexRuntimeConfig,
+  config: Pick<CodexRuntimeConfig, "defaults" | "roleOverrides">,
   role: string | null,
   roleWritesWorkspace: boolean,
 ): CodexPolicyResolution => {
@@ -694,15 +695,24 @@ const persistedRepoGitConfigSchema = repoGitConfigSchema.safeExtend({
 
 export const workspaceNameSchema = trimmedRequiredString("Workspace name");
 
-export const repoConfigSchema = z.object({
+/**
+ * The checkout of a workspace on its runner: the folder of the repository and the worktree folder
+ * override of that runner.
+ */
+export const repoCheckoutConfigSchema = z.object({
+  runnerId: runnerIdSchema,
+  repoPath: trimmedRequiredString("Repository path"),
+  worktreeBasePath: nullableToOptional(z.string().min(1)),
+});
+export type RepoCheckoutConfig = z.infer<typeof repoCheckoutConfigSchema>;
+
+const repoConfigFields = {
   workspaceId: workspaceIdSchema,
   workspaceName: workspaceNameSchema,
   abbreviation: nullableToOptional(workspaceAbbreviationSchema),
   tileColor: nullableToOptional(workspaceTileColorSchema),
-  repoPath: trimmedRequiredString("Repository path"),
   defaultModel: nullableToOptional(agentModelDefaultSchema),
   namingModel: nullableToOptional(namingModelSchema),
-  worktreeBasePath: nullableToOptional(z.string().min(1)),
   branchPrefix: z.string().min(1).default(DEFAULT_BRANCH_PREFIX),
   defaultTargetBranch: gitTargetBranchSchema,
   git: repoGitConfigSchema.default({}),
@@ -717,10 +727,22 @@ export const repoConfigSchema = z.object({
   agentStudioState: workspaceAgentStudioStateSchema,
   closed: z.boolean().optional(),
   removal: workspaceRemovalRecordSchema.optional(),
+};
+
+export const repoConfigSchema = z.object({
+  ...repoConfigFields,
+  /** The checkout of the runner of the workspace. Null after a removal forgot it. */
+  checkout: repoCheckoutConfigSchema.nullable(),
 });
 export type RepoConfig = z.infer<typeof repoConfigSchema>;
 
-const persistedRepoConfigSchema = repoConfigSchema
+/** A workspace of `config.json` versions 2 to 4, before each runner kept its own checkouts. */
+const persistedRepoConfigSchema = z
+  .object({
+    ...repoConfigFields,
+    repoPath: trimmedRequiredString("Repository path"),
+    worktreeBasePath: nullableToOptional(z.string().min(1)),
+  })
   .safeExtend({
     defaultModel: nullableToOptional(persistedAgentModelDefaultSchema),
     namingModel: nullableToOptional(namingModelSchema.strict()),
@@ -735,7 +757,10 @@ const persistedRepoConfigSchema = repoConfigSchema
       .safeExtend({ activeTask: workspaceAgentStudioActiveTaskSchema.strict().optional() })
       .strict()
       .default({ openTaskIds: [] }),
-    removal: workspaceRemovalRecordSchema.strict().optional(),
+    removal: workspaceRemovalRecordSchema
+      .safeExtend({ pendingWorktreePath: z.string().nullable().default(null) })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -1057,8 +1082,10 @@ export const globalConfigSchema = z.object({
   agentRuntimes: agentRuntimesSchema,
 });
 export const persistedGlobalConfigV4Schema = globalConfigSchema
-  .safeExtend({ ...persistedGlobalConfigFields, workspaces: persistedWorkspacesSchema })
+  .extend({ ...persistedGlobalConfigFields, workspaces: persistedWorkspacesSchema })
   .strict();
+/** Settings of `config.json` version 4, before each runner kept its own checkouts. */
+export type PersistedGlobalConfigV4 = z.infer<typeof persistedGlobalConfigV4Schema>;
 type ParsedGlobalConfig = z.infer<typeof globalConfigSchema>;
 export type GlobalConfig = ParsedGlobalConfig;
 
@@ -1108,6 +1135,7 @@ export type SettingsSnapshot = ParsedSettingsSnapshot;
 // The patch schema below defines these fields with keyed edits or a nested model patch.
 const workspaceEditableFieldsSchema = settingsRepoConfigSchema.omit({
   workspaceId: true,
+  checkout: true,
   defaultModel: true,
   namingModel: true,
   promptOverrides: true,
@@ -1189,8 +1217,20 @@ export const modelDefaultPatchSchema = modelDefaultPatchBaseSchema.superRefine((
     context,
   );
 });
-export const workspaceSettingsPatchSchema = z.strictObject({
+/**
+ * The edits of the checkout of a workspace on its runner. `expectedRepoPath` is the folder that
+ * the edit started from. A save fails when the checkout points to another folder now.
+ */
+export const workspaceCheckoutPatchSchema = z.strictObject({
+  runnerId: runnerIdSchema,
   expectedRepoPath: trimmedRequiredString("Expected repository path"),
+  repoPath: trimmedRequiredString("Repository path").optional(),
+  worktreeBasePath: setOrClearSchema(z.string().min(1)).optional(),
+});
+export type WorkspaceCheckoutPatch = z.infer<typeof workspaceCheckoutPatchSchema>;
+
+export const workspaceSettingsPatchSchema = z.strictObject({
+  checkout: workspaceCheckoutPatchSchema.optional(),
   ...settingsFieldsPatchSchema(workspaceEditableFieldsSchema).shape,
   actions: repoActionsSchema.optional(),
   defaultModel: setOrClearSchema(modelDefaultPatchSchema).optional(),

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
@@ -52,7 +53,10 @@ describe("terminal launch policy", () => {
             platform: "darwin",
             readUserShell: () => null,
           }),
-        }).shell({ workingDir: "/repo", context: {} }, { columns: 80, rows: 24 }),
+        }).shell(
+          { runnerId: TEST_RUNNER_ID, workingDir: "/repo", context: {} },
+          { columns: 80, rows: 24 },
+        ),
       );
       expect(plan.cwd).toBe("/canonical/repo");
       expect(plan.shell).toBe(shellPath);
@@ -77,7 +81,10 @@ describe("terminal launch policy", () => {
               readEnv: () => ({ SHELL: shellPath }),
               platform: "darwin",
             }),
-          }).shell({ workingDir: "/file", context: {} }, { columns: 80, rows: 24 }),
+          }).shell(
+            { runnerId: TEST_RUNNER_ID, workingDir: "/file", context: {} },
+            { columns: 80, rows: 24 },
+          ),
         ),
       );
 
@@ -100,7 +107,7 @@ describe("terminal launch policy", () => {
   test("plans the command and the shell after it in the same directory and grid", async () => {
     const plans = await Effect.runPromise(
       createTerminalLaunchPolicy({ filesystem, environment }).command(
-        { workingDir: "/repo", context: {} },
+        { runnerId: TEST_RUNNER_ID, workingDir: "/repo", context: {} },
         { columns: 100, rows: 30 },
         ["bun install", "bun test"],
       ),
@@ -135,7 +142,11 @@ describe("terminal launch policy", () => {
         createTerminalLaunchPolicy({
           filesystem,
           environment: { ...environment, command: () => Effect.fail(unsupported) },
-        }).command({ workingDir: "/repo", context: {} }, { columns: 80, rows: 24 }, ["ls"]),
+        }).command(
+          { runnerId: TEST_RUNNER_ID, workingDir: "/repo", context: {} },
+          { columns: 80, rows: 24 },
+          ["ls"],
+        ),
       ),
     );
 

@@ -10,10 +10,11 @@ import {
   useRuntimeModelCatalogs,
 } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 
 type UseSettingsModalCatalogStateArgs = {
   enabled: boolean;
-  selectedRepoPath: string | null;
+  selectedCheckout: WorkspaceCheckoutRef | null;
   runtimeKinds: RuntimeKind[];
 };
 
@@ -38,7 +39,7 @@ const EMPTY_PROFILE_IDS: RuntimeProfileId[] = [];
 
 export const useSettingsModalCatalogState = ({
   enabled,
-  selectedRepoPath,
+  selectedCheckout,
   runtimeKinds,
 }: UseSettingsModalCatalogStateArgs): SettingsModalCatalogState => {
   const { loadRepoRuntimeCatalog } = useRuntimeDefinitionsContext();
@@ -53,7 +54,7 @@ export const useSettingsModalCatalogState = ({
     [enabled, runtimeProfiles],
   );
   const { resources } = useRuntimeModelCatalogs({
-    repoPath: selectedRepoPath,
+    checkout: selectedCheckout,
     runtimeProfiles,
     enabledProfileIds,
     loadRuntimeCatalog: loadRepoRuntimeCatalog,

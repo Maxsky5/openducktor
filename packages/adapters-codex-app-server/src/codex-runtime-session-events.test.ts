@@ -1,6 +1,7 @@
 import {
   flushCodexAdapterWork,
   testWorkflowRolePolicy,
+  TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 import { describe, expect, test } from "bun:test";
 import {
@@ -162,7 +163,8 @@ const createSession = (threadId: string): CodexSessionState => ({
   systemPrompt: "",
   role: "build",
   runtimeId: "runtime-1",
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   threadId,
   workingDirectory: "/repo",
   taskId: "task-1",

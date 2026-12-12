@@ -1,13 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { repoConfigSchema } from "@openducktor/contracts";
 import { toRepoSettingsInput } from "./workspace";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 describe("toRepoSettingsInput", () => {
   test("preserves runtimeProfileId on defaultModel and role agentDefaults", () => {
     const config = repoConfigSchema.parse({
       workspaceId: "repo-1",
       workspaceName: "Repo",
-      repoPath: "/repo",
+      checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
       defaultTargetBranch: { remote: "origin", branch: "main" },
       defaultModel: {
         runtimeKind: "claude",

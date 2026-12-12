@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -11,6 +12,12 @@ import {
 } from "./claude-agent-sdk-history-loader";
 import { claudeSubagentEventSession } from "./claude-agent-sdk-event-session";
 import { createClaudeSession } from "./claude-agent-sdk-session-io.test-support";
+
+const claudeRepoScope = {
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
+  runtimeKind: "claude",
+} as const;
 
 const latestProjectedMessage: AgentSessionHistoryMessage = {
   messageId: "assistant-2",
@@ -47,8 +54,7 @@ describe("finalizeClaudeHistory", () => {
     expect(
       finalizeClaudeHistory(
         {
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo",
           externalSessionId: "session-1",
           runtimePolicy: { kind: "claude" },
@@ -76,8 +82,7 @@ describe("finalizeClaudeHistory", () => {
     expect(
       finalizeClaudeHistory(
         {
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo",
           externalSessionId: "session-1",
           runtimePolicy: { kind: "claude" },
@@ -99,8 +104,7 @@ describe("loadClaudeHistory", () => {
       Effect.runPromise(
         loadClaudeHistory(
           {
-            repoPath: "/repo",
-            runtimeKind: "claude",
+            ...claudeRepoScope,
             workingDirectory: "/missing-worktree",
             externalSessionId: "fresh-session",
             runtimePolicy: { kind: "claude" },
@@ -135,8 +139,7 @@ describe("loadClaudeHistory", () => {
         Effect.runPromise(
           loadClaudeHistory(
             {
-              repoPath: "/repo",
-              runtimeKind: "claude",
+              ...claudeRepoScope,
               workingDirectory,
               externalSessionId: "00000000-0000-4000-8000-000000000001",
               runtimePolicy: { kind: "claude" },
@@ -176,8 +179,7 @@ describe("loadClaudeHistory", () => {
       Effect.runPromise(
         loadClaudeHistory(
           {
-            repoPath: "/repo",
-            runtimeKind: "claude",
+            ...claudeRepoScope,
             workingDirectory: "/missing-worktree",
             externalSessionId: "fresh-session",
             runtimePolicy: { kind: "claude" },
@@ -205,8 +207,7 @@ describe("loadClaudeHistory", () => {
     const history = Effect.runPromise(
       loadClaudeHistory(
         {
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/missing-worktree",
           externalSessionId: "fresh-session",
           runtimePolicy: { kind: "claude" },
@@ -237,8 +238,7 @@ describe("loadClaudeHistory", () => {
       Effect.runPromise(
         loadClaudeHistory(
           {
-            repoPath: "/repo",
-            runtimeKind: "claude",
+            ...claudeRepoScope,
             workingDirectory: "/missing-worktree",
             externalSessionId: "resumed-session",
             runtimePolicy: { kind: "claude" },
@@ -288,8 +288,7 @@ describe("claudeLiveHistoryContext", () => {
       createClaudeSession({
         acceptedUserMessages,
         input: {
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo",
           externalSessionId: "session-1",
           runtimePolicy: { kind: "claude" },

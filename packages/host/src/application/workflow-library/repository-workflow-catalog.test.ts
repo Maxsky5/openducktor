@@ -21,6 +21,7 @@ import type {
   WorkspaceWorkflowPort,
 } from "../../ports/task-workflow-port";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { assignmentOf, createTaskWorkflowVersionCache } from "../tasks/task-workflows";
 import { withRepositoryWorkflows } from "./repository-workflow-catalog";
 import { exportWorkflowFile } from "./workflow-file-codec";
@@ -39,7 +40,10 @@ beforeEach(async () => {
   cache = createTaskWorkflowVersionCache();
   harness = await createSqliteTaskStoreHarness({ taskWorkflows: cache, repoPath: checkout });
   trusted = true;
-  const config = repoConfigFixture({ workspaceId: harness.workspaceId, repoPath: checkout });
+  const config = repoConfigFixture({
+    workspaceId: harness.workspaceId,
+    checkout: { runnerId: TEST_RUNNER_ID, repoPath: checkout },
+  });
   workflows = withRepositoryWorkflows(
     createSqliteWorkspaceWorkflows({
       withDatabase: harness.contextProvider,
@@ -51,7 +55,12 @@ beforeEach(async () => {
     {
       settingsConfig: {
         readRepoConfig: () => Effect.succeed(config),
-        readSharedFilesTrust: () =>
+      },
+      runnerId: TEST_RUNNER_ID,
+      checkouts: {
+        read: () =>
+          Effect.succeed({ workspaceId: "repo", repoPath: checkout, worktreeBasePath: null }),
+        readTrust: () =>
           Effect.succeed(trusted ? { repoPath: checkout, commandsDigest: null } : null),
       },
       repositoryFiles: createRepositoryFilesAdapter(),

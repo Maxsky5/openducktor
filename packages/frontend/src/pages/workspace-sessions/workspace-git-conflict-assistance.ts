@@ -21,7 +21,6 @@ export const requestWorkspaceGitConflictAssistance = async (input: {
   if (
     !actions ||
     actions.workspace.workspaceId !== workspace.workspaceId ||
-    actions.workspace.repoPath !== workspace.repoPath ||
     actions.record.id !== record.id
   )
     throw new Error("The selected session is not ready. Wait for its data to load, or reload it.");

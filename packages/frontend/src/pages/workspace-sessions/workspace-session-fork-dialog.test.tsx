@@ -1,5 +1,9 @@
 import { expect, mock, test } from "bun:test";
 import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
   type EffectiveRepoConfig,
   REMOTE_AGENT_ASSETS_CAPABILITY,
   REMOTE_SESSION_MCP_CAPABILITY,
@@ -40,6 +44,7 @@ import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/wor
 import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 
 const source: WorkspaceSession = {
+  runnerId: TEST_RUNNER_ID,
   id: "source",
   runtimeKind: "codex",
   externalSessionId: "native-source",
@@ -59,6 +64,7 @@ const source: WorkspaceSession = {
   archivedAt: null,
 };
 const identity = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "native-source",
   runtimeKind: "codex" as const,
   workingDirectory: "/worktrees/source-feature",
@@ -96,7 +102,6 @@ function mountFork(
               hostInstanceId: "host",
               revision: 1,
               workspaceId: input.workspaceId,
-              repoPath: "/repo",
               scope: { kind: "workspace" },
               phase: "failed",
               ownership: { state: "not_saved" },
@@ -115,7 +120,7 @@ function mountFork(
   const workspace = createWorkspaceRecordFixture({
     workspaceId: "workspace",
     workspaceName: "Workspace",
-    repoPath: "/repo",
+    checkout: testWorkspaceRecordCheckout("/repo"),
   });
   function Dialog() {
     const queryClient = useQueryClient();
@@ -250,7 +255,6 @@ test("opening a saved failed same-folder fork retains feedback and session inspe
           hostInstanceId: "host",
           revision: 1,
           workspaceId: "workspace",
-          repoPath: "/repo",
           scope: { kind: "workspace" },
           phase: "failed",
           ownership: { state: "saved", target: { kind: "workspace", record: child } },
@@ -321,6 +325,7 @@ test.each([
     const publishProgress = Promise.withResolvers<void>();
     const child = { ...source, id: "ready-child", externalSessionId: "native-child" };
     const runtimeSession = {
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: child.runtimeKind,
       externalSessionId: "native-child",
       workingDirectory: child.executionTarget.workingDirectory,
@@ -335,7 +340,6 @@ test.each([
       const startupProgress = live.prepared({
         context: startup,
         workspaceId: "workspace",
-        repoPath: "/repo",
         scope: { kind: "workspace", sessionId: source.id },
         ownership: { state: "saved", target: { kind: "workspace", record: child, runtimeSession } },
       });
@@ -357,7 +361,6 @@ test.each([
               hostInstanceId: "host",
               revision: 1,
               workspaceId: "workspace",
-              repoPath: "/repo",
               scope: { kind: "workspace", sessionId: source.id },
               phase: "failed",
               ownership: { state: "saved", target: { kind: "workspace", record: child } },
@@ -585,6 +588,7 @@ test("forwards edited MCP server overrides when forking a session", async () => 
       return {
         record: { ...source, id: "forked-child", externalSessionId: "native-forked" },
         runtimeSession: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "native-forked",
           runtimeKind: "codex",
           workingDirectory: source.executionTarget.workingDirectory,

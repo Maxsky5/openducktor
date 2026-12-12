@@ -1,5 +1,5 @@
 import type { Dispatch } from "react";
-import type { RepositoryGitProviderContext } from "@openducktor/contracts";
+import type { RepositoryGitProviderContext, RunnerId } from "@openducktor/contracts";
 import { gitProviderReadError } from "../../review/git-provider-health";
 import type {
   TaskApprovalApprovalModalModel,
@@ -18,6 +18,7 @@ type BuildTaskApprovalModalModelArgs = {
   resetMissingWorktree: () => void;
   state: TaskApprovalFlowOpenState;
   taskTitle: string;
+  taskRunnerId: RunnerId | null;
   /** The label of the one pull request role of the task workflow, or null. */
   pullRequestRoleLabel: string | null;
   /** The label of the available action that resets the task worktree, or null. */
@@ -37,6 +38,7 @@ export const buildTaskApprovalModalModel = ({
   resetMissingWorktree,
   state,
   taskTitle,
+  taskRunnerId,
   pullRequestRoleLabel,
   worktreeResetLabel,
   removeWorktree,
@@ -70,6 +72,7 @@ export const buildTaskApprovalModalModel = ({
     open: true,
     taskId: state.taskId,
     taskTitle,
+    taskRunnerId,
     isSubmitting: state.phase === "submitting",
     errorMessage: state.errorMessage,
     errorOutcomeUnknown: state.errorOutcomeUnknown,

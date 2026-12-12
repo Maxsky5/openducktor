@@ -34,7 +34,7 @@ export function useDesktopTaskSessionStartFlow({
         state: {
           notificationTarget: {
             type: "agent_session",
-            repoPath: selected.repoPath,
+            workspaceId: selected.workspaceId,
             taskId: target.taskId,
             session: target.identity,
           },

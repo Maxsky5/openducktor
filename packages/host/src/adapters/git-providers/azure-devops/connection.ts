@@ -451,7 +451,6 @@ const connectionUpdate = (
   state: AzureDevOpsConnectionState,
 ): HostEventPayload<"openducktor://azure-devops-connection-updated"> => ({
   workspaceId: repoConfig.workspaceId,
-  repoPath: repoConfig.repoPath,
   providerId: "azure_devops",
   configurationFingerprint: azureDevOpsConnectionConfigurationFingerprint(
     repoConfig.workspaceId,

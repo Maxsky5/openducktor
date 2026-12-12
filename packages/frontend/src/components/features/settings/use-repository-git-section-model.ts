@@ -13,7 +13,7 @@ const isGithubRepository = (
 ): repository is GithubGitProviderRepository => "host" in repository;
 
 type UseRepositoryGitSectionModelArgs = {
-  selectedRepoPath: string | null;
+  selectedWorkspaceId: string | null;
   selectedRepoConfig: SettingsRepoConfig | null;
   providerState: GitProviderState;
   disabled: boolean;
@@ -39,7 +39,7 @@ export type GithubRepositoryDraft = {
 };
 
 type RepositoryGitSectionState = {
-  repoPath: string | null;
+  workspaceId: string | null;
   providerId: string | undefined;
   repositoryKey: string;
   repositoryDraft: GithubRepositoryDraft;
@@ -49,7 +49,7 @@ type RepositoryGitSectionState = {
 };
 
 type RepositoryGitSectionContext = {
-  repoPath: string | null;
+  workspaceId: string | null;
   providerId: string | undefined;
   repository: GitProviderRepository | undefined;
   hasRepositoryCoordinates: boolean;
@@ -181,14 +181,14 @@ const toRepositoryFromDraft = (draft: GithubRepositoryDraft): GitProviderReposit
 const createRepositoryGitSectionState = ({
   hasRepositoryCoordinates,
   providerId,
-  repoPath,
+  workspaceId,
   repository,
 }: RepositoryGitSectionContext): RepositoryGitSectionState => ({
-  repoPath,
+  workspaceId,
   providerId,
   repositoryKey: toRepositoryKey(repository),
   repositoryDraft: buildRepositoryDraft(repository),
-  isManualConfigOpen: repoPath != null && !hasRepositoryCoordinates,
+  isManualConfigOpen: workspaceId != null && !hasRepositoryCoordinates,
   isDetecting: false,
   detectionMessage: null,
 });
@@ -197,7 +197,7 @@ const isStateForContext = (
   state: RepositoryGitSectionState,
   context: RepositoryGitSectionContext,
 ): boolean =>
-  state.repoPath === context.repoPath &&
+  state.workspaceId === context.workspaceId &&
   state.providerId === context.providerId &&
   state.repositoryKey === toRepositoryKey(context.repository);
 
@@ -402,7 +402,7 @@ export function useRepositoryGitSectionModel({
   onUpdateSelectedRepoConfig,
   providerState,
   selectedRepoConfig,
-  selectedRepoPath,
+  selectedWorkspaceId,
 }: UseRepositoryGitSectionModelArgs): UseRepositoryGitSectionModelResult {
   const initialProvider = selectedRepoConfig?.git.provider;
   const initialGithubRepository =
@@ -414,13 +414,13 @@ export function useRepositoryGitSectionModel({
   const initialHasRepositoryCoordinates = Boolean(
     initialGithubRepository?.host && initialGithubRepository.owner && initialGithubRepository.name,
   );
-  const attemptedAutoDetectByRepoRef = useRef<Set<string> | null>(null);
-  if (attemptedAutoDetectByRepoRef.current === null) {
-    attemptedAutoDetectByRepoRef.current = new Set();
+  const attemptedAutoDetectByWorkspaceRef = useRef<Set<string> | null>(null);
+  if (attemptedAutoDetectByWorkspaceRef.current === null) {
+    attemptedAutoDetectByWorkspaceRef.current = new Set();
   }
-  const attemptedAutoDetectByRepo = attemptedAutoDetectByRepoRef.current;
+  const attemptedAutoDetectByWorkspace = attemptedAutoDetectByWorkspaceRef.current;
   const activeDetectionSequenceRef = useRef(0);
-  const activeRepoPathRef = useRef<string | null>(selectedRepoPath);
+  const activeWorkspaceIdRef = useRef<string | null>(selectedWorkspaceId);
   const activeProviderIdRef = useRef(selectedRepoConfig?.git.provider?.id);
   const [sectionState, dispatchSectionState] = useReducer(
     repositoryGitSectionReducer,
@@ -428,7 +428,7 @@ export function useRepositoryGitSectionModel({
       hasRepositoryCoordinates: initialHasRepositoryCoordinates,
       providerId: selectedRepoConfig?.git.provider?.id,
       repository: initialGithubRepository,
-      repoPath: selectedRepoPath,
+      workspaceId: selectedWorkspaceId,
     },
     createRepositoryGitSectionState,
   );
@@ -457,9 +457,9 @@ export function useRepositoryGitSectionModel({
       hasRepositoryCoordinates,
       providerId: configuredProviderId,
       repository: github.repository,
-      repoPath: selectedRepoPath,
+      workspaceId: selectedWorkspaceId,
     }),
-    [configuredProviderId, github.repository, hasRepositoryCoordinates, selectedRepoPath],
+    [configuredProviderId, github.repository, hasRepositoryCoordinates, selectedWorkspaceId],
   );
   const currentSectionState = isStateForContext(sectionState, repositorySectionContext)
     ? sectionState
@@ -468,10 +468,10 @@ export function useRepositoryGitSectionModel({
     currentSectionState;
 
   useEffect(() => {
-    activeRepoPathRef.current = selectedRepoPath;
+    activeWorkspaceIdRef.current = selectedWorkspaceId;
     activeProviderIdRef.current = configuredProviderId;
     dispatchSectionState({ type: "context_changed", context: repositorySectionContext });
-  }, [configuredProviderId, repositorySectionContext, selectedRepoPath]);
+  }, [configuredProviderId, repositorySectionContext, selectedWorkspaceId]);
 
   const commitGithubRepositoryDraft = useCallback(
     (nextDraft: GithubRepositoryDraft): void => {
@@ -574,7 +574,7 @@ export function useRepositoryGitSectionModel({
 
       const isActiveDetection = (): boolean =>
         detectionSequence === activeDetectionSequenceRef.current &&
-        activeRepoPathRef.current === selectedRepoPath &&
+        activeWorkspaceIdRef.current === selectedWorkspaceId &&
         activeProviderIdRef.current === detectionProviderId;
       try {
         const detected = await onDetectGithubRepository();
@@ -612,13 +612,13 @@ export function useRepositoryGitSectionModel({
       onDetectGithubRepository,
       repositorySectionContext,
       selectedRepoConfig,
-      selectedRepoPath,
+      selectedWorkspaceId,
     ],
   );
 
   useEffect(() => {
     if (
-      !selectedRepoPath ||
+      !selectedWorkspaceId ||
       !selectedRepoConfig ||
       disabled ||
       configuredProviderId !== GITHUB_PROVIDER_DESCRIPTOR.id ||
@@ -628,14 +628,14 @@ export function useRepositoryGitSectionModel({
     ) {
       return;
     }
-    if (attemptedAutoDetectByRepo.has(selectedRepoPath)) {
+    if (attemptedAutoDetectByWorkspace.has(selectedWorkspaceId)) {
       return;
     }
 
-    attemptedAutoDetectByRepo.add(selectedRepoPath);
+    attemptedAutoDetectByWorkspace.add(selectedWorkspaceId);
     void runDetection(false);
   }, [
-    attemptedAutoDetectByRepo,
+    attemptedAutoDetectByWorkspace,
     configuredProviderId,
     disabled,
     hasConfiguredNonGithubProvider,
@@ -643,7 +643,7 @@ export function useRepositoryGitSectionModel({
     isDetecting,
     runDetection,
     selectedRepoConfig,
-    selectedRepoPath,
+    selectedWorkspaceId,
   ]);
 
   return {

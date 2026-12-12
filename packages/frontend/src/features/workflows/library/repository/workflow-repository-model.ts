@@ -103,7 +103,6 @@ export type WorkflowRepositoriesModel = {
 
 export const scopeOf = (workspace: WorkspaceRecord): WorkspaceRef => ({
   workspaceId: workspace.workspaceId,
-  repoPath: workspace.repoPath,
 });
 
 /** Whether a save can write a library workflow to a repository: custom, with a published version. */
@@ -305,7 +304,7 @@ export const filterRepositoryStates = (
   return states.filter(
     ({ workspace }) =>
       workspace.workspaceName.toLowerCase().includes(needle) ||
-      workspace.repoPath.toLowerCase().includes(needle),
+      (workspace.checkout?.repoPath.toLowerCase().includes(needle) ?? false),
   );
 };
 

@@ -1,16 +1,19 @@
-import type { GlobalConfig } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
-import type { SettingsConfigPort, SettingsConfigView } from "../../ports/settings-config-port";
+import type {
+  ServerConfig,
+  SettingsConfigPort,
+  SettingsConfigView,
+} from "../../ports/settings-config-port";
 
 /** Reports the global config that each durable settings write committed without loading workspaces. */
 export const withGlobalConfigCommit = (
   port: SettingsConfigPort,
-  committed: (config: GlobalConfig) => Effect.Effect<void>,
+  committed: (config: ServerConfig) => Effect.Effect<void>,
 ): SettingsConfigPort => ({
   ...port,
-  applyConfigChange: (change, workspaceIds, options) =>
-    port.applyConfigChange(change, workspaceIds, options).pipe(
+  applyConfigChange: (change, workspaceIds) =>
+    port.applyConfigChange(change, workspaceIds).pipe(
       Effect.tap((result) => committed(result.config)),
       Effect.uninterruptible,
     ),
@@ -23,9 +26,13 @@ export const withConfigCommit = (
   port: SettingsConfigPort,
   committed: (config: SettingsConfigView) => Effect.Effect<void>,
 ): SettingsConfigPort => {
-  const observe = (config: GlobalConfig, workspaceIds?: readonly string[]) =>
+  /** Reports a commit. It returns the catalog that it read, so the caller needs no second read. */
+  const observe = (config: ServerConfig, workspaceIds?: readonly string[]) =>
     Effect.gen(function* () {
-      if (workspaceIds === undefined) return yield* committed(config);
+      if (workspaceIds === undefined) {
+        yield* committed(config);
+        return undefined;
+      }
       const catalog = yield* port.readWorkspaceCatalogSnapshot(config).pipe(
         Effect.mapError(
           (cause) =>
@@ -43,12 +50,17 @@ export const withConfigCommit = (
           catalog.workspaces.map((workspace) => [workspace.workspaceId, workspace]),
         ),
       });
+      return catalog;
     });
   return {
     ...port,
-    applyConfigChange: (change, workspaceIds, options) =>
-      port.applyConfigChange(change, workspaceIds, options).pipe(
-        Effect.tap((result) => observe(result.config, workspaceIds)),
+    applyConfigChange: (change, workspaceIds) =>
+      port.applyConfigChange(change, workspaceIds).pipe(
+        Effect.flatMap((result) =>
+          observe(result.config, workspaceIds).pipe(
+            Effect.map((catalog) => (catalog === undefined ? result : { ...result, catalog })),
+          ),
+        ),
         Effect.uninterruptible,
       ),
     updateConfig: (change, workspaceIds) =>

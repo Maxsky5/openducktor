@@ -168,7 +168,6 @@ export const startMockBridge = async (
           {
             workspaceId: "repo",
             name: "Repo",
-            repoPath: "/repo",
           },
         ],
       });

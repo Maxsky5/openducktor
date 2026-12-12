@@ -27,6 +27,11 @@ import {
 } from "@/test-utils/workspace-provider-setup-fixture";
 import type { WorkspaceStateContextValue } from "@/types/state-slices";
 import { OpenRepositoryModal, type OpenRepositoryModalView } from "./open-repository-modal";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
+import { runnersListQueryOptions } from "@openducktor/frontend-core/queries/runners";
 
 const allowTransition = (apply: () => Promise<boolean>): void => {
   void apply();
@@ -41,14 +46,10 @@ afterEach(() => {
 const record = (input: Omit<LocalWorkspaceDetails, "defaultTargetBranch">): WorkspaceRecord => ({
   workspaceId: input.workspaceId,
   workspaceName: input.workspaceName,
-  repoPath: input.repoPath,
   abbreviation: null,
   tileColor: null,
   isActive: true,
-  hasConfig: true,
-  configuredWorktreeBasePath: null,
-  defaultWorktreeBasePath: null,
-  effectiveWorktreeBasePath: null,
+  checkout: testWorkspaceRecordCheckout(input.repoPath),
 });
 
 /** The setup commit creates the workspace with `createWorkspace`. */
@@ -119,7 +120,11 @@ const createModalConnection = (client: Partial<HostClient> = {}) => {
     client: { ...localOnlyProviderSetupClient(), ...client },
   });
   connection.queryClient.setQueryData(workflowQueryKeys.catalog, builtinCompiledCatalogFixture);
-  connection.queryClient.setQueryData(filesystemQueryKeys.directory(), {
+  // The folder picker lists the folders of the embedded runner.
+  connection.queryClient.setQueryData(runnersListQueryOptions().queryKey, {
+    runners: [{ runnerId: TEST_RUNNER_ID, embedded: true }],
+  });
+  connection.queryClient.setQueryData(filesystemQueryKeys.directory(TEST_RUNNER_ID), {
     currentPath: "/repo",
     currentPathIsGitRepo: true,
     parentPath: "/",
@@ -428,7 +433,7 @@ describe("OpenRepositoryModal", () => {
         incompleteRemovals: [
           {
             workspace: removing,
-            record: { phase: "attachments", removeTaskWorktrees: false, pendingWorktreePath: null },
+            record: { phase: "attachments", removeTaskWorktrees: false },
           },
         ],
       }),
@@ -484,9 +489,7 @@ describe("OpenRepositoryModal", () => {
     await act(async () => {
       await transitions[1]?.apply();
     });
-    expect(reopenWorkspace.mock.calls).toEqual([
-      [{ workspaceId: "old", expectedRepoPath: "/repo" }],
-    ]);
+    expect(reopenWorkspace.mock.calls).toEqual([[{ workspaceId: "old" }]]);
     expect(onOpenChange.mock.calls).toEqual([[false]]);
   });
 
@@ -508,12 +511,7 @@ describe("OpenRepositoryModal", () => {
     expect(screen.getByText("Reopen a workspace")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Choose repository folder" }));
     fireEvent.click(await screen.findByRole("button", { name: "Use this folder" }));
-    await waitFor(() =>
-      expect(reopenWorkspace).toHaveBeenCalledWith({
-        workspaceId: "old",
-        expectedRepoPath: "/repo",
-      }),
-    );
+    await waitFor(() => expect(reopenWorkspace).toHaveBeenCalledWith({ workspaceId: "old" }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 

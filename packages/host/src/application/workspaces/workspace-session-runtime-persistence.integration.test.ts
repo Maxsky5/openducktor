@@ -1,15 +1,17 @@
+import { createTestRunnerPorts } from "../../test-support/test-runner-ports";
 import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import { allowAllGoalCommands } from "../../test-support/service-test-doubles";
 import { createNamingTestDependencies } from "../../test-support/naming-test-doubles";
-import { workspaceSessionCatalog } from "../../test-support/workspace-session-ownership";
 import { workspaceSessionOwnership } from "../../test-support/workspace-session-ownership";
+import { workspaceCheckoutCatalog } from "./test-support/workspace-checkout-catalog";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import {
   builtinWorkflowRolePolicy,
   prepareNoRolePolicy,
 } from "../../test-support/workflow-role-policy";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { commandPreparationFixture } from "../agent-sessions/test-support/command-preparation-fixture";
-import { noMessageQueues } from "../../test-support/message-queue-observer-test-double";
+import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type {
   AgentSessionControlUpdateTitleInput,
@@ -34,8 +36,12 @@ import type { AgentSessionTitleUpdateOutcome } from "../../ports/agent-session-l
 import { createGitPortTestDouble } from "../../test-support/service-test-doubles";
 import { createAgentSessionCommandService } from "../agent-sessions/agent-session-command-service";
 import { createAgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
+import { createSessionFactConsumer } from "../agent-sessions/session-fact-consumer";
+import { createInProcessSessionFacts } from "../agent-sessions/test-support/in-process-session-facts";
+import { createMemoryAgentSessionTurnStore } from "../../ports/agent-session-turn-store.test-support";
 import { createWorkspaceSessionOperationGate } from "./workspace-session-operation-gate";
 import { createWorkspaceSessionRuntimePersistence } from "./workspace-session-runtime-persistence";
+import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 
 describe("Workspace Session runtime rename through the real OpenCode live adapter", () => {
   let database: SqliteTaskStoreTestHarness;
@@ -48,19 +54,16 @@ describe("Workspace Session runtime rename through the real OpenCode live adapte
 
   test("completes the first send and renames the runtime session", async () => {
     const ref: AgentSessionLiveRef = {
-      repoPath: database.repoPath,
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "fairnest",
       runtimeKind: "opencode",
       externalSessionId: "native",
       workingDirectory: `${database.repoPath}/session-worktree`,
     };
     const storeRef = {
-      repoPath: database.repoPath,
       workspaceId: "fairnest",
       sessionId: "session-1",
-      ownershipScope: workspaceSessionOwnership({
-        workspaceId: "fairnest",
-        repoPath: database.repoPath,
-      }),
+      ownershipScope: workspaceSessionOwnership({ workspaceId: "fairnest" }),
     };
     const store = createSqliteWorkspaceSessionStore(database);
     await Effect.runPromise(
@@ -68,6 +71,7 @@ describe("Workspace Session runtime rename through the real OpenCode live adapte
         ...storeRef,
         session: {
           id: "session-1",
+          runnerId: TEST_RUNNER_ID,
           runtimeKind: "opencode",
           externalSessionId: "native",
           executionTarget: {
@@ -98,20 +102,17 @@ describe("Workspace Session runtime rename through the real OpenCode live adapte
       store,
       settings: {
         getWorkspaceCatalog: () =>
-          Effect.succeed(
-            workspaceSessionCatalog({
-              workspaceId: "fairnest",
-              repoPath: database.repoPath,
-            }),
-          ),
+          Effect.succeed(workspaceCheckoutCatalog("fairnest", database.repoPath)),
       },
-      git: createGitPortTestDouble({
-        canonicalizePath: (value) => Effect.succeed(value),
-        isGitRepository: () => Effect.succeed(true),
-        readCheckout: (path: string) =>
-          Effect.succeed({ root: path, commonDirectory: "/shared/.git" }),
-        isRegisteredWorktree: () => Effect.succeed(true),
-      }),
+      checkoutReads: createTestRunnerPorts({
+        git: createGitPortTestDouble({
+          canonicalizePath: (value) => Effect.succeed(value),
+          isGitRepository: () => Effect.succeed(true),
+          readCheckout: (path: string) =>
+            Effect.succeed({ root: path, commonDirectory: "/shared/.git" }),
+          isRegisteredWorktree: () => Effect.succeed(true),
+        }),
+      }).checkoutReads,
       publishUpdated: () => Effect.void,
       operationGate: createWorkspaceSessionOperationGate(),
       sessionTitleGate: createWorkspaceSessionOperationGate(),
@@ -122,10 +123,21 @@ describe("Workspace Session runtime rename through the real OpenCode live adapte
       reportRenameFailure: () => Effect.void,
     });
     const live = createAgentSessionLiveStateService({
-      messageQueues: noMessageQueues,
+      processStartAdmission: createInMemoryProcessStartAdmission(),
+      batchPublications: unbatchedPublications,
       adapterRegistry: createLiveSessionAdapterRegistry(),
       runtimeAdmission: { admit: (_runtimeKind, effect) => effect },
-      persistence,
+      persistence: createInProcessSessionFacts(
+        createSessionFactConsumer({
+          workspace: persistence,
+          readOpenWorkspace: () => Effect.succeed(null),
+          tasks: { recordAgentSessionActivity: () => Effect.succeed(null) },
+          turns: createMemoryAgentSessionTurnStore().store,
+          publishActivityRecords: () => Effect.void,
+          reportPersistenceFault: (_ref, message) => Effect.die(new Error(message)),
+          log: () => Effect.void,
+        }),
+      ),
       faultLog: () => Effect.void,
       publish: () => {},
     });
@@ -169,11 +181,9 @@ describe("Workspace Session runtime rename through the real OpenCode live adapte
             sessionScope: { kind: "repository" as const, workspaceId: storeRef.workspaceId },
           },
         ]),
-      approvalPolicy: { reply: live.replyApproval },
       pauseForStop: () => Effect.void,
       runtime: live,
       repositoryPolicy: persistence,
-      canonicalizeRepoPath: (repoPath) => Effect.succeed(repoPath),
       taskReader: { getTask: () => Effect.die(new Error("unexpected task read")) },
       tasks: {
         agentSessionsList: () => Effect.die(new Error("unexpected task session read")),

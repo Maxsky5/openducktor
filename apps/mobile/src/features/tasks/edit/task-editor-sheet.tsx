@@ -381,9 +381,7 @@ const taskImageContext = (workspace: WorkspaceRecord, task: TaskCard | null) =>
     ? {
         workspaceId: workspace.workspaceId,
         taskId: task.id,
-        issue: task.sourceIssue
-          ? { repoPath: workspace.repoPath, providerId: task.sourceIssue.providerId }
-          : null,
+        issue: task.sourceIssue ? { providerId: task.sourceIssue.providerId } : null,
       }
     : null;
 

@@ -6,6 +6,7 @@ import type {
 import {
   createAdapterWithTransport,
   makeRuntimeSummary,
+  TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 import type { CodexJsonRpcRequest, CodexJsonRpcTransport } from "./types";
 
@@ -83,7 +84,8 @@ describe("CodexAppServerAdapter file search", () => {
 
     await expect(
       adapter.searchFiles({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo/worktree",
         query: "src",
@@ -107,7 +109,8 @@ describe("CodexAppServerAdapter file search", () => {
 
     await expect(
       adapter.searchFiles({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo/worktree",
         query: "",
@@ -139,7 +142,8 @@ describe("CodexAppServerAdapter file search", () => {
 
     await expect(
       adapter.searchFiles({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo/worktree",
         query: "link",
@@ -157,7 +161,8 @@ describe("CodexAppServerAdapter file search", () => {
 
     await expect(
       adapter.searchFiles({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo/worktree",
         query: "src",
@@ -171,7 +176,8 @@ describe("CodexAppServerAdapter file search", () => {
 
     await expect(
       adapter.searchFiles({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktree",
         query: "src",

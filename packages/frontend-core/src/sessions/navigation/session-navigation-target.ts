@@ -42,7 +42,7 @@ export const sessionNavigationTargetKey = (target: SessionNavigationTarget): str
  * runtime handoff chain, so a chip always opens the active session.
  */
 export const sessionNavigationTargetOfEntry = (
-  entry: Pick<SessionDirectoryEntry, "address" | "runtimeKind" | "workingDirectory">,
+  entry: Pick<SessionDirectoryEntry, "address" | "runnerId" | "runtimeKind" | "workingDirectory">,
 ): SessionNavigationTarget => {
   const { address } = entry;
   if (address.kind === "workspace") {
@@ -58,6 +58,7 @@ export const sessionNavigationTargetOfEntry = (
     taskId: address.taskId,
     role: address.role,
     identity: {
+      runnerId: entry.runnerId,
       externalSessionId: address.externalSessionId,
       runtimeKind: entry.runtimeKind,
       workingDirectory: entry.workingDirectory,

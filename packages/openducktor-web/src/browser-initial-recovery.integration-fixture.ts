@@ -24,6 +24,7 @@ import { openRemoteSocket } from "@openducktor/host-client/remote/socket";
 import { createFakeHostChannel } from "@openducktor/host-client/remote/test-support/host-channel";
 import { createClientQueryClient } from "@openducktor/frontend-core/connection/client-query-client";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createHostRuntimeStatusOwner } from "@openducktor/frontend-core/runtime/host-runtime-status-owner";
 import { createHostMcpBridgeStatusFixture } from "../../frontend/src/test-utils/shared-test-fixtures";
 import { createTaskStreamController } from "@openducktor/frontend-core/tasks/task-stream-controller";
@@ -43,7 +44,7 @@ const host: RemoteHostDescriptor = {
     { version: REMOTE_PROTOCOL_VERSION, capabilities: [...REMOTE_BASELINE_CAPABILITIES] },
   ],
 };
-const workspace = { workspaceId: "repo", repoPath: "/repo" };
+const workspace = { workspaceId: "repo" };
 const snapshot: HostRuntimeSnapshot = {
   hostInstanceId: "host-a",
   runtimes: [],
@@ -204,7 +205,7 @@ for (const { readFails, firstFailure, stopDuringReplay } of [
       releaseWorkspace: async () => {},
       reconcileStreamSnapshot: async () => new Map(),
       admitExternalEvent: async (event) => ({
-        repoPath: { workspaceId: event.workspaceId, repoPath: event.repoPath },
+        workspace: { workspaceId: event.workspaceId },
         changedTaskIds: [],
       }),
       completeExternalEvents: async (changes) => {
@@ -212,7 +213,7 @@ for (const { readFails, firstFailure, stopDuringReplay } of [
         sessionsChanged.resolve();
       },
     },
-    getOpenRepoPaths: () => [workspace],
+    getOpenWorkspaces: () => [workspace],
     onDegraded: (cause) => {
       throw cause;
     },
@@ -228,7 +229,7 @@ for (const { readFails, firstFailure, stopDuringReplay } of [
     queryClient,
     ports: {
       subscribeRuntimeChanges: bridge.subscribeRuntimeChanges,
-      runtimeStatus: () => bridge.client.runtimeStatus(),
+      runtimeStatus: () => bridge.client.runtimeStatus(TEST_RUNNER_ID),
     },
   });
   const firstRead = Promise.withResolvers<void>();
@@ -309,7 +310,6 @@ for (const { readFails, firstFailure, stopDuringReplay } of [
           eventId: "after-retry",
           boardChanges: null,
           workspaceId: workspace.workspaceId,
-          repoPath: "/repo",
           taskId: "task",
           taskSnapshot: {
             workflow: specPlanBuildWorkflow.reference,

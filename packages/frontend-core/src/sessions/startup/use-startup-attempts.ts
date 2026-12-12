@@ -137,7 +137,6 @@ const arraysShallowEqual = (
 const buildScopeMatcher = (
   kind: StartupScopeMatcher["kind"],
   fields: {
-    repoPath: string | null | undefined;
     workspaceId: string | null | undefined;
     taskId: string | null | undefined;
     role: Extract<StartupScopeMatcher, { kind: "task" }>["role"] | undefined;
@@ -149,7 +148,6 @@ const buildScopeMatcher = (
     kind === "task"
       ? { kind: "task", taskId: fields.taskId, role: fields.role ?? null }
       : { kind: "workspace", sessionId: fields.sessionId, draftId: fields.draftId };
-  if (fields.repoPath !== undefined) matcher.repoPath = fields.repoPath;
   if (fields.workspaceId !== undefined) matcher.workspaceId = fields.workspaceId;
   return matcher;
 };
@@ -162,7 +160,6 @@ export const useInlineStartupAttempts = (
   const { startupAttempts } = useClientConnection();
   const cachedRef = useRef<readonly StartupAttempt[]>(EMPTY_ATTEMPTS);
   const scopeKind = scope.kind;
-  const scopeRepoPath = scope.repoPath;
   const scopeWorkspaceId = scope.workspaceId;
   const scopeTaskId = scope.kind === "task" ? scope.taskId : undefined;
   const scopeRole = scope.kind === "task" ? scope.role : undefined;
@@ -175,7 +172,6 @@ export const useInlineStartupAttempts = (
       return EMPTY_ATTEMPTS;
     }
     const matcher = buildScopeMatcher(scopeKind, {
-      repoPath: scopeRepoPath,
       workspaceId: scopeWorkspaceId,
       taskId: scopeTaskId,
       role: scopeRole,
@@ -200,7 +196,6 @@ export const useInlineStartupAttempts = (
     active,
     scopeDraftId,
     scopeKind,
-    scopeRepoPath,
     scopeRole,
     scopeSessionId,
     scopeTaskId,
@@ -236,7 +231,6 @@ export function useInlineStartupLease(
   const hasScope = "scope" in target;
   const attemptId = hasScope ? null : (target.attemptId ?? null);
   const scopeKind = hasScope ? target.scope.kind : null;
-  const scopeRepoPath = hasScope ? target.scope.repoPath : undefined;
   const scopeWorkspaceId = hasScope ? target.scope.workspaceId : undefined;
   const scopeTaskId = hasScope && target.scope.kind === "task" ? target.scope.taskId : undefined;
   const scopeRole = hasScope && target.scope.kind === "task" ? target.scope.role : undefined;
@@ -258,7 +252,6 @@ export function useInlineStartupLease(
     }
     if (!scopeKind) return;
     const matcher = buildScopeMatcher(scopeKind, {
-      repoPath: scopeRepoPath,
       workspaceId: scopeWorkspaceId,
       taskId: scopeTaskId,
       role: scopeRole,
@@ -319,7 +312,6 @@ export function useInlineStartupLease(
     returnFromNotification,
     scopeDraftId,
     scopeKind,
-    scopeRepoPath,
     scopeRole,
     scopeSessionId,
     scopeTaskId,

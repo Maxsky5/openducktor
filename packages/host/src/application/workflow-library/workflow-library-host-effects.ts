@@ -1,5 +1,6 @@
 import type {
   AgentSessionAuthorizedRoot,
+  RunnerWorkspaceRef,
   WorkflowTaskRef,
   WorkspaceRecord,
 } from "@openducktor/contracts";
@@ -25,22 +26,22 @@ export const createRunningTaskSessionsReader =
   }: {
     live: Pick<AgentSessionLiveStateService, "list">;
     readSessionRootRefs: (
-      repoPath: string,
+      scope: RunnerWorkspaceRef,
     ) => Effect.Effect<AgentSessionAuthorizedRoot[], HostError>;
     settings: Pick<WorkspaceSettingsService, "getWorkspaceCatalog">;
   }) =>
   (): Effect.Effect<RunningTaskSession[], HostError> =>
     Effect.gen(function* () {
       const catalog = yield* settings.getWorkspaceCatalog();
-      const repoPaths = [...new Set(catalog.openWorkspaces.map(({ repoPath }) => repoPath))];
-      const running = yield* Effect.forEach(repoPaths, (repoPath) =>
+      const running = yield* Effect.forEach(catalog.openWorkspaces, ({ workspaceId, checkout }) =>
         Effect.gen(function* () {
-          const working = (yield* live.list({ repoPath })).filter(
+          if (!checkout) return [];
+          const working = (yield* live.list({ runnerId: checkout.runnerId, workspaceId })).filter(
             ({ activity }) => activity !== "idle",
           );
           if (working.length === 0) return [];
           const liveKeys = new Set(working.map(({ ref }) => agentSessionRefKey(ref)));
-          const roots = yield* readSessionRootRefs(repoPath);
+          const roots = yield* readSessionRootRefs({ runnerId: checkout.runnerId, workspaceId });
           return roots.flatMap(({ sessionScope, ...ref }) =>
             sessionScope.kind === "workflow" && liveKeys.has(agentSessionRefKey(ref))
               ? [
@@ -84,10 +85,9 @@ export const createMovedTaskPublisher =
       yield* Effect.forEach(
         taskIdsByWorkspace,
         ([workspaceId, taskIds]) => {
-          const workspace = openWorkspaces.get(workspaceId);
-          if (!workspace) return Effect.void;
+          if (!openWorkspaces.has(workspaceId)) return Effect.void;
           return taskSync.publishTasksUpdated(
-            { workspaceId, repoPath: workspace.repoPath },
+            { workspaceId },
             { taskIds, removedTaskIds: [] },
             "move-task-workflow",
             [],

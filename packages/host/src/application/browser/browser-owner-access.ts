@@ -31,7 +31,7 @@ export const createBrowserOwnerAccess = ({
     operation: string,
   ): Effect.Effect<void, BrowserServiceError> =>
     Effect.gen(function* () {
-      const config = yield* settings.getLocalRepoConfig(owner.workspaceId).pipe(
+      yield* settings.getLocalRepoConfig(owner.workspaceId).pipe(
         Effect.mapError(
           (cause) =>
             new BrowserServiceError({
@@ -53,7 +53,6 @@ export const createBrowserOwnerAccess = ({
         yield* tasks
           .getTask({
             workspaceId: owner.workspaceId,
-            repoPath: config.repoPath,
             taskId: owner.taskId,
           })
           .pipe(Effect.mapError(readFailure));

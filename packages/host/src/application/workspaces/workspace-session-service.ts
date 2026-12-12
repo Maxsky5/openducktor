@@ -1,4 +1,4 @@
-import { requireShared, type RepoConfigFor } from "./shared-repo-settings-reads";
+import { requireShared } from "./shared-repo-settings-reads";
 import { chatSystemPrompt } from "../../domain/workspace-sessions/workspace-session-system-prompt";
 import {
   planBackgroundSteps,
@@ -45,10 +45,7 @@ import {
   closeOwnerBrowserTabs,
 } from "../browser/browser-owner-cleanup";
 import { createWorkspaceSessionRecordReader } from "./workspace-session-record-reader";
-import {
-  validateWorkspaceSessionTarget,
-  type WorkspaceSessionTargetDependencies,
-} from "./workspace-session-target";
+import { type WorkspaceSessionTargetDependencies } from "./workspace-session-target";
 import {
   readWorkspaceSessionArchivePreview,
   removeWorkspaceSessionWorktree,
@@ -60,6 +57,8 @@ import { readWorktreeOwners, requireNoWorktreeOwners } from "./workspace-session
 import { listWorkspaceSessionWorktrees } from "./workspace-session-existing-worktree";
 import type { TaskOwnershipReader } from "../../ports/task-repository-ports";
 import type { ClaudeSessionMetadataPort } from "../../ports/claude-session-metadata-port";
+import type { CheckoutSettingsReads } from "../../ports/settings-config-port";
+import type { WorktreeOwnerPathsPort } from "../../ports/task-cleanup-port";
 import { DEFAULT_TARGET_SETTINGS } from "./shared-setting-needs";
 
 export type WorkspaceSessionServiceDependencies = WorkspaceSessionTargetDependencies &
@@ -73,13 +72,17 @@ export type WorkspaceSessionServiceDependencies = WorkspaceSessionTargetDependen
     isTitleSyncPending: (ref: AgentSessionLiveRef) => boolean;
     store: WorkspaceSessionStorePort;
     taskOwnership: Pick<TaskOwnershipReader, "listOpenTasksForWorktreeOwnership">;
+    /** The settings with the checkouts of the runner, for the owners of a worktree. */
+    checkoutSettings: Pick<CheckoutSettingsReads, "readConfig">;
+    /** Resolves the paths of one owner read on the runner of the worktrees, in one call. */
+    ownerPaths: WorktreeOwnerPathsPort;
     claudeSessionMetadata: ClaudeSessionMetadataPort;
     terminalService: Pick<TerminalService, "acquireWorkspaceSessionCleanup">;
     browserTabs: BrowserOwnerCleanupPort;
     settings: Pick<WorkspaceSettingsService, "readRepoSettings" | "listCustomAgentRoles">;
     live: Pick<
       AgentSessionLiveStateService,
-      "resumeSession" | "read" | "stopSession" | "updateSessionTitle"
+      "resumeSession" | "read" | "stopSession" | "releaseSession" | "updateSessionTitle"
     >;
   };
 
@@ -108,9 +111,10 @@ export const createWorkspaceSessionService = (
           if (started.runtimeSession) return Effect.succeed(started);
           const session = started.session;
           return scopeFor(input.workspaceId).pipe(
-            Effect.flatMap(({ repoPath }) =>
+            Effect.flatMap(() =>
               live.resumeSession({
-                repoPath,
+                runnerId: session.runnerId,
+                workspaceId: input.workspaceId,
                 runtimeKind: session.runtimeKind,
                 workingDirectory: session.executionTarget.workingDirectory,
                 externalSessionId: session.externalSessionId!,
@@ -157,7 +161,7 @@ export const createWorkspaceSessionService = (
             });
           }
           const { effectiveOverrides } = yield* dependencies.sessionMcp.resolveStrict({
-            repoPath: ref.repoPath,
+            workspaceId: ref.workspaceId,
             runtimeKind: session.runtimeKind,
             runtimeProfileId: session.runtimeProfileId,
             sessionDirectory: session.executionTarget.workingDirectory,
@@ -231,7 +235,8 @@ export const createWorkspaceSessionService = (
               if (
                 syncsTitleAfterTurn(session.runtimeKind) &&
                 dependencies.isTitleSyncPending({
-                  repoPath: ref.repoPath,
+                  runnerId: session.runnerId,
+                  workspaceId: ref.workspaceId,
                   runtimeKind: session.runtimeKind,
                   externalSessionId: plannedRename.externalSessionId,
                   workingDirectory: session.executionTarget.workingDirectory,
@@ -240,7 +245,8 @@ export const createWorkspaceSessionService = (
                 return saved.success;
               const renamed = yield* Effect.result(
                 live.updateSessionTitle({
-                  repoPath: ref.repoPath,
+                  runnerId: session.runnerId,
+                  workspaceId: ref.workspaceId,
                   runtimeKind: session.runtimeKind,
                   workingDirectory: session.executionTarget.workingDirectory,
                   ...plannedRename,
@@ -330,7 +336,7 @@ export const createWorkspaceSessionService = (
             let target = session.executionTarget;
             let worktreePath = target.workingDirectory;
             // A removal protects the repository default branch from deletion.
-            let removalConfig: RepoConfigFor<typeof DEFAULT_TARGET_SETTINGS> | null = null;
+            let removalConfig: Parameters<typeof removeWorkspaceSessionWorktree>[1] | null = null;
             if (input.removeWorktree) {
               worktreePath = yield* dependencies.worktreeFiles.resolveWorktreeRemovalPath(
                 target.workingDirectory,
@@ -372,27 +378,34 @@ export const createWorkspaceSessionService = (
             } else if (session.externalSessionId !== null) {
               if (
                 target.kind !== "local_worktree" ||
-                (yield* dependencies.settingsConfig.pathExists(target.workingDirectory))
+                (yield* dependencies.filesystem.exists(target.workingDirectory))
               )
-                yield* validateWorkspaceSessionTarget(dependencies, ref.repoPath, target);
+                yield* dependencies.checkoutReads.validateSessionTarget(ref.repoPath, target);
             }
             if (session.externalSessionId !== null) {
               const runtimeRef = {
-                repoPath: ref.repoPath,
+                runnerId: session.runnerId,
+                workspaceId: ref.workspaceId,
                 runtimeKind: session.runtimeKind,
                 externalSessionId: session.externalSessionId,
                 workingDirectory: target.workingDirectory,
               };
               const observed = yield* live.read(runtimeRef);
-              if (observed.type === "live" && observed.session.activity !== "idle") {
-                if (!input.confirmStop)
+              if (observed.type === "live") {
+                const running = observed.session.activity !== "idle";
+                if (running && !input.confirmStop)
                   return yield* new HostValidationError({
                     message: "This Workspace Session is running. Confirm Stop before archiving it.",
                     field: "confirmStop",
                   });
+                // An idle session keeps its agent process, so the archive also releases it.
                 yield* backgroundStep(
-                  { id: "session", label: "Stop agent work" },
-                  live.stopSession(runtimeRef),
+                  running
+                    ? { id: "session", label: "Stop agent work" }
+                    : { id: "session", label: "Close agent session" },
+                  (running ? live.stopSession(runtimeRef) : Effect.void).pipe(
+                    Effect.andThen(live.releaseSession(runtimeRef)),
+                  ),
                 );
               }
             }

@@ -1,4 +1,4 @@
-import type { AgentToolDenialSource } from "@openducktor/contracts";
+import type { AgentTextGenerationInput, AgentToolDenialSource } from "@openducktor/contracts";
 import type { ManagedMcpServerResolver, WorkflowRolePolicyResolver } from "@openducktor/core";
 import type { CodexImageGenerationPreparer } from "./codex-image-generation";
 import type {
@@ -157,6 +157,11 @@ export type CodexThreadForkResult = CodexAppServerThreadForkResult;
 
 export type CodexThreadHistoryReadResponse = CodexAppServerThreadReadResponse;
 
+/** The runner-local folder of the checkout. Codex reads its config and runs the thread there. */
+export type CodexTextGenerationFolder = { repoPath: string };
+/** A text generation in the folder of the checkout of its workspace. */
+export type CodexTextGenerationInput = AgentTextGenerationInput & CodexTextGenerationFolder;
+
 export type CodexSessionState = {
   summary: AgentSessionSummary;
   nativeName?: string | null;
@@ -164,7 +169,8 @@ export type CodexSessionState = {
   model?: AgentModelSelection;
   systemPrompt: string;
   runtimeId: string;
-  repoPath: string;
+  runnerId: string;
+  workspaceId: string;
   threadId: string;
   workingDirectory: string;
   runtimePolicy: AgentSessionRuntimePolicy;

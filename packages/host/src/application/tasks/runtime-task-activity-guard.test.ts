@@ -3,16 +3,16 @@ import { Effect } from "effect";
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
 import { HostOperationError } from "../../effect/host-errors";
 import type { RuntimeRegistryPort } from "../../ports/runtime-registry-port";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createRuntimeTaskActivityGuard as createEffectRuntimeTaskActivityGuard } from "./runtime-task-activity-guard";
 
 const createRuntimeTaskActivityGuard = (
   input: Omit<
     Parameters<typeof createEffectRuntimeTaskActivityGuard>[0],
-    "sessionService" | "settingsConfig" | "readSessionRootRefs" | "hasUnresolvedTaskHandoff"
+    "runnerId" | "sessionService" | "readSessionRootRefs" | "hasUnresolvedTaskHandoff"
   > & {
     sessionService?: Pick<AgentSessionLiveStateService, "list" | "releaseSession"> &
       Partial<Pick<AgentSessionLiveStateService, "stopSession">>;
-    pathExists?: (path: string) => boolean;
     readSessionRootRefs?: Parameters<
       typeof createEffectRuntimeTaskActivityGuard
     >[0]["readSessionRootRefs"];
@@ -20,13 +20,15 @@ const createRuntimeTaskActivityGuard = (
 ) =>
   createEffectRuntimeTaskActivityGuard({
     ...input,
+    runnerId: TEST_RUNNER_ID,
     hasUnresolvedTaskHandoff: () => false,
     readSessionRootRefs:
       input.readSessionRootRefs ??
       (() =>
         Effect.succeed([
           {
-            repoPath: "/repo",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "repo",
             runtimeKind: "opencode",
             workingDirectory: "/repo/worktree",
             externalSessionId: "external-build-session",
@@ -38,9 +40,6 @@ const createRuntimeTaskActivityGuard = (
             },
           },
         ])),
-    settingsConfig: {
-      pathExists: (path) => Effect.succeed(input.pathExists?.(path) ?? true),
-    },
     sessionService: {
       list: () => Effect.succeed([]),
       releaseSession: () => Effect.void,
@@ -109,11 +108,13 @@ const session = (overrides: Partial<AgentSessionRecord> = {}): AgentSessionRecor
   runtimeKind: "opencode" as const,
   workingDirectory: "/repo/worktree",
   selectedModel: null,
+  runnerId: TEST_RUNNER_ID,
   ...overrides,
 });
 const snapshot = (): AgentSessionLiveSnapshot => ({
   ref: {
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "repo",
     runtimeKind: "opencode",
     workingDirectory: "/repo/worktree",
     externalSessionId: "external-build-session",
@@ -198,7 +199,6 @@ describe("createRuntimeTaskActivityGuard", () => {
       await Effect.runPromise(
         guard.cleanupTaskSessions({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskSessions: [{ taskId: "task-1", sessions: [session()] }],
         }),
       ),
@@ -209,6 +209,63 @@ describe("createRuntimeTaskActivityGuard", () => {
       ...(rootLive ? [root.ref.externalSessionId] : []),
     ]);
     expect(released.sort()).toEqual(["child", "external-build-session", "grandchild"]);
+  });
+
+  test("stops and releases the live later runtime of a handoff chat", async () => {
+    const root = snapshot();
+    const destination: AgentSessionLiveSnapshot = {
+      ...root,
+      ref: { ...root.ref, runtimeKind: "claude", externalSessionId: "claude-target" },
+    };
+    const stopCalls: string[] = [];
+    const released: string[] = [];
+    const guard = createRuntimeTaskActivityGuard({
+      runtimeRegistry: registry({ liveSessions: new Set(["claude-target"]), stopCalls }),
+      readSessionRootRefs: () =>
+        Effect.succeed(
+          [root, destination].map(({ ref }) => ({
+            ...ref,
+            sessionScope: {
+              kind: "workflow" as const,
+              workspaceId: "repo",
+              taskId: "task-1",
+              role: "build",
+            },
+          })),
+        ),
+      sessionService: {
+        list: () => Effect.succeed([destination]),
+        releaseSession: (ref) =>
+          Effect.sync(() => {
+            released.push(ref.externalSessionId);
+          }),
+      },
+    });
+    const { runnerId, workspaceId: _workspaceId, ...from } = root.ref;
+    const handoffChat = session({
+      handoff: {
+        links: [
+          {
+            runnerId,
+            from,
+            to: { ...from, runtimeKind: "claude", externalSessionId: "claude-target" },
+            firstMessageId: "first",
+            partialHistory: false,
+          },
+        ],
+      },
+    });
+
+    expect(
+      await Effect.runPromise(
+        guard.cleanupTaskSessions({
+          workspaceId: "repo",
+          taskSessions: [{ taskId: "task-1", sessions: [handoffChat] }],
+        }),
+      ),
+    ).toEqual({ stoppedSessionCount: 1 });
+    expect(stopCalls).toEqual(["claude-target"]);
+    expect(released).toEqual(["claude-target"]);
   });
 
   test.each(["probe", "stop"] as const)("blocks cleanup on a child %s failure", async (failure) => {
@@ -247,7 +304,6 @@ describe("createRuntimeTaskActivityGuard", () => {
       Effect.runPromise(
         guard.cleanupTaskSessions({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskSessions: [{ taskId: "task-1", sessions: [session()] }],
         }),
       ),
@@ -268,7 +324,7 @@ describe("createRuntimeTaskActivityGuard", () => {
     await expect(
       Effect.runPromise(
         guard.countLiveSessions({
-          repoPath: "/repo",
+          workspaceId: "repo",
           taskSessions: [
             { taskId: "task-1", sessions: [session()] },
             {
@@ -294,7 +350,7 @@ describe("createRuntimeTaskActivityGuard", () => {
     await expect(
       Effect.runPromise(
         guard.countLiveSessions({
-          repoPath: "/repo",
+          workspaceId: "repo",
           taskSessions: [
             {
               taskId: "task-1",
@@ -317,7 +373,6 @@ describe("createRuntimeTaskActivityGuard", () => {
       Effect.runPromise(
         guard.cleanupTaskSessions({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskSessions: [{ taskId: "task-1", sessions: [session()] }],
         }),
       ),
@@ -334,7 +389,7 @@ describe("createRuntimeTaskActivityGuard", () => {
     await expect(
       Effect.runPromise(
         guard.countLiveSessions({
-          repoPath: "/repo",
+          workspaceId: "repo",
           taskSessions: [{ taskId: "task-1", sessions: [session()] }],
         }),
       ),
@@ -360,7 +415,6 @@ describe("createRuntimeTaskActivityGuard", () => {
       Effect.runPromise(
         guard.cleanupTaskSessions({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskSessions: [{ taskId: "task-1", sessions: [session()] }],
         }),
       ),
@@ -379,7 +433,6 @@ describe("createRuntimeTaskActivityGuard", () => {
       Effect.runPromise(
         guard.cleanupTaskSessions({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskSessions: [
             {
               taskId: "task-1",
@@ -409,7 +462,6 @@ describe("createRuntimeTaskActivityGuard", () => {
       Effect.runPromise(
         guard.cleanupTaskSessions({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskSessions: [{ taskId: "task-1", sessions: [session()] }],
         }),
       ),
@@ -433,7 +485,6 @@ describe("createRuntimeTaskActivityGuard", () => {
       Effect.runPromise(
         guard.cleanupTaskSessions({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskSessions: [{ taskId: "task-1", sessions: [session()] }],
         }),
       ),
@@ -460,7 +511,6 @@ describe("createRuntimeTaskActivityGuard", () => {
       Effect.runPromise(
         guard.cleanupTaskSessions({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskSessions: [{ taskId: "task-1", sessions: [session()] }],
         }),
       ),
@@ -487,7 +537,6 @@ describe("createRuntimeTaskActivityGuard", () => {
       Effect.runPromise(
         guard.cleanupTaskSessions({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskSessions: [{ taskId: "task-1", sessions: [session()] }],
         }),
       ),
@@ -502,7 +551,6 @@ describe("createRuntimeTaskActivityGuard", () => {
     const releaseCalls: string[] = [];
     const guard = createRuntimeTaskActivityGuard({
       runtimeRegistry: registry({ probeCalls }),
-      pathExists: () => false,
       sessionService: {
         list: () => Effect.succeed([snapshot()]),
         releaseSession: (ref) =>
@@ -516,7 +564,6 @@ describe("createRuntimeTaskActivityGuard", () => {
       Effect.runPromise(
         guard.cleanupTaskSessions({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskSessions: [{ taskId: "task-1", sessions: [session()] }],
         }),
       ),
@@ -535,7 +582,6 @@ describe("createRuntimeTaskActivityGuard", () => {
       Effect.runPromise(
         guard.cleanupTaskSessions({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskSessions: [{ taskId: "task-1", sessions: [session()] }],
         }),
       ),
@@ -588,7 +634,6 @@ describe("createRuntimeTaskActivityGuard", () => {
       guard
         .cleanupTaskSessions({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskSessions: [
             {
               taskId: "task-1",

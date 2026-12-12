@@ -183,7 +183,13 @@ test(
           const repoPath = join(root, "repo");
           await mkdir(repoPath);
           initGitRepository(repoPath, "main");
-          const setup = await connection.host.client.workspaceProviderSetupBegin({ repoPath });
+          const { runners } = await connection.host.client.runnersList();
+          const runnerId = runners.find((runner) => runner.embedded)?.runnerId;
+          assert.ok(runnerId, "The host listed no embedded runner.");
+          const setup = await connection.host.client.workspaceProviderSetupBegin({
+            runnerId,
+            repoPath,
+          });
           const committed = await connection.host.client.workspaceProviderSetupCommit({
             ...setup,
             workspaceId: "mobile-fixture",
@@ -205,7 +211,7 @@ test(
             repoTaskDataQueryOptions(workspace),
           );
           assert.ok(taskData.tasks.some((task) => task.id === created.id));
-          const runtimeStatus = await connection.host.client.runtimeStatus();
+          const runtimeStatus = await connection.host.client.runtimeStatus(runnerId);
           assert.equal(
             runtimeStatus.hostInstanceId,
             remote.remote.readState().host?.hostInstanceId,
@@ -219,7 +225,7 @@ test(
           assert.ok(reconnected.generation > generation);
           await waitForConnectedClients(1);
           assert.equal(
-            (await connection.host.client.runtimeStatus()).hostInstanceId,
+            (await connection.host.client.runtimeStatus(runnerId)).hostInstanceId,
             runtimeStatus.hostInstanceId,
           );
 

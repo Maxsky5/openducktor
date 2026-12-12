@@ -5,9 +5,11 @@ import type {
 } from "@openducktor/contracts";
 import { QueryClient } from "@tanstack/react-query";
 import { generatedImageMetadataQueryOptions as options } from "./agent-generated-image-metadata";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 const ref = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "codex" as const,
   workingDirectory: "/repo/worktree",
   externalSessionId: "thread",
@@ -37,7 +39,9 @@ test("eight metadata queries share one request and preserve item results", async
   try {
     const outputs = await Promise.all(
       Array.from({ length: 8 }, (_, index) =>
-        client.fetchQuery(options({ ref, itemId: String(index) }, reader)),
+        client.fetchQuery(
+          options({ runnerId: TEST_RUNNER_ID, ref, itemId: String(index) }, reader),
+        ),
       ),
     );
     expect(reader.describeGeneratedImages).toHaveBeenCalledTimes(1);
@@ -65,12 +69,17 @@ test("metadata batches respect the contract limit and separate sessions and read
   try {
     await Promise.all([
       ...Array.from({ length: 65 }, (_, index) =>
-        client.fetchQuery(options({ ref, itemId: String(index) }, first)),
+        client.fetchQuery(options({ runnerId: TEST_RUNNER_ID, ref, itemId: String(index) }, first)),
       ),
       client.fetchQuery(
-        options({ ref: { ...ref, externalSessionId: "other" }, itemId: "0" }, first),
+        options(
+          { runnerId: TEST_RUNNER_ID, ref: { ...ref, externalSessionId: "other" }, itemId: "0" },
+          first,
+        ),
       ),
-      client.fetchQuery(options({ ref, itemId: "second-reader" }, second)),
+      client.fetchQuery(
+        options({ runnerId: TEST_RUNNER_ID, ref, itemId: "second-reader" }, second),
+      ),
     ]);
     expect(first.describeGeneratedImages.mock.calls.map(([input]) => input.images.length)).toEqual([
       64, 1, 1,
@@ -95,7 +104,9 @@ test("one unavailable image does not discard other metadata", async () => {
   };
   try {
     const results = await Promise.allSettled(
-      ["missing", "valid"].map((itemId) => client.fetchQuery(options({ ref, itemId }, reader))),
+      ["missing", "valid"].map((itemId) =>
+        client.fetchQuery(options({ runnerId: TEST_RUNNER_ID, ref, itemId }, reader)),
+      ),
     );
     expect(results[0]).toMatchObject({ status: "rejected", reason: new Error("File missing") });
     expect(results[1]).toEqual({ status: "fulfilled", value: { revision: "valid" } });
@@ -127,7 +138,9 @@ for (const mismatch of ["session", "duplicate", "missing", "item"] as const) {
     };
     try {
       const results = await Promise.allSettled(
-        ["a", "b"].map((itemId) => client.fetchQuery(options({ ref, itemId }, reader))),
+        ["a", "b"].map((itemId) =>
+          client.fetchQuery(options({ runnerId: TEST_RUNNER_ID, ref, itemId }, reader)),
+        ),
       );
       expect(results.every((result) => result.status === "rejected")).toBe(true);
       expect(reader.describeGeneratedImages).toHaveBeenCalledTimes(1);
@@ -145,10 +158,10 @@ test("cancelling one query removes its identity without cancelling its sibling",
     ),
   };
   try {
-    const cancelled = options({ ref, itemId: "cancelled" }, reader);
+    const cancelled = options({ runnerId: TEST_RUNNER_ID, ref, itemId: "cancelled" }, reader);
     const results = Promise.allSettled([
       client.fetchQuery(cancelled),
-      client.fetchQuery(options({ ref, itemId: "keep" }, reader)),
+      client.fetchQuery(options({ runnerId: TEST_RUNNER_ID, ref, itemId: "keep" }, reader)),
     ]);
     await client.cancelQueries({ queryKey: cancelled.queryKey });
     expect(await results).toMatchObject([
@@ -172,7 +185,7 @@ test("cancelled metadata does not enter the cache after a host read completes", 
       return describe(input);
     }),
   };
-  const query = options({ ref, itemId: "cancelled" }, reader);
+  const query = options({ runnerId: TEST_RUNNER_ID, ref, itemId: "cancelled" }, reader);
   try {
     const result = Promise.allSettled([client.fetchQuery(query)]);
     await started.promise;

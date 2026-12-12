@@ -54,7 +54,6 @@ export function useTaskWorktree({
   const query = useQuery({
     ...taskWorktreeQueryOptions({
       workspaceId: workspaceId ?? "disabled",
-      repoPath: repoPath ?? "",
       taskId: taskId ?? "",
       taskVersion: plan.shouldQuery ? taskWorktreeVersion : null,
     }),

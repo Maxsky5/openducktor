@@ -3,7 +3,8 @@ import type { AgentSessionLiveRef, AgentSessionScope } from "@openducktor/contra
 import { assertAgentRuntimeQuerySession } from "./agent-runtime-query-session";
 
 const ref: AgentSessionLiveRef = {
-  repoPath: "/repo",
+  runnerId: "00000000-0000-4000-8000-000000000001",
+  workspaceId: "repo",
   runtimeKind: "opencode",
   workingDirectory: "/repo/task",
   externalSessionId: "session-1",
@@ -32,7 +33,8 @@ test("passive validation leaves unbound discovery unchanged", () => {
 });
 
 for (const [field, value] of [
-  ["repoPath", "/other-repo"],
+  ["runnerId", "00000000-0000-4000-8000-000000000002"],
+  ["workspaceId", "other-repo"],
   ["runtimeKind", "codex"],
   ["workingDirectory", "/repo/other-task"],
   ["externalSessionId", "other-session"],

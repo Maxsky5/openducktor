@@ -1,5 +1,6 @@
 import { Effect } from "effect";
 import { HostResourceError } from "../effect/host-errors";
+import type { RunnerTaskBranchClaimsPort } from "../ports/task-branch-claims-port";
 import type {
   AtomicTaskTransition,
   TaskRecord,
@@ -15,8 +16,8 @@ const unexpectedTaskStoreCall = (methodName: keyof TaskStorePort) => () =>
 /** A double that lists tasks reads one task from the same list, as the real store does. */
 const getTaskFromList =
   (listTasks: TaskStorePort["listTasks"]): TaskStorePort["getTask"] =>
-  ({ workspaceId, repoPath, taskId }) =>
-    listTasks({ workspaceId, repoPath }).pipe(
+  ({ workspaceId, taskId }) =>
+    listTasks({ workspaceId }).pipe(
       Effect.flatMap((tasks) => {
         const current = tasks.find((task) => task.id === taskId);
         return current
@@ -26,7 +27,7 @@ const getTaskFromList =
                 resource: "task",
                 operation: "test.getTask",
                 message: `Task not found: ${taskId}`,
-                details: { repoPath, taskId },
+                details: { workspaceId, taskId },
               }),
             );
       }),
@@ -63,7 +64,6 @@ export const createTaskStoreTestDouble = (overrides: TaskStoreTestOverrides): Ta
             if (decision.status === current.status) return Effect.succeed(current);
             const next: ResolvedTestTaskTransition = {
               workspaceId: input.workspaceId,
-              repoPath: input.repoPath,
               taskId: input.taskId,
               status: decision.status,
             };
@@ -129,11 +129,7 @@ export const createTaskStoreTestDouble = (overrides: TaskStoreTestOverrides): Ta
     listMergeCandidates: unexpectedTaskStoreCall("listMergeCandidates"),
     searchTasks: unexpectedTaskStoreCall("searchTasks"),
     setDirectMerge: unexpectedTaskStoreCall("setDirectMerge"),
-    // A task without a recorded claim owns its branches by prefix and worktree.
-    readTaskBranchClaims: () => Effect.succeed([]),
-    listTaskBranchClaims: unexpectedTaskStoreCall("listTaskBranchClaims"),
-    claimTaskBranches: () => Effect.void,
-    releaseTaskBranchClaims: () => Effect.void,
+    assignTaskRunner: ({ runnerId }) => Effect.succeed(runnerId),
     setPullRequest: unexpectedTaskStoreCall("setPullRequest"),
     updateTask: unexpectedTaskStoreCall("updateTask"),
     updateAgentSessionModel: unexpectedTaskStoreCall("updateAgentSessionModel"),
@@ -144,3 +140,15 @@ export const createTaskStoreTestDouble = (overrides: TaskStoreTestOverrides): Ta
     saveWorkflowArtifact,
   };
 };
+
+/** A task without a recorded claim owns its branches by prefix and worktree. */
+export const createTaskBranchClaimsTestDouble = (
+  overrides: Partial<RunnerTaskBranchClaimsPort> = {},
+): RunnerTaskBranchClaimsPort => ({
+  claim: () => Effect.void,
+  release: () => Effect.void,
+  forgetTasks: () => Effect.void,
+  readTask: () => Effect.succeed([]),
+  list: () => Effect.succeed([]),
+  ...overrides,
+});

@@ -22,20 +22,26 @@ import {
 import { workspaceQueryKeys } from "@openducktor/frontend-core/queries/workspace";
 import { taskWorktreeQueryKeys } from "@openducktor/frontend-core/queries/build-runtime";
 import { AutopilotProvider } from "./autopilot-provider";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
 
-const alpha = createWorkspaceRecordFixture({ workspaceId: "alpha", repoPath: "/repos/alpha" });
+const alpha = createWorkspaceRecordFixture({
+  workspaceId: "alpha",
+  checkout: testWorkspaceRecordCheckout("/repos/alpha"),
+});
 const beta = createWorkspaceRecordFixture({
   workspaceId: "beta",
   workspaceName: "Beta",
-  repoPath: "/repos/beta",
+  checkout: testWorkspaceRecordCheckout("/repos/beta"),
   isActive: false,
 });
 
 const skipped = (outcomeId: string, workspace: WorkspaceRecord): AutopilotOutcome => ({
   outcomeId,
   workspaceId: workspace.workspaceId,
-  repoPath: workspace.repoPath,
   task: { id: `${workspace.workspaceId}-task`, title: "Task" },
   workflowId: "openducktor-spec-plan-build",
   eventId: "taskProgressedToAiReview",
@@ -197,7 +203,7 @@ describe("AutopilotProvider", () => {
   test("subscribes before it reads the held outcomes of every open workspace, and shows each once", async () => {
     const gamma = createWorkspaceRecordFixture({
       workspaceId: "gamma",
-      repoPath: "/repos/gamma",
+      checkout: testWorkspaceRecordCheckout("/repos/gamma"),
       isActive: false,
     });
     const provider = await renderProvider({
@@ -318,7 +324,6 @@ describe("AutopilotProvider", () => {
     try {
       const worktreeKey = taskWorktreeQueryKeys.taskWorktree({
         workspaceId: "beta",
-        repoPath: "/repos/beta",
         taskId: "beta-task",
       });
       provider.queryClient.setQueryData(worktreeKey, null);
@@ -327,7 +332,6 @@ describe("AutopilotProvider", () => {
         outcome: {
           outcomeId: "beta-started",
           workspaceId: "beta",
-          repoPath: "/repos/beta",
           task: { id: "beta-task", title: "Task" },
           workflowId: "openducktor-spec-plan-build",
           eventId: "taskProgressedToAiReview",
@@ -337,7 +341,6 @@ describe("AutopilotProvider", () => {
           kind: "started",
           launch: {
             workspaceId: "beta",
-            repoPath: "/repos/beta",
             taskId: "beta-task",
             role: "qa",
             status: "completed",
@@ -357,7 +360,6 @@ describe("AutopilotProvider", () => {
     const recoverable: AutopilotOutcome = {
       outcomeId: "alpha-recoverable",
       workspaceId: "alpha",
-      repoPath: "/repos/alpha",
       task: { id: "alpha-task", title: "Task" },
       workflowId: "openducktor-spec-plan-build",
       eventId: "taskRejectedByQa",
@@ -368,11 +370,11 @@ describe("AutopilotProvider", () => {
       message: "The runtime rejected the message.",
       launch: {
         workspaceId: "alpha",
-        repoPath: "/repos/alpha",
         taskId: "alpha-task",
         role: "build",
         status: "failed",
         session: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "session-1",
           runtimeKind: "codex",
           workingDirectory: "/worktrees/alpha-task",

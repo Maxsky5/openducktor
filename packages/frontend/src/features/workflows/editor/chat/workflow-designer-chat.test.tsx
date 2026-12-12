@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceRecord, WorkspaceSession } from "@openducktor/contracts";
 import { createWorkspaceRecordFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
@@ -17,6 +18,7 @@ const session = (
   overrides: Partial<WorkspaceSession> = {},
 ): WorkspaceSession => ({
   id,
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "codex",
   externalSessionId: `native-${id}`,
   executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },

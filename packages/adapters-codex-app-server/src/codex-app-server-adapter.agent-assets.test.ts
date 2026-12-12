@@ -7,6 +7,7 @@ import {
   RecordingTransport,
   testManagedMcpServer,
   testWorkflowRolePolicy,
+  TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 import type { CodexMcpNotification } from "./codex-asset-events";
 import { CodexAppServerAdapter } from "./index";
@@ -46,7 +47,12 @@ const catalogSkillReloads = (transport: RecordingTransport) =>
 describe("CodexAppServerAdapter agent assets", () => {
   test("reads the skill folders of each folder again once after a reload request", async () => {
     const { adapter, transport } = createAdapter();
-    const input = { repoPath: "/repo", runtimeKind: "codex", workingDirectory: "/repo" } as const;
+    const input = {
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
+      runtimeKind: "codex",
+      workingDirectory: "/repo",
+    } as const;
     const worktree = { ...input, workingDirectory: "/worktrees/task" } as const;
 
     await adapter.loadRuntimeCatalog(input);

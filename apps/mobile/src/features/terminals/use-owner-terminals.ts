@@ -19,10 +19,9 @@ export const useOwnerTerminals = (owner: WorkOwner): TerminalSessionsModel => {
   const { task, record } = owner;
   const taskScope = useTaskTerminalScope({
     key: task ? owner.key : null,
-    workspaceId: task ? owner.workspace.workspaceId : null,
-    repoPath: task ? owner.repoPath : null,
+    workspace: owner.workspace,
     taskId: task?.id ?? null,
-    taskVersion: task?.updatedAt ?? null,
+    task,
   });
   const workspaceId = owner.workspace.workspaceId;
   const chatScope = useMemo(
@@ -31,11 +30,10 @@ export const useOwnerTerminals = (owner: WorkOwner): TerminalSessionsModel => {
         ? workspaceSessionTerminalScope({
             key: owner.key,
             workspaceId,
-            repoPath: owner.repoPath,
             record,
           })
         : null,
-    [owner.key, owner.repoPath, record, workspaceId],
+    [owner.key, record, workspaceId],
   );
   return useTerminals(task ? taskScope : { scope: chatScope, isScopeLoading: false }, {
     terminalBridge,

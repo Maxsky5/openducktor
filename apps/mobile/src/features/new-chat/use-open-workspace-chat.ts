@@ -17,7 +17,7 @@ import { routes, sessionParams, workspaceSessionRoute } from "@/navigation/route
 import { useConfirmDiscard } from "@/ui/confirm-discard";
 import { startWorkspaceChat } from "./start-workspace-chat";
 
-type OpenChatWorkspace = { workspaceId: string; repoPath: string };
+type OpenChatWorkspace = { workspaceId: string };
 
 const DISCARD_DRAFT_COPY = {
   title: "Discard draft?",

@@ -4,7 +4,7 @@ import { useCallback } from "react";
 import { useClientConnection } from "../../connection/client-connection-react";
 import { errorMessage } from "../../lib/errors";
 import { formatTaskAssetFailure, taskAssetFailureFromError } from "./task-asset-failure-recovery";
-import { requireActiveRepo } from "./task-operations-model";
+import { requireWorkspaceRef } from "./task-operations-model";
 import { refreshTaskWorktreeAfterOperation } from "./task-worktree-settlement";
 
 type RunTaskMutationOptions<Result> =
@@ -14,14 +14,14 @@ type RunTaskMutationOptions<Result> =
     }
   | {
       background?: never;
-      run: (repoPath: string) => Promise<Result>;
+      run: (workspace: WorkspaceRef) => Promise<Result>;
       successTitle?: string;
       successDescription: string;
       failureTitle: string;
     };
 
 type UseTaskMutationRunnerArgs = {
-  activeRepoPath: string | null;
+  activeWorkspaceId: string | null;
 };
 
 export type TaskMutationRunner = {
@@ -29,7 +29,7 @@ export type TaskMutationRunner = {
 };
 
 export function useTaskMutationRunner({
-  activeRepoPath,
+  activeWorkspaceId,
 }: UseTaskMutationRunnerArgs): TaskMutationRunner {
   const { feedback, backgroundOperations, queryClient } = useClientConnection();
   const runTaskMutation = useCallback(
@@ -46,8 +46,7 @@ export function useTaskMutationRunner({
         );
       }
       try {
-        const repoPath = requireActiveRepo(activeRepoPath);
-        const result = await options.run(repoPath);
+        const result = await options.run(requireWorkspaceRef(activeWorkspaceId));
         if (options.successTitle) {
           feedback.show("success", options.successTitle, {
             description: options.successDescription,
@@ -61,7 +60,7 @@ export function useTaskMutationRunner({
         throw error;
       }
     },
-    [activeRepoPath, backgroundOperations, feedback, queryClient],
+    [activeWorkspaceId, backgroundOperations, feedback, queryClient],
   );
 
   return { runTaskMutation };

@@ -17,6 +17,7 @@ import {
 } from "@openducktor/workflows/test-support";
 import type { WorkflowStepLiveSession, WorkflowStepPresentation } from "../types/agent-workflow";
 import { buildRoleWorkflowState, workflowStepRailState } from "./agent-workflow-state";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 const rejectedTask = (status: TaskCard["status"]) => {
   const record = {
@@ -173,7 +174,11 @@ const reviewCard = (
     artifactSummary[code] = state;
   }
   const board = resolveWorkspaceBoard([{ workflow, latest: true }]);
-  return createWorkflowTaskCardFixture(workflow, board, { status, artifactSummary });
+  return createWorkflowTaskCardFixture(workflow, board, {
+    runnerId: TEST_RUNNER_ID,
+    status,
+    artifactSummary,
+  });
 };
 
 const stateOf = (

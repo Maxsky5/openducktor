@@ -1,3 +1,4 @@
+import { testRunnerWorkspace } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createAgentMessageSendReceipt } from "@openducktor/frontend-core/test-support/agent-message-send-fixture";
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { GitConflict } from "@openducktor/frontend-core/git/contracts";
@@ -27,19 +28,25 @@ const createHookHarness = (
   initialProps: HookArgs,
 ) => createSharedHookHarness(useHook, initialProps, { connection });
 
-const createBaseArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
-  conflictRecipientLabel: "Builder",
-  isCurrentContext: () => true,
-  repoPath: "/repo",
-  workingDir: null,
-  branch: "feature/task-10",
-  detectedConflictedFiles: [],
-  worktreeStatusSnapshotKey: null,
-  refreshDiffData: async () => {},
-  clearActionErrors: () => {},
-  setRebaseError: () => {},
-  ...overrides,
-});
+const CHECKOUT = testRunnerWorkspace();
+
+const createBaseArgs = (overrides: Partial<HookArgs> = {}): HookArgs => {
+  const workingDir = overrides.workingDir ?? null;
+  return {
+    conflictRecipientLabel: "Builder",
+    isCurrentContext: () => true,
+    directoryKey: JSON.stringify([CHECKOUT.runnerId, CHECKOUT.workspaceId, workingDir]),
+    checkout: CHECKOUT,
+    workingDir,
+    branch: "feature/task-10",
+    detectedConflictedFiles: [],
+    worktreeStatusSnapshotKey: null,
+    refreshDiffData: async () => {},
+    clearActionErrors: () => {},
+    setRebaseError: () => {},
+    ...overrides,
+  };
+};
 
 const createConflict = (overrides: Partial<GitConflict> = {}): GitConflict => ({
   operation: "rebase" as const,
@@ -383,7 +390,11 @@ describe("useAgentStudioGitConflictController", () => {
       abortDeferred.resolve({ output: "aborted" });
 
       await harness.waitFor((state) => !state.isHandlingGitConflict);
-      expect(gitAbortConflictMock).toHaveBeenCalledWith("/repo", "rebase", "/tmp/worktree/task-10");
+      expect(gitAbortConflictMock).toHaveBeenCalledWith(
+        CHECKOUT,
+        "rebase",
+        "/tmp/worktree/task-10",
+      );
       expect(refreshDiffData).toHaveBeenCalledTimes(1);
       expect(harness.getLatest().gitConflictCloseNonce).toBe(1);
       expect(toastSuccessMock).toHaveBeenCalledWith("Rebase aborted");

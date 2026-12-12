@@ -1,9 +1,12 @@
 import { expect, test } from "bun:test";
 import { createHostClient } from "./index";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
 const input = {
+  runnerId: RUNNER_ID,
   ref: {
-    repoPath: "/repo",
+    runnerId: RUNNER_ID,
+    workspaceId: "workspace-1",
     runtimeKind: "codex" as const,
     workingDirectory: "/repo",
     externalSessionId: "thread",

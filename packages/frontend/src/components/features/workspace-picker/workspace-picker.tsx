@@ -17,9 +17,12 @@ import { cn } from "@/lib/utils";
 /** A workspace that the picker shows, with the parts of its tile. */
 export type WorkspacePickerWorkspace = Pick<
   WorkspaceRecord,
-  "workspaceId" | "workspaceName" | "repoPath" | "abbreviation" | "tileColor"
+  "workspaceId" | "workspaceName" | "abbreviation" | "tileColor"
 > &
-  Partial<Pick<WorkspaceRecord, "iconDataUrl">>;
+  Partial<Pick<WorkspaceRecord, "iconDataUrl">> & {
+    /** The repository folder on this computer, or null when the workspace has none. */
+    checkout: { repoPath: string } | null;
+  };
 
 const ALL_WORKSPACES_VALUE = "workspace-picker:all";
 
@@ -80,16 +83,17 @@ export function WorkspacePickerList({
           ) : null}
           {workspaces.map((workspace) => {
             const errorCount = errorCountByWorkspaceId[workspace.workspaceId] ?? 0;
+            const repoPath = workspace.checkout?.repoPath ?? null;
             return (
               <WorkspacePickerRow
                 key={workspace.workspaceId}
                 value={workspace.workspaceId}
                 keywords={[
                   workspace.workspaceName,
-                  ...workspace.repoPath.split("/").filter(Boolean),
+                  ...(repoPath?.split("/").filter(Boolean) ?? []),
                 ]}
                 label={workspace.workspaceName}
-                detail={sharedNames.has(workspace.workspaceName) ? workspace.repoPath : null}
+                detail={sharedNames.has(workspace.workspaceName) ? repoPath : null}
                 error={errorCount > 0 ? `${errorCount} error${errorCount > 1 ? "s" : ""}` : null}
                 icon={<WorkspaceTile workspace={workspace} size="xs" className="shadow-none" />}
                 checked={value === workspace.workspaceId}

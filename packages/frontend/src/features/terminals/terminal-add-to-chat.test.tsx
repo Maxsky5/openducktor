@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, spyOn, test } from "bun:test";
 import { createTerminalTransportController } from "@openducktor/frontend-core/terminals/terminal-transport-controller";
 import type { TerminalChatTarget } from "@openducktor/frontend-core/terminals/terminal-chat-target";
@@ -99,6 +100,7 @@ describe("mountTerminalViewport selection capture", () => {
     const controller = createIdleTransportController();
     const mount = mountTerminalViewport({
       container,
+      runnerId: TEST_RUNNER_ID,
       terminalId: "term-1",
       controller,
       isActive: () => true,
@@ -253,6 +255,7 @@ describe("TerminalViewport Add to chat action", () => {
         {
           version: 3,
           type: "snapshot",
+          runnerId: TEST_RUNNER_ID,
           terminalId: "term-1",
           earliestRetainedSequence: 0,
           snapshotSequenceEnd: 0,
@@ -272,6 +275,7 @@ describe("TerminalViewport Add to chat action", () => {
     }) => (
       <QueryProvider connection={connection}>
         <TerminalViewport
+          runnerId={TEST_RUNNER_ID}
           terminalId="term-1"
           terminalName={props.terminalName}
           controller={controller}

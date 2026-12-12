@@ -19,6 +19,7 @@ import type { GitPort, GitPortError } from "../../ports/git-port";
 import type { GitProviderPort } from "../../ports/git-provider-port";
 import type { GitProviderWorkspace } from "../../ports/git-provider-workspace";
 import { repositoryDefaultBranch } from "./repository-default-branch";
+import { requireCheckout } from "../../domain/workspace-checkout";
 import type { AzureAreaPathsPort } from "../../ports/azure-area-paths-port";
 import type { WorkspaceProviderSetupCredentialsPort } from "../../ports/workspace-provider-setup-credentials-port";
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
@@ -46,10 +47,8 @@ export const createWorkspaceProviderSetupService = (input: {
   gitlab: Pick<GitProviderPort, "health">;
   areas: AzureAreaPathsPort;
   credentials: WorkspaceProviderSetupCredentialsPort;
-  inspectGithub: (
-    repoPath: string,
-    host: string,
-  ) => Effect.Effect<WorkspaceProviderSetupGithub, HostError>;
+  /** Reads the GitHub CLI and its sign-in for a host. It needs no repository folder. */
+  inspectGithub: (host: string) => Effect.Effect<WorkspaceProviderSetupGithub, HostError>;
   publish: (payload: HostEventPayload<"openducktor://workspace-provider-setup-updated">) => void;
 }) => {
   const sessions = new Map<string, Session>();
@@ -156,7 +155,7 @@ export const createWorkspaceProviderSetupService = (input: {
       }
     });
   return {
-    begin(repoPath: string) {
+    begin({ runnerId, repoPath }: { runnerId: string; repoPath: string }) {
       return Effect.gen(function* () {
         const path = yield* input.git.canonicalizePath(repoPath);
         if (!(yield* input.git.isGitRepository(path)))
@@ -169,6 +168,7 @@ export const createWorkspaceProviderSetupService = (input: {
         const setupId = input.newSetupId();
         sessions.set(setupId, {
           setupId,
+          runnerId,
           repoPath: path,
           revision: 0,
           selection: { kind: "none" },
@@ -187,7 +187,7 @@ export const createWorkspaceProviderSetupService = (input: {
             error: null,
           },
         });
-        return { setupId, repoPath: path, revision: 0 };
+        return { setupId, runnerId, repoPath: path, revision: 0 };
       });
     },
     set(ref: WorkspaceProviderSetupRef, selection: WorkspaceProviderSetupSelection) {
@@ -228,6 +228,7 @@ export const createWorkspaceProviderSetupService = (input: {
             session.progress.error = null;
             return {
               setupId: session.setupId,
+              runnerId: session.runnerId,
               repoPath: session.repoPath,
               revision: session.revision,
             };
@@ -252,7 +253,7 @@ export const createWorkspaceProviderSetupService = (input: {
       );
     },
     github(ref: WorkspaceProviderSetupRef, host: string) {
-      return read(ref, (session) => input.inspectGithub(session.repoPath, host));
+      return read(ref, () => input.inspectGithub(host));
     },
     areas(ref: WorkspaceProviderSetupRef) {
       return read(ref, (session) =>
@@ -364,7 +365,8 @@ export const createWorkspaceProviderSetupService = (input: {
                   const destination = yield* input.settings.getLocalRepoConfig(
                     session.progress.workspace!.workspaceId,
                   );
-                  yield* input.credentials.transfer(config, destination);
+                  const { repoPath } = yield* requireCheckout(destination);
+                  yield* input.credentials.transfer(config, { ...destination, repoPath });
                 }
                 session.progress.credentialsSaved = true;
                 if (session.credentialConfig)
@@ -387,6 +389,7 @@ export const createWorkspaceProviderSetupService = (input: {
         if (!session) return yield* fail("Workspace setup was not found.");
         return {
           setupId,
+          runnerId: session.runnerId,
           repoPath: session.repoPath,
           revision: session.revision,
           selection: session.selection,
@@ -412,7 +415,6 @@ export const createWorkspaceProviderSetupService = (input: {
       const repository = config?.git.provider?.repository;
       if (
         !session ||
-        payload.repoPath !== session.repoPath ||
         session.cleanupRequired ||
         session.signInRevision !== session.revision ||
         !repository ||
@@ -427,6 +429,7 @@ export const createWorkspaceProviderSetupService = (input: {
       session.readiness = null;
       input.publish({
         setupId: session.setupId,
+        runnerId: session.runnerId,
         repoPath: session.repoPath,
         revision: session.revision,
         configurationFingerprint: payload.configurationFingerprint,

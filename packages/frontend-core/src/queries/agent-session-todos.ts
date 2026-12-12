@@ -15,10 +15,17 @@ const SESSION_TODOS_STALE_TIME_MS = 30_000;
 export const agentSessionTodosQueryKeys = {
   all: ["agent-session-todos"] as const,
   skipped: ["agent-session-todos", SKIPPED_QUERY_KEY_SEGMENT] as const,
-  identity: ({ repoPath, runtimeKind, workingDirectory, externalSessionId }: SessionRef) =>
+  identity: ({
+    runnerId,
+    workspaceId,
+    runtimeKind,
+    workingDirectory,
+    externalSessionId,
+  }: SessionRef) =>
     [
       ...agentSessionTodosQueryKeys.all,
-      normalizeWorkingDirectory(repoPath),
+      runnerId,
+      workspaceId,
       runtimeKind,
       normalizeWorkingDirectory(workingDirectory),
       externalSessionId,
@@ -32,7 +39,7 @@ export const agentSessionTodosQueryKeys = {
     ] as const,
   /** True for a todos key of this runtime kind in any workspace or directory. */
   matchesRuntimeKind: (key: QueryKey, runtimeKind: RuntimeKind): boolean =>
-    key[0] === agentSessionTodosQueryKeys.all[0] && key[2] === runtimeKind,
+    key[0] === agentSessionTodosQueryKeys.all[0] && key[3] === runtimeKind,
 };
 
 export const sessionTodosQueryOptions = (

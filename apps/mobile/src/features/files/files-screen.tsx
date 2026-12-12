@@ -13,7 +13,7 @@ import {
 import { type ReactElement, useCallback, useMemo, useState } from "react";
 import { type DimensionValue, Platform, ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import type { WorkOwner } from "@/features/work-owner/work-owner-context";
+import type { CheckedOutWorkOwner } from "@/features/work-owner/work-owner-context";
 import { toWorkOwnerParams } from "@/features/work-owner/work-owner-params";
 import { WorkOwnerScreen } from "@/features/work-owner/work-owner-screen";
 import { useCommandGate } from "@/host-session/active-session-context";
@@ -58,6 +58,7 @@ export function FilesScreen(): ReactElement {
     <WorkOwnerScreen
       title={directory ? nameOf(directory) : "Files"}
       diffs={false}
+      needsCheckout
       skeleton={<FilesSkeleton rootPath={null} />}
     >
       {(owner) => <FilesContent owner={owner} directory={directory} />}
@@ -66,25 +67,29 @@ export function FilesScreen(): ReactElement {
 }
 
 /** The file tree of the working directory. It reads only while the screen has focus. */
-const useFileTree = (owner: WorkOwner, focused: boolean) => {
+const useFileTree = (owner: CheckedOutWorkOwner, focused: boolean) => {
   const { git } = owner;
   const { workingDirectory } = git;
   return useQuery({
     ...workspaceFileTreeQueryOptions(
-      workingDirectory ?? "__inactive_file_tree__",
+      owner.checkout.runnerId,
+      workingDirectory,
       git.fileTreeTargetBranch,
       git.fileTreeBranchKey,
       fileScopeOf(owner),
     ),
     enabled:
-      focused &&
-      workingDirectory !== null &&
-      !git.workingDirectoryPending &&
-      git.workingDirectoryUnavailableReason === null,
+      focused && !git.workingDirectoryPending && git.workingDirectoryUnavailableReason === null,
   });
 };
 
-function FilesContent({ owner, directory }: { owner: WorkOwner; directory: string }): ReactElement {
+function FilesContent({
+  owner,
+  directory,
+}: {
+  owner: CheckedOutWorkOwner;
+  directory: string;
+}): ReactElement {
   const router = useRouter();
   const inView = useScreenInView();
   const gate = useCommandGate();
@@ -229,6 +234,7 @@ function FilesContent({ owner, directory }: { owner: WorkOwner; directory: strin
           <View style={styles.treePane}>{body}</View>
           <View style={styles.fill}>
             <FilePreview
+              runnerId={owner.checkout.runnerId}
               rootPath={rootPath}
               selectedPath={selectedPath}
               scope={fileScopeOf(owner)}
@@ -388,11 +394,13 @@ function FilesListEmpty({ query }: { query: string | null }): ReactElement {
 
 /** The file of the wide layout, beside the folder. */
 function FilePreview({
+  runnerId,
   rootPath,
   selectedPath,
   scope,
   onClose,
 }: {
+  runnerId: string;
   rootPath: string | null;
   selectedPath: string | null;
   scope: ChatFileScope | undefined;
@@ -404,6 +412,7 @@ function FilePreview({
   return (
     <FileViewer
       key={selectedPath}
+      runnerId={runnerId}
       rootPath={rootPath}
       relativePath={selectedPath}
       scope={scope}

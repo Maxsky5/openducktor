@@ -1,4 +1,5 @@
 import "@openducktor/frontend-core/test-support/dom-environment";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import { createAgentSessionsStore } from "@openducktor/frontend-core/sessions/agent-sessions-store";
 import { AgentSessionsContext } from "@openducktor/frontend-core/sessions/session-contexts";
@@ -16,11 +17,13 @@ const selectTitle: Select = (session) => ({ title: session?.title ?? null });
 
 const setup = () => {
   const session = createAgentSessionFixture({
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "session-1",
     status: "running",
     title: "Build the app",
   });
   const identity = {
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: session.externalSessionId,
     runtimeKind: session.runtimeKind,
     workingDirectory: session.workingDirectory,

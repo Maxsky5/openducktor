@@ -58,28 +58,23 @@ export const issueImportUnavailableReason = (provider: IssueImportProvider): str
 /** The open source items of one result page of a search. */
 export const issueImportListQueryOptions = ({
   workspaceId,
-  repoPath,
   provider,
   search,
   cursor,
 }: {
   workspaceId: string;
-  repoPath: string;
   provider: IssueImportProvider | null;
   search: string;
   cursor: string | undefined;
 }) =>
   provider === null
     ? skippedQueryOptions<IssueItemsListResult>({
-        queryKey: [
-          ...issueItemsQueryKeys.repo({ workspaceId, repoPath }),
-          SKIPPED_QUERY_KEY_SEGMENT,
-        ],
+        queryKey: [...issueItemsQueryKeys.repo({ workspaceId }), SKIPPED_QUERY_KEY_SEGMENT],
         staleTime: Number.POSITIVE_INFINITY,
       })
     : queryOptions<IssueItemsListResult, Error, IssueItemsListResult, QueryKey>({
         queryKey: [
-          ...issueItemsQueryKeys.repo({ workspaceId, repoPath }),
+          ...issueItemsQueryKeys.repo({ workspaceId }),
           provider.config.id,
           provider.config.repository,
           provider.config.settings?.areaPath,
@@ -87,7 +82,7 @@ export const issueImportListQueryOptions = ({
           cursor,
         ],
         queryFn: ({ client }) =>
-          connectionHost(client).issueItemsList({ workspaceId, repoPath, search, cursor }),
+          connectionHost(client).issueItemsList({ workspaceId, search, cursor }),
       });
 
 /**

@@ -12,6 +12,7 @@ import { terminalListByFilterQueryOptions } from "../../queries/terminals";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { useActiveWorkspaceContext } from "../../app-state/app-state-contexts";
+import { taskRunnerId } from "../../workspaces/workspace-runner";
 import { useGlobalRemoveWorktreeOnClose } from "../../queries/use-global-remove-worktree-on-close";
 import { useTaskStopImpact } from "../../queries/use-task-stop-impact";
 import {
@@ -60,6 +61,9 @@ export type TaskWorktreeImpact = TaskReadState & {
    */
   keepWorktreeRead: TaskReadState;
 };
+
+/** The task of a confirmation. Its terminals run on its runner. */
+type ImpactTask = Pick<TaskCard, "id" | "runnerId">;
 
 /** What a close confirmation shows about the task, its worktree, and its merge status. */
 export type TaskCloseImpact = TaskWorktreeImpact & {
@@ -128,18 +132,18 @@ export const isWorktreeRemovalBlocked = (
  * have a zero stale time, so each opening reads current data before Confirm works.
  */
 export const useTaskWorktreeImpact = ({
-  taskId,
+  task,
   enabled,
   readsOwners,
 }: {
-  taskId: string;
+  task: ImpactTask;
   enabled: boolean;
   /** Only a confirmation reads the others that need the worktree. */
   readsOwners: boolean;
 }): TaskWorktreeImpact => {
-  const { impact } = useTaskWorktreeReads(taskId, enabled);
+  const { impact } = useTaskWorktreeReads(task, enabled);
   const worktreeOwners = useTaskWorktreeOwners({
-    taskIds: [taskId],
+    taskIds: [task.id],
     preview: { operation: "remove_worktree" },
     enabled: enabled && readsOwners,
   });
@@ -151,7 +155,7 @@ export const useTaskCloseImpact = ({
   keepWorktreeNeedsAllReads = false,
   ...args
 }: {
-  task: Pick<TaskCard, "id" | "title">;
+  task: Pick<TaskCard, "id" | "title" | "runnerId">;
   enabled: boolean;
   /**
    * True when the close checks the task branches for each cleanup choice, such as the link of a
@@ -173,15 +177,10 @@ export function useTaskApprovalImpact({
   task,
   enabled,
 }: {
-  task: Pick<TaskCard, "id" | "title">;
+  task: Pick<TaskCard, "id" | "title" | "runnerId">;
   enabled: boolean;
 }): TaskApprovalImpact {
-  const {
-    scope,
-    mergeCandidate,
-    branchOid,
-    impact: reads,
-  } = useTaskWorktreeReads(task.id, enabled);
+  const { scope, mergeCandidate, branchOid, impact: reads } = useTaskWorktreeReads(task, enabled);
   // The owners read with the other reads, so a change of the cleanup choice or of the approval
   // mode shows them at once. Only a choice that removes the worktree uses them.
   const worktreeOwners = useTaskWorktreeOwners({
@@ -279,11 +278,10 @@ export const useTaskCloseChoice = (
   };
 };
 
-const useTaskWorktreeReads = (taskId: string, enabled: boolean) => {
+const useTaskWorktreeReads = (task: ImpactTask, enabled: boolean) => {
   const { activeWorkspace } = useActiveWorkspaceContext();
-  const scope = activeWorkspace
-    ? { workspaceId: activeWorkspace.workspaceId, repoPath: activeWorkspace.repoPath }
-    : null;
+  const taskId = task.id;
+  const scope = activeWorkspace ? { workspaceId: activeWorkspace.workspaceId } : null;
   const target = enabled && scope !== null ? { ...scope, taskId } : null;
   // A closing confirmation keeps the data that it shows, so its exit shows no change. A new
   // opening reads again, and the old data counts as no data until the new read ends.
@@ -293,9 +291,8 @@ const useTaskWorktreeReads = (taskId: string, enabled: boolean) => {
   });
   const terminalQuery = useQuery({
     ...terminalListByFilterQueryOptions({
-      filter: target
-        ? { kind: "task", workspaceId: target.workspaceId, repoPath: target.repoPath, taskId }
-        : null,
+      runnerId: taskRunnerId(task, activeWorkspace),
+      filter: target ? { kind: "task", workspaceId: target.workspaceId, taskId } : null,
     }),
     placeholderData: keepPreviousData,
   });

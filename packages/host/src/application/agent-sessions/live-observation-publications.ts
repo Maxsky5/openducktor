@@ -11,7 +11,6 @@ import type {
   AgentSessionControlLaunchSummary,
   AgentSessionLiveAdapterChange,
 } from "../../ports/agent-session-live-adapter-port";
-import type { AgentSessionLiveEnvelopeDraft } from "./agent-session-live-envelope";
 import type { AgentSessionLiveStateService } from "./agent-session-live-state-service.types";
 import type { createLiveSessionStartAdmission } from "./live-session-start-admission";
 import type { createLiveWorkflowObservations } from "./live-workflow-observations";
@@ -31,16 +30,27 @@ export const createLiveObservationPublications = ({
   publishChanges: (
     changes: ReadonlyArray<AgentSessionLiveAdapterChange>,
   ) => Effect.Effect<void, HostError>;
-  publishEnvelope: (draft: AgentSessionLiveEnvelopeDraft) => Effect.Effect<void, HostError>;
+  publishEnvelope: (envelope: AgentSessionLiveEnvelope) => Effect.Effect<void, HostError>;
 }): Pick<
   AgentSessionLiveStateService,
   | "publishOperation"
   | "retainOperation"
   | "publishUsageLimitAutoResume"
   | "publishTaskSessionRecords"
+  | "reportPersistenceFault"
   | "reportApprovalPolicyFailure"
   | "reportLaunchFailure"
 > => ({
+  // A fault changes no live state and carries no live sequence, so it needs no coordinator.
+  reportPersistenceFault: (ref, message) =>
+    publishEnvelope({
+      type: "fault",
+      runnerId: ref.runnerId,
+      workspaceId: ref.workspaceId,
+      ref,
+      operation: "agent-session.persist",
+      message,
+    }),
   reportApprovalPolicyFailure: (ref, message) =>
     coordinator.run(
       Effect.gen(function* () {
@@ -81,7 +91,7 @@ export const createLiveObservationPublications = ({
           { type: "task_session_records_updated" }
         > = {
           type: "task_session_records_updated",
-          repoPath: ref.repoPath,
+          runnerId: ref.runnerId,
           ...records,
         };
         if (observed.type === "live") envelope.liveSession = observed.session;
@@ -125,14 +135,15 @@ export const createLaunchMcpNoticeWrapper = ({
   withStartAdmission: ReturnType<typeof createLiveSessionStartAdmission>;
 }) => {
   const finalize = (
-    repoPath: string,
+    workspaceId: string,
     summary: AgentSessionControlLaunchSummary,
     preLaunchNotices?: ReadonlyArray<SessionMcpNotice>,
   ): Effect.Effect<AgentSessionControlSummary, HostError> =>
     Effect.gen(function* () {
       const combined = [...(preLaunchNotices ?? []), ...(summary.mcpNotices ?? [])];
       const ref: SessionRef = {
-        repoPath,
+        runnerId: summary.runnerId,
+        workspaceId,
         runtimeKind: summary.runtimeKind,
         workingDirectory: summary.workingDirectory,
         externalSessionId: summary.externalSessionId,
@@ -152,7 +163,8 @@ export const createLaunchMcpNoticeWrapper = ({
 
   return <
     Input extends {
-      repoPath: string;
+      runnerId: string;
+      workspaceId: string;
       runtimeKind: SessionRef["runtimeKind"];
       runtimeProfileId?: RuntimeProfileId | undefined;
       externalSessionId?: string | undefined;
@@ -166,7 +178,9 @@ export const createLaunchMcpNoticeWrapper = ({
   ) =>
     withStartAdmission((input: Input, runtimeProfileId: RuntimeProfileId) =>
       run(input, runtimeProfileId).pipe(
-        Effect.flatMap((summary) => finalize(input.repoPath, summary, input.preLaunchMcpNotices)),
+        Effect.flatMap((summary) =>
+          finalize(input.workspaceId, summary, input.preLaunchMcpNotices),
+        ),
       ),
     );
 };

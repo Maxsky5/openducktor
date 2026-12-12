@@ -60,12 +60,14 @@ const { NotificationContext } =
 const fixtures = await import("../../frontend/src/test-utils/shared-test-fixtures");
 const { createAgentOperationsFixture } =
   await import("@openducktor/frontend-core/test-support/agent-operations-fixture");
+const { TEST_RUNNER_ID, testWorkspaceRecordCheckout } =
+  await import("@openducktor/frontend-core/test-support/runner-fixture");
 const { createTerminalTransportController } =
   await import("@openducktor/frontend-core/terminals/terminal-transport-controller");
 const { createRemoteShellBridge } = await import("@openducktor/frontend/lib/remote/shell-bridge");
 const workspace = fixtures.createWorkspaceRecordFixture({
   workspaceId: "alpha",
-  repoPath: "/repo",
+  checkout: testWorkspaceRecordCheckout("/repo"),
 });
 const snapshot: HostRuntimeSnapshot = {
   hostInstanceId: "host-a",
@@ -78,7 +80,6 @@ const held: AutopilotState = {
       outcomeId: "recovered",
       workflowId: "openducktor-spec-plan-build",
       workspaceId: "alpha",
-      repoPath: "/repo",
       task: { id: "task", title: "Task" },
       eventId: "taskProgressedToAiReview",
       actionId: "startQa",
@@ -159,6 +160,8 @@ try {
     const replayed = Promise.withResolvers<void>();
     const channel = createFakeHostChannel({
       invoke: (command) => {
+        if (command === "runners_list")
+          return { result: { runners: [{ runnerId: TEST_RUNNER_ID, embedded: true }] } };
         if (command === "runtime_status") {
           runtimeReads += 1;
           if (!recovering) return { result: snapshot };
@@ -329,12 +332,12 @@ try {
           else Reflect.deleteProperty(document, "hidden");
         }
       }
-      controller.subscribe("terminal-1", (message) => {
+      controller.subscribe({ runnerId: TEST_RUNNER_ID, terminalId: "terminal-1" }, (message) => {
         if (message.type === "output" && message.replay && message.sequenceEnd === 4)
           replayed.resolve();
       });
       await controller.connect();
-      await controller.acknowledge("terminal-1", 2);
+      await controller.acknowledge({ runnerId: TEST_RUNNER_ID, terminalId: "terminal-1" }, 2);
       recovering = true;
       let retry!: Promise<void>;
       await act(async () => {
@@ -354,6 +357,7 @@ try {
         encodeTerminalProtocolFrame({
           message: {
             version: TERMINAL_PROTOCOL_VERSION,
+            runnerId: TEST_RUNNER_ID,
             type: "snapshot",
             terminalId: "terminal-1",
             snapshotSequenceEnd: 4,
@@ -369,6 +373,7 @@ try {
         encodeTerminalProtocolFrame({
           message: {
             version: TERMINAL_PROTOCOL_VERSION,
+            runnerId: TEST_RUNNER_ID,
             type: "output",
             terminalId: "terminal-1",
             sequenceStart: 2,
@@ -383,7 +388,7 @@ try {
       assert.equal(autopilotReads, 1);
       assert.equal(connection.readState().status, "synchronizing");
       await act(async () => {
-        await controller.acknowledge("terminal-1", 4);
+        await controller.acknowledge({ runnerId: TEST_RUNNER_ID, terminalId: "terminal-1" }, 4);
       });
       await Promise.all([runtimeStarted.promise, autopilotStarted.promise]);
       assert.equal(view!.getByTestId("runtime-current").textContent, "false");

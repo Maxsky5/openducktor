@@ -6,9 +6,12 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./channel": "./src/channel-requester.ts",
     "./html-preview-policy": "./src/html-preview-policy.ts",
     "./preview-permissions-policy": "./src/preview-permissions-policy.ts",
-    "./remote-host": "./src/remote-host-schemas.ts"
+    "./remote-host": "./src/remote-host-schemas.ts",
+    "./runner-link": "./src/runner-link.ts",
+    "./wire-reader": "./src/wire-reader.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

@@ -8,6 +8,7 @@ import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-s
 import { QueryProvider } from "@/test-utils/query-provider";
 import { filesystemQueryKeys } from "@openducktor/frontend-core/queries/filesystem";
 import { MarkdownFileImage } from "./markdown-file-image";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 setupTestingLibraryFakeTimers();
 
@@ -33,7 +34,7 @@ test("bounds image reads, cancels queued reads on close, and releases unused ima
   });
   const connection = createTestClientConnection({
     client: {
-      filesystemResolvePath: async (path) => path,
+      filesystemResolvePath: async (_runnerId, path) => path,
       filesystemReadTextFile: read,
     },
   });
@@ -43,6 +44,7 @@ test("bounds image reads, cancels queued reads on close, and releases unused ima
       {names.map((name) => (
         <MarkdownFileImage
           key={name}
+          runnerId={TEST_RUNNER_ID}
           file={{ rootPath: "/repo", relativePath: "docs/report.md" }}
           src={name}
           alt={name}
@@ -56,7 +58,7 @@ test("bounds image reads, cancels queued reads on close, and releases unused ima
     await waitFor(() => {
       expect(
         client.getQueryCache().findAll({
-          queryKey: filesystemQueryKeys.textFileRoot("/repo/docs"),
+          queryKey: filesystemQueryKeys.textFileRoot(TEST_RUNNER_ID, "/repo/docs"),
           predicate: (query) => query.state.fetchStatus === "fetching",
         }),
       ).toHaveLength(4);
@@ -71,7 +73,9 @@ test("bounds image reads, cancels queued reads on close, and releases unused ima
     await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
 
     // A regular file preview can retain the same file independently of Markdown images.
-    const sharedKey = filesystemQueryKeys.textFile("/repo/docs", first, { kind: "local" });
+    const sharedKey = filesystemQueryKeys.textFile(TEST_RUNNER_ID, "/repo/docs", first, {
+      kind: "local",
+    });
     client.setQueryData<WorkspaceTextFileReadResult>(sharedKey, result(first));
     view.unmount();
     await act(async () => {
@@ -82,7 +86,7 @@ test("bounds image reads, cancels queued reads on close, and releases unused ima
       expect(
         client
           .getQueriesData<WorkspaceTextFileReadResult>({
-            queryKey: filesystemQueryKeys.textFileRoot("/repo/docs"),
+            queryKey: filesystemQueryKeys.textFileRoot(TEST_RUNNER_ID, "/repo/docs"),
           })
           .filter(([, data]) => data?.kind === "image"),
       ).toHaveLength(1),
@@ -99,7 +103,7 @@ test("bounds image reads, cancels queued reads on close, and releases unused ima
 
 test("keeps each Markdown image tied to its file across pending reads and reports failures", async () => {
   const pending = Promise.withResolvers<WorkspaceTextFileReadResult>();
-  const resolvePath = mock<HostClient["filesystemResolvePath"]>(async (path) => {
+  const resolvePath = mock<HostClient["filesystemResolvePath"]>(async (_runnerId, path) => {
     if (path === "/repo/docs/plot.png") return path;
     if (path === "C:/repo/notes/../media/plot.png") return "C:/repo/media/plot.png";
     if (path.endsWith("gone.png")) return null;
@@ -126,12 +130,13 @@ test("keeps each Markdown image tied to its file across pending reads and report
   const file = { rootPath: "/repo", relativePath: "docs/a.md" };
   const view = render(
     <QueryProvider connection={connection}>
-      <MarkdownFileImage file={file} {...image} />
+      <MarkdownFileImage runnerId={TEST_RUNNER_ID} file={file} {...image} />
     </QueryProvider>,
   );
   try {
     await waitFor(() =>
       expect(read).toHaveBeenCalledWith({
+        runnerId: TEST_RUNNER_ID,
         rootPath: "/repo/docs",
         relativePath: "plot.png",
         scope: { kind: "local" },
@@ -140,14 +145,14 @@ test("keeps each Markdown image tied to its file across pending reads and report
     const nextFile = { rootPath: "C:/repo", relativePath: "notes/b.md", access: "local" as const };
     const nextView = (src: string) => (
       <QueryProvider connection={connection}>
-        <MarkdownFileImage file={nextFile} {...image} src={src} />
+        <MarkdownFileImage runnerId={TEST_RUNNER_ID} file={nextFile} {...image} src={src} />
       </QueryProvider>
     );
     view.rerender(nextView("../media/plot.png"));
     expect((await view.findByRole("img", { name: "Plot" })).getAttribute("src")).toBe(
       "data:image/png;base64,bmV3",
     );
-    expect(resolvePath).toHaveBeenCalledWith("C:/repo/notes/../media/plot.png");
+    expect(resolvePath).toHaveBeenCalledWith(TEST_RUNNER_ID, "C:/repo/notes/../media/plot.png");
     await act(async () => {
       pending.resolve({
         kind: "image",

@@ -17,16 +17,20 @@ import { createWorkspaceRecordFixture } from "@/test-utils/shared-test-fixtures"
 import { ProcessesProvider } from "./processes-context";
 import { ProcessesFloatingWindow, ProcessesRailButton } from "./processes-surfaces";
 import { TaskServerPortsMenu } from "./task-server-links";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const workspace = createWorkspaceRecordFixture({
   workspaceId: "repo",
   workspaceName: "Repo",
-  repoPath: "/repo",
+  checkout: testWorkspaceRecordCheckout("/repo"),
 });
 const otherWorkspace = createWorkspaceRecordFixture({
   workspaceId: "other",
   workspaceName: "Other",
-  repoPath: "/other",
+  checkout: testWorkspaceRecordCheckout("/other"),
 });
 
 const processes = (): WorkspaceProcessList => ({
@@ -111,7 +115,7 @@ const mount = (
       return { results: request.processRefs.map((processRef) => ({ processRef, result })) };
     },
   );
-  const openExternalUrl = mock(async () => {});
+  const openExternalUrl = mock(async (_runnerId: string, _url: string) => {});
   const connection = createTestClientConnection({
     client: { workspaceProcessesList, workspaceProcessStop, openExternalUrl },
   });
@@ -195,6 +199,25 @@ test("reads the list again when the app window gets the focus back", async () =>
   await waitFor(() => expect(workspaceProcessesList.mock.calls.length).toBeGreaterThan(reads));
 });
 
+test("reads at once when the view opens, and waits for that read before it shows no processes", async () => {
+  const fresh = Promise.withResolvers<WorkspaceProcessList>();
+  let reads = 0;
+  const { view } = mount({
+    list: () => (++reads === 1 ? Promise.resolve({ groups: [], issues: [] }) : fresh.promise),
+  });
+  // The first read finds no processes, and its list stays in the cache.
+  await waitFor(() => expect(reads).toBe(1));
+  await act(async () => {});
+  fireEvent.click(view.getByRole("button", { name: "Processes" }));
+  const flyout = await view.findByRole("dialog", { name: "Processes" });
+  expect(reads).toBe(2);
+  expect(within(flyout).getByRole("status", { name: "Reading processes" })).toBeTruthy();
+  expect(within(flyout).queryByText("No running processes")).toBeNull();
+  await act(async () => fresh.resolve(processes()));
+  expect(await within(flyout).findByRole("button", { name: COMMAND })).toBeTruthy();
+  expect(within(flyout).queryByRole("status", { name: "Reading processes" })).toBeNull();
+});
+
 test("shows the task that the user works on first and folds the other workspaces", async () => {
   const { openFlyout } = mount({ route: "/sessions?task=task-1" });
   const flyout = await openFlyout();
@@ -214,7 +237,9 @@ test("counts the task ports in the session header and opens one from its list", 
   fireEvent.click(await within(header).findByRole("button", { name: "1 port running" }));
   const list = await view.findByRole("dialog", { name: "Ports of this task" });
   fireEvent.click(within(list).getByRole("button", { name: /^Open http:\/\/127\.0\.0\.1:5173\// }));
-  await waitFor(() => expect(openExternalUrl).toHaveBeenCalledWith("http://127.0.0.1:5173/"));
+  await waitFor(() =>
+    expect(openExternalUrl).toHaveBeenCalledWith(TEST_RUNNER_ID, "http://127.0.0.1:5173/"),
+  );
   const empty = view.getByRole("banner", { name: "Session of a task without a port" });
   expect(empty.childElementCount).toBe(0);
 });
@@ -268,6 +293,7 @@ test("stops a command with every process that it started", async () => {
   expect(within(confirm).getByText(/the system reuses its ID/)).toBeTruthy();
   await act(async () => fireEvent.click(within(confirm).getByRole("button", { name: "Stop" })));
   expect(workspaceProcessStop).toHaveBeenCalledWith({
+    runnerId: TEST_RUNNER_ID,
     workspaceId: "repo",
     checkoutPath: "/worktrees/task-1",
     processRefs: ["40:400", "41:410"],
@@ -383,7 +409,9 @@ test("filters with the keyboard: Enter opens a port, ArrowDown moves into the li
   await waitFor(() => expect(document.activeElement === filter).toBe(true));
   fireEvent.change(filter, { target: { value: "vite" } });
   fireEvent.keyDown(filter, { key: "Enter" });
-  await waitFor(() => expect(openExternalUrl).toHaveBeenCalledWith("http://127.0.0.1:5173/"));
+  await waitFor(() =>
+    expect(openExternalUrl).toHaveBeenCalledWith(TEST_RUNNER_ID, "http://127.0.0.1:5173/"),
+  );
   fireEvent.keyDown(filter, { key: "ArrowDown" });
   const command = within(flyout).getByRole("button", { name: COMMAND });
   expect(document.activeElement).toBe(command);

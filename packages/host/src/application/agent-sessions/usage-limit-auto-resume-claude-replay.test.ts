@@ -30,7 +30,8 @@ const createClaudeReplay = (h: ReturnType<typeof createHarness>) => {
     activity: "running",
     foregroundTurnActive: true,
     input: {
-      repoPath: claudeRef.repoPath,
+      runnerId: claudeRef.runnerId,
+      workspaceId: claudeRef.workspaceId,
       runtimeKind: "claude",
       workingDirectory: claudeRef.workingDirectory,
       runtimePolicy: { kind: "claude" },

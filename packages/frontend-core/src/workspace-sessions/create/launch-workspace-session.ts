@@ -31,7 +31,7 @@ export const startWorkspaceSessionRuntime = async ({
   host: Pick<HostClient, "workspaceSessionStart">;
   store: AgentSessionsStore;
   queryClient: QueryClient;
-  workspace: { workspaceId: string; repoPath: string };
+  workspace: { workspaceId: string };
   sessionId: string;
 }): Promise<WorkspaceSessionStartResult> => {
   const pendingDraftMcpWrite = pendingDraftMcpOverridesWrite(
@@ -47,7 +47,6 @@ export const startWorkspaceSessionRuntime = async ({
   projectWorkspaceSessionResult(
     {
       workspaceId: workspace.workspaceId,
-      repoPath: workspace.repoPath,
       record: result.session,
       session: result.runtimeSession ?? undefined,
     },
@@ -60,7 +59,7 @@ export const startWorkspaceSessionRuntime = async ({
 export const projectWorkspaceSessionResult = (
   outcome: Pick<
     WorkspaceSessionLaunchResult,
-    "record" | "workspaceId" | "repoPath" | "session" | "acceptedMessage"
+    "record" | "workspaceId" | "session" | "acceptedMessage"
   >,
   store: AgentSessionsStore,
   queryClient: QueryClient,
@@ -79,7 +78,7 @@ export const projectWorkspaceSessionResult = (
     updateWorkspaceSessionQueries(queryClient, outcome.workspaceId, record);
   }
   const { session } = outcome;
-  const workspaceStore = store.getWorkspaceStore(outcome.repoPath);
+  const workspaceStore = store.getWorkspaceStore(outcome.workspaceId);
   if (!session || !record || !workspaceStore) return;
   const boundRecord = record;
   workspaceStore.setSessionCollection((collection) => {
@@ -104,7 +103,8 @@ export const projectWorkspaceSessionResult = (
           event: {
             ...outcome.acceptedMessage,
             sessionRef: {
-              repoPath: outcome.repoPath,
+              runnerId: session.runnerId,
+              workspaceId: outcome.workspaceId,
               runtimeKind: session.runtimeKind,
               externalSessionId: session.externalSessionId,
               workingDirectory: session.workingDirectory,

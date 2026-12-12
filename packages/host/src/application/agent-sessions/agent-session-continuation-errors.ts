@@ -5,7 +5,8 @@ import { AgentSessionResumeError } from "../../ports/agent-session-resume-error"
 
 /** The live ref of a session input, without its other fields. */
 export const sessionLiveRef = (input: AgentSessionLiveRef): AgentSessionLiveRef => ({
-  repoPath: input.repoPath,
+  runnerId: input.runnerId,
+  workspaceId: input.workspaceId,
   runtimeKind: input.runtimeKind,
   workingDirectory: input.workingDirectory,
   externalSessionId: input.externalSessionId,

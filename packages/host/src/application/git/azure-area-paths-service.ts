@@ -4,6 +4,7 @@ import { HostValidationError } from "../../effect/host-errors";
 import type { AzureAreaPathsPort } from "../../ports/azure-area-paths-port";
 import type { WorkspaceSettingsService } from "../workspaces/workspace-settings-service";
 import type { GitProviderResolver } from "./git-provider-resolver";
+import { gitProviderWorkspaceOf } from "./git-provider-workspace";
 
 export const createAzureAreaPathsService = ({
   resolver,
@@ -16,7 +17,9 @@ export const createAzureAreaPathsService = ({
 }) => ({
   list(workspace: WorkspaceRef) {
     return Effect.gen(function* () {
-      const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(workspace);
+      const repoConfig = yield* gitProviderWorkspaceOf(
+        yield* workspaceSettingsService.getLocalRepoConfig(workspace),
+      );
       const provider = yield* resolver.resolve(repoConfig);
       if (provider.getDescriptor().id !== "azure_devops") {
         return yield* new HostValidationError({

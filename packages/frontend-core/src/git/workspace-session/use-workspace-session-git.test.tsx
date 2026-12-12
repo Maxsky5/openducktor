@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
 import "../../test-support/dom-environment";
 import { expect, test } from "bun:test";
 import {
@@ -21,10 +22,11 @@ import { useWorkspaceSessionGit } from "./use-workspace-session-git";
 const workspace: ActiveWorkspace = {
   workspaceId: "workspace-1",
   workspaceName: "Repo",
-  repoPath: "/repo",
+  checkout: testWorkspaceRecordCheckout("/repo"),
 };
 
 const chat = (targetBranch: GitTargetBranch | null): WorkspaceSession => ({
+  runnerId: TEST_RUNNER_ID,
   id: "chat-1",
   runtimeKind: "opencode",
   externalSessionId: "native-chat-1",
@@ -46,7 +48,7 @@ const renderGit = (record: WorkspaceSession, client: Partial<HostClient>) => {
         effectiveRepoConfigSchema.parse({
           workspaceId: "workspace-1",
           workspaceName: "Repo",
-          repoPath: "/repo",
+          checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
           defaultTargetBranch: { remote: "origin", branch: "develop" },
         }),
       ...client,
@@ -125,7 +127,7 @@ test("a worktree chat with no saved target cannot use a Tracked upstream default
       effectiveRepoConfigSchema.parse({
         workspaceId: "workspace-1",
         workspaceName: "Repo",
-        repoPath: "/repo",
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
         defaultTargetBranch: { branch: "@{upstream}" },
       }),
   });

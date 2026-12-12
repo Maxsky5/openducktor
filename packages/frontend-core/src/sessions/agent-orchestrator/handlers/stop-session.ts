@@ -1,11 +1,11 @@
 import type { AgentEnginePort } from "@openducktor/core";
 import { errorMessage } from "../../../lib/errors";
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
-import { settleDanglingTodoToolMessages } from "../agent-tool-messages";
+import { settleStoppedToolMessages } from "../agent-tool-messages";
 import type { UpdateSession } from "../events/session-event-types";
 import { now } from "../support/core";
 import { appendSessionMessage } from "../support/messages";
-import { type ReadSessionSnapshot, requireWorkspaceRepoPath } from "../support/session-invariants";
+import { type ReadSessionSnapshot, requireWorkspaceId } from "../support/session-invariants";
 import {
   buildUserStoppedNoticeMessage,
   USER_STOPPED_NOTICE,
@@ -14,7 +14,7 @@ import { requireSessionAssociation, toRuntimeSessionRef } from "../support/sessi
 import type { RefreshStoppedWorkflowSession } from "./workflow-session-operation-policy";
 
 export type StopAgentSessionDependencies = {
-  workspaceRepoPath: string | null;
+  workspaceId: string | null;
   adapter: Pick<AgentEnginePort, "stopSession">;
   readSessionSnapshot: ReadSessionSnapshot;
   updateSession: UpdateSession;
@@ -29,16 +29,13 @@ const appendUserStoppedNotice = (
   appendSessionMessage(
     {
       externalSessionId: session.externalSessionId,
-      messages: settleDanglingTodoToolMessages(session, timestamp, {
-        outcome: "error",
-        errorMessage: USER_STOPPED_NOTICE,
-      }),
+      messages: settleStoppedToolMessages(session, timestamp, USER_STOPPED_NOTICE),
     },
     buildUserStoppedNoticeMessage(timestamp),
   );
 
 export const createStopAgentSession = ({
-  workspaceRepoPath,
+  workspaceId,
   adapter,
   readSessionSnapshot,
   updateSession,
@@ -52,7 +49,7 @@ export const createStopAgentSession = ({
     }
     const externalSessionId = session.externalSessionId;
     requireSessionAssociation(session, "stop");
-    const stopRepoPath = requireWorkspaceRepoPath(workspaceRepoPath);
+    const stopWorkspaceId = requireWorkspaceId(workspaceId);
 
     const stopRequestedAt = now();
     updateSession(session, (current) => ({
@@ -61,7 +58,7 @@ export const createStopAgentSession = ({
     }));
 
     try {
-      await adapter.stopSession(toRuntimeSessionRef(stopRepoPath, session));
+      await adapter.stopSession(toRuntimeSessionRef(stopWorkspaceId, session));
     } catch (error) {
       const stoppedSession =
         updateSession(session, (current) =>
@@ -78,7 +75,7 @@ export const createStopAgentSession = ({
       throw new Error(`Failed to stop session '${externalSessionId}': ${errorMessage(error)}`);
     }
 
-    const stoppedSessionRef = toRuntimeSessionRef(stopRepoPath, session);
+    const stoppedSessionRef = toRuntimeSessionRef(stopWorkspaceId, session);
 
     const stoppedAt = now();
     const nextStoppedSession = updateSession(session, (current) => {

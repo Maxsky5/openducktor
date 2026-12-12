@@ -79,7 +79,7 @@ export const buildSessionTranscript = (
   kind: "session",
   session,
   target: overrides.target === undefined ? session : overrides.target,
-  repoPath: "/repo",
+  workspaceId: "workspace-1",
   displayedSessionKey:
     overrides.displayedSessionKey === undefined
       ? agentSessionIdentityKey(session)
@@ -101,7 +101,7 @@ export const buildEmptyTranscript = (
   kind: "empty",
   session: null,
   target: overrides.target ?? null,
-  repoPath: "/repo",
+  workspaceId: "workspace-1",
   displayedSessionKey: overrides.displayedSessionKey ?? null,
   shouldResetWindow: overrides.shouldResetWindow ?? false,
   notice: overrides.notice ?? null,

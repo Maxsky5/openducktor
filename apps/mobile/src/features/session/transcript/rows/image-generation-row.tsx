@@ -148,11 +148,16 @@ function CompletedImage({
   // A few rows away from the viewport, the reads unmount, so their device files go away.
   if (!visible) return <ImagePlaceholder alt={alt} loading={false} recyclingKey={imageKey} />;
   if (plan.kind === "metadata") {
-    const input: GeneratedImageMetadataInput = { ref: plan.ref, itemId: plan.itemId };
+    const input: GeneratedImageMetadataInput = {
+      runnerId: plan.ref.runnerId,
+      ref: plan.ref,
+      itemId: plan.itemId,
+    };
     if (plan.turnId !== undefined) input.turnId = plan.turnId;
     return <SavedImage input={input} alt={alt} imageKey={imageKey} />;
   }
   const input: AgentGeneratedImageReadInput = {
+    runnerId: plan.ref.runnerId,
     ref: plan.ref,
     itemId: plan.itemId,
     revision: plan.revision,

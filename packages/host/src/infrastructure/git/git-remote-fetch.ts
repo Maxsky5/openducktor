@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
-import type { GitPort } from "../../ports/git-port";
+import type { MachineGitPort } from "../../ports/git-port";
 import {
   combineOptionalOutput,
   combineOutput,
@@ -13,7 +13,7 @@ import {
 export const createGitRemoteFetchMethods = (
   runner: GitCommandRunner,
   readEnv: () => NodeJS.ProcessEnv,
-): Pick<GitPort, "fetchRemote"> => ({
+): Pick<MachineGitPort, "fetchRemote"> => ({
   fetchRemote: (repoPath, remote) => fetchRemote(runner, readEnv(), repoPath, remote),
 });
 

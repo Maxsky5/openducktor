@@ -35,7 +35,7 @@ export function useTaskRemoveWorktreeConfirmDialog({
   enabled,
   run,
 }: {
-  task: Pick<TaskCard, "id" | "status">;
+  task: Pick<TaskCard, "id" | "status" | "runnerId">;
   /** The details sheet passes its open state. */
   enabled: boolean;
   run: ((taskId: string) => Promise<void>) | undefined;
@@ -51,13 +51,13 @@ export function useTaskRemoveWorktreeConfirmDialog({
   // the worktree can change while the sheet stays open, and the removal deletes its files. A new
   // read observer reports its fetch from its first render, so Confirm never sees old data.
   const sheetImpact = useTaskWorktreeImpact({
-    taskId: task.id,
+    task,
     enabled: canRemove,
     readsOwners: false,
   });
   const impact = useConfirmedImpact(
     useTaskWorktreeImpact({
-      taskId: task.id,
+      task,
       enabled: canRemove && dialog.open,
       readsOwners: true,
     }),

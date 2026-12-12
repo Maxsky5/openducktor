@@ -108,14 +108,13 @@ export type CreateCodexLiveSessionAdapterPreparerInput = {
   ) => Effect.Effect<void, never>;
   /** The Codex policy of a session. A workflow role that writes keeps workspace-write. */
   readonly resolveRuntimePolicy: (input: {
-    repoPath: string;
     sessionScope: RuntimeSessionScope;
     /** Null while a start or fork has no runtime identity yet. */
     externalSessionId: string | null;
   }) => Effect.Effect<CodexEffectivePolicy, HostError>;
   /** The tools and workspace access of a workflow role in the task workflow of the session task. */
   readonly resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
-  /** Resolves the managed MCP server of the workspace that owns a session repository. */
+  /** Resolves the managed MCP server of the workspace of a session. */
   readonly resolveMcpServerConfig: OpenDucktorMcpServerConfigResolver;
   readonly createController?: (options: CodexAppServerAdapterOptions) => CodexSessionController;
   /**

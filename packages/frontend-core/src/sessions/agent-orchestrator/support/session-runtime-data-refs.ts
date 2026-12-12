@@ -27,7 +27,7 @@ export type SessionRuntimeDataRefs =
     };
 
 export type ResolveSessionRuntimeDataRefsInput = {
-  repoPath: string | null;
+  workspaceId: string | null;
   selectedSession: SessionRuntimeDataTarget | null;
   runtimePolicy: AgentSessionRuntimePolicy | null;
   runtimeDefinitions: RuntimeDescriptor[];
@@ -51,7 +51,7 @@ const runtimeSupportsTodos = (
 };
 
 export const resolveSessionRuntimeDataRefs = ({
-  repoPath,
+  workspaceId,
   selectedSession,
   runtimePolicy,
   runtimeDefinitions,
@@ -60,17 +60,18 @@ export const resolveSessionRuntimeDataRefs = ({
     return emptySessionRuntimeDataRefs;
   }
 
-  if (!repoPath) {
+  if (!workspaceId) {
     return {
       kind: "unavailable",
-      error: "Repository path is required to read selected session runtime data.",
+      error: "A workspace is required to read selected session runtime data.",
     };
   }
 
   const runtimeProfileId =
     selectedSession.runtimeProfileId ?? selectedSession.selectedModel?.runtimeProfileId;
   const catalogRef: RuntimeCatalogRef = {
-    repoPath,
+    runnerId: selectedSession.identity.runnerId,
+    workspaceId,
     runtimeKind: selectedSession.identity.runtimeKind,
     workingDirectory: selectedSession.identity.workingDirectory,
   };
@@ -104,7 +105,7 @@ export const resolveSessionRuntimeDataRefs = ({
   if (runtimeProfileId !== undefined) {
     sessionForTodos.runtimeProfileId = runtimeProfileId;
   }
-  const todosRef = toRuntimeSessionRefWithPolicy(repoPath, sessionForTodos, runtimePolicy);
+  const todosRef = toRuntimeSessionRefWithPolicy(workspaceId, sessionForTodos, runtimePolicy);
   const sessionScope = resolveSessionRuntimeScope(selectedSession.sessionAssociation);
   return {
     kind: "available",

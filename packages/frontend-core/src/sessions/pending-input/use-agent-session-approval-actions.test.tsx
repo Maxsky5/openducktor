@@ -5,6 +5,7 @@ import { createHookHarness as createSharedHookHarness } from "../../test-support
 import { TEST_EXTERNAL_SESSION_IDS } from "../../test-support/shared-test-fixtures";
 import type { AgentApprovalRequest, AgentSessionIdentity } from "../../types/agent-orchestrator";
 import { useAgentSessionApprovalActions } from "./use-agent-session-approval-actions";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 enableReactActEnvironment();
 
@@ -27,6 +28,7 @@ const createApprovalRequest = (requestId: string): AgentApprovalRequest => ({
 const sessionIdentity = (
   externalSessionId: string = TEST_EXTERNAL_SESSION_IDS.default,
 ): AgentSessionIdentity => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   runtimeKind: "opencode",
   workingDirectory: `/repo/worktrees/${externalSessionId}`,

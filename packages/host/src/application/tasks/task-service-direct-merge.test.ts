@@ -1,8 +1,10 @@
+import {
+  createExistingPathsFilesystemTestDouble,
+  noWorktreeOwners,
+} from "../../test-support/service-test-doubles";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
-import { noWorktreeOwners } from "../../test-support/service-test-doubles";
 import { Effect } from "effect";
 import { z } from "zod";
-import type { TaskCompletionObservation } from "@openducktor/contracts";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { HostOperationError } from "../../effect/host-errors";
 import { TaskMutationProgressFailure } from "./task-mutation-progress-failure";
@@ -21,6 +23,7 @@ import {
   type TaskStorePort,
   task,
 } from "./test-support/task-workflow-harness";
+import type { TaskCompletionProgress } from "./task-completion-state";
 
 describe("createTaskService direct merge", () => {
   test("requires worktree files before starting a local direct merge", async () => {
@@ -28,7 +31,8 @@ describe("createTaskService direct merge", () => {
     const service = createTaskService({
       taskWorkflows: builtinTaskWorkflows,
       gitPort: createDirectMergeGitPort({ calls }),
-      settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+      settingsConfig: createBuildSettingsConfig(),
+      filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
       systemCommands: createApprovalSystemCommands(),
       taskStore: {} satisfies TaskStorePort,
       taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
@@ -44,7 +48,6 @@ describe("createTaskService direct merge", () => {
       service
         .directMerge({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           input: {
             removeWorktree: true,
@@ -70,7 +73,8 @@ describe("createTaskService direct merge", () => {
     const service = createTaskService({
       taskWorkflows: builtinTaskWorkflows,
       gitPort: createDirectMergeGitPort({ calls }),
-      settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+      settingsConfig: createBuildSettingsConfig(),
+      filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
       taskStore: {
         listTasks: () => Effect.succeed([task({ status: "human_review" })]),
         getTaskMetadata: () =>
@@ -100,7 +104,6 @@ describe("createTaskService direct merge", () => {
       Effect.result(
         service.directMerge({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           input: {
             removeWorktree: true,
@@ -121,7 +124,7 @@ describe("createTaskService direct merge", () => {
         field: "taskId",
         message:
           "A local direct merge is already recorded for task task-1. Finish the direct merge workflow before trying again.",
-        details: { repoPath: "/repo", taskId: "task-1" },
+        details: { workspaceId: "repo", taskId: "task-1" },
       },
     });
     expect(calls).toMatchObject([]);
@@ -197,20 +200,20 @@ describe("createTaskService direct merge", () => {
           },
         },
       ),
-      settingsConfig: extendSettingsConfigPort(
-        createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
-        {
-          readConfig() {
-            return Effect.sync(() => {
-              calls.push({ type: "readConfig" });
-              return {
-                ...createDefaultGlobalConfig(),
-                git: { defaultMergeMethod: "merge_commit", removeWorktreeOnClose: true },
-              };
-            });
-          },
-        },
+      filesystem: createExistingPathsFilesystemTestDouble(
+        new Set(["/repo", "/worktrees/repo/task-1"]),
       ),
+      settingsConfig: extendSettingsConfigPort(createBuildSettingsConfig(), {
+        readConfig() {
+          return Effect.sync(() => {
+            calls.push({ type: "readConfig" });
+            return {
+              ...createDefaultGlobalConfig(),
+              git: { defaultMergeMethod: "merge_commit", removeWorktreeOnClose: true },
+            };
+          });
+        },
+      }),
       taskStore,
       taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
       worktreeOwners: noWorktreeOwners,
@@ -225,7 +228,6 @@ describe("createTaskService direct merge", () => {
       Effect.runPromise(
         service.directMerge({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           input: {
             removeWorktree: true,
@@ -243,8 +245,8 @@ describe("createTaskService direct merge", () => {
       task: { id: "task-1", status: "ai_review" },
     });
     expect(calls).toMatchObject([
-      { type: "list", input: { repoPath: "/repo" } },
-      { type: "metadata", input: { repoPath: "/repo", taskId: "task-1" } },
+      { type: "list", input: { workspaceId: "repo" } },
+      { type: "metadata", input: { workspaceId: "repo", taskId: "task-1" } },
       { type: "readConfig" },
       { type: "currentBranch", workingDir: "/worktrees/repo/task-1" },
       {
@@ -272,7 +274,7 @@ describe("createTaskService direct merge", () => {
       {
         type: "setDirectMerge",
         input: {
-          repoPath: "/repo",
+          workspaceId: "repo",
           taskId: "task-1",
           directMerge: {
             method: "merge_commit",
@@ -293,7 +295,7 @@ describe("createTaskService direct merge", () => {
       });
       let directMergeWritten = false;
       let merges = 0;
-      const observations: TaskCompletionObservation[] = [];
+      const observations: TaskCompletionProgress[] = [];
       const taskStore: TaskStorePort = {
         listTasks: () => Effect.succeed([task({ status: "ai_review" })]),
         getTaskMetadata: () =>
@@ -343,16 +345,16 @@ describe("createTaskService direct merge", () => {
               }),
           },
         ),
-        settingsConfig: extendSettingsConfigPort(
-          createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
-          {
-            readConfig: () =>
-              Effect.succeed({
-                ...createDefaultGlobalConfig(),
-                git: { defaultMergeMethod: "merge_commit", removeWorktreeOnClose: true },
-              }),
-          },
+        filesystem: createExistingPathsFilesystemTestDouble(
+          new Set(["/repo", "/worktrees/repo/task-1"]),
         ),
+        settingsConfig: extendSettingsConfigPort(createBuildSettingsConfig(), {
+          readConfig: () =>
+            Effect.succeed({
+              ...createDefaultGlobalConfig(),
+              git: { defaultMergeMethod: "merge_commit", removeWorktreeOnClose: true },
+            }),
+        }),
         systemCommands: createApprovalSystemCommands(),
         taskStore,
         taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
@@ -369,7 +371,6 @@ describe("createTaskService direct merge", () => {
         service
           .directMerge({
             workspaceId: "repo",
-            repoPath: "/repo",
             taskId: "task-1",
             input: {
               removeWorktree: true,
@@ -468,19 +469,19 @@ describe("createTaskService direct merge", () => {
               },
             },
           ),
-          settingsConfig: extendSettingsConfigPort(
-            createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
-            {
-              readConfig() {
-                return Effect.sync(() => {
-                  return {
-                    ...createDefaultGlobalConfig(),
-                    git: { defaultMergeMethod: "merge_commit", removeWorktreeOnClose: true },
-                  };
-                });
-              },
-            },
+          filesystem: createExistingPathsFilesystemTestDouble(
+            new Set(["/repo", "/worktrees/repo/task-1"]),
           ),
+          settingsConfig: extendSettingsConfigPort(createBuildSettingsConfig(), {
+            readConfig() {
+              return Effect.sync(() => {
+                return {
+                  ...createDefaultGlobalConfig(),
+                  git: { defaultMergeMethod: "merge_commit", removeWorktreeOnClose: true },
+                };
+              });
+            },
+          }),
           systemCommands: createApprovalSystemCommands(),
           taskStore,
           taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
@@ -493,7 +494,6 @@ describe("createTaskService direct merge", () => {
           }),
         }).directMerge({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           input: {
             removeWorktree: true,
@@ -587,7 +587,10 @@ describe("createTaskService direct merge", () => {
         aheadBehind: { "/repo|origin/main": { ahead: 0, behind: 0 } },
         ancestorResults: { "/repo|odt/task-1|main": false },
       }),
-      settingsConfig: createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
+      settingsConfig: createBuildSettingsConfig(),
+      filesystem: createExistingPathsFilesystemTestDouble(
+        new Set(["/repo", "/worktrees/repo/task-1"]),
+      ),
       taskStore,
       taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
       worktreeOwners: noWorktreeOwners,
@@ -602,20 +605,19 @@ describe("createTaskService direct merge", () => {
       Effect.runPromise(
         service.completeDirectMerge({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           removeWorktree: true,
         }),
       ),
     ).resolves.toMatchObject({ id: "task-1", status: "closed" });
     expect(calls).toMatchObject([
-      { type: "list", input: { repoPath: "/repo" } },
-      { type: "metadata", input: { repoPath: "/repo", taskId: "task-1" } },
+      { type: "list", input: { workspaceId: "repo" } },
+      { type: "metadata", input: { workspaceId: "repo", taskId: "task-1" } },
       { type: "currentBranch", workingDir: "/repo" },
-      { type: "metadata", input: { repoPath: "/repo", taskId: "task-1" } },
+      { type: "metadata", input: { workspaceId: "repo", taskId: "task-1" } },
       // The confirmed close removes the same targets as a manual close.
       { type: "listBranches", workingDir: "/repo" },
-      { type: "metadata", input: { repoPath: "/repo", taskId: "task-1" } },
+      { type: "metadata", input: { workspaceId: "repo", taskId: "task-1" } },
       { type: "releaseSessions", sessionIds: [buildSession.externalSessionId] },
       {
         type: "removeWorktree",
@@ -625,10 +627,10 @@ describe("createTaskService direct merge", () => {
       },
       { type: "removePathIfPresent", path: "/worktrees/repo/task-1" },
       { type: "deleteLocalBranch", repoPath: "/repo", branch: "odt/task-1", force: true },
-      { type: "list", input: { repoPath: "/repo" } },
+      { type: "list", input: { workspaceId: "repo" } },
       {
         type: "transition",
-        input: { repoPath: "/repo", taskId: "task-1", status: "closed", cause: {} },
+        input: { workspaceId: "repo", taskId: "task-1", status: "closed", cause: {} },
       },
     ]);
   });
@@ -683,7 +685,10 @@ describe("createTaskService direct merge", () => {
         aheadBehind: { "/repo|origin/main": { ahead: 0, behind: 0 } },
         ancestorResults: { "/repo|odt/task-1|main": false },
       }),
-      settingsConfig: createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
+      settingsConfig: createBuildSettingsConfig(),
+      filesystem: createExistingPathsFilesystemTestDouble(
+        new Set(["/repo", "/worktrees/repo/task-1"]),
+      ),
       taskStore,
       taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
       worktreeOwners: noWorktreeOwners,
@@ -694,7 +699,7 @@ describe("createTaskService direct merge", () => {
         hooks: { beforeWorktreeRemoval: [] },
       }),
     });
-    const input = { repoPath: "/repo", taskId: "task-1" };
+    const input = { taskId: "task-1" };
     const removeWorktreeCallSchema = z.object({ type: z.literal("removeWorktree") }).passthrough();
     const removals = () => calls.filter((call) => removeWorktreeCallSchema.safeParse(call).success);
 
@@ -762,7 +767,8 @@ describe("createTaskService direct merge", () => {
             inspectPublication: () =>
               Effect.succeed([{ destinationIdentity: "origin", oid: null }]),
           },
-          settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+          settingsConfig: createBuildSettingsConfig(),
+          filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
           taskStore,
           taskWorktreeService: createDirectMergeTaskWorktreeService(null),
           workspaceSettingsService: createBuildWorkspaceSettingsService({
@@ -772,7 +778,6 @@ describe("createTaskService direct merge", () => {
           }),
         }).completeDirectMerge({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           removeWorktree: true,
         }),
@@ -807,7 +812,8 @@ describe("createTaskService direct merge", () => {
         createTaskService({
           taskWorkflows: builtinTaskWorkflows,
           gitPort: createDirectMergeGitPort({ calls: [] }),
-          settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+          settingsConfig: createBuildSettingsConfig(),
+          filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
           taskStore,
           taskWorktreeService: createDirectMergeTaskWorktreeService(null),
           workspaceSettingsService: createBuildWorkspaceSettingsService({
@@ -817,7 +823,6 @@ describe("createTaskService direct merge", () => {
           }),
         }).completeDirectMerge({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           removeWorktree: true,
         }),

@@ -8,8 +8,8 @@ type HostSessionImportSource = {
   attach: Effect.Effect<void, HostError>;
 };
 export type RuntimeSessionImportPort = {
-  /** Scans root conversations for one workspace repository of the shared runtime. */
-  scanSessions(input: { repoPath: string; signal: AbortSignal }): {
+  /** Scans root conversations for one workspace checkout of the shared runtime. */
+  scanSessions(input: { runnerId: string; workspaceId: string; signal: AbortSignal }): {
     next(): Effect.Effect<IteratorResult<WorkspaceSessionExternal[]>, HostError>;
   };
   inspectSession(

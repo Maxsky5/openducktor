@@ -34,6 +34,7 @@ import {
   type TaskCard,
 } from "@openducktor/contracts";
 import { createEffectHostCommandRouter } from "../../host/src/interface/router/host-command-router";
+import { TEST_RUNNER_ID } from "../../host/src/test-support/runner-id";
 import { createTaskEventStream } from "../../host/src/events/task-event-stream";
 import { createNotificationStream } from "../../host/src/application/notifications/notification-stream";
 import {
@@ -64,6 +65,7 @@ const fixture = async (barrier?: MutationBarrier, cards: TaskCard[] = []) => {
   const eventBus = new BufferedHostEventBus({ report: () => {} });
   const mutations: string[] = [];
   const router = createEffectHostCommandRouter({
+    runnerId: TEST_RUNNER_ID,
     handlers: {
       system_get_platform: () => Effect.succeed("linux"),
       system_list_open_in_tools: () => Effect.succeed([{ toolId: "zed" }]),
@@ -409,9 +411,11 @@ test("remote Open In discovery stays empty while local discovery lists host tool
   const f = await fixture();
   const invoke = spyOn(f.services, "invoke");
   try {
-    expect(await Effect.runPromise(f.services.invoke("system_list_open_in_tools", {}))).toEqual([
-      { toolId: "zed" },
-    ]);
+    expect(
+      await Effect.runPromise(
+        f.services.invoke("system_list_open_in_tools", { runnerId: TEST_RUNNER_ID }),
+      ),
+    ).toEqual([{ toolId: "zed" }]);
     const id = (await f.negotiate()).result.connectionId;
     const channel = await f.channel(id);
     try {
@@ -419,7 +423,7 @@ test("remote Open In discovery stays empty while local discovery lists host tool
         const reply = await channel.request({
           method: "invoke",
           command: "system_list_open_in_tools",
-          args: { forceRefresh },
+          args: { runnerId: TEST_RUNNER_ID, forceRefresh },
         });
         expect(reply.header.type).toBe("result");
         expect(JSON.parse(reply.body ?? "")).toEqual([]);
@@ -429,7 +433,7 @@ test("remote Open In discovery stays empty while local discovery lists host tool
           await channel.request({
             method: "invoke",
             command: "system_list_open_in_tools",
-            args: { forceRefresh: "invalid" },
+            args: { runnerId: TEST_RUNNER_ID, forceRefresh: "invalid" },
           })
         ).header,
       ).toMatchObject({ error: { kind: "refused", failure: { code: "invalid_protocol" } } });
@@ -438,7 +442,7 @@ test("remote Open In discovery stays empty while local discovery lists host tool
           await channel.request({
             method: "invoke",
             command: "system_open_directory_in_tool",
-            args: { directoryPath: "/repo", toolId: "zed" },
+            args: { runnerId: TEST_RUNNER_ID, directoryPath: "/repo", toolId: "zed" },
           })
         ).header,
       ).toMatchObject({ error: { kind: "refused", failure: { code: "function_unavailable" } } });
@@ -462,6 +466,7 @@ test("task lists share workflow projections only on admissions that ask for them
     issueType: "feature",
     removeWorktreeOnClose: null,
     labels: ["priority"],
+    runnerId: TEST_RUNNER_ID,
     artifactSummary: {},
     createdAt: "2026-11-28T00:00:00.000Z",
     updatedAt: "2026-11-28T00:00:00.000Z",
@@ -603,9 +608,10 @@ test("two remote terminal lists receive idle creation and close without output a
         encodeTerminalProtocolFrame({
           message: {
             version: TERMINAL_PROTOCOL_VERSION,
+            runnerId: TEST_RUNNER_ID,
             type: "observe_list",
             subscriptionId,
-            filter: { kind: "task", workspaceId: "repo", repoPath: "/repo", taskId: "task" },
+            filter: { kind: "task", workspaceId: "repo", taskId: "task" },
           },
           payload: new Uint8Array(),
         }),
@@ -622,8 +628,9 @@ test("two remote terminal lists receive idle creation and close without output a
     );
     const created = await Effect.runPromise(
       f.terminal.service.create({
+        runnerId: TEST_RUNNER_ID,
         workingDir: "/repo",
-        context: { workspaceId: "repo", repoPath: "/repo", taskId: "task" },
+        context: { workspaceId: "repo", taskId: "task" },
       }),
     );
     for (const frame of await Promise.all(updates)) {
@@ -640,7 +647,11 @@ test("two remote terminal lists receive idle creation and close without output a
       next(socket, (message) => message.type === "list_removed"),
     );
     await Effect.runPromise(
-      f.terminal.service.close({ terminalId: created.ref.terminalId, confirmTerminate: true }),
+      f.terminal.service.close({
+        runnerId: TEST_RUNNER_ID,
+        terminalId: created.ref.terminalId,
+        confirmTerminate: true,
+      }),
     );
     for (const frame of await Promise.all(removals))
       expect(frame.message).toMatchObject({
@@ -660,8 +671,9 @@ test("remote terminal attachment uses the local PTY and closes only its client w
   try {
     await Effect.runPromise(
       f.terminal.service.create({
+        runnerId: TEST_RUNNER_ID,
         workingDir: "/repo",
-        context: { workspaceId: "repo", repoPath: "/repo", taskId: "task" },
+        context: { workspaceId: "repo", taskId: "task" },
       }),
     );
     const id = (await f.negotiate()).result.connectionId;
@@ -714,6 +726,7 @@ test("remote terminal attachment uses the local PTY and closes only its client w
       encodeTerminalProtocolFrame({
         message: {
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: TEST_RUNNER_ID,
           type: "attach",
           terminalId: "terminal-1",
           lastConsumedSequence: null,

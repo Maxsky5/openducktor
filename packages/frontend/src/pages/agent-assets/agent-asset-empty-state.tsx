@@ -11,6 +11,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
+import { workspaceCheckoutMissingMessage } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { Button } from "@/components/ui/button";
 import { KIND_LABELS, runtimeList } from "./agent-asset-labels";
 
@@ -156,6 +157,22 @@ export function AgentAssetsUnavailable(): ReactElement {
       Icon={Blocks}
       title="This host has no agent assets yet"
       hint="Update OpenDucktor on the host to manage its skills, subagents, and MCP servers here."
+    />
+  );
+}
+
+/** The page of a workspace that has no repository folder on this computer. */
+export function AgentAssetCheckoutMissing({
+  workspaceName,
+}: {
+  workspaceName: string;
+}): ReactElement {
+  return (
+    <EmptyStateFrame
+      Icon={TriangleAlert}
+      tone="warning"
+      title="The assets of this workspace did not load"
+      hint={workspaceCheckoutMissingMessage(workspaceName)}
     />
   );
 }

@@ -1,3 +1,4 @@
+import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { AgentChatSurfaceModel } from "@/components/features/agents/agent-chat/agent-chat.types";
 import { AgentChatSendProviders } from "@openducktor/frontend-core/test-support/agent-chat-send-providers";
 import { MemoryRouter } from "react-router";
@@ -388,7 +389,7 @@ const createHookHarness = (initialProps: HookArgs) => {
               activeWorkspace: {
                 workspaceId: "workspace-1",
                 workspaceName: "Workspace",
-                repoPath: "/repo",
+                checkout: testWorkspaceRecordCheckout(),
               },
               setActiveWorkspace: () => {},
             },
@@ -1206,7 +1207,7 @@ describe("useAgentStudioPageModels", () => {
   ] as const)("opens the %s session workflow artifact", async (role, code) => {
     const harness = createHookHarness(
       createHookArgs({
-        artifactScope: { repoPath: "/repo", taskId: "task-1", workspaceId: "workspace-1" },
+        artifactScope: { taskId: "task-1", workspaceId: "workspace-1" },
         selectedSessionCore: { role },
       }),
     );
@@ -1222,7 +1223,7 @@ describe("useAgentStudioPageModels", () => {
   });
 
   test("keeps the artifact choice until the user selects another role session", async () => {
-    const artifactScope = { repoPath: "/repo", taskId: "task-1", workspaceId: "workspace-1" };
+    const artifactScope = { taskId: "task-1", workspaceId: "workspace-1" };
     const planner = createSession("planner-1", {
       sessionAssociation: {
         kind: "workflow",
@@ -1310,10 +1311,9 @@ describe("useAgentStudioPageModels", () => {
 
   test.each([
     ["workspaceId", "workspace-2"],
-    ["repoPath", "/other-repo"],
     ["taskId", "task-2"],
   ] as const)("resets the artifact choice when %s changes", async (field, value) => {
-    const artifactScope = { repoPath: "/repo", taskId: "task-1", workspaceId: "workspace-1" };
+    const artifactScope = { taskId: "task-1", workspaceId: "workspace-1" };
     const harness = createHookHarness(createHookArgs({ artifactScope }));
     try {
       await harness.mount();

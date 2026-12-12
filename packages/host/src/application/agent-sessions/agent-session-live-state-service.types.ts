@@ -1,4 +1,8 @@
-import type { AgentWorkStartOptions, WithRuntimeSessionScope } from "@openducktor/core";
+import type {
+  AgentWorkStartOptions,
+  WithRuntimeSessionScope,
+  WorkflowRolePolicy,
+} from "@openducktor/core";
 import type {
   AcceptedAgentInput,
   AgentSessionContextUsage,
@@ -27,6 +31,7 @@ import type {
   AgentSessionLiveSnapshot,
   AgentSessionLiveSnapshotEnvelope,
   FileDiff,
+  RunnerWorkspaceRef,
   RuntimeProfileId,
   SessionMcpNotice,
   SessionOperationObservation,
@@ -50,14 +55,60 @@ import type {
 } from "../../ports/agent-session-live-adapter-port";
 import type { AgentSessionPersistencePort } from "../../ports/agent-session-persistence-port";
 import type {
-  AgentMessageQueueObserver,
   AgentSessionLiveEnvelopePublisher,
   AgentSessionLiveFaultLogger,
 } from "./agent-session-live-envelope";
 import type { LiveStateCoordinator } from "./live-state-coordinator";
-import type { WithProcessStartAdmission } from "../workspaces/workspace-admission-service";
+import type { ProcessStartAdmissionPort } from "../../ports/process-start-admission-port";
 import type { RuntimeAdmissionPort } from "../../ports/runtime-admission-port";
 import type { SessionProfileIdLookup } from "./session-profile-resolver";
+
+/**
+ * The methods of the live state that server use cases call. The live state belongs to the runner,
+ * so the server reaches it through runner operations. Runner services, such as runtime adapters
+ * and the approval policy, use the other methods in the runner.
+ */
+/**
+ * The role policy that a start, fork, or resume of a workflow session binds to its session on the
+ * runner. A resume without it keeps the policy that the session has.
+ */
+export type AgentSessionRolePolicyOption = {
+  readonly rolePolicy?: WorkflowRolePolicy | undefined;
+};
+
+/** A session control of the live state that also takes the role policy of its session. */
+type WithRolePolicy<Control> = Control extends (
+  input: infer Input,
+) => Effect.Effect<infer Success, infer Failure>
+  ? (input: Input & AgentSessionRolePolicyOption) => Effect.Effect<Success, Failure>
+  : never;
+
+export type AgentSessionLiveControlPort = Omit<
+  AgentSessionLiveStateService,
+  | "startSession"
+  | "forkSession"
+  | "resumeSession"
+  | "readStartedRoots"
+  | "hasScheduledAutoResume"
+  | "listRuntimeSessions"
+  | "resolvePendingApproval"
+  | "reportApprovalPolicyFailure"
+  | "reportPersistenceFault"
+  | "publishUsageLimitAutoResume"
+  | "replyApproval"
+  | "registerRuntimeAdapter"
+  | "releaseRuntime"
+  | "createRuntimeRegistration"
+> & {
+  readonly startSession: WithRolePolicy<AgentSessionLiveStateService["startSession"]>;
+  readonly forkSession: WithRolePolicy<AgentSessionLiveStateService["forkSession"]>;
+  readonly resumeSession: WithRolePolicy<AgentSessionLiveStateService["resumeSession"]>;
+  readonly readStartedRoots: (
+    scope: RunnerWorkspaceRef,
+  ) => Effect.Effect<AgentSessionAuthorizedRoot[], HostError>;
+  readonly hasScheduledAutoResume: (ref: AgentSessionLiveRef) => Effect.Effect<boolean, HostError>;
+  readonly resolveSessionProfileId: SessionProfileIdLookup;
+};
 
 export type AgentSessionLiveMcpLaunchOptions = AgentSessionMcpStartOptions & {
   readonly preLaunchMcpNotices?: ReadonlyArray<SessionMcpNotice> | undefined;
@@ -68,8 +119,9 @@ export type AgentSessionLiveStateService = {
     ref: AgentSessionLiveRef,
     expectedRuntimeId?: string,
   ) => Effect.Effect<StartupPreparedHandoff, HostError>;
-  readonly readStartedRoots: (repoPath: string) => AgentSessionAuthorizedRoot[];
-  readonly hasHandoffBlocker: (ref: AgentSessionLiveRef) => boolean;
+  readonly readStartedRoots: (scope: RunnerWorkspaceRef) => AgentSessionAuthorizedRoot[];
+  /** True while the host plans the auto-resume of a usage-limit stop of the session. */
+  readonly hasScheduledAutoResume: (ref: AgentSessionLiveRef) => boolean;
   readonly resolvePendingApproval: (
     input: Parameters<AgentSessionLiveAdapterPort["resolvePendingApproval"]>[0],
   ) => Effect.Effect<
@@ -81,6 +133,11 @@ export type AgentSessionLiveStateService = {
   readonly reportApprovalPolicyFailure: (
     ref: AgentSessionLiveRef,
     message: string | null,
+  ) => Effect.Effect<void, HostError>;
+  /** Publishes the fault of a session fact that the server could not save. */
+  readonly reportPersistenceFault: (
+    ref: AgentSessionLiveRef,
+    message: string,
   ) => Effect.Effect<void, HostError>;
   readonly publishOperation: (
     envelope: Extract<
@@ -196,27 +253,36 @@ export type AgentSessionLiveStateService = {
 
 export type CreateAgentSessionLiveStateServiceInput = {
   readonly readSessionRootRefs?: (
-    repoPath: string,
+    scope: RunnerWorkspaceRef,
   ) => Effect.Effect<AgentSessionAuthorizedRoot[], HostError>;
   /** Resolves the persisted runtime profile ID of a saved session or handoff member. */
   readonly resolveSessionProfileId?: SessionProfileIdLookup | undefined;
   readonly persistence?: AgentSessionPersistencePort;
   readonly adapterRegistry: AgentSessionLiveAdapterRegistryPort;
   readonly runtimeAdmission: RuntimeAdmissionPort;
-  readonly withProcessStartAdmission?: WithProcessStartAdmission | undefined;
+  /** The workspace admission of each runtime start. */
+  readonly processStartAdmission: ProcessStartAdmissionPort;
+  /**
+   * Reads the role policies of the saved workflow sessions of a checkout before its runtimes
+   * restore them, so runtime adapters can read each policy synchronously.
+   */
+  readonly primeRolePolicies?: (
+    scope: RunnerWorkspaceRef,
+    roots: ReadonlyArray<AgentSessionAuthorizedRoot>,
+  ) => Effect.Effect<void, HostError>;
   readonly faultLog: AgentSessionLiveFaultLogger;
   readonly publish: AgentSessionLiveEnvelopePublisher;
-  readonly observeNotificationInput?: (
-    envelope: AgentSessionLiveEnvelope,
-    provenance: "baseline" | "live",
-  ) => void;
-  /** Feeds each live change to the host workflow observers: approvals, operations, and auto-resume. */
+  /**
+   * Groups the publications of one batch of adapter changes. The message queues read the changes
+   * of a group together, so a pause applies before a release of the same group.
+   */
+  readonly batchPublications: <A, E>(publications: Effect.Effect<A, E>) => Effect.Effect<A, E>;
+  /** Feeds each live change to the live observers of the runner: approvals and auto-resume. */
   readonly observeWorkflowInput?: (envelope: AgentSessionLiveEnvelope) => void;
   readonly projectLiveEnvelope?: (
     envelope: AgentSessionLiveEnvelope,
   ) => Effect.Effect<AgentSessionLiveEnvelope, HostError>;
   readonly coordinator?: LiveStateCoordinator;
-  readonly messageQueues: AgentMessageQueueObserver;
   readonly liveSequence?: { value: number };
   /** Runs after a runtime adapter registers and restores its sessions. It must not block. */
   readonly onRuntimeRegistered?: (adapter: AgentSessionLiveAdapterPort) => void;

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { expect, mock, test } from "bun:test";
 import {
@@ -16,6 +17,12 @@ import { createRuntimeQueryAdapter } from "./runtime-query-adapter";
 import { createCodexAppServerTransportRegistry } from "../codex/codex-app-server-transport-registry";
 import { hostInvokeFailureFromError } from "../../interface/router/host-invoke-failure";
 import { unexpectedNativeRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
+
+const codexWorkspace1Scope = {
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
+  runtimeKind: "codex",
+} as const;
 
 const createTransportWithRequest = (
   request: Parameters<typeof createCodexRuntimeTransport>[0]["request"],
@@ -39,8 +46,7 @@ const readHistoryFailure = (cause: unknown) => {
   return Effect.runPromise(
     Effect.flip(
       query.loadSessionHistory({
-        repoPath: "/repo",
-        runtimeKind: "codex",
+        ...codexWorkspace1Scope,
         workingDirectory: "/repo",
         externalSessionId: "thread-1",
         runtimePolicy: {
@@ -146,8 +152,7 @@ test("reports a dead Codex transport as an unreachable runtime", async () => {
   const queryError = await Effect.runPromise(
     Effect.flip(
       query.loadRuntimeCatalog({
-        repoPath: "/repo",
-        runtimeKind: "codex",
+        ...codexWorkspace1Scope,
         workingDirectory: "/repo",
       }),
     ),
@@ -262,8 +267,7 @@ const assertFreshWorkspaceQueries = async (method: "thread/read" | "thread/turns
     policy: { ...DEFAULT_CODEX_RUNTIME_POLICY, approvalsReviewerApplies: true },
   };
   const ref = {
-    repoPath: "/repo",
-    runtimeKind: "codex" as const,
+    ...codexWorkspace1Scope,
     workingDirectory: "/repo",
     externalSessionId: threadId,
     sessionScope: scope,

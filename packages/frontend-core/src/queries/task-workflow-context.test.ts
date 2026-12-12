@@ -15,8 +15,9 @@ import {
 import { createTestClientConnection } from "../test-support/test-client-connection";
 import { loadTaskWorkflowRole } from "./task-workflow-context";
 import { taskQueryKeys } from "./tasks";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
-const scope = { workspaceId: "repo", repoPath: "/repo" };
+const scope = { workspaceId: "repo" };
 
 /** A task of the review workflow, compiled with a catalog that also holds the built-in roles. */
 const movedTask = () => {
@@ -27,6 +28,7 @@ const movedTask = () => {
   return createWorkflowTaskCardFixture(
     workflow,
     resolveWorkspaceBoard([{ workflow, latest: true }]),
+    { runnerId: TEST_RUNNER_ID },
   );
 };
 

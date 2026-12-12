@@ -21,6 +21,7 @@ import { createStartupLiveSourceFake } from "../test-support/startup-live-source
 import { HostInvokeError } from "@openducktor/host-client";
 import { createWorkspaceSessionLiveSource } from "../workspace-activity/workspace-session-live-source";
 import { createLiveSnapshotEnvelope } from "../test-support/agent-session-live-fixture";
+import { TEST_RUNNER_ID, testRunnerWorkspace } from "../test-support/runner-fixture";
 import {
   registerStartupLiveSource,
   retainStartupPreparationWorkspaces,
@@ -36,9 +37,10 @@ const createForkConnection = (options: Parameters<typeof createTestClientConnect
   createStartupLiveSourceFake(connection.queryClient);
   return connection;
 };
-const taskOptions = { workspaceId: "workspace" };
+const taskOptions = { workspaceId: "workspace-1" };
 
 const sourceRecord = (): AgentSessionRecord => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "source",
   runtimeKind: "codex",
   workingDirectory: "/repo",
@@ -47,7 +49,8 @@ const sourceRecord = (): AgentSessionRecord => ({
   selectedModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
 });
 const taskInput = () => ({
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "codex" as const,
   workingDirectory: "/repo",
   externalSessionId: "source",
@@ -62,6 +65,7 @@ const taskInput = () => ({
 const taskResult = (): AgentWorkflowSessionForkResult => ({
   record: { ...sourceRecord(), externalSessionId: "child" },
   runtimeSession: {
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "child",
     runtimeKind: "codex",
     workingDirectory: "/repo",
@@ -72,6 +76,7 @@ const taskResult = (): AgentWorkflowSessionForkResult => ({
 });
 const workspaceRecord = (id: string): WorkspaceSession => ({
   id,
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "codex",
   externalSessionId: id,
   executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
@@ -109,8 +114,7 @@ describe("session forks", () => {
                 ...child,
                 startupProgress: live.prepared({
                   context: input.startup,
-                  workspaceId: "workspace",
-                  repoPath: "/repo",
+                  workspaceId: "workspace-1",
                   scope: { kind: "task", taskId: "task", role: "build" },
                   ownership: {
                     state: "saved",
@@ -132,7 +136,7 @@ describe("session forks", () => {
         }),
       });
       const live = createStartupLiveSourceFake(connection.queryClient);
-      const store = createAgentSessionsStore("/repo");
+      const store = createAgentSessionsStore("workspace-1");
       let id = "";
       const stop = connection.startupAttempts.subscribe(() => {
         if (connection.startupAttempts.getAttempt(id)?.status.phase === "ready") ready.resolve();
@@ -182,8 +186,7 @@ describe("session forks", () => {
               context: input.startup,
               hostInstanceId: "host",
               revision: 1,
-              workspaceId: "workspace",
-              repoPath: "/repo",
+              workspaceId: "workspace-1",
               scope: { kind: "workspace", sessionId: "child" },
               phase: "failed",
               steps: [],
@@ -195,7 +198,8 @@ describe("session forks", () => {
           startIds.push(input.sessionId);
           if (!input.startup) throw new Error("Missing repair startup context");
           const ref = {
-            repoPath: "/repo",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "workspace-1",
             runtimeKind: runtimeSession.runtimeKind,
             externalSessionId: runtimeSession.externalSessionId,
             workingDirectory: runtimeSession.workingDirectory,
@@ -220,8 +224,7 @@ describe("session forks", () => {
               context: input.startup,
               hostInstanceId: "host",
               revision: 1,
-              workspaceId: "workspace",
-              repoPath: "/repo",
+              workspaceId: "workspace-1",
               scope: { kind: "workspace" as const, sessionId: "child" },
               phase: "completed" as const,
               steps: [],
@@ -243,16 +246,15 @@ describe("session forks", () => {
       async () => createLiveSnapshotEnvelope({ sequence: 1, sessions: [] }),
     );
     registerStartupLiveSource(connection.queryClient, source);
-    let close = source.observeWorkspace({ repoPath: "/repo" }, () => {});
+    let close = source.observeWorkspace(testRunnerWorkspace(), () => {});
     let id = "";
     try {
       await forkWorkspaceSession(
         connection.queryClient,
-        createAgentSessionsStore("/repo"),
-        "/repo",
+        createAgentSessionsStore("workspace-1"),
         taskInput(),
         {
-          workspaceId: "workspace",
+          workspaceId: "workspace-1",
           sessionId: "source",
           forkPoint: { messageId: "reply" },
           destination: { kind: "same_folder" },
@@ -277,7 +279,7 @@ describe("session forks", () => {
     const second = repair();
     expect(startIds).toEqual([]);
     const pending = connection.startupAttempts.getAttempt(id);
-    close = source.observeWorkspace({ repoPath: "/repo" }, () => {});
+    close = source.observeWorkspace(testRunnerWorkspace(), () => {});
     await Promise.all([first, second]);
     close();
     expect(forkCalls).toBe(1);
@@ -306,7 +308,7 @@ describe("session forks", () => {
       },
     });
     const queryClient = connection.queryClient;
-    const store = createAgentSessionsStore("/repo");
+    const store = createAgentSessionsStore("workspace-1");
     const source = {
       ...fromPersistedSessionRecord({
         workspaceId: "workspace-1",
@@ -326,10 +328,9 @@ describe("session forks", () => {
       ]),
     };
     store.replaceSession(source);
-    queryClient.setQueryData(
-      agentSessionQueryKeys.list({ workspaceId: "workspace-1", repoPath: "/repo" }, "task"),
-      [sourceRecord()],
-    );
+    queryClient.setQueryData(agentSessionQueryKeys.list({ workspaceId: "workspace-1" }, "task"), [
+      sourceRecord(),
+    ]);
     const first = forkTaskSession(queryClient, store, taskInput(), taskOptions);
     const second = forkTaskSession(queryClient, store, taskInput(), taskOptions);
     expect(second).toBe(first);
@@ -348,7 +349,7 @@ describe("session forks", () => {
     expect(
       queryClient
         .getQueryData<AgentSessionRecord[]>(
-          agentSessionQueryKeys.list({ workspaceId: "workspace-1", repoPath: "/repo" }, "task"),
+          agentSessionQueryKeys.list({ workspaceId: "workspace-1" }, "task"),
         )
         ?.map((record) => record.externalSessionId),
     ).toEqual(["source", "child"]);
@@ -368,7 +369,7 @@ describe("session forks", () => {
         },
       }),
     );
-    const store = createAgentSessionsStore("/repo");
+    const store = createAgentSessionsStore("workspace-1");
     const [first, second] = connections;
     if (!first || !second) throw new Error("Missing host fixtures");
     void forkTaskSession(first.queryClient, store, taskInput(), taskOptions);
@@ -404,19 +405,19 @@ describe("session forks", () => {
         },
       },
     });
-    const store = createAgentSessionsStore("/repo");
+    const store = createAgentSessionsStore("workspace-1");
     const queryClient = connection.queryClient;
     const source = workspaceRecord("source");
-    const key = workspaceSessionQueryKeys.list("workspace", false);
+    const key = workspaceSessionQueryKeys.list("workspace-1", false);
     queryClient.setQueryData(key, [source]);
     const input = {
-      workspaceId: "workspace",
+      workspaceId: "workspace-1",
       sessionId: "source",
       forkPoint: { messageId: "reply" },
       destination: { kind: "new_worktree" as const, name: "retry", branchName: "odt/retry" },
     };
     try {
-      await forkWorkspaceSession(queryClient, store, "/repo", taskInput(), input);
+      await forkWorkspaceSession(queryClient, store, taskInput(), input);
       throw new Error("The first fork must fail");
     } catch (cause) {
       expect(String(cause)).toContain("Reload history");
@@ -426,7 +427,6 @@ describe("session forks", () => {
     const result: WorkspaceSessionForkResult = await forkWorkspaceSession(
       queryClient,
       store,
-      "/repo",
       taskInput(),
       input,
     );

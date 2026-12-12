@@ -18,7 +18,7 @@ export function useSessionPreparation(
   const host = useHostClient();
   const store = useAgentSessionsContext();
   const queryClient = useQueryClient();
-  const { workspace, repoPath, identity, owner } = target;
+  const { workspace, identity, owner } = target;
   const { workspaceId } = workspace;
   const chatId = owner.kind === "chat" ? owner.record.id : null;
   const chatArchived = owner.kind === "chat" && owner.record.archivedAt !== null;
@@ -30,23 +30,24 @@ export function useSessionPreparation(
         host,
         store,
         queryClient,
-        workspace: { workspaceId, repoPath },
+        workspace: { workspaceId },
         sessionId: chatId,
       });
       return;
     }
     if (taskId === null || role === null) return;
     await host.agentSessionControlResume({
-      repoPath,
+      runnerId: identity.runnerId,
+      workspaceId,
       runtimeKind: identity.runtimeKind,
       externalSessionId: identity.externalSessionId,
       workingDirectory: identity.workingDirectory,
       sessionScope: { kind: "workflow", workspaceId, taskId, role },
       resumeMode: "reattach",
     });
-  }, [chatId, host, identity, queryClient, repoPath, role, store, taskId, workspaceId]);
+  }, [chatId, host, identity, queryClient, role, store, taskId, workspaceId]);
   return useChatSessionPreparation({
-    repoPath,
+    workspaceId,
     identity,
     targetKey: JSON.stringify([workspaceId, target.sessionKey, chatId, taskId, role]),
     enabled: enabled && !target.readOnly && !chatArchived && owner.kind !== "none",

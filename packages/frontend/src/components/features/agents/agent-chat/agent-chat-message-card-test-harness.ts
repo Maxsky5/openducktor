@@ -11,6 +11,7 @@ import {
   type AgentSessionTranscriptDialogContextValue,
 } from "./agent-session-transcript-dialog-context";
 import type { ParentSessionRuntimeContext } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 export const LONG_TRANSCRIPT_SAMPLE =
   "supercalifragilisticexpialidocioussupercalifragilisticexpialidocious";
@@ -32,6 +33,7 @@ const CODEX_RUNTIME_PRESENTATION: ComponentProps<
 });
 
 const createDefaultTestSessionIdentity = (): ParentSessionRuntimeContext => ({
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "opencode",
   workingDirectory: "/repo",
 });

@@ -6,7 +6,7 @@ import {
   type WorkspaceSession,
 } from "@openducktor/contracts";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { useHostClient } from "../../connection/client-connection-react";
 import { errorMessage } from "../../lib/errors";
 import type { AppVisibility } from "../../platform/app-visibility";
@@ -15,6 +15,7 @@ import { updateWorkspaceSessionQueries } from "../../queries/workspace-sessions"
 import { workspaceSessionWorkingDirectory } from "../../sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import type { ActiveWorkspace } from "../../types/session-slices";
 import { useWorkspaceSessionBranch } from "./use-workspace-session-branch";
+import { requireWorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 
 /**
  * Compare with the saved session target, and keep refreshes tied to the session directory. `activeBranch` is
@@ -39,8 +40,9 @@ export function useWorkspaceSessionGit({
   const host = useHostClient();
   const workingDirectory = workspaceSessionWorkingDirectory(workspace, record);
   const isWorktree = record.executionTarget.kind === "local_worktree";
+  const repo = useMemo(() => requireWorkspaceCheckoutRef(workspace), [workspace]);
   const branch = useWorkspaceSessionBranch({
-    repoPath: workspace.repoPath,
+    repo,
     workingDirectory,
     isWorktree,
     isSwitchingBranch,

@@ -14,6 +14,7 @@ import { WorkspaceScopeContext } from "../src/app-state/app-state-contexts";
 import { WorkspaceActivityProvider } from "../src/app-state/providers/workspace-activity-provider";
 import { useInlineCommentDraftStore } from "../src/drafts/use-inline-comment-draft-store";
 import { createNotificationRuntime } from "../src/notifications/notification-runtime";
+import { loadEmbeddedRunnerId } from "../src/queries/runners";
 import { repoTaskDataQueryOptions } from "../src/queries/tasks";
 import { createRemoteHostConnection } from "../src/recovery/remote-host-connection";
 import { useAgentSessionsContext } from "../src/sessions/session-contexts";
@@ -53,6 +54,7 @@ export const connectToHost = (endpoint: string) => {
       // SAFETY: This app stages only files that its own native picker returned.
       const picked = file as NativePickedFile;
       const staged = await host.client.workspaceStageLocalAttachment({
+        runnerId: await loadEmbeddedRunnerId(queryClient),
         name: picked.name,
         base64Data: await readNativeFileBase64(picked),
       });

@@ -31,14 +31,14 @@ export type TaskStreamController = {
   start(): Promise<void>;
   stop(): Promise<void>;
   /** Drop the task data of a workspace that closed. */
-  releaseWorkspace(repoPath: WorkspaceRef): Promise<void>;
+  releaseWorkspace(workspace: WorkspaceRef): Promise<void>;
 };
 
 export const createTaskStreamController = ({
   transport,
   taskViewSync,
   agentSessionViewSync,
-  getOpenRepoPaths,
+  getOpenWorkspaces,
   onDegraded,
   onSnapshotFinished,
   onSnapshotStarted,
@@ -48,10 +48,10 @@ export const createTaskStreamController = ({
   taskViewSync: TaskViewSync;
   agentSessionViewSync: AgentSessionViewSync;
   /** The workspaces that a snapshot reconciles. */
-  getOpenRepoPaths: () => readonly WorkspaceRef[];
+  getOpenWorkspaces: () => readonly WorkspaceRef[];
   onDegraded: (cause: unknown) => void;
-  onSnapshotFinished?: (repoPath: WorkspaceRef, succeeded: boolean) => void;
-  onSnapshotStarted?: (repoPath: WorkspaceRef) => void;
+  onSnapshotFinished?: (workspace: WorkspaceRef, succeeded: boolean) => void;
+  onSnapshotStarted?: (workspace: WorkspaceRef) => void;
   /** Open workspaces that a snapshot could not reconcile. The stream and other workspaces are current. */
   onWorkspaceFailures: (failures: ReadonlyMap<WorkspaceRef, unknown>) => void;
 }): TaskStreamController => {
@@ -206,12 +206,12 @@ export const createTaskStreamController = ({
     frame: Extract<TaskStreamFrame, { type: "snapshot_required" }>,
     frameGeneration: number,
   ): Promise<boolean> => {
-    const repoPaths = getOpenRepoPaths();
-    for (const repoPath of repoPaths) onSnapshotStarted?.(repoPath);
+    const workspaces = getOpenWorkspaces();
+    for (const workspace of workspaces) onSnapshotStarted?.(workspace);
     // A failed task list keeps the stream ownership of its workspace, so no task load retries it.
-    let readRepoPaths: ReadonlySet<string> = new Set();
+    let readWorkspaceKeys: ReadonlySet<string> = new Set();
     try {
-      const tasks = await taskViewSync.reconcileStreamSnapshot(repoPaths);
+      const tasks = await taskViewSync.reconcileStreamSnapshot(workspaces);
       // A newer snapshot supersedes this one before it reconciles session lists.
       if (!isActive(owner, frameGeneration)) return false;
       // A workspace that closes during the snapshot was released. Its sessions stay released.
@@ -219,18 +219,18 @@ export const createTaskStreamController = ({
         tasks.taskIdsByRepo,
         () => isActive(owner, frameGeneration),
       );
-      readRepoPaths = new Set([...tasks.taskIdsByRepo.keys()].map(workspaceScopeKey));
+      readWorkspaceKeys = new Set([...tasks.taskIdsByRepo.keys()].map(workspaceScopeKey));
       if (isActive(owner, frameGeneration)) {
         // One workspace that fails does not stop the snapshot of the other workspaces.
         reportWorkspaceFailures(new Map([...tasks.failures, ...sessionFailures]));
       }
     } finally {
       if (isActive(owner, frameGeneration)) {
-        const openRepoPaths = new Set(getOpenRepoPaths().map(workspaceScopeKey));
+        const openWorkspaceKeys = new Set(getOpenWorkspaces().map(workspaceScopeKey));
         // Only a failed snapshot recovers the stream.
-        for (const repoPath of repoPaths) {
-          if (openRepoPaths.has(workspaceScopeKey(repoPath))) {
-            onSnapshotFinished?.(repoPath, readRepoPaths.has(workspaceScopeKey(repoPath)));
+        for (const workspace of workspaces) {
+          if (openWorkspaceKeys.has(workspaceScopeKey(workspace))) {
+            onSnapshotFinished?.(workspace, readWorkspaceKeys.has(workspaceScopeKey(workspace)));
           }
         }
       }
@@ -242,9 +242,9 @@ export const createTaskStreamController = ({
 
   /** Report the failures of the workspaces that are still open. */
   const reportWorkspaceFailures = (failures: ReadonlyMap<WorkspaceRef, unknown>): void => {
-    const openRepoPaths = new Set(getOpenRepoPaths().map(workspaceScopeKey));
+    const openWorkspaceKeys = new Set(getOpenWorkspaces().map(workspaceScopeKey));
     const failed = new Map(
-      [...failures].filter(([repoPath]) => openRepoPaths.has(workspaceScopeKey(repoPath))),
+      [...failures].filter(([workspace]) => openWorkspaceKeys.has(workspaceScopeKey(workspace))),
     );
     if (failed.size === 0) return;
     try {
@@ -547,10 +547,10 @@ export const createTaskStreamController = ({
       }
       return startPromise;
     },
-    releaseWorkspace: async (repoPath): Promise<void> => {
+    releaseWorkspace: async (workspace): Promise<void> => {
       await Promise.all([
-        taskViewSync.releaseWorkspace(repoPath),
-        agentSessionViewSync.releaseWorkspace(repoPath),
+        taskViewSync.releaseWorkspace(workspace),
+        agentSessionViewSync.releaseWorkspace(workspace),
       ]);
     },
     stop: (): Promise<void> => {

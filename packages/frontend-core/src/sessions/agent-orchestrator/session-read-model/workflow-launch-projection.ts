@@ -15,22 +15,20 @@ export const projectWorkflowLaunch = (
   queryClient: QueryClient,
   outcome: WorkflowLaunchResult,
 ): void => {
-  const workspaceStore = store.getWorkspaceStore(outcome.repoPath);
+  const workspaceStore = store.getWorkspaceStore(outcome.workspaceId);
   if (!outcome.session || !workspaceStore) return;
   const current = workspaceStore.getSessionSnapshot(outcome.session) ?? undefined;
   const bound =
     current?.sessionAssociation.kind === "workflow" &&
     current.sessionAssociation.workspaceId === outcome.workspaceId &&
     current.sessionAssociation.taskId === outcome.taskId;
-  const key = agentSessionQueryKeys.list(
-    { workspaceId: outcome.workspaceId, repoPath: outcome.repoPath },
-    outcome.taskId,
-  );
+  const key = agentSessionQueryKeys.list({ workspaceId: outcome.workspaceId }, outcome.taskId);
   const saved = queryClient
     .getQueryData<AgentSessionRecord[]>(key)
     ?.find((record) => matchesAgentSessionIdentity(record, outcome.session!));
   // Launch results fill missing ownership. Current bindings own later model changes.
   const record: AgentSessionRecord = saved ?? {
+    runnerId: outcome.session.runnerId,
     externalSessionId: outcome.session.externalSessionId,
     runtimeKind: outcome.session.runtimeKind,
     workingDirectory: outcome.session.workingDirectory,

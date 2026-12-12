@@ -6,12 +6,14 @@ import type {
   AgentSessionLiveRef,
   AgentSessionLiveSnapshot,
   RuntimeDescriptor,
+  RunnerWorkspaceRef,
 } from "@openducktor/contracts";
 import {
   agentSessionRefKey,
   normalizeOdtWorkflowToolName,
   type WorkflowRolePolicy,
   type WorkflowRolePolicyResolver,
+  type WorkflowRolePolicyScope,
 } from "@openducktor/core";
 import { Deferred, Effect, Exit, FiberSet, Scope } from "effect";
 import {
@@ -24,8 +26,8 @@ import type { RuntimeDefinitionsService } from "../runtimes/runtime-definitions-
 import { resolveRuntimeDescriptor } from "../runtimes/runtime-request-resolution";
 import type { AgentSessionLiveStateService } from "./agent-session-live-state-service";
 import type { ApprovalReplyOptions } from "../../ports/agent-session-live-adapter-port";
-import type { createSessionTurnPreparation } from "./session-turn-preparation";
 import { resolveOwnedSessionRoot } from "./session-owner-resolution";
+import { isInRunnerWorkspace, runnerWorkspaceScopeOf } from "./runner-workspace-scope";
 import { createHostOperationWorkers } from "../../effect/host-operation-workers";
 
 /** A read-only role may use the workflow tools of its policy. Reject its other tools that write. */
@@ -53,12 +55,13 @@ export const createHostApprovalPolicy = (deps: {
     AgentSessionLiveStateService,
     "resolvePendingApproval" | "replyApproval" | "list" | "reportApprovalPolicyFailure"
   >;
-  readRoots: (repoPath: string) => Effect.Effect<AgentSessionAuthorizedRoot[], HostError>;
+  readRoots: (scope: RunnerWorkspaceRef) => Effect.Effect<AgentSessionAuthorizedRoot[], HostError>;
   definitions: RuntimeDefinitionsService;
-  preparation: Pick<
-    ReturnType<typeof createSessionTurnPreparation>,
-    "promptSettings" | "taskWorkflow"
-  >;
+  /**
+   * Reads the saved policy of a workflow session with the reply text of a rejected approval of its
+   * role, from the current task workflow and prompt settings.
+   */
+  readReadOnlyRejection: (scope: WorkflowRolePolicyScope) => Effect.Effect<string, HostError>;
   /** The role policy that the live session kept from its start. */
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
   reportFailure: (error: HostError) => Effect.Effect<void>;
@@ -131,32 +134,27 @@ export const createHostApprovalPolicy = (deps: {
             if (replaced(priorKey, occurrence)) automatic.delete(priorKey);
           if (policyOnly && automatic.has(key)) return;
           if (policyOnly) automatic.set(key, { owner, requestId: resolved.request.requestId });
-          const roots = yield* deps.readRoots(resolved.owner.repoPath);
-          const sessions = yield* deps.live.list({ repoPath: resolved.owner.repoPath });
+          const ownerScope = runnerWorkspaceScopeOf(resolved.owner);
+          const roots = yield* deps.readRoots(ownerScope);
+          const sessions = yield* deps.live.list(ownerScope);
           const root = yield* resolveOwnedSessionRoot({ ref: resolved.owner, roots, sessions });
           const descriptor = yield* resolveRuntimeDescriptor(
             deps.definitions,
             resolved.owner.runtimeKind,
           );
           const scope = root.sessionScope;
-          const workflowSession =
+          const workflowSession: WorkflowRolePolicyScope | null =
             scope.kind === "workflow"
               ? {
-                  scope,
-                  workflow: yield* deps.preparation.taskWorkflow({
-                    workspaceId: scope.workspaceId,
-                    repoPath: root.repoPath,
-                    taskId: scope.taskId,
-                  }),
+                  workspaceId: scope.workspaceId,
+                  taskId: scope.taskId,
+                  role: scope.role,
+                  externalSessionId: root.externalSessionId,
                 }
               : null;
           const workflowRole = workflowSession
             ? yield* Effect.try({
-                try: () =>
-                  deps.resolveWorkflowRolePolicy({
-                    ...workflowSession.scope,
-                    externalSessionId: root.externalSessionId,
-                  }),
+                try: () => deps.resolveWorkflowRolePolicy(workflowSession),
                 catch: (cause) => toHostOperationError(cause, "approval-policy.role-policy"),
               })
             : null;
@@ -180,22 +178,8 @@ export const createHostApprovalPolicy = (deps: {
           claims.set(key, claim);
           const work = Effect.gen(function* () {
             let message = input.message;
-            if (reject && workflowSession) {
-              const settings = yield* deps.preparation.promptSettings(
-                { workspaceId: workflowSession.scope.workspaceId, repoPath: root.repoPath },
-                workflowSession.workflow.prompts.readOnlyRejectionKeys,
-              );
-              // A saved layer with a placeholder problem throws. It must reach the failure report.
-              message = yield* Effect.try({
-                try: () =>
-                  workflowSession.workflow.prompts.readOnlyRejection({
-                    role: workflowSession.scope.role,
-                    settings,
-                  }),
-                catch: (cause) =>
-                  toHostOperationError(cause, "approval-policy.read-only-rejection"),
-              });
-            }
+            if (reject && workflowSession)
+              message = yield* deps.readReadOnlyRejection(workflowSession);
             const replyInput: AgentSessionLiveReplyApprovalInput = {
               ...resolved.owner,
               requestId: resolved.request.requestId,
@@ -242,7 +226,7 @@ export const createHostApprovalPolicy = (deps: {
       Effect.runSync(
         FiberSet.run(
           background,
-          reconcile(envelope.repoPath).pipe(Effect.catch(deps.reportFailure)),
+          reconcile(runnerWorkspaceScopeOf(envelope)).pipe(Effect.catch(deps.reportFailure)),
         ),
       );
       return;
@@ -264,13 +248,13 @@ export const createHostApprovalPolicy = (deps: {
       }
     }
   };
-  const reconcile = (repoPath: string) =>
+  const reconcile = (scope: RunnerWorkspaceRef) =>
     Effect.gen(function* () {
-      const sessions = yield* deps.live.list({ repoPath });
+      const sessions = yield* deps.live.list(scope);
       for (const [key, occurrence] of automatic)
-        if (occurrence.owner.repoPath === repoPath) automatic.delete(key);
+        if (isInRunnerWorkspace(occurrence.owner, scope)) automatic.delete(key);
       for (const session of sessions) yield* clearResolved(session);
-      observe({ type: "snapshot", repoPath, sessions: [...sessions], messageQueues: [] });
+      observe({ type: "snapshot", ...scope, sessions: [...sessions], messageQueues: [] });
     });
   return {
     reply: (input: AgentSessionLiveReplyApprovalInput) => reply(input),
@@ -279,3 +263,5 @@ export const createHostApprovalPolicy = (deps: {
     shutdown: () => Scope.close(scope, Exit.void).pipe(Effect.ensuring(workers.shutdown())),
   };
 };
+
+export type HostApprovalPolicy = ReturnType<typeof createHostApprovalPolicy>;

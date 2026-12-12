@@ -4,14 +4,6 @@ import { toDisplayTaskLabels } from "../presentation/task-labels";
 
 export const toTaskLabels = toDisplayTaskLabels;
 
-export const collectSingleTaskCleanupImpactTaskIds = (task: TaskCard | null): string[] => {
-  if (!task) {
-    return [];
-  }
-
-  return [task.id];
-};
-
 /** The workflow actions that the task details show. */
 export const taskDetailsWorkflowActions = (task: TaskCard): readonly TaskWorkflowAction[] =>
   task.taskWorkflow.definition.actions

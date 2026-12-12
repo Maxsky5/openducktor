@@ -1,4 +1,8 @@
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
   settingsSnapshotSchema,
@@ -15,6 +19,7 @@ import { WorkspaceSessionHeader } from "./workspace-session-header";
 setupTestingLibraryFakeTimers();
 
 const record = (): WorkspaceSession => ({
+  runnerId: TEST_RUNNER_ID,
   id: "session-1",
   runtimeKind: "codex",
   externalSessionId: "native-1",
@@ -57,7 +62,7 @@ describe("Workspace Session metadata UI", () => {
           systemListOpenInTools: async () => [
             { toolId: "finder", iconDataUrl: "data:image/png;base64,finder" },
           ],
-          systemOpenDirectoryInTool: async (path, toolId) => {
+          systemOpenDirectoryInTool: async (_runnerId, path, toolId) => {
             opened.push([path, toolId]);
           },
         },
@@ -65,7 +70,11 @@ describe("Workspace Session metadata UI", () => {
       const view = render(
         <QueryProvider connection={connection}>
           <WorkspaceSessionHeader
-            workspace={{ workspaceId: "A", workspaceName: "Workspace", repoPath: "/repo" }}
+            workspace={{
+              workspaceId: "A",
+              workspaceName: "Workspace",
+              checkout: testWorkspaceRecordCheckout("/repo"),
+            }}
             record={session}
             repoActions={null}
             viewControls={null}
@@ -116,7 +125,11 @@ describe("Workspace Session metadata UI", () => {
           viewControls={null}
           onArchive={() => {}}
           isArchiving={false}
-          workspace={{ workspaceId: "A", workspaceName: "Workspace", repoPath: "/repo" }}
+          workspace={{
+            workspaceId: "A",
+            workspaceName: "Workspace",
+            checkout: testWorkspaceRecordCheckout("/repo"),
+          }}
           record={record()}
         />
       </QueryProvider>,
@@ -162,7 +175,11 @@ describe("Workspace Session metadata UI", () => {
           viewControls={null}
           onArchive={() => {}}
           isArchiving={false}
-          workspace={{ workspaceId: "A", workspaceName: "Workspace", repoPath: "/repo" }}
+          workspace={{
+            workspaceId: "A",
+            workspaceName: "Workspace",
+            checkout: testWorkspaceRecordCheckout("/repo"),
+          }}
           record={record()}
         />
       </QueryProvider>,
@@ -225,8 +242,11 @@ describe("Workspace Session metadata UI", () => {
     const view = render(
       <QueryProvider connection={connection}>
         <WorkspaceSessionHistoryDialog
-          workspaceId="filter-test"
-          repoPath="/repo"
+          workspace={{
+            workspaceId: "filter-test",
+            workspaceName: "Workspace",
+            checkout: testWorkspaceRecordCheckout("/repo"),
+          }}
           onClose={() => {}}
         />
       </QueryProvider>,
@@ -272,7 +292,14 @@ describe("Workspace Session metadata UI", () => {
     });
     const view = render(
       <QueryProvider connection={connection}>
-        <WorkspaceSessionHistoryDialog workspaceId="A" repoPath="/repo" onClose={() => {}} />
+        <WorkspaceSessionHistoryDialog
+          workspace={{
+            workspaceId: "A",
+            workspaceName: "Workspace",
+            checkout: testWorkspaceRecordCheckout("/repo"),
+          }}
+          onClose={() => {}}
+        />
       </QueryProvider>,
     );
     try {
@@ -314,7 +341,14 @@ describe("Workspace Session metadata UI", () => {
     });
     const view = render(
       <QueryProvider connection={connection}>
-        <WorkspaceSessionHistoryDialog workspaceId="A" repoPath="/repo" onClose={() => {}} />
+        <WorkspaceSessionHistoryDialog
+          workspace={{
+            workspaceId: "A",
+            workspaceName: "Workspace",
+            checkout: testWorkspaceRecordCheckout("/repo"),
+          }}
+          onClose={() => {}}
+        />
       </QueryProvider>,
     );
     try {
@@ -349,7 +383,11 @@ describe("Workspace Session metadata UI", () => {
           viewControls={null}
           onArchive={() => {}}
           isArchiving={false}
-          workspace={{ workspaceId: "A", workspaceName: "Workspace", repoPath: "/repo" }}
+          workspace={{
+            workspaceId: "A",
+            workspaceName: "Workspace",
+            checkout: testWorkspaceRecordCheckout("/repo"),
+          }}
           record={record()}
         />
       </QueryProvider>,

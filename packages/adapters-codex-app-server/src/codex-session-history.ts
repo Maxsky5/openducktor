@@ -82,7 +82,8 @@ export const loadCodexSessionHistory = async ({
                 turnId: turn.id,
                 turnStatus: turn.status,
                 ref: {
-                  repoPath: input.repoPath,
+                  runnerId: input.runnerId,
+                  workspaceId: input.workspaceId,
                   workingDirectory: input.workingDirectory,
                   externalSessionId: input.externalSessionId,
                   runtimeKind: "codex" as const,

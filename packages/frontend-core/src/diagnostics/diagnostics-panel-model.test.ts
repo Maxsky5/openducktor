@@ -1,3 +1,4 @@
+import { testWorkspaceRecordCheckout } from "../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
   CLAUDE_RUNTIME_DESCRIPTOR,
@@ -21,17 +22,20 @@ import {
 } from "./diagnostics-panel-model";
 import { NO_WORKSPACE_MESSAGE } from "./diagnostics-workspace-model";
 
+const withWorktreeBasePath = (worktreeBasePath: string | null): WorkspaceRecord["checkout"] => ({
+  ...testWorkspaceRecordCheckout("/repo-a"),
+  configuredWorktreeBasePath: worktreeBasePath,
+  defaultWorktreeBasePath: worktreeBasePath,
+  effectiveWorktreeBasePath: worktreeBasePath,
+});
+
 const createWorkspace = (overrides: Partial<WorkspaceRecord> = {}): WorkspaceRecord => ({
   workspaceId: "workspace-a",
   workspaceName: "Repo A",
   abbreviation: null,
   tileColor: null,
-  repoPath: "/repo-a",
   isActive: true,
-  hasConfig: true,
-  configuredWorktreeBasePath: "/worktrees",
-  defaultWorktreeBasePath: "/worktrees",
-  effectiveWorktreeBasePath: "/worktrees",
+  checkout: withWorktreeBasePath("/worktrees"),
   ...overrides,
 });
 
@@ -69,7 +73,7 @@ const createInput = (
   pathCheck: createObservedCheckFixture({ data: { ok: true, error: null } }),
   gitCheck: createObservedCheckFixture({ data: GIT_CHECK }),
   workspace: createWorkspace(),
-  checksRepoPath: "/repo-a",
+  checksWorkspaceId: "workspace-a",
   taskStoreCheck: createObservedCheckFixture({ data: createTaskStoreCheckFixture() }),
   ...overrides,
 });
@@ -227,7 +231,7 @@ describe("buildDiagnosticsPanelModel", () => {
     const model = buildDiagnosticsPanelModel(
       createInput({
         workspace: null,
-        checksRepoPath: null,
+        checksWorkspaceId: null,
         taskStoreCheck: createObservedCheckFixture(),
       }),
     );
@@ -244,8 +248,11 @@ describe("buildDiagnosticsPanelModel", () => {
     const model = buildDiagnosticsPanelModel(
       createInput({
         runtimeStatus,
-        workspace: createWorkspace({ workspaceId: "workspace-b", repoPath: "/repo-b" }),
-        checksRepoPath: "/repo-b",
+        workspace: createWorkspace({
+          workspaceId: "workspace-b",
+          checkout: testWorkspaceRecordCheckout("/repo-b"),
+        }),
+        checksWorkspaceId: "workspace-b",
       }),
     );
 
@@ -257,8 +264,12 @@ describe("buildDiagnosticsPanelModel", () => {
   test("never shows another workspace's checks under the selected workspace label", () => {
     const model = buildDiagnosticsPanelModel(
       createInput({
-        workspace: createWorkspace({ workspaceName: "Repo B", repoPath: "/repo-b" }),
-        checksRepoPath: "/repo-a",
+        workspace: createWorkspace({
+          workspaceId: "workspace-b",
+          workspaceName: "Repo B",
+          checkout: testWorkspaceRecordCheckout("/repo-b"),
+        }),
+        checksWorkspaceId: "workspace-a",
       }),
     );
 
@@ -430,7 +441,7 @@ describe("buildDiagnosticsPanelModel", () => {
   test("puts setup warnings after loading", () => {
     const warningModel = buildDiagnosticsPanelModel(
       createInput({
-        workspace: createWorkspace({ effectiveWorktreeBasePath: null }),
+        workspace: createWorkspace({ checkout: withWorktreeBasePath(null) }),
       }),
     );
     expect(warningModel.summaryState.label).toBe("Setup needed");
@@ -441,7 +452,7 @@ describe("buildDiagnosticsPanelModel", () => {
 
     const loadingModel = buildDiagnosticsPanelModel(
       createInput({
-        workspace: createWorkspace({ effectiveWorktreeBasePath: null }),
+        workspace: createWorkspace({ checkout: withWorktreeBasePath(null) }),
         runtimeStatus: createHostRuntimeStatusContextValue({ isLoading: true, isCurrent: false }),
       }),
     );
@@ -469,7 +480,7 @@ describe("buildDiagnosticsPanelModel", () => {
     const withoutWorkspace = buildDiagnosticsPanelModel(
       createInput({
         workspace: null,
-        checksRepoPath: null,
+        checksWorkspaceId: null,
         runtimeStatus: createHostRuntimeStatusContextValue({
           statusByKind: { claude: createHostRuntimeStatusFixture({ kind: "claude" }) },
         }),

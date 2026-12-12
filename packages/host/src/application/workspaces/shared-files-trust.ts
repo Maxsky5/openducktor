@@ -1,10 +1,8 @@
-import type { RepoConfig, SharedFilesTrust, WorkspaceRef } from "@openducktor/contracts";
+import type { RepoConfig, SharedFilesTrust } from "@openducktor/contracts";
+import type { SharedFilesTrustChange } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
-import type {
-  SettingsConfigError,
-  SettingsConfigPort,
-  SharedFilesTrustRecord,
-} from "../../ports/settings-config-port";
+import type { SettingsConfigError, SharedFilesTrustRecord } from "../../ports/settings-config-port";
+import type { WorkspaceCheckoutsPort } from "../../ports/workspace-checkouts-port";
 import { definesSharedCommands } from "./shared-commands";
 import type { CheckoutSharedSettings } from "./shared-repo-settings-resolver";
 
@@ -16,14 +14,16 @@ export type CheckoutTrust = { readonly commandsDigest: string | null };
  * covers one checkout path, so it ends when the workspace path changes.
  */
 export const readCheckoutTrust = (
-  settingsConfig: Pick<SettingsConfigPort, "readSharedFilesTrust">,
-  config: Pick<RepoConfig, "workspaceId" | "repoPath">,
+  checkouts: Pick<WorkspaceCheckoutsPort, "readTrust">,
+  config: Pick<RepoConfig, "workspaceId" | "checkout">,
 ): Effect.Effect<CheckoutTrust | null, SettingsConfigError> =>
-  settingsConfig
-    .readSharedFilesTrust(config.workspaceId)
+  checkouts
+    .readTrust(config.workspaceId)
     .pipe(
       Effect.map((record) =>
-        record?.repoPath === config.repoPath ? { commandsDigest: record.commandsDigest } : null,
+        record !== null && record.repoPath === config.checkout?.repoPath
+          ? { commandsDigest: record.commandsDigest }
+          : null,
       ),
     );
 
@@ -43,18 +43,15 @@ export const sharedFilesTrustOf = (
     : "trusted";
 };
 
-/** A change of the trust of the shared files of a workspace. */
-export type SharedFilesTrustChange =
-  /** Trusts the current checkout and the reviewed commands. */
-  | { readonly kind: "trust"; readonly commandsDigest: string | null }
-  | { readonly kind: "revoke" }
-  /** The user saved these commands, so a trusted checkout trusts them. Other trust stays. */
-  | { readonly kind: "saved_commands"; readonly commandsDigest: string };
+export type { SharedFilesTrustChange };
 
-/** The trust record of the checkout at `repoPath` after `change`. */
+/**
+ * The trust record of the checkout at `repoPath` after `change`. The runner store applies it in
+ * the transaction that changes the record.
+ */
 export const changedTrustRecord = (
   current: SharedFilesTrustRecord | null,
-  { repoPath }: WorkspaceRef,
+  repoPath: string,
   change: SharedFilesTrustChange,
 ): SharedFilesTrustRecord | null => {
   switch (change.kind) {

@@ -229,9 +229,9 @@ const useTaskSessionMenus = ({
   task: TaskCard | null;
 }) => {
   const router = useRouter();
-  const { repoPath, identity } = target;
+  const { identity } = target;
   const { workspaceId } = target.workspace;
-  const { groups, summaries } = useTaskSessionGroups({ workspaceId, repoPath }, task);
+  const { groups, summaries } = useTaskSessionGroups({ workspaceId }, task);
   const now = useMinuteClock();
   const currentKey = agentSessionIdentityKey(identity);
   const historyItems = useMemo(
@@ -252,7 +252,6 @@ const useTaskSessionMenus = ({
   );
   const quickActions = useTaskQuickActions({
     workspaceId,
-    repoPath,
     task,
     summaries,
   });
@@ -312,11 +311,11 @@ export function SessionHeader({
   showsRail: boolean;
 }): ReactElement | null {
   const target = useSessionTarget();
-  const { owner, readOnly, workspace, repoPath, identity } = target;
+  const { owner, readOnly, workspace, identity } = target;
   const facts = useSessionFacts();
   const { modelCatalog } = useSessionRuntimeInfo();
   const taskId = owner.kind === "task" ? owner.taskId : null;
-  const { task } = useRepoTask({ workspaceId: workspace.workspaceId, repoPath }, taskId);
+  const { task } = useRepoTask({ workspaceId: workspace.workspaceId }, taskId);
   const { width } = useWindowDimensions();
   const { title, details, accessibilityLabel } = sessionHeaderText({
     owner,
@@ -431,7 +430,6 @@ export function SessionHeader({
       {showsRail && owner.kind === "task" && !readOnly ? (
         <SessionWorkflowRail
           workspaceId={workspace.workspaceId}
-          repoPath={repoPath}
           taskId={owner.taskId}
           role={owner.role}
           orientation="row"

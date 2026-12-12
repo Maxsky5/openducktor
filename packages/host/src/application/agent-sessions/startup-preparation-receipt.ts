@@ -1,4 +1,5 @@
 import type {
+  AgentSessionLiveEnvelope,
   AgentSessionLiveRef,
   RuntimeProfileId,
   StartupPreparedHandoff,
@@ -10,7 +11,6 @@ import type {
   AgentSessionLiveAdapterRegistryPort,
 } from "../../ports/agent-session-live-adapter-port";
 import type { AgentSessionLiveStateService } from "./agent-session-live-state-service.types";
-import type { AgentSessionLiveEnvelopeDraft } from "./agent-session-live-envelope";
 import type { LiveStateCoordinator } from "./live-state-coordinator";
 
 /** Runs under the live coordinator while the native preparation registration remains attached. */
@@ -20,7 +20,7 @@ export function createStartupPreparationFinalizer(owner: {
   resolveProfileId: (ref: AgentSessionLiveRef) => Effect.Effect<RuntimeProfileId, HostError>;
   read: AgentSessionLiveStateService["read"];
   requireAttached: (registration: AgentSessionLiveRegistration) => Effect.Effect<void, HostError>;
-  publish: (envelope: AgentSessionLiveEnvelopeDraft) => Effect.Effect<void, HostError>;
+  publish: (envelope: AgentSessionLiveEnvelope) => Effect.Effect<void, HostError>;
   sequence: () => number;
 }) {
   return (

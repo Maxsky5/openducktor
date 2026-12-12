@@ -12,6 +12,7 @@ import type {
 import { createTaskServiceTestDouble } from "../../test-support/task-service-test-double";
 import { HostOperationError } from "../../effect/host-errors";
 import { createTaskCommandHandlers } from "./task-command-handlers";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import type { HostCommandHandlerError } from "../router/host-command-router";
 
 type TaskCommandService = Parameters<typeof createTaskCommandHandlers>[0];
@@ -28,6 +29,7 @@ const taskFixture: TaskCard = {
   priority: 2,
   issueType: "task",
   removeWorktreeOnClose: null,
+  runnerId: null,
   workflow: specPlanBuildReference(),
   workflowSteps: [],
   availableActions: [],
@@ -98,34 +100,29 @@ describe("createTaskCommandHandlers", () => {
         },
       }),
     );
-    expect(
-      await runHandler(handlers.tasks_list({ workspaceId: "repo", repoPath: "/repo" })),
-    ).toEqual([]);
-    expect(
-      await runHandler(handlers.tasks_list_all({ workspaceId: "repo", repoPath: "/repo" })),
-    ).toEqual([closed]);
-    expect(calls).toEqual([{ workspaceId: "repo", repoPath: "/repo" }]);
-    expect(() => handlers.tasks_list_all({ workspaceId: "repo" })).toThrow("repoPath is required.");
+    expect(await runHandler(handlers.tasks_list({ workspaceId: "repo" }))).toEqual([]);
+    expect(await runHandler(handlers.tasks_list_all({ workspaceId: "repo" }))).toEqual([closed]);
+    expect(calls).toEqual([{ workspaceId: "repo" }]);
+    expect(() => handlers.tasks_list_all({})).toThrow("workspaceId is required.");
   });
-  test.each([
-    { repoPath: " " },
-    { workspaceId: " ", repoPath: "/repo" },
-    { workspaceId: 42, repoPath: "/repo" },
-  ])("rejects invalid manual sync input before dispatch: %j", (input) => {
-    let dispatched = false;
-    const handlers = createTaskCommandHandlers(
-      createTaskCommandService({
-        repoPullRequestSync: () => {
-          dispatched = true;
-          return Effect.succeed({ ok: true });
-        },
-      }),
-    );
-    expect(() => handlers.repo_pull_request_sync(input)).toThrow(
-      "repo_pull_request_sync input is invalid",
-    );
-    expect(dispatched).toBe(false);
-  });
+  test.each([{}, { workspaceId: " " }, { workspaceId: 42 }])(
+    "rejects invalid manual sync input before dispatch: %j",
+    (input) => {
+      let dispatched = false;
+      const handlers = createTaskCommandHandlers(
+        createTaskCommandService({
+          repoPullRequestSync: () => {
+            dispatched = true;
+            return Effect.succeed({ ok: true });
+          },
+        }),
+      );
+      expect(() => handlers.repo_pull_request_sync(input)).toThrow(
+        "repo_pull_request_sync input is invalid",
+      );
+      expect(dispatched).toBe(false);
+    },
+  );
   test("registers task_ids_list for the IDs of all tasks of a repository", async () => {
     const inputs: unknown[] = [];
     const handlers = createTaskCommandHandlers(
@@ -139,13 +136,12 @@ describe("createTaskCommandHandlers", () => {
       }),
     );
 
-    await expect(
-      runHandler(handlers.task_ids_list?.({ workspaceId: "repo", repoPath: "/repo" })),
-    ).resolves.toEqual(["task-1", "task-2"]);
-    expect(inputs).toEqual([{ workspaceId: "repo", repoPath: "/repo" }]);
-    expect(() => handlers.task_ids_list?.({ workspaceId: "repo" })).toThrow(
-      "repoPath is required.",
-    );
+    await expect(runHandler(handlers.task_ids_list?.({ workspaceId: "repo" }))).resolves.toEqual([
+      "task-1",
+      "task-2",
+    ]);
+    expect(inputs).toEqual([{ workspaceId: "repo" }]);
+    expect(() => handlers.task_ids_list?.({})).toThrow("workspaceId is required.");
   });
 
   test("registers tasks_list", async () => {
@@ -422,50 +418,40 @@ describe("createTaskCommandHandlers", () => {
       },
     });
     const handlers = createTaskCommandHandlers(service);
-    await expect(
-      runHandler(handlers.tasks_list?.({ workspaceId: "repo", repoPath: "/repo" })),
-    ).resolves.toEqual([]);
+    await expect(runHandler(handlers.tasks_list?.({ workspaceId: "repo" }))).resolves.toEqual([]);
     await expect(
       runHandler(
         handlers.task_create?.({
           workspaceId: "repo",
-          repoPath: "/repo",
           input: { title: "Task", issueType: "task", priority: 2 },
         }),
       ),
     ).resolves.toBeDefined();
     await expect(
-      runHandler(
-        handlers.task_delete?.({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
-      ),
+      runHandler(handlers.task_delete?.({ workspaceId: "repo", taskId: "task-1" })),
     ).resolves.toEqual({ ok: true });
     await expect(
       runHandler(
         handlers.task_close?.({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           removeWorktree: false,
         }),
       ),
     ).resolves.toBeDefined();
     await expect(
-      runHandler(
-        handlers.task_reset?.({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
-      ),
+      runHandler(handlers.task_reset?.({ workspaceId: "repo", taskId: "task-1" })),
     ).resolves.toBeDefined();
     await expect(
-      runHandler(
-        handlers.task_metadata_get?.({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
-      ),
+      runHandler(handlers.task_metadata_get?.({ workspaceId: "repo", taskId: "task-1" })),
     ).resolves.toBeDefined();
     await expect(
       runHandler(
         handlers.agent_session_delete?.({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           identity: {
+            runnerId: TEST_RUNNER_ID,
             externalSessionId: "session-1",
             runtimeKind: "opencode",
             workingDirectory: "/repo/task-1",
@@ -477,7 +463,6 @@ describe("createTaskCommandHandlers", () => {
       runHandler(
         handlers.agent_sessions_list?.({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
         }),
       ),
@@ -486,7 +471,6 @@ describe("createTaskCommandHandlers", () => {
       runHandler(
         handlers.agent_sessions_list_for_tasks?.({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskIds: ["task-2", "task-1", "task-2"],
         }),
       ),
@@ -495,7 +479,6 @@ describe("createTaskCommandHandlers", () => {
       runHandler(
         handlers.task_approval_context_get?.({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
         }),
       ),
@@ -504,7 +487,6 @@ describe("createTaskCommandHandlers", () => {
       runHandler(
         handlers.task_pull_request_detect?.({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
         }),
       ),
@@ -513,7 +495,6 @@ describe("createTaskCommandHandlers", () => {
       runHandler(
         handlers.task_pull_request_unlink?.({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
         }),
       ),
@@ -522,7 +503,6 @@ describe("createTaskCommandHandlers", () => {
       runHandler(
         handlers.task_pull_request_upsert?.({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           input: { title: "PR", body: "Body" },
         }),
@@ -532,7 +512,6 @@ describe("createTaskCommandHandlers", () => {
       runHandler(
         handlers.task_direct_merge?.({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           input: {
             removeWorktree: true,
@@ -550,7 +529,6 @@ describe("createTaskCommandHandlers", () => {
       runHandler(
         handlers.task_direct_merge_complete?.({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           removeWorktree: true,
         }),
@@ -560,7 +538,6 @@ describe("createTaskCommandHandlers", () => {
       runHandler(
         handlers.task_pull_request_link_merged?.({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           pullRequest: {
             providerId: "github",
@@ -578,7 +555,6 @@ describe("createTaskCommandHandlers", () => {
       runHandler(
         handlers.task_apply_event?.({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           eventId: "defer",
         }),
@@ -588,20 +564,18 @@ describe("createTaskCommandHandlers", () => {
       runHandler(
         handlers.task_update?.({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           patch: { title: "Task" },
         }),
       ),
     ).resolves.toBeDefined();
     await expect(
-      runHandler(handlers.repo_pull_request_sync?.({ workspaceId: "repo", repoPath: "/repo" })),
+      runHandler(handlers.repo_pull_request_sync?.({ workspaceId: "repo" })),
     ).resolves.toEqual({ ok: true });
     await expect(
       runHandler(
         handlers.workflow_artifact_save?.({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           code: "qaReport",
           markdown: "Looks good",
@@ -616,7 +590,6 @@ describe("createTaskCommandHandlers", () => {
       runHandler(
         handlers.workflow_artifact_save?.({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           code: "spec",
           markdown: "# Spec",
@@ -628,45 +601,43 @@ describe("createTaskCommandHandlers", () => {
       runHandler(
         handlers.workflow_artifact_get?.({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           code: "plan",
         }),
       ),
     ).resolves.toEqual(artifactFixture);
     expect(calls).toEqual([
-      { command: "tasks_list", input: { workspaceId: "repo", repoPath: "/repo" } },
+      { command: "tasks_list", input: { workspaceId: "repo" } },
       {
         command: "task_create",
         input: {
           workspaceId: "repo",
-          repoPath: "/repo",
           task: { title: "Task", issueType: "task", priority: 2 },
         },
       },
       {
         command: "task_delete",
-        input: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
+        input: { workspaceId: "repo", taskId: "task-1" },
       },
       {
         command: "task_close",
-        input: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1", removeWorktree: false },
+        input: { workspaceId: "repo", taskId: "task-1", removeWorktree: false },
       },
       {
         command: "task_reset",
-        input: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
+        input: { workspaceId: "repo", taskId: "task-1" },
       },
       {
         command: "task_metadata_get",
-        input: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
+        input: { workspaceId: "repo", taskId: "task-1" },
       },
       {
         command: "agent_session_delete",
         input: {
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           identity: {
+            runnerId: TEST_RUNNER_ID,
             externalSessionId: "session-1",
             runtimeKind: "opencode",
             workingDirectory: "/repo/task-1",
@@ -675,29 +646,28 @@ describe("createTaskCommandHandlers", () => {
       },
       {
         command: "agent_sessions_list",
-        input: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
+        input: { workspaceId: "repo", taskId: "task-1" },
       },
       {
         command: "agent_sessions_list_for_tasks",
-        input: { workspaceId: "repo", repoPath: "/repo", taskIds: ["task-2", "task-1"] },
+        input: { workspaceId: "repo", taskIds: ["task-2", "task-1"] },
       },
       {
         command: "task_approval_context_get",
-        input: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
+        input: { workspaceId: "repo", taskId: "task-1" },
       },
       {
         command: "task_pull_request_detect",
-        input: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
+        input: { workspaceId: "repo", taskId: "task-1" },
       },
       {
         command: "task_pull_request_unlink",
-        input: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
+        input: { workspaceId: "repo", taskId: "task-1" },
       },
       {
         command: "task_pull_request_upsert",
         input: {
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           content: { title: "PR", body: "Body" },
         },
@@ -706,7 +676,6 @@ describe("createTaskCommandHandlers", () => {
         command: "task_direct_merge",
         input: {
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           input: {
             removeWorktree: true,
@@ -721,13 +690,12 @@ describe("createTaskCommandHandlers", () => {
       },
       {
         command: "task_direct_merge_complete",
-        input: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1", removeWorktree: true },
+        input: { workspaceId: "repo", taskId: "task-1", removeWorktree: true },
       },
       {
         command: "task_pull_request_link_merged",
         input: {
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           pullRequest: {
             providerId: "github",
@@ -742,26 +710,24 @@ describe("createTaskCommandHandlers", () => {
       },
       {
         command: "task_apply_event",
-        input: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1", eventId: "defer" },
+        input: { workspaceId: "repo", taskId: "task-1", eventId: "defer" },
       },
       {
         command: "task_update",
         input: {
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           patch: { title: "Task" },
         },
       },
       {
         command: "repo_pull_request_sync",
-        input: { workspaceId: "repo", repoPath: "/repo" },
+        input: { workspaceId: "repo" },
       },
       {
         command: "workflow_artifact_save",
         input: {
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           code: "qaReport",
           markdown: "Looks good",
@@ -775,7 +741,6 @@ describe("createTaskCommandHandlers", () => {
         command: "workflow_artifact_save",
         input: {
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           code: "spec",
           markdown: "# Spec",
@@ -786,7 +751,7 @@ describe("createTaskCommandHandlers", () => {
       },
       {
         command: "workflow_artifact_get",
-        input: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1", code: "plan" },
+        input: { workspaceId: "repo", taskId: "task-1", code: "plan" },
       },
     ]);
   });
@@ -795,7 +760,6 @@ describe("createTaskCommandHandlers", () => {
 test("passes reviewed publication consent through the completion command boundary", async () => {
   const intent = {
     workspaceId: "repo",
-    repoPath: "/repo",
     taskId: "task-1",
     removeWorktree: true,
     publicationConsent: {

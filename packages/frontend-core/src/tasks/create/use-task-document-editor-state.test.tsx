@@ -22,7 +22,7 @@ const originalConsoleError = console.error;
 
 type HookArgs = Parameters<typeof useTaskDocumentEditorState>[0];
 
-const workspace = { workspaceId: "workspace-1", repoPath: "/repo" };
+const workspace = { workspaceId: "workspace-1" };
 
 const createHookHarness = (initialProps: HookArgs) => {
   const connection = createTestClientConnection();
@@ -35,7 +35,6 @@ const createBaseProps = (overrides: Partial<HookArgs> = {}): HookArgs => ({
   documentCodes: ["spec", "plan", "qaReport"],
   open: true,
   taskId: "task-1",
-  repoPath: "/repo",
   workspaceId: "workspace-1",
   activeSection: "spec",
   loadDocument: async (_taskId, code) => ({

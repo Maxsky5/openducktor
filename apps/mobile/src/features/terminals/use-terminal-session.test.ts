@@ -1,4 +1,5 @@
 import "@openducktor/frontend-core/test-support/dom-environment";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
 import type { TerminalSessionTransport } from "./terminal-session";
@@ -16,14 +17,14 @@ const handlers: TerminalSessionHandlers = {
 const createTransport = () => {
   const calls: string[] = [];
   const transport: TerminalSessionTransport = {
-    subscribe: (terminalId) => {
+    subscribe: ({ terminalId }) => {
       calls.push(`subscribe:${terminalId}`);
       return () => calls.push(`unsubscribe:${terminalId}`);
     },
     acknowledge: async () => {},
     write: async () => {},
     resize: async () => {},
-    releaseEmulator: (terminalId) => {
+    releaseEmulator: ({ terminalId }) => {
       calls.push(`release:${terminalId}`);
     },
   };
@@ -37,6 +38,7 @@ describe("useTerminalSession", () => {
       ({ active }: { active: boolean }) =>
         useTerminalSession({
           controller: transport,
+          runnerId: TEST_RUNNER_ID,
           terminalId: "terminal-1",
           active,
           commandsOpen: true,
@@ -65,6 +67,7 @@ describe("useTerminalSession", () => {
     const { result } = renderHook(() =>
       useTerminalSession({
         controller: transport,
+        runnerId: TEST_RUNNER_ID,
         terminalId: "terminal-1",
         active: false,
         commandsOpen: true,

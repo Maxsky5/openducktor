@@ -44,6 +44,10 @@ import { useAgentStudioSelectionActions } from "./session-actions/use-agent-stud
 import { deriveSelectedSessionViewProjection } from "@openducktor/frontend-core/sessions/session-view/selected-session-view-projection";
 import { useAgentStudioSessionActions } from "./use-agent-studio-session-actions";
 import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type HookArgs = Parameters<typeof useAgentStudioSessionActions>[0];
 
@@ -103,6 +107,7 @@ const summarizeSessions = (sessions: ReturnType<typeof createSession>[]) =>
   sessions.map(toAgentSessionSummary);
 
 const sessionIdentity = (externalSessionId: string) => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   runtimeKind: "opencode" as const,
   workingDirectory: `/repo/worktrees/${externalSessionId}`,
@@ -259,7 +264,7 @@ const createHookHarness = (initialProps: HookArgs) =>
 const createBaseArgs = (): HookArgs => {
   return {
     activeWorkspaceId: "workspace-1",
-    workspaceRepoPath: "/repo",
+    workspaceCheckout: testWorkspaceCheckout(),
     favoriteState: {
       favorites: [],
       isLoading: false,
@@ -337,7 +342,7 @@ describe("useAgentStudioSessionActions", () => {
         sessionSummary: null,
         selectedTask: null,
         sessionFault: null,
-        readModelLoadState: { kind: "ready", workspaceRepoPath: "/repo" },
+        readModelLoadState: { kind: "ready", workspaceId: "workspace-1" },
         runtimeReadinessState: "ready",
       }),
     };
@@ -369,7 +374,7 @@ describe("useAgentStudioSessionActions", () => {
         sessionSummary: null,
         selectedTask: null,
         sessionFault: null,
-        readModelLoadState: { kind: "ready", workspaceRepoPath: "/repo" },
+        readModelLoadState: { kind: "ready", workspaceId: "workspace-1" },
         runtimeReadinessState: "ready",
       }),
     };
@@ -390,7 +395,8 @@ describe("useAgentStudioSessionActions", () => {
       agentSessionResumeFailure: {
         reason: "completed_turn",
         sessionRef: {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           runtimeKind: "opencode",
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
@@ -430,7 +436,8 @@ describe("useAgentStudioSessionActions", () => {
       agentSessionResumeFailure: {
         reason: "runtime_unavailable",
         sessionRef: {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           runtimeKind: "opencode",
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
@@ -469,7 +476,8 @@ describe("useAgentStudioSessionActions", () => {
       agentSessionResumeFailure: {
         reason: "runtime_unavailable",
         sessionRef: {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           runtimeKind: "opencode",
           workingDirectory: "/repo/worktree",
           externalSessionId: "session-1",
@@ -562,6 +570,7 @@ describe("useAgentStudioSessionActions", () => {
     const scheduleQueryUpdate = mock(() => {});
     const selectAgentStudioSelection = mock(() => {});
     const createdSession: AgentSessionIdentity = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-new",
       runtimeKind: "codex",
       workingDirectory: "/repo/worktrees/task-1",
@@ -757,6 +766,7 @@ describe("useAgentStudioSessionActions", () => {
           {
             value: "builder-1",
             sourceSession: {
+              runnerId: TEST_RUNNER_ID,
               externalSessionId: "builder-1",
               runtimeKind: "opencode",
               workingDirectory: "/repo/worktree",
@@ -766,6 +776,7 @@ describe("useAgentStudioSessionActions", () => {
           },
         ],
         initialSourceSession: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "builder-1",
           runtimeKind: "opencode",
           workingDirectory: "/repo/worktree",
@@ -913,8 +924,7 @@ describe("useAgentStudioSessionActions", () => {
         expect(await state.messageDelivery.onSend(draft, "default")).toMatchObject({
           kind: "recover_draft",
           originKey: "workspace-1:task-1:spec:new",
-          recoveryKey:
-            "workspace-1:task-1:spec:session-new|opencode|%2Frepo%2Fworktrees%2Fsession-new",
+          recoveryKey: `workspace-1:task-1:spec:${TEST_RUNNER_ID}|session-new|opencode|%2Frepo%2Fworktrees%2Fsession-new`,
           error: expect.objectContaining({ message: failure.message }),
           inAppFeedbackHandled: true,
         });

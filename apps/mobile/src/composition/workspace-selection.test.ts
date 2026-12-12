@@ -1,4 +1,5 @@
 import "@openducktor/frontend-core/test-support/dom-environment";
+import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
   ActiveWorkspaceContext,
@@ -14,8 +15,16 @@ import { createElement, type PropsWithChildren, type ReactElement, useMemo, useS
 import { useMobileWorkspaces, WorkspaceSelectionProvider } from "./workspace-selection";
 
 const workspaces = [
-  createWorkspaceRecordFixture({ workspaceId: "a", workspaceName: "A", repoPath: "/repos/a" }),
-  createWorkspaceRecordFixture({ workspaceId: "b", workspaceName: "B", repoPath: "/repos/b" }),
+  createWorkspaceRecordFixture({
+    workspaceId: "a",
+    workspaceName: "A",
+    checkout: testWorkspaceRecordCheckout("/repos/a"),
+  }),
+  createWorkspaceRecordFixture({
+    workspaceId: "b",
+    workspaceName: "B",
+    checkout: testWorkspaceRecordCheckout("/repos/b"),
+  }),
 ];
 
 function ActiveWorkspaceHost({ children }: PropsWithChildren): ReactElement {

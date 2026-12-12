@@ -2,7 +2,7 @@ import { BUILTIN_TASK_ASSIGNMENT } from "../../tasks/task-workflows";
 import { afterEach } from "bun:test";
 import type { TaskAssetFailure } from "@openducktor/contracts";
 import { Cause, Effect, Exit, Option } from "effect";
-import { createNodeTaskAssetFilePort } from "../../../adapters/node/filesystem-task-asset-file-port";
+import { createNodeTaskAssetFilePort } from "../../../adapters/task-assets/filesystem-task-asset-file-port";
 import { createSqliteTaskAssetRegistry } from "../../../adapters/sqlite/sqlite-task-asset-registry";
 import { createSqliteTaskStoreHarness } from "../../../adapters/sqlite/sqlite-task-store-test-support";
 import { TaskAssetError } from "../../../effect/task-asset-error";

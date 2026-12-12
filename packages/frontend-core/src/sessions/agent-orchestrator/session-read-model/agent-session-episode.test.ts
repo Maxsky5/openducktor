@@ -4,6 +4,7 @@ import { createAgentSessionFixture } from "../../../test-support/shared-test-fix
 import { createAgentSessionCollection, getAgentSession } from "../../agent-session-collection";
 import { applyAgentSessionLiveDelta } from "./agent-session-live-projection";
 import { projectSessionTranscriptActivity } from "./agent-session-live-activity";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 describe("ordered session execution episodes", () => {
   for (const sessionAssociation of [
@@ -19,7 +20,8 @@ describe("ordered session execution episodes", () => {
           executionEpisodeId: "old",
         });
         const ref = {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           runtimeKind: session.runtimeKind,
           workingDirectory: session.workingDirectory,
           externalSessionId: session.externalSessionId,
@@ -54,7 +56,8 @@ describe("ordered session execution episodes", () => {
           executionEpisodeId: "same",
         });
         const ref = {
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           runtimeKind: session.runtimeKind,
           workingDirectory: session.workingDirectory,
           externalSessionId: session.externalSessionId,

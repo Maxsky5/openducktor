@@ -12,11 +12,7 @@ import {
 import type { createSessionCommandReadiness } from "./session-command-readiness";
 import { hasForegroundTurn, isGoalDrivingWork } from "./session-foreground-readiness";
 import { Clock, Effect } from "effect";
-import {
-  type HostError,
-  HostValidationError,
-  toHostOperationError,
-} from "../../effect/host-errors";
+import { HostValidationError, toHostOperationError } from "../../effect/host-errors";
 import type { SessionLaunchSendOptions } from "../../ports/session-launch-runtime-port";
 import type { AgentSessionLiveStateService } from "./agent-session-live-state-service";
 import type {
@@ -36,7 +32,6 @@ export const createSessionGoalCommands = ({
   runtime,
   turnPreparation,
   checkPending,
-  canonicalizeRepoPath,
   policyFor,
 }: {
   goalRules: SessionGoalRules;
@@ -44,7 +39,6 @@ export const createSessionGoalCommands = ({
   runtime: Pick<AgentSessionLiveStateService, "controlGoal">;
   turnPreparation: Pick<ReturnType<typeof createSessionTurnPreparation>, "context">;
   checkPending: ReturnType<typeof createSessionCommandReadiness>["checkPending"];
-  canonicalizeRepoPath: (repoPath: string) => Effect.Effect<string, HostError>;
   policyFor: (scope: AgentSessionScope) => AgentSessionOperationPolicy;
 }) => {
   const requireAllowed = (
@@ -96,7 +90,8 @@ export const createSessionGoalCommands = ({
           ? ((yield* turnPreparation.context(content)) ?? content.systemPrompt)
           : undefined;
       const input = {
-        repoPath: content.repoPath,
+        runnerId: content.runnerId,
+        workspaceId: content.workspaceId,
         runtimeKind: content.runtimeKind,
         workingDirectory: content.workingDirectory,
         externalSessionId: content.externalSessionId,
@@ -129,9 +124,7 @@ export const createSessionGoalCommands = ({
   const applyAction = (input: AgentSessionGoalControlInput) =>
     owner.supervise(
       Effect.gen(function* () {
-        const repoPath = yield* canonicalizeRepoPath(input.repoPath);
-        const { action, ...target } = input;
-        const ref = { ...target, repoPath };
+        const { action, ...ref } = input;
         const command: AgentSessionGoalCommand = { kind: action };
         const guard = goalCommandStartsWork(command) ? owner.captureGuard(ref) : undefined;
         const root = yield* owner.root(ref);

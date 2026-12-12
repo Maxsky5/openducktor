@@ -13,13 +13,18 @@ export type TaskCompletionState = {
   deletedBranches?: { name: string; oid: string }[];
   /** The completed cleanup kept the worktree, so a retry that removes it cleans up again. */
   keptWorktree?: true;
-  observation: TaskCompletionObservation;
+  observation: TaskCompletionProgress;
 };
-type TaskCompletionScope = Pick<TaskCompletionObservation, "workspaceId" | "repoPath" | "taskId">;
-const scopeKey = ({ workspaceId, repoPath, taskId }: TaskCompletionScope) =>
-  JSON.stringify([workspaceId, repoPath, taskId]);
+/**
+ * The completion observation of a task without its runner. The publisher adds the runner, because
+ * the completion runs on the runner of the host that publishes it.
+ */
+export type TaskCompletionProgress = Omit<TaskCompletionObservation, "runnerId">;
+type TaskCompletionScope = Pick<TaskCompletionObservation, "workspaceId" | "taskId">;
+const scopeKey = ({ workspaceId, taskId }: TaskCompletionScope) =>
+  JSON.stringify([workspaceId, taskId]);
 export const createTaskCompletionState = (
-  publish: ((observation: TaskCompletionObservation) => Effect.Effect<void, HostError>) | undefined,
+  publish: ((observation: TaskCompletionProgress) => Effect.Effect<void, HostError>) | undefined,
 ) => {
   const states = new Map<string, TaskCompletionState>();
   return {
@@ -28,7 +33,8 @@ export const createTaskCompletionState = (
         const discarded = states.delete(scopeKey(scope));
         if (publish)
           yield* publish({
-            ...scope,
+            workspaceId: scope.workspaceId,
+            taskId: scope.taskId,
             phase: "settled",
             confirmedDestinations: [],
             uncertainDestinations: [],
@@ -37,18 +43,18 @@ export const createTaskCompletionState = (
       }),
     ensure: (scope: TaskCompletionScope) => {
       const key = scopeKey(scope);
-      let state = states.get(key);
-      if (!state) {
-        state = {
-          observation: {
-            ...scope,
-            phase: "settled",
-            confirmedDestinations: [],
-            uncertainDestinations: [],
-          },
-        };
-        states.set(key, state);
-      }
+      const current = states.get(key);
+      if (current) return current;
+      const state: TaskCompletionState = {
+        observation: {
+          workspaceId: scope.workspaceId,
+          taskId: scope.taskId,
+          phase: "settled",
+          confirmedDestinations: [],
+          uncertainDestinations: [],
+        },
+      };
+      states.set(key, state);
       return state;
     },
     publish: (state: TaskCompletionState) => {

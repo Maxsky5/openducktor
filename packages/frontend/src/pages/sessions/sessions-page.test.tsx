@@ -1,4 +1,8 @@
 import { expect, mock, test } from "bun:test";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { memo, type ReactElement, type ReactNode, useEffect, useMemo, useState } from "react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
@@ -72,7 +76,10 @@ function Harness({
   const [, setRefreshes] = useState(0);
   const [active, setActive] = useState<ActiveWorkspace | null>(workspace);
   const [isListed, setIsListed] = useState(true);
-  const other = createWorkspaceRecordFixture({ workspaceId: "beta", repoPath: "/beta" });
+  const other = createWorkspaceRecordFixture({
+    workspaceId: "beta",
+    checkout: testWorkspaceRecordCheckout("/beta"),
+  });
   const navigate = useNavigate();
   const tasks = [
     createTaskCardFixture({ id: "current", status: closed ? "closed" : "human_review" }),
@@ -179,6 +186,7 @@ test.each(["partial", "fresh"] as const)(
           taskId: "current",
           role: "planner" as const,
           identity: {
+            runnerId: TEST_RUNNER_ID,
             externalSessionId: `native-${runtimeKind}`,
             runtimeKind,
             workingDirectory: "/repo",
@@ -445,10 +453,9 @@ test("task and chat switches keep their inputs and terminal viewports and stop h
         label: key,
         context: {
           workspaceId: current.workspaceId,
-          repoPath: current.repoPath,
           taskId: "current",
         },
-        initialWorkingDir: current.repoPath,
+        initialWorkingDir: "/repo",
         createdAt: "2026-10-18T00:00:00.000Z",
         lifecycle: "running",
         exit: null,
@@ -461,9 +468,9 @@ test("task and chat switches keep their inputs and terminal viewports and stop h
       terminals: createTerminalSessionsFixture({
         scopeKey,
         tabs: [tab],
-        mountedTabs: [{ scopeKey, tab }],
+        mountedTabs: [{ scopeKey, runnerId: TEST_RUNNER_ID, tab }],
       }),
-      terminalMounts: [{ key, scopeKey, tab, value: key }],
+      terminalMounts: [{ key, scopeKey, runnerId: TEST_RUNNER_ID, tab, value: key }],
       activeTerminalKey: key,
     });
     return (

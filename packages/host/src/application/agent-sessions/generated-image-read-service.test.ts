@@ -6,10 +6,13 @@ import { createGeneratedImageCommandHandlers } from "../../interface/commands/ge
 import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/service-test-doubles";
 import { createGeneratedImageReadService } from "./generated-image-read-service";
 import { HostValidationError } from "../../effect/host-errors";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const input = {
+  runnerId: TEST_RUNNER_ID,
   ref: {
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-1",
     runtimeKind: "codex" as const,
     workingDirectory: "/repo/worktree",
     externalSessionId: "thread",
@@ -33,8 +36,8 @@ const codexImageDefinition = {
 const definitions = {
   listRuntimeDefinitions: () => [codexImageDefinition],
 };
-const requireRepoScope = (ref: { repoPath: string }) =>
-  ref.repoPath === input.ref.repoPath
+const requireWorkspaceScope = (ref: { workspaceId: string }) =>
+  ref.workspaceId === input.ref.workspaceId
     ? Effect.void
     : Effect.fail(
         new HostValidationError({
@@ -72,7 +75,7 @@ test("reads through the scoped adapter without live snapshot or resume and rejec
         }),
     },
     definitions,
-    requireRepoScope,
+    requireWorkspaceScope,
   );
   const command = createGeneratedImageCommandHandlers(service).agent_session_read_generated_image;
   expect(await Effect.runPromise(command(input))).toEqual({ ...input, ...payload });
@@ -88,7 +91,7 @@ test("reads through the scoped adapter without live snapshot or resume and rejec
     );
   }
   for (const ref of [
-    { ...input.ref, repoPath: "/other" },
+    { ...input.ref, workspaceId: "other-workspace" },
     { ...input.ref, runtimeKind: "opencode" as const },
   ]) {
     await expect(Effect.runPromise(service.read({ ...input, ref }))).rejects.toThrow();
@@ -123,7 +126,7 @@ for (const stage of ["source", "file"] as const) {
           }),
       },
       definitions,
-      requireRepoScope,
+      requireWorkspaceScope,
     );
     const fiber = Effect.runFork(service.read(input).pipe(Effect.result));
     await Effect.runPromise(Deferred.await(entered));
@@ -146,7 +149,7 @@ test("unsupported capability prevents source and file reads", async () => {
     {
       listRuntimeDefinitions: () => [],
     },
-    requireRepoScope,
+    requireWorkspaceScope,
   );
   await expect(Effect.runPromise(service.read(input))).rejects.toThrow("does not support");
 });
@@ -176,7 +179,7 @@ test("a rejected output revision prevents file reads", async () => {
         }),
     },
     definitions,
-    requireRepoScope,
+    requireWorkspaceScope,
   );
   const result = await Effect.runPromise(Effect.result(service.read(input)));
   expect(result._tag).toBe("Failure");
@@ -192,7 +195,7 @@ test("batch and metadata commands reject file paths, oversized batches, and inva
       read: () => Effect.die(new Error("Unexpected file read")),
     },
     definitions,
-    requireRepoScope,
+    requireWorkspaceScope,
   );
   const commands = createGeneratedImageCommandHandlers(service);
   for (const request of [

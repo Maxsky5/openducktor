@@ -10,6 +10,7 @@ import {
   replyLineLabel,
   sentLineLabel,
 } from "./agent-message-label";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const line = (fields: Partial<SessionToolLine>): SessionToolLine => ({
   kind: "wait",
@@ -66,6 +67,7 @@ describe("agent party title", () => {
       workspaceName: "Workspace",
       displayName: "Login decision",
       kind: "workspace",
+      runnerId: TEST_RUNNER_ID,
       runtimeKind: "opencode",
       externalSessionId: "5ef8",
       workingDirectory: "/repo",

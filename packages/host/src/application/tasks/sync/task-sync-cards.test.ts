@@ -13,7 +13,7 @@ import {
 import { Effect } from "effect";
 import { createDefaultGlobalConfig } from "../../../config/global-config";
 import { createSqliteTaskStoreHarness } from "../../../adapters/sqlite/sqlite-task-store-test-support";
-import { createTaskServiceWithMutationProgress } from "../task-service";
+import { createTaskServiceWithMutationProgress } from "../../../test-support/test-task-service";
 import { createEventPublishingTaskService } from "../event-publishing-task-service";
 import { enrichTask } from "../support/task-workflow-helpers";
 import { createTaskSyncServiceForTest } from "./task-sync-service.test-support";
@@ -38,7 +38,6 @@ describe("committed task cards", () => {
       const task = await Effect.runPromise(
         store.createTask({
           workspaceId: "fairnest",
-          repoPath,
           status: "open",
           workflow: BUILTIN_TASK_ASSIGNMENT,
           task: { title: "Task", issueType: "task", priority: 2 },
@@ -50,7 +49,7 @@ describe("committed task cards", () => {
           workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
           taskStore: store,
         }),
-        resetTask: (input: { workspaceId: string; repoPath: string; taskId: string }) =>
+        resetTask: (input: { workspaceId: string; taskId: string }) =>
           Effect.gen(function* () {
             const artifacts = yield* store.listArtifacts(input);
             yield* store.clearTaskArtifacts(input);
@@ -87,25 +86,19 @@ describe("committed task cards", () => {
           sourceTool: "workflow_artifact_save",
           updatedBy: "user",
           workspaceId: "fairnest",
-          repoPath,
           taskId: task.id,
           markdown: "# Before",
           code: "spec",
           submit: false,
         }),
       );
-      await Effect.runPromise(
-        service.resetTask({ workspaceId: "fairnest", repoPath, taskId: task.id }),
-      );
-      await Effect.runPromise(
-        service.resetTask({ workspaceId: "fairnest", repoPath, taskId: task.id }),
-      );
+      await Effect.runPromise(service.resetTask({ workspaceId: "fairnest", taskId: task.id }));
+      await Effect.runPromise(service.resetTask({ workspaceId: "fairnest", taskId: task.id }));
       const after = await Effect.runPromise(
         service.workflowArtifactSave({
           sourceTool: "workflow_artifact_save",
           updatedBy: "user",
           workspaceId: "fairnest",
-          repoPath,
           taskId: task.id,
           markdown: "# After",
           code: "spec",
@@ -115,7 +108,6 @@ describe("committed task cards", () => {
       await Effect.runPromise(
         service.updateTask({
           workspaceId: "fairnest",
-          repoPath,
           taskId: task.id,
           patch: { title: "Renamed" },
         }),
@@ -159,7 +151,7 @@ describe("committed task cards", () => {
       expect(
         (
           await Effect.runPromise(
-            store.getTaskMetadata({ workspaceId: "fairnest", repoPath, taskId: task.id }),
+            store.getTaskMetadata({ workspaceId: "fairnest", taskId: task.id }),
           )
         ).artifacts.spec?.markdown,
       ).toBe("# After");
@@ -178,7 +170,6 @@ describe("committed task cards", () => {
         Effect.runPromise(
           store.createTask({
             workspaceId: "fairnest",
-            repoPath,
             status: "open",
             workflow: BUILTIN_TASK_ASSIGNMENT,
             task: { title, issueType: "task", priority: 2 },
@@ -224,7 +215,6 @@ describe("committed task cards", () => {
       await Effect.runPromise(
         service.updateTask({
           workspaceId: "fairnest",
-          repoPath,
           taskId: changed.id,
           patch: { description: "Changed description" },
         }),
@@ -234,7 +224,7 @@ describe("committed task cards", () => {
       expect(cards).toHaveLength(1);
       expect(cards?.[0]).toMatchObject({ id: changed.id, description: "Changed description" });
       const fullBoard = await Effect.runPromise(
-        base.listTasks({ workspaceId: "fairnest", repoPath, doneVisibleDays: 1 }),
+        base.listTasks({ workspaceId: "fairnest", doneVisibleDays: 1 }),
       );
       expect(cards).toEqual(fullBoard.filter((card) => card.id === changed.id));
     } finally {
@@ -254,14 +244,14 @@ describe("committed task cards", () => {
     });
     await Effect.runPromise(
       sync.publishTasksUpdated(
-        { workspaceId: "repo", repoPath: "/repo" },
+        { workspaceId: "repo" },
         { taskIds: ["task-1"], removedTaskIds: [] },
         "agent-session-create",
         [],
       ),
     );
     expect(events).toMatchObject([
-      { kind: "tasks_updated", repoPath: "/repo", taskIds: ["task-1"] },
+      { kind: "tasks_updated", workspaceId: "repo", taskIds: ["task-1"] },
     ]);
   });
 });

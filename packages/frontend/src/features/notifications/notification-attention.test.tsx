@@ -1,4 +1,5 @@
 import { expect, jest, spyOn, test } from "bun:test";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { Activity, useRef, useState } from "react";
 import { createMemoryRouter, NavigationType, RouterProvider } from "react-router";
@@ -26,6 +27,7 @@ import { NotificationAttentionProvider } from "./notification-attention";
 import { useRegisterNotificationTranscript } from "./notification-attention-context";
 
 const identity: AgentSessionIdentity = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "current",
   runtimeKind: "codex",
   workingDirectory: "/repo",
@@ -52,7 +54,7 @@ function Transcript({
   const root = useRef<HTMLDivElement>(null);
   useRegisterNotificationTranscript(root, {
     kind: "session",
-    repoPath: "/repo",
+    workspaceId: "workspace-1",
     target: {
       ...session,
       sessionScope: {
@@ -120,7 +122,6 @@ test.each([
       notificationTarget: {
         type: "pending_input",
         workspaceId: target.workspaceId,
-        repoPath: "/repo",
         taskId: target.taskId,
         session: requestId === "request-1" ? identity : previous.identity,
         inputKind: "question",

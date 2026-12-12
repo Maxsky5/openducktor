@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { taskMetadataPayloadSchema } from "./index";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
 describe("workflow artifact metadata contracts", () => {
   test("task metadata artifacts accept optional decode errors", () => {
     const parsed = taskMetadataPayloadSchema.parse({
@@ -60,6 +62,7 @@ describe("workflow artifact metadata contracts", () => {
           role: "build",
           startedAt: "2026-02-18T17:20:00Z",
           runtimeKind: "opencode",
+          runnerId: RUNNER_ID,
           workingDirectory: "/repo",
           selectedModel: null,
         },
@@ -74,6 +77,7 @@ describe("workflow artifact metadata contracts", () => {
         externalSessionId: "session-1",
         role: "build",
         runtimeKind: "opencode",
+        runnerId: RUNNER_ID,
         workingDirectory: "/repo",
         selectedModel: null,
       }),

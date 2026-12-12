@@ -122,7 +122,8 @@ export const createWorkspaceSessionNaming = ({
         if (rename !== null)
           yield* renameRuntimeTitle({
             ...rename,
-            repoPath: current.ref.repoPath,
+            runnerId: current.session.runnerId,
+            workspaceId: current.ref.workspaceId,
             runtimeKind: current.session.runtimeKind,
             workingDirectory: current.session.executionTarget.workingDirectory,
           });

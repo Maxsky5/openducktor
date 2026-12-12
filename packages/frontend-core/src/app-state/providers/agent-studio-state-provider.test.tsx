@@ -37,11 +37,20 @@ import {
 } from "../app-state-contexts";
 import { AgentStudioStateProvider } from "./agent-studio-state-provider";
 import { WorkspaceActivityProvider } from "./workspace-activity-provider";
+import type { RunnerWorkspaceRef } from "@openducktor/contracts";
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
 
-const workspaceA = createWorkspaceRecordFixture({ workspaceId: "a", repoPath: "/a" });
-const workspaceB = createWorkspaceRecordFixture({ workspaceId: "b", repoPath: "/b" });
+const workspaceA = createWorkspaceRecordFixture({
+  workspaceId: "a",
+  checkout: testWorkspaceRecordCheckout("/a"),
+});
+const workspaceB = createWorkspaceRecordFixture({
+  workspaceId: "b",
+  checkout: testWorkspaceRecordCheckout("/b"),
+});
 const record = (repoPath: string): WorkspaceSession => ({
   id: `chat-${repoPath}`,
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "same-native-id",
   runtimeKind: "opencode",
   executionTarget: { kind: "local_repo_root", workingDirectory: repoPath },
@@ -56,7 +65,8 @@ const record = (repoPath: string): WorkspaceSession => ({
 });
 const live = (repoPath: string): AgentSessionLiveSnapshot => ({
   ref: {
-    repoPath,
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: repoPath.slice(1),
     externalSessionId: "same-native-id",
     runtimeKind: "opencode",
     workingDirectory: repoPath,
@@ -118,12 +128,19 @@ const createHarness = () => {
   const stops = new Map<string, number>();
   const observe = mock(
     async (
-      { repoPath }: { repoPath: string },
+      { runnerId, workspaceId }: RunnerWorkspaceRef,
       listener: (envelope: AgentSessionLiveEnvelope) => void,
     ) => {
-      listener(createLiveSnapshotEnvelope({ repoPath, sequence: 1, sessions: [live(repoPath)] }));
+      listener(
+        createLiveSnapshotEnvelope({
+          runnerId,
+          workspaceId,
+          sequence: 1,
+          sessions: [live(`/${workspaceId}`)],
+        }),
+      );
       return () => {
-        stops.set(repoPath, (stops.get(repoPath) ?? 0) + 1);
+        stops.set(workspaceId, (stops.get(workspaceId) ?? 0) + 1);
       };
     },
   );
@@ -134,8 +151,13 @@ const createHarness = () => {
       client: {
         tasksList: async () => [],
         workspaceSessionListActive: async (id) => [record(`/${id}`)],
-        agentSessionLiveAttach: async ({ repoPath }) =>
-          createLiveSnapshotEnvelope({ repoPath, sequence: 1, sessions: [live(repoPath)] }),
+        agentSessionLiveAttach: async ({ runnerId, workspaceId }) =>
+          createLiveSnapshotEnvelope({
+            runnerId,
+            workspaceId,
+            sequence: 1,
+            sessions: [live(`/${workspaceId}`)],
+          }),
         workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
       },
     }),
@@ -148,7 +170,7 @@ const createHarness = () => {
   const harness = createHookHarness(
     () => {
       const store = useAgentSessionsContext();
-      const identity = live(scope.activeWorkspace!.repoPath).ref;
+      const identity = live(scope.activeWorkspace!.checkout!.repoPath).ref;
       const session = useSyncExternalStore(store.subscribe, () =>
         store.getSessionSnapshot(identity),
       );
@@ -184,11 +206,11 @@ test("strict mode releases replaced observations and keeps workspace controllers
     await state.waitFor(({ session }) => session?.historyLoadState === "loaded");
     await state.select(workspaceA);
     expect(state.observe).toHaveBeenCalledTimes(observations);
-    for (const repoPath of ["/a", "/b"]) {
+    for (const workspaceId of ["a", "b"]) {
       const opened = state.observe.mock.calls.filter(
-        ([input]) => input.repoPath === repoPath,
+        ([input]) => input.workspaceId === workspaceId,
       ).length;
-      expect(opened - (state.stops.get(repoPath) ?? 0)).toBe(1);
+      expect(opened - (state.stops.get(workspaceId) ?? 0)).toBe(1);
     }
   } finally {
     await state.dispose();
@@ -204,7 +226,8 @@ test("an unresolved live-stream failure wins over a workspace task-list failure"
   });
   const background = (sequence: number) =>
     createLiveSnapshotEnvelope({
-      repoPath: "/a",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "a",
       sequence,
       sessions: [
         {
@@ -253,7 +276,7 @@ test("an unresolved live-stream failure wins over a workspace task-list failure"
     () => ({
       taskListFailed: useQuery(repoTaskDataQueryOptions(workspaceA), client).isError,
       readModel: useAgentSessionReadModelStateContext(),
-      bar: useSessionBackgroundTasks({ repoPath: "/a", identity: live("/a").ref }),
+      bar: useSessionBackgroundTasks({ workspaceId: "a", identity: live("/a").ref }),
     }),
     undefined,
     { wrapper: createProviders(connection, () => scope) },
@@ -268,7 +291,14 @@ test("an unresolved live-stream failure wins over a workspace task-list failure"
     const confirmedStop = state.getLatest().bar?.onStop;
     if (!confirmedStop) throw new Error("The bar has a running task.");
 
-    await state.run(() => emit({ type: "fault", repoPath: "/a", message: "Stream stopped." }));
+    await state.run(() =>
+      emit({
+        type: "fault",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "a",
+        message: "Stream stopped.",
+      }),
+    );
     await state.waitFor(({ bar }) => bar === null);
 
     // The task list fails while no new snapshot has confirmed the live state.

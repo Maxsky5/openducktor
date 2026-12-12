@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { check, index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import { workspaces } from "./sqlite-host-settings-schema";
+import { runners, workspaces } from "./sqlite-host-settings-schema";
 import { column } from "./sqlite-schema-sql";
 
 export const tasks = sqliteTable(
@@ -23,6 +23,8 @@ export const tasks = sqliteTable(
     workflowId: text("workflow_id").notNull().default("openducktor-spec-plan-build"),
     /** Null: the task follows the built-in workflow version that ships with the app. */
     workflowVersion: integer("workflow_version"),
+    /** The runner of the first session or worktree of the task. Null before either exists. */
+    runnerId: text("runner_id").references(() => runners.runnerId),
   },
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.id] }),

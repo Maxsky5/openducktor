@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   type GitCheck,
   type PathCheck,
@@ -53,7 +54,7 @@ let pathCheckHandler = async (_force?: boolean): Promise<PathCheck> => makePathC
 const pathCheckMock = mock((force?: boolean) => pathCheckHandler(force));
 let gitCheckHandler = async (): Promise<GitCheck> => makeGitCheck();
 let taskStoreCheckHandler = async (
-  _repoPath: import("@openducktor/contracts").WorkspaceRef,
+  _workspace: import("@openducktor/contracts").WorkspaceRef,
 ): Promise<TaskStoreCheck> => makeTaskStoreCheck();
 const gitCheckMock = mock(() => gitCheckHandler());
 const taskStoreCheckMock = mock((scope: import("@openducktor/contracts").WorkspaceRef) =>
@@ -78,7 +79,7 @@ type ResolvedHookArgs = HookArgs &
 const createActiveWorkspace = (repoPath: string): ActiveWorkspace => ({
   workspaceId: repoPath.replace(/^\//, "").replaceAll("/", "-"),
   workspaceName: repoPath.split("/").filter(Boolean).at(-1) ?? "repo",
-  repoPath,
+  checkout: testWorkspaceRecordCheckout(repoPath),
 });
 
 const buildHookArgs = (
@@ -205,7 +206,7 @@ describe("use-checks", () => {
       expect(pathCheckMock.mock.calls.map(([force]) => force)).toEqual([false, true]);
       expect(gitCheckMock).toHaveBeenCalledTimes(1);
       expect(taskStoreCheckMock).not.toHaveBeenCalled();
-      expect(harness.getLatest().checksRepoPath).toBeNull();
+      expect(harness.getLatest().checksWorkspaceId).toBeNull();
       expect(harness.getLatest().isRefreshingChecks).toBe(false);
     } finally {
       await harness.unmount();
@@ -431,10 +432,10 @@ describe("use-checks", () => {
   test("keeps the task-store result of each repository across workspace switches", async () => {
     const taskStoreCheck = mock(
       async ({
-        repoPath,
+        workspaceId,
       }: import("@openducktor/contracts").WorkspaceRef): Promise<TaskStoreCheck> =>
         makeTaskStoreCheck({
-          taskStorePath: `${repoPath}/.openducktor/task-stores/workspace/database.sqlite`,
+          taskStorePath: `/${workspaceId}/.openducktor/task-stores/workspace/database.sqlite`,
         }),
     );
 
@@ -453,7 +454,7 @@ describe("use-checks", () => {
       );
       taskStoreCheck.mockClear();
       await harness.run(async (value) => {
-        await value.refreshTaskStoreCheckForRepo({ workspaceId: "repo-b", repoPath: "/repo-b" });
+        await value.refreshTaskStoreCheckForRepo({ workspaceId: "repo-b" });
       });
 
       expect(harness.getLatest().taskStoreCheck.data?.taskStorePath).toBe(
@@ -475,7 +476,7 @@ describe("use-checks", () => {
 
       taskStoreCheck.mockClear();
       await harness.run(async (value) => {
-        await value.refreshTaskStoreCheckForRepo({ workspaceId: "repo-b", repoPath: "/repo-b" });
+        await value.refreshTaskStoreCheckForRepo({ workspaceId: "repo-b" });
       });
 
       expect(taskStoreCheck).not.toHaveBeenCalled();

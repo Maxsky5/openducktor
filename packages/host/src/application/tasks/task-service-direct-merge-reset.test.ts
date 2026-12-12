@@ -1,15 +1,14 @@
+import {
+  createExistingPathsFilesystemTestDouble,
+  noWorktreeOwners,
+} from "../../test-support/service-test-doubles";
 import { blockSharedSettings } from "../../test-support/repo-settings-test-doubles";
-import { noWorktreeOwners } from "../../test-support/service-test-doubles";
-import type {
-  DirectMergeRecord,
-  TaskCompletionObservation,
-  TaskMetadataPayload,
-} from "@openducktor/contracts";
+import type { DirectMergeRecord, TaskMetadataPayload } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { GitPort } from "../../ports/git-port";
+import type { MachineGitPort } from "../../ports/git-port";
 import { createDefaultGitRunner } from "../../infrastructure/git/git-command-runner";
 import { isMergeIncluded, mergeBranch } from "../../infrastructure/git/git-merge";
 import { getCurrentBranchUnchecked } from "../../infrastructure/git/git-status";
@@ -27,8 +26,10 @@ import {
   extendGitPort,
   task,
 } from "./test-support/task-workflow-harness";
+import type { TaskCompletionProgress } from "./task-completion-state";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
-const input = { workspaceId: "repo", repoPath: "/repo", taskId: "task-1", removeWorktree: true };
+const input = { workspaceId: "repo", taskId: "task-1", removeWorktree: true };
 const mergeInput = {
   ...input,
   input: {
@@ -45,7 +46,7 @@ type ResetFailure = "none" | "clear merge" | "transition" | "publish";
 
 const createHarness = (
   afterMergeClear: Effect.Effect<void> = Effect.void,
-  gitOverrides: Partial<GitPort> = {},
+  gitOverrides: Partial<MachineGitPort> = {},
   /** Blocks the cleanup commands, as a broken trusted file does. */
   brokenCleanupSettings = false,
 ) => {
@@ -56,7 +57,7 @@ const createHarness = (
     defaultTargetBranch: { branch: "main" },
   });
   const calls: unknown[] = [];
-  const observations: TaskCompletionObservation[] = [];
+  const observations: TaskCompletionProgress[] = [];
   const live = createLiveWorkflowObservations();
   let current = task({ status: "human_review", targetBranch: { branch: "main" } });
   let directMerge: DirectMergeRecord | undefined;
@@ -71,7 +72,10 @@ const createHarness = (
     publishCompletion: (observation) =>
       Effect.gen(function* () {
         observations.push(observation);
-        live.accept({ type: "task_completion_updated", observation });
+        live.accept({
+          type: "task_completion_updated",
+          observation: { ...observation, runnerId: TEST_RUNNER_ID },
+        });
         if (resetFailure === "publish")
           return yield* new HostOperationError({
             operation: "test.publish",
@@ -124,7 +128,8 @@ const createHarness = (
         ...gitOverrides,
       },
     ),
-    settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+    settingsConfig: createBuildSettingsConfig(),
+    filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
     taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
     worktreeOwners: noWorktreeOwners,
     worktreeFiles: createBuildStartWorktreeFiles(calls),
@@ -354,7 +359,6 @@ describe("task completion recovery and reset", () => {
           await Effect.runPromise(
             harness.service.completeDirectMerge({
               ...input,
-              repoPath: "/repo-alias",
             }),
           ),
         ).toMatchObject({
@@ -398,7 +402,10 @@ describe("task completion recovery and reset", () => {
     expect(harness.mergeCalls()).toBe(1);
     expect(harness.inclusionChecks()).toBeGreaterThan(0);
     expect(harness.cleanupCalls()).toBe(0);
-    expect(harness.live.snapshot(input.repoPath).taskCompletions[0]).toMatchObject({
+    expect(
+      harness.live.snapshot({ runnerId: TEST_RUNNER_ID, workspaceId: input.workspaceId })
+        .taskCompletions[0],
+    ).toMatchObject({
       failure: {
         message: expect.stringContaining("cannot confirm that the current target retains"),
       },
@@ -418,7 +425,10 @@ describe("task completion recovery and reset", () => {
           !observation.failure,
       ),
     ).toHaveLength(1);
-    expect(harness.live.snapshot(input.repoPath).taskCompletions).toEqual([]);
+    expect(
+      harness.live.snapshot({ runnerId: TEST_RUNNER_ID, workspaceId: input.workspaceId })
+        .taskCompletions,
+    ).toEqual([]);
   });
 
   test("resetTask waits until the recorded merge is published or the task is closed", async () => {
@@ -450,7 +460,10 @@ describe("task completion recovery and reset", () => {
       expect(harness.directMerge()).toBeDefined();
       expect(harness.mergeCalls()).toBe(1);
       const priorObservations = structuredClone(harness.observations);
-      const priorLive = harness.live.snapshot(input.repoPath).taskCompletions;
+      const priorLive = harness.live.snapshot({
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: input.workspaceId,
+      }).taskCompletions;
       expect(priorLive[0]?.failure?.stage).toBe("cleanup");
 
       harness.allowCleanup();
@@ -465,12 +478,18 @@ describe("task completion recovery and reset", () => {
       if (failure === "clear merge") {
         expect(harness.directMerge()).toBeDefined();
         expect(harness.observations).toEqual(priorObservations);
-        expect(harness.live.snapshot(input.repoPath).taskCompletions).toEqual(priorLive);
+        expect(
+          harness.live.snapshot({ runnerId: TEST_RUNNER_ID, workspaceId: input.workspaceId })
+            .taskCompletions,
+        ).toEqual(priorLive);
         harness.failReset("none");
         await Effect.runPromise(resetTask(harness.service));
       }
       expect(harness.directMerge()).toBeUndefined();
-      const resetObservations = harness.live.snapshot(input.repoPath).taskCompletions;
+      const resetObservations = harness.live.snapshot({
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: input.workspaceId,
+      }).taskCompletions;
 
       harness.failReset("none");
       harness.rebuild();
@@ -501,7 +520,10 @@ describe("task completion recovery and reset", () => {
     const interrupted = Effect.runPromise(Fiber.interrupt(worker));
     Effect.runSync(Deferred.succeed(release, undefined));
     await interrupted;
-    expect(harness.live.snapshot(input.repoPath).taskCompletions).toEqual([]);
+    expect(
+      harness.live.snapshot({ runnerId: TEST_RUNNER_ID, workspaceId: input.workspaceId })
+        .taskCompletions,
+    ).toEqual([]);
     harness.rebuild();
     expect(await Effect.runPromise(harness.service.directMerge(mergeInput))).toMatchObject({
       outcome: "completed",

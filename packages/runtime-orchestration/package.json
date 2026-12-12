@@ -13,7 +13,6 @@
   "dependencies": {
     "@openducktor/contracts": "workspace:*",
     "@openducktor/core": "workspace:*",
-    "@openducktor/path-support": "workspace:*",
     "effect": "4.1.7"
   },
   "devDependencies": {

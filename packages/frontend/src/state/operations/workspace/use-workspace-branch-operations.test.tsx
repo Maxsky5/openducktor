@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import type { GitBranch, GitCurrentBranch } from "@openducktor/contracts";
+import type { GitBranch, GitCurrentBranch, RunnerWorkspaceRef } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
 import { QueryObserver } from "@tanstack/react-query";
-import type { PropsWithChildren } from "react";
+import { type PropsWithChildren, useMemo } from "react";
 import { toast } from "sonner";
 import { createHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import {
@@ -14,6 +14,17 @@ import {
   workspaceFileTreeQueryOptions,
 } from "@openducktor/frontend-core/queries/filesystem";
 import { gitQueryKeys } from "@openducktor/frontend-core/queries/git";
+import {
+  TEST_RUNNER_ID,
+  testRunnerWorkspace,
+  testWorkspaceCheckout,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  WorkspaceCheckoutMissingError,
+  workspaceCheckoutMissingMessage,
+} from "@openducktor/frontend-core/workspaces/workspace-runner";
+import type { ActiveWorkspace } from "@/types/state-slices";
 import { useWorkspaceBranchOperations } from "./use-workspace-branch-operations";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createWorkspaceHostClient, flush } from "./workspace-hook-test-fixtures";
@@ -24,8 +35,16 @@ beforeEach(() => {
   workspaceHost = createWorkspaceHostClient();
 });
 
+/** The workspace of a test repository folder: its ID is the folder name. */
+const workspaceIdOf = (repoPath: string): string => repoPath.replace(/^\//, "");
+const checkoutOf = (repoPath: string) => testWorkspaceCheckout(repoPath, workspaceIdOf(repoPath));
+/** The repository folder of the workspace that a host command names. */
+const pathOf = ({ workspaceId }: RunnerWorkspaceRef): string => `/${workspaceId}`;
+
 type BranchHarnessArgs = {
   activeRepo: string | null;
+  /** True for a workspace whose checkout this computer does not have. */
+  withoutCheckout?: boolean;
 };
 
 const createBranchHarness = (initialArgs: BranchHarnessArgs, client: Partial<HostClient> = {}) => {
@@ -40,9 +59,21 @@ const createBranchHarness = (initialArgs: BranchHarnessArgs, client: Partial<Hos
   );
 
   const Harness = ({ args }: { args: BranchHarnessArgs }) => {
+    const { activeRepo, withoutCheckout = false } = args;
+    const activeWorkspace = useMemo(
+      (): ActiveWorkspace | null =>
+        activeRepo === null
+          ? null
+          : {
+              workspaceId: workspaceIdOf(activeRepo),
+              workspaceName: workspaceIdOf(activeRepo),
+              checkout: withoutCheckout ? null : testWorkspaceRecordCheckout(activeRepo),
+            },
+      [activeRepo, withoutCheckout],
+    );
     latest = useWorkspaceBranchOperations({
-      activeRepo: args.activeRepo,
-      updateBranchSyncDegradedForRepo: () => {},
+      activeWorkspace,
+      updateBranchSyncDegradedForWorkspace: () => {},
     });
     return null;
   };
@@ -89,6 +120,30 @@ const createBranchHarness = (initialArgs: BranchHarnessArgs, client: Partial<Hos
 };
 
 describe("use-workspace-branch-operations", () => {
+  test("reports a workspace without a checkout and reads no branches", async () => {
+    const read = mock(async (): Promise<GitCurrentBranch> => ({ name: "main", detached: false }));
+    workspaceHost.gitGetCurrentBranch = read;
+    const toastError = spyOn(toast, "error").mockImplementation(() => "");
+    const harness = createBranchHarness({ activeRepo: "/repo-a", withoutCheckout: true });
+    try {
+      await harness.mount();
+      const failures: Error[] = [];
+      await harness.run(async (value) => {
+        await value.refreshBranches().catch((cause: Error) => {
+          failures.push(cause);
+        });
+      });
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toBeInstanceOf(WorkspaceCheckoutMissingError);
+      expect(toastError).toHaveBeenCalledWith("Branch data unavailable", {
+        description: workspaceCheckoutMissingMessage("repo-a"),
+      });
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      toastError.mockRestore();
+      await harness.unmount();
+    }
+  });
   test("shows the cached branch on return and reads an external change within the stale time", async () => {
     let branch = "main";
     const pending = Promise.withResolvers<GitCurrentBranch>();
@@ -166,7 +221,7 @@ describe("use-workspace-branch-operations", () => {
       await harness.mount();
       await harness.run((value) => value.refreshBranches());
       const client = harness.getQueryClient();
-      const options = workspaceFileTreeQueryOptions("/repo-a", null, "main");
+      const options = workspaceFileTreeQueryOptions(TEST_RUNNER_ID, "/repo-a", null, "main");
       await client.fetchQuery(options);
       stop = new QueryObserver(client, { ...options, refetchOnMount: false }).subscribe(() => {});
       await harness.run((value) => value.switchBranch("feature"));
@@ -194,19 +249,19 @@ describe("use-workspace-branch-operations", () => {
       await harness.run((value) => value.refreshBranches());
       const client = harness.getQueryClient();
       const rootGit = gitQueryKeys.comparisonTarget(
-        "/repo-a",
+        testRunnerWorkspace("repo-a"),
         "/repo-a",
         { branch: "@{upstream}" },
         "main",
       );
       const worktreeGit = gitQueryKeys.comparisonTarget(
-        "/repo-a",
+        testRunnerWorkspace("repo-a"),
         "/worktree",
         { branch: "main" },
         "",
       );
-      const rootTree = filesystemQueryKeys.tree("/repo-a");
-      const worktreeTree = filesystemQueryKeys.tree("/worktree");
+      const rootTree = filesystemQueryKeys.tree(TEST_RUNNER_ID, "/repo-a");
+      const worktreeTree = filesystemQueryKeys.tree(TEST_RUNNER_ID, "/worktree");
       for (const key of [rootGit, worktreeGit, rootTree, worktreeTree])
         client.setQueryData<unknown>(key, {});
 
@@ -325,14 +380,16 @@ describe("use-workspace-branch-operations", () => {
         ],
       ],
     ]);
-    const gitGetCurrentBranch = mock(async (repoPath: string) => {
+    const gitGetCurrentBranch = mock(async (ref: RunnerWorkspaceRef) => {
+      const repoPath = pathOf(ref);
       const current = currentBranches.get(repoPath);
       if (!current) {
         throw new Error(`Missing current branch fixture for ${repoPath}`);
       }
       return current;
     });
-    const gitGetBranches = mock(async (repoPath: string) => {
+    const gitGetBranches = mock(async (ref: RunnerWorkspaceRef) => {
+      const repoPath = pathOf(ref);
       const branches = repoBranches.get(repoPath);
       if (!branches) {
         throw new Error(`Missing branch list fixture for ${repoPath}`);
@@ -416,13 +473,15 @@ describe("use-workspace-branch-operations", () => {
   });
 
   test("revalidates each partial branch cache independently", async () => {
-    const gitGetCurrentBranch = mock(async (repoPath: string): Promise<GitCurrentBranch> => ({
-      name: repoPath === "/repo-a" ? "develop" : "release",
-      detached: false,
-    }));
-    const gitGetBranches = mock(async (repoPath: string): Promise<GitBranch[]> => [
+    const gitGetCurrentBranch = mock(
+      async (ref: RunnerWorkspaceRef): Promise<GitCurrentBranch> => ({
+        name: pathOf(ref) === "/repo-a" ? "develop" : "release",
+        detached: false,
+      }),
+    );
+    const gitGetBranches = mock(async (ref: RunnerWorkspaceRef): Promise<GitBranch[]> => [
       {
-        name: repoPath === "/repo-a" ? "develop" : "release",
+        name: pathOf(ref) === "/repo-a" ? "develop" : "release",
         isCurrent: true,
         isRemote: false,
       },
@@ -434,7 +493,7 @@ describe("use-workspace-branch-operations", () => {
     try {
       await harness.mount();
       await harness.run(() => {
-        harness.getQueryClient().setQueryData(gitQueryKeys.currentBranch("/repo-a"), {
+        harness.getQueryClient().setQueryData(gitQueryKeys.currentBranch(checkoutOf("/repo-a")), {
           name: "main",
           detached: false,
         });
@@ -444,14 +503,14 @@ describe("use-workspace-branch-operations", () => {
       });
       await harness.waitFor((value) => value.activeBranch?.name === "develop");
 
-      expect(gitGetCurrentBranch).toHaveBeenCalledWith("/repo-a");
+      expect(gitGetCurrentBranch).toHaveBeenCalledWith(testRunnerWorkspace("repo-a"));
       expect(harness.getLatest().activeBranch?.name).toBe("develop");
 
       await harness.updateArgs({ activeRepo: "/repo-b" });
       await harness.run(() => {
         harness
           .getQueryClient()
-          .setQueryData(gitQueryKeys.branches("/repo-b"), [
+          .setQueryData(gitQueryKeys.branches(checkoutOf("/repo-b")), [
             { name: "main", isCurrent: true, isRemote: false },
           ]);
       });
@@ -460,7 +519,7 @@ describe("use-workspace-branch-operations", () => {
       });
       await harness.waitFor((value) => value.branches[0]?.name === "release");
 
-      expect(gitGetBranches).toHaveBeenCalledWith("/repo-b");
+      expect(gitGetBranches).toHaveBeenCalledWith(checkoutOf("/repo-b"));
       expect(harness.getLatest().branches).toEqual([
         { name: "release", isCurrent: true, isRemote: false },
       ]);
@@ -478,14 +537,16 @@ describe("use-workspace-branch-operations", () => {
       ["/repo-a", [{ name: "main", isCurrent: true, isRemote: false }]],
       ["/repo-b", [{ name: "develop", isCurrent: true, isRemote: false }]],
     ]);
-    const gitGetCurrentBranch = mock(async (repoPath: string) => {
+    const gitGetCurrentBranch = mock(async (ref: RunnerWorkspaceRef) => {
+      const repoPath = pathOf(ref);
       const current = currentBranches.get(repoPath);
       if (!current) {
         throw new Error(`Missing current branch fixture for ${repoPath}`);
       }
       return current;
     });
-    const gitGetBranches = mock(async (repoPath: string) => {
+    const gitGetBranches = mock(async (ref: RunnerWorkspaceRef) => {
+      const repoPath = pathOf(ref);
       const branches = repoBranches.get(repoPath);
       if (!branches) {
         throw new Error(`Missing branch list fixture for ${repoPath}`);
@@ -684,13 +745,15 @@ describe("use-workspace-branch-operations", () => {
       expect(
         harness
           .getQueryClient()
-          .getQueryData<GitCurrentBranch>(gitQueryKeys.currentBranch("/repo-a")),
+          .getQueryData<GitCurrentBranch>(gitQueryKeys.currentBranch(checkoutOf("/repo-a"))),
       ).toEqual({
         name: "feature",
         detached: false,
       });
       expect(
-        harness.getQueryClient().getQueryData<GitBranch[]>(gitQueryKeys.branches("/repo-a")),
+        harness
+          .getQueryClient()
+          .getQueryData<GitBranch[]>(gitQueryKeys.branches(checkoutOf("/repo-a"))),
       ).toEqual(featureBranches);
     } finally {
       currentBranchDeferred.resolve({ name: "main", detached: false });
@@ -748,7 +811,7 @@ describe("use-workspace-branch-operations", () => {
       expect(
         harness
           .getQueryClient()
-          .getQueryData<GitCurrentBranch>(gitQueryKeys.currentBranch("/repo-a")),
+          .getQueryData<GitCurrentBranch>(gitQueryKeys.currentBranch(checkoutOf("/repo-a"))),
       ).toEqual({ name: "feature", detached: false });
     } finally {
       switchDeferred.resolve({ name: "feature", detached: false });
@@ -782,7 +845,7 @@ describe("use-workspace-branch-operations", () => {
       let switchPromise: Promise<void> | null = null;
       await harness.run((value) => {
         switchPromise = value.switchBranch("feature");
-        value.clearBranchData("/repo-a");
+        value.clearBranchData("repo-a");
       });
       await harness.updateArgs({ activeRepo: "/repo-b" });
 
@@ -800,10 +863,12 @@ describe("use-workspace-branch-operations", () => {
       expect(
         harness
           .getQueryClient()
-          .getQueryData<GitCurrentBranch>(gitQueryKeys.currentBranch("/repo-a")),
+          .getQueryData<GitCurrentBranch>(gitQueryKeys.currentBranch(checkoutOf("/repo-a"))),
       ).toEqual({ name: "feature", detached: false });
       expect(
-        harness.getQueryClient().getQueryData<GitBranch[]>(gitQueryKeys.branches("/repo-a")),
+        harness
+          .getQueryClient()
+          .getQueryData<GitBranch[]>(gitQueryKeys.branches(checkoutOf("/repo-a"))),
       ).toEqual(featureBranches);
     } finally {
       switchDeferred.resolve({ name: "feature", detached: false });
@@ -814,7 +879,8 @@ describe("use-workspace-branch-operations", () => {
   test("keeps each repository locked while its branch switch is pending", async () => {
     const repoASwitch = Promise.withResolvers<GitCurrentBranch>();
     const repoBSwitch = Promise.withResolvers<GitCurrentBranch>();
-    const gitSwitchBranch = mock(async (repoPath: string, branchName: string) => {
+    const gitSwitchBranch = mock(async (ref: RunnerWorkspaceRef, branchName: string) => {
+      const repoPath = pathOf(ref);
       if (repoPath === "/repo-a") {
         return repoASwitch.promise;
       }
@@ -873,7 +939,8 @@ describe("use-workspace-branch-operations", () => {
 
   test("ignores stale refresh results after the active repository changes", async () => {
     const currentBranchDeferred = Promise.withResolvers<GitCurrentBranch>();
-    workspaceHost.gitGetCurrentBranch = mock(async (repoPath: string) => {
+    workspaceHost.gitGetCurrentBranch = mock(async (ref: RunnerWorkspaceRef) => {
+      const repoPath = pathOf(ref);
       if (repoPath === "/repo-a") {
         return currentBranchDeferred.promise;
       }
@@ -971,7 +1038,7 @@ describe("use-workspace-branch-operations", () => {
   });
 
   test("skips no-op branch switches when already attached", async () => {
-    const gitSwitchBranch = mock(async (_repoPath: string, branchName: string) => ({
+    const gitSwitchBranch = mock(async (_ref: RunnerWorkspaceRef, branchName: string) => ({
       name: branchName,
       detached: false,
     }));

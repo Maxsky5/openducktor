@@ -17,7 +17,7 @@ import {
   HostOperationError,
   hasNestedNodeErrorCode,
 } from "../../effect/host-errors";
-import type { AgentSessionLiveAdapterRegistryPort } from "../../ports/agent-session-live-adapter-port";
+import { requireCheckout } from "../../domain/workspace-checkout";
 import { resolveRuntimeOwnershipScope } from "./workspace-session-import-owners";
 import { invalidImport, readWorkspaceSessionImportTarget } from "./workspace-session-import-target";
 import {
@@ -25,6 +25,7 @@ import {
   MAX_BYTES,
   MAX_CATALOGS,
   MAX_RECORDS,
+  type WorkspaceSessionImportAdapter,
   type WorkspaceSessionImportCatalog as Catalog,
   type WorkspaceSessionImportDependencies as Dependencies,
 } from "./workspace-session-import-types";
@@ -32,8 +33,17 @@ import { createSerialLane } from "../../effect/serial-gate";
 import { DEFAULT_TARGET_SETTINGS } from "./shared-setting-needs";
 
 export const createWorkspaceSessionImportService = (dependencies: Dependencies) => {
-  const { settings, runtime, git, registry, publishUpdated, lifecycle, runtimeAdmission } =
-    dependencies;
+  const {
+    runnerId,
+    settings,
+    runtime,
+    git,
+    checkoutReads,
+    registry,
+    publishUpdated,
+    lifecycle,
+    runtimeAdmission,
+  } = dependencies;
   const store = {
     listRuntimeOwners: (input: Parameters<Dependencies["store"]["listRuntimeOwners"]>[0]) =>
       dependencies.store
@@ -63,7 +73,10 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
         Effect.mapError((cause) => toHostOperationError(cause, "workspaceSessionImport.scope")),
       );
       return {
-        scope: { workspaceId, repoPath: yield* git.canonicalizePath(config.repoPath) },
+        scope: {
+          workspaceId,
+          repoPath: yield* git.canonicalizePath((yield* requireCheckout(config)).repoPath),
+        },
         defaultTargetBranch: config.defaultTargetBranch,
       };
     });
@@ -73,6 +86,7 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
       if (!entry || entry.workspaceId !== input.workspaceId) return;
       catalogs.delete(input.catalogRequestId);
       entry.controller.abort();
+      if (entry.discovery?.reader.close) yield* entry.discovery.reader.close();
       yield* Deferred.fail(
         entry.result,
         invalidImport("Session discovery was closed. Reopen Import session."),
@@ -98,7 +112,7 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
     );
   const collect = (
     entry: Catalog,
-    adapter: Parameters<AgentSessionLiveAdapterRegistryPort["register"]>[0],
+    adapter: WorkspaceSessionImportAdapter,
     search: string,
     count: number,
   ) =>
@@ -108,8 +122,8 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
         const scope = { workspaceId: entry.workspaceId, repoPath: entry.repoPath };
         // One read lists the owners of every workspace of the same Git repository.
         const owners = yield* store.listRuntimeOwners({
-          ...scope,
-          ownershipScope: yield* resolveRuntimeOwnershipScope({ settings, git }, scope),
+          workspaceId: scope.workspaceId,
+          ownershipScope: yield* resolveRuntimeOwnershipScope({ settings, checkoutReads }, scope),
         });
         const owned = new Set(
           owners
@@ -128,7 +142,8 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
           eligibleDirectories: new Map(),
           records: new Map(),
           reader: adapter.sessionImport.scanSessions({
-            repoPath: entry.repoPath,
+            runnerId,
+            workspaceId: entry.workspaceId,
             signal: entry.controller.signal,
           }),
           done: false,
@@ -176,11 +191,12 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
         }
       }
       const current = yield* registry.resolveForScope({
-        repoPath: entry.repoPath,
+        runnerId,
+        workspaceId: entry.workspaceId,
         runtimeKind: adapter.binding.runtimeKind,
         runtimeProfileId: entry.runtimeProfileId,
       });
-      if (current.binding !== adapter.binding)
+      if (current.binding.runtimeId !== adapter.binding.runtimeId)
         return yield* invalidImport("The selected runtime restarted. Reload sessions.");
       return [...records.values()];
     });
@@ -216,7 +232,8 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
           selected.repoPath = scope.repoPath;
           yield* runtime.requireReady(runtimeProfileId);
           const adapter = yield* registry.resolveForScope({
-            repoPath: scope.repoPath,
+            runnerId,
+            workspaceId: scope.workspaceId,
             runtimeKind: input.runtimeKind,
             runtimeProfileId,
           });
@@ -242,7 +259,8 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
         return yield* invalidImport("Workspace or runtime changed. Reload sessions.");
       yield* Deferred.await(entry.result);
       const current = yield* registry.resolveForScope({
-        repoPath: entry.repoPath,
+        runnerId,
+        workspaceId: entry.workspaceId,
         runtimeKind: input.runtimeKind,
         runtimeProfileId,
       });
@@ -300,7 +318,7 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
         Effect.gen(function* () {
           const { scope, defaultTargetBranch } = yield* repoFor(input.workspaceId);
           const [match] = yield* store.findByRuntimeSession({
-            workspaces: [scope],
+            workspaces: [{ workspaceId: scope.workspaceId }],
             runtimeKind: input.runtimeKind,
             externalSessionId: input.externalSessionId,
           });
@@ -312,9 +330,12 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
               );
             return { session: existing, created: false, openError: null };
           }
-          const ownershipScope = yield* resolveRuntimeOwnershipScope({ settings, git }, scope);
+          const ownershipScope = yield* resolveRuntimeOwnershipScope(
+            { settings, checkoutReads },
+            scope,
+          );
           const owners = yield* store.listRuntimeOwners({
-            ...scope,
+            workspaceId: scope.workspaceId,
             ownershipScope,
             filter: {
               runtimeKind: input.runtimeKind,
@@ -357,7 +378,8 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
                   "This session list is no longer current. Reload sessions.",
                 );
               const adapter = yield* registry.resolveForScope({
-                repoPath: scope.repoPath,
+                runnerId,
+                workspaceId: scope.workspaceId,
                 runtimeKind: input.runtimeKind,
                 runtimeProfileId,
               });
@@ -365,7 +387,8 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
                 return yield* invalidImport("The runtime restarted. Reload sessions.");
               const canonical = yield* git.canonicalizePath(input.workingDirectory);
               const request = {
-                repoPath: scope.repoPath,
+                runnerId,
+                workspaceId: scope.workspaceId,
                 sessionScope: { kind: "repository", workspaceId: scope.workspaceId } as const,
                 runtimeKind: input.runtimeKind,
                 externalSessionId: input.externalSessionId,
@@ -391,10 +414,11 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
                   const now = yield* Clock.currentTimeMillis;
                   // The claim checks that the catalog revision of this scope is still current.
                   const saved = yield* store.importSession({
-                    ...scope,
+                    workspaceId: scope.workspaceId,
                     ownershipScope,
                     session: {
                       id: crypto.randomUUID(),
+                      runnerId,
                       runtimeKind: input.runtimeKind,
                       runtimeProfileId,
                       externalSessionId: input.externalSessionId,

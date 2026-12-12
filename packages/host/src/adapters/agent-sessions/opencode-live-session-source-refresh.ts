@@ -10,6 +10,7 @@ import type {
   AgentSessionContextUsage,
   AgentSessionLiveRef,
   AgentSessionLiveSnapshot,
+  RunnerWorkspaceRef,
 } from "@openducktor/contracts";
 import type { AgentSessionLiveAdapterChange } from "../../ports/agent-session-live-adapter-port";
 import { toContextUsage } from "./opencode-live-session-normalization";
@@ -30,8 +31,8 @@ import type { OpenCodeReadScope } from "./opencode-live-session-versions";
 import type { OpenCodeSessionGoals } from "./opencode-live-session-goals";
 
 type ApplyOpenCodeSessionSourcesInput = {
-  /** The refreshed repository. Snapshots of other repositories stay unchanged. */
-  repoPath: string;
+  /** The refreshed workspace checkout. Snapshots of other checkouts stay unchanged. */
+  scope: RunnerWorkspaceRef;
   runtimeId: string;
   sources: ReadonlyArray<OpencodeRuntimeSnapshotSource>;
   failures: ReadonlyArray<OpencodeRuntimeSnapshotFailure>;
@@ -60,7 +61,7 @@ type StagedSession = {
 };
 
 export const applyOpenCodeSessionSources = ({
-  repoPath,
+  scope: refreshed,
   runtimeId,
   sources,
   failures,
@@ -73,11 +74,14 @@ export const applyOpenCodeSessionSources = ({
   commitSnapshot,
   removeSession,
 }: ApplyOpenCodeSessionSourcesInput): AgentSessionLiveAdapterChange[] => {
+  const inRefreshedScope = (ref: AgentSessionLiveRef): boolean =>
+    ref.runnerId === refreshed.runnerId && ref.workspaceId === refreshed.workspaceId;
   const stagedSessions: StagedSession[] = [];
   const seenKeys = new Set<string>();
   for (const source of sources) {
     const ref: AgentSessionLiveRef = {
-      repoPath: source.repoPath,
+      runnerId: source.runnerId,
+      workspaceId: source.workspaceId,
       runtimeKind: "opencode",
       workingDirectory: source.workingDirectory,
       externalSessionId: source.externalSessionId,
@@ -145,7 +149,7 @@ export const applyOpenCodeSessionSources = ({
   const changes: AgentSessionLiveAdapterChange[] = [];
   const childrenByParent = new Map<string, AgentSessionLiveRef[]>();
   for (const { snapshot } of sessions.values()) {
-    if (snapshot.ref.repoPath !== repoPath || !snapshot.parentExternalSessionId) continue;
+    if (!inRefreshedScope(snapshot.ref) || !snapshot.parentExternalSessionId) continue;
     const parentKey = liveSessionRefKey({
       ...snapshot.ref,
       externalSessionId: snapshot.parentExternalSessionId,
@@ -156,7 +160,8 @@ export const applyOpenCodeSessionSources = ({
   }
   for (const failure of failures) {
     const ref: AgentSessionLiveRef = {
-      repoPath: failure.repoPath,
+      runnerId: failure.runnerId,
+      workspaceId: failure.workspaceId,
       runtimeKind: "opencode",
       workingDirectory: failure.workingDirectory,
       externalSessionId: failure.externalSessionId,
@@ -181,7 +186,8 @@ export const applyOpenCodeSessionSources = ({
     }
     const change = {
       type: "fault" as const,
-      repoPath: failure.repoPath,
+      runnerId: failure.runnerId,
+      workspaceId: failure.workspaceId,
       ref,
       operation: "opencode-live-session.refresh-session",
       message,
@@ -195,7 +201,7 @@ export const applyOpenCodeSessionSources = ({
   }
   const missingSessions = [...sessions.values()].filter(
     ({ snapshot }) =>
-      snapshot.ref.repoPath === repoPath &&
+      inRefreshedScope(snapshot.ref) &&
       !seenKeys.has(liveSessionRefKey(snapshot.ref)) &&
       readScope(snapshot.ref) === "session",
   );

@@ -50,9 +50,9 @@ export const createSessionTurnPreparation = (deps: {
       return read.models.catalog;
     });
   /** The role default, then the repository default. */
-  const readDefaultModel = (scope: PreparationTarget["sessionScope"], repoPath: string) =>
+  const readDefaultModel = (scope: PreparationTarget["sessionScope"]) =>
     deps.settings
-      .readRepoSettings({ workspaceId: scope.workspaceId, repoPath })
+      .readRepoSettings({ workspaceId: scope.workspaceId })
       .pipe(
         Effect.flatMap((read) =>
           readModelDefault(read, scope.kind === "workflow" ? scope.role : null),
@@ -75,7 +75,6 @@ export const createSessionTurnPreparation = (deps: {
         Effect.map((task) => deps.taskWorkflows.forTask(task)),
         Effect.mapError((cause) => toHostOperationError(cause, "session.prepare-context")),
       ),
-    /** The saved prompt layers of the global settings and of the repository of a scope. */
     /** The prompt settings of the prompts with `promptKeys`. */
     promptSettings: (
       scope: WorkspaceRef,
@@ -89,13 +88,12 @@ export const createSessionTurnPreparation = (deps: {
         if (target.sessionScope.kind === "repository") return undefined;
         const task = yield* deps.taskReader.getTask({
           workspaceId: target.sessionScope.workspaceId,
-          repoPath: target.repoPath,
           taskId: target.sessionScope.taskId,
         });
         const workflow = deps.taskWorkflows.forTask(task);
         // The context builds the system prompt of the role, so it needs only those prompts.
         const settings = yield* promptSettingsFor(
-          { workspaceId: target.sessionScope.workspaceId, repoPath: target.repoPath },
+          { workspaceId: target.sessionScope.workspaceId },
           workflow.prompts.sessionPromptKeys({ role: target.sessionScope.role }),
         );
         const layerProblem = workflow.prompts.findLayerProblem(settings, {
@@ -155,7 +153,7 @@ export const createSessionTurnPreparation = (deps: {
           savedSelection: saved,
           catalog,
         })
-          ? yield* readDefaultModel(scope, target.repoPath)
+          ? yield* readDefaultModel(scope)
           : null;
         const decision = resolveSavedSessionModel({
           runtimeKind: target.runtimeKind,

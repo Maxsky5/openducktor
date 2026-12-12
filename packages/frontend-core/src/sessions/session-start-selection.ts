@@ -1,3 +1,5 @@
+import { checkoutRuntimeRef } from "./agent-orchestrator/support/session-runtime-ref";
+import type { WorkspaceCheckoutRef } from "../workspaces/workspace-runner";
 import type { RuntimeDescriptor } from "@openducktor/contracts";
 import {
   type AgentModelCatalog,
@@ -7,7 +9,7 @@ import {
   type RuntimeWorkingDirectoryRef,
   STANDARD_SPEED,
 } from "@openducktor/core";
-import { resolveRuntimeCatalogSurface, type RuntimeCatalogRef } from "../queries/runtime-catalog";
+import { resolveRuntimeCatalogSurface } from "../queries/runtime-catalog";
 import { findRuntimeDefinition } from "../lib/agent-runtime";
 import { errorMessage } from "../lib/errors";
 import {
@@ -83,13 +85,14 @@ export const resolveRequiredDefaultSessionSelection = async ({
   role,
   roleLabel,
   repoSettings,
-  repoPath,
+  checkout,
   loadRepoRuntimeCatalog,
 }: {
   role: AgentRole;
   roleLabel: string;
   repoSettings: RepoSettingsInput | null;
-  repoPath: string;
+  /** The checkout of the workspace. The catalog is read in its repository folder. */
+  checkout: WorkspaceCheckoutRef;
   loadRepoRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
 }): Promise<RuntimeBoundModelSelection> => {
   const savedDefaultSelection = defaultSessionSelectionFor(repoSettings, role);
@@ -101,15 +104,9 @@ export const resolveRequiredDefaultSessionSelection = async ({
   const runtimeProfileId = savedDefaultSelection.runtimeProfileId;
   let catalog: AgentModelCatalog;
   try {
-    const catalogRef: RuntimeCatalogRef = {
-      repoPath,
-      runtimeKind,
-      workingDirectory: repoPath,
-    };
-    if (runtimeProfileId) {
-      catalogRef.runtimeProfileId = runtimeProfileId;
-    }
-    const runtimeCatalog = await loadRepoRuntimeCatalog(catalogRef);
+    const runtimeCatalog = await loadRepoRuntimeCatalog(
+      checkoutRuntimeRef(checkout, { runtimeKind, runtimeProfileId }),
+    );
     const modelSurface = resolveRuntimeCatalogSurface(runtimeCatalog.models, null);
     if (modelSurface.catalog === null) {
       throw new Error(modelSurface.error ?? `Runtime '${runtimeKind}' returned no model catalog.`);

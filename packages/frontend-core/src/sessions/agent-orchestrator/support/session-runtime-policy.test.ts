@@ -4,6 +4,7 @@ import {
   resolveAgentSessionRuntimePolicyFromSnapshot,
   resolveRuntimeSessionContextRef,
 } from "./session-runtime-policy";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 describe("session runtime policy", () => {
   test("uses the Codex default policy for repository scope", () => {
@@ -65,6 +66,7 @@ describe("session runtime policy", () => {
       "/repo",
       {
         identity: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "unbound-session",
           runtimeKind: "opencode",
           workingDirectory: "/repo",
@@ -83,6 +85,7 @@ describe("session runtime policy", () => {
       "/repo",
       {
         identity: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "repository-session",
           runtimeKind: "opencode",
           workingDirectory: "/repo",
@@ -101,6 +104,7 @@ describe("session runtime policy", () => {
       "/repo",
       {
         identity: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "workflow-session",
           runtimeKind: "opencode",
           workingDirectory: "/repo",

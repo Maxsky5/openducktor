@@ -351,7 +351,8 @@ export class CodexGeneratedImageResolver {
 const imageKey = ({ itemId, turnId }: ImageIdentity): string =>
   JSON.stringify([turnId ?? null, itemId]);
 const sameRef = (left: AgentSessionLiveRef, right: AgentSessionLiveRef): boolean =>
-  left.repoPath === right.repoPath &&
+  left.runnerId === right.runnerId &&
+  left.workspaceId === right.workspaceId &&
   left.runtimeKind === right.runtimeKind &&
   left.workingDirectory === right.workingDirectory &&
   left.externalSessionId === right.externalSessionId;

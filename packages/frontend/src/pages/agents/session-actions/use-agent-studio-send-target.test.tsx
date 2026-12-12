@@ -34,6 +34,7 @@ import {
 import type { SessionStartWorkflowResult } from "@openducktor/frontend-core/sessions/start/session-start-workflow";
 import { createTaskCardFixture } from "../agent-studio-test-utils";
 import { useAgentStudioSendTarget } from "./use-agent-studio-send-target";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const selectedModelDescriptor: AgentModelCatalog["models"][number] = {
   id: "openai/gpt-5",
@@ -82,7 +83,7 @@ const createTaskHarness = (args: HookArgs, client: Partial<HostClient> = {}) => 
   const host = createTestHostConnection({ client });
   const connection = createTestClientConnection({
     host,
-    stageAttachment: createBrowserAttachmentStager(host.client),
+    stageAttachment: createBrowserAttachmentStager(host.client, async () => TEST_RUNNER_ID),
   });
   const wrapper = ({ children }: PropsWithChildren) => (
     <ClientConnectionProvider connection={connection}>
@@ -141,6 +142,7 @@ const createAttachmentDraft = () => {
 };
 
 const sessionIdentity = (externalSessionId: string) => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   runtimeKind: "opencode" as const,
   workingDirectory: `/repo/worktrees/${externalSessionId}`,
@@ -288,8 +290,22 @@ describe("useAgentStudioSendTarget", () => {
         ).toBe(true);
       });
       expect(stage.mock.calls).toEqual([
-        [{ name: "brief.pdf", mime: "application/pdf", base64Data: "cGRm" }],
-        [{ name: "scan.pdf", mime: "application/pdf", base64Data: "c2Nhbg==" }],
+        [
+          {
+            runnerId: TEST_RUNNER_ID,
+            name: "brief.pdf",
+            mime: "application/pdf",
+            base64Data: "cGRm",
+          },
+        ],
+        [
+          {
+            runnerId: TEST_RUNNER_ID,
+            name: "scan.pdf",
+            mime: "application/pdf",
+            base64Data: "c2Nhbg==",
+          },
+        ],
       ]);
       expect(sendAgentMessage).toHaveBeenCalledTimes(1);
       expect(sendAgentMessage).toHaveBeenCalledWith(
@@ -417,6 +433,7 @@ describe("useAgentStudioSendTarget", () => {
     const sendAgentMessage = mock(async () => null);
     const stage = mock(async () => ({ path: "/tmp/staged-brief.pdf" }));
     const claudeSession = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "claude-session",
       runtimeKind: "claude" as const,
       workingDirectory: "/repo/worktrees/claude-session",

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { unexpectedSessionImport } from "../../test-support/session-import-test-doubles";
 import { unexpectedTextGeneration } from "../../test-support/text-generation-test-doubles";
 import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
@@ -8,6 +9,12 @@ import type { RuntimeKind } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { AgentSessionLiveAdapterPort } from "../../ports/agent-session-live-adapter-port";
 import { createLiveSessionAdapterRegistry } from "./live-session-adapter-registry";
+
+const codexRepoScope = {
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
+  runtimeKind: "codex",
+} as const;
 
 const adapter = (
   runtimeId: string,
@@ -55,8 +62,7 @@ describe("createLiveSessionAdapterRegistry", () => {
     await expect(
       Effect.runPromise(
         registry.resolveControlForScope({
-          repoPath: "/repo",
-          runtimeKind: "codex",
+          ...codexRepoScope,
           runtimeProfileId: "codex",
         }),
       ),
@@ -71,8 +77,7 @@ describe("createLiveSessionAdapterRegistry", () => {
     await expect(
       Effect.runPromise(
         registry.resolveForScope({
-          repoPath: "/repo",
-          runtimeKind: "codex",
+          ...codexRepoScope,
           runtimeProfileId: "codex",
         }),
       ),
@@ -80,7 +85,8 @@ describe("createLiveSessionAdapterRegistry", () => {
     await expect(
       Effect.runPromise(
         registry.resolveForScope({
-          repoPath: "/other-repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "other-repo",
           runtimeKind: "codex",
           runtimeProfileId: "codex",
         }),
@@ -95,8 +101,7 @@ describe("createLiveSessionAdapterRegistry", () => {
     await expect(
       Effect.runPromise(
         registry.resolveForScope({
-          repoPath: "/repo",
-          runtimeKind: "codex",
+          ...codexRepoScope,
           runtimeProfileId: "codex",
         }),
       ),

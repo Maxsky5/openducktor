@@ -7,11 +7,11 @@ import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "./skipped-query"
 
 export const taskWorktreeCleanupImpactQueryKeys = {
   all: ["task-worktree-cleanup-impact"] as const,
-  get: (repoPath: WorkspaceRef, taskId: string) =>
+  get: (workspace: WorkspaceRef, taskId: string) =>
     [
       ...taskWorktreeCleanupImpactQueryKeys.all,
       "get",
-      workspaceScopeValue(repoPath),
+      workspaceScopeValue(workspace),
       taskId,
     ] as const,
   skipped: ["task-worktree-cleanup-impact", SKIPPED_QUERY_KEY_SEGMENT] as const,
@@ -42,9 +42,9 @@ export const taskWorktreeCleanupImpactQueryOptions = (
 /** A close or a worktree removal changes the worktree, so the next confirmation reads it again. */
 export const invalidateTaskWorktreeCleanupImpact = (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskId: string,
 ): Promise<void> =>
   queryClient.invalidateQueries({
-    queryKey: taskWorktreeCleanupImpactQueryKeys.get(repoPath, taskId),
+    queryKey: taskWorktreeCleanupImpactQueryKeys.get(workspace, taskId),
   });

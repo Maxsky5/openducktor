@@ -64,12 +64,12 @@ function ApproveTaskContent({
     TasksStateContext,
     "ApproveTaskContent",
   );
-  const { workspaceId, workspaceName, repoPath } = workspace;
+  const { workspaceId, workspaceName, checkout } = workspace;
   const activeWorkspace = useMemo(
-    () => ({ workspaceId, workspaceName, repoPath }),
-    [repoPath, workspaceId, workspaceName],
+    () => ({ workspaceId, workspaceName, checkout }),
+    [checkout, workspaceId, workspaceName],
   );
-  const workspaceIdentity = useMemo(() => ({ workspaceId, repoPath }), [repoPath, workspaceId]);
+  const workspaceIdentity = useMemo(() => ({ workspaceId }), [workspaceId]);
   const task = tasks.find((entry) => entry.id === taskId) ?? null;
   const { close, openSession } = navigation;
   const { resetImplementationModal, openResetImplementation } = useTaskResetFlow({
@@ -81,7 +81,6 @@ function ApproveTaskContent({
   });
   const resolveConflict = useTaskGitConflictResolver({
     activeWorkspaceId: workspaceId,
-    workspaceRepoPath: repoPath,
     tasks,
     sessions,
     startSessionIntent: flow.startSessionIntent,

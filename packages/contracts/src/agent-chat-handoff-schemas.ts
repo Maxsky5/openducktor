@@ -1,3 +1,4 @@
+import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import { agentSessionLiveRefSchema, agentModelSelectionSchema } from "./agent-session-schemas";
 import { agentRoleSchema } from "./agent-workflow-schemas";
@@ -7,7 +8,7 @@ import { workspaceRefSchema } from "./workspace-id-schemas";
 
 const id = z.string().trim().min(1);
 export const handoffNativeSessionSchema = agentSessionLiveRefSchema
-  .omit({ repoPath: true })
+  .omit({ runnerId: true, workspaceId: true })
   .extend({ runtimeProfileId: runtimeProfileIdSchema.optional() });
 export type HandoffNativeSession = z.infer<typeof handoffNativeSessionSchema>;
 
@@ -31,6 +32,8 @@ export const handoffTargetSchema = z.strictObject({
 export type HandoffTarget = z.infer<typeof handoffTargetSchema>;
 
 export const handoffLinkSchema = z.strictObject({
+  /** The runner of both sessions. */
+  runnerId: runnerIdSchema,
   from: handoffNativeSessionSchema,
   to: handoffNativeSessionSchema,
   firstMessageId: id,

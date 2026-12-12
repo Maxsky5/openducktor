@@ -1,4 +1,4 @@
-import type { PullRequest, TaskCard } from "@openducktor/contracts";
+import type { PullRequest, RunnerId, TaskCard } from "@openducktor/contracts";
 import { CircleCheckBig, CircleAlert } from "lucide-react";
 import { memo, type ReactElement } from "react";
 import { TaskCleanupChoice } from "@/components/features/task-details/task-close-confirm-content";
@@ -21,6 +21,7 @@ import type { CloseTaskOptions } from "@openducktor/frontend-core/types/task-clo
 type MergedPullRequestConfirmDialogProps = {
   taskId: string;
   taskTitle: string | null;
+  taskRunnerId: RunnerId | null;
   taskRemoveWorktreeOnClose: TaskCard["removeWorktreeOnClose"];
   pullRequest: PullRequest | null;
   isLinking: boolean;
@@ -32,6 +33,7 @@ type MergedPullRequestConfirmDialogProps = {
 export const MergedPullRequestConfirmDialog = memo(function MergedPullRequestConfirmDialog({
   taskId,
   taskTitle,
+  taskRunnerId,
   taskRemoveWorktreeOnClose,
   pullRequest,
   isLinking,
@@ -43,7 +45,7 @@ export const MergedPullRequestConfirmDialog = memo(function MergedPullRequestCon
   const { removeWorktree, onRemoveWorktreeChange } = useTaskCloseChoice(taskRemoveWorktreeOnClose);
   // The link stops the task terminals and live sessions, as a close does.
   const impact = useTaskCloseImpact({
-    task: { id: taskId, title: taskTitle ?? "" },
+    task: { id: taskId, title: taskTitle ?? "", runnerId: taskRunnerId },
     keepWorktreeNeedsAllReads: true,
     enabled: pullRequest != null,
   });

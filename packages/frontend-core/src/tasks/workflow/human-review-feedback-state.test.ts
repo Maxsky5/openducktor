@@ -9,6 +9,7 @@ import {
   createHumanReviewFeedbackState,
   isHumanReviewFeedbackConfirmDisabled,
 } from "./human-review-feedback-state";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 describe("isHumanReviewFeedbackConfirmDisabled", () => {
   test("needs feedback text and waits while the start runs", () => {
@@ -50,7 +51,10 @@ describe("createHumanReviewFeedbackState for an event", () => {
   test("selects the following launch of a custom feedback event", () => {
     const workflow = createReviewTaskWorkflow();
     const board = resolveWorkspaceBoard([{ workflow, latest: true }]);
-    const task = createWorkflowTaskCardFixture(workflow, board, { status: "approval" });
+    const task = createWorkflowTaskCardFixture(workflow, board, {
+      runnerId: TEST_RUNNER_ID,
+      status: "approval",
+    });
     const state = createHumanReviewFeedbackState([task], task.id, {
       kind: "event",
       eventId: "request-rewrite",

@@ -1,13 +1,14 @@
 import type { RepoConfig, TaskMetadataPayload } from "@openducktor/contracts";
-import { Effect, Equal } from "effect";
+import { Effect, Equal, Exit } from "effect";
 import {
   canonicalTargetBranch,
   ensureCleanTaskWorktree,
   normalizeApprovalTargetBranch,
   publishTargetFromTargetBranch,
 } from "../../../domain/task";
+import { requireCheckout } from "../../../domain/workspace-checkout";
 import { HostDependencyError, HostValidationError } from "../../../effect/host-errors";
-import type { GitPort } from "../../../ports/git-port";
+import type { TaskGitPort } from "../../../ports/task-git-port";
 import type { SettingsConfigPort } from "../../../ports/settings-config-port";
 import { requireShared } from "../../workspaces/shared-repo-settings-reads";
 import { targetBranchSettings } from "../../workspaces/shared-setting-needs";
@@ -23,65 +24,44 @@ import type { TaskWorkflow } from "@openducktor/workflows";
 import type { TaskRecord } from "../../../ports/task-repository-ports";
 
 export const loadLiveApprovalPreparation = (
-  dependencies: { gitPort: GitPort },
+  dependencies: { taskGit: TaskGitPort },
   current: TaskRecord,
   workingDirectory: string,
   /** The settings that `targetBranchSettings` requires for `current`. */
-  repoConfig: Pick<RepoConfig, "workspaceId" | "repoPath" | "defaultTargetBranch">,
+  repoConfig: Pick<RepoConfig, "workspaceId" | "checkout" | "defaultTargetBranch">,
 ) =>
   Effect.gen(function* () {
-    const currentBranch = yield* dependencies.gitPort.getCurrentBranch(workingDirectory);
-    if (currentBranch.detached) {
-      return yield* Effect.fail(
-        new HostValidationError({
-          field: "workingDirectory",
-          message: "Human approval requires a task branch, but the task worktree is detached.",
-          details: { workingDirectory },
-        }),
-      );
-    }
-    const sourceBranch = currentBranch.name?.trim();
-    if (!sourceBranch) {
-      return yield* Effect.fail(
-        new HostValidationError({
-          field: "workingDirectory",
-          message: "Human approval requires a task branch name.",
-          details: { workingDirectory },
-        }),
-      );
-    }
-    const liveTarget = yield* loadTaskTargetBranch(repoConfig, {
-      repoPath: repoConfig.repoPath,
-      task: current,
-    });
-    const targetBranch = normalizeApprovalTargetBranch(liveTarget.branch);
-    // A task without its own target reads the repository default only here.
-    const publishTarget = publishTargetFromTargetBranch(liveTarget.branch);
-    const targetRef = canonicalTargetBranch(targetBranch);
-    const worktreeStatus = yield* dependencies.gitPort.getWorktreeStatusSummaryData(
+    const { repoPath } = yield* requireCheckout(repoConfig);
+    // The target needs no Git read. A target failure still comes after the task branch checks.
+    const target = yield* Effect.exit(
+      Effect.gen(function* () {
+        const liveTarget = yield* loadTaskTargetBranch(repoConfig, { repoPath, task: current });
+        const targetBranch = normalizeApprovalTargetBranch(liveTarget.branch);
+        // A task without its own target reads the repository default only here.
+        const publishTarget = publishTargetFromTargetBranch(liveTarget.branch);
+        return { targetBranch, publishTarget, targetRef: canonicalTargetBranch(targetBranch) };
+      }),
+    );
+    const branch = yield* dependencies.taskGit.readApprovalBranch({
       workingDirectory,
-      targetRef,
-      "uncommitted",
-    );
-    const suggestedSquashCommitMessage = yield* dependencies.gitPort.suggestedSquashCommitMessage(
-      repoConfig.repoPath,
-      sourceBranch,
-      targetRef,
-    );
-    const uncommittedFileCount = worktreeStatus.fileStatusCounts.total;
+      repoPath,
+      targetRef: Exit.isSuccess(target) ? target.value.targetRef : null,
+    });
+    const { targetBranch, publishTarget } = yield* target;
+    const uncommittedFileCount = branch.target?.uncommittedFileCount ?? 0;
     return {
-      sourceBranch,
+      sourceBranch: branch.sourceBranch,
       targetBranch,
       publishTarget,
       hasUncommittedChanges: uncommittedFileCount > 0,
       uncommittedFileCount,
-      suggestedSquashCommitMessage,
+      suggestedSquashCommitMessage: branch.target?.suggestedSquashCommitMessage,
     };
   });
 
 export const loadOpenApprovalContext = (
   dependencies: {
-    gitPort: GitPort;
+    taskGit: TaskGitPort;
     settingsConfig: SettingsConfigPort;
     taskWorktreeService: TaskWorktreeService;
   },
@@ -90,15 +70,13 @@ export const loadOpenApprovalContext = (
   current: TaskRecord,
   metadata: TaskMetadataPayload,
   /** The settings that `targetBranchSettings` requires for `current`. */
-  repoConfig: Pick<RepoConfig, "workspaceId" | "repoPath" | "defaultTargetBranch">,
+  repoConfig: Pick<RepoConfig, "workspaceId" | "checkout" | "defaultTargetBranch">,
 ) =>
   Effect.gen(function* () {
     yield* requireApprovalAvailable(workflow, current);
-    const effectiveRepoPath = repoConfig.repoPath;
     const defaultMergeMethod = yield* loadDefaultMergeMethod(dependencies.settingsConfig);
     const taskWorktree = yield* dependencies.taskWorktreeService.getTaskWorktree({
       workspaceId: repoConfig.workspaceId,
-      repoPath: effectiveRepoPath,
       taskId,
     });
     if (!taskWorktree) {
@@ -106,7 +84,7 @@ export const loadOpenApprovalContext = (
         new HostValidationError({
           field: "taskId",
           message: `Human approval requires a task worktree for task ${taskId}. ${START_WORKTREE_SESSION_HINT}`,
-          details: { repoPath: effectiveRepoPath, taskId },
+          details: { workspaceId: repoConfig.workspaceId, taskId },
         }),
       );
     }
@@ -145,7 +123,6 @@ export const prepareDirectMerge = (services: TaskServiceUseCaseInput, input: Dir
       taskStore,
       taskActivityGuard,
       settingsConfig,
-      systemCommands,
       taskSessionLifecycleCoordinator,
       taskWorktreeService,
       terminalService,
@@ -156,23 +133,25 @@ export const prepareDirectMerge = (services: TaskServiceUseCaseInput, input: Dir
     } = services;
     const { taskId } = input;
     const mergeInput = input.input;
-    const dependencies = yield* requireDependencies(() =>
-      requireDirectMergeDependencies({
-        gitPort,
-        settingsConfig,
-        systemCommands,
-        taskWorktreeService,
-        terminalService,
-        worktreeFiles,
-        workspaceSettingsService,
-      }),
-    );
+    const dependencies = {
+      ...(yield* requireDependencies(() =>
+        requireDirectMergeDependencies({
+          gitPort,
+          settingsConfig,
+          taskWorktreeService,
+          terminalService,
+          worktreeFiles,
+          workspaceSettingsService,
+        }),
+      )),
+      taskGit: services.taskGit,
+      taskCleanup: services.taskCleanup,
+    };
     // The merge reads its settings once. A local merge also closes the task with them.
     const repoSettings = yield* dependencies.workspaceSettingsService.readRepoSettings(input);
-    const effectiveRepoPath = repoSettings.local.repoPath;
-    const canonicalRepoPath = yield* dependencies.gitPort.canonicalizePath(effectiveRepoPath);
+    const effectiveRepoPath = (yield* requireCheckout(repoSettings.local)).repoPath;
     yield* taskSessionLifecycleCoordinator.acquireLifecycle(
-      canonicalRepoPath,
+      input.workspaceId,
       [taskId],
       "direct merge",
     );
@@ -182,20 +161,12 @@ export const prepareDirectMerge = (services: TaskServiceUseCaseInput, input: Dir
         taskId,
       });
     }
-    const current = yield* taskStore.getTask({
-      workspaceId: input.workspaceId,
-      repoPath: effectiveRepoPath,
-      taskId,
-    });
+    const current = yield* taskStore.getTask({ workspaceId: input.workspaceId, taskId });
     const workflow = taskWorkflows.forTask(current);
-    const metadata = yield* taskStore.getTaskMetadata({
-      workspaceId: input.workspaceId,
-      repoPath: effectiveRepoPath,
-      taskId,
-    });
+    const metadata = yield* taskStore.getTaskMetadata({ workspaceId: input.workspaceId, taskId });
     yield* ensureNoDirectMergeEffect({
       operation: "direct_merge",
-      repoPath: effectiveRepoPath,
+      workspaceId: input.workspaceId,
       taskId,
       directMerge: metadata.directMerge,
     });
@@ -211,7 +182,7 @@ export const prepareDirectMerge = (services: TaskServiceUseCaseInput, input: Dir
         );
       }
       const { liveSessionCount } = yield* taskActivityGuard.countLiveSessions({
-        repoPath: canonicalRepoPath,
+        workspaceId: input.workspaceId,
         taskSessions: [{ taskId, sessions: metadata.agentSessions }],
       });
       if (liveSessionCount > 0) {
@@ -219,7 +190,7 @@ export const prepareDirectMerge = (services: TaskServiceUseCaseInput, input: Dir
           new HostValidationError({
             field: "taskId",
             message: `Stop all running sessions for task ${taskId} before direct merge.`,
-            details: { repoPath: effectiveRepoPath, taskId },
+            details: { workspaceId: input.workspaceId, taskId },
           }),
         );
       }
@@ -245,11 +216,7 @@ export const prepareDirectMerge = (services: TaskServiceUseCaseInput, input: Dir
         message:
           "The task status, source branch, or target branch changed. Refresh approval context and review the merge again.",
       });
-    const state = completionState.ensure({
-      workspaceId: input.workspaceId,
-      repoPath: effectiveRepoPath,
-      taskId,
-    });
+    const state = completionState.ensure({ workspaceId: input.workspaceId, taskId });
     if (state.mergeUncertain && !state.merge)
       return yield* new HostValidationError({
         field: "taskId",

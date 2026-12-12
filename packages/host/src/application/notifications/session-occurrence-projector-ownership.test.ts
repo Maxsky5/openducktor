@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
 import type { AgentSessionLiveSnapshot } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createSessionOccurrenceProjector } from "./session-occurrence-projector";
 const ref = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "codex" as const,
   workingDirectory: "/repo",
   externalSessionId: "root",
@@ -27,9 +29,7 @@ const snapshot = (overrides: Partial<AgentSessionLiveSnapshot> = {}): AgentSessi
 test("baseline inputs stay silent while a first owned live input is eligible", () => {
   const make = () =>
     createSessionOccurrenceProjector({
-      repositoryLabel: "Repo",
       resolveAssociation: () => ({ kind: "repository", workspaceId: "workspace-1" }),
-      resolveTask: () => null,
     });
   const current = snapshot({ pendingQuestions: [question] });
   const baseline = make();
@@ -40,9 +40,7 @@ test("baseline inputs stay silent while a first owned live input is eligible", (
 test("unowned live inputs survive read refreshes until association reconciliation", () => {
   let owned = false;
   const projector = createSessionOccurrenceProjector({
-    repositoryLabel: "Repo",
     resolveAssociation: () => (owned ? { kind: "repository", workspaceId: "workspace-1" } : null),
-    resolveTask: () => null,
   });
   const current = snapshot({ pendingQuestions: [question] });
   expect(projector.accept({ type: "session_upsert", session: current })).toEqual([]);
@@ -54,12 +52,10 @@ test("unowned live inputs survive read refreshes until association reconciliatio
 test("association removal cancels deferred descendant questions", () => {
   let owned = false;
   const projector = createSessionOccurrenceProjector({
-    repositoryLabel: "Repo",
     resolveAssociation: (candidate) =>
       owned && candidate.externalSessionId === "root"
         ? { kind: "repository", workspaceId: "workspace-1" }
         : null,
-    resolveTask: () => null,
   });
   projector.accept({ type: "session_upsert", session: snapshot() }, "baseline");
   projector.accept({
@@ -80,12 +76,10 @@ test.each([false, true])(
   (isConnectionSnapshot) => {
     let owned = false;
     const projector = createSessionOccurrenceProjector({
-      repositoryLabel: "Repo",
       resolveAssociation: (candidate) =>
         owned && candidate.externalSessionId === "root"
           ? { kind: "repository", workspaceId: "workspace-1" }
           : null,
-      resolveTask: () => null,
     });
     const root = snapshot({ pendingQuestions: [{ ...question, requestId: "root-question" }] });
     const child = snapshot({
@@ -109,7 +103,8 @@ test.each([false, true])(
       projector.accept({
         type: "snapshot",
         messageQueues: [],
-        repoPath: ref.repoPath,
+        runnerId: ref.runnerId,
+        workspaceId: ref.workspaceId,
         sessions: [root, child],
         isConnectionSnapshot,
       }),
@@ -134,12 +129,10 @@ test.each(["pending", "resolved", "removed"] as const)(
   (state) => {
     let owned = false;
     const projector = createSessionOccurrenceProjector({
-      repositoryLabel: "Repo",
       resolveAssociation: (candidate) =>
         owned && candidate.externalSessionId === "root"
           ? { kind: "repository", workspaceId: "workspace-1" }
           : null,
-      resolveTask: () => null,
     });
     const child = snapshot({
       ref: { ...ref, externalSessionId: "child" },

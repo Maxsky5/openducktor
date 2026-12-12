@@ -9,13 +9,12 @@ import {
   type AgentSessionReadPort,
   refreshAgentSessionListQuery,
 } from "../../queries/agent-sessions";
-import { requireActiveRepo, requireWorkspaceRef } from "./task-operations-model";
+import { requireWorkspaceRef, workspaceLabel } from "./task-operations-model";
 import { refreshTaskWorktreeAfterOperation } from "./task-worktree-settlement";
 import type { UseTaskOperationsResult } from "./task-operations-types";
 import { useClientConnection } from "../../connection/client-connection-react";
 
 type UseTaskResetOperationsArgs = {
-  activeRepoPath: string | null;
   activeWorkspaceId: string | null;
   agentSessionReadPort: AgentSessionReadPort;
   refreshTaskData: UseTaskOperationsResult["refreshTaskData"];
@@ -28,7 +27,6 @@ export type TaskResetOperations = {
 };
 
 export function useTaskResetOperations({
-  activeRepoPath,
   activeWorkspaceId,
   agentSessionReadPort,
   refreshTaskData,
@@ -39,8 +37,7 @@ export function useTaskResetOperations({
 
   const reset = useCallback(
     async (taskId: string, eventId?: string): Promise<TaskCard> => {
-      const repoPath = requireActiveRepo(activeRepoPath);
-      const scope = requireWorkspaceRef(repoPath, activeWorkspaceId);
+      const scope = requireWorkspaceRef(activeWorkspaceId);
       const action = eventId ? "Reset implementation" : "Reset task";
       const committed = await backgroundOperations.run(
         { workspace: scope, target: { kind: "task", taskId }, action },
@@ -74,14 +71,13 @@ export function useTaskResetOperations({
             ? "Implementation reset, but metadata refresh failed"
             : "Task reset, but metadata refresh failed",
           {
-            description: `${repoPath} · ${taskId}: ${errorMessage(error)}`,
+            description: `${workspaceLabel(queryClient, scope.workspaceId)} · ${taskId}: ${errorMessage(error)}`,
           },
         );
       }
       return committed;
     },
     [
-      activeRepoPath,
       activeWorkspaceId,
       agentSessionReadPort,
       backgroundOperations,

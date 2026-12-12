@@ -20,7 +20,8 @@ export const generatedImageReadIdentity = ({
   revision,
 }: Pick<AgentGeneratedImageReadInput, "ref" | "itemId" | "turnId" | "revision">) =>
   [
-    ref.repoPath,
+    ref.runnerId,
+    ref.workspaceId,
     ref.runtimeKind,
     ref.workingDirectory,
     ref.externalSessionId,
@@ -76,7 +77,8 @@ export const createGeneratedImageBatcher = <Value>() => {
       queues.set(reader.beginGeneratedImageBatch, sessions);
     }
     const key = JSON.stringify([
-      input.ref.repoPath,
+      input.ref.runnerId,
+      input.ref.workspaceId,
       input.ref.runtimeKind,
       input.ref.workingDirectory,
       input.ref.externalSessionId,
@@ -125,6 +127,7 @@ const drain = async <Value>(
     if (!first) continue;
     try {
       const batch = await reader.beginGeneratedImageBatch({
+        runnerId: first.input.ref.runnerId,
         ref: first.input.ref,
         images: jobs.map(({ input }) => {
           const identity: AgentGeneratedImageBatchInput["images"][number] = {
@@ -139,7 +142,8 @@ const drain = async <Value>(
       let admitted: Job<Value>[] = [];
       try {
         if (
-          batch.ref.repoPath !== first.input.ref.repoPath ||
+          batch.ref.runnerId !== first.input.ref.runnerId ||
+          batch.ref.workspaceId !== first.input.ref.workspaceId ||
           batch.ref.runtimeKind !== first.input.ref.runtimeKind ||
           batch.ref.workingDirectory !== first.input.ref.workingDirectory ||
           batch.ref.externalSessionId !== first.input.ref.externalSessionId

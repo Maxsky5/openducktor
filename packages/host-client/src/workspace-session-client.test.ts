@@ -2,8 +2,11 @@ import { expect, test } from "bun:test";
 import type { HostCommandName, WorkspaceSession } from "@openducktor/contracts";
 import { createHostClient } from "./index";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
 const makeDraft = (): WorkspaceSession => ({
   id: "chat",
+  runnerId: RUNNER_ID,
   runtimeKind: "codex",
   externalSessionId: null,
   executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
@@ -40,6 +43,7 @@ test("launches, starts, and saves draft models through separate host commands", 
   const selectedModel = { runtimeKind: "codex" as const, providerId: "openai", modelId: "model" };
   const calls: Array<{ command: HostCommandName; args: unknown }> = [];
   const runtimeSession = {
+    runnerId: RUNNER_ID,
     runtimeKind: "codex" as const,
     externalSessionId: "native",
     workingDirectory: "/repo",
@@ -51,7 +55,6 @@ test("launches, starts, and saves draft models through separate host commands", 
     if (command === "workspace_session_launch")
       return schema.parse({
         workspaceId: "workspace",
-        repoPath: "/repo",
         status: "completed",
         sessionId: draft.id,
         record: { ...draft, externalSessionId: "native" },
@@ -68,7 +71,6 @@ test("launches, starts, and saves draft models through separate host commands", 
   });
   const launchInput = {
     workspaceId: "workspace",
-    repoPath: "/repo",
     draftId: "draft-1",
     runtimeKind: "codex" as const,
     selectedModel: null,
@@ -121,6 +123,7 @@ test("reads archive impact and forwards explicit worktree removal through the ho
   };
   const archived: WorkspaceSession = {
     id: "chat",
+    runnerId: RUNNER_ID,
     runtimeKind: "codex",
     externalSessionId: "native",
     executionTarget: {

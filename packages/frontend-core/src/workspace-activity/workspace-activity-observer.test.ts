@@ -8,6 +8,7 @@ import {
   type WorkspaceActivityArchivedSessionsPort,
 } from "./workspace-activity-observer";
 import { createLiveSnapshotEnvelope } from "../test-support/agent-session-live-fixture";
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../test-support/runner-fixture";
 
 const runtimeKind = "codex" as const;
 
@@ -16,7 +17,13 @@ const snapshot = (
   externalSessionId: string,
   overrides: Partial<AgentSessionLiveSnapshot> = {},
 ): AgentSessionLiveSnapshot => ({
-  ref: { repoPath, runtimeKind, workingDirectory: repoPath, externalSessionId },
+  ref: {
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: repoPath.slice(1),
+    runtimeKind,
+    workingDirectory: repoPath,
+    externalSessionId,
+  },
   activity: "idle",
   title: `Session ${externalSessionId}`,
   startedAt: "2026-09-15T08:00:00.000Z",
@@ -28,7 +35,7 @@ const snapshot = (
 
 type Harness = {
   observer: ReturnType<typeof createWorkspaceActivityObserver>;
-  emit(repoPath: string, envelope: AgentSessionLiveEnvelope): void;
+  emit(workspaceId: string, envelope: AgentSessionLiveEnvelope): void;
   stopped: string[];
   archived: Map<string, Set<string>>;
   notifyArchivedChanged(): void;
@@ -77,15 +84,15 @@ const createHarness = ({
   };
 
   const observer = createWorkspaceActivityObserver({
-    observe: ({ repoPath }, listener) => {
-      if (failObserveFor.has(repoPath)) {
-        throw new Error(`live stream unavailable for ${repoPath}`);
+    observe: ({ workspaceId }, listener) => {
+      if (failObserveFor.has(workspaceId)) {
+        throw new Error(`live stream unavailable for ${workspaceId}`);
       }
-      const repoListeners = listeners.get(repoPath) ?? new Set();
+      const repoListeners = listeners.get(workspaceId) ?? new Set();
       repoListeners.add(listener);
-      listeners.set(repoPath, repoListeners);
+      listeners.set(workspaceId, repoListeners);
       return () => {
-        stopped.push(repoPath);
+        stopped.push(workspaceId);
         repoListeners.delete(listener);
       };
     },
@@ -94,8 +101,8 @@ const createHarness = ({
 
   return {
     observer,
-    emit: (repoPath, envelope) => {
-      for (const listener of listeners.get(repoPath) ?? []) listener(envelope);
+    emit: (workspaceId, envelope) => {
+      for (const listener of listeners.get(workspaceId) ?? []) listener(envelope);
     },
     stopped,
     archived,
@@ -118,7 +125,9 @@ const createHarness = ({
 describe("createWorkspaceActivityObserver", () => {
   test("keeps confirmed activity and input when one session group becomes unavailable", async () => {
     const harness = createHarness();
-    harness.observer.syncWorkspaces([{ workspaceId: "alpha", repoPath: "/alpha" }]);
+    harness.observer.syncWorkspaces([
+      { workspaceId: "alpha", workspaceName: "alpha", checkout: testWorkspaceRecordCheckout() },
+    ]);
     await harness.settle();
     const sessions = [
       snapshot("/alpha", "uncertain", { activity: "running" }),
@@ -134,8 +143,8 @@ describe("createWorkspaceActivityObserver", () => {
       }),
       snapshot("/alpha", "failed"),
     ];
-    harness.emit("/alpha", createLiveSnapshotEnvelope({ repoPath: "/alpha", sessions }));
-    harness.emit("/alpha", {
+    harness.emit("alpha", createLiveSnapshotEnvelope({ workspaceId: "alpha", sessions }));
+    harness.emit("alpha", {
       type: "transcript_event",
       event: {
         type: "session_error",
@@ -154,9 +163,9 @@ describe("createWorkspaceActivityObserver", () => {
       error: true,
       statusUnavailableReason: "Child stream lost",
     });
-    harness.emit("/alpha", { type: "session_removed", ref: sessions[2]!.ref });
+    harness.emit("alpha", { type: "session_removed", ref: sessions[2]!.ref });
     expect(harness.observer.getWorkspaceActivity("alpha")).toEqual({ ...partial, active: false });
-    harness.emit("/alpha", {
+    harness.emit("alpha", {
       type: "session_upsert",
       session: { ...sessions[1]!, statusUnavailableReason: "Reconnect Claude" },
     });
@@ -180,7 +189,9 @@ describe("createWorkspaceActivityObserver", () => {
 
   test("keeps a failed status read in the session list until a status update confirms it", () => {
     const harness = createHarness();
-    harness.observer.syncWorkspaces([{ workspaceId: "alpha", repoPath: "/alpha" }]);
+    harness.observer.syncWorkspaces([
+      { workspaceId: "alpha", workspaceName: "alpha", checkout: testWorkspaceRecordCheckout() },
+    ]);
     const task = createTaskCardFixture({ id: "task-1", status: "in_progress" });
     const statusOfSession = () => {
       const live = harness.observer.getSessionLiveSnapshot().statesByWorkspaceId.get("alpha");
@@ -190,7 +201,7 @@ describe("createWorkspaceActivityObserver", () => {
           workspace: {
             workspaceId: "alpha",
             workspaceName: "Alpha",
-            repoPath: "/alpha",
+            checkout: testWorkspaceRecordCheckout("/alpha"),
             abbreviation: null,
             tileColor: null,
             iconDataUrl: null,
@@ -203,6 +214,7 @@ describe("createWorkspaceActivityObserver", () => {
                 status: "ready",
                 data: [
                   {
+                    runnerId: TEST_RUNNER_ID,
                     externalSessionId: "root",
                     role: "build",
                     runtimeKind,
@@ -225,16 +237,20 @@ describe("createWorkspaceActivityObserver", () => {
     const running = snapshot("/alpha", "root", { activity: "running" });
     const ref = running.ref;
 
-    harness.emit("/alpha", createLiveSnapshotEnvelope({ repoPath: "/alpha", sessions: [running] }));
+    harness.emit(
+      "alpha",
+      createLiveSnapshotEnvelope({ workspaceId: "alpha", sessions: [running] }),
+    );
     expect(statusOfSession()).toEqual({ kind: "running" });
 
-    harness.emit("/alpha", {
+    harness.emit("alpha", {
       type: "session_upsert",
       session: { ...running, statusUnavailableReason: failure },
     });
-    harness.emit("/alpha", {
+    harness.emit("alpha", {
       type: "fault",
-      repoPath: "/alpha",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "alpha",
       ref,
       operation: "opencode-live-session.refresh-session",
       message: failure,
@@ -242,7 +258,7 @@ describe("createWorkspaceActivityObserver", () => {
     });
     expect(statusOfSession()).toEqual({ kind: "unavailable", reason: failure });
 
-    harness.emit("/alpha", {
+    harness.emit("alpha", {
       type: "session_upsert",
       session: {
         ...running,
@@ -250,7 +266,7 @@ describe("createWorkspaceActivityObserver", () => {
         contextUsage: { totalTokens: 84 },
       },
     });
-    harness.emit("/alpha", {
+    harness.emit("alpha", {
       type: "transcript_event",
       event: {
         type: "session_todos_updated",
@@ -262,7 +278,7 @@ describe("createWorkspaceActivityObserver", () => {
     });
     expect(statusOfSession()).toEqual({ kind: "unavailable", reason: failure });
 
-    harness.emit("/alpha", { type: "session_upsert", session: running });
+    harness.emit("alpha", { type: "session_upsert", session: running });
     expect(statusOfSession()).toEqual({ kind: "running" });
   });
 
@@ -270,13 +286,15 @@ describe("createWorkspaceActivityObserver", () => {
     const harness = createHarness();
     const alphaLive = () =>
       harness.observer.getSessionLiveSnapshot().statesByWorkspaceId.get("alpha");
-    harness.observer.syncWorkspaces([{ workspaceId: "alpha", repoPath: "/alpha" }]);
+    harness.observer.syncWorkspaces([
+      { workspaceId: "alpha", workspaceName: "alpha", checkout: testWorkspaceRecordCheckout() },
+    ]);
     expect(alphaLive()).toEqual({ kind: "unknown" });
 
     harness.emit(
-      "/alpha",
+      "alpha",
       createLiveSnapshotEnvelope({
-        repoPath: "/alpha",
+        workspaceId: "alpha",
         sessions: [
           snapshot("/alpha", "root", { activity: "running" }),
           snapshot("/alpha", "child", {
@@ -287,6 +305,7 @@ describe("createWorkspaceActivityObserver", () => {
       }),
     );
     const rootKey = agentSessionIdentityKey({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "root",
       runtimeKind,
       workingDirectory: "/alpha",
@@ -303,11 +322,13 @@ describe("createWorkspaceActivityObserver", () => {
       pendingPermission: false,
     });
 
-    harness.emit("/alpha", {
+    harness.emit("alpha", {
       type: "fault",
-      repoPath: "/alpha",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "alpha",
       ref: {
-        repoPath: "/alpha",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "alpha",
         runtimeKind,
         workingDirectory: "/alpha",
         externalSessionId: "root",
@@ -324,7 +345,12 @@ describe("createWorkspaceActivityObserver", () => {
       statusFailed?.kind === "ready" ? statusFailed.sessions.get(rootKey) : null,
     ).toMatchObject({ pendingQuestion: true });
 
-    harness.emit("/alpha", { type: "fault", repoPath: "/alpha", message: "stream closed" });
+    harness.emit("alpha", {
+      type: "fault",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "alpha",
+      message: "stream closed",
+    });
     const unavailable = alphaLive();
     expect(unavailable).toMatchObject({ kind: "unavailable", reason: "stream closed" });
     expect(
@@ -336,18 +362,23 @@ describe("createWorkspaceActivityObserver", () => {
 
   test("keeps the live snapshot while a session upsert keeps the live facts", () => {
     const harness = createHarness();
-    harness.observer.syncWorkspaces([{ workspaceId: "alpha", repoPath: "/alpha" }]);
+    harness.observer.syncWorkspaces([
+      { workspaceId: "alpha", workspaceName: "alpha", checkout: testWorkspaceRecordCheckout() },
+    ]);
     const running = snapshot("/alpha", "root", { activity: "running" });
-    harness.emit("/alpha", createLiveSnapshotEnvelope({ repoPath: "/alpha", sessions: [running] }));
+    harness.emit(
+      "alpha",
+      createLiveSnapshotEnvelope({ workspaceId: "alpha", sessions: [running] }),
+    );
     const first = harness.observer.getSessionLiveSnapshot();
 
-    harness.emit("/alpha", {
+    harness.emit("alpha", {
       type: "session_upsert",
       session: { ...running, title: "Renamed", contextUsage: { totalTokens: 84 } },
     });
     expect(harness.observer.getSessionLiveSnapshot()).toBe(first);
 
-    harness.emit("/alpha", { type: "session_upsert", session: { ...running, activity: "idle" } });
+    harness.emit("alpha", { type: "session_upsert", session: { ...running, activity: "idle" } });
     const idle = harness.observer.getSessionLiveSnapshot();
     expect(idle).not.toBe(first);
     const alpha = idle.statesByWorkspaceId.get("alpha");
@@ -359,14 +390,16 @@ describe("createWorkspaceActivityObserver", () => {
 
   test("reports unknown until the first snapshot and the archived list settle", async () => {
     const harness = createHarness();
-    harness.observer.syncWorkspaces([{ workspaceId: "alpha", repoPath: "/alpha" }]);
+    harness.observer.syncWorkspaces([
+      { workspaceId: "alpha", workspaceName: "alpha", checkout: testWorkspaceRecordCheckout() },
+    ]);
 
     expect(harness.observer.getWorkspaceActivity("alpha")).toEqual({ kind: "unknown" });
 
     harness.emit(
-      "/alpha",
+      "alpha",
       createLiveSnapshotEnvelope({
-        repoPath: "/alpha",
+        workspaceId: "alpha",
         sessions: [snapshot("/alpha", "a", { activity: "running" })],
       }),
     );
@@ -385,19 +418,19 @@ describe("createWorkspaceActivityObserver", () => {
   test("keeps each workspace activity scoped to its own repository", async () => {
     const harness = createHarness();
     harness.observer.syncWorkspaces([
-      { workspaceId: "alpha", repoPath: "/alpha" },
-      { workspaceId: "beta", repoPath: "/beta" },
+      { workspaceId: "alpha", workspaceName: "alpha", checkout: testWorkspaceRecordCheckout() },
+      { workspaceId: "beta", workspaceName: "beta", checkout: testWorkspaceRecordCheckout() },
     ]);
     await harness.settle();
 
     harness.emit(
-      "/alpha",
+      "alpha",
       createLiveSnapshotEnvelope({
-        repoPath: "/alpha",
+        workspaceId: "alpha",
         sessions: [snapshot("/alpha", "a", { activity: "running" })],
       }),
     );
-    harness.emit("/beta", createLiveSnapshotEnvelope({ repoPath: "/beta", sessions: [] }));
+    harness.emit("beta", createLiveSnapshotEnvelope({ workspaceId: "beta", sessions: [] }));
 
     expect(harness.observer.getWorkspaceActivity("alpha")).toEqual({
       kind: "ready",
@@ -417,12 +450,14 @@ describe("createWorkspaceActivityObserver", () => {
 
   test("excludes archived chats and follows a later archived list change", async () => {
     const harness = createHarness();
-    harness.observer.syncWorkspaces([{ workspaceId: "alpha", repoPath: "/alpha" }]);
+    harness.observer.syncWorkspaces([
+      { workspaceId: "alpha", workspaceName: "alpha", checkout: testWorkspaceRecordCheckout() },
+    ]);
     await harness.settle();
     harness.emit(
-      "/alpha",
+      "alpha",
       createLiveSnapshotEnvelope({
-        repoPath: "/alpha",
+        workspaceId: "alpha",
         sessions: [snapshot("/alpha", "a", { activity: "running" })],
       }),
     );
@@ -432,6 +467,7 @@ describe("createWorkspaceActivityObserver", () => {
       "alpha",
       new Set([
         agentSessionIdentityKey({
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "a",
           runtimeKind,
           workingDirectory: "/alpha",
@@ -445,17 +481,24 @@ describe("createWorkspaceActivityObserver", () => {
 
   test("reports the failure reason when the live stream faults, and recovers on a snapshot", async () => {
     const harness = createHarness();
-    harness.observer.syncWorkspaces([{ workspaceId: "alpha", repoPath: "/alpha" }]);
+    harness.observer.syncWorkspaces([
+      { workspaceId: "alpha", workspaceName: "alpha", checkout: testWorkspaceRecordCheckout() },
+    ]);
     await harness.settle();
-    harness.emit("/alpha", createLiveSnapshotEnvelope({ repoPath: "/alpha", sessions: [] }));
+    harness.emit("alpha", createLiveSnapshotEnvelope({ workspaceId: "alpha", sessions: [] }));
 
-    harness.emit("/alpha", { type: "fault", repoPath: "/alpha", message: "stream closed" });
+    harness.emit("alpha", {
+      type: "fault",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "alpha",
+      message: "stream closed",
+    });
     expect(harness.observer.getWorkspaceActivity("alpha")).toEqual({
       kind: "unavailable",
       reason: "stream closed",
     });
 
-    harness.emit("/alpha", createLiveSnapshotEnvelope({ repoPath: "/alpha", sessions: [] }));
+    harness.emit("alpha", createLiveSnapshotEnvelope({ workspaceId: "alpha", sessions: [] }));
     expect(harness.observer.getWorkspaceActivity("alpha")).toEqual({
       kind: "ready",
       statusUnavailableReason: null,
@@ -467,17 +510,20 @@ describe("createWorkspaceActivityObserver", () => {
 
   test("keeps workspace activity ready when one session faults", async () => {
     const harness = createHarness();
-    harness.observer.syncWorkspaces([{ workspaceId: "alpha", repoPath: "/alpha" }]);
+    harness.observer.syncWorkspaces([
+      { workspaceId: "alpha", workspaceName: "alpha", checkout: testWorkspaceRecordCheckout() },
+    ]);
     await harness.settle();
     harness.emit(
-      "/alpha",
-      createLiveSnapshotEnvelope({ repoPath: "/alpha", sessions: [snapshot("/alpha", "a")] }),
+      "alpha",
+      createLiveSnapshotEnvelope({ workspaceId: "alpha", sessions: [snapshot("/alpha", "a")] }),
     );
     const ready = harness.observer.getWorkspaceActivity("alpha");
 
-    harness.emit("/alpha", {
+    harness.emit("alpha", {
       type: "fault",
-      repoPath: "/alpha",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "alpha",
       ref: snapshot("/alpha", "a").ref,
       message: "Codex thread reported a system error.",
     });
@@ -493,21 +539,25 @@ describe("createWorkspaceActivityObserver", () => {
   });
 
   test("reports a rejected observation start without retrying", async () => {
-    const harness = createHarness({ failObserveFor: new Set(["/alpha"]) });
-    harness.observer.syncWorkspaces([{ workspaceId: "alpha", repoPath: "/alpha" }]);
+    const harness = createHarness({ failObserveFor: new Set(["alpha"]) });
+    harness.observer.syncWorkspaces([
+      { workspaceId: "alpha", workspaceName: "alpha", checkout: testWorkspaceRecordCheckout() },
+    ]);
     await harness.settle();
 
     expect(harness.observer.getWorkspaceActivity("alpha")).toEqual({
       kind: "unavailable",
-      reason: "live stream unavailable for /alpha",
+      reason: "live stream unavailable for alpha",
     });
   });
 
   test("reports a failed archived list read and clears it when the read recovers", async () => {
     const harness = createHarness({ failArchivedFor: new Set(["alpha"]) });
-    harness.observer.syncWorkspaces([{ workspaceId: "alpha", repoPath: "/alpha" }]);
+    harness.observer.syncWorkspaces([
+      { workspaceId: "alpha", workspaceName: "alpha", checkout: testWorkspaceRecordCheckout() },
+    ]);
     await harness.settle();
-    harness.emit("/alpha", createLiveSnapshotEnvelope({ repoPath: "/alpha", sessions: [] }));
+    harness.emit("alpha", createLiveSnapshotEnvelope({ workspaceId: "alpha", sessions: [] }));
 
     expect(harness.observer.getWorkspaceActivity("alpha")).toEqual({
       kind: "unavailable",
@@ -527,9 +577,11 @@ describe("createWorkspaceActivityObserver", () => {
 
   test("reports a broken workspace session record stream and clears it on recovery", async () => {
     const harness = createHarness();
-    harness.observer.syncWorkspaces([{ workspaceId: "alpha", repoPath: "/alpha" }]);
+    harness.observer.syncWorkspaces([
+      { workspaceId: "alpha", workspaceName: "alpha", checkout: testWorkspaceRecordCheckout() },
+    ]);
     await harness.settle();
-    harness.emit("/alpha", createLiveSnapshotEnvelope({ repoPath: "/alpha", sessions: [] }));
+    harness.emit("alpha", createLiveSnapshotEnvelope({ workspaceId: "alpha", sessions: [] }));
 
     harness.observer.setSessionRecordsError("Workspace Session updates are unavailable.");
     expect(harness.observer.getWorkspaceActivity("alpha")).toEqual({
@@ -544,33 +596,55 @@ describe("createWorkspaceActivityObserver", () => {
   test("stops an observation for a removed workspace and keeps one identity while unchanged", async () => {
     const harness = createHarness();
     harness.observer.syncWorkspaces([
-      { workspaceId: "alpha", repoPath: "/alpha" },
-      { workspaceId: "beta", repoPath: "/beta" },
+      { workspaceId: "alpha", workspaceName: "alpha", checkout: testWorkspaceRecordCheckout() },
+      { workspaceId: "beta", workspaceName: "beta", checkout: testWorkspaceRecordCheckout() },
     ]);
     await harness.settle();
-    harness.emit("/alpha", createLiveSnapshotEnvelope({ repoPath: "/alpha", sessions: [] }));
+    harness.emit("alpha", createLiveSnapshotEnvelope({ workspaceId: "alpha", sessions: [] }));
     const first = harness.observer.getWorkspaceActivity("alpha");
 
-    harness.observer.syncWorkspaces([{ workspaceId: "alpha", repoPath: "/alpha" }]);
-    expect(harness.stopped).toEqual(["/beta"]);
+    harness.observer.syncWorkspaces([
+      { workspaceId: "alpha", workspaceName: "alpha", checkout: testWorkspaceRecordCheckout() },
+    ]);
+    expect(harness.stopped).toEqual(["beta"]);
     expect(harness.observer.getWorkspaceActivity("alpha")).toBe(first);
     expect(harness.observer.getWorkspaceActivity("beta")).toEqual({ kind: "unknown" });
 
     harness.observer.dispose();
-    expect(harness.stopped).toEqual(["/beta", "/alpha"]);
+    expect(harness.stopped).toEqual(["beta", "alpha"]);
+  });
+
+  test("reports a workspace without a checkout as unavailable and observes nothing", async () => {
+    const harness = createHarness();
+    harness.observer.syncWorkspaces([
+      { workspaceId: "alpha", workspaceName: "Alpha", checkout: null },
+    ]);
+    await harness.settle();
+
+    expect(harness.observer.getWorkspaceActivity("alpha")).toEqual({
+      kind: "unavailable",
+      reason:
+        'Workspace "Alpha" has no repository folder on this computer. Open the repository again in Settings.',
+    });
+    harness.observer.dispose();
+    expect(harness.stopped).toEqual([]);
   });
 
   test("observes again after dispose, because StrictMode remounts the same observer", async () => {
     const harness = createHarness();
-    harness.observer.syncWorkspaces([{ workspaceId: "alpha", repoPath: "/alpha" }]);
+    harness.observer.syncWorkspaces([
+      { workspaceId: "alpha", workspaceName: "alpha", checkout: testWorkspaceRecordCheckout() },
+    ]);
     harness.observer.dispose();
 
-    harness.observer.syncWorkspaces([{ workspaceId: "alpha", repoPath: "/alpha" }]);
+    harness.observer.syncWorkspaces([
+      { workspaceId: "alpha", workspaceName: "alpha", checkout: testWorkspaceRecordCheckout() },
+    ]);
     await harness.settle();
     harness.emit(
-      "/alpha",
+      "alpha",
       createLiveSnapshotEnvelope({
-        repoPath: "/alpha",
+        workspaceId: "alpha",
         sessions: [snapshot("/alpha", "a", { activity: "running" })],
       }),
     );
@@ -590,14 +664,16 @@ describe("createWorkspaceActivityObserver", () => {
     const unsubscribe = harness.observer.subscribe(() => {
       notifications += 1;
     });
-    harness.observer.syncWorkspaces([{ workspaceId: "alpha", repoPath: "/alpha" }]);
+    harness.observer.syncWorkspaces([
+      { workspaceId: "alpha", workspaceName: "alpha", checkout: testWorkspaceRecordCheckout() },
+    ]);
     await harness.settle();
     const before = notifications;
 
     harness.emit(
-      "/alpha",
+      "alpha",
       createLiveSnapshotEnvelope({
-        repoPath: "/alpha",
+        workspaceId: "alpha",
         sessions: [snapshot("/alpha", "a", { activity: "running" })],
       }),
     );

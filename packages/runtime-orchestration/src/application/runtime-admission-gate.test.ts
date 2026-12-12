@@ -43,6 +43,38 @@ describe("runtime admission gate", () => {
     expect(Cause.pretty(result.cause)).toContain("The runtime stopped first. Retry later.");
   });
 
+  test("gives a control the error of its cancel before the control ends", async () => {
+    const gate = createRuntimeAdmissionGate();
+    gate.open("codex");
+    const reported = Deferred.makeUnsafe<RuntimeUnavailableError>();
+    const holderDone = Deferred.makeUnsafe<void>();
+    const held = Effect.runFork(
+      gate.admitWithCancel("codex", (cancelled) =>
+        cancelled.pipe(
+          Effect.andThen(Effect.never),
+          Effect.onInterrupt(() =>
+            cancelled.pipe(
+              Effect.catch((error) => Deferred.succeed(reported, error)),
+              Effect.andThen(Deferred.await(holderDone)),
+            ),
+          ),
+        ),
+      ),
+    );
+    await Effect.runPromise(Effect.yieldNow);
+    gate.close("codex", unavailable);
+
+    const cancel = Effect.runFork(gate.cancel("codex", "The runtime restarted."));
+    const error = await Effect.runPromise(Deferred.await(reported));
+    expect(error.message).toBe("The runtime restarted.");
+    await Effect.runPromise(Effect.yieldNow);
+    expect(cancel.pollUnsafe()).toBeUndefined();
+
+    await Effect.runPromise(Deferred.succeed(holderDone, undefined));
+    await Effect.runPromise(Fiber.join(cancel));
+    expect(await Effect.runPromise(Effect.flip(Fiber.join(held)))).toBe(error);
+  });
+
   test("registers an admitted control before a lifecycle action can drain the gate", async () => {
     let admitted = 0;
     let rejected = 0;

@@ -18,6 +18,7 @@ import {
   createRuntimeStreamSubscription,
   flushCodexAdapterWork,
   RecordingTransport,
+  TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 import { CodexMessageAcceptedError } from "./codex-message-accepted-error";
 import { releaseCodexRuntimeState } from "./codex-runtime-cleanup";
@@ -150,7 +151,8 @@ describe("CodexAppServerAdapter runtime teardown", () => {
 
     await expect(
       adapter.readSessionRuntimeSnapshot({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
         runtimeKind: "codex",
         workingDirectory: "/repo",
         externalSessionId: "thread/start-runtime-live",
@@ -677,7 +679,8 @@ describe("CodexAppServerAdapter runtime teardown", () => {
       expect(mutationCount).toBe(2);
       await expect(
         adapter.readSessionRuntimeSnapshot({
-          repoPath: "/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "repo",
           runtimeKind: "codex",
           workingDirectory: "/repo",
           externalSessionId: "thread/start-runtime-live",

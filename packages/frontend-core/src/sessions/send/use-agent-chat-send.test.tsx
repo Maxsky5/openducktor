@@ -34,8 +34,10 @@ import { AgentChatSendProviders } from "../../test-support/agent-chat-send-provi
 import { createAgentMessageQueueSnapshot } from "../../test-support/agent-message-send-fixture";
 import { createAgentOperationsFixture } from "../../test-support/agent-operations-fixture";
 import type { AgentChatResolvedTarget, AgentChatSendTarget } from "./use-agent-chat-send";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const SESSION: AgentSessionIdentity = {
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "opencode",
   workingDirectory: "/repo/worktree",
   externalSessionId: "session-1",
@@ -79,7 +81,7 @@ const attachmentDraft = (): AgentChatComposerDraft => ({
 const queuedFollowUp = () =>
   createAgentMessageQueueSnapshot({
     target: {
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       ...SESSION,
       sessionScope: { kind: "repository", workspaceId: "workspace-1" },
     },
@@ -219,7 +221,7 @@ describe("useAgentChatSend", () => {
         queues.apply(
           createAgentMessageQueueSnapshot({
             target: {
-              repoPath: "/repo",
+              workspaceId: "workspace-1",
               ...SESSION,
               sessionScope: { kind: "repository", workspaceId: "workspace-1" },
             },

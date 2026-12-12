@@ -56,6 +56,8 @@ export const createWorkflowLaunchService = (
         resolveLaunchWorkspace(deps, request),
       );
       const { repoPath } = workspace;
+      const { workspaceId } = request;
+      const runnerId = deps.runnerId;
       const prepared = yield* startupStep(
         { id: "checks", label: "Check task and runtime choices" },
         prepareWorkflowLaunch(deps, request, workspace, attempt.targetSession),
@@ -83,7 +85,7 @@ export const createWorkflowLaunchService = (
         checkCanceled: attempt.checkCanceled,
         workStartGuard: { assertCurrent: attempt.assertCurrent },
         created: (summary) =>
-          attempt.createdSession(repoPath, summary, { hold: parts !== undefined }),
+          attempt.createdSession(workspaceId, summary, { hold: parts !== undefined }),
         saved: attempt.ownershipSaved,
         stop: attempt.stopSession,
       };
@@ -104,7 +106,8 @@ export const createWorkflowLaunchService = (
           mcpServerOverrides?: typeof decision.mcpServerOverrides;
         } = {
           repoSettings: workspace.repoSettings,
-          repoPath,
+          runnerId,
+          workspaceId,
           runtimeKind: decision.selectedModel.runtimeKind,
           runtimeProfileId: decision.selectedModel.runtimeProfileId,
           sessionScope,
@@ -137,7 +140,8 @@ export const createWorkflowLaunchService = (
           ]),
         );
         const baseForkInput = {
-          repoPath,
+          runnerId,
+          workspaceId,
           ...decision.sourceSession,
           runtimeProfileId: decision.selectedModel.runtimeProfileId,
           parentExternalSessionId: decision.sourceSession.externalSessionId,
@@ -173,8 +177,13 @@ export const createWorkflowLaunchService = (
             ...instructionPlan,
           ]),
         );
-        session = { ...decision.sourceSession, startedAt: source.startedAt, status: "idle" };
-        attempt.reusedSession(repoPath, session);
+        session = {
+          ...decision.sourceSession,
+          runnerId: source.runnerId,
+          startedAt: source.startedAt,
+          status: "idle",
+        };
+        attempt.reusedSession(workspaceId, session);
         yield* updateStartup((progress) =>
           progress.ownership({
             state: "saved",
@@ -183,7 +192,8 @@ export const createWorkflowLaunchService = (
         );
         if (live.type !== "live") {
           const resumeInput: AgentSessionControlResumeInput & AgentWorkStartOptions = {
-            repoPath,
+            runnerId: source.runnerId,
+            workspaceId,
             ...decision.sourceSession,
             sessionScope,
             resumeMode: "reattach",
@@ -195,11 +205,12 @@ export const createWorkflowLaunchService = (
             { id: "prepare", label: "Resume session" },
             deps.sessions.resume(resumeInput),
           ));
-          attempt.reusedSession(repoPath, session);
+          attempt.reusedSession(workspaceId, session);
         }
         if (model && model.speed !== source.selectedModel?.speed)
           yield* deps.runtime.updateSessionModel({
-            repoPath,
+            runnerId: source.runnerId,
+            workspaceId,
             ...decision.sourceSession,
             sessionScope,
             model,
@@ -210,22 +221,21 @@ export const createWorkflowLaunchService = (
         yield* startupStep({ id: "publish", label: "Publish saved session" }, publish);
         const agentSessions = yield* deps.tasks.agentSessionsList({
           workspaceId: request.workspaceId,
-          repoPath,
           taskId: request.taskId,
         });
         // Readers bind the saved owner with its live activity before the first instruction.
-        yield* deps.runtime.publishTaskSessionRecords(toControlSessionRef(repoPath, session), {
+        yield* deps.runtime.publishTaskSessionRecords(toControlSessionRef(workspaceId, session), {
           workspaceId: request.workspaceId,
           taskId: request.taskId,
           agentSessions,
         });
       }
       if (isStartupRepair(request, decision.startMode))
-        yield* deps.sessions.completeSavedStart({ repoPath, sessionScope, session });
-      yield* finalizeStartup(toControlSessionRef(repoPath, session));
+        yield* deps.sessions.completeSavedStart({ sessionScope, session });
+      yield* finalizeStartup(toControlSessionRef(workspaceId, session));
       if (parts === undefined) return;
       const input: AgentSessionControlSendInput = {
-        ...toControlSessionRef(repoPath, session),
+        ...toControlSessionRef(workspaceId, session),
         sessionScope,
         systemPrompt,
         parts,
@@ -237,7 +247,8 @@ export const createWorkflowLaunchService = (
           // busy check of a composer message.
           return deps.runtime.controlGoal(
             {
-              repoPath: input.repoPath,
+              runnerId: input.runnerId,
+              workspaceId: input.workspaceId,
               runtimeKind: input.runtimeKind,
               workingDirectory: input.workingDirectory,
               externalSessionId: input.externalSessionId,
@@ -259,7 +270,6 @@ export const createWorkflowLaunchService = (
                   .applyTaskEvent(
                     {
                       workspaceId: request.workspaceId,
-                      repoPath,
                       taskId: request.taskId,
                       eventId: queuedFeedbackEvent,
                       enqueueMessage,
@@ -274,7 +284,8 @@ export const createWorkflowLaunchService = (
         return deps.messageDelivery
           .submit(
             {
-              repoPath: input.repoPath,
+              runnerId: input.runnerId,
+              workspaceId: input.workspaceId,
               runtimeKind: input.runtimeKind,
               workingDirectory: input.workingDirectory,
               externalSessionId: input.externalSessionId,
@@ -307,7 +318,6 @@ export const createWorkflowLaunchService = (
       deps.taskReader
         .getTask({
           workspaceId: request.workspaceId,
-          repoPath: request.repoPath,
           taskId: request.taskId,
         })
         .pipe(
@@ -319,7 +329,6 @@ export const createWorkflowLaunchService = (
           ),
           Effect.map((role) => ({
             workspaceId: request.workspaceId,
-            repoPath: request.repoPath,
             taskId: request.taskId,
             role,
             status: "completed" as const,
@@ -328,7 +337,11 @@ export const createWorkflowLaunchService = (
     key: (request) => JSON.stringify([request.workspaceId, request.taskId]),
     target: (request) =>
       request.policy.kind === "manual" && request.policy.decision.startMode === "reuse"
-        ? { repoPath: request.repoPath, ...request.policy.decision.sourceSession }
+        ? {
+            runnerId: deps.runnerId,
+            workspaceId: request.workspaceId,
+            ...request.policy.decision.sourceSession,
+          }
         : undefined,
     run,
   });

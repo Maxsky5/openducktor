@@ -36,7 +36,6 @@ type StartSessionWorkflowArgs = {
   request: SessionStartFlowRequest;
   decision: ResolvedSessionStartDecision;
   workspaceId: string;
-  repoPath: string;
   client: WorkflowLaunchClient;
   sendAgentMessage: SendAgentMessage;
 };
@@ -46,14 +45,12 @@ export const startSessionWorkflow = async ({
   request,
   decision,
   workspaceId,
-  repoPath,
   client,
   sendAgentMessage,
 }: StartSessionWorkflowArgs): Promise<SessionStartWorkflowResult> => {
   request.assertBeforeLaunch?.();
   const launch: WorkflowLaunchRequest = {
     workspaceId,
-    repoPath,
     taskId: request.taskId,
     policy: {
       kind: "manual",
@@ -133,6 +130,13 @@ export const toAgentUserMessageParts = (
   // difference between the contract parts and the core parts.
   parts as AgentUserMessagePart[];
 
+/** The launch names its source session without the runner, because the host picks the runner. */
+const toLaunchSourceSession = ({
+  externalSessionId,
+  runtimeKind,
+  workingDirectory,
+}: AgentSessionIdentity) => ({ externalSessionId, runtimeKind, workingDirectory });
+
 const toWorkflowLaunchDecision = (
   request: SessionStartFlowRequest,
   decision: ResolvedSessionStartDecision,
@@ -140,7 +144,7 @@ const toWorkflowLaunchDecision = (
   if (decision.startMode === "reuse") {
     const reuse: Extract<WorkflowLaunchDecision, { startMode: "reuse" }> = {
       startMode: "reuse",
-      sourceSession: decision.sourceSession,
+      sourceSession: toLaunchSourceSession(decision.sourceSession),
     };
     if (decision.speed !== undefined) reuse.speed = decision.speed;
     return reuse;
@@ -151,7 +155,7 @@ const toWorkflowLaunchDecision = (
   if (decision.startMode === "fork") {
     const fork: Extract<WorkflowLaunchDecision, { startMode: "fork" }> = {
       startMode: "fork",
-      sourceSession: decision.sourceSession,
+      sourceSession: toLaunchSourceSession(decision.sourceSession),
       selectedModel,
     };
     if (decision.mcpServerOverrides !== undefined) {

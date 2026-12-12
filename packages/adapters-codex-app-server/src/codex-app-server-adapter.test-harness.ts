@@ -33,6 +33,8 @@ import {
 import { extractStringField, isPlainObject } from "./codex-app-server-shared";
 
 /** The MCP servers of a Codex configuration, by name. */
+export const TEST_RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
 export type CodexConfiguredMcpServers = NonNullable<
   CodexAppServerConfigReadResponse["config"]["mcp_servers"]
 >;
@@ -55,7 +57,8 @@ export const codexSessionRef = (
   externalSessionId = "thread/start-runtime-live",
 ): PolicyBoundSessionRef => ({
   externalSessionId,
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "codex",
   workingDirectory: "/repo",
   sessionScope: workflowAgentSessionScope("repo", "task-1", "build"),
@@ -67,7 +70,8 @@ export const codexSessionRuntimeRef = (
   overrides: Partial<PolicyBoundSessionRef> = {},
 ): PolicyBoundSessionRef => ({
   externalSessionId,
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "codex",
   workingDirectory: "/repo",
   sessionScope: workflowAgentSessionScope("repo", "task-1", "build"),
@@ -80,7 +84,8 @@ export const codexSessionRuntimeRef = (
 export const codexStartSessionInput = (
   overrides: Partial<StartAgentSessionInput> = {},
 ): StartAgentSessionInput => ({
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "codex",
   workingDirectory: "/repo",
   sessionScope: workflowAgentSessionScope("repo", "task-1", "build"),
@@ -686,22 +691,22 @@ export const defaultCodexEffectivePolicy = (): CodexEffectivePolicy => ({
   approvalsReviewerApplies: true,
 });
 
-/** Fake managed MCP server whose workspace identity comes from the repository path. */
-export const testManagedMcpServer = async (repoPath: string): Promise<ManagedMcpServer> => ({
+/** Fake managed MCP server whose workspace identity comes from the workspace ID. */
+export const testManagedMcpServer = async (workspaceId: string): Promise<ManagedMcpServer> => ({
   command: ["odt-mcp", "--stdio"],
   environment: {
-    ODT_WORKSPACE_ID: `workspace:${repoPath}`,
+    ODT_WORKSPACE_ID: `workspace:${workspaceId}`,
     ODT_HOST_URL: "http://127.0.0.1:4000",
     ODT_HOST_TOKEN: "host-token",
   },
 });
 
-/** Thread config that `testManagedMcpServer` produces for one repository and tool list. */
-export const expectedThreadConfig = (repoPath: string, enabledTools: readonly string[]) => ({
+/** Thread config that `testManagedMcpServer` produces for one workspace and tool list. */
+export const expectedThreadConfig = (workspaceId: string, enabledTools: readonly string[]) => ({
   "mcp_servers.openducktor.command": "odt-mcp",
   "mcp_servers.openducktor.args": ["--stdio"],
   "mcp_servers.openducktor.env": {
-    ODT_WORKSPACE_ID: `workspace:${repoPath}`,
+    ODT_WORKSPACE_ID: `workspace:${workspaceId}`,
     ODT_HOST_URL: "http://127.0.0.1:4000",
     ODT_HOST_TOKEN: "host-token",
   },

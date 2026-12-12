@@ -74,11 +74,11 @@ describe("TaskViewSync races", () => {
     async (change) => {
       const result = Promise.withResolvers<RepoTaskData>();
       const { queryClient, sync } = createSync(createPorts());
-      const key = taskQueryKeys.repoData(workspaceRefFixture("/repo"));
+      const key = taskQueryKeys.repoData(workspaceRefFixture());
       const read = queryClient.fetchQuery({ queryKey: key, queryFn: () => result.promise });
       void read.catch(() => {});
       await sync.reconcileExternalEvent(
-        boardEvent(workspaceRefFixture("/repo"), [
+        boardEvent(workspaceRefFixture(), [
           createTaskCardFixture({ id: "task-1", title: "Obsolete" }),
         ]),
         eventCursor(),
@@ -106,8 +106,8 @@ describe("TaskViewSync races", () => {
     const result = Promise.withResolvers<RepoTaskData>();
     const ids = Promise.withResolvers<string[]>();
     const { queryClient, sync } = createSync(createPorts());
-    const queryKey = taskQueryKeys.repoData(workspaceRefFixture("/inactive"));
-    const idKey = taskQueryKeys.ids(workspaceRefFixture("/inactive"));
+    const queryKey = taskQueryKeys.repoData(workspaceRefFixture("inactive"));
+    const idKey = taskQueryKeys.ids(workspaceRefFixture("inactive"));
     const readBoard = mock(() => result.promise);
     const readIds = mock(() => ids.promise);
     const options = { queryKey, queryFn: readBoard, gcTime: 0 };
@@ -128,7 +128,7 @@ describe("TaskViewSync races", () => {
       for (let index = 0; index < 50; index++) {
         changed = createTaskCardFixture({ id: "task-1", title: `Changed ${index}` });
         await sync.reconcileExternalEvent(
-          boardEvent(workspaceRefFixture("/inactive"), [changed]),
+          boardEvent(workspaceRefFixture("inactive"), [changed]),
           eventCursor(),
         );
       }
@@ -162,8 +162,8 @@ describe("TaskViewSync races", () => {
       const result = Promise.withResolvers<RepoTaskData>();
       const ids = Promise.withResolvers<string[]>();
       const { queryClient, sync } = createSync(createPorts());
-      const queryKey = taskQueryKeys.repoData(workspaceRefFixture("/repo"));
-      const idKey = taskQueryKeys.ids(workspaceRefFixture("/repo"));
+      const queryKey = taskQueryKeys.repoData(workspaceRefFixture());
+      const idKey = taskQueryKeys.ids(workspaceRefFixture());
       const early = createTaskCardFixture({ id: "early" });
       const item = createTaskCardFixture({ id: "item" });
       const other = createTaskCardFixture({ id: "other" });
@@ -206,17 +206,17 @@ describe("TaskViewSync races", () => {
       const reopened = Object.freeze(createTaskCardFixture({ ...edge, status: "open" }));
       try {
         await sync.reconcileExternalEvent(
-          boardEvent(workspaceRefFixture("/repo"), [earlyChanged, firstItem, moved], {
+          boardEvent(workspaceRefFixture(), [earlyChanged, firstItem, moved], {
             removedTaskIds: ["old"],
           }),
           eventCursor(),
         );
         await sync.reconcileExternalEvent(
-          boardEvent(workspaceRefFixture("/repo"), [marker], { doneVisibleDays: 0 }),
+          boardEvent(workspaceRefFixture(), [marker], { doneVisibleDays: 0 }),
           eventCursor(),
         );
         await sync.reconcileExternalEvent(
-          boardEvent(workspaceRefFixture("/repo"), [lastItem, restored, reopened], {
+          boardEvent(workspaceRefFixture(), [lastItem, restored, reopened], {
             doneVisibleDays: 7,
           }),
           eventCursor(),
@@ -251,7 +251,7 @@ describe("TaskViewSync races", () => {
     const latest = createTaskCardFixture({ id: "task-1", title: "Latest host snapshot" });
     const queued = createTaskCardFixture({ id: "task-1", title: "Earlier stream change" });
     const { queryClient, sync } = createSync(createPorts({ listTasks: async () => [latest] }));
-    const key = taskQueryKeys.repoData(workspaceRefFixture("/repo"));
+    const key = taskQueryKeys.repoData(workspaceRefFixture());
     const coldRead = queryClient.fetchQuery({ queryKey: key, queryFn: () => staleRead.promise });
     void coldRead.catch(() => {});
     await sync.reconcileExternalEvent(
@@ -259,7 +259,6 @@ describe("TaskViewSync races", () => {
         kind: "tasks_updated",
         workspaceId: "workspace-1",
         eventId: "earlier-change",
-        repoPath: "/repo",
         taskIds: [queued.id],
         removedTaskIds: [],
         taskSnapshots: [
@@ -281,7 +280,7 @@ describe("TaskViewSync races", () => {
       eventCursor(),
     );
 
-    await sync.refreshManually(workspaceRefFixture("/repo"));
+    await sync.refreshManually(workspaceRefFixture());
     expect(queryClient.getQueryData<RepoTaskData>(key)).toEqual({ tasks: [latest] });
     staleRead.resolve({ tasks: [createTaskCardFixture({ id: "task-1", title: "Old read" })] });
     await Promise.allSettled([coldRead]);
@@ -298,8 +297,8 @@ describe("TaskViewSync races", () => {
     });
     const { sync } = createSync(createPorts({ listTasks }));
 
-    const snapshot = sync.reconcileStreamSnapshot([workspaceRefFixture("/repo")]);
-    const workspaceLoad = sync.loadWorkspace(workspaceRefFixture("/repo"));
+    const snapshot = sync.reconcileStreamSnapshot([workspaceRefFixture()]);
+    const workspaceLoad = sync.loadWorkspace(workspaceRefFixture());
     void workspaceLoad.catch(() => {});
 
     try {
@@ -310,7 +309,7 @@ describe("TaskViewSync races", () => {
 
       taskList.resolve([createTaskCardFixture({ id: "task-1" })]);
       await expect(snapshot).resolves.toEqual({
-        taskIdsByRepo: new Map([[workspaceRefFixture("/repo"), ["task-1"]]]),
+        taskIdsByRepo: new Map([[workspaceRefFixture(), ["task-1"]]]),
         failures: new Map(),
       });
       await expect(workspaceLoad).resolves.toBeUndefined();
@@ -333,9 +332,9 @@ describe("TaskViewSync races", () => {
     });
     const { queryClient, sync } = createSync(createPorts({ listTasks }));
 
-    const workspaceLoad = sync.loadWorkspace(workspaceRefFixture("/repo"), { forceFresh: true });
+    const workspaceLoad = sync.loadWorkspace(workspaceRefFixture(), { forceFresh: true });
     await firstTaskListStarted.promise;
-    const retentionRefresh = sync.refreshAfterTaskRetentionChange([workspaceRefFixture("/repo")]);
+    const retentionRefresh = sync.refreshAfterTaskRetentionChange([workspaceRefFixture()]);
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
     expect(listTasks).toHaveBeenCalledTimes(1);
@@ -343,7 +342,7 @@ describe("TaskViewSync races", () => {
     await Promise.all([workspaceLoad, retentionRefresh]);
     expect(listTasks).toHaveBeenCalledTimes(2);
     expect(
-      queryClient.getQueryData<RepoTaskData>(taskQueryKeys.repoData(workspaceRefFixture("/repo"))),
+      queryClient.getQueryData<RepoTaskData>(taskQueryKeys.repoData(workspaceRefFixture())),
     ).toEqual({
       tasks,
     });
@@ -362,15 +361,14 @@ describe("TaskViewSync races", () => {
       }),
     );
 
-    const first = sync.refreshManually(workspaceRefFixture("/repo"));
-    const second = sync.refreshManually(workspaceRefFixture("/repo"));
+    const first = sync.refreshManually(workspaceRefFixture());
+    const second = sync.refreshManually(workspaceRefFixture());
 
     await expect(first).rejects.toBe(firstFailure);
     await expect(second).resolves.toBeUndefined();
     expect(
-      queryClient.getQueryData<{ tasks: TaskCard[] }>(
-        taskQueryKeys.repoData(workspaceRefFixture("/repo")),
-      )?.tasks[0]?.id,
+      queryClient.getQueryData<{ tasks: TaskCard[] }>(taskQueryKeys.repoData(workspaceRefFixture()))
+        ?.tasks[0]?.id,
     ).toBe("fresh");
   });
 
@@ -397,9 +395,9 @@ describe("TaskViewSync races", () => {
       return cancelQueries(...args);
     };
 
-    const first = sync.refreshManually(workspaceRefFixture("/repo"));
+    const first = sync.refreshManually(workspaceRefFixture());
     await firstCancelStarted.promise;
-    const second = sync.refreshManually(workspaceRefFixture("/repo"));
+    const second = sync.refreshManually(workspaceRefFixture());
 
     try {
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -410,7 +408,7 @@ describe("TaskViewSync races", () => {
 
       expect(
         queryClient.getQueryData<{ tasks: TaskCard[] }>(
-          taskQueryKeys.repoData(workspaceRefFixture("/repo")),
+          taskQueryKeys.repoData(workspaceRefFixture()),
         )?.tasks[0]?.id,
       ).toBe("task-2");
     } finally {
@@ -431,7 +429,7 @@ describe("TaskViewSync races", () => {
         }),
       }),
     );
-    const documentKey = documentQueryKeys.document(workspaceRefFixture("/repo"), "task-1", "spec");
+    const documentKey = documentQueryKeys.document(workspaceRefFixture(), "task-1", "spec");
     queryClient.setQueryData(documentKey, { markdown: "# Stale", updatedAt: null });
     const observer = new QueryObserver(queryClient, {
       queryKey: documentKey,
@@ -456,7 +454,7 @@ describe("TaskViewSync races", () => {
 
     try {
       await staleDocumentStarted.promise;
-      await sync.reconcileStreamSnapshot([workspaceRefFixture("/repo")]);
+      await sync.reconcileStreamSnapshot([workspaceRefFixture()]);
 
       expect(calls.indexOf("cancel")).toBeLessThan(calls.indexOf("invalidate"));
       expect(
@@ -498,13 +496,9 @@ describe("TaskViewSync races", () => {
       updatedAt: "2026-04-10T13:11:00.000Z",
     }));
     const { queryClient, sync } = createSync(createPorts({ loadFreshDocument }));
-    const activeDocumentKey = documentQueryKeys.document(
-      workspaceRefFixture("/repo"),
-      "task-1",
-      "spec",
-    );
+    const activeDocumentKey = documentQueryKeys.document(workspaceRefFixture(), "task-1", "spec");
     const inactiveDocumentKey = documentQueryKeys.document(
-      workspaceRefFixture("/inactive"),
+      workspaceRefFixture("inactive"),
       "task-1",
       "spec",
     );
@@ -534,20 +528,16 @@ describe("TaskViewSync races", () => {
 
     try {
       await Promise.all([activeStaleStarted.promise, inactiveStaleStarted.promise]);
-      await sync.reconcileStreamSnapshot([workspaceRefFixture("/repo")]);
+      await sync.reconcileStreamSnapshot([workspaceRefFixture()]);
 
       activeStaleDocument.resolve({ markdown: "# Late active", updatedAt: null });
       inactiveStaleDocument.resolve({ markdown: "# Late inactive", updatedAt: null });
       await Promise.resolve();
       await Promise.resolve();
 
-      expect(loadFreshDocument).toHaveBeenCalledWith(
-        workspaceRefFixture("/repo"),
-        "task-1",
-        "spec",
-      );
+      expect(loadFreshDocument).toHaveBeenCalledWith(workspaceRefFixture(), "task-1", "spec");
       expect(loadFreshDocument).not.toHaveBeenCalledWith(
-        workspaceRefFixture("/inactive"),
+        workspaceRefFixture("inactive"),
         "task-1",
         "spec",
       );

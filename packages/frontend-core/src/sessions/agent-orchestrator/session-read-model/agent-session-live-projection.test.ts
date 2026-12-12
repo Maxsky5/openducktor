@@ -31,7 +31,9 @@ import {
   rebuildProjectedPendingInput,
 } from "./agent-session-live-projection";
 
-const repoPath = "/repo";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
+
+const liveScope = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace-1" } as const;
 const workingDirectory = "/repo/worktree";
 const workflowAssociation = () =>
   ({ kind: "workflow", workspaceId: "workspace-1", taskId: "task-1", role: "build" }) as const;
@@ -41,7 +43,7 @@ const snapshot = (
   overrides: Partial<AgentSessionLiveSnapshot> = {},
 ): AgentSessionLiveSnapshot => ({
   ref: {
-    repoPath,
+    ...liveScope,
     runtimeKind: "codex",
     workingDirectory,
     externalSessionId,
@@ -59,6 +61,7 @@ const identity = (
   externalSessionId: string,
   overrides: Partial<AgentSessionIdentity> = {},
 ): AgentSessionIdentity => ({
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "codex",
   workingDirectory,
   externalSessionId,
@@ -770,8 +773,8 @@ describe("agent session live projection", () => {
       }
       const activity = createAgentActivitySnapshot({
         collection,
-        previous: createEmptyAgentActivitySnapshot(repoPath),
-        workspaceRepoPath: repoPath,
+        previous: createEmptyAgentActivitySnapshot(liveScope.workspaceId),
+        workspaceId: liveScope.workspaceId,
       });
 
       expect(activity.sessions.map((session) => session.externalSessionId)).toEqual(["parent"]);
@@ -788,7 +791,7 @@ describe("agent session live projection", () => {
       const afterRemoval = createAgentActivitySnapshot({
         collection: removed,
         previous: activity,
-        workspaceRepoPath: repoPath,
+        workspaceId: liveScope.workspaceId,
       });
       expect(afterRemoval.sessions.map((session) => session.externalSessionId)).toEqual(["parent"]);
       expect(afterRemoval.sessions[0]?.pendingQuestionCount).toBe(0);
@@ -799,7 +802,7 @@ describe("agent session live projection", () => {
       const afterReconnect = createAgentActivitySnapshot({
         collection: reconnected,
         previous: afterRemoval,
-        workspaceRepoPath: repoPath,
+        workspaceId: liveScope.workspaceId,
       });
       expect(afterReconnect.sessions.map((session) => session.externalSessionId)).toEqual([
         "parent",
@@ -838,7 +841,7 @@ describe("agent session live projection", () => {
         repositoryScoped: boolean,
       ): AgentSessionLiveSnapshot => {
         const liveSnapshot = snapshot(externalSessionId, {
-          ref: { repoPath, runtimeKind, workingDirectory, externalSessionId },
+          ref: { ...liveScope, runtimeKind, workingDirectory, externalSessionId },
         });
         if (repositoryScoped) {
           liveSnapshot.repositoryScope = { kind: "repository", workspaceId: "workspace-1" };
@@ -1460,7 +1463,7 @@ describe("agent session live projection", () => {
 
   test("keeps an accepted OpenCode send only while the live session is still present", () => {
     const opencodeRef = {
-      repoPath,
+      ...liveScope,
       runtimeKind: "opencode" as const,
       workingDirectory,
       externalSessionId: "thread-1",
@@ -1577,7 +1580,7 @@ describe("agent session live projection", () => {
   test("keeps Claude parent and subagent associations exact across projection", () => {
     const claudeIdentity = { runtimeKind: "claude" as const };
     const parentRef = {
-      repoPath,
+      ...liveScope,
       workingDirectory,
       externalSessionId: "claude-parent",
       ...claudeIdentity,
@@ -1597,7 +1600,7 @@ describe("agent session live projection", () => {
         }),
         snapshot("claude-subagent", {
           ref: {
-            repoPath,
+            ...liveScope,
             workingDirectory,
             externalSessionId: "claude-subagent",
             ...claudeIdentity,

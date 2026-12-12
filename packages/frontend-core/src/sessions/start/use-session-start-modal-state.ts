@@ -1,3 +1,4 @@
+import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 import { supportsTaskTargetBranchSelection } from "@openducktor/workflows";
 import {
   resolveRuntimeProfileId,
@@ -51,7 +52,7 @@ type UseSessionStartModalStateArgs = {
   repoSettings: RepoSettingsInput | null;
   initialCatalog?: AgentModelCatalog | null;
   loadCatalog?: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
-  workspaceRepoPath: string | null;
+  workspaceCheckout: WorkspaceCheckoutRef | null;
 };
 
 type UseSessionStartModalStateResult = {
@@ -102,7 +103,7 @@ export function useSessionStartModalState({
   repoSettings,
   initialCatalog,
   loadCatalog,
-  workspaceRepoPath,
+  workspaceCheckout,
 }: UseSessionStartModalStateArgs): UseSessionStartModalStateResult {
   const {
     availableRuntimeDefinitions,
@@ -163,7 +164,7 @@ export function useSessionStartModalState({
     loadRuntimeCatalog,
     runtimeDefinitions: availableRuntimeDefinitions,
     selectedStartMode: selectedStartModeForRuntime,
-    workspaceRepoPath,
+    workspaceCheckout,
   });
   const handleSetReuseRequestedProfileId = useCallback(
     (profileId: RuntimeProfileId | null): void => {

@@ -49,7 +49,8 @@ export const workspacesWithSharedWorktrees = <Workspace extends UsageWorkspaceLo
 export const usageWorkspaceFolders = (
   workspaces: readonly UsageWorkspaceLocation[],
   sharedTasks: readonly UsageWorktreeTask[],
-  join: (...parts: string[]) => string,
+  /** The task worktree in a worktree folder, by the rule of the runner. */
+  taskWorktree: (worktreeBase: string, taskId: string) => string,
 ): UsageWorkspaceFolders => {
   const shared = new Set(
     workspacesWithSharedWorktrees(workspaces).map((workspace) => workspace.workspaceId),
@@ -68,7 +69,7 @@ export const usageWorkspaceFolders = (
   for (const task of sharedTasks) {
     const base = baseOf.get(task.workspaceId);
     if (base === undefined || !shared.has(task.workspaceId)) continue;
-    claim(task.workspaceId, join(base, task.taskId));
+    claim(task.workspaceId, taskWorktree(base, task.taskId));
     const comparableBase = normalizePathForComparison(base);
     // A session folder below the shared folder, but never the shared folder itself.
     for (const directory of task.sessionDirectories)

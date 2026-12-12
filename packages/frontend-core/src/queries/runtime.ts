@@ -6,6 +6,7 @@ import type {
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { validateRuntimeDefinitionsForOpenDucktor } from "../lib/agent-runtime";
 import { connectionHost } from "../connection/client-connection";
+import { loadEmbeddedRunnerId } from "./runners";
 
 const RUNTIME_DEFINITIONS_STALE_TIME_MS = 30 * 60_000;
 
@@ -42,8 +43,11 @@ export const runtimeDefinitionsQueryOptions = () =>
 export const runtimeDiscoveryQueryOptions = () =>
   queryOptions({
     queryKey: runtimeQueryKeys.discovery(),
-    queryFn: ({ client }): Promise<RuntimeExecutableCheck> =>
-      connectionHost(client).runtimeExecutablesCheck({ mode: "discover" }),
+    queryFn: async ({ client }): Promise<RuntimeExecutableCheck> =>
+      connectionHost(client).runtimeExecutablesCheck({
+        runnerId: await loadEmbeddedRunnerId(client),
+        mode: "discover",
+      }),
     staleTime: 0,
   });
 
@@ -52,6 +56,7 @@ export const runtimeExecutableQueryOptions = (kind: RuntimeKind, path: string) =
     queryKey: runtimeQueryKeys.executable(kind, path),
     queryFn: async ({ client }): Promise<RuntimeExecutableCheck["runtimes"][number]> => {
       const checked = await connectionHost(client).runtimeExecutablesCheck({
+        runnerId: await loadEmbeddedRunnerId(client),
         mode: "validate",
         paths: { [kind]: path },
       });

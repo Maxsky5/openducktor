@@ -1,3 +1,4 @@
+import { testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
 /** The shared render harness of the New task and Edit task controller tests. */
 import { createWireTaskCardFixture } from "../../test-support/shared-test-fixtures";
 import type { ClientConnection } from "../../connection/client-connection";
@@ -32,14 +33,14 @@ type TestImage = { name: string; type: string; size: number };
 const activeWorkspace: ActiveWorkspace = {
   workspaceId: "workspace-1",
   workspaceName: "Workspace",
-  repoPath: "/repo",
+  checkout: testWorkspaceRecordCheckout("/repo"),
 };
 const activeWorkspaceState = { activeWorkspace, setActiveWorkspace: () => {} };
 
 export const otherWorkspace: ActiveWorkspace = {
   workspaceId: "workspace-2",
   workspaceName: "Other workspace",
-  repoPath: "/other-repo",
+  checkout: testWorkspaceRecordCheckout("/other-repo"),
 };
 export const openWorkspaces: WorkspaceRecord[] = [activeWorkspace, otherWorkspace].map(
   (workspace) => createWorkspaceRecordFixture(workspace),

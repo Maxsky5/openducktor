@@ -1,3 +1,4 @@
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { ResolveGitConflict } from "@openducktor/frontend-core/git/conflicts/conflict-assistance";
 import type { CommitsAheadBehind, GitLocalChanges } from "@openducktor/contracts";
 import { useQueryClient } from "@tanstack/react-query";
@@ -66,7 +67,8 @@ type AgentStudioGitActionState = {
 
 type UseAgentStudioGitActionsInput = {
   contextKey?: string | undefined;
-  repoPath: string | null;
+  /** The checkout of the workspace, or null when the workspace has none on this computer. */
+  checkout: WorkspaceCheckoutRef | null;
   workingDir: string | null;
   branch: string | null;
   branchIdentityKey?: string | null;
@@ -88,7 +90,7 @@ type UseAgentStudioGitActionsInput = {
 
 export function useAgentStudioGitActions({
   contextKey,
-  repoPath,
+  checkout,
   workingDir,
   branch,
   branchIdentityKey = branch,
@@ -106,7 +108,13 @@ export function useAgentStudioGitActions({
   conflictAssistanceBlockedReason = null,
   conflictAssistanceIsStarting = false,
 }: UseAgentStudioGitActionsInput): AgentStudioGitActionState {
-  const key = contextKey ?? JSON.stringify([repoPath, workingDir, branch, targetBranch]);
+  // The key of the Git folder. The actions keep their errors and confirmations in it.
+  const directoryKey = JSON.stringify([
+    checkout?.runnerId ?? null,
+    checkout?.workspaceId ?? null,
+    workingDir,
+  ]);
+  const key = contextKey ?? JSON.stringify([directoryKey, branch, targetBranch]);
   const currentKey = useRef(key);
   useLayoutEffect(() => {
     currentKey.current = key;
@@ -115,11 +123,15 @@ export function useAgentStudioGitActions({
   const queryClient = useQueryClient();
   const refreshDiffData = useCallback<GitDiffRefresh>(
     async (mode) => {
-      if (repoPath)
-        await invalidateGitWorkingDirectoryQueries(queryClient, repoPath, workingDir ?? repoPath);
+      if (checkout)
+        await invalidateGitWorkingDirectoryQueries(
+          queryClient,
+          checkout,
+          workingDir ?? checkout.repoPath,
+        );
       if (isCurrentContext()) await refreshInput(mode);
     },
-    [repoPath, workingDir, queryClient, isCurrentContext, refreshInput],
+    [checkout, workingDir, queryClient, isCurrentContext, refreshInput],
   );
   const operationInFlight = useRef(false);
   const runAction = useCallback(async <T>(action: () => Promise<T>): Promise<T | undefined> => {
@@ -143,11 +155,12 @@ export function useAgentStudioGitActions({
     setRebaseError,
     setChangeError,
     clearActionErrors,
-  } = useAgentStudioGitActionErrors(JSON.stringify([repoPath, workingDir]));
+  } = useAgentStudioGitActionErrors(directoryKey);
   const conflictControllerInput: Parameters<typeof useAgentStudioGitConflictController>[0] = {
     contextKey: key,
     isCurrentContext,
-    repoPath,
+    directoryKey,
+    checkout,
     workingDir,
     branch,
     detectedConflict,
@@ -200,7 +213,7 @@ export function useAgentStudioGitActions({
 
   const { committingMode, commit } = useAgentStudioGitCommitActions({
     isCurrentContext,
-    repoPath,
+    checkout,
     workingDir,
     localChanges,
     refreshDiffData,
@@ -212,7 +225,8 @@ export function useAgentStudioGitActions({
   const { isPushing, pendingForcePush, pushBranch, confirmForcePush, cancelForcePush } =
     useAgentStudioGitPushActions({
       isCurrentContext,
-      repoPath,
+      directoryKey,
+      checkout,
       workingDir,
       branch,
       refreshDiffData,
@@ -230,7 +244,8 @@ export function useAgentStudioGitActions({
     rebaseOntoTarget,
   } = useAgentStudioGitRebaseActions({
     isCurrentContext,
-    repoPath,
+    directoryKey,
+    checkout,
     workingDir,
     branch,
     branchIdentityKey,
@@ -254,7 +269,8 @@ export function useAgentStudioGitActions({
     cancelDiscard,
   } = useAgentStudioGitChangeActions({
     isCurrentContext,
-    repoPath,
+    directoryKey,
+    checkout,
     workingDir,
     localChanges,
     otherActionReason: otherGitActionReason({

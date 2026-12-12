@@ -5,6 +5,7 @@ import type {
 } from "@openducktor/contracts";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { connectionHost } from "../connection/client-connection";
+import { loadEmbeddedRunnerId } from "./runners";
 
 export const workspaceProcessQueryKeys = {
   all: ["workspace-processes"] as const,
@@ -71,7 +72,8 @@ export const workspaceProcessesQueryOptions = () =>
     queryKey: workspaceProcessQueryKeys.all,
     queryFn: async ({ client, signal }): Promise<WorkspaceProcessList> => {
       const startedAt = nextSequence();
-      const list = await connectionHost(client).workspaceProcessesList({ signal });
+      const runnerId = await loadEmbeddedRunnerId(client);
+      const list = await connectionHost(client).workspaceProcessesList(runnerId, { signal });
       // This read replaces every row, so the host checked the rows that it keeps.
       updateActionState(client, (state) => {
         const kept = new Map([...state.outdated].filter(([, markedAt]) => markedAt > startedAt));
@@ -124,6 +126,9 @@ const outcomeOf = (result: WorkspaceProcessStopResult): WorkspaceProcessStopOutc
   }
 };
 
+/** A stop request for processes of the embedded runner. */
+export type EmbeddedRunnerProcessStopRequest = Omit<WorkspaceProcessStopRequest, "runnerId">;
+
 /**
  * Sends one stop request for processes that stop together, and updates every cached scope that
  * shows them. Reads that started before the outcome are cancelled, so they cannot restore an old
@@ -131,7 +136,7 @@ const outcomeOf = (result: WorkspaceProcessStopResult): WorkspaceProcessStopOutc
  */
 export const stopWorkspaceProcesses = async (
   queryClient: QueryClient,
-  request: WorkspaceProcessStopRequest,
+  request: EmbeddedRunnerProcessStopRequest,
 ): Promise<WorkspaceProcessStopOutcomes> => {
   try {
     return await sendStop(queryClient, request);
@@ -146,7 +151,7 @@ export const stopWorkspaceProcesses = async (
 
 const sendStop = async (
   queryClient: QueryClient,
-  request: WorkspaceProcessStopRequest,
+  request: EmbeddedRunnerProcessStopRequest,
 ): Promise<WorkspaceProcessStopOutcomes> => {
   const { processRefs } = request;
   // Marks the rows that the cached list shows now.
@@ -167,7 +172,11 @@ const sendStop = async (
   }));
   let results: { processRef: string; result: WorkspaceProcessStopResult }[];
   try {
-    ({ results } = await connectionHost(queryClient).workspaceProcessStop(request));
+    const runnerId = await loadEmbeddedRunnerId(queryClient);
+    ({ results } = await connectionHost(queryClient).workspaceProcessStop({
+      runnerId,
+      ...request,
+    }));
   } catch (error) {
     // The host may have accepted the request before the reply was lost.
     markOutdated(processRefs);

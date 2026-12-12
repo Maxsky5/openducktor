@@ -18,6 +18,7 @@ import {
 import type { HostChannelReplay } from "@openducktor/host-client/channel";
 import { configureBrowserRuntimeConfig } from "./browser-config";
 import { createFetchFixture } from "./test-support";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type {
   RuntimeChangeListener,
   StartupProgressListener,
@@ -105,10 +106,12 @@ const methods = (requests: HostChannelRequestMessage[]) =>
 const reconnected = (missedEvents: boolean, hostChanged = false, missedEventNames: string[] = []) =>
   connectionReconnectedEvent(missedEvents, { hostChanged, missedEventNames });
 
-const liveSnapshot = (repoPath: string, sequence: number) => ({
+const liveScope = (workspaceId: string) => ({ runnerId: TEST_RUNNER_ID, workspaceId });
+
+const liveSnapshot = (workspaceId: string, sequence: number) => ({
   type: "snapshot" as const,
   messageQueues: [],
-  repoPath,
+  ...liveScope(workspaceId),
   sessions: [],
   sequence,
 });
@@ -166,7 +169,6 @@ describe("local host client", () => {
           chat: {
             kind: "workspace_session",
             workspaceId: "workspace",
-            repoPath: "/repo",
             sessionId: "chat",
           },
           expectedActive: {
@@ -202,7 +204,7 @@ describe("local host client", () => {
     const setup = setupHost({ invoke: () => ({ result: gitCheck }) });
     const { localHostConnection: host } = await loadLocalHostTransport();
 
-    await expect(host.client.gitCheck()).resolves.toEqual(gitCheck);
+    await expect(host.client.gitCheck(TEST_RUNNER_ID)).resolves.toEqual(gitCheck);
 
     expect(setup.fetchMock).toHaveBeenCalledTimes(1);
     expect(setup.fetchMock).toHaveBeenCalledWith(
@@ -218,7 +220,7 @@ describe("local host client", () => {
     expect(setup.host().requests.at(-1)).toMatchObject({
       method: "invoke",
       command: "git_check",
-      args: {},
+      args: { runnerId: TEST_RUNNER_ID },
     });
   });
 
@@ -239,13 +241,14 @@ describe("local host client", () => {
     const { localHostConnection: host } = await loadLocalHostTransport();
 
     await expect(
-      host.client.terminalCreate({ workingDir: "/repo", context: {} }),
+      host.client.terminalCreate({ runnerId: TEST_RUNNER_ID, workingDir: "/repo", context: {} }),
     ).rejects.toMatchObject({ name: "HostTerminalClientError", code: "unsupported_runtime" });
   });
 
   test("keeps an accepted message failure as a host invoke error", async () => {
     const sessionRef = {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo",
       externalSessionId: "native",
@@ -299,7 +302,7 @@ describe("local host client", () => {
     });
     const { localHostConnection: host } = await loadLocalHostTransport();
 
-    await expect(host.client.gitCheck()).rejects.toMatchObject({
+    await expect(host.client.gitCheck(TEST_RUNNER_ID)).rejects.toMatchObject({
       name: "HostInvokeError",
       message: "The host is shutting down. Reopen OpenDucktor.",
     });
@@ -317,7 +320,7 @@ describe("local host client", () => {
     const { localHostConnection: host } = await loadLocalHostTransport();
 
     await expect(
-      host.client.terminalCreate({ workingDir: "/repo", context: {} }),
+      host.client.terminalCreate({ runnerId: TEST_RUNNER_ID, workingDir: "/repo", context: {} }),
     ).rejects.toMatchObject({ name: "HostChannelProtocolError" });
   });
 
@@ -326,7 +329,7 @@ describe("local host client", () => {
     const { localHostConnection: host } = await loadLocalHostTransport();
     const abort = new AbortController();
 
-    const pending = host.client.pathCheck(false, { signal: abort.signal });
+    const pending = host.client.pathCheck(TEST_RUNNER_ID, false, { signal: abort.signal });
     await waitFor(() => methods(setup.host().requests).includes("invoke"), "the command");
     const reason = new Error("Timed out after 30000ms");
     abort.abort(reason);
@@ -338,6 +341,7 @@ describe("local host client", () => {
 describe("local host event subscriptions", () => {
   const providerSetup = () => ({
     setupId: crypto.randomUUID(),
+    runnerId: TEST_RUNNER_ID,
     repoPath: "/new-repo",
     revision: 2,
     configurationFingerprint: "current",
@@ -380,24 +384,28 @@ describe("local host event subscriptions", () => {
     const setup = setupHost({
       invoke: (command, args) =>
         command === "agent_session_live_attach"
-          ? { result: liveSnapshot(String(args.repoPath), 0) }
+          ? { result: liveSnapshot(String(args.workspaceId), 0) }
           : { result: null },
     });
     const { localHostConnection: host } = await loadLocalHostTransport();
     const listener = mock((_envelope: AgentSessionLiveEnvelope) => {});
 
-    const stop = await host.observeAgentSessionLive({ repoPath: "/repo" }, listener);
-    const live = (repoPath: string, sequence: number): HostEventEnvelope => ({
+    const stop = await host.observeAgentSessionLive(liveScope("workspace-1"), listener);
+    const live = (workspaceId: string, sequence: number): HostEventEnvelope => ({
       channel: "openducktor://agent-session-live-event",
-      payload: liveSnapshot(repoPath, sequence),
+      payload: liveSnapshot(workspaceId, sequence),
     });
-    setup.host().emit(live("/other", 1), liveSessionStreamEventName("/other"));
-    setup.host().emit(live("/repo", 2), liveSessionStreamEventName("/repo"));
+    setup.host().emit(live("workspace-2", 1), liveSessionStreamEventName(liveScope("workspace-2")));
+    setup.host().emit(live("workspace-1", 2), liveSessionStreamEventName(liveScope("workspace-1")));
     await waitFor(() => listener.mock.calls.length === 2, "the observed live event");
 
     expect(listener.mock.calls.map(([envelope]) => envelope)).toEqual([
-      { ...liveSnapshot("/repo", 0), isConnectionSnapshot: true, hostEpoch: "fake-host-epoch" },
-      liveSnapshot("/repo", 2),
+      {
+        ...liveSnapshot("workspace-1", 0),
+        isConnectionSnapshot: true,
+        hostEpoch: "fake-host-epoch",
+      },
+      liveSnapshot("workspace-1", 2),
     ]);
     stop();
   });
@@ -467,7 +475,7 @@ describe("local host event subscriptions", () => {
       invoke: (command, args) => {
         if (command !== "agent_session_live_attach") return { result: null };
         attaches += 1;
-        return { result: liveSnapshot(String(args.repoPath), attaches * 10) };
+        return { result: liveSnapshot(String(args.workspaceId), attaches * 10) };
       },
       answer: (request) => {
         if (request.method !== "events.open" || ++opens === 1) return undefined;
@@ -478,7 +486,7 @@ describe("local host event subscriptions", () => {
     });
     const { localHostConnection: host } = await loadLocalHostTransport();
     const listener = mock((_envelope: AgentSessionLiveEnvelope) => {});
-    const stop = await host.observeAgentSessionLive({ repoPath: "/repo" }, listener);
+    const stop = await host.observeAgentSessionLive(liveScope("workspace-1"), listener);
     const reconnectAndWait = async () => {
       const sockets = setup.host().sockets.length;
       setup.host().closeAll();
@@ -493,16 +501,16 @@ describe("local host event subscriptions", () => {
     };
 
     try {
-      gaps = [liveSessionStreamEventName("/other")];
+      gaps = [liveSessionStreamEventName(liveScope("workspace-2"))];
       await reconnectAndWait();
       expect(attaches).toBe(1);
 
-      gaps = [liveSessionStreamEventName("/repo")];
+      gaps = [liveSessionStreamEventName(liveScope("workspace-1"))];
       await reconnectAndWait();
       await waitFor(() => listener.mock.calls.length === 2, "the second snapshot");
       expect(attaches).toBe(2);
       expect(listener.mock.calls[1]?.[0]).toEqual({
-        ...liveSnapshot("/repo", 20),
+        ...liveSnapshot("workspace-1", 20),
         isConnectionSnapshot: true,
         historyReplayGap: true,
         hostEpoch: "fake-host-epoch",
@@ -523,12 +531,12 @@ describe("local host connection state", () => {
         if (command !== "agent_session_live_attach") return { result: null };
         attaches += 1;
         // The first attach gets no reply, because the channel closes before it answers.
-        return attaches === 1 ? "none" : { result: liveSnapshot(String(args.repoPath), 10) };
+        return attaches === 1 ? "none" : { result: liveSnapshot(String(args.workspaceId), 10) };
       },
     });
     const { localHostConnection: host } = await loadLocalHostTransport();
     const listener = mock((_envelope: AgentSessionLiveEnvelope) => {});
-    const observing = host.observeAgentSessionLive({ repoPath: "/repo" }, listener);
+    const observing = host.observeAgentSessionLive(liveScope("workspace-1"), listener);
     try {
       await waitFor(() => attaches === 1, "the first attach");
       setup.host().closeAll();

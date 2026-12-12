@@ -246,7 +246,7 @@ describe("AgentChatThread", () => {
     }
   });
 
-  test.each(["runtime", "directory", "repository"] as const)(
+  test.each(["runtime", "directory", "workspace"] as const)(
     "isolates collapse state by %s with matching session and request IDs",
     async (scope) => {
       const session = buildSession();
@@ -265,7 +265,7 @@ describe("AgentChatThread", () => {
         ...model,
         transcript: {
           ...buildSessionTranscript(nextSession),
-          repoPath: scope === "repository" ? "/other-repo" : model.transcript.repoPath,
+          workspaceId: scope === "workspace" ? "other-workspace" : model.transcript.workspaceId,
         },
       };
       const view = render(createElement(AgentChatThread, { model }));

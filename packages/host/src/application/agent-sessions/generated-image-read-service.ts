@@ -33,7 +33,7 @@ export type GeneratedImageReadService = {
 };
 
 export const createGeneratedImageReadService = (
-  registry: AgentSessionLiveAdapterRegistryPort,
+  registry: Pick<AgentSessionLiveAdapterRegistryPort, "resolveForScope">,
   files: GeneratedImageFilePort,
   definitions: RuntimeDefinitionsService,
   /** One shared runtime serves every workspace, so the host checks the session scope. */

@@ -1,10 +1,12 @@
-import type { WorkspaceSessionRefInput } from "@openducktor/contracts";
+import type { RunnerId, WorkspaceSessionRefInput } from "@openducktor/contracts";
 import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
 import { createContext, type ReactNode, use } from "react";
 import type { FileTabEntry } from "@/features/session-panels/session-panel-layout";
 
 /** The folder that the Files tab of a session shows, and how to read it. */
 export type SessionFileContext = {
+  /** The runner that has the folder, or null when the workspace has no checkout on it. */
+  runnerId: RunnerId | null;
   rootPath: string | null;
   targetBranch: string | null;
   branchKey?: string;
@@ -14,6 +16,8 @@ export type SessionFileContext = {
 };
 
 export type FileTabViewProps = {
+  /** The runner that has the file. */
+  runnerId: RunnerId;
   tab: FileTabEntry;
   ownerKey: string;
   /** The tab is selected in a shown panel. Only a shown view reads its file. */

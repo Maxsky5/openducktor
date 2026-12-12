@@ -4,8 +4,9 @@ import { QueryClient, type QueryKey } from "@tanstack/react-query";
 import { createLiveSnapshotEnvelope } from "../test-support/agent-session-live-fixture";
 import { createAgentTurnGitSync, TOOL_CHANGE_SETTLE_MS } from "./agent-turn-git-sync";
 import { gitQueryKeys } from "./git";
+import { testWorkspaceCheckout } from "../test-support/runner-fixture";
 
-const REPO = "/repo";
+const REPO = testWorkspaceCheckout("/repo");
 const WORKTREE = "/repo/.worktrees/task-1";
 const OTHER = "/repo/.worktrees/task-2";
 
@@ -13,7 +14,13 @@ const session = (
   activity: AgentSessionLiveSnapshot["activity"],
   workingDirectory = WORKTREE,
 ): AgentSessionLiveSnapshot => ({
-  ref: { repoPath: REPO, runtimeKind: "codex", workingDirectory, externalSessionId: "s-1" },
+  ref: {
+    runnerId: REPO.runnerId,
+    workspaceId: REPO.workspaceId,
+    runtimeKind: "codex",
+    workingDirectory,
+    externalSessionId: "s-1",
+  },
   activity,
   title: "Build",
   startedAt: "2026-10-14T08:00:00.000Z",
@@ -48,7 +55,7 @@ describe("createAgentTurnGitSync", () => {
   test("marks the Git reads of a session directory stale when its turn ends unseen", async () => {
     const sync = createAgentTurnGitSync(seed()).observe;
 
-    sync(createLiveSnapshotEnvelope({ repoPath: REPO, sessions: [session("running")] }));
+    sync(createLiveSnapshotEnvelope({ sessions: [session("running")] }));
     await settle();
     expect(isStale(keys.local)).toBe(false);
 
@@ -69,8 +76,8 @@ describe("createAgentTurnGitSync", () => {
     sync({ type: "session_upsert", session: session("running") });
     sync({
       type: "task_session_records_updated",
+      runnerId: REPO.runnerId,
       workspaceId: "workspace-1",
-      repoPath: REPO,
       taskId: "task-1",
       agentSessions: [],
       liveSession: session("idle"),
@@ -82,14 +89,14 @@ describe("createAgentTurnGitSync", () => {
   test("leaves the reads alone for a session that it first sees idle or that stays idle", async () => {
     const sync = createAgentTurnGitSync(seed()).observe;
 
-    sync(createLiveSnapshotEnvelope({ repoPath: REPO, sessions: [session("idle")] }));
+    sync(createLiveSnapshotEnvelope({ sessions: [session("idle")] }));
     sync({ type: "session_upsert", session: session("idle") });
     await settle();
     expect(isStale(keys.local)).toBe(false);
 
     // An idle session that ends had no turn to finish.
     sync({ type: "session_removed", ref: session("idle").ref });
-    sync(createLiveSnapshotEnvelope({ repoPath: REPO, sessions: [] }));
+    sync(createLiveSnapshotEnvelope({ sessions: [] }));
     await settle();
     expect(isStale(keys.local)).toBe(false);
   });
@@ -116,11 +123,10 @@ describe("createAgentTurnGitSync", () => {
 
     sync(
       createLiveSnapshotEnvelope({
-        repoPath: REPO,
         sessions: [session("running"), { ...session("idle", OTHER), ref: otherRef }],
       }),
     );
-    sync(createLiveSnapshotEnvelope({ repoPath: REPO, sessions: [] }));
+    sync(createLiveSnapshotEnvelope({ sessions: [] }));
     await settle();
     expect(isStale(keys.local)).toBe(true);
     // The idle session had no turn to finish.

@@ -7,6 +7,8 @@ import type {
   GitLocalChanges,
   GitTargetBranch,
   GitWorktreeStatus,
+  RunnerId,
+  RunnerWorkspaceRef,
 } from "@openducktor/contracts";
 import {
   hashKey,
@@ -15,6 +17,7 @@ import {
   type QueryClient,
   type QueryKey,
   type QueryMeta,
+  partialMatchKey,
   queryOptions,
 } from "@tanstack/react-query";
 import "./query-meta";
@@ -22,6 +25,7 @@ import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "./skipped-query"
 import { workspaceReadContext } from "./workspace-refresh";
 import type { HostClient } from "@openducktor/host-client";
 import { connectionHost } from "../connection/client-connection";
+import type { WorkspaceCheckoutRef } from "../workspaces/workspace-runner";
 
 type GitCurrentBranchQueryHost = Pick<HostClient, "gitGetCurrentBranch">;
 type GitWorktreeStatusQueryHost = Pick<HostClient, "gitGetWorktreeStatus">;
@@ -67,107 +71,146 @@ export const continuedCheckoutRead = (queryKey: QueryKey, checkoutIdentity: stri
   };
 };
 
+/** The Git reads whose key names a working directory, or the repository folder for the branch. */
+const GIT_DIRECTORY_READ_KINDS = [
+  "comparison-target",
+  "current-branch",
+  "history",
+  "local-changes",
+  "worktree-branch",
+  "worktree-status",
+] as const;
+type GitDirectoryReadKind = (typeof GIT_DIRECTORY_READ_KINDS)[number];
+
+/**
+ * A key that names a directory starts with the prefix of `directory`, so a filter can match the
+ * reads of one directory with it.
+ */
 export const gitQueryKeys = {
   all: ["git"] as const,
-  canonicalPath: (path: string) => [...gitQueryKeys.all, "canonical-path", path] as const,
-  branches: (repoPath: string) => [...gitQueryKeys.all, "branches", repoPath] as const,
-  currentBranch: (repoPath: string) => [...gitQueryKeys.all, "current-branch", repoPath] as const,
-  worktreeBranch: (repoPath: string, workingDir: string) =>
-    [...gitQueryKeys.all, "worktree-branch", repoPath, workingDir] as const,
+  /** The prefix of the reads of one kind for a directory of a checkout. */
+  directory: (
+    kind: GitDirectoryReadKind,
+    { runnerId, workspaceId }: RunnerWorkspaceRef,
+    directory: string,
+  ) => [...gitQueryKeys.all, kind, runnerId, workspaceId, directory] as const,
+  canonicalPath: (runnerId: RunnerId, path: string) =>
+    [...gitQueryKeys.all, "canonical-path", runnerId, path] as const,
+  branches: ({ runnerId, workspaceId }: RunnerWorkspaceRef) =>
+    [...gitQueryKeys.all, "branches", runnerId, workspaceId] as const,
+  currentBranch: (checkout: WorkspaceCheckoutRef) =>
+    gitQueryKeys.directory("current-branch", checkout, checkout.repoPath),
+  worktreeBranch: (checkout: RunnerWorkspaceRef, workingDir: string) =>
+    gitQueryKeys.directory("worktree-branch", checkout, workingDir),
   comparisonTarget: (
-    repoPath: string,
+    checkout: RunnerWorkspaceRef,
     workingDir: string,
     target: GitTargetBranch,
     branchKey: string,
   ) =>
     [
-      ...gitQueryKeys.all,
-      "comparison-target",
-      repoPath,
-      workingDir,
+      ...gitQueryKeys.directory("comparison-target", checkout, workingDir),
       target.remote ?? "",
       target.branch,
       branchKey,
     ] as const,
   worktreeStatus: (
-    repoPath: string,
+    checkout: WorkspaceCheckoutRef,
     targetBranch: string,
     workingDir: string | null,
     branchKey = "",
   ) =>
     [
-      ...gitQueryKeys.all,
-      "worktree-status",
-      repoPath,
+      ...gitQueryKeys.directory("worktree-status", checkout, workingDir ?? checkout.repoPath),
       targetBranch,
-      workingDir ?? repoPath,
       branchKey,
     ] as const,
-  localChanges: (repoPath: string, workingDir: string | null, branchKey = "") =>
-    [...gitQueryKeys.all, "local-changes", repoPath, workingDir ?? repoPath, branchKey] as const,
+  localChanges: (checkout: WorkspaceCheckoutRef, workingDir: string | null, branchKey = "") =>
+    [
+      ...gitQueryKeys.directory("local-changes", checkout, workingDir ?? checkout.repoPath),
+      branchKey,
+    ] as const,
   history: (
-    repoPath: string,
+    checkout: RunnerWorkspaceRef,
     workingDir: string,
-    checkout: GitCurrentBranch,
+    branch: GitCurrentBranch,
     targetReference: string,
   ) =>
     [
-      ...gitQueryKeys.all,
-      "history",
-      repoPath,
-      workingDir,
+      ...gitQueryKeys.directory("history", checkout, workingDir),
       targetReference,
-      checkout.name ?? "",
-      checkout.detached,
-      checkout.revision ?? "",
+      branch.name ?? "",
+      branch.detached,
+      branch.revision ?? "",
     ] as const,
 };
 
-export const canonicalPathQueryOptions = (path: string) =>
+export const canonicalPathQueryOptions = (runnerId: RunnerId, path: string) =>
   queryOptions({
-    queryKey: gitQueryKeys.canonicalPath(path),
-    queryFn: ({ client }) => connectionHost(client).gitCanonicalizePath(path),
+    queryKey: gitQueryKeys.canonicalPath(runnerId, path),
+    queryFn: ({ client }) => connectionHost(client).gitCanonicalizePath(runnerId, path),
     staleTime: 0,
   });
 
-export const repoBranchesQueryOptions = (repoPath: string) =>
-  queryOptions({
-    queryKey: gitQueryKeys.branches(repoPath),
-    queryFn: ({ client }): Promise<GitBranch[]> => connectionHost(client).gitGetBranches(repoPath),
-    staleTime: BRANCH_DATA_STALE_TIME_MS,
-  });
+/** The branch list of a checkout, or a skipped read without a checkout. */
+export const repoBranchesQueryOptions = (checkout: RunnerWorkspaceRef | null) =>
+  checkout === null
+    ? skippedQueryOptions<GitBranch[], QueryKey>({
+        queryKey: [...gitQueryKeys.all, "branches", SKIPPED_QUERY_KEY_SEGMENT],
+        staleTime: BRANCH_DATA_STALE_TIME_MS,
+      })
+    : queryOptions<GitBranch[], Error, GitBranch[], QueryKey>({
+        queryKey: gitQueryKeys.branches(checkout),
+        queryFn: ({ client }) => connectionHost(client).gitGetBranches(checkout),
+        staleTime: BRANCH_DATA_STALE_TIME_MS,
+      });
 
-export const currentBranchQueryOptions = (repoPath: string) =>
-  queryOptions({
-    queryKey: gitQueryKeys.currentBranch(repoPath),
-    queryFn: ({ client }): Promise<GitCurrentBranch> =>
-      readCurrentBranch(client, repoPath, undefined, connectionHost(client)),
-    staleTime: BRANCH_DATA_STALE_TIME_MS,
-  });
+/** The current branch of the repository folder of a checkout, or a skipped read without one. */
+export const currentBranchQueryOptions = (checkout: WorkspaceCheckoutRef | null) =>
+  checkout === null
+    ? skippedQueryOptions<GitCurrentBranch, QueryKey>({
+        queryKey: [...gitQueryKeys.all, "current-branch", SKIPPED_QUERY_KEY_SEGMENT],
+        staleTime: BRANCH_DATA_STALE_TIME_MS,
+      })
+    : queryOptions<GitCurrentBranch, Error, GitCurrentBranch, QueryKey>({
+        queryKey: gitQueryKeys.currentBranch(checkout),
+        queryFn: ({ client }) =>
+          readCurrentBranch(client, { checkout, workingDir: undefined }, connectionHost(client)),
+        staleTime: BRANCH_DATA_STALE_TIME_MS,
+      });
 
-export const worktreeBranchQueryOptions = (repoPath: string, workingDir: string) =>
-  queryOptions({
-    queryKey: gitQueryKeys.worktreeBranch(repoPath, workingDir),
-    queryFn: ({ client }): Promise<GitCurrentBranch> =>
-      readCurrentBranch(client, repoPath, workingDir, connectionHost(client)),
-    staleTime: 0,
-  });
+/** The current branch of a folder of a checkout, or a skipped read without both. */
+export const worktreeBranchQueryOptions = (
+  checkout: RunnerWorkspaceRef | null,
+  workingDir: string | null,
+) =>
+  checkout === null || workingDir === null
+    ? skippedQueryOptions<GitCurrentBranch, QueryKey>({
+        queryKey: [...gitQueryKeys.all, "worktree-branch", SKIPPED_QUERY_KEY_SEGMENT],
+        staleTime: 0,
+      })
+    : queryOptions<GitCurrentBranch, Error, GitCurrentBranch, QueryKey>({
+        queryKey: gitQueryKeys.worktreeBranch(checkout, workingDir),
+        queryFn: ({ client }) =>
+          readCurrentBranch(client, { checkout, workingDir }, connectionHost(client)),
+        staleTime: 0,
+      });
 
 export const gitComparisonTargetQueryOptions = (
-  repoPath: string,
+  checkout: RunnerWorkspaceRef,
   workingDir: string,
   target: GitTargetBranch,
   branchKey: string,
 ) =>
-  queryOptions({
-    queryKey: gitQueryKeys.comparisonTarget(repoPath, workingDir, target, branchKey),
-    queryFn: ({ client, signal }): Promise<GitComparisonTarget> => {
+  queryOptions<GitComparisonTarget, Error, GitComparisonTarget, QueryKey>({
+    queryKey: gitQueryKeys.comparisonTarget(checkout, workingDir, target, branchKey),
+    queryFn: ({ client, signal }) => {
       signal.throwIfAborted();
       return connectionHost(client).gitGetComparisonTarget(
-        repoPath,
+        checkout,
         workingDir,
         target,
-        workspaceReadContext(client, workingDir),
+        workspaceReadContext(client, checkout.runnerId, workingDir),
       );
     },
     staleTime: 0,
@@ -178,29 +221,32 @@ export const gitComparisonTargetQueryOptions = (
  * comparison check. With `branch`, also the checkout read of the directory.
  */
 const gitWorkingDirectoryFilter = (
-  repoPath: string,
+  checkout: RunnerWorkspaceRef,
   workingDir: string,
   { branch }: { branch: boolean },
-) => ({
-  queryKey: gitQueryKeys.all,
-  predicate: (query: { queryKey: readonly unknown[] }) => {
-    const key = query.queryKey;
-    if (key[2] !== repoPath) return false;
-    if (key[1] === "comparison-target") return key[3] === workingDir;
-    if (key[1] === "local-changes" || key[1] === "history") return key[3] === workingDir;
-    if (key[1] === "worktree-status") return key[4] === workingDir;
-    if (!branch) return false;
-    if (key[1] === "worktree-branch") return key[3] === workingDir;
-    return key[1] === "current-branch" && workingDir === repoPath;
-  },
-});
+) => {
+  const kinds: GitDirectoryReadKind[] = [
+    "comparison-target",
+    "local-changes",
+    "history",
+    "worktree-status",
+  ];
+  // The current branch read names the repository folder of the checkout.
+  if (branch) kinds.push("worktree-branch", "current-branch");
+  const prefixes = kinds.map((kind) => gitQueryKeys.directory(kind, checkout, workingDir));
+  return {
+    queryKey: gitQueryKeys.all,
+    predicate: (query: { queryKey: QueryKey }) =>
+      prefixes.some((prefix) => partialMatchKey(query.queryKey, prefix)),
+  };
+};
 
 export const invalidateGitWorkingDirectoryQueries = async (
   queryClient: QueryClient,
-  repoPath: string,
+  checkout: RunnerWorkspaceRef,
   workingDir: string,
 ): Promise<void> => {
-  const filter = gitWorkingDirectoryFilter(repoPath, workingDir, { branch: false });
+  const filter = gitWorkingDirectoryFilter(checkout, workingDir, { branch: false });
   // An old read must not make an invalidated branch snapshot fresh again.
   await queryClient.cancelQueries(filter);
   await queryClient.invalidateQueries({ ...filter, refetchType: "none" });
@@ -212,11 +258,11 @@ export const invalidateGitWorkingDirectoryQueries = async (
  */
 export const markGitWorkingDirectoryStale = (
   queryClient: QueryClient,
-  repoPath: string,
+  checkout: RunnerWorkspaceRef,
   workingDir: string,
 ): Promise<void> =>
   queryClient.invalidateQueries({
-    ...gitWorkingDirectoryFilter(repoPath, workingDir, { branch: false }),
+    ...gitWorkingDirectoryFilter(checkout, workingDir, { branch: false }),
     refetchType: "none",
   });
 
@@ -228,10 +274,10 @@ export const markGitWorkingDirectoryStale = (
  */
 const refreshCheckoutContent = async (
   queryClient: QueryClient,
-  repoPath: string,
+  checkout: RunnerWorkspaceRef,
   workingDir: string,
 ): Promise<void> => {
-  const { queryKey, predicate } = gitWorkingDirectoryFilter(repoPath, workingDir, {
+  const { queryKey, predicate } = gitWorkingDirectoryFilter(checkout, workingDir, {
     branch: false,
   });
   const filter = {
@@ -251,10 +297,32 @@ const refreshCheckoutContent = async (
  */
 export const refreshGitWorkingDirectory = async (
   queryClient: QueryClient,
-  repoPath: string,
+  checkout: RunnerWorkspaceRef,
   workingDir: string,
 ): Promise<void> => {
-  const filter = gitWorkingDirectoryFilter(repoPath, workingDir, { branch: true });
+  const filter = gitWorkingDirectoryFilter(checkout, workingDir, { branch: true });
+  // A hidden read that started before the change must not mark its old result fresh.
+  await queryClient.cancelQueries({ ...filter, type: "inactive" });
+  await queryClient.invalidateQueries({ ...filter, refetchType: "active" });
+};
+
+/**
+ * Reads the Git data of every directory of a workspace again, on each runner. A task operation,
+ * such as Reset Implementation, changes the task worktree, other worktrees, and branches. A view
+ * that shows one of these directories reads now, and other views read when they show. The shown
+ * data stays until the new results arrive.
+ */
+export const refreshGitWorkspaceQueries = async (
+  queryClient: QueryClient,
+  workspaceId: string,
+): Promise<void> => {
+  const kinds: readonly unknown[] = GIT_DIRECTORY_READ_KINDS;
+  // A directory read key is [git, kind, runnerId, workspaceId, directory, ...].
+  const filter = {
+    queryKey: gitQueryKeys.all,
+    predicate: ({ queryKey }: { queryKey: QueryKey }) =>
+      kinds.includes(queryKey[1]) && queryKey[3] === workspaceId,
+  };
   // A hidden read that started before the change must not mark its old result fresh.
   await queryClient.cancelQueries({ ...filter, type: "inactive" });
   await queryClient.invalidateQueries({ ...filter, refetchType: "active" });
@@ -263,29 +331,33 @@ export const refreshGitWorkingDirectory = async (
 /** Drop checkout data after the directory is removed, including any reads still in flight. */
 export const resetGitWorkingDirectoryQueries = (
   queryClient: QueryClient,
-  repoPath: string,
+  checkout: RunnerWorkspaceRef,
   workingDir: string,
 ): Promise<void> =>
-  queryClient.resetQueries(gitWorkingDirectoryFilter(repoPath, workingDir, { branch: true }));
+  queryClient.resetQueries(gitWorkingDirectoryFilter(checkout, workingDir, { branch: true }));
 
 /** Branch changes: the comparison of the working content with the target. */
 export const worktreeStatusQueryOptions = (
-  repoPath: string,
+  checkout: WorkspaceCheckoutRef,
   targetBranch: string,
   workingDir: string | null,
   branchKey = "",
 ) =>
   // A plain key type lets a view swap these options for the skipped options.
   queryOptions<GitWorktreeStatus, Error, GitWorktreeStatus, QueryKey>({
-    queryKey: gitQueryKeys.worktreeStatus(repoPath, targetBranch, workingDir, branchKey),
+    queryKey: gitQueryKeys.worktreeStatus(checkout, targetBranch, workingDir, branchKey),
     queryFn: ({ client }): Promise<GitWorktreeStatus> => {
       const args: Parameters<GitWorktreeStatusQueryHost["gitGetWorktreeStatus"]> = [
-        repoPath,
+        checkout,
         targetBranch,
         "target",
         workingDir ?? undefined,
       ];
-      const readContext = workspaceReadContext(client, workingDir ?? repoPath);
+      const readContext = workspaceReadContext(
+        client,
+        checkout.runnerId,
+        workingDir ?? checkout.repoPath,
+      );
       if (readContext) args.push(readContext);
       return connectionHost(client).gitGetWorktreeStatus(...args);
     },
@@ -293,17 +365,17 @@ export const worktreeStatusQueryOptions = (
   });
 
 export const localChangesQueryOptions = (
-  repoPath: string,
+  checkout: WorkspaceCheckoutRef,
   workingDir: string | null,
   branchKey: string,
 ) =>
   queryOptions<GitLocalChanges, Error, GitLocalChanges, QueryKey>({
-    queryKey: gitQueryKeys.localChanges(repoPath, workingDir, branchKey),
+    queryKey: gitQueryKeys.localChanges(checkout, workingDir, branchKey),
     queryFn: ({ client, signal }): Promise<GitLocalChanges> =>
       connectionHost(client).gitGetLocalChanges(
-        repoPath,
+        checkout,
         workingDir ?? undefined,
-        workspaceReadContext(client, workingDir ?? repoPath),
+        workspaceReadContext(client, checkout.runnerId, workingDir ?? checkout.repoPath),
         signal,
       ),
     staleTime: WORKTREE_STATUS_STALE_TIME_MS,
@@ -314,6 +386,13 @@ export const skippedLocalChangesQueryOptions = () =>
   skippedQueryOptions<GitLocalChanges>({
     queryKey: [...gitQueryKeys.all, "local-changes", SKIPPED_QUERY_KEY_SEGMENT],
     staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/** A comparison check without a checkout or folder. Its key matches no live read. */
+export const skippedGitComparisonTargetQueryOptions = () =>
+  skippedQueryOptions<GitComparisonTarget, QueryKey>({
+    queryKey: [...gitQueryKeys.all, "comparison-target", SKIPPED_QUERY_KEY_SEGMENT],
+    staleTime: 0,
   });
 
 /** A Branch changes read before the comparison is ready. Its key matches no live read. */
@@ -347,13 +426,13 @@ const continuesHistory = (previous: readonly unknown[], next: readonly unknown[]
  * updates in place.
  */
 export const gitHistoryQueryOptions = (input: {
-  repoPath: string;
+  repo: RunnerWorkspaceRef;
   workingDir: string;
   checkout: GitCurrentBranch;
   targetReference: string;
 }) => {
   const queryKey = gitQueryKeys.history(
-    input.repoPath,
+    input.repo,
     input.workingDir,
     input.checkout,
     input.targetReference,
@@ -370,7 +449,8 @@ export const gitHistoryQueryOptions = (input: {
       previousQuery && continuesHistory(previousQuery.queryKey, queryKey) ? previous : undefined,
     queryFn: ({ client, pageParam }): Promise<GitHistoryPage> => {
       const request: GitHistoryPageRequest = {
-        repoPath: input.repoPath,
+        runnerId: input.repo.runnerId,
+        workspaceId: input.repo.workspaceId,
         workingDir: input.workingDir,
         targetReference: input.targetReference,
         expectedBranch: input.checkout,
@@ -397,67 +477,67 @@ export const gitHistoryQueryOptions = (input: {
  */
 export const refreshGitHistoryQueries = (
   queryClient: QueryClient,
-  repoPath: string,
+  checkout: RunnerWorkspaceRef,
   workingDir: string,
   options: { throwOnError: boolean },
 ): Promise<void> =>
   queryClient.invalidateQueries(
-    {
-      queryKey: gitQueryKeys.all,
-      predicate: (query) =>
-        query.queryKey[1] === "history" &&
-        query.queryKey[2] === repoPath &&
-        query.queryKey[3] === workingDir,
-    },
+    { queryKey: gitQueryKeys.directory("history", checkout, workingDir) },
     options,
   );
 
 export const loadRepoBranchesFromQuery = (
   queryClient: QueryClient,
-  repoPath: string,
-): Promise<GitBranch[]> => queryClient.fetchQuery(repoBranchesQueryOptions(repoPath));
+  checkout: RunnerWorkspaceRef,
+): Promise<GitBranch[]> => queryClient.fetchQuery(repoBranchesQueryOptions(checkout));
 
 export const invalidateRepoBranchesQuery = (
   queryClient: QueryClient,
-  repoPath: string,
+  checkout: RunnerWorkspaceRef,
 ): Promise<void> =>
   queryClient.invalidateQueries({
-    queryKey: gitQueryKeys.branches(repoPath),
+    queryKey: gitQueryKeys.branches(checkout),
     exact: true,
     refetchType: "none",
   });
 
 export const loadCurrentBranchFromQuery = (
   queryClient: QueryClient,
-  repoPath: string,
-): Promise<GitCurrentBranch> => queryClient.fetchQuery(currentBranchQueryOptions(repoPath));
+  checkout: WorkspaceCheckoutRef,
+): Promise<GitCurrentBranch> => queryClient.fetchQuery(currentBranchQueryOptions(checkout));
 
 export const invalidateCurrentBranchQuery = (
   queryClient: QueryClient,
-  repoPath: string,
+  checkout: WorkspaceCheckoutRef,
 ): Promise<void> =>
   queryClient.invalidateQueries({
-    queryKey: gitQueryKeys.currentBranch(repoPath),
+    queryKey: gitQueryKeys.currentBranch(checkout),
     exact: true,
     refetchType: "none",
   });
 
+/** Reads the branch of the repository folder, or of `workingDir` when it is set. */
 async function readCurrentBranch(
   client: QueryClient,
-  repoPath: string,
-  workingDir: string | undefined,
+  read:
+    | { checkout: WorkspaceCheckoutRef; workingDir: undefined }
+    | { checkout: RunnerWorkspaceRef; workingDir: string },
   hostClient: GitCurrentBranchQueryHost,
 ): Promise<GitCurrentBranch> {
+  const { checkout, workingDir } = read;
+  const directory = read.workingDir ?? read.checkout.repoPath;
   const key =
-    workingDir === undefined
-      ? gitQueryKeys.currentBranch(repoPath)
-      : gitQueryKeys.worktreeBranch(repoPath, workingDir);
+    read.workingDir === undefined
+      ? gitQueryKeys.currentBranch(read.checkout)
+      : gitQueryKeys.worktreeBranch(read.checkout, read.workingDir);
   const before = client.getQueryData<GitCurrentBranch>(key);
-  const args: Parameters<GitCurrentBranchQueryHost["gitGetCurrentBranch"]> = [repoPath];
+  const args: Parameters<GitCurrentBranchQueryHost["gitGetCurrentBranch"]> = [
+    { runnerId: checkout.runnerId, workspaceId: checkout.workspaceId },
+  ];
   if (workingDir !== undefined) {
     args.push(workingDir);
     // A refresh shares the directory checks of its Git reads on the host.
-    const readContext = workspaceReadContext(client, workingDir);
+    const readContext = workspaceReadContext(client, checkout.runnerId, workingDir);
     if (readContext) args.push(readContext);
   }
   const branch = await hostClient.gitGetCurrentBranch(...args);
@@ -467,16 +547,15 @@ async function readCurrentBranch(
       before.detached !== branch.detached ||
       before.revision !== branch.revision)
   ) {
-    const directory = workingDir ?? repoPath;
     const identity = checkoutReadIdentity(branch);
     if (checkoutReadIdentity(before) === identity) {
-      await refreshCheckoutContent(client, repoPath, directory);
+      await refreshCheckoutContent(client, checkout, directory);
     } else {
       // Another checkout reads under keys of its own when the view shows it.
-      await invalidateGitWorkingDirectoryQueries(client, repoPath, directory);
+      await invalidateGitWorkingDirectoryQueries(client, checkout, directory);
       // Reads from an earlier visit to the new checkout predate this change. Without them, the
       // view shows the reads that it continues until its own reads arrive.
-      const { queryKey, predicate } = gitWorkingDirectoryFilter(repoPath, directory, {
+      const { queryKey, predicate } = gitWorkingDirectoryFilter(checkout, directory, {
         branch: false,
       });
       client.removeQueries({

@@ -17,7 +17,6 @@ import type { UseTaskSessionStartFlowResult } from "./use-task-session-start-flo
 
 type UseTaskGitConflictResolverArgs = {
   activeWorkspaceId: string | null;
-  workspaceRepoPath: string | null;
   tasks: TaskCard[];
   sessions: AgentSessionSummary[];
   startSessionIntent: UseTaskSessionStartFlowResult["startSessionIntent"];
@@ -31,7 +30,6 @@ type UseTaskGitConflictResolverArgs = {
  */
 export function useTaskGitConflictResolver({
   activeWorkspaceId,
-  workspaceRepoPath,
   tasks,
   sessions,
   startSessionIntent,
@@ -41,7 +39,7 @@ export function useTaskGitConflictResolver({
   taskId: string,
 ) => Promise<GitConflictAssistanceResult> {
   const assertSessionCanSend = useAgentMessageSendPolicy();
-  const conflictWorkspaceKey = JSON.stringify([activeWorkspaceId, workspaceRepoPath]);
+  const conflictWorkspaceKey = JSON.stringify([activeWorkspaceId]);
   const conflictWorkspace = useRef({ key: conflictWorkspaceKey, version: 0 });
   useLayoutEffect(() => {
     if (conflictWorkspace.current.key !== conflictWorkspaceKey)

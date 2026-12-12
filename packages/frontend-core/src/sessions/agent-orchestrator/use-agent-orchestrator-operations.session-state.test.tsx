@@ -24,6 +24,7 @@ import {
   taskFixtureWithPersistedBuildSession,
 } from "./use-agent-orchestrator-operations.test-helpers";
 import { createLiveSnapshotEnvelope } from "../../test-support/agent-session-live-fixture";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 interface ReceivedHistoryInputRefContract {
   current: Parameters<HostClient["agentRuntimeLoadSessionHistory"]>[0] | null;
@@ -86,7 +87,7 @@ describe("use-agent-orchestrator-operations session state", () => {
       isLoadingTasks: true,
       refreshTaskData: async () => {},
       dependencies: createTestDependencies(host, {
-        agentSessionsListForTasks: async (_repoPath, taskIds) => {
+        agentSessionsListForTasks: async (_workspace, taskIds) => {
           sessionListCalls += 1;
           return taskIds.map((taskId) => ({ taskId, agentSessions: [] }));
         },
@@ -98,7 +99,7 @@ describe("use-agent-orchestrator-operations session state", () => {
 
       expect(harness.getLatest().readModelState.sessionReadModelLoadState).toEqual({
         kind: "loading",
-        workspaceRepoPath: "/tmp/repo",
+        workspaceId: "repo",
       });
       expect(sessionListCalls).toBe(0);
 
@@ -112,7 +113,7 @@ describe("use-agent-orchestrator-operations session state", () => {
       );
       expect(latest.readModelState.sessionReadModelLoadState).toEqual({
         kind: "ready",
-        workspaceRepoPath: "/tmp/repo",
+        workspaceId: "repo",
       });
       expect(sessionListCalls).toBe(1);
     } finally {
@@ -142,6 +143,7 @@ describe("use-agent-orchestrator-operations session state", () => {
     AgentRuntimeTestAdapter.prototype.resumeSession = async (input) => {
       resumeCalls += 1;
       return {
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "opencode",
         workingDirectory: input.workingDirectory,
         externalSessionId: "external-1",
@@ -401,7 +403,7 @@ describe("use-agent-orchestrator-operations session state", () => {
   test("task session record query changes remove sessions whose durable records disappeared", async () => {
     const dependencies = createTestDependencies(host);
     dependencies.queryClient.setQueryData(
-      agentSessionQueryKeys.list({ workspaceId: "repo", repoPath: "/tmp/repo" }, "task-1"),
+      agentSessionQueryKeys.list({ workspaceId: "repo" }, "task-1"),
       [
         persistedSessionFixture,
         {
@@ -430,7 +432,7 @@ describe("use-agent-orchestrator-operations session state", () => {
 
       await harness.run(async () => {
         dependencies.queryClient.setQueryData(
-          agentSessionQueryKeys.list({ workspaceId: "repo", repoPath: "/tmp/repo" }, "task-1"),
+          agentSessionQueryKeys.list({ workspaceId: "repo" }, "task-1"),
           [
             {
               ...persistedSessionFixture,
@@ -574,6 +576,7 @@ describe("use-agent-orchestrator-operations session state", () => {
     const liveStream = createLiveSessionStreamFixture([
       createAgentSessionLiveSnapshotFixture({
         ref: {
+          runnerId: TEST_RUNNER_ID,
           runtimeKind: "codex",
           externalSessionId: codexRecord.externalSessionId,
           workingDirectory: codexRecord.workingDirectory,
@@ -606,6 +609,7 @@ describe("use-agent-orchestrator-operations session state", () => {
       );
       await harness.run(async () => {
         await harness.getLatest().operations.loadAgentSessionHistory({
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: codexRecord.externalSessionId,
           runtimeKind: codexRecord.runtimeKind,
           workingDirectory: codexRecord.workingDirectory,
@@ -666,7 +670,9 @@ describe("use-agent-orchestrator-operations session state", () => {
         }
         return missedEvent ? [baseline, latest] : [baseline];
       };
-      const snapshot = createAgentSessionLiveSnapshotFixture({ ref: { repoPath: "/tmp/repo-a" } });
+      const snapshot = createAgentSessionLiveSnapshotFixture({
+        ref: { runnerId: TEST_RUNNER_ID, workspaceId: "repo-a" },
+      });
       const liveStream = createLiveSessionStreamFixture([snapshot]);
       const observe = liveStream.portOverrides.observeAgentSessionLive!;
       const dependencies = createTestDependencies(
@@ -710,9 +716,13 @@ describe("use-agent-orchestrator-operations session state", () => {
       );
       const historyObservation = getSessionHistoryFreshnessTracker(
         dependencies.queryClient,
-      ).observeWorkspace("/tmp/repo-a");
+      ).observeWorkspace({ runnerId: TEST_RUNNER_ID, workspaceId: "repo-a" });
       historyObservation.recordEvent(
-        createLiveSnapshotEnvelope({ repoPath: "/tmp/repo-a", sessions: [snapshot] }),
+        createLiveSnapshotEnvelope({
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "repo-a",
+          sessions: [snapshot],
+        }),
       );
       const harness = createHookHarness({
         activeRepo: "/tmp/repo-a",
@@ -827,7 +837,9 @@ describe("use-agent-orchestrator-operations session state", () => {
         return hasLiveMessage ? [...baselineHistory, liveHistoryMessage] : baselineHistory;
       };
 
-      const snapshot = createAgentSessionLiveSnapshotFixture({ ref: { repoPath: "/tmp/repo-a" } });
+      const snapshot = createAgentSessionLiveSnapshotFixture({
+        ref: { runnerId: TEST_RUNNER_ID, workspaceId: "repo-a" },
+      });
       const child = createAgentSessionLiveSnapshotFixture({
         ref: { ...snapshot.ref, externalSessionId: "child" },
         parentExternalSessionId: snapshot.ref.externalSessionId,
@@ -841,8 +853,8 @@ describe("use-agent-orchestrator-operations session state", () => {
       const dependencies = createTestDependencies(
         host,
         {
-          agentSessionsListForTasks: async (repoPath) =>
-            repoPath.repoPath === "/tmp/repo-a"
+          agentSessionsListForTasks: async (workspace) =>
+            workspace.workspaceId === "repo-a"
               ? [{ taskId: "task-1", agentSessions: [persistedSessionFixture] }]
               : [{ taskId: "task-1", agentSessions: [] }],
         },
@@ -860,10 +872,14 @@ describe("use-agent-orchestrator-operations session state", () => {
       );
       const historyObservation = getSessionHistoryFreshnessTracker(
         dependencies.queryClient,
-      ).observeWorkspace("/tmp/repo-a");
+      ).observeWorkspace({ runnerId: TEST_RUNNER_ID, workspaceId: "repo-a" });
       if (continuity !== "unknown")
         historyObservation.recordEvent(
-          createLiveSnapshotEnvelope({ repoPath: "/tmp/repo-a", sessions: snapshots }),
+          createLiveSnapshotEnvelope({
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "repo-a",
+            sessions: snapshots,
+          }),
         );
       const harness = createHookHarness({
         activeRepo: "/tmp/repo-a",
@@ -886,6 +902,7 @@ describe("use-agent-orchestrator-operations session state", () => {
 
         await harness.run(async () => {
           await harness.getLatest().operations.loadAgentSessionHistory({
+            runnerId: TEST_RUNNER_ID,
             externalSessionId: session.externalSessionId,
             runtimeKind: session.runtimeKind,
             workingDirectory: session.workingDirectory,
@@ -925,7 +942,8 @@ describe("use-agent-orchestrator-operations session state", () => {
               // The rail's recovery attach finished while the selected attach still holds events.
               historyObservation.recordEvent(
                 createLiveSnapshotEnvelope({
-                  repoPath: "/tmp/repo-a",
+                  runnerId: TEST_RUNNER_ID,
+                  workspaceId: "repo-a",
                   sessions: snapshots,
                   historyReplayGap: true,
                 }),
@@ -952,7 +970,8 @@ describe("use-agent-orchestrator-operations session state", () => {
           if (continuity === "peer-fault") faultRef = peer.ref;
           const fault = {
             type: "fault",
-            repoPath: "/tmp/repo-a",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "repo-a",
             ref: faultRef,
             message: "The runtime lost this session.",
           } as const satisfies AgentSessionLiveEnvelope;
@@ -984,7 +1003,8 @@ describe("use-agent-orchestrator-operations session state", () => {
         if (continuity === "gap")
           historyObservation.recordEvent(
             createLiveSnapshotEnvelope({
-              repoPath: "/tmp/repo-a",
+              runnerId: TEST_RUNNER_ID,
+              workspaceId: "repo-a",
               sessions: snapshots,
               historyReplayGap: true,
             }),
@@ -992,7 +1012,8 @@ describe("use-agent-orchestrator-operations session state", () => {
         await harness.run(() =>
           liveStream.emit(
             createLiveSnapshotEnvelope({
-              repoPath: "/tmp/repo-a",
+              runnerId: TEST_RUNNER_ID,
+              workspaceId: "repo-a",
               sessions: snapshots,
               isConnectionSnapshot: true,
             }),
@@ -1018,7 +1039,8 @@ describe("use-agent-orchestrator-operations session state", () => {
           await harness.run(() => {
             historyObservation.recordEvent(
               createLiveSnapshotEnvelope({
-                repoPath: "/tmp/repo-a",
+                runnerId: TEST_RUNNER_ID,
+                workspaceId: "repo-a",
                 sessions: snapshots,
                 historyReplayGap: true,
               }),
@@ -1120,7 +1142,8 @@ describe("use-agent-orchestrator-operations session state", () => {
       const emitGap = () =>
         liveStream.emit(
           createLiveSnapshotEnvelope({
-            repoPath: "/tmp/repo",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "repo",
             sessions: liveSnapshots,
             isConnectionSnapshot: true,
           }),
@@ -1186,6 +1209,7 @@ describe("use-agent-orchestrator-operations session state", () => {
     AgentRuntimeTestAdapter.prototype.resumeSession = async (input) => {
       resumeCalls += 1;
       return {
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "opencode",
         workingDirectory: input.workingDirectory,
         externalSessionId: input.externalSessionId,
@@ -1307,6 +1331,7 @@ describe("use-agent-orchestrator-operations session state", () => {
 
         await harness.run(async () => {
           const target = {
+            runnerId: TEST_RUNNER_ID,
             externalSessionId: persistedSession.externalSessionId,
             runtimeKind: persistedSession.runtimeKind,
             workingDirectory: persistedSession.workingDirectory,
@@ -1326,7 +1351,8 @@ describe("use-agent-orchestrator-operations session state", () => {
 
         expect(contextReadCount).toBe(1);
         expect(receivedContextInput.current).toEqual({
-          repoPath: "/tmp/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "repo",
           externalSessionId: persistedSession.externalSessionId,
           runtimeKind: persistedSession.runtimeKind,
           workingDirectory: persistedSession.workingDirectory,

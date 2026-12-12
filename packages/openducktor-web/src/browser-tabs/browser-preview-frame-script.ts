@@ -61,8 +61,9 @@ export const browserPreviewFrameScript = (input: {
   const attachInput = (doc) => {
     if (documents.has(doc)) return;
     documents.add(doc);
+    const view = doc.defaultView;
     doc.addEventListener("keydown", key, true); doc.addEventListener("keyup", key, true);
-    doc.defaultView.addEventListener("focus", focused);
+    view.addEventListener("focus", focused);
     const attachFrame = (frame) => {
         const attach = () => { try { if (frame.contentDocument) attachInput(frame.contentDocument); } catch {} };
         attach();
@@ -77,7 +78,9 @@ export const browserPreviewFrameScript = (input: {
       }
     });
     observer.observe(doc.documentElement, { childList: true, subtree: true });
-    doc.defaultView.addEventListener("pagehide", () => { doc.removeEventListener("keydown", key, true); doc.removeEventListener("keyup", key, true); doc.defaultView.removeEventListener("focus", focused); observer.disconnect(); documents.delete(doc); doc.defaultView.addEventListener("pageshow", () => attachInput(doc), { once: true }); }, { once: true });
+    // The window of the initial empty document of a frame shows the next document of that frame,
+    // so the next pageshow attaches the current document of the window.
+    view.addEventListener("pagehide", () => { doc.removeEventListener("keydown", key, true); doc.removeEventListener("keyup", key, true); view.removeEventListener("focus", focused); observer.disconnect(); documents.delete(doc); view.addEventListener("pageshow", () => attachInput(view.document), { once: true }); }, { once: true });
   };
   attachInput(document);
   addEventListener("blur", () => { hintState = false; post({ type: "shortcut", event: { type: "blur" } }); });

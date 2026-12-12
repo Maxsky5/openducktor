@@ -7,10 +7,11 @@ import {
   findWorkspaceSessionStartupAttempt,
   pendingFirstMessageOf,
 } from "./startup-navigation";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const savedAttempt = (phase: StartupAttemptStatus["phase"]): StartupAttempt => ({
   id: "attempt",
-  origin: { workspaceId: "workspace", repoPath: "/repo", scope: { kind: "workspace" } },
+  origin: { workspaceId: "workspace", runnerId: TEST_RUNNER_ID, scope: { kind: "workspace" } },
   label: "Start workspace session",
   presentation: "dialog",
   status: { phase, confirmation: "current" },
@@ -22,6 +23,7 @@ const savedAttempt = (phase: StartupAttemptStatus["phase"]): StartupAttempt => (
       kind: "workspace",
       record: {
         id: "saved",
+        runnerId: TEST_RUNNER_ID,
         runtimeKind: "codex",
         externalSessionId: "native",
         executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
@@ -113,7 +115,7 @@ test("findWorkspaceSessionStartupAttempt returns the newest attempt matching wor
   const otherWorkspace: StartupAttempt = {
     ...savedAttempt("failed"),
     id: "attempt-other-ws",
-    origin: { workspaceId: "other-ws", repoPath: "/other", scope: { kind: "workspace" } },
+    origin: { workspaceId: "other-ws", runnerId: TEST_RUNNER_ID, scope: { kind: "workspace" } },
   };
   expect(
     findWorkspaceSessionStartupAttempt([older, otherWorkspace, newer], "workspace", "saved")?.id,

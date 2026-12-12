@@ -10,7 +10,6 @@ export const TASK_SESSION_HISTORY_ERROR_TOAST_ID = "task-session-history-error";
 
 type UseTaskDetailsHistoricalSessionsArgs = {
   workspaceId: string | null;
-  repoPath: string | null;
   taskId: string | null;
   enabled: boolean;
   readPort?: AgentSessionReadPort;
@@ -23,7 +22,6 @@ type ReportedSessionHistoryError = {
 
 export function useTaskDetailsHistoricalSessions({
   workspaceId,
-  repoPath,
   taskId,
   enabled,
   readPort,
@@ -32,9 +30,8 @@ export function useTaskDetailsHistoricalSessions({
   const taskIds = useMemo(() => (taskId ? [taskId] : []), [taskId]);
   const listArgs: Parameters<typeof useAgentSessionLists>[0] = {
     workspaceId,
-    repoPath,
     taskIds,
-    enabled: enabled && repoPath !== null && taskIds.length > 0,
+    enabled: enabled && workspaceId !== null && taskIds.length > 0,
     queryClient,
   };
   if (readPort) {
@@ -42,8 +39,7 @@ export function useTaskDetailsHistoricalSessions({
   }
   const sessionLists = useAgentSessionLists(listArgs);
   const sessionListsError = sessionLists.error;
-  const errorKey =
-    repoPath !== null && taskId !== null ? `${workspaceId}:${repoPath}:${taskId}` : null;
+  const errorKey = workspaceId !== null && taskId !== null ? `${workspaceId}:${taskId}` : null;
   const reportedErrorRef = useRef<ReportedSessionHistoryError | null>(null);
   useEffect(() => {
     if (!sessionListsError || !errorKey) {

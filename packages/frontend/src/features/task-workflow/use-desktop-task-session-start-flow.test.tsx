@@ -1,4 +1,8 @@
 import {
+  TEST_RUNNER_ID,
+  testWorkspaceCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
   SPEC_PLAN_BUILD_BOARD,
   createTaskWorkflow,
   resolveWorkspaceBoard,
@@ -53,6 +57,7 @@ import { useDesktopTaskSessionStartFlow } from "./use-desktop-task-session-start
 type HookArgs = Parameters<typeof useDesktopTaskSessionStartFlow>[0];
 
 const sessionIdentity = (externalSessionId: string) => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   runtimeKind: "opencode" as const,
   workingDirectory: `/repo/worktrees/${externalSessionId}`,
@@ -210,8 +215,7 @@ const createRepoConfigFixture = (): EffectiveRepoConfig => ({
   workspaceId: "workspace-1",
   blockedSharedSettings: null,
   workspaceName: "Workspace",
-  repoPath: "/repo",
-  worktreeBasePath: undefined,
+  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo", worktreeBasePath: undefined },
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -233,7 +237,7 @@ const createRepoConfigFixture = (): EffectiveRepoConfig => ({
 
 const createBaseArgs = (): HookArgs => ({
   activeWorkspaceId: "workspace-1",
-  workspaceRepoPath: "/repo",
+  workspaceCheckout: testWorkspaceCheckout("/repo"),
   favoriteState: {
     favorites: [],
     isLoading: false,
@@ -468,6 +472,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
     expect(modal?.existingSessionOptions).toEqual([
       expect.objectContaining({
         sourceSession: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "builder-session-2",
           runtimeKind: "opencode",
           workingDirectory: "/repo/worktrees/builder-session-2",
@@ -479,6 +484,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
       }),
       expect.objectContaining({
         sourceSession: {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "builder-session-1",
           runtimeKind: "opencode",
           workingDirectory: "/repo/worktrees/builder-session-1",
@@ -878,10 +884,12 @@ describe("useDesktopTaskSessionStartFlow", () => {
       const workflow = createTaskWorkflow(definition, reviewTaskPromptTemplates, reviewTaskRoles);
       const board = resolveWorkspaceBoard([{ workflow, latest: true }]);
       const task = createWorkflowTaskCardFixture(workflow, board, {
+        runnerId: null,
         id: "TASK-1",
         status: "approval",
       });
       const committed = createWorkflowTaskCardFixture(workflow, board, {
+        runnerId: null,
         id: task.id,
         status: "writing",
       });
@@ -927,7 +935,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
         expect(harness.getLatest().humanReviewFeedbackModal?.isSubmitting).toBe(true);
         expect(harness.getLatest().sessionStartModal).toBeNull();
         expect(taskApplyEvent).toHaveBeenCalledWith(
-          { workspaceId: "workspace-1", repoPath: "/repo" },
+          { workspaceId: "workspace-1" },
           task.id,
           "request-rewrite",
         );
@@ -965,6 +973,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
     const workflow = createReviewTaskWorkflow();
     const board = resolveWorkspaceBoard([{ workflow, latest: true }]);
     const task = createWorkflowTaskCardFixture(workflow, board, {
+      runnerId: null,
       id: "TASK-1",
       status: "approval",
     });
@@ -1061,11 +1070,13 @@ describe("useDesktopTaskSessionStartFlow", () => {
     });
     const action = workflow.action("human_request_changes");
     const task = createWorkflowTaskCardFixture(workflow, SPEC_PLAN_BUILD_BOARD, {
+      runnerId: null,
       id: "TASK-1",
       status: "human_review",
       availableActions: [action.id],
     });
     const committed = createWorkflowTaskCardFixture(workflow, SPEC_PLAN_BUILD_BOARD, {
+      runnerId: null,
       id: task.id,
       status: "in_progress",
     });
@@ -1304,7 +1315,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
         state: {
           notificationTarget: {
             type: "agent_session",
-            repoPath: "/repo",
+            workspaceId: "workspace-1",
             taskId: "TASK-1",
             session: sessionIdentity("builder-session-1"),
           },
@@ -1337,7 +1348,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
       state: {
         notificationTarget: {
           type: "agent_session",
-          repoPath: "/repo",
+          workspaceId: "workspace-1",
           taskId: "TASK-1",
           session: target,
         },
@@ -1352,7 +1363,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
   for (const failure of ["missing-workspace", "navigation-error"] as const) {
     test(`reports an explicit session open failure for ${failure} without opening another conversation`, async () => {
       const args = createBaseArgs();
-      if (failure === "missing-workspace") args.workspaceRepoPath = null;
+      if (failure === "missing-workspace") args.activeWorkspaceId = null;
       else
         args.navigate = mock(() => {
           throw new Error("The destination is unavailable.");

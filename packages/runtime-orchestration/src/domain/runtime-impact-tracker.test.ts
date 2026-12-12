@@ -2,13 +2,21 @@ import { describe, expect, test } from "bun:test";
 import type { AgentSessionLiveSnapshot, RuntimeKind } from "@openducktor/contracts";
 import { createRuntimeImpactTracker } from "./runtime-impact-tracker";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+const workspaceA = { runnerId: RUNNER_ID, workspaceId: "workspace-a" };
+const workspaceB = { runnerId: RUNNER_ID, workspaceId: "workspace-b" };
+const otherRunnerWorkspaceA = {
+  runnerId: "00000000-0000-4000-8000-000000000002",
+  workspaceId: "workspace-a",
+};
+
 const snapshot = (
   externalSessionId: string,
   overrides: Partial<AgentSessionLiveSnapshot> = {},
   runtimeKind: RuntimeKind = "codex",
 ): AgentSessionLiveSnapshot => ({
   ref: {
-    repoPath: "/repo-a",
+    ...workspaceA,
     runtimeKind,
     workingDirectory: "/repo-a/worktree",
     externalSessionId,
@@ -61,24 +69,29 @@ describe("createRuntimeImpactTracker", () => {
     });
   });
 
-  test("drops only the unlisted sessions of the snapshot repository", () => {
+  test("drops only the unlisted sessions of the snapshot workspace", () => {
     const track = createRuntimeImpactTracker();
     track({ type: "session_upsert", session: snapshot("session-1") });
 
+    expect(track({ type: "snapshot", messageQueues: [], ...workspaceB, sessions: [] })).toEqual({
+      runtimeKinds: [],
+      runtimeProfileIds: [],
+    });
     expect(
-      track({ type: "snapshot", messageQueues: [], repoPath: "/repo-b", sessions: [] }),
+      track({ type: "snapshot", messageQueues: [], ...otherRunnerWorkspaceA, sessions: [] }),
     ).toEqual({ runtimeKinds: [], runtimeProfileIds: [] });
     expect(
       track({
         type: "snapshot",
         messageQueues: [],
-        repoPath: "/repo-a",
+        ...workspaceA,
         sessions: [snapshot("session-1")],
       }),
     ).toEqual({ runtimeKinds: [], runtimeProfileIds: [] });
-    expect(
-      track({ type: "snapshot", messageQueues: [], repoPath: "/repo-a", sessions: [] }),
-    ).toEqual({ runtimeKinds: ["codex"], runtimeProfileIds: ["codex"] });
+    expect(track({ type: "snapshot", messageQueues: [], ...workspaceA, sessions: [] })).toEqual({
+      runtimeKinds: ["codex"],
+      runtimeProfileIds: ["codex"],
+    });
     expect(track({ type: "session_removed", ref: snapshot("session-1").ref })).toEqual({
       runtimeKinds: [],
       runtimeProfileIds: [],
@@ -92,7 +105,7 @@ describe("createRuntimeImpactTracker", () => {
       track({
         type: "snapshot",
         messageQueues: [],
-        repoPath: "/repo-a",
+        ...workspaceA,
         sessions: [
           snapshot("session-1", { runtimeProfileId: "codex-work" }),
           snapshot("session-2", { runtimeProfileId: "codex-work" }),
@@ -108,8 +121,9 @@ describe("createRuntimeImpactTracker", () => {
   test("ignores envelopes that carry no session change", () => {
     const track = createRuntimeImpactTracker();
 
-    expect(
-      track({ type: "fault", repoPath: "/repo-a", operation: "test", message: "lost" }),
-    ).toEqual({ runtimeKinds: [], runtimeProfileIds: [] });
+    expect(track({ type: "fault", ...workspaceA, operation: "test", message: "lost" })).toEqual({
+      runtimeKinds: [],
+      runtimeProfileIds: [],
+    });
   });
 });

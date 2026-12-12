@@ -23,6 +23,7 @@ import {
   createMemoryStorage,
   typeIntoComposer,
 } from "./agent-chat-composer-test-helpers";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const openConnections = new Set<ClientConnection>();
 
@@ -68,6 +69,7 @@ describe("AgentChatComposer review comments", () => {
               workspaceId: "workspace-repo",
               taskId: "task-1",
               session: {
+                runnerId: TEST_RUNNER_ID,
                 runtimeKind: "opencode",
                 externalSessionId: "native-1",
                 workingDirectory: "/repo",

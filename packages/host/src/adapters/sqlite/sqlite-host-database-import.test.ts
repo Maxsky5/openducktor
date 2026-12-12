@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type AgentSessionRecord } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { createDefaultGlobalConfig } from "../../config/global-config";
+import { parsePersistedGlobalConfig } from "../../config/global-config";
+import { serverAgentRuntimesSchema } from "../../config/server-settings";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { loadLegacySettingsConfig } from "../settings/settings-config-file";
 import { runHostDatabaseImportWorker } from "./host-database-import-worker-client";
@@ -20,15 +21,19 @@ import { createSqliteTaskRepository } from "./sqlite-task-repository";
 import { createSqliteHostDatabaseManager } from "./sqlite-task-repository-context";
 import { tasks } from "./sqlite-host-database-schema";
 import { createLegacyTaskStore } from "./sqlite-task-store-test-support";
-import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { createSqliteRunnerSettings } from "./runner-store/sqlite-runner-settings";
+import { createSqliteRunnerStoreManager } from "./runner-store/sqlite-runner-store-manager";
+import { resolveRunnerStorePath } from "./runner-store/sqlite-runner-store-connection";
 
 const run = Effect.runPromise;
 const managers: ReturnType<typeof createSqliteHostDatabaseManager>[] = [];
+const runnerStores: ReturnType<typeof createSqliteRunnerStoreManager>[] = [];
 const directories: string[] = [];
 const sources: Database[] = [];
 afterEach(async () => {
   for (const database of sources.splice(0)) database.close();
   for (const manager of managers.splice(0)) await run(manager.dispose());
+  for (const store of runnerStores.splice(0)) await run(store.dispose());
   for (const directory of directories.splice(0))
     await rm(directory, { recursive: true, force: true });
 });
@@ -36,7 +41,22 @@ afterEach(async () => {
 const makeRoot = async () => {
   const configRoot = await mkdtemp(path.join(tmpdir(), "odt-host-import-"));
   directories.push(configRoot);
-  const config = createDefaultGlobalConfig();
+  const config = parsePersistedGlobalConfig({
+    version: 4,
+    workspaces: Object.fromEntries(
+      ["one", "two"].map((suffix) => [
+        `abcdefghij-${suffix}`,
+        {
+          workspaceId: `abcdefghij-${suffix}`,
+          workspaceName: suffix,
+          repoPath: `/repos/${suffix}`,
+          defaultTargetBranch: { remote: "origin", branch: "main" },
+          closed: suffix === "two",
+          agentStudioState: { openTaskIds: ["abcdefghij-aaaa"] },
+        },
+      ]),
+    ),
+  });
   config.hostId = "11111111-1111-4111-8111-111111111111";
   config.theme = "dark";
   config.agentRuntimes.claude.defaults = {
@@ -52,16 +72,6 @@ const makeRoot = async () => {
     { permission: "bash", pattern: "git *", action: "ask" },
     { permission: "read", pattern: "*", action: "allow" },
   ];
-  for (const suffix of ["one", "two"]) {
-    const workspaceId = `abcdefghij-${suffix}`;
-    config.workspaces[workspaceId] = repoConfigFixture({
-      workspaceId,
-      workspaceName: suffix,
-      repoPath: `/repos/${suffix}`,
-      closed: suffix === "two",
-      agentStudioState: { openTaskIds: ["abcdefghij-aaaa"] },
-    });
-  }
   config.activeWorkspace = "abcdefghij-one";
   const configPath = path.join(configRoot, "config.json");
   const originalConfig = `${JSON.stringify(config, null, 2)}\n`;
@@ -76,6 +86,14 @@ const makeManager = (configRoot: string) => {
   managers.push(manager);
   return manager;
 };
+/** The runner store of the config root, which the import fills. */
+const makeRunnerStore = (configRoot: string) => {
+  const store = createSqliteRunnerStoreManager({ configRoot });
+  runnerStores.push(store);
+  return store;
+};
+const sharedSettingsOf = (configRoot: string, manager: ReturnType<typeof makeManager>) =>
+  createSqliteSharedSettingsDatabase(manager);
 const initialize = (configRoot: string, manager: ReturnType<typeof makeManager>) =>
   // Startup reads the legacy config only while the import is pending, as `createNodeSharedStorage` does.
   manager
@@ -102,7 +120,7 @@ const createSource = async (configRoot: string, workspaceId: string) => {
   const source = new Database(databasePath);
   sources.push(source);
   source.exec("PRAGMA journal_mode = WAL");
-  const savedSession: AgentSessionRecord = {
+  const savedSession: Omit<AgentSessionRecord, "runnerId"> = {
     externalSessionId: "shared-session-id",
     role: "spec",
     runtimeKind: "codex",
@@ -153,15 +171,26 @@ describe("atomic host database import", () => {
     await run(initialize(root.configRoot, manager));
     expect(await readFile(root.configPath, "utf8")).toBe(root.originalConfig);
     expect(
-      (await run(createSqliteSharedSettingsDatabase(manager).readConfig()))?.agentRuntimes,
-    ).toEqual(root.config.agentRuntimes);
+      (await run(sharedSettingsOf(root.configRoot, manager).readConfig()))?.agentRuntimes,
+    ).toEqual(
+      // The server keeps the runtime policies. The runner store keeps the machine settings.
+      serverAgentRuntimesSchema.parse(
+        Object.fromEntries(
+          Object.entries(root.config.agentRuntimes).map(
+            ([kind, { enabled: _enabled, executablePath: _executablePath, ...policy }]) => [
+              kind,
+              policy,
+            ],
+          ),
+        ),
+      ),
+    );
     const repository = createSqliteTaskRepository({
       contextProvider: manager.withDatabase,
     });
     const task = await run(
       repository.getTask({
         workspaceId: "abcdefghij-one",
-        repoPath: "/repos/one",
         taskId: "abcdefghij-aaaa",
       }),
     );
@@ -170,7 +199,6 @@ describe("atomic host database import", () => {
       const stored = await run(
         repository.readArtifact({
           workspaceId: "abcdefghij-one",
-          repoPath: "/repos/one",
           taskId: task.id,
           artifactId: `file-${index}`,
         }),
@@ -181,15 +209,21 @@ describe("atomic host database import", () => {
       await run(
         repository.listAgentSessionsForTasks({
           workspaceId: "abcdefghij-one",
-          repoPath: "/repos/one",
           taskIds: [task.id],
         }),
       ),
-    ).toEqual([{ taskId: task.id, agentSessions: [savedSession] }]);
+    ).toEqual([
+      {
+        taskId: task.id,
+        // The import gives each saved session the runner of the config root.
+        agentSessions: [
+          { ...savedSession, runnerId: await run(makeRunnerStore(root.configRoot).runnerId()) },
+        ],
+      },
+    ]);
     const metadata = await run(
       repository.getTaskMetadata({
         workspaceId: "abcdefghij-one",
-        repoPath: "/repos/one",
         taskId: task.id,
       }),
     );
@@ -198,7 +232,6 @@ describe("atomic host database import", () => {
       run(
         repository.getTask({
           workspaceId: "abcdefghij-two",
-          repoPath: "/repos/two",
           taskId: task.id,
         }),
       ),
@@ -215,13 +248,64 @@ describe("atomic host database import", () => {
         await run(
           repository.getTask({
             workspaceId: "abcdefghij-one",
-            repoPath: "/repos/one",
             taskId: task.id,
           }),
         )
       ).title,
     ).toBe("abcdefghij-one");
     await run(initialize(root.configRoot, manager));
+  });
+
+  test("gives the embedded runner to each task with a session or a worktree folder", async () => {
+    const root = await makeRoot();
+    // Workspace two keeps its worktrees in a custom base.
+    const customBase = path.join(root.configRoot, "custom-worktrees");
+    root.config.workspaces["abcdefghij-two"]!.worktreeBasePath = customBase;
+    await writeFile(root.configPath, `${JSON.stringify(root.config, null, 2)}\n`);
+    for (const workspaceId of ["abcdefghij-one", "abcdefghij-two"]) {
+      const { source } = await createSource(root.configRoot, workspaceId);
+      for (const taskId of ["abcdefghij-bbbb", "abcdefghij-cccc"])
+        source.run(
+          `INSERT INTO tasks (id,title,description,status,issue_type,priority,labels_json,agent_sessions_json,created_at_ms,updated_at_ms)
+          VALUES (?,?,'','open','task',2,'[]','[]',1000,2000)`,
+          [taskId, taskId],
+        );
+    }
+    await mkdir(path.join(root.configRoot, "worktrees", "abcdefghij-one", "abcdefghij-bbbb"), {
+      recursive: true,
+    });
+    await mkdir(path.join(customBase, "abcdefghij-bbbb"), { recursive: true });
+    // A folder in the default base does not count for a workspace with a custom base.
+    await mkdir(path.join(root.configRoot, "worktrees", "abcdefghij-two", "abcdefghij-cccc"), {
+      recursive: true,
+    });
+    const manager = makeManager(root.configRoot);
+
+    await run(initialize(root.configRoot, manager));
+
+    const runnerId = await run(makeRunnerStore(root.configRoot).runnerId());
+    const stored = await run(
+      manager.withHostDatabase("test.rows", (session) =>
+        session.execute(
+          (db) =>
+            db
+              .select({ workspaceId: tasks.workspaceId, id: tasks.id, runnerId: tasks.runnerId })
+              .from(tasks),
+          "test.rows",
+        ),
+      ),
+    );
+    const runners = Object.fromEntries(
+      stored.map((task) => [`${task.workspaceId}/${task.id}`, task.runnerId]),
+    );
+    expect(runners).toEqual({
+      "abcdefghij-one/abcdefghij-aaaa": runnerId,
+      "abcdefghij-one/abcdefghij-bbbb": runnerId,
+      "abcdefghij-one/abcdefghij-cccc": null,
+      "abcdefghij-two/abcdefghij-aaaa": runnerId,
+      "abcdefghij-two/abcdefghij-bbbb": runnerId,
+      "abcdefghij-two/abcdefghij-cccc": null,
+    });
   });
 
   test("rolls back all sources on a corrupt store, then imports once after correction", async () => {
@@ -289,8 +373,8 @@ describe("atomic host database import", () => {
       run(initialize(root.configRoot, first)),
       run(initialize(root.configRoot, second)),
     ]);
-    const left = createSqliteSharedSettingsDatabase(first);
-    const right = createSqliteSharedSettingsDatabase(second);
+    const left = sharedSettingsOf(root.configRoot, first);
+    const right = sharedSettingsOf(root.configRoot, second);
     await Promise.all([
       run(
         left.updateConfig((current) => ({
@@ -311,6 +395,63 @@ describe("atomic host database import", () => {
     });
     expect((await run(right.readConfig()))?.hostId).toBe(root.config.hostId);
     expect(await readFile(root.configPath, "utf8")).toBe(root.originalConfig);
+  });
+});
+
+describe("default runtime profiles", () => {
+  const readProfiles = (configRoot: string) => {
+    const store = new Database(resolveRunnerStorePath(configRoot), { readonly: true });
+    try {
+      // `quote` shows the stored type of each value, so equal results mean equal stored bytes.
+      return store
+        .query(
+          "SELECT quote(id), quote(runtime_kind), quote(name), quote(enabled), quote(executable_path), quote(login_folder), quote(arguments_json), quote(environment_json), quote(created_at_ms), quote(removed_at_ms) FROM runtime_profiles ORDER BY id",
+        )
+        .values();
+    } finally {
+      store.close();
+    }
+  };
+
+  test("the import writes the same rows as a runner settings save", async () => {
+    const root = await makeRoot();
+    root.config.agentRuntimes.codex.enabled = true;
+    root.config.agentRuntimes.codex.executablePath = "/bin/codex";
+    root.config.agentRuntimes.claude.enabled = false;
+    await writeFile(root.configPath, `${JSON.stringify(root.config, null, 2)}\n`);
+    await run(initialize(root.configRoot, makeManager(root.configRoot)));
+
+    const savedRoot = await mkdtemp(path.join(tmpdir(), "odt-runner-profiles-"));
+    directories.push(savedRoot);
+    const savedStore = makeRunnerStore(savedRoot);
+    await run(
+      createSqliteRunnerSettings(savedStore).commitSettings({
+        checkouts: [],
+        defaults: Object.fromEntries(
+          Object.entries(root.config.agentRuntimes).map(([runtimeKind, runtime]) => [
+            runtimeKind,
+            { enabled: runtime.enabled, executablePath: runtime.executablePath },
+          ]),
+        ),
+      }),
+    );
+    await run(savedStore.dispose());
+
+    const imported = readProfiles(root.configRoot);
+    expect(imported.length).toBe(Object.keys(root.config.agentRuntimes).length);
+    expect(imported).toContainEqual([
+      "'codex'",
+      "'codex'",
+      "'Codex'",
+      "1",
+      "'/bin/codex'",
+      "NULL",
+      "'[]'",
+      "'[]'",
+      "0",
+      "NULL",
+    ]);
+    expect(readProfiles(savedRoot)).toEqual(imported);
   });
 });
 

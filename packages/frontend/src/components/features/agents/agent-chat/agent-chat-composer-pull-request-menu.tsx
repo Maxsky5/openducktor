@@ -58,7 +58,7 @@ export const usePullRequestMenuFocus = (
 /** A notice button keeps the focus in the editor, so the picker stays open until the action runs. */
 const keepEditorFocus = (event: PointerEvent): void => event.preventDefault();
 
-function OpenGitSettingsButton({ repositoryPath }: { repositoryPath: string }): ReactElement {
+function OpenGitSettingsButton({ workspaceId }: { workspaceId: string }): ReactElement {
   const { openSettings } = useSettingsModal();
   return (
     <Button
@@ -67,7 +67,7 @@ function OpenGitSettingsButton({ repositoryPath }: { repositoryPath: string }): 
       variant="outline"
       className="h-7 shrink-0 px-2"
       onPointerDown={keepEditorFocus}
-      onClick={() => openSettings({ deepLink: { kind: "repository-git", repositoryPath } })}
+      onClick={() => openSettings({ deepLink: { kind: "repository-git", workspaceId } })}
     >
       {PULL_REQUEST_PICKER_TEXT.openSettings}
     </Button>
@@ -76,10 +76,10 @@ function OpenGitSettingsButton({ repositoryPath }: { repositoryPath: string }): 
 
 function PullRequestNotice({
   picker,
-  repositoryPath,
+  workspaceId,
 }: {
   picker: Exclude<PullRequestPickerState, { kind: "pending" | "results" | "loading" }>;
-  repositoryPath: string;
+  workspaceId: string;
 }): ReactElement {
   const text = pullRequestPickerNoticeText(picker);
   const isError = picker.kind === "read_failed" || picker.kind === "provider_unavailable";
@@ -95,7 +95,7 @@ function PullRequestNotice({
         <span className="min-w-0">{text}</span>
       </span>
       {picker.kind === "setup_required" ? (
-        <OpenGitSettingsButton repositoryPath={repositoryPath} />
+        <OpenGitSettingsButton workspaceId={workspaceId} />
       ) : null}
       {picker.kind === "read_failed" ? (
         <Button
@@ -117,7 +117,7 @@ type AgentChatComposerPullRequestMenuProps = {
   listboxId: string;
   picker: Exclude<PullRequestPickerState, { kind: "pending" }>;
   activeIndex: number;
-  repositoryPath: string;
+  workspaceId: string;
   onSelect: (item: PullRequestSearchItem) => void;
   /** The focus group of the picker, from `usePullRequestMenuFocus`. */
   menuRef: RefObject<HTMLDivElement | null>;
@@ -130,7 +130,7 @@ export function AgentChatComposerPullRequestMenu({
   listboxId,
   picker,
   activeIndex,
-  repositoryPath,
+  workspaceId,
   onSelect,
   menuRef,
   onMenuBlur,
@@ -157,7 +157,7 @@ export function AgentChatComposerPullRequestMenu({
               </div>
             ) : null
           ) : picker.kind === "loading" ? null : (
-            <PullRequestNotice picker={picker} repositoryPath={repositoryPath} />
+            <PullRequestNotice picker={picker} workspaceId={workspaceId} />
           )
         }
       >

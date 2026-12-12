@@ -5,7 +5,7 @@ import type {
   WorkspaceRemovalResult,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { workspaceLifecyclePathChange } from "../../domain/workspace-scope";
+import { requireCheckout } from "../../domain/workspace-checkout";
 import type { TaskAssetError } from "../../effect/task-asset-error";
 import {
   hasNestedNodeErrorCode,
@@ -15,16 +15,18 @@ import {
   type HostValidationErrorAggregate,
 } from "../../effect/host-errors";
 import type { GitPort, GitPortError } from "../../ports/git-port";
+import type { FilesystemPort } from "../../ports/filesystem-port";
 import type { SettingsConfigPort, SettingsConfigError } from "../../ports/settings-config-port";
 import type {
   TaskStoreError,
   TaskStorePort,
   TaskOwnershipReader,
 } from "../../ports/task-repository-ports";
-import type { WorktreeFileError, WorktreeFilePort } from "../../ports/worktree-file-port";
+import type { WorktreeFileError } from "../../ports/worktree-file-port";
+import type { TaskCleanupPort } from "../../ports/task-cleanup-port";
+import type { TaskBranchClaimsPort } from "../../ports/task-branch-claims-port";
+import type { WorkspaceCheckoutsPort } from "../../ports/workspace-checkouts-port";
 import { readSavedRepoConfig, type LocalRepoConfig } from "./shared-repo-settings-reads";
-import { managedWorktreeBaseForRepoConfig } from "../git/managed-worktree-roots";
-import { removeWorktreeAndFilesystemPath } from "../git/worktree-removal";
 import type { TaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
 import type {
   WorkspaceActivityBlocker,
@@ -62,15 +64,12 @@ export type WorkspaceStoragePort = {
 export type WorkspaceLifecycleService = {
   closeWorkspace(input: {
     workspaceId: string;
-    expectedRepoPath: string;
   }): Effect.Effect<WorkspaceCatalog, WorkspaceLifecycleError>;
   reopenWorkspace(input: {
     workspaceId: string;
-    expectedRepoPath: string;
   }): Effect.Effect<WorkspaceCatalog, WorkspaceLifecycleError>;
   removeWorkspace(input: {
     workspaceId: string;
-    expectedRepoPath: string;
     removeTaskWorktrees: boolean;
   }): Effect.Effect<
     { catalog: WorkspaceCatalog; result: WorkspaceRemovalResult },
@@ -90,21 +89,23 @@ type CreateWorkspaceLifecycleServiceInput = {
     | "unblockWorkspace"
     | "withAdministrativeAccess"
   >;
-  gitPort: Pick<
-    GitPort,
-    "canonicalizePath" | "isRegisteredWorktree" | "listWorktrees" | "removeWorktree"
-  >;
+  gitPort: Pick<GitPort, "canonicalizePath" | "listWorktrees">;
+  /** The path checks of the server: they read the disk of the runner. */
+  filesystem: Pick<FilesystemPort, "canonicalize" | "exists">;
   settingsConfig: SettingsConfigPort;
   storage: WorkspaceStoragePort;
   taskSessionLifecycleCoordinator: Pick<TaskSessionLifecycleCoordinator, "runWorkspaceLifecycle">;
-  taskStore: Pick<TaskStorePort, "listTaskBranchClaims" | "listAgentSessionsForTasks">;
+  taskStore: Pick<TaskStorePort, "listTaskIds" | "listAgentSessionsForTasks">;
+  branchClaims: Pick<TaskBranchClaimsPort, "list">;
+  runnerId: string;
+  /** The checkouts of the runner. Removal forgets the checkout before the registration goes. */
+  checkouts: Pick<WorkspaceCheckoutsPort, "read" | "forget">;
   taskOwnership: Pick<TaskOwnershipReader, "listTaskDirectoriesForWorktreeOwnership">;
   workspaceSettingsService: WorkspaceSettingsService;
-  onWorkspaceReopened: (repoPath: string) => void;
-  worktreeFiles: Pick<
-    WorktreeFilePort,
-    "pathIsWithinRoot" | "removePathIfPresent" | "resolvePathWithinRoot" | "resolveWorktreePath"
-  >;
+  onWorkspaceReopened: (workspaceId: string) => void;
+  /** Removes each task worktree on the runner of the checkout, in one operation. */
+  /** Resolves the task worktrees and removes them on the runner of the checkout. */
+  worktreeRemoval: Pick<TaskCleanupPort, "removeWorktrees" | "readTaskWorktrees">;
 };
 
 const blockingActivityMessage = (blockers: WorkspaceActivityBlocker[]): string =>
@@ -115,34 +116,33 @@ export const createWorkspaceLifecycleService = ({
   hasUnresolvedHandoff,
   admission,
   gitPort,
+  filesystem,
   settingsConfig,
   storage,
   taskSessionLifecycleCoordinator,
   taskStore,
+  branchClaims,
+  runnerId,
+  checkouts,
   taskOwnership,
   workspaceSettingsService,
   onWorkspaceReopened,
-  worktreeFiles,
+  worktreeRemoval,
 }: CreateWorkspaceLifecycleServiceInput): WorkspaceLifecycleService => {
-  const requireTarget = (workspaceId: string, expectedRepoPath: string) =>
-    Effect.gen(function* () {
-      // Close, reopen, and removal read no shared file, so a missing checkout or a broken file
-      // cannot keep a workspace. Task branches stay owned through their claims and the saved prefix.
-      const repoConfig = yield* readSavedRepoConfig(settingsConfig, workspaceId);
-      const change = workspaceLifecyclePathChange(repoConfig, expectedRepoPath);
-      if (change) return yield* change;
-      return repoConfig;
-    });
+  // Close, reopen, and removal read no shared file, so a missing checkout or a broken file
+  // cannot keep a workspace. Task branches stay owned through their claims and the saved prefix.
+  const requireTarget = (workspaceId: string) =>
+    readSavedRepoConfig({ settingsConfig, runnerId, checkouts }, workspaceId);
 
-  const assertNoBlockingActivity = (repoPath: string) =>
+  const assertNoBlockingActivity = (workspaceId: string) =>
     Effect.gen(function* () {
-      const blockers = yield* activity.inspect(repoPath);
+      const blockers = yield* activity.inspect(workspaceId);
       if (blockers.length > 0) {
         return yield* Effect.fail(
           new HostValidationError({
             message: blockingActivityMessage(blockers),
             field: "workspaceId",
-            details: { blockers, repoPath },
+            details: { blockers, workspaceId },
           }),
         );
       }
@@ -150,7 +150,7 @@ export const createWorkspaceLifecycleService = ({
 
   const assertWorkspacePathUnchanged = (repoPath: string) =>
     Effect.gen(function* () {
-      const canonicalRepoPath = yield* settingsConfig.canonicalizePath(repoPath).pipe(
+      const canonicalRepoPath = yield* filesystem.canonicalize(repoPath).pipe(
         Effect.catchTag("HostOperationError", (error) =>
           // Workspace setup stores the canonical path. Keep it if the directory is missing.
           hasNestedNodeErrorCode(error, "ENOENT") ? Effect.succeed(repoPath) : Effect.fail(error),
@@ -198,66 +198,78 @@ export const createWorkspaceLifecycleService = ({
   const executeRemoval = (
     input: {
       workspaceId: string;
-      expectedRepoPath: string;
       removeTaskWorktrees: boolean;
     },
     repoConfig: RepoConfig,
   ) =>
     Effect.gen(function* () {
+      // A retry after the runner forgot the checkout only deletes the registration.
+      if (!repoConfig.checkout) {
+        const catalog = yield* workspaceSettingsService.removeWorkspaceRegistration(
+          input.workspaceId,
+        );
+        admission.forgetWorkspace(input.workspaceId);
+        return { catalog, result: { removedWorktrees: [] } };
+      }
+      const { repoPath } = repoConfig.checkout;
       if (hasUnresolvedHandoff(input.workspaceId)) {
         return yield* new HostValidationError({
           field: "workspaceId",
           message: "Use Check delivery in the affected chat before removing this workspace.",
         });
       }
-      yield* assertNoBlockingActivity(repoConfig.repoPath);
+      yield* assertNoBlockingActivity(input.workspaceId);
       const startedRecord = yield* workspaceSettingsService.beginWorkspaceRemoval({
         workspaceId: input.workspaceId,
-        expectedRepoPath: input.expectedRepoPath,
         removeTaskWorktrees: input.removeTaskWorktrees,
       });
+      const pendingWorktreePath = yield* workspaceSettingsService.readPendingRemovalWorktree(
+        input.workspaceId,
+      );
       const removeTaskWorktrees = startedRecord.removeTaskWorktrees;
       admission.blockWorkspace({
         reason: "removal",
-        repoPath: repoConfig.repoPath,
         workspaceId: input.workspaceId,
       });
-      yield* activity.releaseSessions(repoConfig.repoPath);
+      yield* activity.releaseSessions(input.workspaceId);
 
       const removedWorktrees: string[] = [];
       let phase = startedRecord.phase;
 
       if (phase === "worktrees" && removeTaskWorktrees) {
-        if (
-          startedRecord.pendingWorktreePath !== null &&
-          !(yield* settingsConfig.pathExists(startedRecord.pendingWorktreePath))
-        ) {
+        if (pendingWorktreePath !== null && !(yield* filesystem.exists(pendingWorktreePath))) {
           yield* persistProgress(input.workspaceId, "worktrees", null);
         }
         const worktreePaths = yield* admission.withAdministrativeAccess(
           input.workspaceId,
           collectWorkspaceTaskWorktreePaths(
-            { gitPort, settingsConfig, taskStore, taskOwnership, workspaceSettingsService },
+            {
+              gitPort,
+              filesystem,
+              taskWorktrees: worktreeRemoval,
+              taskStore,
+              branchClaims,
+              taskOwnership,
+              workspaceSettingsService,
+            },
             repoConfig,
-            startedRecord.pendingWorktreePath,
+            pendingWorktreePath,
           ),
-        );
-        const managedWorktreeBasePath = managedWorktreeBaseForRepoConfig(
-          settingsConfig,
-          repoConfig,
         );
         for (const worktreePath of worktreePaths) {
           yield* persistProgress(input.workspaceId, "worktrees", worktreePath);
           const result = yield* Effect.result(
-            removeWorktreeAndFilesystemPath(
-              { gitPort, settingsConfig, worktreeFiles },
+            worktreeRemoval.removeWorktrees(
               {
+                workspaceId: input.workspaceId,
+                repoPath,
+                worktreePaths: [worktreePath],
                 force: true,
-                managedWorktreeBasePath,
-                missingOutsideManagedRootPathPolicy: "skip",
-                repoPath: repoConfig.repoPath,
-                worktreePath,
+                // Workspace removal runs no before worktree removal commands.
+                beforeWorktreeRemoval: [],
+                operation: "workspace_remove",
               },
+              { onGitRemoved: () => {}, onFinished: () => {} },
             ),
           );
           if (result._tag === "Failure") {
@@ -298,9 +310,11 @@ export const createWorkspaceLifecycleService = ({
       yield* storage.removeWorkspaceCredentials(repoConfig);
       yield* storage.removeWorkspaceBrowserData(input.workspaceId);
       yield* storage.removeWorkspaceSessionHtmlPreviews(input.workspaceId);
+      // The runner forgets the checkout and its branch claims, then the server deletes the
+      // registration. A retry after a failure here runs each step again.
+      yield* checkouts.forget(input.workspaceId);
       const catalog = yield* workspaceSettingsService.removeWorkspaceRegistration(
         input.workspaceId,
-        input.expectedRepoPath,
       );
       yield* storage.removeWorkspaceMessageQueues?.(input.workspaceId) ?? Effect.void;
       yield* storage.releaseWorkspaceAccounts(repoConfig);
@@ -311,7 +325,6 @@ export const createWorkspaceLifecycleService = ({
   const runUnderReservation = <A, E, R>(
     input: {
       operation: "close" | "reopen" | "remove";
-      repoPath: string;
       workspaceId: string;
     },
     use: () => Effect.Effect<A, E, R>,
@@ -323,30 +336,26 @@ export const createWorkspaceLifecycleService = ({
   return {
     closeWorkspace(input) {
       return Effect.gen(function* () {
-        const repoConfig = yield* requireTarget(input.workspaceId, input.expectedRepoPath);
+        const repoConfig = yield* requireTarget(input.workspaceId);
         if (repoConfig.closed) {
           return yield* workspaceSettingsService.getWorkspaceCatalog();
         }
-        yield* assertWorkspacePathUnchanged(repoConfig.repoPath);
+        const { repoPath } = yield* requireCheckout(repoConfig);
+        yield* assertWorkspacePathUnchanged(repoPath);
         return yield* taskSessionLifecycleCoordinator.runWorkspaceLifecycle(
-          repoConfig.repoPath,
+          input.workspaceId,
           "close",
           runUnderReservation(
             {
               operation: "close",
-              repoPath: repoConfig.repoPath,
               workspaceId: input.workspaceId,
             },
             () =>
               Effect.gen(function* () {
-                yield* assertNoBlockingActivity(repoConfig.repoPath);
-                const catalog = yield* workspaceSettingsService.closeWorkspace(
-                  input.workspaceId,
-                  input.expectedRepoPath,
-                );
+                yield* assertNoBlockingActivity(input.workspaceId);
+                const catalog = yield* workspaceSettingsService.closeWorkspace(input.workspaceId);
                 admission.blockWorkspace({
                   reason: "closed",
-                  repoPath: repoConfig.repoPath,
                   workspaceId: input.workspaceId,
                 });
                 return catalog;
@@ -357,41 +366,39 @@ export const createWorkspaceLifecycleService = ({
     },
     reopenWorkspace(input) {
       return Effect.gen(function* () {
-        const repoConfig = yield* requireTarget(input.workspaceId, input.expectedRepoPath);
+        const repoConfig = yield* requireTarget(input.workspaceId);
         if (!repoConfig.closed) {
           return yield* workspaceSettingsService.getWorkspaceCatalog();
         }
+        yield* requireCheckout(repoConfig);
         const catalog = yield* runUnderReservation(
           {
             operation: "reopen",
-            repoPath: repoConfig.repoPath,
             workspaceId: input.workspaceId,
           },
           () =>
             Effect.gen(function* () {
-              const catalog = yield* workspaceSettingsService.reopenWorkspace(
-                input.workspaceId,
-                input.expectedRepoPath,
-              );
+              const catalog = yield* workspaceSettingsService.reopenWorkspace(input.workspaceId);
               admission.unblockWorkspace(input.workspaceId);
               return catalog;
             }),
         );
-        onWorkspaceReopened(repoConfig.repoPath);
+        onWorkspaceReopened(input.workspaceId);
         return catalog;
       });
     },
     removeWorkspace(input) {
       return Effect.gen(function* () {
-        const repoConfig = yield* requireTarget(input.workspaceId, input.expectedRepoPath);
-        yield* assertWorkspacePathUnchanged(repoConfig.repoPath);
+        const repoConfig = yield* requireTarget(input.workspaceId);
+        const repoPath = repoConfig.checkout?.repoPath ?? null;
+        if (repoPath === null) return yield* executeRemoval(input, repoConfig);
+        yield* assertWorkspacePathUnchanged(repoPath);
         return yield* taskSessionLifecycleCoordinator.runWorkspaceLifecycle(
-          repoConfig.repoPath,
+          input.workspaceId,
           "remove",
           runUnderReservation(
             {
               operation: "remove",
-              repoPath: repoConfig.repoPath,
               workspaceId: input.workspaceId,
             },
             () => executeRemoval(input, repoConfig),

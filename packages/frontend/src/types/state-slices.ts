@@ -115,8 +115,8 @@ export type WorkspacePresenceContextValue = {
 export type ChecksStateContextValue = {
   pathCheck: ObservedCheck<PathCheck>;
   gitCheck: ObservedCheck<GitCheck>;
-  /** The selected workspace repository that the task store check below describes. */
-  checksRepoPath: string | null;
+  /** The selected workspace that the task store check below describes. */
+  checksWorkspaceId: string | null;
   taskStoreCheck: ObservedCheck<TaskStoreCheck>;
   isRefreshingChecks: boolean;
   /** Reruns host checks and, when a workspace is selected, workspace checks. Never starts a runtime. */

@@ -1,23 +1,31 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentSessionLiveSnapshot, OdtCaller, RuntimeKind } from "@openducktor/contracts";
+import {
+  type AgentSessionLiveSnapshot,
+  type OdtCaller,
+  type RuntimeKind,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
 import type { WorkspaceRuntimeSessionOwner } from "../../ports/workspace-session-store-port";
+import { composeManagedCallerResolver } from "./managed-caller-resolver";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { createCallerChainResolver } from "./caller-chain-resolver";
 import {
-  type CreateManagedCallerResolverInput,
-  createManagedCallerResolver,
-} from "./managed-caller-resolver";
+  createSavedOwnerResolver,
+  type CreateSavedOwnerResolverInput,
+} from "./saved-owner-resolver";
 
 type LiveLink = Pick<AgentSessionLiveSnapshot, "ref" | "parentExternalSessionId">;
 
 const liveLink = (
   externalSessionId: string,
   parentExternalSessionId: string | undefined,
-  overrides: { repoPath?: string; runtimeKind?: RuntimeKind } = {},
+  overrides: { workspaceId?: string; runtimeKind?: RuntimeKind } = {},
 ): LiveLink => {
   const link: LiveLink = {
     ref: {
-      repoPath: overrides.repoPath ?? "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: overrides.workspaceId ?? "repo",
       runtimeKind: overrides.runtimeKind ?? "opencode",
       workingDirectory: "/repo/.worktrees/task-1",
       externalSessionId,
@@ -64,14 +72,15 @@ const createResolver = ({
 }) => {
   const ownerReads: unknown[] = [];
   let liveReads = 0;
-  const input: CreateManagedCallerResolverInput = {
+  const savedOwners: CreateSavedOwnerResolverInput = {
+    runnerId: TEST_RUNNER_ID,
     workspaceSettings: {
       getLocalRepoConfig: (workspaceId) =>
         workspaceId === "repo"
           ? Effect.succeed({
               workspaceId: "repo",
               workspaceName: "Repo",
-              repoPath: "/repo",
+              checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
               branchPrefix: "odt",
               defaultTargetBranch: { remote: "origin", branch: "main" },
               git: {},
@@ -103,37 +112,41 @@ const createResolver = ({
         );
       },
     },
-    liveSessions: {
-      list: () => [
-        ...(["opencode", "codex", "claude"] as const).map((runtimeKind) => ({
-          binding: { runtimeKind },
-          listSnapshots: () => {
-            liveReads += 1;
-            return Effect.succeed(live[runtimeKind] ?? []);
-          },
-        })),
-        {
-          binding: { runtimeKind: "antigravity" as const },
-          listSnapshots: () => Effect.succeed(live.antigravity ?? []),
-          resolveCallerBinding: (callerBindingId: string) => {
-            const externalSessionId = callerBindings[callerBindingId];
-            return Effect.succeed(
-              externalSessionId === undefined
-                ? null
-                : {
-                    repoPath: "/repo",
-                    runtimeKind: "antigravity" as const,
-                    workingDirectory: "/repo/.worktrees/task-1",
-                    externalSessionId,
-                  },
-            );
-          },
+  };
+  const liveSessions: Parameters<typeof createCallerChainResolver>[0]["liveSessions"] = {
+    list: () => [
+      ...(["opencode", "codex", "claude"] as const).map((runtimeKind) => ({
+        binding: { runtimeKind },
+        listSnapshots: () => {
+          liveReads += 1;
+          return Effect.succeed(live[runtimeKind] ?? []);
         },
-      ],
-    },
+      })),
+      {
+        binding: { runtimeKind: "antigravity" as const },
+        listSnapshots: () => Effect.succeed(live.antigravity ?? []),
+        resolveCallerBinding: (callerBindingId: string) => {
+          const externalSessionId = callerBindings[callerBindingId];
+          return Effect.succeed(
+            externalSessionId === undefined
+              ? null
+              : {
+                  runnerId: TEST_RUNNER_ID,
+                  workspaceId: "repo",
+                  runtimeKind: "antigravity" as const,
+                  workingDirectory: "/repo/.worktrees/task-1",
+                  externalSessionId,
+                },
+          );
+        },
+      },
+    ],
   };
   return {
-    resolver: createManagedCallerResolver(input),
+    resolver: composeManagedCallerResolver(
+      createCallerChainResolver({ runnerId: TEST_RUNNER_ID, liveSessions }),
+      createSavedOwnerResolver(savedOwners),
+    ),
     ownerReads,
     liveReads: () => liveReads,
   };
@@ -172,11 +185,14 @@ describe("createManagedCallerResolver", () => {
     expect(ownerReads).toEqual([
       {
         workspaceId: "repo",
-        repoPath: "/repo",
-        filter: { runtimeKind: "opencode", externalSessionIds: ["ses_qa"] },
+        filter: {
+          runtimeKind: "opencode",
+          externalSessionIds: ["ses_qa"],
+          runnerId: TEST_RUNNER_ID,
+        },
       },
     ]);
-    expect(liveReads()).toBe(0);
+    expect(liveReads()).toBe(1);
   });
 
   test("resolves an Antigravity caller binding to the task of its session", async () => {
@@ -196,8 +212,11 @@ describe("createManagedCallerResolver", () => {
     expect(ownerReads).toEqual([
       {
         workspaceId: "repo",
-        repoPath: "/repo",
-        filter: { runtimeKind: "antigravity", externalSessionIds: ["ag-session"] },
+        filter: {
+          runtimeKind: "antigravity",
+          externalSessionIds: ["ag-session"],
+          runnerId: TEST_RUNNER_ID,
+        },
       },
     ]);
   });
@@ -302,10 +321,10 @@ describe("createManagedCallerResolver", () => {
     expect(error.message).toContain("belongs to an archived Workspace Session");
   });
 
-  test("does not follow parent links of live sessions in another repository", async () => {
+  test("does not follow parent links of live sessions in another workspace", async () => {
     const { resolver } = createResolver({
       owners: [taskOwner("ses_root")],
-      live: { opencode: [liveLink("ses_child", "ses_root", { repoPath: "/other-repo" })] },
+      live: { opencode: [liveLink("ses_child", "ses_root", { workspaceId: "other-workspace" })] },
     });
 
     const error = await resolveFailure(resolver, {

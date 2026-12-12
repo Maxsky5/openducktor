@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test";
 import type { AgentSessionLiveSnapshot } from "@openducktor/contracts";
 import { createAgentSessionExecutionEpisodes } from "./agent-session-execution-episodes";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const snapshot: AgentSessionLiveSnapshot = {
   ref: {
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-1",
     runtimeKind: "codex",
     workingDirectory: "/repo",
     externalSessionId: "session",
@@ -23,7 +25,11 @@ test("shares episode IDs across reads and refreshes, and renews them for later r
   const first = episodes.snapshotWithEpisode(running, true).executionEpisodeId;
   expect(first).toBeString();
   expect(episodes.snapshotWithEpisode(running).executionEpisodeId).toBe(first);
-  expect(episodes.replaceSnapshots("/repo", [running])[0]?.executionEpisodeId).toBe(first);
+  expect(
+    episodes.replaceSnapshots({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace-1" }, [
+      running,
+    ])[0]?.executionEpisodeId,
+  ).toBe(first);
   expect(
     episodes.snapshotWithEpisode({ ...running, activity: "waiting_for_permission" }, true)
       .executionEpisodeId,
@@ -60,12 +66,12 @@ test("terminal events close a run without letting reads start another run", () =
   expect(episodes.snapshotWithEpisode(running, true).executionEpisodeId).not.toBe(first);
 });
 
-test("a replacement snapshot removes only absent sessions in its repository", () => {
+test("a replacement snapshot removes only absent sessions in its workspace", () => {
   const episodes = createAgentSessionExecutionEpisodes();
-  const other = { ...snapshot, ref: { ...snapshot.ref, repoPath: "/other" } };
+  const other = { ...snapshot, ref: { ...snapshot.ref, workspaceId: "other-workspace" } };
   const first = episodes.snapshotWithEpisode(snapshot).executionEpisodeId;
   const otherId = episodes.snapshotWithEpisode(other).executionEpisodeId;
-  episodes.replaceSnapshots("/repo", []);
+  episodes.replaceSnapshots({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace-1" }, []);
   expect(episodes.snapshotWithEpisode(snapshot).executionEpisodeId).not.toBe(first);
   expect(episodes.snapshotWithEpisode(other).executionEpisodeId).toBe(otherId);
 });

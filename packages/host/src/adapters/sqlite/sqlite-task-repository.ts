@@ -1,3 +1,5 @@
+import { and, eq } from "drizzle-orm";
+import { tasks } from "./sqlite-host-database-schema";
 import type { ClearedQueues } from "../../ports/session-message-queue-store-port";
 import { clearMessageQueues, taskQueuesFilter } from "./sqlite-session-message-queues";
 import { resolveTaskWorkflow } from "./sqlite-task-workflow-versions";
@@ -5,11 +7,6 @@ import { searchTasksInDatabase } from "./sqlite-task-search";
 import { latestWorkflowArtifactRows } from "./sqlite-task-workflow-artifact-queries";
 import { HostValidationError } from "../../effect/host-errors";
 import { Effect } from "effect";
-import {
-  deleteTaskBranchClaims,
-  readTaskBranchClaims,
-  writeTaskBranchClaims,
-} from "./sqlite-task-branch-claims";
 import { errorMessage } from "../../effect/host-errors";
 import type { TaskRecord, TaskStorePort } from "../../ports/task-repository-ports";
 import {
@@ -34,7 +31,6 @@ import { taskMetadata, taskDelivery, toMetadataArtifact } from "./sqlite-task-me
 import { listPullRequestSyncCandidatesInDatabase } from "./sqlite-task-pull-request-read-model";
 import {
   listDirectMergeTaskIdsInDatabase,
-  listTaskBranchClaimsInDatabase,
   listTaskIdsInDatabase,
   requireTaskRow,
   taskReferenceCandidates,
@@ -80,7 +76,7 @@ export const createSqliteTaskRepository = ({
   now = () => new Date(),
 }: CreateSqliteTaskRepositoryInput): TaskStorePort => {
   const withReadDatabase = <A>(
-    input: { repoPath: string; workspaceId: string },
+    input: { workspaceId: string },
     operation: string,
     use: (context: SqliteTaskRepositoryContext) => Effect.Effect<A, unknown>,
   ) =>
@@ -91,14 +87,14 @@ export const createSqliteTaskRepository = ({
     listArtifacts: (input) =>
       withReadDatabase(input, "sqliteTaskRepository.listArtifacts", ({ session, workspaceId }) =>
         Effect.gen(function* () {
-          yield* requireTaskRow(session, workspaceId, input.taskId, input.repoPath);
+          yield* requireTaskRow(session, workspaceId, input.taskId);
           return yield* listArtifactsInDatabase(session, workspaceId, input.taskId);
         }),
       ),
     readArtifact: (input) =>
       withReadDatabase(input, "sqliteTaskRepository.readArtifact", ({ session, workspaceId }) =>
         Effect.gen(function* () {
-          yield* requireTaskRow(session, workspaceId, input.taskId, input.repoPath);
+          yield* requireTaskRow(session, workspaceId, input.taskId);
           return yield* readArtifactInDatabase(session, workspaceId, input);
         }),
       ),
@@ -203,13 +199,7 @@ export const createSqliteTaskRepository = ({
     clearWorkflowArtifacts: (input) =>
       withDatabase(input, "sqliteTaskRepository.clearWorkflowArtifacts", (context) =>
         commitTaskMutation(context, "sqliteTaskRepository.clearWorkflowArtifacts", (session) =>
-          clearWorkflowArtifacts(
-            session,
-            context.workspaceId,
-            input.taskId,
-            input.repoPath,
-            input.codes,
-          ).pipe(
+          clearWorkflowArtifacts(session, context.workspaceId, input.taskId, input.codes).pipe(
             Effect.map((artifactIds) => ({
               value: true,
               taskId: input.taskId,
@@ -223,7 +213,7 @@ export const createSqliteTaskRepository = ({
     clearTaskArtifacts: (input) =>
       withDatabase(input, "sqliteTaskRepository.clearTaskArtifacts", (context) =>
         commitTaskMutation(context, "sqliteTaskRepository.clearTaskArtifacts", (session) =>
-          clearTaskArtifacts(session, context.workspaceId, input.taskId, input.repoPath).pipe(
+          clearTaskArtifacts(session, context.workspaceId, input.taskId).pipe(
             Effect.map((artifactIds) => ({
               value: true,
               taskId: input.taskId,
@@ -250,7 +240,6 @@ export const createSqliteTaskRepository = ({
               session,
               context.workspaceId,
               taskId,
-              input.repoPath,
               context.taskWorkflows,
             );
             return { value, taskId };
@@ -261,7 +250,7 @@ export const createSqliteTaskRepository = ({
       withDatabase(input, "sqliteTaskRepository.deleteTask", (context) =>
         commitTaskMutation(context, "sqliteTaskRepository.deleteTask", (session) =>
           Effect.gen(function* () {
-            yield* requireTaskRow(session, context.workspaceId, input.taskId, input.repoPath);
+            yield* requireTaskRow(session, context.workspaceId, input.taskId);
             yield* clearMessageQueues(
               session,
               taskQueuesFilter(context.workspaceId, input.taskId),
@@ -295,7 +284,7 @@ export const createSqliteTaskRepository = ({
         input,
         "sqliteTaskRepository.getTask",
         ({ session, workspaceId, taskWorkflows }) =>
-          getTaskRecord(session, workspaceId, input.taskId, input.repoPath, taskWorkflows),
+          getTaskRecord(session, workspaceId, input.taskId, taskWorkflows),
       ),
     getTaskMetadata: (input) =>
       withReadDatabase(
@@ -303,7 +292,7 @@ export const createSqliteTaskRepository = ({
         "sqliteTaskRepository.getTaskMetadata",
         ({ session, workspaceId, taskWorkflows }) =>
           Effect.gen(function* () {
-            const row = yield* requireTaskRow(session, workspaceId, input.taskId, input.repoPath);
+            const row = yield* requireTaskRow(session, workspaceId, input.taskId);
             return yield* taskMetadata(
               session,
               row,
@@ -337,7 +326,7 @@ export const createSqliteTaskRepository = ({
       ),
     getTaskDelivery: (input) =>
       withReadDatabase(input, "sqliteTaskRepository.getTaskDelivery", ({ session, workspaceId }) =>
-        taskDelivery(session, workspaceId, input.taskId, input.repoPath),
+        taskDelivery(session, workspaceId, input.taskId),
       ),
     getWorkflowArtifact: (input) =>
       withReadDatabase(
@@ -345,7 +334,7 @@ export const createSqliteTaskRepository = ({
         "sqliteTaskRepository.getWorkflowArtifact",
         ({ session, workspaceId, taskWorkflows }) =>
           Effect.gen(function* () {
-            const task = yield* requireTaskRow(session, workspaceId, input.taskId, input.repoPath);
+            const task = yield* requireTaskRow(session, workspaceId, input.taskId);
             const workflow = yield* resolveTaskWorkflow(session, taskWorkflows, task);
             if (!workflow.artifact(input.code))
               return yield* new HostValidationError({
@@ -383,38 +372,29 @@ export const createSqliteTaskRepository = ({
         ({ session, workspaceId, taskWorkflows }) =>
           listTasksInDatabase(session, workspaceId, input, now, taskWorkflows),
       ),
-    claimTaskBranches: (input) =>
-      withDatabase(input, "sqliteTaskRepository.claimTaskBranches", ({ session, workspaceId }) =>
-        session.transaction("sqliteTaskRepository.claimTaskBranches", (transaction) =>
-          writeTaskBranchClaims(transaction, workspaceId, input.claims),
+    assignTaskRunner: (input) =>
+      withDatabase(input, "sqliteTaskRepository.assignTaskRunner", ({ session, workspaceId }) =>
+        session.transaction("sqliteTaskRepository.assignTaskRunner", (transaction) =>
+          Effect.gen(function* () {
+            const row = yield* requireTaskRow(transaction, workspaceId, input.taskId);
+            if (row.runnerId !== null) return row.runnerId;
+            yield* transaction.execute(
+              (db) =>
+                db
+                  .update(tasks)
+                  .set({ runnerId: input.runnerId })
+                  .where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.id, input.taskId))),
+              "sqliteTaskRepository.assignTaskRunner",
+            );
+            return input.runnerId;
+          }),
         ),
-      ),
-    releaseTaskBranchClaims: (input) =>
-      withDatabase(
-        input,
-        "sqliteTaskRepository.releaseTaskBranchClaims",
-        ({ session, workspaceId }) =>
-          session.transaction("sqliteTaskRepository.releaseTaskBranchClaims", (transaction) =>
-            deleteTaskBranchClaims(transaction, workspaceId, input.branchNames),
-          ),
-      ),
-    readTaskBranchClaims: (input) =>
-      withReadDatabase(
-        input,
-        "sqliteTaskRepository.readTaskBranchClaims",
-        ({ session, workspaceId }) => readTaskBranchClaims(session, workspaceId, input.taskId),
-      ),
-    listTaskBranchClaims: (input) =>
-      withReadDatabase(
-        input,
-        "sqliteTaskRepository.listTaskBranchClaims",
-        ({ session, workspaceId }) => listTaskBranchClaimsInDatabase(session, workspaceId),
       ),
     setDirectMerge: (input) =>
       withDatabase(input, "sqliteTaskRepository.setDirectMerge", (context) =>
         commitTaskMutation(context, "sqliteTaskRepository.setDirectMerge", (session) =>
           Effect.gen(function* () {
-            yield* requireTaskRow(session, context.workspaceId, input.taskId, input.repoPath);
+            yield* requireTaskRow(session, context.workspaceId, input.taskId);
             const value = yield* setDirectMergeRecord(session, context.workspaceId, {
               ...input,
               updatedAt: now(),
@@ -427,7 +407,7 @@ export const createSqliteTaskRepository = ({
       withDatabase(input, "sqliteTaskRepository.setPullRequest", (context) =>
         commitTaskMutation(context, "sqliteTaskRepository.setPullRequest", (session) =>
           Effect.gen(function* () {
-            yield* requireTaskRow(session, context.workspaceId, input.taskId, input.repoPath);
+            yield* requireTaskRow(session, context.workspaceId, input.taskId);
             const value = yield* setPullRequestRecord(session, context.workspaceId, {
               ...input,
               updatedAt: now(),

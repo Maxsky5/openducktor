@@ -1,3 +1,5 @@
+import { workspaceIdSchema } from "./workspace-id-schemas";
+import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import { runtimeKindSchema } from "./agent-runtime-schemas";
 import { sessionHistoryFailureSchema } from "./session-history-failure-schemas";
@@ -14,7 +16,8 @@ export const runtimeQueryFailureSchema = z
       "invalid_runtime_response",
     ]),
     operation: z.string().min(1),
-    repoPath: z.string().optional(),
+    runnerId: runnerIdSchema.optional(),
+    workspaceId: workspaceIdSchema.optional(),
     runtimeKind: runtimeKindSchema.optional(),
     workingDirectory: z.string().optional(),
     externalSessionId: z.string().optional(),

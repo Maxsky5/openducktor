@@ -6,13 +6,16 @@ import { Activity } from "react";
 import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import { useInterruptedTurnResume } from "./use-interrupted-turn-resume";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const identityA: AgentSessionIdentity = {
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "opencode",
   workingDirectory: "/repo/worktree",
   externalSessionId: "session-a",
 };
 const identityB: AgentSessionIdentity = {
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "opencode",
   workingDirectory: "/repo/worktree",
   externalSessionId: "session-b",
@@ -34,7 +37,8 @@ const unconfirmedContinuationFailure = () =>
     agentSessionResumeFailure: {
       reason: "runtime_unavailable",
       sessionRef: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-a",
@@ -140,7 +144,8 @@ test("keeps a pending resume of another session independent", async () => {
     agentSessionResumeFailure: {
       reason: "completed_turn",
       sessionRef: {
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktree",
         externalSessionId: "session-a",

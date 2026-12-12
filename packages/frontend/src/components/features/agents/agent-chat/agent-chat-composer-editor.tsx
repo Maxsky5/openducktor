@@ -839,7 +839,7 @@ function ComposerEditorBody({
           listboxId={pullRequestListboxId}
           picker={visiblePullRequestPicker}
           activeIndex={activePullRequestIndex}
-          repositoryPath={pullRequestSource.workspace.repoPath}
+          workspaceId={pullRequestSource.workspace.workspaceId}
           onSelect={selectPullRequest}
           menuRef={pullRequestFocus.menuRef}
           onMenuBlur={pullRequestFocus.onMenuBlur}

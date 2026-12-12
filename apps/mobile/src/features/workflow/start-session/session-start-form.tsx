@@ -1,3 +1,4 @@
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { useSessionStartMcpState } from "@openducktor/frontend-core/session-mcp/session-mcp-queries";
 import {
   type SessionStartGoalDraft,
@@ -193,6 +194,7 @@ export function SessionStartForm({
   onEdit?: (() => void) | undefined;
 }): ReactElement {
   const { selectedWorkspace } = useMobileWorkspaces();
+  const selectedCheckout = useWorkspaceCheckout(selectedWorkspace);
   const model = useMemo(() => ({ ...shown, ...reportingChoices(shown, onEdit) }), [onEdit, shown]);
   const speed = useSessionStartSpeed(model);
   const { goal, kickoff } = useSessionStartInstructionDrafts(model);
@@ -311,7 +313,7 @@ export function SessionStartForm({
           </FormField>
         ) : null}
         <SessionMcpFormField
-          workspace={selectedWorkspace}
+          workspace={selectedCheckout}
           runtimeKind={model.selectedRuntimeKind}
           runtimeProfileId={model.selectedModelSelection?.runtimeProfileId}
           target={mcpTarget}

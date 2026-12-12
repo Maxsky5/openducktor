@@ -1,3 +1,4 @@
+import { createExistingPathsFilesystemTestDouble } from "../../test-support/service-test-doubles";
 import { unexpectedSessionTools } from "../../test-support/unexpected-session-tools";
 import { BUILTIN_TASK_ASSIGNMENT } from "../tasks/task-workflows";
 import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
@@ -22,6 +23,7 @@ import {
   task,
 } from "../tasks/test-support/task-workflow-harness";
 import { createOdtMcpBridgeService } from "./odt-mcp-bridge-service";
+import { managedCallerStubs } from "../../test-support/managed-caller-stubs";
 
 const caller = { runtime: "codex", runtimeSessionId: "native-child" } as const;
 const owner = (role: string, taskId = "task-1"): RuntimeSessionOwner => ({
@@ -59,7 +61,10 @@ const setup = (
   const taskService = createTaskService({
     taskWorkflows,
     gitPort: createBuildStartGitPort({ calls: [] }),
-    settingsConfig: createBuildSettingsConfig(new Set(["/repo", "/worktrees/repo/task-1"])),
+    settingsConfig: createBuildSettingsConfig(),
+    filesystem: createExistingPathsFilesystemTestDouble(
+      new Set(["/repo", "/worktrees/repo/task-1"]),
+    ),
     systemCommands: createBuildSystemCommands(commands),
     workspaceSettingsService,
     taskStore: {
@@ -78,12 +83,7 @@ const setup = (
     workspaceWorkflows: testWorkspaceWorkflows(taskWorkflows),
     browserAgentTools: { runAgentTool: () => Effect.die("Unexpected browser call") },
     browserCallers: { resolve: () => Effect.die("Unexpected browser caller") },
-    managedCallers: {
-      resolve: () =>
-        options.owner === undefined
-          ? Effect.die("Unexpected managed caller")
-          : Effect.succeed(options.owner),
-    },
+    ...managedCallerStubs(options.owner),
     taskAssetReadService: { readBatch: () => Effect.die("Unexpected task asset read") },
     sessionHtmlPreviews: { publish: () => Effect.die("Unexpected HTML preview publish") },
     sessionTools: unexpectedSessionTools,

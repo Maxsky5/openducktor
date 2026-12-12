@@ -20,7 +20,7 @@ export type AgentChatTranscriptSession = AgentSessionIdentity & {
 };
 
 type AgentChatTranscriptPresentationBase = {
-  repoPath: string | null;
+  workspaceId: string | null;
   target: AgentSessionTranscriptTarget | null;
   displayedSessionKey: string | null;
   notice: AgentChatTranscriptNotice | null;

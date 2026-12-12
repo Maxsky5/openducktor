@@ -7,7 +7,6 @@ const heldState = (): AutopilotState => ({
   outcomes: [
     {
       workspaceId: "alpha",
-      repoPath: "/repos/alpha",
       task: { id: "task-1", title: "Task" },
       workflowId: "openducktor-spec-plan-build",
       eventId: "taskRejectedByQa",

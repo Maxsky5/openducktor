@@ -1,4 +1,8 @@
-import type { RuntimeSessionScope, AgentSessionLiveRef } from "@openducktor/contracts";
+import type {
+  RuntimeSessionScope,
+  AgentSessionLiveRef,
+  RunnerWorkspaceRef,
+} from "@openducktor/contracts";
 import type { AgentSessionSummary, AgentSessionTitleUpdateResult } from "@openducktor/core";
 import { Effect } from "effect";
 import {
@@ -44,7 +48,7 @@ export const createClaudeControlRunner = ({
   applyControlSummary: ReturnType<typeof createClaudeLiveSessionState>["applyControlSummary"];
   reportProjectionFailure: (
     operation: string,
-    repoPath: string,
+    scope: RunnerWorkspaceRef,
     failure: HostError,
   ) => Effect.Effect<void, HostError>;
   runSessionClosure: ReturnType<
@@ -54,16 +58,23 @@ export const createClaudeControlRunner = ({
 }) => {
   const retainSummary = (
     operation: string,
-    repoPath: string,
+    scope: RunnerWorkspaceRef,
     summary: AgentSessionSummary,
     options: SummaryOptions,
   ) =>
     commit(`${operation}.retain-summary`, () => {
-      const changes = applyControlSummary(repoPath, summary, options);
+      const changes = applyControlSummary(scope, summary, options);
       return {
         value: summary,
         admittedRoot: options.sessionScope
-          ? toStartedSessionRoot({ repoPath, sessionScope: options.sessionScope }, summary)
+          ? toStartedSessionRoot(
+              {
+                runnerId: scope.runnerId,
+                workspaceId: scope.workspaceId,
+                sessionScope: options.sessionScope,
+              },
+              summary,
+            )
           : undefined,
         changes: options.provenance === "baseline" ? baselineLiveSessionChanges(changes) : changes,
       };
@@ -80,22 +91,24 @@ export const createClaudeControlRunner = ({
           changes: removeSession(ref),
         })),
       ),
-    /** `repoPath` is the repository of the request. Summaries carry no repository. */
+    /** `scope` is the workspace checkout of the request. Summaries carry no workspace. */
     runSummary: (
       operation: string,
-      repoPath: string,
+      scope: RunnerWorkspaceRef,
       run: () => Effect.Effect<AgentSessionSummary, HostError>,
       options: SummaryOptions = {},
     ): Effect.Effect<AgentSessionControlLaunchSummary, HostError> =>
       runControlMutation(
         run().pipe(
-          Effect.flatMap((summary) => retainSummary(operation, repoPath, summary, options)),
-          Effect.flatMap((summary) => toAgentSessionControlLaunchSummary(summary, operation)),
+          Effect.flatMap((summary) => retainSummary(operation, scope, summary, options)),
+          Effect.flatMap((summary) =>
+            toAgentSessionControlLaunchSummary(summary, scope.runnerId, operation),
+          ),
         ),
       ),
     runTitleUpdate: (
       operation: string,
-      repoPath: string,
+      scope: RunnerWorkspaceRef,
       run: () => Effect.Effect<AgentSessionTitleUpdateResult, HostError>,
     ): Effect.Effect<AgentSessionTitleUpdateOutcome, HostError> =>
       runControlMutation(
@@ -103,8 +116,8 @@ export const createClaudeControlRunner = ({
           Effect.flatMap((result) =>
             commitTitleUpdate(
               result,
-              (summary) => retainSummary(operation, repoPath, summary, { keepActivity: true }),
-              (failure) => reportProjectionFailure(operation, repoPath, failure),
+              (summary) => retainSummary(operation, scope, summary, { keepActivity: true }),
+              (failure) => reportProjectionFailure(operation, scope, failure),
             ),
           ),
         ),
@@ -114,13 +127,18 @@ export const createClaudeControlRunner = ({
 
 export const createClaudeProjectionFailureReporter =
   (dependencies: { commit: CommitMutation }) =>
-  (operation: string, repoPath: string, failure: HostError): Effect.Effect<void, HostError> =>
+  (
+    operation: string,
+    { runnerId, workspaceId }: RunnerWorkspaceRef,
+    failure: HostError,
+  ): Effect.Effect<void, HostError> =>
     dependencies.commit(`${operation}.report-projection-failure`, () => ({
       value: undefined,
       changes: [
         {
           type: "fault",
-          repoPath,
+          runnerId,
+          workspaceId,
           operation,
           message: failure.message,
         },

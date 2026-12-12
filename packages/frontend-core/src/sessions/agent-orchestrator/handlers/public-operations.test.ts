@@ -3,8 +3,10 @@ import { createFeedbackFake } from "../../../test-support/feedback-fake";
 import type { AgentSessionState } from "../../../types/agent-orchestrator";
 import { createSessionMessagesState } from "../support/messages";
 import { createOrchestratorPublicOperations } from "./public-operations";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const SESSION_IDENTITY = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-1",
   taskId: "task-1",
   role: "build" as const,
@@ -176,7 +178,8 @@ describe("agent-orchestrator-public-operations", () => {
       sessionActions: createSessionActions(),
     });
     const sessionRef = {
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo/worktree",
       externalSessionId: "session-1",
@@ -198,7 +201,8 @@ describe("agent-orchestrator-public-operations", () => {
     });
 
     await operations.readSessionHistory({
-      repoPath: "/repo-a",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-a",
       runtimeKind: "codex",
       workingDirectory: "/repo-a/worktree",
       externalSessionId: "session-1",
@@ -211,7 +215,8 @@ describe("agent-orchestrator-public-operations", () => {
     });
 
     expect(readSessionHistory).toHaveBeenCalledWith({
-      repoPath: "/repo-a",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-a",
       runtimeKind: "codex",
       workingDirectory: "/repo-a/worktree",
       externalSessionId: "session-1",
@@ -226,6 +231,7 @@ describe("agent-orchestrator-public-operations", () => {
 
   test("exposes store-backed session history loading as a command", async () => {
     const loadedSession: AgentSessionState = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: SESSION_IDENTITY.externalSessionId,
       sessionAssociation: {
         kind: "workflow",

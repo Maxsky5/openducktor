@@ -1,4 +1,8 @@
-import type { WorkspaceFileTreeEntry, WorkspaceSessionRefInput } from "@openducktor/contracts";
+import type {
+  RunnerId,
+  WorkspaceFileTreeEntry,
+  WorkspaceSessionRefInput,
+} from "@openducktor/contracts";
 import type { ChatLinkedFile } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 import type { GitStatusEntry } from "@pierre/trees";
 
@@ -14,6 +18,8 @@ export const taskExecutionFileDisplayPath = (file: TaskExecutionSelectedFile): s
     : file.relativePath;
 
 export type TaskExecutionFileExplorerPanelModel = {
+  /** The runner that reads the files, or null while the workspace has no checkout. */
+  runnerId: RunnerId | null;
   rootPath: string | null;
   /** A chat tree sends its session, so the host checks the saved chat directory. */
   workspaceSession?: WorkspaceSessionRefInput;

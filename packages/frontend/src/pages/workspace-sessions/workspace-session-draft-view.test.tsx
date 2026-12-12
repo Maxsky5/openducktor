@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
 import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
   CODEX_RUNTIME_DESCRIPTOR,
   type GitBranch,
   MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
@@ -38,16 +42,18 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import { WorkspaceSessionDraftView } from "./workspace-session-draft-view";
 
+const REPO_PATH = "/repo";
+
 const WORKSPACE = createWorkspaceRecordFixture({
   workspaceId: "ws-1",
   workspaceName: "Demo Repo",
-  repoPath: "/repo",
+  checkout: testWorkspaceRecordCheckout(REPO_PATH),
 });
 
 const SECOND_WORKSPACE = createWorkspaceRecordFixture({
   workspaceId: "ws-2",
   workspaceName: "Other Repo",
-  repoPath: "/other-repo",
+  checkout: testWorkspaceRecordCheckout("/other-repo"),
 });
 
 const BRANCHES: GitBranch[] = [
@@ -82,7 +88,7 @@ function setup(
   const hostClient: Partial<HostClient> = {
     workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
     workspaceGetRepoConfig: async () => ({
-      ...createRepoSettingsConfigFixture(WORKSPACE.workspaceId, WORKSPACE.repoPath),
+      ...createRepoSettingsConfigFixture(WORKSPACE.workspaceId, REPO_PATH),
       blockedSharedSettings: null,
       workspaceName: WORKSPACE.workspaceName,
       defaultModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
@@ -270,10 +276,11 @@ test("submits deferred workspace_session_launch and hands off on host save", asy
   const requests: WorkspaceSessionLaunchRequest[] = [];
   let live!: ReturnType<typeof createStartupLiveSourceFake>;
   const record: WorkspaceSession = {
+    runnerId: TEST_RUNNER_ID,
     id: "saved-session-1",
     runtimeKind: "codex",
     externalSessionId: "native-1",
-    executionTarget: { kind: "local_repo_root", workingDirectory: WORKSPACE.repoPath },
+    executionTarget: { kind: "local_repo_root", workingDirectory: REPO_PATH },
     roleSnapshot: null,
     selectedModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
     generatedTitle: "Inspect draft launch",
@@ -287,15 +294,15 @@ test("submits deferred workspace_session_launch and hands off on host save", asy
     workspaceSessionLaunch: async (request): Promise<WorkspaceSessionLaunchResult> => {
       requests.push(request);
       const runtimeSession = {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "native-1",
         runtimeKind: "codex" as const,
-        workingDirectory: WORKSPACE.repoPath,
+        workingDirectory: REPO_PATH,
         startedAt: "2026-10-27T00:00:00.000Z",
         status: "idle" as const,
       };
       return {
         workspaceId: WORKSPACE.workspaceId,
-        repoPath: WORKSPACE.repoPath,
         status: "completed",
         sessionId: record.id,
         record,
@@ -305,7 +312,6 @@ test("submits deferred workspace_session_launch and hands off on host save", asy
               ...live.prepared({
                 context: request.startup,
                 workspaceId: WORKSPACE.workspaceId,
-                repoPath: WORKSPACE.repoPath,
                 scope: { kind: "workspace", sessionId: record.id, draftId: request.draftId },
                 ownership: {
                   state: "saved",
@@ -317,7 +323,7 @@ test("submits deferred workspace_session_launch and hands off on host save", asy
                   id: "checkout",
                   label: "Use current checkout",
                   state: "completed",
-                  details: [WORKSPACE.repoPath],
+                  details: [REPO_PATH],
                 },
                 { id: "prepare", label: "Start session", state: "completed", details: [] },
                 {
@@ -397,7 +403,7 @@ test("reopening a failed draft whose attempt is in notification restores inline 
   const attemptId = h.connection.startupAttempts.begin({
     origin: {
       workspaceId: WORKSPACE.workspaceId,
-      repoPath: WORKSPACE.repoPath,
+      runnerId: TEST_RUNNER_ID,
       scope: { kind: "workspace", draftId: h.draft.id },
     },
     label: "Background draft",

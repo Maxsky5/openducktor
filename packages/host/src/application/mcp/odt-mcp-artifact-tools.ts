@@ -8,6 +8,7 @@ import {
   ODT_HOST_BRIDGE_RESPONSE_SCHEMAS,
   ODT_TOOL_SCHEMAS,
 } from "@openducktor/contracts";
+import { type OdtRequestCaller } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import type { JSONType } from "zod";
 import { HostValidationError } from "../../effect/host-errors";
@@ -24,33 +25,27 @@ import {
   type OdtMcpBridgeError,
   type OdtMcpToolContext,
   resolveTaskCaller,
-  splitBridgeCaller,
 } from "./odt-mcp-bridge-tool-context";
 
 export const executeSetTaskArtifact = (
   context: OdtMcpToolContext,
   body: JSONType,
+  caller: OdtRequestCaller,
 ): Effect.Effect<McpArtifactSaveResult, OdtMcpBridgeError> =>
   Effect.gen(function* () {
-    const { caller: rawCaller, input: toolBody } = yield* splitBridgeCaller(
-      "odt_set_task_artifact",
-      body,
-    );
     const input = yield* parseToolInput(
       "odt_set_task_artifact",
       ODT_TOOL_SCHEMAS.odt_set_task_artifact,
-      toolBody,
+      body,
     );
     const workspaceId = input.workspaceId ?? "";
-    const {
-      workspaceId: resolvedWorkspaceId,
-      repoPath,
-      task,
-    } = yield* context.taskScopeForWorkspace(workspaceId, input.taskId);
+    const { workspaceId: resolvedWorkspaceId, task } = yield* context.taskScopeForWorkspace(
+      workspaceId,
+      input.taskId,
+    );
     const owner = yield* resolveTaskCaller(
       context,
-      "odt_set_task_artifact",
-      rawCaller,
+      caller,
       workspaceId,
       task.id,
       "write artifacts",
@@ -62,7 +57,6 @@ export const executeSetTaskArtifact = (
       const markdown = yield* workflowMarkdown(input);
       const saveInput: Parameters<OdtMcpToolContext["taskService"]["workflowArtifactSave"]>[0] = {
         workspaceId: resolvedWorkspaceId,
-        repoPath,
         taskId: task.id,
         code: input.code,
         markdown,
@@ -105,12 +99,7 @@ export const executeSetTaskArtifact = (
       });
     }
     const artifact = toMcpTaskArtifact(
-      yield* writeFreeArtifact(
-        context,
-        input,
-        { workspaceId: resolvedWorkspaceId, repoPath },
-        task.id,
-      ),
+      yield* writeFreeArtifact(context, input, { workspaceId: resolvedWorkspaceId }, task.id),
     );
     return yield* parseResponse(
       "odt_set_task_artifact",
@@ -200,18 +189,15 @@ const writeFreeArtifact = (
 export const executeDeleteTaskArtifact = (
   context: OdtMcpToolContext,
   body: JSONType,
+  caller: OdtRequestCaller,
 ): Effect.Effect<McpArtifactDeleteResult, OdtMcpBridgeError> =>
   Effect.gen(function* () {
-    const { caller: rawCaller, input: toolBody } = yield* splitBridgeCaller(
-      "odt_delete_task_artifact",
-      body,
-    );
     const parsed = yield* parseToolInput(
       "odt_delete_task_artifact",
       ODT_TOOL_SCHEMAS.odt_delete_task_artifact,
-      toolBody,
+      body,
     );
-    const { workspaceId, repoPath, task } = yield* context.taskScopeForWorkspace(
+    const { workspaceId, task } = yield* context.taskScopeForWorkspace(
       parsed.workspaceId ?? "",
       parsed.taskId,
     );
@@ -221,24 +207,15 @@ export const executeDeleteTaskArtifact = (
         message: `${parsed.code} is a workflow artifact. Only free artifacts can be deleted.`,
       });
     }
-    yield* resolveTaskCaller(
-      context,
-      "odt_delete_task_artifact",
-      rawCaller,
-      parsed.workspaceId ?? "",
-      task.id,
-      "write artifacts",
-    );
+    yield* resolveTaskCaller(context, caller, parsed.workspaceId ?? "", task.id, "write artifacts");
     const collection = yield* context.taskService.listTaskArtifacts({
       workspaceId,
-      repoPath,
       taskId: task.id,
     });
     const artifact = findFreeTaskArtifact(collection.artifacts, parsed.code);
     if (artifact === undefined) return yield* missingFreeTaskArtifact(parsed.code);
     const { artifactId: _artifactId, ...result } = yield* context.taskService.deleteTaskArtifact({
       workspaceId,
-      repoPath,
       taskId: task.id,
       artifactId: artifact.artifactId,
     });

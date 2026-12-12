@@ -15,11 +15,14 @@ import { TerminalServiceError } from "./terminal-service-error";
 import { TERMINAL_LIMITS } from "./terminal-limits";
 import { TerminalScreenState } from "./terminal-screen-state";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
 type TerminalClientService = Parameters<typeof createTerminalClientSession>[0]["terminalService"];
 
 const createTerminalClientService = <Overrides extends Partial<TerminalClientService>>(
   overrides: Overrides,
 ): TerminalClientService => ({
+  runnerId: RUNNER_ID,
   acknowledge: () => Effect.die("acknowledge is not configured for this test"),
   attach: () => Effect.die("attach is not configured for this test"),
   detach: () => Effect.die("detach is not configured for this test"),
@@ -77,6 +80,7 @@ describe("TerminalClientSession", () => {
         session.handle(
           {
             version: TERMINAL_PROTOCOL_VERSION,
+            runnerId: RUNNER_ID,
             type: "observe_list",
             subscriptionId: "long-list",
             filter: { kind: "unassociated" },
@@ -142,6 +146,7 @@ describe("TerminalClientSession", () => {
         session.handle(
           {
             version: TERMINAL_PROTOCOL_VERSION,
+            runnerId: RUNNER_ID,
             type: "observe_list",
             subscriptionId,
             filter: { kind: "unassociated" },
@@ -201,7 +206,12 @@ describe("TerminalClientSession", () => {
     const input = (byte: number) =>
       Effect.runFork(
         session.handle(
-          { version: TERMINAL_PROTOCOL_VERSION, type: "input", terminalId: "terminal-1" },
+          {
+            version: TERMINAL_PROTOCOL_VERSION,
+            runnerId: RUNNER_ID,
+            type: "input",
+            terminalId: "terminal-1",
+          },
           new Uint8Array([byte]),
         ),
       );
@@ -243,6 +253,7 @@ describe("TerminalClientSession", () => {
       session.handle(
         {
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: RUNNER_ID,
           type: "attach",
           terminalId: "terminal-1",
           lastConsumedSequence: null,
@@ -254,6 +265,7 @@ describe("TerminalClientSession", () => {
       session.handle(
         {
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: RUNNER_ID,
           type: "ack",
           terminalId: "terminal-1",
           sequenceEnd: 0,
@@ -298,6 +310,7 @@ describe("TerminalClientSession", () => {
         session.handle(
           {
             version: TERMINAL_PROTOCOL_VERSION,
+            runnerId: RUNNER_ID,
             type: "attach",
             terminalId,
             lastConsumedSequence: null,
@@ -350,7 +363,11 @@ describe("TerminalClientSession", () => {
       }),
       send: (message) => sent.push(message),
     });
-    const base = { version: TERMINAL_PROTOCOL_VERSION, terminalId: "terminal-1" };
+    const base = {
+      version: TERMINAL_PROTOCOL_VERSION,
+      runnerId: RUNNER_ID,
+      terminalId: "terminal-1",
+    };
     const attach: TerminalClientMessage = { ...base, type: "attach", lastConsumedSequence: null };
     await Effect.runPromise(session.handle(attach, new Uint8Array()));
     await expect(Effect.runPromise(session.close())).rejects.toMatchObject({
@@ -411,6 +428,7 @@ describe("TerminalClientSession", () => {
       session.handle(
         {
           version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: RUNNER_ID,
           type: "attach",
           terminalId: "terminal-1",
           lastConsumedSequence: null,
@@ -420,7 +438,12 @@ describe("TerminalClientSession", () => {
     );
     await Effect.runPromise(
       session.handle(
-        { version: TERMINAL_PROTOCOL_VERSION, type: "detach", terminalId: "terminal-1" },
+        {
+          version: TERMINAL_PROTOCOL_VERSION,
+          runnerId: RUNNER_ID,
+          type: "detach",
+          terminalId: "terminal-1",
+        },
         new Uint8Array(),
       ),
     );

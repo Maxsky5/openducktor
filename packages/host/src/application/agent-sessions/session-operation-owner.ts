@@ -97,8 +97,8 @@ export const createSessionOperationOwner = (deps: {
     assertSourceCurrent?: () => void,
   ): Effect.Effect<A, E | HostError, R> =>
     Effect.gen(function* () {
-      const { repoPath, runtimeKind, workingDirectory, externalSessionId } = target;
-      const ref = { repoPath, runtimeKind, workingDirectory, externalSessionId };
+      const { runnerId, workspaceId, runtimeKind, workingDirectory, externalSessionId } = target;
+      const ref = { runnerId, workspaceId, runtimeKind, workingDirectory, externalSessionId };
       const key = agentSessionRefKey(ref);
       const parent = yield* current;
       // Nested sends retain live admission evidence until the delivery owner settles their result.

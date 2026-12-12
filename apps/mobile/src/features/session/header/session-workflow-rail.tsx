@@ -52,23 +52,20 @@ const ROW_STEP_MIN_WIDTH = 72;
  */
 export function SessionWorkflowRail({
   workspaceId,
-  repoPath,
   taskId,
   role,
   orientation,
 }: {
   workspaceId: string;
-  repoPath: string;
   taskId: string;
   role: AgentRole;
   orientation: WorkflowRailOrientation;
 }): ReactElement | null {
-  const { task } = useRepoTask({ workspaceId: workspaceId, repoPath }, taskId);
+  const { task } = useRepoTask({ workspaceId }, taskId);
   if (!task) return null;
   return (
     <WorkflowRailSteps
       workspaceId={workspaceId}
-      repoPath={repoPath}
       task={task}
       role={role}
       column={orientation === "column"}
@@ -81,20 +78,18 @@ type StepPress = { hint: string; run: () => void };
 
 function WorkflowRailSteps({
   workspaceId,
-  repoPath,
   task,
   role,
   column,
 }: {
   workspaceId: string;
-  repoPath: string;
   task: TaskCard;
   role: AgentRole;
   column: boolean;
 }): ReactElement {
   const theme = useAppTheme();
   const router = useRouter();
-  const { groups } = useTaskSessionGroups({ workspaceId, repoPath }, task);
+  const { groups } = useTaskSessionGroups({ workspaceId }, task);
   const steps = useMemo(() => taskWorkflowSteps(task, groups), [groups, task]);
   const fontScale = useFontScale();
   const enlarged = fontScale > 1;

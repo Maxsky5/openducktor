@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 import { methods, PROTOCOL_VERSION, RequestError } from "@agentclientprotocol/sdk/unstable";
@@ -19,6 +20,12 @@ import { ANTIGRAVITY_CLIENT_CAPABILITIES } from "../antigravity/antigravity-nati
 import { createFakeAntigravityAgent } from "../antigravity/antigravity-test-agent.test-support";
 import { createAntigravityLiveSessionAdapterPreparer } from "./antigravity-live-session-adapter";
 import { createWorkflowsMcpReadiness } from "../../application/mcp/workflows/workflows-mcp-readiness";
+
+const antigravityWorkspace1Scope = {
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
+  runtimeKind: "antigravity",
+} as const;
 
 const runtime: RuntimeInstanceSummary = {
   kind: "antigravity",
@@ -65,11 +72,11 @@ const prepareAdapter = async ({
             }),
           ),
       },
-      resolveMcpServerConfig: (_repoPath, workspaceId) =>
+      resolveMcpServerConfig: (workspaceId) =>
         Effect.succeed({
           command: ["/bin/odt-mcp"],
           environment: {
-            ODT_WORKSPACE_ID: workspaceId ?? "",
+            ODT_WORKSPACE_ID: workspaceId,
             ODT_HOST_URL: "http://127.0.0.1:1",
             ODT_HOST_TOKEN: "token",
             ODT_FORBID_WORKSPACE_ID_INPUT: "true",
@@ -114,8 +121,7 @@ const prepareAdapter = async ({
 
 const startEffect = (adapter: Awaited<ReturnType<typeof prepareAdapter>>["adapter"]) =>
   adapter.startSession({
-    repoPath: "/repo",
-    runtimeKind: "antigravity",
+    ...antigravityWorkspace1Scope,
     workingDirectory: "/repo/worktree",
     sessionScope,
     systemPrompt: "Help with the repository.",
@@ -129,8 +135,7 @@ const resume = (
   externalSessionId: string,
 ) =>
   adapter.resumeSession({
-    repoPath: "/repo",
-    runtimeKind: "antigravity",
+    ...antigravityWorkspace1Scope,
     workingDirectory: "/repo/worktree",
     externalSessionId,
     sessionScope,
@@ -158,8 +163,7 @@ describe("Antigravity live session adapter", () => {
     const summary = await startSession(adapter);
     const sent = Effect.runPromise(
       adapter.sendUserMessage({
-        repoPath: "/repo",
-        runtimeKind: "antigravity",
+        ...antigravityWorkspace1Scope,
         workingDirectory: "/repo/worktree",
         externalSessionId: summary.externalSessionId,
         sessionScope,
@@ -183,8 +187,7 @@ describe("Antigravity live session adapter", () => {
 
     const commands = await Effect.runPromise(
       adapter.queries.loadRuntimeCatalog({
-        repoPath: "/repo",
-        runtimeKind: "antigravity",
+        ...antigravityWorkspace1Scope,
         workingDirectory: "/repo/worktree",
       }),
     );
@@ -237,8 +240,7 @@ describe("Antigravity live session adapter", () => {
       });
       return Effect.runPromise(
         adapter.startSession({
-          repoPath: "/repo",
-          runtimeKind: "antigravity",
+          ...antigravityWorkspace1Scope,
           workingDirectory: "/repo/worktree",
           sessionScope,
           systemPrompt: "Help.",
@@ -249,8 +251,7 @@ describe("Antigravity live session adapter", () => {
     const catalogIds = async () => {
       const catalog = await Effect.runPromise(
         adapter.queries.loadRuntimeCatalog({
-          repoPath: "/repo",
-          runtimeKind: "antigravity",
+          ...antigravityWorkspace1Scope,
           workingDirectory: "/repo/worktree",
         }),
       );
@@ -265,8 +266,7 @@ describe("Antigravity live session adapter", () => {
 
     await Effect.runPromise(
       adapter.releaseSession({
-        repoPath: "/repo",
-        runtimeKind: "antigravity",
+        ...antigravityWorkspace1Scope,
         workingDirectory: "/repo/worktree",
         externalSessionId: second.externalSessionId,
       }),
@@ -285,8 +285,7 @@ describe("Antigravity live session adapter", () => {
 
     await Effect.runPromise(
       adapter.resumeSession({
-        repoPath: "/repo",
-        runtimeKind: "antigravity",
+        ...antigravityWorkspace1Scope,
         workingDirectory: "/repo/worktree",
         externalSessionId: "saved-1",
         sessionScope,
@@ -298,8 +297,7 @@ describe("Antigravity live session adapter", () => {
 
     const catalog = await Effect.runPromise(
       adapter.queries.loadRuntimeCatalog({
-        repoPath: "/repo",
-        runtimeKind: "antigravity",
+        ...antigravityWorkspace1Scope,
         workingDirectory: "/repo/worktree",
       }),
     );
@@ -327,6 +325,8 @@ describe("Antigravity live session adapter", () => {
 
     const generation = Effect.runPromise(
       adapter.textGeneration.generateJson({
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         repoPath: "/repo",
         model: { runtimeKind: "antigravity", providerId: "antigravity", modelId: "gemini" },
         instructions: "Name it.",
@@ -354,8 +354,7 @@ describe("Antigravity live session adapter", () => {
     const { adapter, fake, released } = await prepareAdapter();
     const summary = await startSession(adapter);
     const ref = {
-      repoPath: "/repo",
-      runtimeKind: "antigravity" as const,
+      ...antigravityWorkspace1Scope,
       workingDirectory: "/repo/worktree",
       externalSessionId: summary.externalSessionId,
     };
@@ -383,8 +382,7 @@ describe("Antigravity live session adapter", () => {
     const { externalSessionId } = await startSession(adapter);
     await Effect.runPromise(
       adapter.releaseSession({
-        repoPath: "/repo",
-        runtimeKind: "antigravity",
+        ...antigravityWorkspace1Scope,
         workingDirectory: "/repo/worktree",
         externalSessionId,
       }),
@@ -403,8 +401,7 @@ describe("Antigravity live session adapter", () => {
     setting.mode = "auto";
     await Effect.runPromise(
       adapter.releaseSession({
-        repoPath: "/repo",
-        runtimeKind: "antigravity",
+        ...antigravityWorkspace1Scope,
         workingDirectory: "/repo/worktree",
         externalSessionId,
       }),
@@ -422,8 +419,7 @@ describe("Antigravity live session adapter", () => {
     const { externalSessionId } = await startSession(adapter);
     const sent = Effect.runPromise(
       adapter.sendUserMessage({
-        repoPath: "/repo",
-        runtimeKind: "antigravity",
+        ...antigravityWorkspace1Scope,
         workingDirectory: "/repo/worktree",
         externalSessionId,
         sessionScope,
@@ -454,8 +450,7 @@ describe("Antigravity live session adapter", () => {
     const { adapter, fake } = await prepareAdapter();
     const { externalSessionId } = await startSession(adapter);
     const target = {
-      repoPath: "/repo",
-      runtimeKind: "antigravity" as const,
+      ...antigravityWorkspace1Scope,
       workingDirectory: "/repo/worktree",
       externalSessionId,
     };
@@ -534,8 +529,7 @@ describe("Antigravity live session adapter", () => {
     const { adapter, fake, runtimeSessions } = await prepareAdapter();
     const summary = await startSession(adapter);
     const target = {
-      repoPath: "/repo",
-      runtimeKind: "antigravity" as const,
+      ...antigravityWorkspace1Scope,
       workingDirectory: "/repo/worktree",
       externalSessionId: summary.externalSessionId,
     };
@@ -573,8 +567,7 @@ describe("Antigravity live session adapter", () => {
     });
     const summary = await startSession(adapter);
     const target = {
-      repoPath: "/repo",
-      runtimeKind: "antigravity" as const,
+      ...antigravityWorkspace1Scope,
       workingDirectory: "/repo/worktree",
       externalSessionId: summary.externalSessionId,
     };

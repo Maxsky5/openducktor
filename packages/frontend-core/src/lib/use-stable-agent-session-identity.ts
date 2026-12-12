@@ -5,19 +5,26 @@ import type { AgentSessionIdentity } from "../types/agent-orchestrator";
 export const useStableAgentSessionIdentity = (
   identity: AgentSessionIdentityLike | null | undefined,
 ): AgentSessionIdentity | null => {
+  const runnerId = identity?.runnerId ?? null;
   const externalSessionId = identity?.externalSessionId ?? null;
   const runtimeKind = identity?.runtimeKind ?? null;
   const workingDirectory = identity?.workingDirectory ?? null;
 
   return useMemo(() => {
-    if (externalSessionId === null || runtimeKind === null || workingDirectory === null) {
+    if (
+      runnerId === null ||
+      externalSessionId === null ||
+      runtimeKind === null ||
+      workingDirectory === null
+    ) {
       return null;
     }
 
     return toAgentSessionIdentity({
+      runnerId,
       externalSessionId,
       runtimeKind,
       workingDirectory,
     });
-  }, [externalSessionId, runtimeKind, workingDirectory]);
+  }, [runnerId, externalSessionId, runtimeKind, workingDirectory]);
 };

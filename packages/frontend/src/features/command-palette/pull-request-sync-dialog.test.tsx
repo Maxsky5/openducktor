@@ -1,4 +1,5 @@
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
+import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { WorkspaceRef } from "@openducktor/contracts";
 import { expect, mock, test } from "bun:test";
 import type { RepositoryGitProviderContext, WorkspaceRecord } from "@openducktor/contracts";
@@ -32,7 +33,7 @@ test.each([false, true])(
       createWorkspaceRecordFixture({
         workspaceId: `workspace-${index}`,
         workspaceName: `Workspace ${index}`,
-        repoPath: `/repo-${index}`,
+        checkout: testWorkspaceRecordCheckout(`/repo-${index}`),
       }),
     );
     const read = Promise.withResolvers<RepositoryGitProviderContext>();
@@ -101,8 +102,8 @@ test.each([false, true])(
           fireEvent.click(all);
         });
         expect(sync.mock.calls).toEqual([
-          [{ workspaceId: "workspace-0", repoPath: "/repo-0" }],
-          [{ workspaceId: "workspace-1", repoPath: "/repo-1" }],
+          [{ workspaceId: "workspace-0" }],
+          [{ workspaceId: "workspace-1" }],
         ]);
       }
     } finally {
@@ -113,19 +114,19 @@ test.each([false, true])(
   },
 );
 
-test.each(["closed", "path changed", "identity replaced"] as const)(
+test.each(["closed", "identity replaced"] as const)(
   "disables the captured workspace when it is %s while choosing sync scope",
   (change) => {
     const captured = createWorkspaceRecordFixture({
       workspaceId: "chosen",
       workspaceName: "Chosen workspace",
-      repoPath: "/chosen",
+      checkout: testWorkspaceRecordCheckout("/chosen"),
       isActive: false,
     });
     const active = createWorkspaceRecordFixture({
       workspaceId: "active",
       workspaceName: "Active workspace",
-      repoPath: "/active",
+      checkout: testWorkspaceRecordCheckout("/active"),
     });
     const sync = mock(async () => ({ ok: true as const }));
     const connection = createTestClientConnection({ client: { repoPullRequestSync: sync } });
@@ -169,11 +170,6 @@ test.each(["closed", "path changed", "identity replaced"] as const)(
       ).toBe(false);
 
       let workspaces = [active];
-      if (change === "path changed")
-        workspaces = [
-          { ...captured, repoPath: "/moved", workspaceName: "Renamed workspace" },
-          active,
-        ];
       if (change === "identity replaced")
         workspaces = [{ ...captured, workspaceId: "replacement" }, active];
       for (const entry of workspaces) {
@@ -239,7 +235,7 @@ test.each([
     const workspace = createWorkspaceRecordFixture({
       workspaceId: "chosen",
       workspaceName: "Chosen workspace",
-      repoPath: "/chosen",
+      checkout: testWorkspaceRecordCheckout("/chosen"),
     });
     const read = Promise.withResolvers<RepositoryGitProviderContext>();
     const sync = mock(async () => ({ ok: true as const }));

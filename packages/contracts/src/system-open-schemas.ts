@@ -1,3 +1,4 @@
+import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 
 export const systemOpenInToolIdValues = [
@@ -32,11 +33,13 @@ export const systemOpenInToolListSchema = z.array(systemOpenInToolInfoSchema);
 export type SystemOpenInToolList = z.infer<typeof systemOpenInToolListSchema>;
 
 export const systemListOpenInToolsRequestSchema = z.object({
+  runnerId: runnerIdSchema,
   forceRefresh: z.boolean().optional(),
 });
 export type SystemListOpenInToolsRequest = z.infer<typeof systemListOpenInToolsRequestSchema>;
 
 export const systemOpenDirectoryInToolRequestSchema = z.object({
+  runnerId: runnerIdSchema,
   directoryPath: z
     .string()
     .min(1)
@@ -48,3 +51,9 @@ export const systemOpenDirectoryInToolRequestSchema = z.object({
 export type SystemOpenDirectoryInToolRequest = z.infer<
   typeof systemOpenDirectoryInToolRequestSchema
 >;
+
+/** Opens a URL in the system browser of the runner machine. */
+export const openExternalUrlInputSchema = z.strictObject({
+  runnerId: runnerIdSchema,
+  url: z.string().trim().min(1),
+});

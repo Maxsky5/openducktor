@@ -10,12 +10,13 @@ import type { GitPort } from "../../ports/git-port";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import type { TaskWorktreeService } from "../tasks/worktrees/task-worktree-service";
 import type { WorkspaceSettingsService } from "../workspaces/workspace-settings-model";
+import { requireCheckout } from "../../domain/workspace-checkout";
 import { classifyWorkspaceCheckout } from "../git/workspace-checkout";
-import { validateWorkspaceSessionTarget } from "../workspaces/workspace-session-target";
+import { validateWorkspaceSessionTarget } from "../git/workspace-session-target-check";
 import { isTaskTerminalContext, isWorkspaceSessionTerminalContext } from "./terminal-context";
 import { TerminalServiceError } from "./terminal-service-error";
 
-type TerminalTarget = { context: TerminalContext; workingDir: string };
+type TerminalTarget = { runnerId: string; context: TerminalContext; workingDir: string };
 
 export type TerminalTargetServices = {
   filesystem: FilesystemPort;
@@ -33,33 +34,47 @@ export const createTerminalTargetResolver = ({
   taskWorktrees,
   workspaceSessions,
 }: TerminalTargetServices) => {
-  const canonicalizeRepositoryPath = (
-    repoPath: string,
-    operation: "create" | "list" | "close_by_task",
+  /** The checkout folder of the workspace on this runner. */
+  const readRepoPath = (
+    workspaceId: string,
+    code: "task_worktree_unavailable" | "workspace_session_unavailable",
   ): Effect.Effect<string, TerminalServiceError> =>
-    filesystem.canonicalize(repoPath).pipe(
+    workspaceSessions.settings.getLocalRepoConfig(workspaceId).pipe(
+      Effect.flatMap(requireCheckout),
+      Effect.map((checkout) => checkout.repoPath),
       Effect.mapError(
         (cause) =>
           new TerminalServiceError({
-            code: "working_directory_inaccessible",
-            operation,
-            message: `Cannot resolve terminal repository path: ${repoPath}`,
-            workingDir: repoPath,
+            code,
+            operation: "create",
+            message: `Cannot read Workspace ${workspaceId}: ${cause.message}`,
             cause,
           }),
       ),
     );
 
   const resolveTask = (
+    runnerId: string,
     context: Extract<TerminalContext, { taskId: string }>,
     workingDir: string,
   ): Effect.Effect<TerminalOwnedLaunchSpec, TerminalServiceError> =>
     Effect.gen(function* () {
-      const repoPath = yield* canonicalizeRepositoryPath(context.repoPath, "create");
+      const savedRepoPath = yield* readRepoPath(context.workspaceId, "task_worktree_unavailable");
+      const repoPath = yield* filesystem.canonicalize(savedRepoPath).pipe(
+        Effect.mapError(
+          (cause) =>
+            new TerminalServiceError({
+              code: "working_directory_inaccessible",
+              operation: "create",
+              message: `Cannot resolve terminal repository path: ${savedRepoPath}`,
+              workingDir: savedRepoPath,
+              cause,
+            }),
+        ),
+      );
       const worktree = yield* taskWorktrees
         .getTaskWorktree({
           workspaceId: context.workspaceId,
-          repoPath,
           taskId: context.taskId,
         })
         .pipe(
@@ -134,27 +149,20 @@ export const createTerminalTargetResolver = ({
           workingDir,
         });
       }
-      return { context: { ...context, repoPath }, workingDir: savedWorkingDir };
+      return { runnerId, context, workingDir: savedWorkingDir };
     });
 
   const resolveWorkspaceSession = (
+    runnerId: string,
     context: Extract<TerminalContext, { kind: "workspace_session" }>,
     workingDir: string,
   ): Effect.Effect<TerminalOwnedLaunchSpec, TerminalServiceError> =>
     Effect.gen(function* () {
-      const { settings, store } = workspaceSessions;
-      const config = yield* settings.getLocalRepoConfig(context.workspaceId).pipe(
-        Effect.mapError(
-          (cause) =>
-            new TerminalServiceError({
-              code: "workspace_session_unavailable",
-              operation: "create",
-              message: `Cannot read Workspace ${context.workspaceId}: ${cause.message}`,
-              cause,
-            }),
-        ),
+      const savedRepoPath = yield* readRepoPath(
+        context.workspaceId,
+        "workspace_session_unavailable",
       );
-      const repoPath = yield* git.canonicalizePath(config.repoPath).pipe(
+      const repoPath = yield* git.canonicalizePath(savedRepoPath).pipe(
         Effect.mapError(
           (cause) =>
             new TerminalServiceError({
@@ -165,26 +173,8 @@ export const createTerminalTargetResolver = ({
             }),
         ),
       );
-      const requestedRepoPath = yield* git.canonicalizePath(context.repoPath).pipe(
-        Effect.mapError(
-          (cause) =>
-            new TerminalServiceError({
-              code: "workspace_session_unavailable",
-              operation: "create",
-              message: `Cannot resolve requested repository: ${cause.message}`,
-              cause,
-            }),
-        ),
-      );
-      if (requestedRepoPath !== repoPath) {
-        return yield* new TerminalServiceError({
-          code: "workspace_session_unavailable",
-          operation: "create",
-          message: "Workspace repository changed. Reopen this session and retry the terminal.",
-        });
-      }
-      const session = yield* store
-        .get({ workspaceId: context.workspaceId, sessionId: context.sessionId, repoPath })
+      const session = yield* workspaceSessions.store
+        .get({ workspaceId: context.workspaceId, sessionId: context.sessionId })
         .pipe(
           Effect.mapError(
             (cause) =>
@@ -257,27 +247,28 @@ export const createTerminalTargetResolver = ({
           workingDir,
         });
       }
-      return { context: { ...context, repoPath }, workingDir: savedWorkingDir };
+      return { runnerId, context, workingDir: savedWorkingDir };
     });
 
   /** Resolves the saved target of a task or chat owner. */
   const resolveOwned = ({
+    runnerId,
     context,
     workingDir,
   }: TerminalOwnedLaunchSpec): Effect.Effect<TerminalOwnedLaunchSpec, TerminalServiceError> =>
     isTaskTerminalContext(context)
-      ? resolveTask(context, workingDir)
-      : resolveWorkspaceSession(context, workingDir);
+      ? resolveTask(runnerId, context, workingDir)
+      : resolveWorkspaceSession(runnerId, context, workingDir);
 
   return {
-    canonicalizeRepositoryPath,
     resolve({
+      runnerId,
       context,
       workingDir,
     }: TerminalCreateRequest): Effect.Effect<TerminalTarget, TerminalServiceError> {
       return isTaskTerminalContext(context) || isWorkspaceSessionTerminalContext(context)
-        ? resolveOwned({ context, workingDir })
-        : Effect.succeed({ context, workingDir });
+        ? resolveOwned({ runnerId, context, workingDir })
+        : Effect.succeed({ runnerId, context, workingDir });
     },
     resolveOwned,
   };

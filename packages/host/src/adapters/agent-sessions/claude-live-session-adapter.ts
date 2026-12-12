@@ -10,7 +10,11 @@ import {
   unsupportedGeneratedImageSource,
   unsupportedGeneratedImageOperations,
 } from "./generated-image-unsupported";
-import { agentSessionContextUsageSchema, type RuntimeKind } from "@openducktor/contracts";
+import {
+  agentSessionContextUsageSchema,
+  type RunnerWorkspaceRef,
+  type RuntimeKind,
+} from "@openducktor/contracts";
 import {
   AgentSessionResumeError,
   toAgentSessionResumeError,
@@ -62,6 +66,7 @@ import {
   createClaudeRequiredSession,
 } from "./claude-live-session-runtime-guards";
 import { toLiveSessionRef } from "./live-session-ref";
+import { runnerWorkspaceScopeOf } from "../../application/agent-sessions/runner-workspace-scope";
 
 export { createClaudeAgentSdkEventHub } from "./claude-live-session-event-hub";
 export type {
@@ -121,7 +126,8 @@ export const createClaudeLiveSessionAdapterPreparer =
               changes: [
                 {
                   type: "fault",
-                  repoPath: session.input.repoPath,
+                  runnerId: session.input.runnerId,
+                  workspaceId: session.input.workspaceId,
                   ref: toLiveSessionRef({
                     ...session.input,
                     externalSessionId: session.externalSessionId,
@@ -164,8 +170,9 @@ export const createClaudeLiveSessionAdapterPreparer =
       // session never shows a snapshot without its goal. The transcript read runs outside the
       // serial lane: a retained session reads it before the resume, and a new session reads it
       // while Claude starts. A fork reads it after its summary.
-      const restoreGoal = (repoPath: string) => (summary: { readonly externalSessionId: string }) =>
-        messages.restoreGoal(repoPath, summary.externalSessionId);
+      const restoreGoal =
+        (scope: RunnerWorkspaceRef) => (summary: { readonly externalSessionId: string }) =>
+          messages.restoreGoal(scope, summary.externalSessionId);
       // `restoreGoal` reports a failed read.
       const readRetainedGoal = (externalSessionId: string) =>
         Effect.promise(async () => {
@@ -210,8 +217,8 @@ export const createClaudeLiveSessionAdapterPreparer =
         sessionImport: createClaudeSessionImportAdapter(
           service,
           runtime.runtimeId,
-          (repoPath, attach) =>
-            runSummary("claude-live-session.import", repoPath, attach, {
+          (scope, attach) =>
+            runSummary("claude-live-session.import", scope, attach, {
               keepActivity: true,
               provenance: "baseline",
             }),
@@ -308,7 +315,7 @@ export const createClaudeLiveSessionAdapterPreparer =
             Effect.flatMap(() =>
               runSummary(
                 "claude-live-session.start-session",
-                input.repoPath,
+                runnerWorkspaceScopeOf(input),
                 () =>
                   service.startSession(
                     {
@@ -329,7 +336,7 @@ export const createClaudeLiveSessionAdapterPreparer =
             Effect.flatMap(() =>
               runSummary(
                 "claude-live-session.resume-session",
-                input.repoPath,
+                runnerWorkspaceScopeOf(input),
                 () =>
                   service
                     .resumeSession(
@@ -341,7 +348,7 @@ export const createClaudeLiveSessionAdapterPreparer =
                       },
                       runtime.runtimeId,
                     )
-                    .pipe(Effect.tap(restoreGoal(input.repoPath))),
+                    .pipe(Effect.tap(restoreGoal(runnerWorkspaceScopeOf(input)))),
                 { keepActivity: true },
               ),
             ),
@@ -353,7 +360,7 @@ export const createClaudeLiveSessionAdapterPreparer =
             let continuationAdmitted = false;
             return requireSessionWorkingDirectory(input, "continue-interrupted-turn").pipe(
               Effect.flatMap(() =>
-                runSummary(operation, input.repoPath, () =>
+                runSummary(operation, runnerWorkspaceScopeOf(input), () =>
                   service
                     .continueInterruptedTurn(
                       {
@@ -367,7 +374,7 @@ export const createClaudeLiveSessionAdapterPreparer =
                         continuationAdmitted = true;
                       },
                     )
-                    .pipe(Effect.tap(restoreGoal(input.repoPath))),
+                    .pipe(Effect.tap(restoreGoal(runnerWorkspaceScopeOf(input)))),
                 ),
               ),
               Effect.mapError((cause) =>
@@ -397,7 +404,7 @@ export const createClaudeLiveSessionAdapterPreparer =
               withForkedSessionCleanup(input, adapter, (capture) =>
                 runSummary(
                   "claude-live-session.fork-session",
-                  input.repoPath,
+                  runnerWorkspaceScopeOf(input),
                   () =>
                     service
                       .forkSession(
@@ -411,7 +418,7 @@ export const createClaudeLiveSessionAdapterPreparer =
                       )
                       .pipe(Effect.map(capture)),
                   { sessionScope: input.sessionScope },
-                ).pipe(Effect.tap(restoreGoal(input.repoPath))),
+                ).pipe(Effect.tap(restoreGoal(runnerWorkspaceScopeOf(input)))),
               ),
             ),
           ),
@@ -434,8 +441,10 @@ export const createClaudeLiveSessionAdapterPreparer =
               ),
           ),
         updateSessionTitle: (input) =>
-          runTitleUpdate("claude-live-session.update-session-title", input.repoPath, () =>
-            service.updateSessionTitle(input),
+          runTitleUpdate(
+            "claude-live-session.update-session-title",
+            runnerWorkspaceScopeOf(input),
+            () => service.updateSessionTitle(input),
           ),
         stopSession: (input) =>
           runClosure(

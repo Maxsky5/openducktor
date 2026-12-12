@@ -29,6 +29,7 @@ import type {
 } from "@openducktor/frontend-core/types/state-slices";
 import type { WorkspaceStateContextValue } from "@/types/state-slices";
 import { useTaskCreateModalController } from "./use-task-create-modal-controller";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const workspaceState = {
   isSwitchingWorkspace: false,
@@ -47,12 +48,15 @@ const workspaceState = {
     workspaceName: "Workspace",
     abbreviation: null,
     tileColor: null,
-    repoPath: "/repo",
     isActive: true,
-    hasConfig: true,
-    configuredWorktreeBasePath: null,
-    defaultWorktreeBasePath: null,
-    effectiveWorktreeBasePath: null,
+    checkout: {
+      runnerId: TEST_RUNNER_ID,
+      repoPath: "/repo",
+      hasConfig: true,
+      configuredWorktreeBasePath: null,
+      defaultWorktreeBasePath: null,
+      effectiveWorktreeBasePath: null,
+    },
   },
   branches: [],
   activeBranch: null,
@@ -137,12 +141,7 @@ describe("workflow artifact editor shortcuts", () => {
         return (
           <TaskWorkflowActionsContext.Provider value={createTaskWorkflowActionsFixture(workflow)}>
             <TooltipProvider>
-              <TaskArtifactWorkflowScope
-                workspaceId="workspace-1"
-                repoPath="/repo"
-                taskId={task.id}
-                task={task}
-              >
+              <TaskArtifactWorkflowScope workspaceId="workspace-1" taskId={task.id} task={task}>
                 <WorkflowArtifactControls
                   taskId={task.id}
                   workflowCode={section.artifactCode}
@@ -202,7 +201,11 @@ describe("task workflow editor save ownership", () => {
       const taskA = createTaskCardFixture({ id: "task-a", title: "Task A" });
       const taskB = createTaskCardFixture({ id: "task-b", title: "Task B" });
       const workspaceA = workspaceState.activeWorkspace;
-      const workspaceB = { ...workspaceA, workspaceId: "workspace-2", repoPath: "/other" };
+      const workspaceB = {
+        ...workspaceA,
+        workspaceId: "workspace-2",
+        checkout: { ...workspaceA.checkout, repoPath: "/other" },
+      };
       let resolveSave = (): void => {};
       const pendingSave = new Promise<void>((resolve) => {
         resolveSave = resolve;

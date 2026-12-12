@@ -11,6 +11,7 @@ import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-su
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { createAgentSessionFixture } from "@/test-utils/shared-test-fixtures";
 import { ToolDenialNotice } from "./agent-chat-tool-denial";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const session = createAgentSessionFixture({
   externalSessionId: "session-1",
@@ -18,7 +19,8 @@ const session = createAgentSessionFixture({
   workingDirectory: "/repo",
 });
 const toolPartSession = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   externalSessionId: "session-1",
   runtimeKind: "claude" as const,
   workingDirectory: "/repo",

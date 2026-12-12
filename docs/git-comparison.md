@@ -91,7 +91,7 @@ When an agent of an open workspace ends a turn, the Git data of its working dire
 
 ## Remote fetch
 
-The host runs one fetch at a time for each remote of a repository, and the Git panel and merge detection share it. A fetch updates the configured branches of the remote and prunes deleted branches. A request during a fetch waits for it. A request without `force` skips a remote that a fetch of the last five minutes updated. Manual Refresh and Check again force the fetch. The fetch never asks for credentials and fails after 60 seconds.
+The runner of the checkout runs one fetch at a time for each remote of a repository, and the Git panel and merge detection share it. Merge detection on the server fetches through the `git.fetchRemoteShared` runner operation. A fetch updates the configured branches of the remote and prunes deleted branches. A request during a fetch waits for it. A request without `force` skips a remote that a fetch of the last five minutes updated. Manual Refresh and Check again force the fetch. The fetch never asks for credentials and fails after 60 seconds.
 
 ## Panel integration
 

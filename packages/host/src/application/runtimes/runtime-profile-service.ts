@@ -4,14 +4,13 @@ import {
   type AgentRuntimesPatch,
   type RuntimeKind,
   type RuntimeProfileId,
-  type RuntimeProfileSavedSessionImpact,
   type RuntimeProfileSettings,
   type RuntimeProfilesPatch,
 } from "@openducktor/contracts";
 import { Effect, Exit } from "effect";
 import { checkRuntimeProfileKindMatch } from "../../domain/runtimes/runtime-profile-launch-fields";
 import {
-  HostOperationError,
+  HostValidationError,
   type HostError,
   type HostOperationErrorAggregate,
 } from "../../effect/host-errors";
@@ -36,8 +35,13 @@ import {
   planRuntimeProfilePatch,
   type PreparedRuntimeProfilePlan,
   type RuntimeProfileServiceError,
-  type SecretChangeAction,
 } from "./runtime-profile-patch-planner";
+
+/** An edit of the runtime profiles. A secret variable carries the value that the user entered. */
+export type RuntimeProfileEdit = {
+  readonly patch?: RuntimeProfilesPatch | undefined;
+  readonly agentRuntimesPatch?: AgentRuntimesPatch | undefined;
+};
 
 type RequireProfileForKindOptions = {
   readonly rejectRemoved?: boolean | undefined;
@@ -63,17 +67,21 @@ export type RuntimeProfileService = {
     { readonly profileId: RuntimeProfileId; readonly profile: StoredRuntimeProfile | null },
     HostError
   >;
-  planPatch(input: {
-    patch?: RuntimeProfilesPatch | undefined;
-    agentRuntimesPatch?: AgentRuntimesPatch | undefined;
-  }): Effect.Effect<PreparedRuntimeProfilePlan, RuntimeProfileServiceError>;
-  previewSavedSessionImpacts(
-    plan: PreparedRuntimeProfilePlan,
-  ): Effect.Effect<RuntimeProfileSavedSessionImpact[], RuntimeProfileServiceError>;
-  commitWithSecrets<A, E>(
-    plan: PreparedRuntimeProfilePlan,
-    commitDb: (dbPlan: RuntimeProfileDbWritePlan) => Effect.Effect<A, E>,
-  ): Effect.Effect<A, E | HostOperationErrorAggregate>;
+  /** Plans an edit. The plan keeps no secret value, and the service keeps nothing of it. */
+  planPatch(
+    edit: RuntimeProfileEdit,
+  ): Effect.Effect<PreparedRuntimeProfilePlan, RuntimeProfileServiceError>;
+  /**
+   * Plans an edit again and commits it with its secret changes. The new profiles take the IDs
+   * `createdProfileIds`, which a plan of the same edit gave them. `check` can refuse the plan
+   * before a secret changes. A failure of `commitDb` restores the secrets.
+   */
+  commitPatch<A, E>(input: {
+    readonly edit: RuntimeProfileEdit;
+    readonly createdProfileIds: readonly RuntimeProfileId[];
+    readonly check: (plan: PreparedRuntimeProfilePlan) => HostValidationError | null;
+    readonly commitDb: (dbPlan: RuntimeProfileDbWritePlan) => Effect.Effect<A, E>;
+  }): Effect.Effect<A, E | RuntimeProfileServiceError | HostOperationErrorAggregate>;
   resolveLaunchSettings(
     profile: RuntimeProfileSettings,
     options: { readonly includeSecrets: boolean },
@@ -99,11 +107,6 @@ export const createRuntimeProfileService = ({
   now?: () => number;
   createId?: (runtimeKind: RuntimeKind) => RuntimeProfileId;
 }): RuntimeProfileService => {
-  const secretChangesByPlan = new WeakMap<
-    PreparedRuntimeProfilePlan,
-    ReadonlyMap<RuntimeProfileId, SecretChangeAction>
-  >();
-
   const listActiveProfiles: RuntimeProfileService["listActiveProfiles"] = () =>
     profileStore
       .list({ includeRemoved: false })
@@ -160,60 +163,34 @@ export const createRuntimeProfileService = ({
       return { profileId, profile: null };
     });
 
-  const planPatch: RuntimeProfileService["planPatch"] = ({ patch, agentRuntimesPatch }) =>
+  const plan = (
+    { patch, agentRuntimesPatch }: RuntimeProfileEdit,
+    planCreateId: (runtimeKind: RuntimeKind) => RuntimeProfileId,
+  ) =>
     planRuntimeProfilePatch({
       profileStore,
       secretStore,
       checkDirectory,
       now,
-      createId,
+      createId: planCreateId,
       patch,
       agentRuntimesPatch,
-    }).pipe(
-      Effect.map(({ plan, secretChanges }) => {
-        secretChangesByPlan.set(plan, secretChanges);
-        return plan;
-      }),
-    );
-
-  const previewSavedSessionImpacts: RuntimeProfileService["previewSavedSessionImpacts"] = (plan) =>
-    Effect.gen(function* () {
-      const ids = [
-        ...plan.removedProfiles.map((profile) => profile.id),
-        ...plan.loginFolderChangedProfiles.map((profile) => profile.id),
-      ];
-      if (ids.length === 0) return [];
-      const counts = yield* profileStore.countSavedSessions(ids);
-      const toImpact = (
-        profile: RuntimeProfileSettings,
-        reason: RuntimeProfileSavedSessionImpact["reason"],
-      ): RuntimeProfileSavedSessionImpact => ({
-        runtimeProfileId: profile.id,
-        runtimeKind: profile.runtimeKind,
-        profileName: profile.name,
-        reason,
-        savedSessionCount: counts[profile.id] ?? 0,
-      });
-      return [
-        ...plan.removedProfiles.map((profile) => toImpact(profile, "remove")),
-        ...plan.loginFolderChangedProfiles.map((profile) =>
-          toImpact(profile, "login_folder_changed"),
-        ),
-      ];
     });
 
-  const commitWithSecrets: RuntimeProfileService["commitWithSecrets"] = (plan, commitDb) =>
+  const commitPatch: RuntimeProfileService["commitPatch"] = ({
+    edit,
+    createdProfileIds,
+    check,
+    commitDb,
+  }) =>
     Effect.gen(function* () {
-      const secretChanges = secretChangesByPlan.get(plan);
-      if (plan.secretChangedProfileIds.size === 0 && (!secretChanges || secretChanges.size === 0)) {
-        return yield* commitDb(plan.dbPlan);
-      }
-      if (!secretChanges) {
-        return yield* new HostOperationError({
-          operation: "runtimeProfiles.commitWithSecrets",
-          message:
-            "Prepared runtime profile secret changes are unavailable for commit. Save settings again.",
-        });
+      const ids = [...createdProfileIds];
+      const planned = yield* plan(edit, () => ids.shift()!);
+      const refused = check(planned.plan);
+      if (refused) return yield* refused;
+      const { plan: prepared, secretChanges } = planned;
+      if (secretChanges.size === 0) {
+        return yield* commitDb(prepared.dbPlan);
       }
 
       const snapshots = new Map<RuntimeProfileId, string | null>();
@@ -237,24 +214,10 @@ export const createRuntimeProfileService = ({
             if (action.kind === "delete") {
               yield* secretStore.delete(profileId);
             } else {
-              const nextSecrets: Record<string, string> = {};
-              if (action.keepNames.length > 0) {
-                const liveSecrets = (yield* secretStore.read(profileId)) ?? {};
-                for (const name of action.keepNames) {
-                  if (!Object.hasOwn(liveSecrets, name)) {
-                    return yield* new HostOperationError({
-                      operation: "runtimeProfiles.commitWithSecrets",
-                      message: `Runtime profile "${action.profileName}" cannot keep secret variable "${name}" because no saved value exists. Enter a new value.`,
-                    });
-                  }
-                  nextSecrets[name] = liveSecrets[name]!;
-                }
-              }
-              Object.assign(nextSecrets, action.setSecrets);
-              yield* secretStore.save(profileId, nextSecrets);
+              yield* secretStore.save(profileId, { ...action.keptSecrets, ...action.setSecrets });
             }
           }
-          return yield* commitDb(plan.dbPlan);
+          return yield* commitDb(prepared.dbPlan);
         }),
       );
 
@@ -283,9 +246,8 @@ export const createRuntimeProfileService = ({
     listRemovedSummaries: () => profileStore.listRemovedSummaries(),
     getProfile: (profileId) => profileStore.getById(profileId),
     requireProfileForKind,
-    planPatch,
-    previewSavedSessionImpacts,
-    commitWithSecrets,
+    planPatch: (edit) => plan(edit, createId).pipe(Effect.map((planned) => planned.plan)),
+    commitPatch,
     resolveLaunchSettings,
     resolveLaunchSettingsById: (profileId, options) =>
       Effect.gen(function* () {

@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionLiveSnapshot } from "@openducktor/contracts";
 import { Effect } from "effect";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { syncWorkspace } from "../tasks/sync/task-sync-service.test-support";
 import { createRunningTaskSessionsReader } from "./workflow-library-host-effects";
 
 const ref = (externalSessionId: string) => ({
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "claude" as const,
   workingDirectory: "/repo",
   externalSessionId,

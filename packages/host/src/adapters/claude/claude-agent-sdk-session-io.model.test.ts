@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, mock, test } from "bun:test";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { AsyncInputQueue } from "./claude-agent-sdk-queue";
@@ -7,6 +8,12 @@ import {
   createClaudeSession,
 } from "./claude-agent-sdk-session-io.test-support";
 import type { ClaudeSession } from "./claude-agent-sdk-types";
+
+const claudeRepoScope = {
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
+  runtimeKind: "claude",
+} as const;
 
 const MESSAGE_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -52,8 +59,7 @@ describe("Claude session I/O model changes", () => {
       emit: () => {},
       messageInput: {
         externalSessionId: "session-1",
-        repoPath: "/repo",
-        runtimeKind: "claude",
+        ...claudeRepoScope,
         workingDirectory: "/repo",
         runtimePolicy: { kind: "claude" },
         delivery: "new_turn",
@@ -104,8 +110,7 @@ describe("Claude session I/O model changes", () => {
         emit: () => {},
         messageInput: {
           externalSessionId: "session-1",
-          repoPath: "/repo",
-          runtimeKind: "claude",
+          ...claudeRepoScope,
           workingDirectory: "/repo",
           runtimePolicy: { kind: "claude" },
           delivery: "new_turn",
@@ -161,8 +166,7 @@ describe("Claude session I/O model changes", () => {
   test("reports the native send only after the message enters the SDK input queue", async () => {
     const messageInput = {
       externalSessionId: "session-1",
-      repoPath: "/repo",
-      runtimeKind: "claude" as const,
+      ...claudeRepoScope,
       workingDirectory: "/repo",
       runtimePolicy: { kind: "claude" as const },
       sessionScope: {

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -70,7 +71,12 @@ describe("createWorkspaceTextFileService", () => {
     await mkdir(path.join(rootPath, "directory"));
     const service = createWorkspaceTextFileService(createFilesystemAdapter(), createGitPort([]));
     const exit = await Effect.runPromiseExit(
-      service.readTextFile({ rootPath, relativePath: "directory", scope: { kind: "local" } }),
+      service.readTextFile({
+        runnerId: TEST_RUNNER_ID,
+        rootPath,
+        relativePath: "directory",
+        scope: { kind: "local" },
+      }),
     );
     expect(exit._tag).toBe("Failure");
     if (exit._tag === "Failure") {
@@ -87,7 +93,12 @@ describe("createWorkspaceTextFileService", () => {
       await mkdir(path.dirname(filePath), { recursive: true });
       await writeFile(filePath, "plain text");
       const service = createWorkspaceTextFileService(createFilesystemAdapter(), createGitPort([]));
-      const input = { rootPath, relativePath, scope: { kind: "local" as const } };
+      const input = {
+        runnerId: TEST_RUNNER_ID,
+        rootPath,
+        relativePath,
+        scope: { kind: "local" as const },
+      };
       const loaded = await Effect.runPromise(service.readTextFile(input));
       expect(loaded.kind).toBe("text");
       if (loaded.kind !== "text") throw new Error("Expected text.");
@@ -107,7 +118,12 @@ describe("createWorkspaceTextFileService", () => {
       listFiles: () => Effect.die("Local access must not list Git files"),
       getCurrentBranch: () => Effect.die("Local access must not check a branch"),
     });
-    const input = { rootPath, relativePath: "report.md", scope: { kind: "local" as const } };
+    const input = {
+      runnerId: TEST_RUNNER_ID,
+      rootPath,
+      relativePath: "report.md",
+      scope: { kind: "local" as const },
+    };
     const loaded = await Effect.runPromise(service.readTextFile(input));
     if (loaded.kind !== "text") throw new Error("Expected text.");
     const saved = await Effect.runPromise(
@@ -132,7 +148,12 @@ describe("createWorkspaceTextFileService", () => {
     await symlink(path.join(outsideRoot, "outside.txt"), path.join(rootPath, "link.txt"));
     const service = createWorkspaceTextFileService(createFilesystemAdapter(), createGitPort([]));
     for (const relativePath of [`../${path.basename(outsideRoot)}/outside.txt`, "link.txt"]) {
-      const input = { rootPath, relativePath, scope: { kind: "local" as const } };
+      const input = {
+        runnerId: TEST_RUNNER_ID,
+        rootPath,
+        relativePath,
+        scope: { kind: "local" as const },
+      };
       const result = await Effect.runPromiseExit(service.readTextFile(input));
       expect(result._tag).toBe("Failure");
       const failure = await writeFailure(
@@ -152,7 +173,7 @@ describe("createWorkspaceTextFileService", () => {
       createFilesystemAdapter(),
       createGitPort([relativePath]),
     );
-    const input = { rootPath, relativePath };
+    const input = { runnerId: TEST_RUNNER_ID, rootPath, relativePath };
     const result = await Effect.runPromise(service.readTextFile(input));
     expect(result.kind).toBe("image");
     if (result.kind !== "image") throw new Error("Expected image.");
@@ -183,12 +204,13 @@ describe("createWorkspaceTextFileService", () => {
     };
     const service = createWorkspaceTextFileService(createFilesystemAdapter(), gitPort);
     const loaded = await Effect.runPromise(
-      service.readTextFile({ rootPath, relativePath: "file.txt" }),
+      service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
     );
     if (loaded.kind !== "text") throw new Error("Expected text.");
 
     const saved = await Effect.runPromise(
       service.writeTextFile({
+        runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: "file.txt",
         contents: "after\n",
@@ -211,7 +233,9 @@ describe("createWorkspaceTextFileService", () => {
       createGitPort(["selected.txt", "other.txt"], requestedPaths),
     );
 
-    await Effect.runPromise(service.readTextFile({ rootPath, relativePath: "selected.txt" }));
+    await Effect.runPromise(
+      service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "selected.txt" }),
+    );
 
     expect(requestedPaths).toEqual(["selected.txt"]);
   });
@@ -239,7 +263,7 @@ describe("createWorkspaceTextFileService", () => {
     );
 
     const loaded = await Effect.runPromise(
-      service.readTextFile({ rootPath, relativePath: "src/File.ts" }),
+      service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "src/File.ts" }),
     );
 
     expect(loaded).toMatchObject({ kind: "text", contents: "content" });
@@ -257,7 +281,7 @@ describe("createWorkspaceTextFileService", () => {
     );
 
     const loaded = await Effect.runPromise(
-      service.readTextFile({ rootPath, relativePath: "link.txt" }),
+      service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "link.txt" }),
     );
 
     expect(loaded).toMatchObject({ kind: "text", contents: "target" });
@@ -280,7 +304,7 @@ describe("createWorkspaceTextFileService", () => {
     );
 
     const loaded = await Effect.runPromise(
-      service.readTextFile({ rootPath, relativePath: "link.txt" }),
+      service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "link.txt" }),
     );
 
     expect(loaded).toMatchObject({ kind: "text", contents: "target" });
@@ -297,12 +321,13 @@ describe("createWorkspaceTextFileService", () => {
       createGitPort(["file.txt"]),
     );
     const loaded = await Effect.runPromise(
-      service.readTextFile({ rootPath, relativePath: "file.txt" }),
+      service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
     );
     if (loaded.kind !== "text") throw new Error("Expected text.");
 
     const saved = await Effect.runPromise(
       service.writeTextFile({
+        runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: "file.txt",
         contents: loaded.contents.replace("before", "after"),
@@ -324,13 +349,14 @@ describe("createWorkspaceTextFileService", () => {
       createGitPort(["file.txt"]),
     );
     const loaded = await Effect.runPromise(
-      service.readTextFile({ rootPath, relativePath: "file.txt" }),
+      service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
     );
     if (loaded.kind !== "text") throw new Error("Expected text.");
     const contents = "a".repeat(MAX_WORKSPACE_TEXT_FILE_BYTES);
 
     const saved = await Effect.runPromise(
       service.writeTextFile({
+        runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: "file.txt",
         contents,
@@ -350,13 +376,14 @@ describe("createWorkspaceTextFileService", () => {
       createGitPort(["file.txt"]),
     );
     const loaded = await Effect.runPromise(
-      service.readTextFile({ rootPath, relativePath: "file.txt" }),
+      service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
     );
     if (loaded.kind !== "text") throw new Error("Expected text.");
     await writeFile(filePath, "external");
 
     const failure = await writeFailure(
       service.writeTextFile({
+        runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: "file.txt",
         contents: "draft",
@@ -379,13 +406,14 @@ describe("createWorkspaceTextFileService", () => {
     };
     const service = createWorkspaceTextFileService(createFilesystemAdapter(), gitPort);
     const loaded = await Effect.runPromise(
-      service.readTextFile({ rootPath, relativePath: "file.txt" }),
+      service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
     );
     if (loaded.kind !== "text") throw new Error("Expected text.");
 
     branch = "feature";
     const failure = await writeFailure(
       service.writeTextFile({
+        runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: "file.txt",
         contents: "draft",
@@ -412,12 +440,13 @@ describe("createWorkspaceTextFileService", () => {
     };
     const service = createWorkspaceTextFileService(createFilesystemAdapter(), gitPort);
     const loaded = await Effect.runPromise(
-      service.readTextFile({ rootPath, relativePath: "file.txt" }),
+      service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
     );
     if (loaded.kind !== "text") throw new Error("Expected text.");
 
     const failure = await writeFailure(
       service.writeTextFile({
+        runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: "file.txt",
         contents: "draft",
@@ -470,12 +499,13 @@ describe("createWorkspaceTextFileService", () => {
         createGitPort(["file.txt"]),
       );
       const loaded = await Effect.runPromise(
-        service.readTextFile({ rootPath, relativePath: "file.txt" }),
+        service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
       );
       if (loaded.kind !== "text") throw new Error("Expected text.");
 
       const failure = await writeFailure(
         service.writeTextFile({
+          runnerId: TEST_RUNNER_ID,
           rootPath,
           relativePath: "file.txt",
           contents: "draft",
@@ -527,12 +557,13 @@ describe("createWorkspaceTextFileService", () => {
       createGitPort(["nested/file.txt"]),
     );
     const loaded = await Effect.runPromise(
-      service.readTextFile({ rootPath, relativePath: "nested/file.txt" }),
+      service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "nested/file.txt" }),
     );
     if (loaded.kind !== "text") throw new Error("Expected text.");
 
     const failure = await writeFailure(
       service.writeTextFile({
+        runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: "nested/file.txt",
         contents: "draft",
@@ -553,12 +584,13 @@ describe("createWorkspaceTextFileService", () => {
       createGitPort(["file.txt"]),
     );
     const loaded = await Effect.runPromise(
-      service.readTextFile({ rootPath, relativePath: "file.txt" }),
+      service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
     );
     if (loaded.kind !== "text") throw new Error("Expected text.");
 
     const oversized = await writeFailure(
       service.writeTextFile({
+        runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: "file.txt",
         contents: "a".repeat(MAX_WORKSPACE_TEXT_FILE_BYTES + 1),
@@ -567,6 +599,7 @@ describe("createWorkspaceTextFileService", () => {
     );
     const binary = await writeFailure(
       service.writeTextFile({
+        runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: "file.txt",
         contents: "a\0b",
@@ -575,6 +608,7 @@ describe("createWorkspaceTextFileService", () => {
     );
     const lateBinary = await writeFailure(
       service.writeTextFile({
+        runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: "file.txt",
         contents: `${"a".repeat(8192)}\0b`,
@@ -597,12 +631,13 @@ describe("createWorkspaceTextFileService", () => {
       createGitPort(["file.txt"]),
     );
     const loaded = await Effect.runPromise(
-      service.readTextFile({ rootPath, relativePath: "file.txt" }),
+      service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
     );
     if (loaded.kind !== "text") throw new Error("Expected text.");
 
     const failure = await writeFailure(
       service.writeTextFile({
+        runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: "file.txt",
         contents: "\ud800",
@@ -623,12 +658,13 @@ describe("createWorkspaceTextFileService", () => {
       createGitPort(["file.txt"]),
     );
     const loaded = await Effect.runPromise(
-      service.readTextFile({ rootPath, relativePath: "file.txt" }),
+      service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
     );
     if (loaded.kind !== "text") throw new Error("Expected text.");
 
     const error = await writeError(
       service.writeTextFile({
+        runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: "file.txt",
         contents: "\ud800".repeat(MAX_WORKSPACE_TEXT_FILE_BYTES + 1),
@@ -652,13 +688,14 @@ describe("createWorkspaceTextFileService", () => {
       createGitPort(["file.txt"]),
     );
     const loaded = await Effect.runPromise(
-      service.readTextFile({ rootPath, relativePath: "file.txt" }),
+      service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
     );
     if (loaded.kind !== "text") throw new Error("Expected text.");
     await writeFile(filePath, new Uint8Array([0x61, 0, 0x62]));
 
     const failure = await writeFailure(
       service.writeTextFile({
+        runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: "file.txt",
         contents: "draft",
@@ -686,6 +723,7 @@ describe("createWorkspaceTextFileService", () => {
 
     const unlisted = await writeFailure(
       unlistedService.writeTextFile({
+        runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: "missing.txt",
         contents: "draft",
@@ -694,6 +732,7 @@ describe("createWorkspaceTextFileService", () => {
     );
     const escapingError = await writeError(
       linkedService.writeTextFile({
+        runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: "link.txt",
         contents: "draft",
@@ -719,6 +758,7 @@ describe("createWorkspaceTextFileService", () => {
 
     const traversal = await writeFailure(
       service.writeTextFile({
+        runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: "../outside.txt",
         contents: "draft",
@@ -727,6 +767,7 @@ describe("createWorkspaceTextFileService", () => {
     );
     const absolute = await writeFailure(
       service.writeTextFile({
+        runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: path.join(rootPath, "absolute.txt"),
         contents: "draft",
@@ -735,6 +776,7 @@ describe("createWorkspaceTextFileService", () => {
     );
     const directory = await writeFailure(
       service.writeTextFile({
+        runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: "directory",
         contents: "draft",
@@ -765,6 +807,7 @@ describe("createWorkspaceTextFileService", () => {
       );
       const failure = await writeFailure(
         service.writeTextFile({
+          runnerId: TEST_RUNNER_ID,
           rootPath,
           relativePath: "file.txt",
           contents: "draft",
@@ -786,13 +829,14 @@ describe("createWorkspaceTextFileService", () => {
       createGitPort(["file.txt"]),
     );
     const loaded = await Effect.runPromise(
-      service.readTextFile({ rootPath, relativePath: "file.txt" }),
+      service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
     );
     if (loaded.kind !== "text") throw new Error("Expected text.");
     await rename(filePath, movedPath);
 
     const failure = await writeFailure(
       service.writeTextFile({
+        runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: "file.txt",
         contents: "draft",
@@ -825,12 +869,13 @@ describe("createWorkspaceTextFileService", () => {
       createGitPort(["file.txt"]),
     );
     const loaded = await Effect.runPromise(
-      service.readTextFile({ rootPath, relativePath: "file.txt" }),
+      service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
     );
     if (loaded.kind !== "text") throw new Error("Expected text.");
 
     const failure = await writeFailure(
       service.writeTextFile({
+        runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: "file.txt",
         contents: "draft",
@@ -863,12 +908,13 @@ describe("createWorkspaceTextFileService", () => {
       createGitPort(["file.txt"]),
     );
     const loaded = await Effect.runPromise(
-      service.readTextFile({ rootPath, relativePath: "file.txt" }),
+      service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
     );
     if (loaded.kind !== "text") throw new Error("Expected text.");
 
     const failure = await writeFailure(
       service.writeTextFile({
+        runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: "file.txt",
         contents: "draft",

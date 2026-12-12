@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { createSessionMessagesState } from "./messages";
 import type { AgentSessionState } from "../../../types/agent-orchestrator";
 import { toAssistantMessageMeta } from "./assistant-meta";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const sessionFixture: AgentSessionState = {
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "opencode",
   externalSessionId: "external-1",
   sessionAssociation: {

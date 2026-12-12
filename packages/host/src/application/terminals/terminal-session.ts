@@ -1,4 +1,4 @@
-import type { TerminalSummary } from "@openducktor/contracts";
+import type { TerminalRef, TerminalSummary } from "@openducktor/contracts";
 import { Deferred, Effect, type Fiber } from "effect";
 import type { TerminalGrid, TerminalPtyHandle } from "../../ports/terminal-pty-port";
 import type { TerminalCommandResult } from "./terminal-command";
@@ -18,6 +18,8 @@ export type TerminalCommandRun = {
 };
 
 export type TerminalSession = {
+  /** The runner and terminal that each frame of this terminal names. */
+  readonly ref: TerminalRef;
   summary: TerminalSummary;
   output: TerminalSessionOutput;
   screen: TerminalScreenState;
@@ -35,11 +37,11 @@ export type TerminalSession = {
 
 export const createTerminalSession = (input: TerminalSessionInput): TerminalSession => {
   const screen = new TerminalScreenState(input.grid);
+  const ref = { runnerId: input.runnerId, terminalId: input.summary.terminalId };
   return {
+    ref,
     summary: input.summary,
-    output: new TerminalSessionOutput(input.summary.terminalId, input.replayByteLimit, () =>
-      screen.snapshot(),
-    ),
+    output: new TerminalSessionOutput(ref, input.replayByteLimit, () => screen.snapshot()),
     screen,
     screenReleaseStarted: false,
     operations: input.operations,
@@ -206,6 +208,8 @@ class TerminalSessionResources {
 }
 
 type TerminalSessionInput = {
+  /** The runner that runs the terminal. */
+  runnerId: string;
   summary: TerminalSummary;
   titleTracker: TerminalTitleTracker;
   operations: SerialLane;

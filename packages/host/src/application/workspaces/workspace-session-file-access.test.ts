@@ -3,17 +3,20 @@ import { type WorkspaceSession } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
 import {
   createGitPortTestDouble,
-  createSettingsConfigTestDouble,
   createWorktreeFilePortTestDouble,
 } from "../../test-support/service-test-doubles";
 import type { WorkspaceFilesService } from "../filesystem/workspace-files-service";
-import { createTaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "../tasks/worktrees/task-session-lifecycle-coordinator";
 import {
   createWorkspaceSessionFileAccess,
   scopeFilesToChats,
 } from "./workspace-session-file-access";
 import { HostValidationError } from "../../effect/host-errors";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const repoPath = "/repo";
 const worktree = "/worktrees/shared";
@@ -21,6 +24,7 @@ const ref = { workspaceId: "fairnest", sessionId: "chat-1" };
 
 const session: WorkspaceSession = {
   id: ref.sessionId,
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "opencode",
   externalSessionId: null,
   executionTarget: {
@@ -44,7 +48,7 @@ const setup = (chat: WorkspaceSession = session) => {
     existing: new Set([repoPath, worktree]),
     registered: new Set([worktree]),
   };
-  const lifecycle = createTaskSessionLifecycleCoordinator();
+  const lifecycle = createTaskSessionLifecycleCoordinator(createWorktreeGates());
   const access = createWorkspaceSessionFileAccess({
     settings: {
       getLocalRepoConfig: () =>
@@ -52,7 +56,7 @@ const setup = (chat: WorkspaceSession = session) => {
           repoConfigFixture({
             workspaceId: "fairnest",
             workspaceName: "Fairnest",
-            repoPath,
+            checkout: { runnerId: TEST_RUNNER_ID, repoPath },
           }),
         ),
     },
@@ -65,9 +69,7 @@ const setup = (chat: WorkspaceSession = session) => {
         ),
       isRegisteredWorktree: (_repo, value) => Effect.succeed(state.registered.has(value)),
     }),
-    settingsConfig: createSettingsConfigTestDouble({
-      pathExists: (value) => Effect.succeed(state.existing.has(value)),
-    }),
+    filesystem: { exists: (value) => Effect.succeed(state.existing.has(value)) },
     worktreeFiles: createWorktreeFilePortTestDouble({
       resolveWorktreeRemovalPath: (value) => Effect.succeed(value),
     }),
@@ -180,6 +182,7 @@ describe("Workspace files scoped to chats", () => {
     const failure = await Effect.runPromise(
       Effect.flip(
         scopeFilesToChats(files, h.access).writeTextFile({
+          runnerId: TEST_RUNNER_ID,
           scope: { kind: "chat", session: ref },
           rootPath: worktree,
           relativePath: "notes.md",

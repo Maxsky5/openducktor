@@ -68,6 +68,24 @@ describe("useQuestionDraft", () => {
     await harness.unmount();
   });
 
+  test("counts an optional question as answered only after the user answers it", async () => {
+    const harness = createHookHarness(
+      buildRequest({ questions: [baseQuestion({ required: false })] }),
+    );
+    await harness.mount();
+
+    expect(harness.getLatest().answeredCount).toBe(0);
+    expect(harness.getLatest().isComplete).toBe(true);
+
+    await harness.run((state) => {
+      state.selectOption(0, "Backend");
+    });
+
+    expect(harness.getLatest().answeredCount).toBe(1);
+
+    await harness.unmount();
+  });
+
   test("auto advances single-choice flow to summary for multi-question requests", async () => {
     const request = buildRequest({
       questions: [

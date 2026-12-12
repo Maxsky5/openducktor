@@ -81,7 +81,6 @@ describe("useTaskCloseConfirmDialog", () => {
       settings.resolve(createSettingsSnapshotFixture());
       mergeStatus.resolve({
         workspaceId: TEST_ACTIVE_WORKSPACE.workspaceId,
-        repoPath: TEST_ACTIVE_WORKSPACE.repoPath,
         tasks: [],
         autoCloseFailures: [],
       });

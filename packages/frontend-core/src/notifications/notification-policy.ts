@@ -32,7 +32,7 @@ export type NotificationDispatchFailure = {
   channel: "coordination" | "in_app" | "os" | "sound" | "settings";
   kind: NotificationOccurrence["kind"];
   occurrenceId: string;
-  repoPath: string;
+  workspaceId: string;
   message: string;
   osStatus?: Exclude<NotificationDeliveryResult["status"], "shown">;
   /** The OS permission that blocked a `denied` delivery. */
@@ -74,7 +74,7 @@ export const createNotificationPolicy = ({
       ...failure,
       kind: occurrence.kind,
       occurrenceId: occurrence.occurrenceId,
-      repoPath: occurrence.repoPath,
+      workspaceId: occurrence.workspaceId,
     });
   };
 

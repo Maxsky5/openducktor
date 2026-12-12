@@ -2,6 +2,7 @@ import { inMemoryQueuePersistence } from "./test-support/in-memory-queue-persist
 import { expect, test } from "bun:test";
 import type { AgentSessionLiveEnvelope } from "@openducktor/contracts";
 import { Effect } from "effect";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import {
   AgentSessionAcceptanceUnknownError,
   AgentSessionBusyError,
@@ -10,7 +11,8 @@ import { createAgentMessageDeliveryService } from "./agent-message-delivery-serv
 import { createSessionOperationOwner } from "./session-operation-owner";
 
 const target = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
   runtimeKind: "codex" as const,
   workingDirectory: "/repo",
   externalSessionId: "session",
@@ -46,7 +48,6 @@ test.each(["default", "steer"] as const)(
     const delivery = createAgentMessageDeliveryService({
       persistence: inMemoryQueuePersistence(),
       submissionFingerprint: JSON.stringify,
-      canonicalizeRepoPath: Effect.succeed,
       runOperation: (ref, work, id) => owner.run(ref, "submission", work, id),
       commitQueueResume: (commit) => owner.commit(commit),
       prepareQueueResume: () => Effect.void,
@@ -134,11 +135,15 @@ test.each(["default", "steer"] as const)(
           observation: { nativeOutcome: "accepted", acceptedInput: { messageId: "message" } },
         },
       });
-      expect(delivery.listQueues("/repo").flatMap((queue) => queue.entries)).not.toContainEqual(
-        expect.objectContaining({ submissionId: "accepted" }),
-      );
+      expect(
+        delivery
+          .listQueues({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace-1" })
+          .flatMap((queue) => queue.entries),
+      ).not.toContainEqual(expect.objectContaining({ submissionId: "accepted" }));
       if (mode === "steer") {
-        expect(delivery.listQueues("/repo")[0]).toMatchObject({
+        expect(
+          delivery.listQueues({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace-1" })[0],
+        ).toMatchObject({
           entries: [{ submissionId: "later", state: "queued" }],
           pause: { message: expect.stringContaining("The agent received the message") },
         });

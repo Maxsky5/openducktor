@@ -1,4 +1,5 @@
 import type { TaskWorkflowAssignment } from "../../../ports/task-workflow-port";
+import { createMachinePathsTestDouble } from "../../../test-support/worktree-bases";
 import { BUILTIN_TASK_ASSIGNMENT } from "../task-workflows";
 import { specPlanBuildReference } from "@openducktor/workflows/test-support";
 import type { TaskWorkflowResolver } from "../../../ports/task-workflow-port";
@@ -18,9 +19,9 @@ import type {
   CommitsAheadBehind,
   GitBranch,
   GitCurrentBranch,
+  RepoCheckoutConfig,
   RepoConfig,
   TaskCard,
-  WorkspaceRecord,
 } from "@openducktor/contracts";
 import {
   globalConfigSchema,
@@ -30,31 +31,27 @@ import {
 } from "@openducktor/contracts";
 import { savedRepoSettingsReads } from "../../../test-support/repo-settings-test-doubles";
 import { Effect } from "effect";
-import { createToolDiscoveryAdapter } from "../../../adapters/system/tool-discovery";
 import { HostOperationError } from "../../../effect/host-errors";
-import type { GitPort } from "../../../ports/git-port";
+import type { MachineGitPort } from "../../../ports/git-port";
 import type { RuntimeRegistryPort } from "../../../ports/runtime-registry-port";
 import type { SettingsConfigPort } from "../../../ports/settings-config-port";
 import type { SystemCommandPort } from "../../../ports/system-command-port";
 import type { TaskActivityGuardPort as RealTaskActivityGuardPort } from "../../../ports/task-activity-guard-port";
 import type { TaskStorePort as RealTaskStorePort } from "../../../ports/task-repository-ports";
-import type { WorktreeFilePort } from "../../../ports/worktree-file-port";
-import {
-  WorktreeActionExitError,
-  type WorktreeActionRunner,
-  WorktreeKeptForRunningActionsError,
-} from "../../actions/worktree-action-runner";
+import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
 import { createRuntimeDefinitionsService } from "../../runtimes/runtime-definitions-service";
 import type { WorkspaceSettingsService } from "../../workspaces/workspace-settings-service";
 import {
   type CreateTaskServiceInput,
   createTaskService as createRealTaskService,
   createTaskServiceWithMutationProgress as createRealTaskServiceWithMutationProgress,
-} from "../task-service";
+} from "../../../test-support/test-task-service";
 import type { TaskWorktreeService } from "../worktrees/task-worktree-service";
 import { createDefaultGitProviderResolver } from "./git-provider-test-support";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { workspaceRecordFixture } from "../../../test-support/workspace-record-fixture";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
+import type { MachinePathsPort } from "../../../ports/machine-paths-port";
 
 const task = (
   overrides: Partial<TaskCard & TaskWorkflowAssignment> = {},
@@ -67,6 +64,7 @@ const task = (
   priority: 2,
   issueType: "task",
   removeWorktreeOnClose: null,
+  runnerId: null,
   workflow: specPlanBuildReference(),
   workflowSteps: [],
   availableActions: [],
@@ -95,6 +93,7 @@ const createAgentSessionRecord = (
   runtimeKind: "opencode",
   workingDirectory: "/repo",
   selectedModel: null,
+  runnerId: TEST_RUNNER_ID,
   ...overrides,
 });
 const pullRequest = () => ({
@@ -108,9 +107,12 @@ const pullRequest = () => ({
 });
 type TaskStorePort = TaskStoreTestOverrides;
 type TaskActivityGuardPort = RealTaskActivityGuardPort;
-const createSettingsConfigPort = <Overrides extends Partial<SettingsConfigPort>>(
-  port: Overrides,
-): SettingsConfigPort => createSettingsConfigTestDouble(port);
+const createSettingsConfigPort = (
+  port: Partial<SettingsConfigPort & MachinePathsPort>,
+): SettingsConfigPort & MachinePathsPort => ({
+  ...createMachinePathsTestDouble(port),
+  ...createSettingsConfigTestDouble(port),
+});
 const createSystemCommandPort = <Overrides extends Partial<SystemCommandPort>>(
   port: Overrides,
 ): SystemCommandPort => ({
@@ -119,8 +121,7 @@ const createSystemCommandPort = <Overrides extends Partial<SystemCommandPort>>(
   runCommandAllowFailure: () => Effect.succeed({ ok: false, stdout: "", stderr: "" }),
   ...port,
 });
-const defaultSystemCommands = createSystemCommandPort({});
-const createWorktreeFilePort = (port: Partial<WorktreeFilePort>): WorktreeFilePort =>
+const createWorktreeFilePort = (port: Partial<MachineWorktreeFilePort>): MachineWorktreeFilePort =>
   createWorktreeFilePortTestDouble(port);
 const unexpectedRuntimeRegistryCall = (operation: string) =>
   Effect.fail(
@@ -145,7 +146,7 @@ export const createRuntimeRegistryPort = <Overrides extends Partial<RuntimeRegis
   probeSessionStatus: () => Effect.succeed({ supported: false, hasLiveSession: false }),
   ...port,
 });
-const createGitPort = (port: Partial<GitPort>): GitPort =>
+const createGitPort = (port: Partial<MachineGitPort>): MachineGitPort =>
   createGitPortTestDouble({
     canonicalizePath: (path: string) => Effect.succeed(path),
     ...port,
@@ -154,17 +155,16 @@ const createWorkspaceSettingsServicePort = (
   service: Partial<WorkspaceSettingsService> | undefined,
 ): WorkspaceSettingsService | undefined =>
   service ? createWorkspaceSettingsServiceTestDouble(service) : undefined;
-const extendGitPort = (base: GitPort, overrides: Partial<GitPort>): GitPort =>
+const extendGitPort = (base: MachineGitPort, overrides: Partial<MachineGitPort>): MachineGitPort =>
   createGitPort({ ...base, ...overrides });
 const extendSettingsConfigPort = (
-  base: SettingsConfigPort,
-  overrides: Partial<SettingsConfigPort>,
-): SettingsConfigPort => {
-  const methods: Partial<SettingsConfigPort> = { ...base };
+  base: SettingsConfigPort & MachinePathsPort,
+  overrides: Partial<SettingsConfigPort & MachinePathsPort>,
+): SettingsConfigPort & MachinePathsPort => {
+  const methods: Partial<SettingsConfigPort & MachinePathsPort> = { ...base };
   if (overrides.readConfig !== undefined) {
     delete methods.readGlobalConfig;
     delete methods.readRepoConfig;
-    delete methods.readRepoConfigByRepoPath;
     delete methods.readWorkspaceCatalogSnapshot;
     delete methods.readAutopilotSettings;
   }
@@ -175,8 +175,10 @@ const createTaskStorePort = (overrides: TaskStorePort): RealTaskStorePort =>
   createTaskStoreTestDouble(overrides);
 type TaskServiceTestInput = Omit<
   CreateTaskServiceInput,
-  "taskStore" | "taskActivityGuard" | "taskWorkflows"
+  "taskStore" | "taskActivityGuard" | "taskWorkflows" | "settingsConfig"
 > & {
+  /** The settings of the server, with the paths of the test runner. */
+  settingsConfig?: SettingsConfigPort & Partial<MachinePathsPort>;
   taskActivityGuard?: TaskActivityGuardPort;
   taskWorkflows?: TaskWorkflowResolver;
 } & (
@@ -189,17 +191,15 @@ const createTaskServiceInput = (input: TaskServiceTestInput): CreateTaskServiceI
     taskActivityGuard,
     taskStore,
     atomicTaskStore,
-    toolDiscovery,
     workspaceSettingsService: workspaceSettingsServiceInput,
     ...rest
   } = input;
   const workspaceSettingsService = createWorkspaceSettingsServicePort(
     workspaceSettingsServiceInput,
   );
-  const systemCommands = rest.systemCommands ?? defaultSystemCommands;
-  const resolvedToolDiscovery = toolDiscovery ?? createToolDiscoveryAdapter({ systemCommands });
   const taskServiceInput: CreateTaskServiceInput = {
     ...rest,
+    paths: rest.paths ?? rest.settingsConfig ?? {},
     gitProviderResolver: rest.gitProviderResolver ?? createDefaultGitProviderResolver(),
     terminalService:
       rest.terminalService ??
@@ -207,9 +207,8 @@ const createTaskServiceInput = (input: TaskServiceTestInput): CreateTaskServiceI
         acquireTaskCleanup: () => Effect.succeed({ closedTerminalIds: [] }),
       } satisfies NonNullable<CreateTaskServiceInput["terminalService"]>),
     browserTabs: rest.browserTabs ?? { closeOwnerTabs: () => Effect.succeed(false) },
-    worktreeActions: rest.worktreeActions ?? createBuildWorktreeActions([]),
-    toolDiscovery: resolvedToolDiscovery,
     taskStore: atomicTaskStore ?? createTaskStorePort(taskStore!),
+    runnerId: rest.runnerId ?? TEST_RUNNER_ID,
     taskWorkflows: rest.taskWorkflows ?? builtinTaskWorkflows,
     workspaceWorkflows:
       rest.workspaceWorkflows ?? testWorkspaceWorkflows(rest.taskWorkflows ?? builtinTaskWorkflows),
@@ -234,7 +233,7 @@ const createAgentSessionTaskStore = (calls: unknown[]): TaskStorePort => ({
     });
   },
 });
-const createAgentSessionSettingsConfig = (existingPaths: Set<string>): SettingsConfigPort =>
+const createAgentSessionSettingsConfig = (): SettingsConfigPort & MachinePathsPort =>
   createSettingsConfigPort({
     readConfig() {
       return Effect.die(new Error("unexpected read config"));
@@ -251,35 +250,29 @@ const createAgentSessionSettingsConfig = (existingPaths: Set<string>): SettingsC
     resolveConfiguredPath(rawPath) {
       return rawPath;
     },
-    canonicalizePath(rawPath) {
-      return existingPaths.has(rawPath)
-        ? Effect.succeed(rawPath)
-        : Effect.fail(
-            new HostOperationError({
-              operation: "test.canonicalizePath",
-              message: `Path does not exist: ${rawPath}`,
-              details: { rawPath },
-            }),
-          );
-    },
-    pathExists(path) {
-      return Effect.succeed(existingPaths.has(path));
-    },
     join(...paths) {
       return paths.join("/").replaceAll(/\/+/g, "/");
     },
   });
-const createAgentSessionWorkspaceSettingsService = (
-  workspace: Pick<WorkspaceRecord, "repoPath" | "effectiveWorktreeBasePath">,
-): WorkspaceSettingsService => {
+const createAgentSessionWorkspaceSettingsService = (workspace: {
+  repoPath: string;
+  effectiveWorktreeBasePath: string | null;
+}): WorkspaceSettingsService => {
   const record = workspaceRecordFixture({
-    repoPath: workspace.repoPath,
     iconDataUrl: null,
-    defaultWorktreeBasePath: "/worktrees/repo",
-    effectiveWorktreeBasePath: workspace.effectiveWorktreeBasePath,
+    checkout: {
+      runnerId: TEST_RUNNER_ID,
+      repoPath: workspace.repoPath,
+      hasConfig: true,
+      configuredWorktreeBasePath: null,
+      defaultWorktreeBasePath: "/worktrees/repo",
+      effectiveWorktreeBasePath: workspace.effectiveWorktreeBasePath,
+    },
   });
   const config = repoConfigFixture({
-    ...record,
+    workspaceId: record.workspaceId,
+    workspaceName: record.workspaceName,
+    checkout: { runnerId: TEST_RUNNER_ID, repoPath: workspace.repoPath },
   });
   return createWorkspaceSettingsServiceTestDouble({
     ...savedRepoSettingsReads(config),
@@ -293,17 +286,17 @@ const createAgentSessionWorkspaceSettingsService = (
     listWorkspaces: () => Effect.succeed([record]),
   });
 };
-const createBuildSettingsConfig = (
-  existingPaths: Set<string>,
-  repoPath = "/repo",
-): SettingsConfigPort =>
+const createBuildSettingsConfig = (repoPath = "/repo"): SettingsConfigPort & MachinePathsPort =>
   createSettingsConfigPort({
     readConfig() {
       return Effect.succeed(
         globalConfigSchema.parse({
           version: 4,
           workspaces: {
-            repo: repoConfigFixture({ repoPath, worktreeCopyPaths: [] }),
+            repo: repoConfigFixture({
+              checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+              worktreeCopyPaths: [],
+            }),
           },
         }),
       );
@@ -320,28 +313,24 @@ const createBuildSettingsConfig = (
     resolveConfiguredPath(rawPath) {
       return rawPath;
     },
-    canonicalizePath(rawPath) {
-      return existingPaths.has(rawPath)
-        ? Effect.succeed(rawPath)
-        : Effect.fail(
-            new HostOperationError({
-              operation: "test.canonicalizePath",
-              message: `Path does not exist: ${rawPath}`,
-              details: { rawPath },
-            }),
-          );
-    },
-    pathExists(path) {
-      return Effect.succeed(existingPaths.has(path));
-    },
     join(...paths) {
       return paths.join("/").replaceAll(/\/+/g, "/");
     },
   });
-const createBuildWorkspaceSettingsService = (
-  repoConfig: Partial<RepoConfig> & Pick<RepoConfig, "workspaceId" | "repoPath" | "hooks">,
-): WorkspaceSettingsService => {
+/** A workspace with its checkout folder `repoPath` and worktree override `worktreeBasePath`. */
+const createBuildWorkspaceSettingsService = ({
+  repoPath,
+  worktreeBasePath,
+  ...repoConfig
+}: Partial<Omit<RepoConfig, "checkout">> &
+  Pick<RepoConfig, "workspaceId" | "hooks"> & {
+    repoPath: string;
+    worktreeBasePath?: string;
+  }): WorkspaceSettingsService => {
+  const checkout: RepoCheckoutConfig = { runnerId: TEST_RUNNER_ID, repoPath };
+  if (worktreeBasePath !== undefined) checkout.worktreeBasePath = worktreeBasePath;
   const saved = {
+    checkout,
     workspaceName: "Repo",
     branchPrefix: "odt",
     defaultTargetBranch: { remote: "origin", branch: "main" },
@@ -375,44 +364,7 @@ const createBuildSystemCommands = (calls: unknown[], ok = true): SystemCommandPo
       });
     },
   });
-/** Records each worktree action run and each terminal stop in `calls`. */
-const createBuildWorktreeActions = (
-  calls: unknown[],
-  options: { failMessage?: string; stopFailMessage?: string } = {},
-): WorktreeActionRunner => ({
-  createRun: (target) => ({
-    run(input) {
-      return Effect.suspend(() => {
-        calls.push({ type: "runWorktreeActions", worktreePath: target.worktreePath, ...input });
-        if (options.failMessage === undefined) return Effect.void;
-        return Effect.fail(
-          new WorktreeActionExitError({
-            actionName: "Install",
-            exitCode: 1,
-            signal: null,
-            outputTail: [],
-            message: options.failMessage,
-          }),
-        );
-      });
-    },
-    stopTerminals: () =>
-      Effect.suspend(() => {
-        calls.push({ type: "stopWorktreeActionTerminals", ...target });
-        return options.stopFailMessage === undefined
-          ? Effect.void
-          : Effect.fail(
-              new WorktreeKeptForRunningActionsError({
-                ...target,
-                terminalIds: ["terminal-1"],
-                message: options.stopFailMessage,
-                cause: [],
-              }),
-            );
-      }),
-  }),
-});
-const createBuildStartWorktreeFiles = (calls: unknown[]): WorktreeFilePort =>
+const createBuildStartWorktreeFiles = (calls: unknown[]): MachineWorktreeFilePort =>
   createWorktreeFilePort({
     ensureDirectory(path) {
       return Effect.sync(() => {
@@ -474,7 +426,7 @@ const createBuildStartGitPort = ({
 }: {
   calls: unknown[];
   references?: Set<string>;
-}): GitPort =>
+}): MachineGitPort =>
   createGitPort({
     canonicalizePath(path) {
       return Effect.sync(() => {
@@ -660,7 +612,7 @@ const createDirectMergeGitPort = ({
   aheadBehind?: Record<string, CommitsAheadBehind>;
   ancestorResults?: Record<string, boolean>;
   removeWorktreeErrors?: Record<string, Error>;
-}): GitPort =>
+}): MachineGitPort =>
   createGitPort({
     readPublicationTarget: (input) =>
       Effect.succeed({
@@ -1021,7 +973,7 @@ const createPullRequestSyncSystemCommands = ({
     },
   });
 
-export type { RuntimeRegistryPort, TaskActivityGuardPort, TaskStorePort, WorktreeFilePort };
+export type { RuntimeRegistryPort, TaskActivityGuardPort, TaskStorePort, MachineWorktreeFilePort };
 export {
   createAgentSessionRecord,
   createAgentSessionSettingsConfig,
@@ -1034,7 +986,6 @@ export {
   createBuildStartWorktreeFiles,
   createBuildSystemCommands,
   createBuildWorkspaceSettingsService,
-  createBuildWorktreeActions,
   createDirectMergeGitPort,
   createDirectMergeTaskWorktreeService,
   createPullRequestDetectSystemCommands,

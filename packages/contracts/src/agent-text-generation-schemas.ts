@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { runtimeKindSchema } from "./agent-runtime-schemas";
 import { runtimeProfileIdSchema } from "./runtime-profile-schemas";
+import { runnerIdSchema } from "./runner-id-schemas";
+import { workspaceIdSchema } from "./workspace-id-schemas";
 
 /**
  * One text generation by a runtime model. The runtime keeps no session and changes no files.
@@ -9,8 +11,9 @@ import { runtimeProfileIdSchema } from "./runtime-profile-schemas";
  * plugins, and apps.
  */
 export const agentTextGenerationInputSchema = z.strictObject({
-  /** The repository whose runtime and folder the generation uses. */
-  repoPath: z.string().min(1),
+  /** The checkout whose runtime and folder the generation uses. */
+  runnerId: runnerIdSchema,
+  workspaceId: workspaceIdSchema,
   model: z.strictObject({
     runtimeKind: runtimeKindSchema,
     runtimeProfileId: runtimeProfileIdSchema.optional(),

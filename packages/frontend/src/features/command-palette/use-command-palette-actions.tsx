@@ -162,7 +162,7 @@ export function useCommandPaletteActions({
   const { run: guardTransition } = useWorkspacePreviewTransitionGuard();
   const agentAssets = useHostCapability(REMOTE_AGENT_ASSETS_CAPABILITY);
   const openNewWorkspaceSession = useOpenNewWorkspaceSession();
-  const repoPath = target?.repoPath ?? null;
+  const targetWorkspaceId = target?.workspaceId ?? null;
   const taskStoreCheck = useQuery({
     ...taskStoreCheckQueryOptionsOrSkip(target),
     enabled: !cachedReadiness && target !== null,
@@ -264,7 +264,10 @@ export function useCommandPaletteActions({
                   { kind: "import_tasks", workspace: target, provider },
                   previousFocus(),
                 ),
-              openSettings: () => openSettings(),
+              openGitSettings: () =>
+                openSettings({
+                  deepLink: { kind: "repository-git", workspaceId: target.workspaceId },
+                }),
             }),
           {
             suggested: true,
@@ -321,7 +324,7 @@ export function useCommandPaletteActions({
           openSettings({
             deepLink:
               section.id === "repositories"
-                ? { kind: "repository-configuration", repositoryPath: repoPath }
+                ? { kind: "repository-configuration", workspaceId: targetWorkspaceId }
                 : { kind: "global", section: section.id },
           }),
       ),
@@ -480,7 +483,7 @@ export function useCommandPaletteActions({
     guardTransition,
     agentAssets,
     openNewWorkspaceSession,
-    repoPath,
+    targetWorkspaceId,
     taskStoreCheck.data,
     taskStoreCheck.error,
     gitProvider.data,

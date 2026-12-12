@@ -1,6 +1,7 @@
 import type { ClientStorage } from "../platform/client-storage";
 import {
   pullRequestReferenceSchema,
+  runnerIdSchema,
   runtimeKindSchema,
   sessionAddressSchema,
   skillDescriptorSchema,
@@ -64,7 +65,9 @@ export type AgentChatDraftStorageReadResult =
   | { status: "expired" }
   | { status: "oversized"; byteLength: number };
 
-const AGENT_CHAT_DRAFT_STORAGE_PREFIX = "openducktor:agent-chat:draft:v2";
+const AGENT_CHAT_DRAFT_STORAGE_PREFIX = "openducktor:agent-chat:draft:v3";
+/** Session drafts before the identity named the runner. They move to the v3 keys. */
+const LEGACY_AGENT_CHAT_DRAFT_STORAGE_PREFIX = "openducktor:agent-chat:draft:v2";
 const WORKSPACE_CHAT_DRAFT_STORAGE_PREFIX = "openducktor:workspace-chat:draft:v1";
 const NEW_SESSION_CHAT_DRAFT_STORAGE_PREFIX = "openducktor:new-session-chat:draft:v1";
 export const AGENT_CHAT_DRAFT_STORAGE_MAX_BYTES = 20_480;
@@ -185,9 +188,21 @@ const restorePersistedComposerDraft = (
   return { segments, attachments };
 };
 
-const persistedAgentChatDraftPayloadSchema = z.object({
+const legacyAgentChatDraftPayloadSchema = z.object({
   version: z.literal(2),
   workspaceId: nonEmptyStringSchema,
+  externalSessionId: nonEmptyStringSchema,
+  runtimeKind: runtimeKindSchema,
+  workingDirectory: nonEmptyStringSchema,
+  taskId: nonEmptyStringSchema,
+  updatedAt: nonEmptyStringSchema,
+  draft: persistedComposerDraftSchema,
+});
+
+const persistedAgentChatDraftPayloadSchema = z.object({
+  version: z.literal(3),
+  workspaceId: nonEmptyStringSchema,
+  runnerId: runnerIdSchema,
   externalSessionId: nonEmptyStringSchema,
   runtimeKind: runtimeKindSchema,
   workingDirectory: nonEmptyStringSchema,
@@ -289,8 +304,9 @@ export const serializeAgentChatDraftPayload = ({
             taskId: null,
           }
         : {
-            version: 2,
+            version: 3,
             workspaceId: identity.workspaceId,
+            runnerId: identity.runnerId,
             externalSessionId: identity.externalSessionId,
             runtimeKind: identity.runtimeKind,
             workingDirectory: normalizeWorkingDirectory(identity.workingDirectory),
@@ -362,9 +378,10 @@ const parseAgentChatDraftPayload = ({
 
   const payload = parsed.data;
   const parsedIdentity: AgentChatDraftIdentity =
-    payload.version === 2
+    payload.version === 3
       ? {
           workspaceId: payload.workspaceId,
+          runnerId: payload.runnerId,
           externalSessionId: payload.externalSessionId,
           runtimeKind: payload.runtimeKind,
           workingDirectory: payload.workingDirectory,
@@ -546,10 +563,20 @@ export const cleanupExpiredAgentChatDraftStorage = ({
   now?: Date;
 }): void => {
   const keys: string[] = [];
+  const legacyKeys: string[] = [];
   for (let index = 0; index < storage.length; index += 1) {
     const key = storage.key(index);
     if (key && isAgentChatDraftStorageKey(key)) {
       keys.push(key);
+    } else if (key?.startsWith(`${LEGACY_AGENT_CHAT_DRAFT_STORAGE_PREFIX}:`)) {
+      legacyKeys.push(key);
+    }
+  }
+
+  // A v2 draft moves when its session opens. It goes away here only when it is expired or invalid.
+  for (const key of legacyKeys) {
+    if (parseLegacyAgentChatDraftPayload(readDraftStoragePayload(storage, key), now) === null) {
+      removeDraftStoragePayload(storage, key);
     }
   }
 
@@ -574,4 +601,70 @@ export const cleanupExpiredAgentChatDraftStorage = ({
       removeDraftStoragePayload(storage, key);
     }
   }
+};
+
+/** The v2 key of a session, before the identity named the runner. */
+const toLegacyAgentChatDraftStorageKey = (identity: AgentChatDraftSessionIdentity): string => {
+  const sessionKey = agentSessionIdentityKey(identity);
+  return `${LEGACY_AGENT_CHAT_DRAFT_STORAGE_PREFIX}:${encodeURIComponent(
+    identity.workspaceId,
+  )}:${sessionKey.slice(sessionKey.indexOf("|") + 1)}`;
+};
+
+/**
+ * Moves the v2 draft of one session to its v3 key, with the runner that the session names. A
+ * moved draft does not replace a v3 draft. The v2 key goes away after the move.
+ */
+export const moveLegacyAgentChatDraft = ({
+  storage,
+  identity,
+  now = new Date(),
+}: {
+  storage: Pick<ClientStorage, "getItem" | "setItem" | "removeItem">;
+  identity: AgentChatDraftSessionIdentity;
+  now?: Date;
+}): void => {
+  const key = toLegacyAgentChatDraftStorageKey(identity);
+  const raw = readDraftStoragePayload(storage, key);
+  if (raw === null) return;
+  const payload = parseLegacyAgentChatDraftPayload(raw, now);
+  if (
+    payload &&
+    toLegacyAgentChatDraftStorageKey({ ...payload, runnerId: identity.runnerId }) === key
+  ) {
+    const nextKey = toAgentChatDraftStorageKey(identity);
+    if (readDraftStoragePayload(storage, nextKey) === null) {
+      try {
+        storage.setItem(
+          nextKey,
+          JSON.stringify({ ...payload, version: 3, runnerId: identity.runnerId }),
+        );
+      } catch (cause) {
+        throw new Error(`Failed to persist message draft storage key "${nextKey}".`, { cause });
+      }
+    }
+  }
+  removeDraftStoragePayload(storage, key);
+};
+
+/** A v2 session draft that is valid and not expired, else null. */
+const parseLegacyAgentChatDraftPayload = (
+  raw: string | null,
+  now: Date,
+): z.infer<typeof legacyAgentChatDraftPayloadSchema> | null => {
+  if (!raw || measureAgentChatDraftPayloadBytes(raw) > AGENT_CHAT_DRAFT_STORAGE_MAX_BYTES) {
+    return null;
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  const parsed = legacyAgentChatDraftPayloadSchema.safeParse(json);
+  if (!parsed.success) return null;
+  const ageMs = now.getTime() - Date.parse(parsed.data.updatedAt);
+  return Number.isFinite(ageMs) && ageMs >= 0 && ageMs < AGENT_CHAT_DRAFT_STORAGE_TTL_MS
+    ? parsed.data
+    : null;
 };

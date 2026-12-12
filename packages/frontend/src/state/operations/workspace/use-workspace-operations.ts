@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import { useWorkspaceBranchOperations } from "./use-workspace-branch-operations";
 import { useWorkspaceBranchProbe } from "./use-workspace-branch-probe";
@@ -16,18 +17,22 @@ export function useWorkspaceOperations({
   setActiveWorkspace,
   clearTaskData,
 }: UseWorkspaceOperationsArgs): UseWorkspaceOperationsResult {
-  const activeRepo = activeWorkspace?.repoPath ?? null;
+  const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
+  // One object for each checkout, so the branch hooks can compare it by reference.
+  const activeCheckout = useWorkspaceCheckout(activeWorkspace);
   const [branchSyncDegradedState, setBranchSyncDegradedState] = useState<{
-    repoPath: string | null;
+    workspaceId: string | null;
     value: boolean;
   }>({
-    repoPath: activeRepo,
+    workspaceId: activeWorkspaceId,
     value: false,
   });
-  const updateBranchSyncDegradedForRepo = useCallback(
-    (repoPath: string | null, value: boolean): void => {
+  const updateBranchSyncDegradedForWorkspace = useCallback(
+    (workspaceId: string | null, value: boolean): void => {
       setBranchSyncDegradedState((current) =>
-        current.repoPath === repoPath && current.value === value ? current : { repoPath, value },
+        current.workspaceId === workspaceId && current.value === value
+          ? current
+          : { workspaceId, value },
       );
     },
     [],
@@ -42,8 +47,8 @@ export function useWorkspaceOperations({
     switchBranch,
     clearBranchData,
   } = useWorkspaceBranchOperations({
-    activeRepo,
-    updateBranchSyncDegradedForRepo,
+    activeWorkspace,
+    updateBranchSyncDegradedForWorkspace,
   });
 
   const {
@@ -72,14 +77,16 @@ export function useWorkspaceOperations({
   });
 
   const branchSyncDegraded =
-    branchSyncDegradedState.repoPath === activeRepo ? branchSyncDegradedState.value : false;
+    branchSyncDegradedState.workspaceId === activeWorkspaceId
+      ? branchSyncDegradedState.value
+      : false;
 
   useWorkspaceBranchProbe({
-    activeRepoPath: activeRepo,
+    activeCheckout,
     isSwitchingWorkspace,
     isLoadingBranches,
     isSwitchingBranch,
-    setBranchSyncDegraded: updateBranchSyncDegradedForRepo,
+    setBranchSyncDegraded: updateBranchSyncDegradedForWorkspace,
   });
 
   return {

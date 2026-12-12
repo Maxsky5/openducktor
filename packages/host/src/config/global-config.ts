@@ -8,6 +8,7 @@ import {
   type PersistedGlobalConfigV2,
   persistedGlobalConfigV2Schema,
   type PersistedGlobalConfigV3,
+  type PersistedGlobalConfigV4,
   persistedGlobalConfigV3Schema,
   persistedGlobalConfigV4Schema,
   repoActionCommandLines,
@@ -17,6 +18,8 @@ import { z, type JSONType } from "zod";
 import { HostValidationError } from "../effect/host-errors";
 import { configValidationError } from "./config-validation-message";
 import { LEGACY_DEFAULT_TARGET_BRANCH, readLegacyTargetBranch } from "./legacy-target-branch";
+import type { ServerConfig } from "../ports/settings-config-port";
+import { serverConfigSchema } from "./server-settings";
 
 type PersistedConfigObject = Record<string, JSONType>;
 const persistedConfigObjectSchema = z.record(z.string(), z.json());
@@ -71,6 +74,11 @@ const migratePromptOverrides = (overrides: JSONType): JSONType =>
     : overrides;
 
 export type LoadedGlobalConfig = GlobalConfig;
+/**
+ * The settings of a legacy `config.json` that startup imports. Its workspaces keep their folders,
+ * which the import moves to the checkouts of the runner store.
+ */
+export type LegacyGlobalConfig = PersistedGlobalConfigV4;
 
 export const createDefaultGlobalConfig = (): LoadedGlobalConfig =>
   globalConfigSchema.parse({ version: 4 });
@@ -327,7 +335,7 @@ const parsePersistedConfig = <Output>(
   return parsed.data;
 };
 
-export const parsePersistedGlobalConfig = (payload: JSONType): LoadedGlobalConfig =>
+export const parsePersistedGlobalConfig = (payload: JSONType): LegacyGlobalConfig =>
   parsePersistedConfig(payload, 4, persistedGlobalConfigV4Schema);
 
 export const parsePersistedGlobalConfigV3 = (payload: JSONType): PersistedGlobalConfigV3 =>
@@ -352,7 +360,7 @@ export const readPersistedGlobalConfigVersion = (payload: JSONType): 2 | 3 | 4 =
 export const upgradePersistedGlobalConfigV2 = (
   config: PersistedGlobalConfigV2,
   executablePaths: Record<string, string>,
-): LoadedGlobalConfig => {
+): LegacyGlobalConfig => {
   const agentRuntimes = Object.fromEntries(
     Object.entries(config.agentRuntimes).map(([kind, runtime]) => [
       kind,
@@ -368,7 +376,7 @@ export const upgradePersistedGlobalConfigV2 = (
     version: 4,
     agentRuntimes,
   };
-  const parsed = globalConfigSchema.safeParse(payload);
+  const parsed = persistedGlobalConfigV4Schema.safeParse(payload);
   if (!parsed.success) {
     throw configValidationError(parsed.error, payload);
   }
@@ -378,9 +386,9 @@ export const upgradePersistedGlobalConfigV2 = (
 
 export const upgradePersistedGlobalConfigV3 = (
   config: PersistedGlobalConfigV3,
-): LoadedGlobalConfig => {
+): LegacyGlobalConfig => {
   const payload = { ...config, version: 4 };
-  const parsed = globalConfigSchema.safeParse(payload);
+  const parsed = persistedGlobalConfigV4Schema.safeParse(payload);
   if (!parsed.success) {
     throw configValidationError(parsed.error, payload);
   }
@@ -400,7 +408,7 @@ export const hostPreferencesSchema = preferenceFieldsSchema
   .strict();
 export type HostPreferences = z.infer<typeof hostPreferencesSchema>;
 
-export const toHostPreferences = (config: GlobalConfig): HostPreferences =>
+export const toHostPreferences = (config: ServerConfig): HostPreferences =>
   hostPreferencesSchema.parse({
     ...preferenceFieldsSchema.parse(config),
     version: 5,
@@ -434,12 +442,10 @@ export const parseHostPreferences = (payload: JSONType): HostPreferences => {
   });
 };
 
-export const composeGlobalConfig = (
-  shared: GlobalConfig,
-  preferences: HostPreferences,
-): GlobalConfig => {
+/** The server settings with the preferences of this host. */
+export const composeServerConfig = (shared: ServerConfig, preferences: HostPreferences) => {
   const { version: _version, workspaceUi, ...fields } = preferences;
-  return globalConfigSchema.parse({
+  return serverConfigSchema.parse({
     ...shared,
     ...fields,
     workspaces: Object.fromEntries(

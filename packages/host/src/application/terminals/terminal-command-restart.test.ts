@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import {
@@ -12,7 +13,9 @@ afterAll(removeFakeShell);
 
 const harness = async () => {
   const { service, pty } = await makeService(makePty(true, false));
-  const terminal = await Effect.runPromise(service.create({ workingDir: "/repo", context: {} }));
+  const terminal = await Effect.runPromise(
+    service.create({ runnerId: TEST_RUNNER_ID, workingDir: "/repo", context: {} }),
+  );
   const terminalId = terminal.ref.terminalId;
   const nonce = pty.launches[0]!.commandNonce!;
   const emit = async (marker: string) => {
@@ -21,7 +24,7 @@ const harness = async () => {
   };
   const start = (complete = "1") => emit(`E;sleep\\x2030;${nonce};${complete}\u0007\u001b]633;C`);
   const restart = (expectedCommand = "sleep 30") =>
-    service.restart({ terminalId, expectedCommand });
+    service.restart({ runnerId: TEST_RUNNER_ID, terminalId, expectedCommand });
   return { service, pty, terminalId, nonce, emit, start, restart };
 };
 
@@ -104,7 +107,9 @@ test.each(["running", "prompt"])(
       const pending = Effect.runPromise(Effect.result(restart()));
       await waitForPtyOperation(pty.operations, "write:\u0003");
       if (phase === "prompt") await emit(`D;0;${nonce}`);
-      await Effect.runPromise(service.close({ terminalId, confirmTerminate: true }));
+      await Effect.runPromise(
+        service.close({ runnerId: TEST_RUNNER_ID, terminalId, confirmTerminate: true }),
+      );
       const result = await pending;
       expect(result._tag === "Failure" && result.failure.message).toContain("closed");
       expect(pty.operations.filter((operation) => operation.startsWith("write:"))).toEqual([

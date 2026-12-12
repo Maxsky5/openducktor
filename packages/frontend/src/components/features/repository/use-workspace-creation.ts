@@ -1,3 +1,7 @@
+import {
+  type WorkspaceCheckoutRef,
+  workspaceCheckoutRef,
+} from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type {
   GitTargetBranch,
   WorkspacePathResolution,
@@ -153,10 +157,7 @@ export function useWorkspaceCreation({
       if (!completed) return;
       dispatch({ type: "progress", value: "finishing" });
       await provider.complete();
-      await onSuccess?.({
-        workspaceId: state.createdWorkspaceId ?? state.workspaceId.trim(),
-        repoPath: state.repoPath,
-      });
+      await onSuccess?.({ workspaceId: state.createdWorkspaceId ?? state.workspaceId.trim() });
     } catch (cause) {
       dispatch({ type: "error", error: errorMessage(cause), stage: "models" });
     } finally {
@@ -203,6 +204,7 @@ export function useWorkspaceCreation({
     },
     stage: state.stage,
     repoPath: state.repoPath,
+    checkout: workspaceCheckoutRef({ workspaceId: state.workspaceId, checkout: provider.session }),
     workspaceName: state.workspaceName,
     workspaceId: state.workspaceId,
     defaultTargetBranch,
@@ -275,7 +277,9 @@ const workspaceDetailsIssue = (
   existingIds: Set<string>,
 ): WorkspaceDetailsIssue | null => {
   if (!state.repoPath || state.createdWorkspaceId) return null;
-  const duplicateRepo = workspaces.find((workspace) => workspace.repoPath === state.repoPath);
+  const duplicateRepo = workspaces.find(
+    (workspace) => workspace.checkout?.repoPath === state.repoPath,
+  );
   if (duplicateRepo)
     return {
       field: null,
@@ -464,6 +468,8 @@ export type WorkspaceCreationController = {
   recoverCreation: () => Promise<void>;
   stage: WorkspaceCreationStage;
   repoPath: string;
+  /** The checkout of the new workspace on the runner of its provider setup. */
+  checkout: WorkspaceCheckoutRef | null;
   workspaceName: string;
   workspaceId: string;
   defaultTargetBranch: GitTargetBranch | null;

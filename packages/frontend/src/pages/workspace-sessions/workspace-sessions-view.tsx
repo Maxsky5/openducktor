@@ -1,3 +1,4 @@
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
@@ -49,6 +50,7 @@ import { useArchiveWorkspaceSession } from "@openducktor/frontend-core/workspace
 import { workspaceSessionRoleKindLabel } from "@openducktor/frontend-core/workspace-sessions/workspace-session-role-label";
 import { useOpenNewWorkspaceSession } from "@/features/session-navigation/use-open-new-workspace-session";
 import type { ActiveWorkspace } from "@/types/state-slices";
+import { requireWorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import {
   WorkspaceSessionContent,
   WorkspaceSessionReadModelNotice,
@@ -102,6 +104,8 @@ type WorkspaceSessionsProps = WorkspaceSessionsViewState & {
   retryRecords: () => void;
 };
 
+// The page joins the navigation, draft, archive, and panel state of each Workspace Session.
+// react-doctor-disable-next-line react-doctor/no-high-complexity-react-function
 export function WorkspaceSessions({
   workspace,
   sessions,
@@ -141,7 +145,7 @@ export function WorkspaceSessions({
   const isDraftMode = draftId !== null;
   const effectiveSessions = useMemo(
     () =>
-      handedOffSession &&
+      handedOffSession?.record &&
       handedOffSession.workspaceId === workspace.workspaceId &&
       !sessions.some((entry) => entry.id === handedOffSession.id)
         ? [handedOffSession.record, ...sessions]
@@ -294,7 +298,7 @@ export function WorkspaceSessions({
     return (
       <SessionNavigationError
         scopeLabel="Workspace sessions"
-        repositoryPath={workspace.repoPath}
+        repositoryPath={workspace.checkout?.repoPath ?? null}
         error={navigationPersistenceError}
         operation={navigationPersistenceOperation}
         onRetry={retryNavigationPersistence}
@@ -545,16 +549,18 @@ function WorkspaceSessionDetails({
     onSaveError: reportSaveError,
   });
   const workingDirectory = workspaceSessionWorkingDirectory(workspace, record);
+  const checkout = useWorkspaceCheckout(workspace);
   const isWorktree = record.executionTarget.kind === "local_worktree";
   const fallbackBranch =
     record.executionTarget.kind === "local_worktree" ? record.executionTarget.branchName : null;
   const gitSummary = useCachedSessionGitSummary({
-    repoPath: workspace.repoPath,
+    checkout,
     workingDirectory,
     fallbackBranch,
   });
   const catalog = useCachedRuntimeModelCatalog({
-    repoPath: workspace.repoPath,
+    runnerId: record.runnerId,
+    workspaceId: workspace.workspaceId,
     runtimeKind: record.runtimeKind,
     runtimeProfileId: record.runtimeProfileId,
     workingDirectory,
@@ -581,13 +587,12 @@ function WorkspaceSessionDetails({
     identity !== null
       ? {
           mode: "readonly",
-          workspace,
-          session: { repoPath: workspace.repoPath, ...identity },
+          session: { workspaceId: workspace.workspaceId, ...identity },
           mcpNotices: session?.mcpNotices,
         }
       : {
           mode: "editable",
-          workspace,
+          workspace: checkout,
           runtimeKind: record.runtimeKind,
           runtimeProfileId: record.runtimeProfileId,
           target: { workingDirectory: record.executionTarget.workingDirectory },
@@ -668,7 +673,7 @@ function useChatFileTabsLeave(
   const sessionId = panelOwner?.kind === "chat" ? panelOwner.sessionId : null;
   const fileTabsLeave = useFileTabsLeaveController({
     ownerKey,
-    repoPath: workspace.repoPath,
+    repoPath: workspace.checkout?.repoPath ?? null,
     onDiscardDrafts: (drafts) => {
       if (sessionId === null) return;
       dropChatArchiveDrafts(
@@ -724,7 +729,7 @@ function useWorkspaceSessionArchive({
       const archived = archive.submit(
         {
           workspaceId: workspace.workspaceId,
-          repoPath: workspace.repoPath,
+          runnerId: requireWorkspaceCheckoutRef(workspace).runnerId,
           sessionId,
           confirmStop: true,
           removeWorktree,

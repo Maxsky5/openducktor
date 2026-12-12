@@ -11,6 +11,7 @@ import { createFeedbackFake } from "../../test-support/feedback-fake";
 import { createHumanReviewFeedbackState } from "./human-review-feedback-state";
 import type { HumanReviewFeedbackStartRequest } from "./human-review-feedback-flow";
 import { submitHumanReviewFeedback } from "./human-review-feedback-flow";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 /** Alpha whose revise event has a following launch that depends on the destination state. */
 const createReviewTask = () => {
@@ -26,7 +27,10 @@ const createReviewTask = () => {
     original.workflowTemplates,
     workflowRoleCatalog([original]),
   );
-  return createWorkflowTaskCardFixture(alpha, board, { status: "shared_review" });
+  return createWorkflowTaskCardFixture(alpha, board, {
+    runnerId: TEST_RUNNER_ID,
+    status: "shared_review",
+  });
 };
 
 describe("A feedback event with a following launch", () => {

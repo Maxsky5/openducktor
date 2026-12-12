@@ -19,6 +19,7 @@ const createArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
   pendingMergedPullRequest: {
     taskId: "task-1",
     taskTitle: "Original task",
+    taskRunnerId: null,
     taskRemoveWorktreeOnClose: null,
     pullRequest: {
       providerId: "github",

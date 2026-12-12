@@ -28,7 +28,7 @@ type AzureRepositoryController = Pick<
 > & {
   connectionInput: Pick<
     NonNullable<AzureDevOpsGitProviderFormController["connectionInput"]>,
-    "repoPath" | "repository"
+    "repository"
   > | null;
 };
 

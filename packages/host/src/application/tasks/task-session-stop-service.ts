@@ -3,13 +3,12 @@ import { resolveRuntimeProfileId, type AgentSessionStopTarget } from "@openduckt
 import { Effect } from "effect";
 import { hasSameAgentSessionIdentity } from "../../domain/agent-session-identity";
 import { type HostError, HostValidationError } from "../../effect/host-errors";
-import type { GitPort, GitPortError } from "../../ports/git-port";
 import type { RuntimeRegistryPort } from "../../ports/runtime-registry-port";
 import type { TaskStorePort, TaskStoreError } from "../../ports/task-repository-ports";
 import type { RuntimeDefinitionsService } from "../runtimes/runtime-definitions-service";
-import { resolveRepoPath, resolveRuntimeDescriptor } from "../runtimes/runtime-request-resolution";
+import { resolveRuntimeDescriptor } from "../runtimes/runtime-request-resolution";
 
-type TaskSessionStopError = GitPortError | HostError | TaskStoreError;
+type TaskSessionStopError = HostError | TaskStoreError;
 
 export type TaskSessionStopService = {
   /** Stops the native session of one task session in its shared runtime. */
@@ -20,14 +19,12 @@ export type TaskSessionStopService = {
 
 const loadTargetSession = (
   taskReader: Pick<TaskStorePort, "listAgentSessionsForTasks">,
-  repoPath: string,
   taskId: string,
   request: AgentSessionStopTarget,
 ) =>
   Effect.gen(function* () {
     const sessions = yield* loadTaskSessions(taskReader, {
       workspaceId: request.workspaceId,
-      repoPath,
       taskId,
     });
     const session = sessions.find((entry) => hasSameAgentSessionIdentity(entry, request));
@@ -37,7 +34,7 @@ const loadTargetSession = (
           field: "session",
           message: `Agent session ${request.externalSessionId} (${request.runtimeKind}, ${request.workingDirectory}) was not found for task ${taskId}`,
           details: {
-            repoPath,
+            workspaceId: request.workspaceId,
             taskId,
             externalSessionId: request.externalSessionId,
             runtimeKind: request.runtimeKind,
@@ -50,12 +47,10 @@ const loadTargetSession = (
   });
 
 export const createTaskSessionStopService = ({
-  gitPort,
   runtimeDefinitionsService,
   runtimeRegistry,
   taskReader,
 }: {
-  gitPort: Pick<GitPort, "canonicalizePath" | "isGitRepository">;
   runtimeDefinitionsService: RuntimeDefinitionsService;
   runtimeRegistry: Pick<RuntimeRegistryPort, "stopSession">;
   taskReader: Pick<TaskStorePort, "listAgentSessionsForTasks">;
@@ -63,8 +58,7 @@ export const createTaskSessionStopService = ({
   agentSessionStop(input) {
     return Effect.gen(function* () {
       yield* resolveRuntimeDescriptor(runtimeDefinitionsService, input.runtimeKind);
-      const repoPath = yield* resolveRepoPath(gitPort, input.repoPath);
-      const session = yield* loadTargetSession(taskReader, repoPath, input.taskId, input);
+      const session = yield* loadTargetSession(taskReader, input.taskId, input);
       yield* runtimeRegistry.stopSession({
         runtimeKind: input.runtimeKind,
         runtimeProfileId: resolveRuntimeProfileId(session.runtimeKind, session.runtimeProfileId),

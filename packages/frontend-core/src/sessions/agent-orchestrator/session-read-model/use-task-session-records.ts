@@ -14,7 +14,6 @@ export type TaskSessionRecordsState =
   | { kind: "ready"; records: TaskSessionRecords };
 
 type UseTaskSessionRecordsArgs = {
-  repoPath: string | null;
   workspaceId: string | null;
   taskIds: string[];
   enabled: boolean;
@@ -23,7 +22,6 @@ type UseTaskSessionRecordsArgs = {
 };
 
 export const useTaskSessionRecords = ({
-  repoPath,
   workspaceId,
   taskIds,
   enabled,
@@ -31,7 +29,6 @@ export const useTaskSessionRecords = ({
   readPort,
 }: UseTaskSessionRecordsArgs): TaskSessionRecordsState => {
   const sessionLists = useAgentSessionLists({
-    repoPath,
     workspaceId,
     taskIds,
     enabled,

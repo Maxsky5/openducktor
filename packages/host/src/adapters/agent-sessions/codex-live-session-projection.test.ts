@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import {
   type AgentSessionLiveAdapterChange,
   AgentSessionLiveRegistration,
@@ -7,8 +8,25 @@ import type { AgentSessionLiveSnapshot } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createCodexLiveSessionProjection } from "./codex-live-session-projection";
 
-const snapshot = (externalSessionId: string, repoPath = "/repo"): AgentSessionLiveSnapshot => ({
-  ref: { repoPath, workingDirectory: repoPath, runtimeKind: "codex", externalSessionId },
+const codexRepoAScope = {
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo-a",
+  runtimeKind: "codex",
+} as const;
+const codexRepoBScope = {
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo-b",
+  runtimeKind: "codex",
+} as const;
+
+const snapshot = (externalSessionId: string, workspaceId = "repo"): AgentSessionLiveSnapshot => ({
+  ref: {
+    runnerId: TEST_RUNNER_ID,
+    workspaceId,
+    workingDirectory: `/${workspaceId}`,
+    runtimeKind: "codex",
+    externalSessionId,
+  },
   activity: "idle",
   title: externalSessionId,
   startedAt: "2026-07-16T10:00:00.000Z",
@@ -102,8 +120,8 @@ test("keeps the sessions of every repository on the shared runtime", async () =>
   const changes: AgentSessionLiveAdapterChange[] = [];
   const projection = recordingProjection(changes);
   const base = { runtimeId: "runtime", transcriptEvents: [], catalogInvalidated: false };
-  const repoA = snapshot("thread-a", "/repo-a");
-  const repoB = snapshot("thread-b", "/repo-b");
+  const repoA = snapshot("thread-a", "repo-a");
+  const repoB = snapshot("thread-b", "repo-b");
 
   await Effect.runPromise(
     projection.applyMutation({ ...base, snapshotMode: "full", snapshots: [repoA, repoB] }),
@@ -138,9 +156,9 @@ test("routes runtime-wide changes to each repository with a live session", async
   const changes: AgentSessionLiveAdapterChange[] = [];
   const projection = recordingProjection(changes);
   const base = { runtimeId: "runtime", transcriptEvents: [], catalogInvalidated: false };
-  const repoA = snapshot("thread-a", "/repo-a");
-  const repoB = snapshot("thread-b", "/repo-b");
-  const repoAOther = snapshot("thread-a2", "/repo-a");
+  const repoA = snapshot("thread-a", "repo-a");
+  const repoB = snapshot("thread-b", "repo-b");
+  const repoAOther = snapshot("thread-a2", "repo-a");
 
   await Effect.runPromise(
     projection.applyMutation({
@@ -185,18 +203,26 @@ test("routes runtime-wide changes to each repository with a live session", async
 
   const operation = "codex-live-session.process-event";
   expect(changes).toEqual([
-    { type: "catalog_invalidated", repoPath: "/repo-a", runtimeKind: "codex" },
-    { type: "catalog_invalidated", repoPath: "/repo-b", runtimeKind: "codex" },
+    {
+      type: "catalog_invalidated",
+      ...codexRepoAScope,
+    },
+    {
+      type: "catalog_invalidated",
+      ...codexRepoBScope,
+    },
     ...[repoA, repoB, repoAOther].map(({ ref }) => ({
       type: "fault" as const,
-      repoPath: ref.repoPath,
+      runnerId: ref.runnerId,
+      workspaceId: ref.workspaceId,
       ref,
       operation,
       message: "Runtime event failed",
     })),
     {
       type: "fault",
-      repoPath: "/repo-b",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo-b",
       operation,
       message: "Session event failed",
       ref: repoB.ref,
@@ -212,11 +238,11 @@ test("invalidates the catalog of a repository that the runtime served without a 
     projection.applyMutation({
       ...base,
       snapshotMode: "full",
-      snapshots: [snapshot("a", "/repo-a")],
+      snapshots: [snapshot("a", "repo-a")],
     }),
   );
-  projection.recordCatalogRepository("/repo-b");
-  projection.recordCatalogRepository("/repo-a");
+  projection.recordCatalogWorkspace({ runnerId: TEST_RUNNER_ID, workspaceId: "repo-b" });
+  projection.recordCatalogWorkspace({ runnerId: TEST_RUNNER_ID, workspaceId: "repo-a" });
   changes.length = 0;
 
   await Effect.runPromise(
@@ -230,8 +256,14 @@ test("invalidates the catalog of a repository that the runtime served without a 
   );
 
   expect(changes).toEqual([
-    { type: "catalog_invalidated", repoPath: "/repo-a", runtimeKind: "codex" },
-    { type: "catalog_invalidated", repoPath: "/repo-b", runtimeKind: "codex" },
+    {
+      type: "catalog_invalidated",
+      ...codexRepoAScope,
+    },
+    {
+      type: "catalog_invalidated",
+      ...codexRepoBScope,
+    },
   ]);
 });
 

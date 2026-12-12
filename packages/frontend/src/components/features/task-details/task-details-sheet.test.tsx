@@ -7,6 +7,7 @@ import {
   worktreeOwnersRead,
 } from "@openducktor/frontend-core/test-support/worktree-owners-read";
 import { describe, expect, mock, test } from "bun:test";
+import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import {
   act,
   fireEvent,
@@ -39,6 +40,10 @@ import {
 import type { WorkspaceStateContextValue } from "@/types/state-slices";
 import { WorkspaceActivityContext } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
 import { createWorkspaceActivityObserverStub as createActivityStub } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const createWorkspaceStateValue = (): WorkspaceStateContextValue => ({
   isSwitchingWorkspace: false,
@@ -57,12 +62,15 @@ const createWorkspaceStateValue = (): WorkspaceStateContextValue => ({
     workspaceName: "Workspace A",
     abbreviation: null,
     tileColor: null,
-    repoPath: "/repo-a",
     isActive: true,
-    hasConfig: true,
-    configuredWorktreeBasePath: null,
-    defaultWorktreeBasePath: "/tmp/default-worktrees",
-    effectiveWorktreeBasePath: "/tmp/default-worktrees",
+    checkout: {
+      runnerId: TEST_RUNNER_ID,
+      repoPath: "/repo-a",
+      hasConfig: true,
+      configuredWorktreeBasePath: null,
+      defaultWorktreeBasePath: "/tmp/default-worktrees",
+      effectiveWorktreeBasePath: "/tmp/default-worktrees",
+    },
   },
   branches: [],
   activeBranch: null,
@@ -137,7 +145,7 @@ const waitForCloseDefault = async (harness: {
 };
 
 const createTaskCleanupImpactHookMock = () =>
-  mock((_taskIds: string[], _enabled: boolean) => ({
+  mock((_tasks: ReadonlyArray<Pick<TaskCard, "id" | "runnerId">>, _enabled: boolean) => ({
     hasCanonicalWorktree: false,
     hasManagedSessionCleanup: false,
     managedWorktreeCount: 0,
@@ -264,8 +272,8 @@ describe("TaskDetailsSheet", () => {
 
     try {
       await harness.mount();
-      expect(taskCleanupImpactHookMock).toHaveBeenNthCalledWith(1, ["TASK-1"], false);
-      expect(taskCleanupImpactHookMock).toHaveBeenNthCalledWith(2, ["TASK-1"], false);
+      expect(taskCleanupImpactHookMock).toHaveBeenNthCalledWith(1, [task], false);
+      expect(taskCleanupImpactHookMock).toHaveBeenNthCalledWith(2, [task], false);
     } finally {
       await harness.unmount();
     }
@@ -384,21 +392,21 @@ describe("TaskDetailsSheet", () => {
     try {
       await harness.mount();
       expect(latestImpactCalls()).toEqual([
-        [["TASK-1"], false],
-        [["TASK-1"], false],
+        [[task], false],
+        [[task], false],
       ]);
 
       await harness.run((viewModel) => viewModel.deleteConfirm.openDialog());
       expect(latestImpactCalls()).toEqual([
-        [["TASK-1"], true],
-        [["TASK-1"], false],
+        [[task], true],
+        [[task], false],
       ]);
 
       await harness.run((viewModel) => viewModel.deleteConfirm.dialog.onCancel());
       await harness.run((viewModel) => viewModel.resetConfirm.openDialog());
       expect(latestImpactCalls()).toEqual([
-        [["TASK-1"], false],
-        [["TASK-1"], true],
+        [[task], false],
+        [[task], true],
       ]);
     } finally {
       await harness.unmount();
@@ -591,7 +599,7 @@ describe("TaskDetailsSheet", () => {
             activeWorkspace: {
               workspaceId: "workspace-a",
               workspaceName: "Workspace A",
-              repoPath: "/repo-a",
+              checkout: testWorkspaceRecordCheckout("/repo-a"),
             },
             task,
             open: true,
@@ -795,7 +803,7 @@ describe("TaskDetailsSheet", () => {
                 activeWorkspace: {
                   workspaceId: "workspace-a",
                   workspaceName: "Workspace A",
-                  repoPath: "/repo-a",
+                  checkout: testWorkspaceRecordCheckout("/repo-a"),
                 },
                 task,
                 open: true,

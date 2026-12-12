@@ -7,6 +7,7 @@ import {
 } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
 import type { ClientConnection } from "../connection/client-connection";
+import { TEST_RUNNER_ID } from "./runner-fixture";
 import { createWorkspaceRecordFixture } from "./shared-test-fixtures";
 import { createTestClientConnection, createTestHostConnection } from "./test-client-connection";
 
@@ -21,6 +22,7 @@ export const sessionEntryFixture = (
   workspaceName: "Workspace",
   displayName,
   kind: address.kind,
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "opencode",
   externalSessionId: "ses-1",
   workingDirectory: "/repo",

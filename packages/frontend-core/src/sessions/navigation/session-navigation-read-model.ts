@@ -25,7 +25,11 @@ import {
   isAgentSessionActivityActive,
   isAgentSessionActivityWorking,
 } from "../../lib/agent-session-activity-state";
-import { agentSessionIdentityKey, toAgentSessionIdentity } from "../../lib/agent-session-identity";
+import {
+  agentSessionIdentityKey,
+  toAgentSessionIdentity,
+  handoffLinkIdentities,
+} from "../../lib/agent-session-identity";
 import { buildRoleWorkflowState } from "../../lib/agent-workflow-state";
 import { parseTimestamp } from "../../lib/timestamps";
 import {
@@ -52,7 +56,7 @@ export type SessionNavigationRead<Data> =
 
 export type SessionNavigationWorkspace = Pick<
   WorkspaceRecord,
-  "workspaceId" | "workspaceName" | "repoPath" | "abbreviation" | "tileColor" | "iconDataUrl"
+  "workspaceId" | "workspaceName" | "checkout" | "abbreviation" | "tileColor" | "iconDataUrl"
 >;
 
 export type WorkspaceSessionStartupNavigationState = {
@@ -380,7 +384,10 @@ const taskEntries = (
     if (read?.status !== "ready") continue;
     const previousMembers = new Set(
       read.data.flatMap(
-        (record) => record.handoff?.links.map(({ from }) => agentSessionIdentityKey(from)) ?? [],
+        (record) =>
+          record.handoff?.links.map((link) =>
+            agentSessionIdentityKey(handoffLinkIdentities(link).from),
+          ) ?? [],
       ),
     );
     const activeRecords = read.data.filter(

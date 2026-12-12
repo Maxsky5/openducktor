@@ -180,7 +180,6 @@ export const createTerminalAdmission = ({
 
   const acquireTaskCleanupLease = ({
     workspaceId,
-    repoPath,
     taskIds,
   }: TerminalTaskScope): Effect.Effect<TerminalCleanupLease> => {
     const lastPreexistingReservationId = nextReservationId;
@@ -192,9 +191,7 @@ export const createTerminalAdmission = ({
       Effect.andThen(
         Effect.sync(() => {
           const keys = [
-            ...new Set(
-              taskIds.map((taskId) => terminalContextKey({ workspaceId, repoPath, taskId })),
-            ),
+            ...new Set(taskIds.map((taskId) => terminalContextKey({ workspaceId, taskId }))),
           ];
           return holdContexts(keys);
         }),

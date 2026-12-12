@@ -202,7 +202,7 @@ export const applyTaskPatch = (
   taskWorkflows: TaskWorkflowVersionCache,
 ) =>
   Effect.gen(function* () {
-    const current = yield* requireTaskRow(session, workspaceId, input.taskId, input.repoPath);
+    const current = yield* requireTaskRow(session, workspaceId, input.taskId);
     if (
       input.patch.issueType !== undefined &&
       !(yield* resolveTaskWorkflow(session, taskWorkflows, current)).issueTypes.includes(
@@ -269,12 +269,6 @@ export const applyTaskPatch = (
         { taskId: input.taskId },
       );
     }
-    const task = yield* getTaskRecord(
-      session,
-      workspaceId,
-      input.taskId,
-      input.repoPath,
-      taskWorkflows,
-    );
+    const task = yield* getTaskRecord(session, workspaceId, input.taskId, taskWorkflows);
     return { task, changed: Object.keys(updates).length > 0 };
   });

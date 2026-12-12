@@ -44,6 +44,7 @@ export { goalTaskMaterial } from "./task-workflow/goal-writer";
 export {
   buildNamingPrompt,
   chatNamingWorkText,
+  NAMING_ANSWER_SCHEMAS,
   NAMING_PROMPT_KEYS,
   NAMING_PROMPT_PLACEHOLDERS,
   NAMING_PROMPT_TEMPLATES,

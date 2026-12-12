@@ -1,3 +1,4 @@
+import type { WorkspaceRef } from "@openducktor/contracts";
 import { workflowArtifactId } from "@openducktor/contracts";
 import type { TaskArtifactSaveResult, WorkflowTaskArtifact } from "@openducktor/contracts";
 import { boardEvent, eventCursor } from "../../queries/task-view-sync.test-support";
@@ -32,12 +33,12 @@ const createQueryClient = () => {
 };
 
 const createOperations = ({
-  activeRepoPath = "/repo-a",
+  activeWorkspaceId = "workspace-1",
   queryClient = createQueryClient(),
   host: hostOverrides = {},
   loadDocument = mock(async () => ({ markdown: "", updatedAt: null })),
 }: {
-  activeRepoPath?: string | null;
+  activeWorkspaceId?: string | null;
   queryClient?: QueryClient;
   host?: Partial<DocumentOperationsHost>;
   loadDocument?: CreateDocumentOperationsArgs["loadDocument"];
@@ -49,8 +50,7 @@ const createOperations = ({
 
   return {
     operations: createDocumentOperations({
-      activeRepoPath,
-      activeWorkspaceId: "workspace-1",
+      activeWorkspaceId,
       host,
       queryClient,
       loadDocument,
@@ -86,20 +86,11 @@ describe("createDocumentOperations", () => {
         },
       });
       const listOptions = {
-        ...taskArtifactsQueryOptions(
-          queryClient,
-          { workspaceId: "workspace-1", repoPath: "/repo-a" },
-          "task-1",
-        ),
+        ...taskArtifactsQueryOptions(queryClient, { workspaceId: "workspace-1" }, "task-1"),
         staleTime: Infinity,
       };
       const contentOptions = {
-        ...taskDocumentQueryOptions(
-          queryClient,
-          { workspaceId: "workspace-1", repoPath: "/repo-a" },
-          "task-1",
-          section,
-        ),
+        ...taskDocumentQueryOptions(queryClient, { workspaceId: "workspace-1" }, "task-1", section),
         staleTime: Infinity,
       };
       await queryClient.fetchQuery(listOptions);
@@ -148,17 +139,12 @@ describe("createDocumentOperations", () => {
       const { operations, queryClient } = createOperations({
         host: { workflowArtifactSave: () => pending },
       });
-      const key = documentQueryKeys.document(
-        { workspaceId: "workspace-1", repoPath: "/repo-a" },
-        "task-1",
-        section,
-      );
+      const key = documentQueryKeys.document({ workspaceId: "workspace-1" }, "task-1", section);
       const initial = createTaskCardFixture({ id: "task-1" });
       initial.artifactSummary[section] = { present: true, updatedAt: "2026-04-10T13:09:00.000Z" };
-      queryClient.setQueryData(
-        taskQueryKeys.repoData({ workspaceId: "workspace-1", repoPath: "/repo-a" }),
-        { tasks: [initial] },
-      );
+      queryClient.setQueryData(taskQueryKeys.repoData({ workspaceId: "workspace-1" }), {
+        tasks: [initial],
+      });
       queryClient.setQueryData(key, {
         markdown: "# Before",
         updatedAt: "2026-04-10T13:09:00.000Z",
@@ -178,7 +164,7 @@ describe("createDocumentOperations", () => {
         card.artifactSummary[section] = reset
           ? { present: false }
           : { present: true, updatedAt: timestamp };
-        const event = boardEvent({ workspaceId: "workspace-1", repoPath: "/repo-a" }, [card]);
+        const event = boardEvent({ workspaceId: "workspace-1" }, [card]);
         event.boardChanges!.artifactChanges = written
           ? [
               {
@@ -253,14 +239,14 @@ describe("createDocumentOperations", () => {
       });
       const old = { markdown: "# Before the gap", updatedAt: "2026-04-10T13:09:00.000Z" };
       const queryKey = documentQueryKeys.document(
-        { workspaceId: "workspace-1", repoPath: "/repo-a" },
+        { workspaceId: "workspace-1" },
         "task-1",
         section,
       );
       queryClient.setQueryData(queryKey, old);
       const options = taskDocumentQueryOptions(
         queryClient,
-        { workspaceId: "workspace-1", repoPath: "/repo-a" },
+        { workspaceId: "workspace-1" },
         "task-1",
         section,
         () => pendingRead,
@@ -270,8 +256,8 @@ describe("createDocumentOperations", () => {
         .catch((error: Error) => error);
       const observer = new QueryObserver(queryClient, { ...options, staleTime: Infinity });
       const unsubscribe = observer.subscribe(() => {});
-      const listTasks = mock(async (scope: { workspaceId: string; repoPath: string }) => {
-        if (scope.repoPath !== "/repo-a") return [];
+      const listTasks = mock(async (scope: WorkspaceRef) => {
+        if (scope.workspaceId !== "workspace-1") return [];
         boardReadStarted();
         return boardResponse;
       });
@@ -279,16 +265,11 @@ describe("createDocumentOperations", () => {
       const sync = createTaskViewSync({ queryClient, ports: { listTasks, loadFreshDocument } });
       const card = createTaskCardFixture({ id: "task-1", updatedAt: saved.updatedAt });
       card.artifactSummary[section] = { present: true, updatedAt: saved.updatedAt };
-      const load = sync.loadWorkspace(
-        { workspaceId: "workspace-1", repoPath: "/repo-a" },
-        { forceFresh: true },
-      );
+      const load = sync.loadWorkspace({ workspaceId: "workspace-1" }, { forceFresh: true });
       let recovery: Promise<unknown> | undefined;
       try {
         await boardStarted;
-        recovery = sync.reconcileStreamSnapshot([
-          { workspaceId: "workspace-2", repoPath: "/repo-b" },
-        ]);
+        recovery = sync.reconcileStreamSnapshot([{ workspaceId: "workspace-2" }]);
         await operations.saveDocument("task-1", section, saved.markdown);
         boardResponse = Promise.resolve([card]);
         finishBoard([card]);
@@ -332,28 +313,27 @@ describe("createDocumentOperations", () => {
       initial.artifactSummary[section] = { present: true, updatedAt: initial.updatedAt };
       const old = { markdown: "# Before the gap", updatedAt: initial.updatedAt };
       const queryKey = documentQueryKeys.document(
-        { workspaceId: "workspace-1", repoPath: "/repo-a" },
+        { workspaceId: "workspace-1" },
         "task-1",
         section,
       );
       queryClient.setQueryData(queryKey, old);
-      queryClient.setQueryData(
-        taskQueryKeys.repoData({ workspaceId: "workspace-1", repoPath: "/repo-a" }),
-        { tasks: [initial] },
-      );
+      queryClient.setQueryData(taskQueryKeys.repoData({ workspaceId: "workspace-1" }), {
+        tasks: [initial],
+      });
       const reset = createTaskCardFixture({ ...initial, updatedAt: "2026-04-10T13:11:00.000Z" });
       reset.artifactSummary[section] = { present: false };
       const snapshotCards = omitted || unobserved ? [] : [reset];
-      const listTasks = mock(async (scope: { workspaceId: string; repoPath: string }) =>
-        scope.repoPath === "/repo-a" ? snapshotCards : [],
+      const listTasks = mock(async (scope: WorkspaceRef) =>
+        scope.workspaceId === "workspace-1" ? snapshotCards : [],
       );
       const boardObserver =
         activeRepoPath === "/repo-a" || unobserved
           ? null
           : new QueryObserver<RepoTaskData>(queryClient, {
-              queryKey: taskQueryKeys.repoData({ workspaceId: "workspace-1", repoPath: "/repo-a" }),
+              queryKey: taskQueryKeys.repoData({ workspaceId: "workspace-1" }),
               queryFn: async () => ({
-                tasks: await listTasks({ workspaceId: "workspace-1", repoPath: "/repo-a" }),
+                tasks: await listTasks({ workspaceId: "workspace-1" }),
               }),
               staleTime: Infinity,
             });
@@ -364,7 +344,7 @@ describe("createDocumentOperations", () => {
           ? new QueryObserver(queryClient, {
               ...taskDocumentQueryOptions(
                 queryClient,
-                { workspaceId: "workspace-1", repoPath: "/repo-a" },
+                { workspaceId: "workspace-1" },
                 "task-1",
                 section,
                 loadDocument,
@@ -387,7 +367,6 @@ describe("createDocumentOperations", () => {
             ? [
                 {
                   workspaceId: activeRepoPath === "/repo-a" ? "workspace-1" : "workspace-2",
-                  repoPath: activeRepoPath,
                 },
               ]
             : [],
@@ -404,7 +383,7 @@ describe("createDocumentOperations", () => {
         if (documentObserver) expect(documentObserver.getCurrentResult().data).toEqual(recovered);
         expect(
           queryClient.getQueryData<RepoTaskData>(
-            taskQueryKeys.repoData({ workspaceId: "workspace-1", repoPath: "/repo-a" }),
+            taskQueryKeys.repoData({ workspaceId: "workspace-1" }),
           )?.tasks,
         ).toEqual(unobserved ? [initial] : snapshotCards);
 
@@ -418,9 +397,9 @@ describe("createDocumentOperations", () => {
         await operations.saveDocument("task-1", section, later.markdown);
         expect(queryClient.getQueryData<TaskDocumentPayload>(queryKey)).toEqual(later);
         expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(false);
-        expect(listTasks.mock.calls.filter(([scope]) => scope.repoPath === "/repo-a")).toHaveLength(
-          unobserved ? 0 : activeRepoPath === "/repo-a" ? 1 : 2,
-        );
+        expect(
+          listTasks.mock.calls.filter(([scope]) => scope.workspaceId === "workspace-1"),
+        ).toHaveLength(unobserved ? 0 : activeRepoPath === "/repo-a" ? 1 : 2);
         expect(loadDocument).toHaveBeenCalledTimes(activeRepoPath === "/repo-a" ? 1 : 0);
       } finally {
         finishSave(saveResult("2026-04-10T13:10:00.000Z"));
@@ -449,7 +428,7 @@ describe("createDocumentOperations", () => {
         host: { workflowArtifactSave: () => pendingSave },
       });
       const queryKey = documentQueryKeys.document(
-        { workspaceId: "workspace-1", repoPath: "/repo-a" },
+        { workspaceId: "workspace-1" },
         "task-1",
         section,
       );
@@ -460,10 +439,9 @@ describe("createDocumentOperations", () => {
       initial.artifactSummary[section] = startsEmpty
         ? { present: false }
         : { present: true, updatedAt: old.updatedAt };
-      queryClient.setQueryData(
-        taskQueryKeys.repoData({ workspaceId: "workspace-1", repoPath: "/repo-a" }),
-        { tasks: [initial] },
-      );
+      queryClient.setQueryData(taskQueryKeys.repoData({ workspaceId: "workspace-1" }), {
+        tasks: [initial],
+      });
       if (change !== "cold") queryClient.setQueryData(queryKey, startsEmpty ? empty : old);
       const readDocument = mock(async () => old);
       const observer =
@@ -501,9 +479,7 @@ describe("createDocumentOperations", () => {
         snapshotCards = [card];
         snapshotDocument = empty;
         if (change === "snapshot" || change === "snapshot-start") {
-          const recovery = sync.reconcileStreamSnapshot([
-            { workspaceId: "workspace-1", repoPath: "/repo-a" },
-          ]);
+          const recovery = sync.reconcileStreamSnapshot([{ workspaceId: "workspace-1" }]);
           if (change === "snapshot-start") finishSave(saveResult(saved.updatedAt));
           await recovery;
         } else
@@ -512,7 +488,6 @@ describe("createDocumentOperations", () => {
               kind: "tasks_updated",
               eventId: "committed-change",
               workspaceId: "workspace-1",
-              repoPath: "/repo-a",
               taskIds: ["task-1"],
               removedTaskIds: change === "removed" ? ["task-1"] : [],
               taskSnapshots:
@@ -554,7 +529,7 @@ describe("createDocumentOperations", () => {
           }
         }
         const board = queryClient.getQueryData<RepoTaskData>(
-          taskQueryKeys.repoData({ workspaceId: "workspace-1", repoPath: "/repo-a" }),
+          taskQueryKeys.repoData({ workspaceId: "workspace-1" }),
         );
         expect(board?.tasks.map(toWireTaskCard)).toEqual(
           change === "removed" ? [] : [toWireTaskCard(card)],
@@ -589,7 +564,7 @@ describe("createDocumentOperations", () => {
       const options = () =>
         taskDocumentQueryOptions(
           queryClient,
-          { workspaceId: "workspace-1", repoPath: "/repo-a" },
+          { workspaceId: "workspace-1" },
           "task-1",
           section,
           () => pendingRead,
@@ -617,7 +592,7 @@ describe("createDocumentOperations", () => {
   );
 
   test("guards every operation when no active workspace is selected", async () => {
-    const { operations } = createOperations({ activeRepoPath: null });
+    const { operations } = createOperations({ activeWorkspaceId: null });
 
     await expect(operations.loadDocument("task-1", "qaReport")).rejects.toThrow(
       "Select a workspace first.",
@@ -638,21 +613,13 @@ describe("createDocumentOperations", () => {
       markdown: "# QA",
       updatedAt: "2026-02-22T10:02:00.000Z",
     });
-    expect(loadDocument).toHaveBeenCalledWith(
-      { workspaceId: "workspace-1", repoPath: "/repo-a" },
-      "task-1",
-      "qaReport",
-    );
+    expect(loadDocument).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-1", "qaReport");
   });
 
   test("saves a draft without a workflow event and updates its cache entry", async () => {
     const workflowArtifactSave = mock(async () => saveResult("2026-02-22T10:03:00.000Z"));
     const { operations, queryClient } = createOperations({ host: { workflowArtifactSave } });
-    const key = documentQueryKeys.document(
-      { workspaceId: "workspace-1", repoPath: "/repo-a" },
-      "task-1",
-      "plan",
-    );
+    const key = documentQueryKeys.document({ workspaceId: "workspace-1" }, "task-1", "plan");
     queryClient.setQueryData(key, {
       markdown: "# Old plan",
       updatedAt: "2026-02-22T10:00:00.000Z",
@@ -664,7 +631,6 @@ describe("createDocumentOperations", () => {
 
     expect(workflowArtifactSave).toHaveBeenCalledWith({
       workspaceId: "workspace-1",
-      repoPath: "/repo-a",
       taskId: "task-1",
       code: "plan",
       markdown: "# New plan",
@@ -678,17 +644,9 @@ describe("createDocumentOperations", () => {
 
   test("keeps unrelated document caches unchanged after a document mutation", async () => {
     const { operations, queryClient } = createOperations();
-    const otherKey = documentQueryKeys.document(
-      { workspaceId: "workspace-2", repoPath: "/repo-b" },
-      "task-1",
-      "spec",
-    );
+    const otherKey = documentQueryKeys.document({ workspaceId: "workspace-2" }, "task-1", "spec");
     queryClient.setQueryData(
-      documentQueryKeys.document(
-        { workspaceId: "workspace-1", repoPath: "/repo-a" },
-        "task-1",
-        "spec",
-      ),
+      documentQueryKeys.document({ workspaceId: "workspace-1" }, "task-1", "spec"),
       {
         markdown: "# Old spec",
         updatedAt: "2026-02-22T10:00:00.000Z",
@@ -710,11 +668,7 @@ describe("createDocumentOperations", () => {
       const { operations, queryClient } = createOperations({
         host: { workflowArtifactSave: mock(async () => saveResult("2026-02-22T10:01:00.000Z")) },
       });
-      const key = documentQueryKeys.document(
-        { workspaceId: "workspace-1", repoPath: "/repo-a" },
-        "task-1",
-        code,
-      );
+      const key = documentQueryKeys.document({ workspaceId: "workspace-1" }, "task-1", code);
       const newer = { markdown: "# Newer", updatedAt: "2026-02-22T10:05:00.000Z" };
       queryClient.setQueryData(key, newer);
 

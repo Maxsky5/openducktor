@@ -1,10 +1,11 @@
 import {
+  type AgentSessionLiveEnvelope,
   type AgentSessionLiveRef,
   type AgentSessionAuthorizedRoot,
   type AgentSessionLiveSnapshot,
   agentSessionLiveSnapshotSchema,
+  type RunnerWorkspaceRef,
 } from "@openducktor/contracts";
-import type { AgentSessionLiveEnvelopeDraft } from "./agent-session-live-envelope";
 import { Effect } from "effect";
 import { type HostError, HostOperationError } from "../../effect/host-errors";
 import {
@@ -32,7 +33,7 @@ export const createAgentSessionLiveRuntimeLifecycle = ({
   publishEnvelope,
   listSnapshots,
   refreshSnapshots,
-  observedRepoPaths,
+  observedScopes,
   onDetach,
   admitRoot,
   releaseRoot,
@@ -42,17 +43,15 @@ export const createAgentSessionLiveRuntimeLifecycle = ({
   readonly publishChanges: (
     changes: ReadonlyArray<AgentSessionLiveAdapterChange>,
   ) => Effect.Effect<void, HostError>;
-  readonly publishEnvelope: (
-    envelope: AgentSessionLiveEnvelopeDraft,
-  ) => Effect.Effect<void, HostError>;
+  readonly publishEnvelope: (envelope: AgentSessionLiveEnvelope) => Effect.Effect<void, HostError>;
   readonly listSnapshots: (
-    repoPath: string,
+    scope: RunnerWorkspaceRef,
   ) => Effect.Effect<ReadonlyArray<AgentSessionLiveSnapshot>, HostError>;
   readonly refreshSnapshots: (
     adapter: AgentSessionLiveAdapterPort,
   ) => Effect.Effect<void, HostError>;
-  /** Repositories whose live state a renderer has observed. */
-  readonly observedRepoPaths: () => ReadonlyArray<string>;
+  /** Workspace checkouts whose live state a renderer has observed. */
+  readonly observedScopes: () => ReadonlyArray<RunnerWorkspaceRef>;
   readonly admitRoot: (
     binding: AgentSessionLiveRegistration,
     root: AgentSessionAuthorizedRoot,
@@ -89,7 +88,7 @@ export const createAgentSessionLiveRuntimeLifecycle = ({
     publishChanges,
     publishEnvelope,
     listSnapshots,
-    observedRepoPaths,
+    observedScopes,
     markDetached: (adapter) => markDetached(adapter.binding),
   });
 

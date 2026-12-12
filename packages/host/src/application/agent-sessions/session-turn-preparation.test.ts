@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { blockSharedSettings } from "../../test-support/repo-settings-test-doubles";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { describe, expect, mock, test } from "bun:test";
@@ -19,7 +20,8 @@ import { toSettingsSnapshot } from "../workspaces/workspace-settings-model";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 
 const target: AgentMessageTarget = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "opencode",
   workingDirectory: "/repo/tree",
   externalSessionId: "saved",
@@ -75,6 +77,7 @@ const setup = (brokenSharedFile = false) => {
         Effect.succeed(
           taskCardFixture({
             artifactSummary: emptyArtifactSummary(),
+            runnerId: null,
             id: "task-1",
             title: "Current task",
             description,

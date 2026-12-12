@@ -16,7 +16,6 @@ import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 
 type UseAgentStudioSelectionStateArgs = {
   activeWorkspaceId: string | null;
-  workspaceRepoPath: string | null;
   isWorkspaceRestorePending: boolean;
   taskIdParam: string;
   sessionExternalIdParam: string | null;
@@ -47,7 +46,6 @@ export type AgentStudioSelectionStateModel = {
 
 export function useAgentStudioSelectionState({
   activeWorkspaceId,
-  workspaceRepoPath,
   isWorkspaceRestorePending,
   taskIdParam,
   sessionExternalIdParam,
@@ -121,7 +119,6 @@ export function useAgentStudioSelectionState({
       isWorkspaceRestorePending ||
       isNavigationPending ||
       currentSnapshot.routeQueryKey !== routeSelectionQueryKey ||
-      !workspaceRepoPath ||
       !activeWorkspaceId ||
       !selection.taskId ||
       !workflowRole
@@ -129,7 +126,7 @@ export function useAgentStudioSelectionState({
       return;
     void prefetchTaskArtifacts(
       queryClient,
-      { workspaceId: activeWorkspaceId, repoPath: workspaceRepoPath },
+      { workspaceId: activeWorkspaceId },
       selection.taskId,
       workflowRole,
     );
@@ -140,7 +137,6 @@ export function useAgentStudioSelectionState({
     currentSnapshot.routeQueryKey,
     routeSelectionQueryKey,
     activeWorkspaceId,
-    workspaceRepoPath,
     selection.taskId,
     workflowRole,
     queryClient,
@@ -220,14 +216,14 @@ export function useAgentStudioSelectionState({
         ) {
           return;
         }
-        if (activeWorkspaceId && workspaceRepoPath && nextSelection.taskId) {
+        if (activeWorkspaceId && nextSelection.taskId) {
           const role =
             nextSelection.hasExplicitRoleSelection || nextSelection.sessionIdentity
               ? nextSelection.role
               : null;
           void prefetchTaskArtifacts(
             queryClient,
-            { workspaceId: activeWorkspaceId, repoPath: workspaceRepoPath },
+            { workspaceId: activeWorkspaceId },
             nextSelection.taskId,
             role,
           );
@@ -235,13 +231,7 @@ export function useAgentStudioSelectionState({
         scheduleQueryUpdate(buildAgentStudioSelectionQueryUpdateFromState(nextSelection));
       });
     },
-    [
-      activeWorkspaceId,
-      workspaceRepoPath,
-      queryClient,
-      requestContextTransition,
-      scheduleQueryUpdate,
-    ],
+    [activeWorkspaceId, queryClient, requestContextTransition, scheduleQueryUpdate],
   );
 
   return {

@@ -11,94 +11,89 @@ import {
 import { agentSessionRefKey } from "@openducktor/core";
 import { pendingInputIdentity } from "./pending-input-identity";
 
+/**
+ * A notification of a live session, before the observer decorates it. The observer adds the
+ * workspace name and the task title.
+ */
+export type SessionNotificationOccurrence = Pick<
+  NotificationOccurrence,
+  "occurrenceId" | "workspaceId" | "kind" | "role" | "status" | "navigationTarget"
+> & {
+  /** The task of a workflow session. */
+  taskId?: string | undefined;
+};
+
 export type SessionNotificationSource = {
   association: AgentSessionScope | null;
   snapshot: AgentSessionLiveSnapshot;
 };
 
-export const createSessionNotificationBuilder = ({
-  repositoryLabel,
-  resolveTask,
-}: {
-  repositoryLabel: string;
-  resolveTask(taskId: string): { id: string; title?: string } | null;
-}) => {
-  let currentRepositoryLabel = repositoryLabel;
+/**
+ * An undecorated notification of a live session. The server adds the workspace name and the task
+ * title.
+ */
+export const sessionOccurrence = (
+  projection: SessionNotificationSource,
+  input: {
+    kind:
+      | "agent.permission_requested"
+      | "agent.question_asked"
+      | "agent.session_error"
+      | "agent.session_idle";
+    suffix: string;
+    status: string;
+    navigationTarget: NotificationNavigationTarget;
+  },
+): SessionNotificationOccurrence => {
+  const occurrence: SessionNotificationOccurrence = {
+    occurrenceId: `${input.kind}:${agentSessionRefKey(projection.snapshot.ref)}:${input.suffix}`,
+    kind: input.kind,
+    workspaceId: projection.snapshot.ref.workspaceId,
+    status: input.status,
+    navigationTarget: input.navigationTarget,
+  };
+  if (projection.association?.kind === "workflow") {
+    occurrence.taskId = projection.association.taskId;
+    occurrence.role = projection.association.role;
+  }
+  return occurrence;
+};
 
-  const sessionOccurrence = (
-    projection: SessionNotificationSource,
-    input: {
-      kind:
-        | "agent.permission_requested"
-        | "agent.question_asked"
-        | "agent.session_error"
-        | "agent.session_idle";
-      suffix: string;
-      status: string;
-      navigationTarget: NotificationNavigationTarget;
+export const sessionTarget = (
+  projection: SessionNotificationSource,
+): Omit<Extract<NotificationNavigationTarget, { type: "agent_session" }>, "type"> => {
+  const target: Omit<Extract<NotificationNavigationTarget, { type: "agent_session" }>, "type"> = {
+    workspaceId: projection.snapshot.ref.workspaceId,
+    session: toSessionIdentity(projection.snapshot.ref),
+  };
+  if (projection.association?.kind === "workflow") target.taskId = projection.association.taskId;
+  return target;
+};
+
+export const projectPendingInput = (
+  projection: SessionNotificationSource,
+  input:
+    | { inputKind: "permission"; request: AgentSessionLivePendingApprovalRequest }
+    | { inputKind: "question"; request: AgentSessionLivePendingQuestionRequest },
+): SessionNotificationOccurrence => {
+  const requestIdentity = pendingInputIdentity(input.request);
+  const kind =
+    input.inputKind === "permission" ? "agent.permission_requested" : "agent.question_asked";
+  const status =
+    input.inputKind === "permission"
+      ? permissionStatus(input.request)
+      : questionStatus(input.request);
+  return sessionOccurrence(projection, {
+    kind,
+    suffix: requestIdentity,
+    status,
+    navigationTarget: {
+      type: "pending_input",
+      ...sessionTarget(projection),
+      inputKind: input.inputKind,
+      requestId: requestIdentity,
     },
-  ): NotificationOccurrence => {
-    const occurrence: NotificationOccurrence = {
-      occurrenceId: `${input.kind}:${agentSessionRefKey(projection.snapshot.ref)}:${input.suffix}`,
-      kind: input.kind,
-      repoPath: projection.snapshot.ref.repoPath,
-      repositoryLabel: currentRepositoryLabel,
-      status: input.status,
-      navigationTarget: input.navigationTarget,
-    };
-    if (projection.association?.kind === "workflow") {
-      const taskId = projection.association.taskId;
-      occurrence.task = resolveTask(taskId) ?? { id: taskId };
-      occurrence.role = projection.association.role;
-    }
-    return occurrence;
-  };
-
-  const sessionTarget = (
-    projection: SessionNotificationSource,
-  ): Omit<Extract<NotificationNavigationTarget, { type: "agent_session" }>, "type"> => {
-    const target: Omit<Extract<NotificationNavigationTarget, { type: "agent_session" }>, "type"> = {
-      repoPath: projection.snapshot.ref.repoPath,
-      session: toSessionIdentity(projection.snapshot.ref),
-    };
-    if (projection.association?.kind === "workflow") target.taskId = projection.association.taskId;
-    return target;
-  };
-
-  const projectPendingInput = (
-    projection: SessionNotificationSource,
-    input:
-      | { inputKind: "permission"; request: AgentSessionLivePendingApprovalRequest }
-      | { inputKind: "question"; request: AgentSessionLivePendingQuestionRequest },
-  ): NotificationOccurrence => {
-    const requestIdentity = pendingInputIdentity(input.request);
-    const kind =
-      input.inputKind === "permission" ? "agent.permission_requested" : "agent.question_asked";
-    const status =
-      input.inputKind === "permission"
-        ? permissionStatus(input.request)
-        : questionStatus(input.request);
-    return sessionOccurrence(projection, {
-      kind,
-      suffix: requestIdentity,
-      status,
-      navigationTarget: {
-        type: "pending_input",
-        ...sessionTarget(projection),
-        inputKind: input.inputKind,
-        requestId: requestIdentity,
-      },
-    });
-  };
-
-  return {
-    sessionOccurrence,
-    sessionTarget,
-    projectPendingInput,
-    setRepositoryLabel(label: string) {
-      currentRepositoryLabel = label;
-    },
-  };
+  });
 };
 
 /**
@@ -113,6 +108,7 @@ export const toNotificationStatus = (message: string): string =>
     .slice(0, 240);
 
 const toSessionIdentity = (ref: AgentSessionLiveSnapshot["ref"]): NotificationSessionIdentity => ({
+  runnerId: ref.runnerId,
   externalSessionId: ref.externalSessionId,
   runtimeKind: ref.runtimeKind,
   workingDirectory: ref.workingDirectory,

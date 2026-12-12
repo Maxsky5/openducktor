@@ -14,7 +14,6 @@ export const withWorktreeRefresh =
       await invalidateTerminalList(queryClient, {
         kind: "task",
         workspaceId: request.workspaceId,
-        repoPath: request.repoPath,
         taskId: request.taskId,
       }).catch((cause) => console.error("Cannot refresh the workflow terminals.", cause));
       return outcome;
@@ -24,7 +23,6 @@ export const withWorktreeRefresh =
         .invalidateQueries({
           queryKey: taskWorktreeQueryKeys.taskWorktree({
             workspaceId: request.workspaceId,
-            repoPath: request.repoPath,
             taskId: request.taskId,
           }),
         })

@@ -1,10 +1,5 @@
 import { Cause, Effect } from "effect";
 import type { McpHostBridgeServer } from "../adapters/mcp/mcp-host-bridge-server";
-import type { BrowserService } from "../application/browser/browser-service-types";
-import type {
-  TerminalService,
-  TerminalServiceError,
-} from "../application/terminals/terminal-service";
 import {
   causeMessages,
   type HostError,
@@ -20,21 +15,10 @@ export type HostLifecycleLogger = {
 
 export type HostShutdownStep = {
   label: string;
-  run: () => Effect.Effect<void, HostError | TerminalServiceError>;
+  run: () => Effect.Effect<void, Error>;
 };
 
 class HostLifecycleLoggingError extends HostOperationError {}
-
-export const createStopTerminalsStep = (terminalService: TerminalService): HostShutdownStep => ({
-  label: "interactive terminals",
-  run: () => terminalService.dispose(),
-});
-
-/** Ends every browser page and stops the browser engine. */
-export const createStopBrowserStep = (browserService: BrowserService): HostShutdownStep => ({
-  label: "browser tabs",
-  run: () => browserService.dispose(),
-});
 
 export const writeHostLifecycleLog = (
   logger: HostLifecycleLogger,
@@ -67,14 +51,55 @@ const captureHostLifecycleLogFailure = (
 const isHostLifecycleLoggingFailure = (cause: unknown): cause is HostOperationError =>
   cause instanceof HostLifecycleLoggingError;
 
-export const runShutdownSteps = (
-  steps: HostShutdownStep[],
+/**
+ * What a run of shutdown steps reports: each failure as "step: message", in step order, and the
+ * first failure of the lifecycle log.
+ */
+export type HostShutdownReport = {
+  failedSteps: string[];
+  loggingFailure: HostOperationError | undefined;
+};
+
+/**
+ * Shutdown steps that another part runs and logs, such as a stop phase of a runner. The label
+ * names the group only when the group itself fails.
+ */
+export type HostShutdownGroup = {
+  label: string;
+  runGroup: () => Effect.Effect<HostShutdownReport, HostError>;
+};
+
+const isShutdownGroup = (step: HostShutdownStep | HostShutdownGroup): step is HostShutdownGroup =>
+  "runGroup" in step;
+
+/**
+ * Runs each step in order, logs it, and goes on after a failed step. A group logs its own steps,
+ * so only its failures join the report.
+ */
+export const reportShutdownSteps = (
+  steps: readonly (HostShutdownStep | HostShutdownGroup)[],
   logger: HostLifecycleLogger,
-): Effect.Effect<void, HostOperationErrorAggregate> =>
+): Effect.Effect<HostShutdownReport> =>
   Effect.gen(function* () {
     const errors: string[] = [];
     let loggingFailure: HostOperationError | undefined;
     for (const step of steps) {
+      if (isShutdownGroup(step)) {
+        const group = yield* Effect.result(step.runGroup());
+        if (group._tag === "Success") {
+          errors.push(...group.success.failedSteps);
+          loggingFailure ??= group.success.loggingFailure;
+          continue;
+        }
+        loggingFailure = yield* captureHostLifecycleLogFailure(
+          logger,
+          "error",
+          `Failed to stop ${step.label}: ${group.failure.message}`,
+          loggingFailure,
+        );
+        errors.push(`${step.label}: ${group.failure.message}`);
+        continue;
+      }
       loggingFailure = yield* captureHostLifecycleLogFailure(
         logger,
         "info",
@@ -108,6 +133,16 @@ export const runShutdownSteps = (
         );
       }
     }
+    return { failedSteps: errors, loggingFailure };
+  });
+
+/** Runs the shutdown steps, and fails with every failed step and the first logging failure. */
+export const runShutdownSteps = (
+  steps: readonly (HostShutdownStep | HostShutdownGroup)[],
+  logger: HostLifecycleLogger,
+): Effect.Effect<void, HostOperationErrorAggregate> =>
+  Effect.gen(function* () {
+    const { failedSteps: errors, loggingFailure } = yield* reportShutdownSteps(steps, logger);
     if (loggingFailure && errors.length > 0) {
       return yield* Effect.fail(
         new HostOperationError({

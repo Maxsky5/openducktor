@@ -7,6 +7,7 @@ import {
   LONG_TRANSCRIPT_SAMPLE,
 } from "./agent-chat-message-card-test-harness";
 import { buildMessage } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 describe("AgentChatMessageCard system messages", () => {
   test("shows the runtime direction and omitted context on the handoff marker", () => {
@@ -342,6 +343,7 @@ describe("AgentChatMessageCard system messages", () => {
           },
         }),
         sessionIdentity: {
+          runnerId: TEST_RUNNER_ID,
           runtimeKind: "claude",
           workingDirectory: "/repo",
         },

@@ -36,8 +36,8 @@ const createAgentSessionFixture = (overrides: AgentSessionFixtureOverrides = {})
 const createAgentSessionSummaryFixture = (overrides: AgentSessionFixtureOverrides = {}) =>
   toAgentSessionSummary(createAgentSessionFixture(overrides));
 
-const repoPath = "/repo";
-const readModelLoadState = readyAgentSessionReadModelLoadState(repoPath);
+const workspaceId = "workspace-1";
+const readModelLoadState = readyAgentSessionReadModelLoadState(workspaceId);
 const repoSettings = {
   worktreeBasePath: "",
   branchPrefix: "",
@@ -295,12 +295,12 @@ describe("selected-session-view-projection", () => {
   test("waits for runtime readiness before resolving selected task read-model loading", () => {
     const projection = project({
       selectedTask: createTaskCardFixture(),
-      readModelLoadState: loadingAgentSessionReadModelLoadState(repoPath),
+      readModelLoadState: loadingAgentSessionReadModelLoadState(workspaceId),
       runtimeReadinessState: "checking",
     });
     const readyProjection = project({
       selectedTask: createTaskCardFixture(),
-      readModelLoadState: loadingAgentSessionReadModelLoadState(repoPath),
+      readModelLoadState: loadingAgentSessionReadModelLoadState(workspaceId),
       runtimeReadinessState: "ready",
     });
 
@@ -322,7 +322,7 @@ describe("selected-session-view-projection", () => {
       sessionSummary: summary,
       selectedTask: createTaskCardFixture(),
       readModelLoadState: failedAgentSessionReadModelLoadState(
-        repoPath,
+        workspaceId,
         "Session history failed",
         "live-stream",
       ),
@@ -364,7 +364,7 @@ describe("selected-session-view-projection", () => {
       sessionFault: { message: "This exact session failed." },
       selectedTask: createTaskCardFixture(),
       readModelLoadState: failedAgentSessionReadModelLoadState(
-        repoPath,
+        workspaceId,
         "Session history failed.",
         "live-stream",
       ),

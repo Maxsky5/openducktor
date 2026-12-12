@@ -1,4 +1,10 @@
 import {
+  type RepoGitConfig,
+  type SettingsRepoConfig,
+  settingsRepoConfigSchema,
+} from "@openducktor/contracts";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
   createTaskActionRunner,
   type TaskActionRunnerHandlers,
 } from "@openducktor/frontend-core/tasks/workflow/task-action-runner";
@@ -22,6 +28,23 @@ import type {
 } from "@/types/state-slices";
 
 export * from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+
+/**
+ * The saved settings of a workspace with a checkout on the test runner. It replaces the
+ * frontend-core fixture of the same name, which still gives the folder outside the checkout.
+ */
+export const createRepoSettingsConfigFixture = (
+  workspaceId: string,
+  repoPath: string,
+  provider?: RepoGitConfig["provider"],
+): SettingsRepoConfig =>
+  settingsRepoConfigSchema.parse({
+    workspaceId,
+    workspaceName: workspaceId,
+    checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+    defaultTargetBranch: { remote: "origin", branch: "main" },
+    git: provider === undefined ? {} : { provider },
+  });
 
 /** A column of the built-in board with its tasks. Explicit fields win. */
 export const createKanbanColumnFixture = (
@@ -91,7 +114,7 @@ export const createChecksStateFixture = (
 ): ChecksStateContextValue => ({
   pathCheck: createObservedCheckFixture(),
   gitCheck: createObservedCheckFixture(),
-  checksRepoPath: null,
+  checksWorkspaceId: null,
   taskStoreCheck: createObservedCheckFixture(),
   isRefreshingChecks: false,
   refreshChecks: async () => undefined,

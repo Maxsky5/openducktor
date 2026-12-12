@@ -29,6 +29,7 @@ const SCROLL_RESTORE_FRAMES = 30;
  * to the other panel.
  */
 export function FileTabView({
+  runnerId,
   tab,
   ownerKey,
   isShown,
@@ -66,6 +67,7 @@ export function FileTabView({
   return (
     <div ref={root} className="h-full min-h-0" onScrollCapture={onScroll}>
       <TaskExecutionSelectedFilePreview
+        runnerId={runnerId}
         selectedFile={file}
         // The preview tab shows the old file until the next file is ready.
         preservePreviousSnapshot

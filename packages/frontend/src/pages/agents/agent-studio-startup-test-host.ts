@@ -45,7 +45,6 @@ export function createAgentStudioStartupTestHost(
         const operation = {
           context: request.startup,
           workspaceId: request.workspaceId,
-          repoPath: request.repoPath,
           scope: { kind: "task" as const, taskId: request.taskId, role: result.role },
         };
         const startupProgress: StartupOperationSnapshot = session
@@ -57,6 +56,7 @@ export function createAgentStudioStartupTestHost(
                   kind: "task",
                   runtimeSession: session,
                   record: {
+                    runnerId: session.runnerId,
                     externalSessionId: session.externalSessionId,
                     runtimeKind: session.runtimeKind,
                     workingDirectory: session.workingDirectory,

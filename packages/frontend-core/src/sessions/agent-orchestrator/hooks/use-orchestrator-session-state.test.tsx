@@ -9,6 +9,7 @@ import { createHookHarness as createSharedHookHarness } from "../../../test-supp
 import type { AgentSessionState } from "../../../types/agent-orchestrator";
 import { useOrchestratorSessionState } from "./use-orchestrator-session-state";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const taskFixture: TaskCard = {
   ...createTaskCardFixture(),
@@ -37,6 +38,7 @@ const taskFixture: TaskCard = {
 };
 
 const createSessionFixture = (): AgentSessionState => ({
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "opencode",
   externalSessionId: "external-1",
   sessionAssociation: {
@@ -123,7 +125,7 @@ describe("agent-orchestrator/hooks/use-orchestrator-session-state", () => {
     };
 
     const harness = createHookHarness({
-      workspaceRepoPath: "/tmp/repo-a",
+      workspaceId: "repo-a",
       tasks: [taskFixture],
     });
 
@@ -132,7 +134,7 @@ describe("agent-orchestrator/hooks/use-orchestrator-session-state", () => {
 
       expect(harness.getLatest().taskRef.current).toEqual([taskFixture]);
       await harness.update({
-        workspaceRepoPath: "/tmp/repo-a",
+        workspaceId: "repo-a",
         tasks: [nextTask],
       });
 
@@ -145,7 +147,7 @@ describe("agent-orchestrator/hooks/use-orchestrator-session-state", () => {
   test("keeps session state owned by the session store", async () => {
     const session = createSessionFixture();
     const harness = createHookHarness({
-      workspaceRepoPath: "/tmp/repo-a",
+      workspaceId: "repo-a",
       tasks: [taskFixture],
     });
 
@@ -173,7 +175,7 @@ describe("agent-orchestrator/hooks/use-orchestrator-session-state", () => {
 
   test("invalidates controller work and clears turn state on unmount", async () => {
     const harness = createHookHarness({
-      workspaceRepoPath: "/tmp/repo-a",
+      workspaceId: "repo-a",
       tasks: [taskFixture],
     });
 
@@ -191,7 +193,7 @@ describe("agent-orchestrator/hooks/use-orchestrator-session-state", () => {
       const before = harness.getLatest().repoEpochRef.current;
       await harness.unmount();
       expect(harness.getLatest().repoEpochRef.current).toBeGreaterThan(before);
-      expect(harness.getLatest().currentWorkspaceRepoPathRef.current).toBeNull();
+      expect(harness.getLatest().currentWorkspaceIdRef.current).toBeNull();
 
       expect(
         harness.getLatest().sessionTurnState.timing.readTurnUserMessageStartedAtMs("session-1"),

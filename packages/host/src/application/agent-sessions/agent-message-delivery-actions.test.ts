@@ -8,6 +8,7 @@ import {
   editIdOf,
   failureOf,
   ref,
+  scope,
   slashCommand,
   target,
 } from "./test-support/agent-message-delivery-harness";
@@ -80,7 +81,7 @@ describe("agent message delivery: queue actions and steering", () => {
 
     expect(staleSave?.message).toContain("This edit ended or changed elsewhere");
     expect(staleCancel?.message).toContain("This edit ended or changed elsewhere");
-    expect(harness.service.listQueues("/repo")[0]?.entries[0]).toMatchObject({
+    expect(harness.service.listQueues(scope)[0]?.entries[0]).toMatchObject({
       state: "editing",
       editId: editIdOf(secondEdit.queue.entries[0]),
       parts: [{ kind: "text", text: "first" }],
@@ -97,7 +98,7 @@ describe("agent message delivery: queue actions and steering", () => {
     await harness.runBackground();
 
     expect(harness.sentTexts()).toEqual(["first:new_turn", "second:new_turn"]);
-    expect(harness.service.listQueues("/repo")).toEqual([]);
+    expect(harness.service.listQueues(scope)).toEqual([]);
   });
 
   test("refuses an action that names another session scope than the owner of the queue", async () => {
@@ -154,7 +155,7 @@ describe("agent message delivery: queue actions and steering", () => {
     await harness.runBackground();
 
     expect(await removal).toMatchObject({ message: "Delivery of this message already started." });
-    expect(harness.service.listQueues("/repo")).toEqual([]);
+    expect(harness.service.listQueues(scope)).toEqual([]);
   });
 
   test("keeps a pause while blocking input or an unavailable session remains", async () => {
@@ -207,7 +208,7 @@ describe("agent message delivery: queue actions and steering", () => {
 
     await harness.manage({ kind: "steer", submissionId: "submission-first" });
 
-    expect(harness.service.listQueues("/repo")).toEqual([]);
+    expect(harness.service.listQueues(scope)).toEqual([]);
   });
 
   test("keeps the failure pause after live confirmation clears the only queued steer", async () => {
@@ -229,7 +230,7 @@ describe("agent message delivery: queue actions and steering", () => {
       "The agent received the message, but a later update failed",
     );
     await harness.manage({ kind: "resume" });
-    expect(harness.service.listQueues("/repo")).toEqual([]);
+    expect(harness.service.listQueues(scope)).toEqual([]);
   });
 
   test("keeps a message that failed to steer and pauses delivery", async () => {
@@ -245,7 +246,7 @@ describe("agent message delivery: queue actions and steering", () => {
     );
 
     expect(failure).toMatchObject({ message: "The turn ended." });
-    expect(harness.service.listQueues("/repo")[0]?.entries[0]).toMatchObject({
+    expect(harness.service.listQueues(scope)[0]?.entries[0]).toMatchObject({
       state: "queued",
       error: "The turn ended.",
     });
@@ -277,7 +278,7 @@ describe("agent message delivery: queue actions and steering", () => {
 
     expect(failure).toMatchObject({ message: "Update Codex to 0.106.0 or later." });
     expect(harness.sentTexts()).toEqual([]);
-    expect(harness.service.listQueues("/repo")).toEqual([]);
+    expect(harness.service.listQueues(scope)).toEqual([]);
 
     const slashHarness = createHarness();
     slashHarness.outcomes.push("busy");
@@ -309,7 +310,7 @@ describe("agent message delivery: queue actions and steering", () => {
     );
 
     expect(failure).toMatchObject({ field: "parts" });
-    expect(harness.service.listQueues("/repo")[0]).toMatchObject({
+    expect(harness.service.listQueues(scope)[0]).toMatchObject({
       entries: [{ submissionId: "submission-command", state: "queued" }],
       pause: null,
     });
@@ -524,7 +525,7 @@ describe("agent message delivery: unknown acceptance", () => {
         delivery,
         submissionId: "submission-first",
       });
-      expect(harness.service.listQueues("/repo")).toEqual([]);
+      expect(harness.service.listQueues(scope)).toEqual([]);
     },
   );
 

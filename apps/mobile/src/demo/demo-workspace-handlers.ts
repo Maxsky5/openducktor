@@ -15,12 +15,7 @@ import { CATALOGS } from "@openducktor/product-scenes/sample/models";
 import { DEMO_RUNTIME_KINDS, isDemoRuntimeKind } from "./demo-models";
 import { runtimeIdOf } from "./demo-sessions";
 import { DEMO_DONE_VISIBLE_DAYS } from "./demo-tasks";
-import {
-  DEMO_HOST_INSTANCE_ID,
-  type DemoWorld,
-  findWorkspace,
-  findWorkspaceByRepo,
-} from "./demo-world";
+import { DEMO_HOST_INSTANCE_ID, DEMO_RUNNER_ID, type DemoWorld, findWorkspace } from "./demo-world";
 
 const RUNTIME_DESCRIPTORS = {
   opencode: OPENCODE_RUNTIME_DESCRIPTOR,
@@ -148,13 +143,15 @@ export const createDemoWorkspaceHandlers = (world: DemoWorld) => {
 
   const workspaces = () => [...world.workspaces.values()].map((workspace) => workspace.record);
 
-  const checkoutOf = (repoPath: string, workingDir?: string) => {
-    const workspace = findWorkspaceByRepo(world, repoPath);
-    return { workspace, checkout: workspace.repository.checkout(workingDir ?? repoPath) };
+  const checkoutOf = (workspaceId: string, workingDir?: string) => {
+    const workspace = findWorkspace(world, workspaceId);
+    const { repository } = workspace;
+    return { workspace, checkout: repository.checkout(workingDir ?? repository.repoPath) };
   };
 
   return {
     runtimeDefinitionsList: async () => Object.values(RUNTIME_DESCRIPTORS_BY_KIND),
+    runnersList: async () => ({ runners: [{ runnerId: DEMO_RUNNER_ID, embedded: true }] }),
     runtimeStatus: async () => ({
       hostInstanceId: DEMO_HOST_INSTANCE_ID,
       runtimes: DEMO_RUNTIME_KINDS.map(runtimeStatus),
@@ -196,7 +193,7 @@ export const createDemoWorkspaceHandlers = (world: DemoWorld) => {
       };
     },
     agentRuntimeSearchFiles: async (input) => {
-      const { workspace, checkout } = checkoutOf(input.repoPath, input.workingDirectory);
+      const { workspace, checkout } = checkoutOf(input.workspaceId, input.workingDirectory);
       const query = input.query.trim().toLowerCase();
       return workspace.repository
         .paths(checkout)
@@ -240,8 +237,8 @@ export const createDemoWorkspaceHandlers = (world: DemoWorld) => {
       taskStorePath: "/Users/sam/.openducktor/database.sqlite",
       taskStoreError: null,
     }),
-    gitGetBranches: async (repoPath) => {
-      const workspace = findWorkspaceByRepo(world, repoPath);
+    gitGetBranches: async ({ workspaceId }) => {
+      const workspace = findWorkspace(world, workspaceId);
       const target = workspace.defaultTargetBranch.branch;
       return [
         { name: target, isCurrent: true, isRemote: false },
@@ -254,11 +251,11 @@ export const createDemoWorkspaceHandlers = (world: DemoWorld) => {
         { name: `origin/${target}`, isCurrent: false, isRemote: true },
       ];
     },
-    gitGetCurrentBranch: async (repoPath, workingDir) => {
-      const { checkout } = checkoutOf(repoPath, workingDir);
+    gitGetCurrentBranch: async ({ workspaceId }, workingDir) => {
+      const { checkout } = checkoutOf(workspaceId, workingDir);
       return { name: checkout.branch, detached: false, revision: checkout.revision };
     },
-    gitGetComparisonTarget: async (_repoPath, _workingDir, target) => ({
+    gitGetComparisonTarget: async (_checkout, _workingDir, target) => ({
       kind: "available",
       reference:
         target.branch === "@{upstream}"
@@ -268,28 +265,28 @@ export const createDemoWorkspaceHandlers = (world: DemoWorld) => {
             : `refs/heads/${target.branch}`,
     }),
     gitFetchRemote: async () => ({ outcome: "skipped_no_remote", output: "" }),
-    gitGetLocalChanges: async (repoPath, workingDir) => {
-      const { workspace, checkout } = checkoutOf(repoPath, workingDir);
+    gitGetLocalChanges: async ({ workspaceId }, workingDir) => {
+      const { workspace, checkout } = checkoutOf(workspaceId, workingDir);
       return workspace.repository.localChanges(checkout, clock.now());
     },
-    gitGetWorktreeStatus: async (repoPath, targetBranch, _diffScope, workingDir) => {
-      const { workspace, checkout } = checkoutOf(repoPath, workingDir);
+    gitGetWorktreeStatus: async ({ workspaceId }, targetBranch, _diffScope, workingDir) => {
+      const { workspace, checkout } = checkoutOf(workspaceId, workingDir);
       return workspace.repository.worktreeStatus(checkout, targetBranch, clock.now());
     },
     filesystemRefreshTree: async (input) => {
-      const { workspace, checkout } = checkoutOf(findRepoOf(input.rootPath), input.rootPath);
+      const { workspace, checkout } = checkoutOf(findWorkspaceOf(input.rootPath), input.rootPath);
       return workspace.repository.fileTree(checkout, input.targetBranch ?? null);
     },
     filesystemReadTextFile: async (input) => {
-      const { workspace, checkout } = checkoutOf(findRepoOf(input.rootPath), input.rootPath);
+      const { workspace, checkout } = checkoutOf(findWorkspaceOf(input.rootPath), input.rootPath);
       return workspace.repository.readFileResult(checkout, input.relativePath);
     },
   } satisfies Partial<HostClient>;
 
-  /** The repository of a checkout folder. */
-  function findRepoOf(rootPath: string): string {
+  /** The workspace of a checkout folder. */
+  function findWorkspaceOf(rootPath: string): string {
     for (const workspace of world.workspaces.values()) {
-      if (workspace.repository.findCheckout(rootPath)) return workspace.record.repoPath;
+      if (workspace.repository.findCheckout(rootPath)) return workspace.record.workspaceId;
     }
     throw new Error("This folder is not in a demo repository. Refresh the files.");
   }

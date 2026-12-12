@@ -24,7 +24,8 @@ const bindStartInput = (
 ): StartAgentSessionInput => {
   requireOpenCodeRuntime(input.runtimeKind);
   const boundInput: StartAgentSessionInput = {
-    repoPath: input.repoPath,
+    runnerId: input.runnerId,
+    workspaceId: input.workspaceId,
     workingDirectory: input.workingDirectory,
     sessionScope: input.sessionScope,
     systemPrompt: input.systemPrompt,
@@ -41,7 +42,8 @@ const bindResumeInput = (
 ): ResumeAgentSessionInput => {
   requireOpenCodeRuntime(input.runtimeKind);
   const boundInput: ResumeAgentSessionInput = {
-    repoPath: input.repoPath,
+    runnerId: input.runnerId,
+    workspaceId: input.workspaceId,
     workingDirectory: input.workingDirectory,
     externalSessionId: input.externalSessionId,
     sessionScope: input.sessionScope,
@@ -55,7 +57,8 @@ const bindContinueInterruptedTurnInput = (
 ): ContinueInterruptedAgentTurnInput => {
   requireOpenCodeRuntime(input.runtimeKind);
   const boundInput: ContinueInterruptedAgentTurnInput = {
-    repoPath: input.repoPath,
+    runnerId: input.runnerId,
+    workspaceId: input.workspaceId,
     workingDirectory: input.workingDirectory,
     externalSessionId: input.externalSessionId,
     sessionScope: input.sessionScope,
@@ -69,7 +72,8 @@ const bindForkInput = (
 ): ForkAgentSessionInput => {
   requireOpenCodeRuntime(input.runtimeKind);
   const boundInput: ForkAgentSessionInput = {
-    repoPath: input.repoPath,
+    runnerId: input.runnerId,
+    workspaceId: input.workspaceId,
     workingDirectory: input.workingDirectory,
     sessionScope: input.sessionScope,
     systemPrompt: input.systemPrompt,
@@ -110,7 +114,8 @@ const bindSendInput = (
 ): SendAgentUserMessageInput => {
   requireOpenCodeRuntime(input.runtimeKind);
   const boundInput: SendAgentUserMessageInput = {
-    repoPath: input.repoPath,
+    runnerId: input.runnerId,
+    workspaceId: input.workspaceId,
     workingDirectory: input.workingDirectory,
     externalSessionId: input.externalSessionId,
     sessionScope: input.sessionScope,
@@ -154,15 +159,27 @@ export const createOpenCodeAgentEngineTestAdapter = (
   listRuntimeDefinitions: () => adapter.listRuntimeDefinitions(),
   loadRuntimeCatalog: (input) => adapter.loadRuntimeCatalog(validateOpenCodeInput(input)),
   searchFiles: (input) => adapter.searchFiles(validateOpenCodeInput(input)),
-  startSession: (input) => adapter.startSession(bindStartInput(input)),
-  resumeSession: (input) => adapter.resumeSession(bindResumeInput(input)),
-  continueInterruptedTurn: (input) =>
-    adapter.continueInterruptedTurn(bindContinueInterruptedTurnInput(input)),
+  startSession: async (input) => ({
+    ...(await adapter.startSession(bindStartInput(input))),
+    runnerId: input.runnerId,
+  }),
+  resumeSession: async (input) => ({
+    ...(await adapter.resumeSession(bindResumeInput(input))),
+    runnerId: input.runnerId,
+  }),
+  continueInterruptedTurn: async (input) => ({
+    ...(await adapter.continueInterruptedTurn(bindContinueInterruptedTurnInput(input))),
+    runnerId: input.runnerId,
+  }),
   releaseSession: (input) => adapter.releaseSession(input),
-  forkSession: (input) => adapter.forkSession(bindForkInput(input)),
+  forkSession: async (input) => ({
+    ...(await adapter.forkSession(bindForkInput(input))),
+    runnerId: input.runnerId,
+  }),
   updateSessionModel: (input) =>
     adapter.updateSessionModel({
-      repoPath: input.repoPath,
+      runnerId: input.runnerId,
+      workspaceId: input.workspaceId,
       runtimeKind: input.runtimeKind,
       workingDirectory: input.workingDirectory,
       externalSessionId: input.externalSessionId,

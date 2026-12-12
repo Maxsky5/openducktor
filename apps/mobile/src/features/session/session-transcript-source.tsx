@@ -72,7 +72,8 @@ export function LiveSessionTranscript({
 }: SourceProps): ReactElement {
   const { target, interaction } = useSessionScreen();
   const { open: gateOpen } = useCommandGate();
-  const { identity, repoPath, sessionKey, owner, sessionScope } = target;
+  const { identity, sessionKey, owner, sessionScope } = target;
+  const { workspaceId } = target.workspace;
   const { runtimeReadiness } = interaction;
   // Defer both the initial transcript mount (so the screen push starts before FlashList and
   // Markdown parse the visible rows) and live streaming updates (so taps and keystrokes stay fast).
@@ -100,8 +101,7 @@ export function LiveSessionTranscript({
   const taskHandoff = useTaskRuntimeHandoff(
     owner.kind === "task"
       ? {
-          repoPath,
-          workspaceId: target.workspace.workspaceId,
+          workspaceId,
           taskId: owner.taskId,
           role: owner.role,
         }
@@ -110,7 +110,7 @@ export function LiveSessionTranscript({
   );
   const handoffTranscript = useRuntimeHandoffTranscript({
     session: baseSession,
-    repoPath,
+    workspaceId,
     scope: sessionScope,
     links: owner.kind === "chat" ? owner.record.handoff?.links : taskHandoff?.links,
   });
@@ -123,7 +123,7 @@ export function LiveSessionTranscript({
     runtimeReadiness,
   });
   const recovery = useFailedTranscriptAction({
-    scopeKey: repoPath,
+    scopeKey: workspaceId,
     transcriptState,
     identity,
     hasLoadedSession: liveSession !== null,
@@ -141,7 +141,7 @@ export function LiveSessionTranscript({
   });
   const transcriptTarget = useMemo(() => ({ ...identity, sessionScope }), [identity, sessionScope]);
   const transcript = resolveAgentChatTranscriptPresentation({
-    repoPath,
+    workspaceId,
     sessionKey,
     session: presentation.transcriptSession,
     target: transcriptTarget,
@@ -188,7 +188,8 @@ export function ReadOnlySessionTranscript({
 }: SourceProps): ReactElement {
   const { target, interaction } = useSessionScreen();
   const { open: gateOpen } = useCommandGate();
-  const { identity, repoPath, runtimeProfileId, sessionKey, sessionScope } = target;
+  const { identity, runtimeProfileId, sessionKey, sessionScope } = target;
+  const { workspaceId } = target.workspace;
   const { runtimeReadiness } = interaction;
   const liveSession = useAgentSession(identity);
   const transcriptTarget = useMemo(
@@ -197,7 +198,7 @@ export function ReadOnlySessionTranscript({
   );
   const history = useRuntimeTranscriptSessionHistory({
     isOpen: true,
-    repoPath,
+    workspaceId,
     target: transcriptTarget,
     runtimeReadinessState: runtimeReadiness.state,
     liveSession,
@@ -244,7 +245,7 @@ export function ReadOnlySessionTranscript({
     catalogSurfaceFailure,
   });
   const transcript = resolveAgentChatTranscriptPresentation({
-    repoPath,
+    workspaceId,
     sessionKey,
     session: history.session,
     target: transcriptTarget,

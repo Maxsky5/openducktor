@@ -12,7 +12,7 @@ const record = (id: string, status: string, previousStatus: string) =>
     workflowId: "openducktor-spec-plan-build",
     workflow: { id: "openducktor-spec-plan-build", revision: 1 },
     autopilotSettings: { alwaysStartQaReviewsFresh: false, rules: [] },
-    workspace: { repoPath: "/repo", workspaceName: "Repo" },
+    workspace: { workspaceName: "Repo" },
   });
 
 test("each concurrent mutation collects only its own committed transitions", async () => {

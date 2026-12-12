@@ -15,7 +15,6 @@ describe("taskMergeCheckResultText", () => {
     expect(
       taskMergeCheckResultText({
         workspaceId: "workspace-1",
-        repoPath: "/repo",
         tasks: [],
         autoCloseFailures: [],
       }),
@@ -23,7 +22,6 @@ describe("taskMergeCheckResultText", () => {
     expect(
       taskMergeCheckResultText({
         workspaceId: "workspace-1",
-        repoPath: "/repo",
         autoCloseFailures: [],
         tasks: [status(), status({ taskId: "t2" })],
       }),
@@ -40,7 +38,6 @@ describe("taskMergeCheckResultText", () => {
     expect(
       taskMergeCheckResultText({
         workspaceId: "workspace-1",
-        repoPath: "/repo",
         autoCloseFailures: [],
         tasks: [status(), failed],
       }),
@@ -63,7 +60,6 @@ describe("buildAutoCloseFailures", () => {
       ],
       {
         workspaceId: "workspace-1",
-        repoPath: "/repo",
         tasks: [],
         autoCloseFailures: [failure("review"), failure("closed"), failure("unknown")],
       },

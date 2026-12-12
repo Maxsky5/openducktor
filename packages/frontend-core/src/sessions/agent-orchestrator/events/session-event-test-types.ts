@@ -60,7 +60,7 @@ type SessionEventContextParams = Omit<ObserveAgentSessionParams, "sessionRef"> &
 const createSessionContext = (context: SessionEventContextParams): SessionEventSessionContext => ({
   identity: toAgentSessionIdentity(context.sessionRef),
   key: agentSessionIdentityKey(context.sessionRef),
-  repoPath: context.sessionRef.repoPath,
+  workspaceId: context.sessionRef.workspaceId,
 });
 
 const createStoreContext = (context: SessionEventContextParams): SessionStoreContext => ({

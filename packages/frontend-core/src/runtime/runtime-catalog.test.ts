@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { describe, expect, mock, test } from "bun:test";
 import { OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import type {
@@ -103,13 +104,15 @@ describe("runtime-catalog", () => {
 
     await expect(
       operations.loadRuntimeCatalog({
-        repoPath: "/tmp/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/tmp/repo/worktree",
       }),
     ).resolves.toEqual(runtimeCatalogFixture);
     expect(agentRuntimeLoadCatalog).toHaveBeenCalledWith({
-      repoPath: "/tmp/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "opencode",
       workingDirectory: "/tmp/repo/worktree",
     });
@@ -127,7 +130,8 @@ describe("runtime-catalog", () => {
 
     await expect(
       operations.loadRuntimeCatalog({
-        repoPath: "/tmp/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/tmp/repo/worktree",
       }),
@@ -145,7 +149,8 @@ describe("runtime-catalog", () => {
     await expect(
       operations.loadRepoRuntimeFileSearch(
         {
-          repoPath: "/tmp/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           runtimeKind: "opencode",
           workingDirectory: "/tmp/repo/worktree",
         },
@@ -153,7 +158,8 @@ describe("runtime-catalog", () => {
       ),
     ).resolves.toEqual(fileSearchResultsFixture);
     expect(agentRuntimeSearchFiles).toHaveBeenCalledWith({
-      repoPath: "/tmp/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "opencode",
       workingDirectory: "/tmp/repo/worktree",
       query: "src",

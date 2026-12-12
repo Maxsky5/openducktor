@@ -15,8 +15,10 @@ import {
   updateAgentSessionListQuery,
 } from "./agent-sessions";
 import { createLiveSnapshotEnvelope } from "../test-support/agent-session-live-fixture";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 const sessionFixture: AgentSessionRecord = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "external-1",
   role: "build",
   runtimeKind: "opencode",
@@ -27,7 +29,7 @@ const sessionFixture: AgentSessionRecord = {
 
 type BatchRead = (scope: WorkspaceRef, taskIds: string[]) => Promise<TaskAgentSessions[]>;
 
-const emptyLists: BatchRead = async (_repoPath, taskIds) =>
+const emptyLists: BatchRead = async (_workspace, taskIds) =>
   taskIds.map((taskId) => ({ taskId, agentSessions: [] }));
 
 const createReadPort = (read: BatchRead = emptyLists) => ({
@@ -36,8 +38,8 @@ const createReadPort = (read: BatchRead = emptyLists) => ({
 
 const createQueryClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-const listKey = (taskId: string, repoPath = "/repo") =>
-  agentSessionQueryKeys.list(workspaceRefFixture(repoPath), taskId);
+const listKey = (taskId: string, workspaceId = "workspace-1") =>
+  agentSessionQueryKeys.list(workspaceRefFixture(workspaceId), taskId);
 
 const waitForCondition = async (condition: () => boolean): Promise<void> => {
   for (let attempt = 0; attempt < 50; attempt += 1) {
@@ -55,47 +57,44 @@ describe("agent session list reads", () => {
     await Promise.all([
       loadAgentSessionListsFromQuery(
         queryClient,
-        workspaceRefFixture("/repo"),
+        workspaceRefFixture(),
         [" task-2 ", "task-1", "", "task-2"],
         {
           readPort,
         },
       ),
-      loadAgentSessionListFromQuery(queryClient, workspaceRefFixture("/repo"), "task-3", {
+      loadAgentSessionListFromQuery(queryClient, workspaceRefFixture(), "task-3", {
         readPort,
       }),
-      loadAgentSessionListFromQuery(queryClient, workspaceRefFixture("/other-repo"), "task-1", {
+      loadAgentSessionListFromQuery(queryClient, workspaceRefFixture("other-workspace"), "task-1", {
         readPort,
       }),
     ]);
 
     expect(readPort.agentSessionsListForTasks.mock.calls).toEqual([
-      [workspaceRefFixture("/repo"), ["task-1", "task-2", "task-3"]],
-      [workspaceRefFixture("/other-repo"), ["task-1"]],
+      [workspaceRefFixture(), ["task-1", "task-2", "task-3"]],
+      [workspaceRefFixture("other-workspace"), ["task-1"]],
     ]);
   });
 
   test("a workspace has one request in progress, and later reads share the next request", async () => {
     const queryClient = createQueryClient();
     const firstRead = Promise.withResolvers<TaskAgentSessions[]>();
-    const readPort = createReadPort(async (repoPath, taskIds) =>
+    const readPort = createReadPort(async (workspace, taskIds) =>
       readPort.agentSessionsListForTasks.mock.calls.length === 1
         ? firstRead.promise
-        : emptyLists(repoPath, taskIds),
+        : emptyLists(workspace, taskIds),
     );
 
-    const first = loadAgentSessionListFromQuery(
-      queryClient,
-      workspaceRefFixture("/repo"),
-      "task-1",
-      { readPort },
-    );
+    const first = loadAgentSessionListFromQuery(queryClient, workspaceRefFixture(), "task-1", {
+      readPort,
+    });
     await waitForCondition(() => readPort.agentSessionsListForTasks.mock.calls.length === 1);
     const later = [
-      loadAgentSessionListFromQuery(queryClient, workspaceRefFixture("/repo"), "task-2", {
+      loadAgentSessionListFromQuery(queryClient, workspaceRefFixture(), "task-2", {
         readPort,
       }),
-      loadAgentSessionListFromQuery(queryClient, workspaceRefFixture("/repo"), "task-3", {
+      loadAgentSessionListFromQuery(queryClient, workspaceRefFixture(), "task-3", {
         readPort,
       }),
     ];
@@ -107,8 +106,8 @@ describe("agent session list reads", () => {
     await Promise.all(later);
 
     expect(readPort.agentSessionsListForTasks.mock.calls).toEqual([
-      [workspaceRefFixture("/repo"), ["task-1"]],
-      [workspaceRefFixture("/repo"), ["task-2", "task-3"]],
+      [workspaceRefFixture(), ["task-1"]],
+      [workspaceRefFixture(), ["task-2", "task-3"]],
     ]);
   });
 
@@ -139,7 +138,7 @@ describe("agent session list reads", () => {
       const readPort = createReadPort(async () => response);
 
       await expect(
-        loadAgentSessionListFromQuery(queryClient, workspaceRefFixture("/repo"), "task-1", {
+        loadAgentSessionListFromQuery(queryClient, workspaceRefFixture(), "task-1", {
           forceFresh: true,
           readPort,
         }),
@@ -159,7 +158,7 @@ describe("agent session list reads", () => {
 
     const results = await Promise.allSettled(
       ["task-1", "task-2"].map((taskId) =>
-        loadAgentSessionListFromQuery(queryClient, workspaceRefFixture("/repo"), taskId, {
+        loadAgentSessionListFromQuery(queryClient, workspaceRefFixture(), taskId, {
           readPort,
         }),
       ),
@@ -183,17 +182,17 @@ describe("agent session list reads", () => {
 
     const lists = await loadAgentSessionListsFromQuery(
       queryClient,
-      workspaceRefFixture("/repo"),
+      workspaceRefFixture(),
       ["cached", "invalidated", "missing"],
       { readPort },
     );
 
     expect(lists).toEqual({ cached: [sessionFixture], invalidated: [], missing: [] });
     expect(readPort.agentSessionsListForTasks.mock.calls).toEqual([
-      [workspaceRefFixture("/repo"), ["invalidated", "missing"]],
+      [workspaceRefFixture(), ["invalidated", "missing"]],
     ]);
     expect(
-      await loadAgentSessionListsFromQuery(queryClient, workspaceRefFixture("/repo"), [" "], {
+      await loadAgentSessionListsFromQuery(queryClient, workspaceRefFixture(), [" "], {
         readPort,
       }),
     ).toEqual({});
@@ -206,9 +205,9 @@ describe("agent session list reads", () => {
 
     await Promise.all([
       queryClient.fetchQuery(
-        agentSessionListQueryOptions(workspaceRefFixture("/repo"), "task-1", readPort),
+        agentSessionListQueryOptions(workspaceRefFixture(), "task-1", readPort),
       ),
-      loadAgentSessionListsFromQuery(queryClient, workspaceRefFixture("/repo"), ["task-1"], {
+      loadAgentSessionListsFromQuery(queryClient, workspaceRefFixture(), ["task-1"], {
         forceFresh: true,
         readPort,
       }),
@@ -222,7 +221,7 @@ describe("agent session list reads", () => {
     queryClient.setQueryData(listKey("cached"), [sessionFixture]);
     queryClient.setQueryData(listKey("invalidated"), []);
     await queryClient.invalidateQueries({ queryKey: listKey("invalidated"), refetchType: "none" });
-    await loadAgentSessionListFromQuery(queryClient, workspaceRefFixture("/repo"), "failed", {
+    await loadAgentSessionListFromQuery(queryClient, workspaceRefFixture(), "failed", {
       readPort: createReadPort(async () => {
         throw new Error("read failed");
       }),
@@ -231,13 +230,13 @@ describe("agent session list reads", () => {
 
     await retryAgentSessionListQueries(
       queryClient,
-      workspaceRefFixture("/repo"),
+      workspaceRefFixture(),
       ["cached", "failed", "invalidated", "missing"],
       readPort,
     );
 
     expect(readPort.agentSessionsListForTasks.mock.calls).toEqual([
-      [workspaceRefFixture("/repo"), ["failed", "invalidated", "missing"]],
+      [workspaceRefFixture(), ["failed", "invalidated", "missing"]],
     ]);
     expect(queryClient.getQueryState(listKey("failed"))?.status).toBe("success");
   });
@@ -246,16 +245,13 @@ describe("agent session list reads", () => {
     const queryClient = createQueryClient();
     const older = Promise.withResolvers<TaskAgentSessions[]>();
     const readPort = createReadPort(() => older.promise);
-    const loading = loadAgentSessionListsFromQuery(
-      queryClient,
-      workspaceRefFixture("/repo"),
-      ["task-1"],
-      { readPort },
-    );
+    const loading = loadAgentSessionListsFromQuery(queryClient, workspaceRefFixture(), ["task-1"], {
+      readPort,
+    });
     await waitForCondition(() => readPort.agentSessionsListForTasks.mock.calls.length === 1);
     const updated = { ...sessionFixture, lastActivityAt: Date.parse("2026-10-04T10:00:00Z") };
 
-    updateAgentSessionListQuery(queryClient, workspaceRefFixture("/repo"), {
+    updateAgentSessionListQuery(queryClient, workspaceRefFixture(), {
       taskId: "task-1",
       agentSessions: [updated],
     });
@@ -270,21 +266,18 @@ describe("agent session list reads", () => {
     const queryClient = createQueryClient();
     const older = Promise.withResolvers<TaskAgentSessions[]>();
     const readPort = createReadPort(() => older.promise);
-    const loading = loadAgentSessionListFromQuery(
-      queryClient,
-      workspaceRefFixture("/repo"),
-      "task-1",
-      { readPort },
-    );
+    const loading = loadAgentSessionListFromQuery(queryClient, workspaceRefFixture(), "task-1", {
+      readPort,
+    });
     await waitForCondition(() => readPort.agentSessionsListForTasks.mock.calls.length === 1);
     const first = { ...sessionFixture, externalSessionId: "update-1" };
     const second = { ...sessionFixture, externalSessionId: "update-2" };
 
-    updateAgentSessionListQuery(queryClient, workspaceRefFixture("/repo"), {
+    updateAgentSessionListQuery(queryClient, workspaceRefFixture(), {
       taskId: "task-1",
       agentSessions: [first],
     });
-    updateAgentSessionListQuery(queryClient, workspaceRefFixture("/repo"), {
+    updateAgentSessionListQuery(queryClient, workspaceRefFixture(), {
       taskId: "task-1",
       agentSessions: [second],
     });
@@ -300,21 +293,18 @@ describe("agent session list reads", () => {
     const queryClient = createQueryClient();
     const older = Promise.withResolvers<TaskAgentSessions[]>();
     const current = { ...sessionFixture, externalSessionId: "current" };
-    const readPort = createReadPort(async (_repoPath, taskIds) =>
+    const readPort = createReadPort(async (_workspace, taskIds) =>
       readPort.agentSessionsListForTasks.mock.calls.length === 1
         ? older.promise
         : taskIds.map((taskId) => ({ taskId, agentSessions: [current] })),
     );
-    const loading = loadAgentSessionListFromQuery(
-      queryClient,
-      workspaceRefFixture("/repo"),
-      "task-1",
-      { readPort },
-    );
+    const loading = loadAgentSessionListFromQuery(queryClient, workspaceRefFixture(), "task-1", {
+      readPort,
+    });
     await waitForCondition(() => readPort.agentSessionsListForTasks.mock.calls.length === 1);
 
     let refreshed = false;
-    const refreshing = refreshAgentSessionLists(queryClient, workspaceRefFixture("/repo"), [
+    const refreshing = refreshAgentSessionLists(queryClient, workspaceRefFixture(), [
       "task-1",
     ]).then((ownershipChanged) => {
       refreshed = true;
@@ -338,21 +328,21 @@ describe("agent session list reads", () => {
       const queryClient = createQueryClient();
       const older = Promise.withResolvers<TaskAgentSessions[]>();
       const current = { ...sessionFixture, externalSessionId: "current" };
-      const readPort = createReadPort(async (_repoPath, taskIds) =>
+      const readPort = createReadPort(async (_workspace, taskIds) =>
         readPort.agentSessionsListForTasks.mock.calls.length === 1
           ? older.promise
           : taskIds.map((taskId) => ({ taskId, agentSessions: [current] })),
       );
       const stopObserving = new QueryObserver(
         queryClient,
-        agentSessionListQueryOptions(workspaceRefFixture("/repo"), "task-1", readPort),
+        agentSessionListQueryOptions(workspaceRefFixture(), "task-1", readPort),
       ).subscribe(() => {});
       try {
         await waitForCondition(() => readPort.agentSessionsListForTasks.mock.calls.length === 1);
         older.resolve([{ taskId: "task-1", agentSessions: [sessionFixture] }]);
         for (let tick = 0; tick < microtasks; tick += 1) await Promise.resolve();
 
-        await refreshAgentSessionLists(queryClient, workspaceRefFixture("/repo"), ["task-1"]);
+        await refreshAgentSessionLists(queryClient, workspaceRefFixture(), ["task-1"]);
 
         expect(queryClient.getQueryData<AgentSessionRecord[]>(listKey("task-1"))).toEqual([
           current,
@@ -369,17 +359,14 @@ describe("agent session list reads", () => {
       const older = Promise.withResolvers<TaskAgentSessions[]>();
       const committed = { ...sessionFixture, externalSessionId: "committed" };
       const readPort = createReadPort(() => older.promise);
-      const loading = loadAgentSessionListFromQuery(
-        queryClient,
-        workspaceRefFixture("/repo"),
-        "task-1",
-        { readPort },
-      );
+      const loading = loadAgentSessionListFromQuery(queryClient, workspaceRefFixture(), "task-1", {
+        readPort,
+      });
       await waitForCondition(() => readPort.agentSessionsListForTasks.mock.calls.length === 1);
       older.resolve([{ taskId: "task-1", agentSessions: [sessionFixture] }]);
       for (let tick = 0; tick < microtasks; tick += 1) await Promise.resolve();
 
-      updateAgentSessionListQuery(queryClient, workspaceRefFixture("/repo"), {
+      updateAgentSessionListQuery(queryClient, workspaceRefFixture(), {
         taskId: "task-1",
         agentSessions: [committed],
       });
@@ -399,24 +386,21 @@ describe("agent session list reads", () => {
       const queryClient = createQueryClient();
       const older = Promise.withResolvers<TaskAgentSessions[]>();
       const current = { ...sessionFixture, externalSessionId: "current" };
-      const readPort = createReadPort(async (_repoPath, taskIds) =>
+      const readPort = createReadPort(async (_workspace, taskIds) =>
         readPort.agentSessionsListForTasks.mock.calls.length === 1
           ? older.promise
           : taskIds.map((taskId) => ({ taskId, agentSessions: [current] })),
       );
-      const loading = loadAgentSessionListFromQuery(
-        queryClient,
-        workspaceRefFixture("/repo"),
-        "task-1",
-        { readPort },
-      );
+      const loading = loadAgentSessionListFromQuery(queryClient, workspaceRefFixture(), "task-1", {
+        readPort,
+      });
       await waitForCondition(() => readPort.agentSessionsListForTasks.mock.calls.length === 1);
       older.resolve([{ taskId: "task-1", agentSessions: [sessionFixture] }]);
       for (let tick = 0; tick < microtasks; tick += 1) await Promise.resolve();
       const pendingAtChange =
         queryClient.getQueryState(listKey("task-1"))?.fetchStatus === "fetching";
 
-      await refreshAgentSessionLists(queryClient, workspaceRefFixture("/repo"), ["task-1"]);
+      await refreshAgentSessionLists(queryClient, workspaceRefFixture(), ["task-1"]);
       const loaded = await loading;
 
       const state = queryClient.getQueryState<AgentSessionRecord[]>(listKey("task-1"));
@@ -437,16 +421,16 @@ describe("agent session list reads", () => {
 
   test("a deleted observed list stays empty without a read on live reconnection", async () => {
     const queryClient = createQueryClient();
-    const readPort = createReadPort(async (_repoPath, taskIds) => {
+    const readPort = createReadPort(async (_workspace, taskIds) => {
       if (taskIds.includes("deleted")) throw new Error("Task not found: deleted");
-      return emptyLists(workspaceRefFixture("/repo"), taskIds);
+      return emptyLists(workspaceRefFixture(), taskIds);
     });
     queryClient.setQueryData(listKey("deleted"), [sessionFixture]);
     queryClient.setQueryData(listKey("surviving"), []);
     const stops = ["deleted", "surviving"].map((taskId) =>
       new QueryObserver(
         queryClient,
-        agentSessionListQueryOptions(workspaceRefFixture("/repo"), taskId, readPort),
+        agentSessionListQueryOptions(workspaceRefFixture(), taskId, readPort),
       ).subscribe(() => {}),
     );
     const syncLists = createAgentSessionListLiveSync(queryClient);
@@ -456,14 +440,14 @@ describe("agent session list reads", () => {
       isConnectionSnapshot: true,
     });
     try {
-      await removeAgentSessionListQueries(queryClient, workspaceRefFixture("/repo"), ["deleted"]);
+      await removeAgentSessionListQueries(queryClient, workspaceRefFixture(), ["deleted"]);
       syncLists(connectionSnapshot);
       syncLists(connectionSnapshot);
       await waitForCondition(() => readPort.agentSessionsListForTasks.mock.calls.length === 1);
       await new Promise((resolve) => setTimeout(resolve, 0));
 
       expect(readPort.agentSessionsListForTasks.mock.calls).toEqual([
-        [workspaceRefFixture("/repo"), ["surviving"]],
+        [workspaceRefFixture(), ["surviving"]],
       ]);
       expect(queryClient.getQueryState(listKey("deleted"))?.status).toBe("success");
       expect(queryClient.getQueryData<AgentSessionRecord[]>(listKey("deleted"))).toEqual([]);
@@ -479,12 +463,12 @@ describe("agent session list reads", () => {
     const readPort = createReadPort(() => older.promise);
     const stopObserving = new QueryObserver(
       queryClient,
-      agentSessionListQueryOptions(workspaceRefFixture("/repo"), "task-1", readPort),
+      agentSessionListQueryOptions(workspaceRefFixture(), "task-1", readPort),
     ).subscribe(() => {});
     try {
       await waitForCondition(() => readPort.agentSessionsListForTasks.mock.calls.length === 1);
 
-      await removeAgentSessionListQueries(queryClient, workspaceRefFixture("/repo"), ["task-1"]);
+      await removeAgentSessionListQueries(queryClient, workspaceRefFixture(), ["task-1"]);
       older.resolve([{ taskId: "task-1", agentSessions: [sessionFixture] }]);
       await new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -499,7 +483,7 @@ describe("agent session list reads", () => {
   test("a later live connection snapshot rereads the cached lists of its repository", async () => {
     const queryClient = createQueryClient();
     const refreshed = { ...sessionFixture, externalSessionId: "external-2" };
-    const readPort = createReadPort(async (_repoPath, taskIds) =>
+    const readPort = createReadPort(async (_workspace, taskIds) =>
       taskIds.map((taskId) => ({
         taskId,
         agentSessions:
@@ -510,7 +494,7 @@ describe("agent session list reads", () => {
     );
     const stopObserving = new QueryObserver(
       queryClient,
-      agentSessionListQueryOptions(workspaceRefFixture("/repo"), "task-1", readPort),
+      agentSessionListQueryOptions(workspaceRefFixture(), "task-1", readPort),
     ).subscribe(() => {});
     const syncLists = createAgentSessionListLiveSync(queryClient);
     const connectionSnapshot = createLiveSnapshotEnvelope({

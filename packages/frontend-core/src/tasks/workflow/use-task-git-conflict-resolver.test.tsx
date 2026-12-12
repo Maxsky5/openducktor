@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import "../../test-support/dom-environment";
 import { describe, expect, mock, test } from "bun:test";
 import type { EffectiveRepoConfig } from "@openducktor/contracts";
@@ -42,7 +43,7 @@ const repoConfig = (workspaceId: string): EffectiveRepoConfig => ({
   blockedSharedSettings: null,
   workspaceId,
   workspaceName: workspaceId,
-  repoPath: "/repo",
+  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
   branchPrefix: "odt/",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},
@@ -62,6 +63,7 @@ const session = (
 ): AgentSessionSummary =>
   toAgentSessionSummary(
     createAgentSessionFixture({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId,
       sessionAssociation: { kind: "workflow", workspaceId: "workspace-1", taskId, role },
       runtimeKind: "opencode",
@@ -75,11 +77,13 @@ const session = (
   );
 
 const startedBuilder = (externalSessionId: string) => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   runtimeKind: "opencode" as const,
   workingDirectory: CONFLICT_DIRECTORY,
   postStartActionError: null,
   postStartMessageReceipt: createAgentMessageSendReceipt({
+    runnerId: TEST_RUNNER_ID,
     externalSessionId,
     runtimeKind: "opencode",
     workingDirectory: CONFLICT_DIRECTORY,
@@ -116,7 +120,7 @@ const renderResolver = (
             AgentSessionReadModelStateContext,
             {
               value: {
-                sessionReadModelLoadState: { kind: "ready", workspaceRepoPath: "/repo" },
+                sessionReadModelLoadState: { kind: "ready", workspaceId: "workspace-a" },
                 workspaceSessionRecordsError: null,
                 reloadSessionReadModel: () => {},
                 getSessionFault: () => null,
@@ -141,7 +145,6 @@ describe("useTaskGitConflictResolver", () => {
     const openBuilderSession = mock(() => {});
     const props = {
       activeWorkspaceId: "workspace-a",
-      workspaceRepoPath: "/repo",
       sessions: [],
       startSessionIntent,
       openBuilderSession,
@@ -178,7 +181,6 @@ describe("useTaskGitConflictResolver", () => {
     const openBuilderSession = mock(() => {});
     const props = {
       activeWorkspaceId: "workspace-a",
-      workspaceRepoPath: "/repo",
       sessions: [
         builder,
         session("build-2", "task-2", "build"),
@@ -208,6 +210,7 @@ describe("useTaskGitConflictResolver", () => {
       expect(openBuilderSession).toHaveBeenCalledWith(
         "task-1",
         {
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: "build-1",
           runtimeKind: "opencode",
           workingDirectory: CONFLICT_DIRECTORY,
@@ -218,7 +221,7 @@ describe("useTaskGitConflictResolver", () => {
       request?.assertBeforeLaunch?.();
       await harness.update({
         ...props,
-        workspaceRepoPath: "/other-repo",
+        activeWorkspaceId: "workspace-other",
         tasks: [createTaskCardFixture({ id: "task-1" })],
       });
       expect(() => request?.assertBeforeLaunch?.()).toThrow(GitConflictRequestCancelled);

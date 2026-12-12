@@ -3,6 +3,7 @@ import {
   type AgentSessionContextUsage,
   type AgentSessionLiveRef,
   type AgentSessionLiveSnapshot,
+  type RunnerWorkspaceRef,
   agentSessionLiveSnapshotSchema,
   agentSessionTranscriptEventSchema,
   isAgentSessionTranscriptEventType,
@@ -198,7 +199,8 @@ export const createClaudeLiveSessionState = () => {
       return [
         {
           type: "slash_command_catalog_updated",
-          repoPath: session.input.repoPath,
+          runnerId: session.input.runnerId,
+          workspaceId: session.input.workspaceId,
           runtimeKind: "claude",
           workingDirectory: session.input.workingDirectory,
           catalog: event.catalog,
@@ -248,7 +250,8 @@ export const createClaudeLiveSessionState = () => {
           delete unavailableSnapshot.foregroundTurnActive;
           changes.push(...commitSnapshot(unavailableSnapshot), {
             type: "fault",
-            repoPath: ref.repoPath,
+            runnerId: ref.runnerId,
+            workspaceId: ref.workspaceId,
             operation: "claude-live-session.termination",
             message: event.message,
             ref: snapshot.ref,
@@ -260,7 +263,8 @@ export const createClaudeLiveSessionState = () => {
       return [
         {
           type: "fault",
-          repoPath: ref.repoPath,
+          runnerId: ref.runnerId,
+          workspaceId: ref.workspaceId,
           operation: "claude-live-session.load-context",
           message: event.message,
           ref,
@@ -430,9 +434,9 @@ export const createClaudeLiveSessionState = () => {
       retiredSessionKeys.delete(liveSessionRefKey(ref));
     },
     removeSession: removeSessionTree,
-    /** Summaries carry no repository, so the caller passes the repository of the request. */
+    /** Summaries carry no workspace, so the caller passes the workspace of the request. */
     applyControlSummary: (
-      repoPath: string,
+      { runnerId, workspaceId }: RunnerWorkspaceRef,
       summary: AgentSessionSummary,
       options: {
         readonly parentExternalSessionId?: string;
@@ -440,7 +444,8 @@ export const createClaudeLiveSessionState = () => {
       } = {},
     ): AgentSessionLiveAdapterChange[] => {
       const ref: AgentSessionLiveRef = {
-        repoPath,
+        runnerId,
+        workspaceId,
         runtimeKind: "claude",
         workingDirectory: summary.workingDirectory,
         externalSessionId: summary.externalSessionId,

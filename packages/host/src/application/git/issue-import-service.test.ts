@@ -87,7 +87,8 @@ const fixture = (
         nextPage: page === 1 ? 2 : undefined,
       }),
     get: ({ sourceId }) => Effect.succeed(sources.get(sourceId)!),
-    prepareGet: () => Effect.succeed((sourceId: string) => reader.get({ repoConfig, sourceId })),
+    prepareGet: (preparedConfig) =>
+      Effect.succeed((sourceId: string) => reader.get({ repoConfig: preparedConfig, sourceId })),
   };
   const provider: GitProviderPort = {
     getDescriptor: () => ({
@@ -163,7 +164,7 @@ const fixture = (
       taskSyncService?.runStatusMutation ??
       ((workspace, _operation, mutation, afterCommit) =>
         mutationGate.run(
-          workspace.repoPath,
+          workspace.workspaceId,
           collectTaskStatusChanges(mutation).pipe(Effect.flatMap(afterCommit)),
         )),
     publishTaskCreated:
@@ -232,7 +233,7 @@ const createDatabaseSync = (
 
 describe("Issue import service", () => {
   test("reports a committed import publication failure without reporting creation success", async () => {
-    const harness = await createSqliteTaskStoreHarness({ workspaceId: "repo", repoPath: "/repo" });
+    const harness = await createSqliteTaskStoreHarness({ workspaceId: "repo" });
     const sync = createDatabaseSync(harness, {
       publish: () => {
         throw new Error("Event transport unavailable");
@@ -247,13 +248,10 @@ describe("Issue import service", () => {
       const result = await Effect.runPromise(
         service.import({
           workspaceId: "repo",
-          repoPath: "/repo",
           items: [{ sourceId: "1", revision: "1", issueType: "task", priority: 2, labels: [] }],
         }),
       );
-      const saved = await Effect.runPromise(
-        harness.store.listTasks({ workspaceId: "repo", repoPath: "/repo" }),
-      );
+      const saved = await Effect.runPromise(harness.store.listTasks({ workspaceId: "repo" }));
       expect(saved).toMatchObject([{ title: "Issue 1", sourceIssue: { sourceId: "1" } }]);
       expect(result.results).toEqual([
         {
@@ -268,7 +266,7 @@ describe("Issue import service", () => {
   });
 
   test("publishes an import before a concurrent mutation of the imported task", async () => {
-    const harness = await createSqliteTaskStoreHarness({ workspaceId: "repo", repoPath: "/repo" });
+    const harness = await createSqliteTaskStoreHarness({ workspaceId: "repo" });
     const { eventBus, events } = createEventBus();
     const captured = await Effect.runPromise(Deferred.make<void>());
     const release = await Effect.runPromise(Deferred.make<void>());
@@ -289,27 +287,23 @@ describe("Issue import service", () => {
       const imported = Effect.runPromise(
         service.import({
           workspaceId: "repo",
-          repoPath: "/repo",
           items: [{ sourceId: "1", revision: "1", issueType: "task", priority: 2, labels: [] }],
         }),
       );
       await Effect.runPromise(Deferred.await(captured));
-      const [saved] = await Effect.runPromise(
-        harness.store.listTasks({ workspaceId: "repo", repoPath: "/repo" }),
-      );
+      const [saved] = await Effect.runPromise(harness.store.listTasks({ workspaceId: "repo" }));
       if (!saved) throw new Error("Expected the committed imported task.");
       const updated = Effect.runPromise(
         sync.runMutation(
-          "/repo",
+          "repo",
           Effect.gen(function* () {
             yield* harness.store.updateTask({
               workspaceId: "repo",
-              repoPath: "/repo",
               taskId: saved.id,
               patch: { title: "Edited after import", priority: 1 },
             });
             yield* sync.publishTasksUpdated(
-              { workspaceId: "repo", repoPath: "/repo" },
+              { workspaceId: "repo" },
               { taskIds: [saved.id], removedTaskIds: [] },
               "update-task",
               [],
@@ -325,11 +319,7 @@ describe("Issue import service", () => {
         { kind: "tasks_updated", boardChanges: { cards: [{ title: "Edited after import" }] } },
       ]);
       expect(
-        (
-          await Effect.runPromise(
-            harness.store.listTasks({ workspaceId: "repo", repoPath: "/repo" }),
-          )
-        )[0]?.title,
+        (await Effect.runPromise(harness.store.listTasks({ workspaceId: "repo" })))[0]?.title,
       ).toBe("Edited after import");
     } finally {
       await Effect.runPromise(Deferred.succeed(release, undefined));
@@ -339,9 +329,9 @@ describe("Issue import service", () => {
 
   test("rejects a stale workspace reference before reading its provider", async () => {
     const { service, setRepoConfig, resolvedConfigs, created } = fixture();
-    setRepoConfig({ ...repoConfig, repoPath: "/moved" });
+    setRepoConfig({ ...repoConfig, workspaceId: "moved" });
     await expect(
-      Effect.runPromise(service.list({ workspaceId: "repo", repoPath: "/repo", search: "" })),
+      Effect.runPromise(service.list({ workspaceId: "repo", search: "" })),
     ).rejects.toMatchObject({ field: "workspaceId" });
     expect(resolvedConfigs).toEqual([]);
     expect(created).toEqual([]);
@@ -390,7 +380,6 @@ describe("Issue import service", () => {
       Effect.runPromise(
         service.getImage({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           url: imageUrl,
         }),
@@ -416,7 +405,7 @@ describe("Issue import service", () => {
       expect(url).toBe(imageUrl);
       return Effect.succeed({ mediaType: "image/png", bytesBase64: "aGVsbG8=" });
     };
-    const input = { workspaceId: "repo", repoPath: "/repo", taskId: "task-1", url: imageUrl };
+    const input = { workspaceId: "repo", taskId: "task-1", url: imageUrl };
     await expect(Effect.runPromise(service.getImage(input))).resolves.toEqual({
       mediaType: "image/png",
       bytesBase64: "aGVsbG8=",
@@ -441,7 +430,6 @@ describe("Issue import service", () => {
       Effect.runPromise(
         service.getImage({
           workspaceId: "repo",
-          repoPath: "/repo",
           taskId: "task-1",
           url: "https://github.com/user-attachments/assets/cda6c6b0-48b1-4d49-b8f2-78a1bd758be9",
         }),
@@ -452,7 +440,7 @@ describe("Issue import service", () => {
   test("lists browse-only issues and rejects search", async () => {
     const { service } = fixture("browse");
     const first = await Effect.runPromise(
-      service.list({ workspaceId: "repo", repoPath: "/repo", search: "", cursor: undefined }),
+      service.list({ workspaceId: "repo", search: "", cursor: undefined }),
     );
     expect(first.items).toHaveLength(2);
     expect(first.searchSupported).toBe(false);
@@ -460,7 +448,6 @@ describe("Issue import service", () => {
       Effect.runPromise(
         service.list({
           workspaceId: "repo",
-          repoPath: "/repo",
           search: "startup",
           cursor: undefined,
         }),
@@ -472,7 +459,7 @@ describe("Issue import service", () => {
     const { service, linked } = fixture();
     linked.set("2", "hidden-task");
     const first = await Effect.runPromise(
-      service.list({ workspaceId: "repo", repoPath: "/repo", search: "", cursor: undefined }),
+      service.list({ workspaceId: "repo", search: "", cursor: undefined }),
     );
     expect(first.items[1]?.linkedTaskId).toBe("hidden-task");
     expect(first.nextCursor).toBeDefined();
@@ -480,7 +467,6 @@ describe("Issue import service", () => {
       Effect.runPromise(
         service.list({
           workspaceId: "repo",
-          repoPath: "/repo",
           search: "other",
           cursor: first.nextCursor,
         }),
@@ -507,7 +493,6 @@ describe("Issue import service", () => {
     const result = await Effect.runPromise(
       service.import({
         workspaceId: "repo",
-        repoPath: "/repo",
         items: [{ sourceId: "1", revision: "1", issueType: "task", priority: 2, labels: [] }],
       }),
     );
@@ -515,7 +500,7 @@ describe("Issue import service", () => {
     expect(created).toEqual([]);
     legacyLinked.set("2", "other-old-task");
     const listed = await Effect.runPromise(
-      service.list({ workspaceId: "repo", repoPath: "/repo", search: "", cursor: undefined }),
+      service.list({ workspaceId: "repo", search: "", cursor: undefined }),
     );
     expect(listed.items[0]?.linkedTaskId).toBe("old-task");
     expect(listed.items[1]?.linkedTaskId).toBe("other-old-task");
@@ -535,7 +520,6 @@ describe("Issue import service", () => {
     const result = await Effect.runPromise(
       service.import({
         workspaceId: "repo",
-        repoPath: "/repo",
         items: [{ sourceId: "1", revision: "1", issueType: "task", priority: 2, labels: [] }],
       }),
     );
@@ -552,7 +536,6 @@ describe("Issue import service", () => {
     const result = await Effect.runPromise(
       service.import({
         workspaceId: "repo",
-        repoPath: "/repo",
         items: [
           { sourceId: "1", revision: "1", issueType: "bug", priority: 0, labels: ["one"] },
           { sourceId: "2", revision: "1", issueType: "task", priority: 2, labels: [] },
@@ -572,7 +555,6 @@ describe("Issue import service", () => {
     const retry = await Effect.runPromise(
       service.import({
         workspaceId: "repo",
-        repoPath: "/repo",
         items: [{ sourceId: "2", revision: "2", issueType: "task", priority: 2, labels: [] }],
       }),
     );
@@ -592,7 +574,6 @@ describe("Issue import service", () => {
     const result = await Effect.runPromise(
       service.import({
         workspaceId: "repo",
-        repoPath: "/repo",
         items: [
           { sourceId: "1", revision: "1", issueType: "task", priority: 2, labels: [] },
           { sourceId: "2", revision: "1", issueType: "task", priority: 2, labels: [] },
@@ -613,9 +594,7 @@ describe("Issue import service", () => {
     sources.set("42", issue("42", "3"));
     linked.set("42", "TASK-42");
 
-    const refreshed = await Effect.runPromise(
-      service.get({ workspaceId: "repo", repoPath: "/repo", sourceId: "42" }),
-    );
+    const refreshed = await Effect.runPromise(service.get({ workspaceId: "repo", sourceId: "42" }));
 
     expect(refreshed).toMatchObject({ sourceId: "42", revision: "3", linkedTaskId: "TASK-42" });
   });
@@ -625,7 +604,7 @@ describe("Issue import service", () => {
     sources.set("1", { ...issue("1"), scope: "github.com/other/repo" });
 
     await expect(
-      Effect.runPromise(service.get({ workspaceId: "repo", repoPath: "/repo", sourceId: "1" })),
+      Effect.runPromise(service.get({ workspaceId: "repo", sourceId: "1" })),
     ).rejects.toThrow("outside the configured repository");
   });
 });

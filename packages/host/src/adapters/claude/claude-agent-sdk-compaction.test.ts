@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { MANUAL_SESSION_COMPACTION_SLASH_COMMAND } from "@openducktor/contracts";
@@ -21,7 +22,8 @@ const COMPACTION_MESSAGE_ID = "00000000-0000-4000-8000-000000000005";
 
 const compactMessageInput = (): SendAgentUserMessageInput => ({
   externalSessionId: "session-1",
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "claude",
   workingDirectory: "/repo",
   runtimePolicy: { kind: "claude" },

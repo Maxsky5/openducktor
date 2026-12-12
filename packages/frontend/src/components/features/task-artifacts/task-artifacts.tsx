@@ -58,7 +58,6 @@ import { TaskArtifactPreview } from "./task-artifact-preview";
 import { FreeArtifactControls, WorkflowArtifactControls } from "./artifact-controls";
 
 export type TaskArtifactsProps = {
-  repoPath: string;
   taskId: string;
   workspaceId: string;
   task?: TaskCard | undefined;
@@ -75,8 +74,7 @@ export type TaskArtifactsViewProps = TaskArtifactsProps & {
   onSelectionChange: (selection: ArtifactSelection) => void;
 };
 
-const scopeKey = (props: TaskArtifactsProps): string =>
-  `${props.workspaceId}:${props.repoPath}:${props.taskId}`;
+const scopeKey = (props: TaskArtifactsProps): string => `${props.workspaceId}:${props.taskId}`;
 
 /** Artifacts as a panel that fills its parent. The caller owns the selection. */
 export function TaskArtifactsView(props: TaskArtifactsViewProps): ReactElement {
@@ -84,7 +82,6 @@ export function TaskArtifactsView(props: TaskArtifactsViewProps): ReactElement {
     <TooltipProvider>
       <TaskArtifactWorkflowScope
         workspaceId={props.workspaceId}
-        repoPath={props.repoPath}
         taskId={props.taskId}
         task={props.task}
       >
@@ -100,7 +97,6 @@ export function TaskArtifactsSection(props: TaskArtifactsProps): ReactElement {
     <TooltipProvider>
       <TaskArtifactWorkflowScope
         workspaceId={props.workspaceId}
-        repoPath={props.repoPath}
         taskId={props.taskId}
         task={props.task}
       >
@@ -114,16 +110,13 @@ type ArtifactCollectionState = ReturnType<typeof useArtifactCollection>;
 
 function useArtifactCollection({
   workspaceId,
-  repoPath,
   taskId,
   artifactSummary,
   selection,
   onSelectionChange,
 }: TaskArtifactsViewProps) {
   const queryClient = useQueryClient();
-  const collection = useQuery(
-    taskArtifactsQueryOptions(queryClient, { workspaceId, repoPath }, taskId),
-  );
+  const collection = useQuery(taskArtifactsQueryOptions(queryClient, { workspaceId }, taskId));
   const [action, setAction] = useState<ArtifactAction | null>(null);
   const [actionOpen, setActionOpen] = useState(false);
   // The panel keeps its state with the kept view, so a switch closes the action dialog.
@@ -160,6 +153,14 @@ function useArtifactCollection({
       target?.focus();
     });
   }, [selectedId, onSelectionChange]);
+  // A deleted artifact cannot show, so the panel shows the list again.
+  const showCollectionAfterDelete = useCallback(
+    (artifactId: string) => {
+      if (selection.kind === "artifact" && selection.artifactId === artifactId)
+        onSelectionChange({ kind: "collection" });
+    },
+    [selection, onSelectionChange],
+  );
   const restoreActionFocus = useCallback((event: Event) => {
     event.preventDefault();
     const target = actionTrigger.current?.isConnected
@@ -183,11 +184,11 @@ function useArtifactCollection({
           workspaceId={workspaceId}
           key={action.kind === "create" ? "create" : `${action.kind}:${action.artifact.artifactId}`}
           action={action}
-          repoPath={repoPath}
           taskId={taskId}
           canManage={canManage}
           open={actionOpen}
           onOpenChange={setActionOpen}
+          onDeleted={showCollectionAfterDelete}
           onCloseAutoFocus={restoreActionFocus}
         />
       ) : null,
@@ -214,7 +215,6 @@ function ArtifactBrowser({
       {state.selectedId ? (
         <ArtifactContent
           key={state.selectedId}
-          repoPath={view.repoPath}
           taskId={view.taskId}
           artifactId={state.selectedId}
           title={state.selected?.name ?? selectionTitle(selection, taskWorkflow)}
@@ -560,7 +560,6 @@ const ArtifactContent = memo(function ArtifactContent(props: ArtifactContentProp
 
 function FreeArtifactContent({
   workspaceId,
-  repoPath,
   taskId,
   artifactId,
   title,
@@ -571,7 +570,7 @@ function FreeArtifactContent({
 }: ArtifactContentProps): ReactElement {
   const queryClient = useQueryClient();
   const content = useQuery(
-    taskArtifactContentQueryOptions(queryClient, { workspaceId, repoPath }, taskId, artifactId),
+    taskArtifactContentQueryOptions(queryClient, { workspaceId }, taskId, artifactId),
   );
   const data = content.error ? undefined : content.data;
   const metadata = artifact ?? data?.artifact;
@@ -604,7 +603,6 @@ function FreeArtifactContent({
 }
 
 function WorkflowArtifactContent({
-  repoPath,
   taskId,
   workspaceId,
   title,
@@ -615,7 +613,7 @@ function WorkflowArtifactContent({
   const taskWorkflow = useArtifactWorkflow();
   const queryClient = useQueryClient();
   const content = useQuery(
-    taskDocumentQueryOptions(queryClient, { workspaceId, repoPath }, taskId, workflowCode),
+    taskDocumentQueryOptions(queryClient, { workspaceId }, taskId, workflowCode),
   );
   const error = content.error?.message ?? content.data?.error ?? null;
   const data = error ? undefined : content.data;

@@ -33,7 +33,6 @@ import {
 import { Effect } from "effect";
 import { TaskPolicyError } from "../../domain/task/task-policy-error";
 import {
-  type HostCommandErrorAggregate,
   type HostDependencyErrorAggregate,
   type HostInvariantErrorAggregate,
   type HostOperationErrorAggregate,
@@ -108,13 +107,11 @@ import { createTaskEventUseCase } from "./use-cases/apply-task-event";
 import { createTaskQueryUseCases } from "./use-cases/query-tasks";
 import { createTaskFullResetUseCase } from "./use-cases/reset-task";
 import { createTaskPullRequestSyncUseCases } from "./use-cases/sync-pull-requests";
-import { createTaskSessionLifecycleCoordinator } from "./worktrees/task-session-lifecycle-coordinator";
 
 export type TaskServiceError =
   | GitProviderRepositoryError
   | GitProviderCapabilityError
   | GitProviderResolutionError
-  | HostCommandErrorAggregate
   | GitPortError
   | HostDependencyErrorAggregate
   | HostInvariantErrorAggregate
@@ -292,11 +289,8 @@ export const createTaskService = (input: CreateTaskServiceInput): TaskService =>
 const createTaskServiceImplementation = (
   input: CreateTaskServiceInput,
 ): TaskServiceWithMutationProgress => {
-  const taskSessionLifecycleCoordinator =
-    input.taskSessionLifecycleCoordinator ?? createTaskSessionLifecycleCoordinator();
   const useCaseInput: TaskServiceUseCaseInput = {
     ...input,
-    taskSessionLifecycleCoordinator,
     completionState: createTaskCompletionState(input.publishCompletion),
   };
   const service = {

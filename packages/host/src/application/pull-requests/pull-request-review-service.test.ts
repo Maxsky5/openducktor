@@ -47,6 +47,7 @@ const makeTask = (pullRequest: PullRequest | undefined): StoredTaskCard => {
     priority: 2,
     issueType: "task",
     removeWorktreeOnClose: null,
+    runnerId: null,
     workflow: specPlanBuildReference(),
     workflowSteps: [],
     availableActions: [],
@@ -208,7 +209,7 @@ describe("createPullRequestReviewService", () => {
     });
 
     const context = await Effect.runPromise(
-      service.getContext({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+      service.getContext({ workspaceId: "repo", taskId: "task-1" }),
     );
 
     expect(context).toEqual(makeLoadedContext("gitlab"));
@@ -225,7 +226,7 @@ describe("createPullRequestReviewService", () => {
     });
 
     const context = await Effect.runPromise(
-      service.getContext({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+      service.getContext({ workspaceId: "repo", taskId: "task-1" }),
     );
 
     expect(context).toEqual({
@@ -245,7 +246,7 @@ describe("createPullRequestReviewService", () => {
     });
 
     const context = await Effect.runPromise(
-      service.getContext({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+      service.getContext({ workspaceId: "repo", taskId: "task-1" }),
     );
 
     expect(context).toEqual({
@@ -269,7 +270,7 @@ describe("createPullRequestReviewService", () => {
     });
 
     const context = await Effect.runPromise(
-      service.getContext({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+      service.getContext({ workspaceId: "repo", taskId: "task-1" }),
     );
 
     expect(context).toEqual({
@@ -289,7 +290,7 @@ describe("createPullRequestReviewService", () => {
     });
 
     const context = await Effect.runPromise(
-      service.getContext({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+      service.getContext({ workspaceId: "repo", taskId: "task-1" }),
     );
 
     expect(context).toEqual({
@@ -309,7 +310,7 @@ describe("createPullRequestReviewService", () => {
     });
 
     const context = await Effect.runPromise(
-      service.getContext({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+      service.getContext({ workspaceId: "repo", taskId: "task-1" }),
     );
 
     expect(context).toEqual({
@@ -343,7 +344,7 @@ describe("createPullRequestReviewService", () => {
     });
 
     const context = await Effect.runPromise(
-      service.getContext({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+      service.getContext({ workspaceId: "repo", taskId: "task-1" }),
     );
 
     expect(context).toEqual({

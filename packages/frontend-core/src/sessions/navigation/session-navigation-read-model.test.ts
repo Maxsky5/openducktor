@@ -16,11 +16,12 @@ import {
   type SessionNavigationWorkspaceSources,
 } from "./session-navigation-read-model";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
 
 const workspace = (workspaceId = "alpha"): SessionNavigationWorkspace => ({
   workspaceId,
   workspaceName: `Workspace ${workspaceId}`,
-  repoPath: `/repos/${workspaceId}`,
+  checkout: testWorkspaceRecordCheckout(`/repos/${workspaceId}`),
   abbreviation: null,
   tileColor: null,
   iconDataUrl: null,
@@ -30,6 +31,7 @@ const record = (
   externalSessionId: string,
   overrides: Partial<AgentSessionRecord> = {},
 ): AgentSessionRecord => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   role: "build",
   runtimeKind: "codex",
@@ -40,6 +42,7 @@ const record = (
 });
 
 const chat = (id: string, overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => ({
+  runnerId: TEST_RUNNER_ID,
   id,
   runtimeKind: "codex",
   externalSessionId: `native-${id}`,
@@ -67,7 +70,12 @@ const facts = (overrides: Partial<WorkspaceSessionLiveFacts> = {}): WorkspaceSes
 });
 
 const key = (externalSessionId: string, workingDirectory = "/repos/alpha") =>
-  agentSessionIdentityKey({ externalSessionId, runtimeKind: "codex", workingDirectory });
+  agentSessionIdentityKey({
+    runnerId: TEST_RUNNER_ID,
+    externalSessionId,
+    runtimeKind: "codex",
+    workingDirectory,
+  });
 
 const ready = <Data>(data: Data): SessionNavigationRead<Data> => ({
   status: "ready",

@@ -73,8 +73,11 @@ const createManualScheduler = () => {
   };
 };
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
 const identity: AgentChatDraftSessionIdentity = {
   workspaceId: "workspace",
+  runnerId: RUNNER_ID,
   externalSessionId: "session-a",
   runtimeKind: "opencode",
   workingDirectory: "/repo",
@@ -94,7 +97,10 @@ const noAttachmentStager: AttachmentStager = async (file) => {
 const createStore = (
   options: Partial<AgentChatDraftStoreOptions> & Pick<AgentChatDraftStoreOptions, "storage">,
 ): AgentChatDraftStore => {
-  const store = createAgentChatDraftStore({ stageAttachment: noAttachmentStager, ...options });
+  const store = createAgentChatDraftStore({
+    stageAttachment: noAttachmentStager,
+    ...options,
+  });
   createdStores.push(store);
   return store;
 };
@@ -263,12 +269,14 @@ describe("agent chat draft store", () => {
     const storage = createMemoryStorage();
     const expiredIdentity = {
       workspaceId: "workspace",
+      runnerId: RUNNER_ID,
       externalSessionId: "expired",
       runtimeKind: "opencode" as const,
       workingDirectory: "/repo",
     };
     const freshIdentity = {
       workspaceId: "workspace",
+      runnerId: RUNNER_ID,
       externalSessionId: "fresh",
       runtimeKind: "opencode" as const,
       workingDirectory: "/repo",
@@ -477,5 +485,51 @@ describe("agent chat draft store", () => {
     expect(store.hydrate(identity, "task-1").segments[0]).toEqual(
       expect.objectContaining({ text: "new draft" }),
     );
+  });
+});
+
+describe("agent chat draft store legacy move", () => {
+  const LEGACY_KEY = "openducktor:agent-chat:draft:v2:workspace:session-a|opencode|%2Frepo";
+  const legacyPayload = JSON.stringify({
+    version: 2,
+    workspaceId: identity.workspaceId,
+    externalSessionId: identity.externalSessionId,
+    runtimeKind: identity.runtimeKind,
+    workingDirectory: identity.workingDirectory,
+    taskId: "task-1",
+    updatedAt: "2026-07-08T09:00:00.000Z",
+    draft: { segments: [{ id: "text-1", kind: "text", text: "Saved before" }], attachments: [] },
+  });
+
+  test("moves the draft of the old key when its session opens", async () => {
+    const storage = createMemoryStorage();
+    storage.setItem(LEGACY_KEY, legacyPayload);
+    const options = {
+      storage,
+      now: () => new Date("2026-07-08T10:00:00.000Z"),
+      scheduleTask: () => () => {},
+    };
+    const store = createStore(options);
+
+    store.hydrate({ workspaceId: identity.workspaceId, workspaceSessionId: "chat" }, null);
+    expect(storage.getItem(LEGACY_KEY)).toBe(legacyPayload);
+
+    expect(store.hydrate(identity, "task-1")).toEqual(buildDraft("Saved before"));
+    expect(storage.getItem(LEGACY_KEY)).toBeNull();
+    store.set(identity, "task-1", buildDraft("Saved before, edited"));
+    await store.flush(identity);
+    expect(createStore(options).hydrate(identity, "task-1")).toEqual(
+      buildDraft("Saved before, edited"),
+    );
+  });
+
+  test("removes a draft of the old key only when it is expired", () => {
+    const storage = createMemoryStorage();
+    storage.setItem(LEGACY_KEY, legacyPayload);
+    const store = createStore({ storage, now: () => new Date("2026-07-16T10:00:00.000Z") });
+
+    store.hydrate({ workspaceId: identity.workspaceId, workspaceSessionId: "chat" }, null);
+
+    expect(storage.getItem(LEGACY_KEY)).toBeNull();
   });
 });

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import type { LoadAgentSessionHistoryInput } from "@openducktor/core";
 import { Deferred, Effect, Exit, Fiber } from "effect";
@@ -7,7 +8,8 @@ import { createClaudeTranscriptReadOwner } from "./claude-transcript-read-owner"
 import type { ClaudeTranscriptReadResult } from "./claude-transcript-reader";
 
 const input: LoadAgentSessionHistoryInput = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   workingDirectory: "/repo/worktree",
   externalSessionId: "00000000-0000-4000-8000-000000000001",
   runtimeKind: "claude",
@@ -45,7 +47,7 @@ describe("Claude transcript read ownership", () => {
             externalSessionId: claudeSubagentExternalSessionId(input.externalSessionId, "child"),
           }),
           owner.read({ ...input, workingDirectory: "/other/worktree" }),
-          owner.read({ ...input, repoPath: "/other/repo" }),
+          owner.read({ ...input, workspaceId: "other-repo" }),
           otherOwner.read(input),
         ];
         const callers = [];

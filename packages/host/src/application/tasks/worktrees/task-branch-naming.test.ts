@@ -4,9 +4,8 @@ import { Effect } from "effect";
 import { HostOperationError } from "../../../effect/host-errors";
 import { createModelNamingService } from "../../../test-support/naming-test-doubles";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
-import { createGitPortTestDouble } from "../../../test-support/service-test-doubles";
 import {
-  CurrentStartupProgress,
+  withStartupProgress,
   createStartupProgressRecorder,
 } from "../../agent-sessions/session-startup-progress";
 import { nameTaskBranch } from "./task-branch-naming";
@@ -22,7 +21,6 @@ const nameTask = (answer: Effect.Effect<JsonValue, HostOperationError>, model = 
       context: { startupAttemptId: "attempt", operationId: "operation" },
       hostInstanceId: "host",
       workspaceId: "workspace",
-      repoPath: "/repo",
       scope: { kind: "workspace" },
     },
     (snapshot) => snapshots.push(snapshot),
@@ -35,17 +33,10 @@ const nameTask = (answer: Effect.Effect<JsonValue, HostOperationError>, model = 
     nameTaskBranch(
       {
         naming: service,
-        git: createGitPortTestDouble({
-          listRemoteNames: () => Effect.succeed(["origin"]),
-          listRefNames: () => Effect.succeed([]),
-        }),
+        branchRefs: Effect.succeed({ refs: [], remotes: ["origin"] }),
       },
-      {
-        repoConfig,
-        repoPath: "/repo",
-        task,
-      },
-    ).pipe(Effect.provideService(CurrentStartupProgress, progress)),
+      { repoConfig, task },
+    ).pipe(withStartupProgress(progress)),
   );
   return { branch, requests, steps: () => snapshots.at(-1)?.steps ?? [] };
 };

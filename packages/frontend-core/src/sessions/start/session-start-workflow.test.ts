@@ -14,19 +14,23 @@ import type {
 } from "../../types/agent-orchestrator";
 import { startSessionWorkflow, WorkflowLaunchFailure } from "./session-start-workflow";
 import type { ResolvedSessionStartDecision, SessionStartFlowRequest } from "./session-start-types";
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
 const session = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "saved",
   runtimeKind: "codex" as const,
   workingDirectory: "/repo/worktrees/task",
   startedAt: "2026-10-03T12:00:00.000Z",
   status: "idle" as const,
 };
-const sourceSession = {
+/** The source session as the launch request names it, without its runner. */
+const sourceNative = {
   externalSessionId: "source",
   runtimeKind: "codex" as const,
   workingDirectory: "/repo/conflict",
 };
+const sourceSession = { runnerId: TEST_RUNNER_ID, ...sourceNative };
 const selectedModel = {
   runtimeKind: "codex" as const,
   providerId: "openai",
@@ -58,7 +62,6 @@ const result = (
   overrides: Partial<WorkflowLaunchResult> = {},
 ): WorkflowLaunchResult => ({
   workspaceId: request.workspaceId,
-  repoPath: request.repoPath,
   taskId: request.taskId,
   role: "build",
   status: "completed",
@@ -82,7 +85,6 @@ const start = (
 ) => {
   return startSessionWorkflow({
     workspaceId: "workspace",
-    repoPath: "/repo",
     request: input.request ?? baseRequest,
     decision: input.decision ?? freshDecision,
     client: { agentSessionWorkflowLaunch: launch },
@@ -104,7 +106,6 @@ test("returns a queued receipt when the reused session holds the conflict reques
       hostInstanceId: "host",
       revision: 1,
       workspaceId: "workspace",
-      repoPath: "/repo",
       scope: { kind: "task", taskId: "task", role: "build" },
       phase: "completed",
       steps: [],
@@ -136,7 +137,6 @@ test("submits the captured identity, model, edited text, and target branch in on
   expect(launch).toHaveBeenCalledTimes(1);
   expect(sentRequest(launch)).toEqual({
     workspaceId: "workspace",
-    repoPath: "/repo",
     taskId: "task",
     policy: {
       kind: "manual",
@@ -147,6 +147,7 @@ test("submits the captured identity, model, edited text, and target branch in on
     targetBranch: { branch: "main", remote: "origin" },
   });
   expect(started).toEqual({
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "saved",
     runtimeKind: "codex",
     workingDirectory: "/repo/worktrees/task",
@@ -218,7 +219,7 @@ test.each(["message", "parts"] as const)(
     expect(sent.policy).toEqual({
       kind: "manual",
       actionId: "build_rebase_conflict_resolution",
-      decision: { startMode: "reuse", sourceSession },
+      decision: { startMode: "reuse", sourceSession: sourceNative },
     });
     expect(() => workflowLaunchRequestSchema.parse(sent)).not.toThrow();
   },
@@ -230,7 +231,7 @@ test.each(["fast", null] as const)("a reuse start sends the selected speed %p", 
   expect(sentRequest(launch).policy).toEqual({
     kind: "manual",
     actionId: "build_implementation_start",
-    decision: { startMode: "reuse", sourceSession, speed },
+    decision: { startMode: "reuse", sourceSession: sourceNative, speed },
   });
 });
 
@@ -241,8 +242,10 @@ test("a git conflict fork start sends no target working directory", async () => 
     decision: { startMode: "fork", sourceSession, selectedModel },
   });
   const request = sentRequest(launch);
-  expect(request.policy).toMatchObject({
-    decision: { startMode: "fork", sourceSession, selectedModel },
+  expect(request.policy).toEqual({
+    kind: "manual",
+    actionId: "build_implementation_start",
+    decision: { startMode: "fork", sourceSession: sourceNative, selectedModel },
   });
   expect(request.policy).not.toHaveProperty("decision.targetWorkingDirectory");
   expect(() => workflowLaunchRequestSchema.parse(request)).not.toThrow();
@@ -383,6 +386,7 @@ test("an accepted first message gives a receipt and no retry", async () => {
   expect(started.postStartMessageReceipt).toEqual({
     outcome: "accepted",
     recipient: {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "saved",
       runtimeKind: "codex",
       workingDirectory: "/repo/worktrees/task",
@@ -421,6 +425,7 @@ test("retry sends the unsent kickoff once through the frontend send path", async
     ) => {
       options?.assertCanSubmit?.(
         createAgentSessionFixture({
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: recipient.externalSessionId,
           runtimeKind: recipient.runtimeKind,
           workingDirectory: recipient.workingDirectory,
@@ -446,6 +451,7 @@ test("retry sends the unsent kickoff once through the frontend send path", async
   expect(sendAgentMessage).toHaveBeenCalledTimes(1);
   const [recipient, parts, options] = sendAgentMessage.mock.calls[0] ?? [];
   expect(recipient).toMatchObject({
+    runnerId: TEST_RUNNER_ID,
     externalSessionId: "saved",
     runtimeKind: "codex",
     workingDirectory: "/repo/worktrees/task",
@@ -533,6 +539,7 @@ test("a stale context stops the retry before it sends", async () => {
     ) => {
       options?.assertCanSubmit?.(
         createAgentSessionFixture({
+          runnerId: TEST_RUNNER_ID,
           externalSessionId: recipient.externalSessionId,
           runtimeKind: recipient.runtimeKind,
           workingDirectory: recipient.workingDirectory,
@@ -576,7 +583,6 @@ test("a transport error does not launch again or resend", async () => {
   try {
     await startSessionWorkflow({
       workspaceId: "workspace",
-      repoPath: "/repo",
       request: baseRequest,
       decision: freshDecision,
       client: { agentSessionWorkflowLaunch: launch },

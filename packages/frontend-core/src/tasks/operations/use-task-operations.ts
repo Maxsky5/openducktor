@@ -18,7 +18,6 @@ export function useTaskOperations({
   const { feedback, host: hostConnection } = useClientConnection();
   const host = hostConnection.client;
   const agentSessionReadPort = suppliedAgentSessionReadPort ?? host;
-  const activeRepoPath = activeWorkspace?.repoPath ?? null;
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
   const pullRequestChatDraftCleanup = useMemo<TaskPullRequestChatDraftCleanupPort>(
     () => ({
@@ -27,23 +26,20 @@ export function useTaskOperations({
     }),
     [agentSessionReadPort],
   );
-  const taskReadFlow = useTaskReadFlow({ activeRepoPath, activeWorkspaceId });
+  const taskReadFlow = useTaskReadFlow({ activeWorkspaceId });
   const { clearTaskReadState } = taskReadFlow;
-  const mutationRunner = useTaskMutationRunner({ activeRepoPath });
+  const mutationRunner = useTaskMutationRunner({ activeWorkspaceId });
   const mutationCommands = useTaskMutationCommands({
-    activeRepoPath,
     activeWorkspaceId,
     runTaskMutation: mutationRunner.runTaskMutation,
     agentSessionReadPort,
   });
   const resetOperations = useTaskResetOperations({
-    activeRepoPath,
     activeWorkspaceId,
     agentSessionReadPort,
     refreshTaskData: taskReadFlow.refreshTaskData,
   });
   const pullRequestOperations = useTaskPullRequestOperations({
-    activeRepoPath,
     activeWorkspaceId,
     tasks: taskReadFlow.tasks,
     refreshTaskData: taskReadFlow.refreshTaskData,

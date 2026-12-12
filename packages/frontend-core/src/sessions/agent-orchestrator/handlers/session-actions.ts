@@ -18,14 +18,13 @@ import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
 type SessionActionsDependencies = {
   feedback: ClientFeedback;
-  workspaceRepoPath: string | null;
   workspaceId: string | null;
   adapter: AgentEnginePort;
   messageQueues: AgentMessageQueuesStore;
   readSessionSnapshot: (identity: AgentSessionIdentity) => AgentSessionState | null;
   taskRef: { current: TaskCard[] };
   repoEpochRef: { current: number };
-  currentWorkspaceRepoPathRef: { current: string | null };
+  currentWorkspaceIdRef: { current: string | null };
   sessionTurnState: SessionTurnState;
   updateSession: UpdateSession;
   closeBackgroundQuestions: PendingInputActionDependencies["closeBackgroundQuestions"];
@@ -34,21 +33,17 @@ type SessionActionsDependencies = {
   ) => Promise<import("@openducktor/workflows").PromptSettings>;
   liveSessionHost: PendingInputActionDependencies["liveSessionHost"];
   refreshTaskData: (scope: WorkspaceRef, taskIdOrIds?: string | string[]) => Promise<void>;
-  invalidateSessionStopQueries: (input: {
-    workspaceId: string;
-    repoPath: string;
-    taskId: string;
-  }) => Promise<void>;
+  invalidateSessionStopQueries: (input: { workspaceId: string; taskId: string }) => Promise<void>;
 };
 
 export const createAgentSessionActions = ({
   feedback,
-  workspaceRepoPath,
+  workspaceId,
   adapter,
   messageQueues,
   readSessionSnapshot,
   repoEpochRef,
-  currentWorkspaceRepoPathRef,
+  currentWorkspaceIdRef,
   sessionTurnState,
   updateSession,
   closeBackgroundQuestions,
@@ -57,7 +52,7 @@ export const createAgentSessionActions = ({
   invalidateSessionStopQueries,
 }: SessionActionsDependencies) => {
   const modelActions = createSessionModelActions({
-    workspaceRepoPath,
+    workspaceId,
     adapter,
     readSessionSnapshot,
     updateSession,
@@ -65,9 +60,9 @@ export const createAgentSessionActions = ({
 
   const sendAgentMessage = createSendAgentMessage({
     feedback,
-    workspaceRepoPath,
+    workspaceId,
     repoEpochRef,
-    currentWorkspaceRepoPathRef,
+    currentWorkspaceIdRef,
     adapter,
     messageQueues,
     readSessionSnapshot,
@@ -79,9 +74,9 @@ export const createAgentSessionActions = ({
   });
 
   const manageAgentMessageQueue = createManageAgentMessageQueue({
-    workspaceRepoPath,
+    workspaceId,
     repoEpochRef,
-    currentWorkspaceRepoPathRef,
+    currentWorkspaceIdRef,
     adapter,
     messageQueues,
     readSessionSnapshot,
@@ -89,13 +84,12 @@ export const createAgentSessionActions = ({
   });
 
   const refreshStoppedWorkflowSession = createRefreshStoppedWorkflowSession({
-    workspaceRepoPath,
     invalidateSessionStopQueries,
     refreshTaskData,
   });
 
   const stopAgentSession = createStopAgentSession({
-    workspaceRepoPath,
+    workspaceId,
     adapter,
     readSessionSnapshot,
     updateSession,
@@ -104,20 +98,20 @@ export const createAgentSessionActions = ({
   });
 
   const continueInterruptedTurn = createContinueInterruptedTurn({
-    workspaceRepoPath,
+    workspaceId,
     adapter,
     readSessionSnapshot,
     settleModelUpdates: modelActions.settleModelUpdates,
   });
 
   const cancelUsageLimitAutoResume = createCancelUsageLimitAutoResume({
-    workspaceRepoPath,
+    workspaceId,
     adapter,
     readSessionSnapshot,
   });
 
   const pendingInputActions = createPendingInputActions({
-    workspaceRepoPath,
+    workspaceId,
     liveSessionHost,
     readSessionSnapshot,
     updateSession,

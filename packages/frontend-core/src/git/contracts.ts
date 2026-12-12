@@ -7,8 +7,10 @@ import type {
   GitChangeSelection,
   GitCurrentBranch,
   GitLocalChanges,
+  RunnerWorkspaceRef,
 } from "@openducktor/contracts";
 import type { DiffScope } from "../types/diff-scope";
+import type { WorkspaceCheckoutRef } from "../workspaces/workspace-runner";
 
 export type { DiffScope };
 
@@ -37,8 +39,8 @@ export type DiffScopeState = {
 
 /** The Git data of one panel. Local fields come from the uncommitted scope. */
 export type DiffDataState = {
-  /** The repository that the reads use, or null while reads are blocked. */
-  repoPath?: string | null;
+  /** The checkout that the reads use, or null while reads are blocked. */
+  repo?: WorkspaceCheckoutRef | null;
   branch: string | null;
   branchKnown?: boolean;
   /** The confirmed checkout. History reads only this commit. */
@@ -88,7 +90,7 @@ export type AgentStudioPendingForcePush = {
   remote: string;
   branch: string;
   output: string;
-  repoPath: string;
+  repo: RunnerWorkspaceRef;
   workingDir: string | null;
 };
 

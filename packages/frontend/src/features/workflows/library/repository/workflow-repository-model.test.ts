@@ -1,3 +1,4 @@
+import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import { createWorkspaceRecordFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import {
@@ -141,7 +142,7 @@ describe("workflow repository model", () => {
     const alpha = createWorkspaceRecordFixture({
       workspaceId: "alpha",
       workspaceName: "alpha",
-      repoPath: "/work/web-app",
+      checkout: testWorkspaceRecordCheckout("/work/web-app"),
     });
     const model = buildWorkflowRepositories({
       entries,

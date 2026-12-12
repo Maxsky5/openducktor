@@ -108,7 +108,7 @@ export const terminalTab = (
   const summary: TerminalSummary = {
     terminalId,
     label: `Shell ${terminalId}`,
-    context: { workspaceId: "repo", repoPath: "/repo", taskId: "task-1" },
+    context: { workspaceId: "repo", taskId: "task-1" },
     initialWorkingDir: "/repo",
     createdAt: "2026-10-09T00:00:00.000Z",
     lifecycle: "running",

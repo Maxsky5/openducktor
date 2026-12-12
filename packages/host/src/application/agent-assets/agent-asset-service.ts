@@ -16,6 +16,7 @@ import type {
   RuntimeAgentAssets,
   RuntimeKind,
   RuntimeMcpConnections,
+  RepoConfig,
   RuntimeProfileId,
   WorkspaceRef,
 } from "@openducktor/contracts";
@@ -28,8 +29,9 @@ import {
 import { Deferred, Effect } from "effect";
 import { type HostError, HostValidationError, errorMessage } from "../../effect/host-errors";
 import { createSerialLane } from "../../effect/serial-gate";
+import { requireCheckout } from "../../domain/workspace-checkout";
 import type { AgentSessionLiveAdapterScope } from "../../ports/agent-session-live-adapter-port";
-import type { GitPort } from "../../ports/git-port";
+import type { MachineGitPort } from "../../ports/git-port";
 import type {
   AgentAssetRecord,
   AgentAssetRoots,
@@ -45,14 +47,16 @@ type Dependencies = {
   };
   adapterRegistry: {
     resolveForScope(
-      scope: Pick<AgentSessionLiveAdapterScope, "repoPath" | "runtimeKind" | "runtimeProfileId">,
+      scope: Pick<AgentSessionLiveAdapterScope, "runtimeKind" | "runtimeProfileId">,
     ): Effect.Effect<{ readonly agentAssets: RuntimeAgentAssetPort }, HostError>;
   };
   settings: {
     /** The saved workspace of a scope. It fails when the workspace no longer matches the scope. */
-    getLocalRepoConfig(workspace: WorkspaceRef): Effect.Effect<WorkspaceRef, HostError>;
+    getLocalRepoConfig(
+      workspace: WorkspaceRef,
+    ): Effect.Effect<Pick<RepoConfig, "workspaceId" | "checkout">, HostError>;
   };
-  git: Pick<GitPort, "listTrackedPaths"> & SessionMcpGitPort;
+  git: Pick<MachineGitPort, "listTrackedPaths"> & SessionMcpGitPort;
   homeDirectory: () => string | null;
   runInBackground: (effect: Effect.Effect<void, HostError>) => void;
 };
@@ -87,19 +91,18 @@ export const createAgentAssetService = (dependencies: Dependencies) => {
       }
       if (!scope.workspace) return { homeDir, repoRoot: null };
       const config = yield* dependencies.settings.getLocalRepoConfig(scope.workspace);
-      return { homeDir, repoRoot: config.repoPath };
+      const checkout = yield* requireCheckout(config);
+      return { homeDir, repoRoot: checkout.repoPath };
     });
 
   const runtimeAssets = (
     runtimeKind: RuntimeKind,
-    roots: AgentAssetRoots,
   ): Effect.Effect<RuntimeAgentAssetPort, HostError> =>
     Effect.gen(function* () {
       // Agent assets live in the runtime's own config, so the default profile of the kind reads them.
       const runtimeProfileId = defaultRuntimeProfileId(runtimeKind);
       yield* dependencies.runtimeRegistry.requireReady(runtimeProfileId);
       const adapter = yield* dependencies.adapterRegistry.resolveForScope({
-        repoPath: roots.repoRoot ?? roots.homeDir,
         runtimeKind,
         runtimeProfileId,
       });
@@ -123,7 +126,7 @@ export const createAgentAssetService = (dependencies: Dependencies) => {
     Effect.forEach(
       readers,
       (runtimeKind) =>
-        Effect.result(runtimeAssets(runtimeKind, roots)).pipe(
+        Effect.result(runtimeAssets(runtimeKind)).pipe(
           Effect.map((assets) => {
             if (assets._tag === "Success") assets.success.assetsChanged(kind);
           }),
@@ -190,7 +193,7 @@ export const createAgentAssetService = (dependencies: Dependencies) => {
     list: (input: AgentAssetRuntimeInput): Effect.Effect<RuntimeAgentAssets, HostError> =>
       Effect.gen(function* () {
         const roots = yield* resolveRoots(input);
-        const assets = yield* runtimeAssets(input.runtimeKind, roots);
+        const assets = yield* runtimeAssets(input.runtimeKind);
         const [records, stores] = yield* Effect.all(
           [listRecords(assets, roots, { filesOnly: false }), assets.stores(roots)],
           { concurrency: "unbounded" },
@@ -247,7 +250,7 @@ export const createAgentAssetService = (dependencies: Dependencies) => {
             sessionDirectory: resolved.sessionDirectory,
           };
         }
-        const assets = yield* runtimeAssets(input.runtimeKind, effectiveRoots);
+        const assets = yield* runtimeAssets(input.runtimeKind);
         const servers = yield* assets.mcpConnections(effectiveRoots);
         return {
           runtimeKind: input.runtimeKind,
@@ -283,7 +286,7 @@ export const createAgentAssetService = (dependencies: Dependencies) => {
               });
               if (write.previous && write.previous.name !== name) {
                 for (const { runtimeKind, record } of write.copies) {
-                  const assets = yield* runtimeAssets(runtimeKind, plan.roots);
+                  const assets = yield* runtimeAssets(runtimeKind);
                   effect = assets.keepOffState(plan.roots, record, name, effect);
                 }
               }
@@ -322,7 +325,7 @@ export const createAgentAssetService = (dependencies: Dependencies) => {
       writeLane.run(
         Effect.gen(function* () {
           const roots = yield* resolveRoots(input);
-          const assets = yield* runtimeAssets(input.definition.runtimeKind, roots);
+          const assets = yield* runtimeAssets(input.definition.runtimeKind);
           const records = yield* listRecords(assets, roots, { filesOnly: true });
           const record = currentRecord(records, input.definition);
           if (!record) return { status: "conflict", message: GONE_DEFINITION } as const;
@@ -342,7 +345,7 @@ export const createAgentAssetService = (dependencies: Dependencies) => {
       writeLane.run(
         Effect.gen(function* () {
           const roots = yield* resolveRoots(input);
-          const assets = yield* runtimeAssets(input.definition.runtimeKind, roots);
+          const assets = yield* runtimeAssets(input.definition.runtimeKind);
           const records = yield* listRecords(assets, roots, { filesOnly: false });
           const record = currentRecord(records, input.definition);
           if (!record) {
@@ -362,7 +365,7 @@ export const createAgentAssetService = (dependencies: Dependencies) => {
     ): Effect.Effect<AgentAssetMcpSignInStart, HostError> =>
       Effect.gen(function* () {
         const roots = yield* resolveRoots(input);
-        const assets = yield* runtimeAssets(input.runtimeKind, roots);
+        const assets = yield* runtimeAssets(input.runtimeKind);
         const started = yield* assets.startMcpSignIn(roots, input.serverName);
         const key = `${input.runtimeKind}\u0000${roots.repoRoot ?? ""}\u0000${input.serverName}`;
         for (const attempt of attempts.values()) {

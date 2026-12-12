@@ -6,6 +6,7 @@ import {
   groupSessionsByTaskId,
   resolveAgentStudioViewSessionSelection,
 } from "./agents-page-selection";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 describe("Agent Studio view session selection", () => {
   test("groups sessions by task with newest sessions first", () => {
@@ -135,6 +136,7 @@ describe("Agent Studio view session selection", () => {
 
     expect(materializedSelection.sessionSummary).toBe(sessionSummary);
     expect(materializedSelection.sessionIdentity).toEqual({
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: sessionSummary.externalSessionId,
       runtimeKind: "opencode",
       workingDirectory: "/repo/live",
@@ -143,6 +145,7 @@ describe("Agent Studio view session selection", () => {
 
   test("uses a concrete selected identity before summaries materialize", () => {
     const sessionIdentity = {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-started",
       runtimeKind: "codex" as const,
       workingDirectory: "/repo/live",

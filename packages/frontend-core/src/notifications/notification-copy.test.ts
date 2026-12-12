@@ -25,14 +25,14 @@ const occurrence = (kind: NotificationKind): NotificationOccurrence => ({
   ...(kind.startsWith("workflow.")
     ? builtinNotificationPresentation(kind)
     : { sessionLabel: "Builder" }),
-  repoPath: "/repo",
+  workspaceId: "workspace-1",
   repositoryLabel: "Repo",
   task: { id: "task-1", title: "Build notifications" },
   role: "build",
   status: "Needs your attention.",
   navigationTarget: {
     type: "agent_studio_task",
-    repoPath: "/repo",
+    workspaceId: "workspace-1",
     taskId: "task-1",
   },
 });
@@ -46,7 +46,7 @@ describe("notification copy", () => {
     '{"error":{"message":"Connection failed. Start the runtime."}}',
   ])("uses available start failure details in shared copy: %s", (message) => {
     const event = buildSessionStartErrorOccurrence(
-      { repoPath: "/repo", repositoryLabel: "Repo" },
+      { workspaceId: "workspace-1", repositoryLabel: "Repo" },
       {
         taskId: "task-1",
         taskTitle: "Build notifications",
@@ -69,7 +69,7 @@ describe("notification copy", () => {
       occurrenceId: "workflow.blocked:/repo:task-1:event-1",
       kind: "workflow.blocked",
       ...builtinNotificationPresentation("workflow.blocked"),
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       repositoryLabel: "Repo",
       task: { id: "task-1", title: "Build notifications" },
       role: "build",
@@ -77,7 +77,7 @@ describe("notification copy", () => {
       status: "Task Blocked and needs attention.",
       navigationTarget: {
         type: "agent_studio_task",
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         taskId: "task-1",
         preferredRole: "build",
       },
@@ -93,11 +93,11 @@ describe("notification copy", () => {
     const occurrence: NotificationOccurrence = {
       occurrenceId: "task.auto_close_blocked:/repo:task-1:2026-11-03T10:00:00.000Z",
       kind: "task.auto_close_blocked",
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       repositoryLabel: "Repo",
       task: { id: "task-1", title: "Build notifications" },
       status: "Its pull request merged, but the task could not close. Open the task to see why.",
-      navigationTarget: { type: "kanban_task", repoPath: "/repo", taskId: "task-1" },
+      navigationTarget: { type: "kanban_task", workspaceId: "workspace-1", taskId: "task-1" },
     };
 
     expect(buildNotificationCopy(occurrence)).toEqual({
@@ -111,14 +111,14 @@ describe("notification copy", () => {
       occurrenceId: "agent.session_idle:/repo:task-1:cycle-1",
       kind: "agent.session_idle",
       sessionLabel: "Builder",
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       repositoryLabel: "Repo",
       task: { id: "task-1", title: "Build **notifications**" },
       role: "build",
       status: "Ready with **bold**, `code`, and [a link](https://example.com).",
       navigationTarget: {
         type: "agent_studio_task",
-        repoPath: "/repo",
+        workspaceId: "workspace-1",
         taskId: "task-1",
       },
     };
@@ -134,12 +134,12 @@ describe("notification copy", () => {
       occurrenceId: "agent.session_idle:/repo:task-1:cycle-2",
       kind: "agent.session_idle",
       sessionLabel: "Verifier",
-      repoPath: "/repo",
+      workspaceId: "workspace-1",
       repositoryLabel: "Repo",
       task: { id: "task-1", title: "Fix the series" },
       role: "bug_verifier",
       status: "## Verdict: fixed\n\nThe test passed.\n\n## Checks\n\n- 3 runs\n1. Lint",
-      navigationTarget: { type: "agent_studio_task", repoPath: "/repo", taskId: "task-1" },
+      navigationTarget: { type: "agent_studio_task", workspaceId: "workspace-1", taskId: "task-1" },
     };
 
     expect(buildNotificationCopy(occurrence).body).toBe(

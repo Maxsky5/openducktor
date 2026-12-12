@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import type { AgentMessageTarget, AgentSessionLiveEnvelope } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
@@ -8,11 +9,13 @@ import { createSessionOperationOwner } from "./session-operation-owner";
 import { reconcileAcceptedOutcome, sendOutcome } from "./agent-message-send-outcome";
 import { AgentSessionAcceptanceUnknownError } from "../../ports/agent-session-send-error";
 import { createLiveSessionAdapterRegistry } from "../../adapters/agent-sessions/live-session-adapter-registry";
-import { noMessageQueues } from "../../test-support/message-queue-observer-test-double";
+import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { createAgentSessionLiveStateService } from "./agent-session-live-state-service";
+import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 
 const target: AgentMessageTarget = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "codex",
   workingDirectory: "/repo/tree",
   externalSessionId: "root",
@@ -47,9 +50,10 @@ describe("session execution ownership", () => {
   test("retains a partial publication failure without sending the settled operation again", async () => {
     const events: AgentSessionLiveEnvelope[] = [];
     const live = createAgentSessionLiveStateService({
+      processStartAdmission: createInMemoryProcessStartAdmission(),
       adapterRegistry: createLiveSessionAdapterRegistry(),
       runtimeAdmission: { admit: (_runtimeKind, effect) => effect },
-      messageQueues: noMessageQueues,
+      batchPublications: unbatchedPublications,
       faultLog: () => Effect.void,
       publish: (envelope) => {
         events.push(structuredClone(envelope));
@@ -81,10 +85,16 @@ describe("session execution ownership", () => {
       expect(result._tag).toBe("Failure");
       if (result._tag === "Failure")
         expect(result.failure.message).toContain("Connection lost after delivery");
-      const snapshot = await Effect.runPromise(live.attach({ repoPath: target.repoPath }));
+      const snapshot = await Effect.runPromise(
+        live.attach({ runnerId: target.runnerId, workspaceId: target.workspaceId }),
+      );
       expect(snapshot.sessionOperations).toMatchObject([
         {
-          ref: { repoPath: target.repoPath, externalSessionId: target.externalSessionId },
+          ref: {
+            runnerId: target.runnerId,
+            workspaceId: target.workspaceId,
+            externalSessionId: target.externalSessionId,
+          },
           pending: false,
           nativeOutcome: "accepted",
           failure: { stage: "publish", code: "live_publication_failed" },

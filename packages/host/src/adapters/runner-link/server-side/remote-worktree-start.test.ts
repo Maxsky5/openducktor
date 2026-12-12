@@ -1,0 +1,491 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import type { RepoAction, StartupOperationSnapshot } from "@openducktor/contracts";
+import { Deferred, Effect, Fiber, Result } from "effect";
+import {
+  createStartupProgressRecorder,
+  withStartupProgress,
+} from "../../../application/agent-sessions/session-startup-progress";
+import { HostOperationError, HostValidationError } from "../../../effect/host-errors";
+import type { RunnerCoreLink } from "../../../test-support/runner-core-link";
+import type { MachineGitPort } from "../../../ports/git-port";
+import type { TaskBranchClaimsPort } from "../../../ports/task-branch-claims-port";
+import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
+import { openRunnerCoreLink } from "../../../test-support/runner-core-link";
+import { admitProcessStarts } from "../../../test-support/runner-link-stubs";
+import { createRunnerStoreTestPorts } from "../../../test-support/runner-store-test-doubles";
+import {
+  createFilesystemPortTestDouble,
+  createGitPortTestDouble,
+  createWorktreeFilePortTestDouble,
+} from "../../../test-support/service-test-doubles";
+import { createTaskBranchClaimsTestDouble } from "../../../test-support/task-store-test-double";
+import { createRemoteCheckoutReads, createRemoteWorktreeStart } from "./remote-worktree-start";
+import { makePty } from "../../../application/terminals/test-support/terminal-service-harness";
+import type { TerminalPtyPort } from "../../../ports/terminal-pty-port";
+import { createRunnerWorkspaceToolsTestDouble } from "../../../test-support/runner-machine-test-ports";
+import { createMachinePathsTestDouble } from "../../../test-support/worktree-bases";
+
+const links: RunnerCoreLink[] = [];
+
+afterEach(() => {
+  for (const link of links.splice(0)) link.close();
+});
+
+const openLink = async (machine: {
+  git?: Partial<MachineGitPort>;
+  pathExists?: (path: string) => Effect.Effect<boolean>;
+  canonicalizePath?: (path: string) => Effect.Effect<string, HostOperationError>;
+  worktreeFiles?: Partial<MachineWorktreeFilePort>;
+  branchClaims?: Partial<TaskBranchClaimsPort>;
+  terminalPty?: TerminalPtyPort;
+}) => {
+  const link = await openRunnerCoreLink(
+    {
+      git: createGitPortTestDouble(machine.git ?? {}),
+      filesystem: createFilesystemPortTestDouble({
+        canonicalize: machine.canonicalizePath ?? ((path) => Effect.succeed(path)),
+        exists: machine.pathExists ?? (() => Effect.succeed(false)),
+        stat: () => Effect.succeed({ isDirectory: true }),
+        join: (...parts) => parts.join("/"),
+      }),
+      worktreeFiles: createWorktreeFilePortTestDouble(machine.worktreeFiles ?? {}),
+      // The runner has no checkout of workspace `repo`, so it uses the default worktree base.
+      paths: createMachinePathsTestDouble({
+        defaultWorktreeBasePath: (workspaceId) => `/worktrees/${workspaceId}`,
+        join: (...parts) => parts.join("/"),
+      }),
+      store: createRunnerStoreTestPorts({
+        taskBranchClaims: createTaskBranchClaimsTestDouble(machine.branchClaims ?? {}),
+      }),
+      ...(machine.terminalPty && {
+        workspaceTools: createRunnerWorkspaceToolsTestDouble({ terminalPty: machine.terminalPty }),
+      }),
+    },
+    undefined,
+    admitProcessStarts,
+  );
+  links.push(link);
+  return {
+    reads: createRemoteCheckoutReads(link.runner),
+    starts: createRemoteWorktreeStart(link.runner),
+  };
+};
+
+/** A Git port of a repository at `/repo` with the worktree `/repo-wt`. */
+const checkoutGit = (overrides: Partial<MachineGitPort> = {}): Partial<MachineGitPort> => ({
+  canonicalizePath: (path) => Effect.succeed(path),
+  isGitRepository: (path) => Effect.succeed(path === "/repo"),
+  readCheckout: (directory) =>
+    Effect.succeed(
+      directory === "/repo" || directory === "/repo-wt"
+        ? { root: directory, commonDirectory: "/repo/.git" }
+        : null,
+    ),
+  isRegisteredWorktree: () => Effect.succeed(true),
+  ...overrides,
+});
+
+const waitFor = async (ready: () => boolean): Promise<void> => {
+  for (let attempt = 0; attempt < 200 && !ready(); attempt += 1) await Bun.sleep(5);
+  expect(ready()).toBe(true);
+};
+
+const startupRecorder = () => {
+  const snapshots: StartupOperationSnapshot[] = [];
+  const progress = createStartupProgressRecorder(
+    {
+      context: { startupAttemptId: "attempt", operationId: "operation" },
+      hostInstanceId: "host",
+      workspaceId: "repo",
+      scope: { kind: "workspace" },
+    },
+    (snapshot) => snapshots.push(snapshot),
+    () => Effect.die("unused"),
+    () => Effect.void,
+  );
+  return { progress, steps: () => snapshots.at(-1)?.steps ?? [] };
+};
+
+const noActions = { items: [], defaultActionId: null };
+
+const taskSetupInput = {
+  workspaceId: "repo",
+  taskId: "task-1",
+  repoPath: "/repo",
+  worktreeBase: "/worktrees/repo",
+  worktreePath: "/worktrees/repo/task-1",
+  branch: "odt/task-1",
+  startPoint: "origin/main",
+  upstreamRemote: "origin",
+  copyPaths: [".env"],
+  actions: noActions,
+};
+
+const workspaceSetupInput = {
+  workspaceId: "repo",
+  sessionId: "session-1",
+  actions: noActions,
+  cleanup: "until_failure" as const,
+  repoPath: "/repo",
+  namespace: "/worktrees/repo/workspace-sessions",
+  workingDirectory: "/worktrees/repo/workspace-sessions/chat",
+  branch: "odt/chat",
+  createBranch: true,
+  startPoint: "refs/remotes/origin/main",
+  upstreamRemote: "origin",
+  copyPaths: [".env"],
+  checkBranch: false,
+};
+
+describe("remote checkout reads", () => {
+  test("reads the common directory of every peer checkout", async () => {
+    const { reads } = await openLink({
+      git: checkoutGit({
+        canonicalizePath: (path) =>
+          path === "/missing"
+            ? Effect.fail(
+                new HostOperationError({
+                  operation: "git.canonicalizePath",
+                  message: "missing",
+                  cause: Object.assign(new Error("missing"), { code: "ENOENT" }),
+                }),
+              )
+            : Effect.succeed(path),
+        readCheckout: (directory) =>
+          Effect.succeed(
+            directory === "/plain" ? null : { root: directory, commonDirectory: "/repo/.git" },
+          ),
+      }),
+    });
+
+    const directories = await Effect.runPromise(
+      reads.readCommonDirectories("/repo", ["/repo-wt", "/missing", "/plain"]),
+    );
+
+    expect(directories).toEqual({ current: "/repo/.git", peers: ["/repo/.git", null, null] });
+  });
+});
+
+describe("remote worktree starts", () => {
+  test("inspects a missing task worktree and keeps a failed read for its step", async () => {
+    const { starts } = await openLink({
+      git: checkoutGit({
+        referenceExists: (_repoPath, reference) => Effect.succeed(reference === "origin/main"),
+        listRefNames: () =>
+          Effect.fail(
+            new HostValidationError({ field: "repoPath", message: "Git cannot list refs." }),
+          ),
+        listRemoteNames: () => Effect.succeed(["origin"]),
+      }),
+    });
+
+    const inspection = await Effect.runPromise(
+      starts.inspectTask({
+        repoPath: "/repo",
+        workspaceId: "repo",
+        taskId: "task-1",
+        role: "build",
+        targetWorkingDirectory: null,
+        references: ["origin/main", "main"],
+      }),
+    );
+
+    expect(inspection.isGitRepository).toBe(true);
+    const worktree = inspection.worktree;
+    if (worktree === null || !Result.isSuccess(worktree) || worktree.success.exists)
+      throw new Error("expected a missing task worktree");
+    expect(worktree.success.references).toEqual([
+      { reference: "origin/main", exists: Result.succeed(true) },
+      { reference: "main", exists: Result.succeed(false) },
+    ]);
+    const branchRefs = worktree.success.branchRefs;
+    if (!Result.isFailure(branchRefs)) throw new Error("expected a failed branch ref read");
+    expect(branchRefs.failure).toBeInstanceOf(HostValidationError);
+    expect(branchRefs.failure.message).toBe("Git cannot list refs.");
+  });
+
+  test("prepares a task worktree and reports its startup steps", async () => {
+    const { starts } = await openLink({
+      git: {
+        createWorktree: () => Effect.void,
+        configureBranchUpstream: () =>
+          Effect.succeed({ ref: "refs/remotes/origin/odt/task-1", oid: "c0ffee" }),
+      },
+      worktreeFiles: { ensureDirectory: () => Effect.void, copyConfiguredPaths: () => Effect.void },
+    });
+    const { progress, steps } = startupRecorder();
+
+    const prepared = await Effect.runPromise(
+      starts.prepareTask(taskSetupInput).pipe(withStartupProgress(progress)),
+    );
+
+    expect(prepared).toEqual({
+      ownedTrackingRef: { ref: "refs/remotes/origin/odt/task-1", oid: "c0ffee" },
+      terminalIds: [],
+    });
+    expect(steps()).toMatchObject([
+      { id: "checkout", state: "completed" },
+      { id: "upstream", state: "completed" },
+      { id: "copies", state: "completed" },
+    ]);
+  });
+
+  test("relays the result of an action that continues after the preparation", async () => {
+    const pty = makePty();
+    const { starts } = await openLink({
+      git: { createWorktree: () => Effect.void },
+      worktreeFiles: { ensureDirectory: () => Effect.void, copyConfiguredPaths: () => Effect.void },
+      terminalPty: pty.port,
+    });
+    const { progress, steps } = startupRecorder();
+    const dev: RepoAction = {
+      id: "dev",
+      icon: "play",
+      name: "dev",
+      command: "run dev",
+      runOnWorktreeCreate: true,
+      waitBeforeAgentStart: false,
+    };
+
+    const prepared = await Effect.runPromise(
+      starts
+        .prepareTask({
+          ...taskSetupInput,
+          upstreamRemote: null,
+          copyPaths: [],
+          actions: { items: [dev], defaultActionId: null },
+        })
+        .pipe(withStartupProgress(progress)),
+    );
+
+    expect(prepared.terminalIds).toHaveLength(1);
+    expect(pty.startDirectories).toEqual(["/worktrees/repo/task-1"]);
+    expect(steps().find((step) => step.id === "action:dev")).toMatchObject({ state: "running" });
+    pty.exit(0);
+    await waitFor(() => steps().find((step) => step.id === "action:dev")?.state === "completed");
+  });
+
+  test("rolls back a failed task preparation on the runner and keeps its message", async () => {
+    const removed: string[] = [];
+    const { starts } = await openLink({
+      git: {
+        createWorktree: () => Effect.void,
+        configureBranchUpstream: () => Effect.succeed(null),
+        isRegisteredWorktree: () => Effect.succeed(true),
+        removeWorktree: (_repoPath, worktreePath) =>
+          Effect.sync(() => {
+            removed.push(worktreePath);
+          }),
+        deleteLocalBranch: (_repoPath, branch) =>
+          Effect.sync(() => {
+            removed.push(branch);
+          }),
+      },
+      worktreeFiles: {
+        ensureDirectory: () => Effect.void,
+        copyConfiguredPaths: () =>
+          Effect.fail(new HostValidationError({ field: "copyPaths", message: "Bad copy path." })),
+        resolveWorktreePath: (_repoPath, worktreePath) => worktreePath,
+        removePathIfPresent: () => Effect.void,
+        pathIsWithinRoot: (root, candidate) => Effect.succeed(candidate.startsWith(`${root}/`)),
+        resolvePathWithinRoot: (_root, candidate) =>
+          Effect.succeed({
+            canonicalPath: candidate,
+            cleanupPath: candidate,
+            isSymlink: false,
+            kind: "descendant",
+          }),
+      },
+    });
+    const { progress, steps } = startupRecorder();
+
+    const error = await Effect.runPromise(
+      Effect.flip(starts.prepareTask(taskSetupInput).pipe(withStartupProgress(progress))),
+    );
+
+    expect(error).toBeInstanceOf(HostOperationError);
+    expect(error.message).toBe("Bad copy path.");
+    expect(removed).toEqual(["/worktrees/repo/task-1", "odt/task-1"]);
+    expect(steps().find((step) => step.id === "cleanup")).toMatchObject({ state: "completed" });
+  });
+
+  test("an interrupted task preparation cancels its operation, and the runner rolls back", async () => {
+    const copyEntered = Deferred.makeUnsafe<void>();
+    const branchDeleted = Deferred.makeUnsafe<void>();
+    const { starts } = await openLink({
+      git: {
+        createWorktree: () => Effect.void,
+        configureBranchUpstream: () => Effect.succeed(null),
+        isRegisteredWorktree: () => Effect.succeed(true),
+        removeWorktree: () => Effect.void,
+        deleteLocalBranch: () => Deferred.succeed(branchDeleted, undefined),
+      },
+      worktreeFiles: {
+        ensureDirectory: () => Effect.void,
+        copyConfiguredPaths: () =>
+          Deferred.succeed(copyEntered, undefined).pipe(Effect.andThen(Effect.never)),
+        resolveWorktreePath: (_repoPath, worktreePath) => worktreePath,
+        removePathIfPresent: () => Effect.void,
+        pathIsWithinRoot: (root, candidate) => Effect.succeed(candidate.startsWith(`${root}/`)),
+        resolvePathWithinRoot: (_root, candidate) =>
+          Effect.succeed({
+            canonicalPath: candidate,
+            cleanupPath: candidate,
+            isSymlink: false,
+            kind: "descendant",
+          }),
+      },
+    });
+
+    const fiber = Effect.runFork(starts.prepareTask(taskSetupInput));
+    await Effect.runPromise(Deferred.await(copyEntered));
+    await Effect.runPromise(Fiber.interrupt(fiber));
+
+    await Effect.runPromise(Deferred.await(branchDeleted));
+  });
+
+  test("rolls back a failed Workspace Session preparation and keeps its typed failure", async () => {
+    const deletedRefs: string[] = [];
+    const { starts } = await openLink({
+      git: {
+        createWorktree: () => Effect.void,
+        configureBranchUpstream: () =>
+          Effect.succeed({ ref: "refs/remotes/origin/odt/chat", oid: "c0ffee" }),
+        isRegisteredWorktree: () => Effect.succeed(true),
+        removeWorktree: () => Effect.void,
+        referenceExists: () => Effect.succeed(false),
+        deleteOwnedReference: (_repoPath, owned) =>
+          Effect.sync(() => {
+            deletedRefs.push(owned.ref);
+          }),
+      },
+      worktreeFiles: {
+        ensureDirectory: () => Effect.void,
+        copyConfiguredPaths: () =>
+          Effect.fail(new HostValidationError({ field: "copyPaths", message: "Bad copy path." })),
+      },
+    });
+
+    const error = await Effect.runPromise(
+      Effect.flip(starts.prepareWorkspace(workspaceSetupInput)),
+    );
+
+    expect(error).toBeInstanceOf(HostValidationError);
+    expect(error.message).toBe("Bad copy path.");
+    expect(deletedRefs).toEqual(["refs/remotes/origin/odt/chat"]);
+  });
+
+  test("keeps the typed failure of a Workspace Session upstream after the rollback", async () => {
+    const { starts } = await openLink({
+      git: {
+        createWorktree: () => Effect.void,
+        configureBranchUpstream: () =>
+          Effect.fail(new HostOperationError({ operation: "git", message: "no remote branch" })),
+        isRegisteredWorktree: () => Effect.succeed(false),
+        referenceExists: () => Effect.succeed(false),
+      },
+      worktreeFiles: { ensureDirectory: () => Effect.void },
+    });
+
+    const error = await Effect.runPromise(
+      Effect.flip(starts.prepareWorkspace(workspaceSetupInput)),
+    );
+
+    expect(error).toBeInstanceOf(HostOperationError);
+    expect(error.message).toBe("no remote branch");
+  });
+
+  test("an interrupted Workspace Session preparation cancels its operation, and the runner rolls back", async () => {
+    const copyEntered = Deferred.makeUnsafe<void>();
+    const worktreeRemoved = Deferred.makeUnsafe<void>();
+    const { starts } = await openLink({
+      git: {
+        createWorktree: () => Effect.void,
+        configureBranchUpstream: () => Effect.succeed(null),
+        isRegisteredWorktree: () => Effect.succeed(true),
+        removeWorktree: () => Deferred.succeed(worktreeRemoved, undefined),
+        referenceExists: () => Effect.succeed(false),
+      },
+      worktreeFiles: {
+        ensureDirectory: () => Effect.void,
+        copyConfiguredPaths: () =>
+          Deferred.succeed(copyEntered, undefined).pipe(Effect.andThen(Effect.never)),
+      },
+    });
+
+    const fiber = Effect.runFork(starts.prepareWorkspace(workspaceSetupInput));
+    await Effect.runPromise(Deferred.await(copyEntered));
+    await Effect.runPromise(Fiber.interrupt(fiber));
+
+    await Effect.runPromise(Deferred.await(worktreeRemoved));
+  });
+
+  test("fails a Workspace Session setup that Git did not create", async () => {
+    const { starts } = await openLink({
+      git: {
+        createWorktree: () =>
+          Effect.fail(new HostOperationError({ operation: "git", message: "locked" })),
+      },
+      worktreeFiles: { ensureDirectory: () => Effect.void },
+    });
+
+    const error = await Effect.runPromise(
+      Effect.flip(
+        starts.prepareWorkspace({ ...workspaceSetupInput, upstreamRemote: null, copyPaths: [] }),
+      ),
+    );
+
+    expect(error).toBeInstanceOf(HostOperationError);
+    expect(error.message).toContain(
+      "Git did not confirm worktree creation at /worktrees/repo/workspace-sessions/chat",
+    );
+  });
+
+  test("starts a Workspace Session action in the new worktree, and a rollback stops it", async () => {
+    const pty = makePty();
+    const { starts } = await openLink({
+      git: {
+        createWorktree: () => Effect.void,
+        canonicalizePath: (path) => Effect.succeed(path),
+        isRegisteredWorktree: () => Effect.succeed(true),
+        removeWorktree: () => Effect.void,
+        referenceExists: () => Effect.succeed(false),
+      },
+      worktreeFiles: { ensureDirectory: () => Effect.void, copyConfiguredPaths: () => Effect.void },
+      terminalPty: pty.port,
+    });
+    const dev: RepoAction = {
+      id: "dev",
+      icon: "play",
+      name: "dev",
+      command: "run dev",
+      runOnWorktreeCreate: true,
+      waitBeforeAgentStart: false,
+    };
+
+    const prepared = await Effect.runPromise(
+      starts.prepareWorkspace({
+        ...workspaceSetupInput,
+        upstreamRemote: null,
+        copyPaths: [],
+        actions: { items: [dev], defaultActionId: null },
+      }),
+    );
+    expect(pty.startDirectories).toEqual(["/worktrees/repo/workspace-sessions/chat"]);
+
+    await Effect.runPromise(
+      starts.rollbackWorkspace({
+        workspaceId: "repo",
+        repoPath: "/repo",
+        workingDirectory: prepared.canonicalPath,
+        branch: "odt/chat",
+        createBranch: false,
+        cleanup: "until_failure",
+        startFailure: "start failed",
+        ownedTrackingRef: null,
+        terminalIds: prepared.terminalIds,
+      }),
+    );
+    expect(pty.operations).toContain("terminate");
+  });
+});

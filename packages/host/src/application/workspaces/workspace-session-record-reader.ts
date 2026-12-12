@@ -1,5 +1,6 @@
 import type { WorkspaceSessionRefInput } from "@openducktor/contracts";
 import { Effect } from "effect";
+import { requireCheckout } from "../../domain/workspace-checkout";
 import type { GitPort } from "../../ports/git-port";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
@@ -10,6 +11,10 @@ export type WorkspaceSessionRecordReaderDependencies = {
   store: Pick<WorkspaceSessionStorePort, "get">;
 };
 
+/**
+ * Reads the saved Workspace Sessions of a workspace. A scope carries the canonical checkout folder
+ * of the workspace for the disk work of the caller; the store reads only `workspaceId`.
+ */
 export const createWorkspaceSessionRecordReader = ({
   settings,
   git,
@@ -18,7 +23,8 @@ export const createWorkspaceSessionRecordReader = ({
   const scopeFor = (workspaceId: string) =>
     Effect.gen(function* () {
       const config = yield* settings.getLocalRepoConfig(workspaceId);
-      const repoPath = yield* git.canonicalizePath(config.repoPath);
+      const checkout = yield* requireCheckout(config);
+      const repoPath = yield* git.canonicalizePath(checkout.repoPath);
       return { workspaceId, repoPath };
     });
   const recordFor = (input: WorkspaceSessionRefInput) =>

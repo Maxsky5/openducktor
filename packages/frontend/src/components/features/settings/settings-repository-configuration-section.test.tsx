@@ -3,6 +3,7 @@ import type { GitBranch, SettingsRepoConfig } from "@openducktor/contracts";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
 import { RepositoryConfigurationSection } from "./settings-repository-configuration-section";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type RepoConfigUpdater = (current: SettingsRepoConfig) => SettingsRepoConfig;
 
@@ -52,8 +53,7 @@ const sectionElement = (
 const repoConfig: SettingsRepoConfig = {
   workspaceId: "repo",
   workspaceName: "Repo",
-  repoPath: "/repo",
-  worktreeBasePath: undefined,
+  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},

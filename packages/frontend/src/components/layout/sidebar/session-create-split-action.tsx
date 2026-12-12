@@ -85,14 +85,14 @@ function SessionCreateMenuItems({
   isTaskCreationDisabled,
   onOpenNewSession,
   onOpenDialog,
-  onOpenSettings,
+  onOpenGitSettings,
 }: {
   workspace: ActiveWorkspace;
   importState: IssueImportState;
   isTaskCreationDisabled: boolean;
   onOpenNewSession: () => void;
   onOpenDialog: (dialog: WorkspaceDialogRequest) => void;
-  onOpenSettings: () => void;
+  onOpenGitSettings: () => void;
 }): ReactElement {
   return (
     <>
@@ -111,7 +111,7 @@ function SessionCreateMenuItems({
         onSelect={() =>
           runIssueImport(importState, {
             openImport: (provider) => onOpenDialog({ kind: "import_tasks", workspace, provider }),
-            openSettings: onOpenSettings,
+            openGitSettings: onOpenGitSettings,
           })
         }
       />
@@ -145,7 +145,6 @@ export function SessionCreateSplitAction({ compact = false }: { compact?: boolea
   const openNewWorkspaceSession = useOpenNewWorkspaceSession();
   const { gitProvider } = useWorkspaceRepositorySettings({
     activeWorkspaceId: workspace?.workspaceId ?? null,
-    activeRepoPath: workspace?.repoPath ?? null,
   });
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -220,9 +219,11 @@ export function SessionCreateSplitAction({ compact = false }: { compact?: boolea
                   openNewWorkspaceSession(workspace.workspaceId);
                 }}
                 onOpenDialog={openDialog}
-                onOpenSettings={() => {
+                onOpenGitSettings={() => {
                   setMenuOpen(false);
-                  openSettings();
+                  openSettings({
+                    deepLink: { kind: "repository-git", workspaceId: workspace.workspaceId },
+                  });
                 }}
               />
             </>

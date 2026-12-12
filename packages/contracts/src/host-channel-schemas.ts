@@ -30,7 +30,7 @@ export const HOST_CHANNEL_MAX_CLIENT_MESSAGE_BYTES = 64 * 1024 * 1024;
  */
 export const HOST_CHANNEL_RESULT_PART_BYTES = 256 * 1024;
 
-const hostChannelRequestIdSchema = z.number().int().nonnegative();
+export const hostChannelRequestIdSchema = z.number().int().nonnegative();
 const hostChannelSubscriptionIdSchema = z.uuid();
 
 /** The position of a client in the host event replay. It is valid only for one host process. */
@@ -149,11 +149,11 @@ export const hostChannelErrorSchema = z.discriminatedUnion("kind", [
 export type HostChannelError = z.infer<typeof hostChannelErrorSchema>;
 
 /**
- * The header of a host message. A `result` and a `host_event` have a JSON body. A large result body
- * comes in `result_part` messages, and its `result` message has the last part. The client joins the
- * bytes of the parts before it reads the JSON.
+ * The headers of the answer to a request. A `result` has a JSON body. A large result body comes in
+ * `result_part` messages, and its `result` message has the last part. The requester joins the bytes
+ * of the parts before it reads the JSON. A runner link uses the same answers.
  */
-export const hostChannelMessageSchema = z.discriminatedUnion("type", [
+export const HOST_CHANNEL_REPLY_SCHEMAS = [
   z.strictObject({ type: z.literal("result"), id: hostChannelRequestIdSchema }),
   z.strictObject({ type: z.literal("result_part"), id: hostChannelRequestIdSchema }),
   z.strictObject({
@@ -161,6 +161,12 @@ export const hostChannelMessageSchema = z.discriminatedUnion("type", [
     id: hostChannelRequestIdSchema,
     error: hostChannelErrorSchema,
   }),
+] as const;
+export type HostChannelReplyMessage = z.infer<(typeof HOST_CHANNEL_REPLY_SCHEMAS)[number]>;
+
+/** The header of a host message. A `host_event` has a JSON body. */
+export const hostChannelMessageSchema = z.discriminatedUnion("type", [
+  ...HOST_CHANNEL_REPLY_SCHEMAS,
   /** The body is the host event envelope. `name` selects its replay buffer and its listeners. */
   z.strictObject({
     type: z.literal("host_event"),
@@ -196,9 +202,15 @@ const encoder = new TextEncoder();
 // A decode call without `stream` keeps no state, so one decoder serves every frame.
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
+/**
+ * The header of a frame of the host channel or of a runner link. The message schemas of each
+ * protocol describe the headers that it sends.
+ */
+type ChannelFrameHeader = { readonly type: string };
+
 /** Encodes one frame. A body must be JSON text. */
-export const encodeHostChannelFrame = (
-  header: HostChannelMessage | HostChannelClientMessage,
+export const encodeHostChannelFrame = <Header extends ChannelFrameHeader>(
+  header: Header,
   body?: string,
 ): Uint8Array => {
   const text = JSON.stringify(header);
@@ -206,8 +218,8 @@ export const encodeHostChannelFrame = (
 };
 
 /** Encodes one frame with a body that is already encoded, such as a part of a result. */
-export const encodeHostChannelBytesFrame = (
-  header: HostChannelMessage,
+export const encodeHostChannelBytesFrame = <Header extends ChannelFrameHeader>(
+  header: Header,
   body: Uint8Array,
 ): Uint8Array => {
   const head = encoder.encode(`${JSON.stringify(header)}\n`);

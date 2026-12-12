@@ -33,7 +33,6 @@ const LABEL_COMMIT_KEYS = ["Enter"] as const;
 
 type IssueReviewStepProps = {
   workspaceId: string;
-  repoPath: string;
   selectedItems: SourceIssue[];
   reviews: Map<string, IssueReview>;
   outcomes: Map<string, ImportOutcome>;
@@ -47,7 +46,6 @@ type IssueReviewStepProps = {
 
 export function IssueReviewStep({
   workspaceId,
-  repoPath,
   selectedItems,
   reviews,
   outcomes,
@@ -58,7 +56,7 @@ export function IssueReviewStep({
   changeReview,
   refreshItem,
 }: IssueReviewStepProps): ReactElement {
-  const workflow = useTaskFormWorkflow(null, { workspaceId, repoPath }, true);
+  const workflow = useTaskFormWorkflow(null, { workspaceId }, true);
   const issueTypes = issueTypeOptions(issueTypeChoices(workflow.taskWorkflow));
   const proposedIssueType = defaultIssueType(workflow.taskWorkflow);
   return (
@@ -67,7 +65,6 @@ export function IssueReviewStep({
         <IssueReviewCard
           workspaceId={workspaceId}
           issueTypes={issueTypes}
-          repoPath={repoPath}
           key={item.sourceId}
           item={item}
           review={withProposedIssueType(
@@ -102,7 +99,6 @@ const withProposedIssueType = (
 function IssueReviewCard({
   workspaceId,
   issueTypes,
-  repoPath,
   item,
   review,
   outcome,
@@ -114,7 +110,6 @@ function IssueReviewCard({
 }: {
   workspaceId: string;
   issueTypes: ReturnType<typeof issueTypeOptions>;
-  repoPath: string;
   item: SourceIssue;
   review: IssueReview;
   outcome: ImportOutcome | undefined;
@@ -166,7 +161,6 @@ function IssueReviewCard({
               markdown={item.description}
               issueImageContext={{
                 workspaceId,
-                repoPath,
                 sourceId: item.sourceId,
                 providerId: item.providerId,
               }}

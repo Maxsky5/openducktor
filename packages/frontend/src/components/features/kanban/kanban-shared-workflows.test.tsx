@@ -41,7 +41,7 @@ describe("mixed workflow Kanban", () => {
       },
     });
     const { tasks } = await connection.queryClient.fetchQuery(
-      repoTaskDataQueryOptions({ workspaceId: "workspace-1", repoPath: "/repo" }),
+      repoTaskDataQueryOptions({ workspaceId: "workspace-1" }),
     );
     const columns = mapToKanbanColumns(tasks, fixture.board);
     const workflowActions = createTaskWorkflowActionsFixture();

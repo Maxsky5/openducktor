@@ -17,6 +17,7 @@ import {
   useRestoreWorkspaceSession,
   workspaceSessionRoleName,
 } from "./archived-workspace-sessions";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 const reviewer = workspaceSessionRecord("review", {
   manualTitle: "Review notes",
@@ -78,7 +79,7 @@ describe("useRestoreWorkspaceSession", () => {
       <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
     );
     const harness = createHookHarness(
-      () => useRestoreWorkspaceSession({ workspaceId: "alpha", repoPath: "/repos/alpha" }),
+      () => useRestoreWorkspaceSession({ runnerId: TEST_RUNNER_ID, workspaceId: "alpha" }),
       undefined,
       { wrapper },
     );

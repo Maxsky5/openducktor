@@ -59,18 +59,18 @@ export const launchClaudeServiceSession = ({
     }).pipe(
       Effect.mapError((cause) =>
         toHostOperationError(cause, "claudeRuntime.resolveMcpCommand", {
-          repoPath: input.repoPath,
+          runnerId: input.runnerId,
+          workspaceId: input.workspaceId,
         }),
       ),
     );
-    const mcpBridgeConnection = yield* serviceInput.resolveMcpBridgeConnection(
-      input.repoPath,
-      input.sessionScope?.workspaceId,
-    );
+    const mcpBridgeConnection = yield* serviceInput.resolveMcpBridgeConnection(input.workspaceId);
+    const checkoutPath = yield* serviceInput.resolveCheckoutPath(input.workspaceId);
     yield* fromPromise("claudeRuntime.prewarmFileSearch", async () => {
       fileSearch.prewarm(input.workingDirectory);
     });
     const createSessionInput: CreateClaudeAgentSdkSessionInput = {
+      checkoutPath,
       emit,
       initialTodos,
       input,

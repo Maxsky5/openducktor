@@ -39,11 +39,11 @@ function setup(action: ArtifactAction, client: Partial<HostClient>) {
       createElement(ArtifactActionDialog, {
         action,
         workspaceId: "workspace-1",
-        repoPath: "/repo",
         taskId: "task-1",
         canManage: true,
         open: true,
         onOpenChange,
+        onDeleted: () => {},
       }),
     ),
   );

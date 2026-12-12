@@ -6,6 +6,7 @@ import type {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createSessionDirectoryCommandHandlers } from "../../interface/commands/session-directory-command-handlers";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createSessionDirectory } from "./session-directory-service";
 
 const record = (
@@ -19,6 +20,7 @@ const record = (
     role,
     startedAt,
     runtimeKind: "opencode",
+    runnerId: TEST_RUNNER_ID,
     workingDirectory: "/repo/wt",
     selectedModel: null,
   };
@@ -29,6 +31,7 @@ const record = (
 const chat = (id: string, overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => ({
   id,
   runtimeKind: "codex",
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: `native-${id}`,
   executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
   roleSnapshot: null,
@@ -51,11 +54,11 @@ const native = (externalSessionId: string) => ({
 const directory = (snapshots: AgentSessionLiveSnapshot[] = [], reads: string[] = []) =>
   createSessionDirectory({
     workspaceScope: (workspaceId) =>
-      Effect.succeed({ workspaceId, workspaceName: `Name of ${workspaceId}`, repoPath: "/repo" }),
+      Effect.succeed({ workspaceId, workspaceName: `Name of ${workspaceId}` }),
     workspaceScopes: () =>
       Effect.succeed([
-        { workspaceId: "other", workspaceName: "Other", repoPath: "/other" },
-        { workspaceId: "ws", workspaceName: "Main", repoPath: "/repo" },
+        { workspaceId: "other", workspaceName: "Other" },
+        { workspaceId: "ws", workspaceName: "Main" },
       ]),
     listTaskReferences: () =>
       Effect.succeed([
@@ -70,6 +73,7 @@ const directory = (snapshots: AgentSessionLiveSnapshot[] = [], reads: string[] =
             record("old", "build", "2026-11-01T00:00:00Z", {
               links: [
                 {
+                  runnerId: TEST_RUNNER_ID,
                   from: native("old"),
                   to: native("new"),
                   firstMessageId: "m1",
@@ -239,7 +243,7 @@ describe("session directory", () => {
 
   test("reads the status from the live snapshot", async () => {
     const snapshot = {
-      ref: { repoPath: "/repo", ...native("new") },
+      ref: { runnerId: TEST_RUNNER_ID, workspaceId: "ws", ...native("new") },
       activity: "running",
       title: "x",
       startedAt: "2026-11-02T00:00:00Z",

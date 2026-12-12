@@ -58,7 +58,6 @@ const resolveHandoffOwner = (
     return {
       kind: "chat",
       workspaceId: owner.workspace.workspaceId,
-      repoPath: owner.repoPath,
       record: owner.record,
     };
   }
@@ -66,7 +65,6 @@ const resolveHandoffOwner = (
     return {
       kind: "task",
       workspaceId: owner.ref.workspaceId,
-      repoPath: owner.repoPath,
       taskId: owner.ref.taskId,
       role: association.role,
     };
@@ -116,7 +114,12 @@ export function useTerminalChatBridge({
     !routeReadOnly,
   );
 
-  const taskDraftAnchor = useStableAgentSessionIdentity(taskHandoff?.chat.first ?? null);
+  // The sessions of a task handoff run on the runner of the candidate session.
+  const taskDraftAnchor = useStableAgentSessionIdentity(
+    taskHandoff && candidateIdentity
+      ? { ...taskHandoff.chat.first, runnerId: candidateIdentity.runnerId }
+      : null,
+  );
   const chatRecordId = owner.record?.id ?? null;
   const chatArchived = owner.record !== null && owner.record.archivedAt !== null;
   const destination = useMemo(

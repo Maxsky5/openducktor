@@ -1,8 +1,15 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
+import { testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
+import { workspaceRefFixture } from "../../test-support/workspace-ref-fixture";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import { HostChannelRequestError, hostChannelInvokeError } from "@openducktor/host-client/channel";
 import "../../test-support/dom-environment";
 import { describe, expect, mock, test } from "bun:test";
-import type { PullRequest, TaskPullRequestDetectResult } from "@openducktor/contracts";
+import type {
+  PullRequest,
+  TaskPullRequestDetectResult,
+  WorkspaceRef,
+} from "@openducktor/contracts";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createRef, type PropsWithChildren, type ReactElement } from "react";
 import { createClientQueryClient } from "../../connection/client-query-client";
@@ -72,7 +79,6 @@ const createOperationsHarness = (options: OperationsHarnessOptions = {}) => {
   const { backgroundOperations } = createTestClientConnection({ queryClient });
   const queryKey = pullRequestReviewQueryKeys.context({
     workspaceId: "workspace-1",
-    repoPath: "/repo",
     taskId: "task-1",
     pullRequest: { providerId: "github", number: 7 },
   });
@@ -85,7 +91,7 @@ const createOperationsHarness = (options: OperationsHarnessOptions = {}) => {
     ((mutationOptions) =>
       mutationOptions.background
         ? mutationOptions.run({ operationId: "operation-1" })
-        : mutationOptions.run("/repo"));
+        : mutationOptions.run(workspaceRefFixture()));
   const cleanupEvents: string[] = [];
   const taskChatDraftCleanup: TaskPullRequestChatDraftCleanupPort =
     options.taskChatDraftCleanup ?? {
@@ -98,8 +104,8 @@ const createOperationsHarness = (options: OperationsHarnessOptions = {}) => {
     };
   const useOperations = ({ activeRepoPath }: { activeRepoPath: string | null }) =>
     useTaskPullRequestOperations({
-      activeRepoPath,
-      activeWorkspaceId: activeRepoPath === "/repo" ? "workspace-1" : "workspace-2",
+      activeWorkspaceId:
+        activeRepoPath === null ? null : activeRepoPath === "/repo" ? "workspace-1" : "workspace-2",
       tasks: [
         createTaskCardFixture({
           id: "task-1",
@@ -207,7 +213,7 @@ describe("useTaskPullRequestOperations", () => {
       const original = createWorkspaceRecordFixture();
       const other = createWorkspaceRecordFixture({
         workspaceId: "workspace-2",
-        repoPath: "/other-repo",
+        checkout: testWorkspaceRecordCheckout("/other-repo"),
       });
       writeWorkspaceListToQuery(state.queryClient, [original, other]);
       await state.harness.mount();
@@ -289,19 +295,17 @@ describe("useTaskPullRequestOperations", () => {
     async (kind) => {
       const first = Promise.withResolvers<void>();
       const second = Promise.withResolvers<void>();
-      const request = mock(
-        async (_scope: { workspaceId: string; repoPath: string }, taskId: string) => {
-          await (taskId === "task-1" ? first.promise : second.promise);
-        },
-      );
+      const request = mock(async (_scope: WorkspaceRef, taskId: string) => {
+        await (taskId === "task-1" ? first.promise : second.promise);
+      });
       const testHarness = createOperationsHarness({
         pullRequestHostPort: createPullRequestHostPort({
-          taskPullRequestDetect: async (repoPath, taskId) => {
-            await request(repoPath, taskId);
+          taskPullRequestDetect: async (workspace, taskId) => {
+            await request(workspace, taskId);
             return { outcome: "not_found", sourceBranch: taskId, targetBranch: "main" };
           },
-          taskPullRequestUnlink: async (repoPath, taskId) => {
-            await request(repoPath, taskId);
+          taskPullRequestUnlink: async (workspace, taskId) => {
+            await request(workspace, taskId);
             return { ok: true };
           },
         }),
@@ -363,12 +367,9 @@ describe("useTaskPullRequestOperations", () => {
         await detectionPromise;
       });
 
-      expect(taskPullRequestDetect).toHaveBeenCalledWith(
-        { workspaceId: "workspace-1", repoPath: "/repo" },
-        "task-1",
-      );
+      expect(taskPullRequestDetect).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-1");
       expect(testHarness.refreshTaskData).toHaveBeenCalledWith(
-        { workspaceId: "workspace-1", repoPath: "/repo" },
+        { workspaceId: "workspace-1" },
         "task-1",
       );
       expectReviewQueryInvalidated(testHarness.queryClient, testHarness.queryKey);
@@ -414,7 +415,7 @@ describe("useTaskPullRequestOperations", () => {
       );
 
       expect(taskPullRequestLinkMerged).toHaveBeenCalledWith(
-        { workspaceId: "workspace-1", repoPath: "/repo" },
+        { workspaceId: "workspace-1" },
         "task-1",
         pullRequest,
         true,
@@ -436,7 +437,7 @@ describe("useTaskPullRequestOperations", () => {
     const taskPullRequestUnlink = mock(() => unlinkResult.promise);
     const runTaskMutation: TaskMutationRunner["runTaskMutation"] = async (options) => {
       if (options.background) throw new Error("Unexpected background unlink");
-      return options.run("/repo");
+      return options.run(workspaceRefFixture());
     };
     const testHarness = createOperationsHarness({
       pullRequestHostPort: createPullRequestHostPort({ taskPullRequestUnlink }),
@@ -459,10 +460,7 @@ describe("useTaskPullRequestOperations", () => {
         await unlinkPromise;
       });
 
-      expect(taskPullRequestUnlink).toHaveBeenCalledWith(
-        { workspaceId: "workspace-1", repoPath: "/repo" },
-        "task-1",
-      );
+      expect(taskPullRequestUnlink).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-1");
       expectReviewQueryInvalidated(testHarness.queryClient, testHarness.queryKey);
       expect(testHarness.getLatest().unlinkingPullRequestTaskIds).toEqual(new Set());
     } finally {
@@ -530,7 +528,7 @@ describe("useTaskPullRequestOperations", () => {
         {
           level: "error",
           title: "Failed to detect pull request",
-          description: "task-1 (/repo): GitHub is unavailable",
+          description: "task-1 (workspace-1): GitHub is unavailable",
         },
       ]);
     } finally {
@@ -564,13 +562,14 @@ describe("useTaskPullRequestOperations", () => {
         {
           level: "warning",
           title: "Merged pull request found",
-          description: "PR #17 for task-1. Switch to /repo to confirm linking it.",
+          description: "PR #17 for task-1. Switch to workspace-1 to confirm linking it.",
         },
       ]);
       await testHarness.harness.update({ activeRepoPath: "/repo" });
       expect(testHarness.getLatest().pendingMergedPullRequest).toEqual({
         taskId: "task-1",
         taskTitle: "Original task",
+        taskRunnerId: TEST_RUNNER_ID,
         taskRemoveWorktreeOnClose: null,
         pullRequest,
       });
@@ -599,6 +598,7 @@ describe("useTaskPullRequestOperations", () => {
       expect(testHarness.getLatest().pendingMergedPullRequest).toEqual({
         taskId: "task-1",
         taskTitle: "Original task",
+        taskRunnerId: TEST_RUNNER_ID,
         taskRemoveWorktreeOnClose: null,
         pullRequest,
       });
@@ -610,8 +610,8 @@ describe("useTaskPullRequestOperations", () => {
   test("restores concurrent detection progress and does not clear another repository on completion", async () => {
     const firstDetection = Promise.withResolvers<TaskPullRequestDetectResult>();
     const secondDetection = Promise.withResolvers<TaskPullRequestDetectResult>();
-    const taskPullRequestDetect = mock((scope: { workspaceId: string; repoPath: string }) =>
-      scope.repoPath === "/repo" ? firstDetection.promise : secondDetection.promise,
+    const taskPullRequestDetect = mock((scope: WorkspaceRef) =>
+      scope.workspaceId === "workspace-1" ? firstDetection.promise : secondDetection.promise,
     );
     const testHarness = createOperationsHarness({
       pullRequestHostPort: createPullRequestHostPort({ taskPullRequestDetect }),
@@ -659,7 +659,7 @@ describe("useTaskPullRequestOperations", () => {
     const linkResult = Promise.withResolvers<ReturnType<typeof createTaskCardFixture>>();
     const testHarness = createOperationsHarness({
       pullRequestHostPort: createPullRequestHostPort({
-        taskPullRequestDetect: (_repoPath, taskId) =>
+        taskPullRequestDetect: (_workspace, taskId) =>
           taskId === "task-1" ? firstDetection.promise : secondDetection.promise,
         taskPullRequestLinkMerged: () => linkResult.promise,
       }),
@@ -715,7 +715,7 @@ describe("useTaskPullRequestOperations", () => {
       await state.harness.run((model) => model.syncPullRequests("task-1"));
       const reset = state.backgroundOperations.run(
         {
-          workspace: { workspaceId: "workspace-1", repoPath: "/repo" },
+          workspace: { workspaceId: "workspace-1" },
           target: { kind: "task", taskId: "task-1" },
           action: "Reset task",
         },
@@ -778,7 +778,7 @@ describe("useTaskPullRequestOperations", () => {
     const runTaskMutation: TaskMutationRunner["runTaskMutation"] = async (options) => {
       if (options.background) throw new Error("Unexpected background unlink");
       mutationFailureTitle.current = options.failureTitle;
-      await options.run("/repo");
+      await options.run(workspaceRefFixture());
       throw unlinkFailure;
     };
     const testHarness = createOperationsHarness({
@@ -804,10 +804,10 @@ describe("useTaskPullRequestOperations", () => {
   test("consumes consent and prevents a duplicate across a workspace round trip during linking", async () => {
     const linkResult = Promise.withResolvers<ReturnType<typeof createTaskCardFixture>>();
     const otherLinkResult = Promise.withResolvers<ReturnType<typeof createTaskCardFixture>>();
-    const taskPullRequestLinkMerged = mock((scope: { workspaceId: string; repoPath: string }) =>
-      scope.repoPath === "/repo" ? linkResult.promise : otherLinkResult.promise,
+    const taskPullRequestLinkMerged = mock((scope: WorkspaceRef) =>
+      scope.workspaceId === "workspace-1" ? linkResult.promise : otherLinkResult.promise,
     );
-    const cleanupInputs: { repoPath: string; workspaceId: string | null }[] = [];
+    const cleanupInputs: { workspaceId: string | null }[] = [];
     const testHarness = createOperationsHarness({
       pullRequestHostPort: createPullRequestHostPort({
         taskPullRequestDetect: async () => ({ outcome: "merged", pullRequest }),
@@ -815,7 +815,7 @@ describe("useTaskPullRequestOperations", () => {
       }),
       taskChatDraftCleanup: {
         runMutation: async (input) => {
-          cleanupInputs.push({ repoPath: input.repoPath, workspaceId: input.workspaceId });
+          cleanupInputs.push({ workspaceId: input.workspaceId });
           return input.mutation();
         },
       },
@@ -849,8 +849,8 @@ describe("useTaskPullRequestOperations", () => {
       expect(testHarness.getLatest().pendingMergedPullRequest).toBeNull();
       expect(taskPullRequestLinkMerged).toHaveBeenCalledTimes(2);
       expect(cleanupInputs).toEqual([
-        { repoPath: "/repo", workspaceId: "workspace-1" },
-        { repoPath: "/other-repo", workspaceId: "workspace-2" },
+        { workspaceId: "workspace-1" },
+        { workspaceId: "workspace-2" },
       ]);
       await testHarness.harness.update({ activeRepoPath: "/other-repo" });
       await testHarness.harness.run(async () => {
@@ -858,7 +858,7 @@ describe("useTaskPullRequestOperations", () => {
         await linkPromise;
       });
       expect(testHarness.refreshTaskData).toHaveBeenCalledWith(
-        { workspaceId: "workspace-1", repoPath: "/repo" },
+        { workspaceId: "workspace-1" },
         "task-1",
       );
       expect(testHarness.getLatest().linkingMergedPullRequestTaskId).toBe("task-1");
@@ -869,7 +869,7 @@ describe("useTaskPullRequestOperations", () => {
         await otherLinkPromise;
       });
       expect(testHarness.refreshTaskData).toHaveBeenCalledWith(
-        { workspaceId: "workspace-2", repoPath: "/other-repo" },
+        { workspaceId: "workspace-2" },
         "task-1",
       );
       await testHarness.harness.update({ activeRepoPath: "/repo" });

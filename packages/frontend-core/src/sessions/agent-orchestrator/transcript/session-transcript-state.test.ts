@@ -17,12 +17,14 @@ import {
   deriveRuntimeBoundTranscriptLoadingState,
   deriveSessionlessTaskTranscriptState,
 } from "./session-transcript-state";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 type CreateSessionOverrides = AgentSessionFixtureOverrides;
 
 const createSession = (overrides: CreateSessionOverrides = {}): AgentSessionState => {
   return createAgentSessionFixture(
     {
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "external-1",
       sessionAssociation: {
         kind: "workflow",

@@ -1,62 +1,108 @@
 import type {
+  AgentRuntimes,
   AutopilotSettings,
   GlobalConfig,
   RepoConfig,
-  WorkspaceRef,
 } from "@openducktor/contracts";
+import type { ServerAgentRuntimes } from "@openducktor/contracts/runner-link";
 import type { Effect } from "effect";
 import type { HostPreferences } from "../config/global-config";
-import type {
-  HostOperationErrorAggregate,
-  HostPathAccessErrorAggregate,
-  HostValidationErrorAggregate,
+import {
+  HostInvariantError,
+  HostOperationError,
+  HostPathAccessError,
+  HostValidationError,
   SettingsFileError,
+  type ErrorOf,
 } from "../effect/host-errors";
-import type { RuntimeProfileDbWritePlan } from "./runtime-profile-store-port";
 
-type SettingsConfigUpdateOptions = {
-  readonly runtimeProfilePlan?: RuntimeProfileDbWritePlan | undefined;
+export const SETTINGS_CONFIG_ERRORS = [
+  HostInvariantError,
+  HostOperationError,
+  HostPathAccessError,
+  HostValidationError,
+  SettingsFileError,
+] as const;
+export type SettingsConfigError = ErrorOf<typeof SETTINGS_CONFIG_ERRORS>;
+
+/** The machine settings of a runtime kind that the runner keeps. */
+type RunnerRuntimeKeys = "enabled" | "executablePath";
+
+export type { ServerAgentRuntimes };
+/** The settings of a workspace that the server keeps: all except its checkout on the runner. */
+export type ServerRepoConfig = Omit<RepoConfig, "checkout">;
+/** The settings that the server keeps. The checkouts and the runtime machine values are not in it. */
+export type ServerConfig = Omit<GlobalConfig, "workspaces" | "agentRuntimes"> & {
+  agentRuntimes: ServerAgentRuntimes;
+  workspaces: Record<string, ServerRepoConfig>;
 };
 
-export type SettingsConfigError =
-  | HostOperationErrorAggregate
-  | HostPathAccessErrorAggregate
-  | HostValidationErrorAggregate
-  | SettingsFileError;
+/**
+ * A change of the server settings. Its types refuse the values that the runner keeps, so a change
+ * cannot write a checkout or a runtime machine value to the server.
+ */
+export type ServerConfigEdit = Omit<ServerConfig, "workspaces" | "agentRuntimes"> & {
+  agentRuntimes: {
+    [Kind in keyof AgentRuntimes]: Omit<AgentRuntimes[Kind], RunnerRuntimeKeys> & {
+      readonly [Key in RunnerRuntimeKeys]?: never;
+    };
+  };
+  workspaces: Record<string, ServerRepoConfig & { readonly checkout?: never }>;
+};
 
 /** With workspaceIds, current.workspaces contains only those records. Workspace edits also receive the full identity catalog. */
 export type SettingsConfigChange = (
-  current: GlobalConfig,
-  catalog: readonly WorkspaceCatalogRepo[],
-) => GlobalConfig;
+  current: ServerConfigEdit,
+  catalog: readonly ServerCatalogRepo[],
+) => ServerConfigEdit;
 export type SettingsConfigPersistence = {
   shared: "unchanged" | "saved";
   preferences: "unchanged" | "saved" | { message: string };
 };
-type SettingsConfigCommit = SettingsConfigPersistence & { config: GlobalConfig };
-export type GlobalSettings = Omit<GlobalConfig, "workspaces">;
-export type SharedRepoConfig = Omit<RepoConfig, "agentStudioState">;
-export type WorkspaceCatalogRepo = Pick<
+type SettingsConfigCommit = SettingsConfigPersistence & {
+  config: ServerConfig;
+  /**
+   * The workspace catalog after the commit, when a commit observer read it in the same command.
+   * A caller that needs the catalog uses it instead of a second read.
+   */
+  catalog?: ServerCatalogSnapshot;
+};
+export type GlobalSettings = Omit<ServerConfig, "workspaces">;
+export type SharedRepoConfig = Omit<ServerRepoConfig, "agentStudioState">;
+/** The identity of a workspace in the catalog of the server. */
+export type ServerCatalogRepo = Pick<
   RepoConfig,
-  | "workspaceId"
-  | "workspaceName"
-  | "abbreviation"
-  | "tileColor"
-  | "repoPath"
-  | "worktreeBasePath"
-  | "closed"
-  | "removal"
+  "workspaceId" | "workspaceName" | "abbreviation" | "tileColor" | "closed" | "removal"
 >;
+/** A workspace of the catalog with its checkout on the runner. */
+export type WorkspaceCatalogRepo = ServerCatalogRepo & Pick<RepoConfig, "checkout">;
+/** The checkout of a workspace on the runner, with the worktree bases that the runner resolved. */
+export type WorkspaceCatalogCheckout = NonNullable<RepoConfig["checkout"]> & CheckoutWorktreeBases;
+/** A workspace of a catalog snapshot, whose checkout has the worktree bases of the runner. */
+export type ReportedCatalogRepo = ServerCatalogRepo & { checkout: WorkspaceCatalogCheckout | null };
 /** Settings observers need global values and workspace identities, not full workspace settings. */
 export type SettingsConfigView = GlobalSettings & {
-  workspaces: Record<string, WorkspaceCatalogRepo>;
+  workspaces: Record<string, ServerCatalogRepo>;
 };
 type SharedWorkspaceCatalogSnapshot = {
   catalogRevision: number;
-  workspaces: WorkspaceCatalogRepo[];
+  workspaces: ServerCatalogRepo[];
 };
-export type WorkspaceCatalogSnapshot = SharedWorkspaceCatalogSnapshot &
+export type ServerCatalogSnapshot = SharedWorkspaceCatalogSnapshot &
   Pick<GlobalConfig, "workspaceOrder" | "activeWorkspace">;
+/** The workspace catalog with the checkout of each workspace on the runner. */
+export type WorkspaceCatalogSnapshot = Omit<ServerCatalogSnapshot, "workspaces"> & {
+  workspaces: ReportedCatalogRepo[];
+};
+
+/**
+ * The settings with the values of the runner: the checkout of each workspace and the machine
+ * settings of each runtime kind. Each read is one server read and one read of the runner values.
+ */
+export type CheckoutSettingsReads = {
+  readConfig(workspaceIds?: readonly string[]): Effect.Effect<GlobalConfig, SettingsConfigError>;
+  readWorkspaceCatalogSnapshot(): Effect.Effect<WorkspaceCatalogSnapshot, SettingsConfigError>;
+};
 
 /**
  * The host-only trust of the shared files of a workspace. The host stores it with the workspace,
@@ -69,82 +115,100 @@ export type SharedFilesTrustRecord = {
   readonly commandsDigest: string | null;
 };
 
-/** The trust record methods of the host settings store. */
-type SharedFilesTrustStore = {
-  readSharedFilesTrust(
-    workspaceId: string,
-  ): Effect.Effect<SharedFilesTrustRecord | null, SettingsConfigError>;
-  /**
-   * Replaces the trust record of the workspace of `scope` in one transaction. It fails when the
-   * workspace no longer has the repository path of `scope`.
-   */
-  updateSharedFilesTrust(
-    scope: WorkspaceRef,
-    change: (current: SharedFilesTrustRecord | null) => SharedFilesTrustRecord | null,
-  ): Effect.Effect<void, SettingsConfigError>;
+/** The machine settings of one runtime kind on a runner: its default runtime profile. */
+export type RunnerRuntimeValues = {
+  readonly enabled: boolean;
+  readonly executablePath: string;
 };
 
+/**
+ * The settings values that the runner of the workspaces keeps: its ID, the checkout of each
+ * workspace, and the machine settings of each runtime kind.
+ */
+export type RunnerSettingsValues = {
+  readonly runnerId: string;
+  readonly checkouts: ReadonlyMap<
+    string,
+    { readonly repoPath: string; readonly worktreeBasePath: string | null }
+  >;
+  readonly runtimes: ReadonlyMap<string, RunnerRuntimeValues>;
+};
+
+/** The worktree bases of a checkout, which only its runner resolves. */
+type CheckoutWorktreeBases = {
+  readonly defaultWorktreeBasePath: string;
+  readonly effectiveWorktreeBasePath: string;
+};
+
+/** A checkout as its runner reports it to the server: its values and its worktree bases. */
+export type ReportedCheckoutValues = {
+  readonly repoPath: string;
+  readonly worktreeBasePath: string | null;
+} & CheckoutWorktreeBases;
+
+/** The settings values of a runner, as it reports them to the server. */
+export type ReportedRunnerSettingsValues = Omit<RunnerSettingsValues, "checkouts"> & {
+  readonly checkouts: ReadonlyMap<string, ReportedCheckoutValues>;
+};
+
+/**
+ * The shared settings of the server database. It holds only server values: the checkout of a
+ * workspace and the machine settings of a runtime belong to the runner.
+ */
 /** Omit workspaceIds for all workspace configs; pass [] for global settings only. */
-export type SharedSettingsDatabase = SharedFilesTrustStore & {
+export type SharedSettingsDatabase = {
   readGlobalConfig(): Effect.Effect<GlobalSettings, SettingsConfigError>;
   readAutopilotSettings(): Effect.Effect<AutopilotSettings, SettingsConfigError>;
   readRepoConfig(workspaceId: string): Effect.Effect<SharedRepoConfig | null, SettingsConfigError>;
-  readRepoConfigByRepoPath(
-    canonicalRepoPath: string,
-  ): Effect.Effect<SharedRepoConfig | null, SettingsConfigError>;
+  /** Tells clients that the workspace catalog changed, for example after a checkout moved. */
+  bumpCatalogRevision(): Effect.Effect<void, SettingsConfigError>;
   readWorkspaceCatalogSnapshot(): Effect.Effect<
     SharedWorkspaceCatalogSnapshot,
     SettingsConfigError
   >;
-  readConfig(workspaceIds?: readonly string[]): Effect.Effect<GlobalConfig, SettingsConfigError>;
+  readConfig(workspaceIds?: readonly string[]): Effect.Effect<ServerConfig, SettingsConfigError>;
   updateConfig(
     change: SettingsConfigChange,
     workspaceIds?: readonly string[],
-    options?: SettingsConfigUpdateOptions,
   ): Effect.Effect<
     {
-      current: GlobalConfig;
-      next: GlobalConfig;
+      current: ServerConfig;
+      next: ServerConfig;
       changed: boolean;
     },
     SettingsConfigError
   >;
 };
 
+/**
+ * The settings of the server. It holds only server values. Code that needs a checkout or a runtime
+ * machine value reads it from the runner where it needs it.
+ */
 /** Omit workspaceIds for all workspace configs; pass [] for global settings only. */
-export type SettingsConfigPort = SharedFilesTrustStore & {
+export type SettingsConfigPort = {
   readGlobalConfig(): Effect.Effect<GlobalSettings, SettingsConfigError>;
   /** Reads only the saved Autopilot settings, with one database statement. */
   readAutopilotSettings(): Effect.Effect<AutopilotSettings, SettingsConfigError>;
-  readRepoConfig(workspaceId: string): Effect.Effect<RepoConfig | null, SettingsConfigError>;
-  readRepoConfigByRepoPath(
-    canonicalRepoPath: string,
-  ): Effect.Effect<RepoConfig | null, SettingsConfigError>;
+  readRepoConfig(workspaceId: string): Effect.Effect<ServerRepoConfig | null, SettingsConfigError>;
   /** A commit can reuse its saved preferences instead of reading config.json again. */
   readWorkspaceCatalogSnapshot(
     preferences?: Pick<GlobalConfig, "workspaceOrder" | "activeWorkspace">,
-  ): Effect.Effect<WorkspaceCatalogSnapshot, SettingsConfigError>;
+  ): Effect.Effect<ServerCatalogSnapshot, SettingsConfigError>;
   updateConfig(
     change: SettingsConfigChange,
     workspaceIds?: readonly string[],
-  ): Effect.Effect<GlobalConfig, SettingsConfigError>;
+  ): Effect.Effect<ServerConfig, SettingsConfigError>;
   applyConfigChange(
     change: SettingsConfigChange,
     workspaceIds?: readonly string[],
-    options?: SettingsConfigUpdateOptions,
   ): Effect.Effect<SettingsConfigCommit, SettingsConfigError>;
+  bumpCatalogRevision(): Effect.Effect<void, SettingsConfigError>;
   updatePreferences(
     change: (current: HostPreferences) => HostPreferences,
   ): Effect.Effect<HostPreferences, SettingsConfigError>;
   updateWorkspacePreferences(
     workspaceId: string,
-    change: (current: RepoConfig) => RepoConfig["agentStudioState"],
-  ): Effect.Effect<RepoConfig, SettingsConfigError>;
-  readConfig(workspaceIds?: readonly string[]): Effect.Effect<GlobalConfig, SettingsConfigError>;
-  defaultWorktreeBasePath(workspaceId: string): string;
-  defaultRepoWorktreeBasePath(repoPath: string): string;
-  resolveConfiguredPath(rawPath: string): string;
-  canonicalizePath(rawPath: string): Effect.Effect<string, HostOperationErrorAggregate>;
-  pathExists(path: string): Effect.Effect<boolean, HostPathAccessErrorAggregate>;
-  join(...paths: string[]): string;
+    change: (current: ServerRepoConfig) => RepoConfig["agentStudioState"],
+  ): Effect.Effect<ServerRepoConfig, SettingsConfigError>;
+  readConfig(workspaceIds?: readonly string[]): Effect.Effect<ServerConfig, SettingsConfigError>;
 };

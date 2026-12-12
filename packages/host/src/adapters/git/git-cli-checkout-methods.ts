@@ -18,13 +18,13 @@ import { createGitReadCapture } from "../../infrastructure/git/git-read-capture"
 import { isListedWorktreePath, listWorktrees } from "../../infrastructure/git/git-worktree";
 import type {
   GitCheckout,
-  GitPort,
+  MachineGitPort,
   GitWorktreeConfirmation,
   GitWorktreeEntry,
 } from "../../ports/git-port";
 
 type CheckoutMethods = Pick<
-  GitPort,
+  MachineGitPort,
   | "canonicalizePath"
   | "isGitRepository"
   | "getRepositoryRoot"

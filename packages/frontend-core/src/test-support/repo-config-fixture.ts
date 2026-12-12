@@ -4,6 +4,7 @@ import {
   repoConfigSchema,
 } from "@openducktor/contracts";
 import type { z } from "zod";
+import { TEST_RUNNER_ID } from "./runner-fixture";
 
 /**
  * A parsed workspace config with the required fields set. A test passes only the fields that it
@@ -15,7 +16,7 @@ export const repoConfigFixture = (
   repoConfigSchema.parse({
     workspaceId: "repo",
     workspaceName: "Repo",
-    repoPath: "/repo",
+    checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
     defaultTargetBranch: { remote: "origin", branch: "main" },
     ...overrides,
   });

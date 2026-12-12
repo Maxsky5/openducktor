@@ -1,14 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionLiveEnvelope, AgentSessionTranscriptEvent } from "@openducktor/contracts";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createSessionSendTracker, sessionSendTargetKey } from "./session-send-tracker";
 
 const sessionRef = {
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   runtimeKind: "opencode" as const,
   workingDirectory: "/repo",
   externalSessionId: "target",
 };
-const target = sessionSendTargetKey("opencode", "target");
+const target = sessionSendTargetKey(sessionRef);
 const base = {
   sessionRef,
   externalSessionId: "target",

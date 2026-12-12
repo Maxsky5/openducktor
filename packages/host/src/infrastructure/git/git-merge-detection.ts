@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
-import type { GitPort, GitReflogEntry, GitRefTip } from "../../ports/git-port";
+import type { MachineGitPort, GitReflogEntry, GitRefTip } from "../../ports/git-port";
 import {
   combineOutput,
   type GitCommandError,
@@ -18,7 +18,7 @@ const OLD_GIT_AHEAD_BEHIND_OUTPUT = "unknown field name: ahead-behind";
 export const createGitMergeDetectionMethods = (
   runner: GitCommandRunner,
 ): Pick<
-  GitPort,
+  MachineGitPort,
   "listRefTips" | "listRefNames" | "countCommitsAhead" | "mergeTreeOids" | "readReflogs"
 > => ({
   listRefTips: (repoPath, patterns) => listRefTips(runner, repoPath, patterns),

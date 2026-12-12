@@ -14,14 +14,14 @@ export const useOnboardingWorkspaceCompletion = ({
 }) => {
   const queryClient = useQueryClient();
   const workspaceState = useWorkspaceState();
-  const [completionRepoPath, setCompletionRepoPath] = useState<string | null>(null);
+  const [completionWorkspaceId, setCompletionWorkspaceId] = useState<string | null>(null);
 
   const completeWorkspace = useCallback(
     async (scope: WorkspaceRef): Promise<void> => {
       if (!settingsSnapshot) {
         throw new Error("Settings must be loaded before opening the first workspace.");
       }
-      setCompletionRepoPath(scope.repoPath);
+      setCompletionWorkspaceId(scope.workspaceId);
 
       const destinationQueries: Promise<unknown>[] = [
         queryClient.fetchQuery(repoTaskDataQueryOptions(scope)),
@@ -40,6 +40,6 @@ export const useOnboardingWorkspaceCompletion = ({
   return {
     workspaceState,
     completeWorkspace,
-    isFinalizing: completionRepoPath !== null,
+    isFinalizing: completionWorkspaceId !== null,
   };
 };

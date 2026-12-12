@@ -13,11 +13,12 @@ import { toast } from "sonner";
 import type { WorkspaceModelDefaultsDraft } from "@/types/state-slices";
 import { REPOSITORY_SPEED_RESET_NOTICE } from "./repository-agent-selection";
 import { RepositoryDefaultModelBlock } from "./repository-default-model";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const repoConfig: SettingsRepoConfig = {
   workspaceId: "repo",
   workspaceName: "Repo",
-  repoPath: "/repo",
+  checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" },
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
   git: {},

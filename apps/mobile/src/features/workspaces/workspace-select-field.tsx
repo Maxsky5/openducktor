@@ -32,7 +32,7 @@ export function WorkspaceSelectField({
         items={workspaces.map((entry) => ({
           id: entry.workspaceId,
           title: entry.workspaceName,
-          detail: entry.repoPath,
+          detail: entry.checkout?.repoPath,
           detailIsPath: true,
           checked: entry.workspaceId === workspace?.workspaceId,
         }))}
@@ -44,7 +44,7 @@ export function WorkspaceSelectField({
       >
         <SelectTrigger
           value={workspace?.workspaceName ?? null}
-          detail={workspace?.repoPath}
+          detail={workspace?.checkout?.repoPath}
           detailIsPath
           leading={workspace ? <WorkspaceTile workspace={workspace} size="sm" /> : undefined}
           placeholder="Select a workspace"

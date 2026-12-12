@@ -7,6 +7,7 @@ import {
 } from "@openducktor/workflows";
 import { Duration, Effect } from "effect";
 import { cleanNamingAnswer } from "../../domain/naming/naming-output";
+import { requireCheckout } from "../../domain/workspace-checkout";
 import { errorMessage } from "../../effect/host-errors";
 import type { AgentTextGenerationPort } from "../../ports/agent-text-generation-port";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
@@ -17,7 +18,7 @@ const NAMING_TIMEOUT = Duration.seconds(15);
 /** The workspace settings that naming reads: the naming model and the prompt layers. */
 export type NamingRepoConfig = Pick<
   RepoConfig,
-  "repoPath" | "namingModel" | "promptOverrides" | "promptAppends"
+  "workspaceId" | "checkout" | "namingModel" | "promptOverrides" | "promptAppends"
 >;
 
 export type NamingRequest<K extends NamingKind> = {
@@ -66,8 +67,11 @@ export const createNamingService = ({
             buildNamingPrompt({ kind, workText, settings: promptSettingsOf(global, repoConfig) }),
           catch: (cause) => new Error(errorMessage(cause)),
         });
+        const checkout = yield* requireCheckout(repoConfig);
         const answer = yield* textGeneration.generateJson({
-          repoPath: repoConfig.repoPath,
+          runnerId: checkout.runnerId,
+          workspaceId: repoConfig.workspaceId,
+          repoPath: checkout.repoPath,
           model,
           instructions,
           prompt,

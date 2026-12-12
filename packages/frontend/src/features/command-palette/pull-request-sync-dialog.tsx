@@ -20,7 +20,7 @@ import {
 import { useWorkspaceState } from "@/state/app-state-provider";
 import { useManualPullRequestSyncState } from "@/state/providers/manual-pull-request-sync-provider";
 import { repositoryGitProviderContextQueryOptions } from "@openducktor/frontend-core/queries/git-provider-context";
-import type { WorkspaceScopeTarget } from "@/types/workspace-scope";
+import { workspaceScopeDetail, type WorkspaceScopeTarget } from "@/types/workspace-scope";
 import { ScopeChoiceButton, ScopeWarning } from "./workspace-scope-choice";
 
 export function PullRequestSyncDialog({
@@ -38,11 +38,7 @@ export function PullRequestSyncDialog({
   const allLabelId = `${id}-all-label`;
   const allCountId = `${id}-all-count`;
   const checks = useSyncChecks(open, workspaces);
-  const chosen = checks.find(
-    (entry) =>
-      entry.workspace.workspaceId === workspace?.workspaceId &&
-      entry.workspace.repoPath === workspace.repoPath,
-  );
+  const chosen = checks.find((entry) => entry.workspace.workspaceId === workspace?.workspaceId);
   const workspaceHint = chosen
     ? chosen.hint
     : "The chosen workspace is not open. Select an open workspace in the palette to sync it.";
@@ -87,8 +83,8 @@ export function PullRequestSyncDialog({
           <ScopeChoiceButton
             icon={FolderGit2}
             label={workspace ? `Sync workspace ${workspace.workspaceName}` : "Sync workspace"}
-            detail={workspace?.repoPath ?? "No workspace selected"}
-            detailTitle={workspace?.repoPath}
+            detail={workspaceScopeDetail(workspace)}
+            detailTitle={workspace?.checkout?.repoPath}
             labelId={workspaceLabelId}
             detailId={workspacePathId}
             describedBy={workspaceHint ? `${workspacePathId} ${workspaceHintId}` : workspacePathId}

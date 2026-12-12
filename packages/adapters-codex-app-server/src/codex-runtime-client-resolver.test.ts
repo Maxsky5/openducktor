@@ -3,6 +3,7 @@ import {
   makeRuntimeSummary,
   testManagedMcpServer,
   testWorkflowRolePolicy,
+  TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 import { CodexAppServerAdapter } from "./index";
 
@@ -23,12 +24,13 @@ test("reports workspace runtime failures without session identity", async () => 
 
   await expect(
     adapter.loadRuntimeCatalog({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: "/repo",
     }),
   ).rejects.toThrow(
-    "runtime 'runtime-wrong-route' is missing required route contract 'stdio' for repo '/repo' while attempting to load runtime catalog",
+    "runtime 'runtime-wrong-route' is missing required route contract 'stdio' for workspace 'repo' while attempting to load runtime catalog",
   );
   expect(transportFactory).toHaveBeenCalledTimes(0);
 });
@@ -47,7 +49,8 @@ test("validates operation working directories before creating a transport", asyn
 
   await expect(
     adapter.searchFiles({
-      repoPath: "/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo",
       runtimeKind: "codex",
       workingDirectory: " ",
       query: "policy",

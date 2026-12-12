@@ -7,10 +7,10 @@ const selected = (id: string): SelectedNotification => ({
   occurrence: {
     occurrenceId: id,
     kind: "workflow.closed",
-    repoPath: "/repo",
+    workspaceId: "repo",
     repositoryLabel: "Repo",
     status: "Closed",
-    navigationTarget: { type: "kanban_task", repoPath: "/repo", taskId: "task" },
+    navigationTarget: { type: "kanban_task", workspaceId: "repo", taskId: "task" },
   },
   settings: createSpecPlanBuildNotificationSettings(),
   preferenceRevision: 1,

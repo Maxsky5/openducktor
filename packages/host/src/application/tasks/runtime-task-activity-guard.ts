@@ -10,8 +10,7 @@ import { resolveOwnedSessionRoot } from "../agent-sessions/session-owner-resolut
 import { Effect } from "effect";
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
-import type { RuntimeRegistryPort } from "../../ports/runtime-registry-port";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
+import type { RuntimeRegistryCallsPort } from "../../ports/runtime-registry-port";
 import type {
   TaskActivityGuardPort,
   TaskActivityCleanupResult,
@@ -19,12 +18,13 @@ import type {
 } from "../../ports/task-activity-guard-port";
 
 export type CreateRuntimeTaskActivityGuardInput = {
-  runtimeRegistry: RuntimeRegistryPort;
+  /** The embedded runner, whose live sessions the guard reads. */
+  runnerId: string;
+  runtimeRegistry: RuntimeRegistryCallsPort;
   hasUnresolvedTaskHandoff: (input: { workspaceId: string; taskId: string }) => boolean;
   sessionService: Pick<AgentSessionLiveStateService, "list" | "releaseSession" | "stopSession">;
-  settingsConfig: Pick<SettingsConfigPort, "pathExists">;
   readSessionRootRefs: (
-    repoPath: string,
+    scope: import("@openducktor/contracts").RunnerWorkspaceRef,
   ) => Effect.Effect<
     import("@openducktor/contracts").AgentSessionAuthorizedRoot[],
     import("../../effect/host-errors").HostError
@@ -32,6 +32,7 @@ export type CreateRuntimeTaskActivityGuardInput = {
 };
 
 type LiveSession = {
+  runnerId: string;
   externalSessionId: string;
   role: string;
   runtimeKind: AgentSessionRecord["runtimeKind"];
@@ -39,9 +40,32 @@ type LiveSession = {
   workingDirectory: string;
 };
 
+type TaskSessionMember = Pick<
+  AgentSessionRecord,
+  | "runnerId"
+  | "externalSessionId"
+  | "role"
+  | "runtimeKind"
+  | "runtimeProfileId"
+  | "workingDirectory"
+>;
+
+/** The record and each later runtime of its handoff chat. Each of them can have a live session. */
+const handoffChatMembers = (record: AgentSessionRecord): TaskSessionMember[] => [
+  record,
+  ...(record.handoff?.links ?? []).map(({ runnerId, to }) => ({
+    runnerId,
+    externalSessionId: to.externalSessionId,
+    role: record.role,
+    runtimeKind: to.runtimeKind,
+    runtimeProfileId: to.runtimeProfileId,
+    workingDirectory: to.workingDirectory,
+  })),
+];
+
 const collectLiveSessions = (
-  runtimeRegistry: RuntimeRegistryPort,
-  sessions: AgentSessionRecord[],
+  runtimeRegistry: RuntimeRegistryCallsPort,
+  sessions: TaskSessionMember[],
 ) =>
   Effect.gen(function* () {
     const liveSessions: LiveSession[] = [];
@@ -76,6 +100,7 @@ const collectLiveSessions = (
       }
       if (probe.hasLiveSession) {
         liveSessions.push({
+          runnerId: session.runnerId,
           externalSessionId,
           role: session.role.trim(),
           runtimeKind: session.runtimeKind,
@@ -87,9 +112,14 @@ const collectLiveSessions = (
     return liveSessions;
   });
 
+type TaskSessionMembers = {
+  workspaceId: string;
+  taskSessions: Array<{ taskId: string; sessions: TaskSessionMember[] }>;
+};
+
 const collectTaskLiveSessions = (
-  runtimeRegistry: RuntimeRegistryPort,
-  input: TaskActivityGuardTaskSessions & { operation: string; failureContext: string },
+  runtimeRegistry: RuntimeRegistryCallsPort,
+  input: TaskSessionMembers & { operation: string; failureContext: string },
 ) =>
   Effect.gen(function* () {
     const liveSessions: LiveSession[] = [];
@@ -112,9 +142,9 @@ const collectTaskLiveSessions = (
   });
 
 const stopLiveSessionRecords = (
-  runtimeRegistry: RuntimeRegistryPort,
+  runtimeRegistry: RuntimeRegistryCallsPort,
   sessionService: Pick<AgentSessionLiveStateService, "list" | "releaseSession">,
-  repoPath: string,
+  workspaceId: string,
   operation: string,
   liveSessions: LiveSession[],
 ) =>
@@ -152,7 +182,8 @@ const stopLiveSessionRecords = (
       stoppedSessionCount += 1;
       yield* sessionService
         .releaseSession({
-          repoPath,
+          runnerId: session.runnerId,
+          workspaceId,
           runtimeKind: session.runtimeKind,
           workingDirectory: session.workingDirectory,
           externalSessionId: session.externalSessionId,
@@ -180,10 +211,10 @@ const stopLiveSessionRecords = (
 const childrenFirst = (
   liveSessions: LiveSession[],
   snapshots: AgentSessionLiveSnapshot[],
-  repoPath: string,
+  workspaceId: string,
 ) => {
   const live = new Map(
-    liveSessions.map((session) => [agentSessionRefKey({ repoPath, ...session }), session]),
+    liveSessions.map((session) => [agentSessionRefKey({ workspaceId, ...session }), session]),
   );
   const children = new Map<string, AgentSessionLiveRef[]>();
   for (const snapshot of snapshots) {
@@ -206,11 +237,12 @@ const childrenFirst = (
     const session = live.get(key);
     if (session) ordered.push(session);
   };
-  for (const session of liveSessions) visit({ repoPath, ...session });
+  for (const session of liveSessions) visit({ workspaceId, ...session });
   return ordered;
 };
 
 export const createRuntimeTaskActivityGuard = ({
+  runnerId,
   runtimeRegistry,
   hasUnresolvedTaskHandoff,
   sessionService,
@@ -228,20 +260,26 @@ export const createRuntimeTaskActivityGuard = ({
           )
         : Effect.void,
     );
-  const collectOwnedSessions = (input: TaskActivityGuardTaskSessions, operation: string) =>
+  const collectOwnedSessions = (records: TaskActivityGuardTaskSessions, operation: string) =>
     Effect.gen(function* () {
+      const input: TaskSessionMembers = {
+        workspaceId: records.workspaceId,
+        taskSessions: records.taskSessions.map(({ taskId, sessions }) => ({
+          taskId,
+          sessions: sessions.flatMap(handoffChatMembers),
+        })),
+      };
       const liveSessions = yield* collectTaskLiveSessions(runtimeRegistry, {
         ...input,
         operation,
         failureContext: "checking task sessions",
       });
-      const roots = yield* readSessionRootRefs(input.repoPath);
-      const sessions = yield* sessionService.list({ repoPath: input.repoPath });
+      const { workspaceId } = input;
+      const roots = yield* readSessionRootRefs({ runnerId, workspaceId });
+      const sessions = yield* sessionService.list({ runnerId, workspaceId });
       const affected = new Set(
         input.taskSessions.flatMap((task) =>
-          task.sessions.map((session) =>
-            agentSessionRefKey({ repoPath: input.repoPath, ...session }),
-          ),
+          task.sessions.map((session) => agentSessionRefKey({ workspaceId, ...session })),
         ),
       );
       const probed = new Set(affected);
@@ -337,14 +375,12 @@ export const createRuntimeTaskActivityGuard = ({
         const stoppedSessionCount = yield* stopLiveSessionRecords(
           runtimeRegistry,
           sessionService,
-          input.repoPath,
+          workspaceId,
           operation,
-          childrenFirst(liveSessions, ownedSnapshots, input.repoPath),
+          childrenFirst(liveSessions, ownedSnapshots, workspaceId),
         );
         const stopped = new Set(
-          liveSessions.map((session) =>
-            agentSessionRefKey({ repoPath: input.repoPath, ...session }),
-          ),
+          liveSessions.map((session) => agentSessionRefKey({ workspaceId, ...session })),
         );
         for (const snapshot of ownedSnapshots) {
           if (!stopped.has(agentSessionRefKey(snapshot.ref)))

@@ -197,7 +197,6 @@ describe("OdtTaskStore", () => {
             {
               workspaceId: "repo",
               name: "Repo",
-              repoPath: "/repo",
             },
           ],
         };
@@ -212,7 +211,6 @@ describe("OdtTaskStore", () => {
         {
           workspaceId: "repo",
           name: "Repo",
-          repoPath: "/repo",
         },
       ],
     });

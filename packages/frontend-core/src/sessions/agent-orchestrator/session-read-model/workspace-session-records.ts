@@ -15,6 +15,7 @@ export const workspaceSessionIdentity = (record: WorkspaceSession): AgentSession
   record.externalSessionId === null
     ? null
     : {
+        runnerId: record.runnerId,
         runtimeKind: record.runtimeKind,
         externalSessionId: record.externalSessionId,
         workingDirectory: record.executionTarget.workingDirectory,
@@ -24,20 +25,20 @@ export const workspaceSessionTitle = (record: WorkspaceSession): string =>
   record.manualTitle ?? record.generatedTitle ?? "Untitled session";
 
 export const workspaceSessionWorkingDirectory = (
-  _workspace: Pick<ActiveWorkspace, "repoPath">,
+  _workspace: Pick<ActiveWorkspace, "workspaceId">,
   record: WorkspaceSession,
 ): string | null => record.executionTarget.workingDirectory || null;
 
 export const workspaceSessionTargetFaultKey = (
-  repoPath: string,
+  workspaceId: string,
   identity: AgentSessionIdentity,
-): string => `workspace-target:${agentSessionRefKey({ repoPath, ...identity })}`;
+): string => `workspace-target:${agentSessionRefKey({ workspaceId, ...identity })}`;
 
 export const reconcileWorkspaceSessionTargetFaults = (
   current: ReadonlyMap<string, AgentSessionTransientFault>,
   collection: AgentSessionCollection,
   records: readonly WorkspaceSession[],
-  repoPath: string,
+  workspaceId: string,
 ): ReadonlyMap<string, AgentSessionTransientFault> => {
   const next = new Map([...current].filter(([, fault]) => fault.source !== "workspace-target"));
   const sessions = listAgentSessions(collection);
@@ -52,7 +53,7 @@ export const reconcileWorkspaceSessionTargetFaults = (
         entry.livePresence === "present",
     );
     if (wrongDirectory)
-      next.set(workspaceSessionTargetFaultKey(repoPath, identity), {
+      next.set(workspaceSessionTargetFaultKey(workspaceId, identity), {
         source: "workspace-target",
         message: `Runtime session directory '${wrongDirectory.workingDirectory}' does not match stored target '${identity.workingDirectory}'.`,
       });

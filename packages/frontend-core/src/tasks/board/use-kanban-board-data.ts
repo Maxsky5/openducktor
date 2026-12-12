@@ -30,27 +30,19 @@ const NO_SESSIONS: AgentSessionRecord[] = [];
  * search and filters. A failed settings read hides the tasks, because the board cannot apply the
  * Kanban settings without it.
  */
-export function useKanbanBoardTasks({
-  workspaceId,
-  repoPath,
-}: {
-  workspaceId: string | null;
-  repoPath: string | null;
-}) {
+export function useKanbanBoardTasks({ workspaceId }: { workspaceId: string | null }) {
   const { tasks, isForegroundLoadingTasks } = useRequiredContext(
     TasksStateContext,
     "useKanbanBoardTasks",
   );
   const workflowQuery = useQuery(
-    optionalWorkspaceWorkflowQueryOptions(
-      workspaceId && repoPath ? { workspaceId, repoPath } : null,
-    ),
+    optionalWorkspaceWorkflowQueryOptions(workspaceId ? { workspaceId } : null),
   );
   const settingsQuery = useQuery(settingsSnapshotQueryOptions());
   const workspace = workflowQuery.data;
   const workflowError = workflowQuery.error;
   const kanbanTasks =
-    repoPath && workspace && !workflowError && !settingsQuery.isError ? tasks : NO_TASKS;
+    workspaceId && workspace && !workflowError && !settingsQuery.isError ? tasks : NO_TASKS;
   const mixedBoard = useMemo((): MixedBoard | null => {
     if (!workspace) return null;
     const workflowIds = new Set(kanbanTasks.map((task) => task.workflow.id));
@@ -97,7 +89,7 @@ export function useKanbanBoardTasks({
   const isLoadingTasks =
     !workflowError &&
     isKanbanForegroundLoading({
-      hasActiveWorkspace: repoPath !== null,
+      hasActiveWorkspace: workspaceId !== null,
       isForegroundLoadingTasks,
       isSettingsPending: settingsQuery.isPending || workflowQuery.isPending,
       doneVisibleDays: settingsQuery.data?.kanban.doneVisibleDays,
@@ -124,15 +116,14 @@ export function useKanbanBoardTasks({
 /** Reads the board and the saved sessions of all of its cards. */
 export function useKanbanBoardData(scope: Parameters<typeof useKanbanBoardTasks>[0]) {
   const board = useKanbanBoardTasks(scope);
-  const { workspaceId, repoPath } = scope;
+  const { workspaceId } = scope;
   const { kanbanTasks } = board;
   const queryClient = useQueryClient();
   const taskIds = useMemo(() => kanbanTasks.map((task) => task.id), [kanbanTasks]);
   const sessionLists = useAgentSessionLists({
     workspaceId,
-    repoPath,
     taskIds,
-    enabled: repoPath !== null && taskIds.length > 0,
+    enabled: workspaceId !== null && taskIds.length > 0,
     queryClient,
   });
   const historicalSessionsByTaskId = useMemo(

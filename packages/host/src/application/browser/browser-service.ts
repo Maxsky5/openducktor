@@ -12,10 +12,7 @@ import { cdpClientMessageSchema, openCdpProxyClient } from "./browser-cdp-proxy"
 import { createBrowserClientHub } from "./browser-client-hub";
 import { createBrowserEngineEvents } from "./browser-engine-events";
 import { guardBrowserEngineListeners } from "./browser-engine-listener-guard";
-import {
-  type BrowserOwnerAccessDependencies,
-  createBrowserOwnerAccess,
-} from "./browser-owner-access";
+import type { BrowserOwnerAccess } from "./browser-owner-access";
 import { createBrowserPanelReveals } from "./browser-panel-reveals";
 import { createBrowserPicker } from "./browser-picker";
 import { createBrowserPromptBook } from "./browser-prompt-book";
@@ -27,12 +24,15 @@ import { createBrowserTabRegistry } from "./browser-tab-registry";
 import { createBrowserTabService } from "./browser-tab-service";
 
 export type CreateBrowserServiceInput = {
+  /** The runner that shows the tabs. */
+  runnerId: string;
   engine: BrowserEnginePort;
   automation: BrowserAutomationPort;
   sitePermissions: BrowserSitePermissionPort;
   savedTabs: BrowserTabStorePort;
   screenshots: BrowserScreenshotStorePort;
-  owners: BrowserOwnerAccessDependencies;
+  /** Checks that the task or active Workspace Session of a tab owner exists. */
+  ownerAccess: BrowserOwnerAccess;
   /** Stages a cropped annotation image as a local attachment and returns its path. */
   stageImage(base64Png: string, name: string): Effect.Effect<{ path: string }, BrowserServiceError>;
   publish(event: BrowserHostEvent): void;
@@ -72,8 +72,9 @@ export const createBrowserService = (input: CreateBrowserServiceInput): BrowserS
   const sitePermissions = createBrowserSitePermissions(input.sitePermissions, engine);
   const reveals = createBrowserPanelReveals(engine.panels);
   const tabs = createBrowserTabService({
+    runnerId: input.runnerId,
     engine,
-    ownerAccess: createBrowserOwnerAccess(input.owners),
+    ownerAccess: input.ownerAccess,
     registry,
     prompts,
     runJob,

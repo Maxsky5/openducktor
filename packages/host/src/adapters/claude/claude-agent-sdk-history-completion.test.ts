@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { expect, test } from "bun:test";
 import { appendFile, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,6 +9,8 @@ import { claudeLiveHistoryContext, loadClaudeHistory } from "./claude-agent-sdk-
 import type { ClaudeProtocolObject } from "./claude-agent-sdk-ingress-schemas";
 import { createClaudeSession } from "./claude-agent-sdk-session-io.test-support";
 import { readClaudeTranscript } from "./claude-transcript-reader";
+
+const repoScope = { runnerId: TEST_RUNNER_ID, workspaceId: "repo" } as const;
 
 const sessionId = "00000000-0000-4000-8000-000000000001";
 const completedAt = "2026-10-21T10:00:10.000Z";
@@ -133,7 +136,7 @@ for (const storage of ["memory", "disk"] as const) {
       const history = await Effect.runPromise(
         loadClaudeHistory(
           {
-            repoPath: cwd,
+            ...repoScope,
             workingDirectory: cwd,
             externalSessionId: sessionId,
             runtimeKind: "claude",
@@ -186,7 +189,7 @@ test.each([
         const history = await Effect.runPromise(
           loadClaudeHistory(
             {
-              repoPath: cwd,
+              ...repoScope,
               workingDirectory: cwd,
               externalSessionId: sessionId,
               runtimeKind: "claude",
@@ -216,7 +219,7 @@ test.each(["root", "nested"])(
   async (scope) => {
     await withCompletionTranscript("end_turn", async (cwd, config) => {
       const input = {
-        repoPath: cwd,
+        ...repoScope,
         workingDirectory: cwd,
         externalSessionId: sessionId,
         runtimeKind: "claude" as const,
@@ -310,7 +313,7 @@ test("keeps an earlier reply and starts a new clock after shutdown", async () =>
     const history = await Effect.runPromise(
       loadClaudeHistory(
         {
-          repoPath: cwd,
+          ...repoScope,
           workingDirectory: cwd,
           externalSessionId: sessionId,
           runtimeKind: "claude",
@@ -336,7 +339,7 @@ test.each([{ backgroundTaskId: null }, { backgroundTaskId: "old-bash" }])(
       "end_turn",
       async (cwd, config) => {
         const input = {
-          repoPath: cwd,
+          ...repoScope,
           workingDirectory: cwd,
           externalSessionId: sessionId,
           runtimeKind: "claude" as const,
@@ -459,7 +462,7 @@ test.each([false, true])(
       const history = await Effect.runPromise(
         loadClaudeHistory(
           {
-            repoPath: cwd,
+            ...repoScope,
             workingDirectory: cwd,
             externalSessionId: sessionId,
             runtimeKind: "claude",

@@ -35,37 +35,37 @@ export const normalizeAgentSessionTaskIds = (taskIds: string[]): string[] =>
 
 export const agentSessionQueryKeys = {
   all: ["agent-sessions"] as const,
-  repoLists: (repoPath: WorkspaceRef) =>
-    [...agentSessionQueryKeys.all, "list", workspaceScopeValue(repoPath)] as const,
-  list: (repoPath: WorkspaceRef, taskId: string) =>
-    [...agentSessionQueryKeys.repoLists(repoPath), taskId] as const,
+  repoLists: (workspace: WorkspaceRef) =>
+    [...agentSessionQueryKeys.all, "list", workspaceScopeValue(workspace)] as const,
+  list: (workspace: WorkspaceRef, taskId: string) =>
+    [...agentSessionQueryKeys.repoLists(workspace), taskId] as const,
 };
 
 /** A committed host update replaces the full task list and the read in progress for it. */
 export const updateAgentSessionListQuery = (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   records: TaskAgentSessions,
 ): void => {
   // An older read cannot replace this update, also when its response has already returned.
-  getAgentSessionListBatch(queryClient).markCommitted(repoPath, records.taskId);
-  void cancelTaskListReads(queryClient, repoPath, [records.taskId]);
+  getAgentSessionListBatch(queryClient).markCommitted(workspace, records.taskId);
+  void cancelTaskListReads(queryClient, workspace, [records.taskId]);
   queryClient.setQueryData(
-    agentSessionQueryKeys.list(repoPath, records.taskId),
+    agentSessionQueryKeys.list(workspace, records.taskId),
     records.agentSessions,
   );
 };
 
 /** Each task has its own list query. Reads of one workspace share one host request. */
 export const agentSessionListQueryOptions = (
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskId: string,
   readPort?: AgentSessionReadPort,
 ) =>
   queryOptions({
-    queryKey: agentSessionQueryKeys.list(repoPath, taskId),
+    queryKey: agentSessionQueryKeys.list(workspace, taskId),
     queryFn: ({ client }): Promise<AgentSessionRecord[]> =>
-      getAgentSessionListBatch(client).load(repoPath, taskId, readPort ?? connectionHost(client)),
+      getAgentSessionListBatch(client).load(workspace, taskId, readPort ?? connectionHost(client)),
     retryOnMount: false,
     // A failed list waits for a task change or an explicit retry. A view mount does not retry it.
     refetchOnMount: (query) => query.state.status !== "error",
@@ -113,14 +113,14 @@ const readOnce = async (
  */
 const readCurrentList = (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskId: string,
   read: (force: boolean) => Promise<AgentSessionRecord[]>,
 ): Promise<AgentSessionRecord[]> => {
   const batch = getAgentSessionListBatch(queryClient);
-  const queryKey = agentSessionQueryKeys.list(repoPath, taskId);
+  const queryKey = agentSessionQueryKeys.list(workspace, taskId);
   const epoch = batch.epoch();
-  const workspaceEpoch = batch.workspaceEpoch(repoPath);
+  const workspaceEpoch = batch.workspaceEpoch(workspace);
   const readCurrent = async (): Promise<AgentSessionRecord[]> => {
     for (let force = false; ; force = true) {
       let records: AgentSessionRecord[];
@@ -130,18 +130,18 @@ const readCurrentList = (
         if (
           isCancelledError(error) &&
           batch.epoch() === epoch &&
-          batch.isDeleted(repoPath, taskId)
+          batch.isDeleted(workspace, taskId)
         ) {
           return [];
         }
         throw error;
       }
       // A stream snapshot or the release of a closed workspace supersedes this read.
-      if (batch.epoch() !== epoch || batch.workspaceEpoch(repoPath) !== workspaceEpoch) {
+      if (batch.epoch() !== epoch || batch.workspaceEpoch(workspace) !== workspaceEpoch) {
         throw new CancelledError({ revert: true });
       }
-      if (batch.isDeleted(repoPath, taskId)) return [];
-      if (batch.isCurrent(repoPath, taskId, batch.revision(repoPath, taskId))) {
+      if (batch.isDeleted(workspace, taskId)) return [];
+      if (batch.isCurrent(workspace, taskId, batch.revision(workspace, taskId))) {
         // A committed update stays stored over an older read result.
         return queryClient.getQueryData<AgentSessionRecord[]>(queryKey) ?? records;
       }
@@ -149,28 +149,28 @@ const readCurrentList = (
   };
   const operation = readCurrent();
   // A task change that arrives before this read settles waits for it.
-  batch.trackRead(repoPath, taskId, operation);
+  batch.trackRead(workspace, taskId, operation);
   return operation;
 };
 
 export const loadAgentSessionListFromQuery = (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskId: string,
   options?: {
     forceFresh?: boolean;
     readPort?: AgentSessionReadPort;
   },
 ): Promise<AgentSessionRecord[]> => {
-  const query = agentSessionListQueryOptions(repoPath, taskId, options?.readPort);
-  return readCurrentList(queryClient, repoPath, taskId, (force) =>
+  const query = agentSessionListQueryOptions(workspace, taskId, options?.readPort);
+  return readCurrentList(queryClient, workspace, taskId, (force) =>
     queryClient.fetchQuery(force || options?.forceFresh ? { ...query, staleTime: 0 } : query),
   );
 };
 
 export const loadAgentSessionListsFromQuery = async (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskIds: string[],
   options?: {
     forceFresh?: boolean;
@@ -182,7 +182,7 @@ export const loadAgentSessionListsFromQuery = async (
       async (taskId) =>
         [
           taskId,
-          await loadAgentSessionListFromQuery(queryClient, repoPath, taskId, options),
+          await loadAgentSessionListFromQuery(queryClient, workspace, taskId, options),
         ] as const,
     ),
   );
@@ -191,12 +191,12 @@ export const loadAgentSessionListsFromQuery = async (
 
 export const retryAgentSessionListQueries = async (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskIds: string[],
   readPort: AgentSessionReadPort = connectionHost(queryClient),
 ): Promise<void> => {
   const taskIdsToRetry = normalizeAgentSessionTaskIds(taskIds).filter((taskId) => {
-    const queryKey = agentSessionQueryKeys.list(repoPath, taskId);
+    const queryKey = agentSessionQueryKeys.list(workspace, taskId);
     const queryState = queryClient.getQueryState(queryKey);
     return (
       queryState?.status === "error" ||
@@ -204,7 +204,7 @@ export const retryAgentSessionListQueries = async (
       queryClient.getQueryData(queryKey) === undefined
     );
   });
-  await loadAgentSessionListsFromQuery(queryClient, repoPath, taskIdsToRetry, {
+  await loadAgentSessionListsFromQuery(queryClient, workspace, taskIdsToRetry, {
     forceFresh: true,
     readPort,
   });
@@ -220,33 +220,33 @@ export const cancelAgentSessionListReads = (queryClient: QueryClient): Promise<v
 
 const cancelTaskListReads = (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskIds: string[],
 ): Promise<void> => {
   const cancelled = Promise.all(
     taskIds.map((taskId) =>
       queryClient.cancelQueries({
-        queryKey: agentSessionQueryKeys.list(repoPath, taskId),
+        queryKey: agentSessionQueryKeys.list(workspace, taskId),
         exact: true,
       }),
     ),
   );
-  getAgentSessionListBatch(queryClient).drop(repoPath, taskIds);
+  getAgentSessionListBatch(queryClient).drop(workspace, taskIds);
   return cancelled.then(() => undefined);
 };
 
 /** Remove confirmed deleted tasks. Later reads of these tasks return an empty list. */
 export const removeAgentSessionListQueries = async (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskIds: string[],
 ): Promise<void> => {
   const normalizedTaskIds = normalizeAgentSessionTaskIds(taskIds);
-  getAgentSessionListBatch(queryClient).markDeleted(repoPath, normalizedTaskIds);
-  const cancelled = cancelTaskListReads(queryClient, repoPath, normalizedTaskIds);
+  getAgentSessionListBatch(queryClient).markDeleted(workspace, normalizedTaskIds);
+  const cancelled = cancelTaskListReads(queryClient, workspace, normalizedTaskIds);
   // Replace the lists before a caller of a cancelled read inspects them.
   for (const taskId of normalizedTaskIds) {
-    const queryKey = agentSessionQueryKeys.list(repoPath, taskId);
+    const queryKey = agentSessionQueryKeys.list(workspace, taskId);
     const query = queryClient.getQueryCache().find({ queryKey, exact: true });
     if (query && query.getObserversCount() > 0) {
       queryClient.setQueryData(queryKey, []);
@@ -260,11 +260,11 @@ export const removeAgentSessionListQueries = async (
 /** Drop the cached lists and the pending reads of a workspace that closed. */
 export const releaseAgentSessionListQueries = async (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
 ): Promise<void> => {
-  const queryKey = agentSessionQueryKeys.repoLists(repoPath);
+  const queryKey = agentSessionQueryKeys.repoLists(workspace);
   const cancelled = queryClient.cancelQueries({ queryKey });
-  getAgentSessionListBatch(queryClient).release(repoPath);
+  getAgentSessionListBatch(queryClient).release(workspace);
   queryClient.removeQueries({ queryKey });
   await cancelled;
 };
@@ -275,18 +275,18 @@ export const releaseAgentSessionListQueries = async (
  */
 const refreshChangedList = async (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskId: string,
   readPort?: AgentSessionReadPort,
 ): Promise<void> => {
-  const queryKey = agentSessionQueryKeys.list(repoPath, taskId);
+  const queryKey = agentSessionQueryKeys.list(workspace, taskId);
   // Public reads in progress read until they reflect this change. The change waits for them.
-  const pendingReads = getAgentSessionListBatch(queryClient).pendingReads(repoPath, taskId);
+  const pendingReads = getAgentSessionListBatch(queryClient).pendingReads(workspace, taskId);
   void queryClient.invalidateQueries({ queryKey, exact: true, refetchType: "none" });
   if (readPort) {
-    const query = agentSessionListQueryOptions(repoPath, taskId, readPort);
+    const query = agentSessionListQueryOptions(workspace, taskId, readPort);
     await Promise.all([
-      readCurrentList(queryClient, repoPath, taskId, () =>
+      readCurrentList(queryClient, workspace, taskId, () =>
         queryClient.fetchQuery({ ...query, staleTime: 0 }),
       ),
       ...pendingReads,
@@ -297,7 +297,7 @@ const refreshChangedList = async (
   await Promise.all([
     // Joining a read in progress keeps its other callers free of cancellation.
     query && (query.isActive() || query.state.fetchStatus === "fetching")
-      ? readCurrentList(queryClient, repoPath, taskId, () =>
+      ? readCurrentList(queryClient, workspace, taskId, () =>
           query.fetch(undefined, { cancelRefetch: false }),
         )
       : undefined,
@@ -308,13 +308,13 @@ const refreshChangedList = async (
 /** Read current records for one task, also when no view observes its list. */
 export const refreshAgentSessionListQuery = async (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskId: string,
   readPort: AgentSessionReadPort = connectionHost(queryClient),
 ): Promise<void> => {
-  getAgentSessionListBatch(queryClient).markChanged(repoPath, [taskId]);
+  getAgentSessionListBatch(queryClient).markChanged(workspace, [taskId]);
   try {
-    await refreshChangedList(queryClient, repoPath, taskId, readPort);
+    await refreshChangedList(queryClient, workspace, taskId, readPort);
   } catch (error) {
     // A task deletion or a stream snapshot cancels the read and owns the list.
     if (!isCancelledError(error)) {
@@ -330,33 +330,33 @@ export const refreshAgentSessionListQuery = async (
  */
 export const refreshAgentSessionLists = async (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskIds: string[],
 ): Promise<string[]> => {
   const batch = getAgentSessionListBatch(queryClient);
   const normalizedTaskIds = normalizeAgentSessionTaskIds(taskIds);
   const readOwnership = (taskId: string): string =>
-    readAgentSessionOwnership(queryClient, repoPath, taskId);
+    readAgentSessionOwnership(queryClient, workspace, taskId);
   const before = new Map(normalizedTaskIds.map((taskId) => [taskId, readOwnership(taskId)]));
   // Mark the change at once, so a read that started before it cannot complete it.
-  batch.markChanged(repoPath, normalizedTaskIds);
+  batch.markChanged(workspace, normalizedTaskIds);
   await Promise.all(
-    normalizedTaskIds.map((taskId) => refreshChangedList(queryClient, repoPath, taskId)),
+    normalizedTaskIds.map((taskId) => refreshChangedList(queryClient, workspace, taskId)),
   );
   // A deletion clears its task sessions directly and needs no live refresh.
   return normalizedTaskIds.filter(
-    (taskId) => !batch.isDeleted(repoPath, taskId) && readOwnership(taskId) !== before.get(taskId),
+    (taskId) => !batch.isDeleted(workspace, taskId) && readOwnership(taskId) !== before.get(taskId),
   );
 };
 
 /** The session membership and ownership of a cached task list, as a comparable key. */
 export const readAgentSessionOwnership = (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
   taskId: string,
 ): string =>
   sessionOwnershipKey(
-    queryClient.getQueryData<AgentSessionRecord[]>(agentSessionQueryKeys.list(repoPath, taskId)) ??
+    queryClient.getQueryData<AgentSessionRecord[]>(agentSessionQueryKeys.list(workspace, taskId)) ??
       [],
   );
 
@@ -374,15 +374,15 @@ const sessionOwnershipKey = (records: AgentSessionRecord[]): string =>
 
 export const cachedAgentSessionTaskIds = (
   queryClient: QueryClient,
-  repoPath: WorkspaceRef,
+  workspace: WorkspaceRef,
 ): string[] =>
   queryClient
     .getQueryCache()
     .findAll({ queryKey: agentSessionQueryKeys.all, exact: false })
     .flatMap((query) => {
-      const [, kind, _cachedRepoPath, taskId] = query.queryKey;
+      const [, kind, _cachedWorkspace, taskId] = query.queryKey;
       const taskIdResult = queryKeyStringSchema.safeParse(taskId);
-      return kind === "list" && queryMatchesWorkspace(query, repoPath) && taskIdResult.success
+      return kind === "list" && queryMatchesWorkspace(query, workspace) && taskIdResult.success
         ? [taskIdResult.data]
         : [];
     });
@@ -406,7 +406,8 @@ export const createAgentSessionListLiveSync = (queryClient: QueryClient) => {
         .getQueryCache()
         .findAll({ queryKey: agentSessionQueryKeys.all })) {
         const scope = queryWorkspaceScope(query);
-        if (scope?.repoPath === envelope.repoPath) scopes.set(workspaceScopeKey(scope), scope);
+        if (scope?.workspaceId === envelope.workspaceId)
+          scopes.set(workspaceScopeKey(scope), scope);
       }
       for (const scope of scopes.values()) {
         const taskIds = cachedAgentSessionTaskIds(queryClient, scope);

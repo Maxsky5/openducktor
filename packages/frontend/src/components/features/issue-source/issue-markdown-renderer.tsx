@@ -20,17 +20,16 @@ export function IssueMarkdownRenderer({
 export function useIssueImages(issueImageContext?: IssueImageContext): MarkdownImages | undefined {
   const workspaceId = issueImageContext?.workspaceId;
   const providerId = issueImageContext?.providerId;
-  const repoPath = issueImageContext?.repoPath;
   const sourceId = issueImageContext?.sourceId;
   const taskId = issueImageContext?.taskId;
   return useMemo<MarkdownImages | undefined>(() => {
-    if (!workspaceId || !providerId || !repoPath || !sourceId) return undefined;
-    const context = { workspaceId, providerId, repoPath, sourceId, taskId };
+    if (!workspaceId || !providerId || !sourceId) return undefined;
+    const context = { workspaceId, providerId, sourceId, taskId };
     return {
       handles: (src) => isHostLoadedIssueImageUrl(providerId, src),
       Image: ({ src, alt, title }: MarkdownImageProps) => (
         <GithubIssueImage context={context} src={src} alt={alt} title={title || undefined} />
       ),
     };
-  }, [workspaceId, providerId, repoPath, sourceId, taskId]);
+  }, [workspaceId, providerId, sourceId, taskId]);
 }

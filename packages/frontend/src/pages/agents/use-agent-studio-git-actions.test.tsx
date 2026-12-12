@@ -1,3 +1,7 @@
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createAgentMessageSendReceipt } from "@openducktor/frontend-core/test-support/agent-message-send-fixture";
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { GitChangeSelectionRequest, GitLocalChanges } from "@openducktor/contracts";
@@ -124,9 +128,11 @@ const createLocalChanges = (): GitLocalChanges => ({
   },
 });
 
+const CHECKOUT = testWorkspaceCheckout();
+
 const createBaseArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
   conflictRecipientLabel: "Builder",
-  repoPath: "/repo",
+  checkout: CHECKOUT,
   workingDir: null,
   branch: "feature/task-10",
   targetBranch: "origin/main",
@@ -148,7 +154,8 @@ const createExpectedChangeRequest = (
   workingDir?: string,
 ): GitChangeSelectionRequest => {
   const request: GitChangeSelectionRequest = {
-    repoPath: "/repo",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-1",
     expectedBranch: createExpectedBranch(),
     snapshots: { unstaged: createUnstagedSnapshot(), staged: createStagedSnapshot() },
     ...intent,
@@ -257,7 +264,11 @@ describe("useAgentStudioGitActions", () => {
         await state.rebaseOntoTarget();
       });
       expect(gitRebaseBranchMock).toHaveBeenCalledTimes(1);
-      expect(gitRebaseBranchMock).toHaveBeenCalledWith("/repo", "refs/heads/release", "/repo/task");
+      expect(gitRebaseBranchMock).toHaveBeenCalledWith(
+        CHECKOUT,
+        "refs/heads/release",
+        "/repo/task",
+      );
       expect(gitPushBranchMock).not.toHaveBeenCalled();
       await harness.run(async () => {
         deferred.resolve({ outcome: "rebased", output: "done" });
@@ -301,7 +312,8 @@ describe("useAgentStudioGitActions", () => {
       expect(harness.getLatest().isPushing).toBe(false);
       expect(harness.getLatest().isRebasing).toBe(false);
       expect(gitCommitStagedMock).toHaveBeenCalledWith({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         message: "refine build flow",
         expectedBranch: createExpectedBranch(),
         stagedSnapshot: createStagedSnapshot(),
@@ -342,7 +354,8 @@ describe("useAgentStudioGitActions", () => {
       });
       expect(stagedResult).toBe(true);
       expect(gitCommitStagedMock).toHaveBeenCalledWith({
-        repoPath: "/repo",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
         workingDir: "/tmp/worktree/task-10",
         message: "feat: staged work",
         expectedBranch: createExpectedBranch(),
@@ -356,7 +369,7 @@ describe("useAgentStudioGitActions", () => {
       });
       expect(allResult).toBe(true);
       expect(gitCommitAllMock).toHaveBeenCalledWith(
-        "/repo",
+        CHECKOUT,
         "feat: all work",
         "/tmp/worktree/task-10",
         createExpectedBranch(),
@@ -993,7 +1006,7 @@ describe("useAgentStudioGitActions", () => {
   test.each<[string, Partial<HookArgs>, string]>([
     [
       "no repository is selected",
-      { repoPath: null },
+      { checkout: null },
       "Cannot change files because no repository is selected.",
     ],
     [
@@ -1138,7 +1151,7 @@ describe("useAgentStudioGitActions", () => {
         await state.rebaseOntoTarget();
       });
 
-      expect(gitRebaseBranchMock).toHaveBeenCalledWith("/repo", "main", undefined);
+      expect(gitRebaseBranchMock).toHaveBeenCalledWith(CHECKOUT, "main", undefined);
       expect(harness.getLatest().rebaseError).toBeNull();
     } finally {
       await harness.unmount();
@@ -1155,7 +1168,7 @@ describe("useAgentStudioGitActions", () => {
         await state.pullFromUpstream();
       });
 
-      expect(gitPullBranchMock).toHaveBeenCalledWith("/repo", undefined);
+      expect(gitPullBranchMock).toHaveBeenCalledWith(CHECKOUT, undefined);
       expect(gitRebaseBranchMock).toHaveBeenCalledTimes(0);
       expect(toastSuccessMock).toHaveBeenCalledWith("Pulled from upstream");
       expect(harness.getLatest().rebaseError).toBeNull();
@@ -1191,7 +1204,7 @@ describe("useAgentStudioGitActions", () => {
         await state.confirmPullRebase();
       });
 
-      expect(gitPullBranchMock).toHaveBeenCalledWith("/repo", undefined);
+      expect(gitPullBranchMock).toHaveBeenCalledWith(CHECKOUT, undefined);
       expect(toastSuccessMock).toHaveBeenCalledWith("Rebased local commits onto upstream", {
         description: "Reapplied 2 local commits.",
       });
@@ -1485,7 +1498,7 @@ describe("useAgentStudioGitActions", () => {
       expect(harness.getLatest().rebaseError).toBeNull();
       expect(refreshDiffData).toHaveBeenCalledTimes(1);
       await harness.run((state) => state.abortGitConflict());
-      expect(gitAbortConflictMock).toHaveBeenCalledWith("/repo", "pull_rebase", "/repo");
+      expect(gitAbortConflictMock).toHaveBeenCalledWith(CHECKOUT, "pull_rebase", "/repo");
     } finally {
       await harness.unmount();
     }
@@ -1556,7 +1569,7 @@ describe("useAgentStudioGitActions", () => {
         });
         if (workingDir === null) {
           await harness.run((state) => state.abortGitConflict());
-          expect(gitAbortConflictMock).toHaveBeenCalledWith("/repo", "rebase", "/repo");
+          expect(gitAbortConflictMock).toHaveBeenCalledWith(CHECKOUT, "rebase", "/repo");
         }
       } finally {
         await harness.unmount();
@@ -1603,7 +1616,11 @@ describe("useAgentStudioGitActions", () => {
       expect(harness.getLatest().gitConflict).toBeNull();
       expect(harness.getLatest().gitConflictCloseNonce).toBe(1);
       expect(refreshDiffData).toHaveBeenCalledTimes(2);
-      expect(gitAbortConflictMock).toHaveBeenCalledWith("/repo", "rebase", "/tmp/worktree/task-10");
+      expect(gitAbortConflictMock).toHaveBeenCalledWith(
+        CHECKOUT,
+        "rebase",
+        "/tmp/worktree/task-10",
+      );
       expect(toastSuccessMock).toHaveBeenCalledWith("Rebase aborted");
     } finally {
       await harness.unmount();
@@ -1777,7 +1794,7 @@ describe("useAgentStudioGitActions", () => {
         remote: "origin",
         branch: "feature/task-10",
         output: "non-fast-forward",
-        repoPath: "/repo",
+        repo: CHECKOUT,
         workingDir: "/tmp/worktree/task-10",
       });
       expect(refreshDiffData).toHaveBeenCalledTimes(0);
@@ -1786,7 +1803,7 @@ describe("useAgentStudioGitActions", () => {
         await state.confirmForcePush();
       });
 
-      expect(gitPushBranchMock).toHaveBeenNthCalledWith(2, "/repo", "feature/task-10", {
+      expect(gitPushBranchMock).toHaveBeenNthCalledWith(2, CHECKOUT, "feature/task-10", {
         setUpstream: true,
         forceWithLease: true,
         workingDir: "/tmp/worktree/task-10",
@@ -1982,7 +1999,7 @@ describe("useAgentStudioGitActions", () => {
       });
       await harness.waitFor((state) => state.isPushing === false);
 
-      expect(gitPushBranchMock).toHaveBeenCalledWith("/repo", "feature/task-10", {
+      expect(gitPushBranchMock).toHaveBeenCalledWith(CHECKOUT, "feature/task-10", {
         forceWithLease: false,
         setUpstream: true,
         workingDir: "/tmp/worktree/task-10",
@@ -2070,7 +2087,10 @@ test.each(["repository", "directory", "branch", "target"] as const)(
 
       await harness.update({
         ...original,
-        repoPath: change === "repository" ? "/other" : original.repoPath,
+        checkout:
+          change === "repository"
+            ? testWorkspaceCheckout("/other", "workspace-2")
+            : original.checkout,
         workingDir: change === "directory" ? "/repo/b" : original.workingDir,
         branch: change === "branch" ? "other" : original.branch,
         targetBranch: change === "target" ? "origin/develop" : original.targetBranch,
@@ -2109,7 +2129,10 @@ test.each(["repository", "directory", "branch"] as const)(
       await harness.run((state) => state.pullFromUpstream());
       await harness.update({
         ...original,
-        repoPath: change === "repository" ? "/other" : original.repoPath,
+        checkout:
+          change === "repository"
+            ? testWorkspaceCheckout("/other", "workspace-2")
+            : original.checkout,
         workingDir: change === "directory" ? "/repo/b" : original.workingDir,
         branch: change === "branch" ? "other" : original.branch,
       });
@@ -2120,7 +2143,7 @@ test.each(["repository", "directory", "branch"] as const)(
       expect(harness.getLatest().pendingPullRebase).toBeNull();
       await harness.run((state) => state.pullFromUpstream());
       await harness.run((state) => state.confirmPullRebase());
-      expect(gitPullBranchMock).toHaveBeenCalledWith("/repo", "/repo/a");
+      expect(gitPullBranchMock).toHaveBeenCalledWith(CHECKOUT, "/repo/a");
       expect(gitPullBranchMock).toHaveBeenCalledTimes(1);
     } finally {
       await harness.unmount();

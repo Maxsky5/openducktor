@@ -4,10 +4,12 @@ import type { AgentEnginePort } from "@openducktor/core";
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
 import { buildSession } from "./session-actions.test-helpers";
 import { createContinueInterruptedTurn } from "./continue-interrupted-turn";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 type ContinuationAdapter = Pick<AgentEnginePort, "continueInterruptedTurn">;
 
 const identity: AgentSessionIdentity = {
+  runnerId: TEST_RUNNER_ID,
   runtimeKind: "opencode",
   workingDirectory: "/tmp/repo/worktree",
   externalSessionId: "session-1",
@@ -26,7 +28,7 @@ const buildDependencies = ({
     calls,
     preparedContexts,
     continueInterruptedTurn: createContinueInterruptedTurn({
-      workspaceRepoPath: "/tmp/repo",
+      workspaceId: "workspace-1",
       settleModelUpdates: async () => {},
       adapter: {
         continueInterruptedTurn: (input) => {
@@ -48,6 +50,7 @@ describe("createContinueInterruptedTurn", () => {
     const { calls, continueInterruptedTurn } = buildDependencies({
       session,
       continueInterruptedTurn: async () => ({
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "session-1",
         runtimeKind: "opencode",
         workingDirectory: "/tmp/repo/worktree",
@@ -60,7 +63,8 @@ describe("createContinueInterruptedTurn", () => {
 
     expect(calls).toHaveLength(1);
     expect(calls[0]).toEqual({
-      repoPath: "/tmp/repo",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
       runtimeKind: "opencode",
       workingDirectory: "/tmp/repo/worktree",
       externalSessionId: "session-1",
@@ -78,6 +82,7 @@ describe("createContinueInterruptedTurn", () => {
     const { calls, preparedContexts, continueInterruptedTurn } = buildDependencies({
       session,
       continueInterruptedTurn: async () => ({
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "session-1",
         runtimeKind: "opencode",
         workingDirectory: "/tmp/repo/worktree",
@@ -96,6 +101,7 @@ describe("createContinueInterruptedTurn", () => {
     const { calls, preparedContexts, continueInterruptedTurn } = buildDependencies({
       session: buildSession({ status: "error" }),
       continueInterruptedTurn: async () => ({
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "session-1",
         runtimeKind: "opencode",
         workingDirectory: "/tmp/repo/worktree",
@@ -114,6 +120,7 @@ describe("createContinueInterruptedTurn", () => {
     const { calls, continueInterruptedTurn } = buildDependencies({
       session: buildSession({ status: "error", selectedModel: null }),
       continueInterruptedTurn: async () => ({
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "session-1",
         runtimeKind: "opencode",
         workingDirectory: "/tmp/repo/worktree",
@@ -132,6 +139,7 @@ describe("createContinueInterruptedTurn", () => {
     const { continueInterruptedTurn } = buildDependencies({
       session,
       continueInterruptedTurn: async () => ({
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "session-1",
         runtimeKind: "opencode",
         workingDirectory: "/tmp/repo/worktree",
@@ -152,7 +160,8 @@ describe("createContinueInterruptedTurn", () => {
       agentSessionResumeFailure: {
         reason: "completed_turn",
         sessionRef: {
-          repoPath: "/tmp/repo",
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
           runtimeKind: "opencode",
           workingDirectory: "/tmp/repo/worktree",
           externalSessionId: "session-1",

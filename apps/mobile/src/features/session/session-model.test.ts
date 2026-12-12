@@ -1,3 +1,8 @@
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+  testWorkspaceCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import {
@@ -16,6 +21,7 @@ import { deriveLiveTranscriptState, mergePendingCounts } from "./session-transcr
 import { visibleSessionTargetFor } from "./session-visible-target";
 
 const identity = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "ext-1",
   runtimeKind: "opencode" as const,
   workingDirectory: "/repo",
@@ -24,6 +30,7 @@ const identity = {
 const chatRecord = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => ({
   id: "chat-1",
   runtimeKind: "opencode",
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "ext-1",
   executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
   roleSnapshot: null,
@@ -47,8 +54,8 @@ const records = (
   ...extra,
 });
 
-const READY: AgentSessionReadModelLoadState = { kind: "ready", workspaceRepoPath: "/repo" };
-const LOADING: AgentSessionReadModelLoadState = { kind: "loading", workspaceRepoPath: "/repo" };
+const READY: AgentSessionReadModelLoadState = { kind: "ready", workspaceId: "ws-1" };
+const LOADING: AgentSessionReadModelLoadState = { kind: "loading", workspaceId: "ws-1" };
 
 describe("readSessionRoute", () => {
   test("reads the identity and the view flags", () => {
@@ -60,6 +67,7 @@ describe("readSessionRoute", () => {
     } as const;
     const result = readSessionRoute({
       workspaceId: "ws-1",
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "ext-1",
       runtimeKind: "opencode",
       workingDirectory: "/repo",
@@ -88,6 +96,7 @@ describe("readSessionRoute", () => {
   test("names a runtime that the app does not know", () => {
     const result = readSessionRoute({
       workspaceId: "ws-1",
+      runnerId: TEST_RUNNER_ID,
       externalSessionId: "ext-1",
       runtimeKind: "future-runtime",
       workingDirectory: "/repo",
@@ -376,7 +385,7 @@ describe("resolveSessionInteraction", () => {
 describe("deriveLiveTranscriptState", () => {
   const failed: AgentSessionReadModelLoadState = {
     kind: "failed",
-    workspaceRepoPath: "/repo",
+    workspaceId: "ws-1",
     message: "Failed to load task session records.",
     source: "task-records",
   };
@@ -407,7 +416,7 @@ describe("deriveLiveTranscriptState", () => {
   });
 
   test("hides the transcript of a working session while the app resumes", () => {
-    const ready: AgentSessionReadModelLoadState = { kind: "ready", workspaceRepoPath: "/repo" };
+    const ready: AgentSessionReadModelLoadState = { kind: "ready", workspaceId: "ws-1" };
     const kind = (status: "idle" | "running", resuming: boolean) =>
       deriveLiveTranscriptState({ ...live("loaded", status, resuming), readModelLoadState: ready })
         .kind;
@@ -428,11 +437,11 @@ describe("visibleSessionTargetFor", () => {
   const workspace = createWorkspaceRecordFixture({
     workspaceId: "ws-1",
     workspaceName: "Repo",
-    repoPath: "/repo",
+    checkout: testWorkspaceRecordCheckout("/repo"),
   });
   const target = (owner: SessionTarget["owner"]): SessionTarget => ({
     workspace,
-    repoPath: "/repo",
+    checkout: testWorkspaceCheckout("/repo", "ws-1"),
     identity,
     sessionKey: "key",
     readOnly: false,

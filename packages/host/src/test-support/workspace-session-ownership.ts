@@ -1,4 +1,5 @@
 import type { WorkspaceCatalog } from "@openducktor/contracts";
+import { TEST_RUNNER_ID } from "./runner-id";
 import type {
   RuntimeOwnershipScope,
   WorkspaceSessionStoreScope,
@@ -20,10 +21,14 @@ export const workspaceSessionCatalog = (scope: WorkspaceSessionStoreScope): Work
       abbreviation: null,
       tileColor: null,
       isActive: true,
-      hasConfig: true,
-      configuredWorktreeBasePath: null,
-      defaultWorktreeBasePath: null,
-      effectiveWorktreeBasePath: null,
+      checkout: {
+        runnerId: TEST_RUNNER_ID,
+        repoPath: "/repo",
+        hasConfig: true,
+        configuredWorktreeBasePath: null,
+        defaultWorktreeBasePath: null,
+        effectiveWorktreeBasePath: null,
+      },
     },
   ],
   closedWorkspaces: [],

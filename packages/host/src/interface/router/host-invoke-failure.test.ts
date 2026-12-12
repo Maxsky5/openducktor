@@ -1,8 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { WorkspaceTextFileWriteError } from "../../application/filesystem/workspace-text-file-service";
 import { WORKFLOW_DRAFT_STALE_REASON, WORKFLOW_NOT_FOUND_REASON } from "@openducktor/contracts";
-import { HostValidationError } from "../../effect/host-errors";
-import { hostErrorDetailsFromError, hostInvokeFailureFromError } from "./host-invoke-failure";
+import {
+  HOST_ERRORS,
+  HostOperationError,
+  HostValidationError,
+  keepOrWrap,
+  RunnerOperationError,
+} from "../../effect/host-errors";
+import {
+  hostErrorDetailsFromError,
+  hostErrorResponse,
+  hostInvokeFailureFromError,
+} from "./host-invoke-failure";
 
 describe("hostErrorDetailsFromError", () => {
   test("sends only the validation details that clients act on", () => {
@@ -65,5 +75,39 @@ describe("hostInvokeFailureFromError", () => {
         relativePath: "file.txt",
       },
     });
+  });
+});
+
+describe("hostErrorResponse", () => {
+  const response = {
+    message: "The worktree is gone.",
+    failure: { kind: "workflow_intent_rejected" as const },
+    details: { reason: WORKFLOW_NOT_FOUND_REASON },
+  };
+  const runnerFailure = new RunnerOperationError({
+    operation: "git_get_status",
+    message: response.message,
+    response,
+  });
+
+  test("gives the client the error response of a runner failure unchanged", () => {
+    expect(hostErrorResponse(runnerFailure)).toEqual(response);
+    expect(hostInvokeFailureFromError(runnerFailure)).toEqual(response.failure);
+  });
+
+  test("keeps the runner response after a port wraps the runner failure", () => {
+    const wrapped = keepOrWrap(HOST_ERRORS)("git_get_status", runnerFailure);
+
+    expect(wrapped).toBeInstanceOf(HostOperationError);
+    expect(wrapped.cause).toBe(runnerFailure);
+    expect(hostErrorResponse(wrapped)).toEqual(response);
+    expect(hostInvokeFailureFromError(wrapped)).toEqual(response.failure);
+  });
+
+  test("keeps a typed error of the port unchanged", () => {
+    const invalid = new HostValidationError({ message: "Bad branch." });
+
+    expect(keepOrWrap([HostValidationError])("git_get_status", invalid)).toBe(invalid);
+    expect(hostErrorResponse(invalid)).toEqual({ message: "Bad branch." });
   });
 });

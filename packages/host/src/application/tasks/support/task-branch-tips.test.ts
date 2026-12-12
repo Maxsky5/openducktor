@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import type { GitRefTip } from "../../../ports/git-port";
 import { relatedTaskBranchTips, taskCheckout } from "./task-branch-tips";
 
-const settings = { join: (...parts: string[]) => parts.join("/") };
 const tip = (name: string, worktreePath: string | null = null): GitRefTip => ({
   ref: `refs/heads/${name}`,
   oid: "0".repeat(40),
@@ -11,7 +10,7 @@ const tip = (name: string, worktreePath: string | null = null): GitRefTip => ({
 });
 
 const checkout = (branchClaims: string[]) =>
-  taskCheckout(settings, "/worktrees", { id: "task-1", branchClaims }, "main");
+  taskCheckout("/worktrees/task-1", { id: "task-1", branchClaims }, "main");
 
 describe("relatedTaskBranchTips", () => {
   const tips = [

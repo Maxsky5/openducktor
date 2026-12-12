@@ -5,14 +5,10 @@ import { useSessionTarget } from "../session-target";
 
 export const useToolTaskWorkflow = (taskId: string | null) => {
   const { workspace: owner } = useSessionTarget();
-  const { workspaceId, repoPath } = owner;
-  const task = useTaskWorkflowContextQuery(
-    { workspaceId, repoPath },
-    taskId ?? "",
-    taskId !== null,
-  );
+  const { workspaceId } = owner;
+  const task = useTaskWorkflowContextQuery({ workspaceId }, taskId ?? "", taskId !== null);
   const workspace = useQuery({
-    ...workspaceWorkflowQueryOptions({ workspaceId, repoPath }),
+    ...workspaceWorkflowQueryOptions({ workspaceId }),
     enabled: taskId !== null,
   });
   return {

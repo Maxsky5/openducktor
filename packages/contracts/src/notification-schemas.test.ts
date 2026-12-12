@@ -10,15 +10,22 @@ import {
   notificationSettingsSchema,
 } from "./notification-schemas";
 
+const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
+
 describe("notification contracts", () => {
   test.each(["permission", "question"] as const)(
     "retains long %s request identities",
     (inputKind) => {
       const target = {
         type: "pending_input",
-        repoPath: "/repo",
+        workspaceId: "repo",
         taskId: "task",
-        session: { externalSessionId: "session", runtimeKind: "codex", workingDirectory: "/repo" },
+        session: {
+          runnerId: RUNNER_ID,
+          externalSessionId: "session",
+          runtimeKind: "codex",
+          workingDirectory: "/repo",
+        },
         inputKind,
         requestId: "request-".repeat(300),
       };
@@ -123,7 +130,7 @@ describe("notification contracts", () => {
     const occurrence = {
       occurrenceId: "agent.session_started:/repo:session-1",
       kind: "agent.session_started",
-      repoPath: "/repo",
+      workspaceId: "repo",
       repositoryLabel: "Repo",
       task: { id: "task-1", title: "Build notifications" },
       role: "build",
@@ -131,9 +138,10 @@ describe("notification contracts", () => {
       status: "Agent Session started.",
       navigationTarget: {
         type: "agent_session",
-        repoPath: "/repo",
+        workspaceId: "repo",
         taskId: "task-1",
         session: {
+          runnerId: RUNNER_ID,
           externalSessionId: "session-1",
           runtimeKind: "codex",
           workingDirectory: "/repo/worktree",
@@ -164,7 +172,7 @@ describe("notification contracts", () => {
       silent: true,
       navigationTarget: {
         type: "kanban_task",
-        repoPath: "/repo",
+        workspaceId: "repo",
         taskId: "task-1",
       },
     } as const;
@@ -187,8 +195,9 @@ describe("notification contracts", () => {
   test("allows exact repository session routes without a task", () => {
     const target = {
       type: "agent_session",
-      repoPath: "/repo",
+      workspaceId: "repo",
       session: {
+        runnerId: RUNNER_ID,
         externalSessionId: "session-1",
         runtimeKind: "codex",
         workingDirectory: "/repo/worktree",

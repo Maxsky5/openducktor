@@ -12,19 +12,21 @@ import {
 import { withWorktreeRefresh } from "./with-worktree-refresh";
 import { observeStartupPreparation } from "../startup/startup-prepared-handoff";
 import { errorMessage } from "../../lib/errors";
-import type { WorkflowLaunchRequest } from "@openducktor/contracts";
+import type { WorkflowLaunchRequest, WorkspaceRecord } from "@openducktor/contracts";
+import { useWorkspaceCheckout } from "../../workspaces/use-workspace-checkout";
+import { requireWorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 import { installWorkflowStartupRecovery } from "./workflow-startup-recovery";
 
 /** Runs task launches and retains their progress in the originating connection. */
 export function useSessionStartWorkflowRunner({
-  workspaceId,
-  repoPath,
+  workspace,
   notifications,
 }: {
-  workspaceId: string | null;
-  repoPath: string | null;
+  /** The workspace of the launches. The runner of its checkout runs the sessions. */
+  workspace: Pick<WorkspaceRecord, "workspaceId" | "workspaceName" | "checkout"> | null;
   notifications?: SessionStartNotificationPublisher | undefined;
 }): RunSessionStartWorkflow {
+  const checkout = useWorkspaceCheckout(workspace);
   const store = useAgentSessionsContext();
   const queryClient = useQueryClient();
   const {
@@ -39,15 +41,15 @@ export function useSessionStartWorkflowRunner({
         if (startupAttempts.getAttempt(id)?.presentation === "inline")
           startupAttempts.continueInBackground(id);
     },
-    [startupAttempts, workspaceId, repoPath],
+    [startupAttempts, checkout],
   );
   return useMemo(
     () => async (input) => {
-      if (!workspaceId || !repoPath)
-        throw new Error("Session start requires an explicit workspace and repository.");
+      if (!workspace) throw new Error("Session start requires an explicit workspace.");
+      const { workspaceId, runnerId } = requireWorkspaceCheckoutRef(workspace);
       const origin = {
         workspaceId,
-        repoPath,
+        runnerId,
         scope: { kind: "task" as const, taskId: input.request.taskId, role: input.request.role },
       };
       const existing = input.startupAttemptId
@@ -57,7 +59,7 @@ export function useSessionStartWorkflowRunner({
         input.startupAttemptId &&
         (!existing ||
           existing.origin.workspaceId !== workspaceId ||
-          existing.origin.repoPath !== repoPath ||
+          existing.origin.runnerId !== runnerId ||
           existing.origin.scope.kind !== "task" ||
           existing.origin.scope.taskId !== input.request.taskId ||
           existing.origin.scope.role !== input.request.role)
@@ -77,7 +79,6 @@ export function useSessionStartWorkflowRunner({
       let launchRequest: WorkflowLaunchRequest | null = null;
       const runner = createSessionStartWorkflowRunner({
         workspaceId,
-        repoPath,
         sendAgentMessage,
         notifications,
         launchAttemptId: id,
@@ -92,10 +93,12 @@ export function useSessionStartWorkflowRunner({
         client: {
           agentSessionWorkflowLaunch: withWorktreeRefresh(queryClient, async (request) => {
             launchRequest = request;
-            await observeStartupPreparation(queryClient, repoPath, id).catch((cause) => {
-              startupAttempts.rejectBeforeDispatch(id, errorMessage(cause));
-              throw cause;
-            });
+            await observeStartupPreparation(queryClient, { runnerId, workspaceId }, id).catch(
+              (cause) => {
+                startupAttempts.rejectBeforeDispatch(id, errorMessage(cause));
+                throw cause;
+              },
+            );
             const outcome = await startupAttempts.operation(id, (startup) =>
               host.agentSessionWorkflowLaunch({ ...request, startup }),
             );
@@ -151,15 +154,6 @@ export function useSessionStartWorkflowRunner({
         throw cause;
       }
     },
-    [
-      host,
-      workspaceId,
-      repoPath,
-      sendAgentMessage,
-      notifications,
-      store,
-      queryClient,
-      startupAttempts,
-    ],
+    [host, workspace, sendAgentMessage, notifications, store, queryClient, startupAttempts],
   );
 }

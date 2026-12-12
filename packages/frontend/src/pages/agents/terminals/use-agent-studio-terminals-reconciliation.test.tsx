@@ -58,7 +58,8 @@ describe("useAgentStudioTerminals reconciliation", () => {
       await act(async () => view.panels().bottomToggle.onToggle());
       const { tabId } = requireTab(view.terminals().tabs[0]);
       act(() => view.terminals().onRetryDiscovery());
-      expect(terminalListCalls).toBe(2);
+      // The list read first reads the runner, so it starts after the retry returns.
+      await waitFor(() => expect(terminalListCalls).toBe(2));
 
       expect(selectedBottomTerminal(view.panels())).toMatchObject({
         tabId,

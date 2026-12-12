@@ -18,14 +18,15 @@ import type {
   TaskServiceError,
   TaskServiceUseCaseInput,
 } from "../task-service";
+import { gitProviderWorkspaceOf } from "../../git/git-provider-workspace";
 
 export const createTaskPullRequestSyncUseCases = ({
   gitPort,
   gitProviderResolver,
   taskStore,
+  taskCleanup,
   taskWorkflows,
   settingsConfig,
-  systemCommands,
   taskActivityGuard,
   taskSessionLifecycleCoordinator,
   taskWorktreeService,
@@ -49,10 +50,8 @@ export const createTaskPullRequestSyncUseCases = ({
         );
         // The sync reads the settings once for all of its tasks.
         const repoSettings = yield* dependencies.workspaceSettingsService.readRepoSettings(input);
-        const repoConfig = repoSettings.local;
-        const effectiveRepoPath = repoConfig.repoPath;
         const providerResult = yield* Effect.result(
-          dependencies.gitProviderResolver.resolve(repoConfig),
+          dependencies.gitProviderResolver.resolve(repoSettings.local),
         );
         if (providerResult._tag === "Failure") {
           if (
@@ -68,13 +67,14 @@ export const createTaskPullRequestSyncUseCases = ({
           }
           return yield* Effect.fail(providerResult.failure);
         }
+        const repoConfig = yield* gitProviderWorkspaceOf(repoSettings.local);
+        const effectiveRepoPath = repoConfig.repoPath;
         const provider = providerResult.success;
         const pullRequests = yield* provider.pullRequests();
         const providerId = provider.getDescriptor().id;
 
         const tasks = yield* taskStore.listPullRequestSyncCandidates({
           workspaceId: input.workspaceId,
-          repoPath: effectiveRepoPath,
         });
         const closureFailures: AutoCloseFailure[] = [];
         for (const task of tasks) {
@@ -103,7 +103,6 @@ export const createTaskPullRequestSyncUseCases = ({
                 {
                   gitPort,
                   settingsConfig,
-                  systemCommands,
                   taskWorktreeService,
                   terminalService,
                   workspaceSettingsService,
@@ -117,6 +116,7 @@ export const createTaskPullRequestSyncUseCases = ({
               syncMergedPullRequest(
                 {
                   ...cleanupDependencies,
+                  taskCleanup,
                   taskStore,
                   taskWorkflows,
                   taskActivityGuard,
@@ -141,7 +141,6 @@ export const createTaskPullRequestSyncUseCases = ({
           } else if (!pullRequestRecordsMatch(updated.record, pullRequest)) {
             yield* taskStore.setPullRequest({
               workspaceId: input.workspaceId,
-              repoPath: effectiveRepoPath,
               taskId: task.id,
               pullRequest: updated.record,
             });

@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { describe, expect, mock, test } from "bun:test";
 import type {
   AgentSessionUserMessagePart,
@@ -15,6 +16,7 @@ import {
 } from "./autopilot-recovery";
 
 const identity: AgentSessionIdentity = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-1",
   runtimeKind: "codex",
   workingDirectory: "/worktrees/task-1",
@@ -22,7 +24,6 @@ const identity: AgentSessionIdentity = {
 const instruction = (): AgentSessionUserMessagePart[] => [{ kind: "text", text: "Kickoff" }];
 const launch = (patch: Partial<WorkflowLaunchResult> = {}): WorkflowLaunchResult => ({
   workspaceId: "alpha",
-  repoPath: "/repos/alpha",
   taskId: "task-1",
   role: "build",
   status: "failed",
@@ -31,7 +32,6 @@ const launch = (patch: Partial<WorkflowLaunchResult> = {}): WorkflowLaunchResult
 const failed = (launchResult?: WorkflowLaunchResult): AutopilotFailedOutcome => {
   const outcome: AutopilotFailedOutcome = {
     workspaceId: "alpha",
-    repoPath: "/repos/alpha",
     task: { id: "task-1", title: "Task" },
     workflowId: "openducktor-spec-plan-build",
     eventId: "taskRejectedByQa",

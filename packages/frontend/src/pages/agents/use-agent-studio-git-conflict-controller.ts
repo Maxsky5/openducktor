@@ -1,3 +1,4 @@
+import type { RunnerWorkspaceRef } from "@openducktor/contracts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import { toast } from "sonner";
 import type { GitConflict, GitConflictAction } from "@openducktor/frontend-core/git/contracts";
@@ -68,7 +69,9 @@ type ConflictEvent =
 type UseAgentStudioGitConflictControllerArgs = {
   contextKey?: string;
   isCurrentContext: () => boolean;
-  repoPath: string | null;
+  /** The key of the Git folder of the actions: its runner, workspace, and folder. */
+  directoryKey: string;
+  checkout: RunnerWorkspaceRef | null;
   workingDir: string | null;
   branch: string | null;
   detectedConflict?: GitConflict | null;
@@ -84,9 +87,10 @@ type UseAgentStudioGitConflictControllerArgs = {
 };
 
 export function useAgentStudioGitConflictController({
+  directoryKey,
   isCurrentContext,
   contextKey,
-  repoPath,
+  checkout,
   workingDir,
   branch,
   detectedConflict = null,
@@ -104,7 +108,6 @@ export function useAgentStudioGitConflictController({
   const [state, dispatch] = useReducer(reducer, initialState);
   const isHandlingGitConflict = state.action !== null;
   // Keep a command's conflict in the directory where it ran.
-  const directoryKey = JSON.stringify([repoPath, workingDir]);
   const reservation = useRef(false);
   const selection = useRef({ key: "", version: 0, mounted: true });
   const selectionKey = JSON.stringify([directoryKey, contextKey, assistanceContextKey]);
@@ -219,7 +222,7 @@ export function useAgentStudioGitConflictController({
       return;
     }
 
-    if (!repoPath) {
+    if (!checkout) {
       setRebaseError("Cannot abort the git conflict because no repository is selected.");
       return;
     }
@@ -234,7 +237,7 @@ export function useAgentStudioGitConflictController({
       selection.current.version === version && selection.current.mounted;
     dispatch({ type: "start_action", action: "abort" });
     try {
-      const result = await abortGitConflict(host, repoPath, activeGitConflict);
+      const result = await abortGitConflict(host, checkout, activeGitConflict);
       if (result.kind === "failed") {
         if (!isCurrentContext()) return;
         const message = toErrorMessage(result.error, "Failed to abort the git conflict.");
@@ -270,7 +273,7 @@ export function useAgentStudioGitConflictController({
     activeGitConflict,
     clearActionErrors,
     refreshDiffData,
-    repoPath,
+    checkout,
     setRebaseError,
   ]);
 

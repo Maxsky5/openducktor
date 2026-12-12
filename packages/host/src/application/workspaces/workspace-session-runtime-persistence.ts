@@ -5,7 +5,6 @@ import {
   type AgentSessionControlUpdateTitleInput,
   type AgentSessionLiveRef,
   type AgentSessionScope,
-  isAcceptedUserMessage,
   type WorkspaceSession,
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
@@ -22,8 +21,8 @@ import {
   type WorkspaceSessionNaming,
   type WorkspaceSessionNamingDependencies,
 } from "./workspace-session-naming";
+import { requireCheckout } from "../../domain/workspace-checkout";
 import { type HostError, HostOperationError, HostValidationError } from "../../effect/host-errors";
-import type { AgentSessionPersistencePort } from "../../ports/agent-session-persistence-port";
 import { storeEffect } from "./workspace-session-store-effect";
 import type {
   WorkspaceSessionStorePort,
@@ -46,10 +45,7 @@ import {
   syncsTitleAfterTurn,
   titleSyncMode,
 } from "./workspace-session-runtime-title-sync";
-import {
-  validateWorkspaceSessionTarget,
-  type WorkspaceSessionTargetDependencies,
-} from "./workspace-session-target";
+import { type WorkspaceSessionTargetDependencies } from "./workspace-session-target";
 import type {
   WorkspaceSessionRenameFailureReporter,
   WorkspaceSessionRuntimeTitleUpdater,
@@ -64,7 +60,7 @@ type AcceptedMessagePlan = {
 export const createWorkspaceSessionRuntimePersistence = ({
   store,
   settings,
-  git,
+  checkoutReads,
   publishUpdated,
   operationGate,
   sessionTitleGate,
@@ -75,7 +71,7 @@ export const createWorkspaceSessionRuntimePersistence = ({
 }: {
   store: WorkspaceSessionStorePort;
   settings: Pick<WorkspaceSettingsService, "getWorkspaceCatalog">;
-  git: WorkspaceSessionTargetDependencies["git"];
+  checkoutReads: WorkspaceSessionTargetDependencies["checkoutReads"];
   publishUpdated: WorkspaceSessionUpdatedPublisher;
   operationGate: ReturnType<typeof createWorkspaceSessionOperationGate>;
   sessionTitleGate: ReturnType<typeof createWorkspaceSessionOperationGate>;
@@ -83,16 +79,24 @@ export const createWorkspaceSessionRuntimePersistence = ({
   reportRenameFailure: WorkspaceSessionRenameFailureReporter;
   naming: WorkspaceSessionNamingDependencies;
   sessionMcp: Pick<SessionMcpService, "resolveLenient">;
-}): AgentSessionPersistencePort &
-  AgentSessionOperationPolicy & {
-    recordActivity(ref: AgentSessionLiveRef, occurredAt: number): Effect.Effect<void, HostError>;
-    isTitleSyncPending: (ref: AgentSessionLiveRef) => boolean;
-    markTitleSyncPending: (ref: AgentSessionLiveRef) => void;
-    /** Records a chat that this host created, so its first message can name it. */
-    registerCreated: WorkspaceSessionNaming["registerCreated"];
-    /** Stops background renames and title syncs before their runtime and store close. */
-    shutdown: () => Effect.Effect<void>;
-  } => {
+}): AgentSessionOperationPolicy & {
+  recordActivity(ref: AgentSessionLiveRef, occurredAt: number): Effect.Effect<void, HostError>;
+  /** Saves a user message that the runtime accepted, and names its chat. */
+  recordObservedMessage(
+    ref: AgentSessionLiveRef,
+    accepted: AcceptedUserInput,
+  ): Effect.Effect<void, HostError>;
+  /** Queues the native title write of a runtime that gets the title after a turn. */
+  syncTitleAfterTurn(ref: AgentSessionLiveRef): Effect.Effect<void, HostError>;
+  /** Forgets the title sync of a removed runtime session. */
+  forgetTitleSync(ref: AgentSessionLiveRef): void;
+  isTitleSyncPending: (ref: AgentSessionLiveRef) => boolean;
+  markTitleSyncPending: (ref: AgentSessionLiveRef) => void;
+  /** Records a chat that this host created, so its first message can name it. */
+  registerCreated: WorkspaceSessionNaming["registerCreated"];
+  /** Stops background renames and title syncs before their runtime and store close. */
+  shutdown: () => Effect.Effect<void>;
+} => {
   // Owns background renames and title syncs. Closing the scope interrupts them and waits.
   const jobsScope = Scope.makeUnsafe();
   const jobs = Effect.runSync(Scope.provide(FiberSet.make<void>(), jobsScope));
@@ -132,11 +136,8 @@ export const createWorkspaceSessionRuntimePersistence = ({
       const known = yield* find(runtimeRef);
       if (!known) return null;
       yield* requireActive(known.session);
-      yield* validateWorkspaceSessionTarget(
-        { git },
-        runtimeRef.repoPath,
-        known.session.executionTarget,
-      );
+      const { repoPath } = yield* requireCheckout(known.workspace);
+      yield* checkoutReads.validateSessionTarget(repoPath, known.session.executionTarget);
       return known;
     });
   /** Only a saved role grants a built-in role scope. A client value never does. */
@@ -195,7 +196,8 @@ export const createWorkspaceSessionRuntimePersistence = ({
           ? null
           : {
               ...plannedRename,
-              repoPath: known.ref.repoPath,
+              runnerId: known.session.runnerId,
+              workspaceId: known.ref.workspaceId,
               runtimeKind: known.session.runtimeKind,
               workingDirectory: known.session.executionTarget.workingDirectory,
             };
@@ -297,14 +299,11 @@ export const createWorkspaceSessionRuntimePersistence = ({
     runtimeRef: ScopedAgentSessionRef,
     message: AcceptedAgentUserMessage,
   ) => recordAcceptedInput(runtimeRef, acceptedMessageInput(message));
-  const recordObservedMessage = (
-    runtimeRef: AgentSessionLiveRef,
-    message: AcceptedAgentUserMessage,
-  ) =>
+  const recordObservedMessage = (runtimeRef: AgentSessionLiveRef, accepted: AcceptedUserInput) =>
     Effect.gen(function* () {
       const known = yield* find(runtimeRef);
       if (!known) return;
-      const plan = yield* planAcceptedMessage(known, runtimeRef, acceptedMessageInput(message));
+      const plan = yield* planAcceptedMessage(known, runtimeRef, accepted);
       if (syncsTitleAfterTurn(runtimeRef.runtimeKind))
         return yield* saveMessage(runtimeRef, known, plan.input);
       // Defer observed renames because a manual rename can hold the gate during live publication.
@@ -318,7 +317,7 @@ export const createWorkspaceSessionRuntimePersistence = ({
       // Start the saved title's rename before a publication failure can stop it.
       if (renamePending && !sendsInFlight.has(agentSessionRefKey(runtimeRef)))
         yield* startJob(
-          recordAcceptedMessage(runtimeRef, message).pipe(
+          recordAcceptedInput(runtimeRef, accepted).pipe(
             Effect.catch((failure) => reportRenameFailure(runtimeRef, failure.message)),
           ),
         );
@@ -458,33 +457,19 @@ export const createWorkspaceSessionRuntimePersistence = ({
       }),
     recordAcceptedMessage,
     recordAcceptedGoal: recordAcceptedInput,
-    observe: (envelope, provenance) =>
-      Effect.gen(function* () {
-        if (provenance === "baseline") return;
-        if (envelope.type === "session_removed") {
-          const key = agentSessionRefKey(envelope.ref);
-          titleSync.delete(key);
-          return;
-        }
-        if (envelope.type !== "transcript_event") return;
-        const { event } = envelope;
-        if (isAcceptedUserMessage(event)) {
-          yield* recordObservedMessage(event.sessionRef, event);
-        } else if (
-          (event.type === "session_idle" || event.type === "session_turn_finished") &&
-          event.turnOutcome !== undefined &&
-          syncsTitleAfterTurn(event.sessionRef.runtimeKind)
-        ) {
-          yield* syncTitleAfterTurn(event.sessionRef, {
-            state: titleSync,
-            find,
-            findActive,
-            gate: sessionTitleGate,
-            updateTitle: updateRuntimeSessionTitle,
-            reportFailure: reportRenameFailure,
-            startJob,
-          });
-        }
+    recordObservedMessage,
+    syncTitleAfterTurn: (runtimeRef) =>
+      syncTitleAfterTurn(runtimeRef, {
+        state: titleSync,
+        find,
+        findActive,
+        gate: sessionTitleGate,
+        updateTitle: updateRuntimeSessionTitle,
+        reportFailure: reportRenameFailure,
+        startJob,
       }),
+    forgetTitleSync: (runtimeRef) => {
+      titleSync.delete(agentSessionRefKey(runtimeRef));
+    },
   };
 };

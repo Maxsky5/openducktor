@@ -1,13 +1,15 @@
 import type { TaskWorkflowResolver, WorkspaceWorkflowPort } from "../../ports/task-workflow-port";
-import {
-  odtCallerSchema,
-  type OdtBrowserToolName,
-  type OdtSessionToolName,
-  type OdtToolName,
-  type WorkspaceScopedOdtToolName,
+import type {
+  OdtBrowserToolName,
+  OdtSessionToolName,
+  WorkspaceScopedOdtToolName,
 } from "@openducktor/contracts";
+import type {
+  OdtCallerChain,
+  OdtRejectedCaller,
+  OdtRequestCaller,
+} from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
-import { type JSONType, z } from "zod";
 import {
   type HostOperationErrorAggregate,
   HostValidationError,
@@ -16,16 +18,20 @@ import {
 import type { TaskReference } from "../../ports/task-repository-ports";
 import type { RuntimeSessionOwner } from "../../ports/workspace-session-store-port";
 import type { BrowserCallerResolver } from "../browser/browser-caller-resolver";
-import type { ManagedCallerResolver } from "../agent-sessions/managed-caller-resolver";
+import type {
+  ManagedCallerResolverError,
+  SavedOwnerResolver,
+} from "../agent-sessions/saved-owner-resolver";
 import type { BrowserService } from "../browser/browser-service-types";
-import type { SessionHtmlPreviewService } from "../html-previews/session-html-preview-service";
+import type { SessionHtmlPreviewPublisher } from "../html-previews/session-html-preview-publisher";
+import type { SessionTools } from "../session-directory/session-tools";
 import type { TaskAssetReadService } from "../task-assets/task-asset-read-service";
 import type { TaskService, TaskServiceError } from "../tasks/task-service";
 import type {
   WorkspaceSettingsError,
   WorkspaceSettingsService,
 } from "../workspaces/workspace-settings-service";
-import { parseToolInput, resolveTaskReference, taskNotFoundError } from "./odt-mcp-bridge-model";
+import { resolveTaskReference, taskNotFoundError } from "./odt-mcp-bridge-model";
 
 export type OdtMcpBridgeError =
   | HostOperationErrorAggregate
@@ -74,14 +80,23 @@ type OdtMcpWorkspaceSettingsService = Pick<
   "getLocalRepoConfig" | "listWorkspaces"
 >;
 
+/**
+ * The tools that the runner runs itself, for the calling session: the browser tools and
+ * `odt_publish_html`. They use the browser and the files of the machine of the runtime.
+ */
+export type OdtMcpRunnerToolContext = {
+  browserAgentTools: Pick<BrowserService, "runAgentTool">;
+  browserCallers: BrowserCallerResolver;
+  sessionHtmlPreviews: SessionHtmlPreviewPublisher;
+};
+
+/** The task tools that the server runs. */
 export type CreateOdtMcpToolContextInput = {
   taskWorkflows: TaskWorkflowResolver;
   workspaceWorkflows: Pick<WorkspaceWorkflowPort, "context" | "catalog">;
-  browserAgentTools: Pick<BrowserService, "runAgentTool">;
-  browserCallers: BrowserCallerResolver;
-  managedCallers: ManagedCallerResolver;
-  sessionHtmlPreviews: Pick<SessionHtmlPreviewService, "publish">;
-  sessionTools: import("../session-directory/session-tools").SessionTools;
+  /** The server part of the caller resolution: the saved owner of a caller chain. */
+  savedOwners: SavedOwnerResolver;
+  sessionTools: SessionTools;
   taskAssetReadService: OdtMcpTaskAssetReadService;
   taskService: OdtMcpTaskService;
   workspaceSettingsService: OdtMcpWorkspaceSettingsService;
@@ -90,10 +105,7 @@ export type CreateOdtMcpToolContextInput = {
 export const createOdtMcpToolContext = ({
   taskWorkflows,
   workspaceWorkflows,
-  browserAgentTools,
-  browserCallers,
-  managedCallers,
-  sessionHtmlPreviews,
+  savedOwners,
   sessionTools,
   taskAssetReadService,
   taskService,
@@ -102,10 +114,8 @@ export const createOdtMcpToolContext = ({
   const workspaceScopeForWorkspace = (workspaceId: string) =>
     Effect.gen(function* () {
       const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(workspaceId);
-      return { workspaceId: repoConfig.workspaceId, repoPath: repoConfig.repoPath };
+      return { workspaceId: repoConfig.workspaceId };
     });
-  const repoPathForWorkspace = (workspaceId: string) =>
-    workspaceScopeForWorkspace(workspaceId).pipe(Effect.map(({ repoPath }) => repoPath));
   const tasksForWorkspace = (workspaceId: string) =>
     Effect.gen(function* () {
       const scope = yield* workspaceScopeForWorkspace(workspaceId);
@@ -133,16 +143,12 @@ export const createOdtMcpToolContext = ({
   return {
     taskWorkflows,
     workspaceWorkflows,
-    browserAgentTools,
-    browserCallers,
-    managedCallers,
-    sessionHtmlPreviews,
+    savedOwners,
     sessionTools,
     taskAssetReadService,
     taskService,
     workspaceSettingsService,
     workspaceScopeForWorkspace,
-    repoPathForWorkspace,
     tasksForWorkspace,
     taskForWorkspace,
     taskScopeForWorkspace,
@@ -152,13 +158,31 @@ export const createOdtMcpToolContext = ({
 
 export type OdtMcpToolContext = ReturnType<typeof createOdtMcpToolContext>;
 
-const callerBridgeBodySchema = z.record(z.string(), z.json());
+/**
+ * The error of a caller that the runner could not read or resolve. A caller that failed to parse
+ * fails like a bad tool input; a caller without a managed session fails on its `caller` field.
+ */
+export const rejectedCallerError = ({ rejected }: OdtRejectedCaller) =>
+  rejected.issues.length > 0
+    ? new HostValidationError({ message: rejected.message, details: rejected.details })
+    : new HostValidationError({
+        field: "caller",
+        message: rejected.message,
+        details: rejected.details,
+      });
 
-/** Splits the native caller of a managed session from the tool input of a bridge body. */
-export const splitBridgeCaller = (toolName: OdtToolName, body: JSONType) =>
-  parseToolInput(toolName, callerBridgeBodySchema, body).pipe(
-    Effect.map(({ caller, ...input }) => ({ caller, input })),
-  );
+/**
+ * The saved root session of the caller that the runner sent with a forwarded call. The caller
+ * never comes from the tool input.
+ */
+export const resolveRequestCaller = (
+  savedOwners: SavedOwnerResolver,
+  workspaceId: string,
+  caller: OdtCallerChain | OdtRejectedCaller,
+): Effect.Effect<RuntimeSessionOwner, ManagedCallerResolverError> =>
+  "rejected" in caller
+    ? Effect.fail(rejectedCallerError(caller))
+    : savedOwners.resolve({ workspaceId, chain: caller });
 
 /**
  * The saved root session of a managed caller. A call without a caller comes from a user client
@@ -166,16 +190,14 @@ export const splitBridgeCaller = (toolName: OdtToolName, body: JSONType) =>
  */
 export const resolveTaskCaller = (
   context: OdtMcpToolContext,
-  toolName: OdtToolName,
-  rawCaller: JSONType | undefined,
+  caller: OdtRequestCaller,
   workspaceId: string,
   taskId: string,
   action: string,
 ): Effect.Effect<RuntimeSessionOwner | undefined, OdtMcpBridgeError> =>
   Effect.gen(function* () {
-    if (rawCaller === undefined) return undefined;
-    const caller = yield* parseToolInput(toolName, odtCallerSchema, rawCaller);
-    const owner = yield* context.managedCallers.resolve({ workspaceId, caller });
+    if (caller === null) return undefined;
+    const owner = yield* resolveRequestCaller(context.savedOwners, workspaceId, caller);
     if (owner.kind === "task" && owner.taskId !== taskId) {
       return yield* new HostValidationError({
         field: "taskId",

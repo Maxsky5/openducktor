@@ -141,8 +141,8 @@ export function StartupStepDetails({
           <Text variant="monoSmall" selectable>
             {step.action.command}
           </Text>
-          {step.action.terminalId ? (
-            <StartupTerminalOutput attemptId={attemptId} terminalId={step.action.terminalId} />
+          {step.action.terminal ? (
+            <StartupTerminalOutput attemptId={attemptId} terminal={step.action.terminal} />
           ) : null}
           {step.action.result ? (
             <>

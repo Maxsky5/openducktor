@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
@@ -8,6 +9,8 @@ import {
 } from "./claude-text-generation";
 
 const input = {
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   repoPath: "/repo",
   model: {
     runtimeKind: "claude",

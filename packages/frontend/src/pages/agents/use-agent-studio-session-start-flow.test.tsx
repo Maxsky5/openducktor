@@ -12,7 +12,7 @@ import {
   OPENCODE_RUNTIME_DESCRIPTOR,
 } from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentRuntimeCatalog } from "@openducktor/core";
-import { createElement, type PropsWithChildren, type ReactElement } from "react";
+import { createElement, type PropsWithChildren, type ReactElement, useMemo } from "react";
 import { type SessionStartWorkflowResult } from "@openducktor/frontend-core/sessions/start/session-start-workflow";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { toAgentSessionSummary } from "@openducktor/frontend-core/sessions/agent-sessions-store";
@@ -33,6 +33,11 @@ import {
   createTaskStoreCheckFixture,
 } from "./agent-studio-test-utils";
 import { useAgentStudioSessionStartFlow as useSessionStartFlow } from "./session-start/use-agent-studio-session-start-flow";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceCheckout,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type ProductionHookArgs = Parameters<typeof useSessionStartFlow>[0];
 type HookArgs = Omit<ProductionHookArgs, "runSessionStartWorkflow"> & {
@@ -49,6 +54,7 @@ const summarizeSessions = (sessions: ReturnType<typeof createSession>[]) =>
   sessions.map(toAgentSessionSummary);
 
 const sessionIdentity = (externalSessionId: string) => ({
+  runnerId: TEST_RUNNER_ID,
   externalSessionId,
   runtimeKind: "opencode" as const,
   workingDirectory: `/repo/worktrees/${externalSessionId}`,
@@ -205,9 +211,25 @@ const createInternalModalHookHarness = (
   const harness = createCoreHookHarness(
     (props: HookArgs) => {
       currentWorkflow = props.workflow;
+      const { workspaceId, workspaceCheckout } = props;
+      const workspace = useMemo(
+        () =>
+          workspaceId
+            ? {
+                workspaceId,
+                workspaceName: "Workspace",
+                checkout: workspaceCheckout
+                  ? {
+                      ...testWorkspaceRecordCheckout(workspaceCheckout.repoPath),
+                      runnerId: workspaceCheckout.runnerId,
+                    }
+                  : null,
+              }
+            : null,
+        [workspaceCheckout, workspaceId],
+      );
       const runSessionStartWorkflow = useSessionStartWorkflowRunner({
-        workspaceId: props.workspaceId,
-        repoPath: props.workspaceRepoPath,
+        workspace,
         notifications: props.workflow.notifications,
       });
       return useSessionStartFlow({ ...props, runSessionStartWorkflow });
@@ -260,7 +282,7 @@ const REPO_SETTINGS = {
 
 const createBaseArgs = (): HookArgs => ({
   workspaceId: "workspace-1",
-  workspaceRepoPath: "/repo",
+  workspaceCheckout: testWorkspaceCheckout(),
   favoriteState: {
     favorites: [],
     isLoading: false,
@@ -956,6 +978,7 @@ describe("useAgentStudioSessionStartFlow", () => {
       ...createBaseArgs(),
       role: "planner",
       selectedSessionIdentity: {
+        runnerId: TEST_RUNNER_ID,
         externalSessionId: "session-plan",
         runtimeKind: "claude",
         workingDirectory: "/repo/worktrees/session-plan",

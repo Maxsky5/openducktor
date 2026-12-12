@@ -7,6 +7,8 @@ import {
   type ShellBridge,
 } from "@openducktor/frontend/lib/shell-bridge";
 import { Effect } from "effect";
+import type { QueryClient } from "@tanstack/react-query";
+import { loadEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
 import { getBrowserBackendUrlEffect } from "./browser-config";
 import { validateExternalBrowserUrlEffect } from "./browser-url-validation";
 import {
@@ -14,6 +16,7 @@ import {
   isWebError,
   runWebBoundary,
   WebDependencyError,
+  type WebDependencyErrorDetails,
   type WebError,
   WebValidationError,
 } from "@openducktor/remote-host/effect/web-errors";
@@ -43,29 +46,37 @@ const openExternalUrlEffect = (url: string): Effect.Effect<void, WebError> =>
     });
   });
 
+const hostCallError =
+  (fields: { operation: string; details?: WebDependencyErrorDetails }) => (cause: unknown) =>
+    isWebError(cause)
+      ? cause
+      : new WebDependencyError({
+          dependency: "local-web-host",
+          message: errorMessage(cause),
+          cause,
+          ...fields,
+        });
+
 const resolveLocalAttachmentPreviewSrcEffect = (
   client: HostClient,
+  queryClient: QueryClient,
   path: string,
 ): Effect.Effect<string, WebError> =>
   Effect.gen(function* () {
+    // Local attachments are files of the computer that runs this page, so its runner reads them.
+    const runnerId = yield* Effect.tryPromise({
+      try: () => loadEmbeddedRunnerId(queryClient),
+      catch: hostCallError({ operation: "list-runners" }),
+    });
     const resolvedPath = yield* Effect.tryPromise({
-      try: () => client.workspaceResolveLocalAttachmentPath({ path }),
-      catch: (cause) =>
-        isWebError(cause)
-          ? cause
-          : new WebDependencyError({
-              dependency: "local-web-host",
-              operation: "resolve-local-attachment-path",
-              message: errorMessage(cause),
-              cause,
-              details: { path },
-            }),
+      try: () => client.workspaceResolveLocalAttachmentPath({ runnerId, path }),
+      catch: hostCallError({ operation: "resolve-local-attachment-path", details: { path } }),
     });
     yield* ensureLocalHostSessionDedupedEffect();
     return buildLocalAttachmentPreviewUrl(yield* getBrowserBackendUrlEffect(), resolvedPath.path);
   });
 
-export const createBrowserShellBridge = (): ShellBridge => {
+export const createBrowserShellBridge = (queryClient: QueryClient): ShellBridge => {
   const currentVersion = getAppVersion();
   if (!currentVersion) {
     throw new WebValidationError({
@@ -95,7 +106,9 @@ export const createBrowserShellBridge = (): ShellBridge => {
     openExternalUrl: (url) => runWebBoundary(openExternalUrlEffect(url)),
     resolveLocalAttachmentPreview: async (path, signal) => {
       signal.throwIfAborted();
-      const src = await runWebBoundary(resolveLocalAttachmentPreviewSrcEffect(client, path));
+      const src = await runWebBoundary(
+        resolveLocalAttachmentPreviewSrcEffect(client, queryClient, path),
+      );
       signal.throwIfAborted();
       return { kind: "url", src };
     },

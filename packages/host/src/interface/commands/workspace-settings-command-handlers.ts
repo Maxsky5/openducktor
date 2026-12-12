@@ -9,7 +9,7 @@ import {
   workspaceAgentStudioStateActionSchema,
 } from "@openducktor/contracts";
 import { z } from "zod";
-import type { HostRuntimeService } from "../../application/runtimes/host-runtime-service";
+import type { HostRuntimeSettingsService } from "../../application/runtimes/host-runtime-service";
 import type { WorkspaceSettingsService } from "../../application/workspaces/workspace-settings-service";
 import { HostValidationError } from "../../effect/host-errors";
 import type { HostCommandHandlerDefinitions } from "../router/host-command-router";
@@ -78,7 +78,7 @@ export const createWorkspaceSettingsCommandHandlers = (
     | "updateKanbanTaskCardView"
     | "updateSidebarSessionGrouping"
   >,
-  hostRuntimeService: Pick<HostRuntimeService, "previewSettings" | "saveSettings">,
+  hostRuntimeService: Pick<HostRuntimeSettingsService, "previewSettings" | "saveSettings">,
 ) =>
   ({
     custom_agent_role_list: (args) => {

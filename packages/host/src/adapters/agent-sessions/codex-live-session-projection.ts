@@ -8,10 +8,12 @@ import {
   type AgentSessionAuthorizedRoot,
   type AgentSessionLiveSnapshot,
   type RuntimeProfileId,
+  type RunnerWorkspaceRef,
   agentSessionLiveRefSchema,
   agentSessionLiveSnapshotSchema,
   agentSessionTranscriptEventSchema,
 } from "@openducktor/contracts";
+import { runnerWorkspaceKey } from "@openducktor/core";
 import { Effect } from "effect";
 import type { z } from "zod";
 import {
@@ -47,7 +49,7 @@ export const createCodexLiveSessionProjection = ({
 }) => {
   const snapshotsByRef = new Map<string, AgentSessionLiveSnapshot>();
   // A repository can read the catalog before it has a live session.
-  const catalogRepoPaths = new Set<string>();
+  const catalogWorkspaces = new Map<string, RunnerWorkspaceRef>();
   const binding = liveSessionLifecycle.createRuntimeRegistration({
     runtimeId: runtime.runtimeId,
     runtimeKind: "codex" as const,
@@ -89,14 +91,20 @@ export const createCodexLiveSessionProjection = ({
               changes.push({ type: "transcript_event", event });
             }
             changes.push(...settling);
-            // The shared runtime serves many repositories. A runtime-wide change goes to
-            // each repository that has a live session.
-            const liveRepoPaths = new Set(
-              [...snapshotsByRef.values()].map((snapshot) => snapshot.ref.repoPath),
-            );
+            // The shared runtime serves many workspaces. A runtime-wide change goes to
+            // each workspace that has a live session.
             if (parsed.catalogInvalidated) {
-              for (const repoPath of new Set([...liveRepoPaths, ...catalogRepoPaths])) {
-                changes.push({ type: "catalog_invalidated", repoPath, runtimeKind: "codex" });
+              const workspaces = new Map<string, RunnerWorkspaceRef>();
+              for (const { ref } of snapshotsByRef.values())
+                workspaces.set(runnerWorkspaceKey(ref), ref);
+              for (const [key, workspace] of catalogWorkspaces) workspaces.set(key, workspace);
+              for (const { runnerId, workspaceId } of workspaces.values()) {
+                changes.push({
+                  type: "catalog_invalidated",
+                  runnerId,
+                  workspaceId,
+                  runtimeKind: "codex",
+                });
               }
             }
             if (parsed.fault) {
@@ -107,11 +115,21 @@ export const createCodexLiveSessionProjection = ({
               } as const;
               if (parsed.faultRef) {
                 const ref = parsed.faultRef;
-                changes.push({ ...fault, repoPath: ref.repoPath, ref });
+                changes.push({
+                  ...fault,
+                  runnerId: ref.runnerId,
+                  workspaceId: ref.workspaceId,
+                  ref,
+                });
               } else {
                 // A runtime-wide fault concerns the sessions of this runtime only.
                 for (const { ref } of snapshotsByRef.values())
-                  changes.push({ ...fault, repoPath: ref.repoPath, ref });
+                  changes.push({
+                    ...fault,
+                    runnerId: ref.runnerId,
+                    workspaceId: ref.workspaceId,
+                    ref,
+                  });
               }
             }
             return {
@@ -221,7 +239,11 @@ export const createCodexLiveSessionProjection = ({
   return {
     binding,
     /** A runtime-wide catalog change also invalidates each catalog that this runtime served. */
-    recordCatalogRepository: (repoPath: string) => void catalogRepoPaths.add(repoPath),
+    recordCatalogWorkspace: ({ runnerId, workspaceId }: RunnerWorkspaceRef) =>
+      void catalogWorkspaces.set(runnerWorkspaceKey({ runnerId, workspaceId }), {
+        runnerId,
+        workspaceId,
+      }),
     applyMutation,
     enqueueMutation: queue.enqueue,
     hasSnapshot: (ref: AgentSessionLiveRef): boolean => snapshotsByRef.has(liveSessionRefKey(ref)),

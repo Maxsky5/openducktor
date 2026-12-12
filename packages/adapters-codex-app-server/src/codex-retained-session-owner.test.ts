@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { TEST_RUNNER_ID } from "./codex-app-server-adapter.test-harness";
 import { findRetainedSessionOwner } from "./codex-retained-session-owner";
 import type { CodexSubagentRoute } from "./codex-subagent-link-state";
 import type { CodexSessionState } from "./types";
@@ -15,7 +16,8 @@ const session = (threadId: string, runtimeId = "runtime-1"): CodexSessionState =
   systemPrompt: "",
   role: "build",
   runtimeId,
-  repoPath: "/repo",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
   threadId,
   workingDirectory: "/repo",
   taskId: "task-1",

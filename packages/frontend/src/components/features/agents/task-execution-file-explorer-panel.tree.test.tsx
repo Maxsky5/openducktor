@@ -10,6 +10,7 @@ import { TaskExecutionFileExplorerPanel } from "./task-execution-file-explorer-p
 import { SessionPanel } from "@/features/session-panels";
 import { restoreAfterTestBody } from "@/test-utils/restore-after-test-body";
 import { createSessionPanelFixture } from "@/test-utils/session-panel-fixtures";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const actualThemeProvider = await import("@/components/layout/theme-provider");
 
@@ -58,12 +59,16 @@ const panelTest = (name: string, body: () => Promise<void>): void => {
 const renderPanel = (onOpenFile: (file: { relativePath: string }) => void = () => {}) => {
   const connection = createTestClientConnection();
   const client = connection.queryClient;
-  client.setQueryData(workspaceFileTreeQueryOptions(ROOT_PATH, null).queryKey, TREE);
+  client.setQueryData(
+    workspaceFileTreeQueryOptions(TEST_RUNNER_ID, ROOT_PATH, null).queryKey,
+    TREE,
+  );
   function Tools({ rootPath }: { rootPath: string }) {
     const [activeTabId, setActiveTabId] = useState("files");
     const explorer = (
       <TaskExecutionFileExplorerPanel
         model={{
+          runnerId: TEST_RUNNER_ID,
           rootPath,
           targetBranch: null,
           unavailableReason: null,
@@ -155,12 +160,15 @@ describe("TaskExecutionFileExplorerPanel", () => {
     await clickRow("src/lib/");
     await act(async () => {
       await client.resetQueries({
-        queryKey: workspaceFileTreeQueryOptions(ROOT_PATH, null).queryKey,
+        queryKey: workspaceFileTreeQueryOptions(TEST_RUNNER_ID, ROOT_PATH, null).queryKey,
       });
     });
     await flushTree();
     await act(async () => {
-      client.setQueryData(workspaceFileTreeQueryOptions(ROOT_PATH, null).queryKey, TREE);
+      client.setQueryData(
+        workspaceFileTreeQueryOptions(TEST_RUNNER_ID, ROOT_PATH, null).queryKey,
+        TREE,
+      );
     });
     await flushTree();
     expect(treeRowPaths()).toContain("src/lib/util.ts");
@@ -174,7 +182,7 @@ describe("TaskExecutionFileExplorerPanel", () => {
     expect(treeRowPaths()).toContain("src/lib/util.ts");
 
     await act(async () => {
-      client.setQueryData(workspaceFileTreeQueryOptions(ROOT_PATH, null).queryKey, {
+      client.setQueryData(workspaceFileTreeQueryOptions(TEST_RUNNER_ID, ROOT_PATH, null).queryKey, {
         ...TREE,
         entries: [
           ...TREE.entries,
@@ -192,7 +200,7 @@ describe("TaskExecutionFileExplorerPanel", () => {
     expect(treeRowPaths()).not.toContain("src/added/hidden.ts");
 
     await act(async () => {
-      client.setQueryData(workspaceFileTreeQueryOptions(ROOT_PATH, null).queryKey, {
+      client.setQueryData(workspaceFileTreeQueryOptions(TEST_RUNNER_ID, ROOT_PATH, null).queryKey, {
         ...TREE,
         entries: [
           ...TREE.entries.filter((item) => item.path !== "src/lib/util.ts"),
@@ -206,7 +214,7 @@ describe("TaskExecutionFileExplorerPanel", () => {
     expect(treeRowPaths()).not.toContain("src/lib/util.ts");
 
     await act(async () => {
-      client.setQueryData(workspaceFileTreeQueryOptions(ROOT_PATH, null).queryKey, {
+      client.setQueryData(workspaceFileTreeQueryOptions(TEST_RUNNER_ID, ROOT_PATH, null).queryKey, {
         ...TREE,
         entries: TREE.entries.filter((item) => !item.path.startsWith("src/lib")),
       });
@@ -224,7 +232,7 @@ describe("TaskExecutionFileExplorerPanel", () => {
     expect(treeRowPaths()).toEqual(["src/", "README.md"]);
 
     await act(async () => {
-      client.setQueryData(workspaceFileTreeQueryOptions(ROOT_PATH, null).queryKey, {
+      client.setQueryData(workspaceFileTreeQueryOptions(TEST_RUNNER_ID, ROOT_PATH, null).queryKey, {
         ...TREE,
         entries: [...TREE.entries, entry("file", "src/lib/added.ts")],
       });
@@ -246,7 +254,7 @@ describe("TaskExecutionFileExplorerPanel", () => {
     expect(treeRowPaths()).toEqual(["README.md"]);
 
     await act(async () => {
-      client.setQueryData(workspaceFileTreeQueryOptions(ROOT_PATH, null).queryKey, {
+      client.setQueryData(workspaceFileTreeQueryOptions(TEST_RUNNER_ID, ROOT_PATH, null).queryKey, {
         ...TREE,
         entries: [...TREE.entries, entry("file", "src/lib/added.ts")],
       });
@@ -268,10 +276,13 @@ describe("TaskExecutionFileExplorerPanel", () => {
     await flushTree();
 
     await act(async () => {
-      client.setQueryData(workspaceFileTreeQueryOptions("/other-repo", null).queryKey, {
-        ...TREE,
-        rootPath: "/other-repo",
-      });
+      client.setQueryData(
+        workspaceFileTreeQueryOptions(TEST_RUNNER_ID, "/other-repo", null).queryKey,
+        {
+          ...TREE,
+          rootPath: "/other-repo",
+        },
+      );
       setRootPath("/other-repo");
     });
     await flushTree();
@@ -287,13 +298,16 @@ describe("TaskExecutionFileExplorerPanel", () => {
       await flushTree();
 
       await act(async () => {
-        client.setQueryData(workspaceFileTreeQueryOptions(ROOT_PATH, null).queryKey, {
-          ...TREE,
-          entries: [
-            ...TREE.entries.filter((item) => item.path !== "src/lib/util.ts"),
-            entry("file", `src/lib/${query}-next.ts`),
-          ],
-        });
+        client.setQueryData(
+          workspaceFileTreeQueryOptions(TEST_RUNNER_ID, ROOT_PATH, null).queryKey,
+          {
+            ...TREE,
+            entries: [
+              ...TREE.entries.filter((item) => item.path !== "src/lib/util.ts"),
+              entry("file", `src/lib/${query}-next.ts`),
+            ],
+          },
+        );
       });
       await flushTree();
 
@@ -340,7 +354,7 @@ describe("TaskExecutionFileExplorerPanel", () => {
   panelTest("closes the working directory copy tooltip when the session view hides", async () => {
     const connection = createTestClientConnection();
     connection.queryClient.setQueryData(
-      workspaceFileTreeQueryOptions(ROOT_PATH, null).queryKey,
+      workspaceFileTreeQueryOptions(TEST_RUNNER_ID, ROOT_PATH, null).queryKey,
       TREE,
     );
     const panel = (isShown: boolean) => (
@@ -348,6 +362,7 @@ describe("TaskExecutionFileExplorerPanel", () => {
         <SessionViewShownContext value={isShown}>
           <TaskExecutionFileExplorerPanel
             model={{
+              runnerId: TEST_RUNNER_ID,
               rootPath: ROOT_PATH,
               targetBranch: null,
               unavailableReason: null,

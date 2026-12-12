@@ -88,11 +88,7 @@ export function useSessionViews({
     location: { search: location.search, state: location.state },
     published,
     scope,
-    isOpen: (candidate) =>
-      workspaces.some(
-        (open) =>
-          open.workspaceId === candidate.workspaceId && open.repoPath === candidate.repoPath,
-      ),
+    isOpen: (candidate) => workspaces.some((open) => open.workspaceId === candidate.workspaceId),
     hasOwner: (view) => hasOwner(client, draftStore, view),
     createId: () => pendingId,
   });

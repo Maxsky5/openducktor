@@ -35,7 +35,7 @@ export type AgentSessionSummary = AgentSessionIdentity &
   };
 
 export type AgentActivitySessionsSnapshot = {
-  workspaceRepoPath: string | null;
+  workspaceId: string | null;
   sessions: AgentSessionSummary[];
   repositorySessions: RepositoryAgentSessionSummary[];
   pendingInputSessions: AgentSessionPendingInputSummary[];
@@ -47,18 +47,18 @@ export type AgentSessionPendingInputSummary = AgentSessionIdentity &
 type RepositoryAgentSessionSummary = Omit<AgentSessionSummary, "workspaceId" | "taskId" | "role">;
 
 export const createEmptyAgentActivitySnapshot = (
-  workspaceRepoPath: string | null,
-): AgentActivitySessionsSnapshot => createActivitySnapshot(workspaceRepoPath, []);
+  workspaceId: string | null,
+): AgentActivitySessionsSnapshot => createActivitySnapshot(workspaceId, []);
 
 export const createAgentActivitySnapshot = ({
   collection,
   previous,
-  workspaceRepoPath,
+  workspaceId,
   pendingHandoffMembers,
 }: {
   collection: AgentSessionCollection;
   previous: AgentActivitySessionsSnapshot;
-  workspaceRepoPath: string | null;
+  workspaceId: string | null;
   pendingHandoffMembers?: ReadonlySet<string>;
 }): AgentActivitySessionsSnapshot => {
   const previousSummaryByIdentity = new Map(
@@ -83,13 +83,13 @@ export const createAgentActivitySnapshot = ({
   const repositorySessions = repositoryActivitySummaries(sessions, previous.repositorySessions);
   const pendingInputSessions = pendingInputCounts(sessions, previous.pendingInputSessions);
 
-  return previous.workspaceRepoPath === workspaceRepoPath &&
+  return previous.workspaceId === workspaceId &&
     previous.sessions === activitySessions &&
     previous.repositorySessions === repositorySessions &&
     previous.pendingInputSessions === pendingInputSessions
     ? previous
     : createActivitySnapshot(
-        workspaceRepoPath,
+        workspaceId,
         activitySessions,
         repositorySessions,
         pendingInputSessions,
@@ -195,12 +195,12 @@ const reuseArray = <T>(previous: T[], next: T[]): T[] => {
 };
 
 const createActivitySnapshot = (
-  workspaceRepoPath: string | null,
+  workspaceId: string | null,
   sessions: AgentSessionSummary[],
   repositorySessions: RepositoryAgentSessionSummary[] = [],
   pendingInputSessions: AgentSessionPendingInputSummary[] = [],
 ): AgentActivitySessionsSnapshot => ({
-  workspaceRepoPath,
+  workspaceId,
   sessions,
   repositorySessions,
   pendingInputSessions,

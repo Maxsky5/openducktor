@@ -1,3 +1,4 @@
+import type { RunnerId } from "@openducktor/contracts";
 import { useQueries } from "@tanstack/react-query";
 import { Globe } from "lucide-react";
 import { type ReactElement, useState } from "react";
@@ -12,6 +13,8 @@ import {
 } from "@openducktor/frontend-core/sessions/messages/tool-lifecycle";
 
 type BrowserToolMessageProps = {
+  /** The runner of the session, which keeps the screenshot files. */
+  runnerId: RunnerId | null;
   meta: ToolMeta;
   /** The browser action, such as `click`. */
   action: string;
@@ -25,6 +28,7 @@ type BrowserToolMessageProps = {
  * under the row.
  */
 export const BrowserToolMessage = ({
+  runnerId,
   meta,
   action,
   messageTimestamp,
@@ -33,7 +37,9 @@ export const BrowserToolMessage = ({
   const paths = browserToolScreenshotPaths(meta.output);
   const [requested, setRequested] = useState(false);
   const images = useQueries({
-    queries: paths.map((path) => ({ ...localImageQueryOptions(path), enabled: requested })),
+    queries: runnerId
+      ? paths.map((path) => ({ ...localImageQueryOptions(runnerId, path), enabled: requested }))
+      : [],
   });
   const sources = images.flatMap((image) =>
     image.isSuccess ? [localImageDataUrl(image.data)] : [],
@@ -51,7 +57,11 @@ export const BrowserToolMessage = ({
         count: paths.length,
         sources: sources.length === paths.length && paths.length > 0 ? sources : null,
         load: () => setRequested(true),
-        error: failure ? errorMessage(failure) : null,
+        error: failure
+          ? errorMessage(failure)
+          : requested && !runnerId
+            ? "The session of this call is unavailable, so its screenshots cannot load."
+            : null,
       }}
       sections={browserToolSections}
     />

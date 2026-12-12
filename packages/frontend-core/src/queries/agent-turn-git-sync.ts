@@ -32,8 +32,8 @@ export type AgentTurnGitSync = {
 export const createAgentTurnGitSync = (queryClient: QueryClient): AgentTurnGitSync => {
   const sessions = new Map<string, ObservedSession>();
   const settling = new Map<string, ReturnType<typeof setTimeout>>();
-  const directoryKey = ({ repoPath, workingDirectory }: AgentSessionLiveRef): string =>
-    JSON.stringify([repoPath, workingDirectory]);
+  const directoryKey = ({ runnerId, workspaceId, workingDirectory }: AgentSessionLiveRef): string =>
+    JSON.stringify([runnerId, workspaceId, workingDirectory]);
   const stopSettling = (key: string): void => {
     clearTimeout(settling.get(key));
     settling.delete(key);
@@ -41,10 +41,12 @@ export const createAgentTurnGitSync = (queryClient: QueryClient): AgentTurnGitSy
   const refresh = (ref: AgentSessionLiveRef): void => {
     // This read covers the tool calls that wait to settle.
     stopSettling(directoryKey(ref));
-    const { repoPath, workingDirectory } = ref;
+    const { runnerId, workspaceId, workingDirectory } = ref;
     // Each view shows its own failed read.
-    void refreshGitWorkingDirectory(queryClient, repoPath, workingDirectory).catch(() => {});
-    void refreshWorkspaceFileQueries(queryClient, workingDirectory).catch(() => {});
+    void refreshGitWorkingDirectory(queryClient, { runnerId, workspaceId }, workingDirectory).catch(
+      () => {},
+    );
+    void refreshWorkspaceFileQueries(queryClient, runnerId, workingDirectory).catch(() => {});
   };
   const refreshAfterToolCalls = (ref: AgentSessionLiveRef): void => {
     const key = directoryKey(ref);

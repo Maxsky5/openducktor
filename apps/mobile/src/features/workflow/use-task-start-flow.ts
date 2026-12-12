@@ -1,3 +1,4 @@
+import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { useTaskActionTasks } from "@openducktor/frontend-core/queries/use-task-action-tasks";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import {
@@ -44,8 +45,9 @@ export function useTaskStartFlow(workspace: WorkspaceRecord) {
   const navigation = useSheetNavigation(workspace.workspaceId);
   const routeNavigation = useNavigation();
   const visibleHandoff = useVisibleHandoff();
-  const { workspaceId, repoPath } = workspace;
-  const runSessionStartWorkflow = useSessionStartWorkflowRunner({ workspaceId, repoPath });
+  const { workspaceId } = workspace;
+  const checkout = useWorkspaceCheckout(workspace);
+  const runSessionStartWorkflow = useSessionStartWorkflowRunner({ workspace });
   const openTaskView = useCallback<OpenTaskView>(
     (target) => {
       if (target.kind === "task_session") {
@@ -85,7 +87,7 @@ export function useTaskStartFlow(workspace: WorkspaceRecord) {
     tasks,
     sessions,
     openTaskView,
-    workspaceRepoPath: repoPath,
+    workspaceCheckout: checkout,
     runSessionStartWorkflow,
     onBackgroundTransfer: setBackgroundAttemptId,
   });

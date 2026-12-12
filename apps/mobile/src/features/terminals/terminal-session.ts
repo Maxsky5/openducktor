@@ -1,4 +1,4 @@
-import type { TerminalLifecycle, TerminalServerMessage } from "@openducktor/contracts";
+import type { RunnerId, TerminalLifecycle, TerminalServerMessage } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { encodeTerminalTextInput } from "@openducktor/frontend-core/terminals/terminal-keyboard-policy";
 import type { TerminalTransportController } from "@openducktor/frontend-core/terminals/terminal-transport-controller";
@@ -45,6 +45,8 @@ export type TerminalSessionState = {
 };
 
 export type TerminalSessionOptions = {
+  /** The runner of the terminal. */
+  runnerId: RunnerId;
   terminalId: string;
   transport: TerminalSessionTransport;
   frames: TerminalFrameScheduler;
@@ -86,6 +88,7 @@ const inputFailureNotice = (cause: unknown): TerminalInputNotice =>
  */
 export const createTerminalSession = (options: TerminalSessionOptions) => {
   const { terminalId, transport } = options;
+  const terminal = { runnerId: options.runnerId, terminalId };
   const listeners = new Set<() => void>();
   let commandsOpen = options.commandsOpen;
   let state: TerminalSessionState = {
@@ -126,15 +129,13 @@ export const createTerminalSession = (options: TerminalSessionOptions) => {
     post: (message) => post?.(message),
   });
   const resizeScheduler = createLatestResizeScheduler((columns, rows) => {
-    void transport
-      .resize(terminalId, columns, rows)
-      .catch(reportAttention("Terminal resize failed"));
+    void transport.resize(terminal, columns, rows).catch(reportAttention("Terminal resize failed"));
   });
   const enqueueInput = createTerminalInputSequencer({
     isActive: () => !disposed && unsubscribe !== null && state.inputEnabled,
     writeInput: async (data) => {
       resizeScheduler.flush();
-      await transport.write(terminalId, data);
+      await transport.write(terminal, data);
       if (state.inputNotice?.kind === "not_sent") update({ inputNotice: null });
     },
     reportFailure: (cause) => {
@@ -188,7 +189,7 @@ export const createTerminalSession = (options: TerminalSessionOptions) => {
     update({ hydrated: false, hasSelection: false });
     if (unsubscribe === null) return;
     // Forget the parsed position first, so the next attach asks the host for the whole screen.
-    transport.releaseEmulator(terminalId);
+    transport.releaseEmulator(terminal);
     unsubscribe();
     unsubscribe = null;
   };
@@ -207,7 +208,7 @@ export const createTerminalSession = (options: TerminalSessionOptions) => {
       if (disposed || unsubscribe !== null) return;
       post = postToPage;
       update({ hydrated: false, attention: null, hasSelection: false });
-      unsubscribe = transport.subscribe(terminalId, handleFrame);
+      unsubscribe = transport.subscribe(terminal, handleFrame);
       resizeScheduler.schedule(columns, rows);
     },
     detachPage,
@@ -221,7 +222,7 @@ export const createTerminalSession = (options: TerminalSessionOptions) => {
           return;
         case "terminal_consumed":
           void transport
-            .acknowledge(terminalId, message.sequenceEnd)
+            .acknowledge(terminal, message.sequenceEnd)
             .catch(reportAttention("Terminal output sync failed"));
           return;
         case "terminal_input": {

@@ -61,6 +61,7 @@ export const rebuildProjectedPendingInput = (
       continue;
     }
     const ownerIdentity: AgentSessionRuntimeTarget = {
+      runnerId: owner.runnerId,
       externalSessionId: owner.externalSessionId,
       runtimeKind: owner.runtimeKind,
       workingDirectory: owner.workingDirectory,
@@ -72,6 +73,7 @@ export const rebuildProjectedPendingInput = (
 
     while (descendant.liveParentExternalSessionId) {
       const parentKey = agentSessionIdentityKey({
+        runnerId: descendant.runnerId,
         externalSessionId: descendant.liveParentExternalSessionId,
         runtimeKind: descendant.runtimeKind,
         workingDirectory: descendant.workingDirectory,
@@ -137,6 +139,7 @@ export const rebuildProjectedPendingInput = (
 };
 
 const toSessionIdentity = (ref: AgentSessionLiveRef): AgentSessionIdentity => ({
+  runnerId: ref.runnerId,
   externalSessionId: ref.externalSessionId,
   runtimeKind: ref.runtimeKind,
   workingDirectory: ref.workingDirectory,

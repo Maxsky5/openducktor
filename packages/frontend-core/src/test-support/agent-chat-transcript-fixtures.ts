@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "./runner-fixture";
 import type { AgentModelSelection } from "@openducktor/core";
 import { createSessionMessagesState } from "../sessions/agent-orchestrator/support/messages";
 import {
@@ -40,6 +41,7 @@ const baseMessage: AgentChatMessage = {
 };
 
 const baseSession: AgentSessionState = {
+  runnerId: TEST_RUNNER_ID,
   externalSessionId: TEST_EXTERNAL_SESSION_IDS.chatDefault,
   sessionAssociation: {
     kind: "workflow",

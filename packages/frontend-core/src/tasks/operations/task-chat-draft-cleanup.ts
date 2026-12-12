@@ -15,7 +15,6 @@ export type TaskChatDraftCleanupPlan = {
 
 type TaskChatDraftCleanupInput = {
   queryClient: QueryClient;
-  repoPath: string;
   workspaceId: string | null;
   taskIds: string[];
 };
@@ -53,7 +52,6 @@ export const createTaskChatDraftCleanup = ({
 
   const prepareTargets = async ({
     queryClient,
-    repoPath,
     workspaceId,
     taskIds,
   }: TaskChatDraftCleanupInput): Promise<TaskChatDraftCleanupPlan> => {
@@ -63,7 +61,7 @@ export const createTaskChatDraftCleanup = ({
 
     const sessionListsByTaskId = await loadAgentSessionListsFromQuery(
       queryClient,
-      { workspaceId, repoPath },
+      { workspaceId },
       taskIds,
       { forceFresh: true, readPort: agentSessionReadPort },
     );
@@ -73,6 +71,7 @@ export const createTaskChatDraftCleanup = ({
       for (const session of sessions) {
         const target: AgentChatDraftCleanupTarget = {
           workspaceId,
+          runnerId: session.runnerId,
           externalSessionId: session.externalSessionId,
           runtimeKind: session.runtimeKind,
           workingDirectory: session.workingDirectory,

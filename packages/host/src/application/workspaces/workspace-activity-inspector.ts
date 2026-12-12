@@ -9,8 +9,10 @@ export type WorkspaceActivityBlocker = {
 };
 
 export type WorkspaceActivityPort = {
-  inspect(repoPath: string): Effect.Effect<WorkspaceActivityBlocker[], HostOperationErrorAggregate>;
-  releaseSessions(repoPath: string): Effect.Effect<void, HostOperationErrorAggregate>;
+  inspect(
+    workspaceId: string,
+  ): Effect.Effect<WorkspaceActivityBlocker[], HostOperationErrorAggregate>;
+  releaseSessions(workspaceId: string): Effect.Effect<void, HostOperationErrorAggregate>;
 };
 
 const toHostOperationError = (operation: string, message: string, cause: unknown) =>
@@ -21,22 +23,25 @@ const toHostOperationError = (operation: string, message: string, cause: unknown
   });
 
 export const createWorkspaceActivityInspector = ({
+  runnerId,
   agentSessionLiveStateService,
   terminalService,
 }: {
+  /** The embedded runner, which runs the sessions of the workspace. */
+  runnerId: string;
   agentSessionLiveStateService: Pick<AgentSessionLiveStateService, "list" | "releaseSession">;
   terminalService: Pick<TerminalService, "inspectWorkspaceActivity">;
 }): WorkspaceActivityPort => ({
-  inspect: (repoPath) =>
+  inspect: (workspaceId) =>
     Effect.gen(function* () {
       const blockers: WorkspaceActivityBlocker[] = [];
       const sessions = yield* agentSessionLiveStateService
-        .list({ repoPath })
+        .list({ runnerId, workspaceId })
         .pipe(
           Effect.mapError((cause) =>
             toHostOperationError(
               "workspace.inspectAgentSessions",
-              `Failed to inspect agent sessions for ${repoPath}. Stop the running work and retry.`,
+              `Failed to inspect agent sessions for workspace ${workspaceId}. Stop the running work and retry.`,
               cause,
             ),
           ),
@@ -51,12 +56,12 @@ export const createWorkspaceActivityInspector = ({
       }
 
       const terminalActivity = yield* terminalService
-        .inspectWorkspaceActivity(repoPath)
+        .inspectWorkspaceActivity(workspaceId)
         .pipe(
           Effect.mapError((cause) =>
             toHostOperationError(
               "workspace.inspectTerminals",
-              `Failed to inspect terminals for ${repoPath}. Close the affected terminals and retry.`,
+              `Failed to inspect terminals for workspace ${workspaceId}. Close the affected terminals and retry.`,
               cause,
             ),
           ),
@@ -76,15 +81,15 @@ export const createWorkspaceActivityInspector = ({
 
       return blockers;
     }),
-  releaseSessions: (repoPath) =>
+  releaseSessions: (workspaceId) =>
     Effect.gen(function* () {
       const sessions = yield* agentSessionLiveStateService
-        .list({ repoPath })
+        .list({ runnerId, workspaceId })
         .pipe(
           Effect.mapError((cause) =>
             toHostOperationError(
               "workspace.releaseAgentSessions",
-              `Failed to list agent sessions before removing ${repoPath}. Retry removal.`,
+              `Failed to list agent sessions before removing workspace ${workspaceId}. Retry removal.`,
               cause,
             ),
           ),
@@ -98,7 +103,7 @@ export const createWorkspaceActivityInspector = ({
               Effect.mapError((cause) =>
                 toHostOperationError(
                   "workspace.releaseAgentSessions",
-                  `Failed to release agent session ${session.ref.externalSessionId} before removing ${repoPath}. Retry removal.`,
+                  `Failed to release agent session ${session.ref.externalSessionId} before removing workspace ${workspaceId}. Retry removal.`,
                   cause,
                 ),
               ),

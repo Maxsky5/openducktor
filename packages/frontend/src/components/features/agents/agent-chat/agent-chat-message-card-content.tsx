@@ -1,4 +1,4 @@
-import type { RuntimeKind } from "@openducktor/contracts";
+import type { RunnerId, RuntimeKind } from "@openducktor/contracts";
 import {
   isSubagentWaitingForInput,
   readSubagentDurationMs,
@@ -484,6 +484,8 @@ type ToolMessageBodyProps = {
   message: AgentChatMessage;
   meta: ToolMeta;
   timeLabel: string;
+  /** The runner of the session, which reads the files of its tool calls. */
+  sessionRunnerId: RunnerId | null;
   sessionWorkingDirectory?: string | null | undefined;
   toolCallPresentation: AgentChatToolCallPresentation | null;
 };
@@ -510,6 +512,7 @@ const ToolMessageBody = ({
   message,
   meta,
   timeLabel,
+  sessionRunnerId,
   sessionWorkingDirectory,
   toolCallPresentation,
 }: ToolMessageBodyProps): ReactElement => {
@@ -548,6 +551,7 @@ const ToolMessageBody = ({
   if (toolCallPresentation.kind === "browser") {
     return (
       <BrowserToolMessage
+        runnerId={sessionRunnerId}
         meta={meta}
         action={toolCallPresentation.action}
         messageTimestamp={message.timestamp}
@@ -714,6 +718,7 @@ export const MessageBody = ({
         message={message}
         meta={meta}
         timeLabel={timeLabel}
+        sessionRunnerId={parentSession?.runnerId ?? null}
         sessionWorkingDirectory={sessionWorkingDirectory}
         toolCallPresentation={toolCallPresentation}
       />

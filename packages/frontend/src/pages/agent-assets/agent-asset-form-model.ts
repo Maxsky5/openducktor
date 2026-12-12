@@ -319,7 +319,7 @@ const toDraft = (state: AgentAssetFormState): AgentAssetDraft => {
 export const toSaveInput = (
   state: AgentAssetFormState,
   sections: readonly NativeSection[],
-): Omit<AgentAssetSaveInput, "workspace"> => ({
+): Omit<AgentAssetSaveInput, "runnerId" | "workspace"> => ({
   level: state.level,
   draft: toDraft(state),
   files: sections.map((section) => ({

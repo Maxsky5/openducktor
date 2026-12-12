@@ -1,6 +1,9 @@
 import type { AgentSessionLiveSnapshot, SessionOperationObservation } from "@openducktor/contracts";
 import type { AgentSessionAssociation } from "@openducktor/contracts";
-import { agentSessionIdentityKey } from "../../../lib/agent-session-identity";
+import {
+  agentSessionIdentityKey,
+  handoffLinkIdentities,
+} from "../../../lib/agent-session-identity";
 import {
   getAgentSession,
   removeAgentSession,
@@ -26,12 +29,13 @@ export function projectHandoffMembers(
       const { handoff } = operation;
       const link = handoff?.acceptedLink;
       if (!handoff || !link) continue;
-      const key = agentSessionIdentityKey(link.to);
+      const { from: source, to: destination } = handoffLinkIdentities(link);
+      const key = agentSessionIdentityKey(destination);
       if (handoff.committed) {
         pendingMembers.delete(key);
         continue;
       }
-      const existing = getAgentSession(next, link.to);
+      const existing = getAgentSession(next, destination);
       if (existing) {
         if (pendingMembers.has(key)) retained.add(key);
         continue;
@@ -52,8 +56,8 @@ export function projectHandoffMembers(
         ? createObservedSession(snapshot, association)
         : createSessionFromLiveIdentity(
             {
-              ref: { ...link.to, repoPath: chat.repoPath },
-              title: getAgentSession(collection, link.from)?.title ?? "Session",
+              ref: { ...destination, workspaceId: chat.workspaceId },
+              title: getAgentSession(collection, source)?.title ?? "Session",
               startedAt: handoff.destinationStartedAt!,
             },
             association,

@@ -2,18 +2,22 @@ import { afterAll, expect, mock, spyOn, test } from "bun:test";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import * as appStateProvider from "@/state/app-state-provider";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const workspace: WorkspaceRecord = {
   workspaceId: "workspace-1",
   workspaceName: "OpenDucktor",
   abbreviation: null,
   tileColor: null,
-  repoPath: "/repos/openducktor",
   isActive: true,
-  hasConfig: true,
-  configuredWorktreeBasePath: null,
-  defaultWorktreeBasePath: "/worktrees",
-  effectiveWorktreeBasePath: "/worktrees",
+  checkout: {
+    runnerId: TEST_RUNNER_ID,
+    repoPath: "/repos/openducktor",
+    hasConfig: true,
+    configuredWorktreeBasePath: null,
+    defaultWorktreeBasePath: "/worktrees",
+    effectiveWorktreeBasePath: "/worktrees",
+  },
 };
 
 // SAFETY: These dialogs read only the two workspace actions in this test.
