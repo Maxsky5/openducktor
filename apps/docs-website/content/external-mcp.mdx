@@ -54,7 +54,7 @@ Add this entry to the MCP config file of your client. Some clients use another t
 <Step>Restart the client. It now lists the `odt_*` tools.</Step>
 </Steps>
 
-The server finds the running OpenDucktor app by itself. The agent gets your workspaces from `odt_get_workspaces`, and gives a `workspaceId` in each call. So one client can work in all your workspaces.
+The server finds the running OpenDucktor app by itself. The agent gets your workspaces from `odt_list_workspaces`, and gives a `workspaceId` in each call. So one client can work in all your workspaces.
 
 ## Set a default workspace [#default-workspace]
 
@@ -120,7 +120,7 @@ Approve the `odt_create_task` call if the client asks. The card shows in the <St
 
 | Tool | What it does |
 |---|---|
-| `odt_get_workspaces` | Lists the workspaces with their IDs, names, and repository paths. |
+| `odt_list_workspaces` | Lists the workspaces with their IDs, names, and repository paths. |
 | `odt_create_task` | Creates a task, feature, or bug in Backlog. |
 | `odt_search_tasks` | Finds tasks that are not closed, by status, issue type, priority, title, or label. |
 | `odt_read_task` | Reads one task and the list of its artifacts. |

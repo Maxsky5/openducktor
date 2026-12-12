@@ -21,6 +21,8 @@ This matrix lists every allowed task transition. The backend validates it. The U
 
 The browser tools never change task status or artifacts. They are `odt_browser_list`, `odt_browser_open`, `odt_browser_navigate`, `odt_browser_close`, `odt_browser_snapshot`, `odt_browser_click`, `odt_browser_hover`, `odt_browser_type`, `odt_browser_press`, `odt_browser_select`, `odt_browser_scroll`, `odt_browser_set_viewport`, `odt_browser_screenshot`, `odt_browser_console`, `odt_browser_wait`, and `odt_browser_dialog`. See [External MCP](external-mcp.md#browser-tools).
 
+The session tools never change task status or artifacts. They are `odt_list_sessions`, `odt_read_session`, `odt_send_session_message`, and `odt_wait_session_reply`. A sent message can start a turn in another session, but the send applies no workflow event. See [External MCP](external-mcp.md#session-tools).
+
 The public update tool never changes `status` or artifacts.
 
 `odt_apply_workflow_event` sends an event that the task workflow declares for agents. The prompt of a role lists the events of the role. The built-in workflow lets the Builder role send these events:

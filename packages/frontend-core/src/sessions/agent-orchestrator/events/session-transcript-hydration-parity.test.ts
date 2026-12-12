@@ -71,7 +71,7 @@ test("keeps a multi-step V2 transcript identical before and after hydration", as
     resolveTurnDurationMs: () => undefined,
     clearTurnDuration: () => {},
   });
-  const history: AgentSessionHistoryMessage[] = [
+  let history: AgentSessionHistoryMessage[] = [
     {
       messageId: "msg-read",
       role: "assistant",
@@ -147,35 +147,40 @@ test("keeps a multi-step V2 transcript identical before and after hydration", as
       inputStreaming: true,
     });
 
-    history[1]!.parts = [
-      {
-        kind: "reasoning",
-        messageId: "msg-plan",
-        partId: "msg-plan:reasoning:0",
-        text: "Writing the plan now.",
-        completed: true,
-      },
-      {
-        kind: "tool",
-        messageId: "msg-plan",
-        partId: "call-plan",
-        callId: "call-plan",
-        tool: "openducktor_odt_set_plan",
-        toolType: "workflow",
-        status: "completed",
-        input: { taskId: "task-1", markdown: "# Plan" },
-        output: "Plan saved",
-        startedAtMs: 10_000,
-        endedAtMs: 10_050,
-      },
-      {
-        kind: "step",
-        messageId: "msg-plan",
-        partId: "msg-plan:finish",
-        phase: "finish",
-        reason: "tool-calls",
-      },
-    ];
+    const plan = history[1];
+    if (plan?.role !== "assistant") throw new Error("Expected the plan message.");
+    history = history.with(1, {
+      ...plan,
+      parts: [
+        {
+          kind: "reasoning",
+          messageId: "msg-plan",
+          partId: "msg-plan:reasoning:0",
+          text: "Writing the plan now.",
+          completed: true,
+        },
+        {
+          kind: "tool",
+          messageId: "msg-plan",
+          partId: "call-plan",
+          callId: "call-plan",
+          tool: "openducktor_odt_set_plan",
+          toolType: "workflow",
+          status: "completed",
+          input: { taskId: "task-1", markdown: "# Plan" },
+          output: "Plan saved",
+          startedAtMs: 10_000,
+          endedAtMs: 10_050,
+        },
+        {
+          kind: "step",
+          messageId: "msg-plan",
+          partId: "msg-plan:finish",
+          phase: "finish",
+          reason: "tool-calls",
+        },
+      ],
+    });
     emitParts(history[1]!);
     const final: AgentSessionHistoryMessage = {
       messageId: "msg-final",
@@ -200,7 +205,7 @@ test("keeps a multi-step V2 transcript identical before and after hydration", as
         },
       ],
     };
-    history.push(final);
+    history = [...history, final];
     emitParts(final);
     handleEvent!({
       type: "assistant_message",

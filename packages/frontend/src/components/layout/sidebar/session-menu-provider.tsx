@@ -26,6 +26,7 @@ import {
   WORKSPACE_SESSION_QUERY_KEYS,
 } from "@/features/session-navigation/sessions-route";
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
+import { SESSION_LINK_COPIED_MESSAGE } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
 import { WorkspaceSessionArchiveDialog } from "@/pages/workspace-sessions/workspace-session-archive-dialog";
 import { WorkspaceSessionRenameDialog } from "@/pages/workspace-sessions/workspace-session-rename-dialog";
 import { useRequiredContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
@@ -61,6 +62,8 @@ type SessionMenuActions = {
   requestDialog: (target: Extract<SessionMenuTarget, { action: "rename" | "archive" }>) => void;
   requestDiscardDraft: (target: DiscardDraftRequest) => void;
   copyToClipboard: (value: string) => Promise<boolean>;
+  /** Copies a session link and shows "Session link copied". */
+  copySessionLink: (link: string) => Promise<boolean>;
 };
 
 const SessionMenuContext = createContext<SessionMenuActions | null>(null);
@@ -145,9 +148,12 @@ export function SessionMenuProvider({ children }: { children: ReactNode }): Reac
   );
   const close = () => setDialog((current) => current && { ...current, open: false });
   const { copyToClipboard } = useCopyToClipboard();
+  const { copyToClipboard: copySessionLink } = useCopyToClipboard({
+    successMessage: SESSION_LINK_COPIED_MESSAGE,
+  });
   const actions = useMemo(
-    () => ({ requestDialog: request, requestDiscardDraft, copyToClipboard }),
-    [request, requestDiscardDraft, copyToClipboard],
+    () => ({ requestDialog: request, requestDiscardDraft, copyToClipboard, copySessionLink }),
+    [request, requestDiscardDraft, copyToClipboard, copySessionLink],
   );
   const dialogKey = dialog
     ? dialog.action === "discard_draft"

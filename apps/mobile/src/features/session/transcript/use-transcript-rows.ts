@@ -85,6 +85,7 @@ export const useTranscriptRowsContext = ({
   return useMemo<TranscriptRowsContextValue>(
     () => ({
       parentSession,
+      workspaceId: workspace.workspaceId,
       sessionRef: {
         repoPath,
         runtimeKind: identity.runtimeKind,

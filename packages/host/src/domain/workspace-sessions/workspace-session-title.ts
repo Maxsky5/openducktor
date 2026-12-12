@@ -1,4 +1,6 @@
 import {
+  messageContextBodyText,
+  parseMessageContextParts,
   WORKSPACE_SESSION_GENERATED_TITLE_LIMIT,
   type AcceptedAgentUserMessage,
   type AgentSessionUserMessagePart,
@@ -11,6 +13,11 @@ import {
 export const runtimeTitle = (
   session: Pick<WorkspaceSession, "generatedTitle" | "manualTitle">,
 ): string | null => chooseTitle(session.manualTitle, session.generatedTitle);
+
+/** The title that the host shows for a chat: its runtime title, or "Untitled session". */
+export const displayTitle = (
+  session: Pick<WorkspaceSession, "generatedTitle" | "manualTitle">,
+): string => runtimeTitle(session) ?? "Untitled session";
 
 export const runtimeTitleWithManualTitle = (
   session: Pick<WorkspaceSession, "generatedTitle">,
@@ -47,13 +54,13 @@ export const buildWorkspaceSessionTitle = (input: AcceptedUserInput): string | n
 type VisiblePart = AgentSessionUserMessagePart | AcceptedAgentUserMessage["parts"][number];
 
 /**
- * The visible text of one message part. A synthetic text, the hidden open workflow context of the
- * workflow editor chat, and attachment content stay out.
+ * The visible text of one part that the Message Context codec does not read. A synthetic text and
+ * attachment content stay out.
  */
 const visiblePartText = (part: VisiblePart): string => {
   switch (part.kind) {
     case "text":
-      return "synthetic" in part && part.synthetic ? "" : stripWorkflowEditorContext(part.text);
+      return "";
     case "slash_command":
       return `/${part.command.trigger}`;
     case "file_reference":
@@ -69,10 +76,25 @@ const visiblePartText = (part: VisiblePart): string => {
 
 /**
  * The visible text of a message, before or after the runtime accepts it: its text and the names
- * of the items that it references.
+ * of the items that it references. Message Context shows as the label of each chip, without the
+ * sender note and the context envelope. The hidden open workflow context of the workflow editor
+ * chat stays out.
  */
-export const visibleMessageText = (parts: readonly VisiblePart[]): string =>
-  normalizeTitleText(shortenPullRequestReferences(parts.map(visiblePartText).join(" ")));
+export const visibleMessageText = (parts: readonly VisiblePart[]): string => {
+  const parsed = parseMessageContextParts(
+    parts.map((part) =>
+      part.kind === "text" && !("synthetic" in part && part.synthetic)
+        ? { kind: "text" as const, text: stripWorkflowEditorContext(part.text) }
+        : { kind: "opaque" as const, value: part },
+    ),
+  );
+  const text = parsed.parts
+    .map((part) =>
+      part.kind === "text" ? messageContextBodyText(part.body) : visiblePartText(part.value),
+    )
+    .join(" ");
+  return normalizeTitleText(shortenPullRequestReferences(text));
+};
 
 const normalizeTitleText = (text: string): string => text.trim().replace(/\s+/g, " ");
 

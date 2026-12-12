@@ -12,6 +12,10 @@ import {
   readShellCommandCall,
   readShellCommandName,
 } from "@openducktor/frontend-core/sessions/messages/shell-command-call";
+import {
+  isAgentExchangeLine,
+  readSessionToolLine,
+} from "@openducktor/frontend-core/sessions/messages/session-tool-call";
 import { ToolPartSessionContext } from "@openducktor/frontend-core/sessions/messages/use-tool-part-details";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { DismissableLayer } from "@radix-ui/react-dismissable-layer";
@@ -35,6 +39,7 @@ import {
   type ToolDetailsStore,
   useToolDetailsState,
 } from "./agent-chat-tool-details-store";
+import { SessionToolDetails } from "./agent-chat-session-tool-details";
 import { toolIcon } from "./agent-chat-tool-icon";
 import { FullToolPartDetails } from "./agent-chat-tool-part-details";
 
@@ -114,6 +119,20 @@ const ToolCallDetailsBody = ({
       return (
         <FileEditDetails
           meta={shownMeta}
+          title={title}
+          workingDirectory={sessionFolder}
+          closeAction={closeAction}
+          {...timing}
+        />
+      );
+    }
+    // A read of a session, a message to it, and the wait for its reply show their text as Markdown.
+    const sessionLine = readSessionToolLine(shownMeta);
+    if (sessionLine && (isAgentExchangeLine(sessionLine) || sessionLine.kind === "read")) {
+      return (
+        <SessionToolDetails
+          meta={shownMeta}
+          line={sessionLine}
           title={title}
           workingDirectory={sessionFolder}
           closeAction={closeAction}

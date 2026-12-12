@@ -54,7 +54,7 @@ export function useCommandPaletteRunners({
     successMessage: "Copied to clipboard",
     getSuccessDescription: (value) => value,
   });
-  const { requestDialog } = useSessionMenu();
+  const { requestDialog, copySessionLink } = useSessionMenu();
   const setUnread = useSetSessionUnreadKey();
   const runAction = (action: PaletteAction): void => runAfterClose(action.run);
   /** Copy inside the key or click event, because a browser can ask for a user gesture. */
@@ -112,6 +112,7 @@ export function useCommandPaletteRunners({
     rename: () => renameChat(chat),
     archive: () => openChatDialog(chat, "archive"),
     copy: (value) => copyAndClose(copyChatValue, value),
+    copyLink: (link) => copyAndClose(copySessionLink, link),
   });
   return { runAction, runTaskCommand, openTask, openChat, renameChat, chatHandlers };
 }

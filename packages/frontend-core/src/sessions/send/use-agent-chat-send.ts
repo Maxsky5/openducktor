@@ -12,7 +12,7 @@ import {
 } from "@openducktor/core";
 import { useCallback, useMemo } from "react";
 import type { AgentChatMessageQueueModel, AgentChatSend } from "./agent-chat.types";
-import type { AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
+import type { OutgoingComposerDraft } from "../../drafts/agent-chat-composer-draft";
 import type { AgentChatSendResult } from "./agent-chat-send-result";
 import { hasForegroundTurn, steersRunningTurn } from "./agent-chat-steering";
 import { findRunningTurnModelEntry } from "../model-selection/model-selection-options";
@@ -32,6 +32,8 @@ import {
   resolveAgentChatSendDraftParts,
 } from "./agent-chat-send-draft";
 import { useClientConnection } from "../../connection/client-connection-react";
+import { resolveDraftSessionReferences } from "../../drafts/session-link-paste";
+import type { SessionMentionScope } from "../composer/session-mentions";
 import { assertGoalCommandAllowed, promoteTypedGoalCommand } from "../goals/goal-send-rules";
 import { restoreWorkflowEditorContext } from "../messages/workflow-editor-context-parts";
 
@@ -84,7 +86,10 @@ type UseAgentChatSendArgs = {
   /** The model that a new turn uses. */
   selectedModelDescriptor: AgentModelCatalog["models"][number] | null | undefined;
   /** The content rules of the composer, which also apply to an edited queued message. */
-  draftRules: Pick<AgentChatSendDraftInput, "reusablePrompts" | "supportsAttachments">;
+  draftRules: Pick<AgentChatSendDraftInput, "reusablePrompts" | "supportsAttachments"> & {
+    /** The session mention scope of the composer, or null without session mentions. */
+    sessionMentionScope: SessionMentionScope | null;
+  };
   sendAgentMessage: AgentOperationsContextValue["sendAgentMessage"];
   target: AgentChatSendTarget;
   handoff?: AgentChatSend["handoff"];
@@ -112,16 +117,24 @@ export function useAgentChatSend({
   foregroundTurnActive,
   isWaitingInput,
   selectedModelDescriptor,
-  draftRules: { reusablePrompts, supportsAttachments },
+  draftRules: { reusablePrompts, supportsAttachments, sessionMentionScope },
   sendAgentMessage,
   target,
   handoff,
   decorateParts,
 }: UseAgentChatSendArgs): AgentChatSend {
-  const { stageAttachment } = useClientConnection();
+  const { stageAttachment, queryClient } = useClientConnection();
   const stageSendAttachment = useMemo(
     () => createAgentChatSendAttachmentStager(stageAttachment),
     [stageAttachment],
+  );
+  // A send carries the current session references: links that are still text and chip titles.
+  const resolveReferences = useCallback(
+    (draft: OutgoingComposerDraft): Promise<OutgoingComposerDraft> =>
+      sessionMentionScope === null
+        ? Promise.resolve(draft)
+        : resolveDraftSessionReferences({ queryClient, scope: sessionMentionScope, draft }),
+    [queryClient, sessionMentionScope],
   );
   const { manageAgentMessageQueue } = useAgentOperationsContext();
   const { statusByKind, statusByProfileId } = useHostRuntimeStatusContext();
@@ -175,8 +188,9 @@ export function useAgentChatSend({
       onSaveEdit: async ({ submissionId, editId }, draft) => {
         const entry = queue?.entries.find((candidate) => candidate.submissionId === submissionId);
         if (!entry) throw new Error("This message is no longer in the queue.");
+        const resolved = await resolveReferences(draft);
         const parts = await resolveAgentChatSendDraftParts({
-          draft: goalsAvailable ? promoteTypedGoalCommand(draft) : draft,
+          draft: goalsAvailable ? promoteTypedGoalCommand(resolved) : resolved,
           reusablePrompts,
           modelDescriptor: selectedModelDescriptor,
           supportsAttachments,
@@ -204,6 +218,7 @@ export function useAgentChatSend({
     decorateParts,
     goalsAvailable,
     manageAgentMessageQueue,
+    resolveReferences,
     selectedModelDescriptor,
     queue,
     reusablePrompts,
@@ -214,7 +229,7 @@ export function useAgentChatSend({
 
   const hasActiveForegroundTurn = hasForegroundTurn({ foregroundTurnActive, isSessionWorking });
   const onSend = useCallback(
-    async (draft: AgentChatComposerDraft, mode: AgentMessageSubmitMode) => {
+    async (draft: OutgoingComposerDraft, mode: AgentMessageSubmitMode) => {
       const steersTurn = !handoff?.selection && steersRunningTurn(mode, hasActiveForegroundTurn);
       if (
         !target.canSend({ steersRunningTurn: steersTurn }) ||
@@ -227,8 +242,9 @@ export function useAgentChatSend({
       if (!isCurrentRecipient()) return false;
       const activity = target.activity.begin(target.activityKey);
       try {
+        const resolvedDraft = await resolveReferences(draft);
         const resolvedParts = await resolveAgentChatSendDraftParts({
-          draft: goalsAvailable ? promoteTypedGoalCommand(draft) : draft,
+          draft: goalsAvailable ? promoteTypedGoalCommand(resolvedDraft) : resolvedDraft,
           reusablePrompts,
           // A steer joins the running turn, so the model of that turn checks the content.
           modelDescriptor:
@@ -271,6 +287,7 @@ export function useAgentChatSend({
       hasActiveForegroundTurn,
       identity,
       isWaitingInput,
+      resolveReferences,
       reusablePrompts,
       runningTurnModel,
       runtimeDescriptor,

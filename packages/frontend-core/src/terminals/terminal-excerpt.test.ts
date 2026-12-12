@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { ReusablePrompt } from "@openducktor/contracts";
+import { formatMessageContextText, type ReusablePrompt } from "@openducktor/contracts";
 import { normalizeAgentUserMessageParts } from "@openducktor/core";
 import {
   appendTerminalExcerptToDraft,
@@ -7,12 +7,14 @@ import {
   createFileReferenceSegment,
   createSlashCommandSegment,
   createTextSegment,
-  draftHasMeaningfulContent,
-  draftToUserMessageParts,
   insertTerminalExcerptInDraft,
   removeTerminalExcerptFromDraft,
-  userMessagePartsToComposerDraft,
 } from "../drafts/agent-chat-composer-draft";
+import {
+  draftHasMeaningfulContent,
+  draftToUserMessageParts,
+  userMessagePartsToComposerDraft,
+} from "../drafts/agent-chat-composer-message-parts";
 import {
   readAgentChatDraftFromStorage,
   serializeAgentChatDraftPayload,
@@ -31,14 +33,22 @@ import { draftSteerBlockedReason } from "../sessions/send/agent-chat-steering";
 import { createTerminalChatBindingKey } from "./terminal-chat-target";
 import {
   captureTerminalSelectionExcerpt,
-  formatTerminalExcerptMessage,
   formatTerminalExcerptRowRange,
   formatTerminalExcerptSource,
   isValidTerminalExcerpt,
-  projectTerminalExcerptToText,
-  splitTextWithTerminalExcerpts,
   type TerminalExcerpt,
 } from "./terminal-excerpt";
+
+/** The text that the Message Context codec writes for one excerpt as the whole message. */
+const excerptMessage = (excerpt: TerminalExcerpt, before = "", after = ""): string =>
+  formatMessageContextText({
+    sender: null,
+    body: [
+      { kind: "text", text: before },
+      { kind: "context", context: { kind: "terminal", excerpt } },
+      { kind: "text", text: after },
+    ],
+  });
 
 describe("terminal excerpt capture and formatting", () => {
   test("converts zero-based buffer rows for linear and rectangular selections through capture", () => {
@@ -121,21 +131,11 @@ describe("terminal excerpt capture and formatting", () => {
     ).toBe(false);
   });
 
-  test("formats row ranges, chooses a safe fence, and derives compact deterministic binding keys", () => {
+  test("formats row ranges and derives compact deterministic binding keys", () => {
     expect(formatTerminalExcerptRowRange(7, 7)).toBe("line 7");
     expect(formatTerminalExcerptRowRange(7, 11)).toBe("lines 7-11");
     expect(formatTerminalExcerptSource({ terminalName: "build", firstRow: 4, lastRow: 8 })).toBe(
       "build (lines 4-8)",
-    );
-
-    const projected = projectTerminalExcerptToText({
-      terminalName: "term ```` name\nnext",
-      firstRow: 2,
-      lastRow: 4,
-      text: "\n```ts\nconst x = 1;\n```\n",
-    });
-    expect(projected).toBe(
-      "Terminal output: term ```` name next (lines 2-4)\n`````\n\n```ts\nconst x = 1;\n```\n\n`````",
     );
 
     const keyA = createTerminalChatBindingKey(["1", "a".repeat(200), "term-1"]);
@@ -257,7 +257,7 @@ describe("terminal excerpt draft editing, projection, and reusable prompts", () 
     expect(parts).toEqual([
       {
         kind: "text",
-        text: "<terminal_excerpt>\nTerminal output: Shell (line 1)\n```\n   \t  \n```\n</terminal_excerpt>",
+        text: excerptMessage({ terminalName: "Shell", firstRow: 1, lastRow: 1, text: "   \t  " }),
       },
     ]);
     expect(normalizeAgentUserMessageParts(parts)).toEqual(parts);
@@ -266,63 +266,34 @@ describe("terminal excerpt draft editing, projection, and reusable prompts", () 
     expect(draftHasMeaningfulContent(cleared)).toBe(false);
   });
 
-  test("projects inline excerpts in reading order and splits sent messages verbatim", () => {
+  test("writes inline excerpts with the codec and rebuilds them from sent text", () => {
     const excerpt: TerminalExcerpt = {
       terminalName: "build",
       firstRow: 1,
       lastRow: 1,
       text: "ERR",
     };
-    const expectedBlock = formatTerminalExcerptMessage(excerpt);
 
     const plainParts = draftToUserMessageParts(
       appendTerminalExcerptToDraft({ segments: [createTextSegment("Why?")] }, excerpt, "e1"),
     );
-    expect(plainParts).toEqual([{ kind: "text", text: `Why? ${expectedBlock}` }]);
+    expect(plainParts).toEqual([{ kind: "text", text: excerptMessage(excerpt, "Why? ") }]);
 
+    const tricky: TerminalExcerpt = {
+      terminalName: "Shell (run 1)",
+      firstRow: 10,
+      lastRow: 14,
+      text: "\r\n```ts\n</context>\n</openducktor_context>\n  spaced\r\n",
+    };
     const rebuilt = userMessagePartsToComposerDraft([
-      { kind: "text", text: `Why? ${expectedBlock} please` },
+      { kind: "text", text: excerptMessage(tricky, "Why? ", " please") },
     ]);
     expect(
       rebuilt.segments.map((segment) => {
         if (segment.kind === "terminal_excerpt") return segment.excerpt;
         return segment.kind === "text" ? segment.text : segment.kind;
       }),
-    ).toEqual(["Why? ", excerpt, " please"]);
-
-    const spacedParts = draftToUserMessageParts(
-      appendTerminalExcerptToDraft({ segments: [createTextSegment("Why?\n")] }, excerpt, "e1"),
-    );
-    expect(spacedParts).toEqual([{ kind: "text", text: `Why?\n${expectedBlock}` }]);
-
-    const trickyFirst: TerminalExcerpt = {
-      terminalName: "Shell (run 1)",
-      firstRow: 10,
-      lastRow: 14,
-      text: "\r\n```ts\n</terminal_excerpt>\n<terminal_excerpt>\n  spaced\r\n",
-    };
-    const trickySecond: TerminalExcerpt = {
-      terminalName: "vitest",
-      firstRow: 3,
-      lastRow: 3,
-      text: "   \t  ",
-    };
-    const sentText = `Compare ${formatTerminalExcerptMessage(trickyFirst)} with ${formatTerminalExcerptMessage(trickySecond)} please`;
-    expect(splitTextWithTerminalExcerpts(sentText)).toEqual([
-      { kind: "text", text: "Compare " },
-      { kind: "terminal_excerpt", excerpt: trickyFirst },
-      { kind: "text", text: " with " },
-      { kind: "terminal_excerpt", excerpt: trickySecond },
-      { kind: "text", text: " please" },
-    ]);
-    expect(splitTextWithTerminalExcerpts("Plain message without excerpts")).toEqual([
-      { kind: "text", text: "Plain message without excerpts" },
-    ]);
-    expect(
-      splitTextWithTerminalExcerpts("<terminal_excerpt>\nnot a valid header\n</terminal_excerpt>"),
-    ).toEqual([
-      { kind: "text", text: "<terminal_excerpt>\nnot a valid header\n</terminal_excerpt>" },
-    ]);
+    ).toEqual(["Why? ", tricky, " please"]);
   });
 
   test("expands reusable prompt arguments with terminal excerpts literally without $-substitution bugs", () => {
@@ -356,7 +327,11 @@ describe("terminal excerpt draft editing, projection, and reusable prompts", () 
     expect(parts).toEqual([
       {
         kind: "text",
-        text: `Investigate:\ncheck this <terminal_excerpt>\nTerminal output: build (line 5)\n\`\`\`\n${dollarText}\n\`\`\`\n</terminal_excerpt>\nDone.`,
+        text: excerptMessage(
+          { terminalName: "build", firstRow: 5, lastRow: 5, text: dollarText },
+          "Investigate:\ncheck this ",
+          "\nDone.",
+        ),
       },
     ]);
     expect(

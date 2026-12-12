@@ -1,3 +1,4 @@
+import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { CODEX_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import { type ComponentProps, createElement } from "react";
@@ -43,6 +44,8 @@ type AgentChatMessageCardTestProps = Omit<
   sessionIdentity?: ParentSessionRuntimeContext | null;
   transcriptDialog?: AgentSessionTranscriptDialogContextValue;
   runtimePresentation?: ComponentProps<typeof AgentChatMessageCard>["runtimePresentation"];
+  /** The client connection of the card, such as one whose host knows some sessions. */
+  connection?: ClientConnection;
 };
 
 export const createCodexMessageCardTestProps = (): Pick<
@@ -61,6 +64,7 @@ export const createMessageCardElement = ({
   sessionIdentity = createDefaultTestSessionIdentity(),
   transcriptDialog,
   runtimePresentation = DEFAULT_RUNTIME_PRESENTATION,
+  connection,
   ...props
 }: AgentChatMessageCardTestProps) => {
   const card = createElement(AgentChatMessageCard, {
@@ -74,7 +78,7 @@ export const createMessageCardElement = ({
 
   return createElement(
     QueryProvider,
-    null,
+    connection ? { connection } : null,
     createElement(AgentChatSettingsProvider, { value: chatSettings }, cardWithTranscriptContext),
   );
 };

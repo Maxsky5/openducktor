@@ -8,7 +8,7 @@ import {
   mcpArtifactDeleteResultSchema,
 } from "./odt-artifact-schemas";
 import { z } from "zod";
-import { gitTargetBranchSchema, pullRequestSchema, workspaceRecordSchema } from "./git-schemas";
+import { gitTargetBranchSchema, pullRequestSchema } from "./git-schemas";
 import { odtToolWorkspaceIdSchema } from "./odt-tool-workspace-id-schema";
 import {
   ODT_BROWSER_TOOL_NAMES,
@@ -16,12 +16,12 @@ import {
   type OdtBrowserToolName,
   odtBrowserToolResultSchema,
 } from "./odt-browser-tool-schemas";
-import {
-  ODT_TOOL_NAMES,
-  ODT_WORKFLOW_AGENT_BLOCKED_TOOL_NAMES,
-  ODT_WORKSPACE_DISCOVERY_TOOL_NAME,
-} from "./odt-tool-names";
+import { ODT_TOOL_NAMES, ODT_WORKSPACE_DISCOVERY_TOOL_NAME } from "./odt-tool-names";
 import { OdtPublishHtmlInputSchema, odtPublishHtmlResultSchema } from "./odt-html-preview-schemas";
+import {
+  ODT_SESSION_TOOL_RESPONSE_SCHEMAS,
+  ODT_SESSION_TOOL_SCHEMAS,
+} from "./odt-session-tool-schemas";
 import {
   TASK_ASSET_MAX_DESCRIPTION_ASSETS,
   TASK_ASSET_MAX_FILE_BYTES,
@@ -210,14 +210,14 @@ export const UpdateTaskInputSchema = z
   .strict();
 export type UpdateTaskInput = z.infer<typeof UpdateTaskInputSchema>;
 
-export const GetWorkspacesInputSchema = z.object({}).strict();
-export type GetWorkspacesInput = z.infer<typeof GetWorkspacesInputSchema>;
+export const ListWorkspacesInputSchema = z.object({}).strict();
+export type ListWorkspacesInput = z.infer<typeof ListWorkspacesInputSchema>;
 
 export const odtToolNameSchema = z.enum(ODT_TOOL_NAMES);
 export type OdtToolName = z.infer<typeof odtToolNameSchema>;
 
 export const ODT_TOOL_SCHEMAS = {
-  odt_get_workspaces: GetWorkspacesInputSchema,
+  odt_list_workspaces: ListWorkspacesInputSchema,
   odt_create_task: CreateTaskInputSchema,
   odt_search_tasks: SearchTasksInputSchema,
   odt_read_task: ReadTaskInputSchema,
@@ -230,9 +230,11 @@ export const ODT_TOOL_SCHEMAS = {
   odt_set_pull_request: SetPullRequestInputSchema,
   odt_publish_html: OdtPublishHtmlInputSchema,
   ...ODT_BROWSER_TOOL_SCHEMAS,
+  ...ODT_SESSION_TOOL_SCHEMAS,
 } as const satisfies Record<OdtToolName, z.ZodTypeAny>;
 
 export const ODT_WORKFLOW_TOOL_SCHEMAS = {
+  odt_list_workspaces: ODT_TOOL_SCHEMAS.odt_list_workspaces,
   odt_create_task: ODT_TOOL_SCHEMAS.odt_create_task,
   odt_search_tasks: ODT_TOOL_SCHEMAS.odt_search_tasks,
   odt_read_task: ODT_TOOL_SCHEMAS.odt_read_task,
@@ -245,16 +247,10 @@ export const ODT_WORKFLOW_TOOL_SCHEMAS = {
   odt_set_pull_request: ODT_TOOL_SCHEMAS.odt_set_pull_request,
   odt_publish_html: ODT_TOOL_SCHEMAS.odt_publish_html,
   ...ODT_BROWSER_TOOL_SCHEMAS,
+  ...ODT_SESSION_TOOL_SCHEMAS,
 } as const;
 
 export type OdtWorkflowToolName = keyof typeof ODT_WORKFLOW_TOOL_SCHEMAS;
-
-export type WorkflowAgentBlockedOdtToolName =
-  (typeof ODT_WORKFLOW_AGENT_BLOCKED_TOOL_NAMES)[number];
-
-export const ODT_WORKFLOW_AGENT_BLOCKED_TOOL_SCHEMAS = {
-  odt_get_workspaces: ODT_TOOL_SCHEMAS.odt_get_workspaces,
-} as const;
 
 export type WorkspaceScopedOdtToolName = Exclude<
   OdtToolName,
@@ -279,6 +275,7 @@ export const ODT_WORKSPACE_SCOPED_TOOL_SCHEMAS = {
   odt_set_pull_request: ODT_TOOL_SCHEMAS.odt_set_pull_request,
   odt_publish_html: ODT_TOOL_SCHEMAS.odt_publish_html,
   ...ODT_BROWSER_TOOL_SCHEMAS,
+  ...ODT_SESSION_TOOL_SCHEMAS,
 } as const;
 
 export const createTaskResultSchema = taskSummarySchema;
@@ -346,12 +343,16 @@ export const readTaskAssetsResultSchema = z
   });
 export type ReadTaskAssetsResult = z.infer<typeof readTaskAssetsResultSchema>;
 
-export const getWorkspacesResultSchema = z
-  .object({
-    workspaces: z.array(workspaceRecordSchema),
-  })
+/** A workspace as a tool shows it: its ID for tool inputs, its name, and its repository. */
+export const publicWorkspaceSchema = z
+  .object({ workspaceId: z.string(), name: z.string(), repoPath: z.string() })
   .strict();
-export type GetWorkspacesResult = z.infer<typeof getWorkspacesResultSchema>;
+export type PublicWorkspace = z.infer<typeof publicWorkspaceSchema>;
+
+export const listWorkspacesResultSchema = z
+  .object({ workspaces: z.array(publicWorkspaceSchema) })
+  .strict();
+export type ListWorkspacesResult = z.infer<typeof listWorkspacesResultSchema>;
 
 export const applyWorkflowEventResultSchema = z
   .object({
@@ -386,7 +387,7 @@ const ODT_BROWSER_TOOL_RESPONSE_SCHEMAS = Object.fromEntries(
 ) as Record<OdtBrowserToolName, typeof odtBrowserToolResultSchema>;
 
 export const ODT_HOST_BRIDGE_RESPONSE_SCHEMAS = {
-  odt_get_workspaces: getWorkspacesResultSchema,
+  odt_list_workspaces: listWorkspacesResultSchema,
   odt_create_task: createTaskResultSchema,
   odt_search_tasks: searchTasksResultSchema,
   odt_read_task: readTaskResultSchema,
@@ -399,4 +400,5 @@ export const ODT_HOST_BRIDGE_RESPONSE_SCHEMAS = {
   odt_set_pull_request: setPullRequestResultSchema,
   odt_publish_html: odtPublishHtmlResultSchema,
   ...ODT_BROWSER_TOOL_RESPONSE_SCHEMAS,
+  ...ODT_SESSION_TOOL_RESPONSE_SCHEMAS,
 } as const;

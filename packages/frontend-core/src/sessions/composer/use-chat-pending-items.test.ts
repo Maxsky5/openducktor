@@ -9,9 +9,11 @@ import {
   type AgentChatComposerDraft,
   createSlashCommandSegment,
   createTextSegment,
+} from "../../drafts/agent-chat-composer-draft";
+import {
   draftToSerializedText,
   resolveDraftToUserMessageParts,
-} from "../../drafts/agent-chat-composer-draft";
+} from "../../drafts/agent-chat-composer-message-parts";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { renderHook } from "@testing-library/react";
 import { act, createElement, type PropsWithChildren, type ReactElement } from "react";

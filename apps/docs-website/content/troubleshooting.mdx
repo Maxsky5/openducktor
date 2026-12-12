@@ -412,14 +412,14 @@ Cause: the value of `--workspace-id` or `ODT_WORKSPACE_ID` is wrong.
 
 Cause: the server has no default workspace, and the call names none.
 
-1. Set `--workspace-id`, or give `workspaceId` in the call. `odt_get_workspaces` lists the IDs.
+1. Set `--workspace-id`, or give `workspaceId` in the call. `odt_list_workspaces` lists the IDs.
 
 </Accordion>
 <Accordion id="workspace-not-configured" title="A tool result says Workspace is not configured">
 
 Cause: the call names a workspace that the host does not know.
 
-1. Call `odt_get_workspaces` and use one of its IDs.
+1. Call `odt_list_workspaces` and use one of its IDs.
 
 </Accordion>
 <Accordion id="host-bridge-incompatible" title="The OpenDucktor host bridge is incompatible, or is missing required MCP tools">

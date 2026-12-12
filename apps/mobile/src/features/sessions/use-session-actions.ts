@@ -1,4 +1,9 @@
-import { sessionEntryLocation } from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
+import { formatSessionLink } from "@openducktor/contracts";
+import {
+  sessionEntryAddress,
+  sessionEntryLocation,
+} from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
+import { SESSION_LINK_COPIED_MESSAGE } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
 import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { useSetSessionUnread } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
 import type { DraftDiscardPolicy } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-session-draft-core";
@@ -65,6 +70,11 @@ export const useSessionActions = (): RunSessionAction => {
             copy(location.externalSessionId, "External session ID copied.");
           }
           return;
+        case "copy_session_link": {
+          const address = sessionEntryAddress(entry);
+          if (address) copy(formatSessionLink(address), `${SESSION_LINK_COPIED_MESSAGE}.`);
+          return;
+        }
       }
     },
     [copy, discardDraft, router, setUnread],

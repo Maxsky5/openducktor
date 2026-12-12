@@ -5,6 +5,7 @@ import {
   readTaskArtifactsOutputSchema,
   ODT_BROWSER_TOOL_NAMES,
   ODT_BROWSER_TOOL_TIMEOUT_MS,
+  ODT_SESSION_TOOL_NAMES,
   ODT_BROWSER_WAIT_DEFAULT_TIMEOUT_MS,
   ODT_EXTERNAL_MCP_TOOL_NAMES,
   ODT_READ_ONLY_TOOL_NAMES,
@@ -12,7 +13,10 @@ import {
   ODT_MCP_TOOL_NAMES,
   ODT_TOOL_SCHEMAS,
   ODT_WORKSPACE_SCOPED_TOOL_NAMES,
+  ODT_CROSS_WORKSPACE_TOOL_NAMES,
   type OdtBrowserToolName,
+  type OdtSessionToolName,
+  SESSION_WAIT_TIMEOUT_MS,
 } from "@openducktor/contracts";
 import type { z } from "zod";
 import packageJson from "../package.json" with { type: "json" };
@@ -74,6 +78,7 @@ type ToolDefinitionOptions<Name extends RegisteredToolName, InputSchema extends 
 };
 
 const WORKSPACE_SCOPED_TOOL_NAMES = new Set<RegisteredToolName>(ODT_WORKSPACE_SCOPED_TOOL_NAMES);
+const CROSS_WORKSPACE_TOOL_NAMES = new Set<RegisteredToolName>(ODT_CROSS_WORKSPACE_TOOL_NAMES);
 const ALLOWED_TOOLS_ENV = "ODT_ALLOWED_TOOLS";
 /**
  * Codex repeats the server instructions in front of each tool description, so they stay short. A
@@ -81,7 +86,7 @@ const ALLOWED_TOOLS_ENV = "ODT_ALLOWED_TOOLS";
  * describes itself.
  */
 const WORKSPACE_SERVER_INSTRUCTIONS =
-  "Pass a workspaceId from odt_get_workspaces when no startup workspace is set, or to use another workspace.";
+  "Pass a workspaceId from odt_list_workspaces when no startup workspace is set, or to use another workspace.";
 
 const READ_ONLY_TOOL_NAMES = new Set<RegisteredToolName>(ODT_READ_ONLY_TOOL_NAMES);
 
@@ -152,6 +157,7 @@ const rejectForbiddenWorkspaceIdInput = (
   if (
     options.forbidWorkspaceIdInput &&
     WORKSPACE_SCOPED_TOOL_NAMES.has(toolName) &&
+    !CROSS_WORKSPACE_TOOL_NAMES.has(toolName) &&
     Object.hasOwn(input, "workspaceId")
   ) {
     const message =
@@ -333,11 +339,24 @@ const defineBrowserTool = (name: OdtBrowserToolName): OdtToolDefinition<OdtBrows
     nativeResult: toBrowserToolResult,
   });
 
+/** Adapted from the T3 Code thread tools: `t3_thread_list`, `_read`, `_send`, and `_wait`. */
+const SESSION_TOOL_DESCRIPTIONS = {
+  odt_list_sessions:
+    "List the task sessions and chats of a workspace, newest activity first. Page with `cursor`. Other workspaces: `odt_list_workspaces`; reach their sessions by `link`.",
+  odt_read_session:
+    "Read a session and its messages. Newest page first; older: `beforePosition`; from the start: `afterPosition=-1`, then the `afterPosition` of each result. Cut text: `messageId` and `textOffset=nextTextOffset`. In your reply, name the session by its `link`, verbatim.",
+  odt_send_session_message:
+    "Send a message to another session. In the text, `/command` at the start (such as `/goal <objective>`), `$skill`, and `@path` or `@\"path with spaces\"` of its working directory reach it as references when it has them; other tokens stay text. `mode:'default'` starts a turn, or queues while one runs; `steer` updates the running turn, but not with a command. Returns a `sendId` at once; get the reply with `odt_wait_session_reply`.",
+  odt_wait_session_reply: `Wait up to ${SESSION_WAIT_TIMEOUT_MS / 1000} s for the reply to a send. Returns at once when the session needs input, fails, stops, or has a paused queue. On \`still_working\`, call it again.`,
+} satisfies Record<OdtSessionToolName, string>;
+
+const defineSessionTool = (name: OdtSessionToolName): OdtToolDefinition<OdtSessionToolName> =>
+  defineOdtTool(name, {
+    description: SESSION_TOOL_DESCRIPTIONS[name],
+    execute: (store, input, meta) => store.callSessionTool(name, input, meta),
+  });
+
 const ODT_TOOL_DEFINITIONS = [
-  defineOdtTool("odt_get_workspaces", {
-    description: "List the OpenDucktor workspaces with their workspaceId.",
-    execute: (store) => store.getWorkspaces(),
-  }),
   defineWorkspaceTool("odt_create_task", {
     description: "Create a task, feature, or bug, and return its summary.",
   }),
@@ -387,6 +406,11 @@ const ODT_TOOL_DEFINITIONS = [
     execute: (store, input, meta) => store.publishHtml(input, meta),
   }),
   ...ODT_BROWSER_TOOL_NAMES.map(defineBrowserTool),
+  defineOdtTool("odt_list_workspaces", {
+    description: "List the OpenDucktor workspaces, one repository each.",
+    execute: (store) => store.listWorkspaces(),
+  }),
+  ...ODT_SESSION_TOOL_NAMES.map(defineSessionTool),
 ] satisfies readonly OdtToolDefinition[];
 
 const registerTools = (

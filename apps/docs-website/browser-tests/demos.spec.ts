@@ -56,23 +56,25 @@ async function runScenes(page: Page, milliseconds: number): Promise<void> {
   }
 }
 
-test("with reduced motion, every demonstration shows a still frame", async ({ page }) => {
-  const errors = collectErrors(page);
-  let total = 0;
-  for (const path of DEMO_PAGES) {
+// One test for each page, so the time limit of a test covers one page and not the whole site.
+for (const path of DEMO_PAGES) {
+  test(`with reduced motion, the demonstrations of ${path} show a still frame`, async ({
+    page,
+  }) => {
+    const errors = collectErrors(page);
     await page.goto(path);
     await expect(page.getByRole("button", { name: "Pause animations" })).toBeHidden();
-    for (const demo of await page.locator("figure.docs-demo").all()) {
-      total += 1;
+    const demos = await page.locator("figure.docs-demo").all();
+    expect(demos.length, `${path} shows no demonstration`).toBeGreaterThan(0);
+    for (const demo of demos) {
       await demo.scrollIntoViewIfNeeded();
       const box = await demo.getByRole("img").first().boundingBox();
       expect(box?.height ?? 0, `${path} shows no still frame`).toBeGreaterThan(80);
       expect(await runningAnimations(demo), `${path} moves`).toBe(0);
     }
-  }
-  expect(total).toBeGreaterThanOrEqual(DEMO_PAGES.length);
-  expect(errors).toEqual([]);
-});
+    expect(errors).toEqual([]);
+  });
+}
 
 for (const path of DEMO_PAGES) {
   test(`the demonstrations of ${path} play without errors`, async ({ page }) => {

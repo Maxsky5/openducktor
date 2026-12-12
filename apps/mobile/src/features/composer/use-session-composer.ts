@@ -1,3 +1,4 @@
+import { useSessionMentionScope } from "@openducktor/frontend-core/sessions/composer/session-mentions";
 import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
 import { useSessionBackgroundTasks } from "@openducktor/frontend-core/sessions/background-tasks/use-session-background-tasks";
 import { useSessionGoalRow } from "@openducktor/frontend-core/sessions/goals/use-agent-session-goal-row";
@@ -42,6 +43,8 @@ import { useSessionSelector } from "@/features/session/use-session-selector";
 import type { ComposerFailure } from "@openducktor/frontend-core/sessions/composer/composer-failure";
 import { composerFieldText } from "./composer-presentation";
 import { useComposerDraftEditor } from "./use-composer-draft-editor";
+import { useSessionMentions } from "./use-session-mentions";
+import { sessionAddressOfTarget } from "@/features/session/session-visible-target";
 
 type ComposerSessionFacts = {
   /** The latest user message that names a model: it started or joined the running turn. */
@@ -211,6 +214,10 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     [activity, canInteract, draftKey, identity, target.sessionKey],
   );
   const handoff = useComposerHandoff(target, readOnly, taskHandoff?.chat ?? null);
+  const sessionMentionScope = useSessionMentionScope(
+    target.workspace.workspaceId,
+    sessionAddressOfTarget(target),
+  );
   const delivery = useAgentChatSend({
     identity,
     repoPath: target.repoPath,
@@ -224,6 +231,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     draftRules: {
       reusablePrompts: settings.reusablePrompts,
       supportsAttachments: promptInput.support.supportsAttachments,
+      sessionMentionScope,
     },
     sendAgentMessage: operations.sendAgentMessage,
     target: sendTarget,
@@ -281,6 +289,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     steerBlockedReason: delivery.steerBlockedReason,
     supportsFileSearch: promptInput.support.supportsFileSearch,
     supportsSubagentReferences: promptInput.support.supportsSubagentReferences,
+    sessionMentionScope,
     // Reusable prompts of the host settings are slash commands too, as on desktop.
     supportsSlashCommands: promptInput.slashCommands.supportsSlashCommands,
     supportsSkillReferences: promptInput.support.supportsSkillReferences,
@@ -309,9 +318,11 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     supportsPullRequestReferences: true,
   });
 
+  const sessionMentions = useSessionMentions(sessionMentionScope, draftState.draft);
   const editor = useComposerDraftEditor({
     draft: draftState.draft,
     commitDraft: draftState.commitDraft,
+    sessionMentions,
   });
   const submit = useAgentChatComposerSubmit({
     model: {
@@ -343,6 +354,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     blockedReason: interaction.blockedReason,
     draft: draftState.draft,
     editor,
+    sessionMentions,
     policy,
     fieldText,
     primaryMode,

@@ -651,6 +651,7 @@ function AgentChatComposerFormView({
     onCatalogMenuOpen,
     searchFiles,
     pullRequestSource,
+    sessionMentionScope,
     agentOptions,
     modelPicker,
     variantOptions,
@@ -690,6 +691,7 @@ function AgentChatComposerFormView({
       onCatalogMenuOpen,
       searchFiles,
       pullRequestSource,
+      sessionMentionScope,
     }),
     [
       supportsSlashCommands,
@@ -711,6 +713,7 @@ function AgentChatComposerFormView({
       onCatalogMenuOpen,
       searchFiles,
       pullRequestSource,
+      sessionMentionScope,
     ],
   );
 

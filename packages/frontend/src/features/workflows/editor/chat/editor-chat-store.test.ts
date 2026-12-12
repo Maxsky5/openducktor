@@ -4,10 +4,8 @@ import {
   appendWorkflowEditorContext,
   type WorkflowEditorChatContext,
 } from "@openducktor/contracts";
-import {
-  createTextSegment,
-  draftToSerializedText,
-} from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { createTextSegment } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import {
   createEditorChatStore,
   decorateWithOpenWorkflow,

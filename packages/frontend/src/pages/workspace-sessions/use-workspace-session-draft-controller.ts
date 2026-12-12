@@ -96,6 +96,7 @@ export function useWorkspaceSessionDraftController({
     onSend: handleSend,
     picker,
     promptInput,
+    sessionMentionScope: core.sessionMentionScope,
   });
 
   const handleDiscardClick = useCallback(() => {

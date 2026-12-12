@@ -67,6 +67,23 @@ const protectedInputReason = (keys: DeviceKeys, platform: AppPlatform): Protecte
   return null;
 };
 
+/** True when a focused terminal of `platform` handles the keys, with or without a selection. */
+const terminalUses = (combination: ShortcutCombination, platform: AppPlatform): boolean => {
+  if (combination.key.kind !== "logical") return false;
+  const { ctrl, meta, alt, shift } = resolveShortcutModifiers(combination, platform);
+  const event = {
+    key: combination.key.key.toLowerCase(),
+    type: "keydown",
+    ctrlKey: ctrl,
+    metaKey: meta,
+    altKey: alt,
+    shiftKey: shift,
+  };
+  return [false, true].some(
+    (selection) => resolveTerminalKeyAction(event, platform, selection).type !== "passthrough",
+  );
+};
+
 const shellReserved = (keys: DeviceKeys, platform: AppPlatform, shell: ShortcutShell): boolean => {
   const { key, ctrl, meta, alt } = keys;
   const mod = platform === "darwin" ? meta : ctrl;
@@ -94,6 +111,8 @@ export type ShortcutBinding = {
   command: ShortcutCommandDefinition;
   combination: ShortcutCombination;
   signature: string;
+  /** A focused terminal of this platform copies, pastes, or edits with these keys, so it keeps them. */
+  terminalKeys: boolean;
 };
 export type CompiledShortcuts = {
   /** Active bindings by device signature. One signature has several only in exclusive scopes. */
@@ -167,7 +186,12 @@ export const compileShortcuts = (
       });
       continue;
     }
-    const binding = { command, combination, signature };
+    const binding = {
+      command,
+      combination,
+      signature,
+      terminalKeys: terminalUses(combination, platform),
+    };
     shared.push(binding);
     bySignature.set(signature, shared);
     byId.set(command.id, binding);

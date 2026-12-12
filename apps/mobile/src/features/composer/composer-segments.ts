@@ -1,3 +1,9 @@
+import { sessionRoleOf } from "@openducktor/frontend-core/sessions/session-role-icon";
+import {
+  type SessionChipDisplays,
+  sessionChipDisplayOf,
+  sessionDirectoryKindLabel,
+} from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import type {
   AgentFileSearchResult,
   AgentFileSearchResultKind,
@@ -20,11 +26,16 @@ import {
   formatTerminalExcerptRowRange,
   formatTerminalExcerptSource,
 } from "@openducktor/frontend-core/terminals/terminal-excerpt";
-import type { ReferenceMenuItem } from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
+import {
+  isReferenceTriggerAvailable,
+  type ReferenceMenuItem,
+  type ReferenceTriggerSupport,
+} from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
 import {
   PULL_REQUEST_STATE_LABELS,
   pullRequestChipLabel,
 } from "@openducktor/frontend-core/tasks/pull-requests/pull-request-presentation";
+import type { SessionDirectoryEntry } from "@openducktor/contracts";
 
 export type ComposerChipKind =
   | "file"
@@ -32,7 +43,9 @@ export type ComposerChipKind =
   | "slash_command"
   | "skill"
   | "terminal_excerpt"
-  | "pull_request";
+  | "pull_request"
+  | "session_task"
+  | "session_chat";
 
 /** One piece of the composer draft: an editable text run or a non-editable chip. */
 export type ComposerToken =
@@ -50,10 +63,17 @@ export type ComposerToken =
       text: string;
       /** The kind of a file reference, which picks the chip icon. */
       fileKind: AgentFileSearchResultKind;
+      /** True for a session chip whose session is not available. It shows muted. */
+      unavailable: boolean;
+      /** The role of a task session chip, which picks its role icon. */
+      sessionRole?: string | null;
     };
+
+const NO_CHIP_DISPLAYS: SessionChipDisplays = {};
 
 const chipFor = (
   segment: Exclude<AgentChatComposerSegment, { kind: "text" }>,
+  displays: SessionChipDisplays,
 ): Extract<ComposerToken, { kind: "chip" }> => {
   switch (segment.kind) {
     case "file_reference":
@@ -64,6 +84,7 @@ const chipFor = (
         label: segment.file.name,
         text: segment.file.name,
         fileKind: segment.file.kind,
+        unavailable: false,
       };
     case "subagent_reference":
       return {
@@ -73,6 +94,7 @@ const chipFor = (
         label: segment.subagent.name,
         text: `@${segment.subagent.name}`,
         fileKind: "default",
+        unavailable: false,
       };
     case "slash_command":
       return {
@@ -82,6 +104,7 @@ const chipFor = (
         label: `/${segment.command.trigger}`,
         text: `/${segment.command.trigger}`,
         fileKind: "default",
+        unavailable: false,
       };
     case "skill_mention":
       return {
@@ -91,6 +114,7 @@ const chipFor = (
         label: segment.skill.name,
         text: `$${segment.skill.name}`,
         fileKind: "default",
+        unavailable: false,
       };
     case "terminal_excerpt":
       return {
@@ -100,6 +124,7 @@ const chipFor = (
         label: `${formatTerminalExcerptName(segment.excerpt.terminalName)} ${formatTerminalExcerptRowRange(segment.excerpt.firstRow, segment.excerpt.lastRow)}`,
         text: formatTerminalExcerptSource(segment.excerpt),
         fileKind: "default",
+        unavailable: false,
       };
     case "pull_request_reference":
       return {
@@ -109,7 +134,21 @@ const chipFor = (
         label: pullRequestChipLabel(segment.pullRequest),
         text: pullRequestChipLabel(segment.pullRequest),
         fileKind: "default",
+        unavailable: false,
       };
+    case "session_mention": {
+      const display = sessionChipDisplayOf(segment, displays);
+      return {
+        kind: "chip",
+        segmentId: segment.id,
+        chip: segment.session.kind === "task" ? "session_task" : "session_chat",
+        label: display.label,
+        text: display.label,
+        fileKind: "default",
+        unavailable: display.unavailable,
+        sessionRole: sessionRoleOf(segment.session),
+      };
+    }
   }
 };
 
@@ -118,28 +157,24 @@ const subagentLabel = (subagent: AgentSubagentReference): string => subagent.lab
 const skillLabel = (skill: AgentSkillReference): string =>
   skill.displayName ?? skill.title ?? skill.name;
 
-/** The text runs and chips of a draft, in segment order. */
-export const buildComposerTokens = (draft: AgentChatComposerDraft): ComposerToken[] =>
+/**
+ * The text runs and chips of a draft, in segment order. A session chip shows the display of its
+ * session, else the title that the draft holds.
+ */
+export const buildComposerTokens = (
+  draft: AgentChatComposerDraft,
+  displays: SessionChipDisplays = NO_CHIP_DISPLAYS,
+): ComposerToken[] =>
   draft.segments.map((segment): ComposerToken => {
     if (segment.kind === "text") {
       return { kind: "text", segmentId: segment.id, text: segment.text };
     }
-    return chipFor(segment);
+    return chipFor(segment, displays);
   });
 
-/** A short plain text of a draft, for a queued message card or an accessible name. */
-export const composerDraftPreview = (draft: AgentChatComposerDraft): string =>
-  buildComposerTokens(draft)
-    .map((token) => token.text)
-    .join(" ")
-    .replace(/\s+/g, " ")
-    .trim();
-
 /** The catalogs that the composer can offer, from the runtime of the session. */
-export type ComposerTriggerSupport = {
+export type ComposerTriggerSupport = ReferenceTriggerSupport & {
   supportsSlashCommands: boolean;
-  supportsFileSearch: boolean;
-  supportsSubagentReferences: boolean;
   supportsSkillReferences: boolean;
   /** A composer with a workspace finds pull requests with `#`, with every runtime. */
   supportsPullRequestReferences: boolean;
@@ -168,9 +203,9 @@ export const readComposerTrigger = (
     const match = readSlashTriggerMatchForDraft(draft, textSegmentId, caretOffset);
     if (match) return { kind: "slash", textSegmentId, ...match };
   }
-  if (support.supportsFileSearch || support.supportsSubagentReferences) {
-    const match = readFileTriggerMatchForDraft(draft, textSegmentId, caretOffset);
-    if (match) return { kind: "reference", textSegmentId, ...match };
+  const referenceMatch = readFileTriggerMatchForDraft(draft, textSegmentId, caretOffset);
+  if (referenceMatch && isReferenceTriggerAvailable(support, referenceMatch.query)) {
+    return { kind: "reference", textSegmentId, ...referenceMatch };
   }
   if (support.supportsSkillReferences) {
     const match = readSkillTriggerMatchForDraft(draft, textSegmentId, caretOffset);
@@ -189,12 +224,19 @@ export type ComposerSuggestion =
   | { kind: "skill"; id: string; skill: AgentSkillReference }
   | { kind: "subagent"; id: string; subagent: AgentSubagentReference }
   | { kind: "file"; id: string; file: AgentFileSearchResult }
-  | { kind: "pull_request"; id: string; pullRequest: PullRequestSearchItem };
+  | { kind: "pull_request"; id: string; pullRequest: PullRequestSearchItem }
+  | { kind: "session"; id: string; entry: SessionDirectoryEntry };
 
-export const toReferenceSuggestion = (item: ReferenceMenuItem): ComposerSuggestion =>
-  item.kind === "subagent"
-    ? { kind: "subagent", id: item.id, subagent: item.subagent }
-    : { kind: "file", id: item.id, file: item.result };
+export const toReferenceSuggestion = (item: ReferenceMenuItem): ComposerSuggestion => {
+  switch (item.kind) {
+    case "session":
+      return item;
+    case "subagent":
+      return { kind: "subagent", id: item.id, subagent: item.subagent };
+    case "file":
+      return { kind: "file", id: item.id, file: item.result };
+  }
+};
 
 /**
  * The text of a suggestion row, as the desktop menus: a title, a second line, and a description.
@@ -255,8 +297,20 @@ export const suggestionText = (suggestion: ComposerSuggestion): SuggestionText =
         accessibilityLabel: `Pull request ${suggestion.pullRequest.number}, ${state}: ${suggestion.pullRequest.title}`,
       };
     }
+    case "session": {
+      const kind = sessionDirectoryKindLabel(suggestion.entry);
+      return {
+        title: suggestion.entry.displayName,
+        subtitle: kind,
+        description: null,
+        source: null,
+        accessibilityLabel: `${kind} ${suggestion.entry.displayName}`,
+      };
+    }
   }
 };
+
+/** The kind of a session as text: a task session or a chat. */
 
 /** The draft edit that replaces the trigger text with the chip of the suggestion. */
 export const insertSuggestionEdit = (
@@ -285,5 +339,12 @@ export const insertSuggestionEdit = (
         pullRequest: { number, title, url },
       };
     }
+    case "session":
+      return {
+        type: "insert_session_mention",
+        ...range,
+        session: suggestion.entry.address,
+        label: suggestion.entry.displayName,
+      };
   }
 };

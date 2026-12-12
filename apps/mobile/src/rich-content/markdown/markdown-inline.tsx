@@ -1,9 +1,18 @@
+import {
+  findSessionLinks,
+  formatSessionLink,
+  parseSessionLink,
+  type SessionAddress,
+  sessionLinkLabel,
+} from "@openducktor/contracts";
 import type { PhrasingContent } from "mdast";
-import { type ReactElement, type ReactNode, useCallback } from "react";
-import { Text, type TextStyle } from "react-native";
+import { Fragment, type ReactElement, type ReactNode, useCallback } from "react";
+import { Text, type TextStyle, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { sansWeight } from "@/theme/tokens";
 import { type MarkdownVariant, useMarkdownContext } from "./markdown-context";
+import { plainText } from "./markdown-layout";
+import { useSessionLinks } from "../links/session-links";
 
 /**
  * Inline Markdown as nested `Text`, styled as the desktop `prose` inline text. Render it inside a
@@ -45,12 +54,22 @@ function InlineNode({ node }: { node: PhrasingContent }): ReactNode {
           <InlineContent nodes={node.children} />
         </Text>
       );
-    case "link":
+    case "link": {
+      const session = parseSessionLink(node.url);
+      if (session) {
+        return (
+          <InlineSessionChip
+            session={session}
+            title={sessionLinkLabel(plainText(node), node.url)}
+          />
+        );
+      }
       return (
         <InlineLink url={node.url}>
           <InlineContent nodes={node.children} />
         </InlineLink>
       );
+    }
     case "linkReference": {
       const definition = definitions.get(node.identifier);
       const children = <InlineContent nodes={node.children} />;
@@ -72,7 +91,7 @@ const inlineLeaf = (
 ): ReactNode => {
   switch (node.type) {
     case "text":
-      return node.value;
+      return textWithSessionLinks(node.value);
     case "inlineCode":
       // `prose-code:px-1`: nested text has no padding, so thin spaces keep the room around it.
       return <Text style={[styles.code, CODE_SIZE[variant]]}>{`\u2009${node.value}\u2009`}</Text>;
@@ -95,6 +114,43 @@ const inlineLeaf = (
       return <Text style={[styles.code, CODE_SIZE[variant]]}>{`\u2009${node.value}\u2009`}</Text>;
   }
 };
+
+/** Text with each bare session link as a session chip, as an agent names a session. */
+const textWithSessionLinks = (value: string): ReactNode => {
+  const links = findSessionLinks(value);
+  if (links.length === 0) return value;
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  for (const link of links) {
+    if (link.start > cursor) {
+      parts.push(<Fragment key={`text-${cursor}`}>{value.slice(cursor, link.start)}</Fragment>);
+    }
+    parts.push(
+      <InlineSessionChip key={`session-${link.start}`} session={link.address} title={link.label} />,
+    );
+    cursor = link.end;
+  }
+  if (cursor < value.length) {
+    parts.push(<Fragment key={`text-${cursor}`}>{value.slice(cursor)}</Fragment>);
+  }
+  return parts;
+};
+
+/** A session chip inside a line of Markdown text. */
+function InlineSessionChip({
+  session,
+  title,
+}: {
+  session: SessionAddress;
+  title: string | null;
+}): ReactElement {
+  const sessionLinks = useSessionLinks();
+  if (sessionLinks === null) {
+    const link = formatSessionLink(session);
+    return <InlineLink url={link}>{title ?? link}</InlineLink>;
+  }
+  return <View style={styles.sessionChip}>{sessionLinks.renderChip(session, title)}</View>;
+}
 
 function InlineLink({ url, children }: { url: string; children: ReactNode }): ReactElement {
   const { openLink } = useMarkdownContext();
@@ -119,7 +175,7 @@ const FOOTNOTE_SIZE = {
   compact: { fontSize: 10 },
 } as const satisfies Record<MarkdownVariant, TextStyle>;
 
-const styles = StyleSheet.create((theme) => ({
+const styles = StyleSheet.create((theme, rt) => ({
   // `prose strong`: weight 600 in the color of the text around it.
   strong: sansWeight("semibold"),
   emphasis: { fontStyle: "italic" },
@@ -132,6 +188,10 @@ const styles = StyleSheet.create((theme) => ({
     fontStyle: "normal",
     color: theme.scheme === "dark" ? theme.palette.rose400 : theme.palette.rose600,
   },
+  // A 20-point compact chip sits on the text line, with space on each side. An inline view
+  // stands on the text baseline, so a 14-point placeholder puts the baseline of the 11-point chip
+  // label on the baseline of the text. It follows the label growth when the text size changes.
+  sessionChip: { marginHorizontal: theme.space.xs, height: 14 + 4 * (rt.fontScale - 1) },
   // The desktop link: `text-foreground underline decoration-muted-foreground`, with the
   // `prose a` weight 500.
   link: {

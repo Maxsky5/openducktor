@@ -58,7 +58,10 @@ export const testWorkspaceWorkflows = (
     ...BUILTIN_ROLES,
     ...workflow.roles
       .filter(({ id }) => !BUILTIN_ROLES.some((role) => role.id === id))
-      .map(({ writes: _writes, defaultArtifact: _defaultArtifact, ...role }) => role),
+      .flatMap(({ id }) => {
+        const role = workflow.catalogRole(id);
+        return role ? [structuredClone(role)] : [];
+      }),
   ].map((role) => agentRoleDefinitionSchema.parse(role));
   return {
     context: () =>

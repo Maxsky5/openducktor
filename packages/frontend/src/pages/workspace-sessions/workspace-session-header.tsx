@@ -6,7 +6,8 @@ import {
   useSetSessionUnreadKey,
 } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
 import { workspaceSessionReadKey } from "@openducktor/frontend-core/sessions/navigation/session-read-keys";
-import type { WorkspaceSession } from "@openducktor/contracts";
+import { formatSessionLink, type WorkspaceSession } from "@openducktor/contracts";
+import { SESSION_LINK_COPIED_MESSAGE } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
 import { Archive, Pencil } from "lucide-react";
 import { type ReactElement, type ReactNode, use, useRef, useState } from "react";
 import {
@@ -240,6 +241,9 @@ function WorkspaceSessionShortcuts({
   const unread = useSessionUnreadKey(readKey);
   const setUnread = useSetSessionUnreadKey();
   const { copyToClipboard } = useCopyToClipboard();
+  const { copyToClipboard: copySessionLink } = useCopyToClipboard({
+    successMessage: SESSION_LINK_COPIED_MESSAGE,
+  });
   useCommandPalettePageCommands(
     (active
       ? [
@@ -269,6 +273,18 @@ function WorkspaceSessionShortcuts({
             run: () => {
               if (record.externalSessionId) void copyToClipboard(record.externalSessionId);
             },
+          },
+          {
+            id: "chat-copy-link" as const,
+            label: "Copy session link",
+            run: () =>
+              void copySessionLink(
+                formatSessionLink({
+                  workspaceId: workspace.workspaceId,
+                  kind: "workspace",
+                  workspaceSessionId: record.id,
+                }),
+              ),
           },
           {
             id: "chat-copy-path" as const,

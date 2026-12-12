@@ -1,6 +1,7 @@
-import type { TerminalContext } from "@openducktor/contracts";
+import type { SessionAddress, TerminalContext } from "@openducktor/contracts";
 import type { WorkflowStepTone } from "../../types/agent-workflow";
 import type { SessionNavigationEntry } from "./session-navigation-read-model";
+import { sessionAddressOfNavigationTarget } from "./session-navigation-target";
 
 /**
  * The state of the role or chat icon of a session row: the attention of a session that needs you,
@@ -93,6 +94,10 @@ export const sessionEntryLocation = (entry: SessionNavigationEntry): SessionEntr
     externalSessionId: identity?.externalSessionId ?? null,
   };
 };
+
+/** The address of the session of an entry, or null for a draft or a task without a session. */
+export const sessionEntryAddress = (entry: SessionNavigationEntry): SessionAddress | null =>
+  sessionAddressOfNavigationTarget(entry.target);
 
 /** The terminal context of the task or chat of an entry, for its active command marks. */
 export const sessionEntryTerminalContext = (

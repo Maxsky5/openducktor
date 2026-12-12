@@ -1,6 +1,6 @@
 import {
   runtimeSupportedScopeValues,
-  type AgentToolName,
+  type RoleToolName,
   type WorkflowRoleInput,
 } from "@openducktor/contracts";
 import { type ReactElement, type ReactNode, useId, useRef, useState } from "react";
@@ -91,7 +91,7 @@ export function AccessFields({ input, onChange, problems, disabled }: FieldsProp
 export function ToolFields({ input, onChange, problems, disabled }: FieldsProps): ReactElement {
   const id = useId();
   const selected = new Set(input.tools);
-  const toggleGroup = (tools: readonly AgentToolName[], on: boolean) => {
+  const toggleGroup = (tools: readonly RoleToolName[], on: boolean) => {
     const changed = new Set(tools);
     onChange({
       ...input,
@@ -100,7 +100,7 @@ export function ToolFields({ input, onChange, problems, disabled }: FieldsProps)
       ),
     });
   };
-  const toggle = (tool: AgentToolName, on: boolean) => toggleGroup([tool], on);
+  const toggle = (tool: RoleToolName, on: boolean) => toggleGroup([tool], on);
   return (
     <RoleField
       label="OpenDucktor tools"

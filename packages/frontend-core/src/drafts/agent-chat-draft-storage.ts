@@ -2,6 +2,7 @@ import type { ClientStorage } from "../platform/client-storage";
 import {
   pullRequestReferenceSchema,
   runtimeKindSchema,
+  sessionAddressSchema,
   skillDescriptorSchema,
   slashCommandDescriptorSchema,
   subagentDescriptorSchema,
@@ -19,8 +20,8 @@ import {
   type AgentChatComposerAttachment,
   type AgentChatComposerDraft,
   type AgentChatComposerSegment,
-  draftHasMeaningfulContent,
 } from "./agent-chat-composer-draft";
+import { draftHasMeaningfulContent } from "./agent-chat-composer-message-parts";
 
 export type AgentChatDraftSessionIdentity = AgentSessionIdentityLike & {
   workspaceId: string;
@@ -137,6 +138,13 @@ const pullRequestReferenceSegmentSchema = z.object({
   kind: z.literal("pull_request_reference"),
   pullRequest: pullRequestReferenceSchema,
 });
+
+const sessionMentionSegmentSchema = z.object({
+  id: nonEmptyStringSchema,
+  kind: z.literal("session_mention"),
+  session: sessionAddressSchema,
+  label: z.string(),
+});
 const persistedSegmentSchema = z.discriminatedUnion("kind", [
   textSegmentSchema,
   slashCommandSegmentSchema,
@@ -145,6 +153,7 @@ const persistedSegmentSchema = z.discriminatedUnion("kind", [
   subagentReferenceSegmentSchema,
   terminalExcerptSegmentSchema,
   pullRequestReferenceSegmentSchema,
+  sessionMentionSegmentSchema,
 ]);
 const persistedComposerDraftSchema = z.object({
   segments: z.array(persistedSegmentSchema),

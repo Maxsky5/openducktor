@@ -28,6 +28,7 @@ const model = (overrides: Partial<ComposerPolicyModel> = {}): ComposerPolicyMode
   supportsSlashCommands: true,
   supportsSkillReferences: true,
   pullRequestSource: null,
+  sessionMentionScope: null,
   readOnlyReason: null,
   messageQueue: null,
   ...overrides,

@@ -34,6 +34,7 @@ const handlers = () => ({
   rename: mock(() => {}),
   archive: mock(() => {}),
   copy: mock((_value: string) => {}),
+  copyLink: mock((_link: string) => {}),
 });
 
 describe("paletteChatActions", () => {
@@ -46,6 +47,7 @@ describe("paletteChatActions", () => {
       "Rename session",
       "Copy working directory",
       "Copy external session ID",
+      "Copy session link",
       "Archive session",
     ]);
     expect(actions.filter((action) => action.destructive).map((action) => action.key)).toEqual([
@@ -67,13 +69,18 @@ describe("paletteChatActions", () => {
     expect(readHandlers.setUnread).toHaveBeenCalledWith(true);
   });
 
-  test("copies the working directory and the external session ID of the chat", () => {
+  test("copies the working directory, the external session ID, and the link of the chat", () => {
     const chatHandlers = handlers();
     const actions = paletteChatActions(chatWith("native-1"), false, chatHandlers);
 
     for (const action of actions.filter((entry) => entry.key.startsWith("copy-"))) action.run();
 
     expect(chatHandlers.copy.mock.calls).toEqual([["/repo/worktrees/c-1"], ["native-1"]]);
+    expect(chatHandlers.copyLink.mock.calls).toEqual([
+      [
+        `openducktor://session?workspace=${chatWith(null).workspace.workspaceId}&kind=workspace&session=c-1`,
+      ],
+    ]);
   });
 
   test("disables the copy of an external session ID that the chat does not have yet", () => {

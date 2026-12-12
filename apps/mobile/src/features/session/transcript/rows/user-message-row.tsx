@@ -3,7 +3,9 @@ import type { SentChatCitation } from "@openducktor/frontend-core/citations/chat
 import {
   buildUserMessageContent,
   type UserMessageContentNode,
+  type UserMessageOrigin,
   userMessageReferenceLabel,
+  userMessageOriginLabel,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
 import {
   formatTerminalExcerptName,
@@ -21,14 +23,33 @@ import type { SentReviewComment } from "@openducktor/frontend-core/drafts/review
 import { ReferenceChip } from "@/features/session/reference-chip";
 import type { PullRequestReference } from "@openducktor/contracts";
 import { useLinkOpener } from "@/rich-content/links/use-link-opener";
+import { SessionMentionChip } from "@/features/session/session-mention-chip";
 import { sansWeight } from "@/theme/tokens";
 import { blurFocusedField } from "@/ui/keyboard-dismiss";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 import { AttachmentPreview } from "./attachment-preview";
+import { AgentMessageSender } from "./agent-message";
+import type { AgentParty } from "./agent-message-label";
 
 type ReferenceNode = Extract<UserMessageContentNode, { kind: "reference" }>;
 type TerminalExcerptNode = Extract<UserMessageContentNode, { kind: "terminal_excerpt" }>;
+type SessionNode = Extract<UserMessageContentNode, { kind: "session" }>;
+
+/** A session chip in the text: the current name of the session. A press opens it. */
+function InlineSession({
+  node,
+  alignWithText,
+}: {
+  node: SessionNode;
+  alignWithText: boolean;
+}): ReactElement {
+  return (
+    <View style={[styles.reference, alignWithText ? styles.referenceWithText : null]}>
+      <SessionMentionChip session={node.session} title={node.title} />
+    </View>
+  );
+}
 
 /** The desktop `renderUserMessageReferenceChip`: a file, skill, or subagent chip in the text. */
 function InlineReference({
@@ -92,7 +113,7 @@ const readMobileUserMessageDisplay = (message: AgentChatMessage) => {
     ...content,
     hasText,
     hasFeedback,
-    hasBubble: content.nodes !== null || content.attachments.length > 0 || hasFeedback,
+    hasBubble: content.hasBody || hasFeedback,
   };
 };
 
@@ -135,6 +156,9 @@ function UserMessageNodes({
             />
           );
         }
+        if (node.kind === "session") {
+          return <InlineSession key={node.key} node={node} alignWithText={hasText} />;
+        }
         return <InlineReference key={node.key} node={node} alignWithText={hasText} />;
       })}
     </Text>
@@ -162,7 +186,8 @@ function UserMessageAttachments({
   );
 }
 
-function UserMessageBubble({
+/** The feedback, the text with its chips, and the attachments of a message. */
+function UserMessageBody({
   display,
   rowKey,
   onInspectExcerpt,
@@ -171,10 +196,9 @@ function UserMessageBubble({
   rowKey: string;
   onInspectExcerpt: (excerpt: TerminalExcerpt) => void;
 }): ReactElement {
-  const { nodes, attachments, citations, reviewComments, isUnread, hasText, hasFeedback } = display;
-
+  const { nodes, attachments, citations, reviewComments, hasText, hasFeedback } = display;
   return (
-    <View style={[styles.bubble, isUnread ? styles.unreadBubble : styles.readBubble]}>
+    <>
       {/* The feedback comes first, so the message reads as a reply to it. */}
       {hasFeedback ? (
         <BubbleFeedback
@@ -191,7 +215,7 @@ function UserMessageBubble({
         rowKey={rowKey}
         afterContent={nodes !== null}
       />
-    </View>
+    </>
   );
 }
 
@@ -220,12 +244,26 @@ function InlinePullRequest({
   );
 }
 
+/** The desktop `readAgentParty`: the sender of a message of another agent or the tools, or null. */
+const readAgentParty = (origin: UserMessageOrigin | null): AgentParty | null => {
+  if (!origin || origin.kind === "automation") return null;
+  if (origin.kind === "tools") return { kind: "tools" };
+  return {
+    kind: "session",
+    session: origin.session,
+    label: origin.displayName,
+    title: origin.displayName,
+  };
+};
+
 /**
  * The desktop user message: a bubble at the trailing edge on the chat surface with a soft
- * shadow and a small corner at the tail. References and terminal excerpts show as inline chips in
- * the text and attachments as chips under it. Its cited passages and diff comments show first as
- * read-only chips. A message that the agent has not read yet has a dashed violet outline and the
- * Unread pill. The time shows under the bubble.
+ * shadow and a small corner at the tail. References, sessions, and terminal excerpts show as
+ * inline chips in the text and attachments as chips under it. Its cited passages and diff comments
+ * show first as read-only chips. A message that the agent has not read yet has a dashed violet
+ * outline and the Unread pill. The automation that sent a message and the time show under the
+ * bubble. A message that another agent or the OpenDucktor tools sent names its sender above the
+ * bubble.
  */
 export const UserMessageRow = memo(function UserMessageRow({
   message,
@@ -245,18 +283,26 @@ export const UserMessageRow = memo(function UserMessageRow({
   }, []);
   const closeExcerpt = useCallback(() => setInspectedExcerpt(null), []);
 
+  const { origin, isUnread } = display;
+  // A message that another agent or the tools sent names its sender above the bubble.
+  const agentParty = readAgentParty(origin);
   return (
-    <View style={styles.row}>
-      {display.hasBubble ? (
-        <UserMessageBubble display={display} rowKey={rowKey} onInspectExcerpt={openExcerpt} />
-      ) : null}
-      <MessageMeta
-        isUnread={display.isUnread}
-        originLabel={display.originLabel}
-        timeLabel={timeLabel}
-      />
+    <>
+      <View style={styles.row}>
+        {agentParty ? <AgentMessageSender party={agentParty} /> : null}
+        {display.hasBubble ? (
+          <View style={[styles.bubble, isUnread ? styles.unreadBubble : styles.readBubble]}>
+            <UserMessageBody display={display} rowKey={rowKey} onInspectExcerpt={openExcerpt} />
+          </View>
+        ) : null}
+        <MessageMeta
+          isUnread={isUnread}
+          originLabel={origin && !agentParty ? userMessageOriginLabel(origin) : null}
+          timeLabel={timeLabel}
+        />
+      </View>
       <TerminalExcerptLogSheet excerpt={inspectedExcerpt} onClose={closeExcerpt} />
-    </View>
+    </>
   );
 });
 
@@ -268,7 +314,7 @@ function BubbleFeedback({
 }: {
   citations: readonly SentChatCitation[];
   reviewComments: readonly SentReviewComment[];
-  /** The bubble has text or attachments under the chips. */
+  /** The bubble has text, contexts, or attachments under the chips. */
   beforeContent: boolean;
 }): ReactElement {
   return (
@@ -280,7 +326,7 @@ function BubbleFeedback({
   );
 }
 
-/** The sender, the Unread pill, and the time under the bubble, or nothing when the row has none. */
+/** The automation, the Unread pill, and the time under the bubble, or nothing when the row has none. */
 function MessageMeta({
   isUnread,
   originLabel,

@@ -246,3 +246,95 @@ describe("tool runs", () => {
     expect(secondBuild.items[1]).toBe(updated[2]);
   });
 });
+
+const sendRow = (key: string, sendId: string): AgentChatTranscriptRow => ({
+  kind: "message",
+  key,
+  message: buildMessage("tool", "", {
+    id: key,
+    meta: {
+      kind: "tool",
+      partId: `${key}-part`,
+      callId: `${key}-call`,
+      tool: "openducktor_odt_send_session_message",
+      toolType: "generic",
+      status: "completed",
+      input: { session: "chat:c-1", message: "Check the build." },
+      output: JSON.stringify({ sendId, delivery: "started" }),
+    },
+  }),
+});
+
+const waitRow = (
+  key: string,
+  sendId: string,
+  status: "running" | "error" = "running",
+): AgentChatTranscriptRow => ({
+  kind: "message",
+  key,
+  message: buildMessage("tool", "", {
+    id: key,
+    meta: {
+      kind: "tool",
+      partId: `${key}-part`,
+      callId: `${key}-call`,
+      tool: "odt_wait_session_reply",
+      toolType: "generic",
+      status,
+      input: { session: "chat:c-1", sendId },
+    },
+  }),
+});
+
+describe("exchanges between agents", () => {
+  const keys = (kind: TranscriptListKind, transcript: readonly AgentChatTranscriptRow[]) =>
+    transcriptListItems(kind, transcript, whole, classify).items.map((item) => item.key);
+
+  test("shows a send and the wait that follows it for the same message as one item", () => {
+    const transcript = [rows[0]!, sendRow("send", "s-1"), waitRow("wait", "s-1"), rows[1]!];
+    expect(keys(first, transcript)).toEqual([
+      "transcript:top-edge",
+      "a",
+      "send:agent-exchange",
+      "b",
+      "transcript:bottom-edge",
+    ]);
+    expect(keys(latest, transcript)).toEqual([
+      "transcript:bottom-edge",
+      "b",
+      "send:agent-exchange",
+      "a",
+      "transcript:top-edge",
+    ]);
+    // A jump to the send or to the wait lands on the conversation.
+    const list = transcriptListItems(first, transcript, whole, classify);
+    expect(list.topItemOfRow).toEqual([1, 2, 2, 3]);
+    expect(list.rowOfItem[2]).toBe(1);
+    // The item keeps its object while its rows do not change, so its cell does not render again.
+    expect(transcriptListItems(first, [...transcript], whole, classify).items[2]).toBe(
+      list.items[2],
+    );
+  });
+
+  test("keeps a send and a wait apart when another row, another message, or a failure parts them", () => {
+    expect(keys(first, [sendRow("send", "s-1"), rows[0]!, waitRow("wait", "s-1")])).toEqual([
+      "transcript:top-edge",
+      "send",
+      "a",
+      "wait",
+      "transcript:bottom-edge",
+    ]);
+    expect(keys(first, [sendRow("send", "s-1"), waitRow("wait", "s-2")])).toEqual([
+      "transcript:top-edge",
+      "send",
+      "wait",
+      "transcript:bottom-edge",
+    ]);
+    expect(keys(first, [sendRow("send", "s-1"), waitRow("wait", "s-1", "error")])).toEqual([
+      "transcript:top-edge",
+      "send",
+      "wait",
+      "transcript:bottom-edge",
+    ]);
+  });
+});

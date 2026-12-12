@@ -32,8 +32,8 @@ describe("contract schema defaults", () => {
     ).toThrow();
   });
 
-  test("keeps odt_get_workspaces workspace-free and workspace-scoped tool inputs overrideable", () => {
-    expect(contracts.GetWorkspacesInputSchema.parse({})).toEqual({});
+  test("keeps odt_list_workspaces workspace-free and workspace-scoped tool inputs overrideable", () => {
+    expect(contracts.ListWorkspacesInputSchema.parse({})).toEqual({});
     expect(contracts.ReadTaskInputSchema.parse({ workspaceId: "repo", taskId: "task-1" })).toEqual({
       workspaceId: "repo",
       taskId: "task-1",

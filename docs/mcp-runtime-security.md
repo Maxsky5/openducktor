@@ -22,6 +22,16 @@ Managed sessions get the `odt_browser_*` tools. The MCP process sends the runtim
 - The host resolves the ID only to a task or an active Workspace Session of the same workspace and runtime kind.
 - Agent tools open no network endpoint and give no CDP access.
 
+## Session tool callers
+
+Every agent can read and message every session of its workspace. This is a user decision, so the session tools have no task lock.
+
+- A send names the calling root session as its sender. The host resolves the caller as it does for task tools.
+- The target acts with its own role and permissions. A read-only agent can ask a Builder to change code, and the Builder decides with its own permissions.
+- Any agent can send a message to a write-capable session with `odt_send_session_message`, and that session acts with its own permissions. Prompt guidance is the only guard, so text that an agent reads, such as a web page, can cause such a message.
+- A session cannot send to itself, so a message cannot start turns without end.
+- Prompt guidance is the only limit on agents that message each other in a loop.
+
 ## Electron DevTools endpoint
 
 The Electron app connects the bundled DevTools frontend of each browser tab through a WebSocket endpoint. It is the only network endpoint of the browser feature in Electron.

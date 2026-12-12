@@ -3,6 +3,10 @@ import { connectionOf } from "../connection/client-connection";
 import { errorMessage } from "../lib/errors";
 import { CONNECTION_RECONNECTED_EVENT_KIND } from "../recovery/connection-control-events";
 import { updateWorkspaceSessionQueries, workspaceSessionQueryKeys } from "./workspace-sessions";
+import {
+  invalidateSessionDirectory,
+  invalidateWorkspaceSessionDirectoryEntry,
+} from "./session-directory";
 
 type StatusListener = (error: string | null) => void;
 type Subscription = {
@@ -57,10 +61,21 @@ export const observeWorkspaceSessionRecords = (
             void queryClient.invalidateQueries({
               queryKey: ["workspace-session-archive-preview"],
             });
+            void invalidateSessionDirectory(queryClient);
           }
           return;
         }
-        updateWorkspaceSessionQueries(queryClient, event.workspaceId, event.session);
+        const previous = updateWorkspaceSessionQueries(
+          queryClient,
+          event.workspaceId,
+          event.session,
+        );
+        void invalidateWorkspaceSessionDirectoryEntry(
+          queryClient,
+          event.workspaceId,
+          previous,
+          event.session,
+        );
       })
       .then((stop) => {
         current.starting = false;

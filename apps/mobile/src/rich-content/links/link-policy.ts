@@ -1,15 +1,17 @@
+import { parseSessionLink, type SessionAddress } from "@openducktor/contracts";
 import {
   isChatLocalDestination,
   parseChatFileLink,
 } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 
 /**
- * Decides what a Markdown link does on the device. Web and email links open in the device
- * browser or mail app, like the desktop external URL policy. File links follow the shared chat
- * file-link rules, and the caller opens the file. Every other link stays closed and shows its
- * reason.
+ * Decides what a Markdown link does on the device. Session links open the session in the app.
+ * Web and email links open in the device browser or mail app, like the desktop external URL
+ * policy. File links follow the shared chat file-link rules, and the caller opens the file. Every
+ * other link stays closed and shows its reason.
  */
 export type LinkTarget =
+  | { readonly kind: "session"; readonly session: SessionAddress }
   | { readonly kind: "external"; readonly url: string }
   | { readonly kind: "file"; readonly path: string }
   | { readonly kind: "rejected"; readonly reason: string };
@@ -31,6 +33,9 @@ export const classifyLink = (href: string): LinkTarget => {
   if (destination.startsWith("#")) {
     return rejected("The link points to a place in this text. Scroll to find it.");
   }
+  // The app link of a session, or the address of a session in the web runner or a remote client.
+  const session = parseSessionLink(destination);
+  if (session) return { kind: "session", session };
   const scheme = SCHEME.exec(destination)?.[1]?.toLowerCase();
   if (scheme === "http" || scheme === "https") return webLink(destination);
   if (scheme === "mailto") {
@@ -44,7 +49,7 @@ export const classifyLink = (href: string): LinkTarget => {
     if (file.kind === "invalid") return rejected(file.message);
   }
   return rejected(
-    "This kind of link does not open on this device. Web, email, and file links open.",
+    "This kind of link does not open on this device. Session, web, email, and file links open.",
   );
 };
 

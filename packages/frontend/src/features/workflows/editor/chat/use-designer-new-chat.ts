@@ -13,6 +13,7 @@ import { useNewSessionDraftLaunch } from "@openducktor/frontend-core/workspace-s
 import { repoRootRoleDraftChoices } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-draft-validation";
 import { useCallback, useMemo } from "react";
 import { useCreateModelPickerProps } from "@/pages/workspace-sessions/use-workspace-session-model-picker";
+import { useSessionMentionScope } from "@openducktor/frontend-core/sessions/composer/session-mentions";
 import { useNewDraftComposerModel } from "@/pages/workspace-sessions/workspace-session-chat-composer";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import { useEditorChat, useEditorChatStore, workspaceChatOf } from "./editor-chat-store";
@@ -85,6 +86,7 @@ export function useDesignerNewChat({
     () => ({ workspace: { workspaceId, repoPath } }),
     [repoPath, workspaceId],
   );
+  const sessionMentionScope = useSessionMentionScope(workspaceId, null);
   const composerModel = useNewDraftComposerModel({
     displayedSessionKey: `workflow-designer-new-chat:${workspaceId}:${newChat.generation}`,
     pullRequestSource,
@@ -94,6 +96,7 @@ export function useDesignerNewChat({
     onSend,
     picker,
     promptInput: launch.promptInput,
+    sessionMentionScope,
   });
 
   return {

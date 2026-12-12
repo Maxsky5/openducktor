@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { CLAUDE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
-import { agentModelInfoParts } from "./agent-model-presentation";
+import { agentModelInfoParts, agentModelName } from "./agent-model-presentation";
 
 const catalog: AgentModelCatalog = {
   runtime: CLAUDE_RUNTIME_DESCRIPTOR,
@@ -52,5 +52,13 @@ describe("agentModelInfoParts", () => {
     expect(agentModelInfoParts({ providerId: "claude", modelId: "opus" }, catalog)).toEqual([
       "claude/Opus 5.5",
     ]);
+  });
+});
+
+describe("agentModelName", () => {
+  test("names a model by its catalog name, and by its ID when the catalog does not list it", () => {
+    expect(agentModelName({ providerId: "claude", modelId: "opus" }, catalog)).toBe("Opus 5.5");
+    expect(agentModelName({ providerId: "claude", modelId: "haiku-9" }, catalog)).toBe("haiku-9");
+    expect(agentModelName({ providerId: "claude", modelId: "opus" }, null)).toBe("opus");
   });
 });

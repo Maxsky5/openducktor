@@ -7,8 +7,8 @@ import {
   appendTerminalExcerptToDraft,
   createEmptyComposerDraft,
   createTextSegment,
-  draftHasMeaningfulContent,
 } from "../../drafts/agent-chat-composer-draft";
+import { draftHasMeaningfulContent } from "../../drafts/agent-chat-composer-message-parts";
 import { createAgentStudioChatDraftPersistence } from "./agent-studio-chat-draft";
 import type {
   AgentChatDraftPersistence,

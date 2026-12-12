@@ -19,6 +19,7 @@ import { AgentChatComposerSendControl } from "@/components/features/agents/agent
 import { AgentChatThreadRow } from "@/components/features/agents/agent-chat/agent-chat-thread-row";
 import { ToolRunGroup } from "@/components/features/agents/agent-chat/agent-chat-tool-run";
 import { buildToolRunItems } from "@/components/features/agents/agent-chat/agent-chat-tool-run-layout";
+import { AgentExchangeGroup } from "@/components/features/agents/agent-chat/agent-chat-agent-exchange-group";
 import { readToolRunClassifier } from "@openducktor/frontend-core/sessions/transcript/tool-runs";
 import { ChatWorkflowContext } from "@/components/features/agents/agent-chat/agent-chat-workflow-context";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
@@ -158,8 +159,11 @@ function TourTranscript({ task, rows, children }: TourTranscriptProps): ReactEle
         <AgentChatSettingsProvider value={null}>
           <ChatWorkflowContext.Provider value={task}>
             {buildToolRunItems(rows, readToolRunClassifier(CODEX_PRESENTATION.presentToolCall)).map(
-              (item) =>
-                item.kind === "tool_run" ? (
+              (item) => {
+                if (item.kind === "agent_exchange") {
+                  return <AgentExchangeGroup key={item.key} item={item} />;
+                }
+                return item.kind === "tool_run" ? (
                   <ToolRunGroup
                     key={item.key}
                     item={item}
@@ -174,7 +178,8 @@ function TourTranscript({ task, rows, children }: TourTranscriptProps): ReactEle
                     sessionIdentity={null}
                     runtimePresentation={CODEX_PRESENTATION}
                   />
-                ),
+                );
+              },
             )}
           </ChatWorkflowContext.Provider>
         </AgentChatSettingsProvider>

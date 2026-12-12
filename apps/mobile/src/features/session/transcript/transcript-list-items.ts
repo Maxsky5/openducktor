@@ -1,9 +1,16 @@
+import {
+  ODT_SEND_SESSION_MESSAGE_TOOL_NAME,
+  ODT_WAIT_SESSION_REPLY_TOOL_NAME,
+} from "@openducktor/contracts";
+import { readOdtToolName } from "@openducktor/frontend-core/sessions/messages/odt-tool-call";
+import { readSessionSendId } from "@openducktor/frontend-core/sessions/messages/session-tool-call";
 import type { AgentChatTranscriptRow } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
 import {
   groupToolRuns,
   type ToolRun,
   type ToolRunClassifier,
   type ToolRunRow,
+  type ToolRunSegment,
   type ToolRunSummary,
 } from "@openducktor/frontend-core/sessions/transcript/tool-runs";
 import type { MessagePartItem } from "./transcript-message-parts";
@@ -44,10 +51,24 @@ export type ToolRunListItem = ToolRunSummary & {
   readonly settled: boolean;
 };
 
+type MessageRow = Extract<AgentChatTranscriptRow, { kind: "message" }>;
+
+/**
+ * A message that this agent sent to another agent and the wait that follows it for its reply, as
+ * the desktop `AgentExchangeItem`. The two calls show as one conversation.
+ */
+export type AgentExchangeListItem = {
+  readonly kind: "agent_exchange";
+  readonly key: string;
+  readonly send: MessageRow;
+  readonly wait: MessageRow;
+};
+
 export type TranscriptListItem =
   | AgentChatTranscriptRow
   | MessagePartItem
   | ToolRunListItem
+  | AgentExchangeListItem
   | BottomEdgeItem
   | TopEdgeItem;
 
@@ -81,6 +102,66 @@ const runItem = (run: ToolRun, followed: boolean): ToolRunListItem => {
   };
   runItems.set(run, item);
   return item;
+};
+
+/** The send ID of a session tool call of this kind that did not fail, or null for other rows. */
+const readExchangeSendId = (
+  row: AgentChatTranscriptRow | undefined,
+  tool: typeof ODT_SEND_SESSION_MESSAGE_TOOL_NAME | typeof ODT_WAIT_SESSION_REPLY_TOOL_NAME,
+): string | null => {
+  if (row?.kind !== "message") return null;
+  const meta = row.message.meta;
+  if (meta?.kind !== "tool" || meta.status === "error" || meta.denial) return null;
+  return readOdtToolName(meta.tool) === tool ? readSessionSendId(meta) : null;
+};
+
+// An exchange keeps its item while its two rows do not change, so the list keeps its cell.
+const exchangeItems = new WeakMap<MessageRow, AgentExchangeListItem>();
+
+const exchangeItem = (send: MessageRow, wait: MessageRow): AgentExchangeListItem => {
+  const known = exchangeItems.get(send);
+  if (known?.wait === wait) return known;
+  const item: AgentExchangeListItem = {
+    kind: "agent_exchange",
+    key: `${send.key}:agent-exchange`,
+    send,
+    wait,
+  };
+  exchangeItems.set(send, item);
+  return item;
+};
+
+/** A part of the list: a segment of the transcript, or an exchange of two rows at `index`. */
+type ListSegment =
+  | ToolRunSegment
+  | { kind: "agent_exchange"; item: AgentExchangeListItem; index: number };
+
+/**
+ * Joins a send to another agent and the wait that directly follows it for the same message into
+ * one segment, as the desktop `joinAgentExchanges`.
+ */
+const joinAgentExchanges = (segments: readonly ToolRunSegment[]): ListSegment[] => {
+  const joined: ListSegment[] = [];
+  for (let index = 0; index < segments.length; index += 1) {
+    const segment = segments[index]!;
+    const next = segments[index + 1];
+    if (segment.kind === "row" && next?.kind === "row") {
+      const sendId = readExchangeSendId(segment.row, ODT_SEND_SESSION_MESSAGE_TOOL_NAME);
+      if (
+        sendId !== null &&
+        segment.row.kind === "message" &&
+        next.row.kind === "message" &&
+        readExchangeSendId(next.row, ODT_WAIT_SESSION_REPLY_TOOL_NAME) === sendId
+      ) {
+        const item = exchangeItem(segment.row, next.row);
+        joined.push({ kind: "agent_exchange", item, index: segment.index });
+        index += 1;
+        continue;
+      }
+    }
+    joined.push(segment);
+  }
+  return joined;
 };
 
 const BOTTOM_EDGE: BottomEdgeItem = { kind: "bottom_edge", key: "transcript:bottom-edge" };
@@ -198,11 +279,18 @@ const buildTranscriptListEntry = (
       topItemOfRow[index] = items.length - 1;
     }
   };
-  // Each row alone, or a run of consecutive tool run rows.
-  const segments = groupToolRuns(rows, classify);
+  // Adds a send and the wait that follows it, which start at `start`, as one item.
+  const addExchange = (start: number, item: AgentExchangeListItem): void => {
+    add(item, start);
+    topItemOfRow[start] = items.length - 1;
+    topItemOfRow[start + 1] = items.length - 1;
+  };
+  // Each row alone, a run of consecutive tool run rows, or an exchange between agents.
+  const segments = joinAgentExchanges(groupToolRuns(rows, classify));
   const addSegments = (ordered: typeof segments): void => {
     for (const segment of ordered) {
       if (segment.kind === "tool_run") addToolRun(segment.index, segment.run);
+      else if (segment.kind === "agent_exchange") addExchange(segment.index, segment.item);
       else addRow(segment.index);
     }
   };
@@ -228,7 +316,8 @@ const buildTranscriptListEntry = (
 /**
  * The items of a list in its content order, with an edge item at each end. A long answer or
  * reasoning text shows as its parts. Consecutive tool run calls show as one item, but an edit, a
- * web search, or a tool call alone shows as the other tool rows. The inverted
+ * web search, or a tool call alone shows as the other tool rows. A send to another agent and the
+ * wait that directly follows it for the same message show as one item. The inverted
  * list shows its items from the bottom of the screen, so it takes the rows and the parts of each
  * message in reverse order.
  */

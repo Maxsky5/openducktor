@@ -8,8 +8,12 @@ import {
 } from "@/test-utils/focused-fixture";
 import {
   type AgentChatComposerDraft,
+  type AgentChatComposerSegment,
+  type applyComposerDraftEdit,
+  createSessionMentionSegment,
   createTextSegment,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { formatSessionLink } from "@openducktor/contracts";
 import { useAgentChatComposerEditorEvents } from "./use-agent-chat-composer-editor-events";
 import type {
   ActiveTextSelection,
@@ -23,6 +27,8 @@ type EventsTestSetupOverrides = {
   activeSelection?: ActiveTextSelection | null;
   lineBreakTarget?: TextSelectionTarget | null;
   disabled?: boolean;
+  resolvePastedText?: EventsHookArgs["resolvePastedText"];
+  rememberedSelectionTarget?: TextSelectionTarget | null;
 };
 
 const createDraft = (text = "hello", segmentId = "segment-1"): AgentChatComposerDraft => ({
@@ -84,7 +90,7 @@ const createEventsTestSetup = (overrides: EventsTestSetupOverrides = {}) => {
 
   const selection: EventsHookArgs["selection"] = {
     rememberSelectionTarget: mock(() => {}),
-    getRememberedSelectionTarget: mock(() => null),
+    getRememberedSelectionTarget: mock(() => overrides.rememberedSelectionTarget ?? null),
     setPendingInputState: mock(() => {}),
     getPendingInputState: mock(() => null),
     clearPendingInputState: mock(() => {}),
@@ -107,13 +113,14 @@ const createEventsTestSetup = (overrides: EventsTestSetupOverrides = {}) => {
   const moveActiveReferenceIndex = mock(() => false);
   const moveActiveSlashIndex = mock(() => false);
   const moveActiveSkillIndex = mock(() => false);
-  const applyEditResult = mock(() => true);
+  const applyEditResult = mock((_result: ReturnType<typeof applyComposerDraftEdit>) => true);
   const clearComposerContents = mock(() => true);
   const insertNewlineAtSelectionTarget = mock(() => true);
   const selectSlashCommand = mock(() => {});
   const selectSkillReference = mock(() => {});
   const selectSubagentReference = mock(() => {});
   const selectFileSearchResult = mock(() => {});
+  const selectSessionMention = mock(() => {});
 
   const args: EventsHookArgs = {
     disabled: overrides.disabled ?? false,
@@ -155,6 +162,8 @@ const createEventsTestSetup = (overrides: EventsTestSetupOverrides = {}) => {
     selectSkillReference,
     selectSubagentReference,
     selectFileSearchResult,
+    selectSessionMention,
+    resolvePastedText: overrides.resolvePastedText ?? null,
   };
 
   const harness = createHookHarness(
@@ -165,6 +174,7 @@ const createEventsTestSetup = (overrides: EventsTestSetupOverrides = {}) => {
   return {
     harness,
     root,
+    latestDraftRef,
     sourceDraft,
     activeSelection,
     lineBreakTarget,
@@ -176,6 +186,7 @@ const createEventsTestSetup = (overrides: EventsTestSetupOverrides = {}) => {
     closeReferenceMenu,
     closeSkillMenu,
     insertNewlineAtSelectionTarget,
+    applyEditResult,
   };
 };
 
@@ -241,6 +252,95 @@ describe("useAgentChatComposerEditorEvents", () => {
     expect(setup.onEditorInput).not.toHaveBeenCalled();
     expect(setup.selection.resolveActiveTextSelection).not.toHaveBeenCalled();
 
+    await setup.harness.unmount();
+  });
+
+  const pasteSessionLink = async (
+    setup: ReturnType<typeof createEventsTestSetup>,
+    text: string,
+  ): Promise<void> => {
+    // The editor DOM holds one text segment, and the caret is at its end.
+    setup.root.setAttribute("data-composer-content-root", "");
+    const segment = document.createElement("span");
+    segment.dataset.textSegmentId = "segment-1";
+    segment.textContent = "hello";
+    setup.root.append(segment);
+    document.body.append(setup.root);
+    const range = document.createRange();
+    range.setStart(segment.firstChild ?? segment, 5);
+    range.collapse(true);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    const clipboardData = createDataTransferFixture({ types: ["text/plain"] });
+    clipboardData.setData("text/plain", text);
+    await setup.harness.run((state) => {
+      state.handleEditorPaste({
+        currentTarget: setup.root,
+        target: setup.root,
+        preventDefault: mock(() => {}),
+        clipboardData,
+      });
+    });
+  };
+
+  test("pastes session links as text at once, then turns the pasted range into chips", async () => {
+    const address = { workspaceId: "ws-1", kind: "workspace" as const, workspaceSessionId: "c-1" };
+    const link = formatSessionLink(address);
+    const pasted = `See ${link} now`;
+    const resolvePastedText = mock(async () => [
+      createTextSegment("See "),
+      createSessionMentionSegment(address, "Login decision", "chip-1"),
+      createTextSegment(" now"),
+    ]);
+    const setup = createEventsTestSetup({
+      resolvePastedText,
+      rememberedSelectionTarget: { segmentId: "segment-1", offset: 5 + pasted.length },
+    });
+    await setup.harness.mount();
+    await pasteSessionLink(setup, pasted);
+    await setup.harness.run(async () => {
+      await Promise.resolve();
+    });
+
+    expect(setup.onDraftChange).toHaveBeenCalled();
+    expect(resolvePastedText).toHaveBeenCalledWith(pasted);
+    const result = setup.applyEditResult.mock.calls[0]?.[0];
+    expect(
+      result?.draft.segments.map((segment) =>
+        segment.kind === "text" ? segment.text : segment.kind,
+      ),
+    ).toEqual(["helloSee ", "session_mention", " now"]);
+
+    setup.root.remove();
+    await setup.harness.unmount();
+  });
+
+  test("keeps pasted links as text when the draft changed before the check ended", async () => {
+    const address = { workspaceId: "ws-1", kind: "workspace" as const, workspaceSessionId: "c-1" };
+    const link = formatSessionLink(address);
+    let finish: (segments: AgentChatComposerSegment[]) => void = () => {};
+    const resolvePastedText = mock(
+      () =>
+        new Promise<AgentChatComposerSegment[]>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const setup = createEventsTestSetup({
+      resolvePastedText,
+      rememberedSelectionTarget: { segmentId: "segment-1", offset: 5 + link.length },
+    });
+    await setup.harness.mount();
+    await pasteSessionLink(setup, link);
+    // A send clears the draft while the check runs.
+    setup.latestDraftRef.current = createDraft("", "segment-2");
+    await setup.harness.run(async () => {
+      finish([createSessionMentionSegment(address, "Login decision", "chip-1")]);
+      await Promise.resolve();
+    });
+
+    expect(setup.applyEditResult).not.toHaveBeenCalled();
+
+    setup.root.remove();
     await setup.harness.unmount();
   });
 });

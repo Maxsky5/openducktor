@@ -18,7 +18,7 @@ import {
 } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-history-chat-messages";
 import { createSessionMessagesState } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
 
-const historyOwner = (messages: AgentChatMessage[]) => ({
+const historyOwner = (messages: readonly AgentChatMessage[]) => ({
   externalSessionId: "external-1",
   messages: createSessionMessagesFixture("external-1", messages),
 });
@@ -648,7 +648,7 @@ describe("agent-orchestrator/support/session-history-chat-messages", () => {
       text: "The task is ready.",
       completed: true,
     } satisfies AgentSessionHistoryMessage["parts"][number];
-    const project = (parts: AgentSessionHistoryMessage["parts"]): AgentChatMessage[] =>
+    const project = (parts: AgentSessionHistoryMessage["parts"]): readonly AgentChatMessage[] =>
       historyToChatMessages(
         [
           {
@@ -1202,7 +1202,7 @@ describe("agent-orchestrator/support/session-history-chat-messages", () => {
         },
       ];
       const parseTimestamp = spyOn(Date, "parse");
-      let messages: AgentChatMessage[];
+      let messages: readonly AgentChatMessage[];
       let timestampReads: number;
       try {
         messages = historyToChatMessages(history, { role: "spec" });

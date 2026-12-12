@@ -101,12 +101,15 @@ export const workspaceSessionIdsQueryOptions = (workspaceId: string) =>
     includeSessionId,
   );
 
-/** Apply ordered metadata and retain it for any older snapshot still in flight. */
+/**
+ * Apply ordered metadata and retain it for any older snapshot still in flight. Returns the record
+ * that the cached lists held before.
+ */
 export const updateWorkspaceSessionQueries = (
   queryClient: QueryClient,
   workspaceId: string,
   session: WorkspaceSession,
-): void => {
+): WorkspaceSession | undefined => {
   const previous = [false, true]
     .flatMap(
       (archived) =>
@@ -152,6 +155,7 @@ export const updateWorkspaceSessionQueries = (
       return applyRecord(current, session, archived);
     });
   }
+  return previous;
 };
 
 /** Reads the first active workspace session ID from the cache, optionally excluding one ID. */

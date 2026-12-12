@@ -1,5 +1,5 @@
 import {
-  type GetWorkspacesResult,
+  type ListWorkspacesResult,
   ODT_BROWSER_BRIDGE_TIMEOUT_MS,
   ODT_HOST_BRIDGE_RESPONSE_SCHEMAS,
   ODT_MCP_BRIDGE_VERSION,
@@ -17,6 +17,9 @@ import {
   type OdtBrowserToolName,
   type OdtBrowserToolResult,
   type OdtHostBridgeReady,
+  type OdtSessionToolName,
+  ODT_SEND_SESSION_MESSAGE_TOOL_NAME,
+  ODT_WAIT_SESSION_REPLY_TOOL_NAME,
   type OdtToolName,
   odtHostBridgeReadySchema,
   odtToolErrorPayloadSchema,
@@ -31,7 +34,10 @@ type ToolOutput<Name extends OdtToolName> = z.infer<
   (typeof ODT_HOST_BRIDGE_RESPONSE_SCHEMAS)[Name]
 >;
 /** Workspace task tools. Managed artifact writes and workflow events also send their native caller. */
-export type WorkspaceTaskToolName = Exclude<WorkspaceScopedOdtToolName, OdtBrowserToolName>;
+export type WorkspaceTaskToolName = Exclude<
+  WorkspaceScopedOdtToolName,
+  OdtBrowserToolName | OdtSessionToolName
+>;
 type OdtToolInput = ToolInput<OdtToolName> & { caller?: OdtCaller };
 type BrowserBridgeBody = ToolInput<OdtBrowserToolName> & {
   workspaceId: string;
@@ -53,8 +59,15 @@ type BridgeRequestHeaders = {
 
 export type OdtHostBridgeClientPort = {
   ready(): Promise<OdtHostBridgeReady>;
-  getWorkspaces(): Promise<GetWorkspacesResult>;
+  listWorkspaces(): Promise<ListWorkspacesResult>;
   call<Name extends WorkspaceTaskToolName>(
+    toolName: Name,
+    workspaceId: string,
+    input: ToolInput<Name>,
+    caller?: OdtCaller,
+  ): Promise<ToolOutput<Name>>;
+  /** A managed session names itself as `caller`. Another client sends none. */
+  callSessionTool<Name extends OdtSessionToolName>(
     toolName: Name,
     workspaceId: string,
     input: ToolInput<Name>,
@@ -235,8 +248,8 @@ export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
     return ready;
   }
 
-  async getWorkspaces(): Promise<GetWorkspacesResult> {
-    return this.invokeJson("odt_get_workspaces", {});
+  async listWorkspaces(): Promise<ListWorkspacesResult> {
+    return this.invokeJson("odt_list_workspaces", {});
   }
 
   async call<Name extends WorkspaceTaskToolName>(
@@ -253,6 +266,24 @@ export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
       body.caller = caller;
     }
     return this.invokeJson(toolName, body);
+  }
+
+  async callSessionTool<Name extends OdtSessionToolName>(
+    toolName: Name,
+    workspaceId: string,
+    input: ToolInput<Name>,
+    caller?: OdtCaller,
+  ): Promise<ToolOutput<Name>> {
+    const body: OdtToolInput = { ...input, workspaceId };
+    if (caller) {
+      body.caller = caller;
+    }
+    // A wait can hold the call for its whole time limit, as a browser wait does, and a send can
+    // reattach its target first. A short limit would end a send that the host still delivers.
+    return toolName === ODT_WAIT_SESSION_REPLY_TOOL_NAME ||
+      toolName === ODT_SEND_SESSION_MESSAGE_TOOL_NAME
+      ? this.invokeJson(toolName, body, ODT_BROWSER_BRIDGE_TIMEOUT_MS)
+      : this.invokeJson(toolName, body);
   }
 
   async callBrowserTool<Name extends OdtBrowserToolName>(
@@ -273,6 +304,7 @@ export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
   private async invokeJson<Name extends OdtToolName>(
     command: Name,
     input: OdtToolInput,
+    timeoutMs?: number,
   ): Promise<ToolOutput<Name>>;
   private async invokeJson(
     command: OdtToolName,

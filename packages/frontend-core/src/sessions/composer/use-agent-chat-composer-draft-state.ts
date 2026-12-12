@@ -3,8 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   type AgentChatComposerDraft,
   createEmptyComposerDraft,
-  draftHasMeaningfulContent,
 } from "../../drafts/agent-chat-composer-draft";
+import { draftHasMeaningfulContent } from "../../drafts/agent-chat-composer-message-parts";
 import type {
   AgentChatDraftPersistence,
   AgentChatDraftScope,

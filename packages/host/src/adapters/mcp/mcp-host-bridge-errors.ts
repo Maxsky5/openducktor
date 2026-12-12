@@ -4,14 +4,20 @@ import {
   BrowserServiceError,
   browserServiceErrorToFailure,
 } from "../../application/browser/browser-service-error";
-import type { OdtMcpBrowserBridgeError } from "../../application/mcp/odt-mcp-bridge-service";
+import type {
+  OdtMcpBrowserBridgeError,
+  OdtMcpSessionToolsError,
+} from "../../application/mcp/odt-mcp-bridge-service";
 import {
   type OdtWorkflowsBridgeError,
   OdtWorkflowsInputError,
 } from "../../application/mcp/workflows/odt-workflows-bridge-service";
 import { HostOperationError, type HostOperationErrorAggregate } from "../../effect/host-errors";
 
-export type McpHostBridgeError = OdtMcpBrowserBridgeError | OdtWorkflowsBridgeError;
+export type McpHostBridgeError =
+  | OdtMcpBrowserBridgeError
+  | OdtMcpSessionToolsError
+  | OdtWorkflowsBridgeError;
 
 const errorDetailsSchema = z.record(z.string(), z.json());
 

@@ -1,5 +1,5 @@
 import type { AgentFileSearchResult, AgentSubagentReference } from "@openducktor/core";
-import { Bot, ChevronRight, LoaderCircle } from "lucide-react";
+import { Bot, ChevronRight } from "lucide-react";
 import type { ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,7 +12,11 @@ import {
   resolveAgentChatComposerReferenceMenuVisibility,
 } from "./agent-chat-composer-menu-state";
 import { AgentChatFileReferenceIcon } from "./agent-chat-file-reference-icon";
+import type { SessionDirectoryEntry } from "@openducktor/contracts";
+import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
+import { sessionDirectoryEntrySubtitle } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import type { ReferenceMenuItem } from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
+import { SessionIcon } from "./agent-chat-session-icon";
 
 type AgentChatComposerReferenceMenuProps = {
   listboxId: string;
@@ -27,6 +31,15 @@ type AgentChatComposerReferenceMenuProps = {
   onRetrySubagents: (() => void) | null;
   onSelectFile: (result: AgentFileSearchResult) => void;
   onSelectSubagent: (subagent: AgentSubagentReference) => void;
+  onSelectSession: (entry: SessionDirectoryEntry) => void;
+  /** The search of sessions failed. */
+  sessionSearchError: string | null;
+};
+
+/** What the reference menu reads now, for its header. */
+const referenceMenuLoadingText = (subagents: boolean, files: boolean): string | null => {
+  if (subagents) return "Loading subagents";
+  return files ? "Searching files" : null;
 };
 
 export function AgentChatComposerReferenceMenu({
@@ -42,6 +55,8 @@ export function AgentChatComposerReferenceMenu({
   onRetrySubagents,
   onSelectFile,
   onSelectSubagent,
+  onSelectSession,
+  sessionSearchError,
 }: AgentChatComposerReferenceMenuProps): ReactElement | null {
   const { showSubagentsLoading, showFileSearchLoading, showEmptyState, shouldRenderMenu } =
     resolveAgentChatComposerReferenceMenuVisibility({
@@ -63,18 +78,9 @@ export function AgentChatComposerReferenceMenu({
       label="References"
       activeIndex={activeIndex}
       items={items}
-      isBusy={showSubagentsLoading || showFileSearchLoading}
+      loading={referenceMenuLoadingText(showSubagentsLoading, showFileSearchLoading)}
       feedback={
         <>
-          {showSubagentsLoading ? (
-            <div
-              role="status"
-              className="flex items-center gap-2 border-b border-border px-3 py-2 text-sm text-muted-foreground"
-            >
-              <LoaderCircle className="size-4 animate-spin" />
-              <span>Loading subagents</span>
-            </div>
-          ) : null}
           {subagentsError ? (
             <div
               role="alert"
@@ -94,13 +100,9 @@ export function AgentChatComposerReferenceMenu({
               ) : null}
             </div>
           ) : null}
-          {showFileSearchLoading ? (
-            <div
-              role="status"
-              className="flex items-center gap-2 border-b border-border px-3 py-2 text-sm text-muted-foreground"
-            >
-              <LoaderCircle className="size-4 animate-spin" />
-              <span>Searching files</span>
+          {sessionSearchError ? (
+            <div role="alert" className="border-b border-border px-3 py-2 text-sm text-destructive">
+              {sessionSearchError}
             </div>
           ) : null}
           {fileSearchError ? (
@@ -118,6 +120,17 @@ export function AgentChatComposerReferenceMenu({
     >
       {items.map((item, index) => {
         const isActive = index === activeIndex;
+        if (item.kind === "session") {
+          return (
+            <SessionReferenceMenuRow
+              key={item.id}
+              optionId={getComposerPopupOptionId(listboxId, index)}
+              entry={item.entry}
+              isActive={isActive}
+              onSelect={onSelectSession}
+            />
+          );
+        }
         if (item.kind === "subagent") {
           return (
             <SubagentReferenceMenuRow
@@ -140,6 +153,39 @@ export function AgentChatComposerReferenceMenu({
         );
       })}
     </AgentChatComposerMenu>
+  );
+}
+
+function SessionReferenceMenuRow({
+  optionId,
+  entry,
+  isActive,
+  onSelect,
+}: {
+  optionId: string;
+  entry: SessionDirectoryEntry;
+  isActive: boolean;
+  onSelect: (entry: SessionDirectoryEntry) => void;
+}): ReactElement {
+  // The time since the last activity tells apart the sessions of one role. It updates each minute.
+  const subtitle = useMinuteClockLabel((now) => sessionDirectoryEntrySubtitle(entry, now));
+  return (
+    <AgentChatComposerMenuRow
+      optionId={optionId}
+      isActive={isActive}
+      onSelect={() => onSelect(entry)}
+    >
+      <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-500/(--chip-fill) dark:text-indigo-300">
+        <SessionIcon address={entry.address} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium text-foreground">
+          {entry.displayName}
+        </span>
+        <span className="block truncate text-xs text-muted-foreground">{subtitle}</span>
+      </span>
+      <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+    </AgentChatComposerMenuRow>
   );
 }
 

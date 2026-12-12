@@ -505,7 +505,7 @@ describe("OpenCode V2 live observation", () => {
     {
       role: "build",
       allowed: ["odt_apply_workflow_event", "odt_set_task_artifact"],
-      blocked: "odt_get_workspaces",
+      blocked: "odt_list_workspaces",
     },
     { role: "qa", allowed: ["odt_set_task_artifact"], blocked: "odt_apply_workflow_event" },
   ] as const)(

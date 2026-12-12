@@ -89,6 +89,7 @@ export const BUILTIN_SHORTCUT_ACTION_IDS = [
   "chat-read",
   "chat-unread",
   "chat-copy-id",
+  "chat-copy-link",
   "chat-copy-path",
   "session-send",
   "session-stop",

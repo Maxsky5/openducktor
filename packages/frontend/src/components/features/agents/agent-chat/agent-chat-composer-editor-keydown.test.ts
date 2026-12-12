@@ -158,6 +158,7 @@ const createKeyDownTestSetup = (overrides: KeyDownTestSetupOverrides = {}) => {
   const selectSkillReference = mock(() => {});
   const selectSubagentReference = mock(() => {});
   const selectFileSearchResult = mock(() => {});
+  const selectSessionMention = mock(() => {});
   const applyEditResult = mock(() => overrides.applyEditResult ?? true);
 
   return {
@@ -178,6 +179,7 @@ const createKeyDownTestSetup = (overrides: KeyDownTestSetupOverrides = {}) => {
     selectSkillReference,
     selectSubagentReference,
     selectFileSearchResult,
+    selectSessionMention,
     applyEditResult,
     selectComposerContents,
     isComposerContentFullySelected,
@@ -216,6 +218,7 @@ const createKeyDownTestSetup = (overrides: KeyDownTestSetupOverrides = {}) => {
         selectSkillReference,
         selectSubagentReference,
         selectFileSearchResult,
+        selectSessionMention,
         applyEditResult,
       };
       if (overrides.promptRecall) {

@@ -1,4 +1,10 @@
-import { agentToolDataSchema, type AgentToolData } from "@openducktor/contracts";
+import {
+  agentToolDataSchema,
+  type AgentToolData,
+  formatSessionId,
+  isOdtSessionToolName,
+  parseSessionLink,
+} from "@openducktor/contracts";
 import { z } from "zod";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import { extractAllFileEditData } from "./file-edit-tool";
@@ -238,6 +244,10 @@ export const buildToolSummary = (
   const fileEditData =
     toolType === "file_edit" ? extractAllFileEditData(meta, workingDirectory) : [];
 
+  if (odtTool !== null && isOdtSessionToolName(odtTool)) {
+    return compactText(sessionToolSummary(meta.input), 160);
+  }
+
   if (lowerTool === "read_task" || odtTool === "odt_read_task") {
     const taskId = extractTaskId(meta.input);
     if (taskId) {
@@ -321,4 +331,14 @@ export const buildToolSummary = (
   }
 
   return "";
+};
+
+/** The session or the filter of a session tool call, as an OpenDucktor session ID or text. */
+const sessionToolSummary = (input: ToolMeta["input"]): string => {
+  const session = readInputString(input, ["session"]);
+  if (session) {
+    const link = parseSessionLink(session);
+    return link ? formatSessionId(link) : session;
+  }
+  return readInputString(input, ["query", "taskId"]) ?? "";
 };

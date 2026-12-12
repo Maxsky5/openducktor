@@ -15,7 +15,12 @@ import Animated, {
   useSharedValue,
 } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
-import { referenceChipColors, referenceChipIcon } from "@/features/session/reference-chip-paint";
+import { SessionRoleGlyph } from "@/features/session/session-role-glyph";
+import {
+  referenceChipColors,
+  referenceChipIcon,
+  unavailableChipColors,
+} from "@/features/session/reference-chip-paint";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { focusWithKeyboard } from "@/ui/focus-with-keyboard";
 import { useCompactHeight, useFontScale } from "@/ui/window-metrics";
@@ -219,10 +224,14 @@ function DraftText({ spans, visible }: { spans: ComposerSpan[]; visible: boolean
   );
 }
 
+/** The colors of a chip pill: muted for a session that is not available. */
+const chipColors = (theme: ReturnType<typeof useAppTheme>, chip: ChipSpan) =>
+  chip.unavailable ? unavailableChipColors(theme) : referenceChipColors(theme, chip.chip);
+
 /** The part of a chip that the pill covers: the pads and the label in the 12-point chip font. */
 function ChipLabel({ span, visible }: { span: ChipSpan; visible: boolean }): ReactElement {
   const theme = useAppTheme();
-  const color = visible ? referenceChipColors(theme, span.chip).color : undefined;
+  const color = visible ? chipColors(theme, span).color : undefined;
   return (
     <Text>
       {span.padStart}
@@ -284,7 +293,7 @@ const ChipPill = memo(function ChipPill({
   const theme = useAppTheme();
   const fontScale = useFontScale();
   const [place, setPlace] = useState<PillPlace>({ line: null, width: null });
-  const colors = referenceChipColors(theme, chip.chip);
+  const colors = chipColors(theme, chip);
   const icon = referenceChipIcon(chip.chip, chip.fileKind);
   const height = PILL_HEIGHT * fontScale;
   const { line, width } = place;
@@ -332,7 +341,13 @@ const ChipPill = memo(function ChipPill({
             },
           ]}
         >
-          {icon ? (
+          {chip.chip === "session_task" ? (
+            <SessionRoleGlyph
+              role={chip.sessionRole}
+              size={PILL_ICON_SIZE * fontScale}
+              color={colors.color}
+            />
+          ) : icon ? (
             <Icon name={icon} size={PILL_ICON_SIZE * fontScale} colorValue={colors.color} />
           ) : null}
         </View>

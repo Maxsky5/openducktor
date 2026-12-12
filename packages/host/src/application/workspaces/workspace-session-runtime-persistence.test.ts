@@ -1,5 +1,6 @@
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
+import { workspaceSessionSystemPrompt } from "@openducktor/workflows";
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
 import { workspaceSessionCatalog } from "../../test-support/workspace-session-ownership";
 import { createDefaultGlobalConfig } from "../../config/global-config";
@@ -37,6 +38,8 @@ import {
   toPromiseHostCommandRouter,
 } from "../../interface/router/host-command-router";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+
+const ORIGINAL_PROMPT_WITH_GUIDANCE = workspaceSessionSystemPrompt("Original instructions.");
 
 describe("Workspace Session persistence through the shared command module", () => {
   let database: SqliteTaskStoreTestHarness;
@@ -265,7 +268,7 @@ describe("Workspace Session persistence through the shared command module", () =
         expect(h.inputs[0]).toMatchObject({
           externalSessionId: h.ref.externalSessionId,
           model: h.record.selectedModel,
-          systemPrompt: "Original instructions.",
+          systemPrompt: ORIGINAL_PROMPT_WITH_GUIDANCE,
         });
       } finally {
         await Effect.runPromise(h.live.shutdownOperations());
@@ -298,11 +301,12 @@ describe("Workspace Session persistence through the shared command module", () =
         ),
     );
     expect(h.inputs).toHaveLength(2);
+    // Resume and every send carry the session tools guidance after the role prompt.
     expect(h.inputs[0]).toMatchObject({
-      systemPrompt: "Original instructions.",
+      systemPrompt: ORIGINAL_PROMPT_WITH_GUIDANCE,
       model: h.record.selectedModel,
     });
-    expect(h.inputs[1]).toMatchObject({ systemPrompt: "Original instructions." });
+    expect(h.inputs[1]).toMatchObject({ systemPrompt: ORIGINAL_PROMPT_WITH_GUIDANCE });
     expect(h.inputs[1]).not.toHaveProperty("model");
     const saved = await h.get();
     expect(saved.generatedTitle).toBe("First accepted prompt");
@@ -360,11 +364,13 @@ describe("Workspace Session persistence through the shared command module", () =
     for (const input of h.inputs)
       expect(input).toMatchObject({
         sessionScope: designerScope,
-        systemPrompt: BUILTIN_WORKFLOW_DESIGNER_ROLE.systemPrompt,
+        systemPrompt: workspaceSessionSystemPrompt(BUILTIN_WORKFLOW_DESIGNER_ROLE.systemPrompt),
       });
     expect(
       await Effect.runPromise(h.persistence.prepareForkSource({ ...h.ref, sessionScope })),
-    ).toMatchObject({ systemPrompt: BUILTIN_WORKFLOW_DESIGNER_ROLE.systemPrompt });
+    ).toMatchObject({
+      systemPrompt: workspaceSessionSystemPrompt(BUILTIN_WORKFLOW_DESIGNER_ROLE.systemPrompt),
+    });
     expect((await h.get()).roleSnapshot).toEqual(savedRole);
   });
 
@@ -387,7 +393,7 @@ describe("Workspace Session persistence through the shared command module", () =
         workspaceId: "fairnest",
         builtinRole: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
       },
-      systemPrompt: BUILTIN_WORKFLOW_DESIGNER_ROLE.systemPrompt,
+      systemPrompt: workspaceSessionSystemPrompt(BUILTIN_WORKFLOW_DESIGNER_ROLE.systemPrompt),
     });
   });
 

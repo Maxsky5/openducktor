@@ -93,6 +93,7 @@ const buildModel = () => ({
     onCatalogMenuOpen: () => {},
     searchFiles: async () => [],
     pullRequestSource: null,
+    sessionMentionScope: null,
     agentOptions: [{ value: "Hephaestus (Deep Agent)", label: "Hephaestus (Deep Agent)" }],
     modelPicker: {
       runtimes: [],

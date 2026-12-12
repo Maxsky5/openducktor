@@ -1,3 +1,5 @@
+import { resolveDraftSessionReferences } from "../../drafts/session-link-paste";
+import type { SessionMentionScope } from "../../sessions/composer/session-mentions";
 import type {
   StartupOwnership,
   WorkspaceSession,
@@ -6,10 +8,8 @@ import type {
 } from "@openducktor/contracts";
 import type { AgentDeliveryAvailability, AgentUserMessagePart } from "@openducktor/core";
 import type { ClientConnection } from "../../connection/client-connection";
-import {
-  type AgentChatComposerDraft,
-  draftHasMeaningfulContent,
-} from "../../drafts/agent-chat-composer-draft";
+import { type AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
+import { draftHasMeaningfulContent } from "../../drafts/agent-chat-composer-message-parts";
 import { workspaceSessionDraftTitle } from "../../drafts/new-workspace-session-draft-store";
 import { invalidateRepoBranchesQuery } from "../../queries/git";
 import { invalidateTerminalList } from "../../queries/terminals";
@@ -74,6 +74,8 @@ export type SubmitWorkspaceSessionDraftArgs = DraftAliveCheck & {
   supportsAttachments: boolean;
   /** The goal availability of the selected runtime, or null without a runtime. */
   goals: AgentDeliveryAvailability | null;
+  /** The session mention scope of the composer, or null without session mentions. */
+  sessionMentionScope: SessionMentionScope | null;
   buildLaunchRequest: WorkspaceSessionDraftValidation["buildLaunchRequest"];
   /** Changes the first message parts before the launch, as `useAgentChatSend` does for a send. */
   decorateParts?: (parts: AgentUserMessagePart[]) => AgentUserMessagePart[];
@@ -109,6 +111,7 @@ export async function submitWorkspaceSessionDraft({
   modelDescriptor,
   supportsAttachments,
   goals,
+  sessionMentionScope,
   buildLaunchRequest,
   decorateParts,
   isDraftAlive,
@@ -116,9 +119,17 @@ export async function submitWorkspaceSessionDraft({
   onBoundRecord,
   onPreSaveError,
 }: SubmitWorkspaceSessionDraftArgs): Promise<WorkspaceSessionDraftLaunchOutcome | null> {
+  const draft =
+    sessionMentionScope === null
+      ? submittedComposer
+      : await resolveDraftSessionReferences({
+          queryClient: connection.queryClient,
+          scope: sessionMentionScope,
+          draft: submittedComposer,
+        });
   const resolvedParts = await resolveAgentChatSendDraftParts({
     // A typed `/goal` counts as the command, so the check below refuses it without goals.
-    draft: promoteTypedGoalCommand(submittedComposer),
+    draft: promoteTypedGoalCommand(draft),
     reusablePrompts,
     modelDescriptor,
     supportsAttachments,

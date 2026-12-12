@@ -10,6 +10,7 @@ const NO_MESSAGES: readonly AgentChatMessage[] = [];
 const DRAFT_RULES: AgentChatSendArgs["draftRules"] = {
   reusablePrompts: [],
   supportsAttachments: true,
+  sessionMentionScope: null,
 };
 
 /**

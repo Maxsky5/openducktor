@@ -14,8 +14,10 @@ import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { monoWeight, sansWeight } from "@/theme/tokens";
 import { Text } from "@/ui/text";
+import { Touchable } from "@/ui/touchable";
 import { useTranscriptRows } from "../transcript-rows-context";
-import { CopyControl, PreText } from "./row-parts";
+import { useDisclosure } from "./disclosure";
+import { CopyControl, DisclosureMarker, PreText, Reveal } from "./row-parts";
 import { ToolOutput } from "./tool-details";
 import { ToolStatusIcon, ToolStatusLabel } from "./tool-status";
 
@@ -103,6 +105,41 @@ export function ToolCallInputOutput({ meta }: { meta: ToolMeta }): ReactElement 
   );
 }
 
+/** The desktop `RawCallData`: the raw input and output of the call, closed at first. */
+export function RawCallData({ meta }: { meta: ToolMeta }): ReactElement | null {
+  const { desktop } = useAppTheme();
+  const raw = useDisclosure(false, `${meta.callId}:raw`);
+  const { hasInput, hasOutput } = readToolDetailAvailability(meta);
+  if (!hasInput && !hasOutput) return null;
+  return (
+    <View style={styles.block}>
+      <Touchable
+        feedback="opacity"
+        onPress={raw.toggle}
+        accessibilityRole="button"
+        accessibilityLabel="Raw input and output"
+        accessibilityState={{ expanded: raw.open }}
+        style={styles.rawLabel}
+      >
+        <DisclosureMarker
+          open={raw.open}
+          animated={raw.pressed}
+          color={desktop.mutedForeground}
+          size={13}
+        />
+        <Text style={[styles.sectionTitle, { color: desktop.mutedForeground }]}>
+          Raw input and output
+        </Text>
+      </Touchable>
+      {raw.open ? (
+        <Reveal animate={raw.pressed} style={styles.rawBlocks}>
+          <ToolCallInputOutput meta={meta} />
+        </Reveal>
+      ) : null}
+    </View>
+  );
+}
+
 /** The error of a failed call, which the reader can copy. */
 export function DetailsError({ error }: { error: string }): ReactElement {
   const { desktop } = useAppTheme();
@@ -180,6 +217,9 @@ const styles = StyleSheet.create((theme) => ({
   sectionHeader: { flexDirection: "row", alignItems: "center", gap: theme.space.sm },
   sectionTitle: { ...sansWeight("medium"), fontSize: 13, lineHeight: 18 },
   block: { gap: 6 },
+  rawLabel: { flexDirection: "row", alignItems: "center", gap: theme.space.sm, minHeight: 28 },
+  // The input and output keep the gap of the blocks of the details.
+  rawBlocks: { gap: theme.space.md },
   blockFrame: {
     borderWidth: 1,
     borderRadius: theme.radius.sm,

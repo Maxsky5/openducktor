@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type AgentQueuedMessage, appendWorkflowEditorContext } from "@openducktor/contracts";
 import { BLOCKED_ON_INPUT_REASON, type AgentModelAttachmentSupport } from "@openducktor/core";
-import { userMessagePartsToComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { userMessagePartsToComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import { formatCitationsBlock } from "@openducktor/frontend-core/citations/chat-citation-block";
 import { resolveAttachmentPickers } from "./composer-attachments";
 import {

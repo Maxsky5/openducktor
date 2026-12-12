@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render as renderElement, screen, waitFor } from "@testing-library/react";
+import { QueryProvider } from "@/test-utils/query-provider";
+
+/** The thread reads session directory entries, so it renders under a query client, as in the app. */
+const render = (ui: Parameters<typeof renderElement>[0]) =>
+  renderElement(ui, { wrapper: QueryProvider });
 import {
   createChatSettingsFixture,
   createAgentSessionFixture,

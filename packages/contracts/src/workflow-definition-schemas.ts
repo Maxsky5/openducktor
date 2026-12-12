@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { runtimeSupportedScopeSchema } from "./agent-runtime-schemas";
-import { agentSessionStartModeSchema, agentToolNameSchema } from "./agent-workflow-schemas";
+import { agentSessionStartModeSchema, roleToolNameSchema } from "./agent-workflow-schemas";
 import { issueTypeSchema } from "./issue-type-schemas";
 import { agentPromptPlaceholderSchema, WORKFLOW_MESSAGE_PROMPT_PREFIX } from "./prompt-schemas";
 import {
@@ -41,7 +41,7 @@ export type AgentRoleSystemPrompt = z.infer<typeof agentRoleSystemPromptSchema>;
 export const agentRoleDefinitionSchema = z.strictObject({
   id: workflowIdSchema,
   label: z.string(),
-  tools: z.array(agentToolNameSchema),
+  tools: z.array(roleToolNameSchema),
   /** Every task session runs in the task worktree. A read-only role cannot edit its files. */
   workspaceAccess: z.enum(["read", "write"]),
   runtimeScopes: z.array(runtimeSupportedScopeSchema),

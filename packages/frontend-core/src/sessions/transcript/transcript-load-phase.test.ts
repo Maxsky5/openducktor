@@ -30,8 +30,21 @@ describe("readTranscriptWait", () => {
         hasRows: true,
         rowsBuilding: false,
         transcriptLoading: false,
+        sessionsLoading: false,
       }),
     ).toEqual(NONE);
+  });
+
+  test("keeps the first rows waiting while the sessions of their chips load", () => {
+    expect(
+      readTranscriptWait({
+        notice: null,
+        hasRows: true,
+        rowsBuilding: false,
+        transcriptLoading: false,
+        sessionsLoading: true,
+      }),
+    ).toEqual(pending("Loading session"));
   });
 
   test("names the wait after its load notice", () => {
@@ -41,6 +54,7 @@ describe("readTranscriptWait", () => {
         hasRows: false,
         rowsBuilding: false,
         transcriptLoading: false,
+        sessionsLoading: false,
       }),
     ).toEqual(pending("Runtime is starting"));
   });
@@ -52,6 +66,7 @@ describe("readTranscriptWait", () => {
         hasRows: false,
         rowsBuilding: true,
         transcriptLoading: false,
+        sessionsLoading: false,
       }),
     ).toEqual(BUILDING);
   });
@@ -63,6 +78,7 @@ describe("readTranscriptWait", () => {
         hasRows: false,
         rowsBuilding: true,
         transcriptLoading: false,
+        sessionsLoading: false,
       }),
     ).toEqual(BUILDING);
   });
@@ -74,6 +90,7 @@ describe("readTranscriptWait", () => {
         hasRows: false,
         rowsBuilding: false,
         transcriptLoading: true,
+        sessionsLoading: false,
       }),
     ).toEqual({ kind: "failed" });
   });
@@ -85,6 +102,7 @@ describe("readTranscriptWait", () => {
         hasRows: false,
         rowsBuilding: false,
         transcriptLoading: true,
+        sessionsLoading: false,
       }),
     ).toEqual(pending("Loading session"));
   });
@@ -96,6 +114,7 @@ describe("readTranscriptWait", () => {
         hasRows: false,
         rowsBuilding: false,
         transcriptLoading: false,
+        sessionsLoading: false,
       }),
     ).toEqual(NONE);
   });

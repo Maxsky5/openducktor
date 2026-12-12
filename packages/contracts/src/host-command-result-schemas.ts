@@ -110,6 +110,7 @@ import { localImageReadResultSchema } from "./local-image-schemas";
 import { taskMetadataArtifactSchema, taskMetadataPayloadSchema } from "./metadata-schemas";
 import { selectedNotificationSchema } from "./notification-stream-schemas";
 import { sessionHtmlPreviewReadResultSchema } from "./odt-html-preview-schemas";
+import { sessionDirectoryListResultSchema } from "./session-directory-schemas";
 import { pullRequestReviewContextSchema } from "./pull-request-review-schemas";
 import { repoPullRequestSyncResponseSchema } from "./pull-request-sync-schemas";
 import { pullRequestsSearchResultSchema } from "./pull-request-search-schemas";
@@ -344,6 +345,7 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   runtime_restart: runtimeRestartResultSchema,
   runtime_restart_impact: runtimeLifecycleImpactSchema,
   runtime_status: hostRuntimeSnapshotSchema,
+  session_directory_list: sessionDirectoryListResultSchema,
   session_html_preview_read: sessionHtmlPreviewReadResultSchema,
   session_mcp_options: SESSION_MCP_COMMAND_CONTRACTS.options.responseSchema,
   set_theme: voidResultSchema,

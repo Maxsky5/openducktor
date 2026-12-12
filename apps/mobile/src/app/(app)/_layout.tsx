@@ -108,10 +108,6 @@ export default function AppLayout(): ReactElement {
     Platform.OS === "ios" && detailScreenOptions
       ? { ...detailScreenOptions, animationDuration: 45 }
       : detailScreenOptions;
-  const changesScreenOptions =
-    Platform.OS === "ios" && detailScreenOptions
-      ? { ...detailScreenOptions, animation: "none" as const }
-      : detailScreenOptions;
   const baseScreenOptions = useMemo(() => withAndroidHeader(theme, isPushedScreen), [theme]);
   const screenOptions = useCallback(
     (props: {
@@ -161,11 +157,6 @@ export default function AppLayout(): ReactElement {
               options={(props) => ({ ...sessionScreenOptions, ...sessionRouteOptions(props) })}
             />
             <Stack.Screen name={TASK_DETAILS_SCREEN} options={taskScreenOptions} />
-            <Stack.Screen name="work/changes" options={changesScreenOptions} />
-            <Stack.Screen
-              name="work/files"
-              options={Platform.OS === "android" ? detailScreenOptions : undefined}
-            />
             <Stack.Screen name="work/file" options={detailScreenOptions} />
             <Stack.Screen name="work/documents" options={detailScreenOptions} />
             <Stack.Screen name="work/terminal" options={{ animation: "none" }} />
@@ -179,6 +170,7 @@ export default function AppLayout(): ReactElement {
             <Stack.Screen name="new-chat" options={{ title: "New Session" }} />
             <Stack.Screen name="rename-chat" options={compactSheetOptions(colors.surface)} />
             <Stack.Screen name="archive-chat" options={compactSheetOptions(colors.surface)} />
+            <Stack.Screen name="session-card" options={compactSheetOptions(colors.surface)} />
             <Stack.Screen name="fork-chat" options={fullSheetOptions("Fork Session")} />
             <Stack.Screen name="composer-options" options={choiceSheetOptions("Message Options")} />
             <Stack.Screen name="add-host" options={compactSheetOptions(colors.surface)} />

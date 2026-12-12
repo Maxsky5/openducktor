@@ -30,6 +30,10 @@ import {
 } from "./artifacts";
 import { type RepoTaskData, invalidateRepoTaskQueries, taskQueryKeys } from "./tasks";
 import {
+  invalidateSessionDirectory,
+  invalidateTaskSessionDirectoryEntries,
+} from "./session-directory";
+import {
   createBoardChanges,
   createIdChanges,
   type TaskQueryChange,
@@ -501,6 +505,12 @@ export const createTaskViewSync = ({
         await updateDocuments(repoPath, data?.tasks.filter((card) => taskIdSet.has(card.id)) ?? []);
       }),
     reconcileExternalEvent: async (event, cursor) => {
+      const { taskIds: changedTaskIds, removedTaskIds: removedIds } = toEventChanges(event);
+      // Session chips show task titles, and a deleted task makes its sessions not available.
+      void invalidateTaskSessionDirectoryEntries(queryClient, event.workspaceId, [
+        ...changedTaskIds,
+        ...removedIds,
+      ]);
       if (!event.boardChanges) return;
       const scope = workspaceScopeValue(event);
       await runForRepo(scope, async () => {
@@ -557,6 +567,7 @@ export const createTaskViewSync = ({
     },
     reconcileStreamSnapshot: async (openRepoPaths) => {
       waitingPatches.clear();
+      void invalidateSessionDirectory(queryClient);
       // Take the request and the observed documents of each workspace before the first await.
       const openRepos = openRepoPaths.map((repoPath) => ({
         request: listRequest(repoPath),

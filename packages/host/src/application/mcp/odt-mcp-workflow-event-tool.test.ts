@@ -1,3 +1,4 @@
+import { unexpectedSessionTools } from "../../test-support/unexpected-session-tools";
 import { BUILTIN_TASK_ASSIGNMENT } from "../tasks/task-workflows";
 import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
 import { describe, expect, test } from "bun:test";
@@ -85,6 +86,7 @@ const setup = (
     },
     taskAssetReadService: { readBatch: () => Effect.die("Unexpected task asset read") },
     sessionHtmlPreviews: { publish: () => Effect.die("Unexpected HTML preview publish") },
+    sessionTools: unexpectedSessionTools,
     taskService,
     workspaceSettingsService,
   });

@@ -15,7 +15,7 @@ import { toWireTaskCard } from "../../test-support/shared-test-fixtures";
 import { useTaskActionTasks } from "../../queries/use-task-action-tasks";
 import { taskQueryKeys, unfilteredRepoTaskDataQueryOptions } from "../../queries/tasks";
 import { taskStopImpactQueryKeys } from "../../queries/task-stop-impact";
-import { draftHasMeaningfulContent } from "../../drafts/agent-chat-composer-draft";
+import { draftHasMeaningfulContent } from "../../drafts/agent-chat-composer-message-parts";
 import { useWorkflowEventActions } from "./use-workflow-event-actions";
 
 test("plain workflow events block duplicate taps and leave view updates to the task stream", async () => {

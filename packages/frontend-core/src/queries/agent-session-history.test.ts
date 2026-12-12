@@ -5,6 +5,12 @@ import type { AgentSessionLiveEnvelope, AgentSessionLiveSnapshot } from "@opendu
 import { createLiveSnapshotEnvelope } from "../test-support/agent-session-live-fixture";
 import { getSessionHistoryFreshnessTracker } from "./agent-session-history-freshness-tracker";
 import { agentSessionHistoryQueryKeys, sessionHistoryQueryOptions } from "./agent-session-history";
+import { formatSessionLink, type SessionAddress } from "@openducktor/contracts";
+import {
+  sessionDirectoryWorkspaceConnection,
+  sessionEntryFixture,
+} from "../test-support/session-directory-fixtures";
+import { sessionDirectoryQueryKeys } from "./session-directory";
 
 const sessionRefFixture: LoadAgentSessionHistoryInput = {
   repoPath: "/repo",
@@ -371,6 +377,40 @@ describe("agent session history queries", () => {
         model: undefined,
       },
     ]);
+  });
+
+  test("resolves after the directory entries of the sessions that the history names", async () => {
+    const address: SessionAddress = {
+      workspaceId: "ws-1",
+      kind: "workspace",
+      workspaceSessionId: "chat-1",
+    };
+    const entry = sessionEntryFixture(address, "Research chat");
+    const { queryClient } = sessionDirectoryWorkspaceConnection("ws-1", [entry]);
+    const reply = `See ${formatSessionLink(address)}.`;
+    const history: AgentSessionHistoryMessage[] = [
+      {
+        messageId: "message-2",
+        role: "assistant",
+        timestamp: "2026-02-22T12:00:01.000Z",
+        text: reply,
+        parts: [
+          { kind: "text", messageId: "message-2", partId: "text-1", text: reply, completed: true },
+        ],
+      },
+    ];
+
+    await queryClient.fetchQuery(
+      sessionHistoryQueryOptions(
+        { ...sessionRefFixture, sessionScope: { kind: "repository", workspaceId: "ws-1" } },
+        async () => history,
+        queryClient,
+      ),
+    );
+
+    expect(
+      queryClient.getQueryData(sessionDirectoryQueryKeys.entry("ws-1", entry.sessionId)),
+    ).toEqual(entry);
   });
 
   test("loads history only for a concrete session ref", async () => {

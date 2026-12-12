@@ -4,12 +4,12 @@ import {
   type SentChatCitation,
 } from "@openducktor/frontend-core/citations/chat-citation-block";
 import { readQueuedMessageEdit } from "@openducktor/frontend-core/citations/queued-message-citations";
+import { appendTextToDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import {
-  appendTextToDraft,
   draftToSerializedText,
   draftToUserMessageParts,
   userMessagePartsToComposerDraft,
-} from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+} from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import {
   buildBrowserAnnotationAttachments,
   formatBrowserAnnotationsMessage,

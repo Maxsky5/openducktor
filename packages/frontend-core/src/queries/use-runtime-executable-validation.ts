@@ -5,7 +5,7 @@ import type {
   RuntimeProfileSettings,
 } from "@openducktor/contracts";
 import { knownRuntimeKindValues } from "@openducktor/contracts";
-import { notifyManager, useQueries, useQueryClient } from "@tanstack/react-query";
+import { matchQuery, notifyManager, useQueries, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { errorMessage } from "../lib/errors";
 import { runtimeExecutableQueryOptions, runtimeQueryKeys } from "./runtime";
@@ -58,9 +58,16 @@ const buildExecutableInputs = (
  */
 const useKindsValidatingOtherPaths = (inputs: ExecutableInput[]): ReadonlySet<RuntimeKind> => {
   const queryClient = useQueryClient();
+  // Only the events of validation queries can change the busy kinds. The other events, such as
+  // the options update of each `useQuery` render, schedule no read.
   const subscribe = useCallback(
-    (onChange: () => void) =>
-      queryClient.getQueryCache().subscribe(notifyManager.batchCalls(onChange)),
+    (onChange: () => void) => {
+      const scheduleChange = notifyManager.batchCalls(onChange);
+      const validations = { queryKey: runtimeQueryKeys.executableValidations() };
+      return queryClient.getQueryCache().subscribe((event) => {
+        if (matchQuery(validations, event.query)) scheduleChange();
+      });
+    },
     [queryClient],
   );
   const pathsByKind = useMemo(() => {

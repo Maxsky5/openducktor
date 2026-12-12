@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
-import { agentToolNameSchema, issueTypeSchema, taskStatusSchema } from "@openducktor/contracts";
+import { roleToolNameSchema, issueTypeSchema, taskStatusSchema } from "@openducktor/contracts";
 import { z } from "zod";
 
 const workflowContractFixtureSchema = z
   .object({
-    tools: z.array(agentToolNameSchema),
+    tools: z.array(roleToolNameSchema),
     statuses: z.array(taskStatusSchema),
     transitions: z.record(issueTypeSchema, z.record(taskStatusSchema, z.array(taskStatusSchema))),
     setSpecAllowedStatuses: z.array(taskStatusSchema),

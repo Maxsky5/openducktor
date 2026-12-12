@@ -214,6 +214,7 @@ const createHookArgs = (overrides: HookArgsOverrides = {}): HookArgs => {
     isSessionWorking: true,
     isWaitingInput: false,
     messageDelivery: createAgentChatSendFixture(),
+    sessionMentionScope: null,
     canUseKickoffPrompt: false,
     kickoffLabel: "Start Spec",
     canStopSession: true,
@@ -783,7 +784,10 @@ describe("useAgentStudioPageModels", () => {
         createElement(
           AgentChatSettingsProvider,
           { value: harness.getLatest().agentChatModel.chatSettings },
-          createElement(AgentChatComposer, { model: { ...composer!, isSessionWorking: true } }),
+          // The accent check renders no session mentions, which need a router.
+          createElement(AgentChatComposer, {
+            model: { ...composer!, isSessionWorking: true, sessionMentionScope: null },
+          }),
         ),
       ),
     );

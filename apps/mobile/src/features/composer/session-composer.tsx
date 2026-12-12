@@ -1,9 +1,5 @@
-import {
-  type AgentMessageSubmitMode,
-  RUNTIME_DESCRIPTORS_BY_KIND,
-  type SessionMcpNotice,
-} from "@openducktor/contracts";
-import { draftHasMeaningfulContent } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { type AgentMessageSubmitMode, RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
+import { draftHasMeaningfulContent } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import type { QueuedMessageSteerContext } from "@openducktor/frontend-core/sessions/send/agent-chat-steering";
 import type {
   AgentSessionContextUsage,
@@ -14,7 +10,6 @@ import { memo, type ReactElement, useCallback, useLayoutEffect, useMemo, useRef 
 import { type AccessibilityActionEvent, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { RuntimeHandoffIndicator } from "@/features/session/runtime-handoff-indicator";
-import { ActiveSessionMcpButton } from "@/features/session-mcp/session-mcp-readonly-sheet";
 import { useSessionSelector } from "@/features/session/use-session-selector";
 import { routes } from "@/navigation/routes";
 import { useAppTheme } from "@/theme/app-theme-context";
@@ -172,6 +167,7 @@ function SessionComposerView({
     attachmentsEnabled: composer.canInteract && !policy.isComposerInputDisabled,
     sendDisabled: policy.sendDisabled,
     onSend: sendPrimary,
+    sessionMentions: composer.sessionMentions,
   });
 
   const steerContext = useMemo<QueuedMessageSteerContext>(
@@ -401,7 +397,6 @@ function ComposerControls({
   const router = useRouter();
   const { target } = composer;
   const sessionContextUsage = useSessionSelector(target.identity, selectContextUsage, Object.is);
-  const mcpNotices = useSessionSelector(target.identity, selectMcpNotices, Object.is);
   const contextUsage = useContextUsage({
     contextUsage: sessionContextUsage,
     catalog: composer.modelCatalog,
@@ -426,13 +421,6 @@ function ComposerControls({
       compact={compact}
       pickers={pickers}
       attachmentPickers={attachmentPickers}
-      leadingControls={
-        <ActiveSessionMcpButton
-          workspace={target.workspace}
-          session={{ ...target.identity, repoPath: target.repoPath }}
-          mcpNotices={mcpNotices}
-        />
-      }
       modelSelector={
         <QuietSelector
           leading={<RuntimeIcon runtimeKind={model.runtimeKind} size={16} />}
@@ -542,10 +530,6 @@ const MemoMessageQueuePanel = memo(MessageQueuePanel);
 
 const selectContextUsage = (session: AgentSessionState | null): AgentSessionContextUsage | null =>
   session?.contextUsage ?? null;
-
-const selectMcpNotices = (
-  session: AgentSessionState | null,
-): readonly SessionMcpNotice[] | undefined => session?.mcpNotices;
 
 const styles = StyleSheet.create({
   handoffAction: { alignSelf: "flex-end" },

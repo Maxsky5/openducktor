@@ -1,3 +1,7 @@
+import {
+  type SessionMentionScope,
+  useSessionMentionScope,
+} from "@openducktor/frontend-core/sessions/composer/session-mentions";
 import type { SessionCreateOption } from "./agents-page-session-tabs";
 import type { AgentChatSend } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import { useAgentChatSend } from "@openducktor/frontend-core/sessions/send/use-agent-chat-send";
@@ -105,6 +109,8 @@ export type UseAgentStudioSessionActionsResult = {
   messageDelivery: AgentChatSend;
   draftMcpOverrides: SessionMcpServerOverrides | undefined;
   onChangeDraftMcpOverrides: (overrides: SessionMcpServerOverrides | undefined) => void;
+  /** The session mention scope that the composer and the send share. */
+  sessionMentionScope: SessionMentionScope | null;
   canUseKickoffPrompt: boolean;
   kickoffLabel: string;
   canStopSession: boolean;
@@ -174,6 +180,14 @@ function resolveSessionActionDerivedValues(input: {
       : input.loadedSession?.sessionAssociation;
   return { kickoffLabel, canStopSession, questionSessionScope };
 }
+/** The task session that the composer sends to, or null before a session is selected. */
+const currentTaskSession = (
+  taskId: string | null | undefined,
+  identity: { externalSessionId: string } | null,
+) =>
+  taskId && identity
+    ? { kind: "task" as const, taskId, externalSessionId: identity.externalSessionId }
+    : null;
 
 export function useAgentStudioSessionActions({
   activeWorkspaceId,
@@ -289,6 +303,11 @@ export function useAgentStudioSessionActions({
       agentStudioReady && (selectedSessionIdentity === null || selectedSession.preparation.ready),
     isStarting,
   });
+  // The composer and the send use this one scope.
+  const sessionMentionScope = useSessionMentionScope(
+    activeWorkspaceId,
+    currentTaskSession(taskId, stableSelectedSessionIdentity),
+  );
   const messageDelivery = useAgentChatSend({
     identity: stableSelectedSessionIdentity,
     repoPath: workspaceRepoPath,
@@ -299,7 +318,7 @@ export function useAgentStudioSessionActions({
     foregroundTurnActive: loadedSession?.foregroundTurnActive,
     isWaitingInput: sessionState.isWaitingInput,
     selectedModelDescriptor,
-    draftRules: { reusablePrompts, supportsAttachments },
+    draftRules: { reusablePrompts, supportsAttachments, sessionMentionScope },
     sendAgentMessage,
     target: sendTarget,
     handoff,
@@ -381,6 +400,7 @@ export function useAgentStudioSessionActions({
     messageDelivery,
     draftMcpOverrides,
     onChangeDraftMcpOverrides: setDraftMcpOverrides,
+    sessionMentionScope,
     canUseKickoffPrompt,
     kickoffLabel,
     canStopSession,

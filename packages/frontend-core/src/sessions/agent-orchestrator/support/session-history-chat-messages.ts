@@ -189,8 +189,32 @@ const historyPartToChatMessage = (
   }
 };
 
+// The history query reads the chat messages of a history to load the sessions that they name, and
+// the session store reads them again. Both get one conversion.
+const chatMessagesByHistory = new WeakMap<
+  readonly AgentSessionHistoryMessage[],
+  Map<string | null, readonly AgentChatMessage[]>
+>();
+
+/** The chat messages of a loaded history, converted one time for each history and role. */
 export const historyToChatMessages = (
-  history: AgentSessionHistoryMessage[],
+  history: readonly AgentSessionHistoryMessage[],
+  sessionContext: { role: string | null },
+): readonly AgentChatMessage[] => {
+  let byRole = chatMessagesByHistory.get(history);
+  if (!byRole) {
+    byRole = new Map();
+    chatMessagesByHistory.set(history, byRole);
+  }
+  const cached = byRole.get(sessionContext.role);
+  if (cached) return cached;
+  const messages = convertHistoryToChatMessages(history, sessionContext);
+  byRole.set(sessionContext.role, messages);
+  return messages;
+};
+
+const convertHistoryToChatMessages = (
+  history: readonly AgentSessionHistoryMessage[],
   sessionContext: {
     role: string | null;
   },

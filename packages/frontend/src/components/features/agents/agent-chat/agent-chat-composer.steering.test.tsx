@@ -7,10 +7,8 @@ import { fireEvent, render as renderView, screen, waitFor } from "@testing-libra
 import { toast } from "sonner";
 import { isApplePlatform } from "@/lib/device-platform";
 import { AgentChatComposer } from "./agent-chat-composer-test-helpers";
-import {
-  type AgentChatComposerDraft,
-  draftToSerializedText,
-} from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { type AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import { buildModel, typeIntoComposer } from "./agent-chat-composer-test-helpers";
 
 const render = (element: ReactNode) => renderView(element, { wrapper: QueryProvider });

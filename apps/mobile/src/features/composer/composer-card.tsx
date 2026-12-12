@@ -175,14 +175,12 @@ export function ComposerControlsBar({
   compact,
   pickers,
   attachmentPickers,
-  leadingControls,
   modelSelector,
   endControls,
 }: {
   compact: boolean;
   pickers: AttachmentPickers;
   attachmentPickers: ReturnType<typeof useAttachmentPickers>;
-  leadingControls?: ReactNode;
   modelSelector: ReactNode;
   endControls: ReactNode;
 }): ReactElement {
@@ -190,7 +188,6 @@ export function ComposerControlsBar({
     <View style={[styles.controls, compact && styles.inlineControls]}>
       <View style={[styles.controlsStart, compact && styles.inlineControlsStart]}>
         <ComposerAttachButton pickers={pickers} picking={attachmentPickers} />
-        {leadingControls}
         {modelSelector}
       </View>
       <View style={styles.controlsEnd}>{endControls}</View>

@@ -1,3 +1,4 @@
+import type { SessionMentionScope } from "@openducktor/frontend-core/sessions/composer/session-mentions";
 import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
 import { useSessionBackgroundTasks } from "@openducktor/frontend-core/sessions/background-tasks/use-session-background-tasks";
 import {
@@ -70,6 +71,8 @@ export type AgentStudioChatSessionActionsContext = {
   onChangeDraftMcpOverrides?: (
     overrides: import("@openducktor/contracts").SessionMcpServerOverrides | undefined,
   ) => void;
+  /** The session mention scope that the composer and the send share. */
+  sessionMentionScope: SessionMentionScope | null;
   canUseKickoffPrompt: boolean;
   kickoffLabel: string;
   canStopSession: boolean;
@@ -520,6 +523,8 @@ export function useAgentStudioChatModel({
   );
 
   const taskClosed = selectedSession.selectedTask?.status === TASK_CLOSED_STATE;
+  const { sessionMentionScope } = sessionActions;
+
   const composerConfig = useMemo<AgentChatComposerConfig>(() => {
     const readOnlyState = resolveComposerReadOnlyState({
       historicalRuntimeReason,
@@ -581,6 +586,7 @@ export function useAgentStudioChatModel({
       onCatalogMenuOpen: modelSelection.onCatalogMenuOpen,
       searchFiles: modelSelection.searchFiles,
       pullRequestSource,
+      sessionMentionScope,
       agentOptions: modelSelection.agentOptions,
       modelPicker: modelSelection.modelPicker,
       variantOptions: modelSelection.variantOptions,
@@ -610,6 +616,7 @@ export function useAgentStudioChatModel({
     modelSelection.retrySubagents,
     modelSelection.searchFiles,
     pullRequestSource,
+    sessionMentionScope,
     modelSelection.selectedModelDescriptor,
     modelSelection.selectedModelSelection,
     modelSelection.speed,

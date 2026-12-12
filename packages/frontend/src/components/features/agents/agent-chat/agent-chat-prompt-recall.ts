@@ -1,16 +1,11 @@
 import {
   type AgentChatComposerDraft,
-  type AgentChatComposerSegment,
   createEmptyComposerDraft,
-  createFileReferenceSegment,
-  createSkillReferenceSegment,
-  createPullRequestReferenceSegment,
-  createSubagentReferenceSegment,
-  createTerminalExcerptSegment,
-  createTextSegment,
-  draftHasMeaningfulContent,
-  normalizeComposerDraft,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import {
+  draftHasMeaningfulContent,
+  userMessageContentToComposerDraft,
+} from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { readUserMessageDisplayContent } from "./agent-chat-user-message-display";
 
@@ -58,35 +53,14 @@ export const mapUserMessageToRecallDraft = (
     return null;
   }
 
-  const { nodes } = readUserMessageDisplayContent(message);
-  if (!nodes || nodes.length === 0) {
+  // Recall restores the text and inline chips. Browser annotations describe a past page, so they
+  // stay out. A message that another agent sent is not a prompt of the user.
+  const { nodes, origin } = readUserMessageDisplayContent(message);
+  if (origin !== null || !nodes || nodes.length === 0) {
     return null;
   }
 
-  const segments: AgentChatComposerSegment[] = nodes.map((node, index, allNodes) => {
-    if (node.kind === "text") {
-      return createTextSegment(node.text);
-    }
-    if (node.kind === "goal_command") {
-      return createTextSegment(index < allNodes.length - 1 ? "/goal " : "/goal");
-    }
-    if (node.kind === "terminal_excerpt") {
-      return createTerminalExcerptSegment(node.excerpt);
-    }
-    if (node.kind === "pull_request") {
-      return createPullRequestReferenceSegment(node.pullRequest);
-    }
-    const { part } = node;
-    if (part.kind === "file_reference") {
-      return createFileReferenceSegment(part.file);
-    }
-    if (part.kind === "skill_mention") {
-      return createSkillReferenceSegment(part.skill);
-    }
-    return createSubagentReferenceSegment(part.subagent);
-  });
-
-  const draft = normalizeComposerDraft({ segments, attachments: [] });
+  const draft = userMessageContentToComposerDraft(nodes);
   return draftHasMeaningfulContent(draft) ? draft : null;
 };
 

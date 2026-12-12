@@ -6,7 +6,7 @@ import type {
   WorkspaceSessionLaunchRequest,
   WorkspaceSessionLaunchResult,
 } from "@openducktor/contracts";
-import { draftToSerializedText } from "../../drafts/agent-chat-composer-draft";
+import { draftToSerializedText } from "../../drafts/agent-chat-composer-message-parts";
 import { createAgentSessionsStore } from "../../sessions/agent-sessions-store";
 import { findDraftStartupAttempt } from "../../sessions/startup/startup-navigation";
 import { createStartupLiveSourceFake } from "../../test-support/startup-live-source-fake";
@@ -463,6 +463,7 @@ describe("submitWorkspaceSessionDraft", () => {
       modelDescriptor: null,
       supportsAttachments: false,
       goals,
+      sessionMentionScope: null,
       buildLaunchRequest: ({ draftId, parts }) => ({ ...launchRequest(draftId), parts }),
     });
     return { submission, requests };
@@ -522,6 +523,7 @@ describe("submitWorkspaceSessionDraft without a draft check", () => {
       modelDescriptor: null,
       supportsAttachments: false,
       goals: null,
+      sessionMentionScope: null,
       buildLaunchRequest: ({ draftId, parts }) => ({ ...launchRequest(draftId), parts }),
       decorateParts: (parts) => [...parts, { kind: "text", text: "<open workflow>" }],
       onSavedRecord: (savedSession) => saved.push(savedSession.id),

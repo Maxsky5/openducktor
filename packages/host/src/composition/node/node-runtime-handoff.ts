@@ -1,15 +1,13 @@
+import { chatSystemPrompt } from "../../domain/workspace-sessions/workspace-session-system-prompt";
 import { createHash } from "node:crypto";
 import { nativeHandoffAdmission } from "./native-handoff-admission";
 import {
   defaultRuntimeProfileId,
-  resolveCodexEffectivePolicy,
   type AgentChatRef,
-  type AgentMessageTarget,
   type AgentSessionLiveRef,
   type AgentSessionScope,
   type HandoffLink,
   type HandoffNativeSession,
-  type RuntimeProfileId,
 } from "@openducktor/contracts";
 import {
   agentSessionRefsEqual,
@@ -25,13 +23,9 @@ import type { SettingsConfigPort } from "../../ports/settings-config-port";
 import type { createAgentRuntimeQueryService } from "../../application/runtimes/agent-runtime-query-service";
 import type { WorkspaceSessionUpdatedPublisher } from "../../application/workspaces/workspace-session-persistence-callbacks";
 import { HostValidationError, toHostOperationError } from "../../effect/host-errors";
-import { runtimeQueryError } from "../../ports/runtime-query-error";
-import {
-  repositoryScopeForSession,
-  resolveWorkspaceSessionSystemPrompt,
-} from "../../domain/workspace-sessions/workspace-session-role";
+import { repositoryScopeForSession } from "../../domain/workspace-sessions/workspace-session-role";
+import { createRuntimeHistoryInput } from "../../application/runtimes/session-runtime-policy";
 import type { PrepareRolePolicy } from "../../application/agent-sessions/task-session-operations";
-import { requireCodexPolicy } from "../../application/runtimes/codex-session-policy";
 
 type CommandDependencies = Parameters<typeof createRuntimeHandoffCommands>[0];
 export const digestHandoffPrefix = (bytes: Uint8Array) =>
@@ -105,53 +99,7 @@ export const composeRuntimeHandoff = (deps: {
       field: "chat",
       message: "The selected chat is unavailable. Reopen it before switching runtimes.",
     });
-
-  const historyInput = (
-    ref: AgentMessageTarget & { runtimeProfileId?: RuntimeProfileId | undefined },
-  ) =>
-    Effect.gen(function* () {
-      if (ref.runtimeKind === "opencode")
-        return {
-          ...ref,
-          runtimeKind: ref.runtimeKind,
-          runtimePolicy: { kind: "opencode" as const },
-        };
-      if (ref.runtimeKind === "claude")
-        return { ...ref, runtimeKind: ref.runtimeKind, runtimePolicy: { kind: "claude" as const } };
-      if (ref.runtimeKind === "antigravity")
-        return {
-          ...ref,
-          runtimeKind: ref.runtimeKind,
-          runtimePolicy: { kind: "antigravity" as const },
-        };
-      const scope = ref.sessionScope;
-      const config = yield* deps.settingsConfig.readGlobalConfig();
-      const resolution = yield* Effect.try(() =>
-        resolveCodexEffectivePolicy(
-          config.agentRuntimes.codex,
-          scope.kind === "workflow" ? scope.role : null,
-          scope.kind === "workflow" &&
-            !deps.resolveWorkflowRolePolicy({ ...scope, externalSessionId: ref.externalSessionId })
-              .readOnly,
-        ),
-      );
-      const policy = yield* requireCodexPolicy(resolution);
-      return {
-        ...ref,
-        runtimeKind: ref.runtimeKind,
-        runtimePolicy: { kind: "codex" as const, policy },
-      };
-    }).pipe(
-      Effect.mapError((cause) =>
-        runtimeQueryError(
-          "loadSessionHistory",
-          ref,
-          "scope_mismatch",
-          "Cannot resolve the native session policy.",
-          cause,
-        ),
-      ),
-    );
+  const historyInput = createRuntimeHistoryInput(deps);
 
   return (
     creation: CommandDependencies["creation"],
@@ -225,7 +173,7 @@ export const composeRuntimeHandoff = (deps: {
                 title || null,
               ),
               requireWritable,
-              prepareSend: Effect.succeed(resolveWorkspaceSessionSystemPrompt(record.roleSnapshot)),
+              prepareSend: Effect.succeed(chatSystemPrompt(record)),
               active: {
                 runtimeKind: record.runtimeKind,
                 runtimeProfileId:

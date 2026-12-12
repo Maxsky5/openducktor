@@ -3,7 +3,7 @@
  * long document or a streamed reply renders in a fraction of a millisecond. The view adds what
  * Words leaves to the app: link and diagram clicks, task checkboxes, and images that the host loads.
  */
-import type { TaskAssetRenderContext } from "@openducktor/contracts";
+import { mayHoldSessionLink, type TaskAssetRenderContext } from "@openducktor/contracts";
 import type { HtmlOptions, PluginConfig } from "@pierre/words/html";
 import { Markdown, type MarkdownProps, type ReactiveIslands } from "@pierre/words/react";
 import type { MouseEvent, ReactElement } from "react";
@@ -28,9 +28,12 @@ import {
   type MarkdownImageSource,
 } from "./markdown-host-image-kind";
 import {
+  autolinkSessionLinks,
   createMarkdownHooks,
   createMarkdownUrlTransform,
   HOST_IMAGE_ISLAND,
+  parseSessionLinkData,
+  SESSION_LINK_ISLAND,
   type MarkdownLinks,
   type MarkdownLocalLinks,
   parseHostImageData,
@@ -120,6 +123,62 @@ function useFileLinkSpriteRootId(
   return rootId;
 }
 
+/**
+ * The text that the view formats, with each bare session link as a Markdown link, and the island
+ * that shows each session link as a chip. A view without a session link renderer keeps the text.
+ */
+function useMarkdownSessionLinks(markdown: string, links: MarkdownViewProps["links"]) {
+  const sessionLink = links !== "text" ? links?.local?.sessionLink : undefined;
+  const hasSessionLinks = sessionLink !== undefined && mayHoldSessionLink(markdown);
+  const source = useMemo(
+    () => (hasSessionLinks ? autolinkSessionLinks(markdown) : markdown),
+    [hasSessionLinks, markdown],
+  );
+  const island = useMemo<ReactiveIslands | null>(
+    () =>
+      hasSessionLinks && sessionLink
+        ? {
+            [SESSION_LINK_ISLAND]: {
+              render: (data) => {
+                const link = parseSessionLinkData(data);
+                return link ? sessionLink(link.href, link.label) : null;
+              },
+            },
+          }
+        : null,
+    [hasSessionLinks, sessionLink],
+  );
+  return { source, island };
+}
+
+/** The islands of the view: session link chips and host images, or none. */
+const markdownIslands = (
+  sessionIsland: ReactiveIslands | null,
+  hostImages: HostImageOptions | null,
+): ReactiveIslands | undefined => {
+  const imageIsland: ReactiveIslands | null = hostImages
+    ? {
+        [HOST_IMAGE_ISLAND]: {
+          render: (data) => {
+            const image = parseHostImageData(data);
+            return image ? (
+              <IslandLink>
+                <MarkdownHostImage
+                  src={image.src}
+                  alt={image.alt}
+                  title={image.title}
+                  options={hostImages}
+                />
+              </IslandLink>
+            ) : null;
+          },
+        },
+      }
+    : null;
+  if (!sessionIsland && !imageIsland) return undefined;
+  return { ...sessionIsland, ...imageIsland };
+};
+
 export const MarkdownView = memo(function MarkdownView({
   markdown,
   streaming,
@@ -144,9 +203,11 @@ export const MarkdownView = memo(function MarkdownView({
     setPreview((current) => current && { ...current, open: false });
   };
 
+  const sessionLinks = useMarkdownSessionLinks(markdown, links);
+  const source = sessionLinks.source;
   const hasImages = markdown.includes("![");
   const hasTaskItems = TASK_ITEM.test(markdown);
-  const hasLinks = LINK.test(markdown);
+  const hasLinks = LINK.test(source);
   const imageMode = images === "label" ? "label" : "host";
   const hostImages = useMemo<HostImageOptions | null>(
     () =>
@@ -184,28 +245,9 @@ export const MarkdownView = memo(function MarkdownView({
       }),
     [codeFailure, hasImages, hasLinks, hasTaskItems, imageMode, links, localLinks],
   );
-  const islands = useMemo<ReactiveIslands | undefined>(
-    () =>
-      hostImages && hasImages
-        ? {
-            [HOST_IMAGE_ISLAND]: {
-              render: (data) => {
-                const image = parseHostImageData(data);
-                return image ? (
-                  <IslandLink>
-                    <MarkdownHostImage
-                      src={image.src}
-                      alt={image.alt}
-                      title={image.title}
-                      options={hostImages}
-                    />
-                  </IslandLink>
-                ) : null;
-              },
-            },
-          }
-        : undefined,
-    [hasImages, hostImages],
+  const islands = useMemo(
+    () => markdownIslands(sessionLinks.island, hasImages ? hostImages : null),
+    [hasImages, hostImages, sessionLinks.island],
   );
   const plugins = useMemo(() => {
     const config: PluginConfig = {};
@@ -257,7 +299,7 @@ export const MarkdownView = memo(function MarkdownView({
           windows={localLinks.inlineFilePaths === "windows"}
           streaming={streaming}
         >
-          {markdown}
+          {source}
         </MarkdownWithInlineFileLinks>
       ) : (
         <Markdown
@@ -266,7 +308,7 @@ export const MarkdownView = memo(function MarkdownView({
           mode={streaming ? "streaming" : "static"}
           isAnimating={streaming}
         >
-          {markdown}
+          {source}
         </Markdown>
       )}
       {showsDiagrams ? <ClosesOnViewHide onHide={closePreview} /> : null}

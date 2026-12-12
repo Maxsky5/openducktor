@@ -2,8 +2,10 @@
  * The HTML hooks and URL rules that the Markdown views give to `@pierre/words`. Words writes each
  * element as an HTML string, and a hook returns the HTML that replaces it.
  */
+import { findSessionLinks, parseSessionLink, sessionLinkLabel } from "@openducktor/contracts";
 import type { Components, IslandData } from "@pierre/words/react";
 import { escapeHtml } from "@pierre/words/html";
+import type { ReactElement } from "react";
 import { z } from "zod";
 import {
   CODE_HIGHLIGHT_FAILURE_CLASS_NAME,
@@ -19,6 +21,11 @@ export type MarkdownLocalLinks = {
   inlineFilePaths?: "posix" | "windows";
   /** Trusted markup for a local link chip. */
   chip?: MarkdownLocalLinkChip;
+  /**
+   * Shows an OpenDucktor session link, such as one that an agent names in a reply. `label` is the
+   * text of a Markdown link, or null for a bare link. Without it, a session link is a plain link.
+   */
+  sessionLink?: (href: string, label: string | null) => ReactElement | null;
 };
 
 type LocalLinkSource = "citation" | "inline-code";
@@ -55,9 +62,40 @@ export const parseHostImageData = (data: IslandData): MarkdownHostImageData | nu
 /** The island that shows a host image. Its component loads the image through the host. */
 export const HOST_IMAGE_ISLAND = "odt-image";
 
+/** The island that shows a session link as a chip with the current session title. */
+export const SESSION_LINK_ISLAND = "odt-session";
+
+const sessionLinkDataSchema = z.object({
+  id: z.string(),
+  href: z.string(),
+  label: z.string().nullable(),
+});
+
+/** Reads the data of a session link island. */
+export const parseSessionLinkData = (
+  data: IslandData,
+): z.infer<typeof sessionLinkDataSchema> | null => {
+  const parsed = sessionLinkDataSchema.safeParse(data);
+  return parsed.success ? parsed.data : null;
+};
+
+/**
+ * Writes each bare session link as an autolink, so Markdown makes it a link. Links in code and
+ * Markdown links stay as they are.
+ */
+export const autolinkSessionLinks = (markdown: string): string => {
+  let result = markdown;
+  for (const link of findSessionLinks(markdown).toReversed()) {
+    if (link.label !== null || markdown[link.start] === "<") continue;
+    result = `${result.slice(0, link.start)}<${link.href}>${result.slice(link.end)}`;
+  }
+  return result;
+};
+
 // Words keeps a URL that starts with `#`. The hooks below read the original URL back.
 const HOST_IMAGE_PREFIX = "#odt-image:";
 const LOCAL_LINK_PREFIX = "#odt-link:";
+const SESSION_LINK_PREFIX = "#odt-session:";
 
 /** The attribute that holds the destination of a local link. The link itself points nowhere. */
 export const LOCAL_LINK_ATTRIBUTE = "data-local-link";
@@ -70,9 +108,17 @@ export const LOCAL_LINK_ATTRIBUTE = "data-local-link";
 export const createMarkdownUrlTransform =
   (isHostImage: (src: string) => boolean, local: MarkdownLocalLinks | null) =>
   (url: string, key: "href" | "src"): string | null => {
-    if (url.startsWith(HOST_IMAGE_PREFIX) || url.startsWith(LOCAL_LINK_PREFIX)) return null;
+    if (
+      url.startsWith(HOST_IMAGE_PREFIX) ||
+      url.startsWith(LOCAL_LINK_PREFIX) ||
+      url.startsWith(SESSION_LINK_PREFIX)
+    )
+      return null;
     if (key === "src") {
       return isHostImage(url) ? HOST_IMAGE_PREFIX + encodeURIComponent(url) : url;
+    }
+    if (local?.sessionLink && parseSessionLink(url)) {
+      return SESSION_LINK_PREFIX + encodeURIComponent(url);
     }
     return local?.handles(url) ? LOCAL_LINK_PREFIX + encodeURIComponent(url) : url;
   };
@@ -108,7 +154,7 @@ const innerHtml = (html: string): string =>
  * `@pierre/words` 0.3.0, so a test checks it on each upgrade. A key that starts with `[` gives
  * each copy of the same image its own island.
  */
-const islandHtml = (name: string, data: MarkdownHostImageData): string =>
+const islandHtml = (name: string, data: { id: string; [key: string]: string | null }): string =>
   `<span data-words-island="${escapeHtml(name)}" data-words-island-id="${escapeHtml(data.id)}"` +
   ` data-words-island-data="${escapeHtml(JSON.stringify(data))}">` +
   "<span data-words-island-content></span><span data-words-island-fallback></span></span>";
@@ -186,9 +232,26 @@ export function renderMarkdownLocalLink(
   return `${openTag} data-file-link-chip="">${chip.iconHtml}<span${citationText}>${chip.labelHtml}</span></a>`;
 }
 
+const TAG = /<[^>]*>/g;
+
+/** The text of the label markup of a link. */
+const labelText = (html: string): string =>
+  html
+    .replace(TAG, "")
+    .replace(/&(?:amp|lt|gt|quot|#39);/g, (entity) => ENTITIES.get(entity) ?? entity);
+
 const localLinkHtml = (html: string, local: MarkdownLocalLinks): string => {
   const tag = /^<a data-markdown="a" href="([^"]*)"([^>]*)>/.exec(html);
   const href = tag?.[1];
+  if (href?.startsWith(SESSION_LINK_PREFIX)) {
+    const destination = decodeURIComponent(href.slice(SESSION_LINK_PREFIX.length));
+    const label = sessionLinkLabel(labelText(innerHtml(html)), destination);
+    return islandHtml(SESSION_LINK_ISLAND, {
+      id: JSON.stringify([destination, label]),
+      href: destination,
+      label,
+    });
+  }
   if (!href?.startsWith(LOCAL_LINK_PREFIX)) return html;
   const destination = decodeURIComponent(href.slice(LOCAL_LINK_PREFIX.length));
   return renderMarkdownLocalLink(destination, innerHtml(html), local.chip, "citation", tag?.[2]);

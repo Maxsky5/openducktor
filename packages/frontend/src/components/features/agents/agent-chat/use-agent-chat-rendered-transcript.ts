@@ -1,4 +1,4 @@
-import { type RefObject, useLayoutEffect, useMemo, useRef } from "react";
+import { type RefObject, use, useLayoutEffect, useMemo, useRef } from "react";
 import { arraysEqual } from "@/lib/arrays-equal";
 import type { AgentChatThreadModel } from "./agent-chat.types";
 import type { AgentChatTranscriptPresentation } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript.types";
@@ -37,6 +37,11 @@ import {
 import { REVEAL_ELEMENT_EVENT } from "@/lib/reveal-element";
 import { readTranscriptWait } from "@openducktor/frontend-core/sessions/transcript/transcript-load-phase";
 import { useTranscriptLoadPhase } from "@openducktor/frontend-core/sessions/transcript/use-transcript-load-phase";
+import {
+  type TranscriptSessions,
+  useTranscriptSessionGate,
+} from "@openducktor/frontend-core/sessions/transcript/transcript-session-references";
+import { ActiveWorkspaceContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { useAgentChatTranscriptReveal } from "./use-agent-chat-transcript-reveal";
 
 /** What the transcript shows: its content with its notice, or its skeleton while it waits. */
@@ -193,6 +198,8 @@ type UseAgentChatRenderedTranscriptResult = {
   turnsClipRef: RefObject<HTMLDivElement | null>;
   turnsRef: RefObject<HTMLDivElement | null>;
   renderedTurns: AgentChatRenderedTurn[];
+  /** The sessions that the transcript names, which its session chips read. */
+  transcriptSessions: TranscriptSessions;
   view: AgentChatTranscriptView;
   isNearBottom: boolean;
   isNearTop: boolean;
@@ -216,12 +223,24 @@ export function useAgentChatRenderedTranscript({
   const turnsClipRef = useRef<HTMLDivElement | null>(null);
   const turnsRef = useRef<HTMLDivElement | null>(null);
   const {
-    transcriptState: transcriptModelState,
+    transcriptState: modelState,
     hasRowsForActiveSession,
     isTranscriptModelMissing,
   } = useAgentChatTranscriptModel({
     session,
     showThinkingMessages,
+  });
+  // A transcript outside the app shell, such as a preview, has no open workspace.
+  const workspaceId = use(ActiveWorkspaceContext)?.activeWorkspace?.workspaceId ?? null;
+  // Each session chip shows its final title and icon in its first frame.
+  const {
+    model: transcriptModelState,
+    waiting: sessionsLoading,
+    sessions: transcriptSessions,
+  } = useTranscriptSessionGate({
+    model: modelState,
+    workspaceId,
+    loadKey: displayedSessionKey,
   });
   const { view: loadView, revealedAt } = useTranscriptLoadPhase({
     loadKey: displayedSessionKey,
@@ -231,6 +250,7 @@ export function useAgentChatRenderedTranscript({
       rowsBuilding: isTranscriptModelMissing,
       // Each load state of the desktop transcript comes with its load notice.
       transcriptLoading: false,
+      sessionsLoading,
     }),
   });
   // The notice shows with the content. A load shows its wait instead.
@@ -358,6 +378,7 @@ export function useAgentChatRenderedTranscript({
     turnsClipRef,
     turnsRef,
     renderedTurns,
+    transcriptSessions,
     view,
     isNearBottom,
     isNearTop,

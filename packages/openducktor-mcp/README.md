@@ -76,7 +76,7 @@ Startup behavior:
 - The MCP uses `ODT_HOST_URL` or `--host-url` first when provided.
 - Otherwise it discovers the current host bridge from the local discovery file.
 - It calls authenticated `odt_mcp_ready` before serving requests.
-- When a default workspace is configured, it calls `odt_get_workspaces` alongside readiness and requires both calls to succeed.
+- When a default workspace is configured, it calls `odt_list_workspaces` alongside readiness and requires both calls to succeed.
 - The unauthenticated `/health` endpoint remains available for diagnostics, but MCP startup does not call it.
 - Startup fails if the host does not expose the full ODT tool surface.
 - Startup no longer requires `--workspace-id` or `ODT_WORKSPACE_ID`.
@@ -89,7 +89,7 @@ The OpenDucktor host owns SQLite task-store readiness, workflow transitions, and
 
 ## Public Tools
 
-- `odt_get_workspaces`
+- `odt_list_workspaces`
 - `odt_create_task`
 - `odt_search_tasks`
 - `odt_read_task`
@@ -103,7 +103,7 @@ The remaining `odt_*` mutation tools are intended for OpenDucktor workflow autom
 
 The `odt_browser_*` tools are only for agent sessions that OpenDucktor starts. The server lists them only when `ODT_ALLOWED_TOOLS` names them, so external clients never get them. See [External MCP](../../docs/external-mcp.md#browser-tools).
 
-## `odt_get_workspaces`
+## `odt_list_workspaces`
 
 Lists the workspaces currently known to the running OpenDucktor host.
 
@@ -130,7 +130,7 @@ Example response:
 }
 ```
 
-Use `odt_get_workspaces` first when you start the MCP without a default workspace and need to discover the `workspaceId` for later calls.
+Use `odt_list_workspaces` first when you start the MCP without a default workspace and need to discover the `workspaceId` for later calls.
 
 ## `odt_create_task`
 

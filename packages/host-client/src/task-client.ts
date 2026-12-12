@@ -57,6 +57,9 @@ import {
   type TaskArtifactSaveResult,
   taskUpdatePatchSchema,
   sessionHtmlPreviewReadRequestSchema,
+  sessionDirectoryListInputSchema,
+  type SessionDirectoryListInput,
+  type SessionDirectoryListResult,
   type SessionHtmlPreviewReadRequest,
   type SessionHtmlPreviewReadResult,
 } from "@openducktor/contracts";
@@ -128,6 +131,11 @@ export class HostTaskClient {
       "session_html_preview_read",
       sessionHtmlPreviewReadRequestSchema.parse(input),
     );
+  }
+
+  /** Lists the root sessions of a workspace. The host needs `session.mentions.v1`. */
+  sessionDirectoryList(input: SessionDirectoryListInput): Promise<SessionDirectoryListResult> {
+    return this.invokeFn("session_directory_list", sessionDirectoryListInputSchema.parse(input));
   }
 
   taskArtifactCreate(input: ArtifactCreateRequest): Promise<ArtifactSaveResult> {

@@ -3,6 +3,7 @@ import {
   ODT_TOOL_SCHEMAS,
   TASK_ARTIFACT_MAX_FILE_BYTES,
   type OdtBrowserToolName,
+  type OdtSessionToolName,
   type OdtToolName,
   type WorkspaceScopedOdtToolName,
 } from "@openducktor/contracts";
@@ -78,6 +79,20 @@ export class OdtTaskStore {
     return this.client.call(toolName, workspaceId, input, caller);
   }
 
+  /**
+   * A managed session names itself, so a message that it sends names it as the sender. A call
+   * from another client names no caller.
+   */
+  async callSessionTool<Name extends OdtSessionToolName>(
+    toolName: Name,
+    input: ToolInput<Name>,
+    meta: RequestMeta | undefined,
+  ) {
+    const caller = this.resolveCaller?.(meta);
+    const workspaceId = this.resolveWorkspaceId(toolName, input);
+    return this.client.callSessionTool(toolName, workspaceId, input, caller);
+  }
+
   /** `meta` is the `_meta` of the MCP request. OpenCode and Codex name the calling session there. */
   async callBrowserTool<Name extends OdtBrowserToolName>(
     toolName: Name,
@@ -89,8 +104,8 @@ export class OdtTaskStore {
     return this.client.callBrowserTool(toolName, workspaceId, input, caller);
   }
 
-  async getWorkspaces() {
-    return this.client.getWorkspaces();
+  async listWorkspaces() {
+    return this.client.listWorkspaces();
   }
 
   async setTaskArtifact(input: ToolInput<"odt_set_task_artifact">, meta?: RequestMeta) {

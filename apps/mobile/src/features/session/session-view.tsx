@@ -1,6 +1,3 @@
-import { useSessionMcpCapability } from "@openducktor/frontend-core/session-mcp/session-mcp-capabilities";
-import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { useSessionSelector } from "./use-session-selector";
 import { matchesStartupScope } from "@openducktor/frontend-core/sessions/startup/startup-navigation";
 import {
   type StartupAttempt,
@@ -12,7 +9,6 @@ import { type ComponentRef, memo, type ReactElement, useCallback, useRef, useSta
 import { type ScrollView, useWindowDimensions, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { SessionComposer } from "@/features/composer/session-composer";
-import { ActiveSessionMcpButton } from "@/features/session-mcp/session-mcp-readonly-sheet";
 import { InlineStartupLease } from "@/features/session-startup/inline-startup-lease";
 import { routes, sessionParams } from "@/navigation/routes";
 import { KeyboardInsetView } from "@/ui/keyboard-inset-view";
@@ -144,7 +140,6 @@ export const SessionView = memo(function SessionView(): ReactElement {
               {readOnly ? (
                 <>
                   <SessionRuntimeStatus />
-                  <ReadOnlySessionMcpFooter target={target} />
                   {side ? null : <SessionTodosPanel variant="inline" />}
                 </>
               ) : (
@@ -193,32 +188,9 @@ function SessionInputArea({
   );
 }
 
-const selectMcpNotices = (session: AgentSessionState | null) => session?.mcpNotices;
-
-function ReadOnlySessionMcpFooter({ target }: { target: SessionTarget }): ReactElement | null {
-  const supported = useSessionMcpCapability();
-  const mcpNotices = useSessionSelector(target.identity, selectMcpNotices, Object.is);
-  if (!supported) return null;
-  return (
-    <View style={styles.readOnlyMcpBar}>
-      <ActiveSessionMcpButton
-        workspace={target.workspace}
-        session={{ repoPath: target.workspace.repoPath, ...target.identity }}
-        mcpNotices={mcpNotices}
-      />
-    </View>
-  );
-}
-
-const styles = StyleSheet.create((theme) => ({
+const styles = StyleSheet.create({
   row: { flex: 1, flexDirection: "row" },
   main: { flex: 1, minWidth: 0 },
   column: { flex: 1 },
   transcript: { flex: 1 },
-  readOnlyMcpBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: theme.space.lg,
-    paddingVertical: theme.space.sm,
-  },
-}));
+});

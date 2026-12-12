@@ -1,4 +1,4 @@
-import type { WorkspaceSession } from "@openducktor/contracts";
+import type { SessionDirectoryEntry, WorkspaceSession } from "@openducktor/contracts";
 import type { HumanReviewFeedbackRequest } from "@openducktor/frontend-core/tasks/workflow/human-review-feedback-types";
 import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
 import {
@@ -76,6 +76,18 @@ export const workspaceSessionRoute = (
   if (startupAttemptId) params.startupAttemptId = startupAttemptId;
   return routes.session(params);
 };
+
+/** Route to the active session of a Session Directory entry, as a session chip opens it. */
+export const sessionDirectoryEntryRoute = (entry: SessionDirectoryEntry) =>
+  routes.session({
+    ...sessionParams(entry.address.workspaceId, {
+      externalSessionId: entry.externalSessionId,
+      runtimeKind: entry.runtimeKind,
+      workingDirectory: entry.workingDirectory,
+    }),
+    title: entry.displayName,
+    ...(entry.kind === "task" && { task: "1" as const }),
+  });
 
 /**
  * The params that open another session of the same task in the open session screen. A switch
@@ -163,6 +175,9 @@ export const routes = {
     ({ pathname: "/work/artifact", params: { workspaceId, taskId, code } }) as const,
   checks: (workspaceId: string, taskId: string) =>
     ({ pathname: "/work/checks", params: { workspaceId, taskId } }) as const,
+  /** The MCP servers of a session. */
+  mcpServers: (workspaceId: string, identity: AgentSessionIdentity) =>
+    ({ pathname: "/work/mcp-servers", params: sessionParams(workspaceId, identity) }) as const,
   terminals: (owner: WorkOwnerParams | TerminalRouteParams) =>
     ({ pathname: "/work/terminals", params: owner }) as const,
   terminal: (owner: WorkOwnerParams | TerminalRouteParams, tabId: string) =>
@@ -212,6 +227,9 @@ export const routes = {
     ({ pathname: "/rename-chat", params: { workspaceId, sessionId } }) as const,
   archiveChat: (workspaceId: string, sessionId: string) =>
     ({ pathname: "/archive-chat", params: { workspaceId, sessionId } }) as const,
+  /** The card of a session: its workspace, model, effort, and branch. */
+  sessionCard: (workspaceId: string, sessionId: string) =>
+    ({ pathname: "/session-card", params: { workspaceId, sessionId } }) as const,
   /** Forks a chat after the reply with this message ID. */
   forkChat: (workspaceId: string, sessionId: string, messageId: string) =>
     ({ pathname: "/fork-chat", params: { workspaceId, sessionId, messageId } }) as const,

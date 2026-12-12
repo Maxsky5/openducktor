@@ -3,20 +3,17 @@ import {
   type QuestionDetailEntry,
   readQuestionAnswerChoices,
   readQuestionAnswerText,
-  readToolDetailAvailability,
   readToolDetailsError,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-tool-presentation";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import type { QuestionToolDetail } from "@openducktor/frontend-core/sessions/messages/question-tool-parser";
-import { ChevronRight } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 import { toolIcon } from "./agent-chat-tool-icon";
 import {
   DetailsError,
   DetailsHeading,
-  ToolCallInputOutput,
+  RawCallData,
   type ToolDetailsTiming,
 } from "./agent-chat-tool-details-content";
 import { QuestionOptionIcon } from "./agent-chat-question-option-icon";
@@ -113,32 +110,6 @@ const QuestionCard = ({
         </p>
       )}
     </article>
-  );
-};
-
-/** The raw input and output of the call, closed at first, for a reader who needs the exact data. */
-const RawCallData = ({
-  meta,
-  workingDirectory,
-}: {
-  meta: ToolMeta;
-  workingDirectory: string | null;
-}): ReactNode => {
-  const { hasInput, hasOutput } = readToolDetailAvailability(meta);
-  if (!hasInput && !hasOutput) return null;
-  return (
-    <Collapsible className="group/raw space-y-2">
-      <CollapsibleTrigger className="-ml-1 flex h-7 items-center gap-1 rounded-md px-1 text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-        <ChevronRight
-          aria-hidden="true"
-          className="size-3.5 transition-transform group-data-[state=open]/raw:rotate-90"
-        />
-        Raw input and output
-      </CollapsibleTrigger>
-      <CollapsibleContent className="space-y-4">
-        <ToolCallInputOutput meta={meta} workingDirectory={workingDirectory} />
-      </CollapsibleContent>
-    </Collapsible>
   );
 };
 

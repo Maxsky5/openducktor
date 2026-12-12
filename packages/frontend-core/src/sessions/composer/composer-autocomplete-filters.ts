@@ -1,3 +1,4 @@
+import type { SessionDirectoryEntry } from "@openducktor/contracts";
 import type {
   AgentFileSearchResult,
   AgentSkillReference,
@@ -5,7 +6,9 @@ import type {
   AgentSubagentReference,
 } from "@openducktor/core";
 
+/** A row of the `@` menu: a session of the workspace, a subagent, or a file. */
 export type ReferenceMenuItem =
+  | { kind: "session"; id: string; entry: SessionDirectoryEntry }
   | {
       kind: "subagent";
       id: string;
@@ -74,14 +77,16 @@ export const filterSubagents = (
   );
 };
 
+type RankedReferenceMenuItem = Exclude<ReferenceMenuItem, { kind: "session" }>;
+
 /** The names that rank a reference: the name and label of a subagent, the name and path of a file. */
-const referenceNames = (item: ReferenceMenuItem): (string | undefined)[] =>
+const referenceNames = (item: RankedReferenceMenuItem): (string | undefined)[] =>
   item.kind === "subagent"
     ? [item.subagent.name, item.subagent.label]
     : [item.result.name, item.result.path];
 
 /** 0 when a name equals the query, 1 when a name starts with it, 2 for any other match. */
-const referenceMatchRank = (item: ReferenceMenuItem, query: string): number => {
+const referenceMatchRank = (item: RankedReferenceMenuItem, query: string): number => {
   const names = referenceNames(item)
     .filter((name): name is string => Boolean(name))
     .map((name) => name.toLowerCase());
@@ -91,32 +96,84 @@ const referenceMatchRank = (item: ReferenceMenuItem, query: string): number => {
 };
 
 /**
- * The `@` menu: the references whose name equals the query, then those whose name starts with it,
- * then the other matches, such as a match in a subagent description. In each rank, subagents come
- * before the file search results, in their own order.
+ * The `@` menu. Sessions come first, in the order of the directory, which ranks them. Then the
+ * references whose name equals the query, those whose name starts with it, and the other matches,
+ * such as a match in a subagent description. In each rank, subagents come before the file search
+ * results, in their own order.
  */
-export const buildReferenceMenuItems = (
-  subagents: AgentSubagentReference[],
-  fileResults: AgentFileSearchResult[],
-  query: string,
-): ReferenceMenuItem[] => {
-  const items: ReferenceMenuItem[] = [
+export const buildReferenceMenuItems = ({
+  sessions,
+  subagents,
+  files,
+  query,
+}: {
+  sessions: readonly SessionDirectoryEntry[];
+  subagents: readonly AgentSubagentReference[];
+  files: readonly AgentFileSearchResult[];
+  query: string;
+}): ReferenceMenuItem[] => {
+  const references: RankedReferenceMenuItem[] = [
     ...subagents.map((subagent) => ({
       kind: "subagent" as const,
       id: `subagent:${subagent.id}`,
       subagent,
     })),
-    ...fileResults.map((result) => ({
+    ...files.map((result) => ({
       kind: "file" as const,
       id: `file:${result.id}`,
       result,
     })),
   ];
   const normalizedQuery = query.trim().toLowerCase();
-  if (normalizedQuery.length === 0) return items;
   // The sort is stable, so each rank keeps the order above.
-  return items.toSorted(
-    (left, right) =>
-      referenceMatchRank(left, normalizedQuery) - referenceMatchRank(right, normalizedQuery),
-  );
+  const ranked =
+    normalizedQuery.length === 0
+      ? references
+      : references.toSorted(
+          (left, right) =>
+            referenceMatchRank(left, normalizedQuery) - referenceMatchRank(right, normalizedQuery),
+        );
+  return [
+    ...sessions.map((entry) => ({
+      kind: "session" as const,
+      id: `session:${entry.sessionId}`,
+      entry,
+    })),
+    ...ranked,
+  ];
+};
+
+/** What the `@` menu of a composer can offer. */
+export type ReferenceTriggerSupport = {
+  supportsFileSearch: boolean;
+  supportsSubagentReferences: boolean;
+  /** True when the composer has a session mention scope. */
+  supportsSessionMentions: boolean;
+};
+
+/**
+ * True when `@` and this query can show the menu. Sessions need at least one character, so a bare
+ * `@` opens the menu only for files or subagents.
+ */
+export const isReferenceTriggerAvailable = (
+  support: ReferenceTriggerSupport,
+  query: string,
+): boolean =>
+  support.supportsFileSearch ||
+  support.supportsSubagentReferences ||
+  (support.supportsSessionMentions && query.length > 0);
+
+/**
+ * The failure that the `@` menu shows when it has room for one: a failed file search, then a
+ * failed session search, then failed subagents, which the composer can load again.
+ */
+export const referenceMenuError = (errors: {
+  files: string | null;
+  sessions: string | null;
+  subagents: string | null;
+}): { source: "files" | "sessions" | "subagents"; error: string } | null => {
+  if (errors.files) return { source: "files", error: errors.files };
+  if (errors.sessions) return { source: "sessions", error: errors.sessions };
+  if (errors.subagents) return { source: "subagents", error: errors.subagents };
+  return null;
 };

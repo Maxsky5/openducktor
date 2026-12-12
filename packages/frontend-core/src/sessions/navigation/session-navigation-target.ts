@@ -1,3 +1,4 @@
+import type { SessionAddress, SessionDirectoryEntry } from "@openducktor/contracts";
 import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
@@ -34,4 +35,53 @@ export const sessionNavigationTargetKey = (target: SessionNavigationTarget): str
     return `workspace_session_draft:${target.draftId}`;
   }
   return `workspace_session:${target.workspaceId}:${target.sessionId}`;
+};
+
+/**
+ * The target that opens the session of a directory entry. The entry names the active session of a
+ * runtime handoff chain, so a chip always opens the active session.
+ */
+export const sessionNavigationTargetOfEntry = (
+  entry: Pick<SessionDirectoryEntry, "address" | "runtimeKind" | "workingDirectory">,
+): SessionNavigationTarget => {
+  const { address } = entry;
+  if (address.kind === "workspace") {
+    return {
+      kind: "workspace_session",
+      workspaceId: address.workspaceId,
+      sessionId: address.workspaceSessionId,
+    };
+  }
+  return {
+    kind: "task_session",
+    workspaceId: address.workspaceId,
+    taskId: address.taskId,
+    role: address.role,
+    identity: {
+      externalSessionId: address.externalSessionId,
+      runtimeKind: entry.runtimeKind,
+      workingDirectory: entry.workingDirectory,
+    },
+  };
+};
+
+/** The address of the session that a target opens, or null for a task or a draft target. */
+export const sessionAddressOfNavigationTarget = (
+  target: SessionNavigationTarget,
+): SessionAddress | null => {
+  if (target.kind === "workspace_session") {
+    return {
+      workspaceId: target.workspaceId,
+      kind: "workspace",
+      workspaceSessionId: target.sessionId,
+    };
+  }
+  if (target.kind !== "task_session") return null;
+  return {
+    workspaceId: target.workspaceId,
+    kind: "task",
+    taskId: target.taskId,
+    role: target.role,
+    externalSessionId: target.identity.externalSessionId,
+  };
 };

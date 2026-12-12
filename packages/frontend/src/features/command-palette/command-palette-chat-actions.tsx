@@ -1,4 +1,5 @@
-import { Archive, Copy, Folder, Mail, MailOpen, MessagesSquare, Pencil } from "lucide-react";
+import { formatSessionLink } from "@openducktor/contracts";
+import { Archive, Copy, Folder, Link, Mail, MailOpen, MessagesSquare, Pencil } from "lucide-react";
 import type { ReactElement } from "react";
 import type { PaletteChat, PaletteRowAction } from "./command-palette-types";
 
@@ -8,7 +9,8 @@ type PaletteChatActionKey =
   | "rename"
   | "archive"
   | "copy-working-directory"
-  | "copy-external-session-id";
+  | "copy-external-session-id"
+  | "copy-session-link";
 
 export type PaletteChatHandlers = {
   open: () => void;
@@ -16,6 +18,8 @@ export type PaletteChatHandlers = {
   rename: () => void;
   archive: () => void;
   copy: (value: string) => void;
+  /** Copies a session link and shows "Session link copied". */
+  copyLink: (link: string) => void;
 };
 
 /** The action list of a chat: Open chat, then the actions of its sidebar menu. */
@@ -50,6 +54,20 @@ export const paletteChatActions = (
       ["runtime", "id", "clipboard"],
       session.externalSessionId,
       handlers.copy,
+    ),
+    chatAction(
+      "copy-session-link",
+      "Copy session link",
+      <Link />,
+      ["link", "url", "clipboard"],
+      () =>
+        handlers.copyLink(
+          formatSessionLink({
+            workspaceId: chat.workspace.workspaceId,
+            kind: "workspace",
+            workspaceSessionId: session.id,
+          }),
+        ),
     ),
     {
       ...chatAction(

@@ -71,7 +71,7 @@ OPENDUCKTOR_CHANNEL=dev OPENDUCKTOR_DEV_INSTANCE=<instance-id> bunx @openducktor
 2. Use an explicit host URL and token when present. Otherwise, read the selected discovery file.
 3. Check the host bridge.
 4. Call authenticated `odt_mcp_ready`. The reply gives the bridge version, the tool names, and the states other than `closed` in the host workflows.
-5. When a default workspace exists, call `odt_get_workspaces` at the same time and require both calls to succeed.
+5. When a default workspace exists, call `odt_list_workspaces` at the same time and require both calls to succeed.
 6. Check that every required ODT tool is present.
 7. Start MCP stdio only after all checks pass.
 
@@ -83,7 +83,7 @@ The process does not choose an active or first workspace. A tool uses its `works
 
 Public tools:
 
-- `odt_get_workspaces`
+- `odt_list_workspaces`
 - `odt_create_task`
 - `odt_search_tasks`
 - `odt_read_task`
@@ -101,10 +101,14 @@ Workflow tools on the same server:
 Session tools on the same server:
 
 - `odt_publish_html`
+- `odt_list_sessions`
+- `odt_read_session`
+- `odt_send_session_message`
+- `odt_wait_session_reply`
 
 `odt_publish_html` publishes a titled HTML preview in the calling session from inline `html` or a local `.html` file `path`. The host validates the HTML, inlines referenced local images, and stores the preview as a workspace-scoped file under the OpenDucktor config directory. Only sessions that OpenDucktor starts get it. [HTML previews](html-previews.md) describes the viewer and its isolation rules.
 
-Task-bound sessions with the Spec Agent, Planner Agent, Builder Agent, or QA Agent role do not get `odt_get_workspaces`. They can read any task in their startup workspace with `odt_search_tasks`, `odt_read_task`, `odt_read_task_artifacts`, and `odt_read_task_assets`. They can also create or update tasks in their startup workspace with `odt_create_task` and `odt_update_task`. They omit `workspaceId` on every call.
+Task-bound sessions with the Spec Agent, Planner Agent, Builder Agent, or QA Agent role can read any task in their startup workspace with `odt_search_tasks`, `odt_read_task`, `odt_read_task_artifacts`, and `odt_read_task_assets`. They can also create or update tasks in their startup workspace with `odt_create_task` and `odt_update_task`. They omit `workspaceId` on every call except `odt_list_sessions`.
 
 `odt_set_task_artifact` saves both workflow and free artifacts. Managed workflow sessions can write only the workflow codes assigned to their root role:
 
@@ -125,11 +129,40 @@ The built-in `Workflow designer` role gets a second server, `openducktor_workflo
 
 External clients do not get the `odt_browser_*` tools or `odt_publish_html`. [Browser tools](#browser-tools) describes the browser tools.
 
+## Session tools
+
+Every managed session gets the four session tools, whatever its role. Custom roles and chats get them too. External clients also get them. No role definition stores them: `ODT_ROLE_TOOL_NAMES` lists the tools that a role can list, and `ODT_WORKFLOW_AGENT_TOOL_NAMES` adds the session tools to it.
+
+Every session also gets `odt_list_workspaces`, which lists the workspaces of the host: one repository each. A session can then reach the sessions of another repository, such as the backend of its frontend.
+
+The tools act on the root sessions of every workspace: task sessions of every task, closed tasks included, and chats. `odt_list_sessions` lists the workspace of its `workspaceId`, or else the startup workspace of a managed session. It is the only workspace-scoped tool that a managed session can point at another workspace. The tools have no task lock.
+
+The `session` input takes an OpenDucktor Session ID, such as `task:<taskId>:<sessionId>` or `chat:<chatId>`, or a Session Link. A Session ID names a session of the workspace of the call. A Session Link names its own workspace, so it reaches a session of another workspace. A send looks up its caller in the workspace of the call. An ID of an earlier member of a runtime handoff chain names the active session of the chain.
+
+| Tool | Behavior |
+|---|---|
+| `odt_list_sessions` | Lists sessions, newest activity first. Filters by title text or task ID with `query`. Archived chats show only with `includeArchived`. Pages with `cursor`. |
+| `odt_read_session` | Reads user and agent messages and never changes the session. The newest page comes first. `beforePosition`, `afterPosition`, `messageId`, and `textOffset` read other parts. A result stays within 30,000 bytes, and a `note` tells what it left out. |
+| `odt_send_session_message` | Sends text to another session with the rules of a user send and steer. The text can name references with the tokens of the composer: `/command` at the start, `$skill`, and `@path` or `@"path with spaces"`. The host checks each token against the receiving session: `/goal`, a command or a skill of its runtime catalog, or a file or folder in its working directory. A known token reaches the runtime as a reference, and another token stays text. A message that starts with a command has no sender note, so the runtime runs the command, and it cannot steer. It refuses the own session, the sessions of closed tasks, and text that holds the `<openducktor_context>` envelope. It reattaches the target first, as opening a chat does, so a session that the runtime has not prepared since a host restart can take the message. It returns the `sendId`, the delivery result, and the pause reason of a paused queue. |
+| `odt_wait_session_reply` | Waits up to 30 seconds for the turn that handles a send. It returns the final answer, or the status at once when the target waits for input, fails, stops, or has a paused queue. A reply longer than 4,000 characters is cut, and the result gives the fields that read its rest. |
+
+The results hold what the agent can use, so a long list or read does not fill its context:
+
+- A session has its `link`, its title, type, task, role, runtime, model, status, and last activity. The link is its one handle: it names its workspace, so it works in every `session` input, also for a session of another workspace. The result leaves out the session ID, the native runtime ID, and empty or false fields. Only a task session has its `workingDirectory`.
+- A list result has these sessions. A read result has the session and its messages.
+- A read message has its `sender`, `createdAt`, and `text`. Only a cut message has its `messageId` and `nextTextOffset`.
+- A read result has `beforePosition` and `afterPosition`, which the next read passes as they are. Each is null at an end of the session.
+- A send or a wait result does not repeat the session of the input.
+
+A sent message starts with a sender note: the agent of the named session sent it, or it came through OpenDucktor tools. The [Message Context](../CONTEXT.md) codec in `packages/contracts/src/message-context.ts` writes and reads this note. The target acts with its own role, model, permissions, and working directory. A send never changes the task status or the workflow artifacts.
+
+The host keeps each `sendId` in memory. A host restart forgets it, and a wait then tells the agent to read the target with `odt_read_session`. The wait call uses the bridge time limit of browser tools.
+
 ## Tool listing
 
 The tool list keeps tool descriptions short, because runtimes send the whole list to the model.
 
-- `annotations.readOnlyHint: true` marks tools that change no repository files, task fields, workflow status, or task artifacts. A client can run them without an approval. This includes `odt_publish_html`, which stores only the rendered preview for the calling session.
+- `annotations.readOnlyHint: true` marks tools that change no repository files, task fields, workflow status, or task artifacts. A client can run them without an approval. This includes `odt_publish_html`, which stores only the rendered preview for the calling session, and `odt_list_sessions`, `odt_read_session`, and `odt_wait_session_reply`.
 - A server that forbids `workspaceId` input hides `workspaceId` in the tool schemas. It sends no server instructions, because Codex repeats them in front of each tool description. Other servers send one sentence about `workspaceId`.
 - The listed input and output schemas omit the `$schema` URL, UUID patterns, and size limits. The server still checks each input with the full schema.
 - `issueType` lists the fixed issue types. The `status` filter of `odt_search_tasks` lists the states other than `closed` in the host workflows, from the `odt_mcp_ready` reply. The host checks each value against the workflow of the task.
@@ -168,7 +201,7 @@ Browser tools have no MCP `outputSchema` or `structuredContent`. The result has 
 
 ## List workspaces
 
-Call `odt_get_workspaces` when the process has no default workspace or when the client needs canonical workspace IDs. The tool takes no input.
+Call `odt_list_workspaces` when the process has no default workspace or when the client needs canonical workspace IDs. The tool takes no input. It returns the `workspaceId`, the `name`, and the `repoPath` of each workspace.
 
 ```json
 {

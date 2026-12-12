@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { parseMessageContextText } from "@openducktor/contracts";
 import {
   createFileReferenceSegment,
   createPullRequestReferenceSegment,
@@ -37,6 +38,28 @@ describe("agent chat reusable prompts", () => {
         [prompt],
       ),
     ).toThrow(message);
+  });
+
+  test("keeps the sender of an edited agent message that holds a reusable prompt", () => {
+    const sender = {
+      kind: "session" as const,
+      sessionId: "chat:c-1",
+      link: "openducktor://session?workspace=ws-1&kind=workspace&session=c-1",
+      displayName: "Planner",
+    };
+    const parts = resolveReusablePromptDraftToUserMessageParts(
+      {
+        segments: [
+          createSlashCommandSegment(REUSABLE_PROMPT_COMMAND, "slash"),
+          createTextSegment(" src/foo.ts", "after"),
+        ],
+        attachments: [],
+        sender,
+      },
+      [PROMPT],
+    );
+    const text = parts?.map((part) => (part.kind === "text" ? part.text : "")).join("") ?? "";
+    expect(parseMessageContextText(text).sender).toEqual(sender);
   });
 
   test("expands every arguments placeholder", () => {

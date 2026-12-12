@@ -161,21 +161,14 @@ export const startMockBridge = async (
       return;
     }
 
-    if (url === "/invoke/odt_get_workspaces") {
+    if (url === "/invoke/odt_list_workspaces") {
       requests.push({ url, body: await readJsonBody(request) });
       writeJson(response, {
         workspaces: [
           {
             workspaceId: "repo",
-            workspaceName: "Repo",
-            abbreviation: null,
-            tileColor: null,
+            name: "Repo",
             repoPath: "/repo",
-            isActive: true,
-            hasConfig: true,
-            configuredWorktreeBasePath: null,
-            defaultWorktreeBasePath: null,
-            effectiveWorktreeBasePath: null,
           },
         ],
       });

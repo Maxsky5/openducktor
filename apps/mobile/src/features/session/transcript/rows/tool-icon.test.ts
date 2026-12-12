@@ -23,4 +23,13 @@ describe("tool icons", () => {
       toolIcon({ tool: "odt_set_pull_request", toolType: "workflow" }, "git-pull-request"),
     ).toBe("git-pull-request");
   });
+
+  test("draw each session tool with its icon, as the lines of a message between agents show it", () => {
+    expect(toolIcon({ tool: "openducktor_odt_list_sessions", toolType: "generic" })).toBe("search");
+    expect(toolIcon({ tool: "odt_read_session", toolType: "generic" })).toBe("file-text");
+    expect(toolIcon({ tool: "odt_send_session_message", toolType: "workflow" }, "workflow")).toBe(
+      "send",
+    );
+    expect(toolIcon({ tool: "odt_wait_session_reply", toolType: "generic" })).toBe("reply");
+  });
 });

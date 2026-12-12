@@ -35,7 +35,7 @@ describe("OdtTaskStore", () => {
         toolNames: [],
         activeStatuses: TEST_ACTIVE_STATUSES,
       }),
-      getWorkspaces: async () => workspacesPayload,
+      listWorkspaces: async () => workspacesPayload,
       call: async (toolName, workspaceId, input) => {
         calls.push({ toolName, workspaceId, input });
         return summaryPayload;
@@ -68,7 +68,7 @@ describe("OdtTaskStore", () => {
         toolNames: [],
         activeStatuses: TEST_ACTIVE_STATUSES,
       }),
-      getWorkspaces: async () => workspacesPayload,
+      listWorkspaces: async () => workspacesPayload,
       call: async (toolName, workspaceId, input) => {
         calls.push({ toolName, workspaceId, input });
         return payload;
@@ -99,7 +99,7 @@ describe("OdtTaskStore", () => {
         toolNames: [],
         activeStatuses: TEST_ACTIVE_STATUSES,
       }),
-      getWorkspaces: async () => workspacesPayload,
+      listWorkspaces: async () => workspacesPayload,
       call: async (toolName, workspaceId, input) => {
         calls.push({ toolName, workspaceId, input });
         return summaryPayload;
@@ -132,7 +132,7 @@ describe("OdtTaskStore", () => {
         toolNames: [],
         activeStatuses: TEST_ACTIVE_STATUSES,
       }),
-      getWorkspaces: async () => workspacesPayload,
+      listWorkspaces: async () => workspacesPayload,
       call: async (toolName, workspaceId, input) => {
         calls.push({ toolName, workspaceId, input });
         return summaryPayload;
@@ -171,7 +171,7 @@ describe("OdtTaskStore", () => {
         toolNames: [],
         activeStatuses: TEST_ACTIVE_STATUSES,
       }),
-      getWorkspaces: async () => workspacesPayload,
+      listWorkspaces: async () => workspacesPayload,
       call: async () => summaryPayload,
     };
 
@@ -182,7 +182,7 @@ describe("OdtTaskStore", () => {
     );
   });
 
-  test("getWorkspaces bypasses workspace resolution and delegates directly", async () => {
+  test("listWorkspaces bypasses workspace resolution and delegates directly", async () => {
     let calls = 0;
     const client: OdtHostBridgeClientPort = {
       ready: async () => ({
@@ -190,21 +190,14 @@ describe("OdtTaskStore", () => {
         toolNames: [],
         activeStatuses: TEST_ACTIVE_STATUSES,
       }),
-      getWorkspaces: async () => {
+      listWorkspaces: async () => {
         calls += 1;
         return {
           workspaces: [
             {
               workspaceId: "repo",
-              workspaceName: "Repo",
-              abbreviation: null,
-              tileColor: null,
+              name: "Repo",
               repoPath: "/repo",
-              isActive: true,
-              hasConfig: true,
-              configuredWorktreeBasePath: null,
-              defaultWorktreeBasePath: null,
-              effectiveWorktreeBasePath: null,
             },
           ],
         };
@@ -214,19 +207,12 @@ describe("OdtTaskStore", () => {
 
     const store = new OdtTaskStore({ hostUrl: "http://127.0.0.1:14327" }, { client });
 
-    await expect(store.getWorkspaces()).resolves.toEqual({
+    await expect(store.listWorkspaces()).resolves.toEqual({
       workspaces: [
         {
           workspaceId: "repo",
-          workspaceName: "Repo",
-          abbreviation: null,
-          tileColor: null,
+          name: "Repo",
           repoPath: "/repo",
-          isActive: true,
-          hasConfig: true,
-          configuredWorktreeBasePath: null,
-          defaultWorktreeBasePath: null,
-          effectiveWorktreeBasePath: null,
         },
       ],
     });
@@ -241,7 +227,7 @@ describe("OdtTaskStore", () => {
         toolNames: [],
         activeStatuses: TEST_ACTIVE_STATUSES,
       }),
-      getWorkspaces: async () => workspacesPayload,
+      listWorkspaces: async () => workspacesPayload,
       call: async (toolName, workspaceId, input, caller) => {
         calls.push({ toolName, workspaceId, input, caller });
         return { task: summaryPayload.task, eventId: "build-completed" };
@@ -283,7 +269,7 @@ describe("OdtTaskStore", () => {
         toolNames: [],
         activeStatuses: TEST_ACTIVE_STATUSES,
       }),
-      getWorkspaces: async () => workspacesPayload,
+      listWorkspaces: async () => workspacesPayload,
       call: async (toolName, workspaceId, input, caller) => {
         calls.push({ toolName, workspaceId, input, caller });
         return {
@@ -322,7 +308,7 @@ describe("OdtTaskStore", () => {
         toolNames: [],
         activeStatuses: TEST_ACTIVE_STATUSES,
       }),
-      getWorkspaces: async () => workspacesPayload,
+      listWorkspaces: async () => workspacesPayload,
       call: async (_toolName, _workspaceId, input) => {
         calls.push(input);
         return {

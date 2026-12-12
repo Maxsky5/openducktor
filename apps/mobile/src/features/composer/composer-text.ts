@@ -5,6 +5,7 @@ import {
   createTextSegment,
   normalizeComposerDraft,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import type { SessionChipDisplays } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import { buildComposerTokens, type ComposerChipKind } from "./composer-segments";
 
 /** One run of the text of the composer input: typed text, or the text that a chip pill covers. */
@@ -22,6 +23,10 @@ export type ComposerSpan =
       /** The label as the pill shows it, with no line break point inside. */
       label: string;
       fileKind: AgentFileSearchResultKind;
+      /** True for a session chip whose session is not available. It shows muted. */
+      unavailable: boolean;
+      /** The role of a task session chip, which picks its role icon. */
+      sessionRole: string | null;
     };
 
 /** The draft as the text of one native input, with the place of each text run and chip. */
@@ -63,9 +68,12 @@ const pillLabel = (label: string): string => {
  * shows as the label of its desktop pill, such as `/review` or `lint`. Text after a chip then
  * flows on the same line and wraps below it, as in the desktop editor.
  */
-export const layoutComposerDraft = (draft: AgentChatComposerDraft): ComposerLayout => {
+export const layoutComposerDraft = (
+  draft: AgentChatComposerDraft,
+  displays?: SessionChipDisplays,
+): ComposerLayout => {
   let position = 0;
-  const spans = buildComposerTokens(draft).map((token): ComposerSpan => {
+  const spans = buildComposerTokens(draft, displays).map((token): ComposerSpan => {
     const start = position;
     if (token.kind === "text") {
       position += token.text.length;
@@ -86,6 +94,8 @@ export const layoutComposerDraft = (draft: AgentChatComposerDraft): ComposerLayo
       padStart,
       label,
       fileKind: token.fileKind,
+      unavailable: token.unavailable,
+      sessionRole: token.sessionRole ?? null,
     };
   });
   return { text: spans.map((span) => span.text).join(""), spans };
@@ -123,6 +133,8 @@ export type ComposerTextChange = {
   text: string;
   /** The caret in the new text. */
   caret: number;
+  /** The text that the change typed or pasted. */
+  inserted: string;
 };
 
 /**
@@ -132,8 +144,9 @@ export type ComposerTextChange = {
 export const applyComposerTextChange = (
   draft: AgentChatComposerDraft,
   nextText: string,
+  displays?: SessionChipDisplays,
 ): ComposerTextChange => {
-  const layout = layoutComposerDraft(draft);
+  const layout = layoutComposerDraft(draft, displays);
   const base = layout.text;
   let prefix = 0;
   while (prefix < base.length && prefix < nextText.length && base[prefix] === nextText[prefix]) {
@@ -170,10 +183,15 @@ export const applyComposerTextChange = (
     }
     // A chip that the change touches goes, with all of its text.
   }
-  const head = layoutComposerDraft({ segments: before, attachments: [] }).text.length;
+  const head = layoutComposerDraft({ segments: before, attachments: [] }, displays).text.length;
   const next = normalizeComposerDraft({
     ...draft,
     segments: [...before, createTextSegment(inserted), ...after],
   });
-  return { draft: next, text: layoutComposerDraft(next).text, caret: head + inserted.length };
+  return {
+    draft: next,
+    text: layoutComposerDraft(next, displays).text,
+    caret: head + inserted.length,
+    inserted,
+  };
 };

@@ -20,6 +20,7 @@ import {
   createWorkspaceSettingsService,
   requestJson,
   unexpectedBrowserTool,
+  unexpectedSessionTool,
   unexpectedTaskTool,
 } from "./test-support/mcp-host-bridge-test-support";
 
@@ -106,8 +107,9 @@ describe("openducktor_workflows bridge routes", () => {
       workflowsService,
       bridgeService: {
         ready: () => Effect.die(new Error("unexpected ready call")),
-        getWorkspaces: () => Effect.die(new Error("unexpected workspaces call")),
+        listWorkspaces: () => Effect.die(new Error("unexpected workspaces call")),
         invokeBrowserTool: unexpectedBrowserTool,
+        invokeSessionTool: unexpectedSessionTool,
         invoke: unexpectedTaskTool,
       },
     });

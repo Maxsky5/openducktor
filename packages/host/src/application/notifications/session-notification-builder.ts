@@ -101,8 +101,16 @@ export const createSessionNotificationBuilder = ({
   };
 };
 
+/**
+ * One line of notification text, at most 240 characters. A Markdown link keeps only its label, so
+ * a long URL, such as a session link, does not fill the text or end it in the middle.
+ */
 export const toNotificationStatus = (message: string): string =>
-  message.trim().replace(/\s+/g, " ").slice(0, 240);
+  message
+    .trim()
+    .replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1")
+    .replace(/\s+/g, " ")
+    .slice(0, 240);
 
 const toSessionIdentity = (ref: AgentSessionLiveSnapshot["ref"]): NotificationSessionIdentity => ({
   externalSessionId: ref.externalSessionId,

@@ -4,6 +4,7 @@ import { basename } from "node:path";
 import { z } from "zod";
 import {
   detectAgentFileReferenceKind,
+  findAgentMessageTextTokens,
   type AgentFileReference,
   type AgentSessionHistoryMessage,
   type AgentUserMessageDisplayPart,
@@ -106,14 +107,6 @@ type ClaudeHistoryReferenceRange = {
   part: Extract<AgentUserMessageDisplayPart, { kind: "file_reference" }>;
 };
 
-const CLAUDE_FILE_TOKEN_PATTERN = /@(?:"((?:\\.|[^"\\])*)"|([^\s"]+))/gu;
-const CLAUDE_FILE_TRAILING_PUNCTUATION_PATTERN = /[,.;!?)}\]]+$/u;
-const CLAUDE_REFERENCE_BOUNDARY_PATTERN = /[\s([{"']/u;
-const CLAUDE_QUOTED_FILE_ESCAPE_PATTERN = /\\(.)/gu;
-
-const hasClaudeReferenceBoundary = (text: string, start: number): boolean =>
-  start === 0 || CLAUDE_REFERENCE_BOUNDARY_PATTERN.test(text[start - 1] ?? "");
-
 const claudeFileReference = (path: string): AgentFileReference => ({
   id: path,
   path,
@@ -121,38 +114,27 @@ const claudeFileReference = (path: string): AgentFileReference => ({
   kind: detectAgentFileReferenceKind({ filePath: path }),
 });
 
-const readClaudeHistoryReferenceRanges = (text: string): ClaudeHistoryReferenceRange[] => {
-  const ranges: ClaudeHistoryReferenceRange[] = [];
-  for (const match of text.matchAll(CLAUDE_FILE_TOKEN_PATTERN)) {
-    const start = match.index;
-    if (!hasClaudeReferenceBoundary(text, start)) {
-      continue;
-    }
-    const quotedPath = match[1];
-    const path =
-      quotedPath === undefined
-        ? match[2]?.replace(CLAUDE_FILE_TRAILING_PUNCTUATION_PATTERN, "")
-        : quotedPath.replace(CLAUDE_QUOTED_FILE_ESCAPE_PATTERN, "$1");
-    if (!path) {
-      continue;
-    }
-    const source = quotedPath === undefined ? `@${path}` : match[0];
-    ranges.push({
-      start,
-      end: start + source.length,
-      part: {
-        kind: "file_reference",
-        file: claudeFileReference(path),
-        sourceText: {
-          value: source,
-          start,
-          end: start + source.length,
-        },
-      },
-    });
-  }
-  return ranges.sort((left, right) => left.start - right.start);
-};
+/** The `@path` references of Claude prompt text, read with the token grammar of every runtime. */
+const readClaudeHistoryReferenceRanges = (text: string): ClaudeHistoryReferenceRange[] =>
+  findAgentMessageTextTokens(text).flatMap((token): ClaudeHistoryReferenceRange[] =>
+    token.kind === "file_reference"
+      ? [
+          {
+            start: token.start,
+            end: token.end,
+            part: {
+              kind: "file_reference",
+              file: claudeFileReference(token.path),
+              sourceText: {
+                value: text.slice(token.start, token.end),
+                start: token.start,
+                end: token.end,
+              },
+            },
+          },
+        ]
+      : [],
+  );
 
 const readClaudeHistoryTextDisplayParts = (text: string): AgentUserMessageDisplayPart[] => {
   const ranges = readClaudeHistoryReferenceRanges(text);

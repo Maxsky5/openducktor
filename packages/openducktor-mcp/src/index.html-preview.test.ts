@@ -55,7 +55,7 @@ describe("odt_publish_html", () => {
     expect(result.structuredContent).toEqual(expected);
     expect(bridge.requests).toEqual([
       { url: "/invoke/odt_mcp_ready", body: {} },
-      { url: "/invoke/odt_get_workspaces", body: {} },
+      { url: "/invoke/odt_list_workspaces", body: {} },
       {
         url: "/invoke/odt_publish_html",
         body: {

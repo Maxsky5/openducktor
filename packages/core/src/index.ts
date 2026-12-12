@@ -22,6 +22,7 @@ export * from "./services/runtime-version";
 export * from "./services/agent-system-slash-commands";
 export * from "./services/agent-attachment-validation";
 export * from "./services/agent-user-message-parts";
+export * from "./services/agent-user-message-tokens";
 export * from "./services/azure-devops-repository-identity";
 export * from "./services/gitlab-repository-identity";
 export * from "./services/odt-tools";

@@ -22,6 +22,7 @@ import {
   type PromptSettings,
   type PromptSettingsLayers,
 } from "./prompt-layers";
+import { withSessionToolsGuidance } from "../session-tools-guidance";
 import { formatOdtToolArgs } from "./prompt-tool-args";
 import { isPullRequestLaunch, PULL_REQUEST_LAUNCH } from "./pull-request-launch";
 
@@ -564,12 +565,14 @@ export const createTaskPrompts = (
   return {
     templates,
     templateRoles: (id) => templateRolesByKey.get(template(workflowKey(id)).key)!,
-    systemPrompt: ({ role, task, settings }) =>
-      buildPrompt(
+    systemPrompt: ({ role, task, settings }) => {
+      const built = buildPrompt(
         [systemTemplateOf(role), ...SYSTEM_PROMPT_IDS.map(workflowKey)],
         placeholderValues({ role, task }),
         settings,
-      ),
+      );
+      return { ...built, prompt: withSessionToolsGuidance(built.prompt) };
+    },
     kickoffPrompt: ({ launchActionId, role, task, humanFeedback, targetBranch, settings }) => {
       const launch = launchTemplate(launchActionId, "kickoff");
       const pullRequestTarget = isPullRequestLaunch(launchActionId)

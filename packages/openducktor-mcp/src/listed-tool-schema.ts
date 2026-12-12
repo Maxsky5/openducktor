@@ -1,12 +1,20 @@
 import { z } from "zod";
-import { ODT_TOOL_SCHEMAS, ODT_WORKSPACE_SCOPED_TOOL_NAMES } from "@openducktor/contracts";
+import {
+  ODT_CROSS_WORKSPACE_TOOL_NAMES,
+  ODT_TOOL_SCHEMAS,
+  ODT_WORKSPACE_SCOPED_TOOL_NAMES,
+} from "@openducktor/contracts";
 
 const listedToolObjectSchema = z.record(z.string(), z.json());
 
 export type RegisteredToolName = keyof typeof ODT_TOOL_SCHEMAS;
 type ListedToolSchema = z.infer<typeof listedToolSchemaSchema>;
 
-const WORKSPACE_SCOPED_TOOL_NAMES = new Set<RegisteredToolName>(ODT_WORKSPACE_SCOPED_TOOL_NAMES);
+// A bound session can still point a cross-workspace tool at another workspace, so it keeps the field.
+const CROSS_WORKSPACE_TOOL_NAMES = new Set<string>(ODT_CROSS_WORKSPACE_TOOL_NAMES);
+const WORKSPACE_BOUND_TOOL_NAMES = new Set<RegisteredToolName>(
+  ODT_WORKSPACE_SCOPED_TOOL_NAMES.filter((name) => !CROSS_WORKSPACE_TOOL_NAMES.has(name)),
+);
 const listedToolSchemaSchema = z.intersection(
   listedToolObjectSchema,
   z.object({
@@ -125,7 +133,7 @@ export const getListedToolInputSchema = (
     ),
   );
 
-  if (options.hideWorkspaceId && WORKSPACE_SCOPED_TOOL_NAMES.has(toolName)) {
+  if (options.hideWorkspaceId && WORKSPACE_BOUND_TOOL_NAMES.has(toolName)) {
     return removeWorkspaceId(jsonSchema);
   }
 

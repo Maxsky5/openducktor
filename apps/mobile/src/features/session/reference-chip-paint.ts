@@ -5,7 +5,8 @@ import type { IconName } from "@/ui/icon";
 
 /**
  * The kinds of reference chip: the desktop file, skill, subagent, Slash Command, goal, terminal
- * excerpt, and pull request chips.
+ * excerpt, pull request, and session chips. A session chip names its kind: a task session or a
+ * chat.
  */
 export type ReferenceChipKind =
   | "file"
@@ -14,7 +15,9 @@ export type ReferenceChipKind =
   | "slash_command"
   | "goal"
   | "terminal_excerpt"
-  | "pull_request";
+  | "pull_request"
+  | "session_task"
+  | "session_chat";
 
 /** The desktop file reference icon of each file kind. */
 const FILE_ICONS = {
@@ -46,6 +49,12 @@ export const referenceChipIcon = (
       return "terminal";
     case "pull_request":
       return "git-pull-request";
+    // The desktop session chip shows the icon of the Session List. A task session draws its role
+    // icon with `SessionRoleGlyph`, because role icons are drawings, not font glyphs.
+    case "session_task":
+      return null;
+    case "session_chat":
+      return "messages-square";
   }
 };
 
@@ -107,5 +116,24 @@ export const referenceChipColors = (
         borderColor: dark ? edge(palette.emerald800) : palette.emerald200,
         color: dark ? palette.emerald200 : palette.emerald800,
       };
+    // The desktop session chip: `bg-indigo-100 border-indigo-200 text-indigo-800`, and in a dark
+    // theme `bg-indigo-500/(--chip-fill) border-indigo-800/(--chip-edge) text-indigo-200`.
+    case "session_task":
+    case "session_chat":
+      return {
+        backgroundColor: dark ? fill(palette.indigo500) : palette.indigo100,
+        borderColor: dark ? edge(palette.indigo800) : palette.indigo200,
+        color: dark ? palette.indigo200 : palette.indigo800,
+      };
   }
 };
+
+/**
+ * The desktop chip of a session that is not available: `bg-muted border-border
+ * text-muted-foreground`.
+ */
+export const unavailableChipColors = (theme: Pick<AppTheme, "desktop">) => ({
+  backgroundColor: theme.desktop.muted,
+  borderColor: theme.desktop.border,
+  color: theme.desktop.mutedForeground,
+});

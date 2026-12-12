@@ -1,6 +1,8 @@
 import {
+  ODT_EVERY_SESSION_TOOL_NAMES,
   TASK_CLOSED_STATE,
   type AgentRoleDefinition,
+  type AgentToolName,
   type CompiledAgentRoleDefinition,
   type AgentSessionStartMode,
   type IssueType,
@@ -30,8 +32,12 @@ import {
 } from "./task-prompts";
 
 type Definition = CompiledWorkflowDefinition;
-/** A catalog role as a workflow binds it: the role and what it may do in this workflow. */
-export type TaskWorkflowRole = CompiledAgentRoleDefinition & Definition["roles"][number];
+/**
+ * A catalog role as a workflow binds it: the role and what it may do in this workflow. Its tools
+ * are the role tools and the session tools, which every session gets.
+ */
+export type TaskWorkflowRole = Omit<CompiledAgentRoleDefinition, "tools"> &
+  Definition["roles"][number] & { readonly tools: readonly AgentToolName[] };
 type TaskWorkflowState = Definition["states"][number];
 export type TaskWorkflowArtifact = Definition["artifacts"][number];
 type AgentStep = Extract<Definition["steps"][number], { kind: "agent" }>;
@@ -246,10 +252,14 @@ export const createTaskWorkflow = (
     deepFreeze(structuredClone([...roleCatalog])).map((role) => [role.id, role]),
   );
   const roles: readonly TaskWorkflowRole[] = deepFreeze(
-    definition.roles.map((binding) => ({
-      ...structuredClone(catalogRoles.get(binding.id)!),
-      ...binding,
-    })),
+    definition.roles.map((binding) => {
+      const catalogRole = structuredClone(catalogRoles.get(binding.id)!);
+      return {
+        ...catalogRole,
+        ...binding,
+        tools: [...catalogRole.tools, ...ODT_EVERY_SESSION_TOOL_NAMES],
+      };
+    }),
   );
   const agentEventsById = new Map(
     definition.events.flatMap(({ id, agent }) =>

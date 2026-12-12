@@ -19,10 +19,8 @@ import {
   source,
   target,
 } from "../../test-support/runtime-handoff-fixture";
-import {
-  createTextSegment,
-  draftHasMeaningfulContent,
-} from "../../drafts/agent-chat-composer-draft";
+import { createTextSegment } from "../../drafts/agent-chat-composer-draft";
+import { draftHasMeaningfulContent } from "../../drafts/agent-chat-composer-message-parts";
 import { createAppVisibilityFake } from "../../test-support/app-visibility-fake";
 import { createAgentSessionsStore } from "../agent-sessions-store";
 import { AgentSessionsContext } from "../session-contexts";

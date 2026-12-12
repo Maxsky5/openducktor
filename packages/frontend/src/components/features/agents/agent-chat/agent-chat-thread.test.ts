@@ -1,5 +1,16 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render as renderElement,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { QueryProvider } from "@/test-utils/query-provider";
+
+/** The thread reads session directory entries, so it renders under a query client, as in the app. */
+const render = (ui: Parameters<typeof renderElement>[0]) =>
+  renderElement(ui, { wrapper: QueryProvider });
 import { Activity, act, createElement, createRef, Profiler } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
@@ -40,13 +51,18 @@ const RUNTIME_STARTING_NOTICE: AgentChatTranscriptNotice = {
   description: "Waiting for runtime and MCP health before loading this session.",
 };
 
+/** The thread reads session directory entries, so it renders under a query client, as in the app. */
 const AgentChatThread = ({ model }: { model: AgentChatThreadModelInput }) =>
   createElement(
-    AgentChatSettingsProvider,
-    { value: DEFAULT_TEST_CHAT_SETTINGS },
-    createElement(AgentChatThreadComponent, {
-      model: completeThreadModel(model),
-    }),
+    QueryProvider,
+    null,
+    createElement(
+      AgentChatSettingsProvider,
+      { value: DEFAULT_TEST_CHAT_SETTINGS },
+      createElement(AgentChatThreadComponent, {
+        model: completeThreadModel(model),
+      }),
+    ),
   );
 
 const flush = async (): Promise<void> => {

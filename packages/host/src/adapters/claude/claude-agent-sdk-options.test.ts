@@ -12,6 +12,7 @@ import {
   ODT_BROWSER_TOOL_NAMES,
   ODT_HTML_PREVIEW_TOOL_NAME,
   ODT_MCP_TOOL_NAMES,
+  ODT_EVERY_SESSION_TOOL_NAMES,
   ODT_WORKFLOW_DESIGNER_APPROVAL_TOOL_NAMES,
   ODT_WORKFLOW_DESIGNER_TOOL_NAMES,
   ODT_WORKFLOWS_MCP_SERVER_NAME,
@@ -861,6 +862,7 @@ describe("buildClaudeAgentSdkOptions", () => {
         "odt_update_task",
         ODT_HTML_PREVIEW_TOOL_NAME,
         ...ODT_BROWSER_TOOL_NAMES,
+        ...ODT_EVERY_SESSION_TOOL_NAMES,
       ].join(","),
     );
     session.abortController.abort();

@@ -10,15 +10,17 @@ import {
   createSlashCommandSegment,
   createSubagentReferenceSegment,
   createTextSegment,
-  draftToSerializedText,
-  draftToUserMessageParts,
   normalizeComposerDraft,
   readFileTriggerMatchForDraft,
   readPullRequestTriggerMatchForDraft,
   readSkillTriggerMatchForDraft,
   readSlashTriggerMatchForDraft,
-  userMessagePartsToComposerDraft,
 } from "./agent-chat-composer-draft";
+import {
+  draftToSerializedText,
+  draftToUserMessageParts,
+  userMessagePartsToComposerDraft,
+} from "./agent-chat-composer-message-parts";
 
 const WORKFLOW_CONTEXT = {
   workflowId: "bug-fix",
@@ -408,7 +410,7 @@ describe("applyComposerDraftEdit", () => {
     );
 
     expect(
-      normalizeComposerDraft({
+      normalizeComposerDraft<AgentChatComposerDraft>({
         segments: [],
         attachments: [attachment],
       }),

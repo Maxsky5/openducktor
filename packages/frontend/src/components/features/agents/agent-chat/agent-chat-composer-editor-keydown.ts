@@ -9,8 +9,8 @@ import type {
 import {
   type AgentChatComposerDraft,
   applyComposerDraftEdit,
-  draftHasMeaningfulContent,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { draftHasMeaningfulContent } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import { closeComposerAutocompleteMenus } from "./agent-chat-composer-menu-state";
 import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
 import { isComposerCaretOnEdgeLine } from "./agent-chat-composer-caret-line";
@@ -22,6 +22,7 @@ import type {
   SlashMenuState,
 } from "./use-agent-chat-composer-editor-autocomplete";
 import type { ReferenceMenuItem } from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
+import type { SessionDirectoryEntry } from "@openducktor/contracts";
 import {
   type ActiveTextSelection,
   type ActiveTextSelectionRange,
@@ -94,6 +95,7 @@ type HandleComposerEditorKeyDownArgs = {
   selectSkillReference: (skill: AgentSkillReference) => void;
   selectSubagentReference: (subagent: AgentSubagentReference) => void;
   selectFileSearchResult: (result: AgentFileSearchResult) => void;
+  selectSessionMention: (entry: SessionDirectoryEntry) => void;
   applyEditResult: (result: ReturnType<typeof applyComposerDraftEdit>) => boolean;
   promptRecall?: AgentChatComposerPromptRecall | undefined;
 };
@@ -154,6 +156,7 @@ const handleReferenceMenuKeyDown = ({
   selectFileSearchResult,
   referenceMenuItems,
   selectSubagentReference,
+  selectSessionMention,
 }: {
   event: ComposerKeyboardEvent;
   referenceMenuState: ReferenceMenuState | null;
@@ -162,6 +165,7 @@ const handleReferenceMenuKeyDown = ({
   selectFileSearchResult: (result: AgentFileSearchResult) => void;
   referenceMenuItems: ReferenceMenuItem[];
   selectSubagentReference: (subagent: AgentSubagentReference) => void;
+  selectSessionMention: (entry: SessionDirectoryEntry) => void;
 }): boolean => {
   if (!referenceMenuState) {
     return false;
@@ -185,6 +189,11 @@ const handleReferenceMenuKeyDown = ({
     }
 
     event.preventDefault();
+    if (item.kind === "session") {
+      selectSessionMention(item.entry);
+      return true;
+    }
+
     if (item?.kind === "subagent") {
       selectSubagentReference(item.subagent);
       return true;
@@ -288,14 +297,16 @@ const removeChipEditType = (
     | "skill_mention"
     | "subagent_reference"
     | "terminal_excerpt"
-    | "pull_request_reference",
+    | "pull_request_reference"
+    | "session_mention",
 ):
   | "remove_slash_command"
   | "remove_file_reference"
   | "remove_skill_reference"
   | "remove_subagent_reference"
   | "remove_terminal_excerpt"
-  | "remove_pull_request_reference" => {
+  | "remove_pull_request_reference"
+  | "remove_session_mention" => {
   switch (kind) {
     case "pull_request_reference":
       return "remove_pull_request_reference";
@@ -309,6 +320,8 @@ const removeChipEditType = (
       return "remove_subagent_reference";
     case "terminal_excerpt":
       return "remove_terminal_excerpt";
+    case "session_mention":
+      return "remove_session_mention";
   }
 };
 
@@ -655,6 +668,7 @@ export const handleComposerEditorKeyDown = ({
   selectSkillReference,
   selectSubagentReference,
   selectFileSearchResult,
+  selectSessionMention,
   applyEditResult,
   promptRecall,
 }: HandleComposerEditorKeyDownArgs): boolean => {
@@ -708,6 +722,7 @@ export const handleComposerEditorKeyDown = ({
       selectFileSearchResult,
       referenceMenuItems,
       selectSubagentReference,
+      selectSessionMention,
     })
   ) {
     return true;

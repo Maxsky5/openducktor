@@ -10,7 +10,7 @@ import { createHostClient } from "@openducktor/host-client";
 import { QueryObserver } from "@tanstack/react-query";
 import { connectionHost, createClientConnection } from "./connection/client-connection";
 import { createClientQueryClient } from "./connection/client-query-client";
-import { draftHasMeaningfulContent } from "./drafts/agent-chat-composer-draft";
+import { draftHasMeaningfulContent } from "./drafts/agent-chat-composer-message-parts";
 import { errorMessage } from "./lib/errors";
 import { createMemoryClientStorage } from "./platform/client-storage";
 import { repoTaskDataQueryOptions, taskQueryKeys } from "./queries/tasks";

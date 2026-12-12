@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { promptOverrideKey, type WorkflowDefinition } from "@openducktor/contracts";
+import {
+  ODT_SESSION_TOOL_NAMES,
+  promptOverrideKey,
+  type WorkflowDefinition,
+} from "@openducktor/contracts";
+import { SESSION_TOOLS_GUIDANCE } from "../session-tools-guidance";
 import {
   createReviewTaskWorkflow,
   reviewTaskDefinition,
@@ -431,6 +436,19 @@ describe("createTaskWorkflow", () => {
     }).prompt;
 
     expect(system).toContain("Allowed workflow codes for odt_set_task_artifact: none.");
+  });
+
+  test("gives every bound role the session tools and their guidance", () => {
+    for (const role of review.roles) {
+      expect(role.tools).toEqual(expect.arrayContaining([...ODT_SESSION_TOOL_NAMES]));
+    }
+    const system = review.prompts.systemPrompt({
+      role: "editor",
+      task: { taskId: "task-1" },
+      settings: EMPTY_PROMPT_SETTINGS,
+    }).prompt;
+    expect(system).toEndWith(SESSION_TOOLS_GUIDANCE);
+    expect(system).toContain("- odt_read_session({");
   });
 
   test("builds prompts from the templates and role tools of the workflow", () => {

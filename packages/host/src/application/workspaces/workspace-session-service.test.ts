@@ -2,6 +2,7 @@ import { requireShared } from "./shared-repo-settings-reads";
 import { SHARED_SETTING_NAMES } from "@openducktor/contracts";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
+import { SESSION_TOOLS_GUIDANCE, workspaceSessionSystemPrompt } from "@openducktor/workflows";
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
 import { workspaces } from "../../adapters/sqlite/sqlite-host-settings-schema";
 import { createDefaultGlobalConfig } from "../../config/global-config";
@@ -683,7 +684,7 @@ describe("host-owned Workspace Session lifecycle", () => {
         sourceWorkingDirectory: source.executionTarget.workingDirectory,
         workingDirectory: source.executionTarget.workingDirectory,
         model: selectedModel,
-        systemPrompt: "Original prompt.",
+        systemPrompt: workspaceSessionSystemPrompt("Original prompt."),
         forkPoint: { messageId: "completed-reply" },
       });
       expect(result.record).toMatchObject({
@@ -1114,7 +1115,7 @@ describe("host-owned Workspace Session lifecycle", () => {
         repoPath: database.repoPath,
         workingDirectory: database.repoPath,
         sessionScope: { kind: "repository", workspaceId: "fairnest", title: "My session" },
-        systemPrompt: "Original prompt.",
+        systemPrompt: workspaceSessionSystemPrompt("Original prompt."),
         model: input().selectedModel,
       });
       expect(created.session).toMatchObject({
@@ -1351,7 +1352,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     await Effect.runPromise(
       h.service.start({ workspaceId: "fairnest", sessionId: created.session.id }),
     );
-    expect(h.starts[0]?.systemPrompt).toBe("");
+    expect(h.starts[0]?.systemPrompt).toBe(SESSION_TOOLS_GUIDANCE);
   });
 
   test("starts, reattaches, and forks a Workflow designer session with the current built-in prompt", async () => {
@@ -1405,7 +1406,7 @@ describe("host-owned Workspace Session lifecycle", () => {
         workspaceId: "fairnest",
         builtinRole: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
       }),
-      systemPrompt: BUILTIN_WORKFLOW_DESIGNER_ROLE.systemPrompt,
+      systemPrompt: workspaceSessionSystemPrompt(BUILTIN_WORKFLOW_DESIGNER_ROLE.systemPrompt),
     };
     expect(h.starts).toEqual([expect.objectContaining(designer)]);
     expect(resumes).toEqual([expect.objectContaining(designer)]);
