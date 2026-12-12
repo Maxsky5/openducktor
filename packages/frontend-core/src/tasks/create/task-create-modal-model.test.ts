@@ -35,6 +35,17 @@ describe("task-create-modal-model", () => {
     });
   });
 
+  test("builds update payload with issueType and trimmed fields", () => {
+    expect(toTaskUpdatePatch(baseState)).toEqual({
+      title: "Implement sync",
+      issueType: "feature",
+      priority: 2,
+      description: "line one\n\nline two",
+      labels: ["backend", "urgent"],
+      removeWorktreeOnClose: null,
+    });
+  });
+
   test("trims outer Markdown whitespace in create and update payloads", () => {
     const description = "  ---\r\ntitle: exact\r\n---\r\n\r\n-   item  \r\n  ";
     const state = { ...baseState, description };

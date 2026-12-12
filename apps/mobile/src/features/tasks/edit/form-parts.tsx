@@ -120,7 +120,7 @@ export function ToolbarButton({
 }: {
   label: string;
   icon?: IconName | undefined;
-  onPress: () => void;
+  onPress?: (() => void) | undefined;
   variant?: "ghost" | "outline" | "danger";
   disabled?: boolean;
   /** Shows progress instead of the icon while the action runs. */

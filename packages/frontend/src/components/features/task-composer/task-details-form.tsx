@@ -28,6 +28,8 @@ type TaskDetailsFormProps = {
   /** The workflow that the user picked for a new task, or undefined when there was no choice. */
   workflow?: { readonly label: string; readonly fromRepository: boolean } | undefined;
   mode: ComposerMode;
+  /** True when the form can change the issue type of the task. */
+  canChangeIssueType?: boolean;
   disabled: boolean;
   state: ComposerState;
   priorityOptions: ComboboxOption[];
@@ -48,6 +50,7 @@ export function TaskDetailsForm({
   issueTypeChoices,
   workflow,
   mode,
+  canChangeIssueType = mode === "create",
   disabled,
   state,
   priorityOptions,
@@ -62,15 +65,14 @@ export function TaskDetailsForm({
   descriptionAssetUploads,
   descriptionAssetPreviews,
 }: TaskDetailsFormProps): ReactElement {
-  const selectedType = issueTypeOptions(issueTypeChoices).find(
-    (option) => option.value === state.issueType,
-  );
+  const options = issueTypeOptions(issueTypeChoices);
+  const selectedType = options.find((option) => option.value === state.issueType);
   const SelectedIcon = selectedType?.icon ?? ListTodo;
 
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-2">
-        <Label>{workflow ? "Type and workflow *" : "Issue type *"}</Label>
+        <Label id={ISSUE_TYPE_LABEL_ID}>{workflow ? "Type and workflow *" : "Issue type *"}</Label>
         <div className="flex items-start justify-between gap-3 rounded-xl border border-border bg-card p-3">
           <div className="flex min-w-0 items-start gap-3">
             <span
@@ -97,11 +99,15 @@ export function TaskDetailsForm({
               </p>
             </div>
           </div>
-          {mode === "create" ? (
-            <Button type="button" size="sm" variant="outline" onClick={onRequestTypeChange}>
-              Change
-            </Button>
-          ) : null}
+          <IssueTypeAction
+            mode={mode}
+            canChangeIssueType={canChangeIssueType}
+            options={options}
+            value={state.issueType}
+            disabled={disabled}
+            onRequestTypeChange={onRequestTypeChange}
+            onChange={(issueType) => onStateChange({ issueType })}
+          />
         </div>
       </div>
 
@@ -170,7 +176,79 @@ export function TaskDetailsForm({
   );
 }
 
+const ISSUE_TYPE_LABEL_ID = "task-issue-type-label";
 const REMOVE_WORKTREE_ON_CLOSE_LABEL_ID = "task-remove-worktree-on-close-label";
+
+function IssueTypeAction({
+  mode,
+  canChangeIssueType,
+  options,
+  value,
+  disabled,
+  onRequestTypeChange,
+  onChange,
+}: {
+  mode: ComposerMode;
+  canChangeIssueType: boolean;
+  options: ReturnType<typeof issueTypeOptions>;
+  value: ComposerState["issueType"];
+  disabled: boolean;
+  onRequestTypeChange: () => void;
+  onChange: (issueType: ComposerState["issueType"]) => void;
+}): ReactElement | null {
+  if (mode === "create") {
+    return (
+      <Button type="button" size="sm" variant="outline" onClick={onRequestTypeChange}>
+        Change
+      </Button>
+    );
+  }
+  if (!canChangeIssueType) return null;
+  return (
+    <Combobox
+      value={value}
+      options={options.map((option) => {
+        const OptionIcon = option.icon;
+        return {
+          value: option.value,
+          label: option.label,
+          description: option.description,
+          icon: (
+            <span
+              className={cn(
+                "inline-flex size-6 items-center justify-center rounded-md",
+                option.iconClass,
+              )}
+            >
+              <OptionIcon className="size-3.5" aria-hidden="true" />
+            </span>
+          ),
+        };
+      })}
+      searchable={false}
+      wrapOptionLabels
+      popoverAlign="end"
+      className="w-72"
+      triggerAriaLabelledBy={ISSUE_TYPE_LABEL_ID}
+      disabled={disabled}
+      onValueChange={(nextValue) => {
+        const option = options.find((entry) => entry.value === nextValue);
+        if (option) onChange(option.value);
+      }}
+      trigger={
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={disabled}
+          aria-label="Change issue type"
+        >
+          Change
+        </Button>
+      }
+    />
+  );
+}
 
 function RemoveWorktreeOnCloseField({
   value,

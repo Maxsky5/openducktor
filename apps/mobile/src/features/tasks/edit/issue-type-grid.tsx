@@ -6,6 +6,7 @@ import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { withAlpha } from "@/theme/color-alpha";
 import type { AppTheme } from "@/theme/tokens";
+import { ActionMenu } from "@/ui/action-menu";
 import { haptics } from "@/ui/haptics";
 import { Icon, type IconName } from "@/ui/icon";
 import { Text } from "@/ui/text";
@@ -22,20 +23,32 @@ type IssueTypePaint = {
   indicator: { background: string; border: string; foreground: string };
 };
 
+const issueTypeIcon = (issueType: string | undefined): IconName => {
+  switch (issueType) {
+    case "feature":
+      return "sparkles";
+    case "bug":
+      return "bug";
+    default:
+      return "list-todo";
+  }
+};
+
 /** The desktop task composer colors and icons of each issue type. */
 const issueTypePaint = (theme: AppTheme, issueType: string | undefined): IssueTypePaint => {
   const d = theme.desktop;
+  const icon = issueTypeIcon(issueType);
   switch (issueType) {
     case "feature":
       return {
-        icon: "sparkles",
+        icon,
         card: { background: d.infoSurface, border: d.infoBorder },
         tile: { background: d.infoSurface, foreground: d.infoMuted },
         indicator: { background: d.infoSurface, border: d.infoBorder, foreground: d.infoMuted },
       };
     case "bug":
       return {
-        icon: "bug",
+        icon,
         card: { background: d.destructiveSurface, border: d.destructiveBorder },
         tile: { background: d.destructiveSurface, foreground: d.destructiveMuted },
         indicator: {
@@ -46,7 +59,7 @@ const issueTypePaint = (theme: AppTheme, issueType: string | undefined): IssueTy
       };
     default:
       return {
-        icon: "list-todo",
+        icon,
         card: { background: withAlpha(d.muted, 0.8), border: d.input },
         tile: { background: d.secondary, foreground: d.foreground },
         indicator: { background: d.secondary, border: d.input, foreground: d.foreground },
@@ -145,24 +158,35 @@ export const IssueTypeGrid = memo(function IssueTypeGrid({
 
 /**
  * The chosen issue type at the top of the details step, as the desktop details form: the icon
- * tile, the name, and Change in New Task on one row, then the type guidance.
+ * tile, the name, and Change when the type can change on one row, then the type guidance.
  */
 export function IssueTypeSummary({
   choice,
-  onChange,
+  choices,
+  onChange = null,
+  onSelect = null,
   disabled,
 }: {
   choice: IssueTypeChoice;
-  /** Goes back to the type step. Null in Edit Task, where the type cannot change. */
-  onChange: (() => void) | null;
+  /** The issue types of the task workflow when Edit Task lets an open task change its type. */
+  choices?: readonly IssueTypeChoice[] | undefined;
+  /** Goes back to the type step in New Task. */
+  onChange?: (() => void) | null | undefined;
+  /** Picks another issue type of the task workflow in Edit Task while the task is open. */
+  onSelect?: ((issueType: IssueType) => void) | null | undefined;
   disabled: boolean;
 }): ReactElement {
   const label = choice.label;
   const guidance = choice.guidance ?? choice.description;
+  const picker =
+    onChange === null && onSelect !== null && choices && choices.length > 1
+      ? { choices, onSelect }
+      : null;
+  const hasChangeControl = onChange !== null || picker !== null;
   return (
     <View
       style={styles.summary}
-      accessible={onChange === null}
+      accessible={!hasChangeControl}
       accessibilityLabel={`Issue type ${label}. ${guidance}`}
     >
       <View style={styles.summaryHeader}>
@@ -178,6 +202,28 @@ export function IssueTypeSummary({
             accessibilityLabel={`Change the issue type, now ${label}`}
             onPress={onChange}
           />
+        ) : null}
+        {picker ? (
+          <ActionMenu
+            title="Issue type"
+            items={picker.choices.map((entry) => ({
+              id: entry.value,
+              title: entry.label,
+              detail: entry.description || undefined,
+              icon: issueTypeIcon(entry.icon),
+              checked: entry.value === choice.value,
+            }))}
+            onSelect={picker.onSelect}
+            runImmediately
+            disabled={disabled}
+          >
+            <ToolbarButton
+              label="Change"
+              variant="outline"
+              disabled={disabled}
+              accessibilityLabel={`Change the issue type, now ${label}`}
+            />
+          </ActionMenu>
         ) : null}
       </View>
       <Text variant="footnote" tone="tertiary">

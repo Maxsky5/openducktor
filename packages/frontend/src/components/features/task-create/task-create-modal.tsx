@@ -335,6 +335,7 @@ function TaskCreateModalSectionContent({
           : undefined
       }
       mode={controller.mode}
+      canChangeIssueType={controller.canChangeIssueType}
       disabled={controller.isSaveOrRecoveryLocked}
       state={controller.state}
       priorityOptions={controller.priorityOptions}

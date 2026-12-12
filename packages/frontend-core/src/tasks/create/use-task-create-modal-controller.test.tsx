@@ -6,10 +6,16 @@ import {
 } from "../../test-support/workflow-fixtures";
 import {
   compileWorkflowCatalog,
+  createTaskWorkflow,
   specPlanBuildWorkflow,
   taskWorkflowDescriptor,
 } from "@openducktor/workflows";
-import { createReviewTaskWorkflow, reviewTaskRoles } from "@openducktor/workflows/test-support";
+import {
+  createReviewTaskWorkflow,
+  reviewTaskDefinition,
+  reviewTaskPromptTemplates,
+  reviewTaskRoles,
+} from "@openducktor/workflows/test-support";
 import "../../test-support/dom-environment";
 import { describe, expect, mock, test } from "bun:test";
 import type { TaskCreateInput } from "@openducktor/contracts";
@@ -612,6 +618,108 @@ describe("useTaskCreateModalController", () => {
           options: { description: "The host is offline." },
         },
       ]);
+    } finally {
+      harness.unmount();
+    }
+  });
+
+  test("lets an open task change its issue type and submits only the changed type", async () => {
+    const updateCalls: Array<{ taskId: string; patch: unknown }> = [];
+    const task = createTaskCardFixture({ id: "task-1", status: "open", issueType: "task" });
+    const harness = renderController({
+      task,
+      updateTask: async (taskId, patch) => {
+        updateCalls.push({ taskId, patch });
+      },
+    });
+    try {
+      expect(harness.getController().canChangeIssueType).toBe(true);
+      act(() => harness.getController().updateState({ issueType: "feature" }));
+      expect(harness.getController().state.issueType).toBe("feature");
+      expect(harness.getController().isTaskDraftDirty).toBe(true);
+      await act(async () => {
+        await harness.getController().submit();
+      });
+      expect(updateCalls).toEqual([{ taskId: "task-1", patch: { issueType: "feature" } }]);
+    } finally {
+      harness.unmount();
+    }
+  });
+
+  test.each(["spec_ready", "in_progress", "closed"] as const)(
+    "blocks issue type edits when the task status is %s",
+    async (status) => {
+      const updateCalls: Array<{ taskId: string; patch: unknown }> = [];
+      const task = createTaskCardFixture({ id: "task-1", status, issueType: "task" });
+      const harness = renderController({
+        task,
+        updateTask: async (taskId, patch) => {
+          updateCalls.push({ taskId, patch });
+        },
+      });
+      try {
+        expect(harness.getController().canChangeIssueType).toBe(false);
+        act(() => harness.getController().updateState({ title: "Updated", issueType: "bug" }));
+        await act(async () => {
+          await harness.getController().submit();
+        });
+        expect(updateCalls).toEqual([{ taskId: "task-1", patch: { title: "Updated" } }]);
+      } finally {
+        harness.unmount();
+      }
+    },
+  );
+
+  test.each(["open", "reopened"] as const)(
+    "resets an unsaved issue type draft when a task leaves open in the %s editor",
+    async (editor) => {
+      const original = createTaskCardFixture({
+        id: "task-1",
+        status: "open",
+        issueType: "task",
+        title: "Original",
+      });
+      const started = createTaskCardFixture(original, {
+        status: "in_progress",
+        updatedAt: "2026-07-25T11:00:00.000Z",
+      });
+      let harness = renderController({ task: original });
+      try {
+        act(() => harness.getController().updateState({ title: "Edited", issueType: "feature" }));
+        expect(harness.getController().state.issueType).toBe("feature");
+        if (editor === "reopened") {
+          harness.unmount();
+          harness = renderController({ task: started, connection: harness.connection });
+        } else {
+          await act(async () => {
+            harness.replaceTask(started);
+          });
+        }
+        expect(harness.getController().canChangeIssueType).toBe(false);
+        expect(harness.getController().state.issueType).toBe("task");
+        expect(harness.getController().state.title).toBe("Edited");
+      } finally {
+        harness.unmount();
+      }
+    },
+  );
+
+  test("disables issue type changes when the task workflow declares only one issue type", () => {
+    const singleTypeWorkflow = createTaskWorkflow(
+      { ...reviewTaskDefinition(), issueTypes: [{ id: "bug", label: "Fix" }] },
+      reviewTaskPromptTemplates,
+      reviewTaskRoles,
+    );
+    const task = createTaskCardFixture({
+      id: "task-1",
+      status: "open",
+      issueType: "bug",
+      workflow: singleTypeWorkflow.reference,
+      taskWorkflow: singleTypeWorkflow,
+    });
+    const harness = renderController({ task });
+    try {
+      expect(harness.getController().canChangeIssueType).toBe(false);
     } finally {
       harness.unmount();
     }

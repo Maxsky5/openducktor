@@ -1,3 +1,4 @@
+import { TASK_OPEN_STATE } from "@openducktor/contracts";
 import { workflowQueryKeys, type WorkspaceWorkflows } from "../../queries/workflows";
 import { issueTypeChoices, issueTypeChoicesOf } from "./task-composer-options";
 import {
@@ -107,6 +108,16 @@ export type TaskCreateModalControllerOptions<F extends TaskDescriptionImageFile>
   removeAssetImages: (markdown: string, assetIds: ReadonlySet<string>) => string;
 };
 
+/** A task that left `open` keeps its saved issue type even if an older draft changed it. */
+const clampTaskComposerIssueType = (
+  composer: ComposerState,
+  serverComposer: ComposerState,
+  task: TaskCard | null,
+): ComposerState =>
+  task && task.status !== TASK_OPEN_STATE && composer.issueType !== serverComposer.issueType
+    ? { ...composer, issueType: serverComposer.issueType }
+    : composer;
+
 function useExternalTaskSync({
   open,
   task,
@@ -157,7 +168,11 @@ function useExternalTaskSync({
           initialEditSection,
           initialWorkflowId,
           composer: retained
-            ? rebaseTaskComposer(retained.composer, retained.baseline, nextServerComposer)
+            ? clampTaskComposerIssueType(
+                rebaseTaskComposer(retained.composer, retained.baseline, nextServerComposer),
+                nextServerComposer,
+                task,
+              )
             : startComposer(task, initialTitle),
           workspacePick: retained?.workspacePick ?? null,
         });
@@ -166,10 +181,13 @@ function useExternalTaskSync({
     if (!open) return;
 
     const previousServerComposer = serverComposer.current;
-    const nextComposer =
+    const nextComposer = clampTaskComposerIssueType(
       previousServerComposer === null
         ? composer
-        : rebaseTaskComposer(composer, previousServerComposer, nextServerComposer);
+        : rebaseTaskComposer(composer, previousServerComposer, nextServerComposer),
+      nextServerComposer,
+      task,
+    );
     serverComposer.current = nextServerComposer;
     // A picked workspace is a change too, so a draft keeps its workspace before the user types.
     if (draftKey !== null) {
@@ -268,6 +286,7 @@ function createTaskSubmit({
         const baseline = toTaskUpdatePatch(toComposerState(task));
         for (const field of [
           "title",
+          "issueType",
           "removeWorktreeOnClose",
           "priority",
           "description",
@@ -275,6 +294,7 @@ function createTaskSubmit({
         ] as const) {
           if (JSON.stringify(patch[field]) === JSON.stringify(baseline[field])) delete patch[field];
         }
+        if (task.status !== TASK_OPEN_STATE) delete patch.issueType;
         await updateTask(task.id, patch, descriptionAssets);
       }
       try {
@@ -787,14 +807,17 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     selectedCreateIssueType !== null,
   );
 
+  const resolvedIssueTypeChoices = issueTypeChoices(taskWorkflow);
+  const canChangeIssueType =
+    mode === "create" || (task?.status === TASK_OPEN_STATE && resolvedIssueTypeChoices.length > 1);
+
   return {
     taskWorkflow,
-    issueTypeChoices: issueTypeChoices(taskWorkflow),
+    issueTypeChoices: resolvedIssueTypeChoices,
+    canChangeIssueType,
     /** The types of the first step: those of every offered workflow, or of the task workflow. */
     typeStepChoices:
-      offeredChoices.length > 0
-        ? issueTypeChoicesOf(offeredChoices)
-        : issueTypeChoices(taskWorkflow),
+      offeredChoices.length > 0 ? issueTypeChoicesOf(offeredChoices) : resolvedIssueTypeChoices,
     workflowChoices: offeredChoices,
     /** The default workflow of the workspace, as the board shows it. */
     defaultWorkflowId: workflowRead.defaultWorkflow?.reference.id,
