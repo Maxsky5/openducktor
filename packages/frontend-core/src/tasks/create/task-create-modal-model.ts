@@ -34,7 +34,7 @@ export const toTaskCreateInput = (state: ComposerState, workflowId?: string): Ta
   return input;
 };
 
-export const toTaskUpdatePatch = (state: ComposerState): TaskUpdatePatch => ({
+const toTaskUpdatePatch = (state: ComposerState): TaskUpdatePatch => ({
   title: state.title.trim(),
   issueType: state.issueType,
   removeWorktreeOnClose: state.removeWorktreeOnClose,

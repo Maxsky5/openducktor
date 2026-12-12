@@ -60,19 +60,21 @@ describe("TaskDetailsForm", () => {
     expect(screen.getByRole("button", { name: "Priority *" })).toBeTruthy();
   });
 
-  test("lets an open edit task pick another issue type from the workflow", async () => {
+  test("lets an open edit task pick only from action.choices", async () => {
     const selected: string[] = [];
     renderForm({
       taskId: "task-1",
       issueTypeAction: {
         kind: "pick",
-        choices: BUILTIN_ISSUE_TYPE_CHOICES,
+        choices: BUILTIN_ISSUE_TYPE_CHOICES.filter(({ value }) => value !== "bug"),
         select: (issueType) => selected.push(issueType),
       },
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Change issue type" }));
-    fireEvent.click(await screen.findByRole("option", { name: /Feature/ }));
+    const featureOption = await screen.findByRole("option", { name: /Feature/ });
+    expect(screen.queryByRole("option", { name: /Bug/ })).toBeNull();
+    fireEvent.click(featureOption);
 
     expect(selected).toEqual(["feature"]);
   });
@@ -84,21 +86,6 @@ describe("TaskDetailsForm", () => {
     });
 
     expect(screen.queryByRole("button", { name: /Change/ })).toBeNull();
-  });
-
-  test("renders only action.choices in the issue type picker", async () => {
-    renderForm({
-      taskId: "task-1",
-      issueTypeAction: {
-        kind: "pick",
-        choices: BUILTIN_ISSUE_TYPE_CHOICES.filter(({ value }) => value !== "bug"),
-        select: () => {},
-      },
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "Change issue type" }));
-    expect(await screen.findByRole("option", { name: /Feature/ })).toBeTruthy();
-    expect(screen.queryByRole("option", { name: /Bug/ })).toBeNull();
   });
 
   test("disables the create-mode issue type Change button when the form is disabled", () => {
