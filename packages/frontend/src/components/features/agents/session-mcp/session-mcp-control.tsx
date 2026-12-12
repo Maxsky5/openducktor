@@ -27,7 +27,6 @@ import {
   AlertCircle,
   ArrowUpRight,
   Check,
-  ChevronDown,
   ChevronRight,
   ChevronsUpDown,
   Copy,
@@ -40,6 +39,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
 import { cn } from "@/lib/utils";
+import { SessionDetailsSectionHeader } from "../session-details-section-header";
 import { AGENT_ASSETS_PATH } from "@/pages";
 import { COMPOSER_QUIET_CONTROL_CLASS_NAME } from "../agent-chat/agent-chat-composer-surface";
 import {
@@ -697,55 +697,6 @@ export function SessionMcpInlineSection({
   );
 }
 
-function InlineMcpSectionHeader({
-  summary,
-  hasNotices = false,
-  expanded,
-  onToggleExpanded,
-  action,
-}: {
-  summary: string | null;
-  hasNotices?: boolean;
-  expanded: boolean;
-  onToggleExpanded: () => void;
-  action: ReactElement;
-}): ReactElement {
-  return (
-    <div className={cn("flex items-center justify-between gap-2 px-1.5", expanded && "pb-1")}>
-      <button
-        type="button"
-        aria-expanded={expanded}
-        data-testid="session-mcp-section-toggle"
-        onClick={onToggleExpanded}
-        className="group flex h-7 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors hover:bg-accent/55 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
-      >
-        <ChevronDown
-          className={cn(
-            "size-3.5 shrink-0 text-muted-foreground/80 transition-transform duration-150 ease-out group-hover:text-foreground",
-            !expanded && "-rotate-90",
-          )}
-          aria-hidden="true"
-        />
-        <span className="text-[11px] font-semibold uppercase leading-none tracking-[0.05em] text-muted-foreground/90 group-hover:text-foreground">
-          MCP servers
-        </span>
-        {summary ? (
-          <span className="font-mono text-[11px] font-medium leading-none tabular-nums text-muted-foreground/75">
-            {summary}
-          </span>
-        ) : null}
-        {hasNotices && !expanded ? (
-          <span
-            className="size-1.5 shrink-0 rounded-full bg-warning-accent"
-            aria-label="MCP notices"
-          />
-        ) : null}
-      </button>
-      {action}
-    </div>
-  );
-}
-
 function EditableSessionMcpInlineSection({
   workspace,
   runtimeKind,
@@ -786,7 +737,8 @@ function EditableSessionMcpInlineSection({
 
   return (
     <div className="py-1.5">
-      <InlineMcpSectionHeader
+      <SessionDetailsSectionHeader
+        title="MCP servers"
         summary={summary}
         expanded={expanded}
         onToggleExpanded={() => setExpanded((previous) => !previous)}
@@ -887,9 +839,10 @@ function ReadOnlySessionMcpInlineSection({
 
   return (
     <div className="py-1.5">
-      <InlineMcpSectionHeader
+      <SessionDetailsSectionHeader
+        title="MCP servers"
         summary={summary}
-        hasNotices={notices.length > 0}
+        noticeLabel={notices.length > 0 ? "MCP notices" : null}
         expanded={expanded}
         onToggleExpanded={() => setExpanded((previous) => !previous)}
         action={

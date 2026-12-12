@@ -361,7 +361,13 @@ describe("SessionMcpControl", () => {
       expect(view.getByText("53.6k / 270k")).toBeTruthy();
     });
 
-    const mcpToggle = view.getByTestId("session-mcp-section-toggle");
+    const subagents = view.getByRole("button", { name: "Subagents 1 running", expanded: true });
+    expect(view.getByRole("img", { name: "Running" })).toBeTruthy();
+    expect(view.getByRole("button", { name: /Compile/ }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(subagents);
+    expect(view.queryByText("Explore codebase")).toBeNull();
+
+    const mcpToggle = view.getByRole("button", { name: /^MCP servers/ });
     expect(mcpToggle.getAttribute("aria-expanded")).toBe("false");
     expect(view.queryByText("semble")).toBeNull();
     fireEvent.click(mcpToggle);
@@ -444,7 +450,7 @@ describe("SessionMcpControl", () => {
       expect(view.getByText("No changes")).toBeTruthy();
     });
 
-    fireEvent.click(view.getByTestId("session-mcp-section-toggle"));
+    fireEvent.click(view.getByRole("button", { name: /^MCP servers/ }));
     await waitFor(() => {
       expect(view.getByText("vibe_kanban")).toBeTruthy();
       expect(view.getByText("Failed")).toBeTruthy();

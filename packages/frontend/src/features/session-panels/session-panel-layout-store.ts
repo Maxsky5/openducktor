@@ -279,7 +279,8 @@ type PersistedLayout = z.infer<typeof persistedLayoutSchema>;
  * keeps only its file, so a preview tab comes back as a normal tab.
  */
 const toPersistedTab = (entry: PanelTabEntry): PersistedPanelTab | null => {
-  if (entry.kind === "side_chat") return { kind: entry.kind, id: entry.sideChatId };
+  if (entry.kind === "side_chat")
+    return entry.sideChatId === null ? null : { kind: entry.kind, id: entry.sideChatId };
   if (entry.kind === "browser") return { kind: "browser", tabId: entry.tabId };
   if (entry.kind === "file") {
     const { rootPath, relativePath, access } = entry.file;

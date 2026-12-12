@@ -12,7 +12,7 @@ import {
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 
 import { SESSION_LINK_COPIED_MESSAGE } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
-import { Link2, MessageSquarePlus } from "lucide-react";
+import { Link2, LoaderCircle, MessageSquarePlus } from "lucide-react";
 import { use, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -29,6 +29,23 @@ import { ChildSurfaceContext, useSessionNativeRows } from "./session-child-tabs"
 export function SessionChildView({ tab }: { tab: ChildPanelTab }) {
   const workspace = useActiveWorkspace();
   const tabs = use(ChildSurfaceContext);
+  if (tab.kind === "side_chat" && tab.sideChatId === null) {
+    return (
+      <div
+        role="status"
+        className="fade-in-late flex h-full flex-col items-center justify-center gap-2 p-6 text-center"
+      >
+        <LoaderCircle
+          aria-hidden="true"
+          className="size-5 text-muted-foreground motion-safe:animate-spin"
+        />
+        <p className="text-sm font-medium text-foreground">Starting side chat</p>
+        <p className="max-w-64 text-xs text-muted-foreground">
+          Preparing context from the parent conversation…
+        </p>
+      </div>
+    );
+  }
   if (!tabs || !workspace) return null;
   if (tab.kind === "side_chat")
     return (

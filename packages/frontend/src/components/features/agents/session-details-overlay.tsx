@@ -655,12 +655,18 @@ export function SessionDetailsOverlay({
           />
 
           <SessionChildRows
+            inDetails
             title="Subagents"
             rows={subagents ?? tabs?.nativeRows ?? []}
             onOpen={onOpen}
           />
           {!child && tabs && (
-            <SessionChildRows title="Side chats" rows={tabs.sideChats.rows} onOpen={onOpen} />
+            <SessionChildRows
+              inDetails
+              title="Side chats"
+              rows={tabs.sideChats.rows}
+              onOpen={onOpen}
+            />
           )}
 
           {mcp && mcpSupported ? (

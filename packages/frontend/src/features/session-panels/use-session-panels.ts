@@ -681,7 +681,12 @@ export function useSessionPanels({
     (panel: PanelId, entryId: string): void => {
       const tab = latest.current.tabs[panel].find((candidate) => candidate.id === entryId);
       if (!tab) return;
-      if (tab.kind === "side_chat" && !tab.row.sideChat.used && children) {
+      if (
+        tab.kind === "side_chat" &&
+        tab.sideChatId !== null &&
+        !tab.row.sideChat.used &&
+        children
+      ) {
         const owner = latest.current.owner;
         if (!owner) return;
         void children.sideChats

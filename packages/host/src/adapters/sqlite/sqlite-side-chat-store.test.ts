@@ -217,9 +217,13 @@ describe("saved side chats", () => {
         },
       }),
     );
+    const title = "Project review findings";
+    await run(side.setTitle({ ...scope, id: input.id, title }));
+    expect(events.at(-1)).toMatchObject({ id: input.id, title });
     expect(await run(side.list(scope))).toMatchObject([
       {
         used: true,
+        title,
         records: [{ externalSessionId: "side-native" }, { externalSessionId: "destination" }],
       },
     ]);
@@ -256,6 +260,7 @@ describe("saved side chats", () => {
         }),
       );
       expect(events.at(-1)).toMatchObject({
+        title,
         readOnly: status === "closed",
         records: [{ handoff: { links: [{ to }] } }, { lastActivityAt: occurredAt }],
       });

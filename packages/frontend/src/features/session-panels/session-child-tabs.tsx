@@ -23,7 +23,15 @@ import {
   useMemo,
 } from "react";
 import { toast } from "sonner";
-import { openChildPanelTab, sideChatEntry, type SessionPanelOwner } from "./session-panel-layout";
+import {
+  findPanelTab,
+  openChildPanelTab,
+  removePanelEntry,
+  replacePanelEntry,
+  sideChatEntry,
+  type ChildPanelEntry,
+  type SessionPanelOwner,
+} from "./session-panel-layout";
 import { useSessionPanelLayoutStore } from "./session-panel-layout-store";
 import { OpenSubagentContext, nativeRows, type SessionChildRow } from "./session-child-rows";
 
@@ -38,28 +46,36 @@ export function useSessionChildTabs(
   const session = useAgentSession(identity);
   const parentKey = parent ? sideChatParentKey(parent) : "";
   const rows = useSessionNativeRows(session, parent?.workspaceId ?? null, links);
-  const open = useCallback(
-    (row: SessionChildRow | { sideChat: SideChat }) => {
-      if (!parent) return;
-      const owner: SessionPanelOwner =
-        parent.kind === "workspace_session"
-          ? { kind: "chat", workspaceId: parent.workspaceId, sessionId: parent.sessionId }
-          : { kind: "task", workspaceId: parent.workspaceId, taskId: parent.taskId };
-      const selection = parent.kind === "task_session" ? parent.role : "chat";
-      const entry =
-        "sideChat" in row
-          ? sideChatEntry(row.sideChat.id)
-          : {
-              kind: "subagent" as const,
-              id: `subagent:${parentKey}:${row.targetKey}`,
-              parentKey,
-              row,
-            };
+  const owner = useMemo<SessionPanelOwner | null>(() => {
+    if (!parent) return null;
+    return parent.kind === "workspace_session"
+      ? { kind: "chat", workspaceId: parent.workspaceId, sessionId: parent.sessionId }
+      : { kind: "task", workspaceId: parent.workspaceId, taskId: parent.taskId };
+  }, [parent]);
+  const selection = parent?.kind === "task_session" ? parent.role : "chat";
+  const show = useCallback(
+    (entry: ChildPanelEntry) => {
+      if (!owner) return;
       store.update(owner, (current) => openChildPanelTab(current, owner.kind, selection, entry));
       store.setRightOpen(owner, true);
       contentFocus.request(entry.id);
     },
-    [parent, parentKey, store, contentFocus],
+    [owner, selection, store, contentFocus],
+  );
+  const open = useCallback(
+    (row: SessionChildRow | { sideChat: SideChat }) => {
+      show(
+        "sideChat" in row
+          ? sideChatEntry(row.sideChat.id)
+          : {
+              kind: "subagent",
+              id: `subagent:${parentKey}:${row.targetKey}`,
+              parentKey,
+              row,
+            },
+      );
+    },
+    [parentKey, show],
   );
   const sideChats = useSideChats({
     parent,
@@ -68,7 +84,42 @@ export function useSessionChildTabs(
     hasMessages: hasSideChatContext(session),
     onOpen: (sideChat) => open({ sideChat }),
   });
-  return { contentFocus, parentKey, open, sideChats, nativeRows: rows };
+  const start: typeof sideChats.start = async (draft, confirm) => {
+    if (!owner || !identity || sideChats.blockedReason) return sideChats.start(draft, confirm);
+    const id = `starting:${crypto.randomUUID()}`;
+    show({
+      id,
+      kind: "side_chat",
+      sideChatId: null,
+      parentKey,
+      runtime: { runtimeKind: identity.runtimeKind, runtimeProfileId: session?.runtimeProfileId },
+    });
+    let failed = false;
+    try {
+      await sideChats.start(draft, confirm, (sideChat) => {
+        // A reconnect can confirm a submission after the initial request failed.
+        if (failed) return open({ sideChat });
+        const layout = store.read(owner);
+        const pending = findPanelTab(layout, id);
+        if (!pending) {
+          void sideChats
+            .discard(sideChat)
+            .catch((error) =>
+              toast.error("Could not close side chat", { description: errorMessage(error) }),
+            );
+          return;
+        }
+        const entry = sideChatEntry(sideChat.id);
+        store.update(owner, (current) => replacePanelEntry(current, pending, entry));
+        if (layout.selectedRight[selection] === id) contentFocus.request(entry.id);
+      });
+    } catch (error) {
+      failed = true;
+      store.update(owner, (current) => removePanelEntry(current, id));
+      throw error;
+    }
+  };
+  return { contentFocus, parentKey, open, sideChats: { ...sideChats, start }, nativeRows: rows };
 }
 
 export type SessionChildTabs = ReturnType<typeof useSessionChildTabs>;
@@ -93,11 +144,6 @@ export function SessionChildTabsProvider({
     <ChildTabsContext value={tabs}>
       <OpenSubagentContext value={tabs.open}>
         <SideChatContext value={sideChats}>
-          {sideChats.starting && (
-            <p role="status" className="shrink-0 px-3 py-1 text-xs text-muted-foreground">
-              Starting side chat…
-            </p>
-          )}
           {sideChats.error && (
             <p role="alert" className="shrink-0 px-3 py-1 text-xs text-destructive">
               Could not load side chats. {errorMessage(sideChats.error)}

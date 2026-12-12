@@ -1,5 +1,5 @@
 import type { SideChatRow } from "@openducktor/frontend-core/sessions/side-chats";
-import type { NativeRow } from "./session-child-rows";
+import type { ChildRuntime, NativeRow } from "./session-child-rows";
 import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 import { type BrowserTabSummary } from "@openducktor/contracts";
 import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
@@ -56,8 +56,19 @@ export type FileTabEntry = {
   viewKey?: string;
 };
 type SideChatEntry = { kind: "side_chat"; id: string; sideChatId: string };
+type StartingSideChat = {
+  kind: "side_chat";
+  id: string;
+  sideChatId: null;
+  parentKey: string;
+  runtime: ChildRuntime;
+};
 type SubagentEntry = { kind: "subagent"; id: string; parentKey: string; row: NativeRow };
-export type ChildPanelTab = SubagentEntry | (SideChatEntry & { row: SideChatRow });
+export type ChildPanelEntry = SideChatEntry | StartingSideChat | SubagentEntry;
+export type ChildPanelTab =
+  | SubagentEntry
+  | StartingSideChat
+  | (SideChatEntry & { row: SideChatRow });
 export const sideChatEntry = (sideChatId: string): SideChatEntry => ({
   kind: "side_chat",
   id: `side_chat:${sideChatId}`,
@@ -65,8 +76,7 @@ export const sideChatEntry = (sideChatId: string): SideChatEntry => ({
 });
 
 export type PanelTabEntry =
-  | SideChatEntry
-  | SubagentEntry
+  | ChildPanelEntry
   | ToolTabEntry
   | TerminalTabEntry
   | BrowserTabEntry
@@ -374,6 +384,7 @@ export const reconcileSessionPanelLayout = (
       if (entry.kind === "file" || entry.kind === "side_chat" || entry.kind === "subagent") {
         if (
           entry.kind === "side_chat" &&
+          entry.sideChatId !== null &&
           context.children?.inventory &&
           !context.children.inventory.has(entry.sideChatId)
         )
@@ -461,6 +472,10 @@ export const resolvePanelTabs = (
     }
     if (context.unavailableKinds.has(entry.kind)) continue;
     if (entry.kind === "side_chat") {
+      if (entry.sideChatId === null) {
+        if (children?.parentKey === entry.parentKey) place(entry, false);
+        continue;
+      }
       const row = sideChats.get(entry.sideChatId);
       if (row) place({ ...entry, row }, false);
       continue;
@@ -753,7 +768,7 @@ export const appendRightPanelEntry = (
 };
 
 /** Puts `entry` in place of the entry at `at`. Each selection of the old entry moves to the new one. */
-const replacePanelEntry = (
+export const replacePanelEntry = (
   layout: SessionPanelLayout,
   at: { panel: PanelId; index: number; entry: PanelTabEntry },
   entry: PanelTabEntry,
@@ -921,7 +936,7 @@ export function openChildPanelTab(
   layout: SessionPanelLayout,
   ownerKind: SessionOwnerKind,
   selectionKey: string,
-  entry: SideChatEntry | SubagentEntry,
+  entry: ChildPanelEntry,
 ): SessionPanelLayout {
   const panel = layout.panels.right;
   const launcher = panel.findIndex((tab) => tab.kind === "new_tab");

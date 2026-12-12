@@ -101,14 +101,14 @@ export function useSideChats({ parent, identity, hasMessages, readOnly, onOpen }
     error,
     starting,
     blockedReason,
-    start: async (draft?: AgentChatComposerDraft, confirm?: () => void) => {
+    start: async (draft?: AgentChatComposerDraft, confirm?: () => void, open = onOpen) => {
       if (blockedReason || !parent || !identity)
         throw new Error(blockedReason ?? "Select a parent session.");
       await startSideChat({
         connection,
         parent,
         expectedActive: identity,
-        open: onOpen,
+        open,
         draft,
         confirm,
         queues,

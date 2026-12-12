@@ -24,11 +24,16 @@ import {
 import type { SubagentPendingInputCounts } from "@openducktor/frontend-core/sessions/transcript/subagent-pending-input-counts";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { ChevronRight } from "lucide-react";
-import { createContext, type ReactElement, useMemo } from "react";
+import { createContext, type ReactElement, useMemo, useState } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
+import { SessionDetailsSectionHeader } from "@/components/features/agents/session-details-section-header";
+import { RunningStatusDot } from "@/components/ui/running-status-dot";
 import { cn } from "@/lib/utils";
 
-type ChildRuntime = { runtimeKind: RuntimeKind; runtimeProfileId?: RuntimeProfileId | undefined };
+export type ChildRuntime = {
+  runtimeKind: RuntimeKind;
+  runtimeProfileId?: RuntimeProfileId | undefined;
+};
 export type NativeRow = ChildRuntime & {
   key: string;
   title: string;
@@ -168,61 +173,117 @@ export function SessionChildRows({
   title,
   rows,
   onOpen,
+  inDetails = false,
 }: {
   title: string;
   rows: readonly SessionChildRow[];
   onOpen?: ((row: SessionChildRow) => void) | undefined;
+  inDetails?: boolean;
 }): ReactElement | null {
-  const now = useMinuteClock();
+  const [expanded, setExpanded] = useState(true);
   if (!rows.length) return null;
   const running = rows.filter((row) => row.state === "running").length;
+  const summary = running ? `${running} running` : rows.length;
   return (
-    <section aria-label={title} className="space-y-1 px-2 py-2">
-      <div className="flex items-center justify-between px-2 py-1 text-xs font-medium text-muted-foreground">
-        <h3>{title}</h3>
-        <span>{running ? `${running} running` : rows.length}</span>
-      </div>
-      <ul className="space-y-1">
-        {rows.map((row) => {
-          const state = childState[row.state];
-          return (
-            <li key={"sideChat" in row ? row.sideChat.id : row.key}>
-              <button
-                type="button"
-                disabled={!onOpen || ("target" in row && !row.target)}
-                onClick={() => onOpen?.(row)}
-                className={cn(
-                  "flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-default",
-                  row.state === "waiting_for_input"
-                    ? "bg-warning-surface enabled:hover:bg-warning-surface-hover"
-                    : "enabled:hover:bg-accent",
-                )}
-              >
-                <ChildRuntimeIcon runtime={row} showProfile />
-                <span className="min-w-0 flex-1">
-                  <span
-                    title={row.title}
-                    className="block truncate text-[13px] font-medium text-foreground"
-                  >
-                    {row.title}
-                  </span>
+    <section aria-label={title} className={inDetails ? "py-1.5" : "space-y-1 p-2"}>
+      {inDetails ? (
+        <SessionDetailsSectionHeader
+          title={title}
+          summary={summary}
+          expanded={expanded}
+          onToggleExpanded={() => setExpanded((previous) => !previous)}
+        />
+      ) : (
+        <div className="flex items-center justify-between px-2 py-1 text-xs font-medium text-muted-foreground">
+          <h3>{title}</h3>
+          <span>{summary}</span>
+        </div>
+      )}
+      {expanded && <SessionChildList rows={rows} onOpen={onOpen} compact={inDetails} />}
+    </section>
+  );
+}
+
+function SessionChildList({
+  rows,
+  onOpen,
+  compact,
+}: {
+  rows: readonly SessionChildRow[];
+  onOpen: ((row: SessionChildRow) => void) | undefined;
+  compact: boolean;
+}): ReactElement {
+  const now = useMinuteClock();
+  return (
+    <ul className={compact ? "space-y-0.5 px-1.5" : "space-y-1"}>
+      {rows.map((row) => {
+        const state = childState[row.state];
+        const canOpen = onOpen !== undefined && (!("target" in row) || row.target !== null);
+        return (
+          <li key={"sideChat" in row ? row.sideChat.id : row.key}>
+            <button
+              type="button"
+              disabled={!canOpen}
+              onClick={() => onOpen?.(row)}
+              className={cn(
+                "flex w-full min-w-0 items-center gap-2 rounded-lg text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-default",
+                compact ? "h-8 px-2.5" : "px-2 py-1.5",
+                row.state === "waiting_for_input"
+                  ? "bg-warning-surface enabled:hover:bg-warning-surface-hover"
+                  : "enabled:hover:bg-accent",
+              )}
+            >
+              {compact && <ChildStatusDot state={row.state} />}
+              <ChildRuntimeIcon runtime={row} showProfile />
+              <span className="min-w-0 flex-1">
+                <span
+                  title={row.title}
+                  className="block truncate text-[13px] font-medium text-foreground"
+                >
+                  {row.title}
+                </span>
+                {!compact && (
                   <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                     <span className={cn("size-1.5 shrink-0 rounded-full", state.dot)} />
                     {state.label}
                     {row.pendingCount > 0 && <span>({row.pendingCount})</span>}
                   </span>
-                </span>
-                <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-                  {childTime(row, now)}
-                </span>
-                {onOpen && (!("target" in row) || row.target) && (
-                  <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
                 )}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+              </span>
+              {compact && row.pendingCount > 0 && (
+                <span className="shrink-0 text-[11px] font-medium tabular-nums text-warning-muted">
+                  {row.pendingCount}{" "}
+                  <span className="sr-only">
+                    {row.pendingCount === 1 ? "pending request" : "pending requests"}
+                  </span>
+                </span>
+              )}
+              <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                {childTime(row, now)}
+              </span>
+              {canOpen && (
+                <ChevronRight
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0 text-muted-foreground"
+                />
+              )}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function ChildStatusDot({ state }: { state: SessionChildRow["state"] }): ReactElement {
+  const { label, dot } = childState[state];
+  return (
+    <span role="img" aria-label={label} title={label} className="flex size-2.5 shrink-0">
+      {state === "running" ? (
+        <RunningStatusDot />
+      ) : (
+        <span className={cn("size-full rounded-full", state === "idle" ? "bg-status-read" : dot)} />
+      )}
+    </span>
   );
 }

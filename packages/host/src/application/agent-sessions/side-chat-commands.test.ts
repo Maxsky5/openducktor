@@ -32,7 +32,10 @@ import { nativeHandoffAdmission } from "../../composition/node/server/native-han
 import { digestHandoffPrefix } from "../../composition/node/shared/handoff-prefix-digest";
 import { HostValidationError, toHostOperationError } from "../../effect/host-errors";
 import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
-import { disabledNamingService } from "../../test-support/naming-test-doubles";
+import {
+  createModelNamingService,
+  disabledNamingService,
+} from "../../test-support/naming-test-doubles";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import {
@@ -73,6 +76,7 @@ afterEach(async () => {
 
 const setup = async (
   mode: "normal" | "refused" | "queued" | "fork" | "fork-failure" = "normal",
+  namingDeps?: Pick<SideChatCommandDependencies, "naming" | "runBackground" | "report">,
 ) => {
   const { workspaceId, repoPath } = db;
   const runnerId = TEST_RUNNER_ID;
@@ -225,6 +229,7 @@ const setup = async (
     },
     report: () => Effect.void,
     runBackground: (work) => Effect.runSync(work),
+    ...namingDeps,
     admissionGate: { admit: (_profile, work) => work },
     sessionMcp: passthroughSessionMcpService(),
     delivery: {
@@ -389,6 +394,56 @@ test("a first-turn copy hides the prefix and reuses only the frozen context at h
     "source messages",
   );
 });
+
+test.each(["generated", "failed"])(
+  "a side chat uses the workspace naming model once on the visible question (%s)",
+  async (outcome) => {
+    const namingModel = { runtimeKind: "codex", providerId: "openai", modelId: "mini" } as const;
+    const title = "Project review findings";
+    const { service, requests } = createModelNamingService(() =>
+      Effect.succeed({ title: outcome === "generated" ? title : "" }),
+    );
+    const background: Parameters<SideChatCommandDependencies["runBackground"]>[0][] = [];
+    const notices: Parameters<SideChatCommandDependencies["report"]>[] = [];
+    const h = await setup("normal", {
+      naming: {
+        service,
+        settings: savedRepoSettingsReads(repoConfigFixture({ ...db.scope, namingModel })),
+      },
+      runBackground: (work) => background.push(work),
+      report: (...args) =>
+        Effect.sync(() => {
+          notices.push(args);
+        }),
+    });
+
+    const result = await h.start(question);
+    expect(result.sideChat).toMatchObject({ record: { generatedTitle: "What did you see?" } });
+    await Effect.runPromise(
+      h.send({ ...h.target, ...question, submissionId: "next", mode: "default" }),
+    );
+    expect(background).toHaveLength(1);
+    await Effect.runPromise(background[0]!);
+    expect(requests).toMatchObject([{ model: namingModel, workspaceId: db.workspaceId }]);
+    expect(requests[0]?.prompt).toContain("First message:\nWhat did you see?");
+    expect(requests[0]?.prompt).not.toContain("Read the project.");
+
+    const generatedTitle = outcome === "generated" ? title : "What did you see?";
+    expect(h.events.at(-1)).toMatchObject({ record: { generatedTitle } });
+    expect(await Effect.runPromise(h.commands.list(db.scope))).toMatchObject([
+      { record: { generatedTitle } },
+    ]);
+    if (outcome === "generated") expect(notices).toEqual([]);
+    else
+      expect(notices).toMatchObject([
+        [
+          { externalSessionId: "child-native" },
+          expect.stringContaining("The naming model returned an empty title."),
+          "workspaceSession.naming",
+        ],
+      ]);
+  },
+);
 
 test.each(["normal", "fork"] as const)(
   "a first Antigravity goal keeps the child only after prompt acceptance (%s)",
