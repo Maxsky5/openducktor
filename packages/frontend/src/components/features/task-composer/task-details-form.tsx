@@ -95,12 +95,7 @@ export function TaskDetailsForm({
               </p>
             </div>
           </div>
-          <IssueTypeAction
-            action={issueTypeAction}
-            options={options}
-            value={state.issueType}
-            disabled={disabled}
-          />
+          <IssueTypeAction action={issueTypeAction} value={state.issueType} disabled={disabled} />
         </div>
       </div>
 
@@ -174,15 +169,34 @@ const REMOVE_WORKTREE_ON_CLOSE_LABEL_ID = "task-remove-worktree-on-close-label";
 
 function IssueTypeAction({
   action,
-  options,
   value,
   disabled,
 }: {
   action: TaskIssueTypeAction | null;
-  options: ReturnType<typeof issueTypeOptions>;
   value: ComposerState["issueType"];
   disabled: boolean;
 }): ReactElement | null {
+  if (!action) return null;
+  if (action.kind === "step") {
+    return (
+      <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={action.open}>
+        Change
+      </Button>
+    );
+  }
+  return <IssueTypePicker action={action} value={value} disabled={disabled} />;
+}
+
+function IssueTypePicker({
+  action,
+  value,
+  disabled,
+}: {
+  action: Extract<TaskIssueTypeAction, { kind: "pick" }>;
+  value: ComposerState["issueType"];
+  disabled: boolean;
+}): ReactElement {
+  const options = useMemo(() => issueTypeOptions(action.choices), [action.choices]);
   const comboboxOptions = useMemo<ComboboxOption[]>(
     () =>
       options.map((option) => {
@@ -205,14 +219,6 @@ function IssueTypeAction({
       }),
     [options],
   );
-  if (!action) return null;
-  if (action.kind === "step") {
-    return (
-      <Button type="button" size="sm" variant="outline" onClick={action.open}>
-        Change
-      </Button>
-    );
-  }
   return (
     <Combobox
       value={value}

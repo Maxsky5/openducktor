@@ -114,6 +114,7 @@ function useExternalTaskSync({
   task,
   taskId,
   canEditIssueType,
+  canClampIssueType,
   initialTitle,
   initialEditSection,
   initialWorkflowId,
@@ -131,6 +132,8 @@ function useExternalTaskSync({
   task: TaskCard | null;
   taskId: string | null;
   canEditIssueType: boolean;
+  /** False while viewing another workspace, where `tasks` is not this task's live board. */
+  canClampIssueType: boolean;
   initialTitle: string;
   initialEditSection: EditTaskSection;
   initialWorkflowId: string | null;
@@ -148,7 +151,12 @@ function useExternalTaskSync({
   useEffect(() => {
     const nextServerComposer = startComposer(task, initialTitle);
     const clampIssueType = (rebased: ComposerState): ComposerState => {
-      if (canEditIssueType || rebased.issueType === nextServerComposer.issueType) return rebased;
+      if (
+        !canClampIssueType ||
+        canEditIssueType ||
+        rebased.issueType === nextServerComposer.issueType
+      )
+        return rebased;
       if (taskId !== null) onIssueTypeEditReverted(taskId);
       return { ...rebased, issueType: nextServerComposer.issueType };
     };
@@ -196,9 +204,13 @@ function useExternalTaskSync({
           workspacePick,
         });
     }
-    if (!areComposerStatesEqual(composer, nextComposer))
-      dispatch({ type: "externalTaskApplied", composer: nextComposer });
+    if (!areComposerStatesEqual(composer, nextComposer)) {
+      if (areComposerStatesEqual(composer, rebased))
+        dispatch({ type: "issueTypeReverted", issueType: nextComposer.issueType });
+      else dispatch({ type: "externalTaskApplied", composer: nextComposer });
+    }
   }, [
+    canClampIssueType,
     canEditIssueType,
     composer,
     dispatch,
@@ -567,6 +579,7 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     task,
     taskId,
     canEditIssueType,
+    canClampIssueType: editDestinationError === null,
     initialTitle,
     initialEditSection,
     initialWorkflowId,
@@ -690,11 +703,20 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     onDescriptionChange: (description) =>
       dispatch({ type: "composerPatched", patch: { description } }),
   });
-  // The field actions only dispatch, so they stay the same across renders and a memoized field
-  // renders only when its own value changes.
-  const updateState = useCallback((patch: Partial<ComposerState>): void => {
-    dispatch({ type: "composerPatched", patch });
-  }, []);
+  // The field actions only change when issue-type editability changes, so a memoized field renders
+  // only when its own value changes.
+  const updateState = useCallback(
+    (patch: Partial<ComposerState>): void => {
+      if (!canEditIssueType && patch.issueType !== undefined) {
+        const { issueType: _ignored, ...rest } = patch;
+        if (Object.keys(rest).length === 0) return;
+        dispatch({ type: "composerPatched", patch: rest });
+        return;
+      }
+      dispatch({ type: "composerPatched", patch });
+    },
+    [canEditIssueType],
+  );
 
   // A toast shows the failure on each section. The footer shows only the error of the open one.
   const reportStagedImageDiscardFailure = (message: string): void => {

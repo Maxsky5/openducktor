@@ -85,4 +85,28 @@ describe("TaskDetailsForm", () => {
 
     expect(screen.queryByRole("button", { name: /Change/ })).toBeNull();
   });
+
+  test("renders only action.choices in the issue type picker", async () => {
+    renderForm({
+      taskId: "task-1",
+      issueTypeAction: {
+        kind: "pick",
+        choices: BUILTIN_ISSUE_TYPE_CHOICES.filter(({ value }) => value !== "bug"),
+        select: () => {},
+      },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Change issue type" }));
+    expect(await screen.findByRole("option", { name: /Feature/ })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: /Bug/ })).toBeNull();
+  });
+
+  test("disables the create-mode issue type Change button when the form is disabled", () => {
+    renderForm({
+      disabled: true,
+      issueTypeAction: { kind: "step", open: () => {} },
+    });
+
+    expect(screen.getByRole("button", { name: "Change" }).hasAttribute("disabled")).toBe(true);
+  });
 });

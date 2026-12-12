@@ -19,14 +19,16 @@ import {
 import "../../test-support/dom-environment";
 import { describe, expect, mock, test } from "bun:test";
 import type { TaskCreateInput } from "@openducktor/contracts";
-import type { HostClient } from "@openducktor/host-client";
+import { HostInvokeError, type HostClient } from "@openducktor/host-client";
 import { RemoteConnectionError } from "@openducktor/host-client/remote";
 import { act } from "@testing-library/react";
 import { createTaskCardFixture } from "../../test-support/shared-test-fixtures";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import type { TaskCreateWorkspace, TasksStateContextValue } from "../../types/state-slices";
 import {
+  activeWorkspace,
   createDocumentState,
+  otherWorkspace,
   renderController,
   specSavedAt,
 } from "./use-task-create-modal-controller.test-harness";
@@ -663,6 +665,8 @@ describe("useTaskCreateModalController", () => {
       try {
         expect(harness.getController().issueTypeAction).toBeNull();
         act(() => harness.getController().updateState({ title: "Updated", issueType: "bug" }));
+        expect(harness.getController().state.issueType).toBe("task");
+        expect(harness.feedback.shownOf("info")).toEqual([]);
         await act(async () => {
           await harness.getController().submit();
         });
@@ -780,6 +784,97 @@ describe("useTaskCreateModalController", () => {
     const harness = renderController({ task });
     try {
       expect(harness.getController().issueTypeAction).toBeNull();
+    } finally {
+      harness.unmount();
+    }
+  });
+
+  test("keeps a pending issue type edit while viewing another workspace and submits it after returning", async () => {
+    const updateCalls: Array<{ taskId: string; patch: unknown }> = [];
+    const task = createTaskCardFixture({
+      id: "task-1",
+      status: "open",
+      issueType: "task",
+      title: "Original",
+    });
+    const harness = renderController({
+      task,
+      destination: activeWorkspace,
+      updateTask: async (taskId, patch) => {
+        updateCalls.push({ taskId, patch });
+      },
+    });
+    try {
+      act(() => harness.getController().updateState({ title: "Edited", issueType: "feature" }));
+      expect(harness.getController().state.issueType).toBe("feature");
+
+      await act(async () => {
+        harness.setActiveWorkspace(otherWorkspace);
+        harness.setTasks([]);
+      });
+      expect(harness.getController().destinationError).not.toBeNull();
+      expect(harness.getController().issueTypeAction).toBeNull();
+      expect(harness.getController().state.issueType).toBe("feature");
+      expect(harness.feedback.shownOf("info")).toEqual([]);
+
+      await act(async () => {
+        harness.setActiveWorkspace(activeWorkspace);
+        harness.setTasks([task]);
+      });
+      expect(harness.getController().destinationError).toBeNull();
+      expect(harness.getController().issueTypeAction?.kind).toBe("pick");
+      expect(harness.getController().state.issueType).toBe("feature");
+
+      await act(async () => {
+        await harness.getController().submit();
+      });
+      expect(updateCalls).toEqual([
+        { taskId: "task-1", patch: { title: "Edited", issueType: "feature" } },
+      ]);
+    } finally {
+      harness.unmount();
+    }
+  });
+
+  test("keeps a recovery lock active when a pending issue type edit is reverted", async () => {
+    const task = createTaskCardFixture({
+      id: "task-1",
+      status: "open",
+      issueType: "task",
+      title: "Original",
+    });
+    const harness = renderController({
+      task,
+      updateTask: async () => {
+        throw new HostInvokeError("Could not commit description images.", {
+          kind: "task_asset",
+          taskAssetFailure: {
+            operation: "update",
+            code: "partial_state",
+            taskId: "task-1",
+            assetIds: ["550e8400-e29b-41d4-a716-446655440000"],
+            failedPhase: "commit_assets",
+            durableState: "committed_cleanup_pending",
+            retryAllowed: false,
+            message: "Could not commit description images.",
+          },
+        });
+      },
+    });
+    try {
+      act(() => harness.getController().updateState({ issueType: "feature" }));
+      await act(async () => {
+        await harness.getController().submit();
+      });
+      expect(harness.getController().isRecoveryBlocked).toBe(true);
+      expect(harness.getController().footerError).toContain("Could not commit description images.");
+
+      await act(async () => {
+        harness.setTasks([createTaskCardFixture(task, { status: "in_progress" })]);
+      });
+      expect(harness.getController().state.issueType).toBe("task");
+      expect(harness.getController().isRecoveryBlocked).toBe(true);
+      expect(harness.getController().footerError).toContain("Could not commit description images.");
     } finally {
       harness.unmount();
     }

@@ -31,12 +31,11 @@ import type { TaskCreateDestination } from "./use-task-create-workspace";
 
 type TestImage = { name: string; type: string; size: number };
 
-const activeWorkspace: ActiveWorkspace = {
+export const activeWorkspace: ActiveWorkspace = {
   workspaceId: "workspace-1",
   workspaceName: "Workspace",
   repoPath: "/repo",
 };
-const activeWorkspaceState = { activeWorkspace, setActiveWorkspace: () => {} };
 
 export const otherWorkspace: ActiveWorkspace = {
   workspaceId: "workspace-2",
@@ -118,6 +117,11 @@ export const renderController = ({
     activeWorkspace: workspaces[0] ?? null,
   });
   let workspaceScope = scopeOf(initialWorkspaces);
+  const activeWorkspaceOf = (next: ActiveWorkspace | null) => ({
+    activeWorkspace: next,
+    setActiveWorkspace: () => {},
+  });
+  let activeWorkspaceState = activeWorkspaceOf(activeWorkspace);
   const tasksState = createTasksStateFixture({ createTask, updateTask });
   let current = task;
   let currentTasks: TaskCard[] | null = null;
@@ -198,6 +202,10 @@ export const renderController = ({
     },
     setOpenWorkspaces: (next: WorkspaceRecord[]): void => {
       workspaceScope = scopeOf(next);
+      view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
+    },
+    setActiveWorkspace: (next: ActiveWorkspace | null): void => {
+      activeWorkspaceState = activeWorkspaceOf(next);
       view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
     },
     unmount: view.unmount,

@@ -50,20 +50,22 @@ export const taskEditorDraftKey = (
   artifactCode?: string,
 ): string => JSON.stringify([workspaceId, taskId, artifactCode ?? null]);
 
+export const COMPOSER_STATE_FIELDS = [
+  "issueType",
+  "removeWorktreeOnClose",
+  "title",
+  "priority",
+  "description",
+  "labels",
+] as const;
+
 export const rebaseTaskComposer = (
   draft: ComposerState,
   baseline: ComposerState,
   saved: ComposerState,
 ): ComposerState => {
   const next = { ...saved };
-  for (const field of [
-    "issueType",
-    "removeWorktreeOnClose",
-    "title",
-    "priority",
-    "description",
-    "labels",
-  ] as const) {
+  for (const field of COMPOSER_STATE_FIELDS) {
     if (JSON.stringify(draft[field]) === JSON.stringify(baseline[field])) continue;
     Object.assign(next, { [field]: draft[field] });
   }

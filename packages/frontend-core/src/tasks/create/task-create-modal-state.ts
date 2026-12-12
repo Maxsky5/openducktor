@@ -47,6 +47,7 @@ export type TaskCreateModalAction =
       workspacePick: RetainedTaskWorkspace | null;
     }
   | { type: "externalTaskApplied"; composer: ComposerState }
+  | { type: "issueTypeReverted"; issueType: IssueType }
   | { type: "composerPatched"; patch: Partial<ComposerState> }
   | {
       type: "issueTypeSelected";
@@ -139,6 +140,12 @@ export const taskCreateModalReducer = (
         selectedCreateIssueType: action.composer.issueType,
         error: null,
         taskAssetFailure: null,
+      };
+    case "issueTypeReverted":
+      return {
+        ...state,
+        composer: { ...state.composer, issueType: action.issueType },
+        selectedCreateIssueType: action.issueType,
       };
     case "composerPatched":
       return { ...state, composer: { ...state.composer, ...action.patch } };

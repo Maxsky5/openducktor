@@ -9,6 +9,7 @@ import type { Dispatch } from "react";
 import { isOutcomeUnknown } from "../../lib/command-outcome";
 import { errorMessage } from "../../lib/errors";
 import type { ComposerState, EditTaskSection } from "./task-composer-types";
+import { COMPOSER_STATE_FIELDS } from "./task-editor-drafts";
 import {
   type DocumentSection,
   EXTERNAL_DOCUMENT_CONFLICT_MESSAGE,
@@ -33,15 +34,6 @@ export const toTaskCreateInput = (state: ComposerState, workflowId?: string): Ta
   return input;
 };
 
-const TASK_UPDATE_PATCH_FIELDS = [
-  "title",
-  "issueType",
-  "removeWorktreeOnClose",
-  "priority",
-  "description",
-  "labels",
-] as const;
-
 export const toTaskUpdatePatch = (state: ComposerState): TaskUpdatePatch => ({
   title: state.title.trim(),
   issueType: state.issueType,
@@ -59,7 +51,7 @@ export const diffTaskUpdatePatch = (
 ): TaskUpdatePatch => {
   const patch = toTaskUpdatePatch(state);
   const baseline = toTaskUpdatePatch(saved);
-  for (const field of TASK_UPDATE_PATCH_FIELDS) {
+  for (const field of COMPOSER_STATE_FIELDS) {
     if (
       (field === "issueType" && !canEditIssueType) ||
       JSON.stringify(patch[field]) === JSON.stringify(baseline[field])
