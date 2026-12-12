@@ -356,7 +356,7 @@ describe("AgentChatMessageCard system messages", () => {
     expect(html).toContain("Claude runtime");
   });
 
-  test("renders a loader instead of duration for running subagent cards", () => {
+  test("uses the sidebar activity dot while the subagent runs", () => {
     const html = renderToStaticMarkup(
       createMessageCardElement({
         message: buildMessage("system", "Subagent (build): review changes", {
@@ -377,7 +377,7 @@ describe("AgentChatMessageCard system messages", () => {
     );
 
     expect(html).toContain("Running");
-    expect(html).toContain("lucide-loader-circle");
+    expect(html).toContain("running-status-dot");
     expect(html).not.toContain("1m");
     expect(html).not.toContain("59s");
   });
@@ -404,7 +404,7 @@ describe("AgentChatMessageCard system messages", () => {
     );
 
     expect(html).toContain("Waiting for input");
-    expect(html).not.toContain("lucide-loader-circle");
+    expect(html).not.toContain("running-status-dot");
     expect(html).not.toContain("Running");
   });
 
@@ -430,7 +430,7 @@ describe("AgentChatMessageCard system messages", () => {
     );
 
     expect(html).toContain("Waiting for input");
-    expect(html).not.toContain("lucide-loader-circle");
+    expect(html).not.toContain("running-status-dot");
     expect(html).not.toContain("Running");
   });
 

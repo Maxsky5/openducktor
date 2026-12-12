@@ -60,7 +60,7 @@ describe("SubagentMessage", () => {
 
     const action = screen.getByRole("button", { name: "View subagent session" });
     expect(action.contains(screen.getByText("Did work"))).toBe(true);
-    expect(action.contains(screen.getByText("Completed"))).toBe(true);
+    expect(screen.getByText("Completed").classList.contains("sr-only")).toBe(true);
     expect(screen.getByRole("button", { description: /Did work.*build.*Completed/ })).toBe(action);
     fireEvent.click(screen.getByText("Did work"));
 
@@ -93,7 +93,7 @@ describe("SubagentMessage", () => {
     );
     expect(
       screen.getByRole("button", {
-        description: /Write a short poem.*general.*background.*Completed.*6\.5s.*10:36 PM/,
+        description: /Write a short poem.*general.*background.*6\.5s.*10:36 PM.*Completed/,
       }),
     ).toBeTruthy();
     expect(screen.getByText("6.5s")).toBeTruthy();
@@ -164,6 +164,7 @@ describe("SubagentMessage", () => {
       />,
     );
 
+    expect(screen.getByText("Running").classList.contains("sr-only")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "View subagent session" }));
 
     expect(onOpenTranscript).toHaveBeenCalledWith(
@@ -253,6 +254,7 @@ describe("SubagentMessage", () => {
       />,
     );
     expect(screen.getByText("Permission denied").closest("button")).toBeNull();
+    expect(screen.getByText("Failed").classList.contains("sr-only")).toBe(true);
     expect(screen.getByText("Failed").closest("button")).toBeTruthy();
   });
 });

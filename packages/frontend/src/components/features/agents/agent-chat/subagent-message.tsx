@@ -11,16 +11,15 @@ import {
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import {
   ChevronRight,
-  CircleCheck,
+  CircleAlert,
   CircleDashed,
   CirclePause,
   CircleSlash,
-  CircleX,
   Cpu,
-  LoaderCircle,
 } from "lucide-react";
 import { use, useId, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
+import { RunningStatusDot } from "@/components/ui/running-status-dot";
 import {
   ChildRuntimeIcon,
   nativeRow,
@@ -30,13 +29,13 @@ import { cn } from "@/lib/utils";
 import { ToolMessageTiming } from "./agent-chat-tool-message-timing";
 import { AgentChatTranscriptProse } from "./agent-chat-transcript-prose";
 
-const states = {
-  pending: { icon: CircleDashed, color: "text-muted-foreground" },
-  running: { icon: LoaderCircle, color: "text-info-muted" },
-  waiting: { icon: CirclePause, color: "text-warning-muted" },
-  completed: { icon: CircleCheck, color: "text-success-muted" },
-  cancelled: { icon: CircleSlash, color: "text-cancelled-muted" },
-  error: { icon: CircleX, color: "text-destructive-muted" },
+const statusMarks = {
+  pending: <CircleDashed className="size-3.5 text-muted-foreground" />,
+  running: <RunningStatusDot />,
+  waiting: <CirclePause className="size-3.5 text-warning-muted" />,
+  completed: <span className="size-2.5 rounded-full bg-success-accent" />,
+  cancelled: <CircleSlash className="size-3.5 text-cancelled-muted" />,
+  error: <CircleAlert className="size-3.5 text-destructive" />,
 };
 
 type SubagentMessageProps = {
@@ -48,31 +47,14 @@ type SubagentMessageProps = {
 
 function SubagentStatus({
   meta,
-  timeLabel,
   pendingCount,
-}: Pick<SubagentMessageProps, "meta" | "timeLabel" | "pendingCount">) {
+}: Pick<SubagentMessageProps, "meta" | "pendingCount">) {
   const waiting = isSubagentWaitingForInput(meta, pendingCount);
-  const state = waiting ? "waiting" : meta.status;
-  const { icon: StatusIcon, color } = states[state];
-  const durationMs = readSubagentDurationMs(meta);
-  const status = waiting ? SUBAGENT_WAITING_FOR_INPUT_LABEL : subagentStatusLabel(meta.status);
+  const label = waiting ? SUBAGENT_WAITING_FOR_INPUT_LABEL : subagentStatusLabel(meta.status);
   return (
-    <span className="ml-auto flex shrink-0 flex-col items-end gap-0.5">
-      <span className={cn("inline-flex items-center gap-1.5 text-xs font-medium", color)}>
-        <StatusIcon
-          aria-hidden="true"
-          className={cn("size-3.5", state === "running" && "motion-safe:animate-spin")}
-        />
-        {status}
-      </span>
-      {(durationMs !== null || timeLabel) && (
-        <ToolMessageTiming
-          activity={null}
-          durationMs={durationMs}
-          timeLabel={timeLabel}
-          className="font-normal tabular-nums text-muted-foreground"
-        />
-      )}
+    <span className="inline-flex size-3.5 shrink-0 items-center justify-center">
+      {statusMarks[waiting ? "waiting" : meta.status]}
+      <span className="sr-only">{label}</span>
     </span>
   );
 }
@@ -92,28 +74,33 @@ export function SubagentMessage({
   const agent = subagentDisplayName(meta);
   const task = readSubagentSummary(meta) ?? agent;
   const details = [task !== agent && agent, meta.executionMode].filter(Boolean).join(" · ");
-  const icon = runtime ? (
-    <ChildRuntimeIcon runtime={runtime} />
-  ) : (
-    <Cpu className="size-3.5" aria-hidden="true" />
-  );
+  const durationMs = readSubagentDurationMs(meta);
   const content = (
-    <span id={descriptionId} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-      <span className="min-w-0 flex-1 basis-32">
-        <span className="flex items-center gap-1.5">
-          {!details && icon}
-          <span className="min-w-0 line-clamp-2 whitespace-pre-wrap break-words text-sm font-medium text-foreground">
-            {task}
-          </span>
+    <span id={descriptionId} className="flex min-w-0 flex-1 items-center gap-2.5">
+      {runtime ? (
+        <ChildRuntimeIcon runtime={runtime} iconClassName="size-4.5" />
+      ) : (
+        <Cpu className="size-4.5" aria-hidden="true" />
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="line-clamp-2 whitespace-pre-wrap break-words text-sm font-medium text-foreground">
+          {task}
         </span>
         {details && (
-          <span className="mt-0.5 flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
-            {icon}
-            <span className="truncate">{details}</span>
+          <span className="mt-0.5 block truncate text-xs font-normal text-muted-foreground">
+            {details}
           </span>
         )}
       </span>
-      <SubagentStatus meta={meta} timeLabel={timeLabel} pendingCount={pendingCount} />
+      {(durationMs !== null || timeLabel) && (
+        <ToolMessageTiming
+          activity={null}
+          durationMs={durationMs}
+          timeLabel={timeLabel}
+          className="flex-col items-end gap-0.5 whitespace-nowrap font-normal tabular-nums text-muted-foreground"
+        />
+      )}
+      <SubagentStatus meta={meta} pendingCount={pendingCount} />
     </span>
   );
 
@@ -142,7 +129,7 @@ export function SubagentMessage({
         <div className={cn(layout, "pr-9")}>{content}</div>
       )}
       {error && (
-        <AgentChatTranscriptProse className="text-sm font-medium text-destructive px-3 pb-2.5">
+        <AgentChatTranscriptProse className="text-sm font-medium text-destructive pr-3 pb-2.5 pl-10">
           {error}
         </AgentChatTranscriptProse>
       )}

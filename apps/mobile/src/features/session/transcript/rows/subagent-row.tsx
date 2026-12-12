@@ -6,26 +6,39 @@ import { toSubagentTranscriptTarget } from "@openducktor/frontend-core/sessions/
 import { memo, type ReactElement, useMemo } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { describeSubagent, subagentPillColors } from "@/features/session/panels/subagent-rows";
+import {
+  describeSubagent,
+  subagentPillColors,
+  type SubagentTone,
+} from "@/features/session/panels/subagent-rows";
 import { useAppTheme } from "@/theme/app-theme-context";
+import { StatusDot } from "@/ui/badge";
 import { RuntimeIcon } from "@/ui/brand-icons";
 import { Icon } from "@/ui/icon";
-import { LoaderSpinner } from "@/ui/loader-spinner";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 import { useSessionSelector } from "../../use-session-selector";
-import { ToolTiming } from "./row-parts";
 import { useTranscriptRows } from "../transcript-rows-context";
 
 const CHEVRON_SIZE = 16;
+const RUNTIME_SIZE = 18;
 
 const STATUS_ICONS = {
   pending: "clock",
-  success: "circle-check",
   cancelled: "circle-slash",
   destructive: "circle-alert",
   warning: "triangle-alert",
 } as const;
+
+function SubagentStatus({ tone }: { tone: SubagentTone }): ReactElement {
+  const theme = useAppTheme();
+  if (tone === "running" || tone === "success") {
+    return <StatusDot tone={tone} pulse={tone === "running"} size={10} />;
+  }
+  return (
+    <Icon name={STATUS_ICONS[tone]} size={14} colorValue={subagentPillColors(theme, tone).text} />
+  );
+}
 
 export const SubagentRow = memo(function SubagentRow({
   meta,
@@ -51,7 +64,6 @@ export const SubagentRow = memo(function SubagentRow({
     runtimeProfileId: runtime.runtimeProfileId,
     profiles,
   });
-  const statusColor = subagentPillColors(theme, subagent.tone).text;
   const duration = subagent.durationMs === null ? null : formatAgentDuration(subagent.durationMs);
   const task = subagent.summary ?? title;
   const details = [task !== subagent.name && subagent.name, subagent.mode]
@@ -60,39 +72,37 @@ export const SubagentRow = memo(function SubagentRow({
   const label = [task, profile.ariaLabel, details, subagent.statusLabel, duration, timeLabel]
     .filter(Boolean)
     .join(", ");
-  const icon = <RuntimeIcon runtimeKind={runtime.runtimeKind} size={14} />;
   const content = (
-    <View style={styles.content}>
+    <>
+      <RuntimeIcon runtimeKind={runtime.runtimeKind} size={RUNTIME_SIZE} />
       <View style={styles.identity}>
-        <View style={styles.line}>
-          {!details && icon}
-          <Text variant="subhead" weight="medium" numberOfLines={2} style={styles.shrink}>
-            {task}
-          </Text>
-        </View>
+        <Text variant="subhead" weight="medium" numberOfLines={2}>
+          {task}
+        </Text>
         {details ? (
-          <View style={styles.line}>
-            {icon}
-            <Text variant="caption1" tone="secondary" numberOfLines={1} style={styles.shrink}>
-              {details}
-            </Text>
-          </View>
+          <Text variant="caption1" tone="secondary" numberOfLines={1}>
+            {details}
+          </Text>
         ) : null}
       </View>
-      <View style={styles.facts}>
-        <View style={styles.line}>
-          {subagent.tone === "running" ? (
-            <LoaderSpinner size={14} color={statusColor} />
-          ) : (
-            <Icon name={STATUS_ICONS[subagent.tone]} size={14} colorValue={statusColor} />
-          )}
-          <Text variant="caption1" weight="medium" style={{ color: statusColor }}>
-            {subagent.statusLabel}
-          </Text>
+      {duration || timeLabel ? (
+        <View style={styles.timing}>
+          {duration ? (
+            <Text variant="caption2" tone="secondary" tabular>
+              {duration}
+            </Text>
+          ) : null}
+          {timeLabel ? (
+            <Text variant="caption2" tone="secondary" tabular>
+              {timeLabel}
+            </Text>
+          ) : null}
         </View>
-        <ToolTiming activity={null} durationMs={subagent.durationMs} timeLabel={timeLabel} />
+      ) : null}
+      <View style={styles.status}>
+        <SubagentStatus tone={subagent.tone} />
       </View>
-    </View>
+    </>
   );
   return (
     <View style={styles.card}>
@@ -145,20 +155,12 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.space.sm,
   },
   withoutChevron: { paddingEnd: theme.space.md + theme.space.sm + CHEVRON_SIZE },
-  content: {
-    flex: 1,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    columnGap: theme.space.sm,
-    rowGap: theme.space.xs,
-  },
-  identity: { flexGrow: 1, flexShrink: 1, flexBasis: 128, gap: theme.space.xxs },
-  line: { flexDirection: "row", alignItems: "center", gap: theme.space.xs },
-  facts: { marginStart: "auto", alignItems: "flex-end", gap: theme.space.xxs },
-  shrink: { flexShrink: 1 },
+  identity: { flex: 1, gap: theme.space.xxs },
+  timing: { alignItems: "flex-end", gap: theme.space.xxs },
+  status: { width: 14, alignItems: "center" },
   error: {
-    paddingHorizontal: theme.space.md,
+    paddingStart: theme.space.md + RUNTIME_SIZE + theme.space.sm,
+    paddingEnd: theme.space.md,
     paddingBottom: theme.space.sm,
     color: theme.desktop.destructive,
   },
