@@ -4,7 +4,6 @@ import {
   promptOverrideKey,
   type WorkflowDefinition,
 } from "@openducktor/contracts";
-import { SESSION_TOOLS_GUIDANCE } from "../session-tools-guidance";
 import {
   createReviewTaskWorkflow,
   reviewTaskDefinition,
@@ -438,7 +437,7 @@ describe("createTaskWorkflow", () => {
     expect(system).toContain("Allowed workflow codes for odt_set_task_artifact: none.");
   });
 
-  test("gives every bound role the session tools and their guidance", () => {
+  test("gives every bound role the session tools", () => {
     for (const role of review.roles) {
       expect(role.tools).toEqual(expect.arrayContaining([...ODT_SESSION_TOOL_NAMES]));
     }
@@ -447,8 +446,25 @@ describe("createTaskWorkflow", () => {
       task: { taskId: "task-1" },
       settings: EMPTY_PROMPT_SETTINGS,
     }).prompt;
-    expect(system).toEndWith(SESSION_TOOLS_GUIDANCE);
     expect(system).toContain("- odt_read_session({");
+  });
+
+  test("builds the system prompt only from prompts that Settings can change", () => {
+    const keys = review.prompts.sessionPromptKeys({ role: "editor" });
+    const system = review.prompts.systemPrompt({
+      role: "editor",
+      task: { taskId: "task-1" },
+      settings: {
+        global: {
+          overrides: Object.fromEntries(
+            keys.map((key, index) => [key, { template: `Part ${index}`, baseVersion: 1 }]),
+          ),
+          appends: {},
+        },
+      },
+    }).prompt;
+
+    expect(system).toBe(keys.map((_key, index) => `Part ${index}`).join("\n\n"));
   });
 
   test("builds prompts from the templates and role tools of the workflow", () => {

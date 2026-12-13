@@ -1,5 +1,4 @@
 import { digestHandoffPrefix } from "../shared/handoff-prefix-digest";
-import { chatSystemPrompt } from "../../../domain/workspace-sessions/workspace-session-system-prompt";
 import { nativeHandoffAdmission } from "./native-handoff-admission";
 import {
   defaultRuntimeProfileId,
@@ -24,7 +23,10 @@ import type { SettingsConfigPort } from "../../../ports/settings-config-port";
 import type { createAgentRuntimeQueryService } from "../../../application/runtimes/agent-runtime-query-service";
 import type { WorkspaceSessionUpdatedPublisher } from "../../../application/workspaces/workspace-session-persistence-callbacks";
 import { HostValidationError, toHostOperationError } from "../../../effect/host-errors";
-import { repositoryScopeForSession } from "../../../domain/workspace-sessions/workspace-session-role";
+import {
+  repositoryScopeForSession,
+  resolveWorkspaceSessionSystemPrompt,
+} from "../../../domain/workspace-sessions/workspace-session-role";
 import { createRuntimeHistoryInput } from "../../../application/runtimes/session-runtime-policy";
 import type { PrepareRolePolicy } from "../../../application/agent-sessions/task-session-operations";
 
@@ -171,7 +173,7 @@ export const composeRuntimeHandoff = (deps: {
                 title || null,
               ),
               requireWritable,
-              prepareSend: Effect.succeed(chatSystemPrompt(record)),
+              prepareSend: Effect.succeed(resolveWorkspaceSessionSystemPrompt(record.roleSnapshot)),
               active: {
                 runtimeKind: record.runtimeKind,
                 runtimeProfileId:

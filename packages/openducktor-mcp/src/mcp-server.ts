@@ -346,7 +346,7 @@ const SESSION_TOOL_DESCRIPTIONS = {
   odt_read_session:
     "Read a session and its messages. Newest page first; older: `beforePosition`; from the start: `afterPosition=-1`, then the `afterPosition` of each result. Cut text: `messageId` and `textOffset=nextTextOffset`. In your reply, name the session by its `link`, verbatim.",
   odt_send_session_message:
-    "Send a message to another session. In the text, `/command` at the start (such as `/goal <objective>`), `$skill`, and `@path` or `@\"path with spaces\"` of its working directory reach it as references when it has them; other tokens stay text. `mode:'default'` starts a turn, or queues while one runs; `steer` updates the running turn, but not with a command. Returns a `sendId` at once; get the reply with `odt_wait_session_reply`.",
+    "Send a message to another session. Use it only when the user or the task asks. In the text, `/command` at the start (such as `/goal <objective>`), `$skill`, and `@path` or `@\"path with spaces\"` of its working directory reach it as references when it has them; other tokens stay text. `mode:'default'` starts a turn, or queues while one runs; `steer` updates the running turn, but not with a command. Returns a `sendId` at once; get the reply with `odt_wait_session_reply`.",
   odt_wait_session_reply: `Wait up to ${SESSION_WAIT_TIMEOUT_MS / 1000} s for the reply to a send. Returns at once when the session needs input, fails, stops, or has a paused queue. On \`still_working\`, call it again.`,
 } satisfies Record<OdtSessionToolName, string>;
 

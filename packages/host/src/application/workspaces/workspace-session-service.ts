@@ -1,5 +1,4 @@
 import { requireShared } from "./shared-repo-settings-reads";
-import { chatSystemPrompt } from "../../domain/workspace-sessions/workspace-session-system-prompt";
 import {
   planBackgroundSteps,
   backgroundStep,
@@ -35,7 +34,10 @@ import type {
 } from "../../ports/workspace-session-store-port";
 import type { TerminalService } from "../terminals/terminal-service";
 import { runtimeTitleWithManualTitle } from "../../domain/workspace-sessions/workspace-session-title";
-import { repositoryScopeForSession } from "../../domain/workspace-sessions/workspace-session-role";
+import {
+  repositoryScopeForSession,
+  resolveWorkspaceSessionSystemPrompt,
+} from "../../domain/workspace-sessions/workspace-session-role";
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
 import type { createWorkspaceSessionOperationGate } from "./workspace-session-operation-gate";
@@ -124,7 +126,7 @@ export const createWorkspaceSessionService = (
                 ),
                 resumeMode: "reattach",
                 model: session.selectedModel ?? undefined,
-                systemPrompt: chatSystemPrompt(session),
+                systemPrompt: resolveWorkspaceSessionSystemPrompt(session.roleSnapshot),
               }),
             ),
             Effect.flatMap((runtimeSession) =>
