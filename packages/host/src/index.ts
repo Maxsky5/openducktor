@@ -147,11 +147,15 @@ export {
   isHostCommandName,
   parseHostCommandName,
 } from "./interface/commands/host-command-registry";
-export type {
-  EffectHostCommandRouter,
-  HostCommandArgs,
-  HostCommandResult,
-  HostCommandRouter,
+export {
+  effectHostCommandInvoke,
+  type EffectHostCommandDispatch,
+  type EffectHostCommandInvoke,
+  type EffectHostCommandRouter,
+  type HostCommandArgs,
+  type HostCommandResult,
+  type HostCommandRouter,
+  withHostCommandDispatch,
 } from "./interface/router/host-command-router";
 export type { HostCommandResultMap } from "./interface/router/host-command-contract-map";
 export {

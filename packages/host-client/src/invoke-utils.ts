@@ -1,6 +1,7 @@
 import type {
   FailedBackgroundOperation,
   HostCommandArgs,
+  HostCommandInput,
   HostCommandName,
   HostCommandResult,
   HostErrorDetails,
@@ -50,6 +51,6 @@ export type InvokeFn = <Result>(
  */
 export type HostCommandInvoke = <Command extends HostCommandName>(
   command: Command,
-  args: HostCommandArgs,
+  args: HostCommandInput<Command>,
   options?: InvokeOptions,
 ) => Promise<HostCommandResult<Command>>;

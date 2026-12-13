@@ -1330,6 +1330,7 @@ describe("createElectronHostCommandRouter", () => {
       runnerId = await embeddedRunnerId(sessionStopRouter);
       expect(
         await sessionStopRouter.invoke("agent_session_stop", {
+          runnerId,
           request: {
             workspaceId: "repo",
             runnerId,

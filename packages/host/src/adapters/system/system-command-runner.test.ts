@@ -230,7 +230,9 @@ describe("createSystemCommandRunner", () => {
         });
         let error: unknown;
         if (failurePath === "interruption") {
-          const fiber = Effect.runFork(effectRouter.invoke("system_get_platform"));
+          const fiber = Effect.runFork(
+            effectRouter.invoke("system_get_platform", { runnerId: TEST_RUNNER_ID }),
+          );
           await fixture.ready;
           const interrupted = Effect.runPromise(Fiber.interrupt(fiber));
           await expireStopDeadlines(fixture);
@@ -243,7 +245,7 @@ describe("createSystemCommandRunner", () => {
           }
         } else {
           const failure = toPromiseHostCommandRouter(effectRouter)
-            .invoke("system_get_platform")
+            .invoke("system_get_platform", { runnerId: TEST_RUNNER_ID })
             .then(
               () => null,
               (cause: unknown) => cause,

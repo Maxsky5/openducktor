@@ -29,9 +29,9 @@ describe("createWorkspaceFilesCommandHandlers", () => {
       rootPath: " /repo ",
       mode: "incremental",
       refreshId: "read",
-    };
+    } as const;
     await expect(
-      Effect.runPromise(router.invoke("filesystem_refresh_tree", input)),
+      Effect.runPromise(router.dispatch("filesystem_refresh_tree", input)),
     ).rejects.toThrow("invalid");
     expect(reads).toBe(0);
     expect(
@@ -126,7 +126,7 @@ describe("createWorkspaceFilesCommandHandlers", () => {
     expect(receivedRelativePaths).toEqual([" padded.ts "]);
     expect(receivedScopes).toEqual([{ kind: "local" }]);
     const invalid = await Effect.runPromiseExit(
-      router.invoke("filesystem_read_text_file", {
+      router.dispatch("filesystem_read_text_file", {
         runnerId: TEST_RUNNER_ID,
         rootPath: "/repo",
         relativePath: "file.ts",
@@ -202,7 +202,7 @@ describe("createWorkspaceFilesCommandHandlers", () => {
     });
 
     const exit = await Effect.runPromiseExit(
-      router.invoke("filesystem_write_text_file", {
+      router.dispatch("filesystem_write_text_file", {
         runnerId: TEST_RUNNER_ID,
         rootPath: "/repo",
         relativePath: "file.txt",

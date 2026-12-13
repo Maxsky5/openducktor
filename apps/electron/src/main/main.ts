@@ -29,6 +29,7 @@ import {
   remoteHostOwnerFromEnvironment,
   resolveOpenDucktorBaseDir,
   checkStartupSettingsEffect,
+  withHostCommandDispatch,
   resolveOpenDucktorLogDirectory,
   type EffectHostCommandRouter,
   type EffectNodeHostCommandRouter,
@@ -80,7 +81,7 @@ import {
   startElectronHostChannelServer,
   type ElectronHostChannelServer,
 } from "./electron-host-channel-server";
-import { createElectronHostInvoke, runElectronHostChannelInvoke } from "./electron-host-invoke";
+import { createElectronHostDispatch, runElectronHostChannelInvoke } from "./electron-host-invoke";
 import { createTaskEventLeaseManager } from "@openducktor/remote-host/task-event-leases";
 import {
   ELECTRON_LOCAL_ATTACHMENT_PREVIEW_PROTOCOL,
@@ -421,10 +422,10 @@ const prepareElectronPreReadyRuntimeEffect = (): Effect.Effect<
         mapStartupPreparationError(cause, "electron.main.create-host-router", errorMessage(cause)),
       ),
     );
-    const hostCommandRouter = {
-      ...router,
-      invoke: createElectronHostInvoke(router, electronMainRuntimeBindings, nativeTheme),
-    };
+    const hostCommandRouter = withHostCommandDispatch(
+      router,
+      createElectronHostDispatch(router, electronMainRuntimeBindings, nativeTheme),
+    );
     activeHostCommandRouter = hostCommandRouter;
     remoteAccess = createRemoteAccessController(
       { ...hostCommandRouter, eventBus: hostEventBus },
@@ -754,7 +755,7 @@ const startHostChannelServer = (
       notifications: hostCommandRouter.notificationStream,
       leases,
       invoke: (command, args, signal) =>
-        runElectronHostChannelInvoke(hostCommandRouter.invoke(command, args), signal),
+        runElectronHostChannelInvoke(hostCommandRouter.dispatch(command, args), signal),
       remoteAccessStates: operator.states,
       refusal: () => (shutdownController.isHostShutdownStarted() ? shutdownFailure : null),
       reportFailure: (cause) =>

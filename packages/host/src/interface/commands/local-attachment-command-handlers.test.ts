@@ -63,12 +63,16 @@ describe("createLocalAttachmentCommandHandlers", () => {
     });
     await expect(
       router.invoke("workspace_stage_local_attachment", {
+        runnerId: TEST_RUNNER_ID,
         name: "brief.pdf",
         base64Data: "YnJpZWY=",
       }),
     ).resolves.toEqual({ path: "/tmp/openducktor-local-attachments/staged.txt" });
     await expect(
-      router.invoke("workspace_resolve_local_attachment_path", { path: "brief.pdf" }),
+      router.invoke("workspace_resolve_local_attachment_path", {
+        runnerId: TEST_RUNNER_ID,
+        path: "brief.pdf",
+      }),
     ).resolves.toEqual({ path: "/tmp/openducktor-local-attachments/staged.txt" });
     await expect(
       router.invoke("local_image_read", { runnerId: TEST_RUNNER_ID, path: "/tmp/shot.png" }),

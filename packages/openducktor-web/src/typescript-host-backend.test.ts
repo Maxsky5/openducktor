@@ -16,10 +16,10 @@ import { createHostChannelSession } from "@openducktor/host-client/channel";
 import {
   RuntimeQueryError,
   createLocalAttachmentAdapter,
+  effectHostCommandInvoke,
   type EffectHostCommandRouter,
   type EffectNodeHostCommandRouter,
   type HostCommandArgs,
-  type HostCommandName,
   type HostCommandResult,
   TaskAssetError,
   type TaskAssetReadService,
@@ -101,29 +101,13 @@ type TestHostCommandInvoke = (
 ) => Effect.Effect<HostCommandResult, HostCommandHandlerError>;
 
 const createTestHostCommandRouter = (
-  invoke: TestHostCommandInvoke = () => Effect.succeed(null),
-): EffectHostCommandRouter => {
-  function invokeCommand<Command extends HostCommandName>(
-    command: Command,
-    args?: Exclude<HostCommandArgs, undefined>,
-  ): Effect.Effect<HostCommandResult<Command>, HostCommandHandlerError>;
-  function invokeCommand(
-    command: string,
-    args?: Exclude<HostCommandArgs, undefined>,
-  ): Effect.Effect<HostCommandResult, HostCommandHandlerError>;
-  function invokeCommand(
-    command: string,
-    args?: Exclude<HostCommandArgs, undefined>,
-  ): Effect.Effect<HostCommandResult, HostCommandHandlerError> {
-    return invoke(command, args);
-  }
-
-  return {
-    dispose: () => Effect.void,
-    initialize: () => Effect.void,
-    invoke: invokeCommand,
-  };
-};
+  dispatch: TestHostCommandInvoke = () => Effect.succeed(null),
+): EffectHostCommandRouter => ({
+  dispose: () => Effect.void,
+  initialize: () => Effect.void,
+  dispatch,
+  invoke: effectHostCommandInvoke(dispatch),
+});
 
 const missingTaskAssetReadService: TaskAssetReadService = {
   read: () => Effect.succeed(null),

@@ -12,7 +12,10 @@ import {
 } from "../../host/src/application/terminals/test-support/terminal-service-harness";
 import { HostOperationError } from "../../host/src/effect/host-errors";
 import { createTaskEventStream } from "../../host/src/events/task-event-stream";
-import { createEffectHostCommandRouter } from "../../host/src/interface/router/host-command-router";
+import {
+  createEffectHostCommandRouter,
+  withHostCommandDispatch,
+} from "../../host/src/interface/router/host-command-router";
 import { TEST_RUNNER_ID } from "../../host/src/test-support/runner-id";
 import { createHostCommandLifetime } from "./host-command-lifetime";
 import { BufferedHostEventBus } from "./host-event-bus";
@@ -55,10 +58,10 @@ const createSettingsFile = (
 const startHost = async (settings: ReturnType<typeof createSettingsFile>) => {
   const terminal = await makeService();
   const router = createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, handlers: {} });
+  const commands = createHostCommandLifetime(router);
   const controller = createRemoteAccessController(
     {
-      ...router,
-      invoke: createHostCommandLifetime(router).invoke,
+      ...withHostCommandDispatch(router, commands.dispatch),
       hostInstanceId: crypto.randomUUID(),
       hostSettings: settings.store,
       terminalService: terminal.service,

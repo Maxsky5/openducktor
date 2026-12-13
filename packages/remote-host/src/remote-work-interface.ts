@@ -60,6 +60,7 @@ import { isRequestHostAllowed, allowedHostnamesFor, isLoopbackHost } from "./htt
 
 export type RemoteHostServices = Pick<
   EffectNodeHostCommandRouter,
+  | "dispatch"
   | "invoke"
   | "embeddedRunnerId"
   | "hostInstanceId"
@@ -417,7 +418,7 @@ export const createRemoteWorkInterface = (
           result: await Effect.runPromise(services.invoke(command, forwardedArgs), { signal }),
         };
       }
-      return { result: await Effect.runPromise(services.invoke(command, args), { signal }) };
+      return { result: await Effect.runPromise(services.dispatch(command, args), { signal }) };
     } catch (cause) {
       return hostCommandFailure(cause);
     }

@@ -320,7 +320,7 @@ describe("createAgentSessionLiveCommandHandlers", () => {
       workingDirectory: "/repo/worktree",
       externalSessionId: "session-1",
       sessionScope,
-      resumeMode: "reattach",
+      resumeMode: "reattach" as const,
     };
     const forkInput = {
       runnerId: TEST_RUNNER_ID,
@@ -346,7 +346,7 @@ describe("createAgentSessionLiveCommandHandlers", () => {
 
     await expect(
       Effect.runPromise(
-        router.invoke("agent_session_control_start", {
+        router.dispatch("agent_session_control_start", {
           ...startInput,
           sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
         }),
@@ -364,13 +364,15 @@ describe("createAgentSessionLiveCommandHandlers", () => {
       workingDirectory: "/repo",
       externalSessionId: "session-1",
       sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-    };
+    } as const;
 
     await Effect.runPromise(
       router.invoke("agent_session_goal_control", { ...target, action: "pause" }),
     );
     await expect(
-      Effect.runPromise(router.invoke("agent_session_goal_control", { ...target, action: "set" })),
+      Effect.runPromise(
+        router.dispatch("agent_session_goal_control", { ...target, action: "set" }),
+      ),
     ).rejects.toThrow();
 
     expect(goalActions).toEqual([{ ...target, action: "pause" }]);
@@ -384,13 +386,13 @@ describe("createAgentSessionLiveCommandHandlers", () => {
       runtimeKind: "opencode",
       workingDirectory: "/repo",
       externalSessionId: "session-1",
-    };
+    } as const;
 
     await Effect.runPromise(
       router.invoke("agent_session_background_task_stop", { ...target, taskId: "shell-1" }),
     );
     await expect(
-      Effect.runPromise(router.invoke("agent_session_background_task_stop", target)),
+      Effect.runPromise(router.dispatch("agent_session_background_task_stop", target)),
     ).rejects.toThrow();
 
     expect(backgroundTaskStops).toEqual([{ ...target, taskId: "shell-1" }]);
@@ -401,7 +403,7 @@ describe("createAgentSessionLiveCommandHandlers", () => {
 
     await expect(
       Effect.runPromise(
-        router.invoke("agent_session_control_start", {
+        router.dispatch("agent_session_control_start", {
           ...startInput,
           runtimeId: "native-runtime",
         }),
@@ -415,7 +417,7 @@ describe("createAgentSessionLiveCommandHandlers", () => {
 
     await expect(
       Effect.runPromise(
-        router.invoke("agent_session_control_start", {
+        router.dispatch("agent_session_control_start", {
           ...startInput,
           runtimePolicy: { kind: "opencode" },
         }),

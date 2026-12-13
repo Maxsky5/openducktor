@@ -25,6 +25,7 @@ import {
   resolveOpenDucktorBaseDir,
   createLocalAttachmentAdapter,
   createNodeEffectHostCommandRouter,
+  withHostCommandDispatch,
   hostCommandFailure,
   type EffectHostCommandRouter,
   type EffectNodeHostCommandRouter,
@@ -273,7 +274,9 @@ export const invokeLocalHostCommand = async (
   signal?: AbortSignal,
 ): Promise<HostChannelReply> => {
   try {
-    return { result: await Effect.runPromise(hostCommandRouter.invoke(command, args), { signal }) };
+    return {
+      result: await Effect.runPromise(hostCommandRouter.dispatch(command, args), { signal }),
+    };
   } catch (cause) {
     return hostCommandFailure(cause);
   }
@@ -714,10 +717,7 @@ export const startTypescriptHostBackendEffect = ({
       routerInput,
     ).pipe(Effect.mapError((cause) => toWebOperationError(cause, "web.host.create-host-router")));
     const commandLifetime = createHostCommandLifetime(originalRouter);
-    const hostCommandRouter: EffectNodeHostCommandRouter = {
-      ...originalRouter,
-      invoke: commandLifetime.invoke,
-    };
+    const hostCommandRouter = withHostCommandDispatch(originalRouter, commandLifetime.dispatch);
     const remoteFrontendOrigins = new Set(allowedOrigins);
     if (remoteFrontendOrigin !== undefined)
       remoteFrontendOrigins.add(new URL(remoteFrontendOrigin).origin);

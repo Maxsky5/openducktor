@@ -33,7 +33,10 @@ import {
   type RemoteConnectionRequest,
   type TaskCard,
 } from "@openducktor/contracts";
-import { createEffectHostCommandRouter } from "../../host/src/interface/router/host-command-router";
+import {
+  createEffectHostCommandRouter,
+  withHostCommandDispatch,
+} from "../../host/src/interface/router/host-command-router";
 import { TEST_RUNNER_ID } from "../../host/src/test-support/runner-id";
 import { createTaskEventStream } from "../../host/src/events/task-event-stream";
 import { createNotificationStream } from "../../host/src/application/notifications/notification-stream";
@@ -80,8 +83,7 @@ const fixture = async (barrier?: MutationBarrier, cards: TaskCard[] = []) => {
   });
   const commands = createHostCommandLifetime(router);
   const services = {
-    ...router,
-    invoke: commands.invoke,
+    ...withHostCommandDispatch(router, commands.dispatch),
     hostInstanceId: "host-a",
     hostSettings: {
       readRemoteAccessSettings: () => Effect.succeed({ enabled: false, configuration: null }),
@@ -775,7 +777,11 @@ test("a failed listener leaves local host work usable", async () => {
         publicEndpoint: f.options.publicEndpoint,
       },
     });
-    expect(await Effect.runPromise(f.services.invoke("system_get_platform"))).toBe("linux");
+    expect(
+      await Effect.runPromise(
+        f.services.invoke("system_get_platform", { runnerId: TEST_RUNNER_ID }),
+      ),
+    ).toBe("linux");
   } finally {
     await Effect.runPromise(controller.close());
     await f.close();
@@ -1425,7 +1431,11 @@ test.each(["electron", "web"] as const)(
         failure: { code: "authorization_rejected" },
       });
       await Effect.runPromise(controller.revokeClient(remaining.body.authorization.clientId));
-      expect(await Effect.runPromise(f.services.invoke("system_get_platform", {}))).toBe("linux");
+      expect(
+        await Effect.runPromise(
+          f.services.invoke("system_get_platform", { runnerId: TEST_RUNNER_ID }),
+        ),
+      ).toBe("linux");
     } finally {
       for (const channel of channels) channel.socket.terminate();
       await Effect.runPromise(controller.close());

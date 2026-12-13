@@ -556,7 +556,7 @@ describe("createGitCommandHandlers", () => {
       handlers: createGitCommandHandlers(service),
     });
     await expect(
-      router.invoke("git_get_worktree_status", {
+      router.dispatch("git_get_worktree_status", {
         runnerId: TEST_RUNNER_ID,
         workspaceId: "repo",
         targetBranch: "origin/main",
@@ -570,7 +570,7 @@ describe("createGitCommandHandlers", () => {
         targetBranch: " ",
       }),
     ).rejects.toThrow("targetBranch is required.");
-    await expect(router.invoke("git_get_branches")).rejects.toThrow(
+    await expect(router.dispatch("git_get_branches")).rejects.toThrow(
       "Git command input must be an object.",
     );
     expect(calls).toEqual([]);
@@ -594,7 +594,7 @@ describe("createGitCommandHandlers", () => {
       action: "stage",
       group: "unstaged",
       selection: { kind: "hunk", filePath: "src/main.ts", hunkIndex: 1 },
-    };
+    } as const;
     await expect(router.invoke("git_change_selection", selection)).resolves.toEqual({
       affectedPaths: ["src/main.ts"],
       localChanges: localChangesFixture(),
@@ -645,7 +645,7 @@ describe("createGitCommandHandlers", () => {
       expectedBranch: BRANCH,
       snapshots: { unstaged: SNAPSHOT, staged: SNAPSHOT },
       selection: { kind: "file", filePath: "src/main.ts" },
-    };
+    } as const;
     await expect(
       router.invoke("git_change_selection", { ...request, action: "stage", group: "staged" }),
     ).rejects.toThrow("Stage applies only to unstaged changes.");

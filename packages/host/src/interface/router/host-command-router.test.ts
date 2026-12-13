@@ -24,7 +24,7 @@ describe("createHostCommandRouter", () => {
         },
       },
     });
-    await expect(router.invoke("system_get_platform", { repoPath: "/repo" })).resolves.toBe(
+    await expect(router.dispatch("system_get_platform", { repoPath: "/repo" })).resolves.toBe(
       "linux",
     );
     expect(receivedArgs).toEqual({ repoPath: "/repo" });
@@ -63,7 +63,7 @@ describe("createHostCommandRouter", () => {
     });
 
     await expect(
-      Effect.runPromise(router.invoke("system_get_platform", { repoPath: "/repo" })),
+      Effect.runPromise(router.dispatch("system_get_platform", { repoPath: "/repo" })),
     ).resolves.toBe("linux");
     expect(receivedArgs).toEqual({ repoPath: "/repo" });
   });
@@ -89,7 +89,7 @@ describe("createHostCommandRouter", () => {
   });
   test("rejects unknown commands at the transport boundary", async () => {
     const router = createHostCommandRouter({ handlers: {} });
-    await expect(router.invoke("workspace_missing")).rejects.toThrow(
+    await expect(router.dispatch("workspace_missing")).rejects.toThrow(
       "Unknown OpenDucktor host command: workspace_missing",
     );
   });

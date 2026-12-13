@@ -1,19 +1,19 @@
-import { HostOperationError, type EffectNodeHostCommandRouter } from "@openducktor/host";
+import {
+  type EffectHostCommandDispatch,
+  type EffectNodeHostCommandRouter,
+  HostOperationError,
+} from "@openducktor/host";
 import { Deferred, Effect } from "effect";
 /** Accepted network work belongs to the shell host, including while its listener is disabled. */
-export type HostCommandLifetime = {
-  invoke: EffectNodeHostCommandRouter["invoke"];
+export type HostCommandLifetime = Pick<EffectNodeHostCommandRouter, "dispatch"> & {
   drain(): Effect.Effect<void>;
 };
 export const createHostCommandLifetime = (
-  router: Pick<EffectNodeHostCommandRouter, "invoke">,
+  router: Pick<EffectNodeHostCommandRouter, "dispatch">,
 ): HostCommandLifetime => {
   let accepting = true;
   const commands = new Set<Deferred.Deferred<void>>();
-  const invoke: EffectNodeHostCommandRouter["invoke"] = (
-    command: string,
-    args?: import("@openducktor/contracts").HostCommandArgs,
-  ) =>
+  const dispatch: EffectHostCommandDispatch = (command, args) =>
     Effect.suspend(() => {
       if (!accepting)
         return Effect.fail(
@@ -25,7 +25,7 @@ export const createHostCommandLifetime = (
       const done = Deferred.makeUnsafe<void>();
       commands.add(done);
       return router
-        .invoke(command, args)
+        .dispatch(command, args)
         .pipe(
           Effect.ensuring(
             Effect.sync(() => commands.delete(done)).pipe(
@@ -35,7 +35,7 @@ export const createHostCommandLifetime = (
         );
     });
   return {
-    invoke,
+    dispatch,
     drain: (): Effect.Effect<void> =>
       Effect.suspend(() => {
         accepting = false;

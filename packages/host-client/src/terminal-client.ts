@@ -1,4 +1,5 @@
 import {
+  type HostCommandInput,
   type HostCommandResult,
   type TerminalCloseRequest,
   type TerminalCloseResponse,
@@ -20,14 +21,6 @@ import {
   terminalRunActionRequestSchema,
 } from "@openducktor/contracts";
 import { HostInvokeError, type HostCommandInvoke } from "./invoke-utils";
-
-type TerminalRequest =
-  | TerminalCreateRequest
-  | TerminalListRequest
-  | TerminalPreparePathInputRequest
-  | TerminalCloseRequest
-  | TerminalRunActionRequest
-  | TerminalRestartRequest;
 
 export class HostTerminalClientError extends Error {
   readonly code: TerminalFailure["code"];
@@ -54,7 +47,7 @@ export class HostTerminalClient {
       | "terminal_restart"
       | "terminal_close"
       | "terminal_run_action",
-  >(command: Command, request: TerminalRequest): Promise<HostCommandResult<Command>> {
+  >(command: Command, request: HostCommandInput<Command>): Promise<HostCommandResult<Command>> {
     try {
       return await this.invokeFn(command, request);
     } catch (cause) {

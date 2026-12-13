@@ -77,7 +77,7 @@ describe("createSystemDiagnosticsCommandHandlers", () => {
     });
     await expect(router.invoke("task_store_check", {})).rejects.toThrow("workspaceId is required.");
     await expect(
-      router.invoke("path_check", { runnerId: TEST_RUNNER_ID, force: "true" }),
+      router.dispatch("path_check", { runnerId: TEST_RUNNER_ID, force: "true" }),
     ).rejects.toThrow("path_check input is invalid");
   });
 });

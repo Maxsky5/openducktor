@@ -44,7 +44,7 @@ describe("createFilesystemCommandHandlers", () => {
         }),
       ).resolves.toBeNull();
       await expect(
-        router.invoke("filesystem_resolve_path", { runnerId: TEST_RUNNER_ID, path: 123 }),
+        router.dispatch("filesystem_resolve_path", { runnerId: TEST_RUNNER_ID, path: 123 }),
       ).rejects.toThrow("filesystem_resolve_path input is invalid");
     } finally {
       await rm(folder, { recursive: true, force: true });
@@ -111,7 +111,7 @@ describe("createFilesystemCommandHandlers", () => {
       handlers: createFilesystemCommandHandlers(filesystemService),
     });
     await expect(
-      router.invoke("filesystem_list_directory", { runnerId: TEST_RUNNER_ID, path: 123 }),
+      router.dispatch("filesystem_list_directory", { runnerId: TEST_RUNNER_ID, path: 123 }),
     ).rejects.toThrow("filesystem_list_directory received invalid arguments.");
   });
 });
