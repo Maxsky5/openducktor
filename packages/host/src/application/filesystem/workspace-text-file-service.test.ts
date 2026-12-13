@@ -164,6 +164,60 @@ describe("createWorkspaceTextFileService", () => {
     expect(await readFile(path.join(outsideRoot, "outside.txt"), "utf8")).toBe("private");
   });
 
+  test.each([
+    ["sound.MP3", "audio/mpeg"],
+    ["clip.webm", "video/webm"],
+  ])("only sends %s as media on a preview read", async (relativePath, mime) => {
+    const rootPath = await createRoot();
+    const input = { runnerId: TEST_RUNNER_ID, rootPath, relativePath };
+    const service = createWorkspaceTextFileService(
+      createFilesystemAdapter(),
+      createGitPort([relativePath]),
+    );
+    const bytes = Buffer.from([1, 0, 3]);
+    await writeFile(path.join(rootPath, relativePath), bytes);
+    expect(await Effect.runPromise(service.readTextFile(input))).toMatchObject({
+      kind: "unsupported",
+      reason: "binary",
+    });
+    const result = await Effect.runPromise(service.readTextFile({ ...input, mediaPreview: true }));
+    expect(result).toMatchObject({
+      kind: "media",
+      mime,
+      base64: bytes.toString("base64"),
+      size: 3,
+    });
+    if (result.kind !== "media") throw new Error("Expected media.");
+    expect(
+      await writeFailure(
+        service.writeTextFile({ ...input, contents: "", revision: result.revision }),
+      ),
+    ).toMatchObject({ code: "unsupported_file" });
+  });
+
+  test("rejects empty and oversized media before encoding", async () => {
+    const rootPath = await createRoot();
+    const relativePath = "clip.mp4";
+    const file = path.join(rootPath, relativePath);
+    const service = createWorkspaceTextFileService(
+      createFilesystemAdapter(),
+      createGitPort([relativePath]),
+    );
+    const read = () =>
+      Effect.runPromise(
+        service.readTextFile({
+          runnerId: TEST_RUNNER_ID,
+          rootPath,
+          relativePath,
+          mediaPreview: true,
+        }),
+      );
+    await writeFile(file, "");
+    await expect(read()).rejects.toThrow("is empty");
+    await writeFile(file, Buffer.alloc(20 * 1024 * 1024 + 1));
+    expect(await read()).toMatchObject({ kind: "unsupported", reason: "too_large" });
+  });
+
   test("previews images above the text limit and rejects image text writes and oversized images", async () => {
     const rootPath = await createRoot();
     const bytes = Buffer.alloc(MAX_WORKSPACE_TEXT_FILE_BYTES + 1);

@@ -349,6 +349,12 @@ The runner sends the host events of its sessions, terminals, and browser in `hos
 
 The runner sends its session facts as a journal. Each fact goes in a `journal_frame` frame: the header has the `cursor` of the fact, and the body has the fact. The cursors start at 1 at each start of the runner and have no gaps. The server applies the facts in cursor order. It skips a fact that it cannot read, but it counts the fact as applied. When a cursor is not higher than the last cursor, the server closes the link.
 
+The runner and the remote host advertise `filesystem.media_preview.v1` for audio and video previews.
+Only a client that negotiated this capability sends `mediaPreview: true` with `filesystem_read_text_file`.
+The server checks the runner capability before it forwards this option.
+Only these reads can return `kind: "media"`.
+The limit is 20 MiB before Base64 encoding.
+
 The runner advertises `live.side_chats.v1` for `live.sideChatFork` and active fork targets. The server sends these requests only after it accepts the capability.
 
 `RUNNER_PROTOCOL_VERSION` changes only for a breaking change. The runner protocol uses the [change rules](remote-protocol-versioning.md#change-rules) and the tolerant reads of the remote protocol, as [ADR 0015](adr/0015-split-the-host-into-a-server-and-runners.md) defines. A new runner operation or server request needs an optional capability, because an older end answers it with `function_unavailable`.

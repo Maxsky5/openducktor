@@ -15,7 +15,11 @@ import type {
   WorkspaceTextFileWriteResult,
   RunnerId,
 } from "@openducktor/contracts";
-import { imagePreviewMime } from "@openducktor/contracts";
+import {
+  imagePreviewMime,
+  mediaPreviewMime,
+  MEDIA_PREVIEW_CAPABILITY,
+} from "@openducktor/contracts";
 import {
   mutationOptions,
   type QueryClient,
@@ -28,7 +32,7 @@ import {
   workspaceReadContext,
   workspaceRefreshMode,
 } from "./workspace-refresh";
-import { connectionHost } from "../connection/client-connection";
+import { connectionHost, connectionOf } from "../connection/client-connection";
 import { runImagePreview } from "../lib/image-preview-queue";
 import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "./skipped-query";
 
@@ -248,24 +252,28 @@ export const workspaceImageFileQueryOptions = (
   rootPath: string,
   relativePath: string,
   scope?: WorkspaceFileScope,
-) => queryOptions(imageReadOptions(runnerId, rootPath, relativePath, scope));
+) => queryOptions(binaryReadOptions(runnerId, rootPath, relativePath, scope, "image"));
 
 export const workspaceFilePreviewQueryOptions = (
   runnerId: RunnerId,
   rootPath: string,
   relativePath: string,
   scope?: WorkspaceFileScope,
+  options?: { mediaPreview: boolean },
 ) => {
   const filename = relativePath.slice(relativePath.lastIndexOf("/") + 1);
   const dot = filename.lastIndexOf(".");
-  const mime = dot > 0 ? imagePreviewMime(filename.slice(dot)) : undefined;
+  const extension = dot > 0 ? filename.slice(dot) : "";
+  const media = options?.mediaPreview && mediaPreviewMime(extension);
+  if (media || imagePreviewMime(extension)) {
+    const kind = media ? "media" : "image";
+    return queryOptions<WorkspaceTextFileReadResult>(
+      binaryReadOptions(runnerId, rootPath, relativePath, scope, kind),
+    );
+  }
   return queryOptions<WorkspaceTextFileReadResult>({
-    ...(mime
-      ? imageReadOptions(runnerId, rootPath, relativePath, scope)
-      : {
-          queryKey: filesystemQueryKeys.textFile(runnerId, rootPath, relativePath, scope),
-          ...fileReadOptions(runnerId, rootPath, relativePath, scope),
-        }),
+    queryKey: filesystemQueryKeys.textFile(runnerId, rootPath, relativePath, scope),
+    ...fileReadOptions(runnerId, rootPath, relativePath, scope),
   });
 };
 
@@ -290,19 +298,26 @@ export const workspaceTextFileWriteMutationOptions = (queryClient: QueryClient) 
     },
   });
 
-const imageReadOptions = (
+const binaryReadOptions = (
   runnerId: RunnerId,
   rootPath: string,
   relativePath: string,
-  scope?: WorkspaceFileScope,
+  scope: WorkspaceFileScope | undefined,
+  kind: "media" | "image",
 ) => {
-  const read = fileReadOptions(runnerId, rootPath, relativePath, scope);
+  const read = fileReadOptions(runnerId, rootPath, relativePath, scope, kind === "media");
   return {
     ...read,
-    queryKey: filesystemQueryKeys.image(runnerId, rootPath, relativePath, scope),
+    queryKey:
+      kind === "image"
+        ? filesystemQueryKeys.image(runnerId, rootPath, relativePath, scope)
+        : ([
+            ...filesystemQueryKeys.textFile(runnerId, rootPath, relativePath, scope),
+            "media-preview",
+          ] as const),
     queryFn: (context: { client: QueryClient; signal: AbortSignal }) =>
       runImagePreview(context.signal, () => read.queryFn(context)),
-    // Large image data must leave the cache when its last preview closes.
+    // Large file data must leave the cache when its last preview closes.
     gcTime: 0,
   };
 };
@@ -312,6 +327,7 @@ const fileReadOptions = (
   rootPath: string,
   relativePath: string,
   scope?: WorkspaceFileScope,
+  mediaPreview = false,
 ) => ({
   queryFn: async ({
     client,
@@ -321,6 +337,11 @@ const fileReadOptions = (
     signal: AbortSignal;
   }): Promise<WorkspaceTextFileReadResult> => {
     const input: WorkspaceTextFileReadInput = { runnerId, rootPath, relativePath };
+    if (mediaPreview) {
+      if (connectionOf(client).host.hasCapability?.(MEDIA_PREVIEW_CAPABILITY) === false)
+        throw new Error("Update the host to preview audio and video files.");
+      input.mediaPreview = true;
+    }
     if (scope) input.scope = scope;
     const readContext = workspaceReadContext(client, runnerId, rootPath);
     if (readContext) input.readContext = readContext;

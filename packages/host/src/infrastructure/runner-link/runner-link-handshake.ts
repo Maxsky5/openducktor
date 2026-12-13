@@ -1,5 +1,6 @@
 import {
   hostCommandInputRecordSchema,
+  MEDIA_PREVIEW_CAPABILITY,
   remoteFailure,
   type RemoteFailure,
 } from "@openducktor/contracts";
@@ -20,6 +21,8 @@ import {
   type RunnerLinkEnd,
   type RunnerLinkEndOptions,
 } from "./runner-link-end";
+
+const RUNNER_CAPABILITIES = [RUNNER_SIDE_CHATS_CAPABILITY, MEDIA_PREVIEW_CAPABILITY];
 
 const rangeText = ({ min, max }: RunnerProtocolRange): string =>
   min === max ? `version ${min}` : `versions ${min} to ${max}`;
@@ -81,7 +84,7 @@ export const acceptRunnerLink = ({
   onJournalFrame(frame: { cursor: number; body: Uint8Array }): void;
 }): ServerRunnerLink => {
   let runnerId: string | null = null;
-  let sideChats = false;
+  let capabilities: string[] = [];
   let resolveWelcomed: (runnerId: string) => void = () => {};
   let rejectWelcomed: (cause: unknown) => void = () => {};
   const welcomed = new Promise<string>((resolve, reject) => {
@@ -115,11 +118,13 @@ export const acceptRunnerLink = ({
         return refusal(failure);
       }
       runnerId = request.runnerId;
-      sideChats = request.optionalCapabilities.includes(RUNNER_SIDE_CHATS_CAPABILITY);
+      capabilities = RUNNER_CAPABILITIES.filter((name) =>
+        request.optionalCapabilities.includes(name),
+      );
       resolveWelcomed(runnerId);
       const welcome: RunnerWelcome = {
         protocolVersion,
-        optionalCapabilities: sideChats ? [RUNNER_SIDE_CHATS_CAPABILITY] : [],
+        optionalCapabilities: capabilities,
       };
       return { result: welcome };
     },
@@ -133,13 +138,22 @@ export const acceptRunnerLink = ({
     end: {
       ...end,
       request(request, options) {
-        if (!sideChats && needsSideChats(request)) {
+        const missingSideChats =
+          !capabilities.includes(RUNNER_SIDE_CHATS_CAPABILITY) && needsSideChats(request);
+        const missingMedia =
+          request.method === "invoke" &&
+          request.command === "filesystem_read_text_file" &&
+          request.args.mediaPreview === true &&
+          !capabilities.includes(MEDIA_PREVIEW_CAPABILITY);
+        if (missingSideChats || missingMedia) {
           return Promise.reject(
             new HostChannelRequestError({
               kind: "refused",
               failure: remoteFailure(
                 "function_unavailable",
-                "The runner does not support side chats.",
+                missingMedia
+                  ? "The runner does not support media previews."
+                  : "The runner does not support side chats.",
                 "Update the runner to the server version.",
               ),
             }),
@@ -173,7 +187,7 @@ export const connectRunnerLink = async ({
     runnerId,
     appVersion,
     supportedProtocolVersions: SUPPORTED_RUNNER_PROTOCOL_VERSIONS,
-    optionalCapabilities: [RUNNER_SIDE_CHATS_CAPABILITY],
+    optionalCapabilities: RUNNER_CAPABILITIES,
   });
   if (readWire(runnerWelcomeSchema, reply).status !== "read") {
     end.close(new Error("The server sent an invalid runner welcome."));

@@ -1,3 +1,4 @@
+import { MAX_MEDIA_PREVIEW_BYTES, mediaPreviewMimeSchema } from "./media-preview";
 import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import { gitReadContextSchema } from "./git-schemas";
@@ -88,6 +89,7 @@ export const workspaceTextFileReadInputSchema = z
     runnerId: runnerIdSchema,
     rootPath: z.string().min(1),
     relativePath: z.string().min(1),
+    mediaPreview: z.literal(true).optional(),
     scope: workspaceFileScopeSchema.optional(),
     readContext: gitReadContextSchema.optional(),
   })
@@ -122,6 +124,19 @@ export const workspaceTextFileReadResultSchema = z.discriminatedUnion("kind", [
     base64: z.string().min(1),
     revision: z.string().min(1),
     size: z.number().nonnegative(),
+    mtimeMs: z.number().nonnegative().nullable(),
+  }),
+  z.object({
+    kind: z.literal("media"),
+    rootPath: z.string().min(1),
+    relativePath: z.string().min(1),
+    mime: mediaPreviewMimeSchema,
+    base64: z
+      .string()
+      .min(1)
+      .max(4 * Math.ceil(MAX_MEDIA_PREVIEW_BYTES / 3)),
+    revision: z.string().min(1),
+    size: z.number().int().positive().max(MAX_MEDIA_PREVIEW_BYTES),
     mtimeMs: z.number().nonnegative().nullable(),
   }),
   z.object({

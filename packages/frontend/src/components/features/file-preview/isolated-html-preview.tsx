@@ -1,3 +1,4 @@
+import { HtmlPreviewViewport } from "./html-preview-viewport";
 import { useEffect, useRef, useState } from "react";
 import type { ArtifactPreviewEnvironment } from "@openducktor/contracts";
 import { useShellPlatform } from "@/lib/shell-platform";
@@ -13,7 +14,7 @@ type PreviewState =
   | { status: "environment"; environment: ArtifactPreviewEnvironment }
   | { status: "error"; message: string };
 
-export function TaskArtifactHtmlPreview({ html, name }: { html: string; name: string }) {
+export function IsolatedHtmlPreview({ html, name }: { html: string; name: string }) {
   const { getArtifactPreviewEnvironment } = useShellPlatform();
   const [state, setState] = useState<PreviewState>({ status: "loading" });
   useEffect(() => {
@@ -29,7 +30,7 @@ export function TaskArtifactHtmlPreview({ html, name }: { html: string; name: st
             message:
               cause instanceof Error
                 ? cause.message
-                : "Cannot check HTML preview isolation. Reopen the artifact to try again.",
+                : "Cannot check HTML preview isolation. Reopen the preview to try again.",
           });
       },
     );
@@ -59,7 +60,9 @@ export function TaskArtifactHtmlPreview({ html, name }: { html: string; name: st
     );
   } else {
     preview = (
-      <IsolatedHtmlFrame html={html} name={name} bootstrapUrl={state.environment.bootstrapUrl} />
+      <HtmlPreviewViewport>
+        <IsolatedHtmlFrame html={html} name={name} bootstrapUrl={state.environment.bootstrapUrl} />
+      </HtmlPreviewViewport>
     );
   }
   return (
@@ -149,7 +152,7 @@ function IsolatedHtmlFrame({
       ) : null}
       {status === "error" ? (
         <p role="alert" className="min-h-0 overflow-auto p-4 text-sm text-destructive">
-          Cannot preview {name}: the isolated preview did not start. Reopen the artifact to try
+          Cannot preview {name}: the isolated preview did not start. Reopen the preview to try
           again.
         </p>
       ) : null}

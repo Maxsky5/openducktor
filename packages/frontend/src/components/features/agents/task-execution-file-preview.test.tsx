@@ -20,6 +20,7 @@ import {
   useEffect,
   useState,
 } from "react";
+import * as isolatedPreview from "../file-preview/isolated-html-preview";
 import { QueryProvider } from "@/test-utils/query-provider";
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
@@ -678,6 +679,74 @@ describe("TaskExecutionSelectedFilePreview", () => {
     5000,
   );
 
+  previewTest(
+    "opens HTML as source and keeps the unsaved draft and editor through preview",
+    async () => {
+      const selectedFile = { rootPath: "/repo", relativePath: "page.HTM" };
+      readTextFileMock.mockResolvedValue(textFileResult(selectedFile, "before"));
+      const preview = spyOn(isolatedPreview, "IsolatedHtmlPreview").mockImplementation(
+        ({ html }) => <pre>{html}</pre>,
+      );
+      moduleSpies.push(preview);
+      render(renderPreview({ selectedFile, onClose: () => {} }));
+      const source = await screen.findByRole("radio", { name: "Source" });
+      expect(source.getAttribute("aria-checked")).toBe("true");
+      expect(preview).not.toHaveBeenCalled();
+      const item = firstCodeViewItem();
+      act(() =>
+        latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "<h1>Draft</h1>" }),
+      );
+      await waitForDirtyFile();
+      fireEvent.click(screen.getByRole("radio", { name: "Preview" }));
+      expect(screen.getByText("<h1>Draft</h1>")).toBeTruthy();
+      expect(writeTextFileMock).not.toHaveBeenCalled();
+      fireEvent.click(source);
+      expect(screen.queryByText("<h1>Draft</h1>")).toBeNull();
+      expect(codeViewMountCount).toBe(1);
+      await dispatchPreviewSaveShortcut();
+      await waitForCleanFile();
+      expect(writeTextFileMock).toHaveBeenCalledWith(
+        expect.objectContaining({ contents: "<h1>Draft</h1>" }),
+      );
+    },
+  );
+
+  for (const [file, mime, tag] of [
+    ["track.wav", "audio/wav", "audio"],
+    ["clip.webm", "video/webm", "video"],
+  ] as const) {
+    previewTest(
+      `opens ${file} with playback controls and releases the URL after a decode error`,
+      async () => {
+        const selectedFile = { rootPath: "/repo", relativePath: file };
+        readTextFileMock.mockResolvedValue({
+          ...selectedFile,
+          kind: "media",
+          mime,
+          base64: "AQID",
+          size: 3,
+          mtimeMs: 1,
+          revision: "rev",
+        });
+        const revoke = spyOn(URL, "revokeObjectURL");
+        try {
+          render(renderPreview({ selectedFile, onClose: () => {} }));
+          const player = await screen.findByLabelText(file);
+          expect(player.localName).toBe(tag);
+          expect(player.hasAttribute("controls")).toBe(true);
+          const url = player.getAttribute("src");
+          expect(url).toStartWith("blob:");
+          expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
+          fireEvent.error(player);
+          expect(screen.getByRole("alert").textContent).toContain("Cannot play");
+          expect(revoke).toHaveBeenCalledWith(url);
+        } finally {
+          revoke.mockRestore();
+        }
+      },
+    );
+  }
+
   previewTest("retains the current access mode while the next image is loading", async () => {
     const selectedFile: TaskExecutionSelectedFile = {
       rootPath: "/repo",
@@ -775,6 +844,13 @@ describe("TaskExecutionSelectedFilePreview", () => {
       expect(screen.queryByLabelText("Code editor")).toBeNull();
       expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
       expect(readTextFileMock).toHaveBeenCalledWith(localRequest(selectedFile));
+      const fit = screen.getByRole("button", { name: "Fit image" });
+      expect(fit.getAttribute("aria-pressed")).toBe("true");
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+      expect(fit.getAttribute("aria-pressed")).toBe("false");
+      expect(screen.getByText("110%")).toBeTruthy();
+      fireEvent.click(fit);
+      expect(fit.getAttribute("aria-pressed")).toBe("true");
       fireEvent.error(image);
       expect(screen.getByText(/The image could not be displayed/)).toBeTruthy();
       view.unmount();

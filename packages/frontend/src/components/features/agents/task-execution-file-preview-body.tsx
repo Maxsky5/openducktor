@@ -1,6 +1,9 @@
+import { ImageFilePreview } from "../file-preview/image-file-preview";
+import { MediaFilePreview } from "../file-preview/media-file-preview";
+import { IsolatedHtmlPreview } from "../file-preview/isolated-html-preview";
 import type { RunnerId, WorkspaceTextFileReadResult } from "@openducktor/contracts";
 import type { EditorFocus } from "@/types/editor-focus";
-import { type ReactElement, type RefObject, useCallback, useMemo, useState } from "react";
+import { type ReactElement, type RefObject, useCallback, useMemo } from "react";
 import TaskDescriptionEditor from "../task-description-editor/task-description-editor";
 import type { MarkdownImageSource } from "@/components/ui/markdown-host-image-kind";
 import { isChatLocalDestination } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
@@ -15,7 +18,6 @@ import {
   type TakeFocusOnOpen,
 } from "./task-execution-file-code-view";
 import type { useTaskExecutionFileEditor } from "./use-task-execution-file-editor";
-import { isMarkdownFile } from "@openducktor/frontend-core/lib/markdown-file";
 
 export type FilePreviewSnapshot = {
   selectedFile: TaskExecutionSelectedFile;
@@ -32,6 +34,8 @@ type FilePreviewBodyProps = {
     "draftContents" | "isSaving" | "session" | "onContentsChange" | "onItemEditChange"
   >;
   editable: boolean;
+  active: boolean;
+  previewHtml: boolean;
   hasPendingDiscard: boolean;
   editorRef: RefObject<EditorFocus | null>;
   takeFocusOnOpen: TakeFocusOnOpen;
@@ -43,20 +47,34 @@ export function FilePreviewBody({
   message,
   editor,
   editable,
+  active,
+  previewHtml,
   hasPendingDiscard,
   editorRef,
   takeFocusOnOpen,
 }: FilePreviewBodyProps): ReactElement {
-  const fileId = snapshot ? taskExecutionSelectedFileKey(snapshot.selectedFile) : null;
   if (message !== null) {
     return <FilePreviewState message={message} />;
   }
-  if (snapshot?.result.kind === "image") {
+  if (!snapshot) return <FilePreviewState message="No file selected." />;
+  const fileId = taskExecutionSelectedFileKey(snapshot.selectedFile);
+  if (snapshot.result.kind === "media") {
+    return (
+      <MediaFilePreview
+        key={`${fileId}:${snapshot.result.revision}`}
+        result={snapshot.result}
+        active={active}
+      />
+    );
+  }
+  if (snapshot.result.kind === "image") {
     return (
       <ImageFilePreview key={`${fileId}:${snapshot.result.revision}`} result={snapshot.result} />
     );
   }
-  if (snapshot?.result.kind === "text" && isMarkdownFile(snapshot.selectedFile.relativePath)) {
+  if (snapshot.result.kind === "unsupported")
+    return <FilePreviewState message={snapshot.result.message} />;
+  if (!snapshot.codeViewFile) {
     return (
       <MarkdownFileEditor
         key={`${fileId}:${snapshot.result.revision}`}
@@ -70,46 +88,32 @@ export function FilePreviewBody({
       />
     );
   }
-  if (snapshot?.codeViewFile) {
-    return (
-      <TaskExecutionFileCodeView
-        key={fileId}
-        file={snapshot.codeViewFile}
-        editable={editable}
-        version={editable ? (editor.session?.version ?? 0) + 1 : 0}
-        editorRef={editorRef}
-        takeFocusOnOpen={takeFocusOnOpen}
-        onItemEditChange={editor.onItemEditChange}
-      />
-    );
-  }
-  return <FilePreviewState message="No file selected." />;
+  return (
+    <>
+      <div className={previewHtml ? "hidden" : "h-full"}>
+        <TaskExecutionFileCodeView
+          key={fileId}
+          file={snapshot.codeViewFile}
+          editable={editable}
+          version={editable ? (editor.session?.version ?? 0) + 1 : 0}
+          editorRef={editorRef}
+          takeFocusOnOpen={takeFocusOnOpen}
+          onItemEditChange={editor.onItemEditChange}
+        />
+      </div>
+      {previewHtml && (
+        <IsolatedHtmlPreview
+          key={fileId}
+          name={snapshot.selectedFile.relativePath}
+          html={editor.draftContents}
+        />
+      )}
+    </>
+  );
 }
 
 const EMPTY_UPLOADS: [] = [];
 const EMPTY_PREVIEWS = new Map<string, string>();
-
-function ImageFilePreview({
-  result,
-}: {
-  result: Extract<WorkspaceTextFileReadResult, { kind: "image" }>;
-}): ReactElement {
-  const [failed, setFailed] = useState(false);
-  if (failed)
-    return (
-      <FilePreviewState message="The image could not be displayed. Check that the file is a supported image." />
-    );
-  return (
-    <div className="flex h-full items-center justify-center overflow-auto bg-muted/30 p-4">
-      <img
-        src={`data:${result.mime};base64,${result.base64}`}
-        alt={result.relativePath}
-        className="max-h-full max-w-full object-contain"
-        onError={() => setFailed(true)}
-      />
-    </div>
-  );
-}
 
 function MarkdownFileEditor({
   runnerId,

@@ -22,7 +22,7 @@ import { CitationSurface } from "@/features/chat-citations/citation-surface";
 import type { ChatCitationSource } from "@openducktor/frontend-core/citations/chat-citations";
 import { CitationSourceRoot } from "@/features/chat-citations/citation-source-root";
 import { cn } from "@/lib/utils";
-import { TaskArtifactHtmlPreview } from "./task-artifact-html-preview";
+import { IsolatedHtmlPreview } from "../file-preview/isolated-html-preview";
 
 export type TaskArtifactPreviewProps = {
   artifact: Pick<TaskArtifact, "taskId" | "artifactId" | "code" | "name" | "mediaType">;
@@ -147,7 +147,7 @@ function PreviewContent({
     );
   }
   if (text && "value" in text) {
-    if (kind === "html") return <TaskArtifactHtmlPreview html={text.value} name={artifact.name} />;
+    if (kind === "html") return <IsolatedHtmlPreview html={text.value} name={artifact.name} />;
     if (kind === "markdown")
       return (
         <CitableArtifactText artifactId={artifact.artifactId} format="markdown" value={text.value}>

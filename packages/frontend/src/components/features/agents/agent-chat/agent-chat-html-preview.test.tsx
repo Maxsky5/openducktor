@@ -166,6 +166,22 @@ describe("AgentChatHtmlPreview", () => {
     expect(screen.queryByRole("button", { name: "View source" })).toBeNull();
   });
 
+  test("zooms the full-screen page in place and reloads only on request", async () => {
+    renderPreview();
+    fireEvent.click(await screen.findByRole("button", { name: "Open full screen" }));
+    const dialog = await screen.findByRole("dialog", { name: "Weekly report" });
+    const frame = dialog.querySelector("iframe");
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(dialog.querySelector("iframe")).toBe(frame);
+    fireEvent.click(screen.getByText("110%"));
+    expect(screen.getByText("100%")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Reload preview" }));
+    expect(dialog.querySelector("iframe")).not.toBe(frame);
+    expect(dialog.querySelector("iframe")?.getAttribute("sandbox")).toBe(
+      "allow-scripts allow-forms",
+    );
+  });
+
   test("opens the complete source from the full-screen view", async () => {
     renderPreview();
     const open = await screen.findByRole("button", { name: "Open full screen" });

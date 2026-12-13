@@ -16,7 +16,7 @@ export const chromiumArtifactPreviewSupport = (
     : {
         supported: false,
         reason:
-          "HTML preview isolation needs Chromium 152 or later. Download this artifact to open it outside OpenDucktor.",
+          "HTML preview isolation needs Chromium 152 or later. Open the preview in a supported browser.",
       };
 };
 
