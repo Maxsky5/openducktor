@@ -38,7 +38,7 @@ export function QuickEffort({
           aria-label={`${modelName}, ${effortLabel(variant)} effort`}
           aria-pressed={index === current}
           tabIndex={index === Math.max(current, 0) ? 0 : -1}
-          className="flex h-8 w-3 items-end justify-center rounded-sm pb-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex h-8 w-3 items-end justify-center rounded-sm py-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onPointerEnter={() => setPreview(variant)}
           onFocus={() => setPreview(variant)}
           onKeyDown={(event) => {
@@ -57,10 +57,10 @@ export function QuickEffort({
           <span
             aria-hidden="true"
             className={cn(
-              "w-1 rounded-full",
+              "w-1 -translate-y-px rounded-full",
               index <= active ? "bg-foreground" : "bg-muted-foreground/30",
             )}
-            style={{ height: 7 + (index * 13) / (variants.length - 1) }}
+            style={{ height: `${50 + (index * 50) / (variants.length - 1)}%` }}
           />
         </button>
       ))}
