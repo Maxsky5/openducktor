@@ -126,108 +126,11 @@ const initFirstQueryStep = (
   return dp;
 };
 
-const applyContinuation = (
-  prevDp: Float64Array,
-  currDp: Float64Array,
-  prevPosIdx: number,
-  currPosIdx: number,
-  currWordStart: boolean,
-): void => {
-  for (const anchor of ANCHORS) {
-    const nextAnchor: 0 | 1 = anchor === 1 || currWordStart ? 1 : 0;
-    const anchoredPrev = Math.max(
-      prevDp[stateIndex(prevPosIdx, KIND_SINGLE, anchor)]!,
-      prevDp[stateIndex(prevPosIdx, KIND_PENDING_MULTI_ANCHORED, anchor)]!,
-      prevDp[stateIndex(prevPosIdx, KIND_MULTI_ANCHORED, anchor)]!,
-    );
-    if (anchoredPrev !== NEG_INF) {
-      relaxState(
-        currDp,
-        currPosIdx,
-        KIND_MULTI_ANCHORED,
-        nextAnchor,
-        anchoredPrev + CONTINUATION_BONUS,
-      );
-    }
-    const midPrev = Math.max(
-      prevDp[stateIndex(prevPosIdx, KIND_PENDING_MID_1, anchor)]!,
-      prevDp[stateIndex(prevPosIdx, KIND_MULTI_MID, anchor)]!,
-    );
-    if (midPrev !== NEG_INF) {
-      relaxState(currDp, currPosIdx, KIND_MULTI_MID, nextAnchor, midPrev + CONTINUATION_BONUS);
-    }
-  }
-};
-
-const applyLocalJump = (
-  prevDp: Float64Array,
-  currDp: Float64Array,
-  prevPosIdx: number,
-  currPosIdx: number,
-  charGap: number,
-  skippedWords: number,
-  endBonus: number,
-  currBoundary: boolean,
-  currWordStart: boolean,
-  currStartBonus: number,
-): void => {
-  const singleCost = endBonus - singleGapPenalty(charGap, skippedWords) + currStartBonus;
-  const multiCost = endBonus - cappedMultiGapPenalty(charGap, skippedWords) + currStartBonus;
-
-  for (const anchor of ANCHORS) {
-    const nextAnchor: 0 | 1 = anchor === 1 || currWordStart ? 1 : 0;
-    const singlePrev = prevDp[stateIndex(prevPosIdx, KIND_SINGLE, anchor)]!;
-    const multiAnchoredPrev = prevDp[stateIndex(prevPosIdx, KIND_MULTI_ANCHORED, anchor)]!;
-    const multiMidPrev = prevDp[stateIndex(prevPosIdx, KIND_MULTI_MID, anchor)]!;
-
-    if (!currBoundary) {
-      if (!canJumpToMidWord(charGap, skippedWords)) continue;
-      const bestExit = Math.max(singlePrev, multiAnchoredPrev, multiMidPrev);
-      if (bestExit !== NEG_INF) {
-        relaxState(currDp, currPosIdx, KIND_PENDING_MID_1, nextAnchor, bestExit + singleCost);
-      }
-      continue;
-    }
-
-    if (singlePrev !== NEG_INF) {
-      if (canJumpSingleToSingle(charGap, skippedWords)) {
-        relaxState(currDp, currPosIdx, KIND_SINGLE, nextAnchor, singlePrev + singleCost);
-      }
-      if (canJumpSingleToMulti(charGap, skippedWords)) {
-        relaxState(
-          currDp,
-          currPosIdx,
-          KIND_PENDING_MULTI_ANCHORED,
-          nextAnchor,
-          singlePrev + singleCost,
-        );
-      }
-    }
-
-    if (multiAnchoredPrev !== NEG_INF) {
-      relaxState(
-        currDp,
-        currPosIdx,
-        KIND_PENDING_MULTI_ANCHORED,
-        nextAnchor,
-        multiAnchoredPrev + multiCost,
-      );
-      if (canJumpMultiToSingle(charGap, skippedWords)) {
-        relaxState(currDp, currPosIdx, KIND_SINGLE, nextAnchor, multiAnchoredPrev + singleCost);
-      }
-    }
-
-    if (multiMidPrev !== NEG_INF && canJumpMultiToSingle(charGap, skippedWords)) {
-      relaxState(currDp, currPosIdx, KIND_SINGLE, nextAnchor, multiMidPrev + singleCost);
-      relaxState(
-        currDp,
-        currPosIdx,
-        KIND_PENDING_MULTI_ANCHORED,
-        nextAnchor,
-        multiMidPrev + singleCost,
-      );
-    }
-  }
+type CurrPosition = {
+  readonly idx: number;
+  readonly boundary: boolean;
+  readonly wordStart: boolean;
+  readonly startBonus: number;
 };
 
 const bestNormalizedFuzzyScore = (
@@ -270,76 +173,128 @@ const advanceFuzzyStep = (
     prevEndBonus[pp] = field.isBoundaryBefore[prevPositions[pp]! + 1] ? END_BOUNDARY_BONUS : 0;
   }
 
-  let farPointer = 0;
-  const farBestMulti: [number, number] = [NEG_INF, NEG_INF];
+  const applyContinuation = (prevPosIdx: number, curr: CurrPosition): void => {
+    for (const anchor of ANCHORS) {
+      const nextAnchor: 0 | 1 = anchor === 1 || curr.wordStart ? 1 : 0;
+      const anchoredPrev = Math.max(
+        prevDp[stateIndex(prevPosIdx, KIND_SINGLE, anchor)]!,
+        prevDp[stateIndex(prevPosIdx, KIND_PENDING_MULTI_ANCHORED, anchor)]!,
+        prevDp[stateIndex(prevPosIdx, KIND_MULTI_ANCHORED, anchor)]!,
+      );
+      if (anchoredPrev !== NEG_INF) {
+        relaxState(
+          currDp,
+          curr.idx,
+          KIND_MULTI_ANCHORED,
+          nextAnchor,
+          anchoredPrev + CONTINUATION_BONUS,
+        );
+      }
+      const midPrev = Math.max(
+        prevDp[stateIndex(prevPosIdx, KIND_PENDING_MID_1, anchor)]!,
+        prevDp[stateIndex(prevPosIdx, KIND_MULTI_MID, anchor)]!,
+      );
+      if (midPrev !== NEG_INF) {
+        relaxState(currDp, curr.idx, KIND_MULTI_MID, nextAnchor, midPrev + CONTINUATION_BONUS);
+      }
+    }
+  };
+
+  const applyJump = (
+    prevPosIdx: number,
+    charGap: number,
+    skippedWords: number,
+    curr: CurrPosition,
+  ): void => {
+    const endBonus = prevEndBonus[prevPosIdx]!;
+    const singleCost = endBonus - singleGapPenalty(charGap, skippedWords) + curr.startBonus;
+    const multiCost = endBonus - cappedMultiGapPenalty(charGap, skippedWords) + curr.startBonus;
+
+    for (const anchor of ANCHORS) {
+      const nextAnchor: 0 | 1 = anchor === 1 || curr.wordStart ? 1 : 0;
+      const singlePrev = prevDp[stateIndex(prevPosIdx, KIND_SINGLE, anchor)]!;
+      const multiAnchoredPrev = prevDp[stateIndex(prevPosIdx, KIND_MULTI_ANCHORED, anchor)]!;
+      const multiMidPrev = prevDp[stateIndex(prevPosIdx, KIND_MULTI_MID, anchor)]!;
+
+      if (!curr.boundary) {
+        if (!canJumpToMidWord(charGap, skippedWords)) continue;
+        const bestExit = Math.max(singlePrev, multiAnchoredPrev, multiMidPrev);
+        if (bestExit !== NEG_INF) {
+          relaxState(currDp, curr.idx, KIND_PENDING_MID_1, nextAnchor, bestExit + singleCost);
+        }
+        continue;
+      }
+
+      if (singlePrev !== NEG_INF) {
+        if (canJumpSingleToSingle(charGap, skippedWords)) {
+          relaxState(currDp, curr.idx, KIND_SINGLE, nextAnchor, singlePrev + singleCost);
+        }
+        if (canJumpSingleToMulti(charGap, skippedWords)) {
+          relaxState(
+            currDp,
+            curr.idx,
+            KIND_PENDING_MULTI_ANCHORED,
+            nextAnchor,
+            singlePrev + singleCost,
+          );
+        }
+      }
+
+      if (multiAnchoredPrev !== NEG_INF) {
+        relaxState(
+          currDp,
+          curr.idx,
+          KIND_PENDING_MULTI_ANCHORED,
+          nextAnchor,
+          multiAnchoredPrev + multiCost,
+        );
+        if (canJumpMultiToSingle(charGap, skippedWords)) {
+          relaxState(currDp, curr.idx, KIND_SINGLE, nextAnchor, multiAnchoredPrev + singleCost);
+        }
+      }
+
+      if (multiMidPrev !== NEG_INF && canJumpMultiToSingle(charGap, skippedWords)) {
+        relaxState(currDp, curr.idx, KIND_SINGLE, nextAnchor, multiMidPrev + singleCost);
+        relaxState(
+          currDp,
+          curr.idx,
+          KIND_PENDING_MULTI_ANCHORED,
+          nextAnchor,
+          multiMidPrev + singleCost,
+        );
+      }
+    }
+  };
+
   let adjPointer = 0;
 
   for (let cp = 0; cp < currPositions.length; cp += 1) {
     const t = currPositions[cp]!;
     const currWord = field.wordIndex[t]!;
-    const currBoundary = field.isBoundaryBefore[t] === true;
-    const currWordStart = field.isWordStart[t] === true;
-    const currStartBonus = currWordStart
-      ? WORD_START_BONUS
-      : currBoundary
-        ? SEPARATOR_BOUNDARY_BONUS
-        : MID_WORD_START_PENALTY;
-
-    while (farPointer < prevCount) {
-      const pt = prevPositions[farPointer]!;
-      const gap = t - pt - 1;
-      const skipped = currWord - field.wordIndex[pt]! - 1;
-      if (gap < CAPPED_MULTI_CHAR_GAP || skipped < CAPPED_MULTI_SKIPPED_WORDS) break;
-      const endBonus = prevEndBonus[farPointer]!;
-      for (const anchor of ANCHORS) {
-        const prevVal = prevDp[stateIndex(farPointer, KIND_MULTI_ANCHORED, anchor)]!;
-        if (prevVal === NEG_INF) continue;
-        const candidate = prevVal + endBonus + pt * MULTI_GAP_CHAR_TIEBREAK;
-        if (candidate > farBestMulti[anchor]) farBestMulti[anchor] = candidate;
-      }
-      farPointer += 1;
-    }
+    const boundary = field.isBoundaryBefore[t] === true;
+    const wordStart = field.isWordStart[t] === true;
+    const curr: CurrPosition = {
+      idx: cp,
+      boundary,
+      wordStart,
+      startBonus: wordStart
+        ? WORD_START_BONUS
+        : boundary
+          ? SEPARATOR_BOUNDARY_BONUS
+          : MID_WORD_START_PENALTY,
+    };
 
     while (adjPointer < prevCount && prevPositions[adjPointer]! < t - 1) adjPointer += 1;
     if (adjPointer < prevCount && prevPositions[adjPointer] === t - 1) {
-      applyContinuation(prevDp, currDp, adjPointer, cp, currWordStart);
+      applyContinuation(adjPointer, curr);
     }
 
-    if (currBoundary) {
-      const cappedBasePenalty =
-        CAPPED_MULTI_CHAR_GAP * 1.0 +
-        CAPPED_MULTI_SKIPPED_WORDS * 2.0 +
-        (t - 1) * MULTI_GAP_CHAR_TIEBREAK;
-      for (const anchor of ANCHORS) {
-        if (farBestMulti[anchor] === NEG_INF) continue;
-        const nextAnchor: 0 | 1 = anchor === 1 || currWordStart ? 1 : 0;
-        relaxState(
-          currDp,
-          cp,
-          KIND_PENDING_MULTI_ANCHORED,
-          nextAnchor,
-          farBestMulti[anchor] - cappedBasePenalty + currStartBonus,
-        );
-      }
-    }
-
-    for (let pp = Math.min(farPointer, prevCount); pp < prevCount; pp += 1) {
+    for (let pp = 0; pp < prevCount; pp += 1) {
       const pt = prevPositions[pp]!;
       if (pt > t - 2) break;
       const charGap = t - pt - 1;
       const skippedWords = Math.max(0, currWord - field.wordIndex[pt]! - 1);
-      applyLocalJump(
-        prevDp,
-        currDp,
-        pp,
-        cp,
-        charGap,
-        skippedWords,
-        prevEndBonus[pp]!,
-        currBoundary,
-        currWordStart,
-        currStartBonus,
-      );
+      applyJump(pp, charGap, skippedWords, curr);
     }
   }
 

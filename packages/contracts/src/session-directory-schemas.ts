@@ -2,7 +2,7 @@ import { z } from "zod";
 import { runnerIdSchema } from "./runner-id-schemas";
 import { knownRuntimeKindSchema } from "./runtime-kind-schemas";
 import { runtimeProfileIdSchema } from "./runtime-profile-id-schema";
-import { sessionAddressSchema } from "./session-link";
+import { formatSessionId, sessionAddressSchema } from "./session-link";
 import { workspaceIdSchema } from "./workspace-id-schemas";
 
 export const SESSION_DIRECTORY_MAX_LIMIT = 100;
@@ -69,6 +69,22 @@ export const sessionDirectorySearchContextSchema = z.discriminatedUnion("kind", 
   }),
 ]);
 export type SessionDirectorySearchContext = z.infer<typeof sessionDirectorySearchContextSchema>;
+
+/** The OpenDucktor session ID named by a search context, or null for an unstarted task context. */
+export const sessionDirectoryContextSessionId = (
+  context: SessionDirectorySearchContext | null | undefined,
+): string | null => {
+  if (!context) return null;
+  if (context.kind === "workspace") {
+    return formatSessionId({ kind: "workspace", workspaceSessionId: context.workspaceSessionId });
+  }
+  if (context.externalSessionId === undefined) return null;
+  return formatSessionId({
+    kind: "task",
+    taskId: context.taskId,
+    externalSessionId: context.externalSessionId,
+  });
+};
 
 export const sessionDirectoryListInputSchema = z.strictObject({
   workspaceId: workspaceIdSchema,

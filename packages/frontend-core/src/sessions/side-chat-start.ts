@@ -167,17 +167,17 @@ async function prepareQuestion(
   draft: AgentChatComposerDraft,
   submissionId: string,
 ) {
-  const context =
+  const currentSessionId = formatSessionId(
     parent.kind === "workspace_session"
-      ? ({ kind: "workspace", workspaceSessionId: parent.sessionId } as const)
-      : ({
+      ? { kind: "workspace", workspaceSessionId: parent.sessionId }
+      : {
           kind: "task",
           taskId: parent.taskId,
           externalSessionId: expectedActive.externalSessionId,
-        } as const);
-  const currentSessionId = formatSessionId(context);
+        },
+  );
   const question = await resolveDraftSessionReferences({
-    scope: { workspaceId: parent.workspaceId, currentSessionId, context },
+    scope: { workspaceId: parent.workspaceId, currentSessionId },
     queryClient: connection.queryClient,
     draft,
   });

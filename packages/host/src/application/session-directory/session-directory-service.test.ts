@@ -655,6 +655,22 @@ describe("session directory", () => {
       "chat:root-b",
       "chat:side-b-used",
     ]);
+
+    // Without `includeSideChats`, workspace side-chat context still resolves its parent to Tier 0
+    // while keeping side chats excluded from results.
+    const withoutSideChats = await run(
+      d.search({
+        workspaceId: "ws",
+        query: "auth",
+        context: { kind: "workspace", workspaceSessionId: "side-a-used" },
+        order: "relevance",
+        limit: 10,
+      }),
+    );
+    expect(withoutSideChats.entries.map(({ sessionId }) => sessionId)).toEqual([
+      "chat:root-a",
+      "chat:root-b",
+    ]);
   });
 
   test("ranks all six direct match levels, multi-occurrence hits, camelCase/acronym/Unicode boundaries, and recency ties", async () => {
@@ -933,9 +949,20 @@ describe("session directory", () => {
     expect(camelAcronym.entries.map(({ sessionId }) => sessionId)).toEqual(["chat:camel-chat"]);
   });
 
-  test("applies relative fuzzy cutoff only against non-self candidates", async () => {
+  test("applies relative fuzzy cutoff only against non-self candidates and rescues via strong secondary match", async () => {
     const t = Date.parse("2026-12-01T00:00:00Z");
     const d = createTestDirectory({
+      listSideChats: () =>
+        Effect.succeed([
+          {
+            kind: "workspace_session",
+            id: "side-weak",
+            parent: { kind: "workspace_session", workspaceId: "ws", sessionId: "strong" },
+            record: chat("side-weak", { manualTitle: "Fix the bug", updatedAt: t + 1000 }),
+            used: true,
+            readOnly: false,
+          },
+        ]),
       listActiveChats: () =>
         Effect.succeed([
           chat("strong", { manualTitle: "Fix bug", updatedAt: t }),
@@ -948,6 +975,22 @@ describe("session directory", () => {
       d.search({ workspaceId: "ws", query: "fb", order: "relevance", limit: 10 }),
     );
     expect(withoutContext.entries.map(({ sessionId }) => sessionId)).toEqual(["chat:strong"]);
+
+    // Side chat whose primary title ("Fix the bug") falls below the relative cutoff survives via
+    // its strong secondary `parentTitle` ("Fix bug"), while unrelated `"weaker"` stays pruned.
+    const withSideChats = await run(
+      d.search({
+        workspaceId: "ws",
+        query: "fb",
+        includeSideChats: true,
+        order: "relevance",
+        limit: 10,
+      }),
+    );
+    expect(withSideChats.entries.map(({ sessionId }) => sessionId)).toEqual([
+      "chat:strong",
+      "chat:side-weak",
+    ]);
 
     // When "Fix bug" is excluded as self, it does not skew relative pruning so "Fix the bug" stays.
     const fromStrong = await run(

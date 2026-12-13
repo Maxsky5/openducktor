@@ -1,10 +1,11 @@
 import {
-  formatSessionId,
+  sessionDirectoryContextSessionId,
   type SessionDirectoryEntry,
   type SessionDirectorySearchContext,
   type SideChat,
 } from "@openducktor/contracts";
 import { scoreFuzzyInField } from "./session-directory-fuzzy-match";
+import type { DirectorySource } from "./session-directory-service";
 import {
   bestDirectInField,
   type DirectOccurrence,
@@ -16,30 +17,10 @@ import {
 
 const RELATIVE_FUZZY_CUTOFF = 0.55;
 
-export type SearchableDirectorySource = {
-  readonly entry: SessionDirectoryEntry;
-  readonly memberIds: readonly string[];
-  readonly primaryFields: readonly string[];
-  readonly secondaryFields: readonly string[];
-};
-
 export type RelevanceSearchContext = {
   readonly workspaceId: string;
   readonly context?: SessionDirectorySearchContext | undefined;
-  readonly workspaceFamilyRootId?: string | undefined;
-};
-
-/** Resolves the root workspace session ID for a workspace chat or any of its side chats. */
-export const resolveWorkspaceFamilyRoot = (
-  workspaceSessionId: string,
-  sideChats: readonly SideChat[],
-): string => {
-  for (const child of sideChats) {
-    if (child.kind === "workspace_session" && child.record.id === workspaceSessionId) {
-      return child.parent.sessionId;
-    }
-  }
-  return workspaceSessionId;
+  readonly workspaceSideChats?: readonly SideChat[] | undefined;
 };
 
 type DirectMatch = {
@@ -57,19 +38,67 @@ type FuzzyMatch = {
 
 type CandidateMatch = DirectMatch | FuzzyMatch;
 
-const EMPTY_QUERY_MATCH: DirectMatch = { matchClass: 0, fieldTier: 0, level: 0, position: 0 };
+type SourceMatch = {
+  readonly match: CandidateMatch;
+  readonly secondaryFields?: readonly PreparedField[];
+};
+
+const EMPTY_QUERY_MATCH: SourceMatch = {
+  match: { matchClass: 0, fieldTier: 0, level: 0, position: 0 },
+};
+
+const resolveWorkspaceFamilyRoot = (
+  workspaceSessionId: string,
+  sideChats: readonly SideChat[],
+): string => {
+  for (const child of sideChats) {
+    if (child.kind === "workspace_session" && child.record.id === workspaceSessionId) {
+      return child.parent.sessionId;
+    }
+  }
+  return workspaceSessionId;
+};
+
+const fieldsOfSource = (source: DirectorySource) => {
+  const { entry } = source;
+  if (entry.kind === "workspace") {
+    return {
+      primary: [entry.displayName],
+      secondary: entry.sideChat ? [entry.sideChat.parentTitle] : [],
+    };
+  }
+  const role = entry.role;
+  const roleLabel = source.roleLabel;
+  const roleFields =
+    role === undefined
+      ? []
+      : roleLabel === undefined || roleLabel === role
+        ? [role]
+        : [roleLabel, role];
+  const taskIdFields = entry.taskId === undefined ? [] : [entry.taskId];
+  if (entry.sideChat) {
+    return {
+      primary: [entry.displayName, ...taskIdFields],
+      secondary: [...roleFields, entry.sideChat.parentTitle],
+    };
+  }
+  return {
+    primary:
+      source.taskTitle === undefined
+        ? [entry.displayName, ...taskIdFields]
+        : [source.taskTitle, entry.displayName, ...taskIdFields],
+    secondary: roleFields,
+  };
+};
 
 const bestDirectAcrossFields = (
-  rawFields: readonly string[],
+  fields: readonly PreparedField[],
   queryChars: readonly string[],
   fieldTier: 0 | 1,
-  preparedOut: PreparedField[],
 ): DirectMatch | null => {
   let best: DirectOccurrence | null = null;
-  for (const raw of rawFields) {
-    const prepared = prepareField(raw);
-    preparedOut.push(prepared);
-    const match = bestDirectInField(prepared, queryChars);
+  for (const field of fields) {
+    const match = bestDirectInField(field, queryChars);
     if (!match) continue;
     if (
       best === null ||
@@ -99,51 +128,32 @@ const bestFuzzyAcrossFields = (
 };
 
 const matchSource = (
-  source: SearchableDirectorySource,
+  source: DirectorySource,
   queryChars: readonly string[],
   allowFuzzy: boolean,
-): CandidateMatch | null => {
-  const preparedPrimary: PreparedField[] = [];
-  const primaryDirect = bestDirectAcrossFields(
-    source.primaryFields,
-    queryChars,
-    0,
-    preparedPrimary,
-  );
-  if (primaryDirect) return primaryDirect;
+): SourceMatch | null => {
+  const { primary, secondary } = fieldsOfSource(source);
+  const preparedPrimary = primary.map(prepareField);
+  const primaryDirect = bestDirectAcrossFields(preparedPrimary, queryChars, 0);
+  if (primaryDirect) return { match: primaryDirect };
 
-  const preparedSecondary: PreparedField[] = [];
-  const secondaryDirect = bestDirectAcrossFields(
-    source.secondaryFields,
-    queryChars,
-    1,
-    preparedSecondary,
-  );
-  if (secondaryDirect) return secondaryDirect;
+  const preparedSecondary = secondary.map(prepareField);
+  const secondaryDirect = bestDirectAcrossFields(preparedSecondary, queryChars, 1);
+  if (secondaryDirect) return { match: secondaryDirect };
 
   if (!allowFuzzy) return null;
 
-  return (
-    bestFuzzyAcrossFields(preparedPrimary, queryChars, 0) ??
-    bestFuzzyAcrossFields(preparedSecondary, queryChars, 1)
-  );
-};
-
-const selfSessionIdOf = (context: SessionDirectorySearchContext | undefined): string | null => {
-  if (!context) return null;
-  if (context.kind === "workspace") {
-    return formatSessionId({ kind: "workspace", workspaceSessionId: context.workspaceSessionId });
+  const primaryFuzzy = bestFuzzyAcrossFields(preparedPrimary, queryChars, 0);
+  if (primaryFuzzy) {
+    return { match: primaryFuzzy, secondaryFields: preparedSecondary };
   }
-  if (context.externalSessionId === undefined) return null;
-  return formatSessionId({
-    kind: "task",
-    taskId: context.taskId,
-    externalSessionId: context.externalSessionId,
-  });
+
+  const secondaryFuzzy = bestFuzzyAcrossFields(preparedSecondary, queryChars, 1);
+  return secondaryFuzzy ? { match: secondaryFuzzy } : null;
 };
 
 const isSelfSource = (
-  source: SearchableDirectorySource,
+  source: DirectorySource,
   workspaceId: string,
   selfSessionId: string | null,
 ): boolean => {
@@ -153,15 +163,16 @@ const isSelfSource = (
 
 const scopeTierOf = (
   entry: SessionDirectoryEntry,
-  searchContext: RelevanceSearchContext,
+  workspaceId: string,
+  context: SessionDirectorySearchContext | undefined,
+  workspaceFamilyRootId: string | undefined,
 ): 0 | 1 | 2 => {
-  if (entry.address.workspaceId !== searchContext.workspaceId) return 2;
-  const { context } = searchContext;
+  if (entry.address.workspaceId !== workspaceId) return 2;
   if (!context) return 1;
   if (context.kind === "task") {
     return entry.taskId === context.taskId ? 0 : 1;
   }
-  const familyRootId = searchContext.workspaceFamilyRootId ?? context.workspaceSessionId;
+  const familyRootId = workspaceFamilyRootId ?? context.workspaceSessionId;
   const inFamily =
     (entry.address.kind === "workspace" && entry.address.workspaceSessionId === familyRootId) ||
     (entry.sideChat?.parent.kind === "workspace" &&
@@ -173,6 +184,7 @@ type RankedCandidate = {
   readonly entry: SessionDirectoryEntry;
   readonly scopeTier: 0 | 1 | 2;
   readonly match: CandidateMatch;
+  readonly secondaryFields?: readonly PreparedField[];
 };
 
 const compareMatches = (left: CandidateMatch, right: CandidateMatch): number => {
@@ -200,11 +212,18 @@ const compareRankedCandidates = (left: RankedCandidate, right: RankedCandidate):
  * and sorts by the 6-level autocomplete precedence order.
  */
 export const rankSessionDirectorySources = (
-  sources: readonly SearchableDirectorySource[],
+  sources: readonly DirectorySource[],
   rawQuery: string,
   searchContext: RelevanceSearchContext,
 ): SessionDirectoryEntry[] => {
-  const selfSessionId = selfSessionIdOf(searchContext.context);
+  const selfSessionId = sessionDirectoryContextSessionId(searchContext.context);
+  const workspaceFamilyRootId =
+    searchContext.context?.kind === "workspace"
+      ? resolveWorkspaceFamilyRoot(
+          searchContext.context.workspaceSessionId,
+          searchContext.workspaceSideChats ?? [],
+        )
+      : undefined;
   const trimmedQuery = rawQuery.trim();
   const queryChars = foldCodePoints(trimmedQuery);
   if (trimmedQuery.length > 0 && queryChars.length === 0) return [];
@@ -215,27 +234,44 @@ export const rankSessionDirectorySources = (
 
   for (const source of sources) {
     if (isSelfSource(source, searchContext.workspaceId, selfSessionId)) continue;
-    const match =
+    const matched =
       trimmedQuery.length === 0 ? EMPTY_QUERY_MATCH : matchSource(source, queryChars, allowFuzzy);
-    if (!match) continue;
-    if (match.matchClass === 1 && match.score > maxFuzzyScore) {
-      maxFuzzyScore = match.score;
+    if (!matched) continue;
+    if (matched.match.matchClass === 1 && matched.match.score > maxFuzzyScore) {
+      maxFuzzyScore = matched.match.score;
     }
     ranked.push({
       entry: source.entry,
-      scopeTier: scopeTierOf(source.entry, searchContext),
-      match,
+      scopeTier: scopeTierOf(
+        source.entry,
+        searchContext.workspaceId,
+        searchContext.context,
+        workspaceFamilyRootId,
+      ),
+      match: matched.match,
+      ...(matched.secondaryFields && { secondaryFields: matched.secondaryFields }),
     });
   }
 
-  const accepted =
-    maxFuzzyScore > 0
-      ? ranked.filter(
-          (candidate) =>
-            candidate.match.matchClass === 0 ||
-            candidate.match.score >= maxFuzzyScore * RELATIVE_FUZZY_CUTOFF,
-        )
-      : ranked;
+  let accepted: RankedCandidate[];
+  if (maxFuzzyScore > 0) {
+    const fuzzyCutoff = maxFuzzyScore * RELATIVE_FUZZY_CUTOFF;
+    accepted = [];
+    for (const candidate of ranked) {
+      if (candidate.match.matchClass === 0 || candidate.match.score >= fuzzyCutoff) {
+        accepted.push(candidate);
+        continue;
+      }
+      if (candidate.secondaryFields) {
+        const fallback = bestFuzzyAcrossFields(candidate.secondaryFields, queryChars, 1);
+        if (fallback && fallback.score >= fuzzyCutoff) {
+          accepted.push({ ...candidate, match: fallback });
+        }
+      }
+    }
+  } else {
+    accepted = ranked;
+  }
 
   return accepted.toSorted(compareRankedCandidates).map(({ entry }) => entry);
 };

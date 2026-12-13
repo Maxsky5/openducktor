@@ -39,12 +39,7 @@ const stripCombiningMarks = (value: string): string =>
 const foldStripped = (stripped: string): string[] => {
   const chars: string[] = [];
   for (const cp of stripped) {
-    const lower = cp.toLowerCase();
-    if (lower.length === 1) {
-      chars.push(lower);
-    } else {
-      for (const loweredCp of lower) chars.push(loweredCp);
-    }
+    for (const loweredCp of cp.toLowerCase()) chars.push(loweredCp);
   }
   return chars;
 };
@@ -93,24 +88,15 @@ const normalizeStripped = (stripped: string, chars: readonly string[]): Normaliz
         (currFlags & FLAG_UPPER) !== 0 &&
         (nextFlags & FLAG_LOWER) !== 0);
 
-    const lower = codePoints[i]!.toLowerCase();
-    if (lower.length === 1) {
-      const wordStart = boundaryBeforeRaw && (currFlags & FLAG_WORD) !== 0;
+    let first = true;
+    for (const _ch of codePoints[i]!.toLowerCase()) {
+      const boundary = first && boundaryBeforeRaw;
+      const wordStart = boundary && (currFlags & FLAG_WORD) !== 0;
       if (wordStart) currentWord += 1;
-      isBoundaryBefore.push(boundaryBeforeRaw);
+      isBoundaryBefore.push(boundary);
       isWordStart.push(wordStart);
       wordIndex.push(currentWord);
-    } else {
-      let first = true;
-      for (const ch of lower) {
-        const boundary = first && boundaryBeforeRaw;
-        const wordStart = boundary && WORD_CHAR_REGEX.test(ch);
-        if (wordStart) currentWord += 1;
-        isBoundaryBefore.push(boundary);
-        isWordStart.push(wordStart);
-        wordIndex.push(currentWord);
-        first = false;
-      }
+      first = false;
     }
 
     prevFlags = currFlags;
@@ -150,7 +136,6 @@ export const bestDirectInField = (
   if (queryLen === 0 || maxStart < 0) return null;
 
   let best: DirectOccurrence | null = null;
-  let normalized: NormalizedField | null = null;
   const first = queryChars[0]!;
   for (let start = 0; start <= maxStart; start += 1) {
     if (field.chars[start] !== first) continue;
@@ -162,8 +147,7 @@ export const bestDirectInField = (
       }
     }
     if (!matched) continue;
-    if (normalized === null) normalized = ensureNormalized(field);
-    const level = directLevelAt(normalized, start, queryLen);
+    const level = directLevelAt(ensureNormalized(field), start, queryLen);
     if (best === null || level < best.level || (level === best.level && start < best.position)) {
       best = { level, position: start };
       if (level === 0) return best;

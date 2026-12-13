@@ -1,6 +1,6 @@
 import { useHostRuntimeProfiles } from "../session-contexts";
 import {
-  formatSessionId,
+  sessionDirectoryContextSessionId,
   type SessionDirectoryEntry,
   type SessionDirectorySearchContext,
 } from "@openducktor/contracts";
@@ -62,28 +62,20 @@ export const useSessionMentionScope = (
     current?.kind === "workspace" ? current.workspaceSessionId.trim() : null;
   return useMemo(() => {
     if (!available || workspaceId === null) return null;
+    let context: SessionDirectorySearchContext | null = null;
     if (kind === "task" && taskId) {
-      const context: SessionDirectorySearchContext =
+      context =
         externalSessionId !== null
           ? { kind: "task", taskId, externalSessionId }
           : { kind: "task", taskId };
-      return {
-        workspaceId,
-        currentSessionId:
-          externalSessionId !== null
-            ? formatSessionId({ kind: "task", taskId, externalSessionId })
-            : null,
-        context,
-      };
+    } else if (kind === "workspace" && workspaceSessionId) {
+      context = { kind: "workspace", workspaceSessionId };
     }
-    if (kind === "workspace" && workspaceSessionId) {
-      return {
-        workspaceId,
-        currentSessionId: formatSessionId({ kind: "workspace", workspaceSessionId }),
-        context: { kind: "workspace", workspaceSessionId },
-      };
-    }
-    return { workspaceId, currentSessionId: null, context: null };
+    return {
+      workspaceId,
+      currentSessionId: sessionDirectoryContextSessionId(context),
+      context,
+    };
   }, [available, externalSessionId, kind, taskId, workspaceId, workspaceSessionId]);
 };
 

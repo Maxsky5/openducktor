@@ -29,11 +29,7 @@ import {
   hasForegroundTurn,
 } from "../agent-sessions/session-foreground-readiness";
 import { sessionSendTargetKey } from "./session-send-tracker";
-import {
-  rankSessionDirectorySources,
-  resolveWorkspaceFamilyRoot,
-  type SearchableDirectorySource,
-} from "./session-directory-relevance";
+import { rankSessionDirectorySources } from "./session-directory-relevance";
 
 /** The failures of the reads that the Session Directory and the session tools join. */
 export type SessionDirectoryError =
@@ -95,8 +91,13 @@ export type SessionDirectory = {
   ) => Effect.Effect<SessionDirectoryLookup, SessionDirectoryError>;
 };
 
-/** One directory entry with its handoff members and internal searchable fields. */
-type DirectorySource = SearchableDirectorySource;
+/** One directory entry with its handoff members and domain metadata used for relevance search. */
+export type DirectorySource = {
+  readonly entry: SessionDirectoryEntry;
+  readonly memberIds: readonly string[];
+  readonly taskTitle?: string;
+  readonly roleLabel?: string;
+};
 
 export const liveStatus = (
   snapshot: AgentSessionLiveSnapshot | undefined,
@@ -219,7 +220,6 @@ const buildSessionDirectorySources = (input: {
       };
       const roleLabel = input.roleLabels.get(record.role) ?? record.role;
       const displayName = child?.title ?? `${title} · ${roleLabel}`;
-      const roleFields = roleLabel === record.role ? [record.role] : [roleLabel, record.role];
       sources.push({
         entry: directoryEntry(address, record.externalSessionId, {
           workspaceName: input.workspaceName,
@@ -237,8 +237,8 @@ const buildSessionDirectorySources = (input: {
         memberIds: earlierSessionIds.map((externalSessionId) =>
           formatSessionId({ kind: "task", taskId, externalSessionId }),
         ),
-        primaryFields: child ? [displayName, taskId] : [title, displayName, taskId],
-        secondaryFields: child ? [...roleFields, child.sideChat.parentTitle] : roleFields,
+        taskTitle: title,
+        roleLabel,
       });
     }
   };
@@ -270,8 +270,6 @@ const buildSessionDirectorySources = (input: {
         archived: chat.archivedAt !== null,
       }),
       memberIds: [],
-      primaryFields: [displayName],
-      secondaryFields: sideChat ? [sideChat.parentTitle] : [],
     });
   };
   for (const { taskId, agentSessions } of input.taskSessions) addTask(taskId, agentSessions);
@@ -305,7 +303,7 @@ const searchPage = (
   sources: readonly DirectorySource[],
   input: Omit<SessionDirectorySearch, "cursor">,
   offset: number,
-  workspaceFamilyRootId?: string,
+  workspaceSideChats?: readonly SideChat[],
 ): SessionDirectoryListResult => {
   const eligible = sources.filter(({ entry }) => {
     if (entry.archived && input.includeArchived !== true) return false;
@@ -317,7 +315,7 @@ const searchPage = (
     ordered = rankSessionDirectorySources(eligible, input.query ?? "", {
       workspaceId: input.workspaceId,
       context: input.context,
-      workspaceFamilyRootId,
+      workspaceSideChats,
     });
   } else {
     const otherWorkspace = (entry: SessionDirectoryEntry): number =>
@@ -366,14 +364,23 @@ type DirectoryReads = {
   readonly chats: boolean;
   readonly archivedChats: boolean;
   readonly children: "none" | "used" | "all";
+  readonly workspaceFamilySideChats?: boolean;
 };
 
 /** A search reads archived chats only on request, and no chat for a task filter. */
-const searchReads = (input: SessionDirectorySearch): DirectoryReads => ({
+const searchReads = (
+  input: SessionDirectorySearch,
+  isCurrentWorkspace: boolean,
+): DirectoryReads => ({
   taskIds: input.taskId === undefined ? "all" : new Set([input.taskId]),
   chats: input.taskId === undefined,
   children: input.includeSideChats ? "used" : "none",
   archivedChats: input.includeArchived === true,
+  workspaceFamilySideChats:
+    isCurrentWorkspace &&
+    input.order === "relevance" &&
+    input.context?.kind === "workspace" &&
+    input.taskId === undefined,
 });
 
 /** A lookup reads only the tasks and the chats that its IDs name, archived chats included. */
@@ -399,17 +406,14 @@ const lookupReads = (sessionIds: readonly string[], includeSideChats: boolean): 
  * chats, archived chats included. Subagent sessions are not saved, so they never show.
  */
 export const createSessionDirectory = (deps: SessionDirectoryDependencies): SessionDirectory => {
-  const sourcesFor = (
-    scope: DirectoryScope,
-    reads: DirectoryReads,
-    workspaceContextSessionId?: string,
-  ) =>
+  const sourcesFor = (scope: DirectoryScope, reads: DirectoryReads) =>
     Effect.gen(function* () {
       const tasks = reads.taskIds === null ? [] : yield* deps.listTaskReferences(scope);
       const taskIds = tasks.flatMap(({ id }) =>
         reads.taskIds === "all" || reads.taskIds?.has(id) ? [id] : [],
       );
       const none = Effect.succeed<WorkspaceSession[]>([]);
+      const readListedChildren = reads.children !== "none" && (reads.chats || taskIds.length > 0);
       const [taskSessions, activeChats, archivedChats, roleLabels, snapshots, sideChats] =
         yield* Effect.all(
           [
@@ -423,28 +427,31 @@ export const createSessionDirectory = (deps: SessionDirectoryDependencies): Sess
               ? Effect.succeed<ReadonlyMap<string, string>>(new Map())
               : deps.roleLabels(),
             deps.liveSnapshots(scope.workspaceId),
-            reads.children === "none" || (!reads.chats && !taskIds.length)
-              ? Effect.succeed<SideChat[]>([])
-              : deps.listSideChats(
+            readListedChildren
+              ? deps.listSideChats(
                   scope,
                   reads.taskIds === "all" ? undefined : { taskIds, chats: reads.chats },
-                ),
+                )
+              : reads.workspaceFamilySideChats
+                ? deps.listSideChats(scope, { taskIds: [], chats: true })
+                : Effect.succeed<SideChat[]>([]),
           ],
           { concurrency: "unbounded" },
         );
       return {
         workspaceId: scope.workspaceId,
-        workspaceFamilyRootId:
-          workspaceContextSessionId === undefined
-            ? undefined
-            : resolveWorkspaceFamilyRoot(workspaceContextSessionId, sideChats),
+        sideChats,
         sources: buildSessionDirectorySources({
           workspaceId: scope.workspaceId,
           workspaceName: scope.workspaceName,
           tasks,
           taskSessions,
           sideChats:
-            reads.children === "used" ? sideChats.filter((child) => child.used) : sideChats,
+            reads.children === "none"
+              ? []
+              : reads.children === "used"
+                ? sideChats.filter((child) => child.used)
+                : sideChats,
           chats: [...activeChats, ...archivedChats],
           roleLabels,
           snapshots,
@@ -458,28 +465,19 @@ export const createSessionDirectory = (deps: SessionDirectoryDependencies): Sess
         const scopes = input.allWorkspaces
           ? yield* deps.workspaceScopes()
           : [yield* deps.workspaceScope(input.workspaceId)];
-        const workspaceContextSessionId =
-          input.order === "relevance" && input.context?.kind === "workspace"
-            ? input.context.workspaceSessionId
-            : undefined;
         const loaded = yield* Effect.forEach(
           scopes,
-          (scope) =>
-            sourcesFor(
-              scope,
-              searchReads(input),
-              scope.workspaceId === input.workspaceId ? workspaceContextSessionId : undefined,
-            ),
+          (scope) => sourcesFor(scope, searchReads(input, scope.workspaceId === input.workspaceId)),
           { concurrency: "unbounded" },
         );
-        const workspaceFamilyRootId = loaded.find(
+        const workspaceSideChats = loaded.find(
           (item) => item.workspaceId === input.workspaceId,
-        )?.workspaceFamilyRootId;
+        )?.sideChats;
         return searchPage(
           loaded.flatMap((item) => item.sources),
           input,
           offset,
-          workspaceFamilyRootId,
+          workspaceSideChats,
         );
       }),
     lookup: (workspaceId, sessionIds, includeSideChats = false) =>
