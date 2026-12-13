@@ -332,6 +332,33 @@ describe("CodexAppServerAdapter context loading", () => {
     expect(adapter.listLiveSessionSnapshots("runtime-live")[0]?.activity).toBe("idle");
   });
 
+  test("resumes a session while a cold context load resumes the same thread", async () => {
+    const transport = new RecordingTransport("runtime-live", false);
+    const request = transport.request.bind(transport);
+    const resumeStarted = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    transport.request = async (input) => {
+      if (input.method === "thread/resume" && !input.params.excludeTurns) {
+        resumeStarted.resolve(undefined);
+        await resume.promise;
+      }
+      return request(input);
+    };
+    const { adapter } = createHarness({ transportFactory: () => transport });
+
+    const loading = adapter.loadSessionContextUsage(codexSessionRef());
+    await resumeStarted.promise;
+    const resuming = adapter.resumeSession(codexSessionRuntimeRef());
+    await flushCodexAdapterWork();
+    resume.resolve(undefined);
+
+    await expect(loading).resolves.toBeNull();
+    await expect(resuming).resolves.toMatchObject({
+      externalSessionId: "thread/start-runtime-live",
+    });
+    expect(transport.calls.filter((call) => call.method === "thread/resume")).toHaveLength(2);
+  });
+
   test("projects usage that arrives after a successful null resume", async () => {
     const runtimeStream = createRuntimeStreamSubscription();
     const { adapter } = createHarness({ subscribeEvents: runtimeStream.subscribeEvents });

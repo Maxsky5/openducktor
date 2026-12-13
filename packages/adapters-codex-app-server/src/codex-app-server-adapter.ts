@@ -1918,7 +1918,7 @@ export class CodexAppServerAdapter
   async openExistingSession(
     input: RuntimePolicyBoundSessionRef,
   ): Promise<RuntimeSessionImportSource> {
-    const { release, finish, markResponse } = this.runtimeEvents.resumeReplay.hold(
+    const { release, finish, markResponse } = await this.runtimeEvents.resumeReplay.hold(
       input.externalSessionId,
     );
     try {

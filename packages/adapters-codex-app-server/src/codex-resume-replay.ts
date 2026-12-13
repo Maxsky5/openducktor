@@ -9,6 +9,7 @@ type Enqueue = (event: CodexRuntimeStreamEvent) => void;
 type PendingReplay = {
   events: Array<{ event: CodexRuntimeStreamEvent; enqueue: Enqueue }>;
   responseIndex?: number;
+  released: PromiseWithResolvers<void>;
 };
 
 const coveredByResume = (
@@ -56,15 +57,17 @@ export class CodexResumeReplay {
   }
 
   // The resume response and replay can arrive in one read. An import registers its
-  // owner only after the workspace accepts the source.
-  hold(threadId: string) {
-    if (this.byThread.has(threadId))
-      throw new Error("This Codex thread is already being attached. Wait for it to open.");
-    const pending: PendingReplay = { events: [] };
+  // owner only after the workspace accepts the source. A second resume of the thread,
+  // such as a context load and a reattach at startup, waits for the first to open.
+  async hold(threadId: string) {
+    for (let held = this.byThread.get(threadId); held; held = this.byThread.get(threadId))
+      await held.released.promise;
+    const pending: PendingReplay = { events: [], released: Promise.withResolvers<void>() };
     this.byThread.set(threadId, pending);
     const release = () => {
       if (this.byThread.get(threadId) !== pending) return;
       this.byThread.delete(threadId);
+      pending.released.resolve();
       const session = this.sessions.get(threadId);
       if (!session) return;
       for (const { event, enqueue } of pending.events) enqueue(event);
@@ -87,7 +90,7 @@ export class CodexResumeReplay {
     threadId: string,
     resume: (markResponse: () => void) => Promise<T>,
   ): Promise<T> {
-    const { release, finish, markResponse } = this.hold(threadId);
+    const { release, finish, markResponse } = await this.hold(threadId);
     try {
       const result = await resume(markResponse);
       await finish();
