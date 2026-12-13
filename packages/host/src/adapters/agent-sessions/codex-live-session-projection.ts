@@ -246,7 +246,6 @@ export const createCodexLiveSessionProjection = ({
       }),
     applyMutation,
     enqueueMutation: queue.enqueue,
-    hasSnapshot: (ref: AgentSessionLiveRef): boolean => snapshotsByRef.has(liveSessionRefKey(ref)),
     /** Lists the live sessions of every repository on this runtime. */
     listSnapshots: () =>
       Effect.forEach([...snapshotsByRef.values()], (snapshot) =>

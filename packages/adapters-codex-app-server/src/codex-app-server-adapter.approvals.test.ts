@@ -6,7 +6,6 @@ import {
 } from "@openducktor/contracts";
 import type { AgentEvent } from "@openducktor/core";
 import {
-  codexSessionRef,
   codexSessionRuntimeRef,
   codexStartSessionInput,
   codexThreadFixture,
@@ -14,11 +13,13 @@ import {
   codexUserMessageInput,
   createAdapterWithTransport,
   createHarness,
+  flushCodexAdapterWork,
   RecordingTransport,
   waitForEvent,
   TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 import type { CodexJsonRpcRequest } from "./index";
+import { z } from "zod";
 
 const runtimeEventReceivedAt = "2026-07-06T12:00:00.000Z";
 
@@ -713,7 +714,7 @@ describe("CodexAppServerAdapter approvals", () => {
     ).toThrow();
   });
 
-  test("clears pending Codex input state when local stop cleanup runs", async () => {
+  test("drops a pending Codex question when its turn ends", async () => {
     const streamListeners: RuntimeListener[] = [];
     const subscribeEvents = mock((_runtimeId: string, listener) => {
       streamListeners.push((event) => listener(withRuntimeReceivedAt(event)));
@@ -779,8 +780,32 @@ describe("CodexAppServerAdapter approvals", () => {
     }
     expect(snapshot.pendingQuestions).toContainEqual(expect.objectContaining({ requestId }));
 
-    await adapter.stopSession(codexSessionRef("thread/start-runtime-live"));
+    const endTurn = async (turnId: string) => {
+      streamListeners[0]?.({
+        runtimeId: "runtime-live",
+        kind: "notification",
+        message: {
+          method: "turn/completed",
+          params: {
+            threadId: "thread/start-runtime-live",
+            turn: z
+              .json()
+              .parse(codexTurnFixture({ id: turnId, items: [], status: "interrupted" })),
+          },
+        },
+      });
+      await flushCodexAdapterWork();
+    };
+    // A late end of an earlier turn keeps the question of the current turn.
+    await endTurn("turn-earlier");
+    expect(adapter.listLiveSessionSnapshots("runtime-live")[0]?.pendingQuestions).toHaveLength(1);
 
+    // Codex drops the requests of a turn that ends, without a notice.
+    await endTurn("turn-question");
+    expect(adapter.listLiveSessionSnapshots("runtime-live")[0]?.pendingQuestions).toEqual([]);
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "question_resolved", requestId }),
+    );
     await expect(
       adapter.replyQuestion({
         ...codexSessionRuntimeRef("thread/start-runtime-live"),

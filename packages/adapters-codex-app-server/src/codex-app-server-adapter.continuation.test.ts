@@ -95,19 +95,12 @@ const createContinuationAdapter = ({
           case "configRequirements/read":
             return { requirements: null };
           case "thread/read":
+            return { thread: codexThreadFixture({ id: threadId, cwd, status: threadStatus }) };
+          case "thread/turns/list":
             return {
-              thread: codexThreadFixture({
-                id: threadId,
-                cwd,
-                status: threadStatus,
-                turns: [
-                  codexTurnFixture({
-                    id: "turn-1",
-                    items: [],
-                    status: latestTurnStatus,
-                  }),
-                ],
-              }),
+              data: [codexTurnFixture({ id: "turn-1", items: [], status: latestTurnStatus })],
+              nextCursor: null,
+              backwardsCursor: null,
             };
           case "thread/resume": {
             resumeCount += 1;
@@ -192,13 +185,27 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
       runtimeKind: "codex",
       workingDirectory: "/repo",
     });
-    expect(methodsOf(calls)).toEqual(["model/list", "thread/read", "thread/resume", "turn/start"]);
+    expect(methodsOf(calls)).toEqual([
+      "model/list",
+      "thread/read",
+      "thread/turns/list",
+      "thread/resume",
+      "turn/start",
+    ]);
     expect(calls.find((call) => call.method === "thread/resume")?.params).toMatchObject({
       config: expectedThreadConfig("repo", specPlanBuildWorkflow.role("build").tools),
       cwd: "/repo",
     });
-    const threadRead = calls.find((call) => call.method === "thread/read");
-    expect(threadRead?.params).toMatchObject({ threadId: "thread-1", includeTurns: true });
+    // The probe reads the latest turn only, not the whole history.
+    expect(calls.find((call) => call.method === "thread/read")?.params).toEqual({
+      threadId: "thread-1",
+      includeTurns: false,
+    });
+    expect(calls.find((call) => call.method === "thread/turns/list")?.params).toMatchObject({
+      threadId: "thread-1",
+      limit: 1,
+      sortDirection: "desc",
+    });
     const turnStart = calls.find((call) => call.method === "turn/start");
     expect(turnStart?.params).toMatchObject({
       threadId: "thread-1",
@@ -300,6 +307,29 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
     expect(methodsOf(calls)).not.toContain("thread/name/set");
     expect(methodsOf(calls)).toContain("turn/start");
     expect(adapter.listLiveSessionSnapshots("runtime-live")[0]?.startedAt).toBe(resumed.startedAt);
+  });
+
+  test("continues an open session with the current runtime policy", async () => {
+    const { adapter, calls } = createContinuationAdapter({
+      threadStatus: { type: "idle" },
+      latestTurnStatus: "interrupted",
+    });
+    await adapter.resumeSession(continuationInput());
+    calls.length = 0;
+
+    await adapter.continueInterruptedTurn(
+      continuationInput({
+        runtimePolicy: {
+          kind: "codex",
+          policy: { ...defaultCodexEffectivePolicy(), approvalPolicy: "untrusted" },
+        },
+      }),
+    );
+
+    expect(methodsOf(calls)).not.toContain("thread/resume");
+    expect(calls.find((call) => call.method === "turn/start")?.params).toMatchObject({
+      approvalPolicy: "untrusted",
+    });
   });
 
   test("rejects a continuation whose session scope conflicts with the attached session", async () => {

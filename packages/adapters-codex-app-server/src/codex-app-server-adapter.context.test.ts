@@ -228,7 +228,7 @@ describe("CodexAppServerAdapter context loading", () => {
     ).toEqual([]);
   });
 
-  test("opens a thread while another open of the same thread is in flight", async () => {
+  test("reuses an open in flight instead of a second Codex resume", async () => {
     const transport = new RecordingTransport("runtime-live", false);
     const request = transport.request.bind(transport);
     const resumeStarted = Promise.withResolvers<void>();
@@ -253,6 +253,26 @@ describe("CodexAppServerAdapter context loading", () => {
     const expected = { externalSessionId: "thread/start-runtime-live" };
     await expect(first).resolves.toMatchObject(expected);
     await expect(second).resolves.toMatchObject(expected);
+    expect(transport.calls.filter((call) => call.method === "thread/resume")).toHaveLength(1);
+  });
+
+  test("resumes a thread during its import only after the import attaches", async () => {
+    const transport = new RecordingTransport("runtime-live", false);
+    const { adapter } = createHarness({ transportFactory: () => transport });
+    const ref = codexSessionRef();
+
+    const source = await adapter.openExistingSession(ref);
+    let resumed = false;
+    const resuming = adapter.resumeSession(ref).then(() => {
+      resumed = true;
+    });
+    await flushCodexAdapterWork();
+    expect(resumed).toBe(false);
+
+    await source.attach();
+    await resuming;
+    expect(transport.calls.filter((call) => call.method === "thread/resume")).toHaveLength(1);
+    await adapter.releaseRuntime("runtime-live");
   });
 
   test("projects usage that arrives after a successful null resume", async () => {

@@ -139,7 +139,6 @@ test("keeps the sessions of every repository on the shared runtime", async () =>
     repoA,
     { ...repoB, activity: "running" },
   ]);
-  expect(projection.hasSnapshot(repoA.ref)).toBe(true);
   expect(changes.filter((change) => change.type === "session_removed")).toEqual([]);
 
   // A full projection lists every owned session, so it removes only sessions that ended.

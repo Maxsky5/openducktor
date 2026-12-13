@@ -667,6 +667,12 @@ export class CodexAppServerAdapter
   }
 
   async resumeSession(input: ResumeAgentSessionInput): Promise<AgentSessionSummary> {
+    return this.runtimeEvents.resumeReplay.openExclusively(input.externalSessionId, () =>
+      this.resumeLockedSession(input),
+    );
+  }
+
+  private async resumeLockedSession(input: ResumeAgentSessionInput): Promise<AgentSessionSummary> {
     assertCodexRuntimePolicyBinding(input, "resume Codex session");
     const sessionPolicy = resolveCodexSessionScopePolicy(
       input,
@@ -787,7 +793,7 @@ export class CodexAppServerAdapter
       return { ...session.summary, firstTurnCompleted };
     }
     if (!input.model) {
-      const session = await this.ensureSessionState(input);
+      const session = await this.openThreadState(input);
       markAgentWorkAccepted(input);
       return session;
     }
@@ -886,10 +892,21 @@ export class CodexAppServerAdapter
     await this.models.validate(client, runtimeId, model);
 
     let thread: Awaited<ReturnType<typeof client.threadRead>>["thread"];
+    let latestTurn: Awaited<ReturnType<typeof client.threadTurnsList>>["data"][number] | undefined;
     try {
+      // Only the status of the latest turn matters, so the read skips the history.
       ({ thread } = await client.threadRead({
         threadId: input.externalSessionId,
-        includeTurns: true,
+        includeTurns: false,
+      }));
+      ({
+        data: [latestTurn],
+      } = await client.threadTurnsList({
+        threadId: input.externalSessionId,
+        cursor: null,
+        limit: 1,
+        sortDirection: "desc",
+        itemsView: "notLoaded",
       }));
     } catch (cause) {
       if (isCodexThreadNotLoadedError(cause)) {
@@ -946,7 +963,6 @@ export class CodexAppServerAdapter
         message: `Codex session '${input.externalSessionId}' is waiting for a pending approval or question.`,
       });
     }
-    const latestTurn = thread.turns.at(-1);
     if (!latestTurn) {
       throw interruptedTurnResumeError({
         reason: "ineligible_turn_state",
@@ -967,9 +983,19 @@ export class CodexAppServerAdapter
     }
 
     // Codex keeps an interrupted thread open, so only a thread that is not open needs a resume.
-    const session =
-      this.localSessions.get(input.externalSessionId) ??
-      (await this.openInterruptedThread(input, sessionPolicy, client, runtimeId, model));
+    // The open session takes the current runtime policy, as for every other control.
+    const session = await this.runtimeEvents.resumeReplay.openExclusively(
+      input.externalSessionId,
+      async () =>
+        resolveCodexPolicyBoundSession({
+          input,
+          actions: { lookup: "continue the turn of", context: "continue Codex turn" },
+          getSession: (externalSessionId) => this.localSessions.get(externalSessionId),
+          bindSession: () =>
+            this.openInterruptedThread(input, sessionPolicy, client, runtimeId, model),
+          bindMissing: true,
+        }),
+    );
     let continuationIssued = false;
     const continuationContext = this.turnLifecycleContext();
     continuationContext.assertCurrent = () => input.workStartGuard?.assertCurrent();
@@ -1899,7 +1925,9 @@ export class CodexAppServerAdapter
   async openExistingSession(
     input: RuntimePolicyBoundSessionRef,
   ): Promise<RuntimeSessionImportSource> {
-    const { release, finish, markResponse } = await this.runtimeEvents.resumeReplay.hold(
+    // The source keeps the open lock until the workspace attaches or disposes it.
+    const unlock = await this.runtimeEvents.resumeReplay.lockOpen(input.externalSessionId);
+    const { release, finish, markResponse } = this.runtimeEvents.resumeReplay.hold(
       input.externalSessionId,
     );
     try {
@@ -1908,13 +1936,21 @@ export class CodexAppServerAdapter
         metadata,
         selectedModel: session.model ? { ...session.model, runtimeKind: "codex" } : null,
         attach: async () => {
-          this.localSessions.remember(session, response);
-          await finish();
+          try {
+            this.localSessions.remember(session, response);
+            await finish();
+          } finally {
+            unlock();
+          }
         },
-        dispose: release,
+        dispose: () => {
+          release();
+          unlock();
+        },
       };
     } catch (error) {
       release();
+      unlock();
       throw error;
     }
   }
@@ -2090,9 +2126,18 @@ export class CodexAppServerAdapter
       : resolveCodexPolicyBoundSession({ ...resolution, bindMissing: false });
   }
 
-  private async ensureSessionState(
-    input: RuntimePolicyBoundSessionRef,
-  ): Promise<AgentSessionSummary> {
+  /** Opens the thread of the ref, unless an open session already covers the ref. */
+  private ensureSessionState(input: RuntimePolicyBoundSessionRef): Promise<AgentSessionSummary> {
+    return this.runtimeEvents.resumeReplay.openExclusively(input.externalSessionId, async () => {
+      const open = this.localSessions.get(input.externalSessionId);
+      if (open && (open.summary.sessionAssociation.kind !== "unbound" || !input.sessionScope))
+        return open.summary;
+      return this.openThreadState(input);
+    });
+  }
+
+  /** Resumes the thread of the ref. The caller holds the open lock of the thread. */
+  private async openThreadState(input: RuntimePolicyBoundSessionRef): Promise<AgentSessionSummary> {
     assertCodexRuntimePolicyBinding(input, "ensure Codex session state");
     const sessionPolicy = resolveCodexSessionScopePolicy(
       input,
@@ -2870,21 +2915,7 @@ export class CodexAppServerAdapter
         new Error(
           `The Codex session started background commands again after ${BACKGROUND_STOP_ROUNDS} stop rounds: ${codexCommandList(commands)}. The session keeps them. Stop the subagents or the commands that still run, then stop the session again.`,
         ),
-      idle: () => this.clearStoppedTurnInput(session),
     });
-  }
-
-  /** Codex drops the pending requests of an interrupted turn without a notice, so Stop drops ours. */
-  private clearStoppedTurnInput(session: CodexSessionState): void {
-    const { runtimeId, threadId } = session;
-    const childIds = this.subagents
-      .descendantRoutesForParent(threadId, runtimeId, () => true)
-      .map((route) => route.childExternalSessionId);
-    for (const id of [threadId, ...childIds]) {
-      this.pendingInput.clearSession(id, runtimeId);
-      this.asyncQuestions.clearSession(runtimeId, id);
-      this.runtimeEvents.deniedActions.clearThread(runtimeId, id);
-    }
   }
 
   /** Stops one background terminal of the session tree of the ref. */

@@ -1141,6 +1141,20 @@ export class CodexRuntimeSessionEvents {
       this.handleServerRequestResolvedNotification(event.runtimeId, notification);
       return;
     }
+    // Codex drops the pending requests of a thread without a notice when a turn starts, and those
+    // of a turn when it ends.
+    if (notification?.method === "turn/started" || notification?.method === "turn/completed") {
+      const endedTurnId =
+        notification.method === "turn/completed" ? notification.params.turn.id : undefined;
+      const dropped = this.deps.pendingInput.nativeRequestsOfThread(
+        event.runtimeId,
+        threadId,
+        endedTurnId,
+      );
+      if (dropped.length > 0) this.markSnapshotChanged(event.runtimeId, threadId);
+      for (const request of dropped)
+        this.resolvePendingServerRequest(threadId, request.id, event.runtimeId);
+    }
     const session = this.deps.sessions.get(threadId);
     if (session && session.runtimeId !== event.runtimeId) {
       if (isServerRequest) {

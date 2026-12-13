@@ -15,6 +15,7 @@ import {
   codexAgentMessageItemFixture,
   codexCollabAgentToolCallFixture,
   codexCommandExecutionItemFixture,
+  codexTokenUsageFixture,
 } from "./test-fixtures/codex-protocol";
 import type { AgentSessionLiveSnapshot } from "@openducktor/contracts";
 import type { CodexAppServerAdapterOptions } from "./types";
@@ -575,6 +576,36 @@ describe("CodexAppServerAdapter background terminals", () => {
       await expect(session.adapter.stopBackgroundTask(taskRef)).rejects.toThrow(
         "Codex could not stop the background command 'bun run dev': Codex lists no running terminal for the command 'bun run dev'.",
       );
+    } finally {
+      session.unsubscribe();
+    }
+  });
+
+  test("keeps the thread open after Stop, so the next message needs no resume", async () => {
+    const session = await startSession();
+    try {
+      await session.emitTurn("turn/started", "turn-1");
+      await session.emit({
+        method: "thread/tokenUsage/updated",
+        params: { threadId: THREAD_ID, turnId: "turn-1", tokenUsage: codexTokenUsageFixture(900) },
+      });
+      await session.adapter.stopSession(session.ref);
+      await session.emit({
+        method: "turn/completed",
+        params: {
+          threadId: THREAD_ID,
+          turn: codexTurnFixture({ id: "turn-1", status: "interrupted", items: [] }),
+        },
+      });
+      const callsAfterStop = session.transport.calls.length;
+
+      expect(session.snapshot()).toMatchObject({ contextUsage: { totalTokens: 900 } });
+      await session.adapter.sendUserMessage(
+        codexUserMessageInput({ parts: [{ kind: "text", text: "Continue" }] }),
+      );
+      const methods = session.transport.calls.slice(callsAfterStop).map(({ method }) => method);
+      expect(methods).toContain("turn/start");
+      expect(methods).not.toContain("thread/resume");
     } finally {
       session.unsubscribe();
     }
