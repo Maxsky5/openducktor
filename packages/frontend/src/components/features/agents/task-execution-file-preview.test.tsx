@@ -1,3 +1,5 @@
+import { ShellPlatformContext } from "@/lib/shell-platform";
+import { createUnavailableShellBridge } from "@/lib/shell-bridge";
 import { ChatFileLinkProvider } from "./agent-chat/agent-chat-file-link-provider";
 import type { ChatFileLinkOwner } from "./agent-chat/agent-chat-file-link-context";
 import { AgentChatMarkdownRenderer } from "./agent-chat/agent-chat-markdown-renderer";
@@ -716,33 +718,40 @@ describe("TaskExecutionSelectedFilePreview", () => {
     ["clip.webm", "video/webm", "video"],
   ] as const) {
     previewTest(
-      `opens ${file} with playback controls and releases the URL after a decode error`,
+      `streams ${file} with playback controls and stops after a decode error`,
       async () => {
         const selectedFile = { rootPath: "/repo", relativePath: file };
         readTextFileMock.mockResolvedValue({
           ...selectedFile,
           kind: "media",
           mime,
-          base64: "AQID",
+          streamId: "test-stream",
           size: 3,
           mtimeMs: 1,
           revision: "rev",
         });
-        const revoke = spyOn(URL, "revokeObjectURL");
-        try {
-          render(renderPreview({ selectedFile, onClose: () => {} }));
-          const player = await screen.findByLabelText(file);
-          expect(player.localName).toBe(tag);
-          expect(player.hasAttribute("controls")).toBe(true);
-          const url = player.getAttribute("src");
-          expect(url).toStartWith("blob:");
-          expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
-          fireEvent.error(player);
-          expect(screen.getByRole("alert").textContent).toContain("Cannot play");
-          expect(revoke).toHaveBeenCalledWith(url);
-        } finally {
-          revoke.mockRestore();
-        }
+        const shell = {
+          ...createUnavailableShellBridge(),
+          resolveMediaSource: async (id: string) => ({
+            src: `https://host.test/media-preview/${id}`,
+            crossOrigin: "anonymous" as const,
+          }),
+        };
+        render(
+          <ShellPlatformContext.Provider value={shell}>
+            {renderPreview({ selectedFile, onClose: () => {} })}
+          </ShellPlatformContext.Provider>,
+        );
+        const player = await screen.findByLabelText(file);
+        expect(player.localName).toBe(tag);
+        expect(player.hasAttribute("controls")).toBe(true);
+        await waitFor(() =>
+          expect(player.getAttribute("src")).toBe("https://host.test/media-preview/test-stream"),
+        );
+        expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
+        fireEvent.error(player);
+        expect(screen.getByRole("alert").textContent).toContain("Cannot play");
+        expect(player.hasAttribute("src")).toBe(false);
       },
     );
   }

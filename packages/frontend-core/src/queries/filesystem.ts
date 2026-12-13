@@ -252,7 +252,7 @@ export const workspaceImageFileQueryOptions = (
   rootPath: string,
   relativePath: string,
   scope?: WorkspaceFileScope,
-) => queryOptions(binaryReadOptions(runnerId, rootPath, relativePath, scope, "image"));
+) => queryOptions(imageReadOptions(runnerId, rootPath, relativePath, scope));
 
 export const workspaceFilePreviewQueryOptions = (
   runnerId: RunnerId,
@@ -264,13 +264,19 @@ export const workspaceFilePreviewQueryOptions = (
   const filename = relativePath.slice(relativePath.lastIndexOf("/") + 1);
   const dot = filename.lastIndexOf(".");
   const extension = dot > 0 ? filename.slice(dot) : "";
-  const media = options?.mediaPreview && mediaPreviewMime(extension);
-  if (media || imagePreviewMime(extension)) {
-    const kind = media ? "media" : "image";
+  if (options?.mediaPreview && mediaPreviewMime(extension))
+    return queryOptions<WorkspaceTextFileReadResult>({
+      queryKey: [
+        ...filesystemQueryKeys.textFile(runnerId, rootPath, relativePath, scope),
+        "media-preview",
+      ],
+      ...fileReadOptions(runnerId, rootPath, relativePath, scope, true),
+      gcTime: 0,
+    });
+  if (imagePreviewMime(extension))
     return queryOptions<WorkspaceTextFileReadResult>(
-      binaryReadOptions(runnerId, rootPath, relativePath, scope, kind),
+      imageReadOptions(runnerId, rootPath, relativePath, scope),
     );
-  }
   return queryOptions<WorkspaceTextFileReadResult>({
     queryKey: filesystemQueryKeys.textFile(runnerId, rootPath, relativePath, scope),
     ...fileReadOptions(runnerId, rootPath, relativePath, scope),
@@ -298,23 +304,16 @@ export const workspaceTextFileWriteMutationOptions = (queryClient: QueryClient) 
     },
   });
 
-const binaryReadOptions = (
+const imageReadOptions = (
   runnerId: RunnerId,
   rootPath: string,
   relativePath: string,
-  scope: WorkspaceFileScope | undefined,
-  kind: "media" | "image",
+  scope?: WorkspaceFileScope,
 ) => {
-  const read = fileReadOptions(runnerId, rootPath, relativePath, scope, kind === "media");
+  const read = fileReadOptions(runnerId, rootPath, relativePath, scope);
   return {
     ...read,
-    queryKey:
-      kind === "image"
-        ? filesystemQueryKeys.image(runnerId, rootPath, relativePath, scope)
-        : ([
-            ...filesystemQueryKeys.textFile(runnerId, rootPath, relativePath, scope),
-            "media-preview",
-          ] as const),
+    queryKey: filesystemQueryKeys.image(runnerId, rootPath, relativePath, scope),
     queryFn: (context: { client: QueryClient; signal: AbortSignal }) =>
       runImagePreview(context.signal, () => read.queryFn(context)),
     // Large file data must leave the cache when its last preview closes.

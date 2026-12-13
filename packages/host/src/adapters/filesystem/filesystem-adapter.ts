@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, type BigIntStats } from "node:fs";
 import { access, lstat, open, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -20,6 +20,13 @@ const NONBLOCKING_OPEN_FLAG = process.platform === "win32" ? 0 : constants.O_NON
 
 // Windows file IDs are 64-bit and can pass Number.MAX_SAFE_INTEGER, so two files can get one
 // Number. The file identity uses bigint stats.
+const revisionForMedia = (metadata: BigIntStats): string =>
+  createHash("sha256")
+    .update(
+      [metadata.dev, metadata.ino, metadata.size, metadata.mtimeNs, metadata.ctimeNs].join(":"),
+    )
+    .digest("hex");
+
 const revisionForFile = (bytes: Uint8Array, identity: { dev: bigint; ino: bigint }): string =>
   `sha256:${createHash("sha256").update(bytes).digest("hex")}:file:${identity.dev}:${identity.ino}`;
 
@@ -239,6 +246,24 @@ export const createFilesystemAdapter = (): FilesystemPort => ({
     });
   },
   stat(inputPath, options) {
+    if (options?.mediaRevision) {
+      return Effect.tryPromise({
+        try: async () => {
+          const metadata =
+            options.followSymbolicLinks === false
+              ? await lstat(inputPath, { bigint: true })
+              : await stat(inputPath, { bigint: true });
+          return {
+            isDirectory: metadata.isDirectory(),
+            isFile: metadata.isFile(),
+            size: Number(metadata.size),
+            mtimeMs: Number(metadata.mtimeMs),
+            mediaRevision: revisionForMedia(metadata),
+          };
+        },
+        catch: (cause) => toHostOperationError(cause, "filesystem.stat", { path: inputPath }),
+      });
+    }
     return Effect.gen(function* () {
       const metadata = yield* Effect.tryPromise({
         try: () => (options?.followSymbolicLinks === false ? lstat(inputPath) : stat(inputPath)),
@@ -266,3 +291,38 @@ export const createFilesystemAdapter = (): FilesystemPort => ({
   },
   ...filesystemPathText,
 });
+
+/** Stream the descriptor whose identity the runner checked, even if the path changes later. */
+export const openMediaFileStream = (input: {
+  rootPath: string;
+  relativePath: string;
+  revision: string;
+  start: number;
+  end: number;
+  signal: AbortSignal;
+}) =>
+  Effect.tryPromise({
+    try: async () => {
+      const file = await open(
+        path.join(input.rootPath, input.relativePath),
+        constants.O_RDONLY | NONBLOCKING_OPEN_FLAG,
+      );
+      try {
+        const metadata = await file.stat({ bigint: true });
+        if (!metadata.isFile() || revisionForMedia(metadata) !== input.revision)
+          throw new Error("The media file changed. Reopen the preview.");
+        input.signal.throwIfAborted();
+        return file.createReadStream({
+          start: input.start,
+          end: input.end,
+          signal: input.signal,
+          autoClose: true,
+        });
+      } catch (cause) {
+        await file.close();
+        throw cause;
+      }
+    },
+    catch: (cause) =>
+      toHostOperationError(cause, "filesystem.openMediaFileStream", { path: input.relativePath }),
+  });

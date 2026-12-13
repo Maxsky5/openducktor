@@ -8,6 +8,7 @@ const BACKEND_ROUTE_NAMESPACES = new Set([
   "shutdown",
   "channel",
   "local-attachment-preview",
+  "media-preview",
   "task-assets",
   "terminal",
   "browser",

@@ -1,3 +1,4 @@
+import { useShellPlatform } from "@/lib/shell-platform";
 import type { WorkspaceTextFileReadResult } from "@openducktor/contracts";
 import { formatFileSize } from "@openducktor/frontend-core/tasks/artifacts/artifact-presentation";
 import { AudioLines } from "lucide-react";
@@ -9,24 +10,29 @@ export function MediaFilePreview({ result, active }: { result: MediaFile; active
   const player = useRef<HTMLMediaElement | null>(null);
   const [failed, setFailed] = useState(false);
   const [resolution, setResolution] = useState("");
-  const { mime, base64, relativePath, size } = result;
+  const { mime, streamId, relativePath, size } = result;
+  const { resolveMediaSource } = useShellPlatform();
   const video = mime.startsWith("video/");
   useEffect(() => {
     const node = player.current;
-    if (!node || failed) return;
-    let blob: Blob;
-    try {
-      blob = new Blob([Uint8Array.fromBase64(base64)], { type: mime });
-    } catch {
-      setFailed(true);
-      return;
-    }
-    // The effect revokes this URL on a decode failure, a source change, or unmount.
-    // react-doctor-disable-next-line react-doctor/no-create-object-url-without-revoke
-    const url = URL.createObjectURL(blob);
-    node.src = url;
-    return () => URL.revokeObjectURL(url);
-  }, [base64, mime, failed]);
+    if (!node || failed || !streamId) return;
+    let disposed = false;
+    void resolveMediaSource(streamId).then(
+      ({ src, crossOrigin }) => {
+        if (disposed) return;
+        node.crossOrigin = crossOrigin;
+        node.src = src;
+      },
+      () => {
+        if (!disposed) setFailed(true);
+      },
+    );
+    return () => {
+      disposed = true;
+      node.removeAttribute("src");
+      node.load();
+    };
+  }, [streamId, resolveMediaSource, failed]);
 
   useLayoutEffect(() => {
     if (!active) return;
@@ -34,11 +40,17 @@ export function MediaFilePreview({ result, active }: { result: MediaFile; active
     return () => node?.pause();
   }, [active]);
 
+  if (!streamId)
+    return (
+      <p role="alert" className="p-4 text-sm text-destructive">
+        Update the host and reopen this media preview.
+      </p>
+    );
   if (failed)
     return (
       <p role="alert" className="p-4 text-sm text-destructive">
-        Cannot play this {video ? "video" : "audio file"}. Check the file and use a codec that your
-        browser supports.
+        Cannot play this {video ? "video" : "audio file"}. Reopen the file. Check the host
+        connection and the codec if playback still fails.
       </p>
     );
 

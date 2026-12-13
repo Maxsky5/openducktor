@@ -1,0 +1,136 @@
+import { randomUUID } from "node:crypto";
+import {
+  MEDIA_PREVIEW_PATH,
+  workspaceTextFileReadInputSchema,
+  workspaceTextFileReadResultSchema,
+  type WorkspaceTextFileReadResult,
+} from "@openducktor/contracts";
+import { openMediaFileStream } from "@openducktor/host";
+import { Effect } from "effect";
+import type { HostChannelOptions } from "./host-channel";
+import { nodeReadableStream } from "./node-readable-stream";
+
+const MAX_MEDIA_PREVIEWS_PER_CHANNEL = 128;
+
+type Media = Extract<WorkspaceTextFileReadResult, { kind: "media" }>;
+type Range = { start: number; end: number };
+
+function byteRange(header: string | null, size: number): Range | null {
+  if (header === null) return { start: 0, end: size - 1 };
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
+  if (!match || (!match[1] && !match[2])) return null;
+  if (!match[1]) {
+    const suffix = Number(match[2]);
+    return suffix > 0 ? { start: Math.max(0, size - suffix), end: size - 1 } : null;
+  }
+  const start = Number(match[1]);
+  const end = match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+  return start <= end ? { start, end } : null;
+}
+
+type Lease = {
+  origin: string;
+  signal: AbortSignal;
+  read: (signal: AbortSignal) => Promise<Media | null>;
+};
+
+/** One registry per listener. Each channel owns its media URLs until it closes. */
+export function createMediaPreviews() {
+  const leases = new Map<string, Lease>();
+  function attach(options: HostChannelOptions, origin: string, stops: Set<() => void>) {
+    const owned = new Map<string, string>();
+    const controller = new AbortController();
+    const lifetime = options.signal
+      ? AbortSignal.any([controller.signal, options.signal])
+      : controller.signal;
+    stops.add(() => {
+      controller.abort();
+      for (const id of owned.values()) leases.delete(id);
+      owned.clear();
+    });
+    const invoke: HostChannelOptions["invoke"] = async (command, args, signal) => {
+      const reply = await options.invoke(command, args, signal);
+      if (
+        command !== "filesystem_read_text_file" ||
+        args.mediaPreview !== true ||
+        !("result" in reply) ||
+        lifetime.aborted
+      )
+        return reply;
+      const metadata = workspaceTextFileReadResultSchema.parse(reply.result);
+      if (metadata.kind !== "media") return reply;
+      const { readContext: _context, ...input } = workspaceTextFileReadInputSchema.parse(args);
+      const key = JSON.stringify([input, metadata.revision]);
+      const streamId = owned.get(key) ?? randomUUID();
+      owned.delete(key);
+      owned.set(key, streamId);
+      if (owned.size > MAX_MEDIA_PREVIEWS_PER_CHANNEL) {
+        const first = owned.entries().next().value;
+        if (first) {
+          owned.delete(first[0]);
+          leases.delete(first[1]);
+        }
+      }
+      leases.set(streamId, {
+        origin: origin === "file://" ? "null" : origin,
+        signal: lifetime,
+        async read(signal) {
+          if (options.refusal()) return null;
+          const current = await options.invoke(command, input, signal);
+          if (!("result" in current)) return null;
+          const result = workspaceTextFileReadResultSchema.parse(current.result);
+          return result.kind === "media" && result.revision === metadata.revision ? result : null;
+        },
+      });
+      return { result: { ...metadata, streamId } };
+    };
+    return invoke;
+  }
+
+  async function serve(request: Request, path: string): Promise<Response> {
+    const lease = leases.get(path.slice(MEDIA_PREVIEW_PATH.length));
+    const origin = request.headers.get("origin");
+    const sameOrigin =
+      !origin &&
+      request.headers.get("sec-fetch-site") === "same-origin" &&
+      lease?.origin === new URL(request.url).origin;
+    if (!lease || lease.signal.aborted || (!sameOrigin && origin !== lease.origin))
+      return new Response(null, { status: 404 });
+    const headers = new Headers({
+      "cache-control": "private, no-store, no-transform",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+      "accept-ranges": "bytes",
+      "access-control-allow-origin": lease.origin,
+      "access-control-allow-credentials": "true",
+      vary: "Origin",
+    });
+    const reject = (status: number) => new Response(null, { status, headers });
+    if (request.method !== "GET" && request.method !== "HEAD") return reject(405);
+    const signal = AbortSignal.any([request.signal, lease.signal]);
+    const file = await lease.read(signal);
+    if (!file || signal.aborted) return reject(410);
+    const header = request.headers.get("range");
+    const range = byteRange(header, file.size);
+    if (!range) {
+      headers.set("content-range", `bytes */${file.size}`);
+      return reject(416);
+    }
+    const { start, end } = range;
+    let body: ReadableStream<Uint8Array> | null = null;
+    if (request.method === "GET") {
+      const opened = await Effect.runPromise(
+        Effect.result(openMediaFileStream({ ...file, start, end, signal })),
+      );
+      if (opened._tag === "Failure") return reject(410);
+      body = nodeReadableStream(opened.success);
+    }
+    headers.set("content-type", file.mime);
+    headers.set("content-length", String(end - start + 1));
+    if (header !== null) headers.set("content-range", `bytes ${start}-${end}/${file.size}`);
+    return new Response(body, { status: header === null ? 200 : 206, headers });
+  }
+  return { attach, serve };
+}
+
+export type MediaPreviews = ReturnType<typeof createMediaPreviews>;

@@ -1,4 +1,6 @@
+import { createMediaPreviews } from "@openducktor/remote-host/media-preview";
 import {
+  MEDIA_PREVIEW_PATH,
   HOST_CHANNEL_SUBPROTOCOL,
   REMOTE_SOCKET_AUTHORIZATION_PREFIX,
 } from "@openducktor/contracts";
@@ -28,7 +30,7 @@ export type ElectronHostChannelServer = {
 /**
  * Serves the host channel of the desktop windows on a loopback port. A socket must come from a
  * renderer origin and offer the per-launch token, which only OpenDucktor windows receive over IPC.
- * The listener serves no other route.
+ * Only an authorized channel can register a media stream on this listener.
  */
 export const startElectronHostChannelServer = async ({
   rendererOrigins,
@@ -39,6 +41,7 @@ export const startElectronHostChannelServer = async ({
   channel: HostChannelOptions;
   onError(cause: unknown): void;
 }): Promise<ElectronHostChannelServer> => {
+  const mediaPreviews = createMediaPreviews();
   const token = randomBytes(32).toString("base64url");
   const authorization = `${REMOTE_SOCKET_AUTHORIZATION_PREFIX}${token}`;
   const server = await startNodeFetchServer<HostWebSocketData>({
@@ -48,12 +51,15 @@ export const startElectronHostChannelServer = async ({
     onError,
     fetch(request, requestServer) {
       const url = new URL(request.url);
-      if (url.pathname !== "/channel" || request.method !== "GET")
-        return new Response("Not found.", { status: 404 });
       // A page that resolves another name to loopback cannot reach the channel.
       if (request.headers.get("host") !== `${LOOPBACK_HOST}:${requestServer.port}`)
         return new Response("Request host is not allowed.", { status: 403 });
-      if (!rendererOrigins.has(request.headers.get("origin") ?? ""))
+      if (url.pathname.startsWith(MEDIA_PREVIEW_PATH))
+        return mediaPreviews.serve(request, url.pathname);
+      if (url.pathname !== "/channel" || request.method !== "GET")
+        return new Response("Not found.", { status: 404 });
+      const origin = request.headers.get("origin") ?? "";
+      if (!rendererOrigins.has(origin))
         return new Response("Socket origin is not allowed.", { status: 403 });
       const offered = offeredSubprotocols(request);
       if (
@@ -62,7 +68,12 @@ export const startElectronHostChannelServer = async ({
         !tokensMatch(offered[1], authorization)
       )
         return new Response("Socket authorization is missing or invalid.", { status: 401 });
-      return requestServer.upgrade({ data: createHostChannelSocketData(channel) })
+      return requestServer.upgrade({
+        data: createHostChannelSocketData({
+          ...channel,
+          media: { previews: mediaPreviews, origin },
+        }),
+      })
         ? undefined
         : new Response("WebSocket upgrade failed.", { status: 500 });
     },

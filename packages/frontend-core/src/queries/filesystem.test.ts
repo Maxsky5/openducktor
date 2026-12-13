@@ -91,7 +91,7 @@ test.each([true, false])(
             ...input,
             kind: "media",
             mime: "audio/wav",
-            base64: "AQID",
+            streamId: crypto.randomUUID(),
             revision: "rev",
             size: 3,
             mtimeMs: 0,

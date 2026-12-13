@@ -1,7 +1,6 @@
 import { z } from "zod";
 
-// Base64 and the command envelope must fit in the 32 MiB remote reply.
-export const MAX_MEDIA_PREVIEW_BYTES = 20 * 1024 * 1024;
+export const MEDIA_PREVIEW_PATH = "/media-preview/";
 
 const mimeByExtension = {
   ".mp3": "audio/mpeg",

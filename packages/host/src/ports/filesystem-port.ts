@@ -13,9 +13,11 @@ export type FilesystemStats = {
   isFile?: boolean;
   size?: number;
   mtimeMs?: number;
+  mediaRevision?: string;
 };
 type FilesystemStatOptions = {
   followSymbolicLinks?: boolean;
+  mediaRevision?: boolean;
 };
 export type FilesystemFileSnapshot = {
   bytes: Uint8Array;

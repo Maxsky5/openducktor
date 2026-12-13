@@ -45,7 +45,7 @@ describe("workspace text file contracts", () => {
       size: 3,
       mtimeMs: 0,
       revision: "v1",
-      base64: "AQID",
+      streamId: crypto.randomUUID(),
       mime: "video/mp4",
     };
     expect(workspaceTextFileReadResultSchema.parse(media)).toEqual(media);

@@ -1,4 +1,4 @@
-import { MAX_MEDIA_PREVIEW_BYTES, mediaPreviewMimeSchema } from "./media-preview";
+import { mediaPreviewMimeSchema } from "./media-preview";
 import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import { gitReadContextSchema } from "./git-schemas";
@@ -131,12 +131,10 @@ export const workspaceTextFileReadResultSchema = z.discriminatedUnion("kind", [
     rootPath: z.string().min(1),
     relativePath: z.string().min(1),
     mime: mediaPreviewMimeSchema,
-    base64: z
-      .string()
-      .min(1)
-      .max(4 * Math.ceil(MAX_MEDIA_PREVIEW_BYTES / 3)),
+    // The host channel adds the identifier after the runner authorizes the file.
+    streamId: z.uuid().optional(),
     revision: z.string().min(1),
-    size: z.number().int().positive().max(MAX_MEDIA_PREVIEW_BYTES),
+    size: z.number().int().positive(),
     mtimeMs: z.number().nonnegative().nullable(),
   }),
   z.object({

@@ -1,6 +1,15 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  truncate,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Cause, Effect, Option } from "effect";
@@ -184,7 +193,6 @@ describe("createWorkspaceTextFileService", () => {
     expect(result).toMatchObject({
       kind: "media",
       mime,
-      base64: bytes.toString("base64"),
       size: 3,
     });
     if (result.kind !== "media") throw new Error("Expected media.");
@@ -195,7 +203,7 @@ describe("createWorkspaceTextFileService", () => {
     ).toMatchObject({ code: "unsupported_file" });
   });
 
-  test("rejects empty and oversized media before encoding", async () => {
+  test("rejects empty media and reads only metadata for a multi-gigabyte file", async () => {
     const rootPath = await createRoot();
     const relativePath = "clip.mp4";
     const file = path.join(rootPath, relativePath);
@@ -214,8 +222,11 @@ describe("createWorkspaceTextFileService", () => {
       );
     await writeFile(file, "");
     await expect(read()).rejects.toThrow("is empty");
-    await writeFile(file, Buffer.alloc(20 * 1024 * 1024 + 1));
-    expect(await read()).toMatchObject({ kind: "unsupported", reason: "too_large" });
+    const size = 2 ** 32 + 1;
+    await truncate(file, size);
+    const result = await read();
+    expect(result).toMatchObject({ kind: "media", size });
+    expect(result).not.toHaveProperty("base64");
   });
 
   test("previews images above the text limit and rejects image text writes and oversized images", async () => {

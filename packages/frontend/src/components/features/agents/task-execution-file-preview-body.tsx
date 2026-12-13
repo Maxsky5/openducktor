@@ -61,7 +61,7 @@ export function FilePreviewBody({
   if (snapshot.result.kind === "media") {
     return (
       <MediaFilePreview
-        key={`${fileId}:${snapshot.result.revision}`}
+        key={`${fileId}:${snapshot.result.revision}:${snapshot.result.streamId}`}
         result={snapshot.result}
         active={active}
       />

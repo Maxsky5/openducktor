@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const MEDIA_PREVIEW_CAPABILITY = "filesystem.media_preview.v1";
+export const MEDIA_PREVIEW_CAPABILITY = "filesystem.media_stream.v1";
 export const REMOTE_SIDE_CHATS_CAPABILITY = "session.side_chats.v1";
 export const REMOTE_SIDE_CHAT_TITLES_CAPABILITY = "session.side_chat_titles.v1";
 
