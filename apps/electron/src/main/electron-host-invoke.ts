@@ -8,7 +8,11 @@ import {
   type EffectNodeHostCommandRouter,
 } from "@openducktor/host";
 import { Effect } from "effect";
-import { settingsSnapshotSchema, themePreferenceSchema } from "@openducktor/contracts";
+import {
+  type HostCommandInputRecord,
+  settingsSnapshotSchema,
+  themePreferenceSchema,
+} from "@openducktor/contracts";
 import { errorMessage } from "../effect/electron-errors";
 import type { createElectronMainRuntimeBindings } from "./electron-main-runtime-bindings";
 import { type NativeThemeSource, nativeThemeSource } from "./native-theme-source";
@@ -23,7 +27,7 @@ export const createElectronHostDispatch =
     bindings: Pick<ReturnType<typeof createElectronMainRuntimeBindings>, "runHostCommand">,
     nativeTheme: { themeSource: NativeThemeSource },
   ): EffectHostCommandDispatch =>
-  (command, args) =>
+  (command: string, args?: HostCommandInputRecord) =>
     Effect.suspend(() => {
       let hostFailure: HostCommandHandlerError | undefined;
       const operation = router.dispatch(command, args).pipe(

@@ -3,6 +3,7 @@ import {
   type EffectNodeHostCommandRouter,
   HostOperationError,
 } from "@openducktor/host";
+import type { HostCommandInputRecord } from "@openducktor/contracts";
 import { Deferred, Effect } from "effect";
 /** Accepted network work belongs to the shell host, including while its listener is disabled. */
 export type HostCommandLifetime = Pick<EffectNodeHostCommandRouter, "dispatch"> & {
@@ -13,7 +14,7 @@ export const createHostCommandLifetime = (
 ): HostCommandLifetime => {
   let accepting = true;
   const commands = new Set<Deferred.Deferred<void>>();
-  const dispatch: EffectHostCommandDispatch = (command, args) =>
+  const dispatch: EffectHostCommandDispatch = (command: string, args?: HostCommandInputRecord) =>
     Effect.suspend(() => {
       if (!accepting)
         return Effect.fail(

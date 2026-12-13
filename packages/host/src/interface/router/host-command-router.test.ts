@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { Effect } from "effect";
 import { emptyArtifactSummary } from "@openducktor/workflows/test-support";
 import {
@@ -40,11 +41,13 @@ describe("createHostCommandRouter", () => {
       },
     });
 
-    await expect(router.invoke("system_get_platform", { runnerId: TEST_RUNNER_ID })).resolves.toBe(
-      "linux",
-    );
     await expect(
-      router.invoke("system_get_platform", { runnerId: "00000000-0000-4000-8000-000000000002" }),
+      invokeHostCommand(router, "system_get_platform", { runnerId: TEST_RUNNER_ID }),
+    ).resolves.toBe("linux");
+    await expect(
+      invokeHostCommand(router, "system_get_platform", {
+        runnerId: "00000000-0000-4000-8000-000000000002",
+      }),
     ).rejects.toThrow("is not available on this host");
     expect(received).toEqual([{ runnerId: TEST_RUNNER_ID }]);
   });
@@ -85,7 +88,7 @@ describe("createHostCommandRouter", () => {
       },
     });
 
-    await expect(router.invoke("tasks_list")).resolves.toEqual([task]);
+    await expect(invokeHostCommand(router, "tasks_list")).resolves.toEqual([task]);
   });
   test("rejects unknown commands at the transport boundary", async () => {
     const router = createHostCommandRouter({ handlers: {} });
@@ -95,7 +98,7 @@ describe("createHostCommandRouter", () => {
   });
   test("rejects known commands without a TypeScript host handler", async () => {
     const router = createHostCommandRouter({ handlers: {} });
-    await expect(router.invoke("workspace_list")).rejects.toThrow(
+    await expect(invokeHostCommand(router, "workspace_list")).rejects.toThrow(
       "OpenDucktor TypeScript host command is not registered: workspace_list",
     );
   });

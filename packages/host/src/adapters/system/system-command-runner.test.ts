@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { describe, expect, jest, spyOn, test } from "bun:test";
 import { ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -231,7 +232,7 @@ describe("createSystemCommandRunner", () => {
         let error: unknown;
         if (failurePath === "interruption") {
           const fiber = Effect.runFork(
-            effectRouter.invoke("system_get_platform", { runnerId: TEST_RUNNER_ID }),
+            invokeHostCommand(effectRouter, "system_get_platform", { runnerId: TEST_RUNNER_ID }),
           );
           await fixture.ready;
           const interrupted = Effect.runPromise(Fiber.interrupt(fiber));
@@ -244,12 +245,14 @@ describe("createSystemCommandRunner", () => {
             error = causeToHostBoundaryError(exit.cause);
           }
         } else {
-          const failure = toPromiseHostCommandRouter(effectRouter)
-            .invoke("system_get_platform", { runnerId: TEST_RUNNER_ID })
-            .then(
-              () => null,
-              (cause: unknown) => cause,
-            );
+          const failure = invokeHostCommand(
+            toPromiseHostCommandRouter(effectRouter),
+            "system_get_platform",
+            { runnerId: TEST_RUNNER_ID },
+          ).then(
+            () => null,
+            (cause: unknown) => cause,
+          );
           if (failurePath === "timeout") {
             await fixture.ready;
             jest.advanceTimersByTime(100);

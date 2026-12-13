@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { describe, expect, mock, test } from "bun:test";
 import type { GitCheck, PathCheck, TaskStoreCheck, WorkspaceRef } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -58,14 +59,14 @@ describe("createSystemDiagnosticsCommandHandlers", () => {
       handlers: diagnosticsHandlers(diagnostics),
     });
     await expect(
-      router.invoke("path_check", { runnerId: TEST_RUNNER_ID, force: true }),
+      invokeHostCommand(router, "path_check", { runnerId: TEST_RUNNER_ID, force: true }),
     ).resolves.toEqual(pathCheckResult);
-    await expect(router.invoke("task_store_check", { workspaceId: "repo" })).resolves.toEqual(
-      taskStoreCheckResult,
-    );
-    await expect(router.invoke("git_check", { runnerId: TEST_RUNNER_ID })).resolves.toEqual(
-      gitCheckResult,
-    );
+    await expect(
+      invokeHostCommand(router, "task_store_check", { workspaceId: "repo" }),
+    ).resolves.toEqual(taskStoreCheckResult);
+    await expect(
+      invokeHostCommand(router, "git_check", { runnerId: TEST_RUNNER_ID }),
+    ).resolves.toEqual(gitCheckResult);
     expect(diagnostics.pathCheck).toHaveBeenCalledWith(true);
     expect(diagnostics.taskStoreCheck).toHaveBeenCalledWith({ workspaceId: "repo" });
     expect(diagnostics.gitCheck).toHaveBeenCalledWith();
@@ -75,7 +76,9 @@ describe("createSystemDiagnosticsCommandHandlers", () => {
     const router = createHostCommandRouter({
       handlers: diagnosticsHandlers(diagnostics),
     });
-    await expect(router.invoke("task_store_check", {})).rejects.toThrow("workspaceId is required.");
+    await expect(invokeHostCommand(router, "task_store_check", {})).rejects.toThrow(
+      "workspaceId is required.",
+    );
     await expect(
       router.dispatch("path_check", { runnerId: TEST_RUNNER_ID, force: "true" }),
     ).rejects.toThrow("path_check input is invalid");

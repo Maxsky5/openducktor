@@ -29,7 +29,6 @@ import {
   remoteHostOwnerFromEnvironment,
   resolveOpenDucktorBaseDir,
   checkStartupSettingsEffect,
-  withHostCommandDispatch,
   resolveOpenDucktorLogDirectory,
   type EffectHostCommandRouter,
   type EffectNodeHostCommandRouter,
@@ -422,10 +421,10 @@ const prepareElectronPreReadyRuntimeEffect = (): Effect.Effect<
         mapStartupPreparationError(cause, "electron.main.create-host-router", errorMessage(cause)),
       ),
     );
-    const hostCommandRouter = withHostCommandDispatch(
-      router,
-      createElectronHostDispatch(router, electronMainRuntimeBindings, nativeTheme),
-    );
+    const hostCommandRouter = {
+      ...router,
+      dispatch: createElectronHostDispatch(router, electronMainRuntimeBindings, nativeTheme),
+    };
     activeHostCommandRouter = hostCommandRouter;
     remoteAccess = createRemoteAccessController(
       { ...hostCommandRouter, eventBus: hostEventBus },

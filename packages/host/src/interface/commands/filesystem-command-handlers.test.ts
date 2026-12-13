@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -30,15 +31,21 @@ describe("createFilesystemCommandHandlers", () => {
       await mkdir(directory);
       await symlink(directory, alias, process.platform === "win32" ? "junction" : "dir");
       await expect(
-        router.invoke("filesystem_resolve_path", { runnerId: TEST_RUNNER_ID, path: alias }),
+        invokeHostCommand(router, "filesystem_resolve_path", {
+          runnerId: TEST_RUNNER_ID,
+          path: alias,
+        }),
       ).resolves.toBe(await realpath(directory));
       await rm(directory, { recursive: true });
       await expect(
-        router.invoke("filesystem_resolve_path", { runnerId: TEST_RUNNER_ID, path: alias }),
+        invokeHostCommand(router, "filesystem_resolve_path", {
+          runnerId: TEST_RUNNER_ID,
+          path: alias,
+        }),
       ).resolves.toBeNull();
       await writeFile(directory, "replaced worktree");
       await expect(
-        router.invoke("filesystem_resolve_path", {
+        invokeHostCommand(router, "filesystem_resolve_path", {
           runnerId: TEST_RUNNER_ID,
           path: path.join(directory, "nested"),
         }),
@@ -65,7 +72,10 @@ describe("createFilesystemCommandHandlers", () => {
         handlers: createFilesystemCommandHandlers(createFilesystemService(filesystem)),
       });
       await expect(
-        router.invoke("filesystem_resolve_path", { runnerId: TEST_RUNNER_ID, path: "/repo" }),
+        invokeHostCommand(router, "filesystem_resolve_path", {
+          runnerId: TEST_RUNNER_ID,
+          path: "/repo",
+        }),
       ).rejects.toThrow(`Cannot resolve /repo: ${code}`);
     });
   }
@@ -90,7 +100,10 @@ describe("createFilesystemCommandHandlers", () => {
       handlers: createFilesystemCommandHandlers(filesystemService),
     });
     await expect(
-      router.invoke("filesystem_list_directory", { runnerId: TEST_RUNNER_ID, path: "/repo" }),
+      invokeHostCommand(router, "filesystem_list_directory", {
+        runnerId: TEST_RUNNER_ID,
+        path: "/repo",
+      }),
     ).resolves.toEqual({
       currentPath: "/repo",
       currentPathIsGitRepo: true,

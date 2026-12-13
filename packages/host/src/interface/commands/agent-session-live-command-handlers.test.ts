@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { unexpectedSessionImport } from "../../test-support/session-import-test-doubles";
 import { unexpectedTextGeneration } from "../../test-support/text-generation-test-doubles";
@@ -239,7 +240,7 @@ describe("createAgentSessionLiveCommandHandlers", () => {
     });
     await expect(
       Effect.runPromise(
-        router.invoke("agent_session_workflow_start", {
+        invokeHostCommand(router, "agent_session_workflow_start", {
           runnerId: TEST_RUNNER_ID,
           workspaceId: "repo",
           runtimeKind: "opencode",
@@ -271,7 +272,7 @@ describe("createAgentSessionLiveCommandHandlers", () => {
 
     await expect(
       Effect.runPromise(
-        router.invoke("agent_session_workflow_start", {
+        invokeHostCommand(router, "agent_session_workflow_start", {
           runnerId: TEST_RUNNER_ID,
           workspaceId: "repo",
           runtimeKind: "opencode",
@@ -286,7 +287,9 @@ describe("createAgentSessionLiveCommandHandlers", () => {
 
   test("routes live session diff reads to the owning adapter", async () => {
     const { diffLoads, router } = await createHarness();
-    await Effect.runPromise(router.invoke("agent_session_control_start", { ...startInput }));
+    await Effect.runPromise(
+      invokeHostCommand(router, "agent_session_control_start", { ...startInput }),
+    );
     const input: AgentSessionLiveLoadDiffInput = {
       runnerId: TEST_RUNNER_ID,
       workspaceId: "repo",
@@ -297,7 +300,7 @@ describe("createAgentSessionLiveCommandHandlers", () => {
     };
 
     await expect(
-      Effect.runPromise(router.invoke("agent_session_live_load_diff", input)),
+      Effect.runPromise(invokeHostCommand(router, "agent_session_live_load_diff", input)),
     ).resolves.toEqual([
       expect.objectContaining({ file: "src/app.ts", additions: 1, deletions: 1 }),
     ]);
@@ -308,7 +311,9 @@ describe("createAgentSessionLiveCommandHandlers", () => {
     const { forks, resumes, router, starts } = await createHarness();
 
     await expect(
-      Effect.runPromise(router.invoke("agent_session_control_start", { ...startInput })),
+      Effect.runPromise(
+        invokeHostCommand(router, "agent_session_control_start", { ...startInput }),
+      ),
     ).resolves.toMatchObject({ externalSessionId: "session-1", runtimeKind: "opencode" });
     expect(starts).toEqual([startInput]);
 
@@ -332,10 +337,10 @@ describe("createAgentSessionLiveCommandHandlers", () => {
       systemPrompt: "Fork it",
     };
     await expect(
-      Effect.runPromise(router.invoke("agent_session_control_resume", resumeInput)),
+      Effect.runPromise(invokeHostCommand(router, "agent_session_control_resume", resumeInput)),
     ).resolves.toMatchObject({ externalSessionId: "session-1" });
     await expect(
-      Effect.runPromise(router.invoke("agent_session_control_fork", forkInput)),
+      Effect.runPromise(invokeHostCommand(router, "agent_session_control_fork", forkInput)),
     ).resolves.toMatchObject({ externalSessionId: "fork-1" });
     expect(resumes).toEqual([resumeInput]);
     expect(forks).toEqual([forkInput]);
@@ -367,7 +372,7 @@ describe("createAgentSessionLiveCommandHandlers", () => {
     } as const;
 
     await Effect.runPromise(
-      router.invoke("agent_session_goal_control", { ...target, action: "pause" }),
+      invokeHostCommand(router, "agent_session_goal_control", { ...target, action: "pause" }),
     );
     await expect(
       Effect.runPromise(
@@ -389,7 +394,10 @@ describe("createAgentSessionLiveCommandHandlers", () => {
     } as const;
 
     await Effect.runPromise(
-      router.invoke("agent_session_background_task_stop", { ...target, taskId: "shell-1" }),
+      invokeHostCommand(router, "agent_session_background_task_stop", {
+        ...target,
+        taskId: "shell-1",
+      }),
     );
     await expect(
       Effect.runPromise(router.dispatch("agent_session_background_task_stop", target)),
@@ -456,7 +464,7 @@ describe("createAgentSessionLiveCommandHandlers", () => {
       ],
     } satisfies AgentMessageSubmitInput;
 
-    await Effect.runPromise(router.invoke("agent_session_message_submit", input));
+    await Effect.runPromise(invokeHostCommand(router, "agent_session_message_submit", input));
 
     expect(submits).toEqual([input]);
   });
@@ -479,7 +487,7 @@ describe("createAgentSessionLiveCommandHandlers", () => {
     };
 
     await Effect.runPromise(
-      router.invoke("agent_session_message_queue_manage", {
+      invokeHostCommand(router, "agent_session_message_queue_manage", {
         ...target,
         action: {
           kind: "save_edit",
@@ -490,7 +498,7 @@ describe("createAgentSessionLiveCommandHandlers", () => {
       }),
     );
     await Effect.runPromise(
-      router.invoke("agent_session_message_queue_manage", {
+      invokeHostCommand(router, "agent_session_message_queue_manage", {
         ...target,
         action: { kind: "remove", submissionId: "submission-1" },
       }),

@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../../test-support/invoke-host-command";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { HostCommandInputRecord } from "@openducktor/contracts";
 import { Deferred, Effect } from "effect";
@@ -72,7 +73,7 @@ describe("runner command relay", () => {
     const server = await openRelay(createSystemPlatformCommandHandlers(() => "linux"));
 
     const platform = await Effect.runPromise(
-      server.invoke("system_get_platform", { runnerId: TEST_RUNNER_ID }),
+      invokeHostCommand(server, "system_get_platform", { runnerId: TEST_RUNNER_ID }),
     );
 
     expect(platform).toBe("linux");
@@ -115,7 +116,7 @@ describe("runner command relay", () => {
     const controller = new AbortController();
 
     const read = Effect.runPromise(
-      server.invoke("usage_report_read", {
+      invokeHostCommand(server, "usage_report_read", {
         runnerId: TEST_RUNNER_ID,
         range: { kind: "all_time" },
         runtime: null,

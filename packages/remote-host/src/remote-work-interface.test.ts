@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../host/src/test-support/invoke-host-command";
 import { createLocalAttachmentService } from "../../host/src/application/attachments/local-attachment-service";
 import { createLocalAttachmentAdapter } from "@openducktor/host";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -34,10 +35,7 @@ import {
   type RemoteConnectionRequest,
   type TaskCard,
 } from "@openducktor/contracts";
-import {
-  createEffectHostCommandRouter,
-  withHostCommandDispatch,
-} from "../../host/src/interface/router/host-command-router";
+import { createEffectHostCommandRouter } from "../../host/src/interface/router/host-command-router";
 import { TEST_RUNNER_ID } from "../../host/src/test-support/runner-id";
 import { createTaskEventStream } from "../../host/src/events/task-event-stream";
 import { createNotificationStream } from "../../host/src/application/notifications/notification-stream";
@@ -84,7 +82,8 @@ const fixture = async (barrier?: MutationBarrier, cards: TaskCard[] = []) => {
   });
   const commands = createHostCommandLifetime(router);
   const services = {
-    ...withHostCommandDispatch(router, commands.dispatch),
+    ...router,
+    dispatch: commands.dispatch,
     hostInstanceId: "host-a",
     hostSettings: {
       readRemoteAccessSettings: () => Effect.succeed({ enabled: false, configuration: null }),
@@ -413,11 +412,11 @@ test("negotiates across app releases and refuses bypass, origins, missing capabi
 
 test("remote Open In discovery stays empty while local discovery lists host tools", async () => {
   const f = await fixture();
-  const invoke = spyOn(f.services, "invoke");
+  const invoke = spyOn(f.services, "dispatch");
   try {
     expect(
       await Effect.runPromise(
-        f.services.invoke("system_list_open_in_tools", { runnerId: TEST_RUNNER_ID }),
+        invokeHostCommand(f.services, "system_list_open_in_tools", { runnerId: TEST_RUNNER_ID }),
       ),
     ).toEqual([{ toolId: "zed" }]);
     const id = (await f.negotiate()).result.connectionId;
@@ -780,7 +779,7 @@ test("a failed listener leaves local host work usable", async () => {
     });
     expect(
       await Effect.runPromise(
-        f.services.invoke("system_get_platform", { runnerId: TEST_RUNNER_ID }),
+        invokeHostCommand(f.services, "system_get_platform", { runnerId: TEST_RUNNER_ID }),
       ),
     ).toBe("linux");
   } finally {
@@ -1304,7 +1303,7 @@ test.each(["pending", "transferring"])(
 
 test("keeps preview bootstrap off the work listener and retains origin checks", async () => {
   const f = await fixture();
-  const invoke = spyOn(f.services, "invoke");
+  const invoke = spyOn(f.services, "dispatch");
   try {
     const response = await fetch(`${f.base}/artifact-preview-bootstrap`);
     expect(response.status).toBe(409);
@@ -1434,7 +1433,7 @@ test.each(["electron", "web"] as const)(
       await Effect.runPromise(controller.revokeClient(remaining.body.authorization.clientId));
       expect(
         await Effect.runPromise(
-          f.services.invoke("system_get_platform", { runnerId: TEST_RUNNER_ID }),
+          invokeHostCommand(f.services, "system_get_platform", { runnerId: TEST_RUNNER_ID }),
         ),
       ).toBe("linux");
     } finally {

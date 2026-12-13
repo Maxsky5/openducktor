@@ -61,7 +61,6 @@ import { isRequestHostAllowed, allowedHostnamesFor, isLoopbackHost } from "./htt
 export type RemoteHostServices = Pick<
   EffectNodeHostCommandRouter,
   | "dispatch"
-  | "invoke"
   | "hostInstanceId"
   | "hostSettings"
   | "taskEventStream"
@@ -394,14 +393,14 @@ export const createRemoteWorkInterface = (
     // Only a cancelled host read stops. Other accepted work outlives the socket and listener.
     try {
       if (command === "tasks_list" && connectionCapabilities.compactTaskLists) {
-        const cards = await Effect.runPromise(services.invoke(command, args), { signal });
+        const cards = await Effect.runPromise(services.dispatch(command, args), { signal });
         return { result: compactTaskList(cards) };
       }
       if (
         command === "workspace_get_settings_snapshot" &&
         !connectionCapabilities.modelFavoriteProfiles
       ) {
-        const snapshot = await Effect.runPromise(services.invoke(command, args), { signal });
+        const snapshot = await Effect.runPromise(services.dispatch(command, args), { signal });
         return {
           result: {
             ...snapshot,
@@ -415,7 +414,7 @@ export const createRemoteWorkInterface = (
           ? clientArgs
           : { ...clientArgs, preserveNamedProfiles: true };
         return {
-          result: await Effect.runPromise(services.invoke(command, forwardedArgs), { signal }),
+          result: await Effect.runPromise(services.dispatch(command, forwardedArgs), { signal }),
         };
       }
       return { result: await Effect.runPromise(services.dispatch(command, args), { signal }) };

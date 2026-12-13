@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { createHostRuntimeServiceTestDouble } from "../../test-support/host-runtime-service-test-double";
 import { createWorkspaceSettingsServiceTestDouble } from "../../test-support/service-test-doubles";
 import {
@@ -46,14 +47,16 @@ describe("createWorkspaceSettingsCommandHandlers", () => {
       ),
     });
     expect(
-      await router.invoke("workspace_update_sidebar_session_grouping", { grouping: "none" }),
+      await invokeHostCommand(router, "workspace_update_sidebar_session_grouping", {
+        grouping: "none",
+      }),
     ).toEqual(snapshot.appearance.sidebarSessionGrouping);
     await expect(
-      router.invoke("workspace_update_sidebar_session_grouping", { grouping: "role" }),
+      invokeHostCommand(router, "workspace_update_sidebar_session_grouping", { grouping: "role" }),
     ).rejects.toThrow(/expected one of/);
-    await expect(router.invoke("workspace_update_sidebar_session_grouping", {})).rejects.toThrow(
-      /expects argument 'grouping'/,
-    );
+    await expect(
+      invokeHostCommand(router, "workspace_update_sidebar_session_grouping", {}),
+    ).rejects.toThrow(/expects argument 'grouping'/);
     expect(calls).toEqual(["none"]);
   });
 
@@ -247,15 +250,15 @@ describe("createWorkspaceSettingsCommandHandlers", () => {
     const router = createHostCommandRouter({
       handlers: createWorkspaceSettingsCommandHandlers(service, hostRuntimeService),
     });
-    await expect(router.invoke("workspace_list")).resolves.toEqual([]);
-    await expect(router.invoke("workspace_select", { workspaceId: "repo" })).resolves.toMatchObject(
-      { workspaceId: "repo" },
-    );
-    await expect(router.invoke("workspace_reorder", { workspaceOrder: ["repo"] })).resolves.toEqual(
-      [],
-    );
+    await expect(invokeHostCommand(router, "workspace_list")).resolves.toEqual([]);
     await expect(
-      router.invoke("workspace_replace_agent_studio_state", {
+      invokeHostCommand(router, "workspace_select", { workspaceId: "repo" }),
+    ).resolves.toMatchObject({ workspaceId: "repo" });
+    await expect(
+      invokeHostCommand(router, "workspace_reorder", { workspaceOrder: ["repo"] }),
+    ).resolves.toEqual([]);
+    await expect(
+      invokeHostCommand(router, "workspace_replace_agent_studio_state", {
         workspaceId: "repo",
         state: {
           openTaskIds: ["task-1"],
@@ -269,20 +272,22 @@ describe("createWorkspaceSettingsCommandHandlers", () => {
       },
     });
     await expect(
-      router.invoke("workspace_apply_agent_studio_state_action", {
+      invokeHostCommand(router, "workspace_apply_agent_studio_state_action", {
         workspaceId: "repo",
         action: { type: "ensure_tab", taskId: "task-2" },
       }),
     ).resolves.toMatchObject({ agentStudioState: { openTaskIds: ["task-2"] } });
     await expect(
-      router.invoke("workspace_get_repo_config", { workspaceId: "repo" }),
+      invokeHostCommand(router, "workspace_get_repo_config", { workspaceId: "repo" }),
     ).resolves.toMatchObject({ workspaceId: "repo" });
-    await expect(router.invoke("workspace_get_settings_snapshot")).resolves.toMatchObject({
+    await expect(
+      invokeHostCommand(router, "workspace_get_settings_snapshot"),
+    ).resolves.toMatchObject({
       system: {},
       theme: "light",
     });
     await expect(
-      router.invoke("workspace_save_settings_snapshot", {
+      invokeHostCommand(router, "workspace_save_settings_snapshot", {
         snapshot: {
           global: {
             chat: { showThinkingMessages: false },
@@ -308,14 +313,18 @@ describe("createWorkspaceSettingsCommandHandlers", () => {
       codex: { enabled: false, executablePath: "/bin/codex" },
     });
     await expect(
-      router.invoke("workspace_update_agent_model_favorites", {
+      invokeHostCommand(router, "workspace_update_agent_model_favorites", {
         favorites: [{ runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" }],
       }),
     ).resolves.toEqual([{ runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" }]);
     await expect(
-      router.invoke("workspace_update_kanban_task_card_view", { taskCardView: "compact" }),
+      invokeHostCommand(router, "workspace_update_kanban_task_card_view", {
+        taskCardView: "compact",
+      }),
     ).resolves.toBe("compact");
-    await expect(router.invoke("set_theme", { theme: "dark" })).resolves.toBeUndefined();
+    await expect(
+      invokeHostCommand(router, "set_theme", { theme: "dark" }),
+    ).resolves.toBeUndefined();
     expect(calls).toEqual([
       "listWorkspaces",
       "selectWorkspace",
@@ -405,30 +414,32 @@ describe("createWorkspaceSettingsCommandHandlers", () => {
         createHostRuntimeServiceTestDouble(),
       ),
     });
-    await expect(router.invoke("workspace_get_settings_snapshot", { extra: true })).rejects.toThrow(
-      "workspace_get_settings_snapshot does not accept arguments.",
-    );
-    await expect(router.invoke("workspace_save_settings_snapshot")).rejects.toThrow(
+    await expect(
+      invokeHostCommand(router, "workspace_get_settings_snapshot", { extra: true }),
+    ).rejects.toThrow("workspace_get_settings_snapshot does not accept arguments.");
+    await expect(invokeHostCommand(router, "workspace_save_settings_snapshot")).rejects.toThrow(
       "workspace_save_settings_snapshot expects argument 'snapshot'.",
     );
     await expect(
-      router.invoke("workspace_save_settings_snapshot", {
+      invokeHostCommand(router, "workspace_save_settings_snapshot", {
         snapshot: { global: { appearance: { horizontalScrollbarVisibility: "auto" } } },
       }),
     ).rejects.toThrow(
       /appearance\.horizontalScrollbarVisibility: Invalid option.*\(found "auto"\)/,
     );
-    await expect(router.invoke("set_theme", { theme: "blue" })).rejects.toThrow(
+    await expect(invokeHostCommand(router, "set_theme", { theme: "blue" })).rejects.toThrow(
       /config: Invalid option.*\(found "blue"\)/,
     );
     await expect(
-      router.invoke("workspace_update_kanban_task_card_view", { taskCardView: "dense" }),
+      invokeHostCommand(router, "workspace_update_kanban_task_card_view", {
+        taskCardView: "dense",
+      }),
     ).rejects.toThrow(/config: Invalid option.*\(found "dense"\)/);
-    await expect(router.invoke("workspace_select")).rejects.toThrow(
+    await expect(invokeHostCommand(router, "workspace_select")).rejects.toThrow(
       "workspace_select expects argument 'workspaceId'.",
     );
     await expect(
-      router.invoke("workspace_replace_agent_studio_state", {
+      invokeHostCommand(router, "workspace_replace_agent_studio_state", {
         workspaceId: "repo",
         state: { openTaskIds: [42] },
       }),
@@ -466,18 +477,21 @@ describe("createWorkspaceSettingsCommandHandlers", () => {
       ),
     });
     await expect(
-      router.invoke("workspace_preview_settings_snapshot_runtime", { snapshot }),
+      invokeHostCommand(router, "workspace_preview_settings_snapshot_runtime", { snapshot }),
     ).resolves.toEqual({ impact });
     expect(previewed).toHaveLength(1);
     expect(previewed[0]?.global?.agentRuntimes?.opencode).toMatchObject({
       enabled: false,
       executablePath: "/bin/opencode",
     });
-    await expect(router.invoke("workspace_preview_settings_snapshot_runtime")).rejects.toThrow(
-      "workspace_preview_settings_snapshot_runtime expects argument 'snapshot'.",
-    );
     await expect(
-      router.invoke("workspace_save_settings_snapshot", { snapshot, runtimeConfirmation: 42 }),
+      invokeHostCommand(router, "workspace_preview_settings_snapshot_runtime"),
+    ).rejects.toThrow("workspace_preview_settings_snapshot_runtime expects argument 'snapshot'.");
+    await expect(
+      invokeHostCommand(router, "workspace_save_settings_snapshot", {
+        snapshot,
+        runtimeConfirmation: 42,
+      }),
     ).rejects.toThrow("workspace_save_settings_snapshot runtimeConfirmation must be a string.");
     expect(previewed).toHaveLength(1);
   });

@@ -1,8 +1,4 @@
-import {
-  backgroundOperationIdSchema,
-  type HostCommandInputRecord,
-  type HostCommandInvokeArgs,
-} from "@openducktor/contracts";
+import { backgroundOperationIdSchema, type HostCommandInputRecord } from "@openducktor/contracts";
 import { Effect, Exit } from "effect";
 import type { RuntimeQueryError } from "../../ports/runtime-query-error";
 import type { FilesystemListDirectoryError } from "../../application/filesystem/filesystem-service";
@@ -56,52 +52,34 @@ type HostCommandHandlers = {
   [Command in HostCommandName]?: HostCommandHandler<Command>;
 };
 
-/** Runs a command that a client sent. The router checks its name, and the handler its args. */
-export type EffectHostCommandDispatch = (
-  command: string,
-  args?: HostCommandInputRecord,
-) => Effect.Effect<HostCommandResult, HostCommandHandlerError>;
-/** Runs a command of in-process code. The compiler checks its args against the contract. */
-export type EffectHostCommandInvoke = <Command extends HostCommandName>(
-  command: Command,
-  ...args: HostCommandInvokeArgs<Command>
-) => Effect.Effect<HostCommandResult<Command>, HostCommandHandlerError>;
+/**
+ * Runs a host command. The router checks the command name, and the handler checks the args at
+ * runtime. A literal command name gives the result type of the command.
+ */
+export type EffectHostCommandDispatch = {
+  <Command extends HostCommandName>(
+    command: Command,
+    args?: HostCommandInputRecord,
+  ): Effect.Effect<HostCommandResult<Command>, HostCommandHandlerError>;
+  (
+    command: string,
+    args?: HostCommandInputRecord,
+  ): Effect.Effect<HostCommandResult, HostCommandHandlerError>;
+};
 export type EffectHostCommandRouter = {
   dispose(): Effect.Effect<void, HostCommandHandlerError>;
   initialize(): Effect.Effect<void, HostCommandHandlerError>;
   dispatch: EffectHostCommandDispatch;
-  invoke: EffectHostCommandInvoke;
 };
 export type HostCommandRouter = {
   dispose(): Promise<void>;
   initialize(): Promise<void>;
-  dispatch(command: string, args?: HostCommandInputRecord): Promise<HostCommandResult>;
-  invoke<Command extends HostCommandName>(
+  dispatch<Command extends HostCommandName>(
     command: Command,
-    ...args: HostCommandInvokeArgs<Command>
-  ): Promise<HostCommandResult<Command>>;
-};
-/** The typed view of a dispatch, so a wrapper of the dispatch also wraps each in-process call. */
-export const effectHostCommandInvoke = (
-  dispatch: EffectHostCommandDispatch,
-): EffectHostCommandInvoke => {
-  function invoke<Command extends HostCommandName>(
-    command: Command,
-    ...args: HostCommandInvokeArgs<Command>
-  ): Effect.Effect<HostCommandResult<Command>, HostCommandHandlerError>;
-  function invoke(
-    command: HostCommandName,
     args?: HostCommandInputRecord,
-  ): Effect.Effect<HostCommandResult, HostCommandHandlerError> {
-    return dispatch(command, args);
-  }
-  return invoke;
+  ): Promise<HostCommandResult<Command>>;
+  dispatch(command: string, args?: HostCommandInputRecord): Promise<HostCommandResult>;
 };
-/** A router with another dispatch. Its `invoke` runs through the same dispatch. */
-export const withHostCommandDispatch = <Router extends EffectHostCommandRouter>(
-  router: Router,
-  dispatch: EffectHostCommandDispatch,
-): Router => ({ ...router, dispatch, invoke: effectHostCommandInvoke(dispatch) });
 export type CreateHostCommandRouterInput = {
   /** The embedded runner. A command that names another runner fails. */
   runnerId: string;
@@ -174,8 +152,19 @@ export const createEffectHostCommandRouter = ({
   trackCommand,
   trackBackgroundOperation,
 }: CreateHostCommandRouterInput): EffectHostCommandRouter => {
-  const dispatch: EffectHostCommandDispatch = (command, args) =>
-    Effect.gen(function* () {
+  function dispatch<Command extends HostCommandName>(
+    command: Command,
+    args?: HostCommandInputRecord,
+  ): Effect.Effect<HostCommandResult<Command>, HostCommandHandlerError>;
+  function dispatch(
+    command: string,
+    args?: HostCommandInputRecord,
+  ): Effect.Effect<HostCommandResult, HostCommandHandlerError>;
+  function dispatch(
+    command: string,
+    args?: HostCommandInputRecord,
+  ): Effect.Effect<HostCommandResult, HostCommandHandlerError> {
+    return Effect.gen(function* () {
       const hostCommand = yield* Effect.try({
         try: () => parseHostCommandName(command),
         catch: (cause) =>
@@ -238,6 +227,7 @@ export const createEffectHostCommandRouter = ({
         Effect.withSpan("host.command", { attributes: { command: hostCommand } }),
       );
     });
+  }
 
   return {
     dispose() {
@@ -247,16 +237,16 @@ export const createEffectHostCommandRouter = ({
       return (initialize ? initialize() : Effect.void).pipe(Effect.withSpan("host.initialize"));
     },
     dispatch,
-    invoke: effectHostCommandInvoke(dispatch),
   };
 };
 
 export const toPromiseHostCommandRouter = (router: EffectHostCommandRouter): HostCommandRouter => {
-  function invoke<Command extends HostCommandName>(
+  function dispatch<Command extends HostCommandName>(
     command: Command,
-    ...args: HostCommandInvokeArgs<Command>
+    args?: HostCommandInputRecord,
   ): Promise<HostCommandResult<Command>>;
-  function invoke(command: HostCommandName, args?: HostCommandInputRecord) {
+  function dispatch(command: string, args?: HostCommandInputRecord): Promise<HostCommandResult>;
+  function dispatch(command: string, args?: HostCommandInputRecord): Promise<HostCommandResult> {
     return runBoundary(router.dispatch(command, args));
   }
 
@@ -267,7 +257,6 @@ export const toPromiseHostCommandRouter = (router: EffectHostCommandRouter): Hos
     async initialize() {
       await runBoundary(router.initialize());
     },
-    dispatch: (command, args) => runBoundary(router.dispatch(command, args)),
-    invoke,
+    dispatch,
   };
 };

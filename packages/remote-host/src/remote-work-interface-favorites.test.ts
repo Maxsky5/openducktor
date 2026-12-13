@@ -20,10 +20,7 @@ import { createWorkspaceSettingsService } from "../../host/src/application/works
 import { createDefaultGlobalConfig } from "../../host/src/config/global-config";
 import { createTaskEventStream } from "../../host/src/events/task-event-stream";
 import { createWorkspaceSettingsCommandHandlers } from "../../host/src/interface/commands/workspace-settings-command-handlers";
-import {
-  createEffectHostCommandRouter,
-  withHostCommandDispatch,
-} from "../../host/src/interface/router/host-command-router";
+import { createEffectHostCommandRouter } from "../../host/src/interface/router/host-command-router";
 import { TEST_RUNNER_ID } from "../../host/src/test-support/runner-id";
 import {
   createTestRunnerProfileSettings,
@@ -114,7 +111,8 @@ test("remote host shields named-profile favorites from clients without model.fav
   const notifications = createNotificationStream();
   const work = createRemoteWorkInterface(
     {
-      ...withHostCommandDispatch(router, commands.dispatch),
+      ...router,
+      dispatch: commands.dispatch,
       hostInstanceId: "host-favorites-test",
       hostSettings: workspaceSettings,
       taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),

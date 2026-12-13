@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { createTestRunnerPorts } from "../../test-support/test-runner-ports";
 import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
@@ -98,7 +99,7 @@ describe("Workspace Session persistence through the shared command module", () =
       );
       try {
         await expect(
-          router.invoke("workspace_session_start", {
+          invokeHostCommand(router, "workspace_session_start", {
             workspaceId: h.storeRef.workspaceId,
             sessionId: h.storeRef.sessionId,
             startup: { startupAttemptId: "attempt", operationId: "initial" },
@@ -107,7 +108,7 @@ describe("Workspace Session persistence through the shared command module", () =
         expect((await h.get()).externalSessionId).toBe(h.ref.externalSessionId);
         fail = false;
         const repaired = workspaceSessionStartResultSchema.parse(
-          await router.invoke("workspace_session_start", {
+          await invokeHostCommand(router, "workspace_session_start", {
             workspaceId: h.storeRef.workspaceId,
             sessionId: h.storeRef.sessionId,
             startup: { startupAttemptId: "attempt", operationId: "repair" },

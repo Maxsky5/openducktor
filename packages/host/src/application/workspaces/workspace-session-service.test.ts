@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { createLocalSessionWorktreeRemoval } from "../runner-steps/workspaces/workspace-session-worktree-removal";
 import { createMachinePathsTestDouble } from "../../test-support/worktree-bases";
 import type { FilesystemPort } from "../../ports/filesystem-port";
@@ -268,7 +269,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     );
     let failed = false;
     try {
-      await router.invoke("workspace_session_start", {
+      await invokeHostCommand(router, "workspace_session_start", {
         workspaceId: "fairnest",
         sessionId: savedSession.id,
         startup: { startupAttemptId: "attempt", operationId: "start" },
@@ -855,7 +856,7 @@ describe("host-owned Workspace Session lifecycle", () => {
         }),
       });
       const result = await Effect.runPromise(
-        router.invoke("workspace_session_fork", {
+        invokeHostCommand(router, "workspace_session_fork", {
           ...ref,
           forkPoint: { messageId: "completed-reply" },
           destination: { kind: "same_folder" },
@@ -1784,13 +1785,13 @@ describe("host-owned Workspace Session lifecycle", () => {
       expect(h.calls).toEqual(["worktree", "copy", "actions", "save"]);
       expect(h.starts).toEqual([]);
       const ref = { workspaceId: "fairnest", sessionId: session.id };
-      const started = await router.invoke("workspace_session_start", {
+      const started = await invokeHostCommand(router, "workspace_session_start", {
         ...ref,
         startup: { startupAttemptId: "attempt", operationId: "start" },
       });
       expect(h.starts[0]?.workingDirectory).toBe(session.executionTarget.workingDirectory);
       const callsBeforeArchive = [...h.calls];
-      const archived = await router.invoke("workspace_session_archive", {
+      const archived = await invokeHostCommand(router, "workspace_session_archive", {
         ...ref,
         confirmStop: false,
       });
@@ -1799,13 +1800,15 @@ describe("host-owned Workspace Session lifecycle", () => {
       expect(h.registered.has(session.executionTarget.workingDirectory)).toBe(true);
       expect(h.branches.has("refs/heads/odt/my-feature")).toBe(true);
       expect(await Effect.runPromise(h.service.listActive("fairnest"))).toEqual([]);
-      expect(await router.invoke("workspace_session_restore", ref)).toEqual(started.session);
+      expect(await invokeHostCommand(router, "workspace_session_restore", ref)).toEqual(
+        started.session,
+      );
       expect(h.calls).toEqual(callsBeforeArchive);
       expect(h.starts).toHaveLength(1);
       expect(events).toEqual([started.session, archived, started.session]);
       h.registered.clear();
       await expect(
-        router.invoke("workspace_session_archive", {
+        invokeHostCommand(router, "workspace_session_archive", {
           ...ref,
           confirmStop: false,
         }),

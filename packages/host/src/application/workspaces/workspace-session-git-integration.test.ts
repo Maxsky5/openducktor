@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { createLocalSessionWorktreeRemoval } from "../runner-steps/workspaces/workspace-session-worktree-removal";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { createTestRunnerPorts } from "../../test-support/test-runner-ports";
@@ -401,7 +402,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       ...h.createInput,
       targetBranch,
     });
-    await h.router.invoke("workspace_session_start", {
+    await invokeHostCommand(h.router, "workspace_session_start", {
       workspaceId: "fairnest",
       sessionId: draft.session.id,
     });
@@ -506,7 +507,9 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     await rm(gone, { recursive: true, force: true });
 
     expect(
-      await h.router.invoke("workspace_session_worktrees_list", { workspaceId: "fairnest" }),
+      await invokeHostCommand(h.router, "workspace_session_worktrees_list", {
+        workspaceId: "fairnest",
+      }),
     ).toEqual({
       worktrees: [
         { workingDirectory: detached, branchName: null },
@@ -534,19 +537,21 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     expect(first.session.externalSessionId).toBeNull();
     const ref = { workspaceId: "fairnest", sessionId: first.session.id };
 
-    expect(await h.router.invoke("workspace_session_archive_preview", ref)).toMatchObject({
+    expect(
+      await invokeHostCommand(h.router, "workspace_session_archive_preview", ref),
+    ).toMatchObject({
       branchName: "renamed",
       sharedWith: [{ workspaceId: "fairnest", sessionId: second.session.id }],
       taskOwners: [],
     });
     await expect(
-      h.router.invoke("workspace_session_archive", {
+      invokeHostCommand(h.router, "workspace_session_archive", {
         ...ref,
         removeWorktree: true,
         worktreeConfirmation: { workingDirectory: external, branchName: "renamed" },
       }),
     ).rejects.toThrow("Saved sessions work in a removed worktree");
-    const archived = await h.router.invoke("workspace_session_archive", ref);
+    const archived = await invokeHostCommand(h.router, "workspace_session_archive", ref);
 
     expect(archived.archivedAt).not.toBeNull();
     expect(archived.executionTarget).toEqual(first.session.executionTarget);
@@ -582,7 +587,9 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     expect(String(await create(repoPath))).toContain("is the current checkout");
     expect(runGit(other, "rev-parse", "--is-inside-work-tree")).toBe("true");
     expect(
-      await h.router.invoke("workspace_session_list_active", { workspaceId: "fairnest" }),
+      await invokeHostCommand(h.router, "workspace_session_list_active", {
+        workspaceId: "fairnest",
+      }),
     ).toEqual([]);
   }, 15_000);
 
@@ -632,7 +639,9 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       expect(Cause.pretty(failedAdoption.cause)).toContain("Worktree directory is missing");
     expect(registeredWorktreePaths()).not.toContain(directory);
     expect(
-      await h.router.invoke("workspace_session_list_active", { workspaceId: "fairnest" }),
+      await invokeHostCommand(h.router, "workspace_session_list_active", {
+        workspaceId: "fairnest",
+      }),
     ).toEqual([]);
   }, 15_000);
 
@@ -679,7 +688,9 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       expect(registeredWorktreePaths()).toContain(directory);
       expect(runGit(directory, "symbolic-ref", "HEAD")).toBe("refs/heads/odt/named-chat");
       expect(
-        await h.router.invoke("workspace_session_list_active", { workspaceId: "fairnest" }),
+        await invokeHostCommand(h.router, "workspace_session_list_active", {
+          workspaceId: "fairnest",
+        }),
       ).toEqual([winner.session]);
     } finally {
       await Effect.runPromise(Deferred.succeed(release, undefined));
@@ -729,7 +740,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
         }
         yield* createWorktree(...args);
       });
-    const restore = h.router.invoke("workspace_session_restore", ref);
+    const restore = invokeHostCommand(h.router, "workspace_session_restore", ref);
     await Effect.runPromise(Deferred.await(entered));
     // The new chat resolves its guard path just before it waits for the restore guard.
     const guarding = Effect.runSync(Deferred.make<void>());
@@ -759,7 +770,9 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     expect(gitCommand("branch", "--list", "odt/named-chat")).toContain("odt/named-chat");
     expect(restored.archivedAt).toBeNull();
     expect(
-      await h.router.invoke("workspace_session_list_active", { workspaceId: "fairnest" }),
+      await invokeHostCommand(h.router, "workspace_session_list_active", {
+        workspaceId: "fairnest",
+      }),
     ).toEqual([restored]);
   }, 15_000);
 
@@ -854,7 +867,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       worktreeState: "present",
     });
     const ref = { workspaceId: "fairnest", sessionId: session.id };
-    const archived = await h.router.invoke("workspace_session_archive", {
+    const archived = await invokeHostCommand(h.router, "workspace_session_archive", {
       ...ref,
       confirmStop: true,
       removeWorktree: true,
@@ -869,14 +882,18 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     expect(gitCommand("branch", "--list", branchName)).toBe("");
     await expect(readFile(path.join(directory, "tracked.txt"), "utf8")).rejects.toThrow();
     expect(
-      await h.router.invoke("workspace_session_list_archived", { workspaceId: "fairnest" }),
+      await invokeHostCommand(h.router, "workspace_session_list_archived", {
+        workspaceId: "fairnest",
+      }),
     ).toEqual([archived]);
     expect(
-      await h.router.invoke("workspace_session_ids_list", {
+      await invokeHostCommand(h.router, "workspace_session_ids_list", {
         workspaceId: "fairnest",
       }),
     ).toEqual([archived.id]);
-    await expect(h.router.invoke("workspace_session_ids_list", {})).rejects.toThrow("workspaceId");
+    await expect(invokeHostCommand(h.router, "workspace_session_ids_list", {})).rejects.toThrow(
+      "workspaceId",
+    );
 
     await writeFile(path.join(repoPath, ".env"), "TEST_VALUE=local\n");
     const sibling = await Effect.runPromise(
@@ -890,7 +907,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     const defaultHead = gitCommand("rev-parse", "main");
     expect(defaultHead).not.toBe(fixtureHead);
     gitCommand("checkout", "-b", "other-checkout", "main~1");
-    const restored = await h.router.invoke("workspace_session_restore", ref);
+    const restored = await invokeHostCommand(h.router, "workspace_session_restore", ref);
     expect(restored.executionTarget).toMatchObject({
       kind: "local_worktree",
       branchName,
@@ -909,7 +926,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     await writeFile(path.join(directory, "tracked.txt"), "Keep the restored chat's edit.\n");
     gitCommand("-C", directory, "checkout", "-b", "feature/current-chat");
     await writeFile(path.join(repoPath, ".env"), "CHANGED_SOURCE=1\n");
-    const restoredSibling = await h.router.invoke("workspace_session_restore", {
+    const restoredSibling = await invokeHostCommand(h.router, "workspace_session_restore", {
       workspaceId: "fairnest",
       sessionId: sibling.id,
     });
@@ -943,11 +960,11 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       await writeFile(retainedFile, "Keep this replacement checkout.\n");
       const actionCount = h.actionRuns.length;
 
-      await expect(h.router.invoke("workspace_session_restore", ref)).rejects.toThrow(
+      await expect(invokeHostCommand(h.router, "workspace_session_restore", ref)).rejects.toThrow(
         replacement === "plain directory" ? "is not a Git checkout" : "not a registered worktree",
       );
 
-      expect(await h.router.invoke("workspace_session_get", ref)).toEqual(archived);
+      expect(await invokeHostCommand(h.router, "workspace_session_get", ref)).toEqual(archived);
       expect(await readFile(retainedFile, "utf8")).toBe("Keep this replacement checkout.\n");
       expect(h.actionRuns).toHaveLength(actionCount);
     },
@@ -991,7 +1008,9 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     expect(await readFile(path.join(occupied, "owned.txt"), "utf8")).toBe("keep this");
     expect(gitCommand("branch", "--show-current")).toBe("main");
     expect(
-      await h.router.invoke("workspace_session_list_active", { workspaceId: "fairnest" }),
+      await invokeHostCommand(h.router, "workspace_session_list_active", {
+        workspaceId: "fairnest",
+      }),
     ).toEqual([]);
     expect(h.events).toEqual([]);
   }, 15_000);
@@ -1109,7 +1128,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       const restore = scenario === "import" || renamed;
       if (restore) {
         await writeFile(path.join(repoPath, ".env"), "TEST_VALUE=restored\n");
-        const preview = await h.router.invoke("workspace_session_archive_preview", ref);
+        const preview = await invokeHostCommand(h.router, "workspace_session_archive_preview", ref);
         expect(preview).toMatchObject({ branchName, worktreeExists: true });
       }
       const archiveInput = {
@@ -1179,7 +1198,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
           expect(gitCommand("branch", "--list", branchName)).toContain(branchName);
           await expect(lstat(alias)).rejects.toThrow("ENOENT");
         }
-        expect(await h.router.invoke("workspace_session_get", ref)).toEqual({
+        expect(await invokeHostCommand(h.router, "workspace_session_get", ref)).toEqual({
           ...session,
           executionTarget: stage === "branch snapshot save" ? originalTarget : confirmedTarget,
         });
@@ -1195,25 +1214,29 @@ describe("Workspace Session commands with real Git and SQLite", () => {
         }),
       );
       if (scenario === "alias cleanup") {
-        await expect(retryRouter.invoke("workspace_session_archive", archiveInput)).rejects.toThrow(
-          "Cannot verify dangling worktree alias",
-        );
+        await expect(
+          invokeHostCommand(retryRouter, "workspace_session_archive", archiveInput),
+        ).rejects.toThrow("Cannot verify dangling worktree alias");
         expect(await readlink(alias)).toBe(directory);
         expect(gitCommand("branch", "--list", branchName)).toContain(branchName);
 
         const replacement = path.join(root, "unrelated-missing");
         await unlink(alias);
         await symlink(replacement, alias, "junction");
-        await expect(retryRouter.invoke("workspace_session_archive", archiveInput)).rejects.toThrow(
-          "Cannot verify dangling worktree alias",
-        );
+        await expect(
+          invokeHostCommand(retryRouter, "workspace_session_archive", archiveInput),
+        ).rejects.toThrow("Cannot verify dangling worktree alias");
         expect(await readlink(alias)).toBe(replacement);
         expect(gitCommand("branch", "--list", branchName)).toContain(branchName);
-        expect(await h.router.invoke("workspace_session_get", ref)).toEqual(session);
+        expect(await invokeHostCommand(h.router, "workspace_session_get", ref)).toEqual(session);
         // Model the explicit user repair requested by the error, then retry.
         await unlink(alias);
       }
-      const archived = await retryRouter.invoke("workspace_session_archive", archiveInput);
+      const archived = await invokeHostCommand(
+        retryRouter,
+        "workspace_session_archive",
+        archiveInput,
+      );
       expect(archived).toEqual({
         ...session,
         archivedAt: expect.any(Number),
@@ -1222,17 +1245,17 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       expect(registeredWorktreePaths()).not.toContain(directory);
       expect(gitCommand("branch", "--list", branchName)).toBe("");
       await expect(realpath(alias)).rejects.toThrow("ENOENT");
-      expect(await h.router.invoke("workspace_session_get", ref)).toEqual(archived);
+      expect(await invokeHostCommand(h.router, "workspace_session_get", ref)).toEqual(archived);
       if (!restore) return;
 
-      const restored = await h.router.invoke("workspace_session_restore", ref);
+      const restored = await invokeHostCommand(h.router, "workspace_session_restore", ref);
       expect(restored.executionTarget).toEqual(confirmedTarget);
       expect(restored.externalSessionId).toBe(externalAliasId);
       expect(restored.archivedAt).toBeNull();
       expect(registeredWorktreePaths()).toContain(await realpath(alias));
       expect(runGit(alias, "branch", "--show-current")).toBe(branchName);
       expect(await readFile(path.join(alias, ".env"), "utf8")).toBe("TEST_VALUE=restored\n");
-      expect(await h.router.invoke("workspace_session_get", ref)).toEqual(restored);
+      expect(await invokeHostCommand(h.router, "workspace_session_get", ref)).toEqual(restored);
     },
     15_000,
   );
@@ -1250,14 +1273,14 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     const directory = session.executionTarget.workingDirectory;
     const branchHead = gitCommand("rev-parse", "refs/heads/main");
     await expect(
-      h.router.invoke("workspace_session_archive", { ...ref, removeWorktree: true }),
+      invokeHostCommand(h.router, "workspace_session_archive", { ...ref, removeWorktree: true }),
     ).rejects.toThrow("protected branch main");
     expect(registeredWorktreePaths()).toContain(directory);
 
     gitCommand("worktree", "remove", "--force", directory);
-    await expect(h.router.invoke("workspace_session_archive_preview", ref)).rejects.toThrow(
-      "protected branch main",
-    );
+    await expect(
+      invokeHostCommand(h.router, "workspace_session_archive_preview", ref),
+    ).rejects.toThrow("protected branch main");
     if (session.executionTarget.kind !== "local_worktree") throw new Error("Expected worktree");
     await expect(
       Effect.runPromise(
@@ -1270,24 +1293,24 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       ),
     ).rejects.toThrow("protected branch main");
     await expect(
-      h.router.invoke("workspace_session_archive", {
+      invokeHostCommand(h.router, "workspace_session_archive", {
         ...ref,
         removeWorktree: true,
         worktreeConfirmation: { workingDirectory: directory, branchName: "main" },
       }),
     ).rejects.toThrow("protected branch main");
-    expect(await h.router.invoke("workspace_session_get", ref)).toEqual(session);
+    expect(await invokeHostCommand(h.router, "workspace_session_get", ref)).toEqual(session);
 
-    const archived = await h.router.invoke("workspace_session_archive", {
+    const archived = await invokeHostCommand(h.router, "workspace_session_archive", {
       ...ref,
       removeWorktree: false,
     });
     expect(archived.executionTarget).toEqual(session.executionTarget);
     expect(archived.archivedAt).not.toBeNull();
-    await expect(h.router.invoke("workspace_session_restore", ref)).rejects.toThrow(
+    await expect(invokeHostCommand(h.router, "workspace_session_restore", ref)).rejects.toThrow(
       "Cannot restore because branch main already exists",
     );
-    expect(await h.router.invoke("workspace_session_get", ref)).toEqual(archived);
+    expect(await invokeHostCommand(h.router, "workspace_session_get", ref)).toEqual(archived);
     expect(gitCommand("rev-parse", "refs/heads/main")).toBe(branchHead);
     expect(gitCommand("branch", "--show-current")).toBe("other-checkout");
     expect(registeredWorktreePaths()).not.toContain(directory);

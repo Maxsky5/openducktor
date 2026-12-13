@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { describe, expect, test } from "bun:test";
 import {
   type HostMcpBridgeStatus,
@@ -128,24 +129,30 @@ describe("createRuntimeCommandHandlers", () => {
       workingDirectory: "/repo/worktree",
     } as const;
     await expect(
-      router.invoke("agent_session_stop", { runnerId: TEST_RUNNER_ID, request: stopRequest }),
+      invokeHostCommand(router, "agent_session_stop", {
+        runnerId: TEST_RUNNER_ID,
+        request: stopRequest,
+      }),
     ).resolves.toEqual({
       ok: true,
     });
-    await expect(router.invoke("runtime_status", { runnerId: TEST_RUNNER_ID })).resolves.toEqual(
-      snapshot,
-    );
     await expect(
-      router.invoke("runtime_require", { runnerId: TEST_RUNNER_ID, runtimeKind: "opencode" }),
+      invokeHostCommand(router, "runtime_status", { runnerId: TEST_RUNNER_ID }),
+    ).resolves.toEqual(snapshot);
+    await expect(
+      invokeHostCommand(router, "runtime_require", {
+        runnerId: TEST_RUNNER_ID,
+        runtimeKind: "opencode",
+      }),
     ).resolves.toEqual(runtime);
     await expect(
-      router.invoke("runtime_restart_impact", {
+      invokeHostCommand(router, "runtime_restart_impact", {
         runnerId: TEST_RUNNER_ID,
         runtimeKind: "opencode",
       }),
     ).resolves.toEqual(impact);
     await expect(
-      router.invoke("runtime_restart", {
+      invokeHostCommand(router, "runtime_restart", {
         runnerId: TEST_RUNNER_ID,
         runtimeKind: "opencode",
         confirmation: "confirmation-1",
@@ -176,7 +183,7 @@ describe("createRuntimeCommandHandlers", () => {
       router.dispatch("runtime_restart", { runnerId: TEST_RUNNER_ID, runtimeKind: "opencode" }),
     ).rejects.toThrow("runtime_restart input is invalid");
     await expect(
-      router.invoke("runtime_restart", {
+      invokeHostCommand(router, "runtime_restart", {
         runnerId: TEST_RUNNER_ID,
         runtimeKind: "opencode",
         confirmation: " ",

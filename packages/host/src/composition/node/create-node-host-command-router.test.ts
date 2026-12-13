@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { createSqliteSessionMessageQueueStore } from "../../adapters/sqlite/sqlite-session-message-queue-store";
 import { createHostEventBus } from "../../events/host-event-bus";
 import { hostErrorResponse } from "../../interface/router/host-invoke-failure";
@@ -342,11 +343,13 @@ describe("createNodeEffectHostCommandRouter", () => {
     const router = await createRouter({ configRoot, logger: createLogger().logger });
     try {
       const checked = agentChatHandoffResultSchema.parse(
-        await Effect.runPromise(router.invoke("agent_chat_handoff_check", { chat, submissionId })),
+        await Effect.runPromise(
+          invokeHostCommand(router, "agent_chat_handoff_check", { chat, submissionId }),
+        ),
       );
       expect(checked.handoff).toMatchObject({ committed: true, acceptedLink: link });
       const refused = await Effect.runPromise(
-        router.invoke("agent_chat_handoff_send", {
+        invokeHostCommand(router, "agent_chat_handoff_send", {
           chat,
           submissionId: "new-send",
           expectedActive: to,
@@ -383,10 +386,10 @@ describe("createNodeEffectHostCommandRouter", () => {
       expect(await readFile(`${configPath}.backup`, "utf8")).toBe(original);
       for (const router of routers) {
         expect(
-          await Effect.runPromise(router.invoke("workspace_get_settings_snapshot", {})),
+          await Effect.runPromise(invokeHostCommand(router, "workspace_get_settings_snapshot", {})),
         ).toMatchObject({ theme: "dark", git: { defaultMergeMethod: "squash" } });
       }
-      await Effect.runPromise(routers[0]!.invoke("set_theme", { theme: "light" }));
+      await Effect.runPromise(invokeHostCommand(routers[0]!, "set_theme", { theme: "light" }));
       expect(await readFile(`${configPath}.backup`, "utf8")).toBe(original);
     } finally {
       await Promise.all(routers.map((router) => Effect.runPromise(router.dispose())));
@@ -487,14 +490,20 @@ describe("createNodeEffectHostCommandRouter", () => {
       await Effect.runPromise(router.initialize());
       expect(
         await Effect.runPromise(
-          router.invoke("agent_session_live_attach", { runnerId: TEST_RUNNER_ID, ...healthy }),
+          invokeHostCommand(router, "agent_session_live_attach", {
+            runnerId: TEST_RUNNER_ID,
+            ...healthy,
+          }),
         ),
       ).toMatchObject({ runnerId: TEST_RUNNER_ID, ...healthy, messageQueues: [] });
 
       await mkdir(missingRepoPath);
       expect(
         await Effect.runPromise(
-          router.invoke("agent_session_live_attach", { runnerId: TEST_RUNNER_ID, ...missing }),
+          invokeHostCommand(router, "agent_session_live_attach", {
+            runnerId: TEST_RUNNER_ID,
+            ...missing,
+          }),
         ),
       ).toMatchObject({
         sessions: [],
@@ -530,7 +539,7 @@ describe("createNodeEffectHostCommandRouter", () => {
     const router = await createRouter({ configRoot, logger: createLogger().logger });
     try {
       expect(
-        await Effect.runPromise(router.invoke("workspace_get_settings_snapshot", {})),
+        await Effect.runPromise(invokeHostCommand(router, "workspace_get_settings_snapshot", {})),
       ).toMatchObject({ theme: "dark", git: { defaultMergeMethod: "squash" } });
       expect(await readFile(backupPath, "utf8")).toBe(corrected);
       expect(JSON.parse(await readFile(configPath, "utf8")).version).toBe(5);
@@ -555,7 +564,7 @@ describe("createNodeEffectHostCommandRouter", () => {
     const router = await createRouter({ configRoot, logger: createLogger().logger });
     try {
       expect(
-        await Effect.runPromise(router.invoke("workspace_get_settings_snapshot", {})),
+        await Effect.runPromise(invokeHostCommand(router, "workspace_get_settings_snapshot", {})),
       ).toMatchObject({ theme: "dark", git: { defaultMergeMethod: "squash" } });
       expect(await readFile(`${configPath}.backup`, "utf8")).toBe(backup);
       expect(JSON.parse(await readFile(configPath, "utf8")).version).toBe(5);
@@ -646,7 +655,7 @@ describe("createNodeEffectHostCommandRouter", () => {
       }),
     );
     const selected = Effect.runPromiseExit(
-      router.invoke("workspace_select", { workspaceId: "selected" }),
+      invokeHostCommand(router, "workspace_select", { workspaceId: "selected" }),
     );
     let deadline: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -664,22 +673,27 @@ describe("createNodeEffectHostCommandRouter", () => {
       expect(
         parseJson(await readFile(path.join(root, "config", "config.json"), "utf8")),
       ).toMatchObject({ activeWorkspace: "selected", version: 5 });
-      await Effect.runPromise(router.invoke("set_theme", { theme: "dark" }));
+      await Effect.runPromise(invokeHostCommand(router, "set_theme", { theme: "dark" }));
       await Effect.runPromise(
-        router.invoke("workspace_reorder", { workspaceOrder: ["selected", "previous"] }),
+        invokeHostCommand(router, "workspace_reorder", {
+          workspaceOrder: ["selected", "previous"],
+        }),
       );
       await new Promise<void>((resolve) => setImmediate(resolve));
       expect(restored).toEqual([]);
-      const { runners } = await Effect.runPromise(router.invoke("runners_list"));
+      const { runners } = await Effect.runPromise(invokeHostCommand(router, "runners_list"));
       const runnerId = runners.find(({ embedded }) => embedded)?.runnerId;
       if (!runnerId) throw new Error("Expected the embedded runner.");
       const setup = workspaceProviderSetupSessionSchema.parse(
         await Effect.runPromise(
-          router.invoke("workspace_provider_setup_begin", { runnerId, repoPath: addedRepoPath }),
+          invokeHostCommand(router, "workspace_provider_setup_begin", {
+            runnerId,
+            repoPath: addedRepoPath,
+          }),
         ),
       );
       await Effect.runPromise(
-        router.invoke("workspace_provider_setup_commit", {
+        invokeHostCommand(router, "workspace_provider_setup_commit", {
           setupId: setup.setupId,
           revision: setup.revision,
           workspaceId: "added",
@@ -691,7 +705,9 @@ describe("createNodeEffectHostCommandRouter", () => {
       await Effect.runPromise(
         Deferred.await(observations.get("added")!).pipe(Effect.timeout("1 second")),
       );
-      await Effect.runPromise(router.invoke("workspace_reopen", { workspaceId: "closed" }));
+      await Effect.runPromise(
+        invokeHostCommand(router, "workspace_reopen", { workspaceId: "closed" }),
+      );
       await Effect.runPromise(
         Deferred.await(observations.get("closed")!).pipe(Effect.timeout("1 second")),
       );
@@ -709,12 +725,10 @@ describe("createNodeEffectHostCommandRouter", () => {
     const router = await createRouter({ logger });
     try {
       const result = await Effect.runPromise(
-        router
-          .invoke("agent_runtime_claude_tool_catalog", {
-            runnerId: await embeddedRunnerId(router),
-            input: { runtimeId: "claude-unavailable" },
-          })
-          .pipe(Effect.result),
+        invokeHostCommand(router, "agent_runtime_claude_tool_catalog", {
+          runnerId: await embeddedRunnerId(router),
+          input: { runtimeId: "claude-unavailable" },
+        }).pipe(Effect.result),
       );
       expect(result._tag).toBe("Failure");
       if (result._tag === "Failure") {
@@ -889,7 +903,7 @@ describe("createNodeEffectHostCommandRouter", () => {
     try {
       const name = `preview-${crypto.randomUUID()}.png`;
       const staged = await Effect.runPromise(
-        router.invoke("workspace_stage_local_attachment", {
+        invokeHostCommand(router, "workspace_stage_local_attachment", {
           runnerId: await embeddedRunnerId(router),
           name,
           base64Data: "iVBORw0KGgo=",
@@ -990,7 +1004,7 @@ describe("createNodeEffectHostCommandRouter", () => {
       });
       await expect(
         Effect.runPromise(
-          router.invoke("runtime_require", {
+          invokeHostCommand(router, "runtime_require", {
             runnerId: await embeddedRunnerId(router),
             runtimeKind: "opencode",
           }),
@@ -1085,7 +1099,7 @@ const waitForRuntimeState = async (
   const deadline = Date.now() + 1_000;
   while (Date.now() < deadline) {
     const snapshot = hostRuntimeSnapshotSchema.parse(
-      await Effect.runPromise(router.invoke("runtime_status", { runnerId })),
+      await Effect.runPromise(invokeHostCommand(router, "runtime_status", { runnerId })),
     );
     if (snapshot.runtimes.some((runtime) => runtime.kind === kind && runtime.state === state)) {
       return;
