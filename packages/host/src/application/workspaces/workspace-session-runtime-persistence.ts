@@ -1,4 +1,3 @@
-import { chatSystemPrompt } from "../../domain/workspace-sessions/workspace-session-system-prompt";
 import {
   type AcceptedAgentUserMessage,
   type AgentSessionControlResumeInput,
@@ -15,7 +14,10 @@ import {
   buildWorkspaceSessionTitle,
   runtimeTitle,
 } from "../../domain/workspace-sessions/workspace-session-title";
-import { repositoryScopeForSession } from "../../domain/workspace-sessions/workspace-session-role";
+import {
+  repositoryScopeForSession,
+  resolveWorkspaceSessionSystemPrompt,
+} from "../../domain/workspace-sessions/workspace-session-role";
 import {
   createWorkspaceSessionNaming,
   type WorkspaceSessionNaming,
@@ -161,7 +163,7 @@ export const createWorkspaceSessionRuntimePersistence = ({
       const prepared = {
         ...input,
         sessionScope: scope,
-        systemPrompt: chatSystemPrompt(known.session),
+        systemPrompt: resolveWorkspaceSessionSystemPrompt(known.session.roleSnapshot),
       };
       return {
         input:
@@ -416,7 +418,7 @@ export const createWorkspaceSessionRuntimePersistence = ({
           });
         return {
           model: known.session.selectedModel,
-          systemPrompt: chatSystemPrompt(known.session),
+          systemPrompt: resolveWorkspaceSessionSystemPrompt(known.session.roleSnapshot),
         };
       }),
     prepareSend: (input) => prepare(input).pipe(Effect.map((prepared) => prepared.input)),
@@ -447,7 +449,7 @@ export const createWorkspaceSessionRuntimePersistence = ({
           // A runtime that attaches a cold session needs the current role prompt.
           input: {
             ...input,
-            systemPrompt: chatSystemPrompt(known.session),
+            systemPrompt: resolveWorkspaceSessionSystemPrompt(known.session.roleSnapshot),
           },
           previousModel: known.session.selectedModel,
           save: Effect.suspend(() =>

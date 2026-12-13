@@ -2,7 +2,6 @@ import { requireShared } from "./shared-repo-settings-reads";
 import { targetBranchSettings, workspaceSessionDestinationSettings } from "./shared-setting-needs";
 import type { WorkspaceSessionDestination } from "./workspace-session-target";
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
-import { chatSystemPrompt } from "../../domain/workspace-sessions/workspace-session-system-prompt";
 import {
   WORKSPACE_SESSION_MANUAL_TITLE_LIMIT,
   WORKSPACE_SESSION_UPSTREAM_TARGET_MESSAGE,
@@ -31,7 +30,10 @@ import {
   toHostOperationError,
 } from "../../effect/host-errors";
 import { runtimeTitle } from "../../domain/workspace-sessions/workspace-session-title";
-import { repositoryScopeForSession } from "../../domain/workspace-sessions/workspace-session-role";
+import {
+  repositoryScopeForSession,
+  resolveWorkspaceSessionSystemPrompt,
+} from "../../domain/workspace-sessions/workspace-session-role";
 import {
   createWorkspaceSessionRecordReader,
   type WorkspaceSessionRecordReaderDependencies,
@@ -277,7 +279,7 @@ const forkAndSave = (
               input.source.roleSnapshot?.id,
               manualTitle,
             ),
-            systemPrompt: chatSystemPrompt(input.source),
+            systemPrompt: resolveWorkspaceSessionSystemPrompt(input.source.roleSnapshot),
             model: { ...input.model, runtimeProfileId: sourceProfileId },
             mcpPlan: resolvedMcp.plan,
             preLaunchMcpNotices: resolvedMcp.notices.length > 0 ? resolvedMcp.notices : undefined,

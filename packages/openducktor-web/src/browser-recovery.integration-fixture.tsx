@@ -6,6 +6,7 @@ import {
 import assert from "node:assert/strict";
 import { waitForRemoteConnection } from "./test-support";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { setStandardsMode } from "@openducktor/frontend-core/test-support/standards-mode";
 import {
   HOST_CHANNEL_SUBPROTOCOL,
   REMOTE_BASELINE_CAPABILITIES,
@@ -29,6 +30,7 @@ import {
 const nativeAbortController = AbortController;
 const nativeAbortSignal = AbortSignal;
 GlobalRegistrator.register({ url: "https://host.test" });
+setStandardsMode(document);
 globalThis.AbortController = nativeAbortController;
 globalThis.AbortSignal = nativeAbortSignal;
 Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
