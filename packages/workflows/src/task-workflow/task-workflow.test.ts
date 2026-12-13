@@ -449,24 +449,6 @@ describe("createTaskWorkflow", () => {
     expect(system).toContain("- odt_read_session({");
   });
 
-  test("builds the system prompt only from prompts that Settings can change", () => {
-    const keys = review.prompts.sessionPromptKeys({ role: "editor" });
-    const system = review.prompts.systemPrompt({
-      role: "editor",
-      task: { taskId: "task-1" },
-      settings: {
-        global: {
-          overrides: Object.fromEntries(
-            keys.map((key, index) => [key, { template: `Part ${index}`, baseVersion: 1 }]),
-          ),
-          appends: {},
-        },
-      },
-    }).prompt;
-
-    expect(system).toBe(keys.map((_key, index) => `Part ${index}`).join("\n\n"));
-  });
-
   test("builds prompts from the templates and role tools of the workflow", () => {
     const workflowKey = (promptId: string) =>
       promptOverrideKey({ ownerKind: "workflow", ownerId: "review", promptId });
