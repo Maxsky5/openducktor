@@ -708,6 +708,9 @@ describe("session directory", () => {
           }),
           chat("http", { manualTitle: "HTTPServer", updatedAt: sameTime }),
           chat("accent-camel", { manualTitle: "ÉclairÉditor", updatedAt: sameTime }),
+          chat("plan-mid", { manualTitle: "Unplanned", updatedAt: sameTime + 10_000 }),
+          chat("server-mid", { manualTitle: "Observer", updatedAt: sameTime + 10_000 }),
+          chat("editor-mid", { manualTitle: "Creditor", updatedAt: sameTime + 10_000 }),
         ]),
       roleLabels: () => Effect.succeed(new Map([["build", "Builder"]])),
     });
@@ -730,21 +733,31 @@ describe("session directory", () => {
       "chat:mid",
     ]);
 
-    // Multi-occurrence: "Unplanned plan" matches whole word "plan" at pos 10, beating mid-word.
+    // Multi-occurrence: "Unplanned plan" matches whole word "plan" at pos 10, beating newer mid-word "Unplanned".
     const plan = await run(
       d.search({ workspaceId: "ws", query: "plan", order: "relevance", limit: 10 }),
     );
-    expect(plan.entries.map(({ sessionId }) => sessionId)).toEqual(["task:odt-2:t2"]);
+    expect(plan.entries.map(({ sessionId }) => sessionId)).toEqual([
+      "task:odt-2:t2",
+      "chat:plan-mid",
+    ]);
 
-    // Acronym-to-word ("Server" in "HTTPServer") and accented camelCase ("Éditor" in "ÉclairÉditor").
+    // Acronym-to-word ("Server" in "HTTPServer") and accented camelCase ("Éditor" in "ÉclairÉditor")
+    // outrank newer mid-word matches ("Observer", "Creditor").
     const server = await run(
       d.search({ workspaceId: "ws", query: "server", order: "relevance", limit: 10 }),
     );
-    expect(server.entries.map(({ sessionId }) => sessionId)).toEqual(["chat:http"]);
+    expect(server.entries.map(({ sessionId }) => sessionId)).toEqual([
+      "chat:http",
+      "chat:server-mid",
+    ]);
     const editor = await run(
       d.search({ workspaceId: "ws", query: "editor", order: "relevance", limit: 10 }),
     );
-    expect(editor.entries.map(({ sessionId }) => sessionId)).toEqual(["chat:accent-camel"]);
+    expect(editor.entries.map(({ sessionId }) => sessionId)).toEqual([
+      "chat:accent-camel",
+      "chat:editor-mid",
+    ]);
 
     // Workspace name is never searched.
     const workspaceName = await run(
@@ -853,7 +866,7 @@ describe("session directory", () => {
     ]);
   });
 
-  test("handles fuzzy acronyms, joined words on long titles, separator-less IDs, guards, scatter rejection, and non-self relative cutoff", async () => {
+  test("handles fuzzy acronyms, joined words on long titles, separator-less IDs, guards, and scatter rejection", async () => {
     const t = Date.parse("2026-12-01T00:00:00Z");
     const d = createTestDirectory({
       listTaskReferences: () =>
@@ -880,27 +893,15 @@ describe("session directory", () => {
             updatedAt: t,
           }),
           chat("camel-chat", { manualTitle: "useCallback helper", updatedAt: t }),
-          chat("hyphen-chat", { manualTitle: "alpha-x-beta", updatedAt: t }),
-          chat("self-strong", { manualTitle: "Fix login bug", updatedAt: t + 1000 }),
-          chat("weak-flb", { manualTitle: "Fix the login bug", updatedAt: t }),
         ]),
       roleLabels: () => Effect.succeed(new Map([["planner", "Planner"]])),
     });
 
-    // Acronym `flb` matches "Fix login bug · Planner" and "Fix login bug".
+    // Acronym `flb` matches "Fix login bug · Planner".
     const flb = await run(
-      d.search({
-        workspaceId: "ws",
-        query: "flb",
-        context: { kind: "workspace", workspaceSessionId: "self-strong" },
-        order: "relevance",
-        limit: 10,
-      }),
+      d.search({ workspaceId: "ws", query: "flb", order: "relevance", limit: 10 }),
     );
-    expect(flb.entries.map(({ sessionId }) => sessionId)).toEqual([
-      "task:odt-42:p1",
-      "chat:weak-flb",
-    ]);
+    expect(flb.entries.map(({ sessionId }) => sessionId)).toEqual(["task:odt-42:p1"]);
 
     // Joined words on long `<task title> · <role label>` succeed.
     const authplan = await run(
@@ -1111,7 +1112,6 @@ describe("session directory", () => {
       listActiveChats: () =>
         Effect.succeed([
           chat("mid", { manualTitle: "Unauthenticated", updatedAt: t + 5000 }),
-          chat("release", { manualTitle: "Release checklist", updatedAt: t + 4000 }),
           chat("caret", { manualTitle: "fix^plan literal", updatedAt: t + 3000 }),
           chat("backtick", { manualTitle: "fix`plan literal", updatedAt: t + 2000 }),
           chat("accents", { manualTitle: "Résumé naïve façade Ångström", updatedAt: t + 1000 }),

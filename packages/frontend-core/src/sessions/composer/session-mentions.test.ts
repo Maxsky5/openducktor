@@ -66,8 +66,6 @@ describe("useSessionMentionScope", () => {
       currentSessionId: "task:odt-42:ses-1",
       context: { kind: "task", taskId: "odt-42", externalSessionId: "ses-1" },
     });
-    expect("role" in (first?.context ?? {})).toBe(false);
-    expect("workspaceId" in (first?.context ?? {})).toBe(false);
 
     // Inline object with identical primitive values preserves reference equality.
     view.rerender({

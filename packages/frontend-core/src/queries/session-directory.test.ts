@@ -109,16 +109,22 @@ describe("session entry reads", () => {
       kind: "workspace",
       workspaceSessionId: "a:b",
     });
-    expect(first[2]).toBe("search");
-    expect(first[3]).not.toBe(second[3]);
-    expect(first[3]).not.toBe(workspaceKey[3]);
 
     const { queryClient } = createTestClientConnection();
-    queryClient.setQueryData(first, []);
-    queryClient.setQueryData(second, []);
+    const firstEntries = [sessionEntryFixture(task, "First")];
+    const secondEntries = [sessionEntryFixture(task, "Second")];
+    const workspaceEntries = [sessionEntryFixture(chat, "Workspace")];
+    queryClient.setQueryData(first, firstEntries);
+    queryClient.setQueryData(second, secondEntries);
+    queryClient.setQueryData(workspaceKey, workspaceEntries);
+    expect(queryClient.getQueryData(first)).toBe(firstEntries);
+    expect(queryClient.getQueryData(second)).toBe(secondEntries);
+    expect(queryClient.getQueryData(workspaceKey)).toBe(workspaceEntries);
+
     await invalidateTaskSessionDirectoryEntries(queryClient, "ws-1", ["a:b"]);
     expect(queryClient.getQueryState(first)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(second)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(workspaceKey)?.isInvalidated).toBe(true);
   });
 
   test("reads the entries that start together in one host request", async () => {
