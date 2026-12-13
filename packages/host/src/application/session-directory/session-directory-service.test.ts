@@ -1068,4 +1068,99 @@ describe("session directory", () => {
       ["ws-b", "chat:same"],
     ]);
   });
+
+  test("preserves spacing punctuation (`·`, `^`, backtick) for boundaries and literal matching, and rejects combining-mark-only queries", async () => {
+    const t = Date.parse("2026-12-01T00:00:00Z");
+    const d = createSessionDirectory({
+      workspaceScope: (workspaceId) => Effect.succeed({ workspaceId, workspaceName: "Main" }),
+      workspaceScopes: () => Effect.succeed([{ workspaceId: "ws", workspaceName: "Main" }]),
+      listSideChats: () => Effect.succeed([]),
+      listTaskReferences: () =>
+        Effect.succeed([
+          { id: "odt-1", title: "Fix·auth" },
+          { id: "odt-2", title: "Fix login bug" },
+        ]),
+      listTaskSessions: () =>
+        Effect.succeed([
+          { taskId: "odt-1", agentSessions: [record("b1", "build", "2026-12-01T00:00:00Z")] },
+          { taskId: "odt-2", agentSessions: [record("p1", "planner", "2026-12-01T00:00:00Z")] },
+        ]),
+      listActiveChats: () =>
+        Effect.succeed([
+          chat("mid", { manualTitle: "Unauthenticated", updatedAt: t + 5000 }),
+          chat("release", { manualTitle: "Release checklist", updatedAt: t + 4000 }),
+          chat("caret", { manualTitle: "fix^plan literal", updatedAt: t + 3000 }),
+          chat("backtick", { manualTitle: "fix`plan literal", updatedAt: t + 2000 }),
+          chat("accents", { manualTitle: "Résumé naïve façade Ångström", updatedAt: t + 1000 }),
+        ]),
+      listArchivedChats: () => Effect.succeed([]),
+      roleLabels: () =>
+        Effect.succeed(
+          new Map([
+            ["build", "Builder"],
+            ["planner", "Planner"],
+          ]),
+        ),
+      liveSnapshots: () => Effect.succeed([]),
+    });
+
+    // `·` without spaces acts as a word boundary: `Fix·auth` (whole word) outranks `Unauthenticated` (mid-word pos 2).
+    const middotBoundary = await run(
+      d.search({ workspaceId: "ws", query: "auth", order: "relevance", limit: 10 }),
+    );
+    expect(middotBoundary.entries.map(({ sessionId }) => sessionId)).toEqual([
+      "task:odt-1:b1",
+      "chat:mid",
+    ]);
+
+    // `^` and backtick match literally and do not strip into `fixplan` to fuzzy-match `Fix login bug · Planner`.
+    const caretQuery = await run(
+      d.search({ workspaceId: "ws", query: "fix^plan", order: "relevance", limit: 10 }),
+    );
+    expect(caretQuery.entries.map(({ sessionId }) => sessionId)).toEqual(["chat:caret"]);
+
+    const backtickQuery = await run(
+      d.search({ workspaceId: "ws", query: "fix`plan", order: "relevance", limit: 10 }),
+    );
+    expect(backtickQuery.entries.map(({ sessionId }) => sessionId)).toEqual(["chat:backtick"]);
+
+    // Punctuation-only queries match only literal substrings and never return unrelated sessions.
+    const onlyCaret = await run(
+      d.search({ workspaceId: "ws", query: "^", order: "relevance", limit: 10 }),
+    );
+    expect(onlyCaret.entries.map(({ sessionId }) => sessionId)).toEqual(["chat:caret"]);
+
+    const onlyBacktick = await run(
+      d.search({ workspaceId: "ws", query: "`", order: "relevance", limit: 10 }),
+    );
+    expect(onlyBacktick.entries.map(({ sessionId }) => sessionId)).toEqual(["chat:backtick"]);
+
+    const onlyMiddot = await run(
+      d.search({ workspaceId: "ws", query: "·", order: "relevance", limit: 10 }),
+    );
+    expect(onlyMiddot.entries.map(({ sessionId }) => sessionId)).toEqual([
+      "task:odt-1:b1",
+      "task:odt-2:p1",
+    ]);
+
+    // Non-empty punctuation-only query with no literal match returns no sessions.
+    const unmatchedCaret = await run(
+      d.search({ workspaceId: "ws", query: "^^", order: "relevance", limit: 10 }),
+    );
+    expect(unmatchedCaret.entries).toEqual([]);
+
+    // Non-empty query composed solely of combining marks folds to empty and returns no sessions.
+    const combiningOnly = await run(
+      d.search({ workspaceId: "ws", query: "\u0301", order: "relevance", limit: 10 }),
+    );
+    expect(combiningOnly.entries).toEqual([]);
+
+    // Combining diacritics on accented characters still strip cleanly for matching.
+    for (const query of ["resume", "naive", "facade", "angstrom"]) {
+      const accented = await run(
+        d.search({ workspaceId: "ws", query, order: "relevance", limit: 10 }),
+      );
+      expect(accented.entries.map(({ sessionId }) => sessionId)).toEqual(["chat:accents"]);
+    }
+  });
 });

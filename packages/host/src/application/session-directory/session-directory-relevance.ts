@@ -159,7 +159,9 @@ export const rankSessionDirectorySources = (
   searchContext: RelevanceSearchContext,
 ): SessionDirectoryEntry[] => {
   const selfSessionId = selfSessionIdOf(searchContext.context);
-  const queryChars = foldCodePoints(rawQuery.trim());
+  const trimmedQuery = rawQuery.trim();
+  const queryChars = foldCodePoints(trimmedQuery);
+  if (trimmedQuery.length > 0 && queryChars.length === 0) return [];
   const allowFuzzy = queryChars.length >= 2 && hasWordCharacter(queryChars);
 
   const ranked: RankedCandidate[] = [];
@@ -169,7 +171,7 @@ export const rankSessionDirectorySources = (
     if (isSelfSource(source, searchContext.workspaceId, selfSessionId)) continue;
     const scopeTier = scopeTierOf(source.entry, searchContext);
 
-    if (queryChars.length === 0) {
+    if (trimmedQuery.length === 0) {
       ranked.push({
         entry: source.entry,
         scopeTier,

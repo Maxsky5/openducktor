@@ -1,4 +1,7 @@
-const DIACRITIC_REGEX = /\p{Diacritic}/gu;
+const LEGACY_DIACRITIC_REGEX = /\p{Diacritic}/gu;
+// Restrict accent stripping to combining marks so spacing punctuation (`·`, `^`, `` ` ``) stays
+// intact for word-boundary detection and literal matching.
+const COMBINING_DIACRITIC_REGEX = /(?=\p{M})\p{Diacritic}/gu;
 const WORD_CHAR_REGEX = /[\p{L}\p{N}]/u;
 const UPPER_REGEX = /\p{Lu}/u;
 const LOWER_REGEX = /\p{Ll}/u;
@@ -45,11 +48,11 @@ export type DirectOccurrence = {
 
 /** Lowercase string with diacritics removed, used for `order: "recent"` substring checks. */
 export const foldText = (value: string): string =>
-  value.normalize("NFD").replace(DIACRITIC_REGEX, "").toLowerCase();
+  value.normalize("NFD").replace(LEGACY_DIACRITIC_REGEX, "").toLowerCase();
 
-/** Folded lowercase Unicode code points with diacritics stripped. */
+/** Folded lowercase Unicode code points with combining diacritical marks stripped. */
 export const foldCodePoints = (value: string): string[] => {
-  const stripped = value.normalize("NFD").replace(DIACRITIC_REGEX, "");
+  const stripped = value.normalize("NFD").replace(COMBINING_DIACRITIC_REGEX, "");
   const chars: string[] = [];
   for (const cp of stripped) {
     for (const lower of cp.toLowerCase()) {
@@ -64,12 +67,12 @@ export const hasWordCharacter = (chars: readonly string[]): boolean =>
   chars.some((ch) => WORD_CHAR_REGEX.test(ch));
 
 /**
- * Strips diacritics per Unicode code point while keeping original letter case long enough to
- * compute word boundaries (spaces, punctuation/separators, camelCase, and acronym-to-word
- * transitions), then lowers each code point.
+ * Strips combining diacritical marks per Unicode code point while keeping original letter case and
+ * spacing punctuation intact to compute word boundaries (spaces, punctuation/separators, camelCase,
+ * and acronym-to-word transitions), then lowers each code point.
  */
 export const normalizeField = (value: string): NormalizedField => {
-  const stripped = Array.from(value.normalize("NFD").replace(DIACRITIC_REGEX, ""));
+  const stripped = Array.from(value.normalize("NFD").replace(COMBINING_DIACRITIC_REGEX, ""));
   const rawWord = stripped.map((cp) => WORD_CHAR_REGEX.test(cp));
   const rawUpper = stripped.map((cp) => UPPER_REGEX.test(cp));
   const rawLower = stripped.map((cp) => LOWER_REGEX.test(cp));
