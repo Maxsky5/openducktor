@@ -15,4 +15,4 @@ export const panelTabClassName = (isSelected: boolean): string =>
 
 /** The trigger of a panel tab. A closable tab keeps room for Close at the right. */
 export const PANEL_TAB_TRIGGER_CLASS_NAME =
-  "h-7 min-w-0 flex-1 justify-start gap-1.5 rounded-md border-0 bg-transparent py-0 pl-2 text-xs font-medium text-inherit shadow-none outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:border-transparent data-[state=active]:bg-transparent data-[state=active]:text-inherit data-[state=active]:shadow-none";
+  "h-7 min-w-0 flex-1 justify-start gap-1.5 rounded-md border-0 bg-transparent py-0 pl-2 text-xs font-medium text-inherit shadow-none outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring data-[state=active]:border-transparent data-[state=active]:bg-transparent data-[state=active]:text-inherit data-[state=active]:shadow-none";
