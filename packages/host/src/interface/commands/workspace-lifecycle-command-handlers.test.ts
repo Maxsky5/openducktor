@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceCatalog } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -43,9 +44,12 @@ describe("createWorkspaceLifecycleCommandHandlers", () => {
       handlers: createWorkspaceLifecycleCommandHandlers(settingsService, lifecycleService),
     });
 
-    await expect(router.invoke("workspace_catalog_get")).resolves.toEqual(catalog);
+    await expect(invokeHostCommand(router, "workspace_catalog_get")).resolves.toEqual(catalog);
     await expect(
-      router.invoke("workspace_resolve_path", { runnerId: TEST_RUNNER_ID, repoPath: "/repo" }),
+      invokeHostCommand(router, "workspace_resolve_path", {
+        runnerId: TEST_RUNNER_ID,
+        repoPath: "/repo",
+      }),
     ).resolves.toEqual({
       kind: "new",
     });
@@ -75,12 +79,12 @@ describe("createWorkspaceLifecycleCommandHandlers", () => {
     });
 
     await expect(
-      router.invoke("workspace_close", {
+      invokeHostCommand(router, "workspace_close", {
         workspaceId: "repo",
       }),
     ).resolves.toEqual(catalog);
     await expect(
-      router.invoke("workspace_reopen", {
+      invokeHostCommand(router, "workspace_reopen", {
         workspaceId: "repo",
       }),
     ).resolves.toEqual(catalog);
@@ -110,7 +114,7 @@ describe("createWorkspaceLifecycleCommandHandlers", () => {
     });
 
     await expect(
-      router.invoke("workspace_remove", {
+      invokeHostCommand(router, "workspace_remove", {
         workspaceId: "repo",
         removeTaskWorktrees: true,
       }),
@@ -118,7 +122,7 @@ describe("createWorkspaceLifecycleCommandHandlers", () => {
     expect(removeInputs).toEqual([{ workspaceId: "repo", removeTaskWorktrees: true }]);
 
     await expect(
-      router.invoke("workspace_remove", {
+      invokeHostCommand(router, "workspace_remove", {
         workspaceId: "repo",
         removeTaskWorktrees: "yes",
       }),

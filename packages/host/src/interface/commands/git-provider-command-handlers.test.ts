@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { Effect } from "effect";
 import type { GitProviderService } from "../../application/git/git-provider-service";
 import { GitProviderRepositoryError } from "../../ports/git-provider-errors";
@@ -32,7 +33,7 @@ describe("createGitProviderCommandHandlers", () => {
       }),
     });
     await expect(
-      router.invoke("workspace_detect_github_repository", {
+      invokeHostCommand(router, "workspace_detect_github_repository", {
         workspaceId: "repo",
       }),
     ).resolves.toEqual({
@@ -48,7 +49,7 @@ describe("createGitProviderCommandHandlers", () => {
     ]);
 
     await expect(
-      router.invoke("workspace_get_git_provider_context", {
+      invokeHostCommand(router, "workspace_get_git_provider_context", {
         workspaceId: "repo",
       }),
     ).resolves.toBeNull();
@@ -74,9 +75,9 @@ describe("createGitProviderCommandHandlers", () => {
 
     await expect(
       Effect.runPromise(
-        router
-          .invoke("workspace_detect_github_repository", { workspaceId: "repo" })
-          .pipe(Effect.flip),
+        invokeHostCommand(router, "workspace_detect_github_repository", {
+          workspaceId: "repo",
+        }).pipe(Effect.flip),
       ),
     ).resolves.toBe(failure);
   });

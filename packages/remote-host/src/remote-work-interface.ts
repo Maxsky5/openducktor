@@ -60,7 +60,7 @@ import { isRequestHostAllowed, allowedHostnamesFor, isLoopbackHost } from "./htt
 
 export type RemoteHostServices = Pick<
   EffectNodeHostCommandRouter,
-  | "invoke"
+  | "dispatch"
   | "hostInstanceId"
   | "hostSettings"
   | "taskEventStream"
@@ -68,6 +68,7 @@ export type RemoteHostServices = Pick<
   | "terminalService"
   | "taskAssetReadService"
   | "localAttachments"
+  | "localAttachmentService"
 > & {
   eventBus: BufferedHostEventBus;
 };
@@ -392,14 +393,14 @@ export const createRemoteWorkInterface = (
     // Only a cancelled host read stops. Other accepted work outlives the socket and listener.
     try {
       if (command === "tasks_list" && connectionCapabilities.compactTaskLists) {
-        const cards = await Effect.runPromise(services.invoke(command, args), { signal });
+        const cards = await Effect.runPromise(services.dispatch(command, args), { signal });
         return { result: compactTaskList(cards) };
       }
       if (
         command === "workspace_get_settings_snapshot" &&
         !connectionCapabilities.modelFavoriteProfiles
       ) {
-        const snapshot = await Effect.runPromise(services.invoke(command, args), { signal });
+        const snapshot = await Effect.runPromise(services.dispatch(command, args), { signal });
         return {
           result: {
             ...snapshot,
@@ -413,10 +414,10 @@ export const createRemoteWorkInterface = (
           ? clientArgs
           : { ...clientArgs, preserveNamedProfiles: true };
         return {
-          result: await Effect.runPromise(services.invoke(command, forwardedArgs), { signal }),
+          result: await Effect.runPromise(services.dispatch(command, forwardedArgs), { signal }),
         };
       }
-      return { result: await Effect.runPromise(services.invoke(command, args), { signal }) };
+      return { result: await Effect.runPromise(services.dispatch(command, args), { signal }) };
     } catch (cause) {
       return hostCommandFailure(cause);
     }
@@ -589,7 +590,7 @@ export const createRemoteWorkInterface = (
         if (requested && !path.isAbsolute(requested)) {
           try {
             const resolved = await Effect.runPromise(
-              services.invoke("workspace_resolve_local_attachment_path", { path: requested }),
+              services.localAttachmentService.resolve({ path: requested }),
             );
             url.searchParams.set("path", resolved.path);
           } catch (cause) {

@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
 import type { RuntimeDefinitionsService } from "../../application/runtimes/runtime-definitions-service";
 import {
@@ -22,9 +23,9 @@ describe("createRuntimeDefinitionsCommandHandlers", () => {
     const router = createHostCommandRouter({
       handlers: createRuntimeDefinitionsCommandHandlers(service),
     });
-    await expect(router.invoke("runtime_definitions_list", args)).resolves.toMatchObject([
-      { kind: "opencode" },
-    ]);
+    await expect(
+      invokeHostCommand(router, "runtime_definitions_list", args),
+    ).resolves.toMatchObject([{ kind: "opencode" }]);
   });
   describe("invalid arguments", () => {
     const router = createHostCommandRouter({
@@ -39,7 +40,9 @@ describe("createRuntimeDefinitionsCommandHandlers", () => {
       { key: "force", args: { force: true } },
       { key: "__proto__", args: { ["__proto__"]: true } },
     ])("rejects an argument named $key", async ({ args }) => {
-      await expect(router.invoke("runtime_definitions_list", args)).rejects.toMatchObject({
+      await expect(
+        invokeHostCommand(router, "runtime_definitions_list", args),
+      ).rejects.toMatchObject({
         _tag: "HostValidationError",
         message: "runtime_definitions_list does not accept arguments.",
         field: "args",
@@ -49,7 +52,7 @@ describe("createRuntimeDefinitionsCommandHandlers", () => {
 
     test("rejects an empty array", async () => {
       // @ts-expect-error Verify validation for an untyped caller.
-      const result = router.invoke("runtime_definitions_list", []);
+      const result = router.dispatch("runtime_definitions_list", []);
       await expect(result).rejects.toMatchObject({
         _tag: "HostValidationError",
         message: "runtime_definitions_list input must be an object.",

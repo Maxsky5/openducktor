@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { Effect } from "effect";
 import type { LocalAttachmentService } from "../../application/attachments/local-attachment-service";
 import { HostOperationError } from "../../effect/host-errors";
@@ -62,22 +63,29 @@ describe("createLocalAttachmentCommandHandlers", () => {
       handlers: createLocalAttachmentCommandHandlers(service),
     });
     await expect(
-      router.invoke("workspace_stage_local_attachment", {
+      invokeHostCommand(router, "workspace_stage_local_attachment", {
+        runnerId: TEST_RUNNER_ID,
         name: "brief.pdf",
         base64Data: "YnJpZWY=",
       }),
     ).resolves.toEqual({ path: "/tmp/openducktor-local-attachments/staged.txt" });
     await expect(
-      router.invoke("workspace_resolve_local_attachment_path", { path: "brief.pdf" }),
+      invokeHostCommand(router, "workspace_resolve_local_attachment_path", {
+        runnerId: TEST_RUNNER_ID,
+        path: "brief.pdf",
+      }),
     ).resolves.toEqual({ path: "/tmp/openducktor-local-attachments/staged.txt" });
     await expect(
-      router.invoke("local_image_read", { runnerId: TEST_RUNNER_ID, path: "/tmp/shot.png" }),
+      invokeHostCommand(router, "local_image_read", {
+        runnerId: TEST_RUNNER_ID,
+        path: "/tmp/shot.png",
+      }),
     ).resolves.toEqual({
       mediaType: "image/png",
       bytesBase64: "iVBORw0KGgo=",
     });
     await expect(
-      router.invoke("local_image_read", { runnerId: TEST_RUNNER_ID, path: " " }),
+      invokeHostCommand(router, "local_image_read", { runnerId: TEST_RUNNER_ID, path: " " }),
     ).rejects.toThrow("The image request needs the absolute path of an image file.");
     expect(calls).toEqual([
       {

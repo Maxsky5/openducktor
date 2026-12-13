@@ -2,6 +2,7 @@ import {
   LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE,
   localAttachmentUnavailableDetailsSchema,
 } from "@openducktor/contracts";
+import type { EffectNodeHostCommandRouter } from "@openducktor/host";
 import { pathToFileURL } from "node:url";
 import { Cause, Effect, Exit, Option } from "effect";
 import { z } from "zod";
@@ -13,6 +14,7 @@ import {
   type ElectronValidationErrorAggregate,
   errorMessage,
 } from "../effect/electron-errors";
+import { runElectronEffect } from "../effect/electron-boundary";
 
 export const ELECTRON_LOCAL_ATTACHMENT_PREVIEW_PROTOCOL = "openducktor-local-attachment";
 
@@ -55,7 +57,7 @@ export const readLocalAttachmentPreviewPath = (filePath: string): string => {
   return parsedPath.data.trim();
 };
 
-export const readLocalAttachmentPreviewPathEffect = (
+const readLocalAttachmentPreviewPathEffect = (
   filePath: string,
 ): Effect.Effect<string, ElectronValidationErrorAggregate> =>
   Effect.try({
@@ -280,3 +282,43 @@ export const registerElectronLocalAttachmentPreviewProtocol = ({
     );
   });
 };
+
+/** Resolves the path of a staged attachment with the attachments of the embedded runner. */
+export const resolveHostLocalAttachmentPreviewPath = (
+  attachments: EffectNodeHostCommandRouter["localAttachmentService"],
+  filePath: string,
+): Promise<string> =>
+  runElectronEffect(
+    attachments.resolve({ path: filePath }).pipe(
+      Effect.mapError((cause) =>
+        cause._tag === "HostValidationError"
+          ? new ElectronValidationError({
+              operation: "electron.preview.resolve-staged-path",
+              message: cause.message,
+              field: cause.field ?? "path",
+              cause,
+              details: { filePath },
+            })
+          : new ElectronOperationError({
+              operation: "electron.preview.resolve-host-path",
+              message: errorMessage(cause),
+              path: filePath,
+              cause,
+            }),
+      ),
+      Effect.flatMap(({ path }) =>
+        readLocalAttachmentPreviewPathEffect(path).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ElectronValidationError({
+                operation: "electron.preview.validate-host-path",
+                message: cause.message,
+                field: "path",
+                cause,
+                details: { filePath },
+              }),
+          ),
+        ),
+      ),
+    ),
+  );

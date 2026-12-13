@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import type { GitFileDiff } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { GitService } from "../../application/git/git-service";
@@ -286,17 +287,23 @@ describe("createGitCommandHandlers", () => {
       handlers: createGitCommandHandlers(service),
     });
     await expect(
-      router.invoke("git_get_branches", { runnerId: TEST_RUNNER_ID, workspaceId: "repo" }),
+      invokeHostCommand(router, "git_get_branches", {
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
+      }),
     ).resolves.toEqual([{ name: "main", isCurrent: true, isRemote: false }]);
     await expect(
-      router.invoke("git_get_current_branch", { runnerId: TEST_RUNNER_ID, workspaceId: "repo" }),
+      invokeHostCommand(router, "git_get_current_branch", {
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
+      }),
     ).resolves.toEqual({
       name: "main",
       detached: false,
       revision: "abc123",
     });
     await expect(
-      router.invoke("git_comparison_target_get", {
+      invokeHostCommand(router, "git_comparison_target_get", {
         runnerId: TEST_RUNNER_ID,
         workspaceId: "repo",
         workingDir: "/worktree",
@@ -304,10 +311,13 @@ describe("createGitCommandHandlers", () => {
       }),
     ).resolves.toEqual({ kind: "available", reference: "origin/main" });
     await expect(
-      router.invoke("git_get_status", { runnerId: TEST_RUNNER_ID, workspaceId: "repo" }),
+      invokeHostCommand(router, "git_get_status", {
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
+      }),
     ).resolves.toEqual([{ path: "src/main.ts", status: "modified", staged: false }]);
     await expect(
-      router.invoke("git_get_diff", {
+      invokeHostCommand(router, "git_get_diff", {
         runnerId: TEST_RUNNER_ID,
         workspaceId: "repo",
         targetBranch: "origin/main",
@@ -322,7 +332,7 @@ describe("createGitCommandHandlers", () => {
       },
     ]);
     await expect(
-      router.invoke("git_get_worktree_status", {
+      invokeHostCommand(router, "git_get_worktree_status", {
         runnerId: TEST_RUNNER_ID,
         workspaceId: "repo",
         targetBranch: "origin/main",
@@ -332,14 +342,14 @@ describe("createGitCommandHandlers", () => {
       fileDiffs: [{ file: "src/main.ts" }],
     });
     await expect(
-      router.invoke("git_commits_ahead_behind", {
+      invokeHostCommand(router, "git_commits_ahead_behind", {
         runnerId: TEST_RUNNER_ID,
         workspaceId: "repo",
         targetBranch: "origin/main",
       }),
     ).resolves.toEqual({ ahead: 3, behind: 2 });
     await expect(
-      router.invoke("git_switch_branch", {
+      invokeHostCommand(router, "git_switch_branch", {
         runnerId: TEST_RUNNER_ID,
         workspaceId: "repo",
         branch: "feature/electron",
@@ -347,7 +357,7 @@ describe("createGitCommandHandlers", () => {
       }),
     ).resolves.toEqual({ name: "feature/electron", detached: false, revision: "def456" });
     await expect(
-      router.invoke("git_remove_worktree", {
+      invokeHostCommand(router, "git_remove_worktree", {
         runnerId: TEST_RUNNER_ID,
         workspaceId: "repo",
         worktreePath: "/worktrees/electron",
@@ -355,7 +365,7 @@ describe("createGitCommandHandlers", () => {
       }),
     ).resolves.toEqual({ ok: true });
     await expect(
-      router.invoke("git_fetch_remote", {
+      invokeHostCommand(router, "git_fetch_remote", {
         runnerId: TEST_RUNNER_ID,
         workspaceId: "repo",
         targetBranch: "origin/main",
@@ -363,14 +373,14 @@ describe("createGitCommandHandlers", () => {
       }),
     ).resolves.toEqual({ outcome: "fetched", output: "Fetched origin" });
     await expect(
-      router.invoke("git_pull_branch", {
+      invokeHostCommand(router, "git_pull_branch", {
         runnerId: TEST_RUNNER_ID,
         workspaceId: "repo",
         workingDir: "/worktree",
       }),
     ).resolves.toEqual({ outcome: "pulled", output: "Fast-forward" });
     await expect(
-      router.invoke("git_commit_all", {
+      invokeHostCommand(router, "git_commit_all", {
         runnerId: TEST_RUNNER_ID,
         workspaceId: "repo",
         workingDir: "/worktree",
@@ -382,7 +392,7 @@ describe("createGitCommandHandlers", () => {
       output: "[feature abc123] Ship Electron host",
     });
     await expect(
-      router.invoke("git_push_branch", {
+      invokeHostCommand(router, "git_push_branch", {
         runnerId: TEST_RUNNER_ID,
         workspaceId: "repo",
         workingDir: "/worktree",
@@ -397,7 +407,7 @@ describe("createGitCommandHandlers", () => {
       output: "Pushed",
     });
     await expect(
-      router.invoke("git_rebase_branch", {
+      invokeHostCommand(router, "git_rebase_branch", {
         runnerId: TEST_RUNNER_ID,
         workspaceId: "repo",
         workingDir: "/worktree",
@@ -408,7 +418,7 @@ describe("createGitCommandHandlers", () => {
       output: "Successfully rebased",
     });
     await expect(
-      router.invoke("git_rebase_abort", {
+      invokeHostCommand(router, "git_rebase_abort", {
         runnerId: TEST_RUNNER_ID,
         workspaceId: "repo",
         workingDir: "/worktree",
@@ -418,7 +428,7 @@ describe("createGitCommandHandlers", () => {
       output: "Successfully aborted rebase",
     });
     await expect(
-      router.invoke("git_abort_conflict", {
+      invokeHostCommand(router, "git_abort_conflict", {
         runnerId: TEST_RUNNER_ID,
         workspaceId: "repo",
         workingDir: "/worktree",
@@ -525,7 +535,7 @@ describe("createGitCommandHandlers", () => {
     const router = createHostCommandRouter({
       handlers: createGitCommandHandlers(service),
     });
-    await router.invoke("git_get_current_branch", {
+    await invokeHostCommand(router, "git_get_current_branch", {
       runnerId: TEST_RUNNER_ID,
       workspaceId: "repo",
       workingDir: "/worktree",
@@ -542,7 +552,7 @@ describe("createGitCommandHandlers", () => {
       },
     ]);
     await expect(
-      router.invoke("git_get_current_branch", {
+      invokeHostCommand(router, "git_get_current_branch", {
         runnerId: TEST_RUNNER_ID,
         workspaceId: "repo",
         readContext: { refreshId: "" },
@@ -556,7 +566,7 @@ describe("createGitCommandHandlers", () => {
       handlers: createGitCommandHandlers(service),
     });
     await expect(
-      router.invoke("git_get_worktree_status", {
+      router.dispatch("git_get_worktree_status", {
         runnerId: TEST_RUNNER_ID,
         workspaceId: "repo",
         targetBranch: "origin/main",
@@ -564,13 +574,13 @@ describe("createGitCommandHandlers", () => {
       }),
     ).rejects.toThrow("diffScope must be either 'target' or 'uncommitted', got: all");
     await expect(
-      router.invoke("git_commits_ahead_behind", {
+      invokeHostCommand(router, "git_commits_ahead_behind", {
         runnerId: TEST_RUNNER_ID,
         workspaceId: "repo",
         targetBranch: " ",
       }),
     ).rejects.toThrow("targetBranch is required.");
-    await expect(router.invoke("git_get_branches")).rejects.toThrow(
+    await expect(router.dispatch("git_get_branches")).rejects.toThrow(
       "Git command input must be an object.",
     );
     expect(calls).toEqual([]);
@@ -580,7 +590,7 @@ describe("createGitCommandHandlers", () => {
     const router = createHostCommandRouter({
       handlers: createGitCommandHandlers(service),
     });
-    await router.invoke("git_get_local_changes", {
+    await invokeHostCommand(router, "git_get_local_changes", {
       runnerId: TEST_RUNNER_ID,
       workspaceId: "repo",
       workingDir: "/worktree",
@@ -594,12 +604,12 @@ describe("createGitCommandHandlers", () => {
       action: "stage",
       group: "unstaged",
       selection: { kind: "hunk", filePath: "src/main.ts", hunkIndex: 1 },
-    };
-    await expect(router.invoke("git_change_selection", selection)).resolves.toEqual({
+    } as const;
+    await expect(invokeHostCommand(router, "git_change_selection", selection)).resolves.toEqual({
       affectedPaths: ["src/main.ts"],
       localChanges: localChangesFixture(),
     });
-    await router.invoke("git_commit_staged", {
+    await invokeHostCommand(router, "git_commit_staged", {
       runnerId: TEST_RUNNER_ID,
       workspaceId: "repo",
       workingDir: "/worktree",
@@ -607,14 +617,14 @@ describe("createGitCommandHandlers", () => {
       expectedBranch: BRANCH,
       stagedSnapshot: SNAPSHOT,
     });
-    await router.invoke("git_get_history_page", {
+    await invokeHostCommand(router, "git_get_history_page", {
       runnerId: TEST_RUNNER_ID,
       workspaceId: "repo",
       workingDir: "/worktree",
       targetReference: "refs/remotes/origin/main",
       expectedBranch: BRANCH,
     });
-    await router.invoke("git_commit_all", {
+    await invokeHostCommand(router, "git_commit_all", {
       runnerId: TEST_RUNNER_ID,
       workspaceId: "repo",
       message: "Ship all",
@@ -645,15 +655,23 @@ describe("createGitCommandHandlers", () => {
       expectedBranch: BRANCH,
       snapshots: { unstaged: SNAPSHOT, staged: SNAPSHOT },
       selection: { kind: "file", filePath: "src/main.ts" },
-    };
+    } as const;
     await expect(
-      router.invoke("git_change_selection", { ...request, action: "stage", group: "staged" }),
+      invokeHostCommand(router, "git_change_selection", {
+        ...request,
+        action: "stage",
+        group: "staged",
+      }),
     ).rejects.toThrow("Stage applies only to unstaged changes.");
     await expect(
-      router.invoke("git_change_selection", { ...request, action: "unstage", group: "unstaged" }),
+      invokeHostCommand(router, "git_change_selection", {
+        ...request,
+        action: "unstage",
+        group: "unstaged",
+      }),
     ).rejects.toThrow("Unstage applies only to staged changes.");
     await expect(
-      router.invoke("git_change_selection", {
+      invokeHostCommand(router, "git_change_selection", {
         ...request,
         action: "discard",
         group: "unstaged",

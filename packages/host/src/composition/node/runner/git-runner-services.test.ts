@@ -70,10 +70,12 @@ const openGit = async (git: Partial<MachineGitPort>) => {
   return {
     link,
     invoke: (command: string, input: HostCommandInputRecord) =>
-      Effect.runPromise(server.invoke(command, args(input))),
+      Effect.runPromise(server.dispatch(command, args(input))),
     /** The error response that the client gets for a failed command. */
     failure: async (command: string, input: HostCommandInputRecord) =>
-      hostErrorResponse(await Effect.runPromise(Effect.flip(server.invoke(command, args(input))))),
+      hostErrorResponse(
+        await Effect.runPromise(Effect.flip(server.dispatch(command, args(input)))),
+      ),
   };
 };
 

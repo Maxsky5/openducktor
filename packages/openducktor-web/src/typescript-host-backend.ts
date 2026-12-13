@@ -273,7 +273,9 @@ export const invokeLocalHostCommand = async (
   signal?: AbortSignal,
 ): Promise<HostChannelReply> => {
   try {
-    return { result: await Effect.runPromise(hostCommandRouter.invoke(command, args), { signal }) };
+    return {
+      result: await Effect.runPromise(hostCommandRouter.dispatch(command, args), { signal }),
+    };
   } catch (cause) {
     return hostCommandFailure(cause);
   }
@@ -716,7 +718,7 @@ export const startTypescriptHostBackendEffect = ({
     const commandLifetime = createHostCommandLifetime(originalRouter);
     const hostCommandRouter: EffectNodeHostCommandRouter = {
       ...originalRouter,
-      invoke: commandLifetime.invoke,
+      dispatch: commandLifetime.dispatch,
     };
     const remoteFrontendOrigins = new Set(allowedOrigins);
     if (remoteFrontendOrigin !== undefined)

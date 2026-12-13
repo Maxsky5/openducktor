@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { HostValidationError } from "../../../../packages/host/src/effect/host-errors";
+import { Effect } from "effect";
 import { ElectronOperationError, ElectronValidationError } from "../effect/electron-errors";
 import {
   createElectronLocalAttachmentPreviewUrl,
@@ -7,6 +9,7 @@ import {
   readLocalAttachmentPreviewPath,
   registerElectronLocalAttachmentPreviewProtocol,
   resolveElectronLocalAttachmentPreview,
+  resolveHostLocalAttachmentPreviewPath,
 } from "./electron-local-attachment-preview";
 
 type PreviewProtocolHandler = (request: Request) => Response | Promise<Response>;
@@ -29,6 +32,43 @@ const failOnReport = (): never => {
 };
 
 describe("electron local attachment previews", () => {
+  test("resolves a staged attachment name with the runner attachments", async () => {
+    const requested: string[] = [];
+    const path = await resolveHostLocalAttachmentPreviewPath(
+      {
+        resolve: ({ path }) => {
+          requested.push(path);
+          return Effect.succeed({ path: "/tmp/openducktor-local-attachments/id-brief.pdf" });
+        },
+      },
+      "brief.pdf",
+    );
+
+    expect(path).toBe("/tmp/openducktor-local-attachments/id-brief.pdf");
+    expect(requested).toEqual(["brief.pdf"]);
+  });
+
+  test("keeps the field and message of a refused staged attachment", async () => {
+    const failure = await resolveHostLocalAttachmentPreviewPath(
+      {
+        resolve: () =>
+          Effect.fail(
+            new HostValidationError({
+              field: "path",
+              message: "Attachment path is not a staged local attachment.",
+            }),
+          ),
+      },
+      "../outside.png",
+    ).catch((cause: unknown) => cause);
+
+    expect(failure).toBeInstanceOf(ElectronValidationError);
+    expect(failure).toMatchObject({
+      field: "path",
+      message: "Attachment path is not a staged local attachment.",
+    });
+  });
+
   test("returns a preview URL in a successful IPC result", async () => {
     const result = await resolveElectronLocalAttachmentPreview(
       async (path) => {

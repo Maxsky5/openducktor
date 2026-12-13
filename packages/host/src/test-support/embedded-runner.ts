@@ -3,9 +3,9 @@ import type { EffectHostCommandRouter } from "../interface/router/host-command-r
 
 /** Reads the ID of the embedded runner of a host router, for machine commands. */
 export const embeddedRunnerId = async (
-  router: Pick<EffectHostCommandRouter, "invoke">,
+  router: Pick<EffectHostCommandRouter, "dispatch">,
 ): Promise<string> => {
-  const { runners } = await Effect.runPromise(router.invoke("runners_list"));
+  const { runners } = await Effect.runPromise(router.dispatch("runners_list"));
   const runner = runners.find(({ embedded }) => embedded);
   if (!runner) throw new Error("The host has no embedded runner.");
   return runner.runnerId;

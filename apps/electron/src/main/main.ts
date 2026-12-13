@@ -80,11 +80,11 @@ import {
   startElectronHostChannelServer,
   type ElectronHostChannelServer,
 } from "./electron-host-channel-server";
-import { createElectronHostInvoke, runElectronHostChannelInvoke } from "./electron-host-invoke";
+import { createElectronHostDispatch, runElectronHostChannelInvoke } from "./electron-host-invoke";
 import { createTaskEventLeaseManager } from "@openducktor/remote-host/task-event-leases";
 import {
   ELECTRON_LOCAL_ATTACHMENT_PREVIEW_PROTOCOL,
-  readLocalAttachmentPreviewPathEffect,
+  resolveHostLocalAttachmentPreviewPath,
   registerElectronLocalAttachmentPreviewProtocol,
   resolveElectronLocalAttachmentPreview,
 } from "./electron-local-attachment-preview";
@@ -186,12 +186,6 @@ const electronAppPlatform = appPlatformSchema.parse(process.platform);
 const distDirectory = path.dirname(fileURLToPath(import.meta.url));
 const workspaceRoot = path.resolve(distDirectory, "../../..");
 const externalUrlSchema = z.string();
-const resolvedLocalAttachmentSchema = z.object({ path: z.string() });
-const hostValidationErrorSchema = z.object({
-  _tag: z.literal("HostValidationError"),
-  field: z.string().optional(),
-  message: z.string(),
-});
 
 const reportElectronMainFailure = (cause: unknown): void => {
   process.stderr.write(`OpenDucktor Electron fatal boundary: ${errorMessage(cause)}\n`);
@@ -250,14 +244,6 @@ let activeAppUpdateService: ElectronAppUpdateService | null = null;
 let activeHostChannelServer: ElectronHostChannelServer | null = null;
 let activeNotificationRuntime: ReturnType<typeof createElectronNotificationRuntime> | null = null;
 let mainWindowCreated = false;
-
-const isTaggedHostValidationError = (
-  cause: unknown,
-): cause is {
-  readonly field?: string;
-  readonly message: string;
-  readonly _tag: "HostValidationError";
-} => hostValidationErrorSchema.safeParse(cause).success;
 
 const shutdownController = createElectronMainShutdownController({
   disposeHost: (reason) => disposeActiveElectronRuntimeForShutdownEffect(reason),
@@ -437,7 +423,7 @@ const prepareElectronPreReadyRuntimeEffect = (): Effect.Effect<
     );
     const hostCommandRouter = {
       ...router,
-      invoke: createElectronHostInvoke(router, electronMainRuntimeBindings, nativeTheme),
+      dispatch: createElectronHostDispatch(router, electronMainRuntimeBindings, nativeTheme),
     };
     activeHostCommandRouter = hostCommandRouter;
     remoteAccess = createRemoteAccessController(
@@ -673,69 +659,6 @@ const registerAppUpdateStateForwarding = (appUpdateService: ElectronAppUpdateSer
   });
 };
 
-const resolveLocalAttachmentPathForPreviewEffect = (
-  hostCommandRouter: EffectHostCommandRouter,
-  filePath: string,
-) =>
-  Effect.gen(function* () {
-    const resolved = yield* hostCommandRouter
-      .invoke("workspace_resolve_local_attachment_path", {
-        path: filePath,
-      })
-      .pipe(
-        Effect.mapError((cause) => {
-          if (isElectronError(cause)) {
-            return cause;
-          }
-          if (isTaggedHostValidationError(cause)) {
-            return new ElectronValidationError({
-              operation: "electron.preview.resolve-staged-path",
-              message: cause.message,
-              field: cause.field ?? "path",
-              cause,
-              details: { filePath },
-            });
-          }
-          return new ElectronOperationError({
-            operation: "electron.preview.resolve-host-path",
-            message: errorMessage(cause),
-            path: filePath,
-            cause,
-          });
-        }),
-      );
-    const parsedResolved = resolvedLocalAttachmentSchema.safeParse(resolved);
-    if (!parsedResolved.success) {
-      return yield* Effect.fail(
-        new ElectronValidationError({
-          operation: "electron.preview.resolve-host-path",
-          message: "Local attachment preview resolver returned an invalid response.",
-          field: "path",
-          details: { filePath },
-        }),
-      );
-    }
-
-    return yield* readLocalAttachmentPreviewPathEffect(parsedResolved.data.path).pipe(
-      Effect.mapError(
-        (cause) =>
-          new ElectronValidationError({
-            operation: "electron.preview.validate-host-path",
-            message: cause.message,
-            field: "path",
-            cause,
-            details: { filePath },
-          }),
-      ),
-    );
-  });
-
-const resolveLocalAttachmentPathForPreview = (
-  hostCommandRouter: EffectHostCommandRouter,
-  filePath: string,
-): Promise<string> =>
-  runElectronEffect(resolveLocalAttachmentPathForPreviewEffect(hostCommandRouter, filePath));
-
 const readElectronAppUpdateCheckInput = (
   parsed: ReturnType<typeof appUpdateCheckInputSchema.safeParse>,
 ): ElectronAppUpdateCheckInput => {
@@ -825,7 +748,7 @@ const startHostChannelServer = (
       notifications: hostCommandRouter.notificationStream,
       leases,
       invoke: (command, args, signal) =>
-        runElectronHostChannelInvoke(hostCommandRouter.invoke(command, args), signal),
+        runElectronHostChannelInvoke(hostCommandRouter.dispatch(command, args), signal),
       remoteAccessStates: operator.states,
       refusal: () => (shutdownController.isHostShutdownStarted() ? shutdownFailure : null),
       reportFailure: (cause) =>
@@ -867,7 +790,11 @@ const registerIpcHandlers = (
 
   ipcMain.handle(ELECTRON_LOCAL_ATTACHMENT_PREVIEW_CHANNEL, (_event, filePath) =>
     resolveElectronLocalAttachmentPreview(
-      (requestedPath) => resolveLocalAttachmentPathForPreview(hostCommandRouter, requestedPath),
+      (requestedPath) =>
+        resolveHostLocalAttachmentPreviewPath(
+          hostCommandRouter.localAttachmentService,
+          requestedPath,
+        ),
       filePath,
       (cause) => reportElectronNonFatalFailure("OpenDucktor attachment preview failed.", cause),
     ),
@@ -1098,7 +1025,7 @@ const configureElectronReadyRuntimeEffect = ({
       registerElectronLocalAttachmentPreviewProtocol({
         net,
         resolveLocalAttachmentPath: (filePath) =>
-          resolveLocalAttachmentPathForPreview(hostCommandRouter, filePath),
+          resolveHostLocalAttachmentPreviewPath(hostCommandRouter.localAttachmentService, filePath),
         session: rendererSession,
       });
       registerElectronTaskAssetProtocol({

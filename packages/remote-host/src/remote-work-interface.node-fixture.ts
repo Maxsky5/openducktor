@@ -1,3 +1,4 @@
+import { createLocalAttachmentService } from "../../host/src/application/attachments/local-attachment-service";
 import { createLocalAttachmentAdapter } from "@openducktor/host";
 import { admittedWorkOptions } from "./remote-approval.test-support";
 import assert from "node:assert/strict";
@@ -158,6 +159,7 @@ for (const shell of ["electron", "web"] as const) {
         },
         taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
         notificationStream: notifications,
+        localAttachmentService: createLocalAttachmentService(createLocalAttachmentAdapter()),
         localAttachments: createLocalAttachmentAdapter(),
         taskAssetReadService: {
           read: () => Effect.succeed(null),
@@ -322,6 +324,7 @@ test("closing a channel or a terminal on Node clears the client presence", async
       },
       taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
       notificationStream: notifications,
+      localAttachmentService: createLocalAttachmentService(createLocalAttachmentAdapter()),
       localAttachments: createLocalAttachmentAdapter(),
       taskAssetReadService: {
         read: () => Effect.succeed(null),

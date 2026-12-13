@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -36,7 +37,7 @@ import type { EffectNodeHostCommandRouter } from "./node-host-command-router-typ
 const codexStatus = async (router: EffectNodeHostCommandRouter): Promise<HostRuntimeStatus> => {
   const snapshot = hostRuntimeSnapshotSchema.parse(
     await Effect.runPromise(
-      router.invoke("runtime_status", { runnerId: await embeddedRunnerId(router) }),
+      invokeHostCommand(router, "runtime_status", { runnerId: await embeddedRunnerId(router) }),
     ),
   );
   const status = snapshot.runtimes.find((runtime) => runtime.kind === "codex");
@@ -127,13 +128,15 @@ describe("Codex runtime failure reporting", () => {
           failure: { trigger: "crash", phase: "run", message: expect.stringContaining(message) },
         });
         await expect(
-          Effect.runPromise(router.invoke("runtime_require", { runnerId, runtimeKind: "codex" })),
+          Effect.runPromise(
+            invokeHostCommand(router, "runtime_require", { runnerId, runtimeKind: "codex" }),
+          ),
         ).rejects.toThrow();
 
         await rm(fatalPath, { force: true });
         const impact = runtimeLifecycleImpactSchema.parse(
           await Effect.runPromise(
-            router.invoke("runtime_restart_impact", { runnerId, runtimeKind: "codex" }),
+            invokeHostCommand(router, "runtime_restart_impact", { runnerId, runtimeKind: "codex" }),
           ),
         );
         expect(impact.kinds).toEqual([
@@ -142,7 +145,7 @@ describe("Codex runtime failure reporting", () => {
         expect(impact.workspaces).toEqual([]);
         const restart = runtimeRestartResultSchema.parse(
           await Effect.runPromise(
-            router.invoke("runtime_restart", {
+            invokeHostCommand(router, "runtime_restart", {
               runnerId,
               runtimeKind: "codex",
               confirmation: impact.confirmation,

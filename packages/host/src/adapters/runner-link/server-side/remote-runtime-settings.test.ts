@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../../test-support/invoke-host-command";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   RELAYED_RUNNER_COMMANDS,
@@ -310,7 +311,7 @@ describe("relayed runtime settings commands", () => {
       handlers: createRunnerCommandRelay(link, RELAYED_RUNNER_COMMANDS),
     });
     return (args: { runtime: RuntimeKind | null; usageSourceId?: string }) =>
-      server.invoke("usage_report_read", {
+      invokeHostCommand(server, "usage_report_read", {
         runnerId: TEST_RUNNER_ID,
         range: { kind: "last_7_days" },
         ...args,

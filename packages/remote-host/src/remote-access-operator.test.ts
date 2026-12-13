@@ -1,3 +1,4 @@
+import { createLocalAttachmentService } from "../../host/src/application/attachments/local-attachment-service";
 import { createLocalAttachmentAdapter } from "@openducktor/host";
 import { memoryApprovalStore } from "./remote-approval.test-support";
 import { afterAll, describe, expect, test } from "bun:test";
@@ -55,15 +56,17 @@ const createSettingsFile = (
 const startHost = async (settings: ReturnType<typeof createSettingsFile>) => {
   const terminal = await makeService();
   const router = createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, handlers: {} });
+  const commands = createHostCommandLifetime(router);
   const controller = createRemoteAccessController(
     {
       ...router,
-      invoke: createHostCommandLifetime(router).invoke,
+      dispatch: commands.dispatch,
       hostInstanceId: crypto.randomUUID(),
       hostSettings: settings.store,
       terminalService: terminal.service,
       taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
       notificationStream: createNotificationStream(),
+      localAttachmentService: createLocalAttachmentService(createLocalAttachmentAdapter()),
       localAttachments: createLocalAttachmentAdapter(),
       taskAssetReadService: {
         read: () => Effect.succeed(null),

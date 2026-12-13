@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { describe, expect, test } from "bun:test";
 import {
   type CreateHostCommandRouterInput,
@@ -16,9 +17,9 @@ describe("createSystemPlatformCommandHandlers", () => {
       handlers: createSystemPlatformCommandHandlers(() => "linux"),
     });
 
-    await expect(router.invoke("system_get_platform", { runnerId: TEST_RUNNER_ID })).resolves.toBe(
-      "linux",
-    );
+    await expect(
+      invokeHostCommand(router, "system_get_platform", { runnerId: TEST_RUNNER_ID }),
+    ).resolves.toBe("linux");
   });
 
   test("rejects unsupported host platforms with an actionable validation error", async () => {
@@ -27,7 +28,7 @@ describe("createSystemPlatformCommandHandlers", () => {
     });
 
     await expect(
-      router.invoke("system_get_platform", { runnerId: TEST_RUNNER_ID }),
+      invokeHostCommand(router, "system_get_platform", { runnerId: TEST_RUNNER_ID }),
     ).rejects.toThrow(
       "Unsupported OpenDucktor app platform: freebsd. Supported platforms are win32, linux, and darwin.",
     );

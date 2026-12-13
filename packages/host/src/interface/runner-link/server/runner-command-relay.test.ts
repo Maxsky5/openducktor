@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../../test-support/invoke-host-command";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { HostCommandInputRecord } from "@openducktor/contracts";
 import { Deferred, Effect } from "effect";
@@ -72,7 +73,7 @@ describe("runner command relay", () => {
     const server = await openRelay(createSystemPlatformCommandHandlers(() => "linux"));
 
     const platform = await Effect.runPromise(
-      server.invoke("system_get_platform", { runnerId: TEST_RUNNER_ID }),
+      invokeHostCommand(server, "system_get_platform", { runnerId: TEST_RUNNER_ID }),
     );
 
     expect(platform).toBe("linux");
@@ -90,8 +91,8 @@ describe("runner command relay", () => {
       ["system_get_platform", { runnerId: TEST_RUNNER_ID }],
       ["terminal_list", { runnerId: TEST_RUNNER_ID, filter: { kind: "all" } }],
     ] as const) {
-      const relayed = await Effect.runPromise(Effect.flip(server.invoke(command, args)));
-      const local = await Effect.runPromise(Effect.flip(direct.invoke(command, args)));
+      const relayed = await Effect.runPromise(Effect.flip(server.dispatch(command, args)));
+      const local = await Effect.runPromise(Effect.flip(direct.dispatch(command, args)));
 
       // The server keeps the runner failure, so the client gets the response of the runner.
       expect(relayed).toMatchObject({
@@ -115,7 +116,7 @@ describe("runner command relay", () => {
     const controller = new AbortController();
 
     const read = Effect.runPromise(
-      server.invoke("usage_report_read", {
+      invokeHostCommand(server, "usage_report_read", {
         runnerId: TEST_RUNNER_ID,
         range: { kind: "all_time" },
         runtime: null,
@@ -138,7 +139,9 @@ describe("runner command relay", () => {
       }),
     );
 
-    const failure = await Effect.runPromise(Effect.flip(server.invoke("system_get_platform", {})));
+    const failure = await Effect.runPromise(
+      Effect.flip(server.dispatch("system_get_platform", {})),
+    );
 
     expect(failure).toBeInstanceOf(HostValidationError);
     expect(failure.message).toContain("runnerId");
@@ -186,7 +189,7 @@ describe("runner command relay", () => {
 
     const failure = await Effect.runPromise(
       Effect.flip(
-        server.invoke("system_get_platform", { runnerId: TEST_RUNNER_ID, newerField: true }),
+        server.dispatch("system_get_platform", { runnerId: TEST_RUNNER_ID, newerField: true }),
       ),
     );
 

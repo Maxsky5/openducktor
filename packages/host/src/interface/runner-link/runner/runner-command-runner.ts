@@ -38,7 +38,7 @@ export const createRunnerCommandRunner = ({
       if (!isRunnerCommand(command)) return refuseUnknownCommand(command);
       try {
         const input = readLinkInput(RUNNER_COMMAND_INPUT_SCHEMAS[command], args, command);
-        return { result: await Effect.runPromise(router.invoke(command, input), { signal }) };
+        return { result: await Effect.runPromise(router.dispatch(command, input), { signal }) };
       } catch (cause) {
         return hostCommandFailure(cause);
       }

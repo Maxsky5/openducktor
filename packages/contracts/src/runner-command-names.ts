@@ -1,3 +1,5 @@
+import type { z } from "zod";
+import type { HostCommandInputRecord, HostCommandName } from "./host-command-contracts";
 import { RUNNER_COMMAND_INPUT_SCHEMAS } from "./runner-command-input-schemas";
 
 /**
@@ -56,3 +58,17 @@ const isRelayedRunnerCommand = (command: RunnerCommandName): command is RelayedR
 /** The runner commands that the server relays to the runner: each other runner command. */
 export const RELAYED_RUNNER_COMMANDS: readonly RelayedRunnerCommandName[] =
   RUNNER_COMMAND_NAMES.filter(isRelayedRunnerCommand);
+
+/**
+ * The args of a host command. A runner command takes the input of its contract schema. Another
+ * command takes a record without a top-level `runnerId`.
+ */
+export type HostCommandInput<Command extends HostCommandName> = Command extends RunnerCommandName
+  ? z.input<(typeof RUNNER_COMMAND_INPUT_SCHEMAS)[Command]>
+  : (HostCommandInputRecord & { runnerId?: never }) | undefined;
+
+/** The args after the command name of a host command call. Only a runner command needs them. */
+export type HostCommandInvokeArgs<Command extends HostCommandName> =
+  Command extends RunnerCommandName
+    ? [args: HostCommandInput<Command>]
+    : [args?: HostCommandInput<Command>];

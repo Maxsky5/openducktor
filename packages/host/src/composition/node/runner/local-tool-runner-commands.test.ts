@@ -37,11 +37,11 @@ const openLocalTools = async (
   });
   return {
     invoke: (command: string, args: Exclude<HostCommandArgs, undefined>) =>
-      Effect.runPromise(server.invoke(command, { runnerId: TEST_RUNNER_ID, ...args })),
+      Effect.runPromise(server.dispatch(command, { runnerId: TEST_RUNNER_ID, ...args })),
     /** The error response that the client gets for a failed command. */
     failure: async (command: string, args: Exclude<HostCommandArgs, undefined>) => {
       const failure = await Effect.runPromise(
-        Effect.flip(server.invoke(command, { runnerId: TEST_RUNNER_ID, ...args })),
+        Effect.flip(server.dispatch(command, { runnerId: TEST_RUNNER_ID, ...args })),
       );
       // The server keeps the runner failure, so the client gets the response of the runner.
       expect(failure).toMatchObject({

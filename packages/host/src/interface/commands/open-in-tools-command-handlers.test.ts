@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { Effect } from "effect";
 import type { OpenInToolsService } from "../../application/system/open-in-tools-service";
 import { HostOperationError } from "../../effect/host-errors";
@@ -62,17 +63,20 @@ describe("createOpenInToolsCommandHandlers", () => {
       handlers: createOpenInToolsCommandHandlers(service),
     });
     await expect(
-      router.invoke("system_list_open_in_tools", { runnerId: TEST_RUNNER_ID, forceRefresh: true }),
+      invokeHostCommand(router, "system_list_open_in_tools", {
+        runnerId: TEST_RUNNER_ID,
+        forceRefresh: true,
+      }),
     ).resolves.toEqual([{ toolId: "finder", iconDataUrl: null }]);
     await expect(
-      router.invoke("system_open_directory_in_tool", {
+      invokeHostCommand(router, "system_open_directory_in_tool", {
         runnerId: TEST_RUNNER_ID,
         directoryPath: "/repo",
         toolId: "finder",
       }),
     ).resolves.toEqual({ ok: true });
     await expect(
-      router.invoke("open_external_url", {
+      invokeHostCommand(router, "open_external_url", {
         runnerId: TEST_RUNNER_ID,
         url: "https://example.com",
       }),

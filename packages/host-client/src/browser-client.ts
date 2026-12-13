@@ -16,7 +16,7 @@ import {
   type BrowserTabSetViewportRequest,
   type BrowserTabSummary,
   type BrowserTabsListResponse,
-  type HostCommandArgs,
+  type HostCommandInput,
   type HostCommandName,
   type HostCommandResult,
   browserAnnotationCaptureRequestSchema,
@@ -57,7 +57,7 @@ export class HostBrowserClient {
 
   private async invoke<Command extends HostCommandName>(
     command: Command,
-    request: HostCommandArgs,
+    request: HostCommandInput<Command>,
   ): Promise<HostCommandResult<Command>> {
     try {
       return await this.invokeFn(command, request);

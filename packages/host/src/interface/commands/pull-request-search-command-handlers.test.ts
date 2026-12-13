@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { describe, expect, test } from "bun:test";
 import type { PullRequestsSearchInput } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -27,7 +28,9 @@ describe("createPullRequestSearchCommandHandlers", () => {
       query: { kind: "recent", taskId: "task-1" },
     };
 
-    await Effect.runPromise(routerFor(inputs).invoke("repo_pull_requests_search", input));
+    await Effect.runPromise(
+      invokeHostCommand(routerFor(inputs), "repo_pull_requests_search", input),
+    );
 
     expect(inputs).toEqual([input]);
   });
@@ -43,7 +46,7 @@ describe("createPullRequestSearchCommandHandlers", () => {
 
     await expect(
       Effect.runPromise(
-        routerFor(inputs).invoke("repo_pull_requests_search", {
+        invokeHostCommand(routerFor(inputs), "repo_pull_requests_search", {
           workspaceId: "repo",
           query,
         }),

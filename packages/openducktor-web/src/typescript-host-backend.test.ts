@@ -1,3 +1,4 @@
+import { createLocalAttachmentService } from "../../host/src/application/attachments/local-attachment-service";
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -18,7 +19,7 @@ import {
   createLocalAttachmentAdapter,
   type EffectHostCommandRouter,
   type EffectNodeHostCommandRouter,
-  type HostCommandArgs,
+  type HostCommandHandlerError,
   type HostCommandName,
   type HostCommandResult,
   TaskAssetError,
@@ -27,7 +28,6 @@ import {
 } from "@openducktor/host";
 import { Stream, Effect } from "effect";
 import { WorkspaceTextFileWriteError } from "../../host/src/application/filesystem/workspace-text-file-service";
-import type { HostCommandHandlerError } from "../../host/src/interface/router/host-command-router";
 import type { WebLogger } from "./logger";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
@@ -95,34 +95,30 @@ const testLogger: WebLogger = {
   success: () => Effect.void,
 };
 
-type TestHostCommandInvoke = (
+type TestHostCommandDispatch = (
   command: string,
-  args?: Exclude<HostCommandArgs, undefined>,
+  args?: HostCommandInputRecord,
 ) => Effect.Effect<HostCommandResult, HostCommandHandlerError>;
 
 const createTestHostCommandRouter = (
-  invoke: TestHostCommandInvoke = () => Effect.succeed(null),
+  run: TestHostCommandDispatch = () => Effect.succeed(null),
 ): EffectHostCommandRouter => {
-  function invokeCommand<Command extends HostCommandName>(
+  function dispatch<Command extends HostCommandName>(
     command: Command,
-    args?: Exclude<HostCommandArgs, undefined>,
+    args?: HostCommandInputRecord,
   ): Effect.Effect<HostCommandResult<Command>, HostCommandHandlerError>;
-  function invokeCommand(
+  function dispatch(
     command: string,
-    args?: Exclude<HostCommandArgs, undefined>,
+    args?: HostCommandInputRecord,
   ): Effect.Effect<HostCommandResult, HostCommandHandlerError>;
-  function invokeCommand(
+  function dispatch(
     command: string,
-    args?: Exclude<HostCommandArgs, undefined>,
+    args?: HostCommandInputRecord,
   ): Effect.Effect<HostCommandResult, HostCommandHandlerError> {
-    return invoke(command, args);
+    return run(command, args);
   }
 
-  return {
-    dispose: () => Effect.void,
-    initialize: () => Effect.void,
-    invoke: invokeCommand,
-  };
+  return { dispose: () => Effect.void, initialize: () => Effect.void, dispatch };
 };
 
 const missingTaskAssetReadService: TaskAssetReadService = {
@@ -141,6 +137,7 @@ const unexpectedTerminalOperation = (operation: string): Effect.Effect<never> =>
 const createTestNodeHostCommandRouter = (): EffectNodeHostCommandRouter => ({
   ...createTestHostCommandRouter(),
   hostInstanceId: "test-host",
+  localAttachmentService: createLocalAttachmentService(createLocalAttachmentAdapter()),
   localAttachments: createLocalAttachmentAdapter(),
   hostSettings: {
     readRemoteAccessSettings: () => Effect.succeed({ enabled: false, configuration: null }),

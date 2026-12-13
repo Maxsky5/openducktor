@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import type { PullRequestReviewService } from "../../application/pull-requests/pull-request-review-service";
@@ -24,7 +25,7 @@ describe("createPullRequestReviewCommandHandlers", () => {
     });
 
     await Effect.runPromise(
-      router.invoke("pull_request_review_context_get", {
+      invokeHostCommand(router, "pull_request_review_context_get", {
         workspaceId: " repo ",
       }),
     );
@@ -42,7 +43,9 @@ describe("createPullRequestReviewCommandHandlers", () => {
     });
 
     await expect(
-      Effect.runPromise(router.invoke("pull_request_review_context_get", { workspaceId: "   " })),
+      Effect.runPromise(
+        invokeHostCommand(router, "pull_request_review_context_get", { workspaceId: "   " }),
+      ),
     ).rejects.toThrow("workspaceId is required.");
   });
 });

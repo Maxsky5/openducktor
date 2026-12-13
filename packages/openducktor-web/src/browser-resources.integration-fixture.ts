@@ -20,7 +20,6 @@ import {
   REMOTE_CONNECTION_HEADER,
 } from "@openducktor/contracts";
 import { createLocalAttachmentService } from "../../host/src/application/attachments/local-attachment-service";
-import { createLocalAttachmentCommandHandlers } from "../../host/src/interface/commands/local-attachment-command-handlers";
 import { createEffectHostCommandRouter } from "../../host/src/interface/router/host-command-router";
 import { createTaskEventStream } from "../../host/src/events/task-event-stream";
 import { createNotificationStream } from "../../host/src/application/notifications/notification-stream";
@@ -59,10 +58,7 @@ const terminal = await makeService();
 const notifications = createNotificationStream();
 const router = createEffectHostCommandRouter({
   runnerId: TEST_RUNNER_ID,
-  handlers: {
-    system_get_platform: () => Effect.succeed("linux"),
-    ...createLocalAttachmentCommandHandlers(attachments),
-  },
+  handlers: { system_get_platform: () => Effect.succeed("linux") },
 });
 const work = createRemoteWorkInterface(
   {
@@ -76,6 +72,7 @@ const work = createRemoteWorkInterface(
     notificationStream: notifications,
     taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
     terminalService: terminal.service,
+    localAttachmentService: attachments,
     localAttachments: createLocalAttachmentAdapter(),
     taskAssetReadService: {
       readBatch: () => Effect.die("Unexpected task asset batch read."),

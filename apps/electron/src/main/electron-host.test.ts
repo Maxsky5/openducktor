@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../../../packages/host/src/test-support/invoke-host-command";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -134,7 +135,7 @@ const createElectronHostCommandRouter = async ({
 const embeddedRunnerId = async (
   router: Awaited<ReturnType<typeof createElectronHostCommandRouter>>,
 ): Promise<string> => {
-  const { runners } = await router.invoke("runners_list");
+  const { runners } = await invokeHostCommand(router, "runners_list");
   const runner = runners.find(({ embedded }) => embedded);
   if (!runner) throw new Error("The host has no embedded runner.");
   return runner.runnerId;
@@ -570,7 +571,10 @@ describe("createElectronHostCommandRouter", () => {
 
     const runnerId = await embeddedRunnerId(router);
     expect(
-      await router.invoke("filesystem_list_directory", { runnerId, path: "/workspace" }),
+      await invokeHostCommand(router, "filesystem_list_directory", {
+        runnerId,
+        path: "/workspace",
+      }),
     ).toMatchObject({
       currentPath: "/workspace",
       entries: [
@@ -589,8 +593,8 @@ describe("createElectronHostCommandRouter", () => {
       openInTools: createOpenInTools(),
     });
 
-    expect(await router.invoke("workspace_list")).toEqual([]);
-    expect(await router.invoke("workspace_get_settings_snapshot")).toMatchObject({
+    expect(await invokeHostCommand(router, "workspace_list")).toEqual([]);
+    expect(await invokeHostCommand(router, "workspace_get_settings_snapshot")).toMatchObject({
       theme: "system",
       workspaces: {},
     });
@@ -632,7 +636,7 @@ describe("createElectronHostCommandRouter", () => {
       await writeFile(configPath, JSON.stringify({ version: 3 }));
       const router = await start();
       try {
-        expect(await router.invoke("workspace_get_settings_snapshot")).toMatchObject({
+        expect(await invokeHostCommand(router, "workspace_get_settings_snapshot")).toMatchObject({
           theme: "system",
         });
       } finally {
@@ -653,7 +657,7 @@ describe("createElectronHostCommandRouter", () => {
     const runnerId = await embeddedRunnerId(router);
 
     expect(
-      await router.invoke("workspace_stage_local_attachment", {
+      await invokeHostCommand(router, "workspace_stage_local_attachment", {
         runnerId,
         name: "brief.pdf",
         base64Data: "YnJpZWY=",
@@ -662,7 +666,7 @@ describe("createElectronHostCommandRouter", () => {
       path: expect.stringContaining("/tmp/openducktor-local-attachments/"),
     });
     expect(
-      await router.invoke("workspace_resolve_local_attachment_path", {
+      await invokeHostCommand(router, "workspace_resolve_local_attachment_path", {
         runnerId,
         path: "brief.pdf",
       }),
@@ -691,7 +695,7 @@ describe("createElectronHostCommandRouter", () => {
     });
 
     try {
-      expect(await router.invoke("runtime_definitions_list", {})).toMatchObject([
+      expect(await invokeHostCommand(router, "runtime_definitions_list", {})).toMatchObject([
         { kind: "opencode" },
         { kind: "codex" },
         { kind: "claude" },
@@ -709,32 +713,35 @@ describe("createElectronHostCommandRouter", () => {
       });
       const runnerId = await embeddedRunnerId(router);
       const snapshot = hostRuntimeSnapshotSchema.parse(
-        await router.invoke("runtime_status", { runnerId }),
+        await invokeHostCommand(router, "runtime_status", { runnerId }),
       );
       expect(snapshot.runtimes.find(({ kind }) => kind === "opencode")).toEqual(ready);
-      expect(await router.invoke("runtime_require", { runnerId, runtimeKind: "opencode" })).toEqual(
-        {
-          kind: "opencode",
-          runtimeProfileId: "opencode",
-          runtimeId: "opencode-1",
-          runtimeRoute: { type: "local_http", endpoint: "http://127.0.0.1:4096" },
-          startedAt: "2026-05-10T10:00:00.000Z",
-          descriptor: opencodeDescriptor,
-        },
-      );
+      expect(
+        await invokeHostCommand(router, "runtime_require", { runnerId, runtimeKind: "opencode" }),
+      ).toEqual({
+        kind: "opencode",
+        runtimeProfileId: "opencode",
+        runtimeId: "opencode-1",
+        runtimeRoute: { type: "local_http", endpoint: "http://127.0.0.1:4096" },
+        startedAt: "2026-05-10T10:00:00.000Z",
+        descriptor: opencodeDescriptor,
+      });
       await expect(
-        router.invoke("runtime_require", { runnerId, runtimeKind: "codex" }),
+        invokeHostCommand(router, "runtime_require", { runnerId, runtimeKind: "codex" }),
       ).rejects.toThrow();
 
       const impact = runtimeLifecycleImpactSchema.parse(
-        await router.invoke("runtime_restart_impact", { runnerId, runtimeKind: "opencode" }),
+        await invokeHostCommand(router, "runtime_restart_impact", {
+          runnerId,
+          runtimeKind: "opencode",
+        }),
       );
       expect(impact.kinds).toEqual([
         expect.objectContaining({ kind: "opencode", runtimeId: "opencode-1", effect: "restart" }),
       ]);
       expect(impact.workspaces).toEqual([]);
       expect(
-        await router.invoke("runtime_restart", {
+        await invokeHostCommand(router, "runtime_restart", {
           runnerId,
           runtimeKind: "opencode",
           confirmation: impact.confirmation,
@@ -781,11 +788,15 @@ describe("createElectronHostCommandRouter", () => {
     });
 
     const runnerId = await embeddedRunnerId(router);
-    await expect(router.invoke("path_check", { runnerId, force: false })).resolves.toMatchObject({
+    await expect(
+      invokeHostCommand(router, "path_check", { runnerId, force: false }),
+    ).resolves.toMatchObject({
       ok: false,
       error: diagnostic.message,
     });
-    await expect(router.invoke("path_check", { runnerId, force: true })).resolves.toMatchObject({
+    await expect(
+      invokeHostCommand(router, "path_check", { runnerId, force: true }),
+    ).resolves.toMatchObject({
       ok: true,
       error: null,
     });
@@ -831,7 +842,7 @@ describe("createElectronHostCommandRouter", () => {
           },
         });
         await expect(
-          router.invoke("runtime_require", {
+          invokeHostCommand(router, "runtime_require", {
             runnerId: await embeddedRunnerId(router),
             runtimeKind,
           }),
@@ -890,18 +901,18 @@ describe("createElectronHostCommandRouter", () => {
     });
     const checkout = { runnerId: await embeddedRunnerId(router), workspaceId: "repo" };
 
-    expect(await router.invoke("git_get_branches", checkout)).toEqual([
+    expect(await invokeHostCommand(router, "git_get_branches", checkout)).toEqual([
       { name: "main", isCurrent: true, isRemote: false },
     ]);
-    expect(await router.invoke("git_get_current_branch", checkout)).toEqual({
+    expect(await invokeHostCommand(router, "git_get_current_branch", checkout)).toEqual({
       name: "main",
       detached: false,
       revision: "abc123",
     });
-    expect(await router.invoke("git_get_status", checkout)).toEqual([
+    expect(await invokeHostCommand(router, "git_get_status", checkout)).toEqual([
       { path: "src/main.ts", status: "modified", staged: false },
     ]);
-    expect(await router.invoke("git_get_diff", checkout)).toEqual([
+    expect(await invokeHostCommand(router, "git_get_diff", checkout)).toEqual([
       {
         file: "src/main.ts",
         type: "modified",
@@ -911,7 +922,7 @@ describe("createElectronHostCommandRouter", () => {
       },
     ]);
     expect(
-      await router.invoke("git_get_worktree_status", {
+      await invokeHostCommand(router, "git_get_worktree_status", {
         ...checkout,
         targetBranch: "origin/main",
         diffScope: "uncommitted",
@@ -922,13 +933,13 @@ describe("createElectronHostCommandRouter", () => {
       snapshot: { targetBranch: "origin/main", diffScope: "uncommitted" },
     });
     expect(
-      await router.invoke("git_commits_ahead_behind", {
+      await invokeHostCommand(router, "git_commits_ahead_behind", {
         ...checkout,
         targetBranch: "origin/main",
       }),
     ).toEqual({ ahead: 3, behind: 2 });
     expect(
-      await router.invoke("git_switch_branch", {
+      await invokeHostCommand(router, "git_switch_branch", {
         ...checkout,
         branch: "feature/electron",
       }),
@@ -938,19 +949,19 @@ describe("createElectronHostCommandRouter", () => {
       revision: "def456",
     });
     expect(
-      await router.invoke("git_fetch_remote", {
+      await invokeHostCommand(router, "git_fetch_remote", {
         ...checkout,
         targetBranch: "origin/main",
         force: true,
       }),
     ).toEqual({ outcome: "fetched", output: "Fetched origin" });
     expect(
-      await router.invoke("git_pull_branch", {
+      await invokeHostCommand(router, "git_pull_branch", {
         ...checkout,
       }),
     ).toEqual({ outcome: "pulled", output: "Fast-forward" });
     expect(
-      await router.invoke("git_commit_all", {
+      await invokeHostCommand(router, "git_commit_all", {
         ...checkout,
         message: "Ship Electron host",
       }),
@@ -960,7 +971,7 @@ describe("createElectronHostCommandRouter", () => {
       output: "[feature abc123] Ship Electron host",
     });
     expect(
-      await router.invoke("git_push_branch", {
+      await invokeHostCommand(router, "git_push_branch", {
         ...checkout,
         branch: "feature/electron",
       }),
@@ -971,7 +982,7 @@ describe("createElectronHostCommandRouter", () => {
       output: "Pushed",
     });
     expect(
-      await router.invoke("git_rebase_branch", {
+      await invokeHostCommand(router, "git_rebase_branch", {
         ...checkout,
         targetBranch: "origin/main",
       }),
@@ -979,12 +990,12 @@ describe("createElectronHostCommandRouter", () => {
       outcome: "rebased",
       output: "Successfully rebased",
     });
-    expect(await router.invoke("git_rebase_abort", checkout)).toEqual({
+    expect(await invokeHostCommand(router, "git_rebase_abort", checkout)).toEqual({
       outcome: "aborted",
       output: "Successfully aborted rebase",
     });
     expect(
-      await router.invoke("git_abort_conflict", {
+      await invokeHostCommand(router, "git_abort_conflict", {
         ...checkout,
         operation: "direct_merge_merge_commit",
       }),
@@ -1001,18 +1012,18 @@ describe("createElectronHostCommandRouter", () => {
     });
 
     const runnerId = await embeddedRunnerId(router);
-    expect(await router.invoke("system_list_open_in_tools", { runnerId })).toEqual([
+    expect(await invokeHostCommand(router, "system_list_open_in_tools", { runnerId })).toEqual([
       { toolId: "finder", iconDataUrl: null },
     ]);
     expect(
-      await router.invoke("system_open_directory_in_tool", {
+      await invokeHostCommand(router, "system_open_directory_in_tool", {
         runnerId,
         directoryPath: repoPath,
         toolId: "finder",
       }),
     ).toEqual({ ok: true });
     expect(
-      await router.invoke("open_external_url", {
+      await invokeHostCommand(router, "open_external_url", {
         runnerId,
         url: "https://example.com",
       }),
@@ -1043,7 +1054,7 @@ describe("createElectronHostCommandRouter", () => {
     });
 
     expect(
-      await router.invoke("workspace_detect_github_repository", {
+      await invokeHostCommand(router, "workspace_detect_github_repository", {
         workspaceId: "repo",
       }),
     ).toEqual({
@@ -1052,7 +1063,7 @@ describe("createElectronHostCommandRouter", () => {
       name: "openducktor",
     });
     expect(
-      await router.invoke("workspace_get_git_provider_context", {
+      await invokeHostCommand(router, "workspace_get_git_provider_context", {
         workspaceId: "repo",
       }),
     ).toMatchObject({
@@ -1123,14 +1134,14 @@ describe("createElectronHostCommandRouter", () => {
           systemCommands: createSystemCommands(),
         }),
       );
-      const { runners } = await Effect.runPromise(router.invoke("runners_list"));
+      const { runners } = await Effect.runPromise(invokeHostCommand(router, "runners_list"));
       const runnerId = runners.find(({ embedded }) => embedded)?.runnerId;
       if (!runnerId) throw new Error("The host has no embedded runner.");
       try {
         if (failure === "settings failure") {
           await writeFile(path.join(configRoot, "config.json"), "{");
           const settings = await Effect.runPromise(
-            router.invoke("workspace_get_settings_snapshot", {}).pipe(Effect.result),
+            invokeHostCommand(router, "workspace_get_settings_snapshot", {}).pipe(Effect.result),
           );
           expect(settings).toMatchObject({
             _tag: "Failure",
@@ -1138,12 +1149,14 @@ describe("createElectronHostCommandRouter", () => {
           });
         }
         const check = await Effect.runPromise(
-          router.invoke("git_check", { runnerId }).pipe(Effect.timeout("250 millis")),
+          invokeHostCommand(router, "git_check", { runnerId }).pipe(Effect.timeout("250 millis")),
         );
         expect(check).toMatchObject({ ok: true });
         expect(
           await Effect.runPromise(
-            router.invoke("path_check", { runnerId }).pipe(Effect.timeout("250 millis")),
+            invokeHostCommand(router, "path_check", { runnerId }).pipe(
+              Effect.timeout("250 millis"),
+            ),
           ),
         ).toEqual({ ok: true, error: null });
         expect(runtimeProbes).toBe(0);
@@ -1171,11 +1184,13 @@ describe("createElectronHostCommandRouter", () => {
     });
 
     const runnerId = await embeddedRunnerId(router);
-    expect(await router.invoke("path_check", { runnerId, force: true })).toMatchObject({
+    expect(await invokeHostCommand(router, "path_check", { runnerId, force: true })).toMatchObject({
       ok: false,
       error: processEnvironmentError.message,
     });
-    expect(await router.invoke("task_store_check", { workspaceId: "repo" })).toMatchObject({
+    expect(
+      await invokeHostCommand(router, "task_store_check", { workspaceId: "repo" }),
+    ).toMatchObject({
       taskStoreOk: false,
       taskStoreError:
         "The workspace is no longer registered. Reload the workspace before retrying.",
@@ -1298,7 +1313,8 @@ describe("createElectronHostCommandRouter", () => {
       await ready.promise;
       runnerId = await embeddedRunnerId(sessionStopRouter);
       expect(
-        await sessionStopRouter.invoke("agent_session_stop", {
+        await invokeHostCommand(sessionStopRouter, "agent_session_stop", {
+          runnerId,
           request: {
             workspaceId: "repo",
             runnerId,
@@ -1330,23 +1346,23 @@ describe("createElectronHostCommandRouter", () => {
     });
     const workspace = { workspaceId: "repo" };
     const task = taskCardSchema.parse(
-      await router.invoke("task_create", {
+      await invokeHostCommand(router, "task_create", {
         ...workspace,
         input: { title: "Task 1", issueType: "task", priority: 2 },
       }),
     );
     const taskRef = { ...workspace, taskId: task.id };
-    expect(await router.invoke("tasks_list", workspace)).toEqual([
+    expect(await invokeHostCommand(router, "tasks_list", workspace)).toEqual([
       expect.objectContaining({ id: task.id, title: "Task 1" }),
     ]);
-    expect(await router.invoke("task_metadata_get", taskRef)).toMatchObject({
+    expect(await invokeHostCommand(router, "task_metadata_get", taskRef)).toMatchObject({
       artifacts: {},
       agentSessions: [],
     });
-    expect(await router.invoke("agent_sessions_list", taskRef)).toEqual([]);
+    expect(await invokeHostCommand(router, "agent_sessions_list", taskRef)).toEqual([]);
     for (const code of ["spec", "plan"] as const) {
       expect(
-        await router.invoke("workflow_artifact_save", {
+        await invokeHostCommand(router, "workflow_artifact_save", {
           ...taskRef,
           code,
           markdown: `# ${code}`,
@@ -1357,7 +1373,9 @@ describe("createElectronHostCommandRouter", () => {
         revision: 1,
         cursor: { epoch: expect.any(String), sequence: expect.any(Number) },
       });
-      expect(await router.invoke("workflow_artifact_get", { ...taskRef, code })).toMatchObject({
+      expect(
+        await invokeHostCommand(router, "workflow_artifact_get", { ...taskRef, code }),
+      ).toMatchObject({
         markdown: `# ${code}`,
         revision: 1,
       });

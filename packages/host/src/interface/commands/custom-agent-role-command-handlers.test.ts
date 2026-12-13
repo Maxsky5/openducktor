@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { createHostRuntimeServiceTestDouble } from "../../test-support/host-runtime-service-test-double";
@@ -39,13 +40,19 @@ test("routes role commands with validated input and rejects client-supplied IDs 
     }),
   );
   const input = { name: role.name, systemPrompt: role.systemPrompt };
-  expect(await router.invoke("custom_agent_role_list")).toEqual([role]);
-  expect(await router.invoke("custom_agent_role_create", { input })).toEqual(role);
-  expect(await router.invoke("custom_agent_role_update", { id: role.id, input })).toEqual(role);
-  await router.invoke("custom_agent_role_delete", { id: role.id });
+  expect(await invokeHostCommand(router, "custom_agent_role_list")).toEqual([role]);
+  expect(await invokeHostCommand(router, "custom_agent_role_create", { input })).toEqual(role);
+  expect(
+    await invokeHostCommand(router, "custom_agent_role_update", { id: role.id, input }),
+  ).toEqual(role);
+  await invokeHostCommand(router, "custom_agent_role_delete", { id: role.id });
   expect(calls).toEqual([input, { id: role.id, input }, role.id]);
-  await expect(router.invoke("custom_agent_role_create", { input: role })).rejects.toThrow();
-  await expect(router.invoke("custom_agent_role_update", { input })).rejects.toThrow();
-  await expect(router.invoke("custom_agent_role_list", { unexpected: true })).rejects.toThrow();
+  await expect(
+    invokeHostCommand(router, "custom_agent_role_create", { input: role }),
+  ).rejects.toThrow();
+  await expect(invokeHostCommand(router, "custom_agent_role_update", { input })).rejects.toThrow();
+  await expect(
+    invokeHostCommand(router, "custom_agent_role_list", { unexpected: true }),
+  ).rejects.toThrow();
   expect(calls).toHaveLength(3);
 });

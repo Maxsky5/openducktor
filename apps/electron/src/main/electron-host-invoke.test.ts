@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { CodexSessionHistoryError, TaskAssetError, TerminalServiceError } from "@openducktor/host";
 import { Cause, Effect, Exit, Option } from "effect";
 import { AgentSessionMessageAcceptedError } from "../../../../packages/host/src/ports/agent-session-send-error";
-import { createElectronHostInvoke, runElectronHostChannelInvoke } from "./electron-host-invoke";
+import { createElectronHostDispatch, runElectronHostChannelInvoke } from "./electron-host-invoke";
 import {
   HostOperationError,
   OpenDucktorLogPersistenceError,
@@ -121,9 +121,9 @@ describe("runElectronHostChannelInvoke", () => {
       info: () => Effect.void,
       warn: () => Effect.void,
     });
-    const invoke = createElectronHostInvoke(
+    const dispatch = createElectronHostDispatch(
       {
-        invoke: () =>
+        dispatch: () =>
           Effect.sync(() => started()).pipe(
             Effect.andThen(Effect.never),
             Effect.onInterrupt(() =>
@@ -138,7 +138,7 @@ describe("runElectronHostChannelInvoke", () => {
     );
     const cancel = new AbortController();
     const reply = runElectronHostChannelInvoke(
-      invoke("workspace_get_git_provider_context"),
+      dispatch("workspace_get_git_provider_context"),
       cancel.signal,
     );
     await running;
@@ -260,7 +260,7 @@ describe("runElectronHostChannelInvoke", () => {
 test.each(["set_theme", "workspace_get_settings_snapshot"] as const)(
   "%s updates the native theme after success, with Midnight as the dark look",
   async (command) => {
-    const nativeTheme: Parameters<typeof createElectronHostInvoke>[2] = { themeSource: "light" };
+    const nativeTheme: Parameters<typeof createElectronHostDispatch>[2] = { themeSource: "light" };
     const snapshot = settingsSnapshotSchema.parse({
       theme: "midnight",
       agentRuntimes: DEFAULT_AGENT_RUNTIMES,
@@ -279,15 +279,15 @@ test.each(["set_theme", "workspace_get_settings_snapshot"] as const)(
       info: () => Effect.void,
       warn: () => Effect.void,
     });
-    const invoke = createElectronHostInvoke(router, bindings, nativeTheme);
+    const dispatch = createElectronHostDispatch(router, bindings, nativeTheme);
     try {
-      await Effect.runPromise(invoke(command, { theme: "midnight" }));
+      await Effect.runPromise(dispatch(command, { theme: "midnight" }));
       expect(nativeTheme.themeSource).toBe("dark");
       failure = new HostOperationError({
         operation: command,
         message: "Settings could not be saved.",
       });
-      await expect(Effect.runPromise(invoke(command, { theme: "system" }))).rejects.toBe(failure);
+      await expect(Effect.runPromise(dispatch(command, { theme: "system" }))).rejects.toBe(failure);
       expect(nativeTheme.themeSource).toBe("dark");
     } finally {
       await bindings.drainHostCommands();
@@ -319,12 +319,12 @@ test.each([false, true])(
       info: () => Effect.void,
       warn: () => Effect.void,
     });
-    const invoke = createElectronHostInvoke(
-      { invoke: () => Effect.fail(commandFailure) },
+    const dispatch = createElectronHostDispatch(
+      { dispatch: () => Effect.fail(commandFailure) },
       bindings,
       { themeSource: "system" },
     );
-    const result = await Effect.runPromiseExit(invoke("task_asset_create"));
+    const result = await Effect.runPromiseExit(dispatch("task_asset_create"));
     if (!Exit.isFailure(result)) throw new Error("Expected command failure.");
     const failure = Cause.findErrorOption(result.cause);
     if (Option.isNone(failure)) throw new Error("Expected a typed command failure.");

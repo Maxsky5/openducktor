@@ -84,10 +84,10 @@ const openBrowserRunner = async (serverRequests: ServerRequests = {}) => {
     events,
     browser: createRemoteBrowserTabs(link.runner),
     invoke: (command: string, input: Exclude<HostCommandArgs, undefined> = {}) =>
-      run(server.invoke(command, args(input))),
+      run(server.dispatch(command, args(input))),
     /** The error response that the client gets for a failed command. */
     failure: async (command: string, input: Exclude<HostCommandArgs, undefined>) => {
-      const failure = await run(Effect.flip(server.invoke(command, args(input))));
+      const failure = await run(Effect.flip(server.dispatch(command, args(input))));
       // The server keeps the runner failure, so the client gets the response of the runner.
       expect(failure).toMatchObject({
         _tag: "HostOperationError",

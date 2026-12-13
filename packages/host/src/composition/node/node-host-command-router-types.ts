@@ -5,6 +5,7 @@ import type { McpBridgeDiscoveryMode } from "../../adapters/mcp/mcp-bridge-disco
 import type { McpHostBridgeServer } from "../../adapters/mcp/mcp-host-bridge-server";
 import type { RuntimeStarterPort } from "../../ports/runtime-registry-port";
 import type { LocalAttachmentPort } from "../../ports/local-attachment-port";
+import type { LocalAttachmentService } from "../../application/attachments/local-attachment-service";
 import type { TerminalService } from "../../application/terminals/terminal-service";
 import type { CreateNodeHostDefaultPortsInput } from "./runner/node-machine-ports";
 import type { NodeServerCore, NodeServerCoreInput } from "./server/create-node-server-core";
@@ -28,6 +29,8 @@ export type CreateNodeHostCommandRouterInput = CreateNodeHostDefaultPortsInput &
 /** The host of the process: the server core and the runner parts that the transports reach. */
 export type EffectNodeHostCommandRouter = Omit<NodeServerCore, "side" | "closeHostEvents"> & {
   readonly localAttachments: LocalAttachmentPort;
+  /** The staged attachments of the runner, for the attachment previews of the transports. */
+  readonly localAttachmentService: Pick<LocalAttachmentService, "resolve">;
   /** The terminals of the runner, for the terminal streams of the transports. */
   readonly terminalService: TerminalService;
   readonly browserService: BrowserService;

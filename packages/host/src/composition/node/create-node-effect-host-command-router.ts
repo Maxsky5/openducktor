@@ -145,6 +145,7 @@ export const createNodeEffectHostCommandRouter = (input: CreateNodeHostCommandRo
         browserService: runner.browserService,
         // The transports read the staged and queued files of the embedded runner directly.
         localAttachments: machine.localAttachments,
+        localAttachmentService: runner.localAttachmentService,
       });
       return host;
     }),

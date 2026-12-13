@@ -1,3 +1,4 @@
+import type { LocalAttachmentService } from "../../../application/attachments/local-attachment-service";
 import type { RelayedRunnerCommandName } from "@openducktor/contracts";
 import { RUNNER_OPERATIONS } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
@@ -142,6 +143,8 @@ export type NodeRunnerCore = {
   terminalService: TerminalService;
   /** The browser of the runner. The transports connect its clients and DevTools directly. */
   browserService: BrowserService;
+  /** The staged attachments of the runner. The transports resolve preview paths with it. */
+  localAttachmentService: Pick<LocalAttachmentService, "resolve">;
   dispose(): Effect.Effect<void>;
 };
 
@@ -363,6 +366,7 @@ export const createNodeRunnerCore = (
     responder: operationResponder(RUNNER_OPERATIONS, operations, commands.invokeCommand),
     terminalService: workspaceTools.terminalService,
     browserService: browser.browserService,
+    localAttachmentService: workspaceTools.attachments,
     // A failed host start ends the runner without the shutdown steps.
     dispose: () => machine.git.releaseReadCaptures(),
   };

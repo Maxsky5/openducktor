@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../../test-support/invoke-host-command";
 import type {
   BackgroundOperationSnapshot,
   FailedBackgroundOperation,
@@ -74,10 +75,15 @@ test("a tracked command finishes after its caller leaves and preserves evidence 
     await Effect.runPromise(
       Effect.gen(function* () {
         const input = { ...workspace, taskId: "task", operationId: crypto.randomUUID() };
-        const caller = yield* Effect.forkChild(router.invoke("task_worktree_remove", input));
+        const caller = yield* Effect.forkChild(
+          invokeHostCommand(router, "task_worktree_remove", input),
+        );
         yield* Deferred.await(entered);
         const refused = yield* Effect.exit(
-          router.invoke("task_worktree_remove", { ...input, operationId: crypto.randomUUID() }),
+          invokeHostCommand(router, "task_worktree_remove", {
+            ...input,
+            operationId: crypto.randomUUID(),
+          }),
         );
         expect(Exit.isFailure(refused)).toBe(true);
         yield* Fiber.interrupt(caller);

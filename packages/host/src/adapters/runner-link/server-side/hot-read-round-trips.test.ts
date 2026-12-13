@@ -183,7 +183,7 @@ const openServer = async () => {
     ports.runtimeProfiles,
   );
   const git = (command: string, args: HostCommandInputRecord) =>
-    router.invoke(command, {
+    router.dispatch(command, {
       runnerId: TEST_RUNNER_ID,
       workspaceId: "repo",
       workingDir: "/worktree",

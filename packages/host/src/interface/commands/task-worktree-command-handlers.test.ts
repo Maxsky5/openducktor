@@ -1,3 +1,4 @@
+import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { Effect } from "effect";
 import type { TaskWorktreeService } from "../../application/tasks/worktrees/task-worktree-service";
 import { HostOperationError } from "../../effect/host-errors";
@@ -36,7 +37,7 @@ describe("createTaskWorktreeCommandHandlers", () => {
       handlers: createTaskWorktreeCommandHandlers(service),
     });
     await expect(
-      router.invoke("task_worktree_get", {
+      invokeHostCommand(router, "task_worktree_get", {
         workspaceId: "repo",
         taskId: "task-1",
       }),
@@ -66,10 +67,10 @@ describe("createTaskWorktreeCommandHandlers", () => {
     const router = createHostCommandRouter({
       handlers: createTaskWorktreeCommandHandlers(service),
     });
-    await expect(router.invoke("task_worktree_get", { workspaceId: "repo" })).rejects.toThrow(
-      "taskId is required.",
-    );
-    await expect(router.invoke("task_worktree_get")).rejects.toThrow(
+    await expect(
+      invokeHostCommand(router, "task_worktree_get", { workspaceId: "repo" }),
+    ).rejects.toThrow("taskId is required.");
+    await expect(invokeHostCommand(router, "task_worktree_get")).rejects.toThrow(
       "task_worktree_get input must be an object.",
     );
     expect(calls).toEqual([]);

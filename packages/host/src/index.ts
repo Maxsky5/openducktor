@@ -148,8 +148,9 @@ export {
   parseHostCommandName,
 } from "./interface/commands/host-command-registry";
 export type {
+  EffectHostCommandDispatch,
   EffectHostCommandRouter,
-  HostCommandArgs,
+  HostCommandHandlerError,
   HostCommandResult,
   HostCommandRouter,
 } from "./interface/router/host-command-router";
