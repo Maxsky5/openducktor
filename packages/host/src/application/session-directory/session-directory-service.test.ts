@@ -1115,6 +1115,7 @@ describe("session directory", () => {
           chat("caret", { manualTitle: "fix^plan literal", updatedAt: t + 3000 }),
           chat("backtick", { manualTitle: "fix`plan literal", updatedAt: t + 2000 }),
           chat("accents", { manualTitle: "Résumé naïve façade Ångström", updatedAt: t + 1000 }),
+          chat("greek-final-sigma", { manualTitle: "ος", updatedAt: t }),
         ]),
       roleLabels: () =>
         Effect.succeed(
@@ -1183,5 +1184,13 @@ describe("session directory", () => {
       );
       expect(accented.entries.map(({ sessionId }) => sessionId)).toEqual(["chat:accents"]);
     }
+
+    // Greek final sigma folds to sigma so uppercase `ΟΣ` matches `ος`.
+    const greekSigma = await run(
+      d.search({ workspaceId: "ws", query: "ΟΣ", order: "relevance", limit: 10 }),
+    );
+    expect(greekSigma.entries.map(({ sessionId }) => sessionId)).toEqual([
+      "chat:greek-final-sigma",
+    ]);
   });
 });

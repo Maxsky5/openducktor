@@ -39,7 +39,10 @@ const stripCombiningMarks = (value: string): string =>
 const foldStripped = (stripped: string): string[] => {
   const chars: string[] = [];
   for (const cp of stripped) {
-    for (const loweredCp of cp.toLowerCase()) chars.push(loweredCp);
+    for (const loweredCp of cp.toLowerCase()) {
+      // Fold Greek final sigma (`ς`) to `σ` so per-code-point lowercasing matches whole-string `ΟΣ` -> `ος`.
+      chars.push(loweredCp === "ς" ? "σ" : loweredCp);
+    }
   }
   return chars;
 };
