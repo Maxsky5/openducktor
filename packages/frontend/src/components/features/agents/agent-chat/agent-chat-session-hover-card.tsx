@@ -9,8 +9,7 @@ import type { ReactElement } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import { WorkspaceTile } from "@/components/layout/workspace-tile";
 import { SessionIcon } from "./agent-chat-session-icon";
-
-import { SessionFact } from "./session-preview-popover";
+import { SessionFact, SessionFactBadge, SessionPreviewDetails } from "./session-preview-popover";
 
 /**
  * The facts of a session in its hover card: its icon, title, and task; its workspace, its runtime
@@ -35,20 +34,14 @@ export function SessionHoverCardBody({
   const lastActivity = Date.parse(entry.lastActivityAt);
   return (
     <div data-testid="session-hover-card">
-      <header className="flex items-start gap-3 px-3.5 pt-3.5 pb-3">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-indigo-700 ring-1 ring-indigo-200 ring-inset dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-400/25">
-          <SessionIcon address={entry.address} className="size-4" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="line-clamp-2 text-sm font-semibold leading-5 text-foreground">
-            {entry.displayName}
-          </p>
-          <p className="mt-0.5 truncate text-xs text-muted-foreground">
-            {entry.taskId ? <span className="font-mono">{entry.taskId}</span> : "Chat"}
-          </p>
-        </div>
-      </header>
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2.5 border-t border-border px-3.5 py-3 text-xs">
+      <SessionPreviewDetails
+        kind="session"
+        icon={<SessionIcon address={entry.address} className="size-4" />}
+        title={entry.displayName}
+        subtitle={
+          entry.taskId ? <span className="truncate font-mono">{entry.taskId}</span> : "Chat"
+        }
+      >
         {workspace ? (
           <SessionFact label="Workspace">
             <WorkspaceTile workspace={workspace} size="xs" className="size-4 shrink-0 rounded" />
@@ -62,11 +55,7 @@ export function SessionHoverCardBody({
           <span className="truncate" title={agent?.modelName ?? runtimeLabel}>
             {agent?.modelName ?? runtimeLabel}
           </span>
-          {entry.model?.variant ? (
-            <span className="shrink-0 rounded-md border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-medium leading-none text-secondary-foreground">
-              {entry.model.variant}
-            </span>
-          ) : null}
+          {entry.model?.variant ? <SessionFactBadge>{entry.model.variant}</SessionFactBadge> : null}
         </SessionFact>
         {branch ? (
           <SessionFact label="Branch">
@@ -76,7 +65,7 @@ export function SessionHoverCardBody({
             </span>
           </SessionFact>
         ) : null}
-      </dl>
+      </SessionPreviewDetails>
       {Number.isNaN(lastActivity) ? null : (
         <footer className="border-t border-border bg-muted/30 px-3.5 py-1.5 text-[11px] text-muted-foreground">
           Active {formatElapsedAgo(now - lastActivity)}

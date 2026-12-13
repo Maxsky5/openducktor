@@ -1,11 +1,17 @@
+import type { RuntimeKind } from "@openducktor/contracts";
 import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import {
   readSubagentError,
   subagentDisplayName,
 } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
+import { Bot, UserRound } from "lucide-react";
+import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
+import { cn } from "@/lib/utils";
 import {
   SessionFact,
+  SessionFactBadge,
+  SessionPreviewDetails,
   SessionPreviewPopover,
   SESSION_CARD_OPEN_DELAY_MS,
   SESSION_CARD_CLOSE_DELAY_MS,
@@ -14,14 +20,14 @@ import {
 export function SubagentPreview({
   task,
   meta,
-  runtimeLabel,
+  runtime,
   status,
   children,
 }: {
   task: string;
   meta: SubagentMeta;
-  runtimeLabel: string | undefined;
-  status: string;
+  runtime: { kind: RuntimeKind; label: string } | null;
+  status: ReactNode;
   children: ReactNode;
 }): ReactElement {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -40,7 +46,7 @@ export function SubagentPreview({
     cancel();
     if (anchor) timer.current = setTimeout(dismiss, SESSION_CARD_CLOSE_DELAY_MS);
   };
-  const error = readSubagentError(meta);
+  const excerpt = meta.status === "completed" ? meta.responsePreview : readSubagentError(meta);
   return (
     <>
       <div
@@ -52,7 +58,7 @@ export function SubagentPreview({
         onFocus={(event) => {
           if (event.target.matches(":focus-visible")) showSoon(event.currentTarget);
         }}
-        onBlur={dismiss}
+        onBlur={anchor ? undefined : cancel}
         onClickCapture={dismiss}
         onKeyDown={(event) => {
           if (event.key === "Escape") dismiss();
@@ -68,29 +74,37 @@ export function SubagentPreview({
           keepOpen={cancel}
           closeSoon={closeSoon}
         >
-          <header className="px-3.5 py-3">
-            <p className="line-clamp-3 break-words text-sm font-semibold text-foreground">{task}</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">{status}</p>
-          </header>
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2.5 border-t border-border px-3.5 py-3 text-xs">
+          <SessionPreviewDetails
+            kind="subagent"
+            icon={<Bot className="size-4" aria-hidden="true" />}
+            title={task}
+            subtitle={status}
+          >
             <SessionFact label="Agent">
-              <span className="break-all">{subagentDisplayName(meta)}</span>
+              <UserRound className="size-3.5 shrink-0" aria-hidden="true" />
+              <span className="wrap-anywhere">{subagentDisplayName(meta)}</span>
+              {meta.executionMode && (
+                <SessionFactBadge>
+                  <span className="capitalize">{meta.executionMode}</span>
+                </SessionFactBadge>
+              )}
             </SessionFact>
-            {meta.executionMode && (
-              <SessionFact label="Mode">
-                <span className="capitalize">{meta.executionMode}</span>
-              </SessionFact>
-            )}
-            {runtimeLabel && (
+            {runtime && (
               <SessionFact label="Runtime">
-                <span className="break-words">{runtimeLabel}</span>
+                <AgentRuntimeIcon runtimeKind={runtime.kind} className="size-3.5" />
+                <span className="wrap-anywhere">{runtime.label}</span>
               </SessionFact>
             )}
-          </dl>
-          {error && (
-            <p className="max-h-40 overflow-auto border-t border-border px-3.5 py-3 text-xs whitespace-pre-wrap break-words text-destructive select-text">
-              {error}
-            </p>
+          </SessionPreviewDetails>
+          {excerpt && (
+            <footer
+              className={cn(
+                "max-h-40 overflow-auto border-t border-border bg-muted/30 px-3.5 py-2.5 text-xs leading-5 whitespace-pre-wrap break-words select-text",
+                meta.status === "error" ? "text-destructive" : "text-muted-foreground",
+              )}
+            >
+              {excerpt}
+            </footer>
           )}
         </SessionPreviewPopover>
       )}

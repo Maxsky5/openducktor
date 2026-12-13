@@ -317,9 +317,10 @@ describe("SubagentMessage", () => {
         jest.advanceTimersByTime(1);
       });
       const preview = screen.getByRole("dialog", { name: "Subagent details" });
-      for (const value of ["build", "background", "OpenCode", "Completed"])
+      for (const value of ["build", "background", "OpenCode", "Completed", "The tests passed."])
         expect(within(preview).getByText(value)).toBeTruthy();
       fireEvent.pointerOut(action, { relatedTarget: preview });
+      fireEvent.blur(action, { relatedTarget: preview });
       act(() => {
         jest.advanceTimersByTime(150);
       });

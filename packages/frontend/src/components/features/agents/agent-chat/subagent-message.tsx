@@ -39,6 +39,20 @@ type SubagentMessageProps = {
   pendingCount: number;
 };
 
+function SubagentStatusDot({ state }: { state: SubagentMeta["status"] | "waiting" }): ReactElement {
+  return (
+    <span aria-hidden="true" className="inline-flex size-2 shrink-0 items-center justify-center">
+      {state === "running" ? (
+        <span className="inline-flex scale-80">
+          <RunningStatusDot />
+        </span>
+      ) : (
+        <span className={cn("size-full rounded-full", dotClasses[state])} />
+      )}
+    </span>
+  );
+}
+
 function SubagentIcon({
   state,
   runtimeKind,
@@ -59,17 +73,8 @@ function SubagentIcon({
       ) : (
         <Cpu className="size-5 text-foreground" aria-hidden="true" />
       )}
-      <span
-        aria-hidden="true"
-        className="absolute -top-1 -right-1 inline-flex size-2 items-center justify-center rounded-full bg-chat-surface ring-2 ring-chat-surface"
-      >
-        {state === "running" ? (
-          <span className="inline-flex scale-80">
-            <RunningStatusDot />
-          </span>
-        ) : (
-          <span className={cn("size-full rounded-full", dotClasses[state])} />
-        )}
+      <span className="absolute -top-1 -right-1 inline-flex rounded-full bg-chat-surface ring-2 ring-chat-surface">
+        <SubagentStatusDot state={state} />
       </span>
     </span>
   );
@@ -139,7 +144,17 @@ export function SubagentMessage({
   );
   const layout = "flex w-full items-center gap-2 px-3 py-2.5";
   return (
-    <SubagentPreview meta={meta} task={task} runtimeLabel={badge?.runtimeLabel} status={status}>
+    <SubagentPreview
+      meta={meta}
+      task={task}
+      runtime={runtime && badge ? { kind: runtime.runtimeKind, label: badge.runtimeLabel } : null}
+      status={
+        <>
+          <SubagentStatusDot state={state} />
+          {status}
+        </>
+      }
+    >
       {row?.target && open ? (
         <Button
           type="button"
