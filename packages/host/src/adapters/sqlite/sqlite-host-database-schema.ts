@@ -108,6 +108,40 @@ export const taskSessions = sqliteTable(
   ],
 );
 
+export const sideChats = sqliteTable(
+  "side_chats",
+  {
+    workspaceId: text("workspace_id").notNull(),
+    id: text("id").notNull(),
+    parentKey: text("parent_key").notNull(),
+    childKey: text("child_key").notNull(),
+    workspaceSessionId: text("workspace_session_id"),
+    taskId: text("task_id"),
+    taskRole: text("task_role"),
+    taskTitle: text("task_title"),
+    firstMessageId: text("first_message_id"),
+    copy: text("copy", { mode: "json" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.id] }),
+    uniqueIndex("idx_side_chats_child").on(table.workspaceId, table.childKey),
+    index("idx_side_chats_parent").on(table.workspaceId, table.parentKey),
+    foreignKey({
+      columns: [table.workspaceId, table.workspaceSessionId],
+      foreignColumns: [workspaceSessions.workspaceId, workspaceSessions.id],
+    }).onDelete("cascade"),
+    taskForeignKey(table),
+    check(
+      "chk_side_chats_owner",
+      sql`
+      (${column(table.workspaceSessionId)} is not null and ${column(table.taskId)} is null and ${column(table.taskRole)} is null and ${column(table.taskTitle)} is null)
+      or (${column(table.workspaceSessionId)} is null and ${column(table.taskId)} is not null and ${column(table.taskRole)} is not null and ${column(table.taskTitle)} is not null)
+    `,
+    ),
+    check("chk_side_chats_distinct", sql`${column(table.parentKey)} != ${column(table.childKey)}`),
+  ],
+);
+
 export const runtimeHandoffs = sqliteTable(
   "runtime_handoffs",
   {
@@ -335,6 +369,7 @@ export const hostDatabaseSchema = {
   taskLabels,
   taskSessions,
   runtimeHandoffs,
+  sideChats,
   taskPullRequests,
   taskDirectMerges,
   taskIssueLinks,

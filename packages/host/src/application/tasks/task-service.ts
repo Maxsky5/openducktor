@@ -162,10 +162,14 @@ export type TaskService = {
   ): Effect.Effect<TaskWorktreeOwners, TaskServiceError>;
   /** Removes the worktree and local branches of a closed task. */
   removeTaskWorktree(input: TaskIdInput): Effect.Effect<void, TaskServiceError>;
-  getTaskMetadata(input: TaskIdInput): Effect.Effect<TaskMetadataPayload, TaskServiceError>;
-  agentSessionsList(input: TaskIdInput): Effect.Effect<AgentSessionRecord[], TaskServiceError>;
+  getTaskMetadata(
+    input: TaskIdInput & { rootsOnly?: boolean },
+  ): Effect.Effect<TaskMetadataPayload, TaskServiceError>;
+  agentSessionsList(
+    input: TaskIdInput & { rootsOnly?: boolean },
+  ): Effect.Effect<AgentSessionRecord[], TaskServiceError>;
   agentSessionsListForTasks(
-    input: ListAgentSessionsForTasksInput,
+    input: ListAgentSessionsForTasksInput & { rootsOnly?: boolean },
   ): Effect.Effect<TaskAgentSessions[], TaskServiceError>;
   agentSessionUpsert(input: AgentSessionUpsertInput): Effect.Effect<boolean, TaskServiceError>;
   agentSessionUpdateModel(

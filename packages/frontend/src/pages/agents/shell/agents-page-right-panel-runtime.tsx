@@ -1,11 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { memo, type ReactElement, useCallback, useEffect, useLayoutEffect, useMemo } from "react";
-import { useOptionalAgentSessionTranscriptDialog } from "@/components/features/agents/agent-chat/agent-session-transcript-dialog-context";
+import { memo, type ReactElement, useCallback, useEffect, useMemo } from "react";
 import { useTaskExecutionToolTabs } from "@/components/features/agents/use-task-execution-tool-tabs";
 import { RepositoryBranchSwitcher } from "@/components/features/repository/repository-branch-switcher";
 import { useAgentStudioBuildWorktreeRefresh } from "@/features/agent-studio-build-tools/use-agent-studio-build-worktree-refresh";
 import type { GitDiffRefresh } from "@openducktor/frontend-core/git/contracts";
-import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { SessionPanel } from "@/features/session-panels";
 import { refreshWorkspaceFileQueries } from "@openducktor/frontend-core/queries/filesystem";
 import {
@@ -42,22 +40,6 @@ export const AgentsPageRightPanelRuntime = memo(function AgentsPageRightPanelRun
     [baseToolsModel],
   );
   const toolTabs = useTaskExecutionToolTabs(toolsModel);
-
-  const registerFileSaveHandler =
-    useOptionalAgentSessionTranscriptDialog()?.registerFileSaveHandler;
-  // The transcript dialog has one save handler, so only the shown view registers.
-  const isActive = useSessionViewActive();
-  const workspaceId = args.activeWorkspace?.workspaceId ?? null;
-  const taskId = args.selectedView.taskId;
-  const contextMode = toolsModel.gitModel.contextMode;
-  useLayoutEffect(() => {
-    if (!isActive) return;
-    return registerFileSaveHandler?.((savedWorkspaceId, savedTaskId) => {
-      if (savedWorkspaceId === workspaceId && savedTaskId === taskId && contextMode === "worktree")
-        // File queries render refresh failures independently from the completed save.
-        void refreshWorktree("soft").catch(() => {});
-    });
-  }, [isActive, registerFileSaveHandler, workspaceId, taskId, contextMode, refreshWorktree]);
 
   useEffect(() => {
     refreshWorktreeRef.current = refreshWorktree;

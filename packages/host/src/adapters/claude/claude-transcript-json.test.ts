@@ -529,7 +529,7 @@ describe("Claude transcript JSON reader", () => {
         id: "response-1",
         stop_reason: "end_turn",
         content: [
-          { type: "text", text: "x" },
+          { type: "text", text: "Final report" },
           { type: "tool_use", id: "call-1" },
           { type: "tool_result", tool_use_id: "call-1" },
           { type: "image" },
@@ -547,12 +547,15 @@ describe("Claude transcript JSON reader", () => {
       for (let index = 0; index < 1024; index++) reader.write(chunk);
       if (hasText) {
         reader.write("\\u00");
-        reader.write("78");
+        reader.write("78" + "y".repeat(300));
       }
       reader.write('"}],"stop_reason":null},"parent_tool_use_id":"parent-call-1"}');
       expect(reader.finish()).toEqual({
         type: "assistant",
-        message: { content: [{ type: "text", text: hasText ? "x" : "" }], stop_reason: null },
+        message: {
+          content: [{ type: "text", text: hasText ? `x${"y".repeat(255)}` : "" }],
+          stop_reason: null,
+        },
         parent_tool_use_id: "parent-call-1",
       });
     },

@@ -285,6 +285,7 @@ const inferredAgentStreamPartSchema = z.discriminatedUnion("kind", [
       agent: z.string().optional(),
       prompt: z.string().optional(),
       description: z.string().optional(),
+      responsePreview: z.string().optional(),
       error: z.string().optional(),
       externalSessionId: z.string().optional(),
       executionMode: runtimeSubagentExecutionModeSchema.optional(),

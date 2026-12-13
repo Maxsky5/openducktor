@@ -85,10 +85,7 @@ export const StatusLabel = memo(function StatusLabel({
   );
 });
 
-/**
- * A colored dot next to a text label. A live dot has a soft halo. It does not animate, so a
- * screen of live rows draws no frames while nothing changes.
- */
+/** The parent names the state. A static halo marks live rows without drawing animation frames. */
 const StatusDot = memo(function StatusDot({
   tone,
   size = 8,

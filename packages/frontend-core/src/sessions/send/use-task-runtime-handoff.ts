@@ -1,16 +1,20 @@
 import type {
   AgentChatRef,
   AgentSessionRecord,
-  HandoffNativeSession,
   SessionOperationObservation,
   WorkspaceRef,
 } from "@openducktor/contracts";
+import { useSideChatInventory } from "../../queries/side-chats";
 import { useQuery } from "@tanstack/react-query";
 import { skippedQueryOptions } from "../../queries/skipped-query";
 import { agentSessionListQueryOptions, agentSessionQueryKeys } from "../../queries/agent-sessions";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import { handoffLinksWithAcceptance, useHandoffObservation } from "./runtime-handoff";
-import { matchesAgentSessionIdentity } from "../../lib/agent-session-identity";
+import {
+  matchesAgentSessionIdentity,
+  handoffLinkIdentities,
+  handoffNativeSessionOf,
+} from "../../lib/agent-session-identity";
 
 type TaskHandoffScope = WorkspaceRef & { taskId: string; role: string };
 
@@ -29,10 +33,21 @@ export const useTaskRuntimeHandoff = (
           staleTime: Number.POSITIVE_INFINITY,
         }),
   );
+  const { sideChats } = useSideChatInventory(scope);
   const observed = useHandoffObservation(identity, scope?.workspaceId ?? null);
-  return scope && identity
-    ? taskHandoffForSession(scope, identity, records.data ?? [], observed)
-    : null;
+  if (!scope || !identity) return null;
+  const linked = sideChats.find(
+    (chat) =>
+      chat.kind === "task_session" &&
+      chat.parent.taskId === scope.taskId &&
+      chat.records.some((entry) => matchesAgentSessionIdentity(entry, identity)),
+  );
+  return taskHandoffForSession(
+    scope,
+    identity,
+    linked?.kind === "task_session" ? linked.records : (records.data ?? []),
+    observed,
+  );
 };
 
 export function readTaskHandoff(
@@ -68,20 +83,14 @@ function taskHandoffForSession(
     records.find(
       (record) =>
         record.role === scope.role &&
-        record.handoff?.links.some(({ to }) =>
-          matchesAgentSessionIdentity({ ...to, runnerId }, identity),
+        record.handoff?.links.some((item) =>
+          matchesAgentSessionIdentity(handoffLinkIdentities(item).to, identity),
         ),
     ) ??
     records.find(
       (record) => record.role === scope.role && matchesAgentSessionIdentity(record, anchor),
     );
-  const first: HandoffNativeSession | undefined = record
-    ? {
-        externalSessionId: record.externalSessionId,
-        runtimeKind: record.runtimeKind,
-        workingDirectory: record.workingDirectory,
-      }
-    : accepted?.chat.first;
+  const first = record ? handoffNativeSessionOf(record) : accepted?.chat.first;
   if (!first) return null;
   const chat: Extract<AgentChatRef, { kind: "task_session" }> = {
     ...scope,

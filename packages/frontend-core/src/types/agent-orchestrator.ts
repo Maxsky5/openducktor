@@ -116,9 +116,13 @@ export type AgentChatMessageMeta =
       agent?: string;
       prompt?: string;
       description?: string;
+      responsePreview?: string;
       error?: string;
       externalSessionId?: string;
-      sourceSession?: AgentSessionIdentity & { sessionScope: AgentSessionScope | null };
+      sourceSession?: AgentSessionIdentity & {
+        runtimeProfileId?: RuntimeProfileId | undefined;
+        sessionScope: AgentSessionScope | null;
+      };
       executionMode?: AgentSubagentExecutionMode;
       metadata?: AgentToolData;
       startedAtMs?: number;
@@ -274,6 +278,7 @@ type AgentSessionRuntimeAvailability = "runtime" | "missing";
 export type AgentSessionState = {
   /** The runner that runs the session. */
   runnerId: RunnerId;
+  sideChatId?: string;
   externalSessionId: string;
   title?: string;
   sessionAssociation: AgentSessionAssociation;

@@ -16,6 +16,7 @@ import {
 import { fromV1Record, V1_STORAGE_PREFIX } from "./session-panel-layout-v1";
 import {
   browserTabEntry,
+  sideChatEntry,
   emptySessionPanelLayout,
   fileTabEntry,
   type PanelTabEntry,
@@ -243,6 +244,7 @@ const selectionKeySchema = z.string().min(1);
 
 const persistedPanelTabSchema = z.discriminatedUnion("kind", [
   z.object({ kind: toolTabKindSchema }),
+  z.object({ kind: z.literal("side_chat"), id: z.string().min(1) }),
   z.object({ kind: z.literal("browser"), tabId: browserTabIdSchema }),
   z.object({
     kind: z.literal("file"),
@@ -277,6 +279,8 @@ type PersistedLayout = z.infer<typeof persistedLayoutSchema>;
  * keeps only its file, so a preview tab comes back as a normal tab.
  */
 const toPersistedTab = (entry: PanelTabEntry): PersistedPanelTab | null => {
+  if (entry.kind === "side_chat")
+    return entry.sideChatId === null ? null : { kind: entry.kind, id: entry.sideChatId };
   if (entry.kind === "browser") return { kind: "browser", tabId: entry.tabId };
   if (entry.kind === "file") {
     const { rootPath, relativePath, access } = entry.file;
@@ -329,6 +333,7 @@ const toPersistedLayout = (
 };
 
 const fromPersistedTab = (tab: PersistedPanelTab): PanelTabEntry => {
+  if (tab.kind === "side_chat") return sideChatEntry(tab.id);
   if (tab.kind === "browser") return browserTabEntry(tab.tabId);
   if (tab.kind === "file") {
     const { rootPath, relativePath, access } = tab.file;

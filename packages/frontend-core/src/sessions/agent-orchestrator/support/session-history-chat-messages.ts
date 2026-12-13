@@ -139,6 +139,7 @@ const historyPartToChatMessage = (
       if (part.description) {
         meta.description = part.description;
       }
+      if (part.responsePreview) meta.responsePreview = part.responsePreview;
       if (part.error) {
         meta.error = part.error;
       }

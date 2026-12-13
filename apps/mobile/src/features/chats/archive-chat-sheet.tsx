@@ -1,4 +1,9 @@
-import type { WorkspaceRecord, WorkspaceSession } from "@openducktor/contracts";
+import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
+import {
+  REMOTE_SIDE_CHATS_CAPABILITY,
+  type WorkspaceRecord,
+  type WorkspaceSession,
+} from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { workspaceSessionArchivePreviewQueryOptions } from "@openducktor/frontend-core/queries/workspace-session-archive";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
@@ -190,6 +195,7 @@ function ArchiveChatForm({
   onConfirm: (input: ArchiveWorkspaceSessionInput) => void;
 }): ReactElement {
   const { workspace, record } = target;
+  const sideChats = useHostCapability(REMOTE_SIDE_CHATS_CAPABILITY);
   const navigation = useNavigation();
   const fontScale = useFontScale();
   const enlarged = fontScale > 1.3;
@@ -224,7 +230,7 @@ function ArchiveChatForm({
       <View style={styles.body}>
         <ArchivedChatCard record={record} />
         <Text variant="footnote" style={styles.muted}>
-          {ARCHIVE_CHAT_TEXT.stopsWork}
+          {sideChats ? ARCHIVE_CHAT_TEXT.stopsWorkAndSideChats : ARCHIVE_CHAT_TEXT.stopsWork}
         </Text>
         <WorktreeChoice
           form={form}

@@ -64,6 +64,14 @@ Startup moves every saved delivery that started to **Delivery unknown**. When a 
 - A settings save writes the runtime profiles, the runtime machine values, and the checkouts of the runner in one runner store transaction.
 - Permission policies in `agent_runtime_settings.policy_json` remain per runtime kind and apply to every profile of that kind.
 
+### Side chats
+
+Migration `0016_side_chats` links each child to a parent in the same workspace. The keys identify each conversation across runtime handoffs. Existing sessions stay independent.
+
+The host saves the first accepted child message ID and the task chat title in the link. Workspace chats keep their existing title fields. For a context copy, the link stores the source boundary and digest until the first send. The accepted message replaces the boundary with a receipt for its hidden prefix. Native history stays in the runtime.
+
+A parent archive or restore changes its children in the same transaction. A task role reset, task deletion or workspace removal clears the affected links with their owners.
+
 ### Shared repository files
 
 A team can keep repository settings and custom workflows in the registered checkout. This is a narrow exception to [ADR 0013](adr/0013-use-one-host-database-for-shared-data.md): the files supply only the values that a team shares. Registration, local values, trust, overrides, and task data stay in this database.

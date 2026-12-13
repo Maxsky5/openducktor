@@ -46,6 +46,7 @@ export type RuntimeStartInput = {
 };
 
 export type RuntimeHandle = {
+  antigravitySessionFork?: boolean;
   runtime: RuntimeInstanceSummary;
   configuredExecutablePath: string;
   effectiveExecutablePath: string;

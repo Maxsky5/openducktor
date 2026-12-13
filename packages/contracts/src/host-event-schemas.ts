@@ -162,6 +162,7 @@ export const agentSessionLiveEnvelopeScope = (
       return liveScopeOf(envelope.acknowledgement.ref);
     case "task_completion_updated":
       return liveScopeOf(envelope.observation);
+    case "side_chat_record_changed":
     case "task_session_records_updated":
     case "snapshot":
     case "fault":

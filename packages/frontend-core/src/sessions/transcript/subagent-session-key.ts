@@ -4,7 +4,7 @@ import type { AgentSessionTranscriptTarget } from "./agent-session-transcript-ta
 
 export type ParentSessionRuntimeContext = Pick<
   AgentSessionTranscriptTarget,
-  "runnerId" | "runtimeKind" | "workingDirectory" | "sessionScope"
+  "runnerId" | "runtimeKind" | "workingDirectory" | "sessionScope" | "runtimeProfileId"
 >;
 
 type SubagentSessionReference = {
@@ -38,7 +38,11 @@ export const toSubagentTranscriptTarget = (
 ): AgentSessionTranscriptTarget | null => {
   const identity = toSubagentSessionIdentity(reference);
   if (!identity) return null;
-  const sessionScope = (reference.sourceSession ?? reference.parentSession)?.sessionScope;
+  const source = reference.sourceSession ?? reference.parentSession;
+  const sessionScope = source?.sessionScope;
+  const runtimeProfileId = source?.runtimeProfileId;
+  if (runtimeProfileId)
+    return { ...identity, runtimeProfileId, ...(sessionScope && { sessionScope }) };
   return sessionScope ? { ...identity, sessionScope } : identity;
 };
 

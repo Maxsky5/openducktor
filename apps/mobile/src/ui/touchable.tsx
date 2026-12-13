@@ -40,6 +40,7 @@ export type TouchableProps = Pick<
   feedback: TouchFeedback;
   onPress?: (() => void) | undefined;
   onLongPress?: (() => void) | undefined;
+  delayLongPress?: number | undefined;
   disabled?: boolean | undefined;
   /** False for a control that waits for its own action: it stops taking presses but stays bright. */
   dimWhenDisabled?: boolean | undefined;
@@ -114,6 +115,7 @@ export function Touchable({
   feedback,
   onPress,
   onLongPress,
+  delayLongPress = LONG_PRESS_MS,
   disabled = false,
   dimWhenDisabled = true,
   style,
@@ -175,7 +177,7 @@ export function Touchable({
     disabled: disabled || accessibility.accessibilityState?.disabled === true,
   };
   const resolvedAccessibilityActions = [
-    ACTIVATE,
+    ...(onPress || menu?.onLongPress === false ? [ACTIVATE] : NO_ACTIONS),
     ...(hasLongPress ? [LONG_PRESS_ACTION] : NO_ACTIONS),
     ...accessibilityActions,
   ];
@@ -195,6 +197,7 @@ export function Touchable({
         onAccessibilityAction={handleAccessibilityAction}
         onPress={press}
         onLongPress={hasLongPress ? longPress : undefined}
+        delayLongPress={delayLongPress}
         style={buttonStyle}
       >
         {children}
@@ -218,7 +221,7 @@ export function Touchable({
       touchSoundDisabled
       onPress={press}
       onLongPress={hasLongPress ? longPress : undefined}
-      delayLongPress={LONG_PRESS_MS}
+      delayLongPress={delayLongPress}
       animationDuration={PRESS_DURATION}
       defaultOpacity={dimmed ? DISABLED_OPACITY : 1}
       // On Android the button applies `defaultOpacity` only when it mounts or after a press, so a

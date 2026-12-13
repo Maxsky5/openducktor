@@ -1,3 +1,4 @@
+import { ordinaryWorkspaceSession } from "./sqlite-side-chat-links";
 import {
   parseSessionMcpServerOverrides,
   selectedModelColumns,
@@ -5,12 +6,13 @@ import {
 } from "./sqlite-session-model-columns";
 import {
   resolveRuntimeProfileId,
+  WORKSPACE_SESSION_ARCHIVE_LIMIT,
   workspaceSessionSchema,
   type WorkspaceSession,
 } from "@openducktor/contracts";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { Effect } from "effect";
-import { HostValidationError } from "../../effect/host-errors";
+import { HostResourceError, HostValidationError } from "../../effect/host-errors";
 import type { HostDatabaseSession } from "./sqlite-host-database-schema";
 import { type WorkspaceSessionRow, workspaceSessions } from "./sqlite-workspace-session-schema";
 import { readWorkspaceHandoffLinks } from "./sqlite-runtime-handoffs";
@@ -168,10 +170,65 @@ export const readActiveWorkspaceSessions = (session: HostDatabaseSession, worksp
           database
             .select()
             .from(workspaceSessions)
-            .where(and(workspaceSessionScope(workspaceId), isNull(workspaceSessions.archivedAt)))
+            .where(
+              and(
+                workspaceSessionScope(workspaceId),
+                isNull(workspaceSessions.archivedAt),
+                ordinaryWorkspaceSession,
+              ),
+            )
             .orderBy(desc(workspaceSessions.updatedAt)),
         "workspaceSessionStore.listActive",
       );
       return yield* decodeWorkspaceSessions(read, workspaceId, rows);
     }),
   );
+
+export const getRecord = (session: HostDatabaseSession, workspaceId: string, sessionId: string) =>
+  session.readTransaction("workspaceSessionStore.getWithHandoffs", (read) =>
+    Effect.gen(function* () {
+      const rows = yield* read.execute(
+        (database) =>
+          database
+            .select()
+            .from(workspaceSessions)
+            .where(workspaceSessionScope(workspaceId, sessionId))
+            .limit(1),
+        "workspaceSessionStore.get",
+      );
+      const row = rows[0];
+      if (!row)
+        return yield* new HostResourceError({
+          resource: sessionId,
+          operation: "workspaceSessionStore.get",
+          message: `Workspace Session ${sessionId} does not exist in this Workspace.`,
+        });
+      const [record] = yield* decodeWorkspaceSessions(read, workspaceId, [row]);
+      if (!record)
+        return yield* new HostValidationError({
+          message: "The workspace session could not be read.",
+        });
+      return record;
+    }),
+  );
+
+export const readArchivedWorkspaceSessions = (session: HostDatabaseSession, workspaceId: string) =>
+  Effect.gen(function* () {
+    const rows = yield* session.execute(
+      (database) =>
+        database
+          .select()
+          .from(workspaceSessions)
+          .where(
+            and(
+              workspaceSessionScope(workspaceId),
+              isNotNull(workspaceSessions.archivedAt),
+              ordinaryWorkspaceSession,
+            ),
+          )
+          .orderBy(desc(workspaceSessions.archivedAt))
+          .limit(WORKSPACE_SESSION_ARCHIVE_LIMIT),
+      "workspaceSessionStore.listArchived",
+    );
+    return yield* decodeWorkspaceSessions(session, workspaceId, rows);
+  });

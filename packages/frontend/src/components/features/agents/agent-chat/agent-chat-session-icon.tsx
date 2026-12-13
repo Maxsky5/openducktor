@@ -1,4 +1,10 @@
-import type { SessionAddress, SessionKey, WorkflowIcon } from "@openducktor/contracts";
+import { ChildRuntimeIcon } from "@/features/session-panels/session-child-list";
+import type {
+  SessionAddress,
+  SessionKey,
+  SessionDirectoryEntry,
+  WorkflowIcon,
+} from "@openducktor/contracts";
 import { useTranscriptSessions } from "@openducktor/frontend-core/sessions/transcript/transcript-session-references";
 import {
   sessionRoleOf,
@@ -9,7 +15,11 @@ import type { ReactElement } from "react";
 import { roleIconForHint } from "@/lib/agent-role-presentation";
 import { cn } from "@/lib/utils";
 
-type SessionIconProps = { address: SessionAddress | SessionKey; className?: string };
+type SessionIconProps = {
+  address: SessionAddress | SessionKey;
+  entry?: SessionDirectoryEntry;
+  className?: string;
+};
 
 /**
  * The icon of a session: the chat icon, or the icon of the role of a task session. An icon in a
@@ -17,6 +27,7 @@ type SessionIconProps = { address: SessionAddress | SessionKey; className?: stri
  */
 export function SessionIcon(props: SessionIconProps): ReactElement {
   const transcript = useTranscriptSessions();
+  if (props.entry?.sideChat) return <ChildRuntimeIcon runtime={props.entry} />;
   return transcript ? (
     <SessionIconView {...props} hint={transcript.roleIconOf(sessionRoleOf(props.address))} />
   ) : (

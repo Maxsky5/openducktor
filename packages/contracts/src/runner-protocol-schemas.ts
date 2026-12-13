@@ -12,6 +12,7 @@ import { runnerIdSchema } from "./runner-id-schemas";
 
 /** The runner protocol version of this build. */
 export const RUNNER_PROTOCOL_VERSION = 1;
+export const RUNNER_SIDE_CHATS_CAPABILITY = "live.side_chats.v1";
 
 /** A range of runner protocol versions, both ends included. */
 export const runnerProtocolRangeSchema = z

@@ -1,3 +1,6 @@
+import { useRouter } from "expo-router";
+import { workspaceSessionRoute } from "@/navigation/routes";
+import { Touchable } from "@/ui/touchable";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import {
   isOutcomeUnknown,
@@ -25,11 +28,13 @@ import { Text } from "@/ui/text";
  */
 export const ArchivedChatRow = memo(function ArchivedChatRow({
   record,
+  workspaceId,
   restoring,
   busy,
   failure,
   onRestore,
 }: {
+  workspaceId: string;
   record: WorkspaceSession;
   restoring: boolean;
   /** True while any restore or a list read runs, as on desktop. */
@@ -38,12 +43,23 @@ export const ArchivedChatRow = memo(function ArchivedChatRow({
   onRestore: (record: WorkspaceSession) => void;
 }): ReactElement {
   const title = workspaceSessionTitle(record);
+  const router = useRouter();
+  const route = workspaceSessionRoute(workspaceId, record);
   const unknown = failure !== null && isOutcomeUnknown(failure);
   const restore = useCallback(() => onRestore(record), [onRestore, record]);
   return (
     <View style={styles.cell}>
       <View style={styles.card}>
-        <View style={styles.body}>
+        <Touchable
+          style={styles.body}
+          feedback="opacity"
+          accessibilityRole="button"
+          accessibilityLabel={`Read archived session ${title}`}
+          disabled={!route || busy}
+          onPress={() => {
+            if (route) router.push(route);
+          }}
+        >
           <Text numberOfLines={2} style={styles.title}>
             {title}
           </Text>
@@ -56,7 +72,7 @@ export const ArchivedChatRow = memo(function ArchivedChatRow({
           {isArchivedWorktreeRemoved(record) ? (
             <Text style={styles.detailText}>{ARCHIVED_CHATS_TEXT.worktreeRemoved}</Text>
           ) : null}
-        </View>
+        </Touchable>
         <Button
           label={ARCHIVED_CHATS_TEXT.restore}
           icon="rotate-ccw"

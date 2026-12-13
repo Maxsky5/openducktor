@@ -1,3 +1,6 @@
+import { sideChats } from "./sqlite-host-database-schema";
+import { readSideChatLinks } from "./sqlite-side-chat-links";
+import { publishSideChatRecords, type SideChatPublisher } from "./sqlite-side-chat-records";
 import type { ClearedQueues } from "../../ports/session-message-queue-store-port";
 import { clearMessageQueues, saveQueue, taskQueuesFilter } from "./sqlite-session-message-queues";
 import { TASK_CLOSED_STATE, workflowArtifactId } from "@openducktor/contracts";
@@ -49,11 +52,24 @@ export const createSqliteTaskWorkflowMutations = ({
   contextProvider: withDatabase,
   now,
   onQueuesCleared,
+  publishSideChat,
 }: {
+  publishSideChat?: SideChatPublisher | undefined;
   contextProvider: SqliteTaskRepositoryContextProvider;
   now: () => Date;
   onQueuesCleared?: ((result: ClearedQueues) => void) | undefined;
 }): Pick<TaskStorePort, "saveWorkflowArtifact" | "transitionTask"> => {
+  const publishAccessChange = (
+    session: HostDatabaseSession,
+    input: Pick<AtomicTaskTransition<never>, "workspaceId" | "taskId">,
+    current: TaskRecord,
+    task: TaskRecord,
+  ) =>
+    Effect.gen(function* () {
+      if ((current.status === TASK_CLOSED_STATE) === (task.status === TASK_CLOSED_STATE)) return;
+      const links = yield* readSideChatLinks(session, input, eq(sideChats.taskId, input.taskId));
+      yield* publishSideChatRecords(session, input, links, publishSideChat);
+    });
   return {
     saveWorkflowArtifact<E>(input: AtomicWorkflowArtifactWrite<E>) {
       return withDatabase(input, "sqliteTaskRepository.saveWorkflowArtifact", (context) =>
@@ -102,6 +118,7 @@ export const createSqliteTaskWorkflowMutations = ({
                 input.taskId,
                 context.taskWorkflows,
               );
+              yield* publishAccessChange(session, input, current, task);
               const metadata = yield* readTransitionMetadata(session, context.workspaceId);
               return {
                 value: Result.succeed<WorkflowArtifactSaveResult>({ task, artifact }),
@@ -181,6 +198,7 @@ export const createSqliteTaskWorkflowMutations = ({
                 input.taskId,
                 context.taskWorkflows,
               );
+              yield* publishAccessChange(session, input, current, task);
               const metadata = yield* readTransitionMetadata(session, context.workspaceId);
               return {
                 value: Result.succeed<TaskRecord>(task),

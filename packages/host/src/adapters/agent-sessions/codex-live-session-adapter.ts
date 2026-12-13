@@ -1,3 +1,4 @@
+import { sideChatForkFromHistory } from "./side-chat-fork";
 import { createCodexSessionImportAdapter } from "./codex-session-import";
 import { withForkedSessionCleanup } from "./forked-session-cleanup";
 import { createCodexControlPolicyBinder } from "./codex-control-policy";
@@ -248,6 +249,12 @@ export const createCodexLiveSessionAdapterPreparer = ({
         }),
         ...createCodexImageOperations(controller, sessionError),
         supportsSessionControl: true,
+        sideChatFork: (source) =>
+          sideChatForkFromHistory(source, () =>
+            bindControlPolicy(source, "fork-session", source.externalSessionId).pipe(
+              Effect.flatMap((bound) => queries.loadSessionHistory(bound)),
+            ),
+          ),
         binding: projection.binding,
         listSnapshots: projection.listSnapshots,
         readSnapshot: projection.readSnapshot,
@@ -418,6 +425,8 @@ export const createCodexLiveSessionAdapterPreparer = ({
           bindControlPolicy(input, "fork-session", null).pipe(
             Effect.flatMap((boundInput) => {
               const request = toCodexForkRequest(boundInput);
+              if (input.activeForkMessageId)
+                request.activeForkMessageId = input.activeForkMessageId;
               return withForkedSessionCleanup(input, adapter, (capture) =>
                 runSummary(
                   "codex-live-session.fork-session",

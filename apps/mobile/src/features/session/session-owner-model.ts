@@ -1,3 +1,6 @@
+import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
+import type { SideChatRow } from "@openducktor/frontend-core/sessions/side-chats";
+import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import type {
   AgentSessionAssociation,
   AgentSessionScope,
@@ -10,7 +13,7 @@ import {
   type PendingOwnerResolution,
 } from "@/features/work-owner/work-owner-model";
 import { sessionParams, type WorkOwnerParams } from "@/navigation/routes";
-import type { SessionOwner } from "./session-target";
+import type { SessionOwner, SessionTarget } from "./session-target";
 
 /** A query result as the resolver needs it. */
 export type RecordsRead = {
@@ -167,3 +170,50 @@ export const workOwnerParamsFor = (
   if (owner.kind === "chat") return sessionParams(workspaceId, identity);
   return null;
 };
+
+/** Side chats do not occur in the ordinary chat lists or task history tabs. */
+export function sideChatSessionTarget(parent: SessionTarget, row: SideChatRow): SessionTarget {
+  const { sideChat, identity, runtimeProfileId } = row;
+  const { workspaceId } = parent.workspace;
+  const link = sideChat.parent;
+  const resolution =
+    sideChat.kind === "workspace_session"
+      ? chatOwner(sideChat.record, workspaceId)
+      : link.kind === "task_session"
+        ? taskOwner({ kind: "workflow", workspaceId, taskId: link.taskId, role: link.role })
+        : null;
+  if (!resolution || resolution.status !== "ready")
+    throw new Error("The side chat has no matching session owner.");
+  return {
+    workspace: parent.workspace,
+    checkout: parent.checkout,
+    identity,
+    runtimeProfileId,
+    sessionKey: agentSessionIdentityKey(identity),
+    sideChat,
+    readOnly: sideChat.readOnly,
+    owner: resolution.owner,
+    sessionAssociation: resolution.sessionAssociation,
+    sessionScope: resolution.sessionScope,
+    workOwner: parent.workOwner,
+  };
+}
+
+export function subagentSessionTarget(
+  parent: SessionTarget,
+  target: AgentSessionTranscriptTarget,
+): SessionTarget {
+  const { sessionScope, runtimeProfileId, ...identity } = target;
+  return {
+    workspace: parent.workspace,
+    checkout: parent.checkout,
+    identity,
+    runtimeProfileId,
+    sessionKey: agentSessionIdentityKey(identity),
+    readOnly: true,
+    owner: { kind: "none" },
+    sessionAssociation: UNBOUND,
+    sessionScope: sessionScope ?? null,
+    workOwner: parent.workOwner,
+  };
+}

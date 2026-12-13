@@ -198,7 +198,8 @@ export function useAgentChatComposerDraftState({
   );
 
   const clearSubmittedDraft = useCallback((snapshot: SubmittedDraftSnapshot): void => {
-    pendingDraftsRef.current.delete(snapshot.key);
+    if ((scopeEditsRef.current.get(snapshot.key) ?? 0) <= snapshot.editSequence)
+      pendingDraftsRef.current.delete(snapshot.key);
     if (snapshot.persistence?.clear({ onlyIfVersion: snapshot.version })) {
       snapshot.version = snapshot.persistence.readVersion();
     }

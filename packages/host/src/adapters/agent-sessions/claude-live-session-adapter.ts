@@ -1,3 +1,4 @@
+import { readClaudeCurrentFork } from "../claude/claude-agent-sdk-reply-fork";
 import {
   createClaudePendingApprovalResolver,
   createClaudePendingInputResolver,
@@ -228,6 +229,16 @@ export const createClaudeLiveSessionAdapterPreparer =
         ...unsupportedGeneratedImageOperations,
         resolveGeneratedImageSource: unsupportedGeneratedImageSource,
         supportsSessionControl: true,
+        sideChatFork: (source) => {
+          if (source.lastCompleted) return Effect.succeed({ forkPoint: source.lastCompleted });
+          if (!source.active) return Effect.succeed({});
+          return Effect.tryPromise({
+            try: () => readClaudeCurrentFork(source, source.acceptedMessageId, sdkHelpers),
+            catch: sessionError("claude-live-session.sideChatFork", source.externalSessionId),
+          }).pipe(
+            Effect.map((cut) => (cut ? { activeForkMessageId: source.acceptedMessageId } : null)),
+          );
+        },
         binding,
         listSnapshots: () => Effect.sync(() => state.listSnapshots()),
         readSnapshot: (ref) => Effect.succeed(state.readSnapshot(ref)),
@@ -410,6 +421,9 @@ export const createClaudeLiveSessionAdapterPreparer =
                       .forkSession(
                         {
                           ...toClaudeForkInput(input),
+                          ...(input.activeForkMessageId && {
+                            activeForkMessageId: input.activeForkMessageId,
+                          }),
                           workStartGuard: input.workStartGuard,
                           onWorkIssued: input.onWorkIssued,
                           onWorkAccepted: input.onWorkAccepted,

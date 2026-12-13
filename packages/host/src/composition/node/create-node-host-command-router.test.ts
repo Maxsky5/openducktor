@@ -1,4 +1,5 @@
 import { invokeHostCommand } from "../../test-support/invoke-host-command";
+import { createSqliteSideChatStore } from "../../adapters/sqlite/sqlite-side-chat-store";
 import { createSqliteSessionMessageQueueStore } from "../../adapters/sqlite/sqlite-session-message-queue-store";
 import { createHostEventBus } from "../../events/host-event-bus";
 import { hostErrorResponse } from "../../interface/router/host-invoke-failure";
@@ -246,6 +247,139 @@ const createRouter = async (input: {
 };
 
 describe("createNodeEffectHostCommandRouter", () => {
+  test("reopens side chats and publishes title changes to the session stream and opted-in links", async () => {
+    const repoPath = await realpath(await mkdtemp(path.join(tmpdir(), "odt-side-chat-directory-")));
+    routerDirectories.push(repoPath);
+    const configRoot = path.join(repoPath, "config");
+    const workspace = { workspaceId: "workspace" };
+    const config = createDefaultGlobalConfig();
+    config.workspaces[workspace.workspaceId] = repoConfigFixture({
+      ...workspace,
+      checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+    });
+    const fixture = await createSharedSettingsFixture({
+      configPath: path.join(configRoot, "config.json"),
+      config,
+    });
+    await fixture.cleanup();
+    const manager = createSqliteHostDatabaseManager({
+      configDir: configRoot,
+      taskWorkflows: builtinTaskWorkflows,
+      openConnection: openHostDatabaseTestConnection,
+    });
+    const store = createSqliteWorkspaceSessionStore({
+      contextProvider: manager.withDatabase,
+      workspacesProvider: manager.readWorkspaces,
+    });
+    const sideChats = createSqliteSideChatStore(manager.withDatabase);
+    const ownershipScope = workspaceSessionOwnership(workspace);
+    const parent = {
+      ...workspace,
+      kind: "workspace_session",
+      sessionId: "parent",
+    } satisfies AgentChatRef;
+    const session = {
+      id: "parent",
+      runtimeKind: "codex",
+      runnerId: TEST_RUNNER_ID,
+      externalSessionId: "native-parent",
+      executionTarget: { kind: "local_repo_root", workingDirectory: repoPath },
+      roleSnapshot: null,
+      selectedModel: null,
+      generatedTitle: "Parent",
+      manualTitle: null,
+      targetBranch: null,
+      createdAt: 1,
+      updatedAt: 1,
+      archivedAt: null,
+    } as const;
+    try {
+      await Effect.runPromise(store.create({ ...workspace, ownershipScope, session }));
+      await Effect.runPromise(
+        sideChats.create({
+          id: "child",
+          parent,
+          child: { ...parent, sessionId: "child" },
+          ownershipScope,
+          session: {
+            ...session,
+            id: "child",
+            externalSessionId: "native-child",
+            generatedTitle: "Question",
+          },
+        }),
+      );
+      await Effect.runPromise(
+        sideChats.accept({ ...workspace, id: "child", firstMessageId: "first" }),
+      );
+      expect((await Effect.runPromise(store.listActive(workspace))).map((row) => row.id)).toEqual([
+        "parent",
+      ]);
+    } finally {
+      await Effect.runPromise(manager.dispose());
+    }
+    const eventBus = createEventBus();
+    const router = await createRouter({ configRoot, logger: createLogger().logger, eventBus });
+    const events: HostEventEnvelope[] = [];
+    const unsubscribe = eventBus.subscribe("openducktor://agent-session-live-event", (event) =>
+      events.push(event),
+    );
+    try {
+      const children = await Effect.runPromise(
+        invokeHostCommand(router, "side_chats_list", workspace),
+      );
+      expect(children).toMatchObject([{ id: "child", used: true, parent }]);
+      const input = {
+        workspaceId: workspace.workspaceId,
+        sessionIds: ["chat:child"],
+        limit: 10,
+        order: "recent",
+      };
+      const roots = await Effect.runPromise(
+        invokeHostCommand(router, "session_directory_list", input),
+      );
+      expect(roots.entries).toHaveLength(0);
+      const lookup = await Effect.runPromise(
+        invokeHostCommand(router, "session_directory_list", { ...input, includeSideChats: true }),
+      );
+      expect(lookup.entries).toMatchObject([
+        { displayName: "Question", sideChat: { id: "child", parentTitle: "Parent" } },
+      ]);
+      await Effect.runPromise(
+        invokeHostCommand(router, "side_chat_update_title", {
+          ...workspace,
+          id: "child",
+          action: "rename",
+          title: " Follow-up ",
+        }),
+      );
+      expect(events).toMatchObject([
+        {
+          payload: {
+            type: "side_chat_record_changed",
+            id: "child",
+            record: { record: { manualTitle: "Follow-up" } },
+          },
+        },
+      ]);
+      const renamed = await Effect.runPromise(
+        invokeHostCommand(router, "session_directory_list", { ...input, includeSideChats: true }),
+      );
+      expect(renamed.entries).toMatchObject([
+        { displayName: "Follow-up", sideChat: { id: "child", parentTitle: "Parent" } },
+      ]);
+      await Effect.runPromise(
+        invokeHostCommand(router, "side_chat_discard_unused", { ...workspace, id: "child" }),
+      );
+      expect(
+        await Effect.runPromise(invokeHostCommand(router, "side_chats_list", workspace)),
+      ).toHaveLength(1);
+    } finally {
+      unsubscribe();
+      await Effect.runPromise(router.dispose());
+    }
+  });
+
   test("Check confirms a committed handoff after archive removes the chat worktree", async () => {
     const repoPath = await realpath(await mkdtemp(path.join(tmpdir(), "odt-archived-handoff-")));
     const configRoot = path.join(repoPath, "config");

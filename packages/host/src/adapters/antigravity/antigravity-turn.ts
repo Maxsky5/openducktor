@@ -6,7 +6,7 @@ import type {
   AgentTurnOutcome,
   NativeHandoffInput,
 } from "@openducktor/contracts";
-import { isManualSessionCompactionSlashCommand } from "@openducktor/contracts";
+import { isGoalSlashCommand, isManualSessionCompactionSlashCommand } from "@openducktor/contracts";
 import {
   type AcceptedAgentUserMessage,
   type AgentEvent,
@@ -154,9 +154,13 @@ export class AntigravityTurns {
         ),
       );
     }
-    const parts = input.handoff?.historyPrefix
-      ? [{ kind: "text" as const, text: input.handoff.historyPrefix }, ...input.parts]
-      : input.parts;
+    const parts = [...input.parts];
+    if (input.handoff?.historyPrefix) {
+      // ACP recognizes /goal only at the start of the prompt.
+      const first = parts[0];
+      const goal = first?.kind === "slash_command" && isGoalSlashCommand(first.command);
+      parts.splice(goal ? 1 : 0, 0, { kind: "text", text: input.handoff.historyPrefix });
+    }
     let prompt: ReturnType<typeof encodeAntigravityPrompt>;
     try {
       prompt = encodeAntigravityPrompt(parts, this.context.ref.workingDirectory);

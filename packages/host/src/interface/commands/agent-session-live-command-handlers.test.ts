@@ -84,6 +84,7 @@ const createHarness = async (
     textGeneration: unexpectedTextGeneration,
     agentAssets: unexpectedAgentAssets(),
     supportsSessionControl: true,
+    sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
     beginGeneratedImageBatch: () => Effect.die(new Error("Unexpected beginGeneratedImageBatch")),
     releaseGeneratedImageBatch: () =>
       Effect.die(new Error("Unexpected releaseGeneratedImageBatch")),

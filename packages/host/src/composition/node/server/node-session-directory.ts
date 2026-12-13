@@ -57,6 +57,7 @@ type ServerServices = {
     TaskSessions,
     "taskService" | "agentRuntimeQueries" | "agentSessionCommandService"
   >;
+  readonly sideChats: Pick<import("../../../ports/side-chat-store-port").SideChatStorePort, "list">;
   readonly workspaceSessions: Pick<WorkspaceSessionStorePort, "listActive" | "listArchived">;
   readonly live: Pick<AgentSessionLiveStateService, "list">;
   readonly startChat: (
@@ -90,7 +91,9 @@ export const createNodeSessionDirectory = (services: ServerServices) => {
           ),
         ),
     listTaskReferences: (scope) => taskService.listTaskReferences(scope),
-    listTaskSessions: (scope) => taskService.agentSessionsListForTasks(scope),
+    listTaskSessions: (scope) =>
+      taskService.agentSessionsListForTasks({ ...scope, rootsOnly: true }),
+    listSideChats: services.sideChats.list,
     listActiveChats: (scope) => services.workspaceSessions.listActive(scope),
     listArchivedChats: (scope) => services.workspaceSessions.listArchived(scope),
     roleLabels: () =>

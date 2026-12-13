@@ -98,6 +98,7 @@ export type TaskReader = {
     taskId: string;
   }): Effect.Effect<TaskRecord, TaskStoreError>;
   getTaskMetadata(input: {
+    rootsOnly?: boolean;
     workspaceId: string;
     taskId: string;
   }): Effect.Effect<TaskMetadataPayload, TaskStoreError>;
@@ -212,6 +213,7 @@ export type AgentSessionRepository = {
     occurredAt: number;
   }): Effect.Effect<(TaskAgentSessions & { workspaceId: string }) | null, TaskStoreError>;
   listAgentSessionsForTasks(input: {
+    rootsOnly?: boolean;
     workspaceId: string;
     taskIds: string[];
   }): Effect.Effect<TaskAgentSessions[], TaskStoreError>;

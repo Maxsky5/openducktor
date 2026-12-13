@@ -1,3 +1,4 @@
+import { releaseWorkspaceSessionAgents } from "./workspace-session-archive-agents";
 import { requireShared } from "./shared-repo-settings-reads";
 import {
   planBackgroundSteps,
@@ -287,6 +288,7 @@ export const createWorkspaceSessionService = (
     archivePreview: (input: WorkspaceSessionRefInput) =>
       Effect.gen(function* () {
         const { ref, session } = yield* recordFor(input);
+        yield* store.listSideChatIds(ref);
         if (session.executionTarget.kind !== "local_worktree") {
           return yield* new HostValidationError({
             field: "sessionId",
@@ -318,159 +320,150 @@ export const createWorkspaceSessionService = (
           Effect.gen(function* () {
             const { ref, session } = yield* recordFor(input);
             if (session.archivedAt !== null) return session;
-            yield* planBackgroundSteps(
-              { id: "terminals", label: "Stop session terminals" },
-              { id: "browser-tabs", label: "Close session browser tabs" },
-              ...(input.removeWorktree
-                ? [
-                    { id: "worktrees", label: "Remove worktree" },
-                    { id: "branches", label: "Delete local branch" },
-                  ]
-                : []),
-              { id: "chat-archive", label: "Move to Archived sessions" },
-            );
-            if (dependencies.hasUnresolvedHandoff(ref))
-              return yield* new HostValidationError({
-                field: "handoff",
-                message:
-                  "Use Check delivery to settle the runtime handoff, then retry Archive session.",
-              });
-            let target = session.executionTarget;
-            let worktreePath = target.workingDirectory;
-            // A removal protects the repository default branch from deletion.
-            let removalConfig: Parameters<typeof removeWorkspaceSessionWorktree>[1] | null = null;
-            if (input.removeWorktree) {
-              worktreePath = yield* dependencies.worktreeFiles.resolveWorktreeRemovalPath(
-                target.workingDirectory,
+            const childIds = yield* store.listSideChatIds(ref);
+            const family = [ref, ...childIds.map((sessionId) => ({ ...ref, sessionId }))];
+            const archive = Effect.gen(function* () {
+              yield* planBackgroundSteps(
+                { id: "terminals", label: "Stop session terminals" },
+                { id: "browser-tabs", label: "Close session browser tabs" },
+                ...(input.removeWorktree
+                  ? [
+                      { id: "worktrees", label: "Remove worktree" },
+                      { id: "branches", label: "Delete local branch" },
+                    ]
+                  : []),
+                { id: "chat-archive", label: "Move to Archived sessions" },
               );
-              yield* dependencies.lifecycle.acquireWorktreeLifecycle([worktreePath]);
-            }
-            if (input.removeWorktree) {
-              if (target.kind !== "local_worktree") {
+              if (family.some(dependencies.hasUnresolvedHandoff))
                 return yield* new HostValidationError({
-                  field: "removeWorktree",
-                  message: "Cannot remove a repository checkout when archiving a session.",
-                });
-              }
-              removalConfig = {
-                ...(yield* requireShared(
-                  yield* settings.readRepoSettings(input.workspaceId),
-                  DEFAULT_TARGET_SETTINGS,
-                )),
-                repoPath: ref.repoPath,
-              };
-              yield* requireNoWorktreeOwners(dependencies, ref, session);
-              const preview = yield* readWorkspaceSessionArchivePreview(
-                dependencies,
-                removalConfig,
-                target,
-              );
-              if (
-                !input.worktreeConfirmation ||
-                input.worktreeConfirmation.workingDirectory !== target.workingDirectory ||
-                input.worktreeConfirmation.branchName !== preview.branchName
-              ) {
-                return yield* new HostValidationError({
-                  field: "worktreeConfirmation",
+                  field: "handoff",
                   message:
-                    "The worktree or branch changed. Reopen Archive session and confirm the current branch.",
+                    "Use Check delivery to settle the runtime handoff, then retry Archive session.",
                 });
+              let target = session.executionTarget;
+              let worktreePath = target.workingDirectory;
+              // A removal protects the repository default branch from deletion.
+              let removalConfig: Parameters<typeof removeWorkspaceSessionWorktree>[1] | null = null;
+              if (input.removeWorktree) {
+                worktreePath = yield* dependencies.worktreeFiles.resolveWorktreeRemovalPath(
+                  target.workingDirectory,
+                );
+                yield* dependencies.lifecycle.acquireWorktreeLifecycle([worktreePath]);
               }
-              target = { ...target, branchName: preview.branchName };
-            } else if (session.externalSessionId !== null) {
-              if (
-                target.kind !== "local_worktree" ||
-                (yield* dependencies.filesystem.exists(target.workingDirectory))
-              )
-                yield* dependencies.checkoutReads.validateSessionTarget(ref.repoPath, target);
-            }
-            if (session.externalSessionId !== null) {
-              const runtimeRef = {
-                runnerId: session.runnerId,
-                workspaceId: ref.workspaceId,
-                runtimeKind: session.runtimeKind,
-                externalSessionId: session.externalSessionId,
-                workingDirectory: target.workingDirectory,
-              };
-              const observed = yield* live.read(runtimeRef);
-              if (observed.type === "live") {
-                const running = observed.session.activity !== "idle";
-                if (running && !input.confirmStop)
+              if (input.removeWorktree) {
+                if (target.kind !== "local_worktree") {
                   return yield* new HostValidationError({
-                    message: "This Workspace Session is running. Confirm Stop before archiving it.",
-                    field: "confirmStop",
+                    field: "removeWorktree",
+                    message: "Cannot remove a repository checkout when archiving a session.",
                   });
-                // An idle session keeps its agent process, so the archive also releases it.
-                yield* backgroundStep(
-                  running
-                    ? { id: "session", label: "Stop agent work" }
-                    : { id: "session", label: "Close agent session" },
-                  (running ? live.stopSession(runtimeRef) : Effect.void).pipe(
-                    Effect.andThen(live.releaseSession(runtimeRef)),
-                  ),
-                );
-              }
-            }
-            yield* backgroundStep(
-              { id: "terminals", label: "Stop session terminals" },
-              acquireWorkspaceSessionTerminalCleanup(dependencies.terminalService, input),
-              ({ closedTerminalIds }) =>
-                closedTerminalIds.length > 0 && { details: closedTerminalIds },
-            );
-            yield* backgroundStep(
-              { id: "browser-tabs", label: "Close session browser tabs" },
-              closeOwnerBrowserTabs(
-                dependencies.browserTabs,
-                [
-                  {
-                    kind: "workspace_session",
-                    workspaceId: input.workspaceId,
-                    sessionId: input.sessionId,
-                  },
-                ],
-                "workspaceSession.archive.browser_tabs",
-              ),
-              (closed) => closed && {},
-            );
-            return yield* Effect.uninterruptible(
-              Effect.gen(function* () {
-                // Stop and cleanup can take time. Check again just before the files go.
-                if (input.removeWorktree)
-                  yield* requireNoWorktreeOwners(dependencies, ref, session);
-                if (
-                  input.removeWorktree &&
-                  target.kind === "local_worktree" &&
-                  session.executionTarget.kind === "local_worktree" &&
-                  target.branchName !== session.executionTarget.branchName
-                ) {
-                  yield* store.setExecutionTarget({ ...ref, executionTarget: target });
                 }
-                const executionTarget =
-                  removalConfig && target.kind === "local_worktree"
-                    ? yield* removeWorkspaceSessionWorktree(
-                        dependencies,
-                        removalConfig,
-                        target,
-                        worktreePath,
-                      )
-                    : target;
-                const archivedAt = yield* Clock.currentTimeMillis;
-                const archived = yield* backgroundStep(
-                  { id: "chat-archive", label: "Move to Archived sessions" },
-                  store.archive({ ...ref, executionTarget, archivedAt }).pipe(
-                    Effect.mapError(
-                      (cause) =>
-                        new HostOperationError({
-                          operation: "workspaceSession.archive.persist",
-                          message:
-                            "Could not save the archived session. Retry archiving to finish the operation.",
-                          cause,
-                        }),
-                    ),
-                  ),
+                removalConfig = {
+                  ...(yield* requireShared(
+                    yield* settings.readRepoSettings(input.workspaceId),
+                    DEFAULT_TARGET_SETTINGS,
+                  )),
+                  repoPath: ref.repoPath,
+                };
+                yield* requireNoWorktreeOwners(dependencies, ref, session);
+                const preview = yield* readWorkspaceSessionArchivePreview(
+                  dependencies,
+                  removalConfig,
+                  target,
                 );
-                return archived;
-              }),
+                if (
+                  !input.worktreeConfirmation ||
+                  input.worktreeConfirmation.workingDirectory !== target.workingDirectory ||
+                  input.worktreeConfirmation.branchName !== preview.branchName
+                ) {
+                  return yield* new HostValidationError({
+                    field: "worktreeConfirmation",
+                    message:
+                      "The worktree or branch changed. Reopen Archive session and confirm the current branch.",
+                  });
+                }
+                target = { ...target, branchName: preview.branchName };
+              } else if (session.externalSessionId !== null) {
+                if (
+                  target.kind !== "local_worktree" ||
+                  (yield* dependencies.filesystem.exists(target.workingDirectory))
+                )
+                  yield* dependencies.checkoutReads.validateSessionTarget(ref.repoPath, target);
+              }
+              yield* releaseWorkspaceSessionAgents(
+                dependencies,
+                family,
+                session,
+                input.confirmStop,
+              );
+              yield* backgroundStep(
+                { id: "terminals", label: "Stop session terminals" },
+                Effect.forEach(family, (member) =>
+                  acquireWorkspaceSessionTerminalCleanup(dependencies.terminalService, member),
+                ).pipe(
+                  Effect.map((results) => ({
+                    closedTerminalIds: results.flatMap((result) => result.closedTerminalIds),
+                  })),
+                ),
+                ({ closedTerminalIds }) =>
+                  closedTerminalIds.length > 0 && { details: closedTerminalIds },
+              );
+              yield* backgroundStep(
+                { id: "browser-tabs", label: "Close session browser tabs" },
+                closeOwnerBrowserTabs(
+                  dependencies.browserTabs,
+                  family.map(({ workspaceId, sessionId }) => ({
+                    kind: "workspace_session" as const,
+                    workspaceId,
+                    sessionId,
+                  })),
+                  "workspaceSession.archive.browser_tabs",
+                ),
+                (closed) => closed && {},
+              );
+              return yield* Effect.uninterruptible(
+                Effect.gen(function* () {
+                  // Stop and cleanup can take time. Check again just before the files go.
+                  if (input.removeWorktree)
+                    yield* requireNoWorktreeOwners(dependencies, ref, session);
+                  if (
+                    input.removeWorktree &&
+                    target.kind === "local_worktree" &&
+                    session.executionTarget.kind === "local_worktree" &&
+                    target.branchName !== session.executionTarget.branchName
+                  ) {
+                    yield* store.setExecutionTarget({ ...ref, executionTarget: target });
+                  }
+                  const executionTarget =
+                    removalConfig && target.kind === "local_worktree"
+                      ? yield* removeWorkspaceSessionWorktree(
+                          dependencies,
+                          removalConfig,
+                          target,
+                          worktreePath,
+                        )
+                      : target;
+                  const archivedAt = yield* Clock.currentTimeMillis;
+                  const archived = yield* backgroundStep(
+                    { id: "chat-archive", label: "Move to Archived sessions" },
+                    store.archive({ ...ref, executionTarget, archivedAt }).pipe(
+                      Effect.mapError(
+                        (cause) =>
+                          new HostOperationError({
+                            operation: "workspaceSession.archive.persist",
+                            message:
+                              "Could not save the archived session. Retry archiving to finish the operation.",
+                            cause,
+                          }),
+                      ),
+                    ),
+                  );
+                  return archived;
+                }),
+              );
+            });
+            return yield* childIds.reduceRight(
+              (operation, sessionId) => operationGate.run({ ...ref, sessionId }, operation),
+              archive,
             );
           }),
         ),

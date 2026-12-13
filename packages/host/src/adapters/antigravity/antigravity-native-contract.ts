@@ -19,6 +19,7 @@ const ACP_AUTH_REQUIRED_CODE = -32000;
 export const ANTIGRAVITY_CLIENT_CAPABILITIES: ClientCapabilities = {
   fs: { readTextFile: false, writeTextFile: false },
   terminal: false,
+  session: { cursors: {} },
   elicitation: { form: {} },
 };
 

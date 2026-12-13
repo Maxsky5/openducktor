@@ -318,3 +318,45 @@ test("an archived chat with a removed worktree picks the target branch that rest
     await connection.dispose();
   }
 });
+
+test("lists archived children only under their parent and only restores the parent", async () => {
+  const connection = createTestClientConnection({
+    client: {
+      workspaceSessionListArchived: async () => [archivedRecord(1)],
+      sideChatsList: async () => [
+        {
+          id: "s",
+          kind: "workspace_session",
+          record: archivedRecord(2),
+          readOnly: true,
+          used: true,
+          parent: {
+            workspaceId: "repo",
+            kind: "workspace_session",
+            sessionId: "session-1",
+          },
+        },
+      ],
+    },
+  });
+  const view = render(
+    <ClientConnectionProvider connection={connection}>
+      <WorkspaceSessionHistoryDialog
+        workspace={{
+          workspaceId: "repo",
+          workspaceName: "Project",
+          checkout: testWorkspaceRecordCheckout(),
+        }}
+        onClose={() => {}}
+      />
+    </ClientConnectionProvider>,
+  );
+  try {
+    expect(await view.findByRole("button", { name: /Chat 2.*Archived/ })).toBeDefined();
+    expect(view.queryByRole("button", { name: "Restore Chat 2" })).toBeNull();
+    expect(view.getByRole("button", { name: "Restore Chat 1" })).toBeDefined();
+  } finally {
+    view.unmount();
+    await connection.dispose();
+  }
+});

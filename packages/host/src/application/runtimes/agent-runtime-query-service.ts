@@ -16,6 +16,10 @@ import type {
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
 import type { TaskReader } from "../../ports/task-repository-ports";
 import { workspaceNotConfigured } from "../workspaces/shared-repo-settings-reads";
+import {
+  readInheritedItems,
+  type ReadInheritedHistory,
+} from "../agent-sessions/runtime-handoff-history";
 import { applySavedTurns } from "./session-history-saved-turns";
 import type { QueryInput } from "./runtime-query-scope";
 
@@ -39,6 +43,7 @@ type QueryMethod = keyof AgentRuntimeQueryPort;
 type LoadSessionHistory = AgentRuntimeQueryPort["loadSessionHistory"];
 type StagedHandoffHistoryInput = Parameters<LoadSessionHistory>[0] & AgentMessageTarget;
 type AgentRuntimeQueryService = AgentRuntimeQueryPort & {
+  loadInheritedHistory: ReadInheritedHistory<Parameters<LoadSessionHistory>[0]>;
   loadStagedHandoffHistory: (input: StagedHandoffHistoryInput) => ReturnType<LoadSessionHistory>;
 };
 
@@ -118,58 +123,73 @@ export const createAgentRuntimeQueryService = (
       Effect.flatMap(runnerRead),
     );
 
+  const readHistory = (input: Parameters<LoadSessionHistory>[0]) =>
+    read("loadSessionHistory", input, (access) =>
+      // The saved turns are server data, so their read runs beside the runner read. A failure of
+      // the turns comes after a failure of the runner read.
+      Effect.all(
+        {
+          native: dependencies.reads.loadSessionHistory(input, access),
+          turns: Effect.result(
+            dependencies.sessionTurns.listTurns({
+              runtimeKind: input.runtimeKind,
+              externalSessionId: input.externalSessionId,
+            }),
+          ),
+        },
+        { concurrency: 2 },
+      ),
+    );
+
+  const visibleHistory = (
+    input: Parameters<LoadSessionHistory>[0],
+    {
+      native: { history, exposesCompletionState },
+      turns,
+    }: Effect.Success<ReturnType<typeof readHistory>>,
+  ) =>
+    Effect.fromResult(turns).pipe(
+      Effect.mapError((cause) =>
+        runtimeQueryError("loadSessionHistory", input, "runtime_unavailable", cause.message, cause),
+      ),
+      Effect.map((saved) => applySavedTurns(history, saved, exposesCompletionState)),
+      Effect.flatMap((history) => {
+        if (!dependencies.projectHandoffHistory) return Effect.succeed(history);
+        return dependencies
+          .projectHandoffHistory(input, history)
+          .pipe(
+            Effect.mapError((cause) =>
+              runtimeQueryError(
+                "loadSessionHistory",
+                input,
+                "scope_mismatch",
+                "Cannot verify the runtime handoff context. Reload this session's history.",
+                cause,
+              ),
+            ),
+          );
+      }),
+    );
+
   return {
     loadRuntimeCatalog: (input) =>
       read("loadRuntimeCatalog", input, () => dependencies.reads.loadRuntimeCatalog(input)),
     searchFiles: (input) => read("searchFiles", input, () => dependencies.reads.searchFiles(input)),
     loadSessionHistory: (input) =>
-      read("loadSessionHistory", input, (access) =>
-        // The saved turns are server data, so their read runs beside the runner read. A failure of
-        // the turns comes after a failure of the runner read.
-        Effect.all(
-          [
-            dependencies.reads.loadSessionHistory(input, access),
-            Effect.result(
-              dependencies.sessionTurns.listTurns({
-                runtimeKind: input.runtimeKind,
-                externalSessionId: input.externalSessionId,
-              }),
-            ),
-          ],
-          { concurrency: 2 },
-        ),
-      ).pipe(
-        Effect.flatMap(([{ history, exposesCompletionState }, turns]) =>
-          Effect.fromResult(turns).pipe(
-            Effect.mapError((cause) =>
-              runtimeQueryError(
-                "loadSessionHistory",
-                input,
-                "runtime_unavailable",
-                cause.message,
-                cause,
-              ),
-            ),
-            Effect.map((saved) => applySavedTurns(history, saved, exposesCompletionState)),
-          ),
-        ),
-        Effect.flatMap((history) => {
-          if (!dependencies.projectHandoffHistory) return Effect.succeed(history);
-          return dependencies
-            .projectHandoffHistory(input, history)
-            .pipe(
-              Effect.mapError((cause) =>
-                runtimeQueryError(
-                  "loadSessionHistory",
-                  input,
-                  "scope_mismatch",
-                  "Cannot verify the runtime handoff context. Reload this session's history.",
-                  cause,
-                ),
-              ),
-            );
-        }),
-      ),
+      readHistory(input).pipe(Effect.flatMap((result) => visibleHistory(input, result))),
+    loadInheritedHistory: (input, source) =>
+      Effect.gen(function* () {
+        const result = yield* readHistory(input);
+        // Verify the original native message before the transcript projection removes its prefix.
+        const match = readInheritedItems(
+          result.native.history,
+          source.firstMessageId,
+          source.prefix,
+          source.digest,
+        );
+        if (!match) return null;
+        return { ...match, messages: yield* visibleHistory(input, result) };
+      }),
     loadStagedHandoffHistory: (input) =>
       requireWorkspace("loadSessionHistory", input).pipe(
         Effect.andThen(

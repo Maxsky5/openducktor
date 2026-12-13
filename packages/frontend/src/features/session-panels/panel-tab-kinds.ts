@@ -1,4 +1,6 @@
 import {
+  Bot,
+  MessageSquarePlus,
   File,
   FileDiff,
   FileText,
@@ -39,6 +41,8 @@ export const PANEL_TAB_KINDS = [
   ...HOST_TAB_KINDS,
   ...VIEW_TAB_KINDS,
   FILE_TAB_KIND,
+  "side_chat",
+  "subagent",
 ] as const;
 export type PanelTabKind = (typeof PANEL_TAB_KINDS)[number];
 
@@ -128,6 +132,26 @@ export const PANEL_TAB_KIND_RULES = {
     openByDefault: false,
     keepMounted: false,
   },
+  side_chat: {
+    label: "Side chat",
+    description: "Ask a side question in a new chat.",
+    icon: MessageSquarePlus,
+    cardinality: "many",
+    panels: ["right"],
+    owners: ["task", "chat"],
+    openByDefault: false,
+    keepMounted: false,
+  },
+  subagent: {
+    label: "Subagent",
+    description: "Inspect the subagent transcript.",
+    icon: Bot,
+    cardinality: "many",
+    panels: ["right"],
+    owners: ["task", "chat"],
+    openByDefault: false,
+    keepMounted: false,
+  },
   file: {
     label: "File",
     description: "Shows and edits one file.",
@@ -153,3 +177,6 @@ export const PANEL_NAMES = {
   right: "right panel",
   bottom: "bottom panel",
 } satisfies Record<PanelId, string>;
+
+export const isChildPanelKind = (kind: PanelTabKind | "new_tab" | null | undefined) =>
+  kind === "side_chat" || kind === "subagent";

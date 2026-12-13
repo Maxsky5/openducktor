@@ -1,3 +1,4 @@
+import type { SessionChipRuntime } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import type { AgentFileSearchResultKind } from "@openducktor/core";
 import {
   type AgentChatComposerDraft,
@@ -26,6 +27,7 @@ export type ComposerSpan =
       /** True for a session chip whose session is not available. It shows muted. */
       unavailable: boolean;
       /** The role of a task session chip, which picks its role icon. */
+      runtime?: SessionChipRuntime | undefined;
       sessionRole: string | null;
     };
 
@@ -95,6 +97,7 @@ export const layoutComposerDraft = (
       label,
       fileKind: token.fileKind,
       unavailable: token.unavailable,
+      ...(token.runtime && { runtime: token.runtime }),
       sessionRole: token.sessionRole ?? null,
     };
   });

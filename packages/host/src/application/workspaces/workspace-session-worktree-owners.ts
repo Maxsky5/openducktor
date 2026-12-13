@@ -1,3 +1,4 @@
+import { handoffChatKey } from "../../domain/handoff-chat-key";
 import type {
   RepoConfig,
   WorkspaceSession,
@@ -142,11 +143,15 @@ export const readWorktreePathOwners = (
         ? [{ name: candidateConfig.workspaceName, repoPath: candidateConfig.checkout.repoPath }]
         : [],
     );
+    const sourceKey =
+      source.kind === "chat"
+        ? handoffChatKey({ ...scope, ...source, kind: "workspace_session" })
+        : null;
     const chatSessions = sessions.filter(
       (session) =>
         source.kind !== "chat" ||
         session.workspaceId !== scope.workspaceId ||
-        session.id !== source.sessionId,
+        (session.id !== source.sessionId && session.sideChatParentKey !== sourceKey),
     );
     const configs = new Map(
       configured.map(({ scope: candidate, config: candidateConfig }) => [

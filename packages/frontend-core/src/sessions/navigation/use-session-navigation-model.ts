@@ -1,3 +1,6 @@
+import { REMOTE_SIDE_CHATS_CAPABILITY, type SideChat } from "@openducktor/contracts";
+import { useHostCapability } from "../../connection/use-host-capability";
+import { refreshSideChatInventory, sideChatInventoryOptions } from "../../queries/side-chats";
 import { taskHasSessionPage, type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import type {
   AgentSessionRecord,
@@ -90,6 +93,12 @@ export function useSessionNavigationModel(
     combine: toSessionNavigationReads<WorkspaceSession[]>,
   });
 
+  const supportsSideChats = useHostCapability(REMOTE_SIDE_CHATS_CAPABILITY);
+  const inventories = useQueries({
+    queries: supportsSideChats ? workspaces.map(sideChatInventoryOptions) : [],
+    combine: toSessionNavigationReads<SideChat[]>,
+  });
+
   const listTargets = useMemo(
     () =>
       workspaces.flatMap((workspace, index) => {
@@ -176,6 +185,8 @@ export function useSessionNavigationModel(
             ),
             live: live.statesByWorkspaceId.get(workspace.workspaceId) ?? { kind: "unknown" },
           };
+          const inventory = inventories[index];
+          if (inventory) workspaceSources.sideChats = inventory;
           if (workspaceDraftStartups) {
             workspaceSources.workspaceDraftStartups = workspaceDraftStartups;
           }
@@ -191,6 +202,7 @@ export function useSessionNavigationModel(
     allNewSessionDrafts,
     draftStartupsByWorkspace,
     grouping,
+    inventories,
     listReadByKey,
     live,
     startupSessionsByWorkspace,
@@ -220,6 +232,10 @@ export function useSessionNavigationModel(
         });
         return;
       }
+      if (issue.source === "side_chats" && supportsSideChats) {
+        void refreshSideChatInventory(queryClient, workspaceId);
+        return;
+      }
       if (issue.source === "task_sessions") {
         const taskIds = listTargets
           .filter((target) => target.workspaceId === workspaceId)
@@ -233,7 +249,7 @@ export function useSessionNavigationModel(
         );
       }
     },
-    [feedback, listTargets, queryClient],
+    [feedback, listTargets, queryClient, supportsSideChats],
   );
 
   const refresh = useCallback(
@@ -251,6 +267,7 @@ export function useSessionNavigationModel(
             queryKey: workspaceSessionQueryKeys.list(workspace.workspaceId, false),
             exact: true,
           }),
+          supportsSideChats && refreshSideChatInventory(queryClient, workspace.workspaceId),
           loadAgentSessionListsFromQuery(
             queryClient,
             workspace,
@@ -262,7 +279,7 @@ export function useSessionNavigationModel(
         ]),
       );
     },
-    [listTargets, queryClient, workspaces],
+    [listTargets, queryClient, supportsSideChats, workspaces],
   );
 
   return { model, retrySource, refresh };

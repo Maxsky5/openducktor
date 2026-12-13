@@ -60,7 +60,7 @@ export const createSessionCreationPreparation = ({
         root.sessionScope.taskId === input.sessionScope.taskId;
       const scopeMatches = agentSessionScopesEqual(root.sessionScope, input.sessionScope);
       const sourceMatches = agentSessionRefKey(root) === agentSessionRefKey(source);
-      if (input.forkPoint ? !sourceMatches || !scopeMatches : !sameTask && !scopeMatches)
+      if (!sourceMatches || (input.forkPoint ? !scopeMatches : !sameTask && !scopeMatches))
         return yield* new HostValidationError({
           field: "sessionScope",
           message: "The fork parent belongs to another task or workspace session.",

@@ -230,6 +230,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
           correlationKey: "part:assistant-background-task:subtask-background",
           status: "completed",
           description: "Background task completed: Run build",
+          responsePreview: "The build succeeded.",
           externalSessionId: "child-background-session",
           executionMode: "background",
           endedAtMs: Date.parse("2026-02-22T08:00:45.000Z"),
@@ -244,6 +245,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
         throw new Error("Expected subagent message with subagent meta");
       }
       expect(subagentMessage.meta.status).toBe("completed");
+      expect(subagentMessage.meta.responsePreview).toBe("The build succeeded.");
       expect(subagentMessage.meta.externalSessionId).toBe("child-background-session");
       expect(subagentMessage.meta.endedAtMs).toBe(Date.parse("2026-02-22T08:00:45.000Z"));
       expect(recordedActivityTimestamps).toEqual([Date.parse("2026-02-22T08:00:02.000Z")]);

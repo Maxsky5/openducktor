@@ -1,5 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { tasks } from "./sqlite-host-database-schema";
+import { clearTaskSideChats, type SideChatPublisher } from "./sqlite-side-chat-records";
+import { listAgentSessionsForTasks } from "./sqlite-task-session-queries";
 import type { ClearedQueues } from "../../ports/session-message-queue-store-port";
 import { clearMessageQueues, taskQueuesFilter } from "./sqlite-session-message-queues";
 import { resolveTaskWorkflow } from "./sqlite-task-workflow-versions";
@@ -12,7 +14,6 @@ import type { TaskRecord, TaskStorePort } from "../../ports/task-repository-port
 import {
   clearAgentSessionsByRoles,
   deleteAgentSession,
-  listAgentSessionsForTasks,
   recordAgentSessionActivity,
   updateAgentSessionModel,
   upsertAgentSession,
@@ -65,6 +66,7 @@ const blockingTaskStoreHealth = (detail: string) => ({
 });
 
 export type CreateSqliteTaskRepositoryInput = {
+  publishSideChat?: SideChatPublisher | undefined;
   onQueuesCleared?: ((result: ClearedQueues) => void) | undefined;
   contextProvider: SqliteTaskRepositoryContextProvider;
   now?: () => Date;
@@ -72,6 +74,7 @@ export type CreateSqliteTaskRepositoryInput = {
 
 export const createSqliteTaskRepository = ({
   contextProvider: withDatabase,
+  publishSideChat,
   onQueuesCleared,
   now = () => new Date(),
 }: CreateSqliteTaskRepositoryInput): TaskStorePort => {
@@ -185,6 +188,7 @@ export const createSqliteTaskRepository = ({
             input,
             now(),
             onQueuesCleared,
+            publishSideChat,
           ).pipe(Effect.map((value) => ({ value, taskId: input.taskId }))),
         ),
       ),
@@ -256,6 +260,7 @@ export const createSqliteTaskRepository = ({
               taskQueuesFilter(context.workspaceId, input.taskId),
               onQueuesCleared,
             );
+            yield* clearTaskSideChats(session, input, publishSideChat);
             yield* deleteTasks(session, context.workspaceId, [input.taskId]);
             return { value: true, taskId: input.taskId, removed: true };
           }),
@@ -297,6 +302,7 @@ export const createSqliteTaskRepository = ({
               session,
               row,
               yield* resolveTaskWorkflow(session, taskWorkflows, row),
+              input.rootsOnly ? input : undefined,
             );
           }),
       ),
@@ -416,7 +422,12 @@ export const createSqliteTaskRepository = ({
           }),
         ),
       ),
-    ...createSqliteTaskWorkflowMutations({ contextProvider: withDatabase, now, onQueuesCleared }),
+    ...createSqliteTaskWorkflowMutations({
+      contextProvider: withDatabase,
+      now,
+      onQueuesCleared,
+      publishSideChat,
+    }),
     updateTask: (input) =>
       withDatabase(input, "sqliteTaskRepository.updateTask", (context) =>
         commitTaskMutation(context, "sqliteTaskRepository.updateTask", (session) =>
@@ -437,7 +448,7 @@ export const createSqliteTaskRepository = ({
     recordAgentSessionActivity: (input) =>
       withDatabase(input, "sqliteTaskRepository.recordAgentSessionActivity", (context) =>
         commitTaskMutation(context, "sqliteTaskRepository.recordAgentSessionActivity", (session) =>
-          recordAgentSessionActivity(session, context.workspaceId, input).pipe(
+          recordAgentSessionActivity(session, context.workspaceId, input, publishSideChat).pipe(
             Effect.map((value) => {
               const result: TaskMutationResult<typeof value> = { value };
               if (value !== null) result.taskId = value.taskId;
@@ -457,7 +468,7 @@ export const createSqliteTaskRepository = ({
     updateAgentSessionModel: (input) =>
       withDatabase(input, "sqliteTaskRepository.updateAgentSessionModel", (context) =>
         commitTaskMutation(context, "sqliteTaskRepository.updateAgentSessionModel", (session) =>
-          updateAgentSessionModel(session, context.workspaceId, input, now()).pipe(
+          updateAgentSessionModel(session, context.workspaceId, input, now(), publishSideChat).pipe(
             Effect.map((value) => ({ value, taskId: input.taskId })),
           ),
         ),

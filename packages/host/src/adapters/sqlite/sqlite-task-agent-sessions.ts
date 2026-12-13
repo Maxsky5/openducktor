@@ -1,3 +1,9 @@
+import { indexTaskSideChats, readSideChatLinks } from "./sqlite-side-chat-links";
+import {
+  publishSideChatRecords,
+  clearTaskSideChats,
+  type SideChatPublisher,
+} from "./sqlite-side-chat-records";
 import { sessionMessageQueues } from "./sqlite-session-message-queue-schema";
 import type { ClearedQueues } from "../../ports/session-message-queue-store-port";
 import { clearMessageQueues } from "./sqlite-session-message-queues";
@@ -14,7 +20,6 @@ import { HostResourceError } from "../../effect/host-errors";
 import type { TaskStorePort } from "../../ports/task-repository-ports";
 import {
   readTaskSessions,
-  readTaskSessionsForTasks,
   readTaskSessionsWithPositions,
   replaceTaskSessions,
   taskRelationScope,
@@ -22,12 +27,12 @@ import {
 import { requireTaskRow } from "./sqlite-task-queries";
 import {
   SqliteTaskStoreDataError,
-  type SqliteTaskStoreReadError,
   type SqliteTaskStoreWriteError,
 } from "./sqlite-task-store-errors";
 import {
   type HostDatabaseSession,
   runtimeHandoffs,
+  sideChats,
   taskSessions,
   tasks,
 } from "./sqlite-host-database-schema";
@@ -60,51 +65,12 @@ const compactAgentSessionForStorage = (
   );
 };
 
-export const listAgentSessionsForTasks = (
-  session: HostDatabaseSession,
-  workspaceId: string,
-  input: Parameters<TaskStorePort["listAgentSessionsForTasks"]>[0],
-): Effect.Effect<TaskAgentSessions[], SqliteTaskStoreReadError> =>
-  Effect.gen(function* () {
-    const rows = yield* session.execute(
-      (database) =>
-        database
-          .select({
-            id: tasks.id,
-          })
-          .from(tasks)
-          .where(
-            and(eq(tasks.workspaceId, workspaceId), inArray(tasks.id, sqliteValues(input.taskIds))),
-          ),
-      "sqliteTaskRepository.listAgentSessionsForTasks.selectTasks",
-      { taskIds: input.taskIds },
-    );
-    const rowsByTaskId = new Map(rows.map((row) => [row.id, row]));
-    const sessionsByTask = yield* readTaskSessionsForTasks(session, workspaceId, input.taskIds);
-    const results: TaskAgentSessions[] = [];
-    for (const taskId of input.taskIds) {
-      const row = rowsByTaskId.get(taskId);
-      if (!row) {
-        return yield* new HostResourceError({
-          resource: "task",
-          operation: "sqliteTaskRepository.listAgentSessionsForTasks",
-          message: `Task not found: ${taskId}`,
-          details: { workspaceId, taskId },
-        });
-      }
-      results.push({
-        taskId,
-        agentSessions: sessionsByTask.get(row.id) ?? [],
-      });
-    }
-    return results;
-  });
-
 /** Save a root's event time without changing the task's edit time. */
 export const recordAgentSessionActivity = (
   session: HostDatabaseSession,
   workspaceId: string,
   input: Parameters<TaskStorePort["recordAgentSessionActivity"]>[0],
+  publish?: SideChatPublisher,
 ): Effect.Effect<(TaskAgentSessions & { workspaceId: string }) | null, SqliteTaskStoreWriteError> =>
   Effect.gen(function* () {
     if (!Number.isSafeInteger(input.occurredAt) || input.occurredAt < 0) {
@@ -174,7 +140,18 @@ export const recordAgentSessionActivity = (
           ),
       "sqliteTaskRepository.recordAgentSessionActivity.updateSession",
     );
-    return { workspaceId, taskId, agentSessions: next };
+    const links = yield* readSideChatLinks(session, input, eq(sideChats.taskId, taskId));
+    const index = indexTaskSideChats(links, { ...input, taskId }, next);
+    const side = index.owner(stored);
+    if (side) {
+      if (side.firstMessageId)
+        yield* publishSideChatRecords(session, input, [side], publish, {
+          taskId,
+          chains: index.chains,
+        });
+      return null;
+    }
+    return { workspaceId, taskId, agentSessions: index.roots() };
   });
 
 export const clearAgentSessionsByRoles = (
@@ -183,6 +160,7 @@ export const clearAgentSessionsByRoles = (
   input: Parameters<TaskStorePort["clearAgentSessionsByRoles"]>[0],
   updatedAt: Date,
   onQueuesCleared?: (result: ClearedQueues) => void,
+  publish?: SideChatPublisher,
 ): Effect.Effect<boolean, SqliteTaskStoreWriteError> =>
   Effect.gen(function* () {
     const row = yield* requireTaskRow(session, workspaceId, input.taskId);
@@ -192,6 +170,7 @@ export const clearAgentSessionsByRoles = (
     }
     const sessions = yield* readTaskSessionsWithPositions(session, workspaceId, row.id);
     const matches = sessions.filter(({ record }) => roleSet.has(record.role.trim()));
+    yield* clearTaskSideChats(session, input, publish, [...roleSet]);
     yield* clearMessageQueues(
       session,
       and(
@@ -325,8 +304,14 @@ export const upsertAgentSession = (
     }
     sessions.sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt));
     const pruned: AgentSessionRecord[] = [];
-    const nextSessions = sessions.filter((record, index) => {
-      if (index < 100 || linked.has(agentSessionRefKey({ ...record, workspaceId }))) return true;
+    const links = yield* readSideChatLinks(session, input, eq(sideChats.taskId, input.taskId));
+    const index = indexTaskSideChats(links, input, sessions);
+    let ordinary = 0;
+    const nextSessions = sessions.filter((record) => {
+      if (index.owner(record)) return true;
+      ordinary += 1;
+      const key = agentSessionRefKey({ ...record, workspaceId });
+      if (ordinary <= 100 || linked.has(key) || index.parents.has(key)) return true;
       pruned.push(record);
       return false;
     });
@@ -348,6 +333,7 @@ export const updateAgentSessionModel = (
   workspaceId: string,
   input: Parameters<TaskStorePort["updateAgentSessionModel"]>[0],
   updatedAt: Date,
+  publish?: SideChatPublisher,
 ): Effect.Effect<boolean, SqliteTaskStoreWriteError> =>
   Effect.gen(function* () {
     const row = yield* requireTaskRow(session, workspaceId, input.taskId);
@@ -388,6 +374,13 @@ export const updateAgentSessionModel = (
           ),
       "sqliteTaskRepository.updateAgentSessionModel.updateSessions",
     );
+    const links = yield* readSideChatLinks(session, input, eq(sideChats.taskId, input.taskId));
+    const side = indexTaskSideChats(
+      links,
+      input,
+      sessions.map((row) => row.record),
+    ).owner(existing);
+    if (side) yield* publishSideChatRecords(session, input, [side], publish);
     yield* session.execute(
       (db) =>
         db
@@ -415,6 +408,23 @@ export const deleteAgentSession = (
     if (matches.length === 0) {
       return true;
     }
+    const links = yield* readSideChatLinks(session, input, eq(sideChats.taskId, input.taskId));
+    const index = indexTaskSideChats(
+      links,
+      input,
+      sessions.map((row) => row.record),
+    );
+    if (
+      matches.some(
+        ({ record }) =>
+          index.owner(record) || index.parents.has(agentSessionRefKey({ ...record, workspaceId })),
+      )
+    )
+      return yield* new SqliteTaskStoreDataError({
+        field: "externalSessionId",
+        message:
+          "This session belongs to a side chat or has side chats. Clear the role's sessions to remove the full conversations.",
+      });
     if (
       handoffMembers(
         sessions.map(({ record }) => record),

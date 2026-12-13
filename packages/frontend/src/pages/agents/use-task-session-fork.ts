@@ -12,6 +12,7 @@ import {
   forkTaskSession,
   sessionForkRequestKey,
   useSessionForkRequests,
+  useReplyForkSupport,
 } from "@openducktor/frontend-core/sessions/session-forks";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
@@ -23,11 +24,13 @@ type TaskForkOwner = { active: boolean; attempts: Map<string, () => void> };
 export function useTaskSessionFork({
   workspaceId,
   identity: inputIdentity,
+  runtimeProfileId,
   scope,
   disabledReason,
 }: {
   workspaceId: string | null;
   identity: AgentSessionIdentity | null;
+  runtimeProfileId?: string | undefined;
   scope: AgentSessionWorkflowScope | null;
   disabledReason: string | null;
 }) {
@@ -40,6 +43,7 @@ export function useTaskSessionFork({
   const active = useSessionViewActive();
   const store = useAgentSessionsContext();
   const pending = useSessionForkRequests(queryClient);
+  const supported = useReplyForkSupport(identity, runtimeProfileId);
   const ownerKey = JSON.stringify([
     workspaceId,
     taskId,
@@ -58,7 +62,14 @@ export function useTaskSessionFork({
   }, [active, connection, location.key, ownerKey]);
   const [failure, setFailure] = useState<{ ownerKey: string; message: string } | null>(null);
   const actions = useMemo<AgentChatForkActions | null>(() => {
-    if (!workspaceId || !identity || !taskId || !role || scope?.workspaceId !== workspaceId)
+    if (
+      !supported ||
+      !workspaceId ||
+      !identity ||
+      !taskId ||
+      !role ||
+      scope?.workspaceId !== workspaceId
+    )
       return null;
     return {
       disabledReason,
@@ -93,6 +104,7 @@ export function useTaskSessionFork({
       },
     };
   }, [
+    supported,
     workspaceId,
     identity,
     disabledReason,

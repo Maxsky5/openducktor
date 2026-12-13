@@ -28,6 +28,7 @@ import type { createSessionTurnPreparation } from "./session-turn-preparation";
 /** The `/goal` messages and the goal row actions of the session command service. */
 export const createSessionGoalCommands = ({
   goalRules,
+  sideChats,
   owner,
   runtime,
   turnPreparation,
@@ -35,8 +36,9 @@ export const createSessionGoalCommands = ({
   policyFor,
 }: {
   goalRules: SessionGoalRules;
+  sideChats: Pick<import("./side-chat-commands").SideChatCommands, "send"> | undefined;
   owner: ReturnType<typeof createSessionOperationOwner>;
-  runtime: Pick<AgentSessionLiveStateService, "controlGoal">;
+  runtime: Pick<AgentSessionLiveStateService, "controlGoal" | "sendUserMessage">;
   turnPreparation: Pick<ReturnType<typeof createSessionTurnPreparation>, "context">;
   checkPending: ReturnType<typeof createSessionCommandReadiness>["checkPending"];
   policyFor: (scope: AgentSessionScope) => AgentSessionOperationPolicy;
@@ -103,11 +105,39 @@ export const createSessionGoalCommands = ({
       const accepted = yield* deliverWithOwner(
         owner,
         content,
-        (guard) => runtime.controlGoal(input, guard),
+        (guard) => {
+          if (!sideChats || command.kind !== "set") return runtime.controlGoal(input, guard);
+          return sideChats.send(
+            {
+              ...content,
+              systemPrompt,
+              delivery: "new_turn",
+              parts: [
+                { kind: "slash_command", command: GOAL_SLASH_COMMAND },
+                { kind: "text", text: command.objective },
+              ],
+            },
+            (prepared, firstSideChatMessage) => {
+              if (!firstSideChatMessage) return runtime.controlGoal(input, guard);
+              // Only Antigravity can deliver the goal with the first message and its context.
+              if (prepared.runtimeKind === "antigravity")
+                return runtime.sendUserMessage(prepared, guard);
+              return Effect.fail(
+                new HostValidationError({
+                  field: "parts",
+                  message: "Send a message before setting a goal in this side chat.",
+                }),
+              );
+            },
+          );
+        },
         options?.onSent,
       );
-      // A goal brings no user message, so its objective names the chat and marks its activity.
-      if (command.kind === "set")
+      if (accepted.type === "user_message")
+        yield* policyFor(content.sessionScope)
+          .recordAcceptedMessage(content, accepted)
+          .pipe(Effect.mapError(messageAcceptedFailure(content, accepted, "record_message")));
+      else if (command.kind === "set")
         yield* policyFor(content.sessionScope)
           .recordAcceptedGoal(content, {
             text: command.objective,

@@ -69,6 +69,62 @@ export const reconcileWorkspaceSessionTargetFaults = (
   return next;
 };
 
+export const projectWorkspaceSessionRecord = (
+  projected: AgentSessionCollection,
+  record: WorkspaceSession,
+  workspaceId: string,
+  previous: AgentSessionCollection = projected,
+): AgentSessionState | null => {
+  const identity = workspaceSessionIdentity(record);
+  if (!identity) return null;
+  const current = getAgentSession(projected, identity);
+  const prior = current || previous === projected ? null : getAgentSession(previous, identity);
+  let session: AgentSessionState;
+  if (current) {
+    session = current;
+  } else if (prior) {
+    session = {
+      ...prior,
+      status: "idle",
+      livePresence: "absent",
+      pendingApprovals: [],
+      pendingQuestions: [],
+      contextUsage: null,
+      pendingUserMessageStartedAt: undefined,
+      runtimeStatusMessage: null,
+    };
+  } else {
+    session = {
+      ...identity,
+      sessionAssociation: { kind: "repository", workspaceId },
+      status: "idle",
+      livePresence: "unobserved",
+      startedAt: new Date(record.createdAt).toISOString(),
+      historyLoadState: "not_requested",
+      messages: createSessionMessagesState(identity.externalSessionId),
+      runtimeStatusMessage: null,
+      contextUsage: null,
+      pendingApprovals: [],
+      pendingQuestions: [],
+      selectedModel: null,
+    };
+  }
+  const runtimeProfileId = resolveRuntimeProfileId(record.runtimeKind, record.runtimeProfileId);
+  return {
+    ...session,
+    runtimeProfileId,
+    sessionAssociation:
+      session.sessionAssociation.kind === "repository" &&
+      session.sessionAssociation.workspaceId === workspaceId
+        ? session.sessionAssociation
+        : { kind: "repository", workspaceId },
+    title: workspaceSessionTitle(record),
+    selectedModel: session.modelUpdatePending
+      ? session.selectedModel
+      : (record.selectedModel ?? session.selectedModel),
+  };
+};
+
 export const applyWorkspaceSessionRecords = (
   projected: AgentSessionCollection,
   records: readonly WorkspaceSession[],
@@ -77,55 +133,8 @@ export const applyWorkspaceSessionRecords = (
 ): AgentSessionCollection => {
   let collection = projected;
   for (const record of records) {
-    const identity = workspaceSessionIdentity(record);
-    if (!identity) continue;
-    const current = getAgentSession(projected, identity);
-    const prior = getAgentSession(previous, identity);
-    let session: AgentSessionState;
-    if (current) {
-      session = current;
-    } else if (prior) {
-      session = {
-        ...prior,
-        status: "idle",
-        livePresence: "absent",
-        pendingApprovals: [],
-        pendingQuestions: [],
-        contextUsage: null,
-        pendingUserMessageStartedAt: undefined,
-        runtimeStatusMessage: null,
-      };
-    } else {
-      session = {
-        ...identity,
-        sessionAssociation: { kind: "repository", workspaceId },
-        status: "idle",
-        livePresence: "unobserved",
-        startedAt: new Date(record.createdAt).toISOString(),
-        historyLoadState: "not_requested",
-        messages: createSessionMessagesState(identity.externalSessionId),
-        runtimeStatusMessage: null,
-        contextUsage: null,
-        pendingApprovals: [],
-        pendingQuestions: [],
-        selectedModel: null,
-      };
-    }
-    const runtimeProfileId = resolveRuntimeProfileId(record.runtimeKind, record.runtimeProfileId);
-    const next: AgentSessionState = {
-      ...session,
-      runtimeProfileId,
-      sessionAssociation:
-        session.sessionAssociation.kind === "repository" &&
-        session.sessionAssociation.workspaceId === workspaceId
-          ? session.sessionAssociation
-          : { kind: "repository", workspaceId },
-      title: workspaceSessionTitle(record),
-      selectedModel: session.modelUpdatePending
-        ? session.selectedModel
-        : (record.selectedModel ?? session.selectedModel),
-    };
-    collection = replaceAgentSession(collection, next);
+    const session = projectWorkspaceSessionRecord(projected, record, workspaceId, previous);
+    if (session) collection = replaceAgentSession(collection, session);
   }
   return collection;
 };

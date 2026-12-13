@@ -161,7 +161,12 @@ export const handleAssistantMessage = (
     const previousAssistantMessage =
       sourceTextMessage ?? findSessionMessageById(settledOwner, event.messageId);
     const previousMeta = previousAssistantMessage?.meta;
-    if (!event.forkPoint && previousMeta?.kind === "assistant" && previousMeta.forkPoint) {
+    if (
+      current.runtimeKind !== "antigravity" &&
+      !event.forkPoint &&
+      previousMeta?.kind === "assistant" &&
+      previousMeta.forkPoint
+    ) {
       assistantMessage.meta.forkPoint = previousMeta.forkPoint;
     }
     const generationRate =

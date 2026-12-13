@@ -176,7 +176,7 @@ const selectedModelFromColumns = (row: {
   return model;
 };
 
-const taskSessionToRow = (
+export const taskSessionToRow = (
   workspaceId: string,
   taskId: string,
   position: number,

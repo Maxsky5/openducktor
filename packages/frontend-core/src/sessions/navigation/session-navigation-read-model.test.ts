@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentSessionRecord, WorkspaceSession } from "@openducktor/contracts";
+import type { AgentSessionRecord, SideChat, WorkspaceSession } from "@openducktor/contracts";
 import type {
   WorkspaceSessionFault,
   WorkspaceSessionLiveFacts,
   WorkspaceSessionLiveState,
 } from "../../workspace-activity/workspace-activity-state";
-import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
+import { agentSessionIdentityKey, handoffNativeSessionOf } from "../../lib/agent-session-identity";
 import { createTaskCardFixture } from "../../test-support/shared-test-fixtures";
 import {
   buildSessionNavigationModel,
@@ -1093,5 +1093,79 @@ describe("buildSessionNavigationModel", () => {
       status: { kind: "running" },
       context: { kind: "workspace", isStarting: true },
     });
+  });
+});
+
+test("a side chat adds only input and failure indicators to its running parent", () => {
+  const input = sources({
+    chats: [chat("parent")],
+    live: liveReady([
+      [key("native-parent"), facts({ activityState: "running" })],
+      [key("native-child"), facts({ activityState: "waiting_input", pendingPermission: true })],
+      [key("native-other"), facts({ activityState: "error" })],
+    ]),
+  });
+  input.sideChats = ready<SideChat[]>(
+    ["child", "other"].map((id) => ({
+      kind: "workspace_session",
+      id,
+      readOnly: false,
+      used: true,
+      record: chat(id),
+      parent: {
+        kind: "workspace_session",
+        workspaceId: "alpha",
+        sessionId: "parent",
+      },
+    })),
+  );
+  const model = buildSessionNavigationModel([input], "none");
+  expect(model.entryCount).toBe(1);
+  expect(model.groups.flatMap((group) => group.entries)).toMatchObject([
+    {
+      title: "Chat parent",
+      attention: ["permission"],
+      status: { kind: "running" },
+      fault: "A side chat failed.",
+    },
+  ]);
+});
+
+test("a task side chat draws attention to the active parent after a handoff on its runner", () => {
+  const first = record("first");
+  const active = record("active", { runtimeKind: "claude" });
+  const from = handoffNativeSessionOf(first);
+  const to = handoffNativeSessionOf(active);
+  first.handoff = {
+    links: [{ runnerId: TEST_RUNNER_ID, from, to, firstMessageId: "m1", partialHistory: false }],
+  };
+  const input = sources({
+    tasks: [createTaskCardFixture({ id: "one" })],
+    sessionsByTask: { one: ready([first, active]) },
+    live: liveReady([
+      [key("child"), facts({ activityState: "waiting_input", pendingQuestion: true })],
+    ]),
+  });
+  input.sideChats = ready<SideChat[]>([
+    {
+      id: "side",
+      kind: "task_session",
+      title: "Question",
+      used: true,
+      readOnly: false,
+      records: [record("child")],
+      parent: {
+        kind: "task_session",
+        workspaceId: "alpha",
+        taskId: "one",
+        role: first.role,
+        first: from,
+      },
+    },
+  ]);
+  expect(groupsOf(buildSessionNavigationModel([input], "none"))).toEqual({
+    needs_you: [`task_session:alpha:${agentSessionIdentityKey(active)}`],
+    running: [],
+    recent: [],
   });
 });

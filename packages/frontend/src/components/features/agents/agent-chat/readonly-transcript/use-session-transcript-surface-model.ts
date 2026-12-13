@@ -1,3 +1,5 @@
+import type { HandoffLink } from "@openducktor/contracts";
+import { useRuntimeHandoffTranscript } from "@openducktor/frontend-core/sessions/transcript/use-runtime-handoff-transcript";
 import type { AgentSessionTodoItem } from "@openducktor/core";
 import { useMemo } from "react";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
@@ -23,12 +25,14 @@ const EMPTY_TODOS = Object.freeze(new Array<AgentSessionTodoItem>());
 
 type UseSessionTranscriptSurfaceModelArgs = {
   isOpen: boolean;
+  links?: readonly HandoffLink[] | undefined;
   workspaceId: string | null;
   target: AgentSessionTranscriptTarget | null;
 };
 
 export function useSessionTranscriptSurfaceModel({
   isOpen,
+  links,
   workspaceId,
   target,
 }: UseSessionTranscriptSurfaceModelArgs) {
@@ -42,7 +46,10 @@ export function useSessionTranscriptSurfaceModel({
 
   const runtimeReadiness = useRuntimeReadiness({
     hasWorkspace,
-    runtimeTarget: runtimeReadinessTargetForRuntime(target?.runtimeKind ?? null),
+    runtimeTarget: runtimeReadinessTargetForRuntime(
+      target?.runtimeKind ?? null,
+      target?.runtimeProfileId,
+    ),
   });
   const { refreshChecks: refreshRuntimeChecks } = runtimeReadiness;
 
@@ -75,6 +82,7 @@ export function useSessionTranscriptSurfaceModel({
           runnerId: target.runnerId,
           workspaceId,
           runtimeKind: target.runtimeKind,
+          runtimeProfileId: target.runtimeProfileId,
           workingDirectory: target.workingDirectory,
         }
       : null;
@@ -153,12 +161,18 @@ export function useSessionTranscriptSurfaceModel({
       }),
     [runtimeDefinitions, target?.runtimeKind],
   );
+  const transcriptSession = useRuntimeHandoffTranscript({
+    session: sessionHistory.session,
+    workspaceId,
+    scope: target?.sessionScope ?? null,
+    links,
+  });
   const transcript = useMemo(
     () =>
       resolveAgentChatTranscriptPresentation({
         workspaceId,
         sessionKey,
-        session: sessionHistory.session,
+        session: transcriptSession,
         target,
         state: sessionHistory.transcriptState,
         notice: chatReadiness.transcriptNotice,
@@ -166,7 +180,7 @@ export function useSessionTranscriptSurfaceModel({
     [
       workspaceId,
       chatReadiness.transcriptNotice,
-      sessionHistory.session,
+      transcriptSession,
       sessionHistory.transcriptState,
       sessionKey,
       target,

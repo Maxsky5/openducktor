@@ -25,9 +25,13 @@ export type AgentChatMessageKind = {
   isRichCardMessage: boolean;
 };
 
-/** The clock time of a message. A message with an approximate time shows none. */
-export const readMessageTimeLabel = (message: AgentChatMessage): string =>
-  message.timestampIsApproximate ? "" : formatTime(message.timestamp);
+/** Prefer the subagent's start time. Never display an approximate message time. */
+export const readMessageTimeLabel = (message: AgentChatMessage): string => {
+  if (message.meta?.kind === "subagent" && message.meta.startedAtMs !== undefined) {
+    return formatTime(message.meta.startedAtMs);
+  }
+  return message.timestampIsApproximate ? "" : formatTime(message.timestamp);
+};
 
 export const classifyAgentChatMessage = ({
   message,

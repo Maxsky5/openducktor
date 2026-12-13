@@ -381,12 +381,14 @@ describe("SessionPanel", () => {
     expect(screen.getByRole("button", { name: "New tab in the right panel" })).toBeDefined();
   });
 
-  test("rings a tab with the neutral color only for keyboard focus", () => {
+  test("keeps the neutral keyboard focus ring inside the tab strip", () => {
     renderWithConnection(<SessionPanel model={createSessionPanelFixture()} toolTabs={toolTabs} />);
 
     const tab = screen.getByRole("tab", { name: "Diffs" });
     expect(tab.className).toContain("outline-none");
-    expect(tab.className).toContain("focus-visible:ring-2 focus-visible:ring-ring");
+    expect(tab.classList.contains("focus-visible:ring-inset")).toBe(true);
+    expect(tab.classList.contains("focus-visible:ring-1")).toBe(true);
+    expect(tab.classList.contains("focus-visible:ring-ring")).toBe(true);
     expect(tab.className).not.toMatch(/(?:^|\s)focus:ring/);
   });
 

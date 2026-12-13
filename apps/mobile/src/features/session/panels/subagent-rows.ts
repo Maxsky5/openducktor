@@ -12,9 +12,9 @@ import {
 } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
 import {
   type ParentSessionRuntimeContext,
-  toSubagentSessionIdentity,
+  toSubagentTranscriptTarget,
 } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
-import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
+import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import { withAlpha } from "@/theme/color-alpha";
 import type { AppTheme } from "@/theme/tokens";
 
@@ -41,12 +41,15 @@ export type SubagentView = {
   active: boolean;
   mode: string | null;
   /** The Subagent session that a Read-only Session View opens, or null when it has none yet. */
-  session: AgentSessionIdentity | null;
-  accessibilityLabel: string;
+  session: AgentSessionTranscriptTarget | null;
 };
 
 /** A Subagent in the Subagents panel, with its runtime correlation key. */
-export type SubagentRow = SubagentView & { key: string };
+export type SubagentRow = SubagentView & {
+  key: string;
+  runtime: ParentSessionRuntimeContext;
+  startedAtMs?: number | undefined;
+};
 
 const STATUS_TONES = {
   pending: "pending",
@@ -62,7 +65,7 @@ const STATUS_TONES = {
  */
 export const describeSubagent = (
   meta: SubagentMeta,
-  session: AgentSessionIdentity | null,
+  session: AgentSessionTranscriptTarget | null,
   pendingInputCount: number,
 ): SubagentView => {
   const waiting = isSubagentWaitingForInput(meta, pendingInputCount);
@@ -80,9 +83,28 @@ export const describeSubagent = (
     active: waiting || meta.status === "running",
     mode: meta.executionMode ?? null,
     session,
-    accessibilityLabel: [name, statusLabel, summary].filter(Boolean).join(", "),
   };
 };
+
+export const subagentCardLabel = (
+  { summary, name, mode, statusLabel }: SubagentView,
+  detail: string,
+  runtime: string,
+  duration: string | null,
+  timeLabel: string,
+): string =>
+  [
+    summary,
+    summary !== name && name,
+    runtime,
+    mode,
+    statusLabel,
+    detail !== statusLabel && detail,
+    duration,
+    timeLabel,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
 /**
  * The rows of the Subagents panel. `pendingBySessionKey` holds the pending approvals and
@@ -94,12 +116,17 @@ export const buildSubagentRows = (
   pendingBySessionKey: Readonly<Record<string, number>>,
 ): SubagentRow[] =>
   subagents.map(({ key, meta }) => {
-    const session = toSubagentSessionIdentity({
-      externalSessionId: meta.externalSessionId,
+    const session = toSubagentTranscriptTarget({
+      ...meta,
       parentSession,
     });
     const pending = session ? (pendingBySessionKey[agentSessionIdentityKey(session)] ?? 0) : 0;
-    return { key, ...describeSubagent(meta, session, pending) };
+    return {
+      key,
+      runtime: meta.sourceSession ?? parentSession,
+      startedAtMs: meta.startedAtMs,
+      ...describeSubagent(meta, session, pending),
+    };
   });
 
 const subagentCounts = (rows: readonly SubagentView[]) => [

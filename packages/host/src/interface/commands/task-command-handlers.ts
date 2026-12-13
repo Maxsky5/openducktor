@@ -48,9 +48,15 @@ export const createTaskCommandHandlers = (taskService: TaskService) =>
     agent_session_delete: (args) =>
       taskService.agentSessionDelete(parseAgentSessionDeleteInput(args)),
     agent_sessions_list: (args) =>
-      taskService.agentSessionsList(parseTaskIdInput(args, "agent_sessions_list input")),
+      taskService.agentSessionsList({
+        ...parseTaskIdInput(args, "agent_sessions_list input"),
+        rootsOnly: true,
+      }),
     agent_sessions_list_for_tasks: (args) =>
-      taskService.agentSessionsListForTasks(parseListAgentSessionsForTasksInput(args)),
+      taskService.agentSessionsListForTasks({
+        ...parseListAgentSessionsForTasksInput(args),
+        rootsOnly: true,
+      }),
     repo_pull_request_sync: (args) =>
       taskService.repoPullRequestSync(parseRepoPullRequestSyncInput(args)),
     task_approval_context_get: (args) =>
@@ -83,7 +89,10 @@ export const createTaskCommandHandlers = (taskService: TaskService) =>
     task_artifact_delete: (args) =>
       taskService.deleteTaskArtifact(parseArtifactCommand(artifactDeleteRequestSchema, args)),
     task_metadata_get: (args) =>
-      taskService.getTaskMetadata(parseTaskIdInput(args, "task_metadata_get input")),
+      taskService.getTaskMetadata({
+        ...parseTaskIdInput(args, "task_metadata_get input"),
+        rootsOnly: true,
+      }),
     task_reset: (args) => taskService.resetTask(parseTaskIdInput(args, "task_reset input")),
     task_stop_impact_get: (args) => taskService.getTaskStopImpact(parseTaskStopImpactInput(args)),
     task_worktree_cleanup_impact_get: (args) =>

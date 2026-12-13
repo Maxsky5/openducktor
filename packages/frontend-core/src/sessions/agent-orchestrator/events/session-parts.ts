@@ -243,6 +243,7 @@ const handleSubagentPart = (
     if (part.description !== undefined) {
       incomingMeta.description = part.description;
     }
+    if (part.responsePreview) incomingMeta.responsePreview = part.responsePreview;
     if (part.error !== undefined) {
       incomingMeta.error = part.error;
     }

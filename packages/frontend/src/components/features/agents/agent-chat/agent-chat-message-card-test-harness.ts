@@ -6,11 +6,9 @@ import { createChatSettingsFixture } from "@/test-utils/shared-test-fixtures";
 import { AgentChatMessageCard } from "./agent-chat-message-card";
 import { resolveAgentChatRuntimePresentation } from "@openducktor/frontend-core/sessions/send/agent-chat-runtime-presentation";
 import { AgentChatSettingsProvider } from "./agent-chat-settings-context";
-import {
-  AgentSessionTranscriptDialogContext,
-  type AgentSessionTranscriptDialogContextValue,
-} from "./agent-session-transcript-dialog-context";
-import type { ParentSessionRuntimeContext } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
+import { OpenSubagentContext, type NativeRow } from "@/features/session-panels/session-child-rows";
+
+import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 export const LONG_TRANSCRIPT_SAMPLE =
@@ -32,8 +30,9 @@ const CODEX_RUNTIME_PRESENTATION: ComponentProps<
   runtimeKind: "codex",
 });
 
-const createDefaultTestSessionIdentity = (): ParentSessionRuntimeContext => ({
+const createDefaultTestSessionIdentity = (): AgentSessionTranscriptTarget => ({
   runnerId: TEST_RUNNER_ID,
+  externalSessionId: "parent",
   runtimeKind: "opencode",
   workingDirectory: "/repo",
 });
@@ -43,8 +42,8 @@ type AgentChatMessageCardTestProps = Omit<
   "sessionIdentity" | "runtimePresentation"
 > & {
   chatSettings?: ReturnType<typeof createDefaultTestChatSettings>;
-  sessionIdentity?: ParentSessionRuntimeContext | null;
-  transcriptDialog?: AgentSessionTranscriptDialogContextValue;
+  sessionIdentity?: AgentSessionTranscriptTarget | null;
+  openSubagent?: (row: NativeRow) => void;
   runtimePresentation?: ComponentProps<typeof AgentChatMessageCard>["runtimePresentation"];
   /** The client connection of the card, such as one whose host knows some sessions. */
   connection?: ClientConnection;
@@ -64,7 +63,7 @@ export const createCodexMessageCardTestProps = (): Pick<
 export const createMessageCardElement = ({
   chatSettings = createDefaultTestChatSettings(),
   sessionIdentity = createDefaultTestSessionIdentity(),
-  transcriptDialog,
+  openSubagent,
   runtimePresentation = DEFAULT_RUNTIME_PRESENTATION,
   connection,
   ...props
@@ -74,8 +73,8 @@ export const createMessageCardElement = ({
     runtimePresentation,
     ...props,
   });
-  const cardWithTranscriptContext = transcriptDialog
-    ? createElement(AgentSessionTranscriptDialogContext.Provider, { value: transcriptDialog }, card)
+  const cardWithTranscriptContext = openSubagent
+    ? createElement(OpenSubagentContext.Provider, { value: openSubagent }, card)
     : card;
 
   return createElement(

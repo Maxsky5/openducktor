@@ -55,6 +55,7 @@ type AgentStudioOrchestrationActionsContext = {
   answerAgentQuestion: AgentOperationsContextValue["answerAgentQuestion"];
 };
 type UseAgentStudioOrchestrationControllerArgs = {
+  sideChats?: import("@openducktor/frontend-core/sessions/side-chats").SideChatScope | undefined;
   activeWorkspaceId: string | null;
   branches: GitBranch[];
   runtimeDefinitions: RuntimeDescriptor[];
@@ -167,6 +168,7 @@ export const buildAgentStudioPageModelsArgs = ({
 };
 
 export function useAgentStudioOrchestrationController({
+  sideChats,
   activeWorkspaceId,
   branches,
   runtimeDefinitions,
@@ -240,6 +242,7 @@ export function useAgentStudioOrchestrationController({
     handleSelectAgentProfile,
     handleSelectVariant,
   } = useAgentStudioChatComposer({
+    sideChats,
     workspaceCheckout,
     selectedSession: view.selectedSession,
     role: view.role,

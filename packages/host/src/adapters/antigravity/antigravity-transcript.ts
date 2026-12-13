@@ -13,7 +13,7 @@ import type {
   AgentUserMessageDisplayPart,
 } from "@openducktor/core";
 import { ANTIGRAVITY_COMPACT_COMMAND, compactionNotice } from "./antigravity-compaction";
-import { readAntigravityHandoffId } from "../../application/agent-sessions/runtime-handoff-history";
+import { readAntigravityHandoffFrame } from "../../application/agent-sessions/runtime-handoff-history";
 import {
   AntigravityGoalTracker,
   pendingAntigravityGoalMarkerLength,
@@ -25,6 +25,8 @@ import {
   toAntigravityEditPreview,
   toAntigravityToolPart,
 } from "./antigravity-tool-parts";
+
+import { AntigravityForkPoints } from "./antigravity-fork-points";
 
 const SLASH_COMMAND_ONLY = /^\/\S+$/;
 
@@ -43,6 +45,8 @@ type OpenItem = {
 export type AntigravityUserMessage = {
   readonly text: string;
   readonly displayParts: AgentUserMessageDisplayPart[];
+  /** A native goal command without the copied context in its argument. */
+  readonly goalMessage?: string;
 };
 
 /** A live user message and the events that closed the item before it. */
@@ -72,11 +76,16 @@ export class AntigravityTranscript {
   private replaying = false;
   readonly goals = new AntigravityGoalTracker();
 
+  readonly forks: AntigravityForkPoints;
+
   constructor(
     private readonly sessionId: string,
     private readonly readUserChunks: (blocks: ContentBlock[]) => AntigravityUserMessage,
     private readonly now: () => string = () => new Date().toISOString(),
-  ) {}
+    supportsFork = false,
+  ) {
+    this.forks = new AntigravityForkPoints(this.history, sessionId, supportsFork);
+  }
 
   /**
    * Starts a turn with a user message that OpenDucktor sent and the runtime admitted. The runtime
@@ -94,7 +103,7 @@ export class AntigravityTranscript {
     const ordinalId = this.startTurn();
     const messageId = input.messageId ?? ordinalId;
     const timestamp = input.sentAt ?? this.now();
-    this.goals.noteMessage(input.message.text);
+    this.goals.noteMessage(input.message.goalMessage ?? input.message.text);
     const event: AcceptedAgentUserMessage = {
       type: "user_message",
       externalSessionId: this.sessionId,
@@ -177,11 +186,27 @@ export class AntigravityTranscript {
       case "user_message_chunk":
         // Antigravity sends user messages only in a replay. The adapter publishes live ones.
         if (mode === "replay") this.applyUserChunk(update.content);
+        this.forks.entity(
+          "user_message",
+          update.messageId,
+          this.openUserMessage ? this.history.length : this.history.length - 1,
+        );
+        return [];
+      case "cursor_update":
+        this.forks.update(update);
         return [];
       case "agent_message_chunk":
-        return this.applyChunk("text", update.content);
-      case "agent_thought_chunk":
-        return this.applyChunk("reasoning", update.content);
+      case "agent_thought_chunk": {
+        const text = update.sessionUpdate === "agent_message_chunk";
+        const events = this.applyChunk(text ? "text" : "reasoning", update.content);
+        if (this.openItem)
+          this.forks.entity(
+            text ? "agent_message" : "agent_thought",
+            update.messageId,
+            this.history.length - 1,
+          );
+        return events;
+      }
       case "tool_call":
       case "tool_call_update":
         return this.applyTool(update);
@@ -197,7 +222,8 @@ export class AntigravityTranscript {
   finishReplay(): void {
     this.flushUserMessage();
     this.closeOpenItem();
-    this.markLastTextFinal();
+    this.forks.complete(this.lastTurnText);
+    this.forks.refresh(false);
   }
 
   /** Ends a live turn. It closes the open item and confirms the final reply of a completed turn. */
@@ -219,7 +245,7 @@ export class AntigravityTranscript {
       if (model) event.model = model;
       events.push(event);
       // History shows the final reply as the live view does: with its model and end time.
-      this.markLastTextFinal({ timestamp: event.timestamp, model, startedAt });
+      this.forks.complete(final, { timestamp: event.timestamp, model, startedAt });
     }
     this.lastTurnText = null;
     return events;
@@ -263,7 +289,7 @@ export class AntigravityTranscript {
       this.flushUserMessage();
     if (!this.openUserMessage) {
       this.closeOpenItem();
-      this.markLastTextFinal();
+      this.forks.complete(this.lastTurnText);
       this.openUserMessage = { messageId: this.startTurn(), blocks: [] };
     }
     this.openUserMessage.blocks.push(block);
@@ -274,7 +300,7 @@ export class AntigravityTranscript {
     if (!open) return;
     this.openUserMessage = null;
     const message = this.readUserChunks(open.blocks);
-    this.goals.noteMessage(message.text);
+    this.goals.noteMessage(message.goalMessage ?? message.text);
     // History keeps a finished compaction as its notice, as the live view shows it.
     if (message.text.trim() === ANTIGRAVITY_COMPACT_COMMAND) {
       this.history.push(
@@ -284,7 +310,8 @@ export class AntigravityTranscript {
     }
     this.history.push({
       messageId:
-        (this.turn === 1 ? readAntigravityHandoffId(message.text) : undefined) ?? open.messageId,
+        (this.turn === 1 ? readAntigravityHandoffFrame(message.text)?.admissionId : undefined) ??
+        open.messageId,
       role: "user",
       timestamp: this.now(),
       timestampIsApproximate: true,
@@ -411,32 +438,6 @@ export class AntigravityTranscript {
     ];
   }
 
-  private markLastTextFinal(completion?: {
-    readonly timestamp: string;
-    readonly model: AgentModelSelection | undefined;
-    /** The start of the turn. A steer adds a user message, so history cannot count from it. */
-    readonly startedAt: string | undefined;
-  }): void {
-    const final = this.lastTurnText;
-    if (!final) return;
-    const message = this.history.findLast((entry) => entry.messageId === final.messageId);
-    if (message?.role !== "assistant" || message.parts.some((part) => part.kind === "step")) return;
-    if (completion) {
-      message.timestamp = completion.timestamp;
-      if (completion.model) message.model = completion.model;
-      if (completion.startedAt) {
-        message.durationMs = Date.parse(completion.timestamp) - Date.parse(completion.startedAt);
-      }
-    }
-    message.parts.push({
-      kind: "step",
-      messageId: final.messageId,
-      partId: `${final.messageId}:finish`,
-      phase: "finish",
-      reason: "stop",
-    });
-  }
-
   /** Shows the change of a file edit that waits for approval, when its request shows it. */
   previewFileEdit(toolCall: ToolCallUpdate): AgentEvent[] {
     const content = toAntigravityEditPreview(toolCall);
@@ -452,6 +453,7 @@ export class AntigravityTranscript {
     if (!messageId) {
       events.push(...this.closeOpenItem());
       this.nextItemId();
+      this.forks.entity("tool_call", update.toolCallId, this.history.length);
       messageId = `${this.sessionId}:tool:${update.toolCallId}`;
       this.history.push(
         this.withTimeAccuracy({

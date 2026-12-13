@@ -83,6 +83,7 @@ import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 import { useSessionGoalsAvailable } from "@openducktor/frontend-core/sessions/goals/use-runtime-goal-availability";
 
 type UseAgentStudioChatComposerArgs = {
+  sideChats?: import("@openducktor/frontend-core/sessions/side-chats").SideChatScope | undefined;
   workspaceCheckout: WorkspaceCheckoutRef | null;
   selectedSession: AgentStudioSelectedSessionState;
   role: AgentRole | null;
@@ -197,6 +198,7 @@ const resolveComposerCatalogView = (
 };
 
 export function useAgentStudioChatComposer({
+  sideChats,
   workspaceCheckout,
   selectedSession,
   role,
@@ -417,6 +419,7 @@ export function useAgentStudioChatComposer({
     isSlashCommandsLoading,
     retrySlashCommands,
   } = useChatComposerSlashCommands({
+    sideChats,
     promptInputRuntime,
     runtimeSupportsSlashCommands,
     reusablePrompts,

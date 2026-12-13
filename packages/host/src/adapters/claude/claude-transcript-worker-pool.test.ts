@@ -141,7 +141,7 @@ test.each(["scope", "summary"] as const)(
       expect(result.records).toEqual([
         mode === "scope"
           ? expected
-          : { ...expected, message: { content: [{ type: "text", text: "x" }] } },
+          : { ...expected, message: { content: [{ type: "text", text: "Complete text" }] } },
       ]);
     } finally {
       await pool.close();

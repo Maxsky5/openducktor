@@ -1,3 +1,5 @@
+import { isChildPanelKind } from "@/features/session-panels/panel-tab-kinds";
+import { nativeRows } from "@/features/session-panels/session-child-rows";
 import type { SessionNavigationRecovery } from "@openducktor/frontend-core/sessions/navigation/use-session-navigation-recovery";
 import { ChatFileLinkProvider } from "@/components/features/agents/agent-chat/agent-chat-file-link-provider";
 import type { ChatFileLinkOwner } from "@/components/features/agents/agent-chat/agent-chat-file-link-context";
@@ -21,7 +23,6 @@ import { ComposerTerminalTargetProvider } from "@/components/features/agents/age
 import { AgentStudioHeader } from "@/components/features/agents/agent-studio-header";
 import { SessionDetailsOverlay } from "@/components/features/agents/session-details-overlay";
 import {
-  extractSessionSubagents,
   openSessionDiffsPanel,
   summarizeDiffData,
 } from "@/components/features/agents/session-details-data";
@@ -33,6 +34,7 @@ import { SessionViewControls } from "@/components/features/agents/session-view-c
 import type { GitDiffRefresh } from "@openducktor/frontend-core/git/contracts";
 import {
   BottomPanelSplit,
+  useNarrowWindow,
   type SessionPanelModel,
   SessionPanelSplit,
   type SessionPanelSplitIds,
@@ -109,7 +111,10 @@ type AgentsPageWorkspaceProps = {
 export type AgentsPageWorkspacePanesProps = Omit<
   AgentsPageWorkspaceProps,
   "hasSelectedTask" | "unavailableTaskId" | "panels" | "headerContent" | "fileTabs"
-> & { rightPanel: Pick<SessionPanelModel, "presence" | "onSettled" | "onCollapsed"> };
+> & {
+  rightPanel: Pick<SessionPanelModel, "presence" | "onSettled" | "onCollapsed"> &
+    Partial<Pick<SessionPanelModel, "activeKind">>;
+};
 
 type AgentChatPaneProps = {
   chatModel: ComponentProps<typeof AgentChatSurface>["model"];
@@ -121,8 +126,10 @@ export function AgentsPageWorkspacePanes({
   rightPanelContent,
   rightPanel,
 }: AgentsPageWorkspacePanesProps): ReactElement {
+  const narrow = useNarrowWindow();
   return (
     <SessionPanelSplit
+      fillsGroup={narrow && isChildPanelKind(rightPanel.activeKind)}
       ids={RIGHT_PANEL_SPLIT_IDS}
       model={rightPanel}
       direction="horizontal"
@@ -273,7 +280,10 @@ const resolveAgentStudioSessionDetails = ({
     isWorktree,
     gitSummary: summarizeDiffData(diffData),
     onOpenDiffs,
-    subagents: extractSessionSubagents(transcriptSession?.messages.items),
+    subagents: nativeRows(transcriptSession?.messages.items, chatModel.thread.transcript.target, {
+      approvals: chatModel.thread.subagentPendingApprovalCountBySessionKey ?? {},
+      questions: chatModel.thread.subagentPendingQuestionCountBySessionKey ?? {},
+    }),
     externalSessionId:
       sessionMcpControl?.mode === "readonly" ? sessionMcpControl.session.externalSessionId : null,
     contextUsage: chatModel.composer?.contextUsage ?? null,

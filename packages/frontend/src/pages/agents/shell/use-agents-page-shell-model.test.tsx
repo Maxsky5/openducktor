@@ -30,6 +30,7 @@ import {
   AgentOperationsContext,
   AgentSessionReadModelStateContext,
   AgentSessionsContext,
+  HostRuntimeStatusContext,
 } from "@openducktor/frontend-core/sessions/session-contexts";
 import {
   NotificationContext,
@@ -44,6 +45,7 @@ import type {
 import { TaskWorkflowActionsContext } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import {
   createObservedCheckFixture,
+  createHostRuntimeStatusContextValue,
   createTaskWorkflowActionsFixture,
 } from "@/test-utils/shared-test-fixtures";
 import { agentStudioChatDraftScopeKey } from "@openducktor/frontend-core/sessions/composer/agent-studio-chat-draft";
@@ -542,19 +544,23 @@ const AppStateTestWrapper = ({ children }: PropsWithChildren): ReactElement => (
     <WorkspaceBranchStateContext.Provider value={workspaceStateValue()}>
       <ChecksStateContext.Provider value={checksStateValue()}>
         <TasksStateContext.Provider value={tasksState}>
-          <AgentOperationsContext.Provider value={agentOperations}>
-            <AgentSessionReadModelStateContext.Provider value={readModelState}>
-              <AgentSessionsContext.Provider value={sessionStore}>
-                <NotificationContext.Provider value={notificationContextValue}>
-                  <RuntimeDefinitionsContext.Provider value={runtimeDefinitionsValue()}>
-                    <TaskWorkflowActionsContext.Provider value={createTaskWorkflowActionsFixture()}>
-                      <BrowserRuntimeProvider>{children}</BrowserRuntimeProvider>
-                    </TaskWorkflowActionsContext.Provider>
-                  </RuntimeDefinitionsContext.Provider>
-                </NotificationContext.Provider>
-              </AgentSessionsContext.Provider>
-            </AgentSessionReadModelStateContext.Provider>
-          </AgentOperationsContext.Provider>
+          <HostRuntimeStatusContext value={createHostRuntimeStatusContextValue()}>
+            <AgentOperationsContext.Provider value={agentOperations}>
+              <AgentSessionReadModelStateContext.Provider value={readModelState}>
+                <AgentSessionsContext.Provider value={sessionStore}>
+                  <NotificationContext.Provider value={notificationContextValue}>
+                    <RuntimeDefinitionsContext.Provider value={runtimeDefinitionsValue()}>
+                      <TaskWorkflowActionsContext.Provider
+                        value={createTaskWorkflowActionsFixture()}
+                      >
+                        <BrowserRuntimeProvider>{children}</BrowserRuntimeProvider>
+                      </TaskWorkflowActionsContext.Provider>
+                    </RuntimeDefinitionsContext.Provider>
+                  </NotificationContext.Provider>
+                </AgentSessionsContext.Provider>
+              </AgentSessionReadModelStateContext.Provider>
+            </AgentOperationsContext.Provider>
+          </HostRuntimeStatusContext>
         </TasksStateContext.Provider>
       </ChecksStateContext.Provider>
     </WorkspaceBranchStateContext.Provider>
@@ -632,6 +638,7 @@ const registerModuleMocks = (): void => {
         });
 
         return {
+          renderSideChat: () => null,
           orchestration: orchestrationState,
           orchestrationSelection: lastOrchestrationSelection,
           handleResolveRebaseConflict,

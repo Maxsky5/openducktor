@@ -767,6 +767,14 @@ test("reads cold history without a live snapshot and requires task ownership whe
     expect(
       (await Effect.runPromise(Effect.flip(h.service.loadSessionHistory(input)))).failure.code,
     ).toBe("scope_mismatch");
+    const inherited = h.service.loadInheritedHistory(input, {
+      firstMessageId: "first",
+      prefix: { version: 1, utf8Bytes: 100, digest: "unread" },
+      digest: () => {
+        throw new Error("Unowned history reached verification");
+      },
+    });
+    expect((await Effect.runPromise(Effect.flip(inherited))).failure.code).toBe("scope_mismatch");
   }
   expect(h.calls).toHaveLength(2);
 });

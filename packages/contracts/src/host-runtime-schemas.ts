@@ -47,6 +47,7 @@ export type HostRuntimeFailure = z.infer<typeof hostRuntimeFailureSchema>;
 export const hostRuntimeStatusSchema = z
   .object({
     kind: runtimeKindSchema,
+    antigravitySessionFork: z.boolean().optional(),
     enabled: z.boolean(),
     configuredExecutablePath: z.string(),
     effectiveExecutablePath: z.string().nullable(),

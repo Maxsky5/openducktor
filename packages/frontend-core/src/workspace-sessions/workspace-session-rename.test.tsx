@@ -10,7 +10,7 @@ import { createHookHarness } from "../test-support/react-hook-harness";
 import { createTestClientConnection } from "../test-support/test-client-connection";
 import { workspaceSessionRecord } from "../test-support/workspace-session-fixtures";
 import {
-  canSaveWorkspaceSessionRename,
+  canSaveSessionRename,
   useRenameWorkspaceSession,
   workspaceSessionRenameInitialTitle,
 } from "./workspace-session-rename";
@@ -29,15 +29,25 @@ describe("workspace session rename", () => {
   test("saves only a changed name, and never twice at once", () => {
     const initialTitle = "Chat a";
     expect(
-      canSaveWorkspaceSessionRename({ initialTitle, draft: " Chat a ", isPending: false }),
+      canSaveSessionRename({
+        kind: "workspace",
+        initialTitle,
+        draft: " Chat a ",
+        isPending: false,
+      }),
     ).toBe(false);
-    expect(canSaveWorkspaceSessionRename({ initialTitle, draft: "Plans", isPending: false })).toBe(
-      true,
-    );
-    expect(canSaveWorkspaceSessionRename({ initialTitle, draft: "", isPending: false })).toBe(true);
-    expect(canSaveWorkspaceSessionRename({ initialTitle, draft: "Plans", isPending: true })).toBe(
-      false,
-    );
+    expect(
+      canSaveSessionRename({ kind: "workspace", initialTitle, draft: "Plans", isPending: false }),
+    ).toBe(true);
+    expect(
+      canSaveSessionRename({ kind: "side_chat", initialTitle, draft: "  ", isPending: false }),
+    ).toBe(false);
+    expect(
+      canSaveSessionRename({ kind: "workspace", initialTitle, draft: "", isPending: false }),
+    ).toBe(true);
+    expect(
+      canSaveSessionRename({ kind: "workspace", initialTitle, draft: "Plans", isPending: true }),
+    ).toBe(false);
   });
 
   test("sends the name and updates the chat list", async () => {

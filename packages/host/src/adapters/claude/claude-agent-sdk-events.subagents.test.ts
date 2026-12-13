@@ -247,6 +247,15 @@ describe("handleClaudeSdkMessage subagent events", () => {
     );
     expect(toolIndex).toBeGreaterThanOrEqual(0);
     expect(finalIndex).toBeGreaterThan(toolIndex);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        part: expect.objectContaining({
+          kind: "subagent",
+          status: "completed",
+          responsePreview: "nested final response",
+        }),
+      }),
+    );
     expect(events[finalIndex]).toEqual(
       expect.objectContaining({
         message: "nested final response",

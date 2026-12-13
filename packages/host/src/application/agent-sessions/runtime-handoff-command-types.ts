@@ -19,9 +19,11 @@ import type { AgentSessionLiveStateService } from "./agent-session-live-state-se
 import type { AgentSessionOperationPolicy } from "./agent-session-operation-policy";
 import type { HandoffPrefixDigest } from "./runtime-handoff-history";
 import type { HandoffCommit } from "./runtime-handoff-settlement";
-import type { createSessionCreationPreparation } from "./session-creation-preparation";
 
 export type RuntimeHandoffOwner = {
+  record?:
+    | import("@openducktor/contracts").WorkspaceSession
+    | import("@openducktor/contracts").AgentSessionRecord;
   scope: RuntimeSessionScope;
   prepareSend: Effect.Effect<string, HostError>;
   requireWritable: Effect.Effect<void, HostError>;
@@ -32,6 +34,7 @@ export type RuntimeHandoffOwner = {
 export type RuntimeHandoffCommandDependencies = {
   /** The runner of the chat sessions. */
   runnerId: string;
+  sideChats?: import("./side-chat-commands").SideChatCommands;
   runtime: Pick<
     AgentSessionLiveStateService,
     "list" | "read" | "sendUserMessage" | "releaseSession" | "publishOperation" | "retainOperation"
@@ -40,7 +43,12 @@ export type RuntimeHandoffCommandDependencies = {
   readHistory: (
     target: AgentMessageTarget & { runtimeProfileId?: RuntimeProfileId | undefined },
   ) => ReturnType<AgentRuntimeQueryPort["loadSessionHistory"]>;
-  creation: Pick<ReturnType<typeof createSessionCreationPreparation>, "startSession">;
+  creation: {
+    startSession: (
+      request: Parameters<AgentSessionLiveStateService["startSession"]>[0],
+      inheritFrom?: string,
+    ) => ReturnType<AgentSessionLiveStateService["startSession"]>;
+  };
   worktreeReads: Pick<TaskSessionLifecycleCoordinator, "runWorktreeRead">;
   resolveOwner: (chat: AgentChatRef) => Effect.Effect<RuntimeHandoffOwner, HostError>;
   withRootLock: ReturnType<

@@ -92,6 +92,8 @@ function WorkspaceDialogs({
     <Suspense fallback={null}>
       {dialog?.kind === "archived_chats" ? (
         <WorkspaceSessionHistoryDialog
+          key={dialog.sideChatId ?? dialog.workspace.workspaceId}
+          {...(dialog.sideChatId && { initialSideChatId: dialog.sideChatId })}
           workspace={dialog.workspace}
           onClose={onClose}
           onCloseAutoFocus={onCloseAutoFocus}

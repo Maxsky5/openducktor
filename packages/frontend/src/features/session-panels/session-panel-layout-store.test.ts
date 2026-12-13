@@ -1,12 +1,20 @@
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import {
   type ClientStorage,
   createMemoryClientStorage,
 } from "@openducktor/frontend-core/platform/client-storage";
 import { withMockedToast } from "@/test-utils/mock-toast";
-import { browserTabIdFixture } from "@/test-utils/session-panel-fixtures";
+import { nativeRow } from "./session-child-rows";
+import { sessionPanelContext, browserTabIdFixture } from "@/test-utils/session-panel-fixtures";
 import {
+  canMovePanelTab,
   fileEntryId,
+  openChildPanelTab,
+  reconcileSessionPanelLayout,
+  selectedPanelTabId,
+  shownPanelTabs,
+  sideChatEntry,
   type SessionPanelLayout,
   type SessionPanelOwner,
   sessionPanelOwnerKey,
@@ -559,4 +567,61 @@ describe("file tabs", () => {
     expect(restored.selectedRight).toEqual({ build: fileEntryId(repoFile) });
     expect(restored.selectedBottom).toBe(fileEntryId(localFile));
   });
+});
+
+test("keeps a side chat ID, scopes native tabs to a parent, and reuses an open tab", () => {
+  const owner = taskOwner();
+  const children = {
+    parentKey: "a",
+    inventory: null,
+    rows: [],
+    startBlockedReason: null,
+  };
+  const context = sessionPanelContext({ children });
+  const side = sideChatEntry("side");
+  const native = (id: string, status: "running" | "completed" = "running") => ({
+    kind: "subagent" as const,
+    id,
+    parentKey: "a",
+    row: nativeRow(
+      {
+        kind: "subagent",
+        partId: id,
+        correlationKey: id,
+        status,
+        description: id,
+        agent: "review",
+        externalSessionId: id,
+      },
+      {
+        runnerId: TEST_RUNNER_ID,
+        runtimeKind: "codex",
+        workingDirectory: "/repo",
+        externalSessionId: "parent",
+      },
+    ),
+  });
+  for (const entry of [side, native("one"), native("two"), native("one", "completed")]) {
+    store.update(owner, (current) => openChildPanelTab(current, "task", "build", entry));
+  }
+  const layout = store.read(owner);
+  expect(selectedPanelTabId(layout, "right", context)).toBe("one");
+  expect(
+    shownPanelTabs(layout, "right", context)
+      .filter((tab) => tab.kind === "subagent")
+      .map((tab) => [tab.id, tab.row.state]),
+  ).toEqual([
+    ["one", "done"],
+    ["two", "running"],
+  ]);
+  const other = sessionPanelContext({ children: { ...children, parentKey: "b" } });
+  expect(shownPanelTabs(layout, "right", other).some((tab) => tab.kind === "subagent")).toBe(false);
+  expect(canMovePanelTab(layout, context, side.id, "bottom")).toBe(false);
+  expect(canMovePanelTab(layout, context, "one", "bottom")).toBe(false);
+  expect(savedRecord(owner).panels.right).toContainEqual({ kind: "side_chat", id: "side" });
+  expect(JSON.stringify(savedRecord(owner))).not.toContain("subagent");
+  const restored = createSessionPanelLayoutStore(storage).read(owner);
+  expect(reconcileSessionPanelLayout(restored, context).panels.right).toContainEqual(side);
+  const removed = sessionPanelContext({ children: { ...children, inventory: new Set() } });
+  expect(reconcileSessionPanelLayout(restored, removed).panels.right).not.toContainEqual(side);
 });

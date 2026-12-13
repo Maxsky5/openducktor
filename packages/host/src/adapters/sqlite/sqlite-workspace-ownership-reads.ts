@@ -18,7 +18,12 @@ import {
   readWorkspaceSet,
   type SqliteWorkspacesReadProvider,
 } from "./sqlite-task-repository-context";
-import { type HostDatabaseSession, taskSessions, tasks } from "./sqlite-host-database-schema";
+import {
+  type HostDatabaseSession,
+  taskSessions,
+  tasks,
+  sideChats,
+} from "./sqlite-host-database-schema";
 import { workspaceSessions } from "./sqlite-workspace-session-schema";
 
 // Each read takes the workspaces that its caller admitted and reads all of them in one query.
@@ -41,17 +46,32 @@ export const readWorktreeOwnershipChats = (
             generatedTitle: workspaceSessions.generatedTitle,
             manualTitle: workspaceSessions.manualTitle,
             archivedAt: workspaceSessions.archivedAt,
+            sideChatParentKey: sideChats.parentKey,
           })
           .from(workspaceSessions)
+          .leftJoin(
+            sideChats,
+            and(
+              eq(sideChats.workspaceId, workspaceSessions.workspaceId),
+              eq(sideChats.workspaceSessionId, workspaceSessions.id),
+            ),
+          )
           .where(inArray(workspaceSessions.workspaceId, sqliteValues(workspaceIds)))
           .orderBy(asc(workspaceSessions.workspaceId), desc(workspaceSessions.updatedAt)),
       "workspaceSessionStore.worktreeOwners",
     );
     return yield* Effect.forEach(
       rows,
-      (row): Effect.Effect<WorktreeOwnershipChat, SqliteTaskStoreDataError> =>
+      ({
+        sideChatParentKey,
+        ...row
+      }): Effect.Effect<WorktreeOwnershipChat, SqliteTaskStoreDataError> =>
         parseSavedRuntimeKind(row.runtimeKind).pipe(
-          Effect.map((runtimeKind) => ({ ...row, runtimeKind })),
+          Effect.map((runtimeKind) => {
+            const owner: WorktreeOwnershipChat = { ...row, runtimeKind };
+            if (sideChatParentKey) owner.sideChatParentKey = sideChatParentKey;
+            return owner;
+          }),
         ),
     );
   });

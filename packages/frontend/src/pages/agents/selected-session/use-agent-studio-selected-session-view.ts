@@ -4,7 +4,7 @@ import {
   type WorkflowRoleId as AgentRole,
   type ResolvedTaskCard as TaskCard,
 } from "@openducktor/workflows";
-import { useCallback, useMemo } from "react";
+import { useMemo } from "react";
 import {
   matchesAgentSessionIdentity,
   handoffLinkIdentities,
@@ -26,8 +26,10 @@ import {
   type AgentStudioRouteSessionResolution,
   resolveAgentStudioViewSessionSelection,
 } from "../agents-page-selection";
-import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
-import { useChatSessionPreparation } from "@openducktor/frontend-core/sessions/composer/use-chat-session-preparation";
+import {
+  useChatSessionPreparation,
+  useTaskReattach,
+} from "@openducktor/frontend-core/sessions/composer/use-chat-session-preparation";
 import type { AgentStudioSelectedSessionState } from "./selected-session-state";
 import { useHandoffObservation } from "@openducktor/frontend-core/sessions/send/runtime-handoff";
 import { readTaskHandoff } from "@openducktor/frontend-core/sessions/send/use-task-runtime-handoff";
@@ -143,7 +145,6 @@ export function useAgentStudioSelectedSessionView({
   repoSettings,
   isLoadingRepoSettings,
 }: UseAgentStudioSelectedSessionViewArgs): AgentStudioSelectedSessionView {
-  const host = useHostClient();
   const { readSessionTodos } = useAgentOperations();
   const { allRuntimeDefinitions: runtimeDefinitions, loadRepoRuntimeCatalog } =
     useRuntimeAvailabilityContext();
@@ -246,20 +247,12 @@ export function useAgentStudioSelectedSessionView({
   ]);
   const taskId = selectedTask?.id ?? null;
   const role = selection.role;
-  const prepare = useCallback(async () => {
-    if (!workspaceId || !selectedSessionIdentity || !taskId || !role) {
-      return;
-    }
-    await host.agentSessionControlResume({
-      runnerId: selectedSessionIdentity.runnerId,
-      workspaceId,
-      runtimeKind: selectedSessionIdentity.runtimeKind,
-      externalSessionId: selectedSessionIdentity.externalSessionId,
-      workingDirectory: selectedSessionIdentity.workingDirectory,
-      sessionScope: { kind: "workflow", workspaceId, taskId, role },
-      resumeMode: "reattach",
-    });
-  }, [host, workspaceId, selectedSessionIdentity, taskId, role]);
+  const prepare = useTaskReattach({
+    workspaceId,
+    identity: selectedSessionIdentity,
+    taskId,
+    role,
+  });
   const preparation = useChatSessionPreparation({
     workspaceId,
     identity: selectedSessionIdentity,

@@ -6,6 +6,7 @@ import {
   forkTaskSession,
   sessionForkRequestKey,
   useSessionForkRequests,
+  useReplyForkSupport,
 } from "@openducktor/frontend-core/sessions/session-forks";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
@@ -105,8 +106,9 @@ export function SessionForkProvider({
   );
   useRepairedStartupHandoff(startupAttempt, false, openReadyFork);
   const disabledReason = mobileSessionForkDisabledReason({ owner, task, interaction });
+  const supported = useReplyForkSupport(identity, target.runtimeProfileId);
   const actions = useMemo<SessionForkActions | null>(() => {
-    if (readOnly || owner.kind === "none") return null;
+    if (!supported || readOnly || owner.kind === "none") return null;
     const isPending = (point: AgentSessionForkPoint) =>
       pending.has(sessionForkRequestKey(workspaceId, identity, point));
     if (owner.kind === "chat") {
@@ -167,6 +169,7 @@ export function SessionForkProvider({
       },
     };
   }, [
+    supported,
     disabledReason,
     feedback,
     identity,

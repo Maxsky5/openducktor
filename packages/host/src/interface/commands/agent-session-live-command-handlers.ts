@@ -30,6 +30,10 @@ import {
   agentWorkflowSessionStartInputSchema,
   agentSessionUsageLimitAutoResumeCancelInputSchema,
   agentChatHandoffSendSchema,
+  sideChatStartSchema,
+  sideChatDiscardUnusedSchema,
+  sideChatUpdateTitleSchema,
+  workspaceRefSchema,
   agentChatHandoffCheckSchema,
   type AgentChatHandoffResult,
 } from "@openducktor/contracts";
@@ -63,6 +67,9 @@ const parseCommandInput = <Output>(
       }),
   });
 
+const unsupportedSideChat = () =>
+  Effect.fail(new HostValidationError({ message: "This host does not support side chats." }));
+
 type AgentSessionCommandService = Pick<
   AgentSessionLiveControlPort,
   | "allowDeniedAction"
@@ -90,6 +97,9 @@ type AgentSessionCommandService = Pick<
     input: AgentWorkflowSessionStartInput,
   ) => Effect.Effect<AgentSessionControlSummary, HostError | TaskServiceError>;
   applyGoalAction: (input: AgentSessionGoalControlInput) => Effect.Effect<void, HostError>;
+  sideChats?:
+    | import("../../application/agent-sessions/side-chat-commands").SideChatCommands
+    | undefined;
   handoff?: Pick<ReturnType<typeof createRuntimeHandoffCommands>, "send" | "check"> | undefined;
 };
 
@@ -98,6 +108,22 @@ export const createAgentSessionLiveCommandHandlers = (
   messageDelivery: Pick<AgentMessageDeliveryService, "submit" | "manage">,
 ) =>
   ({
+    side_chat_start: (args) =>
+      parseCommandInput(sideChatStartSchema, args, "side_chat_start").pipe(
+        Effect.flatMap((input) => service.sideChats?.start(input) ?? unsupportedSideChat()),
+      ),
+    side_chats_list: (args) =>
+      parseCommandInput(workspaceRefSchema, args, "side_chats_list").pipe(
+        Effect.flatMap((input) => service.sideChats?.list(input) ?? unsupportedSideChat()),
+      ),
+    side_chat_discard_unused: (args) =>
+      parseCommandInput(sideChatDiscardUnusedSchema, args, "side_chat_discard_unused").pipe(
+        Effect.flatMap((input) => service.sideChats?.discard(input) ?? unsupportedSideChat()),
+      ),
+    side_chat_update_title: (args) =>
+      parseCommandInput(sideChatUpdateTitleSchema, args, "side_chat_update_title").pipe(
+        Effect.flatMap((input) => service.sideChats?.updateTitle(input) ?? unsupportedSideChat()),
+      ),
     agent_chat_handoff_send: (args) =>
       parseCommandInput(agentChatHandoffSendSchema, args, "agent_chat_handoff_send").pipe(
         Effect.flatMap(

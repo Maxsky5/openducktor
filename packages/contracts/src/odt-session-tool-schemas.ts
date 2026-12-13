@@ -130,6 +130,7 @@ export const publicSessionEntrySchema = z.strictObject({
   lastActivityAt: z.string(),
   /** The worktree of a task session. Chats work in the repository. */
   workingDirectory: z.string().optional(),
+  sideChat: z.strictObject({ parentLink: z.string().min(1) }).optional(),
   archived: z.literal(true).optional(),
 });
 export type PublicSessionEntry = z.infer<typeof publicSessionEntrySchema>;

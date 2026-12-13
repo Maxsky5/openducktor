@@ -20,6 +20,8 @@ import {
   REMOTE_SHARED_REPO_FILES_CAPABILITY,
   REMOTE_SESSION_MCP_CAPABILITY,
   REMOTE_SESSION_MENTIONS_CAPABILITY,
+  REMOTE_SIDE_CHATS_CAPABILITY,
+  REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
   REMOTE_CONNECTION_HEADER,
   REMOTE_MAX_REPLY_BYTES,
   REMOTE_PROTOCOL_VERSION,
@@ -139,11 +141,6 @@ const readNegotiationBody = async (request: Request): Promise<RemoteConnectionRe
   return { ...legacy.data, clientKind: "browser" };
 };
 
-/**
- * The baseline capabilities, compact task lists, compact session history, HTML previews, agent
- * assets, browser tab page sizes, pull request search, runtime profiles, the Workflow designer,
- * the shared files of a checkout, and session mentions.
- */
 const HOST_CAPABILITIES: readonly string[] = [
   ...REMOTE_BASELINE_CAPABILITIES,
   REMOTE_COMPACT_TASK_LIST_CAPABILITY,
@@ -159,6 +156,8 @@ const HOST_CAPABILITIES: readonly string[] = [
   REMOTE_SESSION_MCP_CAPABILITY,
   REMOTE_MESSAGE_QUEUE_DISMISS_CAPABILITY,
   REMOTE_SESSION_MENTIONS_CAPABILITY,
+  REMOTE_SIDE_CHATS_CAPABILITY,
+  REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
 ];
 
 const WORK_COMMANDS = new Set<string>(HOST_COMMAND_NAMES);

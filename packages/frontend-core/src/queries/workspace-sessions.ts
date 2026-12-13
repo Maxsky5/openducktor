@@ -2,9 +2,9 @@ import { WORKSPACE_SESSION_ARCHIVE_LIMIT, type WorkspaceSession } from "@openduc
 import { type QueryClient, queryOptions, replaceEqualDeep } from "@tanstack/react-query";
 import { connectionHost } from "../connection/client-connection";
 
-const pendingReads = new WeakMap<QueryClient, Map<string, Set<Map<string, WorkspaceSession>>>>();
-// Pending commits are removed on cache commit or query cancellation.
-const snapshotCommits = new Map<unknown, () => Array<WorkspaceSession | string>>();
+import { createSessionListQueries } from "./session-list-queries";
+
+const { sessionQueryOptions, retainUpdate } = createSessionListQueries<WorkspaceSession>();
 
 const applyRecord = (
   records: WorkspaceSession[],
@@ -25,61 +25,6 @@ export const workspaceSessionQueryKeys = {
   list: (workspaceId: string, archived: boolean) =>
     ["workspace-sessions", workspaceId, archived ? "archived" : "active"] as const,
 };
-
-const sessionQueryOptions = <T extends WorkspaceSession | string>(
-  queryKey: readonly string[],
-  read: (client: QueryClient) => Promise<T[]>,
-  applyUpdate: (records: T[], session: WorkspaceSession) => T[],
-) =>
-  queryOptions<T[]>({
-    queryKey,
-    queryFn: async ({ client, signal }) => {
-      let byKey = pendingReads.get(client);
-      if (!byKey) {
-        byKey = new Map();
-        pendingReads.set(client, byKey);
-      }
-      const key = JSON.stringify(queryKey);
-      let reads = byKey.get(key);
-      if (!reads) {
-        reads = new Set();
-        byKey.set(key, reads);
-      }
-      const updates = new Map<string, WorkspaceSession>();
-      reads.add(updates);
-      let snapshot: T[] | undefined;
-      const finish = (): void => {
-        if (!reads.delete(updates)) return;
-        if (reads.size === 0) byKey.delete(key);
-        if (snapshot) snapshotCommits.delete(snapshot);
-        signal.removeEventListener("abort", finish);
-      };
-      signal.addEventListener("abort", finish, { once: true });
-      try {
-        const records = await read(client);
-        snapshot = [...records];
-        if (signal.aborted) return snapshot;
-        // Keep events through the query result's Promise handoff, until the cache commits it.
-        snapshotCommits.set(snapshot, () => {
-          let merged = records;
-          for (const session of updates.values()) merged = applyUpdate(merged, session);
-          finish();
-          return merged;
-        });
-        return snapshot;
-      } catch (cause) {
-        finish();
-        throw cause;
-      }
-    },
-    structuralSharing: (previous, incoming) => {
-      const commit = snapshotCommits.get(incoming);
-      return replaceEqualDeep(previous, commit ? commit() : incoming);
-    },
-    gcTime: Number.POSITIVE_INFINITY,
-    staleTime: 0,
-    retry: false,
-  });
 
 export const workspaceSessionListQueryOptions = (workspaceId: string, archived = false) =>
   sessionQueryOptions(
@@ -136,8 +81,7 @@ export const updateWorkspaceSessionQueries = (
     workspaceSessionQueryKeys.list(workspaceId, false),
     workspaceSessionQueryKeys.list(workspaceId, true),
   ]) {
-    const reads = pendingReads.get(queryClient)?.get(JSON.stringify(queryKey));
-    for (const updates of reads ?? []) updates.set(session.id, session);
+    retainUpdate(queryClient, queryKey, session.id, session);
   }
   // One record cannot establish completeness after a failed ID read.
   if (queryClient.getQueryState(idsKey)?.status === "success") {

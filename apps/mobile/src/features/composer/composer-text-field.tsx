@@ -1,3 +1,4 @@
+import { SessionChipRuntimeIcon } from "@/features/session/reference-chip";
 import {
   type ComponentRef,
   memo,
@@ -341,7 +342,9 @@ const ChipPill = memo(function ChipPill({
             },
           ]}
         >
-          {chip.chip === "session_task" ? (
+          {chip.runtime ? (
+            <SessionChipRuntimeIcon runtime={chip.runtime} size={PILL_ICON_SIZE * fontScale} />
+          ) : chip.chip === "session_task" ? (
             <SessionRoleGlyph
               role={chip.sessionRole}
               size={PILL_ICON_SIZE * fontScale}

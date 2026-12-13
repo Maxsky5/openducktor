@@ -1,3 +1,4 @@
+import { nativeRow } from "@/features/session-panels/session-child-rows";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import {
   REMOTE_AGENT_ASSETS_CAPABILITY,
@@ -245,6 +246,12 @@ describe("SessionMcpControl", () => {
 
   test("SessionDetailsOverlay renders live Git stats, subagents, MCP status, and context meter", async () => {
     const onOpenDiffs = mock(() => {});
+    const owner = {
+      runnerId: TEST_RUNNER_ID,
+      externalSessionId: "ses_overlay_1",
+      workingDirectory: "/repo/worktrees/task-1",
+      runtimeKind: "opencode",
+    } as const;
     const loadLiveMcpServers = mock(async (): Promise<SessionLiveMcpServersResponse> => ({
       availability: "live",
       note: null,
@@ -270,8 +277,48 @@ describe("SessionMcpControl", () => {
         },
         onOpenDiffs,
         subagents: [
-          { id: "sub-1", label: "Explore codebase", status: "running", durationLabel: null },
-          { id: "sub-2", label: "Verify schema", status: "completed", durationLabel: "14s" },
+          nativeRow(
+            {
+              kind: "subagent",
+              partId: "sub-3",
+              correlationKey: "sub-3",
+              description: "Compile",
+              status: "error",
+            },
+            { ...owner, runtimeKind: "codex" },
+          ),
+          nativeRow(
+            {
+              kind: "subagent",
+              partId: "sub-4",
+              correlationKey: "sub-4",
+              description: "Check coverage",
+              status: "completed",
+            },
+            { ...owner, runtimeKind: "claude" },
+          ),
+          nativeRow(
+            {
+              kind: "subagent",
+              partId: "sub-1",
+              correlationKey: "sub-1",
+              description: "Explore codebase",
+              status: "running",
+            },
+            owner,
+          ),
+          nativeRow(
+            {
+              kind: "subagent",
+              partId: "sub-2",
+              correlationKey: "sub-2",
+              description: "Verify schema",
+              status: "completed",
+              startedAtMs: 0,
+              endedAtMs: 14000,
+            },
+            owner,
+          ),
         ],
         externalSessionId: "ses_overlay_1",
         contextUsage: { totalTokens: 53600, contextWindow: 270000 },
@@ -304,7 +351,9 @@ describe("SessionMcpControl", () => {
       expect(view.getByText("+248")).toBeTruthy();
       expect(view.getByText("-32")).toBeTruthy();
       expect(view.getByText("4 files")).toBeTruthy();
+      expect(view.getByText("Check coverage")).toBeTruthy();
       expect(view.getByText("Explore codebase")).toBeTruthy();
+      expect(view.getByText("Verify schema")).toBeTruthy();
       expect(view.getByText("1 running")).toBeTruthy();
       expect(view.getByText("14s")).toBeTruthy();
       expect(view.getByText("1/2")).toBeTruthy();
@@ -312,7 +361,13 @@ describe("SessionMcpControl", () => {
       expect(view.getByText("53.6k / 270k")).toBeTruthy();
     });
 
-    const mcpToggle = view.getByTestId("session-mcp-section-toggle");
+    const subagents = view.getByRole("button", { name: "Subagents 1 running", expanded: true });
+    expect(view.getByRole("img", { name: "Running" })).toBeTruthy();
+    expect(view.getByRole("button", { name: /Compile/ }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(subagents);
+    expect(view.queryByText("Explore codebase")).toBeNull();
+
+    const mcpToggle = view.getByRole("button", { name: /^MCP servers/ });
     expect(mcpToggle.getAttribute("aria-expanded")).toBe("false");
     expect(view.queryByText("semble")).toBeNull();
     fireEvent.click(mcpToggle);
@@ -395,7 +450,7 @@ describe("SessionMcpControl", () => {
       expect(view.getByText("No changes")).toBeTruthy();
     });
 
-    fireEvent.click(view.getByTestId("session-mcp-section-toggle"));
+    fireEvent.click(view.getByRole("button", { name: /^MCP servers/ }));
     await waitFor(() => {
       expect(view.getByText("vibe_kanban")).toBeTruthy();
       expect(view.getByText("Failed")).toBeTruthy();

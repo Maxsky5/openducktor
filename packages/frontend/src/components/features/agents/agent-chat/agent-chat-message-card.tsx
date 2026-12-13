@@ -4,14 +4,14 @@ import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-or
 import type { AgentChatRuntimePresentation } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import { MessageBody, MessageHeader } from "./agent-chat-message-card-content";
 import { buildAgentChatMessageCardViewModel } from "./agent-chat-message-card-view-model";
-import type { ParentSessionRuntimeContext } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
+import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import { RuntimeHandoffMarker } from "./agent-chat-runtime-handoff";
 
 type AgentChatMessageCardProps = {
   message: AgentChatMessage;
   modelCatalog?: AgentModelCatalog | null;
   isStreamingAssistantMessage?: boolean;
-  sessionIdentity: ParentSessionRuntimeContext | null;
+  sessionIdentity: AgentSessionTranscriptTarget | null;
   runtimePresentation: AgentChatRuntimePresentation;
   subagentPendingApprovalCount?: number;
   subagentPendingQuestionCount?: number;

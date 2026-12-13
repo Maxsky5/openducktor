@@ -3,6 +3,7 @@ import type {
   WorkspaceSessionLaunchResult,
   WorkspaceSessionStartResult,
 } from "@openducktor/contracts";
+import { cachedSideChats } from "../../queries/side-chats";
 import type { HostClient } from "@openducktor/host-client";
 import type { QueryClient } from "@tanstack/react-query";
 import type { AgentSessionsStore } from "../../sessions/agent-sessions-store";
@@ -40,10 +41,15 @@ export const startWorkspaceSessionRuntime = async ({
     sessionId,
   );
   if (pendingDraftMcpWrite) await pendingDraftMcpWrite.catch(() => undefined);
+  // Linked owners are already projected by the inventory and never join the workspace list.
+  const linked = cachedSideChats(queryClient, workspace).some(
+    (chat) => chat.kind === "workspace_session" && chat.record.id === sessionId,
+  );
   const result = await host.workspaceSessionStart({
     workspaceId: workspace.workspaceId,
     sessionId,
   });
+  if (linked) return result;
   projectWorkspaceSessionResult(
     {
       workspaceId: workspace.workspaceId,

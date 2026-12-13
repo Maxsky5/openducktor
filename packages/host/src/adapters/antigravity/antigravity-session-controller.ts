@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import { randomUUID } from "node:crypto";
 import {
   type LoadSessionRequest,
@@ -6,6 +7,7 @@ import {
 } from "@agentclientprotocol/sdk/unstable";
 import {
   type AgentSessionLiveRef,
+  type AgentSessionForkPoint,
   type RuntimeSessionScope,
   type AgentSessionTranscriptEvent,
   type AntigravityMode,
@@ -78,6 +80,13 @@ export type AntigravityStartInput = {
   readonly mode: AntigravityMode;
 };
 
+export type AntigravityForkInput = AntigravityStartInput & {
+  readonly source: AgentSessionLiveRef;
+  readonly knownIds: ReadonlySet<string>;
+  readonly activeForkMessageId?: string | undefined;
+  readonly forkPoint?: AgentSessionForkPoint | undefined;
+};
+
 export type AntigravityReattachInput = AgentSessionLiveRef & {
   readonly sessionScope: RuntimeSessionScope;
   readonly systemPrompt?: string | undefined;
@@ -115,6 +124,7 @@ export class AntigravitySessionController {
           ),
         ),
       () => this.connection.now(),
+      this.connection.supportsFork,
     );
   }
 
@@ -275,52 +285,129 @@ export class AntigravitySessionController {
       this.sessions.assertNotHeldElsewhere(input);
       const existing = this.sessions.get(input.externalSessionId);
       if (existing && !existing.loading) return existing.summary();
-      return this.activate(input.sessionScope, async (callerBindingId, workflowsServer) => {
-        const entry = input.nativeSession;
-        const mcpServers = this.mcpServers(input, callerBindingId, input.externalSessionId);
-        const systemPrompt = input.systemPrompt ?? "";
-        const loadRequest: LoadSessionRequest = {
-          sessionId: input.externalSessionId,
-          cwd: input.workingDirectory,
-          mcpServers,
-          _meta: antigravitySessionMeta(systemPrompt, mcpServers),
-        };
-        const session = this.createSession({
-          ref: {
-            runnerId: input.runnerId,
-            workspaceId: input.workspaceId,
-            runtimeKind: "antigravity",
-            workingDirectory: input.workingDirectory,
-            externalSessionId: input.externalSessionId,
-          },
-          sessionScope: input.sessionScope,
-          systemPrompt,
-          title:
-            (input.sessionScope.kind === "repository" ? input.sessionScope.title : undefined) ??
-            entry?.title ??
-            input.externalSessionId,
-          startedAt: entry?.updatedAt ?? this.connection.now(),
-          callerBindingId,
-          mode: input.mode,
-        });
-        return this.finishSetup(session, async () => {
-          const agent = this.connection.agent();
-          // The loading session is registered, so its replay goes to it and nothing waits.
-          const { result: loaded } = await this.sessions.openNativeSession(
-            () =>
-              this.connection.request(() => agent.request(methods.agent.session.load, loadRequest)),
-            () => input.externalSessionId,
+      return this.activate(input.sessionScope, (binding, watch) =>
+        this.loadSession(input, binding, watch, false),
+      );
+    });
+  }
+
+  forkSession(input: AntigravityForkInput): Promise<AgentSessionSummary> {
+    const { source } = input;
+    return this.sessions.withGate(source.externalSessionId, async () => {
+      if (!this.connection.supportsFork)
+        throw new Error("This Antigravity profile does not support session forks.");
+      if (!isAbsolute(input.workingDirectory))
+        throw new Error("Select an absolute working directory for the Antigravity fork.");
+      this.sessions.assertNotHeldElsewhere(source);
+      const held = this.sessions.find(source);
+      const messageId = input.forkPoint?.messageId;
+      let cursorId: string | undefined;
+      if (input.activeForkMessageId) {
+        if (!held)
+          throw new Error("The Antigravity parent session closed. Start the side chat again.");
+        cursorId = held.forks.resolveTurnEnd(input.activeForkMessageId);
+      } else if (held) cursorId = held.forks.resolve(messageId, held.running);
+      else if (messageId) {
+        const transcript = this.newTranscript(source.externalSessionId, source.workingDirectory);
+        await replayAntigravitySession(this.connection, this.sessions, source, transcript);
+        cursorId = transcript.forks.resolve(messageId, false);
+      }
+      return this.activate(input.sessionScope, async (binding, watch) => {
+        const agent = this.connection.agent();
+        const mcpServers = this.mcpServers(input, binding, null);
+        const { sessionId } = await this.connection.request(() =>
+          agent.request(methods.agent.session.fork, {
+            sessionId: source.externalSessionId,
+            ...(cursorId !== undefined && { cursorId }),
+            cwd: input.workingDirectory,
+            mcpServers,
+            _meta: antigravitySessionMeta(input.systemPrompt, mcpServers),
+          }),
+        );
+        if (
+          !sessionId.trim() ||
+          sessionId === source.externalSessionId ||
+          input.knownIds.has(sessionId) ||
+          this.sessions.owns(sessionId)
+        )
+          throw new Error(
+            "Antigravity did not return a distinct session. Inspect the source before retrying.",
           );
-          session.open(loaded.configOptions);
-          session.finishReplay();
-          await Promise.all([
-            this.requireWorkflowsServer(workflowsServer),
-            session.applyMode(loaded.configOptions),
-          ]);
-          // The session stays in setup until its saved model applies, so no update publishes it.
-          await session.completeSetup(input.model, { provenance: "baseline" });
-        });
+        // Antigravity omits replay on fork. Only the new child needs to be loaded.
+        return this.sessions.withGate(sessionId, () =>
+          this.loadSession(
+            {
+              ...input,
+              runtimeKind: "antigravity",
+              externalSessionId: sessionId,
+              nativeSession: null,
+            },
+            binding,
+            watch,
+            true,
+          ),
+        );
       });
+    });
+  }
+
+  private async loadSession(
+    input: AntigravityReattachInput,
+    callerBindingId: string,
+    workflowsServer: WorkflowsMcpReadinessWatch | undefined,
+    fork: boolean,
+  ): Promise<AgentSessionSummary> {
+    const entry = input.nativeSession;
+    const mcpServers = this.mcpServers(
+      input,
+      callerBindingId,
+      fork ? null : input.externalSessionId,
+    );
+    const systemPrompt = input.systemPrompt ?? "";
+    const loadRequest: LoadSessionRequest = {
+      sessionId: input.externalSessionId,
+      cwd: input.workingDirectory,
+      mcpServers,
+      _meta: antigravitySessionMeta(systemPrompt, mcpServers),
+    };
+    const session = this.createSession({
+      ref: {
+        runnerId: input.runnerId,
+        workspaceId: input.workspaceId,
+        runtimeKind: "antigravity",
+        workingDirectory: input.workingDirectory,
+        externalSessionId: input.externalSessionId,
+      },
+      sessionScope: input.sessionScope,
+      systemPrompt,
+      title:
+        (input.sessionScope.kind === "repository" ? input.sessionScope.title : undefined) ??
+        entry?.title ??
+        input.externalSessionId,
+      startedAt: entry?.updatedAt ?? this.connection.now(),
+      callerBindingId,
+      mode: input.mode,
+    });
+    return this.finishSetup(session, async () => {
+      const agent = this.connection.agent();
+      // The loading session is registered, so its replay goes to it and nothing waits.
+      const { result: loaded } = await this.sessions.openNativeSession(
+        () => this.connection.request(() => agent.request(methods.agent.session.load, loadRequest)),
+        () => input.externalSessionId,
+      );
+      session.open(loaded.configOptions);
+      session.finishReplay();
+      await Promise.all([
+        this.requireWorkflowsServer(workflowsServer),
+        session.applyMode(loaded.configOptions),
+      ]);
+      // The session stays in setup until its saved model applies, so no update publishes it.
+      await session.completeSetup(
+        input.model,
+        fork
+          ? { admittedRoot: { ...session.ref, sessionScope: input.sessionScope } }
+          : { provenance: "baseline" },
+      );
     });
   }
 

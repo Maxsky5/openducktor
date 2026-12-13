@@ -2553,3 +2553,62 @@ describe("useSessionStartModalState", () => {
     await harness.unmount();
   });
 });
+
+test.each([
+  { supported: true, active: false, allowed: true },
+  { supported: false, active: false, allowed: false },
+  { supported: true, active: true, allowed: false },
+])(
+  "Antigravity Fork existing with profile support $supported and active source $active",
+  async ({ supported, active, allowed }) => {
+    const descriptor = structuredClone(ANTIGRAVITY_RUNTIME_DESCRIPTOR);
+    const harness = createHookHarness(
+      createBaseProps({
+        repoSettings: createBuildRepoSettingsForRuntime("antigravity"),
+        runtimeDefinitions: [descriptor],
+        initialCatalog: { ...CATALOG, runtime: descriptor },
+      }),
+      {
+        hostRuntimeStatusContext: createHostRuntimeStatusContextValue({
+          statusByKind: {
+            antigravity: createHostRuntimeStatusFixture({
+              kind: "antigravity",
+              antigravitySessionFork: supported,
+            }),
+          },
+        }),
+      },
+    );
+    await harness.mount();
+    try {
+      await harness.run(() =>
+        harness.getLatest().openStartModal({
+          source: "task_action",
+          taskWorkflow: specPlanBuildWorkflow,
+          taskId: "TASK-PR",
+          role: "build",
+          launchActionId: "pull_request",
+          existingSessionOptions: [
+            {
+              ...createExistingSessionWithModel({ value: "session", runtimeKind: "antigravity" }),
+              active,
+            },
+          ],
+          postStartAction: "kickoff",
+          title: "Generate PR",
+        }),
+      );
+      expect(harness.getLatest().availableStartModes.includes("fork")).toBe(allowed);
+      if (allowed) {
+        await harness.run(() => harness.getLatest().handleSelectStartMode("fork"));
+        expect(harness.getLatest().selectedRuntimeKind).toBe("antigravity");
+        expect(
+          harness.getLatest().selectedRuntimeDescriptor?.capabilities.sessionLifecycle
+            .supportsSessionFork,
+        ).toBe(true);
+      }
+    } finally {
+      await harness.unmount();
+    }
+  },
+);

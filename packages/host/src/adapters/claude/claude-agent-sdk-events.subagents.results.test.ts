@@ -68,7 +68,7 @@ describe("handleClaudeSdkMessage Agent tool results", () => {
             {
               type: "tool_result",
               tool_use_id: "toolu_agent_1",
-              content: [{ type: "text", text: "Found package.json" }],
+              content: [{ type: "text", text: "Found package.json\nagentId: internal" }],
             },
           ],
         },
@@ -98,6 +98,7 @@ describe("handleClaudeSdkMessage Agent tool results", () => {
         partId: "claude-subagent:toolu_agent_1",
         correlationKey: "toolu_agent_1",
         status: "completed",
+        responsePreview: "Found package.json",
         agent: "Explore",
         prompt: "Locate package.json",
         description: "Locate package.json path",
@@ -380,7 +381,7 @@ describe("handleClaudeSdkMessage Agent tool results", () => {
             {
               type: "tool_use",
               id: "toolu_agent_failed_without_reason",
-              name: "Agent",
+              name: "Task",
               input: {
                 subagent_type: "Explore",
                 prompt: "Locate callback.mjs",
@@ -431,10 +432,10 @@ describe("handleClaudeSdkMessage Agent tool results", () => {
       expect.objectContaining({
         kind: "subagent",
         status: "error",
-        error: "Claude subagent failed-agent-2 failed.",
         externalSessionId: "session-1::claude-subagent::failed-agent-2",
       }),
     );
+    expect(fallbackSubagentPart).not.toHaveProperty("error");
   });
 
   test("maps Claude async Agent launches as running background subagents", () => {

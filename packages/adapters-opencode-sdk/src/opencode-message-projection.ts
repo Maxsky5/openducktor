@@ -40,6 +40,7 @@ import {
   type AcceptedAgentUserMessage,
   type AgentEvent,
   detectAgentFileReferenceKind,
+  subagentResponsePreview,
 } from "@openducktor/core";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -257,7 +258,24 @@ export const projectVisibleInboxUser = (
     ? [projectInboxUser(item, state)]
     : [];
 
-type SubagentCompletion = { state: "completed" | "error" | "cancelled"; created: number };
+type SubagentCompletion = {
+  state: "completed" | "error" | "cancelled";
+  created: number;
+  body: string | undefined;
+};
+
+const subagentResultBody = (
+  message: SessionMessageSynthetic,
+  childID: string,
+  state: SubagentCompletion["state"],
+): string | undefined => {
+  if (message.description === undefined) return undefined;
+  const prefix = `<background-result kind="subagent" sessionID="${childID}" state="${state}" description="${message.description}">\n`;
+  const suffix = "\n</background-result>";
+  if (!message.text.startsWith(prefix) || !message.text.endsWith(suffix)) return undefined;
+  return message.text.slice(prefix.length, -suffix.length).trim();
+};
+
 const subagentCompletions = (
   messages: Iterable<SessionMessageInfo>,
 ): Map<string, SubagentCompletion> => {
@@ -295,8 +313,9 @@ const subagentCompletions = (
       )
     )
       continue;
+    const body = subagentResultBody(message, childID, state);
     for (const callID of openCalls.get(childID) ?? [])
-      completions.set(callID, { state, created: resultEndedAt(message) });
+      completions.set(callID, { state, created: resultEndedAt(message), body });
     openCalls.delete(childID);
   }
   return completions;
@@ -604,8 +623,13 @@ const projectAssistantContent = (
   if (prompt !== undefined) subagent.prompt = prompt;
   if (description !== undefined) subagent.description = description;
   if (metadata) subagent.metadata = metadata;
-  if (tool.error) subagent.error = tool.error;
-  else if (completion?.state === "error") subagent.error = "Subagent failed.";
+  if (status === "completed") {
+    const response = subagentResponsePreview(completion ? completion.body : tool.output);
+    if (response && response !== "Subagent completed without a text response.")
+      subagent.responsePreview = response;
+  }
+  const error = completion?.state === "error" ? completion.body : tool.error;
+  if (error) subagent.error = context?.redactError?.(error) ?? error;
   else if (completion?.state === "cancelled") subagent.error = "Subagent cancelled.";
   if (completion) subagent.endedAtMs = completion.created;
   else if (status !== "running" && tool.endedAtMs !== undefined)

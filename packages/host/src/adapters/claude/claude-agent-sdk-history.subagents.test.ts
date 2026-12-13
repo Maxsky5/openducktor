@@ -477,6 +477,7 @@ describe("claude-agent-sdk-history subagents", () => {
         partId: "claude-subagent:toolu_agent_1",
         correlationKey: "toolu_agent_1",
         status: "completed",
+        responsePreview: "Found package.json",
         agent: "Explore",
         prompt: "Locate package.json",
         description: "Locate package.json path",
@@ -555,6 +556,7 @@ describe("claude-agent-sdk-history subagents", () => {
 <output-file>/tmp/agent-1.output</output-file>
 <status>completed</status>
 <summary>Agent "Review spec compliance" finished</summary>
+<result>All requirements passed.</result>
 </task-notification>`,
             },
           }),
@@ -566,8 +568,8 @@ describe("claude-agent-sdk-history subagents", () => {
         history
           .flatMap((message) => message.parts)
           .filter((part) => part.kind === "subagent")
-          .map((part) => [part.externalSessionId, part.status]),
-      ).toEqual([["session-1::claude-subagent::agent-1", "completed"]]);
+          .map((part) => [part.externalSessionId, part.status, part.responsePreview]),
+      ).toEqual([["session-1::claude-subagent::agent-1", "completed", "All requirements passed."]]);
     },
   );
 
@@ -911,7 +913,7 @@ output_file: /tmp/child-agent.output`,
     });
   });
 
-  test("anchors nested Claude Agent results to the selected subagent transcript", () => {
+  test("anchors legacy Claude Task results to the selected subagent transcript", () => {
     const parentExternalSessionId = "session-1::claude-subagent::parent-agent";
     const history = toClaudeHistoryMessages(
       [
@@ -927,7 +929,7 @@ output_file: /tmp/child-agent.output`,
               {
                 type: "tool_use",
                 id: "toolu_agent_1",
-                name: "Agent",
+                name: "Task",
                 input: {
                   description: "Inspect nested behavior",
                   subagent_type: "Explore",
@@ -975,6 +977,7 @@ output_file: /tmp/child-agent.output`,
     ).toMatchObject({
       kind: "subagent",
       externalSessionId: `${parentExternalSessionId}::claude-subagent::child-agent`,
+      responsePreview: "Nested inspection complete",
     });
   });
 
@@ -1089,10 +1092,10 @@ output_file: /tmp/child-agent.output`,
       expect.objectContaining({
         kind: "subagent",
         status: "error",
-        error: "Claude subagent failed-agent-2 failed.",
         externalSessionId: "session-1::claude-subagent::failed-agent-2",
       }),
     ]);
+    expect(subagentParts[1]).not.toHaveProperty("error");
   });
 
   test("hydrates Claude async Agent launches as running background subagents", () => {

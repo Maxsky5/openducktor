@@ -1,3 +1,4 @@
+import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
 import { replaceNavigatorClipboard } from "@/test-utils/mock-clipboard";
 import { BackgroundOperationNotifications } from "@/features/session-startup/background-operation-notifications";
 import { HostChannelRequestError, hostChannelInvokeError } from "@openducktor/host-client/channel";
@@ -66,6 +67,7 @@ import {
 import {
   AgentSessionReadModelStateContext,
   AgentSessionsContext,
+  AgentOperationsContext,
   HostRuntimeStatusContext,
 } from "@openducktor/frontend-core/sessions/session-contexts";
 import { workspaceSessionQueryKeys } from "@openducktor/frontend-core/queries/workspace-sessions";
@@ -686,7 +688,9 @@ function TestWorkspaceScope({
                     Open workspace {entry.workspaceName}
                   </button>
                 ))}
-                {children}
+                <AgentOperationsContext value={createAgentOperationsFixture()}>
+                  {children}
+                </AgentOperationsContext>
               </HostRuntimeStatusContext>
             </RuntimeDefinitionsContext>
           </TaskSnapshotContext>

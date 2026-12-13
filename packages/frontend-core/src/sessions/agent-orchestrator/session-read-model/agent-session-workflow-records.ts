@@ -31,6 +31,7 @@ const pruneRecordlessWorkflowSessions = (
   for (const session of listAgentSessions(projected)) {
     if (
       !isWorkflowAgentSession(session) ||
+      session.sideChatId !== undefined ||
       session.sessionAssociation.workspaceId !== workspaceId
     ) {
       continue;

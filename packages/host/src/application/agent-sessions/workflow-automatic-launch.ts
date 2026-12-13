@@ -41,6 +41,7 @@ export const resolveAutomaticLaunch = (
       catch: (cause) => launchValidationError(errorMessage(cause)),
     });
     const records = yield* deps.tasks.agentSessionsList({
+      rootsOnly: true,
       workspaceId: request.workspaceId,
       taskId: request.taskId,
     });

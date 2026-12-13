@@ -1,6 +1,8 @@
 import { type WorkflowLaunchActionId as SessionLaunchActionId } from "@openducktor/workflows";
 import {
   resolveRuntimeProfileId,
+  runtimeDescriptorForProfile,
+  type RuntimeProfileEntry,
   type RuntimeDescriptor,
   type RuntimeKind,
   type RuntimeProfileId,
@@ -17,6 +19,8 @@ import {
   filterRuntimeDefinitionsForStartMode,
   resolveRuntimeKindSelection,
 } from "../../lib/agent-runtime";
+import { profileAllowsFork } from "../session-forks";
+import { useHostRuntimeProfiles } from "../session-contexts";
 import { matchesAgentSessionIdentity } from "../../lib/agent-session-identity";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import type { SessionStartModalIntent } from "./session-start-modal-types";
@@ -140,20 +144,30 @@ const resolveInitialStartState = ({
 
 const buildSourceSelectionDraft = ({
   catalog,
+  profiles,
   options,
   runtimeDefinitions,
   startMode,
   sourceSessionValue,
 }: {
   catalog: AgentModelCatalog | null;
+  profiles: readonly RuntimeProfileEntry[];
   options: SessionStartExistingSessionOption[];
   runtimeDefinitions: RuntimeDescriptor[];
   startMode: "reuse" | "fork";
   sourceSessionValue: string;
 }): SourceSelectionDraft => {
   const sourceSelection = resolveSourceSelection(options, sourceSessionValue);
+  const profile = profiles.find(
+    (entry) => entry.id === sourceSelection?.runtimeProfileId && !entry.removed,
+  );
   const runtimeKind = resolveRuntimeKindSelection({
-    runtimeDefinitions: filterRuntimeDefinitionsForStartMode(runtimeDefinitions, startMode),
+    runtimeDefinitions: filterRuntimeDefinitionsForStartMode(
+      runtimeDefinitions.map((definition) =>
+        runtimeDescriptorForProfile(definition, profile?.status),
+      ),
+      startMode,
+    ),
     requestedRuntimeKind: sourceSelection?.runtimeKind ?? null,
   });
   const runtimeProfileId =
@@ -234,15 +248,32 @@ export function useSessionStartModalReuseState({
   const [selectedStartMode, setSelectedStartMode] = useState<AgentSessionStartMode>("fresh");
   const [selectedSourceSessionValue, setSelectedSourceSessionValue] = useState("");
 
+  const profiles = useHostRuntimeProfiles();
+  const canFork = useCallback(
+    (option: SessionStartExistingSessionOption) =>
+      !option.active &&
+      profileAllowsFork(
+        option.sourceSession,
+        option.runtimeProfileId ?? option.selectedModel?.runtimeProfileId,
+        profiles,
+      ),
+    [profiles],
+  );
+  const allOptions = intent?.existingSessionOptions ?? EMPTY_EXISTING_SESSION_OPTIONS;
+  const forkOptions = useMemo(() => allOptions.filter(canFork), [allOptions, canFork]);
   const availableStartModes = useMemo<AgentSessionStartMode[]>(
     () =>
       intent
-        ? [...intent.taskWorkflow.launchDefinition(intent.launchActionId).startModes]
+        ? intent.taskWorkflow
+            .launchDefinition(intent.launchActionId)
+            .startModes.filter(
+              (mode) => mode !== "fork" || !allOptions.length || forkOptions.length > 0,
+            )
         : ["fresh"],
-    [intent],
+    [allOptions.length, forkOptions.length, intent],
   );
 
-  const existingSessionOptions = intent?.existingSessionOptions ?? EMPTY_EXISTING_SESSION_OPTIONS;
+  const existingSessionOptions = selectedStartMode === "fork" ? forkOptions : allOptions;
   const selectedStartModeHasSource = selectedStartMode === "reuse" || selectedStartMode === "fork";
   const effectiveSelectedStartMode =
     selectedStartModeHasSource &&
@@ -264,6 +295,7 @@ export function useSessionStartModalReuseState({
     ): void => {
       const nextDraft = buildSourceSelectionDraft({
         catalog,
+        profiles,
         options,
         runtimeDefinitions,
         startMode,
@@ -277,6 +309,7 @@ export function useSessionStartModalReuseState({
     },
     [
       catalog,
+      profiles,
       existingSessionOptions,
       runtimeDefinitions,
       setRequestedRuntimeKind,
@@ -299,18 +332,39 @@ export function useSessionStartModalReuseState({
         initialStartMode: nextIntent.initialStartMode,
         initialSourceSession: nextIntent.initialSourceSession,
       });
+      const options = nextIntent.existingSessionOptions ?? [];
+      const initialOptions =
+        nextState.selectedStartMode === "fork" ? options.filter(canFork) : options;
+      if (nextState.selectedStartMode === "fork" && initialOptions.length !== options.length) {
+        nextState.selectedSourceSessionValue = resolveInitialSourceSessionValue(
+          initialOptions,
+          nextIntent.initialSourceSession,
+        );
+        if (
+          !initialOptions.length &&
+          nextIntent.taskWorkflow
+            .launchDefinition(nextIntent.launchActionId)
+            .startModes.includes("reuse")
+        ) {
+          nextState.selectedStartMode = "reuse";
+          nextState.selectedSourceSessionValue = resolveInitialSourceSessionValue(
+            options,
+            nextIntent.initialSourceSession,
+          );
+        }
+      }
       setSelectedStartMode(nextState.selectedStartMode);
       setSelectedSourceSessionValue(nextState.selectedSourceSessionValue);
       if (nextState.selectedStartMode === "reuse" || nextState.selectedStartMode === "fork") {
         applySourceSessionSelection(
           nextState.selectedStartMode,
           nextState.selectedSourceSessionValue,
-          nextIntent.existingSessionOptions ?? [],
+          nextState.selectedStartMode === "fork" ? initialOptions : options,
         );
       }
       return nextState;
     },
-    [applySourceSessionSelection],
+    [applySourceSessionSelection, canFork],
   );
 
   const effectiveSelectedSourceSessionValue =
@@ -323,6 +377,7 @@ export function useSessionStartModalReuseState({
       effectiveSelectedStartMode === "reuse" && effectiveSelectedSourceSessionValue
         ? buildSourceSelectionDraft({
             catalog,
+            profiles,
             options: existingSessionOptions,
             runtimeDefinitions,
             startMode: "reuse",
@@ -334,6 +389,7 @@ export function useSessionStartModalReuseState({
           },
     [
       catalog,
+      profiles,
       effectiveSelectedSourceSessionValue,
       effectiveSelectedStartMode,
       existingSessionOptions,
@@ -343,7 +399,8 @@ export function useSessionStartModalReuseState({
 
   const handleSelectStartMode = useCallback(
     (startMode: AgentSessionStartMode): void => {
-      if ((startMode === "reuse" || startMode === "fork") && existingSessionOptions.length === 0) {
+      const options = startMode === "fork" ? forkOptions : allOptions;
+      if ((startMode === "reuse" || startMode === "fork") && options.length === 0) {
         return;
       }
 
@@ -353,7 +410,7 @@ export function useSessionStartModalReuseState({
       }
 
       const nextSourceSessionValue = resolveSelectedSourceSessionValue(
-        existingSessionOptions,
+        options,
         selectedSourceSessionValue,
       );
       if (!nextSourceSessionValue) {
@@ -361,9 +418,9 @@ export function useSessionStartModalReuseState({
       }
 
       setSelectedSourceSessionValue(nextSourceSessionValue);
-      applySourceSessionSelection(startMode, nextSourceSessionValue);
+      applySourceSessionSelection(startMode, nextSourceSessionValue, options);
     },
-    [applySourceSessionSelection, existingSessionOptions, selectedSourceSessionValue],
+    [applySourceSessionSelection, allOptions, forkOptions, selectedSourceSessionValue],
   );
 
   const handleSelectSourceSessionValue = useCallback(

@@ -3,7 +3,6 @@ import {
   type AgentChatHandoffSendInput,
   type AgentChatHandoffCheckInput,
   type AgentChatHandoffResult,
-  type AgentChatRef,
   type AgentSessionLiveRef,
   type HandoffLink,
   type WorkflowFailure,
@@ -15,20 +14,7 @@ export type HandoffSendResult = AgentChatHandoffResult & {
   handoff: { destination: AgentChatHandoffSendInput["destination"] };
 };
 
-export const handoffChatKey = (chat: AgentChatRef) =>
-  JSON.stringify(
-    chat.kind === "workspace_session"
-      ? [chat.workspaceId, chat.kind, chat.sessionId]
-      : [
-          chat.workspaceId,
-          chat.kind,
-          chat.taskId,
-          chat.role,
-          chat.first.runtimeKind,
-          chat.first.workingDirectory,
-          chat.first.externalSessionId,
-        ],
-  );
+export { handoffChatKey } from "../../domain/handoff-chat-key";
 
 export const handoffFailure = (
   stage: string,

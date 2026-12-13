@@ -223,6 +223,56 @@ describe("live server requests", () => {
     expect(await start).toBe("started");
   });
 
+  test("match a late receipt before clients and queues see it", async () => {
+    const seen: AgentSessionLiveEnvelope[] = [];
+    const done = Promise.withResolvers<void>();
+    const forward = createRunnerHostEventForwarder({
+      confirmQueued: (payload) => {
+        if (payload.type !== "transcript_event" || payload.event.type !== "user_message")
+          return Effect.die(new Error("Expected a user message."));
+        return Effect.succeed({
+          ...payload,
+          event: { ...payload.event, submissionId: "question" },
+        });
+      },
+      publish: (event) => {
+        if (event.channel === "openducktor://agent-session-live-event") seen.push(event.payload);
+      },
+      messageQueues: {
+        listQueues: () => [],
+        observeChanges: (items) =>
+          Effect.sync(() => {
+            seen.push(...items);
+            done.resolve();
+          }),
+      },
+      observeLive: (payload) => {
+        seen.push(payload);
+      },
+      reportFailure: (failure) => Effect.die(failure),
+    });
+    forward.onHostEvent({
+      channel: "openducktor://agent-session-live-event",
+      payload: {
+        type: "transcript_event",
+        event: {
+          type: "user_message",
+          sessionRef: queue.target,
+          externalSessionId: queue.target.externalSessionId,
+          messageId: "native-id",
+          message: "Why?",
+          parts: [],
+          state: "read",
+          timestamp: "2026-03-04T00:00:00Z",
+        },
+      },
+    });
+    await done.promise;
+    forward.close();
+    expect(seen).toHaveLength(3);
+    for (const item of seen) expect(item).toMatchObject({ event: { submissionId: "question" } });
+  });
+
   test("pause the queue of a failed turn before the clients see it, in the order of the events", async () => {
     const steps: string[] = [];
     const pauseStarted = Promise.withResolvers<void>();

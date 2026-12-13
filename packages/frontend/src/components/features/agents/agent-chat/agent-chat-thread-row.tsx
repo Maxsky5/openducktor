@@ -8,13 +8,13 @@ import type { AgentChatTranscriptRow } from "@openducktor/frontend-core/sessions
 import { AgentCompactionSeparator } from "./agent-compaction-separator";
 import { AgentTranscriptSeparator } from "./agent-transcript-separator";
 import { AgentTurnDurationSeparator } from "./agent-turn-duration-separator";
-import type { ParentSessionRuntimeContext } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
+import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 
 type AgentChatTranscriptRowProps = {
   row: AgentChatTranscriptRow;
   modelCatalog?: AgentChatThreadModel["modelCatalog"];
   isStreamingAssistantMessage: boolean;
-  sessionIdentity: ParentSessionRuntimeContext | null;
+  sessionIdentity: AgentSessionTranscriptTarget | null;
   runtimePresentation: AgentChatRuntimePresentation;
   subagentPendingApprovalCount?: number;
   subagentPendingQuestionCount?: number;

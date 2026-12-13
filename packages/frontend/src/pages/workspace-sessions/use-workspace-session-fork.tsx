@@ -8,6 +8,7 @@ import { useSessionViewActive } from "@openducktor/frontend-core/sessions/naviga
 import {
   sessionForkRequestKey,
   useSessionForkRequests,
+  useReplyForkSupport,
 } from "@openducktor/frontend-core/sessions/session-forks";
 import { workspaceSessionIdentity } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/use-stable-agent-session-identity";
@@ -39,10 +40,11 @@ export function useWorkspaceSessionFork({
     committedRecord: WorkspaceSession | null;
   } | null>(null);
   const source = useStableAgentSessionIdentity(workspaceSessionIdentity(record));
-  const open = request?.open === true && active && record.archivedAt === null;
+  const supported = useReplyForkSupport(source, record.runtimeProfileId);
+  const open = supported && request?.open === true && active && record.archivedAt === null;
   const present = useDialogPresence(open);
   const actions = useMemo<AgentChatForkActions | null>(() => {
-    if (!source || record.archivedAt !== null) return null;
+    if (!supported || !source || record.archivedAt !== null) return null;
     return {
       disabledReason,
       isPending: (point) =>
@@ -72,6 +74,7 @@ export function useWorkspaceSessionFork({
       },
     };
   }, [
+    supported,
     source,
     record.archivedAt,
     disabledReason,

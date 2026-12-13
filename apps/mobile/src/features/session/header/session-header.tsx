@@ -1,3 +1,6 @@
+import { SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
+import { SessionSideChatsSheet } from "../panels/session-side-chats-sheet";
+import { SessionNoticeRow } from "../session-notice-row";
 import { useTaskActions } from "@/features/workflow/use-task-actions";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { formatSessionLink, type PullRequest, type SessionMcpNotice } from "@openducktor/contracts";
@@ -13,7 +16,7 @@ import {
 } from "@openducktor/frontend-core/tasks/pull-requests/pull-request-presentation";
 
 import { type NativeStackNavigationOptions, Stack, useRouter } from "expo-router";
-import { type ReactElement, useCallback, useMemo, useState } from "react";
+import { type ReactElement, use, useCallback, useMemo, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 
@@ -48,6 +51,7 @@ const COPY_DIRECTORY_ID = "copy-working-directory";
 const COPY_SESSION_LINK_ID = "copy-session-link";
 const ARCHIVE_CHAT_ID = "archive-chat";
 const PULL_REQUEST_ID = "pull-request";
+const SIDE_CHATS_ID = "side-chats";
 const SUBAGENTS_ID = "subagents";
 const MCP_SERVERS_ID = "mcp-servers";
 const NO_SUBAGENTS: readonly SubagentRow[] = Object.freeze([]);
@@ -62,9 +66,13 @@ const useSessionMenu = (
   target: SessionTarget,
   pullRequest: PullRequest | null,
   subagents: readonly SubagentRow[],
-  sheets: { openSubagents: () => void; mcp: { notices: number; open: () => void } | null },
+  sheets: {
+    openSideChats: (() => void) | null;
+    openSubagents: () => void;
+    mcp: { notices: number; open: () => void } | null;
+  },
 ) => {
-  const { openSubagents, mcp } = sheets;
+  const { openSideChats, openSubagents, mcp } = sheets;
   const router = useRouter();
   const { copyText } = useClipboardCopy();
   const openLink = useLinkOpener(undefined);
@@ -98,7 +106,7 @@ const useSessionMenu = (
       failed: "The working directory was not copied.",
     });
   }, [copyText, workingDirectory]);
-  // A read-only subagent view has no session link: only root sessions have one.
+  // Native subagents have no session link.
   const sessionLink = useMemo(() => {
     const address = readOnly ? null : sessionAddressOfTarget(target);
     return address === null ? null : formatSessionLink(address);
@@ -141,6 +149,8 @@ const useSessionMenu = (
         detail: mcp.notices > 0 ? mcpNoticeDetail(mcp.notices) : undefined,
       });
     }
+    if (openSideChats)
+      menu.push({ id: SIDE_CHATS_ID, title: "Side chats", icon: "messages-square" });
     if (subagents.length > 0) {
       menu.push({
         id: SUBAGENTS_ID,
@@ -153,7 +163,7 @@ const useSessionMenu = (
       menu.push({ id: ARCHIVE_CHAT_ID, title: "Archive Session", icon: "archive", command: true });
     }
     return menu;
-  }, [chatId, links, mcp, pullRequest, sessionLink, subagents, taskId]);
+  }, [chatId, links, mcp, openSideChats, pullRequest, sessionLink, subagents, taskId]);
   const select = useCallback(
     (id: string) => {
       if (id === TASK_DETAILS_ID) {
@@ -170,6 +180,10 @@ const useSessionMenu = (
       }
       if (id === COPY_SESSION_LINK_ID) {
         copySessionLink();
+        return;
+      }
+      if (id === SIDE_CHATS_ID) {
+        openSideChats?.();
         return;
       }
       if (id === SUBAGENTS_ID) {
@@ -203,6 +217,7 @@ const useSessionMenu = (
       links,
       mcp,
       openLink,
+      openSideChats,
       openSubagents,
       openTask,
       pullRequest,
@@ -296,6 +311,55 @@ const useTaskSessionMenus = ({
   };
 };
 
+function useSessionHeaderMenu(target: SessionTarget, pullRequest: PullRequest | null) {
+  const { identity, workspace, readOnly } = target;
+  // A Subagent session only shows its own activity, so it lists no Subagents.
+  const subagentRows = useSessionSubagentRows(identity);
+  const [subagentsOpen, setSubagentsOpen] = useState(false);
+  const openSubagents = useCallback(() => setSubagentsOpen(true), []);
+  const closeSubagents = useCallback(() => setSubagentsOpen(false), []);
+  const mcpSupported = useSessionMcpCapability();
+  const mcpNotices = useSessionSelector(identity, selectMcpNotices, Object.is);
+  const router = useRouter();
+  const openMcp = useCallback(
+    () => router.push(routes.mcpServers(workspace.workspaceId, identity)),
+    [identity, router, workspace.workspaceId],
+  );
+  const mcpNoticeCount = mcpNotices?.length ?? 0;
+  const mcp = useMemo(
+    () => (mcpSupported ? { notices: mcpNoticeCount, open: openMcp } : null),
+    [mcpNoticeCount, mcpSupported, openMcp],
+  );
+  const scope = use(SideChatContext);
+  const sideChats = scope && scope !== "child" && scope.supported && !readOnly ? scope : null;
+  const [sideChatsOpen, setSideChatsOpen] = useState(false);
+  const openSideChats = () => setSideChatsOpen(true);
+  const sheets = { openSubagents, mcp, openSideChats: sideChats ? openSideChats : null };
+  const menu = useSessionMenu(target, pullRequest, readOnly ? NO_SUBAGENTS : subagentRows, sheets);
+  const panels = (
+    <>
+      {sideChats?.starting ? (
+        <SessionNoticeRow tone="info">Starting side chat…</SessionNoticeRow>
+      ) : null}
+      {sideChats ? (
+        <SessionSideChatsSheet
+          visible={sideChatsOpen}
+          chats={sideChats}
+          onClose={() => setSideChatsOpen(false)}
+        />
+      ) : null}
+      {readOnly ? null : (
+        <SessionSubagentsSheet
+          rows={subagentRows}
+          visible={subagentsOpen}
+          onClose={closeSubagents}
+        />
+      )}
+    </>
+  );
+  return { menu, panels };
+}
+
 /**
  * The desktop session page header in the navigation bar. The title of a task session opens the
  * task details, as the desktop title button. A task session has the desktop session selector and
@@ -306,7 +370,9 @@ const useTaskSessionMenus = ({
  */
 export function SessionHeader({
   showsRail,
+  hidden,
 }: {
+  hidden: boolean;
   /** False when the side panel of a low or wide window shows the workflow rail. */
   showsRail: boolean;
 }): ReactElement | null {
@@ -327,30 +393,7 @@ export function SessionHeader({
     selectedModel: facts.selectedModel,
     modelCatalog,
   });
-  // A Subagent session only shows its own activity, so it lists no Subagents.
-  const subagentRows = useSessionSubagentRows(identity);
-  const [subagentsOpen, setSubagentsOpen] = useState(false);
-  const openSubagents = useCallback(() => setSubagentsOpen(true), []);
-  const closeSubagents = useCallback(() => setSubagentsOpen(false), []);
-  const mcpSupported = useSessionMcpCapability();
-  const mcpNotices = useSessionSelector(identity, selectMcpNotices, Object.is);
-  const router = useRouter();
-  const openMcp = useCallback(
-    () => router.push(routes.mcpServers(workspace.workspaceId, identity)),
-    [identity, router, workspace.workspaceId],
-  );
-  const mcpNoticeCount = mcpNotices?.length ?? 0;
-  const mcp = useMemo(
-    () => (mcpSupported ? { notices: mcpNoticeCount, open: openMcp } : null),
-    [mcpNoticeCount, mcpSupported, openMcp],
-  );
-  const sheets = useMemo(() => ({ openSubagents, mcp }), [mcp, openSubagents]);
-  const menu = useSessionMenu(
-    target,
-    task?.pullRequest ?? null,
-    readOnly ? NO_SUBAGENTS : subagentRows,
-    sheets,
-  );
+  const { menu, panels } = useSessionHeaderMenu(target, task?.pullRequest ?? null);
   // A Subagent session only shows its own activity, so it has no task menus.
   const workflowTaskId = readOnly ? null : taskId;
   const { historyItems, openHistorySession, quickItems, runQuickAction, confirmations } =
@@ -425,8 +468,9 @@ export function SessionHeader({
 
   return (
     <>
-      <Stack.Screen options={options} />
+      {hidden ? null : <Stack.Screen options={options} />}
       {confirmations}
+      {panels}
       {showsRail && owner.kind === "task" && !readOnly ? (
         <SessionWorkflowRail
           workspaceId={workspace.workspaceId}
@@ -435,13 +479,6 @@ export function SessionHeader({
           orientation="row"
         />
       ) : null}
-      {readOnly ? null : (
-        <SessionSubagentsSheet
-          rows={subagentRows}
-          visible={subagentsOpen}
-          onClose={closeSubagents}
-        />
-      )}
     </>
   );
 }

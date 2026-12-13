@@ -52,11 +52,12 @@ export const useTranscriptRowsContext = ({
     const context: ParentSessionRuntimeContext = {
       runnerId: identity.runnerId,
       runtimeKind: identity.runtimeKind,
+      runtimeProfileId: target.runtimeProfileId,
       workingDirectory: identity.workingDirectory,
     };
     if (sessionScope) context.sessionScope = sessionScope;
     return context;
-  }, [identity, sessionScope]);
+  }, [identity, sessionScope, target.runtimeProfileId]);
   const onFileLinkPress = useMemo<FileLinkHandler | undefined>(
     () => (workOwner ? (path) => router.push(routes.file(workOwner, path)) : undefined),
     [router, workOwner],

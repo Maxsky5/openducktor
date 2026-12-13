@@ -132,7 +132,7 @@ export class HostTaskClient {
     );
   }
 
-  /** Lists the root sessions of a workspace. The host needs `session.mentions.v1`. */
+  /** Lists sessions of a workspace. The host needs `session.mentions.v1`. */
   sessionDirectoryList(input: SessionDirectoryListInput): Promise<SessionDirectoryListResult> {
     return this.invokeFn("session_directory_list", sessionDirectoryListInputSchema.parse(input));
   }

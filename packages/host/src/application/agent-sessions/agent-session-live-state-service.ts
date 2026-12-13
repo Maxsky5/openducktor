@@ -15,6 +15,7 @@ import {
   defaultRuntimeProfileId,
   isAgentSessionLiveStateEnvelope,
   type RunnerWorkspaceRef,
+  isAcceptedUserMessage,
 } from "@openducktor/contracts";
 import { agentSessionRefKey, runnerWorkspaceKey } from "@openducktor/core";
 import { Effect } from "effect";
@@ -101,6 +102,17 @@ export const createAgentSessionLiveStateService = ({
   // One publication position lets independent live consumers compare the history they applied.
   const publishProjected = createAgentSessionLiveEnvelopePublisher(
     (envelope) => {
+      if (
+        envelope.type === "transcript_event" &&
+        isAcceptedUserMessage(envelope.event) &&
+        envelope.event.submissionId
+      ) {
+        const { sessionRef, submissionId, messageId } = envelope.event;
+        observations.accept({
+          type: "submission_acknowledged",
+          acknowledgement: { ref: sessionRef, submissionId, messageId, kind: "message" },
+        });
+      }
       observeWorkflowInput?.(envelope);
       publish(
         isAgentSessionLiveStateEnvelope(envelope) || envelope.type === "transcript_event"

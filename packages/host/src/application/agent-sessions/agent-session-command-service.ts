@@ -10,6 +10,9 @@ import type {
   AgentWorkflowSessionForkInput,
   AgentSessionControlForkInput,
   RunnerWorkspaceRef,
+  SideChatDiscardUnused,
+  SideChatStart,
+  SideChatUpdateTitle,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
@@ -122,8 +125,10 @@ export const createAgentSessionCommandService = ({
     runtime,
     turnPreparation,
   });
+  const sideChats = handoff?.sideChats;
   const goals = createSessionGoalCommands({
     goalRules,
+    sideChats,
     owner,
     runtime,
     turnPreparation,
@@ -148,6 +153,12 @@ export const createAgentSessionCommandService = ({
   return {
     ...runtime,
     handoff,
+    sideChats: sideChats && {
+      ...sideChats,
+      start: (input: SideChatStart) => owner.supervise(sideChats.start(input)),
+      discard: (input: SideChatDiscardUnused) => owner.supervise(sideChats.discard(input)),
+      updateTitle: (input: SideChatUpdateTitle) => owner.supervise(sideChats.updateTitle(input)),
+    },
     runMessageOperation: <A, E>(
       input: AgentMessageTarget,
       effect: Effect.Effect<A, E>,
@@ -419,7 +430,10 @@ export const createAgentSessionCommandService = ({
             const accepted = yield* deliverWithOwner(
               owner,
               ref,
-              (guard) => runtime.sendUserMessage(request, guard),
+              (guard) =>
+                sideChats
+                  ? sideChats.send(request, (prepared) => runtime.sendUserMessage(prepared, guard))
+                  : runtime.sendUserMessage(request, guard),
               options?.onSent,
             );
             if (accepted.type === "command_accepted") return accepted;

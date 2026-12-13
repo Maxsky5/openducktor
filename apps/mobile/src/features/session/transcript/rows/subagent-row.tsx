@@ -1,32 +1,65 @@
+import type { RuntimeKind } from "@openducktor/contracts";
+import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
+import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
+import { subagentCardDetail } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
+import {
+  createSubagentClock,
+  useSubagentDuration,
+} from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
 import { toSubagentTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
-import { memo, type ReactElement, useCallback, useMemo } from "react";
+import { memo, type ReactElement, useMemo } from "react";
 import { View } from "react-native";
+import { ScrollView } from "react-native-gesture-handler";
 import { StyleSheet } from "react-native-unistyles";
-import { describeSubagent, subagentPillColors } from "@/features/session/panels/subagent-rows";
+import { appStateVisibility } from "@/composition/app-visibility";
+import {
+  describeSubagent,
+  subagentCardLabel,
+  type SubagentView,
+} from "@/features/session/panels/subagent-rows";
 import { useAppTheme } from "@/theme/app-theme-context";
-import { sansWeight, touchSlop } from "@/theme/tokens";
+import { withAlpha } from "@/theme/color-alpha";
+import { AnchoredPopover, type PopoverCardSize, useAnchoredPopover } from "@/ui/anchored-popover";
+import { RuntimeIcon } from "@/ui/brand-icons";
 import { Icon } from "@/ui/icon";
+import { POPOVER_EDGE } from "@/ui/popover-placement";
+import { StatusDot } from "@/ui/status-dot";
 import { Text } from "@/ui/text";
-import { Touchable } from "@/ui/touchable";
+import { Touchable, type TouchableProps } from "@/ui/touchable";
+import { SessionFact } from "../../session-fact";
+import { useSessionSelector } from "../../use-session-selector";
 import { useTranscriptRows } from "../transcript-rows-context";
-import { StatusPill, ToolTiming } from "./row-parts";
+import { useRowVisible } from "../transcript-visibility";
 
-const NO_TIME_LABEL = "";
-/** The desktop `h-6` outline button, a little taller for a finger. Large text makes it grow. */
-const SESSION_BUTTON_HEIGHT = 30;
+const subagentClock = createSubagentClock(appStateVisibility);
+const CHEVRON_SIZE = 16;
+const RUNTIME_SIZE = 18;
 
-/**
- * The desktop `SubagentMessage`: a card with the Cpu tile, the agent name, its status and
- * execution mode pills, the timing, its task and failure, and the "Subagent session" button,
- * which opens the Read-only Session View of the Subagent.
- */
+const detailsSize: PopoverCardSize = ({ width, fontScale }) => ({
+  width: Math.min(340 * fontScale, width - POPOVER_EDGE * 2),
+  height: 220 * fontScale,
+});
+
+const STATUS_COLORS = {
+  pending: "mutedForeground",
+  running: "statusRunning",
+  success: "successAccent",
+  cancelled: "cancelledMuted",
+  destructive: "destructive",
+  warning: "statusInputUnread",
+} as const;
+
 export const SubagentRow = memo(function SubagentRow({
   meta,
   pendingCount,
+  timeLabel,
+  rowKey,
 }: {
   meta: SubagentMeta;
   pendingCount: number;
+  timeLabel: string;
+  rowKey: string;
 }): ReactElement {
   const theme = useAppTheme();
   const { parentSession, onOpenSubagent } = useTranscriptRows();
@@ -34,143 +67,199 @@ export const SubagentRow = memo(function SubagentRow({
     () => toSubagentTranscriptTarget({ ...meta, parentSession }),
     [meta, parentSession],
   );
-  const open = useCallback(() => {
-    if (target) onOpenSubagent(target);
-  }, [target, onOpenSubagent]);
   const subagent = describeSubagent(meta, target, pendingCount);
-  const pill = subagentPillColors(theme, subagent.tone);
+  const statusColor = STATUS_COLORS[subagent.tone];
+  const { trigger, show, view } = useAnchoredPopover(detailsSize);
+  const title = useSessionSelector(target, (child) => child?.title?.trim()) || subagent.name;
+  const runtime = meta.sourceSession ?? parentSession;
+  const profiles = useHostRuntimeProfiles();
+  const profile = resolveSessionProfileBadge({
+    runtimeKind: runtime.runtimeKind,
+    runtimeProfileId: runtime.runtimeProfileId,
+    profiles,
+  });
+  const task = subagent.summary ?? subagent.name;
+  const detail = subagentCardDetail(meta, pendingCount);
   return (
-    <View style={styles.card}>
-      <View style={styles.main} accessible accessibilityLabel={subagent.accessibilityLabel}>
-        <View style={styles.tile}>
-          <Icon name="cpu" size={16} colorValue={theme.desktop.pendingAccent} />
-        </View>
-        <View style={styles.body}>
-          {/* The name and its pills share one line, so the card stays short. */}
-          <View style={styles.titleLine}>
-            <Text numberOfLines={1} style={styles.name}>
-              {subagent.name}
-            </Text>
-            <StatusPill
-              label={subagent.statusLabel}
-              surface={pill.surface}
-              border={pill.border}
-              text={pill.text}
-            />
-            {subagent.mode ? (
-              <StatusPill
-                label={subagent.mode}
-                surface={theme.desktop.muted}
-                border={theme.desktop.border}
-                text={theme.desktop.mutedForeground}
-                weight="medium"
-              />
-            ) : null}
-            {/* A phone has no room for the clock time on this line, so it shows the duration. */}
-            <View style={styles.timing}>
-              <ToolTiming
-                activity={subagent.tone === "running" ? "running" : null}
-                durationMs={subagent.durationMs}
-                timeLabel={NO_TIME_LABEL}
-              />
-            </View>
+    <View ref={trigger} collapsable={false} style={styles.card}>
+      <SubagentButton
+        meta={meta}
+        rowKey={rowKey}
+        timeLabel={timeLabel}
+        label={(duration) =>
+          subagentCardLabel(subagent, detail, profile.ariaLabel, duration, timeLabel)
+        }
+        feedback={target ? "highlight" : "none"}
+        radius={theme.radius.md}
+        onPress={target ? () => onOpenSubagent({ ...target, title }) : undefined}
+        onLongPress={show}
+        delayLongPress={500}
+        accessibilityRole={target ? "button" : "text"}
+        accessibilityHint={
+          target
+            ? "Opens the read-only subagent transcript. Long press for details."
+            : "Long press for subagent details."
+        }
+        style={[styles.row, !target && styles.withoutChevron]}
+      >
+        <View>
+          <RuntimeIcon runtimeKind={runtime.runtimeKind} size={RUNTIME_SIZE} />
+          <View style={styles.dot}>
+            <StatusDot color={statusColor} running={subagent.tone === "running"} />
           </View>
-          {subagent.summary ? (
-            <Text numberOfLines={2} style={styles.summary}>
-              {subagent.summary}
-            </Text>
-          ) : null}
-          {subagent.error ? (
-            <Text selectable style={styles.error}>
-              {subagent.error}
-            </Text>
-          ) : null}
         </View>
-      </View>
-      {target ? (
-        <Touchable
-          feedback="scale"
-          radius={theme.radius.md}
-          onPress={open}
-          // The touch area reaches the platform touch target around the short button.
-          hitSlop={touchSlop(SESSION_BUTTON_HEIGHT)}
-          accessibilityRole="button"
-          accessibilityLabel="View subagent session"
-          accessibilityHint="Opens the Subagent session to read."
-          style={styles.button}
-        >
-          <Icon name="eye" size={14} colorValue={theme.desktop.foreground} />
-          <Text style={styles.buttonText}>Subagent session</Text>
-        </Touchable>
-      ) : null}
+        <View style={styles.identity}>
+          <Text variant="subhead" weight="medium" numberOfLines={1}>
+            {task}
+          </Text>
+          <Text
+            variant="caption1"
+            tone={subagent.tone === "destructive" ? "red" : "secondary"}
+            numberOfLines={1}
+          >
+            {detail}
+          </Text>
+        </View>
+      </SubagentButton>
+      <AnchoredPopover popover={view} accessibilityLabel="Subagent details">
+        {() => (
+          <SubagentDetails
+            subagent={subagent}
+            runtimeKind={runtime.runtimeKind}
+            runtimeLabel={profile.runtimeLabel}
+          />
+        )}
+      </AnchoredPopover>
     </View>
   );
 });
 
+/** Only the time and the button's screen reader label change on each tick. */
+function SubagentButton({
+  meta,
+  rowKey,
+  timeLabel,
+  label,
+  children,
+  ...props
+}: TouchableProps & {
+  meta: SubagentMeta;
+  rowKey: string;
+  timeLabel: string;
+  label: (duration: string | null) => string;
+}): ReactElement {
+  const { visibleRows } = useTranscriptRows();
+  const visible = useRowVisible(visibleRows, meta.status === "running" ? rowKey : null);
+  const duration = useSubagentDuration(meta, subagentClock, visible);
+  return (
+    <Touchable {...props} accessibilityLabel={label(duration)}>
+      {children}
+      <SubagentTiming duration={duration} timeLabel={timeLabel} />
+      {props.onPress ? (
+        <Icon name="chevron-right" size={CHEVRON_SIZE} color="secondaryLabel" />
+      ) : null}
+    </Touchable>
+  );
+}
+
+function SubagentTiming({
+  duration,
+  timeLabel,
+}: {
+  duration: string | null;
+  timeLabel: string;
+}): ReactElement | null {
+  if (!duration && !timeLabel) return null;
+  return (
+    <View style={styles.timing}>
+      {duration ? (
+        <Text variant="subhead" weight="medium" tabular>
+          {duration}
+        </Text>
+      ) : null}
+      {timeLabel ? (
+        <Text variant="footnote" tone="secondary" tabular>
+          {timeLabel}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function SubagentDetails({
+  subagent,
+  runtimeKind,
+  runtimeLabel,
+}: {
+  subagent: SubagentView;
+  runtimeKind: RuntimeKind;
+  runtimeLabel: string;
+}): ReactElement {
+  return (
+    <ScrollView contentContainerStyle={styles.details}>
+      <Text variant="subhead" weight="semibold">
+        {subagent.summary ?? subagent.name}
+      </Text>
+      <SessionFact label="Agent" icon={<Icon name="bot" size={16} color="secondaryLabel" />}>
+        <Text variant="footnote" weight="medium" style={styles.value}>
+          {subagent.name}
+        </Text>
+      </SessionFact>
+      {subagent.mode ? (
+        <SessionFact label="Mode" icon={<Icon name="layers" size={16} color="secondaryLabel" />}>
+          <Text variant="footnote" weight="medium" style={styles.value}>
+            {subagent.mode}
+          </Text>
+        </SessionFact>
+      ) : null}
+      <SessionFact label="Runtime" icon={<RuntimeIcon runtimeKind={runtimeKind} size={16} />}>
+        <Text variant="footnote" weight="medium" style={styles.value}>
+          {runtimeLabel}
+        </Text>
+      </SessionFact>
+      <SessionFact label="State" icon={<StatusDot color={STATUS_COLORS[subagent.tone]} />}>
+        <Text variant="footnote" weight="medium" style={styles.value}>
+          {subagent.statusLabel}
+        </Text>
+      </SessionFact>
+      {subagent.error ? (
+        <Text variant="footnote" tone="red" selectable>
+          {subagent.error}
+        </Text>
+      ) : null}
+    </ScrollView>
+  );
+}
+
 const styles = StyleSheet.create((theme) => ({
-  // The desktop article: `rounded-md border border-border bg-card px-3 py-2 shadow-sm my-2`.
   card: {
-    marginVertical: theme.space.sm,
+    alignSelf: "stretch",
+    marginVertical: theme.space.xs,
+    borderRadius: theme.radius.md,
+    borderCurve: "continuous",
+    backgroundColor: theme.desktop.chatSurface,
+    borderWidth: 1,
+    borderColor: withAlpha(theme.desktop.mutedForeground, 0.25),
+  },
+  row: {
+    minHeight: theme.touchTarget,
+    flexDirection: "row",
+    alignItems: "center",
     paddingHorizontal: theme.space.md,
     paddingVertical: theme.space.sm,
     gap: theme.space.sm,
-    borderRadius: theme.radius.md,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    borderColor: theme.desktop.border,
-    backgroundColor: theme.desktop.raised,
-    boxShadow: theme.shadows.card,
   },
-  main: { flexDirection: "row", alignItems: "flex-start", gap: theme.space.md },
-  // The desktop tile: `rounded-md border border-border bg-pending-surface p-2`.
-  tile: {
-    padding: theme.space.sm,
-    borderRadius: theme.radius.md,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    borderColor: theme.desktop.border,
-    backgroundColor: theme.desktop.pendingSurface,
+  withoutChevron: { paddingEnd: theme.space.md + theme.space.sm + CHEVRON_SIZE },
+  identity: { flex: 1, gap: theme.space.xxs },
+  timing: { alignItems: "flex-end", gap: theme.space.xxs },
+  dot: {
+    position: "absolute",
+    top: -4,
+    right: -4,
+    padding: 1,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.desktop.chatSurface,
   },
-  body: { flex: 1, minWidth: 0, gap: theme.space.xs },
-  titleLine: { flexDirection: "row", alignItems: "center", gap: theme.space.sm, minHeight: 20 },
-  timing: { flex: 1, alignItems: "flex-end" },
-  name: {
-    ...sansWeight("semibold"),
-    flexShrink: 1,
-    fontSize: 15,
-    lineHeight: 20,
-    color: theme.desktop.foreground,
-  },
-  summary: {
-    ...sansWeight("regular"),
-    fontSize: 14,
-    lineHeight: 20,
-    color: theme.desktop.mutedForeground,
-  },
-  error: {
-    ...sansWeight("medium"),
-    fontSize: 14,
-    lineHeight: 20,
-    color: theme.desktop.destructive,
-  },
-  // The desktop outline `xs` button: `h-6 rounded-md px-2 text-xs border border-input bg-card`.
-  button: {
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "flex-end",
-    gap: 6,
-    minHeight: SESSION_BUTTON_HEIGHT,
-    paddingHorizontal: theme.space.sm,
-    borderRadius: theme.radius.md,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    borderColor: theme.desktop.input,
-    backgroundColor: theme.desktop.raised,
-  },
-  buttonText: {
-    ...sansWeight("medium"),
-    fontSize: 13,
-    lineHeight: 18,
-    color: theme.desktop.foreground,
-  },
+  details: { padding: theme.space.md, gap: theme.space.sm },
+  value: { flexShrink: 1 },
 }));

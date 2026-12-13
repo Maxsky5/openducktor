@@ -153,6 +153,7 @@ const buildNodeServerCore = (
     resolveTaskStoreAccess: workspaceAdmissionService.resolveTaskStoreAccess,
     configuredTaskStore: input.taskStore,
     onQueuesCleared: (result) => messageDelivery.evict(result),
+    sessionEvents: { eventBus, runnerId },
     isWorkspaceBlocked: workspaceAdmissionService.isWorkspaceBlocked,
     onBackgroundFailure,
     workspaceSettingsService,

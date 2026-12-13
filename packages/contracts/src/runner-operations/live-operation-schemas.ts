@@ -5,6 +5,7 @@ import { runnerIdSchema } from "../runner-id-schemas";
 import { runnerWorkspaceRefSchema, workspaceIdSchema } from "../workspace-id-schemas";
 import {
   agentSessionLiveRefSchema,
+  agentSessionForkPointSchema,
   agentSessionRepositoryScopeSchema,
   agentSessionWorkflowScopeSchema,
 } from "../agent-session-schemas";
@@ -123,11 +124,24 @@ const startInputSchema = z.object({
   sessionScope: runtimeSessionScopeSchema,
   ...mcpLaunchFields,
 });
-const forkInputSchema = z.object({
-  ...agentSessionControlForkInputSchema.shape,
-  sessionScope: runtimeSessionScopeSchema,
-  ...mcpLaunchFields,
-});
+const forkInputSchema = agentSessionControlForkInputSchema
+  .safeExtend({
+    /**
+     * Codex, OpenCode and Claude require this accepted user message in the current snapshot.
+     * Antigravity uses the last item of a completed turn to resolve an exact native cursor.
+     */
+    activeForkMessageId: nonEmptyStringSchema.optional(),
+    sessionScope: runtimeSessionScopeSchema,
+    ...mcpLaunchFields,
+  })
+  .strip()
+  .refine(
+    (input) => !input.activeForkMessageId || (!input.forkPoint && !input.runtimeHistoryAnchor),
+    {
+      path: ["activeForkMessageId"],
+      message: "Choose only one target for the fork.",
+    },
+  );
 const resumeInputSchema = z.object({
   ...agentSessionControlResumeInputSchema.shape,
   sessionScope: runtimeSessionScopeSchema,
@@ -202,6 +216,31 @@ export const LIVE_OPERATIONS = {
   "live.loadContext": {
     input: z.strictObject({ input: loadContextInputSchema }),
     result: agentSessionContextUsageSchema.nullable(),
+  },
+  /** Null selects bounded context transfer. A whole-session fork has no target fields. */
+  "live.sideChatFork": {
+    input: z.strictObject({
+      input: agentSessionAuthorizedRootSchema.extend({
+        runtimeProfileId: runtimeProfileIdSchema,
+        active: z.boolean(),
+        lastCompleted: agentSessionForkPointSchema.optional(),
+        completedTurnEndId: nonEmptyStringSchema.optional(),
+        acceptedMessageId: nonEmptyStringSchema,
+      }),
+    }),
+    // Declare both fields in each branch so readWire cannot drop a conflicting target.
+    result: z
+      .union([
+        z.strictObject({
+          forkPoint: agentSessionForkPointSchema.optional(),
+          activeForkMessageId: z.never().optional(),
+        }),
+        z.strictObject({
+          forkPoint: z.never().optional(),
+          activeForkMessageId: nonEmptyStringSchema,
+        }),
+      ])
+      .nullable(),
   },
   "live.loadSessionDiff": {
     input: z.strictObject({ input: z.object(agentSessionLiveLoadDiffInputSchema.shape) }),

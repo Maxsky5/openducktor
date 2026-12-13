@@ -68,7 +68,7 @@ A shared process must not give every workspace the same workspace ID. Bind the m
 | OpenCode | Before a session uses workflow tools, `mcp.add` for the session directory with the bridge environment of its workspace. A directory keeps one binding, and a conflicting workspace fails the operation. |
 | Codex | Each `thread/start`, `thread/resume`, and `thread/fork` request sends `mcp_servers.openducktor.*` overrides with the bridge environment of the session workspace. |
 | Claude | Each session resolves the bridge from its own repository. |
-| Antigravity | Each `session/new` and `session/load` request sends a stdio MCP server named `openducktor` with the bridge environment of the session workspace. `ODT_ALLOWED_TOOLS` holds the tools of the session role, or all managed tools for a Workspace Session. `_meta.antigravity.eagerMcpServers` names each server of the request. Since Antigravity 1.5.26, the model otherwise reaches these tools only through `call_mcp_tool`. |
+| Antigravity | Each `session/new`, `session/fork`, and `session/load` request sends a stdio MCP server named `openducktor` with the bridge environment of the session workspace. `ODT_ALLOWED_TOOLS` holds the tools of the session role, or all managed tools for a Workspace Session. `_meta.antigravity.eagerMcpServers` names each server of the request. Since Antigravity 1.5.26, the model otherwise reaches these tools only through `call_mcp_tool`. |
 
 ### Calling session of browser tools
 
@@ -157,6 +157,21 @@ Set `usageLimit.resetsAtEpochMs` on a `turn_error` only from a structured reset 
 
 Expose a transient `forkPoint: { messageId }` in live events and history only after the final assistant reply's turn completes. Fork through that exact reply into a distinct idle child. Preserve the source and copy no pending inputs or queued messages. Honor separate source and destination directories. Fail if the runtime cannot meet this contract.
 
+#### Native fork points
+
+The selected profile determines fork support. Side chats use the end of the last completed turn when the runtime can fork there. A bounded copy includes eligible tool results after the last text reply and before the next turn. During the first turn, a native snapshot must include the accepted prompt and leave the child idle. When the source has no usable point, choose bounded context transfer before creation. A failed fork ends the attempt.
+
+| Runtime | Completed reply | Running source without an exact turn boundary |
+|---|---|---|
+| Codex | Use `thread/fork` with `lastTurnId`. | Defer goal continuation and check that only the child ended its unfinished turn. |
+| OpenCode | Use the end of the session or the point before the next user message. | OpenCode copies settled history. Check the admitted input and child activity. |
+| Claude Code | Fork the saved chain through the inclusive reply UUID. | Require the saved user UUID and a chain with no unanswered tool calls. |
+| Antigravity | Use the idle end or a cursor with `capabilities.fork` at the exact reply. | Use a bounded copy for side chats. Hide whole-session forks until the turn ends. |
+
+The Antigravity starter reads `sessionCapabilities.fork` from ACP `initialize`. Only a ready profile with `antigravitySessionFork: true` offers forks. An older host that omits the field offers none. The client advertises `session.cursors`. The adapter maps cursor anchors to history entries and keeps cursor IDs private. When a tool call ends the turn, a side chat needs a forkable cursor after that call. An ordinary reply fork still stops at the selected reply. A cursor capability update can remove a target.
+
+Send `session/fork` with the source ID, destination directory, managed MCP servers and role instructions. Omit `cursorId` for the whole session. Antigravity does not replay the fork, so load the distinct child with its own caller binding and apply its mode and model before publication.
+
 ### Session speed
 
 Set `speed.support` to `model` when the adapter can apply a speed level. Otherwise set it to `none`.
@@ -210,6 +225,8 @@ The runtime owns the goal state. OpenDucktor stores no goal data and runs no goa
 - Claude answers a refused `/goal <condition>` with text alone, and starts a model turn only after it sets the goal. The first model frame after the command reply therefore confirms a set. Claude writes its transcript on a 100 ms timer, so the adapter does not wait for the `goal_status` record before it confirms.
 - A Claude `goal_status` record with `met: true` reports a met goal, so the row shows `complete`. A record with `failed: true` reports an impossible goal, so the row shows `blocked`. A goal that ends for another reason, such as an unrecoverable error, shows `ended`.
 - Claude runs a `/goal clear` as a command turn that does not work on the goal. Until that clear ends, the Claude adapter shows the goal as `waiting_for_message`, not `active`. Claude `controlGoal` writes this status itself.
+- A side chat needs an accepted message ID to stay available after the user closes it. Reject `/goal <objective>` before the first message if the runtime only acknowledges the command.
+- For the first `/goal <objective>` of an Antigravity side chat, use prompt delivery to record the accepted message ID. Put any copied context after `/goal` in the ACP prompt. Restore the context prefix before the command in live and replayed messages so the host can verify and hide it. Only the objective names the chat.
 - Antigravity sends no goal state over ACP. It tells the agent of a `/goal` request to end its reply with `<!-- GOAL_COMPLETE -->`, or with `<!-- GOAL_CANCELLED -->` when the user asks it to stop. The adapter reads these markers live and in the replay, and removes them from the reply text. A stream holds back an end of the text that can still grow into a marker, so no part of a marker shows.
 - Antigravity has no command that clears a goal. Clear removes a goal that the agent already ended with no runtime call. Otherwise it sends the stop message that the Antigravity documentation names, and the goal leaves when the agent cancels it. Until then, the row shows `waiting_for_message`. A cancel without that stop message ends the goal, so the row shows `ended`. A new `/goal` replaces the goal.
 - For a new Codex session, the adapter disables saved goals if any visible model supports Persistent effort. A goal starts one Persistent turn with the objective as input and the current workflow instructions as context. The turn reports its effort in the transcript. After Codex accepts the objective, the adapter restores the selected effort for later turns with `thread/settings/update`. If the user did not select an effort, the adapter restores the model default. Select a model with Persistent support before setting a goal.

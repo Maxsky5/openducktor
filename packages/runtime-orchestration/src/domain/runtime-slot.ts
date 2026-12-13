@@ -76,20 +76,25 @@ export const createRuntimeSlot = (profile: RuntimeProfileSettings, updatedAt: st
   revision: 0,
 });
 
-export const toStatus = (slot: Slot): HostRuntimeStatus => ({
-  kind: slot.kind,
-  enabled: slot.enabled,
-  configuredExecutablePath: slot.configuredExecutablePath,
-  effectiveExecutablePath: slot.effectiveExecutablePath,
-  version: slot.version,
-  state: slot.state,
-  trigger: slot.trigger,
-  runtimeId: slot.handle?.runtime.runtimeId ?? null,
-  startedAt: slot.handle?.runtime.startedAt ?? null,
-  updatedAt: slot.updatedAt,
-  failure: slot.failure,
-  revision: slot.revision,
-});
+export const toStatus = (slot: Slot): HostRuntimeStatus => {
+  const status: HostRuntimeStatus = {
+    kind: slot.kind,
+    enabled: slot.enabled,
+    configuredExecutablePath: slot.configuredExecutablePath,
+    effectiveExecutablePath: slot.effectiveExecutablePath,
+    version: slot.version,
+    state: slot.state,
+    trigger: slot.trigger,
+    runtimeId: slot.handle?.runtime.runtimeId ?? null,
+    startedAt: slot.handle?.runtime.startedAt ?? null,
+    updatedAt: slot.updatedAt,
+    failure: slot.failure,
+    revision: slot.revision,
+  };
+  if (slot.kind === "antigravity" && slot.state === "ready" && slot.handle?.antigravitySessionFork)
+    status.antigravitySessionFork = true;
+  return status;
+};
 
 export const toProfileEntry = (slot: Slot): RuntimeProfileEntry => ({
   id: slot.profileId,

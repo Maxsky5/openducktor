@@ -12,6 +12,7 @@ export type SessionRoute = {
   readOnly: boolean;
   transcriptScope?: AgentSessionScope;
   pinSession?: true;
+  sideChatId?: string;
   /** The route asks to scroll to and focus the pending input of the session. */
   focusPendingInput: boolean;
   /** The startup attempt whose inline creation steps show at the top of the transcript. */
@@ -40,6 +41,8 @@ export const readSessionRoute = (raw: RawRouteParams): SessionRouteResult => {
     focusPendingInput: routeParam(raw["focus"]) === "pending-input",
     startupAttemptId: routeParam(raw["startupAttemptId"]),
   };
+  const sideChatId = routeParam(raw["sideChatId"]);
+  if (sideChatId) route.sideChatId = sideChatId;
   if (routeParam(raw["pinSession"]) === "1") route.pinSession = true;
   const transcriptScope = routeParam(raw["transcriptScope"]);
   if (route.readOnly && transcriptScope !== null) {

@@ -1,3 +1,4 @@
+import { sideChatSchema, sideChatStartResultSchema } from "./side-chat-schemas";
 import { z } from "zod";
 import { runnersListResultSchema } from "./runner-id-schemas";
 import { AGENT_ASSET_COMMAND_CONTRACTS } from "./agent-asset-schemas";
@@ -351,6 +352,10 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   session_html_preview_read: sessionHtmlPreviewReadResultSchema,
   session_mcp_options: SESSION_MCP_COMMAND_CONTRACTS.options.responseSchema,
   set_theme: voidResultSchema,
+  side_chat_discard_unused: voidResultSchema,
+  side_chat_start: sideChatStartResultSchema,
+  side_chat_update_title: voidResultSchema,
+  side_chats_list: z.array(sideChatSchema),
   system_get_platform: appPlatformSchema,
   system_list_open_in_tools: z.array(systemOpenInToolInfoSchema),
   system_open_directory_in_tool: okResultSchema,

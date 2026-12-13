@@ -20,7 +20,7 @@ import { withRestoredWorkspaceSessionWorktree } from "./workspace-session-worktr
 export type WorkspaceSessionRestoreDependencies = WorkspaceSessionTargetDependencies &
   WorkspaceSessionRecordReaderDependencies & {
     settings: Pick<WorkspaceSettingsService, "getLocalRepoConfig" | "readRepoSettings">;
-    store: Pick<WorkspaceSessionStorePort, "restore">;
+    store: Pick<WorkspaceSessionStorePort, "restore" | "listSideChatIds">;
     lifecycle: Pick<TaskSessionLifecycleCoordinator, "acquireWorktreeLifecycle">;
     operationGate: Pick<ReturnType<typeof createWorkspaceSessionOperationGate>, "run">;
   };
@@ -37,6 +37,7 @@ export const createWorkspaceSessionRestore = (
         Effect.gen(function* () {
           const { ref, session } = yield* recordFor(input);
           if (session.archivedAt === null) return session;
+          yield* store.listSideChatIds(ref);
           const target = session.executionTarget;
           const canonicalPath = yield* dependencies.worktreeFiles.resolveWorktreeRemovalPath(
             target.workingDirectory,

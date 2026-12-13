@@ -1,6 +1,7 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import {
   BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+  GOAL_SLASH_COMMAND,
   MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
 } from "@openducktor/contracts";
 import { describe, expect, jest, spyOn, test } from "bun:test";
@@ -147,11 +148,13 @@ const handoffParts = [{ kind: "text", text: "Continue." }] as const;
 const sendHandoff = (
   harness: Harness,
   ref: Awaited<ReturnType<typeof startBuildSession>>["ref"],
+  parts: readonly import("@openducktor/core").AgentUserMessagePart[] = handoffParts,
 ) => {
   const history = prepareRuntimeHandoffHistory({
     segments: [],
-    parts: handoffParts,
-    contextWindow: 1000,
+    parts,
+    inherited: { items: [{ author: "User", text: "Parent question" }], partialHistory: false },
+    contextWindow: 4096,
     usedTokens: 0,
     antigravityAdmissionId: admissionId,
     digest: (bytes) => createHash("sha256").update(bytes).digest("hex"),
@@ -159,13 +162,149 @@ const sendHandoff = (
   if (!history?.prefix) throw new Error("Expected a handoff frame.");
   return harness.controller.sendUserMessage({
     ...ref,
-    parts: [...handoffParts],
+    parts: [...parts],
     delivery: "new_turn",
     handoff: { admissionId, historyPrefix: history.prefix },
   });
 };
 
 describe("AntigravitySessionController", () => {
+  test("forks only the latest idle reply without a cursor and reloads the child with its role", async () => {
+    const harness = await createConnectedController();
+    const { ref } = await startBuildSession(harness);
+    const sent = sendText(harness, ref, "First");
+    const prompt = await harness.fake.waitForPrompts(1);
+    await sent;
+    const update: SessionUpdate = {
+      sessionUpdate: "agent_message_chunk",
+      messageId: "native-id",
+      content: { type: "text", text: "Done" },
+    };
+    await prompt.client.notify(methods.client.session.update, {
+      sessionId: ref.externalSessionId,
+      update,
+    });
+    prompt.respond({ stopReason: "end_turn" });
+    await settle();
+    const forkPoint = { messageId: `${ref.externalSessionId}:t1:i1` };
+    const source = await harness.controller.loadHistory(ref);
+    expect(source.at(-1)).toMatchObject({ forkPoint });
+    harness.fake.replays.set("fork-1", [
+      { sessionUpdate: "user_message_chunk", content: { type: "text", text: "First" } },
+      update,
+    ]);
+    const input = {
+      source: ref,
+      runnerId: ref.runnerId,
+      workspaceId: ref.workspaceId,
+      workingDirectory: "/repo/other",
+      sessionScope: workflowScope("qa"),
+      systemPrompt: "Review.",
+      forkPoint,
+    };
+    const child = await harness.controller.forkSession(input);
+    expect(child.externalSessionId).toBe("fork-1");
+    expect(child.status).toBe("idle");
+    expect(harness.fake.forked[0]).toMatchObject({
+      sessionId: ref.externalSessionId,
+      cwd: "/repo/other",
+      _meta: { antigravity: { systemPrompt: { append: "Review." } } },
+    });
+    expect(harness.fake.forked[0]).not.toHaveProperty("cursorId");
+    expect(harness.fake.loaded.map((entry) => entry.sessionId)).toEqual(["fork-1"]);
+    expect(mcpServerEnvs(harness.fake.loaded[0]?.mcpServers)[0]?.env.ODT_ALLOWED_TOOLS).toBe(
+      "odt_read_task",
+    );
+    expect(await harness.controller.loadHistory(ref)).toEqual(source);
+    expect(
+      (
+        await harness.controller.loadHistory({
+          ...ref,
+          workingDirectory: "/repo/other",
+          externalSessionId: "fork-1",
+        })
+      ).at(-1)?.text,
+    ).toBe("Done");
+    harness.fake.settings.forkId = ref.externalSessionId;
+    expect(
+      await harness.controller.forkSession(input).catch((cause: Error) => cause.message),
+    ).toContain("distinct");
+    expect(harness.fake.closed).toEqual([]);
+  });
+
+  test("a failed model write closes only the new Antigravity fork", async () => {
+    const harness = await createConnectedController();
+    const { ref } = await startBuildSession(harness);
+    const result = await harness.controller
+      .forkSession({
+        source: ref,
+        runnerId: ref.runnerId,
+        workspaceId: ref.workspaceId,
+        workingDirectory: ref.workingDirectory,
+        sessionScope: workflowScope("build"),
+        systemPrompt: "Build.",
+        model: { runtimeKind: "antigravity", providerId: "antigravity", modelId: "unknown-model" },
+      })
+      .catch((cause: Error) => cause.message);
+    expect(result).toContain("unknown-model");
+    expect(harness.fake.closed).toEqual(["fork-1"]);
+    expect(harness.controller.listSnapshots().map((entry) => entry.ref)).toEqual([ref]);
+    expect(
+      harness.changes.some((change) => change.admittedRoot?.externalSessionId === "fork-1"),
+    ).toBe(false);
+  });
+
+  test("tracks exact cursor grants and removals during the next turn", async () => {
+    const harness = await createConnectedController();
+    const { ref } = await startBuildSession(harness);
+    const sent = sendText(harness, ref, "One");
+    const prompt = await harness.fake.waitForPrompts(1);
+    await sent;
+    const notify = (update: SessionUpdate) =>
+      prompt.client.notify(methods.client.session.update, {
+        sessionId: ref.externalSessionId,
+        update,
+      });
+    await notify({
+      sessionUpdate: "agent_message_chunk",
+      messageId: "native",
+      content: { type: "text", text: "One" },
+    });
+    prompt.respond({ stopReason: "end_turn" });
+    await settle();
+    const second = sendText(harness, ref, "Two");
+    const active = await harness.fake.waitForPrompts(2);
+    await second;
+    const input = {
+      source: ref,
+      runnerId: ref.runnerId,
+      workspaceId: ref.workspaceId,
+      workingDirectory: ref.workingDirectory,
+      sessionScope: workflowScope("build"),
+      systemPrompt: "Build.",
+      forkPoint: { messageId: `${ref.externalSessionId}:t1:i1` },
+    };
+    expect(
+      await harness.controller.forkSession(input).catch((cause: Error) => cause.message),
+    ).toContain("cannot fork");
+    const cursor = { sessionUpdate: "cursor_update" as const, cursorId: "opaque" };
+    await notify({
+      ...cursor,
+      anchor: { type: "agent_message", messageId: "native", position: "after" },
+      capabilities: { fork: {} },
+    });
+    await settle();
+    await harness.controller.forkSession(input);
+    expect(harness.fake.forked[0]?.cursorId).toBe("opaque");
+    await notify({ ...cursor, capabilities: null });
+    await settle();
+    expect(
+      await harness.controller.forkSession(input).catch((cause: Error) => cause.message),
+    ).toContain("cannot fork");
+    expect(harness.controller.hasRunningTurn(ref.externalSessionId)).toBe(true);
+    active.respond({ stopReason: "end_turn" });
+    await settle();
+  });
   test("starts a session in its directory with the role tools, caller binding, and instructions", async () => {
     const harness = await createConnectedController();
     const { summary, ref } = await startBuildSession(harness);
@@ -267,6 +406,46 @@ describe("AntigravitySessionController", () => {
     ]);
     const replay = await harness.controller.loadHistory(ref);
     expect(replay).toMatchObject([{ role: "user", messageId: admissionId, text: content.text }]);
+  });
+
+  test("keeps /goal first on ACP and hides the copied context from the goal on replay", async () => {
+    const harness = await createConnectedController();
+    const { ref } = await startBuildSession(harness);
+    const sent = sendHandoff(harness, ref, [
+      { kind: "slash_command", command: GOAL_SLASH_COMMAND },
+      { kind: "text", text: "Summarize it" },
+    ]);
+    const prompt = await harness.fake.waitForPrompts(1);
+    const [content] = prompt.params.prompt;
+    if (content?.type !== "text") throw new Error("Expected a text prompt.");
+    expect(content.text).toStartWith("/goal ");
+    expect(content.text).toContain("Parent question");
+    expect(content.text).toEndWith("Summarize it");
+    prompt.respond({ stopReason: "end_turn" });
+    const accepted = await sent;
+    expect(accepted.messageId).toBe(admissionId);
+    expect(accepted.message).toEndWith("/goal Summarize it");
+    await settle();
+    expect(lastSnapshot(harness)?.goal?.objective).toBe("Summarize it");
+
+    await harness.controller.releaseSession(ref);
+    harness.fake.replays.set(ref.externalSessionId, [
+      { sessionUpdate: "user_message_chunk", content: { type: "text", text: "/goal" } },
+      {
+        sessionUpdate: "user_message_chunk",
+        content: { type: "text", text: content.text.slice(5) },
+      },
+    ]);
+    await harness.controller.reattachSession({ ...ref, sessionScope: workflowScope("build") });
+    expect(lastSnapshot(harness)?.goal?.objective).toBe("Summarize it");
+    expect(await harness.controller.loadHistory(ref)).toMatchObject([
+      {
+        role: "user",
+        messageId: admissionId,
+        text: accepted.message,
+        displayParts: accepted.parts,
+      },
+    ]);
   });
 
   test("an Antigravity prompt refusal before admission leaves no handoff message", async () => {

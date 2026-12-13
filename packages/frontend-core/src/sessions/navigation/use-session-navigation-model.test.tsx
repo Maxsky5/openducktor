@@ -1,15 +1,21 @@
 import "../../test-support/dom-environment";
 import { expect, mock, test } from "bun:test";
-import type {
-  AgentSessionRecord,
-  SidebarSessionGrouping,
-  WorkspaceSession,
+import {
+  REMOTE_SIDE_CHATS_CAPABILITY,
+  type AgentSessionRecord,
+  type SideChat,
+  type SidebarSessionGrouping,
+  type WorkspaceSession,
 } from "@openducktor/contracts";
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
-import { createTestClientConnection } from "../../test-support/test-client-connection";
+import {
+  createTestClientConnection,
+  createTestHostConnection,
+} from "../../test-support/test-client-connection";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import type { WorkspaceSessionLiveFacts } from "../../workspace-activity/workspace-activity-state";
+import { sideChatIdentity } from "../side-chat-model";
 import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
 import { agentSessionQueryKeys } from "../../queries/agent-sessions";
 import { workspaceSessionQueryKeys } from "../../queries/workspace-sessions";
@@ -118,6 +124,7 @@ test("joins session sources across workspaces and changes grouping without more 
   );
   const connection = createTestClientConnection({
     client: {
+      sideChatsList: async () => [],
       tasksList: async (workspace) => tasksByWorkspace.get(workspace.workspaceId) ?? [],
       agentSessionsListForTasks: readSessions,
       workspaceSessionListActive: async (workspaceId) =>
@@ -202,6 +209,7 @@ test("reports a failed batch session read and reads it again on retry", async ()
   let batchReads = 0;
   const connection = createTestClientConnection({
     client: {
+      sideChatsList: async () => [],
       tasksList: async () => [createWireTaskCardFixture({ id: "task-1", title: "Retry me" })],
       agentSessionsListForTasks: async (_workspace, taskIds) => {
         batchReads += 1;
@@ -240,10 +248,102 @@ test("reports a failed batch session read and reads it again on retry", async ()
   expect(batchReads).toBe(2);
 });
 
+test("reports a failed side chat read and keeps cached attention on a failed refresh", async () => {
+  const child: SideChat = {
+    kind: "workspace_session",
+    id: "child",
+    readOnly: false,
+    used: true,
+    record: chat("child", "/alpha", 1),
+    parent: { kind: "workspace_session", workspaceId: "alpha", sessionId: "parent" },
+  };
+  const sideChatsList = mock(async (): Promise<SideChat[]> => [child]);
+  sideChatsList.mockRejectedValueOnce(new Error("Side chat read failed."));
+  const connection = createTestClientConnection({
+    client: {
+      tasksList: async () => [],
+      workspaceSessionListActive: async () => [chat("parent", "/alpha", 1)],
+      sideChatsList,
+    },
+  });
+  const observer = createWorkspaceActivityObserverStub(
+    {},
+    {
+      alpha: {
+        kind: "ready",
+        sessions: new Map([
+          [agentSessionIdentityKey(sideChatIdentity(child)), facts({ pendingQuestion: true })],
+        ]),
+        faults: new Map(),
+      },
+    },
+  );
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ClientConnectionProvider connection={connection}>
+      <WorkspaceActivityContext.Provider value={observer}>
+        {children}
+      </WorkspaceActivityContext.Provider>
+    </ClientConnectionProvider>
+  );
+  const { result } = renderHook(() => useSessionNavigationModel([alpha], "none"), { wrapper });
+  await waitFor(() =>
+    expect(result.current.model.issues).toEqual([
+      { workspace: alpha, source: "side_chats", message: "Side chat read failed." },
+    ]),
+  );
+  const [issue] = result.current.model.issues;
+  if (!issue) throw new Error("Expected a side chat issue.");
+  result.current.retrySource(issue);
+  const attention = () => result.current.model.groups[0]?.entries[0]?.attention;
+  await waitFor(() => expect(attention()).toEqual(["question"]));
+  expect(result.current.model.issues).toEqual([]);
+
+  sideChatsList.mockRejectedValueOnce(new Error("Side chat refresh failed."));
+  await act(() => result.current.refresh("alpha"));
+  await waitFor(() =>
+    expect(result.current.model.issues).toEqual([
+      { ...issue, message: "Side chat refresh failed." },
+    ]),
+  );
+  expect(attention()).toEqual(["question"]);
+  await act(() => result.current.refresh(null));
+  await waitFor(() => expect(result.current.model.issues).toEqual([]));
+});
+
+test("skips side chat reads and refreshes on hosts without the capability", async () => {
+  const sideChatsList = mock(async () => []);
+  const connection = createTestClientConnection({
+    host: createTestHostConnection({
+      hasCapability: (capability) => capability !== REMOTE_SIDE_CHATS_CAPABILITY,
+      client: {
+        tasksList: async () => [],
+        workspaceSessionListActive: async () => [],
+        sideChatsList,
+      },
+    }),
+  });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ClientConnectionProvider connection={connection}>
+      <WorkspaceActivityContext.Provider value={createWorkspaceActivityObserverStub()}>
+        {children}
+      </WorkspaceActivityContext.Provider>
+    </ClientConnectionProvider>
+  );
+  const { result } = renderHook(() => useSessionNavigationModel([alpha], "none"), { wrapper });
+  await waitFor(() => expect(result.current.model.isLoading).toBe(false));
+  await act(() => result.current.refresh(null));
+  expect(result.current.model.issues).toEqual([]);
+  expect(sideChatsList).not.toHaveBeenCalled();
+});
+
 test("reads the tasks, chats, and task sessions of the refreshed workspaces again", async () => {
   const reads: string[] = [];
   const connection = createTestClientConnection({
     client: {
+      sideChatsList: async ({ workspaceId }) => {
+        reads.push(`side chats ${workspaceId}`);
+        return [];
+      },
       tasksList: async (workspace) => {
         reads.push(`tasks ${workspace.workspaceId}`);
         return [
@@ -276,6 +376,8 @@ test("reads the tasks, chats, and task sessions of the refreshed workspaces agai
     expect(reads.toSorted()).toEqual([
       "chats alpha",
       "chats beta",
+      "side chats alpha",
+      "side chats beta",
       "task sessions alpha",
       "task sessions beta",
       "tasks alpha",
@@ -285,13 +387,20 @@ test("reads the tasks, chats, and task sessions of the refreshed workspaces agai
 
   reads.length = 0;
   await act(() => result.current.refresh("beta"));
-  expect(reads.toSorted()).toEqual(["chats beta", "task sessions beta", "tasks beta"]);
+  expect(reads.toSorted()).toEqual([
+    "chats beta",
+    "side chats beta",
+    "task sessions beta",
+    "tasks beta",
+  ]);
 
   reads.length = 0;
   await act(() => result.current.refresh(null));
   expect(reads.toSorted()).toEqual([
     "chats alpha",
     "chats beta",
+    "side chats alpha",
+    "side chats beta",
     "task sessions alpha",
     "task sessions beta",
     "tasks alpha",
@@ -302,6 +411,7 @@ test("reads the tasks, chats, and task sessions of the refreshed workspaces agai
 test("keeps cached task sessions listed while the batch read of a new task fails", async () => {
   const connection = createTestClientConnection({
     client: {
+      sideChatsList: async () => [],
       tasksList: async () => [
         createWireTaskCardFixture({ id: "cached", title: "Cached task" }),
         createWireTaskCardFixture({ id: "new", title: "New task" }),
@@ -346,6 +456,7 @@ test("keeps every unchanged entry and the model of an equal rebuild", async () =
   ];
   const connection = createTestClientConnection({
     client: {
+      sideChatsList: async () => [],
       tasksList: async () => [createWireTaskCardFixture({ id: "build", title: "Build it" })],
       agentSessionsListForTasks: async (
         _workspace: import("@openducktor/contracts").WorkspaceRef,
@@ -402,6 +513,7 @@ test("gives a running chat a new entry when it starts to wait on background task
   const chats = [chat("server", "/alpha", Date.parse("2026-09-30T07:00:00.000Z"))];
   const connection = createTestClientConnection({
     client: {
+      sideChatsList: async () => [],
       tasksList: async () => [],
       agentSessionsListForTasks: async () => [],
       workspaceSessionListActive: async () => chats,
@@ -463,6 +575,7 @@ test("gives a running chat a new entry when it starts to wait on background task
 test("keeps the draft key when moving workspaces and ignores hidden untouched draft removal", async () => {
   const connection = createTestClientConnection({
     client: {
+      sideChatsList: async () => [],
       tasksList: async () => [],
       agentSessionsListForTasks: async () => [],
       workspaceSessionListActive: async () => [],
@@ -526,6 +639,7 @@ test("keeps a stable listKey across draft handoff and prunes it after the sessio
   const saved = chat("saved-1", "/alpha", Date.parse("2026-09-30T08:00:00.000Z"));
   const connection = createTestClientConnection({
     client: {
+      sideChatsList: async () => [],
       tasksList: async () => [],
       agentSessionsListForTasks: async () => [],
       workspaceSessionListActive: async () => [saved],

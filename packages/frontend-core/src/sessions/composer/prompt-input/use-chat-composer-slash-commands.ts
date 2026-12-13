@@ -11,7 +11,8 @@ import {
   RESERVED_SYSTEM_SLASH_COMMAND_TRIGGERS,
   type RuntimeWorkingDirectoryRef,
 } from "@openducktor/core";
-import { useMemo } from "react";
+import { SideChatContext, type SideChatScope } from "../../side-chats";
+import { use, useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toReusablePromptSlashCommand } from "../../send/agent-chat-reusable-prompts";
 import {
@@ -20,6 +21,15 @@ import {
 } from "../../../queries/runtime-catalog";
 import type { ChatComposerPromptInputRuntime } from "./chat-composer-prompt-input-runtime";
 import { useChatComposerRuntimeCatalogQuery } from "./use-chat-composer-runtime-catalog-query";
+
+const SIDE_COMMAND: AgentSlashCommand = {
+  id: "system:side",
+  trigger: "side",
+  title: "Side chat",
+  description: "Side chat",
+  source: "system",
+  hints: ["<question>"],
+};
 
 /**
  * Merges the menu commands. `/compact` comes from the runtime catalog and `/goal` from the
@@ -66,6 +76,7 @@ const openDucktorTriggersOf = (
   catalogCommands: readonly AgentSlashCommand[],
 ): ReadonlySet<string> =>
   new Set([
+    "side",
     ...(goalsAvailable ? [GOAL_SLASH_COMMAND.trigger] : []),
     ...catalogCommands
       .filter(isManualSessionCompactionSlashCommand)
@@ -101,7 +112,9 @@ export const useChatComposerSlashCommands = ({
   reusablePrompts,
   loadRuntimeCatalog,
   goalsAvailable,
+  sideChats,
 }: {
+  sideChats?: SideChatScope | undefined;
   promptInputRuntime: ChatComposerPromptInputRuntime;
   runtimeSupportsSlashCommands: boolean;
   reusablePrompts: ReusablePrompt[];
@@ -112,6 +125,9 @@ export const useChatComposerSlashCommands = ({
    */
   goalsAvailable: boolean;
 }) => {
+  const context = use(SideChatContext);
+  const scope = sideChats ?? context;
+  const sideAvailable = scope !== null && scope !== "child" && scope.blockedReason === null;
   const queryClient = useQueryClient();
   const slashCommandsQuery = useChatComposerRuntimeCatalogQuery({
     promptInputRuntime,
@@ -157,10 +173,16 @@ export const useChatComposerSlashCommands = ({
       mergeSlashCommands(
         runtimeSlashCommands,
         reusablePromptSlashCommands,
-        goalCommand ? [goalCommand] : [],
+        [...(goalCommand ? [goalCommand] : []), ...(sideAvailable ? [SIDE_COMMAND] : [])],
         openDucktorTriggers,
       ),
-    [reusablePromptSlashCommands, runtimeSlashCommands, goalCommand, openDucktorTriggers],
+    [
+      reusablePromptSlashCommands,
+      runtimeSlashCommands,
+      goalCommand,
+      openDucktorTriggers,
+      sideAvailable,
+    ],
   );
   const slashCommandCatalog = useMemo<AgentSlashCommandCatalog>(
     () => ({ commands: slashCommands }),
@@ -189,7 +211,10 @@ export const useChatComposerSlashCommands = ({
 
   return {
     supportsSlashCommands:
-      runtimeSupportsSlashCommands || reusablePrompts.length > 0 || goalCommand !== null,
+      sideAvailable ||
+      runtimeSupportsSlashCommands ||
+      reusablePrompts.length > 0 ||
+      goalCommand !== null,
     slashCommandCatalog,
     slashCommands,
     slashCommandsError,

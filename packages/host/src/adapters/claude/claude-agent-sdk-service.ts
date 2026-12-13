@@ -216,7 +216,7 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
     return requireClaudeSessionScope(input.sessionScope, "fork Claude session").pipe(
       Effect.flatMap((scope) => {
         const forkPoint = input.forkPoint;
-        if (!forkPoint) {
+        if (!forkPoint && !input.activeForkMessageId) {
           return this.createSession(
             input,
             runtimeId,
@@ -224,7 +224,7 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
           );
         }
         const forkInput: Parameters<typeof forkClaudeReply>[0] = {
-          input: { ...input, forkPoint },
+          input,
           scope,
           sessionStore: this.sessionStore,
           historyReader: this.historyReader,

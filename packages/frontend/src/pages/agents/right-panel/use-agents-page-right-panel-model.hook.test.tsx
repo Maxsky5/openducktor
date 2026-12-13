@@ -1,17 +1,8 @@
 import { taskSessionFileContext } from "../shell/task-session-file-context";
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { act, fireEvent, screen } from "@testing-library/react";
-import { useRef, useState } from "react";
-import { AgentsPageRightPanelRuntime } from "../shell/agents-page-right-panel-runtime";
-import type { GitDiffRefresh } from "@openducktor/frontend-core/git/contracts";
-import { SessionViewContext } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import type { ToolTabKind } from "@/features/session-panels";
 import type { TaskExecutionSelectedFile } from "@/components/features/agents/task-execution-file-explorer-model";
 import { createSessionPanelFixture } from "@/test-utils/session-panel-fixtures";
-import {
-  createDialogPreviewHarness,
-  dialogTextFile,
-} from "@/components/features/agents/agent-chat/agent-session-dialog-preview-test-harness";
 import type { PullRequest } from "@openducktor/contracts";
 import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { createClientQueryClient } from "@openducktor/frontend-core/connection/client-query-client";
@@ -592,97 +583,3 @@ describe("useAgentsPageRightPanelModel", () => {
     await harness.unmount();
   });
 });
-
-for (const outcome of [
-  "saved",
-  "failed",
-  "task-changed",
-  "repository-changed",
-  "unmounted",
-  "repository-view",
-  "hidden-view",
-] as const) {
-  test(`dialog file save refreshes only its mounted task worktree: ${outcome}`, async () => {
-    buildToolsSnapshotState.current.gitPanelContextMode =
-      outcome === "repository-view" ? "repository" : "worktree";
-    let changeSelection: (next: HookArgs | null) => void = () => {};
-    // The dialog harness saves the files of workspace "workspace".
-    const activeWorkspace = {
-      workspaceId: "workspace",
-      workspaceName: "Repo",
-      checkout: testWorkspaceRecordCheckout(),
-    };
-    const initialArgs = createHookArgs({
-      activeWorkspace,
-      selectedView: createSelectedView({ taskId: "a" }),
-    });
-    const hiddenArgs = createHookArgs({
-      activeWorkspace,
-      selectedView: createSelectedView({ taskId: "b" }),
-    });
-    function GitPanel({ args }: { args: HookArgs }) {
-      const refreshWorktreeRef = useRef<GitDiffRefresh | null>(null);
-      return (
-        <AgentsPageRightPanelRuntime
-          {...args}
-          renderPanel={false}
-          refreshWorktreeRef={refreshWorktreeRef}
-        />
-      );
-    }
-    function SelectedGitPanel() {
-      const [args, setArgs] = useState<HookArgs | null>(initialArgs);
-      changeSelection = setArgs;
-      return (
-        <>
-          {args ? <GitPanel args={args} /> : null}
-          {/* A kept view of another task mounts after the shown view. */}
-          {outcome === "hidden-view" ? (
-            <SessionViewContext value={{ id: "hidden", isActive: false }}>
-              <GitPanel args={hiddenArgs} />
-            </SessionViewContext>
-          ) : null}
-        </>
-      );
-    }
-    const h = createDialogPreviewHarness("src/file.ts", <SelectedGitPanel />);
-    const deferred = Promise.withResolvers<ReturnType<typeof dialogTextFile>>();
-    h.write.mockImplementation(() => deferred.promise);
-    try {
-      await h.open();
-      await h.selectFile();
-      h.edit();
-      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save file" })));
-      expect(h.write).toHaveBeenCalledTimes(1);
-      expect(refreshWorktreeMock).not.toHaveBeenCalled();
-      if (outcome === "task-changed")
-        act(() =>
-          changeSelection(
-            createHookArgs({ activeWorkspace, selectedView: createSelectedView({ taskId: "b" }) }),
-          ),
-        );
-      if (outcome === "repository-changed")
-        act(() =>
-          changeSelection({
-            ...initialArgs,
-            activeWorkspace: {
-              workspaceId: "other",
-              workspaceName: "Other",
-              checkout: testWorkspaceRecordCheckout("/other"),
-            },
-          }),
-        );
-      if (outcome === "unmounted") act(() => changeSelection(null));
-      await act(async () => {
-        if (outcome === "failed") deferred.reject(new Error("Write failed"));
-        else deferred.resolve(dialogTextFile("/repo/a", "Local draft"));
-      });
-      if (outcome === "saved" || outcome === "hidden-view") {
-        expect(refreshWorktreeMock).toHaveBeenCalledTimes(1);
-        expect(refreshWorktreeMock).toHaveBeenCalledWith("soft", expect.any(Function));
-      } else expect(refreshWorktreeMock).not.toHaveBeenCalled();
-    } finally {
-      h.dispose();
-    }
-  });
-}

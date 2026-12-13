@@ -31,7 +31,7 @@ export function RepositoryNamingModelBlock({
     <RepositoryModelBlock
       {...block}
       title="Naming model"
-      description="Writes short session titles and branch names. When empty, task branches use the task title, and new chat worktrees need a name."
+      description="Names chats, side chats and branches. Without a model, chats and side chats use the first message as the title. Task branches use the task title, and new chat worktrees need a name."
       optionScope="effort_only"
       value={selectedRepoConfig.namingModel ?? null}
       runtimeDefinitions={availableRuntimeDefinitions}

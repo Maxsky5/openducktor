@@ -6,16 +6,14 @@ import {
 import { worktreeBranchQueryOptions } from "@openducktor/frontend-core/queries/git";
 import { sessionEntryQueryOptions } from "@openducktor/frontend-core/queries/session-directory";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { type ReactElement, useEffect, useState } from "react";
-import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { type ReactElement, useEffect, useLayoutEffect, useState } from "react";
+import {
+  SessionPreviewPopover,
+  SESSION_CARD_OPEN_DELAY_MS,
+  SESSION_CARD_CLOSE_DELAY_MS,
+} from "./session-preview-popover";
 import { SessionHoverCardBody } from "./agent-chat-session-hover-card";
 import { SESSION_ATTRIBUTE, WORKSPACE_ATTRIBUTE } from "./session-card-attributes";
-
-/** The pointer rests this long on a session chip before its card opens. */
-const SESSION_CARD_OPEN_DELAY_MS = 500;
-
-/** The card stays this long after the pointer leaves, so the pointer can move onto it. */
-const SESSION_CARD_CLOSE_DELAY_MS = 100;
 
 const readChip = (target: EventTarget | null): HTMLElement | null =>
   target instanceof Element ? target.closest<HTMLElement>(`[${SESSION_ATTRIBUTE}]`) : null;
@@ -88,7 +86,7 @@ const listenForSessionCards = (
     });
     void Promise.all([readCard(queryClient, chip, key), delay]).then(
       ([next]) => {
-        if (hovered === chip && next) setCard(next);
+        if (hovered === chip && chip.isConnected && next) setCard(next);
       },
       (cause: unknown) => {
         // The chip shows its own read failure; the card only stays closed.
@@ -103,11 +101,12 @@ const listenForSessionCards = (
     closeSoon();
   };
   document.addEventListener("pointerover", onPointerOver);
-  document.addEventListener("pointerout", onPointerOut);
+  // Schedule closing before React handles pointer entry into the card on the same event.
+  document.addEventListener("pointerout", onPointerOut, true);
   return {
     stop: () => {
       document.removeEventListener("pointerover", onPointerOver);
-      document.removeEventListener("pointerout", onPointerOut);
+      document.removeEventListener("pointerout", onPointerOut, true);
       cancelOpen();
       keepOpen();
     },
@@ -132,21 +131,28 @@ export function SessionChipCardHost(): ReactElement | null {
     return next.stop;
   }, [queryClient]);
 
+  useLayoutEffect(() => {
+    if (!card) return;
+    // Removing a chip or its container does not fire pointerout. Watch only the anchor's path.
+    const observer = new MutationObserver(() => {
+      if (!card.anchor.isConnected) setCard(null);
+    });
+    for (let parent = card.anchor.parentElement; parent; parent = parent.parentElement) {
+      observer.observe(parent, { childList: true });
+    }
+    return () => observer.disconnect();
+  }, [card]);
+
   if (!card) return null;
   return (
-    <Popover open onOpenChange={(open) => !open && setCard(null)}>
-      <PopoverAnchor virtualRef={{ current: card.anchor }} />
-      <PopoverContent
-        side="top"
-        align="center"
-        className="w-[22rem] overflow-hidden p-0"
-        onOpenAutoFocus={(event) => event.preventDefault()}
-        onCloseAutoFocus={(event) => event.preventDefault()}
-        onPointerEnter={listener?.keepOpen}
-        onPointerLeave={listener?.closeSoon}
-      >
-        <SessionHoverCardBody entry={card.entry} branch={card.branch} />
-      </PopoverContent>
-    </Popover>
+    <SessionPreviewPopover
+      anchor={card.anchor}
+      label={card.entry.displayName}
+      dismiss={() => setCard(null)}
+      keepOpen={listener?.keepOpen}
+      closeSoon={listener?.closeSoon}
+    >
+      <SessionHoverCardBody entry={card.entry} branch={card.branch} />
+    </SessionPreviewPopover>
   );
 }

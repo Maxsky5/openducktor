@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { buildMessage } from "../../test-support/agent-chat-transcript-fixtures";
+import { formatTime } from "./message-formatting";
 import {
   canCopyAssistantMessage,
   classifyAgentChatMessage,
+  readMessageTimeLabel,
   resolveInstructionsMessage,
 } from "./agent-chat-message-kind";
 
@@ -18,6 +20,24 @@ const toolMessage = buildMessage("tool", "", {
 });
 
 describe("classifyAgentChatMessage", () => {
+  test("shows the runtime start time even when the subagent message arrived later", () => {
+    const start = "2026-02-22T10:49:37.000Z";
+    const message = buildMessage("system", "Write a short poem", {
+      timestamp: "2026-02-22T10:49:43.500Z",
+      meta: {
+        kind: "subagent",
+        partId: "poem",
+        correlationKey: "poem",
+        status: "completed",
+        startedAtMs: Date.parse(start),
+      },
+    });
+    expect(readMessageTimeLabel(message)).toBe(formatTime(start));
+    expect(readMessageTimeLabel({ ...message, timestampIsApproximate: true })).toBe(
+      formatTime(start),
+    );
+  });
+
   test("tells workflow tool calls from regular tool calls", () => {
     const workflow = classifyAgentChatMessage({
       message: toolMessage,

@@ -1,3 +1,4 @@
+import { useSessionChipRuntime } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import {
   formatSessionId,
   type SessionDirectoryEntry,
@@ -10,6 +11,7 @@ import {
 import {
   type SessionOpenFailure,
   useOpenSessionAddress,
+  useOpenSessionEntryTarget,
 } from "@openducktor/frontend-core/sessions/session-chip";
 import { sessionChipOfLookup } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import { useTranscriptSessions } from "@openducktor/frontend-core/sessions/transcript/transcript-session-references";
@@ -41,8 +43,8 @@ export const useOpenSession = (): ((session: SessionKey) => void) => {
   const navigation = useNavigation();
   const { feedback } = useFeedbackStore();
   const open = useCallback(
-    (entry: SessionDirectoryEntry) => {
-      const route = sessionDirectoryEntryRoute(entry);
+    (parent: SessionDirectoryEntry, sideChatId?: string) => {
+      const route = sessionDirectoryEntryRoute(parent, sideChatId);
       const state = navigation.getState();
       const screen = state?.routes[state.index]?.name;
       if (screen === TOOL_CALL_SCREEN) closeScreen(navigation);
@@ -56,7 +58,7 @@ export const useOpenSession = (): ((session: SessionKey) => void) => {
       feedback.show(failure.tone, failure.title, { description: failure.description }),
     [feedback],
   );
-  const openAddress = useOpenSessionAddress(open, report);
+  const openAddress = useOpenSessionAddress(useOpenSessionEntryTarget(open, report), report);
   return useCallback(
     (session: SessionKey) => {
       blurFocusedField();
@@ -109,6 +111,7 @@ function SessionMentionChipView({
     router.push(routes.sessionCard(session.workspaceId, formatSessionId(session)));
   }, [router, session]);
   const kind = session.kind === "task" ? "session_task" : "session_chat";
+  const runtime = useSessionChipRuntime(chip.entry);
   const role = sessionRoleOf(chip.entry?.address ?? session);
   if (chip.status === "unavailable") {
     return (
@@ -119,12 +122,20 @@ function SessionMentionChipView({
     <Touchable
       feedback="opacity"
       accessibilityRole="link"
-      accessibilityLabel={`Open session ${chip.label}`}
+      accessibilityLabel={
+        runtime ? `Open session ${chip.label}, ${runtime.label}` : `Open session ${chip.label}`
+      }
       accessibilityHint="Long press for the session model, effort, and branch."
       onPress={open}
       onLongPress={showCard}
     >
-      <ReferenceChip kind={kind} label={chip.label} size={size} sessionRole={role} />
+      <ReferenceChip
+        kind={kind}
+        label={chip.label}
+        size={size}
+        sessionRole={role}
+        runtime={runtime}
+      />
     </Touchable>
   );
 }

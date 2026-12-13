@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   defaultRuntimeProfileId,
+  type SideChat,
   type AgentMessageQueueSnapshot,
   type AgentMessageSubmitInput,
   type AgentSessionHistoryMessage,
@@ -55,6 +56,7 @@ const assistant = (id: string, text: string): AgentSessionHistoryMessage => ({
 
 const harness = (
   input: {
+    sideChats?: SideChat[];
     history?: AgentSessionHistoryMessage[];
     taskStatus?: string;
     queues?: AgentMessageQueueSnapshot[];
@@ -79,6 +81,7 @@ const harness = (
         return { workspaceId, workspaceName: workspaceId };
       }),
     workspaceScopes: () => Effect.succeed([]),
+    listSideChats: () => Effect.succeed(input.sideChats ?? []),
     listTaskReferences: () =>
       Effect.succeed(
         input.tasks?.map(({ id, title }) => ({ id, title })) ?? [
@@ -156,6 +159,51 @@ const failureMessage = (exit: Exit.Exit<unknown, unknown>) =>
   Exit.isFailure(exit) ? String(exit.cause) : "succeeded";
 
 describe("session tools", () => {
+  test("lists and reads the parent link, sends to the child, and rejects a child self-send", async () => {
+    const child = record("child", "build");
+    const { tools, submits } = harness({
+      sideChats: [
+        {
+          id: "side",
+          kind: "task_session",
+          title: "Cookie policy",
+          used: true,
+          readOnly: false,
+          parent: {
+            kind: "task_session",
+            taskId: "odt-1",
+            workspaceId: "ws",
+            role: "build",
+            first: {
+              runtimeKind: "opencode",
+              workingDirectory: "/repo",
+              externalSessionId: "build-1",
+            },
+          },
+          records: [child],
+        },
+      ],
+    });
+    const result = await Effect.runPromise(tools.list("ws", { limit: 10 }));
+    const parent = result.sessions.find((entry) => entry.title === "Login · Builder");
+    const side = result.sessions.find((entry) => entry.title === "Cookie policy");
+    if (!parent) throw new Error("Missing parent");
+    expect(side?.sideChat?.parentLink).toBe(parent.link);
+    const session = "task:odt-1:child";
+    const read = await Effect.runPromise(
+      tools.read("ws", { session, limit: 10, maxCharsPerMessage: 500 }),
+    );
+    expect(read.session.sideChat).toEqual({ parentLink: parent.link });
+    const message = { session, message: "Explain", mode: "default" as const };
+    await Effect.runPromise(tools.send("ws", caller, message));
+    expect(submits[0]?.externalSessionId).toBe("child");
+    const self = await Effect.runPromiseExit(
+      tools.send("ws", { ...caller, externalSessionId: "child" }, message),
+    );
+    expect(failureMessage(self)).toContain("cannot send a message to itself");
+    expect(submits).toHaveLength(1);
+  });
+
   test("lists filtered sessions with the newest activity first", async () => {
     const { tools } = harness({
       tasks: [

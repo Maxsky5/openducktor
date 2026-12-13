@@ -8,6 +8,7 @@ import { projectClaudeCompletedToolResult } from "./claude-agent-sdk-completed-t
 import {
   emitClaudeAgentToolResultSubagentPart,
   emitClaudeTaskStopSubagentPart,
+  isClaudeAgentToolName,
 } from "./claude-agent-sdk-subagents";
 import {
   type ClaudeTodoProjection,
@@ -154,7 +155,7 @@ export const handleClaudeUserToolResultMessage = ({
         todos,
       });
     }
-    if (tool === "Agent") {
+    if (isClaudeAgentToolName(tool)) {
       const subagentResultInput: Parameters<typeof emitClaudeAgentToolResultSubagentPart>[0] = {
         emit,
         isError: result.isError,

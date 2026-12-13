@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentSessionLiveSnapshot, WorkspaceSession } from "@openducktor/contracts";
+import type { AgentSessionLiveSnapshot, SideChat, WorkspaceSession } from "@openducktor/contracts";
 import {
   emptyAgentSessionCollection,
   getAgentSession,
@@ -9,6 +9,7 @@ import {
   applyAgentSessionLiveDelta,
   buildAgentSessionLiveCollection,
 } from "./agent-session-live-projection";
+import { applySideChatRecords } from "./side-chat-records";
 import {
   applyWorkspaceSessionRecords,
   workspaceSessionIdentity,
@@ -79,6 +80,44 @@ describe("Workspace Session records in the shared read model", () => {
       workspaceSessionTitle({ ...entry, generatedTitle: "Generated", manualTitle: "Manual" }),
     ).toBe("Manual");
     expect(workspaceSessionTitle({ ...entry, generatedTitle: "Generated" })).toBe("Generated");
+  });
+
+  test("reconciles workspace side chats together and keeps live approvals and unchanged records", () => {
+    const workspaceId = "workspace-1";
+    const child = (id: string): Extract<SideChat, { kind: "workspace_session" }> => ({
+      id,
+      kind: "workspace_session",
+      parent: { kind: "workspace_session", workspaceId, sessionId: "parent" },
+      used: true,
+      readOnly: false,
+      record: { ...record(), id, externalSessionId: id },
+    });
+    const first = child("first");
+    const second = child("second");
+    const live = snapshot(first.record);
+    live.pendingApprovals = [
+      { requestId: "approval", requestType: "command_execution", title: "Run command" },
+    ];
+    const projected = buildAgentSessionLiveCollection({
+      current: emptyAgentSessionCollection(),
+      snapshots: [live],
+    });
+    const initial = applySideChatRecords(projected, [first, second], workspaceId);
+    expect(applySideChatRecords(initial, [first, second], workspaceId)).toBe(initial);
+    const renamed = { ...first, record: { ...first.record, manualTitle: "Renamed" } };
+    const updated = applySideChatRecords(initial, [renamed, child("third")], workspaceId);
+    expect(getAgentSession(updated, live.ref)).toMatchObject({
+      sideChatId: "first",
+      title: "Renamed",
+      pendingApprovals: [{ requestId: "approval" }],
+    });
+    expect(getAgentSession(updated, workspaceSessionIdentity(second.record))).toBeNull();
+    expect(getAgentSession(updated, { ...live.ref, externalSessionId: "third" })?.sideChatId).toBe(
+      "third",
+    );
+    expect(getAgentSession(initial, workspaceSessionIdentity(second.record))?.sideChatId).toBe(
+      "second",
+    );
   });
 
   test("retains loaded history when an authoritative snapshot omits the session", () => {

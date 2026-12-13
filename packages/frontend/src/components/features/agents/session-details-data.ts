@@ -15,7 +15,6 @@ import {
   resolveRuntimeModelCatalogSurface,
   runtimeCatalogQueryKeys,
 } from "@openducktor/frontend-core/queries/runtime-catalog";
-import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { notifyManager, type Query, type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
@@ -31,13 +30,6 @@ export type SessionDetailsGitSummary = {
   readonly fileCount: number;
   readonly scopeLabel: string | null;
   readonly hasDiffStats: boolean;
-};
-
-export type SessionDetailsSubagentItem = {
-  readonly id: string;
-  readonly label: string;
-  readonly status: "running" | "completed" | "error";
-  readonly durationLabel: string | null;
 };
 
 const sumFileDiffStats = (fileDiffs: readonly GitFileDiff[]) => {
@@ -385,41 +377,6 @@ export const useCachedRuntimeModelCatalog = ({
   }, [queryClient, runnerId, runtimeKind, runtimeProfileId, workingDirectory, workspaceId]);
 
   return catalog;
-};
-
-const formatDurationMs = (durationMs: number): string => {
-  const totalSeconds = Math.max(0, Math.round(durationMs / 1000));
-  if (totalSeconds < 60) return `${totalSeconds}s`;
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
-};
-
-/** Extracts compact subagent runs from a session's transcript messages. */
-export const extractSessionSubagents = (
-  messages: readonly AgentChatMessage[] | undefined,
-): SessionDetailsSubagentItem[] => {
-  if (!messages || messages.length === 0) return [];
-  const byKey = new Map<string, SessionDetailsSubagentItem>();
-  for (const message of messages) {
-    if (message.meta?.kind !== "subagent") continue;
-    const key = message.meta.correlationKey || message.meta.partId || message.id;
-    const label = message.meta.description?.trim() || message.meta.agent?.trim() || "Subagent";
-    const status =
-      message.meta.status === "running"
-        ? "running"
-        : message.meta.status === "error"
-          ? "error"
-          : "completed";
-    const durationLabel =
-      message.meta.startedAtMs !== undefined &&
-      message.meta.endedAtMs !== undefined &&
-      message.meta.endedAtMs >= message.meta.startedAtMs
-        ? formatDurationMs(message.meta.endedAtMs - message.meta.startedAtMs)
-        : null;
-    byKey.set(key, { id: key, label, status, durationLabel });
-  }
-  return Array.from(byKey.values()).reverse();
 };
 
 /** Opens and selects the Diffs tab in the session's right panel. */

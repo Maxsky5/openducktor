@@ -12,14 +12,19 @@ export const handoffNativeSessionSchema = agentSessionLiveRefSchema
   .extend({ runtimeProfileId: runtimeProfileIdSchema.optional() });
 export type HandoffNativeSession = z.infer<typeof handoffNativeSessionSchema>;
 
+export const workspaceChatRefSchema = workspaceRefSchema.extend({
+  kind: z.literal("workspace_session"),
+  sessionId: id,
+});
+export const taskChatRefSchema = workspaceRefSchema.extend({
+  kind: z.literal("task_session"),
+  taskId: id,
+  role: agentRoleSchema,
+  first: handoffNativeSessionSchema,
+});
 export const agentChatRefSchema = z.discriminatedUnion("kind", [
-  workspaceRefSchema.extend({ kind: z.literal("workspace_session"), sessionId: id }),
-  workspaceRefSchema.extend({
-    kind: z.literal("task_session"),
-    taskId: id,
-    role: agentRoleSchema,
-    first: handoffNativeSessionSchema,
-  }),
+  workspaceChatRefSchema,
+  taskChatRefSchema,
 ]);
 export type AgentChatRef = z.infer<typeof agentChatRefSchema>;
 

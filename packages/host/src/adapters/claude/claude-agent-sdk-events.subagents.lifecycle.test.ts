@@ -287,7 +287,7 @@ describe("handleClaudeSdkMessage subagent task lifecycle", () => {
     ]);
   });
 
-  test("maps failed Claude task updates without an error to a visible fallback reason", () => {
+  test("keeps failed Claude task updates without an error free of invented details", () => {
     const events: AgentEvent[] = [];
     const session = createSession();
     session.subagentMessageIdsByTaskId.set("task-1", "assistant-1");
@@ -323,10 +323,10 @@ describe("handleClaudeSdkMessage subagent task lifecycle", () => {
           correlationKey: "task-1",
           status: "error",
           externalSessionId: "session-1::claude-subagent::task-1",
-          error: "Claude subagent task-1 failed.",
         }),
       }),
     ]);
+    expect(events[0]).not.toHaveProperty("part.error");
   });
 
   test("maps failed Claude task notifications with visible error reasons", () => {

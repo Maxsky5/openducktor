@@ -1,4 +1,9 @@
+import { ChildSurfaceContext } from "@/features/session-panels/session-child-tabs";
+import { sideChatEntry } from "@/features/session-panels/session-panel-layout";
+import { SessionChildView } from "@/features/session-panels/session-child-view";
+import { sideChatRow } from "@openducktor/frontend-core/sessions/side-chat-model";
 import { MemoryRouter } from "react-router";
+import { toast } from "sonner";
 import type {
   AgentModelCatalog,
   AgentModelSelection,
@@ -42,6 +47,7 @@ import { loadSessionHistoryIntoStore } from "@openducktor/frontend-core/sessions
 import { createSessionHistoryReadGeneration } from "@openducktor/frontend-core/sessions/agent-orchestrator/history/session-history-read-generation";
 import {
   RuntimeDefinitionsContext,
+  ActiveWorkspaceContext,
   type RuntimeDefinitionsContextValue,
 } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import {
@@ -1731,3 +1737,101 @@ test("workspace checks a new blocking question before submitting a staged attach
 });
 
 // These cases render retained panes with real catalog reads, preparation, and owner lifetime.
+
+test("Mention in parent updates the draft without a toast or a send", async () => {
+  const h = createPresentationScenario();
+  const { workspace, entry, session, store, Harness, operations, connection } = h;
+  const child = {
+    ...entry,
+    id: "side",
+    externalSessionId: "child-native",
+    generatedTitle: "Inspect code",
+  };
+  const childSession = {
+    ...session,
+    externalSessionId: child.externalSessionId,
+    sideChatId: child.id,
+    messages: createSessionMessagesState(child.externalSessionId, []),
+  };
+  store.replaceSession(childSession);
+  const row = sideChatRow(
+    {
+      kind: "workspace_session",
+      record: child,
+      id: child.id,
+      used: true,
+      readOnly: false,
+      parent: {
+        kind: "workspace_session",
+        workspaceId: workspace.workspaceId,
+        sessionId: entry.id,
+      },
+    },
+    undefined,
+  );
+  const chat = (record: WorkspaceSession) => (
+    <WorkspaceSessionChat
+      isActive
+      workspace={workspace}
+      record={record}
+      chatSettings={DEFAULT_CHAT_SETTINGS}
+      reusablePrompts={[]}
+      onToolRefresh={() => {}}
+      isMounted={() => true}
+    />
+  );
+  const send = mock<AgentOperationsContextValue["sendAgentMessage"]>(async () => null);
+  operations.sendAgentMessage = send;
+  const view = await act(async () =>
+    render(
+      <Harness>
+        <ActiveWorkspaceContext
+          value={{ activeWorkspace: workspace, setActiveWorkspace: () => {} }}
+        >
+          <div data-testid="parent">{chat(entry)}</div>
+          <ChildSurfaceContext value={{ openFile: () => {}, renderChat: () => chat(child) }}>
+            <div data-testid="child">
+              <SessionChildView tab={{ ...sideChatEntry(child.id), row }} />
+            </div>
+          </ChildSurfaceContext>
+        </ActiveWorkspaceContext>
+      </Harness>,
+    ),
+  );
+  try {
+    const parentPane = view.getByTestId("parent");
+    const childPane = view.getByTestId("child");
+    typeIntoComposer(parentPane, "Keep this draft");
+    typeIntoComposer(childPane, "Only the child");
+    const toastCount = toast.getHistory().length;
+    await act(async () =>
+      fireEvent.click(within(childPane).getByRole("button", { name: "Mention in parent" })),
+    );
+    expect(toast.getHistory()).toHaveLength(toastCount);
+    const parentDraft = createWorkspaceSessionChatDraftPersistence(
+      connection.drafts.chat,
+      workspace.workspaceId,
+      entry.id,
+    );
+    expect(parentDraft.hydrate().segments).toMatchObject([
+      { text: "Keep this draft" },
+      { kind: "session_mention", session: { workspaceSessionId: "side" } },
+      { text: "" },
+    ]);
+    expect(within(childPane).getByLabelText("Message composer").textContent).toContain(
+      "Only the child",
+    );
+    expect(send).not.toHaveBeenCalled();
+    await act(async () =>
+      fireEvent.click(within(childPane).getByRole("button", { name: "Send message" })),
+    );
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(send.mock.calls[0]?.[0]).toEqual(toAgentSessionIdentity(childSession));
+    expect(within(parentPane).getByLabelText("Message composer").textContent).toContain(
+      "Keep this draft",
+    );
+  } finally {
+    view.unmount();
+    await connection.dispose();
+  }
+});

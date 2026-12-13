@@ -1,3 +1,4 @@
+import { useHostRuntimeProfiles } from "../session-contexts";
 import {
   formatSessionId,
   type ParsedSessionId,
@@ -19,7 +20,11 @@ import {
   useSessionMentionsAvailable,
 } from "../../queries/session-directory";
 import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "../../queries/skipped-query";
-import { type SessionChipDisplays, sessionChipOfLookup } from "../session-directory-presentation";
+import {
+  type SessionChipDisplays,
+  sessionChipOfLookup,
+  sessionChipRuntime,
+} from "../session-directory-presentation";
 
 const SESSION_MENTION_MENU_LIMIT = 5;
 /** The `@` menu waits this long after the last key, as it does before a file search. */
@@ -95,9 +100,13 @@ export const useSessionMentionResults = (
   const entries = useMemo(
     () =>
       (search.data ?? [])
-        .filter((entry) => entry.sessionId !== currentSessionId)
+        .filter(
+          (entry) =>
+            entry.address.workspaceId !== scope?.workspaceId ||
+            entry.sessionId !== currentSessionId,
+        )
         .slice(0, SESSION_MENTION_MENU_LIMIT),
-    [currentSessionId, search.data],
+    [currentSessionId, scope?.workspaceId, search.data],
   );
   if (activeQuery === null) return NO_SESSION_RESULTS;
   return {
@@ -122,6 +131,7 @@ const useSessionChipDisplays = (
   draft: AgentChatComposerDraft,
 ): SessionChipDisplays => {
   const queryClient = useQueryClient();
+  const profiles = useHostRuntimeProfiles();
   const mentions = sessionMentionsOf(draft);
   // The query client shares the structure of an equal result, so the record stays the same.
   return useQueries({
@@ -134,8 +144,20 @@ const useSessionChipDisplays = (
         results.flatMap((result, index) => {
           const mention = mentions[index];
           if (mention === undefined || result.isPending) return [];
-          const { label, status } = sessionChipOfLookup(lookupOfEntryRead(result), mention.label);
-          return [[mention.id, { label, unavailable: status === "unavailable" }]];
+          const { label, status, entry } = sessionChipOfLookup(
+            lookupOfEntryRead(result),
+            mention.label,
+          );
+          return [
+            [
+              mention.id,
+              {
+                label,
+                unavailable: status === "unavailable",
+                ...(entry?.sideChat && { runtime: sessionChipRuntime(entry, profiles) }),
+              },
+            ],
+          ];
         }),
       ),
   });

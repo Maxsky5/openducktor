@@ -299,7 +299,7 @@ describe("AgentChatMessageCard system messages", () => {
     expect(html).toContain("review changes [commit|branch|pr], defaults to uncommitted");
   });
 
-  test("wraps long unbroken subagent summary prose", () => {
+  test("keeps the task text available when the title is truncated", () => {
     const html = renderToStaticMarkup(
       createMessageCardElement({
         message: buildMessage("system", "Subagent (build): long token", {
@@ -321,7 +321,7 @@ describe("AgentChatMessageCard system messages", () => {
     );
 
     expect(html).toContain(LONG_TRANSCRIPT_SAMPLE);
-    expect(html).toContain("whitespace-pre-wrap break-words text-sm text-muted-foreground");
+    expect(html).toContain("block truncate text-sm");
   });
 
   test("renders the subagent transcript action when a transcript target is available", () => {
@@ -344,22 +344,19 @@ describe("AgentChatMessageCard system messages", () => {
         }),
         sessionIdentity: {
           runnerId: TEST_RUNNER_ID,
+          externalSessionId: "parent",
           runtimeKind: "claude",
           workingDirectory: "/repo",
         },
-        transcriptDialog: {
-          openSessionTranscript: () => {},
-          closeSessionTranscript: () => {},
-          registerFileSaveHandler: () => () => {},
-        },
+        openSubagent: () => {},
       }),
     );
 
     expect(html).toContain('aria-label="View subagent session"');
-    expect(html).toContain("Subagent session");
+    expect(html).toContain("Claude runtime");
   });
 
-  test("renders a loader instead of duration for running subagent cards", () => {
+  test("shows the running dot without a duration when the start time is unknown", () => {
     const html = renderToStaticMarkup(
       createMessageCardElement({
         message: buildMessage("system", "Subagent (build): review changes", {
@@ -373,16 +370,14 @@ describe("AgentChatMessageCard system messages", () => {
             agent: "build",
             description: "review changes [commit|branch|pr], defaults to uncommitted",
             externalSessionId: "session-child-2",
-            startedAtMs: 1_000,
           },
         }),
       }),
     );
 
     expect(html).toContain("Running");
-    expect(html).toContain("lucide-loader-circle");
-    expect(html).not.toContain("1m");
-    expect(html).not.toContain("59s");
+    expect(html).toContain("running-status-dot");
+    expect(html).not.toMatch(/>\d+[hms]/);
   });
 
   test("renders running subagent cards as waiting when child session has pending approval", () => {
@@ -407,7 +402,7 @@ describe("AgentChatMessageCard system messages", () => {
     );
 
     expect(html).toContain("Waiting for input");
-    expect(html).not.toContain("lucide-loader-circle");
+    expect(html).not.toContain("running-status-dot");
     expect(html).not.toContain("Running");
   });
 
@@ -433,7 +428,7 @@ describe("AgentChatMessageCard system messages", () => {
     );
 
     expect(html).toContain("Waiting for input");
-    expect(html).not.toContain("lucide-loader-circle");
+    expect(html).not.toContain("running-status-dot");
     expect(html).not.toContain("Running");
   });
 
@@ -460,6 +455,7 @@ describe("AgentChatMessageCard system messages", () => {
     );
 
     expect(html).toContain("Completed");
+    expect(html).toContain("bg-success-accent");
     expect(html).not.toContain("Waiting for input");
     expect(html).toContain("1m59s");
   });
@@ -517,7 +513,7 @@ describe("AgentChatMessageCard system messages", () => {
     expect(html).toContain("Timed out after 5m while waiting for permission.");
   });
 
-  test("wraps long unbroken subagent error prose", () => {
+  test("keeps the complete error text in the single-line subagent preview", () => {
     const html = renderToStaticMarkup(
       createMessageCardElement({
         message: buildMessage("system", "Subagent (explorer): long error", {
@@ -540,7 +536,7 @@ describe("AgentChatMessageCard system messages", () => {
     );
 
     expect(html).toContain(LONG_TRANSCRIPT_SAMPLE);
-    expect(html).toContain("whitespace-pre-wrap break-words text-sm font-medium text-destructive");
+    expect(html).toContain("truncate text-xs font-normal text-destructive");
   });
 
   test("shows formatted reasoning in the transcript without a disclosure or copy button", async () => {

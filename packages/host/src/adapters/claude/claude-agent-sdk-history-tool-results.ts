@@ -22,6 +22,7 @@ import {
   emitClaudeAgentToolResultSubagentPart,
   emitClaudeTaskStopSubagentPart,
   handleClaudeSubagentSystemMessage,
+  isClaudeAgentToolName,
 } from "./claude-agent-sdk-subagents";
 import {
   type ClaudeTodoProjectionState,
@@ -350,17 +351,16 @@ export const projectClaudeHistoryToolResults = ({
       ordinaryCompletedPart,
       timestamp,
     );
-    const subagentParts =
-      tool === "Agent"
-        ? projectAgentResult({
-            completedMessageId: completedPart.messageId,
-            entry,
-            input,
-            result,
-            state,
-            timestamp,
-          })
-        : [];
+    const subagentParts = isClaudeAgentToolName(tool)
+      ? projectAgentResult({
+          completedMessageId: completedPart.messageId,
+          entry,
+          input,
+          result,
+          state,
+          timestamp,
+        })
+      : [];
     if (tool === "TaskStop") {
       projectTaskStopResult({ entry, result, state, timestamp });
     }

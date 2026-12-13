@@ -103,6 +103,40 @@ describe("runner link", () => {
     expect(failure.message).toContain("before runner.hello");
   });
 
+  test("an older runner receives ordinary forks but no side chat operations", async () => {
+    const [server, runner] = createInMemoryLinkTransport();
+    const accepted = acceptRunnerLink({
+      transport: server,
+      responder: responderOf(async () => ({ result: null })),
+      reportFailure: () => {},
+      onHostEvent: () => {},
+      onHostEventBatch: () => {},
+      onJournalFrame: () => {},
+    });
+    const peer = createRunnerLinkEnd({
+      transport: runner,
+      responder: responderOf(async () => ({ result: "ran" })),
+      refusal: () => null,
+      control: () => ({ result: null }),
+      reportFailure: () => {},
+    });
+    await peer.request({
+      method: "runner.hello",
+      runnerId: "5a6eb31f-021b-4c0c-8550-b3fa90f06aa0",
+      appVersion: "test",
+      supportedProtocolVersions: { min: 1, max: 1 },
+      optionalCapabilities: [],
+    });
+    const invoke = (command: string, input: HostCommandInputRecord) =>
+      accepted.end.request({ method: "invoke", command, args: { input } });
+    expect(await invoke("live.forkSession", {})).toBe("ran");
+    await expect(invoke("live.sideChatFork", {})).rejects.toThrow("does not support side chats");
+    await expect(invoke("live.forkSession", { activeForkMessageId: "reply" })).rejects.toThrow(
+      "does not support side chats",
+    );
+    accepted.end.close(new Error("Test complete"));
+  });
+
   test("host events, their batches, and journal frames reach the server", async () => {
     const link = await openLink();
     const runnerEnd = link.runner;

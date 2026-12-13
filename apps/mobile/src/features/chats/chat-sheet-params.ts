@@ -14,6 +14,21 @@ export const parseChatSheetParams = (params: RawRouteParams): ChatSheetParams | 
   return parsed.success ? parsed.data : null;
 };
 
+const renameSideChatParamsSchema = z.object({
+  workspaceId: z.string().min(1),
+  sideChatId: z.string().min(1),
+});
+
+export type RenameSideChatParams = z.infer<typeof renameSideChatParamsSchema>;
+export type RenameChatParams = ChatSheetParams | RenameSideChatParams;
+
+export const parseRenameChatParams = (params: RawRouteParams): RenameChatParams | null => {
+  if (params.sideChatId === undefined) return parseChatSheetParams(params);
+  if (params.sessionId !== undefined) return null;
+  const parsed = renameSideChatParamsSchema.safeParse(params);
+  return parsed.success ? parsed.data : null;
+};
+
 const forkChatSheetParamsSchema = chatSheetParamsSchema.extend({ messageId: z.string().min(1) });
 
 export type ForkChatSheetParams = z.infer<typeof forkChatSheetParamsSchema>;

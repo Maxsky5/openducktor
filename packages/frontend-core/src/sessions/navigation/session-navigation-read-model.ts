@@ -9,6 +9,7 @@ import {
   type AgentSessionRecord,
   type RuntimeKind,
   type RuntimeProfileId,
+  type SideChat,
   type SidebarSessionGrouping,
   type WorkspaceRecord,
   type WorkspaceSession,
@@ -30,6 +31,7 @@ import {
   toAgentSessionIdentity,
   handoffLinkIdentities,
 } from "../../lib/agent-session-identity";
+import { sideChatIdentity } from "../side-chat-model";
 import { buildRoleWorkflowState } from "../../lib/agent-workflow-state";
 import { parseTimestamp } from "../../lib/timestamps";
 import {
@@ -78,6 +80,7 @@ export type SessionNavigationWorkspaceSources = {
   /** Saved task sessions by task ID, for the tasks in `tasks`. */
   taskSessions: ReadonlyMap<string, SessionNavigationRead<AgentSessionRecord[]>>;
   workspaceSessions: SessionNavigationRead<WorkspaceSession[]>;
+  sideChats?: SessionNavigationRead<SideChat[]>;
   workspaceDrafts?: readonly WorkspaceSessionDraft[];
   /** Startup state keyed by draft ID, derived from `StartupAttemptStore`. */
   workspaceDraftStartups?: ReadonlyMap<string, WorkspaceDraftStartupNavigationState>;
@@ -154,7 +157,7 @@ export type SessionNavigationGroup = {
 
 export type SessionNavigationSourceIssue = {
   workspace: SessionNavigationWorkspace;
-  source: "tasks" | "task_sessions" | "workspace_sessions" | "live_status";
+  source: "tasks" | "task_sessions" | "workspace_sessions" | "side_chats" | "live_status";
   message: string;
 };
 
@@ -203,11 +206,14 @@ export const buildSessionNavigationModel = (
   workspaces: readonly SessionNavigationWorkspaceSources[],
   grouping: SidebarSessionGrouping = DEFAULT_APPEARANCE_SETTINGS.sidebarSessionGrouping,
 ): SessionNavigationModel => {
-  const entries = workspaces.flatMap((sources) => [
-    ...taskEntries(sources, grouping),
-    ...workspaceEntries(sources),
-    ...workspaceDraftEntries(sources),
-  ]);
+  const entries = workspaces.flatMap((sources) => {
+    const children = sideChatAttention(sources);
+    return [
+      ...taskEntries(sources, grouping, children),
+      ...workspaceEntries(sources, children),
+      ...workspaceDraftEntries(sources),
+    ];
+  });
   const grouped = new Map<SessionNavigationGroupId, SessionNavigationEntry[]>(
     SESSION_NAVIGATION_GROUP_ORDER.map((id) => [id, []]),
   );
@@ -371,9 +377,41 @@ const isNewerRecord = (record: AgentSessionRecord, current: AgentSessionRecord):
   (Date.parse(record.startedAt) === Date.parse(current.startedAt) &&
     agentSessionIdentityKey(record) < agentSessionIdentityKey(current));
 
+/** A child can request attention without changing the parent's running state or pending input. */
+function sideChatAttention(sources: SessionNavigationWorkspaceSources) {
+  const parents = new Map<
+    string,
+    { attention: Set<SessionNavigationAttentionReason>; fault: string | null }
+  >();
+  for (const chat of sources.sideChats?.status === "ready" ? sources.sideChats.data : []) {
+    if (!chat.used || chat.readOnly) continue;
+    const identity = sideChatIdentity(chat);
+    const owner =
+      chat.parent.kind === "workspace_session"
+        ? "chat:" + chat.parent.sessionId
+        : "task:" + agentSessionIdentityKey({ ...chat.parent.first, runnerId: identity.runnerId });
+    const child = sessionLiveFactsOf(sources.live, identity);
+    const signals = parents.get(owner) ?? {
+      attention: new Set<SessionNavigationAttentionReason>(),
+      fault: null,
+    };
+    for (const reason of liveAttention(child.facts)) signals.attention.add(reason);
+    if (child.facts?.activityState === "error" || child.fault)
+      signals.fault ??= child.fault ?? "A side chat failed.";
+    if (signals.attention.size || signals.fault) parents.set(owner, signals);
+  }
+  return (parent: string, live: SessionLiveFacts) => {
+    const child = parents.get(parent);
+    const own = liveAttention(live.facts);
+    const attention = child ? [...new Set([...own, ...child.attention])] : own;
+    return { attention, fault: live.fault ?? child?.fault ?? null };
+  };
+}
+
 const taskEntries = (
   sources: SessionNavigationWorkspaceSources,
   grouping: SidebarSessionGrouping,
+  children: ReturnType<typeof sideChatAttention>,
 ): SessionNavigationEntry[] => {
   if (sources.tasks.status !== "ready") return [];
   const { workspace, live } = sources;
@@ -382,14 +420,15 @@ const taskEntries = (
     if (!taskHasSessionPage(task)) continue;
     const read = sources.taskSessions.get(task.id);
     if (read?.status !== "ready") continue;
-    const previousMembers = new Set(
-      read.data.flatMap(
-        (record) =>
-          record.handoff?.links.map((link) =>
-            agentSessionIdentityKey(handoffLinkIdentities(link).from),
-          ) ?? [],
-      ),
-    );
+    const previousMembers = new Set<string>();
+    const firstMembers = new Map<string, string>();
+    for (const record of read.data) {
+      for (const link of record.handoff?.links ?? []) {
+        const { from, to } = handoffLinkIdentities(link);
+        previousMembers.add(agentSessionIdentityKey(from));
+        firstMembers.set(agentSessionIdentityKey(to), agentSessionIdentityKey(record));
+      }
+    }
     const activeRecords = read.data.filter(
       (record) => !previousMembers.has(agentSessionIdentityKey(record)),
     );
@@ -435,7 +474,8 @@ const taskEntries = (
       const identity = toAgentSessionIdentity(record);
       const liveFacts = sessionLiveFactsOf(live, identity);
       const { facts } = liveFacts;
-      const attention = liveAttention(facts);
+      const key = agentSessionIdentityKey(identity);
+      const { attention, fault } = children("task:" + (firstMembers.get(key) ?? key), liveFacts);
       if (record === blockedRecord) attention.push("blocked");
       const entry = navigationEntry(
         {
@@ -462,7 +502,7 @@ const taskEntries = (
           status: sessionStatus(live, liveFacts),
           startedAt: parseTimestamp(record.startedAt),
           time: taskSessionTime(record),
-          fault: liveFacts.fault,
+          fault,
           context: { kind: "task", task, sessions: read.data },
         },
       );
@@ -493,13 +533,16 @@ const taskEntries = (
   return entries;
 };
 
-const workspaceEntries = (sources: SessionNavigationWorkspaceSources): SessionNavigationEntry[] => {
+const workspaceEntries = (
+  sources: SessionNavigationWorkspaceSources,
+  children: ReturnType<typeof sideChatAttention>,
+): SessionNavigationEntry[] => {
   if (sources.workspaceSessions.status !== "ready") return [];
   const { workspace, live, workspaceStartupSessions } = sources;
   return sources.workspaceSessions.data.flatMap((record): SessionNavigationEntry[] => {
     if (record.archivedAt !== null) return [];
     const liveFacts = sessionLiveFactsOf(live, workspaceSessionIdentity(record));
-    const { facts } = liveFacts;
+    const { attention, fault } = children("chat:" + record.id, liveFacts);
     const startup = workspaceStartupSessions?.get(record.id);
     const baseStatus = sessionStatus(live, liveFacts);
     const status: SessionNavigationStatus =
@@ -520,14 +563,14 @@ const workspaceEntries = (sources: SessionNavigationWorkspaceSources): SessionNa
         runtimeKind: record.runtimeKind,
         runtimeProfileId: record.runtimeProfileId,
         workflowTone: null,
-        attention: liveAttention(facts),
+        attention,
         status,
         startedAt: record.createdAt,
         time:
           record.lastActivityAt === undefined
             ? { kind: "started", at: record.createdAt }
             : { kind: "activity", at: record.lastActivityAt },
-        fault: liveFacts.fault,
+        fault,
         context: startup?.isStarting
           ? { kind: "workspace", session: record, isStarting: true }
           : { kind: "workspace", session: record },
@@ -651,6 +694,7 @@ const workspaceIssues = (
   ...readIssue(sources.workspace, "tasks", sources.tasks),
   ...taskSessionIssue(sources),
   ...readIssue(sources.workspace, "workspace_sessions", sources.workspaceSessions),
+  ...(sources.sideChats ? readIssue(sources.workspace, "side_chats", sources.sideChats) : []),
   ...(sources.live.kind === "unavailable"
     ? [
         {
@@ -665,4 +709,5 @@ const workspaceIssues = (
 const isWorkspaceLoading = (sources: SessionNavigationWorkspaceSources): boolean =>
   sources.tasks.status === "loading" ||
   sources.workspaceSessions.status === "loading" ||
+  sources.sideChats?.status === "loading" ||
   [...sources.taskSessions.values()].some((read) => read.status === "loading");

@@ -1,10 +1,22 @@
+import { formatSessionLink } from "@openducktor/contracts";
+import { sideChatRow } from "@openducktor/frontend-core/sessions/side-chat-model";
+import {
+  type SideChatRow,
+  useSideChatInventory,
+  sideChatAddress,
+} from "@openducktor/frontend-core/sessions/side-chats";
+import { SESSION_LINK_COPIED_MESSAGE } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
+import { ChildRuntimeIcon, SessionChildRows } from "@/features/session-panels/session-child-list";
+import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
+import { AgentChatSurface } from "@/components/features/agents/agent-chat/agent-chat";
+import { useSessionTranscriptSurfaceModel } from "@/components/features/agents/agent-chat/readonly-transcript/use-session-transcript-surface-model";
 import { ShortcutScope, ShortcutButton } from "@/features/shortcuts/shortcut-controls";
 
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
-import { useRef } from "react";
+
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { LoaderCircle, RotateCcw } from "lucide-react";
-import { type ComponentProps, useState } from "react";
+import { type ComponentProps, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -35,6 +47,7 @@ import {
 import { WorkspaceSessionRemovedWorktreeTarget } from "./workspace-session-removed-worktree-target";
 
 type HistoryDialogProps = {
+  initialSideChatId?: string | null | undefined;
   workspace: Pick<WorkspaceRecord, "workspaceId" | "workspaceName" | "checkout">;
   onClose: () => void;
   onCloseAutoFocus?: ((event: Event) => void) | undefined;
@@ -42,6 +55,7 @@ type HistoryDialogProps = {
 
 export function WorkspaceSessionHistoryDialog({
   workspace,
+  initialSideChatId,
   onClose,
   onCloseAutoFocus,
 }: HistoryDialogProps) {
@@ -71,17 +85,34 @@ export function WorkspaceSessionHistoryDialog({
   return (
     <ArchivedSessionsDialog
       checkout={checkout}
+      initialSideChatId={initialSideChatId}
       onClose={onClose}
       onCloseAutoFocus={onCloseAutoFocus}
     />
   );
 }
 
-function ArchivedSessionsDialog({
-  checkout,
-  onClose,
-  onCloseAutoFocus,
-}: Omit<HistoryDialogProps, "workspace"> & { checkout: RunnerWorkspaceRef }) {
+function useArchivedSideChats(workspaceId: string) {
+  const { sideChats, ready, supported, error } = useSideChatInventory({ workspaceId });
+  const rows = useMemo(() => {
+    const byParent = new Map<string, SideChatRow[]>();
+    const byId = new Map<string, SideChatRow>();
+    for (const chat of sideChats) {
+      if (chat.parent.kind !== "workspace_session" || !chat.used || !chat.readOnly) continue;
+      const row = sideChatRow(chat, undefined);
+      byId.set(chat.id, row);
+      const siblings = byParent.get(chat.parent.sessionId);
+      if (siblings) siblings.push(row);
+      else byParent.set(chat.parent.sessionId, [row]);
+    }
+    for (const siblings of byParent.values())
+      siblings.sort((a, b) => b.lastActivityAt - a.lastActivityAt);
+    return { byId, byParent };
+  }, [sideChats]);
+  return { ...rows, error, loading: supported && !ready && !error };
+}
+
+function useArchivedSessionList(checkout: RunnerWorkspaceRef) {
   const { workspaceId } = checkout;
   const archived = useQuery(workspaceSessionListQueryOptions(workspaceId, true));
   const needsTarget = archived.data?.some(isArchivedWorktreeRemoved) ?? false;
@@ -97,6 +128,29 @@ function ArchivedSessionsDialog({
     : undefined;
   const restore = useRestoreWorkspaceSession(checkout);
   const isArchiveSettled = archived.isSuccess && !archived.isFetching && !restore.isPending;
+  return {
+    archived,
+    defaultTarget,
+    branches,
+    filter,
+    setFilter,
+    filteredSessions,
+    restore,
+    settledTotal: isArchiveSettled ? archived.data.length : null,
+  };
+}
+
+function ArchivedSessionsDialog({
+  checkout,
+  initialSideChatId,
+  onClose,
+  onCloseAutoFocus,
+}: Omit<HistoryDialogProps, "workspace"> & { checkout: RunnerWorkspaceRef }) {
+  const { workspaceId } = checkout;
+  const [selectedId, setSelectedId] = useState(initialSideChatId ?? null);
+  const inventory = useArchivedSideChats(workspaceId);
+  const selected = selectedId ? inventory.byId.get(selectedId) : undefined;
+  const list = useArchivedSessionList(checkout);
   return (
     <Dialog
       open
@@ -105,7 +159,8 @@ function ArchivedSessionsDialog({
       }}
     >
       <DialogContent
-        loading={archived.isPending}
+        className={selectedId ? "sm:max-w-3xl" : undefined}
+        loading={selectedId ? inventory.loading : list.archived.isPending}
         loadingLabel="Loading archived sessions…"
         onCloseAutoFocus={onCloseAutoFocus}
       >
@@ -114,34 +169,99 @@ function ArchivedSessionsDialog({
           <DialogDescription>{ARCHIVED_CHATS_TEXT.description}</DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4 flex min-h-0 flex-col gap-4">
-          <Input
-            type="search"
-            aria-label={ARCHIVED_CHATS_TEXT.filterLabel}
-            placeholder={ARCHIVED_CHATS_TEXT.filterPlaceholder}
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-            className="shrink-0"
-          />
-          <div className="flex max-h-96 flex-col gap-2 overflow-y-auto p-1">
-            <ArchivedListProblems archived={archived} branches={branches} restore={restore} />
-            {filteredSessions?.map((record) => (
-              <ArchivedSessionRow
-                key={record.id}
-                workspaceId={workspaceId}
-                record={record}
-                defaultTarget={defaultTarget}
-                branches={branches}
-                restore={restore}
-                listFetching={archived.isFetching}
-              />
-            ))}
-            {isArchiveSettled ? (
-              <ArchivedListEnd total={archived.data.length} shown={filteredSessions?.length ?? 0} />
-            ) : null}
-          </div>
+          {inventory.error && (
+            <p role="alert" className="text-sm text-destructive">
+              {errorMessage(inventory.error)}
+            </p>
+          )}
+          {selectedId ? (
+            <>
+              <Button
+                className="self-start"
+                size="sm"
+                variant="outline"
+                onClick={() => setSelectedId(null)}
+              >
+                Back to archived sessions
+              </Button>
+              {selected ? (
+                <ArchivedSideChat row={selected} />
+              ) : (
+                !inventory.error &&
+                !inventory.loading && <p role="alert">This archived side chat is unavailable.</p>
+              )}
+            </>
+          ) : (
+            <ArchivedSessionList
+              workspaceId={workspaceId}
+              list={list}
+              byParent={inventory.byParent}
+              onOpen={setSelectedId}
+            />
+          )}
         </DialogBody>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ArchivedSessionList({
+  workspaceId,
+  list,
+  byParent,
+  onOpen,
+}: {
+  workspaceId: string;
+  list: ReturnType<typeof useArchivedSessionList>;
+  byParent: ReadonlyMap<string, SideChatRow[]>;
+  onOpen: (id: string) => void;
+}) {
+  const {
+    archived,
+    defaultTarget,
+    branches,
+    filter,
+    setFilter,
+    filteredSessions,
+    restore,
+    settledTotal,
+  } = list;
+  return (
+    <>
+      <Input
+        type="search"
+        aria-label={ARCHIVED_CHATS_TEXT.filterLabel}
+        placeholder={ARCHIVED_CHATS_TEXT.filterPlaceholder}
+        value={filter}
+        onChange={(event) => setFilter(event.target.value)}
+        className="shrink-0"
+      />
+      <div className="flex max-h-96 flex-col gap-2 overflow-y-auto p-1">
+        <ArchivedListProblems archived={archived} branches={branches} restore={restore} />
+        {filteredSessions?.map((record) => (
+          <div key={record.id} className="rounded-lg border border-border">
+            <ArchivedSessionRow
+              workspaceId={workspaceId}
+              record={record}
+              defaultTarget={defaultTarget}
+              branches={branches}
+              restore={restore}
+              listFetching={archived.isFetching}
+            />
+            <SessionChildRows
+              title="Side chats"
+              rows={byParent.get(record.id) ?? []}
+              onOpen={(row) => {
+                if ("sideChat" in row) onOpen(row.sideChat.id);
+              }}
+            />
+          </div>
+        ))}
+        {settledTotal !== null ? (
+          <ArchivedListEnd total={settledTotal} shown={filteredSessions?.length ?? 0} />
+        ) : null}
+      </div>
+    </>
   );
 }
 
@@ -176,7 +296,7 @@ function ArchivedSessionRow({
   ]);
   return (
     <ShortcutScope owners={[shortcutOwner]}>
-      <div ref={root} className="flex items-center gap-4 rounded-lg border border-border p-3">
+      <div ref={root} className="flex items-center gap-4 p-3">
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium">{title}</p>
           <p
@@ -275,5 +395,40 @@ function ArchivedListEnd({ total, shown }: { total: number; shown: number }) {
     <p role="status" className="py-6 text-center text-sm text-muted-foreground">
       {ARCHIVED_CHATS_TEXT.noMatch}
     </p>
+  );
+}
+
+function ArchivedSideChat({ row }: { row: SideChatRow }) {
+  const { parent } = row.sideChat;
+  const { copyToClipboard } = useCopyToClipboard({ successMessage: SESSION_LINK_COPIED_MESSAGE });
+  const model = useSessionTranscriptSurfaceModel({
+    workspaceId: parent.workspaceId,
+    links:
+      row.sideChat.kind === "workspace_session" ? row.sideChat.record.handoff?.links : undefined,
+    isOpen: true,
+    target: {
+      ...row.identity,
+      runtimeProfileId: row.runtimeProfileId,
+      sessionScope: { kind: "repository", workspaceId: parent.workspaceId },
+    },
+  });
+  return (
+    <div className="flex h-[60vh] min-h-0 flex-col">
+      <div className="flex items-center gap-2 border-b border-border py-2 text-sm">
+        <ChildRuntimeIcon runtime={row} showProfile />
+        <h3 className="min-w-0 flex-1 truncate">{row.title}</h3>
+        <span className="text-xs text-muted-foreground">Read-only</span>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => void copyToClipboard(formatSessionLink(sideChatAddress(row.sideChat)))}
+        >
+          Copy session link
+        </Button>
+      </div>
+      <div className="min-h-0 flex-1">
+        <AgentChatSurface model={model} />
+      </div>
+    </div>
   );
 }

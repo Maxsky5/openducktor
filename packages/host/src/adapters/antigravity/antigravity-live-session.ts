@@ -145,6 +145,10 @@ export class AntigravityLiveSession {
     return this.turns.running || this.background.active;
   }
 
+  get forks() {
+    return this.transcript.forks;
+  }
+
   get contextUsage(): AgentSessionContextUsage | null {
     return this.usage;
   }
@@ -277,6 +281,7 @@ export class AntigravityLiveSession {
     if (backgroundEnded && !this.running) events.push(this.idleEvent());
     if (
       events.length === 0 &&
+      update.sessionUpdate !== "cursor_update" &&
       !slashCommandsChanged &&
       !backgroundEnded &&
       !changesAntigravitySnapshot(update)
@@ -310,7 +315,7 @@ export class AntigravityLiveSession {
     options: AntigravityPublishOptions = {},
     withSlashCommands = false,
   ): Promise<void> {
-    await this.publisher({
+    await this.transcript.forks.publish(this.publisher, this.ref, this.running, {
       snapshots: [this.snapshot()],
       removedRefs: [],
       events: toTranscriptEvents(this.ref, events),

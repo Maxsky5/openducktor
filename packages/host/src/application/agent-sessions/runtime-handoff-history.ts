@@ -1,4 +1,5 @@
 import {
+  type AgentChatRef,
   agentSessionTodoPayloadListSchema,
   type AgentSessionHistoryMessage,
   type AgentSessionLiveEnvelope,
@@ -10,6 +11,11 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { z } from "zod";
+import type { RuntimeQueryError } from "../../ports/runtime-query-error";
+import type {
+  RuntimeHandoffCommandDependencies,
+  RuntimeHandoffOwner,
+} from "./runtime-handoff-command-types";
 import type { HostError } from "../../effect/host-errors";
 
 const HISTORY_LIMIT = 16_000;
@@ -21,7 +27,12 @@ const HANDOFF_ID_LINE =
 const string = z.string();
 const todoList = agentSessionTodoPayloadListSchema({ allowStringEntries: true });
 
-type Item = { author: "User" | "Assistant" | "Activity"; text: string };
+export type HistoryItem = {
+  author: "User" | "Assistant" | "Activity";
+  text: string;
+  partId?: string;
+};
+export type InheritedHistory = { items: HistoryItem[]; partialHistory: boolean };
 
 const completedActivity = (part: AgentToolPart): string => {
   if (part.status !== "completed" && part.status !== "error") return "";
@@ -51,7 +62,10 @@ const completedActivity = (part: AgentToolPart): string => {
   return "";
 };
 
-const eligibleItems = (message: AgentSessionHistoryMessage): Item[] => {
+export const eligibleItems = (
+  message: AgentSessionHistoryMessage,
+  includePartial = false,
+): HistoryItem[] => {
   if (message.role === "user") {
     if (message.state !== "read") return [];
     const text = message.displayParts.length
@@ -67,13 +81,14 @@ const eligibleItems = (message: AgentSessionHistoryMessage): Item[] => {
       ? [{ author: "Activity", text: message.text.trim() || notice.title }]
       : [];
   }
-  const items: Item[] = [];
+  const items: HistoryItem[] = [];
   if (!message.parts.some((part) => part.kind === "text") && message.text)
     items.push({ author: "Assistant", text: message.text });
   for (const part of message.parts) {
-    if (part.kind === "text" && part.completed && !part.synthetic)
-      items.push({ author: "Assistant", text: part.text });
-    if (part.kind === "tool") items.push({ author: "Activity", text: completedActivity(part) });
+    if (part.kind === "text" && (part.completed || includePartial) && !part.synthetic)
+      items.push({ author: "Assistant", partId: part.partId, text: part.text });
+    if (part.kind === "tool")
+      items.push({ author: "Activity", partId: part.partId, text: completedActivity(part) });
   }
   if (message.error) items.push({ author: "Activity", text: message.error });
   return items;
@@ -84,20 +99,55 @@ const decoder = new TextDecoder("utf8", { ignoreBOM: true });
 const byteCount = (text: string) => encoder.encode(text).length;
 export type HandoffPrefixDigest = (bytes: Uint8Array) => string;
 
+export type ReadInheritedHistory<Input> = (
+  input: Input,
+  source: { firstMessageId: string; prefix: HandoffContextPrefix; digest: HandoffPrefixDigest },
+) => Effect.Effect<
+  { items: HistoryItem[]; messageId: string; messages: AgentSessionHistoryMessage[] } | null,
+  RuntimeQueryError
+>;
+
+export const readRuntimeHandoffHistory = (
+  deps: Pick<RuntimeHandoffCommandDependencies, "runnerId" | "sideChats" | "readHistory">,
+  chat: AgentChatRef,
+  owner: RuntimeHandoffOwner,
+) =>
+  Effect.gen(function* () {
+    const members = [...owner.links.map(({ from }) => from), owner.active].map((member) => ({
+      ...member,
+      runnerId: deps.runnerId,
+      workspaceId: chat.workspaceId,
+      sessionScope: owner.scope,
+    }));
+    const side = deps.sideChats ? yield* deps.sideChats.inheritance(chat, members) : null;
+    const segments = yield* Effect.forEach(members, (member, index) =>
+      Effect.gen(function* () {
+        const messages =
+          side?.copied?.index === index ? side.copied.messages : yield* deps.readHistory(member);
+        return {
+          messages,
+          knownOmissions: !!side && owner.links[index - 1]?.partialHistory === true,
+        };
+      }),
+    );
+    return { side, segments };
+  });
+
 export const prepareRuntimeHandoffHistory = (input: {
   segments: readonly { messages: readonly AgentSessionHistoryMessage[]; knownOmissions: boolean }[];
   parts: readonly AgentSessionUserMessagePart[];
   contextWindow: number | undefined;
   usedTokens: number;
   antigravityAdmissionId?: string | undefined;
+  inherited?: InheritedHistory | undefined;
   digest: HandoffPrefixDigest;
 }): {
   prefix: string | null;
   receipt: HandoffContextPrefix | null;
   partialHistory: boolean;
 } | null => {
-  let partialHistory = false;
-  const items: Item[] = [];
+  let partialHistory = input.inherited?.partialHistory ?? false;
+  const items = [...(input.inherited?.items ?? [])];
   for (const segment of input.segments) {
     partialHistory ||= segment.knownOmissions;
     const messages = new Set<string>();
@@ -142,9 +192,11 @@ export const prepareRuntimeHandoffHistory = (input: {
     remaining -= cost;
     selected.set(index, line);
   };
-  tryAdd(items.findLastIndex(({ author }) => author === "User"));
-  tryAdd(items.findLastIndex(({ author }) => author === "Assistant"));
-  tryAdd(items.findIndex(({ author }) => author === "User"));
+  if (!input.inherited) {
+    tryAdd(items.findLastIndex(({ author }) => author === "User"));
+    tryAdd(items.findLastIndex(({ author }) => author === "Assistant"));
+    tryAdd(items.findIndex(({ author }) => author === "User"));
+  }
   for (let index = items.length - 1; index >= 0; index--) tryAdd(index);
   if ((items.length && !selected.size) || remaining < 0) return null;
   const prefix =
@@ -162,21 +214,28 @@ export const prepareRuntimeHandoffHistory = (input: {
   };
 };
 
+const framedPrefix = (text: string) => {
+  if (!text.startsWith(INTRO)) return null;
+  const end = text.slice(0, HISTORY_LIMIT).indexOf(END, INTRO.length);
+  return end < 0 ? null : text.slice(0, end + END.length);
+};
+
 /** Antigravity's ACP replay has no client ID. The first prompt frame carries it as text. */
-export const readAntigravityHandoffId = (text: string): string | undefined =>
-  text.startsWith(INTRO) && text.slice(0, HISTORY_LIMIT).includes(END)
-    ? HANDOFF_ID_LINE.exec(text.slice(INTRO.length))?.[1]
-    : undefined;
+export const readAntigravityHandoffFrame = (text: string) => {
+  const prefix = framedPrefix(text);
+  if (!prefix) return;
+  const admissionId = HANDOFF_ID_LINE.exec(prefix.slice(INTRO.length))?.[1];
+  if (admissionId) return { admissionId, prefix };
+};
 
 /** A copied native message can have a different ID. Match the complete framed prefix to a saved receipt. */
 export const readFramedHandoffReceipt = (
   text: string,
   digest: HandoffPrefixDigest,
 ): HandoffContextPrefix | null => {
-  if (!text.startsWith(INTRO)) return null;
-  const end = text.slice(0, HISTORY_LIMIT).indexOf(END, INTRO.length);
-  if (end < 0) return null;
-  const bytes = encoder.encode(text.slice(0, end + END.length));
+  const prefix = framedPrefix(text);
+  if (!prefix) return null;
+  const bytes = encoder.encode(prefix);
   return { version: 1, utf8Bytes: bytes.length, digest: digest(bytes) };
 };
 
@@ -195,7 +254,36 @@ const readOriginalHandoffText = (
   return decoder.decode(bytes.subarray(receipt.utf8Bytes));
 };
 
-const stripDisplayPrefix = (
+/** Read only the original inheritance, never a later transfer of the child conversation. */
+export const readInheritedItems = (
+  history: AgentSessionHistoryMessage[],
+  firstMessageId: string,
+  receipt: HandoffContextPrefix,
+  digest: HandoffPrefixDigest,
+): { items: HistoryItem[]; messageId: string } | null => {
+  const match = history.find(
+    (message) =>
+      message.role === "user" &&
+      (message.messageId === firstMessageId ||
+        readFramedHandoffReceipt(message.text, digest)?.digest === receipt.digest),
+  );
+  if (!match) return null;
+  const original = readOriginalHandoffText(match.text, receipt, digest);
+  if (original === null) return null;
+  const body = match.text
+    .slice(INTRO.length, match.text.length - original.length - END.length)
+    .replace(HANDOFF_ID_LINE, "");
+  const items: HistoryItem[] = [];
+  for (const line of body.trimEnd().split("\n")) {
+    const [, author, value] = /^(User|Assistant|Activity): (.+)$/u.exec(line) ?? [];
+    if (!value || !(author === "User" || author === "Assistant" || author === "Activity"))
+      return null;
+    items.push({ author, text: string.parse(JSON.parse(value)) });
+  }
+  return { items, messageId: match.messageId };
+};
+
+export const stripDisplayPrefix = (
   parts: AgentTranscriptUserMessageDisplayPart[],
   prefixLength: number,
 ) => {

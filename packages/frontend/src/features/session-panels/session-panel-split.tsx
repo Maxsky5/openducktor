@@ -219,7 +219,7 @@ export function SessionPanelSplit({
       const size = layout[panelId];
       if (size === undefined) return;
       if (size > 0) {
-        if (!fillsGroup) panelSizeRef.current = size;
+        if (!fillsGroup && meta.isUserInteraction) panelSizeRef.current = size;
         return;
       }
       // A drag or a key on the separator collapsed the panel, so it counts as hidden. Its toggle
@@ -279,6 +279,7 @@ export function SessionPanelSplit({
     <ResizablePanelGroup
       id={groupId}
       groupRef={groupRef}
+      disabled={fillsGroup}
       direction={direction}
       defaultLayout={{
         [mainId]: isPresent ? sizes.main : 100,

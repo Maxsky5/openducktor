@@ -16,7 +16,8 @@ import { workspaceSessionQueryKeys } from "../queries/workspace-sessions";
 import { createAgentSessionsStore } from "./agent-sessions-store";
 import { fromPersistedSessionRecord } from "./agent-orchestrator/support/persistence";
 import { createSessionMessagesState } from "./agent-orchestrator/support/messages";
-import { forkTaskSession, forkWorkspaceSession } from "./session-forks";
+import { createHostRuntimeStatusFixture } from "../test-support/shared-test-fixtures";
+import { forkTaskSession, forkWorkspaceSession, profileAllowsFork } from "./session-forks";
 import { createStartupLiveSourceFake } from "../test-support/startup-live-source-fake";
 import { HostInvokeError } from "@openducktor/host-client";
 import { createWorkspaceSessionLiveSource } from "../workspace-activity/workspace-session-live-source";
@@ -437,4 +438,32 @@ describe("session forks", () => {
     ]);
     expect(store.getSessionSnapshot(result.runtimeSession)?.historyLoadState).toBe("not_requested");
   });
+});
+
+test("a reply fork requires the selected Antigravity profile to be ready and advertise support", () => {
+  const source = { runtimeKind: "antigravity" as const };
+  const supported = {
+    id: "personal",
+    runtimeKind: source.runtimeKind,
+    removed: false,
+    name: "Personal",
+    revision: 1,
+    status: createHostRuntimeStatusFixture({
+      kind: source.runtimeKind,
+      state: "ready",
+      antigravitySessionFork: true,
+    }),
+  };
+  expect(profileAllowsFork(source, "personal", [supported])).toBe(true);
+  expect(profileAllowsFork(source, "work", [supported])).toBe(false);
+  expect(
+    profileAllowsFork(source, "personal", [
+      { ...supported, status: { ...supported.status, state: "starting" } },
+    ]),
+  ).toBe(false);
+  expect(
+    profileAllowsFork(source, "personal", [
+      { ...supported, status: createHostRuntimeStatusFixture({ kind: source.runtimeKind }) },
+    ]),
+  ).toBe(false);
 });

@@ -50,7 +50,9 @@ export function SessionLoaders(): ReactElement | null {
     useAgentSessionReadModelStateContext();
   const load = { session, runtimeReadinessState: interaction.runtimeReadiness.state };
   useSelectedSessionHistoryLoad(load);
-  const contextError = useSelectedSessionContextLoad(load);
+  const contextError = useSelectedSessionContextLoad(
+    target.readOnly ? { ...load, session: null } : load,
+  );
   // Until the history shows, the transcript names this failure with its own Retry.
   const historyShown =
     session !== null &&
@@ -91,7 +93,13 @@ export function SessionLoaders(): ReactElement | null {
     );
   }
   // A reason that no other part of the screen shows, such as a runtime that is not available.
-  if (interaction.canInteract || interaction.reasonShown || !interaction.blockedReason) return null;
+  if (
+    target.readOnly ||
+    interaction.canInteract ||
+    interaction.reasonShown ||
+    !interaction.blockedReason
+  )
+    return null;
   return (
     <View style={styles.wrap}>
       <SessionNoticeRow tone="destructive" title="Messages are paused">

@@ -1,17 +1,24 @@
+import { handoffChatKey } from "../../domain/handoff-chat-key";
+import { sideChats } from "./sqlite-host-database-schema";
+import {
+  ordinaryWorkspaceSession,
+  readSideChatLink,
+  readSideChatLinks,
+} from "./sqlite-side-chat-links";
+import { publishSideChatRecords, type SideChatPublisher } from "./sqlite-side-chat-records";
 import type { ClearedQueues } from "../../ports/session-message-queue-store-port";
 import { clearWorkspaceSessionMessageQueues } from "./sqlite-session-message-queues";
 import { listRuntimeSessionOwners } from "./sqlite-runtime-session-owners";
 import {
-  WORKSPACE_SESSION_ARCHIVE_LIMIT,
   type WorkspaceSession,
   type WorkspaceSessionActivity,
   workspaceSessionActivitySchema,
   workspaceSessionSchema,
   workspaceSessionRenameInputSchema,
 } from "@openducktor/contracts";
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { Effect } from "effect";
-import { HostResourceError, HostValidationError } from "../../effect/host-errors";
+import { HostValidationError } from "../../effect/host-errors";
 import type { TaskStoreError } from "../../ports/task-repository-ports";
 import type {
   RuntimeSessionMatch,
@@ -34,7 +41,8 @@ import {
 import type { HostDatabaseSession } from "./sqlite-host-database-schema";
 import { workspaceSessions } from "./sqlite-workspace-session-schema";
 import {
-  decodeWorkspaceSessions,
+  getRecord,
+  readArchivedWorkspaceSessions,
   decodeRecord,
   readActiveWorkspaceSessions,
   encodeWorkspaceSessionRecord,
@@ -57,34 +65,6 @@ const withActivityTimestamps = (current: WorkspaceSession, occurredAt: number) =
   lastActivityAt: Math.max(current.lastActivityAt ?? current.createdAt, occurredAt),
 });
 
-const getRecord = (session: HostDatabaseSession, workspaceId: string, sessionId: string) =>
-  session.readTransaction("workspaceSessionStore.getWithHandoffs", (read) =>
-    Effect.gen(function* () {
-      const rows = yield* read.execute(
-        (database) =>
-          database
-            .select()
-            .from(workspaceSessions)
-            .where(workspaceSessionScope(workspaceId, sessionId))
-            .limit(1),
-        "workspaceSessionStore.get",
-      );
-      const row = rows[0];
-      if (!row)
-        return yield* new HostResourceError({
-          resource: sessionId,
-          operation: "workspaceSessionStore.get",
-          message: `Workspace Session ${sessionId} does not exist in this Workspace.`,
-        });
-      const [record] = yield* decodeWorkspaceSessions(read, workspaceId, [row]);
-      if (!record)
-        return yield* new HostValidationError({
-          message: "The workspace session could not be read.",
-        });
-      return record;
-    }),
-  );
-
 const claimScope = (
   session: HostDatabaseSession,
   target: WorkspaceSessionStoreScope,
@@ -100,11 +80,24 @@ const claimScope = (
       )
     : assertRuntimeOwnershipScope(session, scope, target);
 
+const readChildren = (tx: HostDatabaseSession, ref: WorkspaceSessionStoreRef) =>
+  Effect.gen(function* () {
+    const chat = { ...ref, kind: "workspace_session" } as const;
+    if (yield* readSideChatLink(tx, chat))
+      return yield* new HostValidationError({
+        field: "sessionId",
+        message: "Archive or restore a side chat from its parent session.",
+      });
+    return yield* readSideChatLinks(tx, ref, eq(sideChats.parentKey, handoffChatKey(chat)));
+  });
+
 export const createSqliteWorkspaceSessionStore = ({
   contextProvider,
   workspacesProvider,
   onQueuesCleared,
+  publishSideChat,
 }: {
+  publishSideChat?: SideChatPublisher | undefined;
   contextProvider: SqliteTaskRepositoryContextProvider;
   workspacesProvider: SqliteWorkspacesReadProvider;
   onQueuesCleared?: ((result: ClearedQueues) => void) | undefined;
@@ -115,7 +108,7 @@ export const createSqliteWorkspaceSessionStore = ({
     use: (
       session: HostDatabaseSession,
       context: SqliteTaskRepositoryContext,
-    ) => Effect.Effect<A, TaskStoreError>,
+    ) => Effect.Effect<A, unknown>,
   ) =>
     contextProvider(scope, operation, (context) => {
       if (context.workspaceId !== scope.workspaceId)
@@ -157,6 +150,30 @@ export const createSqliteWorkspaceSessionStore = ({
                   .where(workspaceSessionScope(ref.workspaceId, ref.sessionId)),
               operation,
             );
+          }
+          if (current.archivedAt !== next.archivedAt) {
+            const links = yield* readChildren(transaction, ref);
+            for (const { child } of links) {
+              if (child.kind !== "workspace_session")
+                return yield* new HostValidationError({ message: "Invalid side chat owner." });
+              yield* transaction.execute(
+                (db) =>
+                  db
+                    .update(workspaceSessions)
+                    .set({
+                      archivedAt: next.archivedAt,
+                      executionKind: row.executionKind,
+                      branchName: row.branchName,
+                      workingDirectory: row.workingDirectory,
+                      worktreeState: row.worktreeState,
+                    })
+                    .where(workspaceSessionScope(ref.workspaceId, child.sessionId)),
+                "sideChats.access",
+              );
+              if (next.archivedAt !== null)
+                yield* clearWorkspaceSessionMessageQueues(transaction, child, onQueuesCleared);
+            }
+            yield* publishSideChatRecords(transaction, ref, links, publishSideChat);
           }
           if (current.archivedAt === null && next.archivedAt !== null)
             yield* clearWorkspaceSessionMessageQueues(transaction, ref, onQueuesCleared);
@@ -262,6 +279,18 @@ export const createSqliteWorkspaceSessionStore = ({
       withDatabase(input, "workspaceSessionStore.get", (session) =>
         getRecord(session, input.workspaceId, input.sessionId),
       ),
+    listSideChatIds: (ref) =>
+      withDatabase(ref, "workspaceSessionStore.children", (session) =>
+        session.readTransaction("workspaceSessionStore.children", (tx) =>
+          readChildren(tx, ref).pipe(
+            Effect.map((links) =>
+              links.flatMap(({ child }) =>
+                child.kind === "workspace_session" ? [child.sessionId] : [],
+              ),
+            ),
+          ),
+        ),
+      ),
     listIds: (input) =>
       withDatabase(input, "workspaceSessionStore.listIds", (session) =>
         session
@@ -270,7 +299,7 @@ export const createSqliteWorkspaceSessionStore = ({
               database
                 .select({ id: workspaceSessions.id })
                 .from(workspaceSessions)
-                .where(workspaceSessionScope(input.workspaceId)),
+                .where(and(workspaceSessionScope(input.workspaceId), ordinaryWorkspaceSession)),
             "workspaceSessionStore.listIds",
           )
           .pipe(Effect.map((rows) => rows.map(({ id }) => id))),
@@ -281,24 +310,7 @@ export const createSqliteWorkspaceSessionStore = ({
       ),
     listArchived: (input) =>
       withDatabase(input, "workspaceSessionStore.listArchived", (session) =>
-        Effect.gen(function* () {
-          const rows = yield* session.execute(
-            (database) =>
-              database
-                .select()
-                .from(workspaceSessions)
-                .where(
-                  and(
-                    workspaceSessionScope(input.workspaceId),
-                    isNotNull(workspaceSessions.archivedAt),
-                  ),
-                )
-                .orderBy(desc(workspaceSessions.archivedAt))
-                .limit(WORKSPACE_SESSION_ARCHIVE_LIMIT),
-            "workspaceSessionStore.listArchived",
-          );
-          return yield* decodeWorkspaceSessions(session, input.workspaceId, rows);
-        }),
+        readArchivedWorkspaceSessions(session, input.workspaceId),
       ),
     findByRuntimeSession: ({ workspaces, runtimeKind, externalSessionId }) =>
       readWorkspaceSet(

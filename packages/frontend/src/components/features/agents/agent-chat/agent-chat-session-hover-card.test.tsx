@@ -1,10 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import type { SessionDirectoryEntry } from "@openducktor/contracts";
 import {
   sessionDirectoryWorkspaceConnection,
   sessionEntryFixture,
 } from "@openducktor/frontend-core/test-support/session-directory-fixtures";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -15,6 +16,7 @@ import { MemoryRouter } from "react-router";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { AgentChatSessionChip } from "./agent-chat-session-chip";
 import { SessionChipCardHost } from "./session-chip-card-host";
+import { SESSION_CARD_CLOSE_DELAY_MS } from "./session-preview-popover";
 
 const ADDRESS = {
   workspaceId: "ws-1",
@@ -71,7 +73,18 @@ describe("session chip card", () => {
       expect(card.textContent).toContain(fact);
     expect(branchReads).toBe(1);
 
-    fireEvent.pointerOut(chip, { pointerType: "mouse", relatedTarget: document.body });
+    jest.useFakeTimers();
+    try {
+      fireEvent.pointerOut(chip, { pointerType: "mouse", relatedTarget: card });
+      act(() => {
+        jest.advanceTimersByTime(SESSION_CARD_CLOSE_DELAY_MS);
+      });
+      expect(card.isConnected).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+
+    fireEvent.pointerOut(card, { pointerType: "mouse", relatedTarget: document.body });
     await waitForElementToBeRemoved(card);
   });
 });

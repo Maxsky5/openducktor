@@ -323,6 +323,10 @@ const mergeSubagentMeta = (
   if (description !== undefined) {
     meta.description = description;
   }
+  if (status === "completed") {
+    const preview = incomingMeta.responsePreview ?? existingMeta?.responsePreview;
+    if (preview) meta.responsePreview = preview;
+  }
   if (error !== undefined) {
     meta.error = error;
   }

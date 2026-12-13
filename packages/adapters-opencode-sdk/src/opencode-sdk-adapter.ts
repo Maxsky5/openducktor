@@ -1,3 +1,4 @@
+import { readMessages } from "./opencode-message-projection";
 import { basename, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
@@ -644,6 +645,15 @@ export class OpencodeSdkAdapter {
           "Forking a delegated child conversation is not supported.",
           "Open the root conversation and select a completed reply.",
         );
+      if (
+        input.activeForkMessageId &&
+        !(await readMessages(this.client, source.id)).some(
+          (row) => row.type === "user" && row.id === input.activeForkMessageId,
+        )
+      )
+        throw new Error(
+          "OpenCode has not saved this input. Wait for the turn to finish before forking.",
+        );
       const boundary = input.forkPoint
         ? await readReplyForkBoundary(this.client, sourceRef, input.forkPoint.messageId)
         : undefined;
@@ -689,6 +699,7 @@ export class OpencodeSdkAdapter {
             "identity_mismatch",
             "The native fork did not return the requested source conversation.",
           );
+        if (input.activeForkMessageId) await requireIdleFork(this.client, ref);
         if (sourceRef.workingDirectory !== ref.workingDirectory) {
           await this.client.session.move({ sessionID, directory: ref.workingDirectory });
           detail = await this.readSession(ref, "confirm the fork destination");

@@ -116,7 +116,11 @@ export function projectWorkspaceSessionChatState({
           }
         : null,
     transcriptTarget: identity
-      ? { ...identity, sessionScope: { kind: "repository" as const, workspaceId } }
+      ? {
+          ...identity,
+          runtimeProfileId: record.runtimeProfileId,
+          sessionScope: { kind: "repository" as const, workspaceId },
+        }
       : null,
     canStopSession: isAgentSessionActivityActive(observedActivity),
     observationReady,

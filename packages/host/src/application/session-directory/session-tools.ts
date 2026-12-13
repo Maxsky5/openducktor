@@ -9,6 +9,7 @@ import {
   formatMessageContextParts,
   holdsMessageContext,
   MESSAGE_CONTEXT_ENVELOPE_OPEN,
+  formatSessionLink,
   formatSessionId,
   type ListSessionsInput,
   type ListSessionsResult,
@@ -94,6 +95,7 @@ const toPublicEntry = (entry: SessionDirectoryEntry): PublicSessionEntry => {
     status: entry.status,
     lastActivityAt: entry.lastActivityAt,
   };
+  if (entry.sideChat) session.sideChat = { parentLink: formatSessionLink(entry.sideChat.parent) };
   if (entry.taskId) session.taskId = entry.taskId;
   if (entry.role) session.role = entry.role;
   if (entry.model) session.model = entry.model;
@@ -235,6 +237,7 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
       const { scope, entryOf } = yield* directory.lookup(
         workspaceId,
         requests.map(({ sessionId }) => sessionId),
+        true,
       );
       const found = (request: SessionRequest) => {
         const entry = entryOf(request.sessionId);
@@ -311,7 +314,7 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
 
   const list: SessionTools["list"] = (workspaceId, input) =>
     // Agents get the newest activity first, with or without a filter. Only the picker ranks by match.
-    directory.search({ ...input, workspaceId, order: "recent" }).pipe(
+    directory.search({ ...input, workspaceId, includeSideChats: true, order: "recent" }).pipe(
       Effect.map(({ entries, nextCursor, total }) => ({
         sessions: entries.map(toPublicEntry),
         nextCursor,

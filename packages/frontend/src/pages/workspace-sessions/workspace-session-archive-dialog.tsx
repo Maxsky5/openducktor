@@ -1,3 +1,5 @@
+import { REMOTE_SIDE_CHATS_CAPABILITY } from "@openducktor/contracts";
+import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import type {
   WorkspaceSession,
   WorkspaceSessionArchiveInput,
@@ -135,6 +137,7 @@ function ArchiveDialog({
   loading?: boolean;
   children: ReactNode;
 }): ReactElement {
+  const supportsSideChats = useHostCapability(REMOTE_SIDE_CHATS_CAPABILITY);
   return (
     <Dialog
       open={open}
@@ -182,7 +185,11 @@ function ArchiveDialog({
                   </p>
                 </CollapsibleContent>
               </Collapsible>
-              <p className="text-sm text-muted-foreground">{ARCHIVE_CHAT_TEXT.stopsWork}</p>
+              <p className="text-sm text-muted-foreground">
+                {supportsSideChats
+                  ? ARCHIVE_CHAT_TEXT.stopsWorkAndSideChats
+                  : ARCHIVE_CHAT_TEXT.stopsWork}
+              </p>
               {children}
               {error && (
                 <p role="alert" className="text-sm text-destructive-muted">

@@ -39,7 +39,7 @@ type SurfaceAccessibilityProps = Pick<
 >;
 
 type AndroidTapButtonProps = SurfaceAccessibilityProps &
-  Pick<TouchableProps, "style" | "children"> & {
+  Pick<TouchableProps, "style" | "children" | "delayLongPress"> & {
     feedback: "none" | "opacity" | "scale";
     disabled?: boolean | undefined;
     dimmed?: boolean | undefined;
@@ -60,6 +60,7 @@ type SurfaceProps = SurfaceAccessibilityProps & {
 
 type GestureBase = {
   disabled: boolean;
+  delayLongPress: number;
   hitSlop: number | Insets | undefined;
   onPress: () => void;
   onLongPress?: (() => void) | undefined;
@@ -109,7 +110,7 @@ function TapOrHoldDetector({
   const hold = useLongPressGesture({
     enabled: !config.disabled,
     hitSlop: config.hitSlop,
-    minDuration: LONG_PRESS_MS,
+    minDuration: config.delayLongPress,
     onActivate: () => scheduleOnRN(onLongPress),
   });
   return <GestureDetector gesture={useExclusiveGestures(hold, tap)}>{children}</GestureDetector>;
@@ -167,6 +168,7 @@ function AnimatedTapButton({
 export function AndroidTapButton({
   onPress,
   onLongPress,
+  delayLongPress = LONG_PRESS_MS,
   feedback,
   disabled = false,
   dimmed = false,
@@ -189,7 +191,7 @@ export function AndroidTapButton({
     onAccessibilityAction,
     onClick: disabled ? undefined : onPress,
   };
-  const gestureBase: GestureBase = { disabled, hitSlop, onPress, onLongPress };
+  const gestureBase: GestureBase = { disabled, hitSlop, onPress, onLongPress, delayLongPress };
   if (feedback !== "none") {
     return (
       <AnimatedTapButton

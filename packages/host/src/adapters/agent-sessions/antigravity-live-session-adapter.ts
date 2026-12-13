@@ -32,7 +32,7 @@ import { createAntigravityAgentAssetAdapter } from "../agent-assets/antigravity-
 import type { AntigravityClientHandlers } from "../antigravity/antigravity-acp-process";
 import { AntigravityAgentConnection } from "../antigravity/antigravity-agent-connection";
 import { readAntigravityModelCatalog } from "../antigravity/antigravity-models";
-import { findListedAntigravitySession } from "../antigravity/antigravity-native-sessions";
+import { listAntigravitySessions } from "../antigravity/antigravity-native-sessions";
 import type { AntigravityRuntimeSessions } from "../antigravity/antigravity-runtime-sessions";
 import { AntigravitySessionController } from "../antigravity/antigravity-session-controller";
 import type { WorkflowsMcpReadiness } from "../../application/mcp/workflows/workflows-mcp-readiness";
@@ -60,7 +60,7 @@ type PreparedAntigravityLiveSessionAdapter = Omit<PreparedRuntimeLiveSessionAdap
   /** The ACP client of the runtime. The starter connects it to the `agy acp` process. */
   readonly acp: {
     readonly handlers: AntigravityClientHandlers;
-    readonly attachConnection: (connection: ClientConnection) => void;
+    readonly attachConnection: (connection: ClientConnection, supportsFork?: boolean) => void;
   };
 };
 
@@ -164,22 +164,19 @@ export const createAntigravityLiveSessionAdapterPreparer =
         task: () => Promise<Value>,
       ) => Effect.tryPromise({ try: task, catch: sessionError(operation, ref) });
 
-      /**
-       * The listed entry of a native session, checked against the saved directory. A session that
-       * got no message is not listed, and `session/load` reports a session that does not exist.
-       */
+      /** Antigravity lists only sessions with messages. Keep the list to detect reused fork IDs. */
       const readNativeSession = (ref: AgentSessionLiveRef, operation: string) =>
         Effect.gen(function* () {
-          const entry = yield* run(operation, ref, () =>
-            findListedAntigravitySession(connection, ref.externalSessionId),
-          );
+          const listed = yield* run(operation, ref, () => listAntigravitySessions(connection));
+          const entry =
+            listed.find((session) => session.sessionId === ref.externalSessionId) ?? null;
           if (entry && !(yield* directoriesMatch(entry.cwd, ref.workingDirectory))) {
             return yield* new HostValidationError({
               field: "workingDirectory",
               message: `Antigravity session '${ref.externalSessionId}' belongs to '${entry.cwd}', not '${ref.workingDirectory}'.`,
             });
           }
-          return entry;
+          return { entry, listed };
         });
 
       /** Opens a saved session in its saved directory. A session that is open stays as it is. */
@@ -187,7 +184,7 @@ export const createAntigravityLiveSessionAdapterPreparer =
         Effect.gen(function* () {
           const open = sessions.find(input);
           if (open) return open.summary();
-          const nativeSession = yield* readNativeSession(input, operation);
+          const { entry: nativeSession } = yield* readNativeSession(input, operation);
           const managedMcpServer = yield* resolveMcpServerConfig(input.workspaceId);
           const mode = yield* resolveSessionMode(input.sessionScope);
           return yield* run(operation, input, () =>
@@ -269,7 +266,8 @@ export const createAntigravityLiveSessionAdapterPreparer =
 
       const sessionImport = createAntigravitySessionImportAdapter({
         connection,
-        readNativeSession,
+        readNativeSession: (ref, operation) =>
+          readNativeSession(ref, operation).pipe(Effect.map(({ entry }) => entry)),
         reattach: (input, operation) => reattach(input, operation).pipe(Effect.asVoid),
         redact,
       });
@@ -286,6 +284,14 @@ export const createAntigravityLiveSessionAdapterPreparer =
 
       const adapter: AgentSessionRuntimeAdapterPort = {
         supportsSessionControl: true,
+        sideChatFork: (source) =>
+          Effect.sync(() => {
+            if (!connection.supportsFork) return null;
+            const session = sessions.find(source);
+            if (!source.active && !session?.running) return {};
+            const end = source.completedTurnEndId;
+            return end && session?.forks.hasCursor(end) ? { activeForkMessageId: end } : null;
+          }),
         binding,
         textGeneration: {
           generate: (input) =>
@@ -357,17 +363,7 @@ export const createAntigravityLiveSessionAdapterPreparer =
               const managedMcpServer = yield* resolveMcpServerConfig(input.workspaceId);
               const mode = yield* resolveSessionMode(input.sessionScope);
               return yield* Effect.tryPromise({
-                try: () =>
-                  controller.startSession({
-                    runnerId: input.runnerId,
-                    workspaceId: input.workspaceId,
-                    workingDirectory: input.workingDirectory,
-                    sessionScope: input.sessionScope,
-                    systemPrompt: input.systemPrompt,
-                    model: input.model,
-                    managedMcpServer,
-                    mode,
-                  }),
+                try: () => controller.startSession({ ...input, managedMcpServer, mode }),
                 catch: runtimeError("antigravity-live-session.start-session"),
               });
             }),
@@ -410,7 +406,33 @@ export const createAntigravityLiveSessionAdapterPreparer =
           unsupported(
             "Antigravity cannot continue an interrupted turn. Send a new message instead.",
           ),
-        forkSession: () => unsupported("Antigravity cannot fork a session."),
+        forkSession: (input) =>
+          withFileSearch(
+            input.workingDirectory,
+            "antigravity-live-session.fork-session",
+            Effect.gen(function* () {
+              if (!connection.supportsFork || input.runtimeHistoryAnchor)
+                return yield* unsupported(
+                  "The selected Antigravity profile cannot fork at this point.",
+                );
+              const source: AgentSessionLiveRef = {
+                runnerId: input.runnerId,
+                workspaceId: input.workspaceId,
+                runtimeKind: "antigravity",
+                workingDirectory: input.sourceWorkingDirectory ?? input.workingDirectory,
+                externalSessionId: input.parentExternalSessionId,
+              };
+              const operation = "antigravity-live-session.fork-session";
+              const { listed } = yield* readNativeSession(source, operation);
+              const knownIds = new Set(listed.map((session) => session.sessionId));
+              const managedMcpServer = yield* resolveMcpServerConfig(input.workspaceId);
+              const mode = yield* resolveSessionMode(input.sessionScope);
+              const summary = yield* run(operation, source, () =>
+                controller.forkSession({ ...input, source, knownIds, managedMcpServer, mode }),
+              );
+              return yield* toAgentSessionControlSummary(summary, input.runnerId, operation);
+            }),
+          ),
         sendUserMessage: (input, options) =>
           Effect.tryPromise({
             try: () =>
@@ -465,7 +487,8 @@ export const createAntigravityLiveSessionAdapterPreparer =
         adapter,
         acp: {
           handlers: sessions.handlers,
-          attachConnection: (acpConnection) => connection.attach(acpConnection),
+          attachConnection: (acpConnection, supportsFork) =>
+            connection.attach(acpConnection, supportsFork),
         },
         startForwarding: projection.startForwarding,
         discard: () => releaseRuntime().pipe(Effect.asVoid),

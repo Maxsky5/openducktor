@@ -17,15 +17,11 @@ import {
   ActivityIndicator,
   type AccessibilityActionEvent,
   type DimensionValue,
-  Platform,
   View,
-  type ViewStyle,
 } from "react-native";
-import Animated, { type CSSStyle, cubicBezier } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import type { CommandFailure } from "@/host-session/command-outcome";
 import { useAppTheme } from "@/theme/app-theme-context";
-import { withAlpha } from "@/theme/color-alpha";
 import { themeStyleCache } from "@/theme/theme-style-cache";
 import { Badge, BadgePlaceholder } from "@/ui/badge";
 import { ActionMenu } from "@/ui/action-menu";
@@ -36,7 +32,7 @@ import { TextPlaceholder } from "@/ui/placeholders";
 import { Callout } from "@/ui/callout";
 import { Text } from "@/ui/text";
 import { radius, sansWeight } from "@/theme/tokens";
-import { useEndlessAnimation } from "@/ui/use-endless-animation";
+import { StatusDot } from "@/ui/status-dot";
 import {
   type DesktopColorName,
   parseSessionMenuAction,
@@ -57,23 +53,16 @@ import type { RunSessionAction } from "./use-session-actions";
 /** The plain styles of a row color. A session list renders many rows, so a row calls no style function. */
 const colorStyles = themeStyleCache((theme, color: DesktopColorName) => ({
   text: { color: theme.desktop[color] },
-  dot: { backgroundColor: theme.desktop[color] },
-}));
-/** The glow and the ring of a running dot. Only the opaque running colors get them. */
-const pulseStyles = themeStyleCache((theme, color: DesktopColorName) => ({
-  glow: { backgroundColor: withAlpha(theme.desktop[color], 0.28) },
-  ring: { borderColor: withAlpha(theme.desktop[color], 0.48) },
 }));
 
 /** The read state and live state of a row in one fixed spot, as the desktop status dot. */
-function StatusDot({
+function SessionStatusDot({
   entry,
   unread,
 }: {
   entry: SessionNavigationEntry;
   unread: boolean;
 }): ReactElement {
-  const theme = useAppTheme();
   const color = sessionEntryDotColor(entry, unread);
   const running =
     entry.status.kind === "running" &&
@@ -81,56 +70,10 @@ function StatusDot({
     entry.attention.length === 0;
   return (
     <View style={styles.dotFrame}>
-      {running &&
-        (Platform.OS === "android" ? (
-          <View style={[styles.dotGlow, pulseStyles(theme, color).glow]} />
-        ) : (
-          <RunningPulse color={color} />
-        ))}
-      <View style={[styles.dot, colorStyles(theme, color).dot]} />
+      <StatusDot color={color} running={running} />
     </View>
   );
 }
-
-/** The desktop `running-status-dot`: a glow and a ring that pulse around the dot. */
-function RunningPulse({ color }: { color: DesktopColorName }): ReactElement {
-  const theme = useAppTheme();
-  const glow = useEndlessAnimation(RUNNING_GLOW);
-  const ring = useEndlessAnimation(RUNNING_RING);
-  const pulses = pulseStyles(theme, color);
-  return (
-    <>
-      <Animated.View style={[styles.dotGlow, pulses.glow, glow]} />
-      {/* The ring exists only to animate, so reduced motion removes it. */}
-      {ring ? <Animated.View style={[styles.dotRing, pulses.ring, ring]} /> : null}
-    </>
-  );
-}
-
-/** The desktop `odt-task-tab-status-glow` keyframes. */
-const RUNNING_GLOW: CSSStyle<ViewStyle> = {
-  animationName: {
-    "0%": { opacity: 0.08, transform: [{ scale: 0.94 }] },
-    "45%": { opacity: 0.58, transform: [{ scale: 1.12 }] },
-    "72%": { opacity: 0.18, transform: [{ scale: 1.18 }] },
-    "100%": { opacity: 0.08, transform: [{ scale: 0.94 }] },
-  },
-  animationDuration: 1350,
-  animationIterationCount: "infinite",
-  animationTimingFunction: "ease-in-out",
-};
-
-/** The desktop `odt-task-tab-status-ring` keyframes. */
-const RUNNING_RING: CSSStyle<ViewStyle> = {
-  animationName: {
-    "0%": { opacity: 0.56, transform: [{ scale: 0.92 }] },
-    "72%": { opacity: 0, transform: [{ scale: 1.28 }] },
-    "100%": { opacity: 0, transform: [{ scale: 1.28 }] },
-  },
-  animationDuration: 1350,
-  animationIterationCount: "infinite",
-  animationTimingFunction: cubicBezier(0.16, 1, 0.3, 1),
-};
 
 /** The right side of the first line: what the session asks, or a problem and the time. */
 function RowMetadata({
@@ -384,7 +327,7 @@ export const SessionRow = memo(function SessionRow({
             style={[styles.row, surface]}
           >
             <View style={styles.line}>
-              <StatusDot entry={entry} unread={unread} />
+              <SessionStatusDot entry={entry} unread={unread} />
               <Text numberOfLines={1} style={styles.workspace}>
                 {entry.workspace.workspaceName}
               </Text>
@@ -527,8 +470,6 @@ const styles = StyleSheet.create((theme) => ({
   line: { flexDirection: "row", alignItems: "center", gap: theme.space.sm, minWidth: 0 },
   dotFrame: { width: 18, alignItems: "center", justifyContent: "center" },
   dot: { width: 9, height: 9, borderRadius: 5 },
-  dotGlow: { position: "absolute", width: 15, height: 15, borderRadius: 8 },
-  dotRing: { position: "absolute", width: 13, height: 13, borderRadius: 7, borderWidth: 1 },
   warningIssue: { color: theme.desktop.warningAccent },
   failedIssue: { color: theme.desktop.destructive },
   unavailableIssue: { color: theme.desktop.sidebarMutedForeground },

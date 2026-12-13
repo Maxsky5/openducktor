@@ -1,5 +1,6 @@
 import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 import {
+  runtimeDescriptorForProfile,
   resolveRuntimeProfileId,
   type RuntimeDescriptor,
   type RuntimeKind,
@@ -186,10 +187,17 @@ export function useSessionStartModalRuntimeState({
     useState<RuntimeProfileId | null>(null);
   const allProfiles = useHostRuntimeProfiles();
 
-  const eligibleRuntimeDefinitions = useMemo(
-    () => filterRuntimeDefinitionsForStartMode(runtimeDefinitions, selectedStartMode),
-    [runtimeDefinitions, selectedStartMode],
-  );
+  const eligibleRuntimeDefinitions = useMemo(() => {
+    const locked = allProfiles.find(
+      (entry) => entry.id === lockedRuntimeProfileId && !entry.removed,
+    );
+    return filterRuntimeDefinitionsForStartMode(
+      runtimeDefinitions.map((definition) =>
+        runtimeDescriptorForProfile(definition, locked?.status),
+      ),
+      selectedStartMode,
+    );
+  }, [allProfiles, lockedRuntimeProfileId, runtimeDefinitions, selectedStartMode]);
 
   const eligibleRuntimeProfiles = useMemo<RuntimeCatalogProfileTarget[]>(() => {
     const profiles = deriveActiveRuntimeProfileTargets(

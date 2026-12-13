@@ -137,6 +137,7 @@ export const createLiveOperationHandlers = (
     "live.read": ({ ref, ...request }, _signal, emit) =>
       runLiveCall(emit, request, () => live.read(ref)),
     "live.loadContext": ({ input }) => live.loadContext(input),
+    "live.sideChatFork": ({ input }) => live.sideChatFork(input),
     "live.loadSessionDiff": ({ input }) => live.loadSessionDiff(input),
     "live.readStartedRoots": ({ scope }) => Effect.sync(() => live.readStartedRoots(scope)),
     "live.readScheduledAutoResume": ({ ref }) =>

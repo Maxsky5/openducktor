@@ -71,6 +71,6 @@ export type CreateClaudeLiveSessionAdapterPreparerInput = {
     get(externalSessionId: string): ClaudeSessionContext | undefined;
     isLatest(session: ClaudeSessionContext): boolean;
   } & Pick<ClaudeSessionStore, "stopBackgroundTask">;
-  readonly sdkHelpers?: Pick<ClaudeSdkHelpers, "listSessions">;
+  readonly sdkHelpers?: Pick<ClaudeSdkHelpers, "listSessions" | "getSessionMessages">;
   readonly workingDirectoryDependencies: RuntimeWorkingDirectoryDependencies;
 };

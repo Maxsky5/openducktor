@@ -1,9 +1,6 @@
 import { ThemeProvider } from "@/components/layout/theme-provider";
-import * as diffWorkers from "@/contexts/DiffWorkerProvider";
 import { taskWorktreeQueryOptions } from "@openducktor/frontend-core/queries/build-runtime";
-import type { ComponentProps } from "react";
-import { useTaskExecutionFilePreviewController } from "../file-preview/use-task-execution-file-preview-controller";
-import { describe, expect, jest, test, spyOn } from "bun:test";
+import { describe, expect, jest, test, mock } from "bun:test";
 import {
   type AgentSessionHistoryMessage,
   CLAUDE_RUNTIME_DESCRIPTOR,
@@ -23,10 +20,7 @@ import {
 } from "@/pages/agents/agent-studio-test-utils";
 import { toAgentStudioTranscriptTarget } from "@/pages/agents/agent-studio-transcript";
 import { createAgentSessionsStore } from "@openducktor/frontend-core/sessions/agent-sessions-store";
-import {
-  ActiveWorkspaceContext,
-  RuntimeDefinitionsContext,
-} from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { RuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import {
   AgentOperationsContext,
   AgentSessionHistoryLoadContext,
@@ -48,37 +42,23 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import type { AgentOperationsContextValue } from "@/types/state-slices";
 import type { AgentChatThreadModel } from "./agent-chat.types";
+import { SubagentMessage } from "./subagent-message";
 import { AgentChatMessageCard } from "./agent-chat-message-card";
 import { AgentChatThread } from "./agent-chat-thread";
 import { AgentChatSettingsProvider } from "./agent-chat-settings-context";
 import { presentRegularToolCall } from "./agent-chat-test-fixtures";
 import {
   buildMessage,
+  buildQuestionRequest,
+  buildApprovalRequest,
   buildSession,
 } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
-import { AgentSessionTranscriptDialog as TranscriptDialog } from "./agent-session-transcript-dialog";
-import {
-  AgentSessionTranscriptDialogContext,
-  type OpenAgentSessionTranscriptRequest,
-  useAgentSessionTranscriptDialog,
-} from "./agent-session-transcript-dialog-context";
+import { NativeTranscriptTab } from "@/features/session-panels/session-child-view";
+import { OpenSubagentContext, type NativeRow } from "@/features/session-panels/session-child-rows";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
-import { AgentSessionTranscriptDialogHost } from "./use-agent-session-transcript-dialog";
-
-import {
-  TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
-} from "@openducktor/frontend-core/test-support/runner-fixture";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 setupTestingLibraryFakeTimers();
-
-function AgentSessionTranscriptDialog(
-  props: Omit<ComponentProps<typeof TranscriptDialog>, "preview">,
-) {
-  const preview = useTaskExecutionFilePreviewController();
-  return <TranscriptDialog {...props} preview={preview} />;
-}
-
 const transcriptTarget: AgentSessionTranscriptTarget = {
   runnerId: TEST_RUNNER_ID,
   externalSessionId: "session-child-1",
@@ -140,11 +120,11 @@ const RECOVERED_HISTORY: AgentSessionHistoryMessage = {
   parts: [],
 };
 
-/** The session providers of a transcript dialog, with a history read of the runtime. */
+/** The session providers of a transcript tab, with a history read of the runtime. */
 const createTranscriptProviders = (
   readSessionHistory: AgentOperationsContextValue["readSessionHistory"],
+  sessionStore = createAgentSessionsStore("/repo-a"),
 ) => {
-  const sessionStore = createAgentSessionsStore("/repo-a");
   const connection = createTestClientConnection();
   const queryClient = connection.queryClient;
   queryClient.setQueryData(
@@ -218,7 +198,103 @@ const createTranscriptProviders = (
   );
 };
 
-describe("AgentSessionTranscriptDialogHost", () => {
+describe("Subagent model preview", () => {
+  const parentSession = {
+    ...transcriptTarget,
+    externalSessionId: "parent",
+    sessionScope: { kind: "repository", workspaceId: "workspace-a" },
+  } as const;
+  const selection = { providerId: "test", modelId: "child-model", variant: "high" };
+  const card = (
+    <OpenSubagentContext value={mock()}>
+      <SubagentMessage
+        meta={{
+          kind: "subagent",
+          partId: "part",
+          correlationKey: "part",
+          status: "completed",
+          externalSessionId: transcriptTarget.externalSessionId,
+        }}
+        parentSession={parentSession}
+        modelCatalog={{
+          models: [
+            {
+              ...selection,
+              id: "child-model",
+              providerName: "Test",
+              modelName: "Child model",
+              variants: ["high"],
+            },
+          ],
+          defaultModelsByProvider: {},
+        }}
+        pendingCount={0}
+        timeLabel="10:36 PM"
+      />
+    </OpenSubagentContext>
+  );
+
+  test("reads only the child on hover and shows its catalog name and effort", async () => {
+    const readHistory = mock(async (): Promise<AgentSessionHistoryMessage[]> => [
+      { ...RECOVERED_HISTORY, model: { providerId: "test", modelId: "first" } },
+      {
+        messageId: "reply",
+        timestamp: RECOVERED_HISTORY.timestamp,
+        role: "assistant",
+        text: "Done",
+        parts: [],
+        model: selection,
+      },
+    ]);
+    render(card, { wrapper: createTranscriptProviders(readHistory) });
+    const action = screen.getByRole("button", { name: "View subagent session" });
+    fireEvent.pointerOver(action, { pointerType: "mouse" });
+    act(() => {
+      jest.advanceTimersByTime(499);
+    });
+    expect(readHistory).not.toHaveBeenCalled();
+    expect(await screen.findByText("Child model")).toBeTruthy();
+    expect(readHistory).toHaveBeenCalledWith(
+      expect.objectContaining({ ...transcriptTarget, sessionScope: parentSession.sessionScope }),
+    );
+    expect(screen.getByText("high")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "OpenCode" })).toBeTruthy();
+  });
+
+  test("uses a loaded child's reply without a second history read", async () => {
+    const store = createAgentSessionsStore("/repo-a");
+    store.replaceSession(
+      createAgentSessionFixture({
+        ...transcriptTarget,
+        sessionAssociation: parentSession.sessionScope,
+        selectedModel: null,
+        historyLoadState: "loaded",
+        messages: createSessionMessagesState(transcriptTarget.externalSessionId, [
+          buildMessage("assistant", "Done", { meta: { kind: "assistant", ...selection } }),
+        ]),
+      }),
+    );
+    const readHistory = mock(async () => []);
+    render(card, { wrapper: createTranscriptProviders(readHistory, store) });
+    fireEvent.pointerOver(screen.getByRole("button"), { pointerType: "mouse" });
+    expect(await screen.findByText("Child model")).toBeTruthy();
+    expect(readHistory).not.toHaveBeenCalled();
+  });
+
+  test("exposes a failed model read in the row", async () => {
+    render(card, {
+      wrapper: createTranscriptProviders(async () => {
+        throw new Error("Cannot read child history");
+      }),
+    });
+    fireEvent.pointerOver(screen.getByRole("button"), { pointerType: "mouse" });
+    expect((await screen.findByText("Could not load model")).title).toBe(
+      "Cannot read child history",
+    );
+  });
+});
+
+describe("NativeTranscriptTab", () => {
   for (const runtimeKind of ["codex", "opencode"] as const) {
     test(`updates an already-open ${runtimeKind} subagent transcript`, async () => {
       const sessionStore = createAgentSessionsStore("/repo-a");
@@ -237,11 +313,25 @@ describe("AgentSessionTranscriptDialogHost", () => {
         runtimeKind,
         sessionAssociation: { kind: "unbound" },
         status: "running",
+        pendingApprovals: [buildApprovalRequest()],
+        pendingQuestions: [buildQuestionRequest()],
         workingDirectory: "/repo-a",
         historyLoadState: "loaded",
         messages: createSessionMessagesState("session-child-1", [
           buildMessage("assistant", "Current child message. [Preview child file](src/file.bin)", {
             id: "child-message-1",
+          }),
+          buildMessage("system", "Nested", {
+            id: "nested",
+            meta: {
+              kind: "subagent",
+              partId: "nested",
+              correlationKey: "nested",
+              status: "running",
+              description: "Inspect nested code",
+              agent: "review",
+              externalSessionId: "nested",
+            },
           }),
         ]),
       });
@@ -300,8 +390,8 @@ describe("AgentSessionTranscriptDialogHost", () => {
         continueInterruptedTurn: async () => undefined,
         cancelUsageLimitAutoResume: async () => {},
         updateAgentSessionModel: async () => undefined,
-        replyAgentApproval: async () => undefined,
-        answerAgentQuestion: async () => undefined,
+        replyAgentApproval: mock(async () => undefined),
+        answerAgentQuestion: mock(async () => undefined),
         allowDeniedAction: async () => undefined,
       };
       const wrapper = ({ children }: PropsWithChildren): ReactElement => (
@@ -337,21 +427,18 @@ describe("AgentSessionTranscriptDialogHost", () => {
         }).queryKey,
         () => ({ workingDirectory: "/repo-a/task-worktree" }),
       );
-      const workerSpy = spyOn(diffWorkers, "DiffWorkerProvider").mockImplementation(
-        ({ children }) => <>{children}</>,
-      );
+      const openFile = mock(() => {});
+      const openNested = mock(() => {});
       const rendered = render(
         <ThemeProvider>
-          <AgentSessionTranscriptDialog
-            workspaceId="workspace-a"
-            workspaceRepoPath="/repo-a"
-            target={target}
-            open
-            onOpenChange={() => undefined}
-            onFileSaved={() => undefined}
-            title="Subagent activity"
-            description="View what this subagent did."
-          />
+          <OpenSubagentContext value={openNested}>
+            <NativeTranscriptTab
+              workspaceId="workspace-a"
+              workspaceRepoPath="/repo-a"
+              target={target}
+              onSelectFile={openFile}
+            />
+          </OpenSubagentContext>
         </ThemeProvider>,
         { wrapper },
       );
@@ -374,22 +461,45 @@ describe("AgentSessionTranscriptDialogHost", () => {
         await waitFor(() => {
           expect(screen.getByText("New child message while open")).toBeTruthy();
         });
+        fireEvent.click(screen.getByRole("button", { name: "View subagent session" }));
+        expect(openNested).toHaveBeenCalledWith(
+          expect.objectContaining({
+            owner: expect.objectContaining({ externalSessionId: "session-child-1" }),
+            target: expect.objectContaining({
+              externalSessionId: "nested",
+              sessionScope: target.sessionScope,
+            }),
+          }),
+        );
+        fireEvent.click(screen.getByRole("button", { name: "Approve once" }));
+        const childIdentity = { ...transcriptTarget, runtimeKind };
+        expect(operations.replyAgentApproval).toHaveBeenCalledWith(
+          childIdentity,
+          expect.objectContaining({ requestId: "permission-1" }),
+          "approve_once",
+          undefined,
+        );
+        fireEvent.click(screen.getByText("Frontend"));
+        fireEvent.click(screen.getByText("Confirm Answers"));
+        expect(operations.answerAgentQuestion).toHaveBeenCalledWith(
+          childIdentity,
+          expect.objectContaining({ requestId: "request-1" }),
+          [["Frontend"]],
+          target.sessionScope,
+        );
         const link = screen.getByRole("link", { name: "Preview child file" });
         await act(async () => {
           link.focus();
           fireEvent.click(link);
         });
-        await screen.findByText("Binary child file");
-        expect(screen.getByLabelText("Selected file preview")).toBeTruthy();
-        expect(screen.queryByRole("link", { name: "Preview child file" })).toBeNull();
-        await act(async () => {
-          fireEvent.click(screen.getByRole("button", { name: "Close file preview" }));
-        });
-        expect(screen.getByRole("link", { name: "Preview child file" })).toBe(link);
-        expect(document.activeElement).toBe(link);
+        await waitFor(() =>
+          expect(openFile).toHaveBeenCalledWith(
+            expect.objectContaining({ relativePath: "src/file.bin" }),
+            expect.anything(),
+          ),
+        );
       } finally {
         rendered.unmount();
-        workerSpy.mockRestore();
         queryClient.clear();
       }
     });
@@ -405,15 +515,11 @@ describe("AgentSessionTranscriptDialogHost", () => {
       return [RECOVERED_HISTORY];
     });
     const rendered = render(
-      <AgentSessionTranscriptDialog
+      <NativeTranscriptTab
         workspaceId="workspace-a"
         workspaceRepoPath="/repo-a"
         target={transcriptTarget}
-        open
-        onOpenChange={() => undefined}
-        onFileSaved={() => undefined}
-        title="Subagent activity"
-        description="View what this subagent did."
+        onSelectFile={() => {}}
       />,
       { wrapper },
     );
@@ -512,15 +618,11 @@ describe("AgentSessionTranscriptDialogHost", () => {
       </ClientConnectionProvider>
     );
     const rendered = render(
-      <AgentSessionTranscriptDialog
+      <NativeTranscriptTab
         workspaceId="workspace-a"
         workspaceRepoPath="/repo-a"
         target={{ ...transcriptTarget, runtimeKind: "claude" }}
-        open
-        onOpenChange={() => undefined}
-        onFileSaved={() => undefined}
-        title="Subagent activity"
-        description="View what this subagent did."
+        onSelectFile={() => {}}
       />,
       { wrapper },
     );
@@ -540,82 +642,14 @@ describe("AgentSessionTranscriptDialogHost", () => {
     }
   });
 
-  const ActiveWorkspaceTestProvider = ({ children }: PropsWithChildren): ReactElement => (
-    <ActiveWorkspaceContext.Provider
-      value={{
-        activeWorkspace: {
-          workspaceId: "workspace-a",
-          workspaceName: "Workspace A",
-          checkout: testWorkspaceRecordCheckout("/repo-a"),
-        },
-        setActiveWorkspace: () => undefined,
-      }}
-    >
-      {children}
-    </ActiveWorkspaceContext.Provider>
-  );
-
   const TranscriptRequestCaptureProvider = ({
     children,
     onOpen,
   }: PropsWithChildren<{
-    onOpen: (request: OpenAgentSessionTranscriptRequest) => void;
-  }>): ReactElement => (
-    <AgentSessionTranscriptDialogContext.Provider
-      value={{
-        openSessionTranscript: onOpen,
-        closeSessionTranscript: () => undefined,
-        registerFileSaveHandler: () => () => {},
-      }}
-    >
-      {children}
-    </AgentSessionTranscriptDialogContext.Provider>
-  );
-
-  test("mounts the transcript of a runtime request without task context with the dialog", async () => {
-    function OpenDialogButton(): ReactElement {
-      const { openSessionTranscript } = useAgentSessionTranscriptDialog();
-      return (
-        <button
-          type="button"
-          onClick={() => {
-            openSessionTranscript({
-              target: transcriptTarget,
-              title: "Subagent activity",
-              description: "View what this subagent did.",
-            });
-          }}
-        >
-          Open
-        </button>
-      );
-    }
-
-    const providers = createTranscriptProviders(async () => [RECOVERED_HISTORY]);
-    const wrapper = ({ children }: PropsWithChildren): ReactElement =>
-      providers({
-        children: (
-          <ActiveWorkspaceTestProvider>
-            <AgentSessionTranscriptDialogHost>{children}</AgentSessionTranscriptDialogHost>
-          </ActiveWorkspaceTestProvider>
-        ),
-      });
-
-    const rendered = render(<OpenDialogButton />, { wrapper });
-    try {
-      fireEvent.click(screen.getByRole("button", { name: "Open" }));
-
-      expect(screen.getByText("Subagent activity")).toBeTruthy();
-      expect(screen.getByText("View what this subagent did.")).toBeTruthy();
-      expect(screen.getByRole("dialog").querySelector(".agent-chat-scroll-region")).not.toBeNull();
-      expect(await screen.findByText("Recovered history")).toBeTruthy();
-    } finally {
-      rendered.unmount();
-    }
-  });
-
+    onOpen: (request: NativeRow) => void;
+  }>): ReactElement => <OpenSubagentContext value={onOpen}>{children}</OpenSubagentContext>;
   test("opens a linked subagent transcript from the visible subagent card", async () => {
-    let request: OpenAgentSessionTranscriptRequest | null = null;
+    let request: NativeRow | null = null;
     const wrapper = ({ children }: PropsWithChildren): ReactElement => (
       <QueryProvider>
         <TranscriptRequestCaptureProvider
@@ -646,6 +680,7 @@ describe("AgentSessionTranscriptDialogHost", () => {
         })}
         sessionIdentity={{
           runnerId: TEST_RUNNER_ID,
+          externalSessionId: "parent",
           runtimeKind: "opencode",
           workingDirectory: "/repo-a",
         }}
@@ -671,14 +706,13 @@ describe("AgentSessionTranscriptDialogHost", () => {
         runtimeKind: "opencode",
         workingDirectory: "/repo-a",
       },
-      title: "Subagent activity",
-      description: "View what this subagent did.",
+      title: "Read the file at ~/maxsky5.omp.json",
     });
     rendered.unmount();
   });
 
   test("opens a linked subagent transcript from a Planner thread with its runtime kind", async () => {
-    let request: OpenAgentSessionTranscriptRequest | null = null;
+    let request: NativeRow | null = null;
     const plannerSession = buildSession({
       sessionAssociation: {
         kind: "workflow",
@@ -757,8 +791,7 @@ describe("AgentSessionTranscriptDialogHost", () => {
           role: "planner",
         },
       },
-      title: "Subagent activity",
-      description: "View what this subagent did.",
+      title: "Read omp.json file",
     });
     rendered.unmount();
   });

@@ -1,4 +1,7 @@
 import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import { SessionChildTabsProvider } from "@/features/session-panels/session-child-tabs-provider";
+import { useSessionChildTabs } from "@/features/session-panels/session-child-tabs";
+
 import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
@@ -63,7 +66,6 @@ import { SessionViewControls } from "@/components/features/agents/session-view-c
 import { SessionRepoActions } from "@/components/features/repository-actions/session-repo-actions";
 import { SessionDetailsOverlay } from "@/components/features/agents/session-details-overlay";
 import {
-  extractSessionSubagents,
   openSessionDiffsPanel,
   useCachedRuntimeModelCatalog,
   useCachedSessionGitSummary,
@@ -103,6 +105,56 @@ type WorkspaceSessionsProps = WorkspaceSessionsViewState & {
   setSearchParams: SetURLSearchParams;
   retryRecords: () => void;
 };
+
+function useWorkspaceChatPanels(
+  workspace: ActiveWorkspace,
+  selected: WorkspaceSession | null,
+  deferRightReveal: boolean,
+) {
+  const selectedId = selected?.id ?? null;
+  const terminals = useWorkspaceSessionTerminals({
+    workspace,
+    selected,
+  });
+  const panelOwner = useMemo<SessionPanelOwner | null>(
+    () =>
+      selectedId === null
+        ? null
+        : { kind: "chat", workspaceId: workspace.workspaceId, sessionId: selectedId },
+    [selectedId, workspace.workspaceId],
+  );
+  const browserOwner = useMemo<BrowserTabOwner | null>(
+    () =>
+      selectedId === null
+        ? null
+        : { kind: "workspace_session", workspaceId: workspace.workspaceId, sessionId: selectedId },
+    [selectedId, workspace.workspaceId],
+  );
+  const browser = useBrowserPanelModel(browserOwner);
+  const toolDetails = usePageToolDetails(selectedId);
+  const childTabs = useSessionChildTabs(
+    selected
+      ? {
+          kind: "workspace_session",
+          workspaceId: workspace.workspaceId,
+          sessionId: selected.id,
+        }
+      : null,
+    selected ? workspaceSessionIdentity(selected) : null,
+    selected?.archivedAt != null,
+    selected?.handoff?.links,
+  );
+  const panels = useSessionPanels({
+    children: childTabs,
+    owner: panelOwner,
+    selectionKey: "chat",
+    terminals,
+    browser,
+    toolCallTab: toolDetails.toolCallTab,
+    deferRightReveal,
+  });
+  return { panels, panelOwner, childTabs, toolDetails };
+}
 
 // The page joins the navigation, draft, archive, and panel state of each Workspace Session.
 // react-doctor-disable-next-line react-doctor/no-high-complexity-react-function
@@ -223,34 +275,11 @@ export function WorkspaceSessions({
     handedOffSession,
     setHandedOffSession,
   );
-  const terminals = useWorkspaceSessionTerminals({
+  const { panels, panelOwner, childTabs, toolDetails } = useWorkspaceChatPanels(
     workspace,
     selected,
-  });
-  const panelOwner = useMemo<SessionPanelOwner | null>(
-    () =>
-      selectedId === null
-        ? null
-        : { kind: "chat", workspaceId: workspace.workspaceId, sessionId: selectedId },
-    [selectedId, workspace.workspaceId],
-  );
-  const browserOwner = useMemo<BrowserTabOwner | null>(
-    () =>
-      selectedId === null
-        ? null
-        : { kind: "workspace_session", workspaceId: workspace.workspaceId, sessionId: selectedId },
-    [selectedId, workspace.workspaceId],
-  );
-  const browser = useBrowserPanelModel(browserOwner);
-  const toolDetails = usePageToolDetails(selectedId);
-  const panels = useSessionPanels({
-    owner: panelOwner,
-    selectionKey: "chat",
-    terminals,
-    browser,
-    toolCallTab: toolDetails.toolCallTab,
     deferRightReveal,
-  });
+  );
   const fileTabsLeave = useChatFileTabsLeave(workspace, panelOwner, leaveRemovedChat);
   useEffect(() => {
     if (
@@ -323,31 +352,33 @@ export function WorkspaceSessions({
       ) : (
         <ComposerTerminalTargetProvider>
           <PageToolDetailsProvider details={toolDetails}>
-            <WorkspaceSessionActiveContent
-              workspace={workspace}
-              selected={selected}
-              isActive={isActive}
-              panels={panels}
-              viewControls={
-                <SessionViewControls bottom={panels.bottomToggle} right={panels.rightToggle} />
-              }
-              selection={{
-                missingSessionId,
-                onDismissMissing: () => updateNavigation({ sessionId: null }),
-                hasSessions: effectiveSessions.length > 0,
-                onCreate: handleCreate,
-              }}
-              header={{
-                onArchive: (onCloseAutoFocus) => {
-                  if (!selected) return;
-                  archiveCloseAutoFocusRef.current = onCloseAutoFocus;
-                  setArchiveTarget(selected);
-                },
-                isArchiving: archive.isPending,
-                chromeReveal: headerChromeReveal,
-                startupTitleFallback,
-              }}
-            />
+            <SessionChildTabsProvider tabs={childTabs}>
+              <WorkspaceSessionActiveContent
+                workspace={workspace}
+                selected={selected}
+                isActive={isActive}
+                panels={panels}
+                viewControls={
+                  <SessionViewControls bottom={panels.bottomToggle} right={panels.rightToggle} />
+                }
+                selection={{
+                  missingSessionId,
+                  onDismissMissing: () => updateNavigation({ sessionId: null }),
+                  hasSessions: effectiveSessions.length > 0,
+                  onCreate: handleCreate,
+                }}
+                header={{
+                  onArchive: (onCloseAutoFocus) => {
+                    if (!selected) return;
+                    archiveCloseAutoFocusRef.current = onCloseAutoFocus;
+                    setArchiveTarget(selected);
+                  },
+                  isArchiving: archive.isPending,
+                  chromeReveal: headerChromeReveal,
+                  startupTitleFallback,
+                }}
+              />
+            </SessionChildTabsProvider>
           </PageToolDetailsProvider>
         </ComposerTerminalTargetProvider>
       )}
@@ -576,10 +607,6 @@ function WorkspaceSessionDetails({
     resolvedContextUsage,
     session?.contextUsage,
   );
-  const subagents = useMemo(
-    () => extractSessionSubagents(session?.messages.items),
-    [session?.messages.items],
-  );
   const handleOpenDiffs = useCallback(() => {
     openSessionDiffsPanel(panels);
   }, [panels]);
@@ -614,7 +641,6 @@ function WorkspaceSessionDetails({
       branchName={fallbackBranch}
       gitSummary={gitSummary}
       onOpenDiffs={handleOpenDiffs}
-      subagents={subagents}
       externalSessionId={record.externalSessionId}
       contextUsage={contextUsage}
       mcp={mcp}

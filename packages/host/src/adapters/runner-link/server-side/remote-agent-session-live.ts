@@ -133,6 +133,7 @@ export const createRemoteAgentSessionLive = (
     list: (input) => call("live.list", { scope: scopeOf(input) }),
     read: (input) => liveCall("live.read", {}, ({ events }) => ({ ref: refOf(input), events })),
     loadContext: (input) => call("live.loadContext", { input }),
+    sideChatFork: (input) => call("live.sideChatFork", { input }),
     loadSessionDiff: (input) => call("live.loadSessionDiff", { input }),
     readStartedRoots: (scope) => call("live.readStartedRoots", { scope: scopeOf(scope) }),
     hasScheduledAutoResume: (ref) =>

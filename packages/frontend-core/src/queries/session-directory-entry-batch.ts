@@ -1,6 +1,15 @@
-import { SESSION_DIRECTORY_MAX_LIMIT, type SessionDirectoryEntry } from "@openducktor/contracts";
+import {
+  REMOTE_SIDE_CHATS_CAPABILITY,
+  SESSION_DIRECTORY_MAX_LIMIT,
+  type SessionDirectoryEntry,
+} from "@openducktor/contracts";
 import type { QueryClient } from "@tanstack/react-query";
-import { connectionHost } from "../connection/client-connection";
+import { connectionHost, connectionOf } from "../connection/client-connection";
+
+export const sideChatDirectoryInput = (queryClient: QueryClient) =>
+  connectionOf(queryClient).host.hasCapability?.(REMOTE_SIDE_CHATS_CAPABILITY) === false
+    ? {}
+    : { includeSideChats: true };
 
 type PendingEntryLoad = {
   sessionId: string;
@@ -57,6 +66,7 @@ const readEntries = (
       try {
         const result = await connectionHost(queryClient).sessionDirectoryList({
           workspaceId,
+          ...sideChatDirectoryInput(queryClient),
           sessionIds: chunk,
           includeArchived: true,
           order: "recent",
