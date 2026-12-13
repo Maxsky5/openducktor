@@ -31,6 +31,11 @@ export const REMOTE_SESSION_HTML_PREVIEWS_CAPABILITY = "session.html_previews.v1
  * tools. Clients offer session mentions and session link chips only with it.
  */
 export const REMOTE_SESSION_MENTIONS_CAPABILITY = "session.mentions.v1";
+/**
+ * The optional capability of a host that accepts `context` on `session_directory_list` for
+ * context-aware `@` session autocomplete ranking.
+ */
+export const REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY = "session.directory_context.v1";
 /** The host serves the agent asset commands: skills, subagents, and MCP servers of each runtime. */
 export const REMOTE_AGENT_ASSETS_CAPABILITY = "agent.assets.v1";
 /**

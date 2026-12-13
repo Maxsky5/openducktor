@@ -1,55 +1,93 @@
 import {
   formatSessionId,
   parseSessionId,
+  REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
   REMOTE_SESSION_MENTIONS_CAPABILITY,
   type SessionDirectoryEntry,
+  type SessionDirectorySearchContext,
   type SideChat,
   type SessionKey,
   type WorkspaceSession,
 } from "@openducktor/contracts";
 import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import { connectionHost } from "../connection/client-connection";
+import { connectionHost, connectionOf } from "../connection/client-connection";
 import { useHostCapability } from "../connection/use-host-capability";
 import { errorMessage } from "../lib/errors";
 import { loadSessionDirectoryEntry, sideChatDirectoryInput } from "./session-directory-entry-batch";
 import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "./skipped-query";
 import { workspaceListQueryOptions } from "./workspace";
 
-/** The picker asks for one more entry, so it can drop the current session and keep 5 rows. */
-const SESSION_SEARCH_LIMIT = 6;
+const SESSION_SEARCH_LIMIT = 5;
+/** Older hosts do not exclude the current session, so ask for one extra entry to keep 5 rows. */
+const LEGACY_SESSION_SEARCH_LIMIT = 6;
 const SESSION_SEARCH_STALE_TIME_MS = 30_000;
+
+export type SessionDirectorySearchQueryKey = readonly [
+  "session-directory",
+  string,
+  "search",
+  string,
+  string,
+];
+
+/** Canonical, collision-free cache key segment for an autocomplete search context. */
+export const sessionDirectoryContextKey = (
+  context?: SessionDirectorySearchContext | null,
+): string => {
+  if (!context) return "none";
+  return context.kind === "task"
+    ? JSON.stringify([context.kind, context.taskId, context.externalSessionId ?? null])
+    : JSON.stringify([context.kind, context.workspaceSessionId]);
+};
 
 export const sessionDirectoryQueryKeys = {
   all: ["session-directory"] as const,
   workspace: (workspaceId: string) => ["session-directory", workspaceId] as const,
-  search: (workspaceId: string, query: string) =>
-    ["session-directory", workspaceId, "search", query] as const,
+  search: (
+    workspaceId: string,
+    query: string,
+    context?: SessionDirectorySearchContext | null,
+  ): SessionDirectorySearchQueryKey => [
+    "session-directory",
+    workspaceId,
+    "search",
+    sessionDirectoryContextKey(context),
+    query,
+  ],
   entry: (workspaceId: string, sessionId: string) =>
     ["session-directory", workspaceId, "entry", sessionId] as const,
 };
 
 /**
- * Sessions of every open workspace that match the text, best matches first, and the sessions of
- * `workspaceId` first among equal matches. Archived chats are not here.
+ * Sessions of every open workspace that match the text, ordered by match class, context scope,
+ * field priority, text match quality, and recency. Archived chats are excluded.
  */
 export const sessionDirectorySearchQueryOptions = (
   queryClient: QueryClient,
   workspaceId: string,
   query: string,
+  context?: SessionDirectorySearchContext | null,
 ) =>
   queryOptions<SessionDirectoryEntry[]>({
-    queryKey: sessionDirectoryQueryKeys.search(workspaceId, query),
-    queryFn: async () =>
-      (
-        await connectionHost(queryClient).sessionDirectoryList({
-          workspaceId,
-          query,
-          ...sideChatDirectoryInput(queryClient),
-          allWorkspaces: true,
-          order: "relevance",
-          limit: SESSION_SEARCH_LIMIT,
-        })
-      ).entries,
+    queryKey: sessionDirectoryQueryKeys.search(workspaceId, query, context),
+    queryFn: async () => {
+      const supportsContext =
+        connectionOf(queryClient).host.hasCapability?.(
+          REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
+        ) !== false;
+      const input: Parameters<ReturnType<typeof connectionHost>["sessionDirectoryList"]>[0] = {
+        workspaceId,
+        query,
+        ...sideChatDirectoryInput(queryClient),
+        allWorkspaces: true,
+        order: "relevance",
+        limit: supportsContext ? SESSION_SEARCH_LIMIT : LEGACY_SESSION_SEARCH_LIMIT,
+      };
+      if (supportsContext && context) {
+        input.context = context;
+      }
+      return (await connectionHost(queryClient).sessionDirectoryList(input)).entries;
+    },
     staleTime: SESSION_SEARCH_STALE_TIME_MS,
   });
 
@@ -98,6 +136,7 @@ export const invalidateTaskSessionDirectoryEntries = (
 type DirectoryRecordFields = Pick<
   WorkspaceSession,
   | "id"
+  | "externalSessionId"
   | "manualTitle"
   | "generatedTitle"
   | "archivedAt"
@@ -109,6 +148,7 @@ type DirectoryRecordFields = Pick<
 /** The fields of a chat record that its directory entry and its session card show. */
 const entryFieldsKey = (session: DirectoryRecordFields): string =>
   JSON.stringify([
+    session.externalSessionId,
     session.manualTitle,
     session.generatedTitle,
     session.archivedAt === null,

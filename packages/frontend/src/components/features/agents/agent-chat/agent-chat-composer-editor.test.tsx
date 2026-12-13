@@ -34,6 +34,7 @@ import {
 import { SettingsModalContext } from "@/components/features/settings/settings-modal-context";
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
+import type { SessionMentionScope } from "@openducktor/frontend-core/sessions/composer/session-mentions";
 import { createGitProviderContextFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import {
   createTestClientConnection,
@@ -234,7 +235,7 @@ const EditorHarness = ({
   onCatalogMenuOpen?: () => void;
   connection?: ClientConnection;
   pullRequestSource?: PullRequestPickerSource | null;
-  sessionMentionScope?: { workspaceId: string; currentSessionId: string | null } | null;
+  sessionMentionScope?: SessionMentionScope | null;
   /** Rendered under the query client of the editor, such as the session card host. */
   children?: ReactNode;
 }): ReactElement => {
@@ -663,7 +664,7 @@ describe("AgentChatComposerEditor", () => {
           slashCommands={COMMANDS}
           slashCommandsError={null}
           connection={connection}
-          sessionMentionScope={{ workspaceId: "ws-1", currentSessionId: null }}
+          sessionMentionScope={{ workspaceId: "ws-1", currentSessionId: null, context: null }}
           initialDraft={{
             segments: [
               createTextSegment("See "),
@@ -713,7 +714,7 @@ describe("AgentChatComposerEditor", () => {
           slashCommands={COMMANDS}
           slashCommandsError={null}
           connection={connection}
-          sessionMentionScope={{ workspaceId: "ws-1", currentSessionId: null }}
+          sessionMentionScope={{ workspaceId: "ws-1", currentSessionId: null, context: null }}
           initialDraft={{
             segments: children.flatMap(({ address, displayName }) => [
               createTextSegment(" "),
@@ -752,7 +753,7 @@ describe("AgentChatComposerEditor", () => {
           connection={sessionDirectoryWorkspaceConnection("ws-1", [entry], {
             gitGetCurrentBranch: async () => ({ name: "main", detached: false }),
           })}
-          sessionMentionScope={{ workspaceId: "ws-1", currentSessionId: null }}
+          sessionMentionScope={{ workspaceId: "ws-1", currentSessionId: null, context: null }}
           initialDraft={{
             segments: [
               createTextSegment("Ask "),

@@ -57,18 +57,33 @@ export const sessionDirectoryEntrySchema = z.strictObject({
 });
 export type SessionDirectoryEntry = z.infer<typeof sessionDirectoryEntrySchema>;
 
+export const sessionDirectorySearchContextSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("task"),
+    taskId: z.string().trim().min(1),
+    externalSessionId: z.string().trim().min(1).optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("workspace"),
+    workspaceSessionId: z.string().trim().min(1),
+  }),
+]);
+export type SessionDirectorySearchContext = z.infer<typeof sessionDirectorySearchContextSchema>;
+
 export const sessionDirectoryListInputSchema = z.strictObject({
   workspaceId: workspaceIdSchema,
-  /** Text of the display name or the task ID. Matching ignores case and accents. */
+  /** Search text. Matching ignores case and accents. */
   query: z.string().max(SESSION_DIRECTORY_QUERY_MAX_LENGTH).optional(),
   taskId: z.string().trim().min(1).optional(),
+  /** Active composer context used for `order: "relevance"` ranking and self-exclusion. */
+  context: sessionDirectorySearchContextSchema.optional(),
   /** OpenDucktor session IDs. An ID without an entry in the result is not available. */
   sessionIds: z.array(z.string().min(1)).max(SESSION_DIRECTORY_MAX_LIMIT).optional(),
   includeSideChats: z.boolean().optional(),
   includeArchived: z.boolean().optional(),
   /**
-   * Searches the sessions of every open workspace. The sessions of `workspaceId` come first among
-   * equal matches. A lookup by `sessionIds` ignores it.
+   * Searches the sessions of every open workspace. The sessions of `workspaceId` rank ahead of
+   * other workspaces. A lookup by `sessionIds` ignores it.
    */
   allWorkspaces: z.boolean().optional(),
   order: z.enum(["relevance", "recent"]),

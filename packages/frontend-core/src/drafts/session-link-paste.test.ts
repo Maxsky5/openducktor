@@ -35,7 +35,7 @@ const task: SessionAddress = {
   externalSessionId: "ses-9",
 };
 const link = formatSessionLink(chat);
-const scope = { workspaceId: "ws-1", currentSessionId: null };
+const scope = { workspaceId: "ws-1", currentSessionId: null, context: null };
 
 const draftOf = (...segments: AgentChatComposerDraft["segments"]): AgentChatComposerDraft => ({
   segments,
