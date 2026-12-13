@@ -1,7 +1,5 @@
-import {
-  SessionChildTabsProvider,
-  ChildSurfaceContext,
-} from "@/features/session-panels/session-child-tabs";
+import { SessionChildTabsProvider } from "@/features/session-panels/session-child-tabs-provider";
+import { ChildSurfaceContext } from "@/features/session-panels/session-child-tabs";
 
 import { memo, type ReactElement } from "react";
 import { AgentsPageLayout } from "./agents-page-layout";

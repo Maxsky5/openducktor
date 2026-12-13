@@ -1,4 +1,4 @@
-import { ChildRuntimeIcon } from "@/features/session-panels/session-child-rows";
+import { ChildRuntimeIcon } from "@/features/session-panels/session-child-list";
 import type {
   SessionAddress,
   SessionKey,

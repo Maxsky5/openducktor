@@ -6,7 +6,7 @@ import {
   sideChatAddress,
 } from "@openducktor/frontend-core/sessions/side-chats";
 import { SESSION_LINK_COPIED_MESSAGE } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
-import { ChildRuntimeIcon, SessionChildRows } from "@/features/session-panels/session-child-rows";
+import { ChildRuntimeIcon, SessionChildRows } from "@/features/session-panels/session-child-list";
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
 import { AgentChatSurface } from "@/components/features/agents/agent-chat/agent-chat";
 import { useSessionTranscriptSurfaceModel } from "@/components/features/agents/agent-chat/readonly-transcript/use-session-transcript-surface-model";

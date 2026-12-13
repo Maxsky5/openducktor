@@ -8,20 +8,12 @@ import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useAgentSession } from "@openducktor/frontend-core/sessions/session-store-hooks";
 import {
   hasSideChatContext,
-  SideChatContext,
   useSideChats,
   type SideChatRow,
 } from "@openducktor/frontend-core/sessions/side-chats";
 import { useSubagentPendingInputCounts } from "@openducktor/frontend-core/sessions/transcript/subagent-pending-input-counts";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
-import {
-  createContext,
-  type PropsWithChildren,
-  type ReactNode,
-  use,
-  useCallback,
-  useMemo,
-} from "react";
+import { createContext, type ReactNode, use, useCallback, useMemo } from "react";
 import { toast } from "sonner";
 import {
   findPanelTab,
@@ -33,7 +25,7 @@ import {
   type SessionPanelOwner,
 } from "./session-panel-layout";
 import { useSessionPanelLayoutStore } from "./session-panel-layout-store";
-import { OpenSubagentContext, nativeRows, type SessionChildRow } from "./session-child-rows";
+import { nativeRows, type SessionChildRow } from "./session-child-rows";
 
 export function useSessionChildTabs(
   parent: AgentChatRef | null,
@@ -130,31 +122,8 @@ type ChildSurface = {
   ) => void;
 };
 export const ChildSurfaceContext = createContext<ChildSurface | null>(null);
-const ChildTabsContext = createContext<SessionChildTabs | null>(null);
+export const ChildTabsContext = createContext<SessionChildTabs | null>(null);
 export const useChildTabs = () => use(ChildTabsContext);
-
-export function SessionChildTabsProvider({
-  tabs,
-  children,
-}: PropsWithChildren<{
-  tabs: SessionChildTabs;
-}>) {
-  const { sideChats } = tabs;
-  return (
-    <ChildTabsContext value={tabs}>
-      <OpenSubagentContext value={tabs.open}>
-        <SideChatContext value={sideChats}>
-          {sideChats.error && (
-            <p role="alert" className="shrink-0 px-3 py-1 text-xs text-destructive">
-              Could not load side chats. {errorMessage(sideChats.error)}
-            </p>
-          )}
-          {children}
-        </SideChatContext>
-      </OpenSubagentContext>
-    </ChildTabsContext>
-  );
-}
 
 export function startSideChat(tabs: SessionChildTabs) {
   void tabs.sideChats

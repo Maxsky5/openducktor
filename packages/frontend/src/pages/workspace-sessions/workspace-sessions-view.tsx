@@ -1,8 +1,6 @@
 import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
-import {
-  SessionChildTabsProvider,
-  useSessionChildTabs,
-} from "@/features/session-panels/session-child-tabs";
+import { SessionChildTabsProvider } from "@/features/session-panels/session-child-tabs-provider";
+import { useSessionChildTabs } from "@/features/session-panels/session-child-tabs";
 
 import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";

@@ -1,5 +1,5 @@
 import { useChildTabs } from "./session-child-tabs";
-import { SessionChildRows } from "./session-child-rows";
+import { SessionChildRows } from "./session-child-list";
 import type { ResolvedPanelTab } from "./session-panel-layout";
 import { ArrowRight } from "lucide-react";
 import type { ChatLinkedFile } from "@openducktor/frontend-core/sessions/messages/chat-file-link";

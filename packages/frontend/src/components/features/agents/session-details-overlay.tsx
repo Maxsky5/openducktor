@@ -1,8 +1,5 @@
-import {
-  SessionChildRows,
-  type NativeRow,
-  type SessionChildRow,
-} from "@/features/session-panels/session-child-rows";
+import { SessionChildRows } from "@/features/session-panels/session-child-list";
+import type { NativeRow, SessionChildRow } from "@/features/session-panels/session-child-rows";
 import { useChildTabs } from "@/features/session-panels/session-child-tabs";
 import {
   RUNTIME_DESCRIPTORS_BY_KIND,

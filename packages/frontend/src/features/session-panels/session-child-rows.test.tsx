@@ -2,7 +2,7 @@ import { expect, mock, test } from "bun:test";
 import { sideChatRow } from "@openducktor/frontend-core/sessions/side-chat-model";
 import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import { fireEvent, render } from "@testing-library/react";
-import { SessionChildRows } from "./session-child-rows";
+import { SessionChildRows } from "./session-child-list";
 
 test("session details keep the side chat count when folded and its state accessible when open", () => {
   const chat = sideChatRow(
