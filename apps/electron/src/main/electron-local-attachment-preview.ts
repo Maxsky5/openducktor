@@ -13,19 +13,13 @@ import {
   ElectronValidationError,
   type ElectronValidationErrorAggregate,
   errorMessage,
-  isElectronError,
 } from "../effect/electron-errors";
+import { runElectronEffect } from "../effect/electron-boundary";
 
 export const ELECTRON_LOCAL_ATTACHMENT_PREVIEW_PROTOCOL = "openducktor-local-attachment";
 
 const ELECTRON_LOCAL_ATTACHMENT_PREVIEW_HOST = "preview";
 const localAttachmentPreviewPathSchema = z.string().refine((path) => path.trim().length > 0);
-const resolvedLocalAttachmentSchema = z.object({ path: z.string() });
-const hostValidationErrorSchema = z.object({
-  _tag: z.literal("HostValidationError"),
-  field: z.string().optional(),
-  message: z.string(),
-});
 const unavailableHostAttachmentErrorSchema = z.object({
   _tag: z.literal("HostValidationError"),
   details: localAttachmentUnavailableDetailsSchema,
@@ -289,62 +283,42 @@ export const registerElectronLocalAttachmentPreviewProtocol = ({
   });
 };
 
-/** Resolves a staged attachment path through the embedded runner of the host. */
-export const resolveHostLocalAttachmentPreviewPathEffect = (
-  hostCommandRouter: Pick<EffectNodeHostCommandRouter, "embeddedRunnerId" | "invoke">,
+/** Resolves the path of a staged attachment with the attachments of the embedded runner. */
+export const resolveHostLocalAttachmentPreviewPath = (
+  attachments: EffectNodeHostCommandRouter["localAttachmentService"],
   filePath: string,
-) =>
-  Effect.gen(function* () {
-    const resolved = yield* hostCommandRouter
-      .invoke("workspace_resolve_local_attachment_path", {
-        runnerId: hostCommandRouter.embeddedRunnerId,
-        path: filePath,
-      })
-      .pipe(
-        Effect.mapError((cause) => {
-          if (isElectronError(cause)) {
-            return cause;
-          }
-          const validation = hostValidationErrorSchema.safeParse(cause);
-          if (validation.success) {
-            return new ElectronValidationError({
+): Promise<string> =>
+  runElectronEffect(
+    attachments.resolve({ path: filePath }).pipe(
+      Effect.mapError((cause) =>
+        cause._tag === "HostValidationError"
+          ? new ElectronValidationError({
               operation: "electron.preview.resolve-staged-path",
-              message: validation.data.message,
-              field: validation.data.field ?? "path",
+              message: cause.message,
+              field: cause.field ?? "path",
               cause,
               details: { filePath },
-            });
-          }
-          return new ElectronOperationError({
-            operation: "electron.preview.resolve-host-path",
-            message: errorMessage(cause),
-            path: filePath,
-            cause,
-          });
-        }),
-      );
-    const parsedResolved = resolvedLocalAttachmentSchema.safeParse(resolved);
-    if (!parsedResolved.success) {
-      return yield* Effect.fail(
-        new ElectronValidationError({
-          operation: "electron.preview.resolve-host-path",
-          message: "Local attachment preview resolver returned an invalid response.",
-          field: "path",
-          details: { filePath },
-        }),
-      );
-    }
-
-    return yield* readLocalAttachmentPreviewPathEffect(parsedResolved.data.path).pipe(
-      Effect.mapError(
-        (cause) =>
-          new ElectronValidationError({
-            operation: "electron.preview.validate-host-path",
-            message: cause.message,
-            field: "path",
-            cause,
-            details: { filePath },
-          }),
+            })
+          : new ElectronOperationError({
+              operation: "electron.preview.resolve-host-path",
+              message: errorMessage(cause),
+              path: filePath,
+              cause,
+            }),
       ),
-    );
-  });
+      Effect.flatMap(({ path }) =>
+        readLocalAttachmentPreviewPathEffect(path).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ElectronValidationError({
+                operation: "electron.preview.validate-host-path",
+                message: cause.message,
+                field: "path",
+                cause,
+                details: { filePath },
+              }),
+          ),
+        ),
+      ),
+    ),
+  );

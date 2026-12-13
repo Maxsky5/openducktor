@@ -1,3 +1,4 @@
+import { createLocalAttachmentService } from "../../host/src/application/attachments/local-attachment-service";
 import { createLocalAttachmentAdapter } from "@openducktor/host";
 import { memoryApprovalStore } from "./remote-approval.test-support";
 import { afterAll, describe, expect, test } from "bun:test";
@@ -67,7 +68,7 @@ const startHost = async (settings: ReturnType<typeof createSettingsFile>) => {
       terminalService: terminal.service,
       taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
       notificationStream: createNotificationStream(),
-      embeddedRunnerId: TEST_RUNNER_ID,
+      localAttachmentService: createLocalAttachmentService(createLocalAttachmentAdapter()),
       localAttachments: createLocalAttachmentAdapter(),
       taskAssetReadService: {
         read: () => Effect.succeed(null),

@@ -36,7 +36,6 @@ import {
   createElectronEffectHostCommandRouter,
   createElectronHostCommandRouter as createProductionElectronHostCommandRouter,
 } from "./electron-host";
-import { resolveHostLocalAttachmentPreviewPathEffect } from "./electron-local-attachment-preview";
 import { createTaskStoreTestDouble } from "../../../../packages/host/src/test-support/task-store-test-double";
 import { createFakeOpenCodeV2 } from "../../../../packages/host/src/test-support/opencode-v2-standalone";
 import { createBrowserEngineTestDouble } from "../../../../packages/host/src/test-support/browser-engine-test-double";
@@ -140,34 +139,6 @@ const embeddedRunnerId = async (
   if (!runner) throw new Error("The host has no embedded runner.");
   return runner.runnerId;
 };
-
-/** An Effect router of the Electron host over a config root, with test doubles for each port. */
-const createEffectRouter = (
-  configRoot: string,
-  ports: Partial<Parameters<typeof createElectronEffectHostCommandRouter>[0]> = {},
-) =>
-  Effect.runPromise(
-    createElectronEffectHostCommandRouter({
-      isPackaged: false,
-      lifecycleLogger: quietLifecycleLogger,
-      onBackgroundFailure: () => Effect.void,
-      terminalPty: unexpectedTerminalPty,
-      processInspector: unexpectedProcessInspector,
-      processNativeDirectory: "/missing-process-native",
-      taskEventPublicationReporter: { report: () => Effect.void },
-      browserEngine: () => Effect.succeed(createBrowserEngineTestDouble().engine),
-      processEnv: {
-        OPENDUCKTOR_CONFIG_DIR: configRoot,
-        OPENDUCKTOR_DEV_INSTANCE: "electron-0123456789ab",
-        PATH: "/usr/bin:/bin",
-      },
-      runtimeDistribution: testRuntimeDistribution,
-      filesystem: createFilesystem(),
-      git: createGit(),
-      openInTools: createOpenInTools(),
-      ...ports,
-    }),
-  );
 
 /** These router tests open no terminal. */
 const unexpectedTerminalPty: TerminalPtyPort = {
@@ -700,29 +671,6 @@ describe("createElectronHostCommandRouter", () => {
     });
   });
 
-  test("resolves a staged attachment preview through the embedded runner", async () => {
-    const configRoot = await mkdtemp(path.join(tmpdir(), "odt-electron-preview-"));
-    configDirectories.push(configRoot);
-    const router = await createEffectRouter(configRoot, {
-      localAttachments: createLocalAttachments(),
-    });
-    try {
-      await Effect.runPromise(
-        router.invoke("workspace_stage_local_attachment", {
-          runnerId: router.embeddedRunnerId,
-          name: "brief.pdf",
-          base64Data: "YnJpZWY=",
-        }),
-      );
-
-      expect(
-        await Effect.runPromise(resolveHostLocalAttachmentPreviewPathEffect(router, "brief.pdf")),
-      ).toBe("/tmp/openducktor-local-attachments/00000000-0000-0000-0000-000000000000-brief.pdf");
-    } finally {
-      await Effect.runPromise(router.dispose());
-    }
-  });
-
   test("lists, requires, and restarts shared runtimes through host commands", async () => {
     const opencodeDescriptor = createRuntimeDefinitionsService()
       .listRuntimeDefinitions()
@@ -1137,26 +1085,47 @@ describe("createElectronHostCommandRouter", () => {
       configDirectories.push(configRoot);
       await writeFile(path.join(configRoot, "config.json"), JSON.stringify(globalConfig()));
       let runtimeProbes = 0;
-      const router = await createEffectRouter(configRoot, {
-        runtimeHealth: {
-          ...createRuntimeHealth(),
-          getRuntimeHealth: () => {
-            runtimeProbes += 1;
-            return failure === "runtime hang"
-              ? Effect.never
-              : Effect.succeed({
-                  kind: "opencode",
-                  enabled: true,
-                  ok: false,
-                  executablePath: null,
-                  version: null,
-                  error: "OpenCode is unavailable.",
-                } satisfies RuntimeHealth);
+      const router = await Effect.runPromise(
+        createElectronEffectHostCommandRouter({
+          isPackaged: false,
+          lifecycleLogger: quietLifecycleLogger,
+          onBackgroundFailure: () => Effect.void,
+          terminalPty: unexpectedTerminalPty,
+          processInspector: unexpectedProcessInspector,
+          processNativeDirectory: "/missing-process-native",
+          taskEventPublicationReporter: { report: () => Effect.void },
+          browserEngine: () => Effect.succeed(createBrowserEngineTestDouble().engine),
+          processEnv: {
+            OPENDUCKTOR_CONFIG_DIR: configRoot,
+            OPENDUCKTOR_DEV_INSTANCE: "electron-0123456789ab",
+            PATH: "/usr/bin:/bin",
           },
-        },
-        systemCommands: createSystemCommands(),
-      });
-      const runnerId = router.embeddedRunnerId;
+          runtimeDistribution: testRuntimeDistribution,
+          filesystem: createFilesystem(),
+          git: createGit(),
+          openInTools: createOpenInTools(),
+          runtimeHealth: {
+            ...createRuntimeHealth(),
+            getRuntimeHealth: () => {
+              runtimeProbes += 1;
+              return failure === "runtime hang"
+                ? Effect.never
+                : Effect.succeed({
+                    kind: "opencode",
+                    enabled: true,
+                    ok: false,
+                    executablePath: null,
+                    version: null,
+                    error: "OpenCode is unavailable.",
+                  } satisfies RuntimeHealth);
+            },
+          },
+          systemCommands: createSystemCommands(),
+        }),
+      );
+      const { runners } = await Effect.runPromise(router.invoke("runners_list"));
+      const runnerId = runners.find(({ embedded }) => embedded)?.runnerId;
+      if (!runnerId) throw new Error("The host has no embedded runner.");
       try {
         if (failure === "settings failure") {
           await writeFile(path.join(configRoot, "config.json"), "{");

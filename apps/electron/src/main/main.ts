@@ -85,7 +85,7 @@ import { createElectronHostDispatch, runElectronHostChannelInvoke } from "./elec
 import { createTaskEventLeaseManager } from "@openducktor/remote-host/task-event-leases";
 import {
   ELECTRON_LOCAL_ATTACHMENT_PREVIEW_PROTOCOL,
-  resolveHostLocalAttachmentPreviewPathEffect,
+  resolveHostLocalAttachmentPreviewPath,
   registerElectronLocalAttachmentPreviewProtocol,
   resolveElectronLocalAttachmentPreview,
 } from "./electron-local-attachment-preview";
@@ -660,12 +660,6 @@ const registerAppUpdateStateForwarding = (appUpdateService: ElectronAppUpdateSer
   });
 };
 
-const resolveLocalAttachmentPathForPreview = (
-  hostCommandRouter: Pick<EffectNodeHostCommandRouter, "embeddedRunnerId" | "invoke">,
-  filePath: string,
-): Promise<string> =>
-  runElectronEffect(resolveHostLocalAttachmentPreviewPathEffect(hostCommandRouter, filePath));
-
 const readElectronAppUpdateCheckInput = (
   parsed: ReturnType<typeof appUpdateCheckInputSchema.safeParse>,
 ): ElectronAppUpdateCheckInput => {
@@ -797,7 +791,11 @@ const registerIpcHandlers = (
 
   ipcMain.handle(ELECTRON_LOCAL_ATTACHMENT_PREVIEW_CHANNEL, (_event, filePath) =>
     resolveElectronLocalAttachmentPreview(
-      (requestedPath) => resolveLocalAttachmentPathForPreview(hostCommandRouter, requestedPath),
+      (requestedPath) =>
+        resolveHostLocalAttachmentPreviewPath(
+          hostCommandRouter.localAttachmentService,
+          requestedPath,
+        ),
       filePath,
       (cause) => reportElectronNonFatalFailure("OpenDucktor attachment preview failed.", cause),
     ),
@@ -1028,7 +1026,7 @@ const configureElectronReadyRuntimeEffect = ({
       registerElectronLocalAttachmentPreviewProtocol({
         net,
         resolveLocalAttachmentPath: (filePath) =>
-          resolveLocalAttachmentPathForPreview(hostCommandRouter, filePath),
+          resolveHostLocalAttachmentPreviewPath(hostCommandRouter.localAttachmentService, filePath),
         session: rendererSession,
       });
       registerElectronTaskAssetProtocol({

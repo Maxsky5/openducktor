@@ -4,6 +4,7 @@ import {
   HostOperationError,
   type HostCommandResult,
   type EffectHostCommandDispatch,
+  type HostCommandHandlerError,
   type EffectNodeHostCommandRouter,
 } from "@openducktor/host";
 import { Effect } from "effect";
@@ -15,14 +16,6 @@ import { type NativeThemeSource, nativeThemeSource } from "./native-theme-source
 import { runElectronEffect } from "../effect/electron-boundary";
 import type { HostChannelReply } from "@openducktor/remote-host/host-channel";
 
-type InvokeFailure =
-  ReturnType<EffectNodeHostCommandRouter["dispatch"]> extends Effect.Effect<
-    infer _Success,
-    infer Failure
-  >
-    ? Failure
-    : never;
-
 /** Local IPC and remote clients must apply the same native effects after successful host commands. */
 export const createElectronHostDispatch =
   (
@@ -32,7 +25,7 @@ export const createElectronHostDispatch =
   ): EffectHostCommandDispatch =>
   (command, args) =>
     Effect.suspend(() => {
-      let hostFailure: InvokeFailure | undefined;
+      let hostFailure: HostCommandHandlerError | undefined;
       const operation = router.dispatch(command, args).pipe(
         Effect.tap((value) =>
           Effect.sync(() => {

@@ -1,3 +1,4 @@
+import { createLocalAttachmentService } from "../../host/src/application/attachments/local-attachment-service";
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -19,15 +20,13 @@ import {
   effectHostCommandInvoke,
   type EffectHostCommandRouter,
   type EffectNodeHostCommandRouter,
-  type HostCommandArgs,
-  type HostCommandResult,
+  type EffectHostCommandDispatch,
   TaskAssetError,
   type TaskAssetReadService,
   TerminalServiceError,
 } from "@openducktor/host";
 import { Stream, Effect } from "effect";
 import { WorkspaceTextFileWriteError } from "../../host/src/application/filesystem/workspace-text-file-service";
-import type { HostCommandHandlerError } from "../../host/src/interface/router/host-command-router";
 import type { WebLogger } from "./logger";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
@@ -95,13 +94,8 @@ const testLogger: WebLogger = {
   success: () => Effect.void,
 };
 
-type TestHostCommandInvoke = (
-  command: string,
-  args?: Exclude<HostCommandArgs, undefined>,
-) => Effect.Effect<HostCommandResult, HostCommandHandlerError>;
-
 const createTestHostCommandRouter = (
-  dispatch: TestHostCommandInvoke = () => Effect.succeed(null),
+  dispatch: EffectHostCommandDispatch = () => Effect.succeed(null),
 ): EffectHostCommandRouter => ({
   dispose: () => Effect.void,
   initialize: () => Effect.void,
@@ -125,7 +119,7 @@ const unexpectedTerminalOperation = (operation: string): Effect.Effect<never> =>
 const createTestNodeHostCommandRouter = (): EffectNodeHostCommandRouter => ({
   ...createTestHostCommandRouter(),
   hostInstanceId: "test-host",
-  embeddedRunnerId: TEST_RUNNER_ID,
+  localAttachmentService: createLocalAttachmentService(createLocalAttachmentAdapter()),
   localAttachments: createLocalAttachmentAdapter(),
   hostSettings: {
     readRemoteAccessSettings: () => Effect.succeed({ enabled: false, configuration: null }),

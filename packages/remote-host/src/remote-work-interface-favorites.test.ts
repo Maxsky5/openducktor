@@ -1,3 +1,4 @@
+import { createLocalAttachmentService } from "../../host/src/application/attachments/local-attachment-service";
 import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -118,7 +119,7 @@ test("remote host shields named-profile favorites from clients without model.fav
       hostSettings: workspaceSettings,
       taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
       notificationStream: notifications,
-      embeddedRunnerId: TEST_RUNNER_ID,
+      localAttachmentService: createLocalAttachmentService(createLocalAttachmentAdapter()),
       localAttachments: createLocalAttachmentAdapter(),
       taskAssetReadService: {
         read: () => Effect.succeed(null),

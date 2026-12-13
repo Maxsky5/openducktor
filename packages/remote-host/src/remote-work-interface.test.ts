@@ -1,3 +1,4 @@
+import { createLocalAttachmentService } from "../../host/src/application/attachments/local-attachment-service";
 import { createLocalAttachmentAdapter } from "@openducktor/host";
 import { mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
@@ -92,7 +93,7 @@ const fixture = async (barrier?: MutationBarrier, cards: TaskCard[] = []) => {
     terminalService: terminal.service,
     taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
     notificationStream: notifications,
-    embeddedRunnerId: TEST_RUNNER_ID,
+    localAttachmentService: createLocalAttachmentService(createLocalAttachmentAdapter()),
     localAttachments: createLocalAttachmentAdapter(),
     taskAssetReadService: {
       read: () => Effect.succeed(null),

@@ -141,11 +141,11 @@ export const createNodeEffectHostCommandRouter = (input: CreateNodeHostCommandRo
       // The transports attach terminal streams and browser clients to the runner directly.
       const host: EffectNodeHostCommandRouter = Object.assign(server, {
         dispose: () => dispose,
-        embeddedRunnerId: runnerId,
         terminalService: runner.terminalService,
         browserService: runner.browserService,
         // The transports read the staged and queued files of the embedded runner directly.
         localAttachments: machine.localAttachments,
+        localAttachmentService: runner.localAttachmentService,
       });
       return host;
     }),

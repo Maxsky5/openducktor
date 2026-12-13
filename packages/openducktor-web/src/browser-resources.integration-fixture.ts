@@ -20,9 +20,7 @@ import {
   REMOTE_CONNECTION_HEADER,
 } from "@openducktor/contracts";
 import { createLocalAttachmentService } from "../../host/src/application/attachments/local-attachment-service";
-import { createLocalAttachmentCommandHandlers } from "../../host/src/interface/commands/local-attachment-command-handlers";
 import { createEffectHostCommandRouter } from "../../host/src/interface/router/host-command-router";
-import { createRunnerCommandRelay } from "../../host/src/interface/runner-link/server/runner-command-relay";
 import { createTaskEventStream } from "../../host/src/events/task-event-stream";
 import { createNotificationStream } from "../../host/src/application/notifications/notification-stream";
 import {
@@ -58,21 +56,9 @@ const outsidePath = path.resolve(stage, "..", `${crypto.randomUUID()}.png`);
 await writeFile(outsidePath, image);
 const terminal = await makeService();
 const notifications = createNotificationStream();
-const attachmentCommands = createLocalAttachmentCommandHandlers(attachments);
 const router = createEffectHostCommandRouter({
   runnerId: TEST_RUNNER_ID,
-  handlers: {
-    system_get_platform: () => Effect.succeed("linux"),
-    ...attachmentCommands,
-    // The server checks the path command, and then the runner resolves the path.
-    ...createRunnerCommandRelay(
-      {
-        relayCommand: (_command, args) =>
-          attachmentCommands.workspace_resolve_local_attachment_path(args),
-      },
-      ["workspace_resolve_local_attachment_path"],
-    ),
-  },
+  handlers: { system_get_platform: () => Effect.succeed("linux") },
 });
 const work = createRemoteWorkInterface(
   {
@@ -86,7 +72,7 @@ const work = createRemoteWorkInterface(
     notificationStream: notifications,
     taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
     terminalService: terminal.service,
-    embeddedRunnerId: TEST_RUNNER_ID,
+    localAttachmentService: attachments,
     localAttachments: createLocalAttachmentAdapter(),
     taskAssetReadService: {
       readBatch: () => Effect.die("Unexpected task asset batch read."),

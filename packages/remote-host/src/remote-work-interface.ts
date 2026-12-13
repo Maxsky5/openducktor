@@ -62,7 +62,6 @@ export type RemoteHostServices = Pick<
   EffectNodeHostCommandRouter,
   | "dispatch"
   | "invoke"
-  | "embeddedRunnerId"
   | "hostInstanceId"
   | "hostSettings"
   | "taskEventStream"
@@ -70,6 +69,7 @@ export type RemoteHostServices = Pick<
   | "terminalService"
   | "taskAssetReadService"
   | "localAttachments"
+  | "localAttachmentService"
 > & {
   eventBus: BufferedHostEventBus;
 };
@@ -591,10 +591,7 @@ export const createRemoteWorkInterface = (
         if (requested && !path.isAbsolute(requested)) {
           try {
             const resolved = await Effect.runPromise(
-              services.invoke("workspace_resolve_local_attachment_path", {
-                runnerId: services.embeddedRunnerId,
-                path: requested,
-              }),
+              services.localAttachmentService.resolve({ path: requested }),
             );
             url.searchParams.set("path", resolved.path);
           } catch (cause) {

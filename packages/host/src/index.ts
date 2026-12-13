@@ -150,9 +150,8 @@ export {
 export {
   effectHostCommandInvoke,
   type EffectHostCommandDispatch,
-  type EffectHostCommandInvoke,
   type EffectHostCommandRouter,
-  type HostCommandArgs,
+  type HostCommandHandlerError,
   type HostCommandResult,
   type HostCommandRouter,
   withHostCommandDispatch,

@@ -884,6 +884,27 @@ describe("createNodeEffectHostCommandRouter", () => {
     }
   });
 
+  test("resolves for the transports the attachments that the runner staged", async () => {
+    const router = await createRouter({ logger: createLogger().logger });
+    try {
+      const name = `preview-${crypto.randomUUID()}.png`;
+      const staged = await Effect.runPromise(
+        router.invoke("workspace_stage_local_attachment", {
+          runnerId: await embeddedRunnerId(router),
+          name,
+          base64Data: "iVBORw0KGgo=",
+        }),
+      );
+
+      expect(
+        await Effect.runPromise(router.localAttachmentService.resolve({ path: name })),
+      ).toEqual({ path: staged.path });
+      await rm(staged.path, { force: true });
+    } finally {
+      await Effect.runPromise(router.dispose());
+    }
+  });
+
   test("closes each host resource once, and the host database and the runner store last", async () => {
     const { infos, logger } = createLogger();
 
