@@ -619,6 +619,7 @@ export const MessageBody = ({
   if (meta?.kind === "subagent") {
     return (
       <SubagentMessage
+        modelCatalog={modelCatalog}
         meta={meta}
         parentSession={parentSession}
         timeLabel={timeLabel}

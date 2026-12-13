@@ -1,3 +1,7 @@
+import type { AgentModelCatalog } from "@openducktor/core";
+import { agentModelName } from "@openducktor/frontend-core/lib/agent-model-presentation";
+import { useSubagentModel } from "@openducktor/frontend-core/sessions/readonly-transcript/use-subagent-model";
+import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import type { RuntimeKind } from "@openducktor/contracts";
 import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
@@ -6,27 +10,52 @@ import {
   subagentDisplayName,
 } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
 import { Bot, UserRound } from "lucide-react";
-import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import { cn } from "@/lib/utils";
 import {
   SessionFact,
   SessionFactBadge,
+  SessionModelFact,
   SessionPreviewDetails,
   SessionPreviewPopover,
   SESSION_CARD_OPEN_DELAY_MS,
   SESSION_CARD_CLOSE_DELAY_MS,
 } from "./session-preview-popover";
 
+function SubagentModelFact({
+  target,
+  runtimeLabel,
+  modelCatalog,
+}: {
+  target: AgentSessionTranscriptTarget;
+  runtimeLabel: string;
+  modelCatalog: AgentModelCatalog | null;
+}): ReactElement {
+  const { model, loading, error } = useSubagentModel(target);
+  return (
+    <SessionModelFact
+      runtimeKind={target.runtimeKind}
+      runtimeLabel={runtimeLabel}
+      modelName={model ? agentModelName(model, modelCatalog) : loading ? "Loading…" : null}
+      variant={model?.variant}
+      error={error}
+    />
+  );
+}
+
 export function SubagentPreview({
   task,
   meta,
   runtime,
+  target,
+  modelCatalog,
   status,
   children,
 }: {
   task: string;
   meta: SubagentMeta;
   runtime: { kind: RuntimeKind; label: string } | null;
+  target: AgentSessionTranscriptTarget | null;
+  modelCatalog: AgentModelCatalog | null;
   status: ReactNode;
   children: ReactNode;
 }): ReactElement {
@@ -89,12 +118,16 @@ export function SubagentPreview({
                 </SessionFactBadge>
               )}
             </SessionFact>
-            {runtime && (
-              <SessionFact label="Runtime">
-                <AgentRuntimeIcon runtimeKind={runtime.kind} className="size-3.5" />
-                <span className="wrap-anywhere">{runtime.label}</span>
-              </SessionFact>
-            )}
+            {runtime &&
+              (target?.sessionScope ? (
+                <SubagentModelFact
+                  target={target}
+                  runtimeLabel={runtime.label}
+                  modelCatalog={modelCatalog}
+                />
+              ) : (
+                <SessionModelFact runtimeKind={runtime.kind} runtimeLabel={runtime.label} />
+              ))}
           </SessionPreviewDetails>
           {excerpt && (
             <footer

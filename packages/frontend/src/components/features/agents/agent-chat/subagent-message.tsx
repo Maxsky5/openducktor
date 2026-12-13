@@ -1,3 +1,4 @@
+import type { AgentModelCatalog } from "@openducktor/core";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
@@ -34,6 +35,7 @@ const dotClasses = {
 
 type SubagentMessageProps = {
   meta: SubagentMeta;
+  modelCatalog?: AgentModelCatalog | null;
   parentSession: AgentSessionTranscriptTarget | null;
   timeLabel: string;
   pendingCount: number;
@@ -51,6 +53,18 @@ function SubagentStatusDot({ state }: { state: SubagentMeta["status"] | "waiting
       )}
     </span>
   );
+}
+
+function useSubagentBadge(runtime: AgentSessionTranscriptTarget | null) {
+  const profiles = useHostRuntimeProfiles();
+  if (!runtime) return null;
+  const { runtimeKind, runtimeProfileId } = runtime;
+  const { runtimeLabel, ariaLabel } = resolveSessionProfileBadge({
+    runtimeKind,
+    runtimeProfileId,
+    profiles,
+  });
+  return { kind: runtimeKind, label: runtimeLabel, ariaLabel };
 }
 
 function SubagentIcon({
@@ -98,21 +112,15 @@ function SubagentTiming({
 
 export function SubagentMessage({
   meta,
+  modelCatalog = null,
   parentSession,
   timeLabel,
   pendingCount,
 }: SubagentMessageProps): ReactElement {
   const open = use(OpenSubagentContext);
   const runtime = meta.sourceSession ?? parentSession;
-  const profiles = useHostRuntimeProfiles();
-  const badge = runtime
-    ? resolveSessionProfileBadge({
-        runtimeKind: runtime.runtimeKind,
-        runtimeProfileId: runtime.runtimeProfileId,
-        profiles,
-      })
-    : null;
-  const row = runtime && open ? nativeRow(meta, runtime) : null;
+  const badge = useSubagentBadge(runtime);
+  const row = runtime ? nativeRow(meta, runtime) : null;
   const descriptionId = useId();
   const agent = subagentDisplayName(meta);
   const task = readSubagentSummary(meta) ?? agent;
@@ -147,7 +155,9 @@ export function SubagentMessage({
     <SubagentPreview
       meta={meta}
       task={task}
-      runtime={runtime && badge ? { kind: runtime.runtimeKind, label: badge.runtimeLabel } : null}
+      target={row?.target ?? null}
+      modelCatalog={modelCatalog}
+      runtime={badge}
       status={
         <>
           <SubagentStatusDot state={state} />

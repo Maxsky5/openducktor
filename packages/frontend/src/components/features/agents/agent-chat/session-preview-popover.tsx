@@ -1,3 +1,5 @@
+import type { RuntimeKind } from "@openducktor/contracts";
+import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import type { ReactElement, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
@@ -76,6 +78,35 @@ export function SessionFact({
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="flex min-w-0 items-center gap-2 font-medium text-foreground">{children}</dd>
     </>
+  );
+}
+
+export function SessionModelFact({
+  runtimeKind,
+  runtimeLabel,
+  modelName,
+  variant,
+  error,
+}: {
+  runtimeKind: RuntimeKind;
+  runtimeLabel: string;
+  modelName?: string | null | undefined;
+  variant?: string | undefined;
+  error?: string | null | undefined;
+}): ReactElement {
+  return (
+    <SessionFact label="Model">
+      <span role="img" aria-label={runtimeLabel} title={runtimeLabel} className="shrink-0">
+        <AgentRuntimeIcon runtimeKind={runtimeKind} className="size-3.5" />
+      </span>
+      <span
+        className={cn("truncate", error && "text-destructive")}
+        title={error ?? modelName ?? runtimeLabel}
+      >
+        {error ? "Could not load model" : (modelName ?? runtimeLabel)}
+      </span>
+      {variant ? <SessionFactBadge>{variant}</SessionFactBadge> : null}
+    </SessionFact>
   );
 }
 

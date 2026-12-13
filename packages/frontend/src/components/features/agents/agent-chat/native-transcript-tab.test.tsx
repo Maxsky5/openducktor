@@ -42,6 +42,7 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import type { AgentOperationsContextValue } from "@/types/state-slices";
 import type { AgentChatThreadModel } from "./agent-chat.types";
+import { SubagentMessage } from "./subagent-message";
 import { AgentChatMessageCard } from "./agent-chat-message-card";
 import { AgentChatThread } from "./agent-chat-thread";
 import { AgentChatSettingsProvider } from "./agent-chat-settings-context";
@@ -122,8 +123,8 @@ const RECOVERED_HISTORY: AgentSessionHistoryMessage = {
 /** The session providers of a transcript tab, with a history read of the runtime. */
 const createTranscriptProviders = (
   readSessionHistory: AgentOperationsContextValue["readSessionHistory"],
+  sessionStore = createAgentSessionsStore("/repo-a"),
 ) => {
-  const sessionStore = createAgentSessionsStore("/repo-a");
   const connection = createTestClientConnection();
   const queryClient = connection.queryClient;
   queryClient.setQueryData(
@@ -196,6 +197,102 @@ const createTranscriptProviders = (
     </ClientConnectionProvider>
   );
 };
+
+describe("Subagent model preview", () => {
+  const parentSession = {
+    ...transcriptTarget,
+    externalSessionId: "parent",
+    sessionScope: { kind: "repository", workspaceId: "workspace-a" },
+  } as const;
+  const selection = { providerId: "test", modelId: "child-model", variant: "high" };
+  const card = (
+    <OpenSubagentContext value={mock()}>
+      <SubagentMessage
+        meta={{
+          kind: "subagent",
+          partId: "part",
+          correlationKey: "part",
+          status: "completed",
+          externalSessionId: transcriptTarget.externalSessionId,
+        }}
+        parentSession={parentSession}
+        modelCatalog={{
+          models: [
+            {
+              ...selection,
+              id: "child-model",
+              providerName: "Test",
+              modelName: "Child model",
+              variants: ["high"],
+            },
+          ],
+          defaultModelsByProvider: {},
+        }}
+        pendingCount={0}
+        timeLabel="10:36 PM"
+      />
+    </OpenSubagentContext>
+  );
+
+  test("reads only the child on hover and shows its catalog name and effort", async () => {
+    const readHistory = mock(async (): Promise<AgentSessionHistoryMessage[]> => [
+      { ...RECOVERED_HISTORY, model: { providerId: "test", modelId: "first" } },
+      {
+        messageId: "reply",
+        timestamp: RECOVERED_HISTORY.timestamp,
+        role: "assistant",
+        text: "Done",
+        parts: [],
+        model: selection,
+      },
+    ]);
+    render(card, { wrapper: createTranscriptProviders(readHistory) });
+    const action = screen.getByRole("button", { name: "View subagent session" });
+    fireEvent.pointerOver(action, { pointerType: "mouse" });
+    act(() => {
+      jest.advanceTimersByTime(499);
+    });
+    expect(readHistory).not.toHaveBeenCalled();
+    expect(await screen.findByText("Child model")).toBeTruthy();
+    expect(readHistory).toHaveBeenCalledWith(
+      expect.objectContaining({ ...transcriptTarget, sessionScope: parentSession.sessionScope }),
+    );
+    expect(screen.getByText("high")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "OpenCode" })).toBeTruthy();
+  });
+
+  test("uses a loaded child's reply without a second history read", async () => {
+    const store = createAgentSessionsStore("/repo-a");
+    store.replaceSession(
+      createAgentSessionFixture({
+        ...transcriptTarget,
+        sessionAssociation: parentSession.sessionScope,
+        selectedModel: null,
+        historyLoadState: "loaded",
+        messages: createSessionMessagesState(transcriptTarget.externalSessionId, [
+          buildMessage("assistant", "Done", { meta: { kind: "assistant", ...selection } }),
+        ]),
+      }),
+    );
+    const readHistory = mock(async () => []);
+    render(card, { wrapper: createTranscriptProviders(readHistory, store) });
+    fireEvent.pointerOver(screen.getByRole("button"), { pointerType: "mouse" });
+    expect(await screen.findByText("Child model")).toBeTruthy();
+    expect(readHistory).not.toHaveBeenCalled();
+  });
+
+  test("exposes a failed model read in the row", async () => {
+    render(card, {
+      wrapper: createTranscriptProviders(async () => {
+        throw new Error("Cannot read child history");
+      }),
+    });
+    fireEvent.pointerOver(screen.getByRole("button"), { pointerType: "mouse" });
+    expect((await screen.findByText("Could not load model")).title).toBe(
+      "Cannot read child history",
+    );
+  });
+});
 
 describe("NativeTranscriptTab", () => {
   for (const runtimeKind of ["codex", "opencode"] as const) {

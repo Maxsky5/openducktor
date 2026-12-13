@@ -65,24 +65,12 @@ type RuntimeTranscriptSessionHistory = {
   answerAgentQuestion: AgentOperationsContextValue["answerAgentQuestion"];
 };
 
-export function useRuntimeTranscriptSessionHistory({
-  isOpen,
-  workspaceId,
-  target,
-  runtimeReadinessState,
-  liveSession,
-}: UseRuntimeTranscriptSessionHistoryArgs): RuntimeTranscriptSessionHistory {
-  const { readSessionHistory, loadAgentSessionHistory, replyAgentApproval, answerAgentQuestion } =
-    useAgentOperationsContext();
-  const { loadRepoRuntimeCatalog } = useRuntimeDefinitionsContext();
+export function useRuntimeTranscriptQueries(args: UseRuntimeTranscriptSessionHistoryArgs) {
+  const { workspaceId, runtimeReadinessState } = args;
+  const { readSessionHistory } = useAgentOperationsContext();
   const queryClient = useQueryClient();
-  const { stableTarget, emptyReason, matchingSession, targetRuntimeKind } =
-    useTranscriptTargetResolution({
-      isOpen,
-      workspaceId,
-      target,
-      liveSession,
-    });
+  const resolution = useTranscriptTargetResolution(args);
+  const { stableTarget, emptyReason, matchingSession } = resolution;
   const targetScope = stableTarget?.sessionScope ?? null;
   const scopeResult = useMemo(
     () =>
@@ -115,20 +103,6 @@ export function useRuntimeTranscriptSessionHistory({
       : skippedRuntimeSessionRefQueryOptions,
   );
   const runtimeSessionRef = runtimeSessionRefQuery.data ?? null;
-  const runtimeRef = useMemo<RuntimeWorkingDirectoryRef | null>(
-    () =>
-      runtimeSessionRef === null
-        ? null
-        : toRuntimeWorkingDirectoryRef({
-            runnerId: runtimeSessionRef.runnerId,
-            workspaceId: runtimeSessionRef.workspaceId,
-            runtimeKind: runtimeSessionRef.runtimeKind,
-            runtimeProfileId: stableTarget?.runtimeProfileId,
-            workingDirectory: runtimeSessionRef.workingDirectory,
-            action: "read the transcript runtime catalog",
-          }),
-    [runtimeSessionRef, stableTarget?.runtimeProfileId],
-  );
   const runtimePolicyError = runtimeSessionRefQuery.error
     ? errorMessageFromUnknown(runtimeSessionRefQuery.error, "Failed to resolve runtime policy.")
     : null;
@@ -142,6 +116,48 @@ export function useRuntimeTranscriptSessionHistory({
       readSessionHistory,
       queryClient,
     }),
+  );
+  return {
+    resolution,
+    scopeResult,
+    runtimeSessionRef,
+    runtimePolicyError,
+    shouldLoadHistory,
+    historyQuery,
+  };
+}
+
+export function useRuntimeTranscriptSessionHistory(
+  args: UseRuntimeTranscriptSessionHistoryArgs,
+): RuntimeTranscriptSessionHistory {
+  const { runtimeReadinessState } = args;
+  const { loadAgentSessionHistory, replyAgentApproval, answerAgentQuestion } =
+    useAgentOperationsContext();
+  const { loadRepoRuntimeCatalog } = useRuntimeDefinitionsContext();
+  const queryClient = useQueryClient();
+  const {
+    resolution,
+    scopeResult,
+    runtimeSessionRef,
+    runtimePolicyError,
+    shouldLoadHistory,
+    historyQuery,
+  } = useRuntimeTranscriptQueries(args);
+  const { stableTarget, emptyReason, matchingSession, targetRuntimeKind } = resolution;
+  const { storedSession } = scopeResult;
+  const runtimeRef = useMemo<RuntimeWorkingDirectoryRef | null>(
+    () =>
+      runtimeSessionRef === null
+        ? null
+        : toRuntimeWorkingDirectoryRef({
+            runnerId: runtimeSessionRef.runnerId,
+            workspaceId: runtimeSessionRef.workspaceId,
+            runtimeKind: runtimeSessionRef.runtimeKind,
+            runtimeProfileId: stableTarget?.runtimeProfileId,
+            workingDirectory: runtimeSessionRef.workingDirectory,
+            action: "read the transcript runtime catalog",
+          }),
+    [runtimeSessionRef, stableTarget?.runtimeProfileId],
   );
   const { refetch: refetchHistory } = historyQuery;
   const skillsQuery = useRuntimeCatalogQuery({
