@@ -143,7 +143,9 @@ export const SessionPanel = memo(function SessionPanel({
   useEffect(() => {
     if (!childFocus || !isShown || !shortcutActive) return;
     const frame = requestAnimationFrame(() => {
-      root.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+      root.current
+        ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+        ?.focus({ focusVisible: false });
       model.contentFocus.done();
     });
     return () => cancelAnimationFrame(frame);

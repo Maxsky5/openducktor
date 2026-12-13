@@ -14,7 +14,7 @@ import {
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { ActiveWorkspaceContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { nativeRow } from "./session-child-rows";
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { act, render, waitFor } from "@testing-library/react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createSessionPanelFixture } from "@/test-utils/session-panel-fixtures";
@@ -41,7 +41,7 @@ const renderChildPanel = (panel: ReturnType<typeof createSessionPanelFixture>) =
     { wrapper: QueryProvider },
   );
 
-test("opening a side chat focuses its tab without a tooltip, even for a clipped title", async () => {
+test("opening a side chat focuses its tab without a ring or tooltip, even for a clipped title", async () => {
   const row = sideChatRow(
     {
       kind: "workspace_session",
@@ -57,9 +57,11 @@ test("opening a side chat focuses its tab without a tooltip, even for a clipped 
   const panel = createSessionPanelFixture({ tabs: [tab], selectedTabId: tab.id });
   const view = renderChildPanel(panel);
   const trigger = view.getByRole("tab", { name: "Check signature, Idle, Codex runtime" });
+  const focus = spyOn(trigger, "focus");
   Object.defineProperty(view.getByText("Check signature"), "scrollWidth", { value: 240 });
   act(() => panel.contentFocus.request(tab.id));
   await waitFor(() => expect(document.activeElement === trigger).toBe(true));
+  expect(focus).toHaveBeenCalledWith({ focusVisible: false });
   expect(view.queryByRole("tooltip")).toBeNull();
   expect(trigger.querySelector("[title]")).toBeNull();
 });
