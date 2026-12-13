@@ -11,11 +11,15 @@ import {
 } from "@openducktor/frontend-core/sessions/side-chats";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 
-import { SESSION_LINK_COPIED_MESSAGE } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
-import { Link2, LoaderCircle, MessageSquarePlus } from "lucide-react";
+import {
+  SESSION_LINK_COPIED_MESSAGE,
+  SIDE_CHAT_MENTION,
+} from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
+import { AtSign, Link2, LoaderCircle } from "lucide-react";
 import { use, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { AgentChatSurface } from "@/components/features/agents/agent-chat/agent-chat";
 import { ChatFileLinkProvider } from "@/components/features/agents/agent-chat/agent-chat-file-link-provider";
 import { useSessionTranscriptSurfaceModel } from "@/components/features/agents/agent-chat/readonly-transcript/use-session-transcript-surface-model";
@@ -134,22 +138,31 @@ function SideChatView({ row, children }: { row: SideChatRow; children: ReactNode
   const subagents = useSessionNativeRows(session, parent.workspaceId, row.links);
   const drafts = useClientConnection().drafts.chat;
   const { copyToClipboard } = useCopyToClipboard({ successMessage: SESSION_LINK_COPIED_MESSAGE });
-  async function add() {
+  async function mentionInParent() {
     try {
       await addSideChatToDraft(sideChat, drafts);
-      toast.success("Side chat added to the draft");
+      toast.success(SIDE_CHAT_MENTION.success);
     } catch (error) {
-      toast.error("Could not add side chat", { description: errorMessage(error) });
+      toast.error(SIDE_CHAT_MENTION.error, { description: errorMessage(error) });
     }
   }
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-end gap-1 border-b border-border px-2 py-1">
         {sideChat.used && !sideChat.readOnly && (
-          <Button variant="ghost" size="xs" onClick={() => void add()}>
-            <MessageSquarePlus />
-            Add to chat
-          </Button>
+          <TooltipProvider disableHoverableContent>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="ghost" size="xs" onClick={() => void mentionInParent()}>
+                  <AtSign aria-hidden="true" />
+                  {SIDE_CHAT_MENTION.label}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                Insert a reference to this side chat in the parent draft.
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
         )}
         <Button
           variant="ghost"

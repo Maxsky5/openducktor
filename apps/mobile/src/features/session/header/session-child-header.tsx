@@ -12,6 +12,7 @@ import {
   sideChatAddress,
   useSideChatTitle,
 } from "@openducktor/frontend-core/sessions/side-chats";
+import { SIDE_CHAT_MENTION } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
 import { Stack, useRouter } from "expo-router";
 import { type ReactElement, useState } from "react";
 import { View } from "react-native";
@@ -89,9 +90,9 @@ export function SessionChildHeader({
       return;
     }
     void addSideChatToDraft(sideChat, drafts.chat).then(
-      () => feedback.show("success", "Side chat added to the draft"),
+      () => feedback.show("success", SIDE_CHAT_MENTION.success),
       (cause: unknown) =>
-        feedback.show("error", "Could not add the side chat.", {
+        feedback.show("error", SIDE_CHAT_MENTION.error, {
           description: errorMessage(cause),
         }),
     );

@@ -1737,7 +1737,7 @@ test("workspace checks a new blocking question before submitting a staged attach
 
 // These cases render retained panes with real catalog reads, preparation, and owner lifetime.
 
-test("a side chat sends only to its child and Add to chat keeps both drafts independent", async () => {
+test("Mention in parent keeps both drafts independent and sends nothing", async () => {
   const h = createPresentationScenario();
   const { workspace, entry, session, store, Harness, operations, connection } = h;
   const child = {
@@ -1803,7 +1803,7 @@ test("a side chat sends only to its child and Add to chat keeps both drafts inde
     typeIntoComposer(parentPane, "Keep this draft");
     typeIntoComposer(childPane, "Only the child");
     await act(async () =>
-      fireEvent.click(within(childPane).getByRole("button", { name: "Add to chat" })),
+      fireEvent.click(within(childPane).getByRole("button", { name: "Mention in parent" })),
     );
     const parentDraft = createWorkspaceSessionChatDraftPersistence(
       connection.drafts.chat,

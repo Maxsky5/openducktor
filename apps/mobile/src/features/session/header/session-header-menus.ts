@@ -1,4 +1,5 @@
 import type { SideChat } from "@openducktor/contracts";
+import { SIDE_CHAT_MENTION } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
 import {
   isPullRequestLaunch,
   type ResolvedTaskCard,
@@ -25,7 +26,7 @@ export function sideChatMenuItems(
   if (!chat) return [];
   const items: ActionMenuItem<SideChatAction>[] = [];
   if (chat.used && !chat.readOnly && !parentReadOnly) {
-    items.push({ id: "add", title: "Add to chat", icon: "message-square-plus" });
+    items.push({ id: "add", title: SIDE_CHAT_MENTION.label, icon: "at-sign" });
     if (title.available) {
       items.push(
         { id: "rename", title: "Rename", icon: "pencil", command: true, disabled: title.isPending },
