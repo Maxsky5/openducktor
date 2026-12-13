@@ -16,7 +16,9 @@ import { runtimeCatalogQueryKeys } from "../../queries/runtime-catalog";
 import { HostRuntimeStatusContext } from "../../sessions/session-contexts";
 import { createHookHarness } from "../../test-support/react-hook-harness";
 import {
+  createHostMcpBridgeStatusFixture,
   createHostRuntimeStatusContextValue,
+  createHostRuntimeStatusFixture,
   createRuntimeCatalogFixture,
 } from "../../test-support/shared-test-fixtures";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
@@ -65,13 +67,12 @@ const renderCreateModel = (
   definitions: RuntimeDefinitionsContextValue,
   defaultSelection: Parameters<typeof useWorkspaceSessionCreateModel>[1],
   connection = createTestClientConnection(),
+  runtimeStatus = createHostRuntimeStatusContextValue(),
 ) => {
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <ClientConnectionProvider connection={connection}>
       <RuntimeDefinitionsContext value={definitions}>
-        <HostRuntimeStatusContext value={createHostRuntimeStatusContextValue()}>
-          {children}
-        </HostRuntimeStatusContext>
+        <HostRuntimeStatusContext value={runtimeStatus}>{children}</HostRuntimeStatusContext>
       </RuntimeDefinitionsContext>
     </ClientConnectionProvider>
   );
@@ -179,6 +180,57 @@ describe("useWorkspaceSessionCreateModel", () => {
       await harness.waitFor((state) => state.isLoading === false);
       expect(harness.getLatest().selection).toBeNull();
       expect(harness.getLatest().runtimeKind).toBeNull();
+    } finally {
+      await harness.unmount();
+    }
+  });
+
+  test("lists no runtime profile that the user disabled after its stop failed", async () => {
+    const definitions = definitionsWith(async () =>
+      createRuntimeCatalogFixture({ models: catalog }),
+    );
+    definitions.availableRuntimeDefinitions.push(CODEX_RUNTIME_DESCRIPTOR);
+    const disabledCodex = createHostRuntimeStatusFixture({
+      kind: "codex",
+      enabled: false,
+      state: "error",
+    });
+    const runtimeStatus = createHostRuntimeStatusContextValue({
+      snapshot: {
+        hostInstanceId: "host-1",
+        runtimes: [createHostRuntimeStatusFixture({ kind: "opencode" }), disabledCodex],
+        runtimeProfiles: [
+          {
+            id: "opencode",
+            runtimeKind: "opencode",
+            name: "OpenCode",
+            removed: false,
+            revision: 1,
+            status: createHostRuntimeStatusFixture({ kind: "opencode" }),
+          },
+          {
+            id: "codex",
+            runtimeKind: "codex",
+            name: "Codex",
+            removed: false,
+            revision: 1,
+            status: disabledCodex,
+          },
+        ],
+        mcpBridge: createHostMcpBridgeStatusFixture(),
+      },
+    });
+    const harness = renderCreateModel(
+      definitions,
+      null,
+      createTestClientConnection(),
+      runtimeStatus,
+    );
+    try {
+      await harness.mount();
+      expect(harness.getLatest().runtimes.map((runtime) => runtime.descriptor.kind)).toEqual([
+        "opencode",
+      ]);
     } finally {
       await harness.unmount();
     }

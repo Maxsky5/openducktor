@@ -23,7 +23,11 @@ import {
   createHostRuntimeStatusFixture,
   createRuntimeCatalogFixture,
 } from "../test-support/shared-test-fixtures";
-import { useRuntimeModelCatalogQuery, useRuntimeModelCatalogs } from "./use-runtime-model-catalogs";
+import {
+  useRuntimeModelCatalogQuery,
+  useRuntimeModelCatalogs,
+  deriveActiveRuntimeProfileTargets,
+} from "./use-runtime-model-catalogs";
 import { TEST_RUNNER_ID, testWorkspaceCheckout } from "../test-support/runner-fixture";
 
 const CHECKOUT = testWorkspaceCheckout("/repo");
@@ -529,5 +533,82 @@ describe("useRuntimeModelCatalogs", () => {
     expect(harness.getLatest().isLoading).toBe(false);
     expect(loadCatalog).toHaveBeenCalledTimes(1);
     await harness.unmount();
+  });
+});
+
+describe("deriveActiveRuntimeProfileTargets", () => {
+  const targetsFor = (
+    profiles: ReadonlyArray<{
+      kind: RuntimeKind;
+      id?: string;
+      enabled: boolean;
+      state: "ready" | "disabled" | "error";
+    }>,
+    allowedKinds: readonly RuntimeKind[],
+  ) =>
+    deriveActiveRuntimeProfileTargets(
+      profiles.map(({ kind, id, enabled, state }) => ({
+        id: id ?? kind,
+        runtimeKind: kind,
+        removed: false,
+        status: createHostRuntimeStatusFixture({ kind, enabled, state }),
+      })),
+      allowedKinds,
+    );
+
+  test("keeps an enabled profile and drops one that the user disabled", () => {
+    expect(
+      targetsFor(
+        [
+          { kind: "opencode", enabled: true, state: "ready" },
+          { kind: "codex", enabled: false, state: "disabled" },
+        ],
+        ["opencode", "codex"],
+      ),
+    ).toEqual([{ runtimeKind: "opencode", runtimeProfileId: "opencode" }]);
+  });
+
+  test("drops a profile whose stop failed after the user disabled it", () => {
+    expect(targetsFor([{ kind: "codex", enabled: false, state: "error" }], ["codex"])).toEqual([]);
+  });
+
+  test("keeps an enabled profile while its lifecycle state is disabled", () => {
+    expect(
+      targetsFor(
+        [{ kind: "codex", id: "codex-work", enabled: true, state: "disabled" }],
+        ["codex"],
+      ),
+    ).toEqual([{ runtimeKind: "codex", runtimeProfileId: "codex-work" }]);
+  });
+
+  test("lists no targets when every matching profile is disabled", () => {
+    expect(
+      targetsFor(
+        [
+          { kind: "opencode", enabled: false, state: "disabled" },
+          { kind: "codex", enabled: false, state: "error" },
+        ],
+        ["opencode", "codex"],
+      ),
+    ).toEqual([]);
+  });
+
+  test("falls back to default profiles when the host reports no profiles", () => {
+    expect(deriveActiveRuntimeProfileTargets([], ["opencode", "codex"])).toEqual([
+      { runtimeKind: "opencode", runtimeProfileId: "opencode" },
+      { runtimeKind: "codex", runtimeProfileId: "codex" },
+    ]);
+  });
+
+  test("keeps a status-less profile only for an allowed kind", () => {
+    expect(
+      deriveActiveRuntimeProfileTargets(
+        [
+          { id: "opencode", runtimeKind: "opencode", status: null },
+          { id: "antigravity", runtimeKind: "antigravity", status: null },
+        ],
+        ["opencode", "codex"],
+      ),
+    ).toEqual([{ runtimeKind: "opencode", runtimeProfileId: "opencode" }]);
   });
 });
