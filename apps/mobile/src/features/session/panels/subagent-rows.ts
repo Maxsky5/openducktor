@@ -86,6 +86,26 @@ export const describeSubagent = (
   };
 };
 
+export const subagentCardLabel = (
+  { summary, name, mode, statusLabel }: SubagentView,
+  detail: string,
+  runtime: string,
+  duration: string | null,
+  timeLabel: string,
+): string =>
+  [
+    summary,
+    summary !== name && name,
+    runtime,
+    mode,
+    statusLabel,
+    detail !== statusLabel && detail,
+    duration,
+    timeLabel,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
 /**
  * The rows of the Subagents panel. `pendingBySessionKey` holds the pending approvals and
  * questions of each Subagent session, by session identity key.

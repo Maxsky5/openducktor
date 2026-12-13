@@ -7,15 +7,13 @@ import { worktreeBranchQueryOptions } from "@openducktor/frontend-core/queries/g
 import { sessionEntryQueryOptions } from "@openducktor/frontend-core/queries/session-directory";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { type ReactElement, useEffect, useState } from "react";
-import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import {
+  SessionPreviewPopover,
+  SESSION_CARD_OPEN_DELAY_MS,
+  SESSION_CARD_CLOSE_DELAY_MS,
+} from "./session-preview-popover";
 import { SessionHoverCardBody } from "./agent-chat-session-hover-card";
 import { SESSION_ATTRIBUTE, WORKSPACE_ATTRIBUTE } from "./session-card-attributes";
-
-/** The pointer rests this long on a session chip before its card opens. */
-const SESSION_CARD_OPEN_DELAY_MS = 500;
-
-/** The card stays this long after the pointer leaves, so the pointer can move onto it. */
-const SESSION_CARD_CLOSE_DELAY_MS = 100;
 
 const readChip = (target: EventTarget | null): HTMLElement | null =>
   target instanceof Element ? target.closest<HTMLElement>(`[${SESSION_ATTRIBUTE}]`) : null;
@@ -134,19 +132,14 @@ export function SessionChipCardHost(): ReactElement | null {
 
   if (!card) return null;
   return (
-    <Popover open onOpenChange={(open) => !open && setCard(null)}>
-      <PopoverAnchor virtualRef={{ current: card.anchor }} />
-      <PopoverContent
-        side="top"
-        align="center"
-        className="w-[22rem] overflow-hidden p-0"
-        onOpenAutoFocus={(event) => event.preventDefault()}
-        onCloseAutoFocus={(event) => event.preventDefault()}
-        onPointerEnter={listener?.keepOpen}
-        onPointerLeave={listener?.closeSoon}
-      >
-        <SessionHoverCardBody entry={card.entry} branch={card.branch} />
-      </PopoverContent>
-    </Popover>
+    <SessionPreviewPopover
+      anchor={card.anchor}
+      label={card.entry.displayName}
+      dismiss={() => setCard(null)}
+      keepOpen={listener?.keepOpen}
+      closeSoon={listener?.closeSoon}
+    >
+      <SessionHoverCardBody entry={card.entry} branch={card.branch} />
+    </SessionPreviewPopover>
   );
 }

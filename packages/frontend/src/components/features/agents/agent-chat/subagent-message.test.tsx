@@ -1,5 +1,5 @@
 import { describe, expect, jest, mock, setSystemTime, test } from "bun:test";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import { SubagentMessage } from "./subagent-message";
@@ -60,7 +60,7 @@ describe("SubagentMessage", () => {
 
     const action = screen.getByRole("button", { name: "View subagent session" });
     expect(action.contains(screen.getByText("Did work"))).toBe(true);
-    expect(screen.getByText("Completed").classList.contains("sr-only")).toBe(true);
+    expect(screen.getByText("Completed").closest(".sr-only")).toBeNull();
     expect(screen.getByRole("button", { description: /Did work.*build.*Completed/ })).toBe(action);
     fireEvent.click(screen.getByText("Did work"));
 
@@ -194,7 +194,7 @@ describe("SubagentMessage", () => {
       />,
     );
 
-    expect(screen.getByText("Running").classList.contains("sr-only")).toBe(true);
+    expect(screen.getByText("Running").closest(".sr-only")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "View subagent session" }));
 
     expect(onOpenTranscript).toHaveBeenCalledWith(
@@ -272,10 +272,10 @@ describe("SubagentMessage", () => {
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.getByRole("img", { name: /OpenCode runtime/ })).toBeTruthy();
     expect(screen.getByText("Queued")).toBeTruthy();
-    expect(screen.getByText("build · background")).toBeTruthy();
+    expect(screen.getByText("build, background").classList.contains("sr-only")).toBe(true);
   });
 
-  test("keeps error details outside the action so they can be selected", () => {
+  test("shows the error on the second line and keeps its full text selectable in the preview", async () => {
     render(
       <Card
         parentSession={parentSession}
@@ -283,8 +283,75 @@ describe("SubagentMessage", () => {
         onOpenTranscript={mock()}
       />,
     );
-    expect(screen.getByText("Permission denied").closest("button")).toBeNull();
-    expect(screen.getByText("Failed").classList.contains("sr-only")).toBe(true);
-    expect(screen.getByText("Failed").closest("button")).toBeTruthy();
+    const action = screen.getByRole("button", { description: /Failed.*Permission denied/ });
+    expect(
+      within(action).getByText("Permission denied").classList.contains("text-destructive"),
+    ).toBe(true);
+    fireEvent.pointerOver(action, { pointerType: "mouse" });
+    const details = await screen.findByRole("dialog", { name: "Subagent details" });
+    expect(within(details).getByText("Permission denied").closest("button")).toBeNull();
+  });
+
+  test("previews the reply and shows the agent details only after a half-second hover", () => {
+    jest.useFakeTimers();
+    try {
+      const open = mock();
+      render(
+        <Card
+          parentSession={parentSession}
+          meta={createSubagentMeta({
+            executionMode: "background",
+            responsePreview: "The tests passed.",
+          })}
+          onOpenTranscript={open}
+        />,
+      );
+      const action = screen.getByRole("button", { description: /Completed.*The tests passed/ });
+      expect(within(action).getByText("The tests passed.")).toBeTruthy();
+      fireEvent.pointerOver(action, { pointerType: "mouse" });
+      act(() => {
+        jest.advanceTimersByTime(499);
+      });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      act(() => {
+        jest.advanceTimersByTime(1);
+      });
+      const preview = screen.getByRole("dialog", { name: "Subagent details" });
+      for (const value of ["build", "background", "OpenCode", "Completed"])
+        expect(within(preview).getByText(value)).toBeTruthy();
+      fireEvent.pointerOut(action, { relatedTarget: preview });
+      act(() => {
+        jest.advanceTimersByTime(150);
+      });
+      expect(screen.getByRole("dialog")).toBe(preview);
+      fireEvent.click(action);
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("cancels the preview on a short hover or touch", () => {
+    jest.useFakeTimers();
+    try {
+      render(
+        <Card
+          parentSession={parentSession}
+          meta={createSubagentMeta()}
+          onOpenTranscript={mock()}
+        />,
+      );
+      const action = screen.getByRole("button");
+      fireEvent.pointerOver(action, { pointerType: "mouse" });
+      fireEvent.pointerOut(action, { relatedTarget: document.body });
+      fireEvent.pointerOver(action, { pointerType: "touch" });
+      act(() => {
+        jest.advanceTimersByTime(600);
+      });
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

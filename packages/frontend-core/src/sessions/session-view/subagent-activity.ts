@@ -45,6 +45,12 @@ export const isSubagentWaitingForInput = (
   );
 };
 
+export const subagentCardDetail = (meta: SubagentMeta, pendingCount: number): string => {
+  if (isSubagentWaitingForInput(meta, pendingCount)) return SUBAGENT_WAITING_FOR_INPUT_LABEL;
+  if (meta.status === "completed" && meta.responsePreview) return meta.responsePreview;
+  return readSubagentError(meta) || subagentStatusLabel(meta.status);
+};
+
 /** The run time of a finished Subagent, or null while it runs or without timestamps. */
 export const readSubagentDurationMs = (meta: SubagentMeta): number | null => {
   if (meta.status === "pending" || meta.status === "running") {

@@ -1,9 +1,19 @@
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
-import { listSessionSubagents } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
+import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
+import {
+  listSessionSubagents,
+  subagentCardDetail,
+} from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { buildSubagentRows, subagentsMenuDetail, subagentsSummaryLabel } from "./subagent-rows";
+import {
+  buildSubagentRows,
+  describeSubagent,
+  subagentCardLabel,
+  subagentsMenuDetail,
+  subagentsSummaryLabel,
+} from "./subagent-rows";
 
 const parent = {
   runnerId: TEST_RUNNER_ID,
@@ -13,16 +23,14 @@ const parent = {
 } as const;
 const childKey = agentSessionIdentityKey({ ...parent, externalSessionId: "child-1" });
 
-const subagent = (
-  id: string,
-  meta: Partial<Extract<NonNullable<AgentChatMessage["meta"]>, { kind: "subagent" }>>,
-): AgentChatMessage => ({
-  id,
-  role: "system",
-  content: "",
-  timestamp: "2026-10-19T10:00:00.000Z",
-  meta: { kind: "subagent", partId: id, correlationKey: id, status: "running", ...meta },
-});
+const subagent = (id: string, meta: Partial<SubagentMeta>) =>
+  ({
+    id,
+    role: "system",
+    content: "",
+    timestamp: "2026-10-19T10:00:00.000Z",
+    meta: { kind: "subagent", partId: id, correlationKey: id, status: "running", ...meta },
+  }) satisfies AgentChatMessage;
 
 const messages = (): AgentChatMessage[] => [
   subagent("explore", {
@@ -32,6 +40,42 @@ const messages = (): AgentChatMessage[] => [
   }),
   subagent("review", { status: "completed", startedAtMs: 0, endedAtMs: 2_500 }),
 ];
+
+describe("subagentCardLabel", () => {
+  const label = ({ meta }: { meta: SubagentMeta }, pending = 0): string => {
+    const row = describeSubagent(meta, null, pending);
+    const detail = subagentCardDetail(meta, pending);
+    return subagentCardLabel(row, detail, "OpenCode runtime", "2s", "10:00");
+  };
+
+  test("reads the task, hidden facts, completion state and actual reply", () => {
+    const message = subagent("review", {
+      status: "completed",
+      agent: "reviewer",
+      description: "Check the patch",
+      executionMode: "background",
+      responsePreview: "Found two issues",
+    });
+    expect(label(message)).toBe(
+      "Check the patch, reviewer, OpenCode runtime, background, Completed, Found two issues, 2s, 10:00",
+    );
+  });
+
+  test("reads the state once when the detail is a status", () => {
+    const message = subagent("explore", { agent: "explore", externalSessionId: "child-1" });
+    expect(label(message)).toBe("explore, OpenCode runtime, Running, 2s, 10:00");
+    expect(label(message, 1)).toBe("explore, OpenCode runtime, Waiting for input, 2s, 10:00");
+  });
+
+  test("reads the failure with or without a reason", () => {
+    expect(label(subagent("review", { status: "error", error: "No access" }))).toBe(
+      "Subagent, OpenCode runtime, Failed, No access, 2s, 10:00",
+    );
+    expect(label(subagent("review", { status: "error" }))).toBe(
+      "Subagent, OpenCode runtime, Failed, 2s, 10:00",
+    );
+  });
+});
 
 describe("buildSubagentRows", () => {
   test("opens a Subagent with a session and shows the pending input of that session", () => {

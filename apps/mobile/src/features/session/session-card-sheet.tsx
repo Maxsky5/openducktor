@@ -11,7 +11,7 @@ import { useSessionDirectoryEntry } from "@openducktor/frontend-core/queries/ses
 import { workspaceListQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { useSessionAgent } from "@openducktor/frontend-core/sessions/session-agent";
 import { useQuery } from "@tanstack/react-query";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { WorkspaceTile } from "@/features/workspaces/workspace-tile";
@@ -20,30 +20,7 @@ import { monoWeight, sansWeight } from "@/theme/tokens";
 import { RuntimeIcon } from "@/ui/brand-icons";
 import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
-
-/**
- * One labeled fact of a session: its label, its icon in a fixed slot, and its value. The slot
- * keeps the values of every row on one edge, whatever the width of each icon.
- */
-function SessionFact({
-  label,
-  icon,
-  children,
-}: {
-  label: string;
-  icon: ReactNode;
-  children: ReactNode;
-}): ReactElement {
-  return (
-    <View style={styles.fact}>
-      <Text style={styles.label}>{label}</Text>
-      <View style={styles.value}>
-        <View style={styles.iconSlot}>{icon}</View>
-        {children}
-      </View>
-    </View>
-  );
-}
+import { SessionFact } from "./session-fact";
 
 /**
  * The desktop `SessionHoverCardBody`: the workspace of a session, its runtime with its model and
@@ -145,18 +122,6 @@ export function SessionCardSheet({ session }: { session: SessionKey | null }): R
 
 const styles = StyleSheet.create((theme) => ({
   facts: { gap: theme.space.md },
-  fact: { flexDirection: "row", alignItems: "center", gap: theme.space.lg, minHeight: 24 },
-  // The desktop label column: `text-muted-foreground`.
-  label: {
-    ...sansWeight("regular"),
-    width: 84,
-    fontSize: 14,
-    lineHeight: 20,
-    color: theme.desktop.mutedForeground,
-  },
-  value: { flex: 1, flexDirection: "row", alignItems: "center", gap: theme.space.sm, minWidth: 0 },
-  // The widest icon, the 18-point workspace tile, with room on each side.
-  iconSlot: { width: 20, alignItems: "center", justifyContent: "center" },
   text: {
     ...sansWeight("medium"),
     flexShrink: 1,

@@ -299,7 +299,7 @@ describe("AgentChatMessageCard system messages", () => {
     expect(html).toContain("review changes [commit|branch|pr], defaults to uncommitted");
   });
 
-  test("wraps long unbroken subagent summary prose", () => {
+  test("keeps the task text available when the title is truncated", () => {
     const html = renderToStaticMarkup(
       createMessageCardElement({
         message: buildMessage("system", "Subagent (build): long token", {
@@ -321,7 +321,7 @@ describe("AgentChatMessageCard system messages", () => {
     );
 
     expect(html).toContain(LONG_TRANSCRIPT_SAMPLE);
-    expect(html).toContain("whitespace-pre-wrap break-words");
+    expect(html).toContain("block truncate text-sm");
   });
 
   test("renders the subagent transcript action when a transcript target is available", () => {
@@ -356,7 +356,7 @@ describe("AgentChatMessageCard system messages", () => {
     expect(html).toContain("Claude runtime");
   });
 
-  test("shows activity bars without a duration when the start time is unknown", () => {
+  test("shows the running dot without a duration when the start time is unknown", () => {
     const html = renderToStaticMarkup(
       createMessageCardElement({
         message: buildMessage("system", "Subagent (build): review changes", {
@@ -376,7 +376,7 @@ describe("AgentChatMessageCard system messages", () => {
     );
 
     expect(html).toContain("Running");
-    expect(html).toContain("agent-tool-running");
+    expect(html).toContain("running-status-dot");
     expect(html).not.toMatch(/>\d+[hms]/);
   });
 
@@ -402,7 +402,7 @@ describe("AgentChatMessageCard system messages", () => {
     );
 
     expect(html).toContain("Waiting for input");
-    expect(html).not.toContain("agent-tool-running");
+    expect(html).not.toContain("running-status-dot");
     expect(html).not.toContain("Running");
   });
 
@@ -428,7 +428,7 @@ describe("AgentChatMessageCard system messages", () => {
     );
 
     expect(html).toContain("Waiting for input");
-    expect(html).not.toContain("agent-tool-running");
+    expect(html).not.toContain("running-status-dot");
     expect(html).not.toContain("Running");
   });
 
@@ -455,7 +455,7 @@ describe("AgentChatMessageCard system messages", () => {
     );
 
     expect(html).toContain("Completed");
-    expect(html).toContain("lucide-check");
+    expect(html).toContain("bg-success-accent");
     expect(html).not.toContain("Waiting for input");
     expect(html).toContain("1m59s");
   });
@@ -513,7 +513,7 @@ describe("AgentChatMessageCard system messages", () => {
     expect(html).toContain("Timed out after 5m while waiting for permission.");
   });
 
-  test("wraps long unbroken subagent error prose", () => {
+  test("keeps the complete error text in the single-line subagent preview", () => {
     const html = renderToStaticMarkup(
       createMessageCardElement({
         message: buildMessage("system", "Subagent (explorer): long error", {
@@ -536,7 +536,7 @@ describe("AgentChatMessageCard system messages", () => {
     );
 
     expect(html).toContain(LONG_TRANSCRIPT_SAMPLE);
-    expect(html).toContain("whitespace-pre-wrap break-words text-sm font-medium text-destructive");
+    expect(html).toContain("truncate text-xs font-normal text-destructive");
   });
 
   test("shows formatted reasoning in the transcript without a disclosure or copy button", async () => {

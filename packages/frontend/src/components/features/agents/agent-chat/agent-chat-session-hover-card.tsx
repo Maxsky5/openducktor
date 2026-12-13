@@ -5,20 +5,12 @@ import { useSessionAgent } from "@openducktor/frontend-core/sessions/session-age
 import { formatElapsedAgo, useMinuteClock } from "@openducktor/frontend-core/lib/relative-time";
 import { useQuery } from "@tanstack/react-query";
 import { GitBranch } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import { WorkspaceTile } from "@/components/layout/workspace-tile";
 import { SessionIcon } from "./agent-chat-session-icon";
 
-/** One labeled fact of a session: its label, then its icon and value. */
-function SessionFact({ label, children }: { label: string; children: ReactNode }): ReactElement {
-  return (
-    <>
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="flex min-w-0 items-center gap-2 font-medium text-foreground">{children}</dd>
-    </>
-  );
-}
+import { SessionFact } from "./session-preview-popover";
 
 /**
  * The facts of a session in its hover card: its icon, title, and task; its workspace, its runtime

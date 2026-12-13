@@ -1,40 +1,47 @@
+import type { RuntimeKind } from "@openducktor/contracts";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
+import { subagentCardDetail } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
 import { useSubagentDuration } from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
 import { toSubagentTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
 import { memo, type ReactElement, useMemo } from "react";
 import { View } from "react-native";
+import { ScrollView } from "react-native-gesture-handler";
 import { StyleSheet } from "react-native-unistyles";
-import { describeSubagent } from "@/features/session/panels/subagent-rows";
+import {
+  describeSubagent,
+  subagentCardLabel,
+  type SubagentView,
+} from "@/features/session/panels/subagent-rows";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { withAlpha } from "@/theme/color-alpha";
+import { AnchoredPopover, type PopoverCardSize, useAnchoredPopover } from "@/ui/anchored-popover";
 import { RuntimeIcon } from "@/ui/brand-icons";
 import { Icon } from "@/ui/icon";
+import { POPOVER_EDGE } from "@/ui/popover-placement";
+import { StatusDot } from "@/ui/status-dot";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
+import { SessionFact } from "../../session-fact";
 import { useSessionSelector } from "../../use-session-selector";
-import { ToolRunningBars } from "./tool-status";
 import { useTranscriptRows } from "../transcript-rows-context";
 
 const CHEVRON_SIZE = 16;
 const RUNTIME_SIZE = 18;
 
-const STATUS_ICONS = {
-  pending: "clock",
-  success: "check",
-  cancelled: "circle-slash",
-  destructive: "circle-alert",
-  warning: "circle-pause",
-} as const;
+const detailsSize: PopoverCardSize = ({ width, fontScale }) => ({
+  width: Math.min(340 * fontScale, width - POPOVER_EDGE * 2),
+  height: 220 * fontScale,
+});
 
 const STATUS_COLORS = {
   pending: "mutedForeground",
-  running: "infoMuted",
-  success: "successMuted",
+  running: "statusRunning",
+  success: "successAccent",
   cancelled: "cancelledMuted",
   destructive: "destructive",
-  warning: "warningMuted",
+  warning: "statusInputUnread",
 } as const;
 
 export const SubagentRow = memo(function SubagentRow({
@@ -53,7 +60,8 @@ export const SubagentRow = memo(function SubagentRow({
     [meta, parentSession],
   );
   const subagent = describeSubagent(meta, target, pendingCount);
-  const statusColor = theme.desktop[STATUS_COLORS[subagent.tone]];
+  const statusColor = STATUS_COLORS[subagent.tone];
+  const { trigger, show, view } = useAnchoredPopover(detailsSize);
   const title = useSessionSelector(target, (child) => child?.title?.trim()) || subagent.name;
   const runtime = meta.sourceSession ?? parentSession;
   const profiles = useHostRuntimeProfiles();
@@ -63,82 +71,128 @@ export const SubagentRow = memo(function SubagentRow({
     profiles,
   });
   const duration = useSubagentDuration(meta);
-  const task = subagent.summary ?? title;
-  const details = [task !== subagent.name && subagent.name, subagent.mode]
-    .filter(Boolean)
-    .join(" · ");
-  const label = [task, profile.ariaLabel, details, subagent.statusLabel, duration, timeLabel]
-    .filter(Boolean)
-    .join(", ");
-  const content = (
-    <>
-      <RuntimeIcon runtimeKind={runtime.runtimeKind} size={RUNTIME_SIZE} />
-      <View style={styles.identity}>
-        <Text variant="subhead" weight="medium" numberOfLines={2}>
-          {task}
-        </Text>
-        {details ? (
-          <Text variant="caption1" tone="secondary" numberOfLines={1}>
-            {details}
-          </Text>
-        ) : null}
-      </View>
-      <View style={styles.status}>
-        {subagent.tone === "running" ? (
-          <ToolRunningBars color={statusColor} />
-        ) : (
-          <Icon name={STATUS_ICONS[subagent.tone]} size={16} colorValue={statusColor} />
-        )}
-      </View>
-      {duration || timeLabel ? (
-        <View style={styles.timing}>
-          {duration ? (
-            <Text variant="subhead" weight="medium" tabular>
-              {duration}
-            </Text>
-          ) : null}
-          {timeLabel ? (
-            <Text variant="footnote" tone="secondary" tabular>
-              {timeLabel}
-            </Text>
-          ) : null}
-        </View>
-      ) : null}
-    </>
-  );
+  const task = subagent.summary ?? subagent.name;
+  const detail = subagentCardDetail(meta, pendingCount);
+  const label = subagentCardLabel(subagent, detail, profile.ariaLabel, duration, timeLabel);
   return (
-    <View style={styles.card}>
-      {target ? (
-        <Touchable
-          feedback="highlight"
-          radius={theme.radius.md}
-          onPress={() => onOpenSubagent({ ...target, title })}
-          accessibilityRole="button"
-          accessibilityLabel={label}
-          accessibilityHint="Opens the read-only subagent transcript."
-          style={styles.row}
-        >
-          {content}
-          <Icon name="chevron-right" size={CHEVRON_SIZE} color="secondaryLabel" />
-        </Touchable>
-      ) : (
-        <View
-          accessible
-          accessibilityRole="text"
-          accessibilityLabel={label}
-          style={[styles.row, styles.withoutChevron]}
-        >
-          {content}
+    <View ref={trigger} collapsable={false} style={styles.card}>
+      <Touchable
+        feedback={target ? "highlight" : "none"}
+        radius={theme.radius.md}
+        onPress={target ? () => onOpenSubagent({ ...target, title }) : undefined}
+        onLongPress={show}
+        delayLongPress={500}
+        accessibilityRole={target ? "button" : "text"}
+        accessibilityLabel={label}
+        accessibilityHint={
+          target
+            ? "Opens the read-only subagent transcript. Long press for details."
+            : "Long press for subagent details."
+        }
+        style={[styles.row, !target && styles.withoutChevron]}
+      >
+        <View>
+          <RuntimeIcon runtimeKind={runtime.runtimeKind} size={RUNTIME_SIZE} />
+          <View style={styles.dot}>
+            <StatusDot color={statusColor} running={subagent.tone === "running"} />
+          </View>
         </View>
-      )}
-      {subagent.error ? (
-        <Text variant="subhead" weight="medium" selectable style={styles.error}>
-          {subagent.error}
+        <View style={styles.identity}>
+          <Text variant="subhead" weight="medium" numberOfLines={1}>
+            {task}
+          </Text>
+          <Text
+            variant="caption1"
+            tone={subagent.tone === "destructive" ? "red" : "secondary"}
+            numberOfLines={1}
+          >
+            {detail}
+          </Text>
+        </View>
+        <SubagentTiming duration={duration} timeLabel={timeLabel} />
+        {target ? <Icon name="chevron-right" size={CHEVRON_SIZE} color="secondaryLabel" /> : null}
+      </Touchable>
+      <AnchoredPopover popover={view} accessibilityLabel="Subagent details">
+        {() => (
+          <SubagentDetails
+            subagent={subagent}
+            runtimeKind={runtime.runtimeKind}
+            runtimeLabel={profile.runtimeLabel}
+          />
+        )}
+      </AnchoredPopover>
+    </View>
+  );
+});
+
+function SubagentTiming({
+  duration,
+  timeLabel,
+}: {
+  duration: string | null;
+  timeLabel: string;
+}): ReactElement | null {
+  if (!duration && !timeLabel) return null;
+  return (
+    <View style={styles.timing}>
+      {duration ? (
+        <Text variant="subhead" weight="medium" tabular>
+          {duration}
+        </Text>
+      ) : null}
+      {timeLabel ? (
+        <Text variant="footnote" tone="secondary" tabular>
+          {timeLabel}
         </Text>
       ) : null}
     </View>
   );
-});
+}
+
+function SubagentDetails({
+  subagent,
+  runtimeKind,
+  runtimeLabel,
+}: {
+  subagent: SubagentView;
+  runtimeKind: RuntimeKind;
+  runtimeLabel: string;
+}): ReactElement {
+  return (
+    <ScrollView contentContainerStyle={styles.details}>
+      <Text variant="subhead" weight="semibold">
+        {subagent.summary ?? subagent.name}
+      </Text>
+      <SessionFact label="Agent" icon={<Icon name="bot" size={16} color="secondaryLabel" />}>
+        <Text variant="footnote" weight="medium" style={styles.value}>
+          {subagent.name}
+        </Text>
+      </SessionFact>
+      {subagent.mode ? (
+        <SessionFact label="Mode" icon={<Icon name="layers" size={16} color="secondaryLabel" />}>
+          <Text variant="footnote" weight="medium" style={styles.value}>
+            {subagent.mode}
+          </Text>
+        </SessionFact>
+      ) : null}
+      <SessionFact label="Runtime" icon={<RuntimeIcon runtimeKind={runtimeKind} size={16} />}>
+        <Text variant="footnote" weight="medium" style={styles.value}>
+          {runtimeLabel}
+        </Text>
+      </SessionFact>
+      <SessionFact label="State" icon={<StatusDot color={STATUS_COLORS[subagent.tone]} />}>
+        <Text variant="footnote" weight="medium" style={styles.value}>
+          {subagent.statusLabel}
+        </Text>
+      </SessionFact>
+      {subagent.error ? (
+        <Text variant="footnote" tone="red" selectable>
+          {subagent.error}
+        </Text>
+      ) : null}
+    </ScrollView>
+  );
+}
 
 const styles = StyleSheet.create((theme) => ({
   card: {
@@ -161,11 +215,14 @@ const styles = StyleSheet.create((theme) => ({
   withoutChevron: { paddingEnd: theme.space.md + theme.space.sm + CHEVRON_SIZE },
   identity: { flex: 1, gap: theme.space.xxs },
   timing: { alignItems: "flex-end", gap: theme.space.xxs },
-  status: { width: 16, alignItems: "center" },
-  error: {
-    paddingStart: theme.space.md + RUNTIME_SIZE + theme.space.sm,
-    paddingEnd: theme.space.md,
-    paddingBottom: theme.space.sm,
-    color: theme.desktop.destructive,
+  dot: {
+    position: "absolute",
+    top: -4,
+    right: -4,
+    padding: 1,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.desktop.chatSurface,
   },
+  details: { padding: theme.space.md, gap: theme.space.sm },
+  value: { flexShrink: 1 },
 }));
