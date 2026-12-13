@@ -6,7 +6,7 @@ import {
 import { worktreeBranchQueryOptions } from "@openducktor/frontend-core/queries/git";
 import { sessionEntryQueryOptions } from "@openducktor/frontend-core/queries/session-directory";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { type ReactElement, useEffect, useState } from "react";
+import { type ReactElement, useEffect, useLayoutEffect, useState } from "react";
 import {
   SessionPreviewPopover,
   SESSION_CARD_OPEN_DELAY_MS,
@@ -86,7 +86,7 @@ const listenForSessionCards = (
     });
     void Promise.all([readCard(queryClient, chip, key), delay]).then(
       ([next]) => {
-        if (hovered === chip && next) setCard(next);
+        if (hovered === chip && chip.isConnected && next) setCard(next);
       },
       (cause: unknown) => {
         // The chip shows its own read failure; the card only stays closed.
@@ -101,11 +101,12 @@ const listenForSessionCards = (
     closeSoon();
   };
   document.addEventListener("pointerover", onPointerOver);
-  document.addEventListener("pointerout", onPointerOut);
+  // Schedule closing before React handles pointer entry into the card on the same event.
+  document.addEventListener("pointerout", onPointerOut, true);
   return {
     stop: () => {
       document.removeEventListener("pointerover", onPointerOver);
-      document.removeEventListener("pointerout", onPointerOut);
+      document.removeEventListener("pointerout", onPointerOut, true);
       cancelOpen();
       keepOpen();
     },
@@ -129,6 +130,18 @@ export function SessionChipCardHost(): ReactElement | null {
     setListener(next);
     return next.stop;
   }, [queryClient]);
+
+  useLayoutEffect(() => {
+    if (!card) return;
+    // Removing a chip or its container does not fire pointerout. Watch only the anchor's path.
+    const observer = new MutationObserver(() => {
+      if (!card.anchor.isConnected) setCard(null);
+    });
+    for (let parent = card.anchor.parentElement; parent; parent = parent.parentElement) {
+      observer.observe(parent, { childList: true });
+    }
+    return () => observer.disconnect();
+  }, [card]);
 
   if (!card) return null;
   return (

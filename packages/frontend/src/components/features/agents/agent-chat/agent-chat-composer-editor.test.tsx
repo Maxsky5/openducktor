@@ -7,15 +7,7 @@ import {
   type RepositoryGitProviderContext,
 } from "@openducktor/contracts";
 import type { AgentFileSearchResult } from "@openducktor/core";
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  waitForElementToBeRemoved,
-  within,
-} from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type ReactElement, type ReactNode, useReducer } from "react";
 import { MemoryRouter } from "react-router";
 import { resolveRuntimePromptInputSupport } from "@openducktor/frontend-core/sessions/composer/prompt-input/runtime-prompt-input-support";
@@ -746,7 +738,7 @@ describe("AgentChatComposerEditor", () => {
     );
   });
 
-  test("opens the card of a session chip after the pointer rests on it, and keeps the caret in the editor", async () => {
+  test("keeps the editor focused on hover and closes the card when Backspace removes the chip", async () => {
     const address = { workspaceId: "ws-1", kind: "workspace" as const, workspaceSessionId: "c-1" };
     const entry: SessionDirectoryEntry = {
       ...sessionEntryFixture(address, "Queue receiver"),
@@ -797,8 +789,10 @@ describe("AgentChatComposerEditor", () => {
       expect(card.textContent).toContain(fact);
     expect(document.activeElement).toBe(editor);
 
-    fireEvent.pointerOut(chip, { pointerType: "mouse", relatedTarget: editor });
-    await waitForElementToBeRemoved(card);
+    setCaretOffsetWithinElementMock(getLastTextSegment(rendered.container), 0);
+    await act(async () => fireEvent.keyDown(editor, { key: "Backspace" }));
+    expect(editor.textContent).toBe("Ask ");
+    expect(card.isConnected).toBe(false);
   });
 
   describe("pull request picker", () => {
