@@ -18,11 +18,11 @@ import { HostInvokeError } from "@openducktor/host-client";
 import {
   LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE,
   REMOTE_CONNECTION_HEADER,
-  RUNNER_COMMAND_INPUT_SCHEMAS,
 } from "@openducktor/contracts";
 import { createLocalAttachmentService } from "../../host/src/application/attachments/local-attachment-service";
 import { createLocalAttachmentCommandHandlers } from "../../host/src/interface/commands/local-attachment-command-handlers";
 import { createEffectHostCommandRouter } from "../../host/src/interface/router/host-command-router";
+import { createRunnerCommandRelay } from "../../host/src/interface/runner-link/server/runner-command-relay";
 import { createTaskEventStream } from "../../host/src/events/task-event-stream";
 import { createNotificationStream } from "../../host/src/application/notifications/notification-stream";
 import {
@@ -64,11 +64,14 @@ const router = createEffectHostCommandRouter({
   handlers: {
     system_get_platform: () => Effect.succeed("linux"),
     ...attachmentCommands,
-    // The server checks the strict contract input of a runner command before it relays it.
-    workspace_resolve_local_attachment_path: (args) =>
-      Effect.sync(() =>
-        RUNNER_COMMAND_INPUT_SCHEMAS.workspace_resolve_local_attachment_path.parse(args),
-      ).pipe(Effect.andThen(attachmentCommands.workspace_resolve_local_attachment_path(args))),
+    // The server checks the path command, and then the runner resolves the path.
+    ...createRunnerCommandRelay(
+      {
+        relayCommand: (_command, args) =>
+          attachmentCommands.workspace_resolve_local_attachment_path(args),
+      },
+      ["workspace_resolve_local_attachment_path"],
+    ),
   },
 });
 const work = createRemoteWorkInterface(
