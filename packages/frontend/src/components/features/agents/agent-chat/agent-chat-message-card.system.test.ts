@@ -356,7 +356,7 @@ describe("AgentChatMessageCard system messages", () => {
     expect(html).toContain("Claude runtime");
   });
 
-  test("shows activity bars only while the subagent runs", () => {
+  test("shows activity bars without a duration when the start time is unknown", () => {
     const html = renderToStaticMarkup(
       createMessageCardElement({
         message: buildMessage("system", "Subagent (build): review changes", {
@@ -370,7 +370,6 @@ describe("AgentChatMessageCard system messages", () => {
             agent: "build",
             description: "review changes [commit|branch|pr], defaults to uncommitted",
             externalSessionId: "session-child-2",
-            startedAtMs: 1_000,
           },
         }),
       }),
@@ -378,8 +377,7 @@ describe("AgentChatMessageCard system messages", () => {
 
     expect(html).toContain("Running");
     expect(html).toContain("agent-tool-running");
-    expect(html).not.toContain("1m");
-    expect(html).not.toContain("59s");
+    expect(html).not.toMatch(/>\d+[hms]/);
   });
 
   test("renders running subagent cards as waiting when child session has pending approval", () => {

@@ -1,5 +1,5 @@
-import { describe, expect, mock, test } from "bun:test";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, jest, mock, setSystemTime, test } from "bun:test";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import { SubagentMessage } from "./subagent-message";
@@ -98,6 +98,36 @@ describe("SubagentMessage", () => {
     ).toBeTruthy();
     expect(screen.getByText("6.5s")).toBeTruthy();
     expect(screen.getByText("10:36 PM").closest(".sr-only")).toBeNull();
+  });
+
+  test("counts from the recorded start and stops at the recorded duration", () => {
+    const startedAtMs = Date.UTC(2026, 1, 22, 10, 36);
+    const props = { parentSession, onOpenTranscript: mock() };
+    jest.useFakeTimers();
+    setSystemTime(startedAtMs + 5_750);
+    try {
+      const running = createSubagentMeta({ status: "running", startedAtMs });
+      const card = render(<Card {...props} meta={running} />);
+      expect(screen.getByText("5s")).toBeTruthy();
+      act(() => {
+        jest.advanceTimersByTime(250);
+      });
+      expect(screen.getByText("6s")).toBeTruthy();
+      act(() => {
+        jest.advanceTimersByTime(1_000);
+      });
+      expect(screen.getByText("7s")).toBeTruthy();
+      const completed = createSubagentMeta({ startedAtMs, endedAtMs: startedAtMs + 6_500 });
+      card.rerender(<Card {...props} meta={completed} />);
+      act(() => {
+        jest.advanceTimersByTime(2_000);
+      });
+      expect(screen.getByText("6.5s")).toBeTruthy();
+      expect(screen.getByText("10:36 PM")).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+      setSystemTime();
+    }
   });
 
   test.each(["", "build"])("uses the agent name once for description %j", (description) => {

@@ -1,7 +1,7 @@
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
-import { formatAgentDuration } from "@openducktor/frontend-core/sessions/transcript/format-agent-duration";
+import { useSubagentDuration } from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
 import { toSubagentTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
 import { memo, type ReactElement, useMemo } from "react";
 import { View } from "react-native";
@@ -38,11 +38,7 @@ const statusStyles = themeStyleCache(({ desktop }, tone: SubagentTone) => {
     destructive: desktop.destructive,
     warning: desktop.warningMuted,
   }[tone];
-  const tint = mixColors(desktop.chatSurface, accent, 0.1);
-  return {
-    surface: { backgroundImage: `linear-gradient(90deg, ${desktop.chatSurface} 55%, ${tint})` },
-    ink: { color: mixColors(accent, desktop.foreground, 0.18) },
-  };
+  return { color: mixColors(accent, desktop.foreground, 0.18) };
 });
 
 export const SubagentRow = memo(function SubagentRow({
@@ -61,7 +57,7 @@ export const SubagentRow = memo(function SubagentRow({
     [meta, parentSession],
   );
   const subagent = describeSubagent(meta, target, pendingCount);
-  const { surface, ink } = statusStyles(theme, subagent.tone);
+  const ink = statusStyles(theme, subagent.tone);
   const title = useSessionSelector(target, (child) => child?.title?.trim()) || subagent.name;
   const runtime = meta.sourceSession ?? parentSession;
   const profiles = useHostRuntimeProfiles();
@@ -70,7 +66,7 @@ export const SubagentRow = memo(function SubagentRow({
     runtimeProfileId: runtime.runtimeProfileId,
     profiles,
   });
-  const duration = subagent.durationMs === null ? null : formatAgentDuration(subagent.durationMs);
+  const duration = useSubagentDuration(meta);
   const task = subagent.summary ?? title;
   const details = [task !== subagent.name && subagent.name, subagent.mode]
     .filter(Boolean)
@@ -113,7 +109,7 @@ export const SubagentRow = memo(function SubagentRow({
     </>
   );
   return (
-    <View style={[styles.card, surface]}>
+    <View style={styles.card}>
       {target ? (
         <Touchable
           feedback="highlight"

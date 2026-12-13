@@ -1,7 +1,6 @@
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import {
   isSubagentWaitingForInput,
-  readSubagentDurationMs,
   readSubagentError,
   readSubagentSummary,
   SUBAGENT_WAITING_FOR_INPUT_LABEL,
@@ -9,7 +8,7 @@ import {
   subagentStatusLabel,
 } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
-import { formatAgentDuration } from "@openducktor/frontend-core/sessions/transcript/format-agent-duration";
+import { useSubagentDuration } from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
 import {
   Check,
   ChevronRight,
@@ -35,7 +34,7 @@ const states = {
   running: {
     color: "text-info-muted",
     mark: (
-      <span className="inline-flex scale-150">
+      <span className="inline-flex origin-right scale-150">
         <ToolRunningBars />
       </span>
     ),
@@ -71,7 +70,7 @@ export function SubagentMessage({
   const waiting = isSubagentWaitingForInput(meta, pendingCount);
   const { color, mark } = states[waiting ? "waiting" : meta.status];
   const status = waiting ? SUBAGENT_WAITING_FOR_INPUT_LABEL : subagentStatusLabel(meta.status);
-  const durationMs = readSubagentDurationMs(meta);
+  const duration = useSubagentDuration(meta);
   const content = (
     <span id={descriptionId} className="flex min-w-0 flex-1 items-center gap-2.5">
       {runtime ? (
@@ -89,11 +88,16 @@ export function SubagentMessage({
           </span>
         )}
       </span>
-      <span className="flex shrink-0 flex-col items-end gap-0.5 whitespace-nowrap tabular-nums">
+      <span
+        className={cn(
+          "flex shrink-0 flex-col items-end gap-0.5 whitespace-nowrap tabular-nums",
+          color,
+        )}
+      >
         <span className="inline-flex h-5 items-center gap-1 text-xs font-semibold text-[color:color-mix(in_srgb,currentColor_82%,var(--foreground))]">
           {mark}
           <span className="sr-only">{status}</span>
-          {durationMs !== null && <span>{formatAgentDuration(durationMs)}</span>}
+          {duration !== null && <span>{duration}</span>}
         </span>
         {timeLabel && (
           <span className="text-[11px] font-normal text-muted-foreground">{timeLabel}</span>
@@ -104,19 +108,14 @@ export function SubagentMessage({
 
   const layout = "flex w-full items-center gap-2 px-3 py-2.5";
   return (
-    <div
-      className={cn(
-        "w-full rounded-lg border border-muted-foreground/30 bg-chat-surface bg-linear-to-l from-current/10 to-transparent to-45% shadow-chat",
-        color,
-      )}
-    >
+    <div className="w-full rounded-lg border border-muted-foreground/30 bg-chat-surface shadow-chat">
       {row?.target && open ? (
         <Button
           type="button"
           variant="ghost"
           className={cn(
             layout,
-            "group h-auto rounded-[inherit] text-left text-inherit whitespace-normal hover:bg-foreground/4",
+            "group h-auto rounded-[inherit] text-left whitespace-normal hover:bg-foreground/4",
           )}
           aria-label="View subagent session"
           aria-describedby={descriptionId}
