@@ -45,23 +45,25 @@ export const agentSessionQueryKeys = {
 const directorySessionRecordsKey = (records: readonly AgentSessionRecord[]): string =>
   JSON.stringify(
     records
-      .map((record) => [
-        record.externalSessionId,
-        record.role,
-        record.runtimeKind,
-        record.runtimeProfileId ?? null,
-        record.selectedModel
-          ? [
-              record.selectedModel.runtimeKind,
-              record.selectedModel.providerId,
-              record.selectedModel.modelId,
-              record.selectedModel.variant ?? null,
-              record.selectedModel.profileId ?? null,
-            ]
-          : null,
-        record.handoff ?? null,
-      ])
-      .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))),
+      .map((record) =>
+        JSON.stringify([
+          record.externalSessionId,
+          record.role,
+          record.runtimeKind,
+          record.runtimeProfileId ?? null,
+          record.selectedModel
+            ? [
+                record.selectedModel.runtimeKind,
+                record.selectedModel.providerId,
+                record.selectedModel.modelId,
+                record.selectedModel.variant ?? null,
+                record.selectedModel.profileId ?? null,
+              ]
+            : null,
+          record.handoff ?? null,
+        ]),
+      )
+      .sort(),
   );
 
 /** A committed host update replaces the full task list and the read in progress for it. */
