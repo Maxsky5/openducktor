@@ -86,7 +86,7 @@ export const StatusLabel = memo(function StatusLabel({
 });
 
 /** The parent names the state. A static halo marks live rows without drawing animation frames. */
-export const StatusDot = memo(function StatusDot({
+const StatusDot = memo(function StatusDot({
   tone,
   size = 8,
   pulse = false,

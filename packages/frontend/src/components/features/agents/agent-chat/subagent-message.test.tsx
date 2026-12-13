@@ -93,7 +93,7 @@ describe("SubagentMessage", () => {
     );
     expect(
       screen.getByRole("button", {
-        description: /Write a short poem.*general.*background.*6\.5s.*10:36 PM.*Completed/,
+        description: /Write a short poem.*general.*background.*Completed.*6\.5s.*10:36 PM/,
       }),
     ).toBeTruthy();
     expect(screen.getByText("6.5s")).toBeTruthy();

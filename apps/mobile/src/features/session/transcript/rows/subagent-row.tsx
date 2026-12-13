@@ -6,18 +6,16 @@ import { toSubagentTranscriptTarget } from "@openducktor/frontend-core/sessions/
 import { memo, type ReactElement, useMemo } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import {
-  describeSubagent,
-  subagentPillColors,
-  type SubagentTone,
-} from "@/features/session/panels/subagent-rows";
+import { describeSubagent, type SubagentTone } from "@/features/session/panels/subagent-rows";
 import { useAppTheme } from "@/theme/app-theme-context";
-import { StatusDot } from "@/ui/badge";
+import { mixColors, withAlpha } from "@/theme/color-alpha";
+import { themeStyleCache } from "@/theme/theme-style-cache";
 import { RuntimeIcon } from "@/ui/brand-icons";
 import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 import { useSessionSelector } from "../../use-session-selector";
+import { ToolRunningBars } from "./tool-status";
 import { useTranscriptRows } from "../transcript-rows-context";
 
 const CHEVRON_SIZE = 16;
@@ -25,20 +23,27 @@ const RUNTIME_SIZE = 18;
 
 const STATUS_ICONS = {
   pending: "clock",
+  success: "check",
   cancelled: "circle-slash",
   destructive: "circle-alert",
-  warning: "triangle-alert",
+  warning: "circle-pause",
 } as const;
 
-function SubagentStatus({ tone }: { tone: SubagentTone }): ReactElement {
-  const theme = useAppTheme();
-  if (tone === "running" || tone === "success") {
-    return <StatusDot tone={tone} pulse={tone === "running"} size={10} />;
-  }
-  return (
-    <Icon name={STATUS_ICONS[tone]} size={14} colorValue={subagentPillColors(theme, tone).text} />
-  );
-}
+const statusStyles = themeStyleCache(({ desktop }, tone: SubagentTone) => {
+  const accent = {
+    pending: desktop.mutedForeground,
+    running: desktop.infoMuted,
+    success: desktop.successMuted,
+    cancelled: desktop.cancelledMuted,
+    destructive: desktop.destructive,
+    warning: desktop.warningMuted,
+  }[tone];
+  const tint = mixColors(desktop.chatSurface, accent, 0.1);
+  return {
+    surface: { backgroundImage: `linear-gradient(90deg, ${desktop.chatSurface} 55%, ${tint})` },
+    ink: { color: mixColors(accent, desktop.foreground, 0.18) },
+  };
+});
 
 export const SubagentRow = memo(function SubagentRow({
   meta,
@@ -56,6 +61,7 @@ export const SubagentRow = memo(function SubagentRow({
     [meta, parentSession],
   );
   const subagent = describeSubagent(meta, target, pendingCount);
+  const { surface, ink } = statusStyles(theme, subagent.tone);
   const title = useSessionSelector(target, (child) => child?.title?.trim()) || subagent.name;
   const runtime = meta.sourceSession ?? parentSession;
   const profiles = useHostRuntimeProfiles();
@@ -85,27 +91,29 @@ export const SubagentRow = memo(function SubagentRow({
           </Text>
         ) : null}
       </View>
-      {duration || timeLabel ? (
-        <View style={styles.timing}>
+      <View style={styles.timing}>
+        <View style={styles.status}>
+          {subagent.tone === "running" ? (
+            <ToolRunningBars color={ink.color} />
+          ) : (
+            <Icon name={STATUS_ICONS[subagent.tone]} size={14} colorValue={ink.color} />
+          )}
           {duration ? (
-            <Text variant="caption2" tone="secondary" tabular>
+            <Text variant="caption1" weight="semibold" tabular style={ink}>
               {duration}
             </Text>
           ) : null}
-          {timeLabel ? (
-            <Text variant="caption2" tone="secondary" tabular>
-              {timeLabel}
-            </Text>
-          ) : null}
         </View>
-      ) : null}
-      <View style={styles.status}>
-        <SubagentStatus tone={subagent.tone} />
+        {timeLabel ? (
+          <Text variant="caption2" tone="secondary" tabular>
+            {timeLabel}
+          </Text>
+        ) : null}
       </View>
     </>
   );
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, surface]}>
       {target ? (
         <Touchable
           feedback="highlight"
@@ -144,7 +152,9 @@ const styles = StyleSheet.create((theme) => ({
     marginVertical: theme.space.xs,
     borderRadius: theme.radius.md,
     borderCurve: "continuous",
-    backgroundColor: theme.desktop.raised,
+    backgroundColor: theme.desktop.chatSurface,
+    borderWidth: 1,
+    borderColor: withAlpha(theme.desktop.mutedForeground, 0.3),
   },
   row: {
     minHeight: theme.touchTarget,
@@ -157,7 +167,7 @@ const styles = StyleSheet.create((theme) => ({
   withoutChevron: { paddingEnd: theme.space.md + theme.space.sm + CHEVRON_SIZE },
   identity: { flex: 1, gap: theme.space.xxs },
   timing: { alignItems: "flex-end", gap: theme.space.xxs },
-  status: { width: 14, alignItems: "center" },
+  status: { flexDirection: "row", alignItems: "center", gap: theme.space.xs, minHeight: 18 },
   error: {
     paddingStart: theme.space.md + RUNTIME_SIZE + theme.space.sm,
     paddingEnd: theme.space.md,
