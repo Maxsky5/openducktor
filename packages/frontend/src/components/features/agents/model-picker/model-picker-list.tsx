@@ -219,7 +219,7 @@ const ModelSelectionButton = ({
       aria-description={selectionDescription || undefined}
       data-model-select=""
       title={`${item.model.providerName} · ${item.model.modelId}`}
-      className="min-h-11 min-w-0 flex-1 justify-start rounded-lg px-2.5 py-1.5 font-normal hover:bg-transparent focus-visible:ring-0"
+      className="col-span-4 col-start-1 row-start-1 grid min-h-11 min-w-0 grid-cols-subgrid rounded-lg px-2.5 py-1.5 font-normal hover:bg-transparent focus-visible:ring-0"
       onKeyDown={(event: ReactKeyboardEvent<HTMLButtonElement>) => {
         if (
           event.key === "ArrowDown" ||
@@ -268,7 +268,7 @@ const ModelSelectionButton = ({
           </span>
         ) : null}
       </span>
-      <span className="ml-auto flex shrink-0 items-center gap-1.5 self-center text-[11px] text-muted-foreground">
+      <span className="col-start-4 flex items-center gap-1.5 text-[11px] text-muted-foreground">
         {/* A narrow picker, such as in a side panel, gives the name the room of these details. */}
         <span className="hidden items-center gap-1.5 @[30rem]:flex">
           <ModelCapabilityIcons support={item.model.attachmentSupport} />
@@ -371,7 +371,7 @@ const ModelRow = ({
     >
       <div
         className={cn(
-          "group/model flex min-w-0 flex-1 items-center gap-1 rounded-lg border transition-colors has-[button[data-model-select]:focus-visible]:ring-2 has-[button[data-model-select]:focus-visible]:ring-inset has-[button[data-model-select]:focus-visible]:ring-ring",
+          "group/model grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] items-center gap-1 rounded-lg border transition-colors has-[button[data-model-select]:focus-visible]:ring-2 has-[button[data-model-select]:focus-visible]:ring-inset has-[button[data-model-select]:focus-visible]:ring-ring",
           selected
             ? "border-primary/25 bg-primary/[0.07] hover:bg-primary/[0.1] dark:border-transparent dark:bg-selected-surface dark:hover:bg-selected-surface"
             : "border-transparent hover:bg-muted/70",

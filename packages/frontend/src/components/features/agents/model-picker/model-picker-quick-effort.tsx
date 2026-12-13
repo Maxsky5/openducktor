@@ -21,7 +21,7 @@ export function QuickEffort({
     <div
       role="group"
       aria-label={`Effort for ${modelName}`}
-      className="sr-only flex shrink-0 items-center group-hover/model:not-sr-only group-has-[:focus-visible]/model:not-sr-only"
+      className="sr-only col-start-3 row-start-1 flex items-center group-hover/model:not-sr-only group-has-[:focus-visible]/model:not-sr-only"
       onPointerLeave={() => setPreview(null)}
       onBlur={() => setPreview(null)}
     >
@@ -38,7 +38,7 @@ export function QuickEffort({
           aria-label={`${modelName}, ${effortLabel(variant)} effort`}
           aria-pressed={index === current}
           tabIndex={index === Math.max(current, 0) ? 0 : -1}
-          className="flex h-8 w-3 items-center justify-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex h-8 w-3 items-end justify-center rounded-sm pb-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onPointerEnter={() => setPreview(variant)}
           onFocus={() => setPreview(variant)}
           onKeyDown={(event) => {
