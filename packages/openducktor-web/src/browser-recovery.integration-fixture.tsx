@@ -6,7 +6,7 @@ import {
 import assert from "node:assert/strict";
 import { waitForRemoteConnection } from "./test-support";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { setStandardsMode } from "../../../tools/happy-dom-standards-mode";
+import { setStandardsMode } from "@openducktor/frontend-core/test-support/standards-mode";
 import {
   HOST_CHANNEL_SUBPROTOCOL,
   REMOTE_BASELINE_CAPABILITIES,

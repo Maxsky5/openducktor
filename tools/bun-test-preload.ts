@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { setStandardsMode } from "./happy-dom-standards-mode";
+import { setStandardsMode } from "../packages/frontend-core/src/test-support/standards-mode";
 
 const repoRoot = path.resolve(import.meta.dir, "..");
 const frontendRoot = path.join(repoRoot, "packages/frontend");

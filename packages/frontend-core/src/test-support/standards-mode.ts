@@ -1,6 +1,7 @@
 /**
- * Electron and the web app open an HTML5 document. Happy DOM starts without a doctype or
- * compatMode, so this gives its document the same standards mode as those entry pages.
+ * The app pages are HTML5 documents, but happy-dom starts without a doctype or compatMode. KaTeX
+ * reads that mode when it loads and warns in quirks mode, so give the document the standards mode
+ * of the pages.
  */
 export const setStandardsMode = (document: Document): void => {
   document.prepend(document.implementation.createDocumentType("html", "", ""));
