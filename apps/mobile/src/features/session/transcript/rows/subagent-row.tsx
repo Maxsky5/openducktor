@@ -6,10 +6,9 @@ import { toSubagentTranscriptTarget } from "@openducktor/frontend-core/sessions/
 import { memo, type ReactElement, useMemo } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { describeSubagent, type SubagentTone } from "@/features/session/panels/subagent-rows";
+import { describeSubagent } from "@/features/session/panels/subagent-rows";
 import { useAppTheme } from "@/theme/app-theme-context";
-import { mixColors, withAlpha } from "@/theme/color-alpha";
-import { themeStyleCache } from "@/theme/theme-style-cache";
+import { withAlpha } from "@/theme/color-alpha";
 import { RuntimeIcon } from "@/ui/brand-icons";
 import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
@@ -29,17 +28,14 @@ const STATUS_ICONS = {
   warning: "circle-pause",
 } as const;
 
-const statusStyles = themeStyleCache(({ desktop }, tone: SubagentTone) => {
-  const accent = {
-    pending: desktop.mutedForeground,
-    running: desktop.infoMuted,
-    success: desktop.successMuted,
-    cancelled: desktop.cancelledMuted,
-    destructive: desktop.destructive,
-    warning: desktop.warningMuted,
-  }[tone];
-  return { color: mixColors(accent, desktop.foreground, 0.18) };
-});
+const STATUS_COLORS = {
+  pending: "mutedForeground",
+  running: "infoMuted",
+  success: "successMuted",
+  cancelled: "cancelledMuted",
+  destructive: "destructive",
+  warning: "warningMuted",
+} as const;
 
 export const SubagentRow = memo(function SubagentRow({
   meta,
@@ -57,7 +53,7 @@ export const SubagentRow = memo(function SubagentRow({
     [meta, parentSession],
   );
   const subagent = describeSubagent(meta, target, pendingCount);
-  const ink = statusStyles(theme, subagent.tone);
+  const statusColor = theme.desktop[STATUS_COLORS[subagent.tone]];
   const title = useSessionSelector(target, (child) => child?.title?.trim()) || subagent.name;
   const runtime = meta.sourceSession ?? parentSession;
   const profiles = useHostRuntimeProfiles();
@@ -87,25 +83,27 @@ export const SubagentRow = memo(function SubagentRow({
           </Text>
         ) : null}
       </View>
-      <View style={styles.timing}>
-        <View style={styles.status}>
-          {subagent.tone === "running" ? (
-            <ToolRunningBars color={ink.color} />
-          ) : (
-            <Icon name={STATUS_ICONS[subagent.tone]} size={14} colorValue={ink.color} />
-          )}
+      <View style={styles.status}>
+        {subagent.tone === "running" ? (
+          <ToolRunningBars color={statusColor} />
+        ) : (
+          <Icon name={STATUS_ICONS[subagent.tone]} size={16} colorValue={statusColor} />
+        )}
+      </View>
+      {duration || timeLabel ? (
+        <View style={styles.timing}>
           {duration ? (
-            <Text variant="caption1" weight="semibold" tabular style={ink}>
+            <Text variant="subhead" weight="medium" tabular>
               {duration}
             </Text>
           ) : null}
+          {timeLabel ? (
+            <Text variant="footnote" tone="secondary" tabular>
+              {timeLabel}
+            </Text>
+          ) : null}
         </View>
-        {timeLabel ? (
-          <Text variant="caption2" tone="secondary" tabular>
-            {timeLabel}
-          </Text>
-        ) : null}
-      </View>
+      ) : null}
     </>
   );
   return (
@@ -150,7 +148,7 @@ const styles = StyleSheet.create((theme) => ({
     borderCurve: "continuous",
     backgroundColor: theme.desktop.chatSurface,
     borderWidth: 1,
-    borderColor: withAlpha(theme.desktop.mutedForeground, 0.3),
+    borderColor: withAlpha(theme.desktop.mutedForeground, 0.25),
   },
   row: {
     minHeight: theme.touchTarget,
@@ -163,7 +161,7 @@ const styles = StyleSheet.create((theme) => ({
   withoutChevron: { paddingEnd: theme.space.md + theme.space.sm + CHEVRON_SIZE },
   identity: { flex: 1, gap: theme.space.xxs },
   timing: { alignItems: "flex-end", gap: theme.space.xxs },
-  status: { flexDirection: "row", alignItems: "center", gap: theme.space.xs, minHeight: 18 },
+  status: { width: 16, alignItems: "center" },
   error: {
     paddingStart: theme.space.md + RUNTIME_SIZE + theme.space.sm,
     paddingEnd: theme.space.md,

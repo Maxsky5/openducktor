@@ -29,20 +29,17 @@ import { cn } from "@/lib/utils";
 import { ToolRunningBars } from "./agent-chat-tool-message-timing";
 import { AgentChatTranscriptProse } from "./agent-chat-transcript-prose";
 
-const states = {
-  pending: { color: "text-muted-foreground", mark: <Clock className="size-3.5" /> },
-  running: {
-    color: "text-info-muted",
-    mark: (
-      <span className="inline-flex origin-right scale-150">
-        <ToolRunningBars />
-      </span>
-    ),
-  },
-  waiting: { color: "text-warning-muted", mark: <CirclePause className="size-4" /> },
-  completed: { color: "text-success-muted", mark: <Check className="size-3.5" strokeWidth={3} /> },
-  cancelled: { color: "text-cancelled-muted", mark: <CircleSlash className="size-3.5" /> },
-  error: { color: "text-destructive", mark: <CircleAlert className="size-3.5" /> },
+const statusMarks = {
+  pending: <Clock className="size-4 text-muted-foreground" />,
+  running: (
+    <span className="inline-flex scale-150 text-info-muted">
+      <ToolRunningBars />
+    </span>
+  ),
+  waiting: <CirclePause className="size-4 text-warning-muted" />,
+  completed: <Check className="size-4 text-success-muted" strokeWidth={2.5} />,
+  cancelled: <CircleSlash className="size-4 text-cancelled-muted" />,
+  error: <CircleAlert className="size-4 text-destructive" />,
 };
 
 type SubagentMessageProps = {
@@ -51,6 +48,34 @@ type SubagentMessageProps = {
   timeLabel: string;
   pendingCount: number;
 };
+
+function SubagentTiming({
+  meta,
+  pendingCount,
+  timeLabel,
+}: Pick<SubagentMessageProps, "meta" | "pendingCount" | "timeLabel">): ReactElement {
+  const waiting = isSubagentWaitingForInput(meta, pendingCount);
+  const status = waiting ? SUBAGENT_WAITING_FOR_INPUT_LABEL : subagentStatusLabel(meta.status);
+  const duration = useSubagentDuration(meta);
+  return (
+    <>
+      <span className="inline-flex size-4 shrink-0 items-center justify-center">
+        {statusMarks[waiting ? "waiting" : meta.status]}
+        <span className="sr-only">{status}</span>
+      </span>
+      {(duration || timeLabel) && (
+        <span className="flex shrink-0 flex-col items-end gap-0.5 whitespace-nowrap tabular-nums">
+          {duration && (
+            <span className="text-[13px] leading-5 font-medium text-foreground">{duration}</span>
+          )}
+          {timeLabel && (
+            <span className="text-xs font-normal text-muted-foreground">{timeLabel}</span>
+          )}
+        </span>
+      )}
+    </>
+  );
+}
 
 export function SubagentMessage({
   meta,
@@ -67,12 +92,11 @@ export function SubagentMessage({
   const agent = subagentDisplayName(meta);
   const task = readSubagentSummary(meta) ?? agent;
   const details = [task !== agent && agent, meta.executionMode].filter(Boolean).join(" · ");
-  const waiting = isSubagentWaitingForInput(meta, pendingCount);
-  const { color, mark } = states[waiting ? "waiting" : meta.status];
-  const status = waiting ? SUBAGENT_WAITING_FOR_INPUT_LABEL : subagentStatusLabel(meta.status);
-  const duration = useSubagentDuration(meta);
   const content = (
-    <span id={descriptionId} className="flex min-w-0 flex-1 items-center gap-2.5">
+    <span
+      id={descriptionId}
+      className="flex min-w-0 flex-1 items-center gap-2.5 @max-[20rem]:gap-1.5"
+    >
       {runtime ? (
         <ChildRuntimeIcon runtime={runtime} iconClassName="size-4.5" />
       ) : (
@@ -88,27 +112,13 @@ export function SubagentMessage({
           </span>
         )}
       </span>
-      <span
-        className={cn(
-          "flex shrink-0 flex-col items-end gap-0.5 whitespace-nowrap tabular-nums",
-          color,
-        )}
-      >
-        <span className="inline-flex h-5 items-center gap-1 text-xs font-semibold text-[color:color-mix(in_srgb,currentColor_82%,var(--foreground))]">
-          {mark}
-          <span className="sr-only">{status}</span>
-          {duration !== null && <span>{duration}</span>}
-        </span>
-        {timeLabel && (
-          <span className="text-[11px] font-normal text-muted-foreground">{timeLabel}</span>
-        )}
-      </span>
+      <SubagentTiming meta={meta} pendingCount={pendingCount} timeLabel={timeLabel} />
     </span>
   );
 
   const layout = "flex w-full items-center gap-2 px-3 py-2.5";
   return (
-    <div className="w-full rounded-lg border border-muted-foreground/30 bg-chat-surface shadow-chat">
+    <div className="w-full rounded-lg border border-muted-foreground/25 bg-chat-surface">
       {row?.target && open ? (
         <Button
           type="button"
@@ -134,7 +144,7 @@ export function SubagentMessage({
         <div className={cn(layout, "pr-9")}>{content}</div>
       )}
       {error && (
-        <AgentChatTranscriptProse className="text-sm font-medium text-destructive pr-3 pb-2.5 pl-10">
+        <AgentChatTranscriptProse className="text-sm font-medium text-destructive pr-3 pb-2.5 pl-10 @max-[20rem]:pl-9">
           {error}
         </AgentChatTranscriptProse>
       )}
