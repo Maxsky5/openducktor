@@ -148,6 +148,7 @@ import {
   assertCodexSessionRef,
   assertRuntimeContextCompatibleWithSession,
   preserveRuntimeContextForExistingThread,
+  openSessionCovers,
   resolveCodexPolicyBoundSession,
   sessionStateFromExistingThread,
   sessionStateFromThreadFork,
@@ -667,7 +668,7 @@ export class CodexAppServerAdapter
   }
 
   async resumeSession(input: ResumeAgentSessionInput): Promise<AgentSessionSummary> {
-    return this.runtimeEvents.resumeReplay.openExclusively(input.externalSessionId, () =>
+    return this.localSessions.openExclusively(input.externalSessionId, () =>
       this.resumeLockedSession(input),
     );
   }
@@ -891,37 +892,34 @@ export class CodexAppServerAdapter
     await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
     await this.models.validate(client, runtimeId, model);
 
-    let thread: Awaited<ReturnType<typeof client.threadRead>>["thread"];
-    let latestTurn: Awaited<ReturnType<typeof client.threadTurnsList>>["data"][number] | undefined;
-    try {
-      // Only the status of the latest turn matters, so the read skips the history.
-      ({ thread } = await client.threadRead({
-        threadId: input.externalSessionId,
-        includeTurns: false,
-      }));
-      ({
+    // Only the status of the latest turn matters, so the reads skip the history.
+    const [
+      { thread },
+      {
         data: [latestTurn],
-      } = await client.threadTurnsList({
+      },
+    ] = await Promise.all([
+      client.threadRead({ threadId: input.externalSessionId, includeTurns: false }),
+      client.threadTurnsList({
         threadId: input.externalSessionId,
         cursor: null,
         limit: 1,
         sortDirection: "desc",
         itemsView: "notLoaded",
-      }));
-    } catch (cause) {
-      if (isCodexThreadNotLoadedError(cause)) {
-        throw interruptedTurnResumeError({
-          reason: "session_not_found",
-          message: `Codex thread '${input.externalSessionId}' no longer exists on the runtime.`,
-          cause,
-        });
-      }
-      throw interruptedTurnResumeError({
-        reason: "probe_failed",
-        message: `Cannot read the Codex thread for session '${input.externalSessionId}': ${cause instanceof Error ? cause.message : String(cause)}`,
-        cause,
-      });
-    }
+      }),
+    ]).catch((cause: unknown) => {
+      throw isCodexThreadNotLoadedError(cause)
+        ? interruptedTurnResumeError({
+            reason: "session_not_found",
+            message: `Codex thread '${input.externalSessionId}' no longer exists on the runtime.`,
+            cause,
+          })
+        : interruptedTurnResumeError({
+            reason: "probe_failed",
+            message: `Cannot read the Codex thread for session '${input.externalSessionId}': ${cause instanceof Error ? cause.message : String(cause)}`,
+            cause,
+          });
+    });
     const threadMatches =
       thread.id === input.externalSessionId &&
       (await this.options
@@ -984,17 +982,15 @@ export class CodexAppServerAdapter
 
     // Codex keeps an interrupted thread open, so only a thread that is not open needs a resume.
     // The open session takes the current runtime policy, as for every other control.
-    const session = await this.runtimeEvents.resumeReplay.openExclusively(
-      input.externalSessionId,
-      async () =>
-        resolveCodexPolicyBoundSession({
-          input,
-          actions: { lookup: "continue the turn of", context: "continue Codex turn" },
-          getSession: (externalSessionId) => this.localSessions.get(externalSessionId),
-          bindSession: () =>
-            this.openInterruptedThread(input, sessionPolicy, client, runtimeId, model),
-          bindMissing: true,
-        }),
+    const session = await this.localSessions.openExclusively(input.externalSessionId, async () =>
+      resolveCodexPolicyBoundSession({
+        input,
+        actions: { lookup: "continue the turn of", context: "continue Codex turn" },
+        getSession: (externalSessionId) => this.localSessions.get(externalSessionId),
+        bindSession: () =>
+          this.openInterruptedThread(input, sessionPolicy, client, runtimeId, model),
+        bindMissing: true,
+      }),
     );
     let continuationIssued = false;
     const continuationContext = this.turnLifecycleContext();
@@ -1926,7 +1922,7 @@ export class CodexAppServerAdapter
     input: RuntimePolicyBoundSessionRef,
   ): Promise<RuntimeSessionImportSource> {
     // The source keeps the open lock until the workspace attaches or disposes it.
-    const unlock = await this.runtimeEvents.resumeReplay.lockOpen(input.externalSessionId);
+    const unlock = await this.localSessions.lockOpen(input.externalSessionId);
     const { release, finish, markResponse } = this.runtimeEvents.resumeReplay.hold(
       input.externalSessionId,
     );
@@ -2128,10 +2124,9 @@ export class CodexAppServerAdapter
 
   /** Opens the thread of the ref, unless an open session already covers the ref. */
   private ensureSessionState(input: RuntimePolicyBoundSessionRef): Promise<AgentSessionSummary> {
-    return this.runtimeEvents.resumeReplay.openExclusively(input.externalSessionId, async () => {
+    return this.localSessions.openExclusively(input.externalSessionId, async () => {
       const open = this.localSessions.get(input.externalSessionId);
-      if (open && (open.summary.sessionAssociation.kind !== "unbound" || !input.sessionScope))
-        return open.summary;
+      if (open && openSessionCovers(open, input)) return open.summary;
       return this.openThreadState(input);
     });
   }

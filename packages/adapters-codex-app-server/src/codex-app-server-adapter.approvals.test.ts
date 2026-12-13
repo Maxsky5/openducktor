@@ -714,7 +714,10 @@ describe("CodexAppServerAdapter approvals", () => {
     ).toThrow();
   });
 
-  test("drops a pending Codex question when its turn ends", async () => {
+  test.each([
+    ["its turn ends", "turn/completed", "turn-question"],
+    ["a new turn starts", "turn/started", "turn-next"],
+  ] as const)("drops a pending Codex question when %s", async (_case, boundary, boundaryTurnId) => {
     const streamListeners: RuntimeListener[] = [];
     const subscribeEvents = mock((_runtimeId: string, listener) => {
       streamListeners.push((event) => listener(withRuntimeReceivedAt(event)));
@@ -780,28 +783,27 @@ describe("CodexAppServerAdapter approvals", () => {
     }
     expect(snapshot.pendingQuestions).toContainEqual(expect.objectContaining({ requestId }));
 
-    const endTurn = async (turnId: string) => {
+    const emitTurn = async (method: "turn/started" | "turn/completed", turnId: string) => {
+      const status = method === "turn/started" ? "inProgress" : "interrupted";
       streamListeners[0]?.({
         runtimeId: "runtime-live",
         kind: "notification",
         message: {
-          method: "turn/completed",
+          method,
           params: {
             threadId: "thread/start-runtime-live",
-            turn: z
-              .json()
-              .parse(codexTurnFixture({ id: turnId, items: [], status: "interrupted" })),
+            turn: z.json().parse(codexTurnFixture({ id: turnId, items: [], status })),
           },
         },
       });
       await flushCodexAdapterWork();
     };
     // A late end of an earlier turn keeps the question of the current turn.
-    await endTurn("turn-earlier");
+    await emitTurn("turn/completed", "turn-earlier");
     expect(adapter.listLiveSessionSnapshots("runtime-live")[0]?.pendingQuestions).toHaveLength(1);
 
-    // Codex drops the requests of a turn that ends, without a notice.
-    await endTurn("turn-question");
+    // Codex drops the requests without a notice at a turn start and at the end of their turn.
+    await emitTurn(boundary, boundaryTurnId);
     expect(adapter.listLiveSessionSnapshots("runtime-live")[0]?.pendingQuestions).toEqual([]);
     expect(events).toContainEqual(
       expect.objectContaining({ type: "question_resolved", requestId }),

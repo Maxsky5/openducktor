@@ -553,7 +553,7 @@ The shared send handler checks a typed accepted-message failure before ordinary 
 
 The sender returns `AgentMessageSendReceipt` for accepted, acknowledged, queued, or uncertain input. Its optional `assertCanSubmit` guard checks the captured recipient before transport. A task post-start workflow carries the receipt so conflict assistance does not treat startup as delivery or retry an accepted message.
 
-Session removal clears preparation readiness. Stop keeps the session open, so preparation stays ready. After a removal, the chat must prepare the same owned session before enabling Send again. A failed preparation sends no message.
+Session removal clears preparation readiness. After a removal, the chat must prepare the same owned session before enabling Send again. Preparation readiness follows live presence: Codex keeps the session after Stop, so its preparation stays ready, while a runtime that removes the session on Stop prepares again. A failed preparation sends no message.
 
 Rules:
 
@@ -673,7 +673,7 @@ The read model is ready when the task records of the current task list and the f
 | Task metadata does not restart the model | `hooks/use-repo-session-read-model.test.tsx` |
 | Pending input survives startup and child projection | Live projection and runtime adapter tests |
 | History stays selected-session only | `history/use-selected-session-history-load.test.tsx`, `history/session-history-loader.test.ts` |
-| Context loads apart from history | `history/use-selected-session-context-load.test.tsx`, adapter context tests |
+| Context loads apart from history | `history/use-selected-session-context-load.test.tsx`, `codex-app-server-adapter.thread-open.test.ts` |
 | Browser reconnect uses one host channel | `local-host-channel.test.ts` |
 | One host connection state drives quiet waiting and recovery | `connection/local-host-channel.test.ts`, `connection/client-query-client.test.ts`, `local-host-transport.test.ts`, `recovery/state-recovery.test.ts` |
 | Selected transcript display state | `transcript/session-transcript-state.test.ts`, `agent-chat-thread-state.test.ts`, selected view tests |

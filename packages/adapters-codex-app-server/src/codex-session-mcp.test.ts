@@ -36,7 +36,7 @@ describe("resolveCodexThreadConfig per-session MCP overrides", () => {
   });
 });
 
-describe("CodexAppServerAdapter resume and context-usage MCP overrides", () => {
+describe("CodexAppServerAdapter resume MCP overrides", () => {
   const runtimePolicy = { kind: "codex" as const, policy: defaultCodexEffectivePolicy() };
   const mcpPlan = {
     onRuntimeFailure: "notice" as const,

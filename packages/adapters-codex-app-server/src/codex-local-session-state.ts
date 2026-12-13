@@ -19,8 +19,34 @@ type CodexLocalSessionStateDeps = {
 
 export class CodexLocalSessionState implements CodexSessionLookup {
   private readonly sessions = new Map<string, CodexSessionState>();
+  private readonly openLocks = new Map<string, Promise<void>>();
 
   constructor(private readonly deps: CodexLocalSessionStateDeps) {}
+
+  /**
+   * Waits until no other open of the thread runs, and returns the release of this open. An open
+   * reads the open sessions only after the lock, so it reuses the session that an earlier open
+   * opened instead of a second `thread/resume`.
+   */
+  async lockOpen(threadId: string): Promise<() => void> {
+    const previous = this.openLocks.get(threadId);
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.openLocks.set(threadId, promise);
+    await previous;
+    return () => {
+      if (this.openLocks.get(threadId) === promise) this.openLocks.delete(threadId);
+      resolve();
+    };
+  }
+
+  async openExclusively<T>(threadId: string, open: () => Promise<T>): Promise<T> {
+    const unlock = await this.lockOpen(threadId);
+    try {
+      return await open();
+    } finally {
+      unlock();
+    }
+  }
 
   get(externalSessionId: string): CodexSessionState | undefined {
     return this.sessions.get(externalSessionId);

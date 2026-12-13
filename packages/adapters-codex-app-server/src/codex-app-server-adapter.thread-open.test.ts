@@ -27,7 +27,7 @@ const tokenUsageNotification = (totalTokens: number, threadId = "thread/start-ru
   },
 });
 
-describe("CodexAppServerAdapter context loading", () => {
+describe("CodexAppServerAdapter thread opens and context usage", () => {
   test.each([
     ["gpt-5.5", {}, 272_000],
     [
@@ -272,6 +272,26 @@ describe("CodexAppServerAdapter context loading", () => {
     await source.attach();
     await resuming;
     expect(transport.calls.filter((call) => call.method === "thread/resume")).toHaveLength(1);
+    await adapter.releaseRuntime("runtime-live");
+  });
+
+  test("releases the open lock of a thread when its import fails", async () => {
+    const transport = new RecordingTransport("runtime-live", false);
+    const request = transport.request.bind(transport);
+    let failResume = true;
+    transport.request = async (input) => {
+      if (input.method === "thread/resume" && failResume) {
+        failResume = false;
+        throw new Error("resume failed");
+      }
+      return request(input);
+    };
+    const { adapter } = createHarness({ transportFactory: () => transport });
+
+    await expect(adapter.openExistingSession(codexSessionRef())).rejects.toThrow("resume failed");
+    await expect(adapter.resumeSession(codexSessionRuntimeRef())).resolves.toMatchObject({
+      externalSessionId: "thread/start-runtime-live",
+    });
     await adapter.releaseRuntime("runtime-live");
   });
 

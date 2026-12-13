@@ -329,8 +329,6 @@ export type BackgroundWorkStop<Task> = {
   readonly tooMany: (tasks: readonly Task[]) => Error;
   /** The failure for a tracking loss of the tree. Without it, the stop fails with the loss. */
   readonly lost?: (cause: Error) => Error;
-  /** Runs in the read step that finds no work in the tree. */
-  readonly idle?: () => void;
 };
 
 type BackgroundStopStep =
@@ -361,7 +359,6 @@ export const stopBackgroundWork = async <Task extends BackgroundWorkTask>(
     }
     const results = steps.settle ? ledger.resultsIn(rootID) : [];
     if (results.length > 0) return { results };
-    steps.idle?.();
     return undefined;
   };
   for (let round = 0; ;) {

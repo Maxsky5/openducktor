@@ -8,6 +8,8 @@ type PendingInputFixture = {
   threadId?: string;
   nativeRequestId?: string | number;
   route?: CodexSubagentRoute;
+  nativeMethod?: string;
+  nativeParams?: Record<string, string>;
 };
 
 const registerApproval = (
@@ -19,8 +21,8 @@ const registerApproval = (
     threadId: fixture.threadId ?? "thread-1",
     nativeRequest: {
       id: fixture.nativeRequestId ?? "approval-1",
-      method: "item/commandExecution/requestApproval",
-      params: { threadId: fixture.threadId ?? "thread-1" },
+      method: fixture.nativeMethod ?? "item/commandExecution/requestApproval",
+      params: fixture.nativeParams ?? { threadId: fixture.threadId ?? "thread-1" },
     },
     request: {
       requestType: "permission_grant",
@@ -44,8 +46,8 @@ const registerQuestion = (
     threadId: fixture.threadId ?? "thread-1",
     nativeRequest: {
       id: fixture.nativeRequestId ?? "question-1",
-      method: "item/tool/requestUserInput",
-      params: { threadId: fixture.threadId ?? "thread-1" },
+      method: fixture.nativeMethod ?? "item/tool/requestUserInput",
+      params: fixture.nativeParams ?? { threadId: fixture.threadId ?? "thread-1" },
     },
     request: {
       questions: [{ header: "Confirm", question: "Proceed?", options: [] }],
@@ -80,6 +82,35 @@ const route = (
 };
 
 describe("CodexPendingInputState", () => {
+  test("lists the requests that Codex drops at a turn start or a turn end", () => {
+    const pendingInput = new CodexPendingInputState();
+    registerApproval(pendingInput, {
+      nativeRequestId: "ended-turn",
+      nativeParams: { threadId: "thread-1", turnId: "turn-1" },
+    });
+    registerQuestion(pendingInput, {
+      nativeRequestId: "later-turn",
+      nativeParams: { threadId: "thread-1", turnId: "turn-2" },
+    });
+    registerApproval(pendingInput, {
+      nativeRequestId: "no-turn",
+      nativeMethod: "execCommandApproval",
+      nativeParams: { conversationId: "thread-1" },
+    });
+    registerApproval(pendingInput, {
+      threadId: "thread-2",
+      nativeRequestId: "other-thread",
+      nativeParams: { threadId: "thread-2", turnId: "turn-1" },
+    });
+    const ids = (turnId?: string) =>
+      pendingInput.nativeRequestsOfThread("runtime-1", "thread-1", turnId).map(({ id }) => id);
+
+    // A turn start drops every request of the thread.
+    expect(ids()).toEqual(["ended-turn", "no-turn", "later-turn"]);
+    // A turn end drops the requests of that turn and the requests without a turn.
+    expect(ids("turn-1")).toEqual(["ended-turn", "no-turn"]);
+  });
+
   test("indexes opaque pending approvals and questions by owning session", () => {
     const pendingInput = new CodexPendingInputState();
     const approval = registerApproval(pendingInput);
