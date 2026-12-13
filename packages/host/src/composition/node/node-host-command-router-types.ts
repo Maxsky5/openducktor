@@ -27,6 +27,8 @@ export type CreateNodeHostCommandRouterInput = CreateNodeHostDefaultPortsInput &
 
 /** The host of the process: the server core and the runner parts that the transports reach. */
 export type EffectNodeHostCommandRouter = Omit<NodeServerCore, "side" | "closeHostEvents"> & {
+  /** The runner of this process. Transports name it in the runner commands that they send. */
+  readonly embeddedRunnerId: string;
   readonly localAttachments: LocalAttachmentPort;
   /** The terminals of the runner, for the terminal streams of the transports. */
   readonly terminalService: TerminalService;

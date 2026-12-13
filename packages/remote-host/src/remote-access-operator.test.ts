@@ -64,6 +64,7 @@ const startHost = async (settings: ReturnType<typeof createSettingsFile>) => {
       terminalService: terminal.service,
       taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
       notificationStream: createNotificationStream(),
+      embeddedRunnerId: TEST_RUNNER_ID,
       localAttachments: createLocalAttachmentAdapter(),
       taskAssetReadService: {
         read: () => Effect.succeed(null),

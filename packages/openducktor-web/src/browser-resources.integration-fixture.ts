@@ -18,6 +18,7 @@ import { HostInvokeError } from "@openducktor/host-client";
 import {
   LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE,
   REMOTE_CONNECTION_HEADER,
+  RUNNER_COMMAND_INPUT_SCHEMAS,
 } from "@openducktor/contracts";
 import { createLocalAttachmentService } from "../../host/src/application/attachments/local-attachment-service";
 import { createLocalAttachmentCommandHandlers } from "../../host/src/interface/commands/local-attachment-command-handlers";
@@ -57,11 +58,17 @@ const outsidePath = path.resolve(stage, "..", `${crypto.randomUUID()}.png`);
 await writeFile(outsidePath, image);
 const terminal = await makeService();
 const notifications = createNotificationStream();
+const attachmentCommands = createLocalAttachmentCommandHandlers(attachments);
 const router = createEffectHostCommandRouter({
   runnerId: TEST_RUNNER_ID,
   handlers: {
     system_get_platform: () => Effect.succeed("linux"),
-    ...createLocalAttachmentCommandHandlers(attachments),
+    ...attachmentCommands,
+    // The server checks the strict contract input of a runner command before it relays it.
+    workspace_resolve_local_attachment_path: (args) =>
+      Effect.sync(() =>
+        RUNNER_COMMAND_INPUT_SCHEMAS.workspace_resolve_local_attachment_path.parse(args),
+      ).pipe(Effect.andThen(attachmentCommands.workspace_resolve_local_attachment_path(args))),
   },
 });
 const work = createRemoteWorkInterface(
@@ -76,6 +83,7 @@ const work = createRemoteWorkInterface(
     notificationStream: notifications,
     taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
     terminalService: terminal.service,
+    embeddedRunnerId: TEST_RUNNER_ID,
     localAttachments: createLocalAttachmentAdapter(),
     taskAssetReadService: {
       readBatch: () => Effect.die("Unexpected task asset batch read."),

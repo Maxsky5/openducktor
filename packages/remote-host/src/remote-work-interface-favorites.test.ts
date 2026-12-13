@@ -116,6 +116,7 @@ test("remote host shields named-profile favorites from clients without model.fav
       hostSettings: workspaceSettings,
       taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
       notificationStream: notifications,
+      embeddedRunnerId: TEST_RUNNER_ID,
       localAttachments: createLocalAttachmentAdapter(),
       taskAssetReadService: {
         read: () => Effect.succeed(null),

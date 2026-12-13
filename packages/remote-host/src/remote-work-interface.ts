@@ -61,6 +61,7 @@ import { isRequestHostAllowed, allowedHostnamesFor, isLoopbackHost } from "./htt
 export type RemoteHostServices = Pick<
   EffectNodeHostCommandRouter,
   | "invoke"
+  | "embeddedRunnerId"
   | "hostInstanceId"
   | "hostSettings"
   | "taskEventStream"
@@ -589,7 +590,10 @@ export const createRemoteWorkInterface = (
         if (requested && !path.isAbsolute(requested)) {
           try {
             const resolved = await Effect.runPromise(
-              services.invoke("workspace_resolve_local_attachment_path", { path: requested }),
+              services.invoke("workspace_resolve_local_attachment_path", {
+                runnerId: services.embeddedRunnerId,
+                path: requested,
+              }),
             );
             url.searchParams.set("path", resolved.path);
           } catch (cause) {

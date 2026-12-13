@@ -2,6 +2,7 @@ import {
   LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE,
   localAttachmentUnavailableDetailsSchema,
 } from "@openducktor/contracts";
+import type { EffectNodeHostCommandRouter } from "@openducktor/host";
 import { pathToFileURL } from "node:url";
 import { Cause, Effect, Exit, Option } from "effect";
 import { z } from "zod";
@@ -12,12 +13,19 @@ import {
   ElectronValidationError,
   type ElectronValidationErrorAggregate,
   errorMessage,
+  isElectronError,
 } from "../effect/electron-errors";
 
 export const ELECTRON_LOCAL_ATTACHMENT_PREVIEW_PROTOCOL = "openducktor-local-attachment";
 
 const ELECTRON_LOCAL_ATTACHMENT_PREVIEW_HOST = "preview";
 const localAttachmentPreviewPathSchema = z.string().refine((path) => path.trim().length > 0);
+const resolvedLocalAttachmentSchema = z.object({ path: z.string() });
+const hostValidationErrorSchema = z.object({
+  _tag: z.literal("HostValidationError"),
+  field: z.string().optional(),
+  message: z.string(),
+});
 const unavailableHostAttachmentErrorSchema = z.object({
   _tag: z.literal("HostValidationError"),
   details: localAttachmentUnavailableDetailsSchema,
@@ -55,7 +63,7 @@ export const readLocalAttachmentPreviewPath = (filePath: string): string => {
   return parsedPath.data.trim();
 };
 
-export const readLocalAttachmentPreviewPathEffect = (
+const readLocalAttachmentPreviewPathEffect = (
   filePath: string,
 ): Effect.Effect<string, ElectronValidationErrorAggregate> =>
   Effect.try({
@@ -280,3 +288,63 @@ export const registerElectronLocalAttachmentPreviewProtocol = ({
     );
   });
 };
+
+/** Resolves a staged attachment path through the embedded runner of the host. */
+export const resolveHostLocalAttachmentPreviewPathEffect = (
+  hostCommandRouter: Pick<EffectNodeHostCommandRouter, "embeddedRunnerId" | "invoke">,
+  filePath: string,
+) =>
+  Effect.gen(function* () {
+    const resolved = yield* hostCommandRouter
+      .invoke("workspace_resolve_local_attachment_path", {
+        runnerId: hostCommandRouter.embeddedRunnerId,
+        path: filePath,
+      })
+      .pipe(
+        Effect.mapError((cause) => {
+          if (isElectronError(cause)) {
+            return cause;
+          }
+          const validation = hostValidationErrorSchema.safeParse(cause);
+          if (validation.success) {
+            return new ElectronValidationError({
+              operation: "electron.preview.resolve-staged-path",
+              message: validation.data.message,
+              field: validation.data.field ?? "path",
+              cause,
+              details: { filePath },
+            });
+          }
+          return new ElectronOperationError({
+            operation: "electron.preview.resolve-host-path",
+            message: errorMessage(cause),
+            path: filePath,
+            cause,
+          });
+        }),
+      );
+    const parsedResolved = resolvedLocalAttachmentSchema.safeParse(resolved);
+    if (!parsedResolved.success) {
+      return yield* Effect.fail(
+        new ElectronValidationError({
+          operation: "electron.preview.resolve-host-path",
+          message: "Local attachment preview resolver returned an invalid response.",
+          field: "path",
+          details: { filePath },
+        }),
+      );
+    }
+
+    return yield* readLocalAttachmentPreviewPathEffect(parsedResolved.data.path).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ElectronValidationError({
+            operation: "electron.preview.validate-host-path",
+            message: cause.message,
+            field: "path",
+            cause,
+            details: { filePath },
+          }),
+      ),
+    );
+  });
