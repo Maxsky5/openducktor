@@ -89,13 +89,11 @@ export function SessionChildHeader({
       });
       return;
     }
-    void addSideChatToDraft(sideChat, drafts.chat).then(
-      () => feedback.show("success", SIDE_CHAT_MENTION.success),
-      (cause: unknown) =>
-        feedback.show("error", SIDE_CHAT_MENTION.error, {
-          description: errorMessage(cause),
-        }),
-    );
+    void addSideChatToDraft(sideChat, drafts.chat).catch((cause: unknown) => {
+      feedback.show("error", SIDE_CHAT_MENTION.error, {
+        description: errorMessage(cause),
+      });
+    });
   };
   const headerTitle = () => (
     <View

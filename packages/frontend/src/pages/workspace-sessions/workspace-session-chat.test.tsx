@@ -3,6 +3,7 @@ import { sideChatEntry } from "@/features/session-panels/session-panel-layout";
 import { SessionChildView } from "@/features/session-panels/session-child-view";
 import { sideChatRow } from "@openducktor/frontend-core/sessions/side-chat-model";
 import { MemoryRouter } from "react-router";
+import { toast } from "sonner";
 import type {
   AgentModelCatalog,
   AgentModelSelection,
@@ -1737,7 +1738,7 @@ test("workspace checks a new blocking question before submitting a staged attach
 
 // These cases render retained panes with real catalog reads, preparation, and owner lifetime.
 
-test("Mention in parent keeps both drafts independent and sends nothing", async () => {
+test("Mention in parent updates the draft without a toast or a send", async () => {
   const h = createPresentationScenario();
   const { workspace, entry, session, store, Harness, operations, connection } = h;
   const child = {
@@ -1802,9 +1803,11 @@ test("Mention in parent keeps both drafts independent and sends nothing", async 
     const childPane = view.getByTestId("child");
     typeIntoComposer(parentPane, "Keep this draft");
     typeIntoComposer(childPane, "Only the child");
+    const toastCount = toast.getHistory().length;
     await act(async () =>
       fireEvent.click(within(childPane).getByRole("button", { name: "Mention in parent" })),
     );
+    expect(toast.getHistory()).toHaveLength(toastCount);
     const parentDraft = createWorkspaceSessionChatDraftPersistence(
       connection.drafts.chat,
       workspace.workspaceId,

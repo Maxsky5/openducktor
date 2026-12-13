@@ -141,7 +141,6 @@ function SideChatView({ row, children }: { row: SideChatRow; children: ReactNode
   async function mentionInParent() {
     try {
       await addSideChatToDraft(sideChat, drafts);
-      toast.success(SIDE_CHAT_MENTION.success);
     } catch (error) {
       toast.error(SIDE_CHAT_MENTION.error, { description: errorMessage(error) });
     }
