@@ -11,7 +11,6 @@ const parseContextUsageKey = (key: string): [string, string] =>
 
 export class CodexContextUsageTracker {
   private readonly latestByKey = new Map<string, CodexSessionContextUsage>();
-  private readonly inFlightLoadsByKey = new Map<string, Promise<CodexSessionContextUsage | null>>();
 
   initializeFreshThread(runtimeId: string, threadId: string): void {
     const key = contextUsageKey(runtimeId, threadId);
@@ -22,38 +21,6 @@ export class CodexContextUsageTracker {
 
   latest(runtimeId: string, threadId: string): CodexSessionContextUsage | null {
     return this.latestByKey.get(contextUsageKey(runtimeId, threadId)) ?? null;
-  }
-
-  async load(
-    runtimeId: string,
-    threadId: string,
-    resumeWithTurns: () => Promise<void>,
-  ): Promise<CodexSessionContextUsage | null> {
-    const key = contextUsageKey(runtimeId, threadId);
-    const inFlight = this.inFlightLoadsByKey.get(key);
-    if (inFlight) {
-      return inFlight;
-    }
-    const load = Promise.resolve().then(async () => {
-      try {
-        await resumeWithTurns();
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        throw new Error(
-          `Failed to load Codex context usage for runtime '${runtimeId}' session '${threadId}': ${message}`,
-          { cause: error },
-        );
-      }
-      return this.latest(runtimeId, threadId);
-    });
-    this.inFlightLoadsByKey.set(key, load);
-    try {
-      return await load;
-    } finally {
-      if (this.inFlightLoadsByKey.get(key) === load) {
-        this.inFlightLoadsByKey.delete(key);
-      }
-    }
   }
 
   observeNotification(runtimeId: string, notification: CodexNotificationRecord): void {

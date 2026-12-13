@@ -611,7 +611,9 @@ describe("CodexAppServerAdapter background terminals", () => {
 
       await session.completeCommand("dev", "turn-1");
       await stopping;
-      expect(session.snapshot()).toBeUndefined();
+      // Codex keeps the interrupted thread open, so the session stays.
+      expect(session.snapshot()).toMatchObject({ ref: { externalSessionId: THREAD_ID } });
+      expect(session.snapshot()?.backgroundTasks).toBeUndefined();
     } finally {
       session.unsubscribe();
     }
@@ -649,7 +651,9 @@ describe("CodexAppServerAdapter background terminals", () => {
 
       await session.completeCommand("worker", "child-turn", CHILD_ID);
       await stopping;
-      expect(session.snapshot()).toBeUndefined();
+      // Codex keeps the interrupted thread open, so the session stays.
+      expect(session.snapshot()).toMatchObject({ ref: { externalSessionId: THREAD_ID } });
+      expect(session.snapshot()?.backgroundTasks).toBeUndefined();
     } finally {
       session.unsubscribe();
     }
@@ -693,7 +697,9 @@ describe("CodexAppServerAdapter background terminals", () => {
 
       await session.completeCommand("worker", "child-turn", CHILD_ID);
       await stopping;
-      expect(session.snapshot()).toBeUndefined();
+      // Codex keeps the interrupted thread open, so the session stays.
+      expect(session.snapshot()).toMatchObject({ ref: { externalSessionId: THREAD_ID } });
+      expect(session.snapshot()?.backgroundTasks).toBeUndefined();
     } finally {
       session.unsubscribe();
     }

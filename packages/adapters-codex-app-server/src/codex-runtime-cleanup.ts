@@ -1,5 +1,4 @@
 type CodexRuntimeCleanupPlan = {
-  cancelContextUsage(): void;
   releaseSessions(): void;
   clearPendingInput(): void;
   clearAsyncQuestions(): void;
@@ -21,7 +20,6 @@ export const releaseCodexRuntimeState = (
     }
   };
 
-  cleanup("context usage", plan.cancelContextUsage);
   cleanup("sessions", plan.releaseSessions);
   cleanup("pending input", plan.clearPendingInput);
   cleanup("asynchronous questions", plan.clearAsyncQuestions);

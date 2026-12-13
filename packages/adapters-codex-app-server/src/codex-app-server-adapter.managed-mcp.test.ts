@@ -110,17 +110,8 @@ describe("CodexAppServerAdapter managed MCP binding", () => {
       parts: [{ kind: "text", text: "Continue" }],
       delivery: "new_turn",
     });
-    await adapter.loadSessionContextUsage(sessionRef("repo-b", "thread-idle"));
 
-    expect(resolved).toEqual([
-      "repo-a",
-      "repo-b",
-      "repo-b",
-      "repo-a",
-      "repo-b",
-      "repo-a",
-      "repo-b",
-    ]);
+    expect(resolved).toEqual(["repo-a", "repo-b", "repo-b", "repo-a", "repo-b", "repo-a"]);
     const workflowA = expectedThreadConfig("repo-a", specPlanBuildWorkflow.role("build").tools);
     const workflowB = expectedThreadConfig("repo-b", specPlanBuildWorkflow.role("build").tools);
     expect(threadConfigs(transport)).toEqual([
@@ -130,7 +121,6 @@ describe("CodexAppServerAdapter managed MCP binding", () => {
       { method: "thread/resume", config: expectedThreadConfig("repo-a", ODT_MCP_TOOL_NAMES) },
       { method: "thread/resume", config: expectedThreadConfig("repo-b", ODT_MCP_TOOL_NAMES) },
       { method: "thread/resume", config: workflowA },
-      { method: "thread/resume", config: workflowB },
     ]);
     expect(workflowA["mcp_servers.openducktor.env"].ODT_WORKSPACE_ID).not.toBe(
       workflowB["mcp_servers.openducktor.env"].ODT_WORKSPACE_ID,

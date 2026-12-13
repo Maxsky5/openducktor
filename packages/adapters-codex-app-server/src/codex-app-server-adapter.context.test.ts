@@ -1,4 +1,3 @@
-import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 import {
@@ -73,7 +72,7 @@ describe("CodexAppServerAdapter context loading", () => {
     };
     const { adapter } = createHarness({ transportFactory: () => transport });
 
-    await adapter.loadSessionContextUsage(codexSessionRef("thread-idle"));
+    await adapter.resumeSession(codexSessionRef("thread-idle"));
     expect(adapter.listLiveSessionSnapshots("runtime-live")[0]?.model).toEqual({
       runtimeKind: "codex",
       providerId: "codex",
@@ -91,31 +90,7 @@ describe("CodexAppServerAdapter context loading", () => {
     expect(turn?.params).not.toHaveProperty("effort");
   });
 
-  test("applies workflow tool policy when context loading cold-resumes a session", async () => {
-    const { adapter, transports } = createHarness();
-
-    await adapter.loadSessionContextUsage(codexSessionRef("thread-idle"));
-    await adapter.sendUserMessage(
-      codexUserMessageInput({
-        externalSessionId: "thread-idle",
-        model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-        parts: [{ kind: "text", text: "Continue" }],
-      }),
-    );
-
-    const resumeCalls = transports
-      .get("runtime-live")
-      ?.calls.filter((call) => call.method === "thread/resume");
-    expect(resumeCalls).toHaveLength(1);
-    expect(resumeCalls?.[0]?.params).toMatchObject({
-      config: {
-        "mcp_servers.openducktor.enabled": true,
-        "mcp_servers.openducktor.enabled_tools": [...specPlanBuildWorkflow.role("build").tools],
-      },
-    });
-  });
-
-  test.each(["cold context", "retained context", "transition", "resume", "import"])(
+  test.each(["transition", "resume", "import"])(
     "restores unfinished items before deltas on %s",
     async (mode) => {
       const stream = createRuntimeStreamSubscription();
@@ -130,13 +105,10 @@ describe("CodexAppServerAdapter context loading", () => {
       });
       const ref = codexSessionRef();
       const threadId = ref.externalSessionId;
-      const paged = mode === "resume" || mode === "import";
-      if (mode === "retained context" || mode === "transition")
-        await adapter.resumeSession({ ...codexStartSessionInput(), externalSessionId: threadId });
       const request = transport.request.bind(transport);
       transport.request = async (input, onResponse?: () => void) => {
         if (input.method !== "thread/resume") return request(input);
-        expect(input.params.excludeTurns).toBe(paged);
+        expect(input.params.excludeTurns).toBe(true);
         const result = codexThreadStartResultFixture(threadId, "thread/resume");
         const command = codexCommandExecutionItemFixture({
           id: "command",
@@ -194,24 +166,21 @@ describe("CodexAppServerAdapter context loading", () => {
           method: "item/commandExecution/outputDelta",
           params: { threadId, turnId: turn.id, itemId: "command", delta: "after" },
         });
-        if (paged)
-          return {
-            ...result,
-            initialTurnsPage: { data: [turn], nextCursor: null, backwardsCursor: null },
-          };
-        return { ...result, thread: { ...result.thread, turns: [turn] } };
+        return {
+          ...result,
+          initialTurnsPage: { data: [turn], nextCursor: null, backwardsCursor: null },
+        };
       };
-      if (mode === "resume") {
-        await adapter.resumeSession({ ...codexStartSessionInput(), externalSessionId: threadId });
-      } else if (mode === "import") {
+      if (mode === "import") {
         const handle = await adapter.openExistingSession(ref);
         expect(events).toEqual([]);
         await handle.attach();
       } else {
-        await expect(adapter.loadSessionContextUsage(ref)).resolves.toMatchObject({
-          totalTokens: 1000,
-        });
+        await adapter.resumeSession({ ...codexStartSessionInput(), externalSessionId: threadId });
       }
+      expect(adapter.readSessionContextUsage("runtime-live", threadId)).toMatchObject({
+        totalTokens: 1000,
+      });
       const parts = events.flatMap((event) =>
         event.type === "assistant_part" && event.part.kind === "tool" ? [event.part] : [],
       );
@@ -239,7 +208,7 @@ describe("CodexAppServerAdapter context loading", () => {
     },
   );
 
-  test("returns retained context without a Codex resume", async () => {
+  test("reads stream usage without a Codex resume", async () => {
     const runtimeStream = createRuntimeStreamSubscription();
     const { adapter, transports } = createHarness({
       subscribeEvents: runtimeStream.subscribeEvents,
@@ -248,7 +217,9 @@ describe("CodexAppServerAdapter context loading", () => {
     runtimeStream.emitNotification(tokenUsageNotification(1_000));
     await flushCodexAdapterWork();
 
-    await expect(adapter.loadSessionContextUsage(codexSessionRef())).resolves.toEqual({
+    expect(
+      adapter.readSessionContextUsage("runtime-live", codexSessionRef().externalSessionId),
+    ).toEqual({
       totalTokens: 1_000,
       contextWindow: 200_000,
     });
@@ -257,88 +228,15 @@ describe("CodexAppServerAdapter context loading", () => {
     ).toEqual([]);
   });
 
-  test("retains a recovered cold session even when its context usage is null", async () => {
-    const runtimeStream = createRuntimeStreamSubscription();
-    const { adapter } = createHarness({ subscribeEvents: runtimeStream.subscribeEvents });
-
-    await expect(
-      adapter.loadSessionContextUsage(codexSessionRef("thread-idle")),
-    ).resolves.toBeNull();
-    expect(adapter.listLiveSessionSnapshots("runtime-live")).toContainEqual(
-      expect.objectContaining({
-        ref: expect.objectContaining({ externalSessionId: "thread-idle" }),
-        contextUsage: null,
-        model: { runtimeKind: "codex", providerId: "codex", modelId: "gpt-5", variant: "medium" },
-      }),
-    );
-  });
-
-  test("rehydrates a cold session when delayed usage is cached", async () => {
-    const runtimeStream = createRuntimeStreamSubscription();
-    const { adapter, transports } = createHarness({
-      subscribeEvents: runtimeStream.subscribeEvents,
-    });
-    await adapter.startSession(codexStartSessionInput());
-    await adapter.releaseSession(codexSessionRef());
-    runtimeStream.emitNotification(tokenUsageNotification(3_000));
-    await flushCodexAdapterWork();
-
-    await expect(adapter.loadSessionContextUsage(codexSessionRef())).resolves.toEqual({
-      totalTokens: 3_000,
-      contextWindow: 200_000,
-    });
-    expect(
-      transports.get("runtime-live")?.calls.filter((call) => call.method === "thread/resume"),
-    ).toHaveLength(1);
-    expect(adapter.listLiveSessionSnapshots("runtime-live")).toContainEqual(
-      expect.objectContaining({
-        ref: expect.objectContaining({ externalSessionId: "thread/start-runtime-live" }),
-        contextUsage: { totalTokens: 3_000, contextWindow: 200_000 },
-      }),
-    );
-  });
-
-  test("uses stream usage that arrives while resume is outstanding", async () => {
-    const runtimeStream = createRuntimeStreamSubscription();
-    const { adapter, transports } = createHarness({
-      subscribeEvents: runtimeStream.subscribeEvents,
-    });
-    await adapter.resumeSession(codexSessionRuntimeRef());
-    const transport = transports.get("runtime-live");
-    const request = transport?.request.bind(transport);
-    const resumeStarted = Promise.withResolvers<void>();
-    const resume = Promise.withResolvers<void>();
-    if (transport && request) {
-      transport.request = async (input) => {
-        if (input.method === "thread/resume") {
-          resumeStarted.resolve(undefined);
-          await resume.promise;
-        }
-        return request(input);
-      };
-    }
-
-    const loading = adapter.loadSessionContextUsage(codexSessionRef());
-    await resumeStarted.promise;
-    runtimeStream.emitNotification(tokenUsageNotification(2_000));
-    runtimeStream.emitNotification({
-      method: "thread/status/changed",
-      params: { threadId: "thread/start-runtime-live", status: { type: "idle" } },
-    });
-    await flushCodexAdapterWork();
-    resume.resolve(undefined);
-
-    await expect(loading).resolves.toEqual({ totalTokens: 2_000, contextWindow: 200_000 });
-    expect(adapter.listLiveSessionSnapshots("runtime-live")[0]?.activity).toBe("idle");
-  });
-
-  test("resumes a session while a cold context load resumes the same thread", async () => {
+  test("opens a thread while another open of the same thread is in flight", async () => {
     const transport = new RecordingTransport("runtime-live", false);
     const request = transport.request.bind(transport);
     const resumeStarted = Promise.withResolvers<void>();
     const resume = Promise.withResolvers<void>();
+    let delayed = false;
     transport.request = async (input) => {
-      if (input.method === "thread/resume" && !input.params.excludeTurns) {
+      if (input.method === "thread/resume" && !delayed) {
+        delayed = true;
         resumeStarted.resolve(undefined);
         await resume.promise;
       }
@@ -346,17 +244,15 @@ describe("CodexAppServerAdapter context loading", () => {
     };
     const { adapter } = createHarness({ transportFactory: () => transport });
 
-    const loading = adapter.loadSessionContextUsage(codexSessionRef());
+    const first = adapter.resumeSession(codexSessionRuntimeRef());
     await resumeStarted.promise;
-    const resuming = adapter.resumeSession(codexSessionRuntimeRef());
+    const second = adapter.resumeSession(codexSessionRuntimeRef());
     await flushCodexAdapterWork();
     resume.resolve(undefined);
 
-    await expect(loading).resolves.toBeNull();
-    await expect(resuming).resolves.toMatchObject({
-      externalSessionId: "thread/start-runtime-live",
-    });
-    expect(transport.calls.filter((call) => call.method === "thread/resume")).toHaveLength(2);
+    const expected = { externalSessionId: "thread/start-runtime-live" };
+    await expect(first).resolves.toMatchObject(expected);
+    await expect(second).resolves.toMatchObject(expected);
   });
 
   test("projects usage that arrives after a successful null resume", async () => {
@@ -364,7 +260,9 @@ describe("CodexAppServerAdapter context loading", () => {
     const { adapter } = createHarness({ subscribeEvents: runtimeStream.subscribeEvents });
     await adapter.resumeSession(codexSessionRuntimeRef());
 
-    await expect(adapter.loadSessionContextUsage(codexSessionRef())).resolves.toBeNull();
+    expect(
+      adapter.readSessionContextUsage("runtime-live", codexSessionRef().externalSessionId),
+    ).toBeNull();
     runtimeStream.emitNotification(tokenUsageNotification(2_100));
     await flushCodexAdapterWork();
 

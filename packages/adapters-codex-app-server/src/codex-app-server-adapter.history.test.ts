@@ -1746,7 +1746,7 @@ describe("CodexAppServerAdapter history loading", () => {
     );
   });
 
-  test("keeps supplied prompt context after loading session context without changing live state", async () => {
+  test("keeps supplied prompt context of an open session without changing live state", async () => {
     const transport = new RecordingTransport("runtime-live", false);
     const { adapter, respondServerRequest } = createHarness({
       transportFactory: () => transport,
@@ -1773,7 +1773,7 @@ describe("CodexAppServerAdapter history loading", () => {
         },
       ]);
 
-      await adapter.loadSessionContextUsage(ref);
+      await adapter.resumeSession({ ...ref, model: codexSessionRuntimeRef().model });
       const snapshotsBefore = structuredClone(adapter.listLiveSessionSnapshots("runtime-live"));
       expect(snapshotsBefore.map((snapshot) => snapshot.ref.externalSessionId)).toEqual([
         ref.externalSessionId,

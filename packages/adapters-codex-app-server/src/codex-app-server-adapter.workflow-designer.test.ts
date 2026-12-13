@@ -404,19 +404,4 @@ describe("CodexAppServerAdapter Workflow designer sessions", () => {
     });
     await adapter.releaseRuntime(RUNTIME_ID);
   });
-  test("binds the designer tools and user review when context usage resumes a cold thread", async () => {
-    const transport = new RecordingTransport(RUNTIME_ID, false);
-    const { adapter } = createHarness({ transportFactory: () => transport });
-
-    await adapter.loadSessionContextUsage(designerRef("thread-designer"));
-
-    const [resume] = threadCalls(transport);
-    expect(resume?.params).toMatchObject({
-      config: await designerThreadConfig(),
-      approvalPolicy: "on-request",
-      approvalsReviewer: "user",
-      cwd: "/repo",
-    });
-    await adapter.releaseRuntime(RUNTIME_ID);
-  });
 });

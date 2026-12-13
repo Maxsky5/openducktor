@@ -56,42 +56,4 @@ describe("CodexContextUsageTracker", () => {
 
     expect(tracker.latest("runtime-live", "thread-idle")).toEqual({ totalTokens: 0 });
   });
-
-  test("shares concurrent and synchronously reentrant loads", async () => {
-    const tracker = new CodexContextUsageTracker();
-    let nestedLoad: Promise<unknown> | null = null;
-    let resumeAttempts = 0;
-    const firstLoad = tracker.load("runtime-live", "thread-idle", async () => {
-      resumeAttempts += 1;
-      nestedLoad = tracker.load("runtime-live", "thread-idle", async () => {
-        resumeAttempts += 1;
-      });
-    });
-    const secondLoad = tracker.load("runtime-live", "thread-idle", async () => {
-      resumeAttempts += 1;
-    });
-
-    await expect(Promise.all([firstLoad, secondLoad])).resolves.toEqual([null, null]);
-    await expect(nestedLoad).resolves.toBeNull();
-    expect(resumeAttempts).toBe(1);
-  });
-
-  test("clears a failed load so an explicit later load retries", async () => {
-    const tracker = new CodexContextUsageTracker();
-    let resumeAttempts = 0;
-
-    await expect(
-      tracker.load("runtime-live", "thread-idle", async () => {
-        resumeAttempts += 1;
-        throw new Error("resume unavailable");
-      }),
-    ).rejects.toThrow("resume unavailable");
-    await expect(
-      tracker.load("runtime-live", "thread-idle", async () => {
-        resumeAttempts += 1;
-      }),
-    ).resolves.toBeNull();
-
-    expect(resumeAttempts).toBe(2);
-  });
 });

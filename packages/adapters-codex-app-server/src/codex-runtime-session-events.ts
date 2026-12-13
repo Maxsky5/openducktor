@@ -370,16 +370,6 @@ export class CodexRuntimeSessionEvents {
     this.latestTodosBySessionId.set(threadId, []);
   }
 
-  loadSessionContextUsage(
-    runtimeId: string,
-    threadId: string,
-    resumeWithTurns: (onResponse: () => void) => Promise<void>,
-  ): Promise<CodexSessionContextUsage | null> {
-    return this.contextUsage.load(runtimeId, threadId, () =>
-      this.resumeReplay.withHold(threadId, resumeWithTurns),
-    );
-  }
-
   notifyDeferredSettings(
     session: CodexSessionState,
     reason: "disabled" | "targetUnavailable" | "reviewChanged",

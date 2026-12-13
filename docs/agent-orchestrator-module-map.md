@@ -553,7 +553,7 @@ The shared send handler checks a typed accepted-message failure before ordinary 
 
 The sender returns `AgentMessageSendReceipt` for accepted, acknowledged, queued, or uncertain input. Its optional `assertCanSubmit` guard checks the captured recipient before transport. A task post-start workflow carries the receipt so conflict assistance does not treat startup as delivery or retry an accepted message.
 
-Stop and session removal clear preparation readiness. The chat must prepare the same owned session before enabling Send again. A failed preparation sends no message.
+Session removal clears preparation readiness. Stop keeps the session open, so preparation stays ready. After a removal, the chat must prepare the same owned session before enabling Send again. A failed preparation sends no message.
 
 Rules:
 

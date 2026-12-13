@@ -201,7 +201,7 @@ describe("Codex auto-review denials", () => {
     expect(deniedActions()).toHaveLength(1);
 
     await adapter.stopSession(codexSessionRef(THREAD_ID));
-    expect(adapter.listLiveSessionSnapshots(RUNTIME_ID)).toEqual([]);
+    expect(deniedActions()).toEqual([]);
     expect(
       adapter.claimDeniedAction({
         runtimeId: RUNTIME_ID,

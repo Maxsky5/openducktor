@@ -18,7 +18,6 @@ import type {
   CodexAppServerAdapterOptions,
   CodexDeniedActionClaim,
   CodexDeniedActionLocator,
-  CodexLiveSessionLocator,
   CodexSessionContextUsage,
 } from "@openducktor/adapters-codex-app-server";
 import {
@@ -214,7 +213,6 @@ type ControllerHarnessOptions = {
   initialSnapshots?: AgentSessionLiveSnapshot[];
   releaseRuntime?: () => void;
   liveContextUsage?: CodexSessionContextUsage | null;
-  persistedContextUsage?: CodexSessionContextUsage | null;
   sessionDiffs?: FileDiff[];
   continueInterruptedTurnError?: Error;
   pauseGoalForStopError?: Error;
@@ -243,7 +241,6 @@ const createControllerHarness = ({
   initialSnapshots = [liveSnapshot()],
   releaseRuntime = () => undefined,
   liveContextUsage = { totalTokens: 123, contextWindow: 1_000 },
-  persistedContextUsage = { totalTokens: 456, contextWindow: 2_000 },
   sessionDiffs = [],
   continueInterruptedTurnError,
   pauseGoalForStopError,
@@ -252,8 +249,7 @@ const createControllerHarness = ({
   let options: CodexAppServerAdapterOptions | null = null;
   let snapshots = initialSnapshots;
   const rawEvents: unknown[] = [];
-  const liveContextLoads: unknown[] = [];
-  const policyBoundContextLoads: unknown[] = [];
+  const contextReads: unknown[] = [];
   const sessionDiffLoads: unknown[] = [];
   const sendOptions: Array<AgentSessionSendOptions | undefined> = [];
   const controlInputs: AgentControlInputs = {
@@ -355,37 +351,9 @@ const createControllerHarness = ({
           await nextOptions.subscribeEvents?.(runtimeId, (event) => rawEvents.push(event));
         },
         listLiveSessionSnapshots: () => snapshots,
-        loadLiveSessionContextUsage: async (input: CodexLiveSessionLocator) => {
-          liveContextLoads.push(input);
-          const usage = liveContextUsage;
-          const snapshot = snapshots[0];
-          if (!snapshot) {
-            throw new Error("Expected a live Codex snapshot before loading context.");
-          }
-          snapshots = [{ ...snapshot, contextUsage: usage }];
-          return usage;
-        },
-        loadSessionContextUsage: async (
-          input: Parameters<CodexAppServerAdapter["loadSessionContextUsage"]>[0],
-        ) => {
-          policyBoundContextLoads.push(input);
-          const usage = persistedContextUsage;
-          const nextSnapshot: AgentSessionLiveSnapshot = {
-            ...liveSnapshot(),
-            ref: {
-              runnerId: input.runnerId,
-              workspaceId: input.workspaceId,
-              runtimeKind: "codex",
-              workingDirectory: input.workingDirectory,
-              externalSessionId: input.externalSessionId,
-            },
-            contextUsage: usage,
-          };
-          if (input.sessionScope?.kind === "repository") {
-            nextSnapshot.repositoryScope = input.sessionScope;
-          }
-          snapshots = [nextSnapshot];
-          return usage;
+        readSessionContextUsage: (runtimeId: string, externalSessionId: string) => {
+          contextReads.push({ runtimeId, externalSessionId });
+          return liveContextUsage;
         },
         loadSessionDiff: async (input: Parameters<CodexAppServerAdapter["loadSessionDiff"]>[0]) => {
           sessionDiffLoads.push(input);
@@ -558,8 +526,7 @@ const createControllerHarness = ({
       return options;
     },
     rawEvents,
-    liveContextLoads,
-    policyBoundContextLoads,
+    contextReads,
     sessionDiffLoads,
     controlInputs,
     goalInputs,
@@ -1943,8 +1910,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
       workspaceId: "repo",
       sessions: snapshots,
     });
-    expect(harness.liveContextLoads).toEqual([]);
-    expect(harness.policyBoundContextLoads).toEqual([]);
+    expect(harness.contextReads).toEqual([]);
   });
 
   test("prepares observation before transport delivery and atomically forwards the first projection", async () => {
@@ -2274,12 +2240,9 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
       totalTokens: 123,
       contextWindow: 1_000,
     });
-    expect(harness.liveContextLoads).toHaveLength(1);
-    expect(harness.policyBoundContextLoads).toEqual([]);
-    expect(changes.at(-1)).toMatchObject({
-      type: "session_upsert",
-      snapshot: { contextUsage: { totalTokens: 123, contextWindow: 1_000 } },
-    });
+    expect(harness.contextReads).toEqual([
+      { runtimeId: "runtime-1", externalSessionId: ref.externalSessionId },
+    ]);
 
     await Effect.runPromise(
       prepared.adapter.replyApproval({
@@ -2332,146 +2295,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
       catalogInvalidated: false,
     });
     await expect(Effect.runPromise(prepared.adapter.loadContext({ ...ref }))).resolves.toBeNull();
-    expect(harness.liveContextLoads).toHaveLength(1);
-  });
-
-  test("loads an unmatched persisted session with host-resolved workflow policy", async () => {
-    const changes: AgentSessionLiveAdapterChange[] = [];
-    const harness = createControllerHarness({ initialSnapshots: [] });
-    const policyScopes: AgentSessionScope[] = [];
-    const qaPolicy: CodexEffectivePolicy = {
-      ...codexPolicy,
-      approvalPolicy: "never",
-      approvalsReviewerApplies: false,
-    };
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: createLifecycle(changes),
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy: ({ sessionScope: scope }) =>
-          Effect.sync(() => {
-            policyScopes.push(scope);
-            return scope.kind === "workflow" && scope.role === "qa" ? qaPolicy : codexPolicy;
-          }),
-        createController: harness.createController,
-      })(runtime),
-    );
-    await Effect.runPromise(prepared.startForwarding());
-    const persistedRef = {
-      ...ref,
-      externalSessionId: "persisted-thread",
-      sessionScope: {
-        kind: "workflow",
-        workspaceId: "repo",
-        taskId: "task-1",
-        role: "qa",
-      } as const,
-    };
-
-    await expect(Effect.runPromise(prepared.adapter.loadContext(persistedRef))).resolves.toEqual({
-      totalTokens: 456,
-      contextWindow: 2_000,
-    });
-    expect(policyScopes).toEqual([persistedRef.sessionScope]);
-    expect(harness.liveContextLoads).toEqual([]);
-    expect(harness.policyBoundContextLoads).toEqual([
-      expect.objectContaining({
-        ...persistedRef,
-        runtimePolicy: { kind: "codex", policy: qaPolicy },
-      }),
-    ]);
-    expect(changes.at(-1)).toMatchObject({
-      type: "session_upsert",
-      snapshot: {
-        ref: expect.objectContaining({ externalSessionId: "persisted-thread" }),
-        contextUsage: { totalTokens: 456, contextWindow: 2_000 },
-      },
-    });
-  });
-
-  test("returns nullable context for an unmatched persisted session", async () => {
-    const changes: AgentSessionLiveAdapterChange[] = [];
-    const harness = createControllerHarness({
-      initialSnapshots: [],
-      persistedContextUsage: null,
-    });
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: createLifecycle(changes),
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: harness.createController,
-      })(runtime),
-    );
-    await Effect.runPromise(prepared.startForwarding());
-    const persistedRef = {
-      ...ref,
-      externalSessionId: "persisted-thread",
-      sessionScope: { kind: "repository", workspaceId: "repo" } as const,
-    };
-    await expect(Effect.runPromise(prepared.adapter.loadContext(persistedRef))).resolves.toBeNull();
-    expect(harness.liveContextLoads).toEqual([]);
-    expect(harness.policyBoundContextLoads).toEqual([
-      expect.objectContaining({
-        ...persistedRef,
-        runtimePolicy: { kind: "codex", policy: codexPolicy },
-      }),
-    ]);
-    expect(changes.at(-1)).toMatchObject({
-      type: "session_upsert",
-      snapshot: {
-        ref: expect.objectContaining({ externalSessionId: "persisted-thread" }),
-        repositoryScope: { kind: "repository", workspaceId: "repo" },
-        contextUsage: null,
-      },
-    });
-  });
-
-  test("rejects an unmatched context load without session scope", async () => {
-    const harness = createControllerHarness({ initialSnapshots: [] });
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: createLifecycle([]),
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: harness.createController,
-      })(runtime),
-    );
-
-    await expect(
-      Effect.runPromise(
-        prepared.adapter.loadContext({ ...ref, externalSessionId: "persisted-thread" }),
-      ),
-    ).rejects.toThrow("requires session scope");
-    expect(harness.liveContextLoads).toEqual([]);
-    expect(harness.policyBoundContextLoads).toEqual([]);
+    expect(harness.contextReads).toHaveLength(1);
   });
 });
 
