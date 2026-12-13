@@ -106,9 +106,7 @@ export const createSessionGoalCommands = ({
         owner,
         content,
         (guard) => {
-          if (!sideChats || content.runtimeKind !== "antigravity" || command.kind !== "set")
-            return runtime.controlGoal(input, guard);
-          // Antigravity sets a goal with a user prompt. An unused child needs the prompt receipt.
+          if (!sideChats || command.kind !== "set") return runtime.controlGoal(input, guard);
           return sideChats.send(
             {
               ...content,
@@ -119,10 +117,18 @@ export const createSessionGoalCommands = ({
                 { kind: "text", text: command.objective },
               ],
             },
-            (prepared, firstSideChatMessage) =>
-              firstSideChatMessage
-                ? runtime.sendUserMessage(prepared, guard)
-                : runtime.controlGoal(input, guard),
+            (prepared, firstSideChatMessage) => {
+              if (!firstSideChatMessage) return runtime.controlGoal(input, guard);
+              // Only Antigravity can deliver the goal with the first message and its context.
+              if (prepared.runtimeKind === "antigravity")
+                return runtime.sendUserMessage(prepared, guard);
+              return Effect.fail(
+                new HostValidationError({
+                  field: "parts",
+                  message: "Send a message before setting a goal in this side chat.",
+                }),
+              );
+            },
           );
         },
         options?.onSent,

@@ -1,4 +1,5 @@
 import { agentSessionMessageFingerprint } from "../../domain/agent-session-message-fingerprint";
+import { createDefaultGlobalConfig } from "../../config/global-config";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import {
@@ -78,14 +79,15 @@ afterEach(async () => {
 const setup = async (
   mode: "normal" | "refused" | "queued" | "fork" | "fork-failure" = "normal",
   namingDeps?: Pick<SideChatCommandDependencies, "naming" | "runBackground" | "report">,
+  runtimeKind: "antigravity" | "codex" = "antigravity",
 ) => {
   const { workspaceId, repoPath } = db;
   const runnerId = TEST_RUNNER_ID;
   const parent = { ...db.scope, kind: "workspace_session" as const, sessionId: "parent" };
   const expectedActive = {
     workingDirectory: repoPath,
-    runtimeKind: "antigravity" as const,
-    runtimeProfileId: "antigravity",
+    runtimeKind,
+    runtimeProfileId: runtimeKind,
     externalSessionId: "parent-native",
   };
   const model = {
@@ -167,7 +169,7 @@ const setup = async (
     [current.externalSessionId, native],
   ]);
   const historyInput = createRuntimeHistoryInput({
-    settingsConfig: { readGlobalConfig: () => Effect.die("unexpected Codex policy") },
+    settingsConfig: { readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()) },
     readWorkflowRolePolicy: () => Effect.die("unexpected Codex policy"),
   });
   const queries = createAgentRuntimeQueryService({
@@ -527,68 +529,92 @@ test("generation errors and missing child history preserve the current name", as
   });
 });
 
+const goalFixture = (h: Awaited<ReturnType<typeof setup>>) => {
+  const commands: string[] = [];
+  const unexpected = () => Effect.die("Unexpected operation");
+  const policy: AgentSessionOperationPolicy = {
+    run: (_ref, _op, work) => work,
+    runSend: (_ref, work) => work,
+    validateRef: unexpected,
+    prepareForkSource: unexpected,
+    prepareDelivery: unexpected,
+    prepareSend: unexpected,
+    prepareResume: unexpected,
+    prepareModelUpdate: unexpected,
+    recordAcceptedMessage: () => Effect.void,
+    recordAcceptedGoal: () => Effect.void,
+  };
+  const owner = createSessionOperationOwner({
+    resolveRoot: () => Effect.succeed(h.target),
+    policyFor: () => policy,
+    publish: h.deps.runtime.publishOperation,
+    retain: h.deps.runtime.retainOperation,
+  });
+  const goals = createSessionGoalCommands({
+    goalRules: allowAllGoalCommands,
+    sideChats: h.commands,
+    owner,
+    turnPreparation: commandPreparationFixture,
+    checkPending: createSessionCommandReadiness(h.deps.runtime).checkPending,
+    policyFor: () => policy,
+    runtime: {
+      controlGoal: ({ command }) => {
+        commands.push(command.kind);
+        return Effect.succeed(GOAL_COMMAND_ACCEPTED);
+      },
+      sendUserMessage: (input) => {
+        h.sent.push(input);
+        if (input.submissionId === "refused")
+          return Effect.fail(new HostValidationError({ message: "Goal refused." }));
+        const message = (input.handoff?.historyPrefix ?? "") + "/goal Summarize it";
+        return Effect.succeed({
+          type: "user_message",
+          externalSessionId: input.externalSessionId,
+          timestamp,
+          messageId: input.handoff?.admissionId ?? "direct",
+          message,
+          state: "read",
+          parts: [{ kind: "text", text: message }],
+        });
+      },
+    },
+  });
+  const parts = [
+    { kind: "slash_command" as const, command: GOAL_SLASH_COMMAND },
+    { kind: "text" as const, text: "Summarize it" },
+  ];
+  const send = (submissionId: string) =>
+    Effect.runPromise(
+      goals.send(
+        { ...h.target, submissionId, parts },
+        { kind: "set", objective: "Summarize it" },
+        false,
+      ),
+    );
+  return { goals, parts, send, commands };
+};
+
+test.each(["normal", "fork"] as const)(
+  "a Codex goal needs a first side chat message before it starts work (%s)",
+  async (mode) => {
+    const h = await setup(mode, undefined, "codex");
+    await h.start();
+    const { send, commands } = goalFixture(h);
+    await expect(send("first")).rejects.toThrow("Send a message before setting a goal");
+    expect(commands).toEqual([]);
+    expect(h.sent).toEqual([]);
+    await Effect.runPromise(h.send({ ...h.target, ...question, mode: "default" }));
+    expect(await send("later")).toEqual(GOAL_COMMAND_ACCEPTED);
+    expect(commands).toEqual(["set"]);
+  },
+);
+
 test.each(["normal", "fork"] as const)(
   "a first Antigravity goal keeps the child only after prompt acceptance (%s)",
   async (mode) => {
     const h = await setup(mode);
     await h.start();
-    const unexpected = () => Effect.die("Unexpected operation");
-    const policy: AgentSessionOperationPolicy = {
-      run: (_ref, _op, work) => work,
-      runSend: (_ref, work) => work,
-      validateRef: unexpected,
-      prepareForkSource: unexpected,
-      prepareDelivery: unexpected,
-      prepareSend: unexpected,
-      prepareResume: unexpected,
-      prepareModelUpdate: unexpected,
-      recordAcceptedMessage: () => Effect.void,
-      recordAcceptedGoal: () => Effect.void,
-    };
-    const owner = createSessionOperationOwner({
-      resolveRoot: () => Effect.succeed(h.target),
-      policyFor: () => policy,
-      publish: h.deps.runtime.publishOperation,
-      retain: h.deps.runtime.retainOperation,
-    });
-    const goals = createSessionGoalCommands({
-      goalRules: allowAllGoalCommands,
-      sideChats: h.commands,
-      owner,
-      turnPreparation: commandPreparationFixture,
-      checkPending: createSessionCommandReadiness(h.deps.runtime).checkPending,
-      policyFor: () => policy,
-      runtime: {
-        controlGoal: () => Effect.succeed(GOAL_COMMAND_ACCEPTED),
-        sendUserMessage: (input) => {
-          h.sent.push(input);
-          if (input.submissionId === "refused")
-            return Effect.fail(new HostValidationError({ message: "Goal refused." }));
-          const message = (input.handoff?.historyPrefix ?? "") + "/goal Summarize it";
-          return Effect.succeed({
-            type: "user_message",
-            externalSessionId: input.externalSessionId,
-            timestamp,
-            messageId: input.handoff?.admissionId ?? "direct",
-            message,
-            state: "read",
-            parts: [{ kind: "text", text: message }],
-          });
-        },
-      },
-    });
-    const parts = [
-      { kind: "slash_command" as const, command: GOAL_SLASH_COMMAND },
-      { kind: "text" as const, text: "Summarize it" },
-    ];
-    const send = (submissionId: string) =>
-      Effect.runPromise(
-        goals.send(
-          { ...h.target, submissionId, parts },
-          { kind: "set", objective: "Summarize it" },
-          false,
-        ),
-      );
+    const { goals, parts, send } = goalFixture(h);
     const clear = {
       ...h.target,
       submissionId: "clear",
