@@ -237,6 +237,7 @@ describe("external Codex sessions", () => {
         config: expectedThreadConfig("repo", ODT_MCP_TOOL_NAMES),
         threadId: "native",
         excludeTurns: true,
+        initialTurnsPage: { limit: 1, itemsView: "full", sortDirection: "desc" },
       });
       await prepared.attach();
       expect(

@@ -52,6 +52,7 @@ import {
   type AgentSessionLivePendingQuestionRequest,
   type AgentSessionLiveSnapshot,
   type CodexAppServerThreadResumeParams,
+  type CodexAppServerJsonValue,
   agentSessionLiveSnapshotSchema,
   isAgentSessionTranscriptEventType,
   isWorkflowDesignerSessionScope,
@@ -115,6 +116,7 @@ import { codexApprovalResponseForRequest } from "./codex-app-server-requests";
 import {
   type ActiveCodexTurn,
   isCodexThreadNotLoadedError,
+  readCodexRpcError,
   unsupported,
 } from "./codex-app-server-shared";
 import type { CodexDeniedActionLocator } from "./codex-denied-actions";
@@ -159,7 +161,12 @@ import {
   requireCodexRuntimePolicy,
 } from "./codex-session-policy";
 import { codexSessionRef } from "./codex-session-ref";
-import { pauseCodexGoalForStop, runCodexGoalCommand } from "./codex-goal-control";
+import {
+  codexGoalsEnabled,
+  startPersistentGoal,
+  pauseCodexGoalForStop,
+  runCodexGoalCommand,
+} from "./codex-goal-control";
 import {
   listCodexSessionRuntimeSnapshots,
   readCodexSessionRuntimeSnapshot,
@@ -321,10 +328,14 @@ type CodexSendOptions = {
 };
 
 export type CodexGoalControlInput = SessionRef &
-  AgentWorkStartOptions & { readonly command: AgentSessionGoalCommand };
+  AgentWorkStartOptions & {
+    readonly command: AgentSessionGoalCommand;
+    readonly systemPrompt?: string | undefined;
+  };
 
 // Conservative bounds from the native model catalog, clamped by the effective configuration.
 const CODEX_HANDOFF_CONTEXT_WINDOWS: ReadonlyMap<string, number> = new Map([
+  ["gpt-6.3-astra", 272_000],
   ["gpt-6.2-sol", 500_000],
   ["gpt-6.2-astra", 272_000],
   ["gpt-6.1-terra", 500_000],
@@ -538,22 +549,24 @@ export class CodexAppServerAdapter
     return respondServerRequest;
   }
 
-  /** Binds the managed MCP servers and any session MCP overrides to one thread request. */
-  private threadConfig(
+  /** Configure live settings and bind the managed MCP servers for this thread. */
+  private async threadConfig(
     workspaceId: string,
     sessionPolicy: Pick<
       CodexSessionScopePolicy,
       "enabledTools" | "sessionScope" | "workflowDesigner"
     >,
     mcpOverrides?: ReadonlyArray<CodexSessionMcpOverride>,
-  ): Promise<CodexThreadConfig> {
-    return resolveCodexThreadConfig(
+  ): Promise<CodexThreadConfig & { "features.step_model_switching": true }> {
+    const config = await resolveCodexThreadConfig(
       this.options.resolveManagedMcpServer,
       workspaceId,
       sessionPolicy.enabledTools,
       sessionPolicy.workflowDesigner,
       mcpOverrides,
     );
+    // Codex applies managed feature requirements after the per-thread overrides.
+    return { ...config, "features.step_model_switching": true };
   }
 
   /**
@@ -611,7 +624,12 @@ export class CodexAppServerAdapter
       "start session",
     );
     await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
-    await this.models.validate(client, runtimeId, model);
+    const { catalog } = await this.models.validate(client, runtimeId, model);
+    const persistentGoals = catalog.data.some(
+      (record) =>
+        !record.hidden &&
+        record.supportedReasoningEfforts.some((option) => option.reasoningEffort === "persistent"),
+    );
     const transportModel = toTransportModelSelection(model);
     const policy = sessionPolicy.runtimePolicy;
 
@@ -623,11 +641,13 @@ export class CodexAppServerAdapter
         workingDirectory: input.workingDirectory,
       }),
     );
-    const config = await this.threadConfig(
+    const config: Record<string, CodexAppServerJsonValue> = await this.threadConfig(
       input.workspaceId,
       sessionPolicy,
       input.mcpPlan?.overrides,
     );
+    if (model.variant) config.model_reasoning_effort = model.variant;
+    if (persistentGoals) config["features.goals"] = false;
     assertAgentWorkStartCurrent(input);
     const response = await client.threadStart({
       ...codexTransportPolicy(policy),
@@ -713,17 +733,27 @@ export class CodexAppServerAdapter
         );
         assertAgentWorkStartCurrent(input);
         markAgentWorkIssued(input);
-        const response = await client.threadResume({
-          config,
-          threadId: input.externalSessionId,
-          excludeTurns: true,
-        });
-        if (
-          response.thread.id !== input.externalSessionId ||
-          !(await this.options.directoriesMatch(response.cwd, input.workingDirectory))
-        )
-          throw new Error("Codex resumed a different conversation or directory.");
-        markAgentWorkAccepted(input);
+        const response = await this.runtimeEvents.resumeReplay.withHold(
+          input.externalSessionId,
+          async (onResponse) => {
+            const resumed = await client.threadResume(
+              {
+                config,
+                threadId: input.externalSessionId,
+                excludeTurns: true,
+              },
+              onResponse,
+            );
+            if (
+              resumed.thread.id !== input.externalSessionId ||
+              !(await this.options.directoriesMatch(resumed.cwd, input.workingDirectory))
+            )
+              throw new Error("Codex resumed a different conversation or directory.");
+            markAgentWorkAccepted(input);
+            this.runtimeEvents.restoreResumedTurn(current, resumed);
+            return resumed;
+          },
+        );
         const previousTitleState = this.freshTitleState.get(current);
         this.freshTitleState.set(current, "pending");
         let firstTurnCompleted: boolean;
@@ -744,10 +774,16 @@ export class CodexAppServerAdapter
         });
         return { ...current.summary, firstTurnCompleted };
       }
-      const { client, response, session } = await this.resumeExistingThread(input);
-      markAgentWorkAccepted(input);
-      this.localSessions.remember(session);
-      this.freshTitleState.set(session, "pending");
+      const { client, response, session } = await this.runtimeEvents.resumeReplay.withHold(
+        input.externalSessionId,
+        async (onResponse) => {
+          const resumed = await this.resumeExistingThread(input, onResponse);
+          markAgentWorkAccepted(input);
+          this.localSessions.remember(resumed.session, resumed.response);
+          this.freshTitleState.set(resumed.session, "pending");
+          return resumed;
+        },
+      );
       let firstTurnCompleted: boolean;
       try {
         firstTurnCompleted = await this.readFirstTurnCompleted(
@@ -809,27 +845,22 @@ export class CodexAppServerAdapter
     }
     assertAgentWorkStartCurrent(input);
     markAgentWorkIssued(input);
-    const response = await client.threadResume(threadResumeInput);
-    const session = sessionStateFromThreadResume(input, runtimeId, model, response);
-    markAgentWorkAccepted(input);
-    if (!current) this.localSessions.remember(session);
-    if (checkFirstTurn) this.freshTitleState.set(session, "pending");
-    let firstTurnCompleted = true;
-    try {
-      if (checkFirstTurn)
-        firstTurnCompleted = await this.readFirstTurnCompleted(
-          client,
-          response,
-          input.externalSessionId,
-        );
-    } catch (cause) {
-      if (!current) this.localSessions.release(session.threadId);
-      throw cause;
-    }
+    const { firstTurnCompleted, session } = await this.runtimeEvents.resumeReplay.withHold(
+      input.externalSessionId,
+      async (onResponse) => {
+        const response = await client.threadResume(threadResumeInput, onResponse);
+        const session = sessionStateFromThreadResume(input, runtimeId, model, response);
+        markAgentWorkAccepted(input);
+        const firstTurnCompleted =
+          !checkFirstTurn ||
+          (await this.readFirstTurnCompleted(client, response, input.externalSessionId));
+        if (!firstTurnCompleted) this.freshTitleState.set(session, "pending");
+        this.localSessions.remember(session, response);
+        return { firstTurnCompleted, session };
+      },
+    );
     this.clearThreadInventory(runtimeId);
     const repositoryTitle = sessionPolicy.kind === "repository" ? sessionPolicy.title : undefined;
-    this.localSessions.remember(session);
-    if (firstTurnCompleted) this.freshTitleState.delete(session);
     await this.applyRepositoryTitle(input, session, repositoryTitle);
 
     return sessionPolicy.kind === "repository"
@@ -1184,6 +1215,47 @@ export class CodexAppServerAdapter
     const revisionBefore = goals.revision(session.runtimeId, session.threadId);
     const client = this.runtimeClients.clientForRuntime(session.runtimeId);
     const startsWork = goalCommandStartsWork(input.command);
+    const onSent = () => {
+      markAgentWorkIssued(input);
+      options.onSent?.();
+    };
+    const savedGoals =
+      goals.goal(session.runtimeId, session.threadId) !== undefined ||
+      (await codexGoalsEnabled(client, session.threadId));
+    assertCurrent?.();
+    if (!savedGoals) {
+      if (input.command.kind !== "set")
+        throw new Error("Persistent turns have no saved goal. Use Stop to interrupt the turn.");
+      const accepted = await startPersistentGoal({
+        client,
+        session,
+        models: this.models,
+        objective: input.command.objective,
+        lifecycle: {
+          ...this.turnLifecycleContext(),
+          assertCurrent,
+          onSent,
+          systemPrompt: input.systemPrompt,
+        },
+        onAccepted: () => markAgentWorkAccepted(input),
+      }).catch(async (cause: unknown) => {
+        if (
+          cause instanceof CodexMessageAcceptedError &&
+          this.localSessions.get(session.threadId) === session
+        ) {
+          const message = cause.acceptedMessage;
+          await this.publishAcceptedEvents(session, message, [message]);
+        }
+        throw cause;
+      });
+      await this.publishAcceptedEvents(session, accepted, [accepted]);
+      return GOAL_COMMAND_ACCEPTED;
+    }
+    if (startsWork && session.model?.variant === "persistent") {
+      throw new Error(
+        "Select a different reasoning effort before starting or resuming a saved Codex goal.",
+      );
+    }
     // Codex starts goal turns itself, so they use the thread settings, not the settings of a
     // `turn/start`. The goal turns then run with the selected model, effort, and speed.
     if (startsWork && session.model) {
@@ -1199,10 +1271,7 @@ export class CodexAppServerAdapter
       ? goals.beginActivation(session.runtimeId, session.threadId)
       : () => {};
     await runCodexGoalCommand(client, session.threadId, input.command, {
-      onSent: () => {
-        markAgentWorkIssued(input);
-        options.onSent?.();
-      },
+      onSent,
     }).finally(endActivation);
     markAgentWorkAccepted(input);
     if (startsWork && goals.acceptActivation(session.runtimeId, session.threadId, revisionBefore)) {
@@ -1590,6 +1659,8 @@ export class CodexAppServerAdapter
       runtime,
       threadInventory: this.threadInventory,
       directoriesMatch: this.options.directoriesMatch,
+      readRunningItems: (turnId) =>
+        this.runtimeEvents.readRunningItems(runtime.runtimeId, input.externalSessionId, turnId),
       readRunningTurnModel: (threadId, turnId) =>
         this.runtimeEvents.readRunningTurnModel(runtime.runtimeId, threadId, turnId),
       prepareImageGenerations: this.options.prepareImageGenerations,
@@ -1817,14 +1888,24 @@ export class CodexAppServerAdapter
   async openExistingSession(
     input: RuntimePolicyBoundSessionRef,
   ): Promise<RuntimeSessionImportSource> {
-    const { metadata, session } = await this.resumeExistingThread(input);
-    return {
-      metadata,
-      selectedModel: session.model ? { ...session.model, runtimeKind: "codex" } : null,
-      attach: async () => {
-        this.localSessions.remember(session);
-      },
-    };
+    const { release, finish, markResponse } = this.runtimeEvents.resumeReplay.hold(
+      input.externalSessionId,
+    );
+    try {
+      const { metadata, session, response } = await this.resumeExistingThread(input, markResponse);
+      return {
+        metadata,
+        selectedModel: session.model ? { ...session.model, runtimeKind: "codex" } : null,
+        attach: async () => {
+          this.localSessions.remember(session, response);
+          await finish();
+        },
+        dispose: release,
+      };
+    } catch (error) {
+      release();
+      throw error;
+    }
   }
 
   private resolveInputMcpOverrides(
@@ -1837,6 +1918,7 @@ export class CodexAppServerAdapter
 
   private async resumeExistingThread(
     input: RuntimePolicyBoundSessionRef | ResumeAgentSessionInput,
+    onResponse: () => void,
   ) {
     const sessionPolicy = resolveCodexSessionScopePolicy(
       input,
@@ -1865,7 +1947,7 @@ export class CodexAppServerAdapter
     }
     assertAgentWorkStartCurrent(input);
     markAgentWorkIssued(input);
-    const response = await client.threadResume(threadResumeInput);
+    const response = await client.threadResume(threadResumeInput, onResponse);
     if (
       response.thread.id !== input.externalSessionId ||
       !(await this.options.directoriesMatch(response.cwd, input.workingDirectory))
@@ -1909,8 +1991,38 @@ export class CodexAppServerAdapter
       throw new Error(
         "The Codex session closed while its settings were checked. Reopen the chat and retry.",
       );
-    if (input.model) session.model = input.model;
-    else delete session.model;
+    if (input.model) {
+      const turn = runningTurnOf(this.activeTurnsBySessionId, session.threadId);
+      if (turn && !turn.turnId) await turn.turnStartPromise;
+      if (turn?.turnId && !turn.isTurnSettled()) {
+        assertAgentWorkStartCurrent(input);
+        const client = this.runtimeClients.clientForRuntime(session.runtimeId);
+        const update = client.turnSettingsUpdate({
+          threadId: session.threadId,
+          turnId: turn.turnId,
+          ...toTransportModelSelection(input.model),
+        });
+        markAgentWorkIssued(input);
+        const result = await update.catch((cause: unknown) => {
+          const refusal = readCodexRpcError(cause);
+          if (refusal?.code !== -32600) throw cause;
+          if (refusal.message === "turn settings updates require the step_model_switching feature")
+            return { status: "disabled" as const };
+          if (
+            refusal.message === "the destination changes the admitted node REPL review requirement"
+          )
+            return { status: "reviewChanged" as const };
+          throw cause;
+        });
+        if (result.status !== "applied") {
+          this.runtimeEvents.notifyDeferredSettings(session, result.status);
+        } else if (!turn.isTurnSettled()) {
+          turn.model = input.model;
+          this.runtimeEvents.bindActiveTurnId(turn, turn.turnId);
+        }
+      }
+      session.model = input.model;
+    } else delete session.model;
     markAgentWorkAccepted(input);
   }
 
@@ -2012,21 +2124,23 @@ export class CodexAppServerAdapter
     }
     assertAgentWorkStartCurrent(input);
     markAgentWorkIssued(input);
-    const response = await client.threadResume(threadResumeInput);
-    const session = sessionStateFromExistingThread(input, runtimeId, model, response);
-    if (sessionPolicy.kind === "repository") {
-      session.preserveNativeSettings = preserveNativeSettings;
-      await this.applyRepositoryTitle(input, session, sessionPolicy.title, {
-        tolerateFailure: true,
-      });
-    }
-    const { summary } = session;
-    const existingThreadSession = preserveRuntimeContextForExistingThread(
-      session,
-      this.localSessions.get(summary.externalSessionId),
-    );
-    this.localSessions.remember(existingThreadSession);
-    return summary;
+    return this.runtimeEvents.resumeReplay.withHold(input.externalSessionId, async (onResponse) => {
+      const response = await client.threadResume(threadResumeInput, onResponse);
+      const session = sessionStateFromExistingThread(input, runtimeId, model, response);
+      if (sessionPolicy.kind === "repository") {
+        session.preserveNativeSettings = preserveNativeSettings;
+        await this.applyRepositoryTitle(input, session, sessionPolicy.title, {
+          tolerateFailure: true,
+        });
+      }
+      const { summary } = session;
+      const existingThreadSession = preserveRuntimeContextForExistingThread(
+        session,
+        this.localSessions.get(summary.externalSessionId),
+      );
+      this.localSessions.remember(existingThreadSession, response);
+      return summary;
+    });
   }
 
   private async readFirstTurnCompleted(
@@ -2280,6 +2394,34 @@ export class CodexAppServerAdapter
     return session instanceof Promise ? session.then(reply) : reply(session);
   }
 
+  private async publishAcceptedEvents(
+    session: CodexSessionState,
+    accepted: AcceptedAgentUserMessage,
+    events: AgentEvent[],
+  ): Promise<void> {
+    const publishLiveSessionMutation = this.options.onLiveSessionMutation;
+    if (publishLiveSessionMutation) {
+      const sessionRef = codexSessionRef(session);
+      try {
+        await publishLiveSessionMutation({
+          runtimeId: session.runtimeId,
+          snapshotMode: "delta",
+          removedRefs: [],
+          snapshots: this.changedLiveSessionSnapshots(
+            session.runtimeId,
+            new Set([session.threadId]),
+          ),
+          transcriptEvents: events
+            .filter((event) => isAgentSessionTranscriptEventType(event.type))
+            .map((event) => withAgentSessionRef(sessionRef, event)),
+          catalogInvalidated: false,
+        });
+      } catch (cause) {
+        throw new CodexMessageAcceptedError(accepted, cause);
+      }
+    }
+  }
+
   async replyLiveQuestion(input: CodexLiveQuestionReplyInput): Promise<AgentEvent> {
     const backgroundReplies = this.asyncQuestions.claimRepliesForSession(
       input.runtimeId,
@@ -2349,27 +2491,7 @@ export class CodexAppServerAdapter
       for (const event of completionEvents) {
         this.emitSessionEvent(input.externalSessionId, event);
       }
-      const publishLiveSessionMutation = this.options.onLiveSessionMutation;
-      if (publishLiveSessionMutation) {
-        const sessionRef = codexSessionRef(session);
-        try {
-          await publishLiveSessionMutation({
-            runtimeId: input.runtimeId,
-            snapshotMode: "delta",
-            removedRefs: [],
-            snapshots: this.changedLiveSessionSnapshots(
-              input.runtimeId,
-              new Set([input.externalSessionId]),
-            ),
-            transcriptEvents: completionEvents
-              .filter((event) => isAgentSessionTranscriptEventType(event.type))
-              .map((event) => withAgentSessionRef(sessionRef, event)),
-            catalogInvalidated: false,
-          });
-        } catch (cause) {
-          throw new CodexMessageAcceptedError(accepted, cause);
-        }
-      }
+      await this.publishAcceptedEvents(session, accepted, completionEvents);
       return accepted;
     }
     requireCodexPendingRequestKey(input.requestId, "question");
@@ -2486,6 +2608,11 @@ export class CodexAppServerAdapter
     }
     if (session.model) {
       snapshot.model = session.model;
+    }
+    const turn = runningTurnOf(this.activeTurnsBySessionId, session.threadId);
+    if (turn) {
+      snapshot.runningTurnModel = turn.model ?? null;
+      snapshot.canUpdateTurnSettings = true;
     }
     const goal = this.runtimeEvents.goals.goal(session.runtimeId, session.threadId);
     if (goal) {

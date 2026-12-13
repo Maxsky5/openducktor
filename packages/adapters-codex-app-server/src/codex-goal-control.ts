@@ -1,20 +1,86 @@
-import { type AgentSessionGoalCommand, AgentSessionMessageRefusedError } from "@openducktor/core";
-import { z } from "zod";
-import type { CodexAppServerClient } from "./types";
+import {
+  type AcceptedAgentUserMessage,
+  type AgentSessionGoalCommand,
+  AgentSessionMessageRefusedError,
+} from "@openducktor/core";
+import { readCodexRpcError } from "./codex-app-server-shared";
+import type { CodexAppServerClient, CodexSessionState } from "./types";
+import { createCodexAcceptedUserMessage } from "./codex-app-server-streaming";
+import { CodexMessageAcceptedError } from "./codex-message-accepted-error";
+import { sendCodexUserMessage, type CodexTurnLifecycleContext } from "./codex-turn-lifecycle";
+import { requireModelSelection, type CodexModels } from "./model-catalog";
 
-const jsonRpcErrorSchema = z.object({ message: z.string().min(1) });
+export const codexGoalsEnabled = async (
+  client: CodexAppServerClient,
+  threadId: string,
+): Promise<boolean> => {
+  let cursor: string | null = null;
+  do {
+    const page = await client.experimentalFeatureList({ threadId, cursor });
+    const goals = page.data.find((feature) => feature.name === "goals");
+    if (goals) return goals.enabled;
+    cursor = page.nextCursor;
+  } while (cursor !== null);
+  throw new Error(
+    "Codex did not report the goal settings of this thread. Update Codex and reopen the session.",
+  );
+};
 
-/**
- * The reason that Codex gave for a refused request. A JSON-RPC error keeps the native error as
- * its cause, for example "goals feature is disabled".
- */
-const codexRefusalReason = (cause: unknown): string => {
-  for (let current = cause; current instanceof Error; current = current.cause) {
-    if (current.cause instanceof Error) continue;
-    const nativeError = jsonRpcErrorSchema.safeParse(current.cause);
-    if (nativeError.success) return nativeError.data.message;
+const codexRefusalReason = (cause: unknown): string =>
+  readCodexRpcError(cause)?.message ?? (cause instanceof Error ? cause.message : String(cause));
+
+export const startPersistentGoal = async ({
+  client,
+  session,
+  models,
+  objective,
+  lifecycle,
+  onAccepted,
+}: {
+  client: CodexAppServerClient;
+  session: CodexSessionState;
+  models: CodexModels;
+  objective: string;
+  lifecycle: CodexTurnLifecycleContext;
+  onAccepted: () => void;
+}): Promise<AcceptedAgentUserMessage> => {
+  const selected = requireModelSelection(session.model);
+  const model = { ...selected, variant: "persistent" };
+  const { defaultReasoningEffort } = await models.validate(client, session.runtimeId, model);
+  const parts = [{ kind: "text" as const, text: objective }];
+  const message = createCodexAcceptedUserMessage({
+    session,
+    parts,
+    model,
+    resolvedQuestionRequestIds: [],
+  });
+  let accepted: AcceptedAgentUserMessage;
+  let admissionError: CodexMessageAcceptedError | undefined;
+  try {
+    accepted = await sendCodexUserMessage(lifecycle, session.threadId, parts, message, "new_turn");
+  } catch (cause) {
+    if (!(cause instanceof CodexMessageAcceptedError)) throw cause;
+    accepted = cause.acceptedMessage;
+    admissionError = cause;
   }
-  return cause instanceof Error ? cause.message : String(cause);
+  onAccepted();
+  // turn/start also sets the thread default, even if an admitted turn ends immediately.
+  const effort = selected.variant ?? defaultReasoningEffort;
+  if (effort !== "persistent") {
+    try {
+      await client.threadSettingsUpdate({ threadId: session.threadId, effort });
+    } catch (cause) {
+      throw new CodexMessageAcceptedError(
+        accepted,
+        new Error(
+          `Codex accepted the objective but could not restore the next turn's effort. Select it again. ${codexRefusalReason(cause)}`,
+          { cause },
+        ),
+      );
+    }
+  }
+  if (admissionError) throw admissionError;
+  return accepted;
 };
 
 /**

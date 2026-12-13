@@ -34,6 +34,7 @@ type CodexAppServerTransportRegistryError =
 export type CodexAppServerTransport = {
   request(
     input: CodexAppServerClientRequest,
+    onResponse?: () => void,
   ): Effect.Effect<CodexAppServerRequestResult, CodexAppServerTransportError>;
   respond(
     input: Omit<CodexAppServerRespondInput, "runtimeId">,
@@ -71,6 +72,7 @@ export const createCodexAppServerTransportRegistry = (): CodexAppServerTransport
     });
   const requestJson = <Method extends CodexAppServerRequestMethod>(
     input: CodexAppServerRequestInputFor<Method>,
+    onResponse?: () => void,
   ): Effect.Effect<
     CodexAppServerClientRequestMap[Method]["result"],
     CodexAppServerTransportRegistryError
@@ -81,7 +83,7 @@ export const createCodexAppServerTransportRegistry = (): CodexAppServerTransport
         method: input.method,
         params: input.params,
       });
-      const result = yield* transport.request(request);
+      const result = yield* transport.request(request, onResponse);
       return parseCodexAppServerRequestResult(input.method, result);
     });
 
@@ -99,8 +101,8 @@ export const createCodexAppServerTransportRegistry = (): CodexAppServerTransport
     unregisterTransport(runtimeId) {
       transports.delete(runtimeId);
     },
-    request(input) {
-      return requestJson(input);
+    request(input, onResponse) {
+      return requestJson(input, onResponse);
     },
     listLoadedThreads({ runtimeId, cursor, limit }) {
       return Effect.gen(function* () {

@@ -85,20 +85,6 @@ export function SessionComposer({
   return <SessionComposerView composer={composer} availableHeight={availableHeight} />;
 }
 
-function resolveAttachmentCapabilities(composer: SessionComposerModel) {
-  const sourceSupport = composer.selectedModelDescriptor?.attachmentSupport;
-  const sourceRuntimeSupportsAttachments = composer.promptInput.support.supportsAttachments;
-  const handoffSelected = composer.delivery.handoff?.selection !== undefined;
-  return {
-    sourceSupport,
-    sourceRuntimeSupportsAttachments,
-    runtimeSupportsAttachments: handoffSelected
-      ? composer.policy.supportsAttachments
-      : sourceRuntimeSupportsAttachments,
-    attachmentSupport: handoffSelected ? composer.policy.attachmentSupport : sourceSupport,
-  };
-}
-
 function ComposerCardHeader({ composer }: { composer: SessionComposerModel }): ReactElement {
   const theme = useAppTheme();
   const { target } = composer;
@@ -136,14 +122,15 @@ function SessionComposerView({
     if (editor.inspectedExcerpt) blurFocusedField();
   }, [editor.inspectedExcerpt]);
 
-  const attachments = resolveAttachmentCapabilities(composer);
+  const sourceSupport = composer.selectedModelDescriptor?.attachmentSupport;
+  const sourceRuntimeSupportsAttachments = composer.promptInput.support.supportsAttachments;
   const queuePickers = useMemo(
     () =>
       resolveAttachmentPickers({
-        runtimeSupportsAttachments: attachments.sourceRuntimeSupportsAttachments,
-        support: attachments.sourceSupport,
+        runtimeSupportsAttachments: sourceRuntimeSupportsAttachments,
+        support: sourceSupport,
       }),
-    [attachments.sourceRuntimeSupportsAttachments, attachments.sourceSupport],
+    [sourceRuntimeSupportsAttachments, sourceSupport],
   );
 
   const send = useCallback(
@@ -161,8 +148,9 @@ function SessionComposerView({
     draft,
     editor,
     promptInput: composer.promptInput,
-    runtimeSupportsAttachments: attachments.runtimeSupportsAttachments,
-    attachmentSupport: attachments.attachmentSupport,
+    runtimeSupportsAttachments: policy.supportsAttachments,
+    attachmentSupport: policy.attachmentSupport,
+    steerAttachmentSupport: policy.steerAttachmentSupport,
     isInputDisabled: policy.isComposerInputDisabled,
     attachmentsEnabled: composer.canInteract && !policy.isComposerInputDisabled,
     sendDisabled: policy.sendDisabled,
@@ -229,7 +217,7 @@ function SessionComposerView({
               commandsOpen={commandsOpen}
               maintenanceOpen={gateOpen}
               pickers={queuePickers}
-              attachmentSupport={attachments.sourceSupport}
+              attachmentSupport={sourceSupport}
               pullRequestSource={pullRequestSource}
             />
             <QueuePauseNotice model={delivery.messageQueue} />

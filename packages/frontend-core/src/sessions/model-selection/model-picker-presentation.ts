@@ -12,6 +12,7 @@ import {
   resolveSavedModelAlias,
   STANDARD_SPEED,
 } from "@openducktor/core";
+import { modelEffortLabel } from "./model-selection-options";
 import { formatTokenCompact } from "../../lib/format-token-count";
 import { formatHarnessAndProfileName } from "../../lib/runtime-profile-labels";
 import type { SelectOption } from "../../lib/select-option";
@@ -129,7 +130,8 @@ export const resolveModelTriggerSummary = ({
   const modelAllowsEfforts = !catalogModel || catalogModel.variants.length > 0;
   const effortLabel =
     effectiveSupportsVariants && variant && modelAllowsEfforts
-      ? (effortOptions?.find((option) => option.value === variant)?.label ?? variant)
+      ? (effortOptions?.find((option) => option.value === variant)?.label ??
+        modelEffortLabel(variant))
       : null;
 
   const activeSpeedChoice = speed?.choice ?? selection?.speed ?? STANDARD_SPEED;

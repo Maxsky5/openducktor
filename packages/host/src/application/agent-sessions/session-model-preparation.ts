@@ -13,7 +13,10 @@ import { type HostError, HostOperationError, HostValidationError } from "../../e
 import type { AgentSessionLiveStateService } from "./agent-session-live-state-service";
 import type { createSessionOperationOwner } from "./session-operation-owner";
 import type { createSessionTurnPreparation } from "./session-turn-preparation";
-import { isReadyForTurn } from "./session-foreground-readiness";
+import { hasBlockingInput, isReadyForTurn } from "./session-foreground-readiness";
+
+const readyForSettings = (session: AgentSessionLiveSnapshot): boolean =>
+  session.canUpdateTurnSettings ? !hasBlockingInput(session) : isReadyForTurn(session);
 
 /** Model stages run under the command owner's existing permit and lifetime. */
 export const createSessionModelPreparation = ({
@@ -60,7 +63,7 @@ export const createSessionModelPreparation = ({
                 operation: "session.prepare-model",
                 message: live.session.statusUnavailableReason,
               });
-            return isReadyForTurn(live.session) ? Effect.void : Deferred.await(waiter);
+            return readyForSettings(live.session) ? Effect.void : Deferred.await(waiter);
           }),
           Effect.andThen(assertCurrent),
           Effect.ensuring(Effect.sync(() => waiters.delete(key))),
@@ -131,7 +134,7 @@ export const createSessionModelPreparation = ({
           }),
         ),
       );
-    } else if (isReadyForTurn(change.session)) {
+    } else if (readyForSettings(change.session)) {
       Deferred.doneUnsafe(waiter, Exit.void);
     }
   };

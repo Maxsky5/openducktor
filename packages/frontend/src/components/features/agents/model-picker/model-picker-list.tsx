@@ -40,6 +40,8 @@ import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-ico
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { QuickEffort } from "./model-picker-quick-effort";
+import { MAX_EFFORT_SLIDER_STOPS, type ModelPickerEffortOptions } from "./model-picker-types";
 
 /** One loader covers every runtime whose catalog has not loaded yet. */
 export function ModelPickerLoadingNotice({
@@ -173,6 +175,8 @@ type ModelRowProps = {
   item: ModelPickerItem;
   selected: boolean;
   favoriteState: ModelPickerFavoriteState;
+  effort: ModelPickerEffortOptions;
+  onPickEffort: (item: ModelPickerItem, variant: string) => void;
   disabledReason: string | null;
   buttonRef: (element: HTMLButtonElement | null) => void;
   onFocus: () => void;
@@ -214,7 +218,8 @@ const ModelSelectionButton = ({
       aria-pressed={selected}
       aria-description={selectionDescription || undefined}
       data-model-select=""
-      className="min-h-11 min-w-0 flex-1 justify-start rounded-lg px-2.5 py-1.5 font-normal hover:bg-transparent focus-visible:ring-0"
+      title={`${item.model.providerName} · ${item.model.modelId}`}
+      className="col-span-4 col-start-1 row-start-1 grid min-h-11 min-w-0 grid-cols-subgrid rounded-lg px-2.5 py-1.5 font-normal hover:bg-transparent focus-visible:ring-0"
       onKeyDown={(event: ReactKeyboardEvent<HTMLButtonElement>) => {
         if (
           event.key === "ArrowDown" ||
@@ -254,15 +259,16 @@ const ModelSelectionButton = ({
         >
           {item.model.modelName}
         </span>
-        <span className="w-full truncate text-[11.5px] leading-tight text-muted-foreground">
-          {item.profileLabel &&
-          item.profileLabel.trim().toLowerCase() !== item.model.providerName.trim().toLowerCase()
-            ? `${item.profileLabel} · `
-            : ""}
-          {item.model.providerName} · {item.model.modelId}
-        </span>
+        {item.profileLabel || item.model.providerName !== item.runtime.label ? (
+          <span className="w-full truncate text-[11.5px] leading-tight text-muted-foreground">
+            {item.profileLabel && item.profileLabel !== item.model.providerName
+              ? `${item.profileLabel} · `
+              : ""}
+            {item.model.providerName}
+          </span>
+        ) : null}
       </span>
-      <span className="ml-auto flex shrink-0 items-center gap-1.5 self-center text-[11px] text-muted-foreground">
+      <span className="col-start-4 flex items-center gap-1.5 text-[11px] text-muted-foreground">
         {/* A narrow picker, such as in a side panel, gives the name the room of these details. */}
         <span className="hidden items-center gap-1.5 @[30rem]:flex">
           <ModelCapabilityIcons support={item.model.attachmentSupport} />
@@ -335,6 +341,8 @@ const ModelRow = ({
   item,
   selected,
   favoriteState,
+  effort,
+  onPickEffort,
   disabledReason,
   buttonRef,
   onFocus,
@@ -344,6 +352,14 @@ const ModelRow = ({
   style,
   ariaAttributes,
 }: ModelRowProps): ReactElement => {
+  const variants = item.model.variants;
+  const showQuickEffort =
+    !disabledReason &&
+    !effort.disabledReason &&
+    item.runtime.capabilities.optionalSurfaces.supportsVariants &&
+    variants.length >= 2 &&
+    variants.length <= MAX_EFFORT_SLIDER_STOPS &&
+    (!selected || !effort.options.some((option) => option.disabled));
   return (
     <li
       {...ariaAttributes}
@@ -355,7 +371,7 @@ const ModelRow = ({
     >
       <div
         className={cn(
-          "flex min-w-0 flex-1 items-center gap-1 rounded-lg border transition-colors has-[button[data-model-select]:focus-visible]:ring-2 has-[button[data-model-select]:focus-visible]:ring-inset has-[button[data-model-select]:focus-visible]:ring-ring",
+          "group/model grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] items-center gap-1 rounded-lg border transition-colors has-[button[data-model-select]:focus-visible]:ring-2 has-[button[data-model-select]:focus-visible]:ring-inset has-[button[data-model-select]:focus-visible]:ring-ring",
           selected
             ? "border-primary/25 bg-primary/[0.07] hover:bg-primary/[0.1] dark:border-transparent dark:bg-selected-surface dark:hover:bg-selected-surface"
             : "border-transparent hover:bg-muted/70",
@@ -369,6 +385,15 @@ const ModelRow = ({
           onNavigate={onNavigate}
           onSelect={onSelect}
         />
+        {showQuickEffort ? (
+          <QuickEffort
+            key={modelPickerValueKey(item.value)}
+            modelName={item.model.modelName}
+            variants={variants}
+            value={effort.value}
+            onSelect={(variant) => onPickEffort(item, variant)}
+          />
+        ) : null}
         <ModelFavoriteButton item={item} favoriteState={favoriteState} />
       </div>
     </li>
@@ -379,6 +404,8 @@ type VirtualModelRowData = {
   items: ModelPickerItem[];
   value: ModelPickerValue | null;
   favoriteState: ModelPickerFavoriteState;
+  effort: ModelPickerEffortOptions;
+  onPickEffort: (item: ModelPickerItem, variant: string) => void;
   getModelDisabledReason: ((item: ModelPickerItem) => string | null) | undefined;
   registerButton: (index: number, element: HTMLButtonElement | null) => void;
   onFocus: (modelKey: string) => void;
@@ -397,6 +424,8 @@ const VirtualModelRow = ({
   items,
   value,
   favoriteState,
+  effort,
+  onPickEffort,
   getModelDisabledReason,
   registerButton,
   onFocus,
@@ -411,6 +440,8 @@ const VirtualModelRow = ({
       item={item}
       selected={isSameModelPickerValue(value, item.value)}
       favoriteState={favoriteState}
+      effort={effort}
+      onPickEffort={onPickEffort}
       disabledReason={getModelDisabledReason?.(item) ?? null}
       buttonRef={(element) => registerButton(index, element)}
       onFocus={() => onFocus(modelKey)}
@@ -427,6 +458,8 @@ export function ModelPickerList({
   items,
   value,
   favoriteState,
+  effort,
+  onPickEffort,
   getModelDisabledReason,
   registerButton,
   onFocus,
@@ -470,6 +503,8 @@ export function ModelPickerList({
       items,
       value,
       favoriteState,
+      effort,
+      onPickEffort,
       getModelDisabledReason,
       registerButton,
       onFocus,
@@ -479,6 +514,8 @@ export function ModelPickerList({
     }),
     [
       favoriteState,
+      effort,
+      onPickEffort,
       getModelDisabledReason,
       items,
       onBlur,
@@ -530,6 +567,8 @@ export function ModelPickerList({
               item={item}
               selected={isSameModelPickerValue(value, item.value)}
               favoriteState={favoriteState}
+              effort={effort}
+              onPickEffort={onPickEffort}
               disabledReason={getModelDisabledReason?.(item) ?? null}
               buttonRef={(element) => registerButton(index, element)}
               onFocus={() => onFocus(modelKey)}

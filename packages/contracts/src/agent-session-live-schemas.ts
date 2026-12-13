@@ -162,6 +162,9 @@ export const agentSessionLiveSnapshotSchema = z
     pendingQuestions: z.array(agentSessionLivePendingQuestionRequestSchema),
     contextUsage: agentSessionContextUsageSchema.nullable(),
     model: agentModelSelectionSchema.optional(),
+    /** Null means the runtime cannot identify the model that accepts steers. */
+    runningTurnModel: agentModelSelectionSchema.nullish(),
+    canUpdateTurnSettings: z.boolean().optional(),
     policyNotice: agentSessionLiveNoticeSchema.optional(),
     approvalPolicyFailure: agentSessionLiveNoticeSchema.optional(),
     /**

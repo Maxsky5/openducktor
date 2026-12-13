@@ -902,7 +902,7 @@ function AuthConsumer() {}
     expect(toStreamPart(item, "message-history")[0]).not.toEqual(
       expect.objectContaining({ startedAtMs: expect.any(Number) }),
     );
-    expect(toStreamPart(item, "message-live", { allowStartedAtOnly: true })[0]).toEqual(
+    expect(toStreamPart(item, "message-live", { running: true })[0]).toEqual(
       expect.objectContaining({ startedAtMs: 1000 }),
     );
   });

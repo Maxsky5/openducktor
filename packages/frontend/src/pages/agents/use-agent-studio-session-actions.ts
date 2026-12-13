@@ -313,6 +313,7 @@ export function useAgentStudioSessionActions({
     runtimeDescriptor: sessionState.runtimeDescriptor,
     modelCatalog: selectedSession.runtimeData.modelCatalog,
     messages: loadedSession?.messages.items,
+    runningTurnSelection: loadedSession?.runningTurnModel,
     isSessionWorking: sessionState.isSessionWorking,
     foregroundTurnActive: loadedSession?.foregroundTurnActive,
     isWaitingInput: sessionState.isWaitingInput,

@@ -30,7 +30,7 @@ export type ActiveCodexTurn = {
   isTurnSettled: () => boolean;
   markTurnSettled: () => void;
   handledRequestKeys: Set<string>;
-  model: AgentModelSelection;
+  model: AgentModelSelection | undefined;
   turnId?: string;
 };
 
@@ -83,6 +83,17 @@ export const trimOldestMapKeys = <Value>(map: Map<string, Value>, maxSize: numbe
     }
     map.delete(oldestKey);
   }
+};
+
+const rpcErrorSchema = z.object({ code: z.number(), message: z.string().min(1) });
+
+export const readCodexRpcError = (cause: unknown) => {
+  for (let current = cause; current instanceof Error; current = current.cause) {
+    if (current.cause instanceof Error) continue;
+    const nativeError = rpcErrorSchema.safeParse(current.cause);
+    if (nativeError.success) return nativeError.data;
+  }
+  return null;
 };
 
 export const isCodexThreadNotLoadedError = (cause: unknown): boolean => {

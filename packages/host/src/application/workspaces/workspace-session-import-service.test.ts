@@ -388,9 +388,20 @@ describe("external workspace session import", () => {
     const h = await setup();
     await h.discover();
     h.state[flag] = true;
+    const inspect = h.adapter.sessionImport.inspectSession;
+    h.adapter.sessionImport.inspectSession = (ref) =>
+      inspect(ref).pipe(
+        Effect.map((source) => ({
+          ...source,
+          dispose: Effect.sync(() => {
+            h.calls.push("dispose");
+          }),
+        })),
+      );
     await expect(Effect.runPromise(h.service.importSession(h.input))).rejects.toThrow();
     expect(await Effect.runPromise(h.store.listActive({ workspaceId: "fairnest" }))).toEqual([]);
     expect(h.calls).not.toContain("attach");
+    expect(h.calls.includes("dispose")).toBe(flag === "failSave");
   });
 
   test("keeps the saved record after live publication fails", async () => {

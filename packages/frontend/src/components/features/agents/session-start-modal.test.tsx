@@ -880,7 +880,7 @@ describe("SessionStartModal", () => {
     unmount();
   });
 
-  test("prompts to select a model inside the unified picker when no model is selected", async () => {
+  test("hides options until a model is selected", async () => {
     const { unmount } = render(
       createElement(SessionStartModal, {
         model: createModel({ selectedModelSelection: null }),
@@ -890,7 +890,7 @@ describe("SessionStartModal", () => {
     const modelPicker = getFieldButton("session-start-model-picker-field");
     expect(modelPicker.hasAttribute("disabled")).toBe(false);
     await act(async () => fireEvent.click(modelPicker));
-    expect(screen.getByText("Select a model first to configure options.")).toBeTruthy();
+    expect(screen.queryByLabelText("Model options")).toBeNull();
 
     unmount();
   });

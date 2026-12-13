@@ -80,6 +80,7 @@ export type CodexAppServerThreadListResponse = {
 export type CodexAppServerPort = {
   request(
     input: CodexAppServerRequestInput,
+    onResponse?: () => void,
   ): Effect.Effect<CodexAppServerRequestResult, CodexAppServerError>;
   listLoadedThreads(
     input: CodexAppServerLoadedThreadListInput,

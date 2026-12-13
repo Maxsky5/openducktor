@@ -1,4 +1,5 @@
 import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
+import { modelEffortOptions, modelEffortLabel } from "../model-selection/model-selection-options";
 import { supportsTaskTargetBranchSelection } from "@openducktor/workflows";
 import {
   resolveRuntimeProfileId,
@@ -373,17 +374,14 @@ export function useSessionStartModalState({
 
   const variantOptions = useMemo<SelectOption[]>(() => {
     if (selectedModelEntry) {
-      return selectedModelEntry.variants.map((variant) => ({
-        value: variant,
-        label: variant,
-      }));
+      return modelEffortOptions(selectedModelEntry);
     }
 
     if (!visibleSelection?.variant) {
       return [];
     }
 
-    return [{ value: visibleSelection.variant, label: visibleSelection.variant }];
+    return [{ value: visibleSelection.variant, label: modelEffortLabel(visibleSelection.variant) }];
   }, [selectedModelEntry, visibleSelection?.variant]);
 
   const orderedStartModes = useMemo<AgentSessionStartMode[]>(() => {

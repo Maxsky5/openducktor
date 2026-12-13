@@ -283,6 +283,7 @@ export type AgentSessionState = {
   runtimeStatusMessage: string | null;
   /** Native foreground activity, separate from background work and delivery. */
   foregroundTurnActive?: boolean | undefined;
+  runningTurnModel?: AgentModelSelection | null | undefined;
   statusUnavailableReason?: string | null | undefined;
   /** The native goal that the runtime reports. Live only; OpenDucktor stores no goal. */
   goal?: import("@openducktor/contracts").AgentSessionGoal | undefined;

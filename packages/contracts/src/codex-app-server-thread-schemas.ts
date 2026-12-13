@@ -2,7 +2,6 @@ import { z } from "zod";
 import {
   codexInt32Schema,
   codexInt64Schema,
-  codexUint16Schema,
   codexUint32Schema,
   codexUint64Schema,
 } from "./codex-app-server-number-schemas";
@@ -11,6 +10,7 @@ import {
   codexAppServerReasoningEffortSchema,
   codexAppServerThreadGoalStatusSchema,
   codexAppServerUserInputSchema,
+  functionCallOutputBodySchema,
 } from "./codex-app-server-request-schemas";
 const codexAppServerJsonValueSchema = z.json();
 
@@ -182,8 +182,18 @@ export type CodexAppServerMcpToolCallResult = NonNullable<
 const codexAppServerCollabAgentToolCallThreadItemSchema = z.object({
   type: z.literal("collabAgentToolCall"),
   id: z.string(),
-  tool: z.enum(["spawnAgent", "sendInput", "resumeAgent", "wait", "closeAgent"]),
-  status: z.enum(["inProgress", "completed", "failed"]),
+  tool: z.enum([
+    "spawnAgent",
+    "sendInput",
+    "resumeAgent",
+    "wait",
+    "closeAgent",
+    "sendMessage",
+    "followupTask",
+    "interruptAgent",
+    "listAgents",
+  ]),
+  status: z.enum(["inProgress", "completed", "failed", "interrupted"]),
   senderThreadId: z.string(),
   receiverThreadIds: z.array(z.string()),
   prompt: z.string().nullable(),
@@ -238,10 +248,18 @@ export const codexAppServerThreadItemSchema = z.discriminatedUnion("type", [
     type: z.literal("agentMessage"),
     id: z.string(),
     text: z.string(),
-    phase: z.enum(["commentary", "final_answer"]).nullable(),
+    phase: z.enum(["commentary", "partial_answer", "final_answer"]).nullable(),
     memoryCitation: codexAppServerMemoryCitationSchema.nullable(),
     delivery: z.literal("async").nullable().optional(),
     questions: z.unknown().nullable().optional(),
+  }),
+  z.object({
+    ...codexAppServerThreadItemTimes,
+    type: z.literal("functionCallOutput"),
+    id: z.string(),
+    name: z.string(),
+    namespace: z.string().nullable(),
+    output: functionCallOutputBodySchema,
   }),
   z.object({
     ...codexAppServerThreadItemTimes,
@@ -314,23 +332,32 @@ export const codexAppServerThreadItemSchema = z.discriminatedUnion("type", [
     id: z.string(),
     durationMs: codexUint64Schema,
   }),
-  z.object({
-    ...codexAppServerThreadItemTimes,
-    type: z.literal("imageGeneration"),
-    id: z.string(),
-    status: z.string(),
-    revisedPrompt: z.string().nullable(),
-    result: z.string(),
-    transparentBackground: z.boolean().nullable().optional(),
-    failure: z
-      .object({
-        type: z.literal("usageLimitExceeded"),
-        limitId: z.string(),
-        resetsAt: codexInt64Schema.nullable(),
-      })
-      .nullable(),
-    savedPath: z.string().optional(),
-  }),
+  z
+    .object({
+      ...codexAppServerThreadItemTimes,
+      type: z.literal("imageGeneration"),
+      id: z.string(),
+      status: z.string(),
+      revisedPrompt: z.string().nullable(),
+      result: z.string().optional(),
+      fileId: z.string().optional(),
+      inputImages: z.array(z.object({ path: z.string(), sha256: z.string() })).optional(),
+      generationId: z.string().nullish(),
+      imageMetadata: z.record(z.string(), z.unknown()).optional(),
+      transparentBackground: z.boolean().nullable().optional(),
+      failure: z
+        .object({
+          type: z.literal("usageLimitExceeded"),
+          limitId: z.string(),
+          resetsAt: codexInt64Schema.nullable(),
+        })
+        .nullable(),
+      savedPath: z.string().optional(),
+    })
+    .refine(
+      (item) => (item.result !== undefined) !== (item.fileId !== undefined),
+      "Expected either result or fileId.",
+    ),
   z.object({
     ...codexAppServerThreadItemTimes,
     type: z.literal("enteredReviewMode"),
@@ -360,40 +387,8 @@ export type CodexAppServerHookPromptFragment = Extract<
   { type: "hookPrompt" }
 >["fragments"][number];
 
-const codexAppServerCodexErrorInfoSchema = z.union([
-  z.enum([
-    "contextWindowExceeded",
-    "sessionBudgetExceeded",
-    "usageLimitExceeded",
-    "rateLimitExceeded",
-    "flexUnavailable",
-    "serverOverloaded",
-    "modelNotFound",
-    "policyCapacityUnavailable",
-    "cyberPolicy",
-    "misalignmentPolicyViolation",
-    "tooManyDenials",
-    "internalServerError",
-    "unauthorized",
-    "badRequest",
-    "threadRollbackFailed",
-    "sandboxError",
-    "other",
-  ]),
-  z.object({
-    httpConnectionFailed: z.object({ httpStatusCode: codexUint16Schema.nullable() }),
-  }),
-  z.object({
-    responseStreamConnectionFailed: z.object({ httpStatusCode: codexUint16Schema.nullable() }),
-  }),
-  z.object({
-    responseStreamDisconnected: z.object({ httpStatusCode: codexUint16Schema.nullable() }),
-  }),
-  z.object({
-    responseTooManyFailedAttempts: z.object({ httpStatusCode: codexUint16Schema.nullable() }),
-  }),
-  z.object({ activeTurnNotSteerable: z.object({ turnKind: z.enum(["review", "compact"]) }) }),
-]);
+// Codex permits future shapes even under a known error key.
+const codexAppServerCodexErrorInfoSchema = z.union([z.string(), z.record(z.string(), z.unknown())]);
 
 export type CodexAppServerCodexErrorInfo = z.output<typeof codexAppServerCodexErrorInfoSchema>;
 

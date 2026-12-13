@@ -59,6 +59,7 @@ const prepareHistoryImage = (
       if (result.kind !== "revision") return yield* imageWorkerFailure(item.id, "protocol");
       return codexImageGenerationPart(item, context, result.revision);
     }
+    if (item.result === undefined) return codexImageGenerationPart(item, context);
     yield* exchangeImageWorkerMessage(
       channel,
       {

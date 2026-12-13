@@ -9,6 +9,7 @@ import {
   buildModelPickerItems,
   isSameModelPickerValue,
   type ModelPickerFavoriteState,
+  type ModelPickerItem,
   type ModelPickerRuntime,
   type ModelPickerSelectionPolicy,
   type ModelPickerValue,
@@ -306,6 +307,20 @@ function useModelPickerController({
     focusModel(target);
   };
 
+  const closeAfterSelection = (): void => {
+    setSearchQuery("");
+    handleOpenChange(false);
+  };
+
+  const onPickEffort = (item: ModelPickerItem, variant: string) => {
+    if (isSameModelPickerValue(value, item.value)) {
+      if (variant !== options.effort.value) void options.effort.onSelect(variant);
+    } else {
+      onValueChange({ ...item.value, variant });
+    }
+    closeAfterSelection();
+  };
+
   const onSelect = (index: number, close: boolean, skipEmit = false): void => {
     const item = items[index]!;
     if (effectiveGetModelDisabledReason?.(item)) return;
@@ -324,15 +339,7 @@ function useModelPickerController({
       });
       onValueChange(emitted);
     }
-    if (close) {
-      wasOpenBeforeReadOnlyRef.current = false;
-      pendingFocusKey.current = null;
-      focusedModelKey.current = null;
-      lastEmittedValueRef.current = null;
-      setSearchQuery("");
-      setOpen(false);
-      onOpenChange?.(false);
-    }
+    if (close) closeAfterSelection();
   };
 
   const handleOpenChange = (nextOpen: boolean): void => {
@@ -456,6 +463,7 @@ function useModelPickerController({
     onModelBlur,
     onNavigate,
     onSelect,
+    onPickEffort,
     handleOpenChange,
     onRowsRendered,
     focusInitialPopoverControl,
@@ -549,6 +557,8 @@ function ModelPickerPopoverPanel({
               onFocus={ctrl.onModelFocus}
               onBlur={ctrl.onModelBlur}
               onNavigate={ctrl.onNavigate}
+              effort={options.effort}
+              onPickEffort={ctrl.onPickEffort}
               onSelect={ctrl.onSelect}
               activeView={ctrl.activeView}
               searchQuery={ctrl.searchQuery}

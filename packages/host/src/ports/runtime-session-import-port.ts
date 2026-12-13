@@ -6,6 +6,7 @@ type HostSessionImportSource = {
   metadata: WorkspaceSessionExternal;
   selectedModel: AgentSessionModelSelection | null;
   attach: Effect.Effect<void, HostError>;
+  dispose?: Effect.Effect<void>;
 };
 export type RuntimeSessionImportPort = {
   /** Scans root conversations for one workspace checkout of the shared runtime. */

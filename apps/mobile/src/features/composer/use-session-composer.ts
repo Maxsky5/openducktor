@@ -47,12 +47,14 @@ import { useSessionMentions } from "./use-session-mentions";
 import { sessionAddressOfTarget } from "@/features/session/session-visible-target";
 
 type ComposerSessionFacts = {
+  runningTurnSelection: AgentSessionState["runningTurnModel"];
   /** The latest user message that names a model: it started or joined the running turn. */
   runningTurnMessage: AgentChatMessage | null;
   waitingInputPlaceholder: string | null;
 };
 
 const NO_FACTS: ComposerSessionFacts = Object.freeze({
+  runningTurnSelection: undefined,
   runningTurnMessage: null,
   waitingInputPlaceholder: null,
 });
@@ -60,6 +62,7 @@ const NO_FACTS: ComposerSessionFacts = Object.freeze({
 const selectComposerFacts = (session: AgentSessionState | null): ComposerSessionFacts => {
   if (!session) return NO_FACTS;
   return {
+    runningTurnSelection: session.runningTurnModel,
     runningTurnMessage: findRunningTurnMessage(session.messages.items),
     waitingInputPlaceholder: getAgentSessionWaitingInputPlaceholder(session),
   };
@@ -229,6 +232,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     runtimeDescriptor: descriptor,
     modelCatalog,
     messages: runningTurnMessages,
+    runningTurnSelection: composerFacts.runningTurnSelection,
     isSessionWorking: facts.isWorking,
     foregroundTurnActive: facts.foregroundTurnActive,
     isWaitingInput: facts.isWaitingInput,

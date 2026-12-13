@@ -16,6 +16,7 @@ import type {
   TaskCompletionObservation,
   WorkspaceSession,
 } from "@openducktor/contracts";
+import { HostInvokeError } from "@openducktor/host-client";
 import { QueryClient } from "@tanstack/react-query";
 import { act, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
@@ -644,6 +645,58 @@ describe("useRepoSessionReadModel", () => {
       state.queryClient.clear();
     }
   });
+  test.each(["response", "event"] as const)(
+    "shows a refused submission once with the %s first",
+    async (first) => {
+      const state = createState((emit) =>
+        emit(createLiveSnapshotEnvelope({ sessions: [snapshot()] })),
+      );
+      const { response, submitted, send } = createPendingResponseSend(state);
+      try {
+        await state.harness.mount();
+        await state.harness.waitFor((value) => value.sessionReadModelLoadState.kind === "ready");
+        let receipt!: ReturnType<typeof send>;
+        await state.harness.run(() => {
+          receipt = send(state.getSession()!, [{ kind: "text", text: "Continue" }]);
+        });
+        const { submissionId } = await submitted.promise;
+        const observation = {
+          ref: snapshot().ref,
+          kind: "submission",
+          pending: false,
+          nativeOutcome: "refused",
+          submissionId,
+          failure: {
+            stage: "submission",
+            code: "unsupported",
+            message: "Unsupported effort.",
+            nextAction: "Change the model.",
+          },
+        } as const;
+        const publish = () => state.emit({ type: "session_operation_updated", observation });
+        if (first === "event") await state.harness.run(publish);
+        await state.harness.run(async () => {
+          response.reject(
+            new HostInvokeError("Unsupported effort.", { kind: "session_operation", observation }),
+          );
+          await expect(receipt).rejects.toThrow("Unsupported effort.");
+        });
+        if (first === "response") await state.harness.run(publish);
+        const failures = sessionMessagesToArray(state.getSession()!).filter((message) =>
+          message.content.includes("Unsupported effort."),
+        );
+        expect(failures.map((message) => message.content)).toEqual([
+          "Unsupported effort. Change the model.",
+        ]);
+        expect(state.getSession()?.pendingSubmissionId).toBeUndefined();
+        expect(state.getSession()?.status).toBe("idle");
+      } finally {
+        await state.harness.unmount();
+        state.queryClient.clear();
+      }
+    },
+  );
+
   test.each([
     { outcome: "not_issued", responseFirst: true },
     { outcome: "not_issued", responseFirst: false },

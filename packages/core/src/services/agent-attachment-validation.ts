@@ -56,6 +56,14 @@ export const readAttachmentValidationError = (
     return `${modelLabel} does not support ${attachment.kind} attachments.`;
   }
 
+  // Some runtimes select a decoder by file extension. A MIME type can cover several extensions.
+  const extensions = support.fileExtensions?.[attachment.kind];
+  if (extensions?.length) {
+    return extensions.includes(readFileExtension(attachment.name))
+      ? null
+      : `${modelLabel} supports ${attachment.kind} attachments only as ${extensions.join(", ")}.`;
+  }
+
   const supportedMimeTypes = support.mimeTypes?.[attachment.kind];
   if (!supportedMimeTypes || supportedMimeTypes.length === 0) {
     return null;

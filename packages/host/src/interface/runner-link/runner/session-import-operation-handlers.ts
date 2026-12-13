@@ -33,7 +33,16 @@ export const createSessionImportOperationHandlers = (
 ): OperationHandlers<typeof SESSION_IMPORT_OPERATIONS> => {
   const scans = new Map<string, Scan>();
   // The server runs one import at a time, so the runner keeps only the source of the last read.
-  let inspected: { inspectionId: string; attach: Effect.Effect<void, HostError> } | null = null;
+  let inspected: {
+    inspectionId: string;
+    attach: Effect.Effect<void, HostError>;
+    dispose: Effect.Effect<void>;
+  } | null = null;
+  const release = Effect.suspend(() => {
+    const source = inspected;
+    inspected = null;
+    return source?.dispose ?? Effect.void;
+  });
   /** The adapter of the runtime of `binding`. A restarted runtime has another adapter. */
   const adapterOf = (
     binding: RuntimeQueryAdapterBinding,
@@ -87,11 +96,21 @@ export const createSessionImportOperationHandlers = (
       }),
     "sessionImport.inspect": ({ adapter, request }) =>
       adapterOf(adapter, request).pipe(
+        Effect.tap(() => release),
         Effect.flatMap((current) => current.sessionImport.inspectSession(request)),
         Effect.map((source) => {
           const inspectionId = crypto.randomUUID();
-          inspected = { inspectionId, attach: source.attach };
-          return { inspectionId, metadata: source.metadata, selectedModel: source.selectedModel };
+          inspected = {
+            inspectionId,
+            attach: source.attach,
+            dispose: source.dispose ?? Effect.void,
+          };
+          return {
+            inspectionId,
+            canDispose: true,
+            metadata: source.metadata,
+            selectedModel: source.selectedModel,
+          };
         }),
       ),
     "sessionImport.attach": ({ inspectionId }) =>
@@ -100,7 +119,11 @@ export const createSessionImportOperationHandlers = (
         if (source?.inspectionId !== inspectionId)
           return Effect.fail(invalidImport("The source conversation changed. Reload sessions."));
         inspected = null;
-        return source.attach;
+        return source.attach.pipe(Effect.ensuring(source.dispose));
       }),
+    "sessionImport.dispose": ({ inspectionId }) =>
+      Effect.suspend(() => (inspected?.inspectionId === inspectionId ? release : Effect.void)).pipe(
+        Effect.as(null),
+      ),
   };
 };

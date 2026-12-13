@@ -33,6 +33,23 @@ const makeCatalogWithProfile = (): AgentModelCatalog => ({
 });
 
 describe("model-selection-options", () => {
+  test("keeps the native effort value and description in the shared picker", () => {
+    const catalog = makeCatalogWithProfile();
+    const options = resolveModelSelectionOptions({
+      selectionCatalog: {
+        ...catalog,
+        models: catalog.models.map((model) => ({
+          ...model,
+          variants: ["persistent"],
+          variantDescriptions: { persistent: "Work on long tasks." },
+        })),
+      },
+      selectedModelSelection: makeSelectedSessionModel(),
+    });
+    expect(options.variantOptions).toEqual([
+      { value: "persistent", label: "∞ Persistent", description: "Work on long tasks." },
+    ]);
+  });
   test("keeps current-session options when catalog metadata is unavailable", () => {
     const options = resolveModelSelectionOptions({
       selectionCatalog: {
@@ -146,7 +163,31 @@ describe("findRunningTurnModelEntry", () => {
     expect(findRunningTurnModelEntry(catalog, messages)?.id).toBe("anthropic/claude-sonnet");
   });
 
+  test("validates steers against the live model after a switch in either direction", () => {
+    const audio = {
+      ...catalog.models[0]!,
+      id: "anthropic/audio",
+      modelId: "audio",
+      attachmentSupport: { audio: true, image: false, video: false, pdf: false },
+    };
+    const models = { ...catalog, models: [...catalog.models, audio] };
+    const selected = makeSelectedSessionModel();
+    const original = [userMessage("started", "claude-sonnet")];
+    expect(findRunningTurnModelEntry(models, original, { ...selected, modelId: "audio" })).toBe(
+      audio,
+    );
+    expect(
+      findRunningTurnModelEntry(models, [userMessage("started", "audio")], selected)?.modelId,
+    ).toBe("claude-sonnet");
+    expect(
+      findRunningTurnModelEntry(models, original, { ...selected, modelId: "unlisted" }),
+    ).toBeNull();
+  });
+
   test("returns null when the model of the running turn is unknown", () => {
+    expect(
+      findRunningTurnModelEntry(catalog, [userMessage("previous", "claude-sonnet")], null),
+    ).toBeNull();
     expect(findRunningTurnMessage([userMessage("no model")])).toBeNull();
     expect(findRunningTurnModelEntry(catalog, [userMessage("no model")])).toBeNull();
     expect(findRunningTurnModelEntry(catalog, [userMessage("other", "claude-opus")])).toBeNull();

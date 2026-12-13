@@ -79,6 +79,7 @@ const mapAggregateStatus = (
   if (status === "inProgress") {
     return { status: "running" };
   }
+  if (status === "interrupted") return { status: "cancelled" };
   if (status === "failed") {
     return { status: "error", error: `Codex ${tool} subagent call failed.` };
   }
@@ -93,7 +94,7 @@ const statusForChild = (item: CodexCollabItem, childThreadId: string): StatusMap
   if (item.tool === "closeAgent" && item.status === "completed") {
     return { status: "cancelled" };
   }
-  if (item.status === "failed") {
+  if (item.status === "failed" || item.status === "interrupted") {
     return mapAggregateStatus(item.status, item.tool);
   }
   if (item.tool === "wait" && item.status !== "inProgress") {
@@ -162,12 +163,7 @@ const collabAgentParts = (
 ): AgentStreamPart[] => {
   const creationDescription = creationDescriptionForPrompt(item.tool, item.prompt);
   if (item.receiverThreadIds.length === 0) {
-    if (item.tool !== "spawnAgent") {
-      throw itemError(item, "missing receiverThreadIds for linked collab tool", {
-        tool: item.tool,
-        parentThreadId: item.senderThreadId,
-      });
-    }
+    if (item.tool !== "spawnAgent") return [];
     const mapped = mapAggregateStatus(item.status, item.tool);
     const link: CodexSubagentLinkInput = {
       parentThreadId: item.senderThreadId,
@@ -200,7 +196,7 @@ const collabAgentParts = (
       metadata: collabMetadata(item, item.senderThreadId, childThreadId),
       preferItemCorrelationKey: item.tool === "spawnAgent",
       allowStatusRestart: item.tool === "resumeAgent" && mapped.status === "running",
-      ...codexToolTimingFields(item, { allowStartedAtOnly: mapped.status === "running" }),
+      ...codexToolTimingFields(item, { running: mapped.status === "running" }),
     };
     if (ctx.runtimeId) {
       link.runtimeId = ctx.runtimeId;

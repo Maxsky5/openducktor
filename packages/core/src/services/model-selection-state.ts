@@ -256,7 +256,7 @@ export const resolveModelSelectionForPair = ({
   currentSelection: AgentModelSelection | null;
   defaultSelection: AgentModelSelection | null;
   selectedModel: AgentModelSelection | null;
-  value: AgentModelFavorite;
+  value: AgentModelFavorite & { variant?: string | undefined };
 }): ResolvedModelPair | null => {
   if (!catalog || (catalog.runtime?.kind && catalog.runtime.kind !== value.runtimeKind)) {
     return null;
@@ -281,8 +281,7 @@ export const resolveModelSelectionForPair = ({
     modelKey: `${model.providerId}/${model.modelId}`,
     runtimeKind: value.runtimeKind,
     runtimeProfileId: value.runtimeProfileId,
-    // Keep only the effort and speed of the replaced selection, never a runtime default.
-    preferredVariant: currentSelection?.variant,
+    preferredVariant: value.variant ?? currentSelection?.variant,
     preferredSpeed: selectionSpeedPreference(currentCatalog, currentSelection),
   });
   if (

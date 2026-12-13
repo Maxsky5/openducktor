@@ -399,6 +399,47 @@ const settingsCatalog = {
 } satisfies AgentRuntimeCatalog;
 
 describe("explicit settings ordering", () => {
+  test("applies a live model change before the foreground turn ends", async () => {
+    const h = setup(
+      "codex",
+      Effect.succeed({
+        models: {
+          ...settingsCatalog.models,
+          catalog: {
+            ...settingsCatalog.models.catalog,
+            runtime: RUNTIME_DESCRIPTORS_BY_KIND.codex,
+          },
+        },
+      }),
+      [],
+      () => ({
+        ref: { ...target, runtimeKind: "codex" },
+        title: "Session",
+        startedAt: "2026-10-13T12:00:00Z",
+        activity: "running",
+        canUpdateTurnSettings: true,
+        pendingApprovals: [],
+        pendingQuestions: [],
+        contextUsage: null,
+      }),
+    );
+    try {
+      await Effect.runPromise(
+        h.commands
+          .updateSessionModel({
+            ...h.target,
+            model: { providerId: "provider", modelId: "next", profileId: "build" },
+          })
+          .pipe(Effect.timeout("1 second")),
+      );
+      expect(h.order).toEqual(["settings"]);
+      expect(h.live().model?.modelId).toBe("next");
+      expect(h.live().activity).toBe("running");
+    } finally {
+      await Effect.runPromise(h.commands.shutdownOperations());
+    }
+  });
+
   test("applies settings and delivers the queue after a Claude foreground turn reaches Idle", async () => {
     const nativeSession = createClaudeSession({
       externalSessionId: target.externalSessionId,

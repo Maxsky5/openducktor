@@ -1,7 +1,11 @@
 import { type SpawnOptionsWithStdioTuple, type StdioPipe, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { toCodexModelCatalog } from "@openducktor/adapters-codex-app-server";
-import { parseCodexAppServerRequestResult, type RuntimeProfileId } from "@openducktor/contracts";
+import {
+  parseCodexAppServerRequestResult,
+  type CodexAppServerModelListResponse,
+  type RuntimeProfileId,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
 import { redactError } from "../../domain/runtimes/secret-redaction";
 import {
@@ -155,38 +159,44 @@ export const createCodexModelCatalogPreview =
                 },
               });
               yield* transport.notify({ method: "initialized" });
-              const response = yield* transport
-                .request({
-                  method: "model/list",
-                  params: {},
-                })
-                .pipe(
-                  Effect.mapError((cause) =>
-                    isCodexUnauthorizedCause(cause)
-                      ? new HostOperationError({
-                          operation: "codexModelCatalogPreview.auth",
-                          message: formatCodexAuthErrorMessage(
-                            profileLabel,
-                            loginFolder,
-                            redact(errorMessage(cause)),
+              const data: CodexAppServerModelListResponse["data"] = [];
+              let cursor: string | null = null;
+              do {
+                const response = yield* transport
+                  .request({
+                    method: "model/list",
+                    params: cursor === null ? {} : { cursor },
+                  })
+                  .pipe(
+                    Effect.mapError((cause) =>
+                      isCodexUnauthorizedCause(cause)
+                        ? new HostOperationError({
+                            operation: "codexModelCatalogPreview.auth",
+                            message: formatCodexAuthErrorMessage(
+                              profileLabel,
+                              loginFolder,
+                              redact(errorMessage(cause)),
+                            ),
+                            cause: redactError(cause, redact),
+                          })
+                        : toHostOperationError(
+                            redactError(cause, redact),
+                            "codexModelCatalogPreview.modelList",
                           ),
-                          cause: redactError(cause, redact),
-                        })
-                      : toHostOperationError(
-                          redactError(cause, redact),
-                          "codexModelCatalogPreview.modelList",
-                        ),
-                  ),
-                );
-              return yield* Effect.try({
-                try: () =>
-                  toCodexModelCatalog(parseCodexAppServerRequestResult("model/list", response)),
-                catch: (cause) =>
-                  toHostOperationError(
-                    redactError(cause, redact),
-                    "codexModelCatalogPreview.parse",
-                  ),
-              });
+                    ),
+                  );
+                const page: CodexAppServerModelListResponse = yield* Effect.try({
+                  try: () => parseCodexAppServerRequestResult("model/list", response),
+                  catch: (cause) =>
+                    toHostOperationError(
+                      redactError(cause, redact),
+                      "codexModelCatalogPreview.parse",
+                    ),
+                });
+                data.push(...page.data);
+                cursor = page.nextCursor;
+              } while (cursor !== null);
+              return toCodexModelCatalog({ data, nextCursor: null });
             }),
           ({ child, transport, isClosed }) =>
             Effect.gen(function* () {

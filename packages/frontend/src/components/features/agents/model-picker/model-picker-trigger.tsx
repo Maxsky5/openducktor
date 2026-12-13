@@ -5,6 +5,7 @@ import type { ComponentProps, ReactElement, Ref } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import type { Button } from "@/components/ui/button";
 import { ShortcutButton } from "@/features/shortcuts/shortcut-controls";
+import { effortLabel } from "@/lib/effort-label";
 import { cn } from "@/lib/utils";
 import "./step-track-slider.css";
 
@@ -91,7 +92,7 @@ export function ModelPickerTrigger({
             data-slot="trigger-effort"
             className="shrink-0 rounded-md border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-medium leading-none text-secondary-foreground"
           >
-            {summary.effortLabel}
+            {effortLabel(summary.effortLabel)}
           </span>
         ) : null}
         {showSpeed ? (

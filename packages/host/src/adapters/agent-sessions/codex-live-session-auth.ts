@@ -1,4 +1,7 @@
-import type { CodexJsonRpcRequest } from "@openducktor/adapters-codex-app-server";
+import type {
+  CodexJsonRpcRequest,
+  CodexJsonRpcTransport,
+} from "@openducktor/adapters-codex-app-server";
 import { errorMessage } from "../../effect/host-errors";
 import type {
   CodexAppServerRequestResult,
@@ -8,16 +11,17 @@ import { mapCodexTurnCompletedError } from "../codex/codex-app-server-transport-
 import { formatCodexAuthErrorMessage, isCodexUnauthorizedCause } from "../codex/codex-auth-error";
 
 export const wrapCodexAuthTransport = (
-  transport: {
-    readonly request: (input: CodexJsonRpcRequest) => Promise<CodexAppServerRequestResult>;
-  },
+  transport: CodexJsonRpcTransport,
   profileLabel: string,
   loginFolder: string | null,
 ) => ({
   ...transport,
-  request: async (input: CodexJsonRpcRequest): Promise<CodexAppServerRequestResult> => {
+  request: async (
+    input: CodexJsonRpcRequest,
+    onResponse?: () => void,
+  ): Promise<CodexAppServerRequestResult> => {
     try {
-      const result = await transport.request(input);
+      const result = await transport.request(input, onResponse);
       if (
         input.method === "turn/start" &&
         "turn" in result &&

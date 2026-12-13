@@ -59,8 +59,7 @@ export const build: SceneBuilder = (scene) => {
   picker.select(modelKey(SPEC_PICKED), picked);
   scene.at(picked, () => trigger.set(SPEC_PICKED));
 
-  // 4. You drag the effort thumb from medium to xhigh. The label over the thumb follows it, and
-  //    the trigger shows the new effort on release.
+  // 4. You drag the thumb from medium to xhigh. The track highlights each level as you pass it.
   const pressed = cursor.point(effort.thumb, picked + 0.6, 0.6) + 0.1;
   scene.mark("effort", pressed);
   const released = cursor.drag(pressed, DRAG, () => ({

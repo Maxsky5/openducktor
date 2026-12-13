@@ -6,6 +6,7 @@ import type {
 import type { AgentModelCatalog } from "@openducktor/core";
 import { useRuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { useRuntimeModelCatalogs } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
+import { effortLabel } from "@/lib/effort-label";
 import { type ReactElement, useId, useMemo } from "react";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { SESSION_MODEL } from "./agent-asset-form-model";
@@ -18,17 +19,6 @@ import { type ModelOption, modelOptions } from "./agent-asset-model-options";
 
 const SESSION_OPTION = { value: "", label: "Same as the main session" };
 
-const EFFORT_LABELS = new Map([
-  ["none", "None"],
-  ["minimal", "Minimal"],
-  ["low", "Low"],
-  ["medium", "Medium"],
-  ["high", "High"],
-  ["xhigh", "Extra high"],
-  ["max", "Max"],
-  ["ultra", "Ultra"],
-]);
-const effortLabel = (effort: string) => EFFORT_LABELS.get(effort) ?? effort;
 const DEFAULT_EFFORT = { value: "", label: "Default" };
 
 const effortsFor = (

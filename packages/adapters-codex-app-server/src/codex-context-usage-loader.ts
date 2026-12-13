@@ -93,7 +93,7 @@ export class CodexContextUsageLoader {
         this.deps.runtimeEvents.loadSessionContextUsage(
           runtime.runtimeId,
           input.externalSessionId,
-          async () => {
+          async (onResponse) => {
             const resumeInput: CodexAppServerThreadResumeParams = {
               config: await this.wait(
                 guard,
@@ -108,7 +108,7 @@ export class CodexContextUsageLoader {
               resumeInput.cwd = input.workingDirectory;
             }
             const client = this.deps.sessionClient(runtime.client, sessionPolicy);
-            const response = await this.wait(guard, client.threadResume(resumeInput));
+            const response = await this.wait(guard, client.threadResume(resumeInput, onResponse));
             this.assertActive(guard);
             const recoveredSession = sessionStateFromExistingThread(
               input,
@@ -122,6 +122,7 @@ export class CodexContextUsageLoader {
                 recoveredSession,
                 this.deps.localSessions.get(input.externalSessionId),
               ),
+              response,
             );
             this.deps.clearThreadInventory(runtime.runtimeId);
           },
@@ -172,7 +173,7 @@ export class CodexContextUsageLoader {
         this.deps.runtimeEvents.loadSessionContextUsage(
           input.runtimeId,
           input.externalSessionId,
-          async () => {
+          async (onResponse) => {
             const mcpOverrides = targetSession?.mcpOverrides ?? session.mcpOverrides;
             const resumeInput: CodexAppServerThreadResumeParams = {
               config: await this.wait(
@@ -191,7 +192,7 @@ export class CodexContextUsageLoader {
               this.deps.runtimeClients.clientForRuntime(input.runtimeId),
               sessionPolicy,
             );
-            const response = await this.wait(guard, client.threadResume(resumeInput));
+            const response = await this.wait(guard, client.threadResume(resumeInput, onResponse));
             this.assertActive(guard);
             const recoveredSession = sessionStateFromExistingThread(
               {
@@ -214,9 +215,11 @@ export class CodexContextUsageLoader {
             const currentSession = this.deps.localSessions.get(input.externalSessionId);
             if (!currentSession) {
               recoveredSession.contextOwnerThreadId = session.threadId;
-              this.deps.localSessions.remember(recoveredSession);
-            } else if (!currentSession.model && recoveredSession.model) {
-              currentSession.model = recoveredSession.model;
+              this.deps.localSessions.remember(recoveredSession, response);
+            } else {
+              if (!currentSession.model && recoveredSession.model)
+                currentSession.model = recoveredSession.model;
+              this.deps.runtimeEvents.restoreResumedTurn(currentSession, response);
             }
             this.deps.clearThreadInventory(input.runtimeId);
           },

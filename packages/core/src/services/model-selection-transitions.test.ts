@@ -208,6 +208,22 @@ describe("model-selection-state", () => {
     });
   });
 
+  test("uses the effort chosen with a new model in one selection", () => {
+    const result = resolveModelSelectionForPair({
+      catalog: CATALOG,
+      currentCatalog: CATALOG,
+      currentSelection: EXPLICIT_SELECTION,
+      defaultSelection: null,
+      selectedModel: null,
+      value: { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5", variant: "high" },
+    });
+    expect(result?.selection).toMatchObject({
+      modelId: "gpt-5",
+      variant: "high",
+      profileId: "reviewer",
+    });
+  });
+
   test("keeps the effort when the new model supports it", () => {
     const catalog: AgentModelCatalog = {
       ...CATALOG,

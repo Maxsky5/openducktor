@@ -298,6 +298,49 @@ describe("useComposerPolicy", () => {
     expect(idleSteer.sendBlockedReason).toBe("Fast mode requires an active plan.");
   });
 
+  test("offers audio for a steer without allowing it on the next turn", async () => {
+    const next = {
+      id: "next",
+      providerId: "test",
+      providerName: "Test",
+      modelId: "next",
+      modelName: "Next",
+      variants: [],
+      attachmentSupport: { image: true, audio: false, video: false, pdf: false },
+    };
+    const running = {
+      ...next,
+      id: "running",
+      modelId: "running",
+      attachmentSupport: { ...next.attachmentSupport, audio: true },
+    };
+    const session = model({
+      isSessionWorking: true,
+      selectedModelDescriptor: next,
+      runningTurnModel: running,
+    });
+    const draft = {
+      segments: [],
+      attachments: [
+        createComposerAttachment({ name: "voice.wav", kind: "audio", path: "/tmp/voice.wav" }),
+      ],
+    };
+    for (const primaryMode of ["steer", "default"] as const) {
+      const policy = await resolve({ model: session, draft, primaryMode });
+      expect(policy.steerAttachmentSupport?.audio).toBe(true);
+      expect(policy.attachmentSupport?.audio).toBe(false);
+      expect(policy.deliveryModes.steer.disabled).toBe(false);
+      expect(policy.deliveryModes.default.disabled).toBe(true);
+    }
+    for (const input of [
+      { model: { ...session, foregroundTurnActive: false } },
+      { model: { ...session, steerBlockedReason: "Cannot steer" } },
+      { model: session, handoffSelection: { descriptor: next, supportsAttachments: true } },
+    ]) {
+      expect((await resolve(input)).steerAttachmentSupport).toBeUndefined();
+    }
+  });
+
   test("reports per-mode delivery readiness and blocked reasons for queue and steer", async () => {
     const blockedSteer = await resolve({
       primaryMode: "steer",

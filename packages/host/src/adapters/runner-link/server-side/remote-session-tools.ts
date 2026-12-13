@@ -125,9 +125,14 @@ export const createRemoteSessionImportAdapters = (
       },
       inspectSession: (request) =>
         call("sessionImport.inspect", { adapter: binding, request }).pipe(
-          Effect.map(({ inspectionId, metadata, selectedModel }) => ({
+          Effect.map(({ inspectionId, metadata, selectedModel, canDispose }) => ({
             metadata,
             selectedModel,
+            ...(canDispose && {
+              dispose: runner
+                .invoke("sessionImport.dispose", { inspectionId })
+                .pipe(Effect.asVoid, Effect.orDie),
+            }),
             attach: call("sessionImport.attach", { inspectionId }).pipe(Effect.asVoid),
           })),
         ),

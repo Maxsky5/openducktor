@@ -1,3 +1,4 @@
+import type { AgentModelAttachmentSupport } from "@openducktor/core";
 import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import type { useSessionPromptInput } from "@openducktor/frontend-core/sessions/composer/prompt-input/use-session-prompt-input";
 import { useCallback, useMemo } from "react";
@@ -13,7 +14,6 @@ import type { SessionMentions } from "./use-session-mentions";
 type ComposerPromptInput = ReturnType<typeof useSessionPromptInput>;
 
 type ComposerEditor = ReturnType<typeof useComposerDraftEditor>;
-type AttachmentSupport = Parameters<typeof resolveAttachmentPickers>[0]["support"];
 
 /**
  * Shared mobile composer interactions: input focus, `@`/`/`/`$` trigger detection and suggestions,
@@ -25,6 +25,7 @@ export function useComposerInteractions({
   promptInput,
   runtimeSupportsAttachments,
   attachmentSupport,
+  steerAttachmentSupport,
   isInputDisabled,
   attachmentsEnabled,
   sendDisabled,
@@ -36,7 +37,8 @@ export function useComposerInteractions({
   editor: ComposerEditor;
   promptInput: ComposerPromptInput;
   runtimeSupportsAttachments?: boolean;
-  attachmentSupport: AttachmentSupport;
+  attachmentSupport: AgentModelAttachmentSupport | null | undefined;
+  steerAttachmentSupport?: AgentModelAttachmentSupport | undefined;
   isInputDisabled: boolean;
   attachmentsEnabled: boolean;
   sendDisabled: boolean;
@@ -91,8 +93,9 @@ export function useComposerInteractions({
       resolveAttachmentPickers({
         runtimeSupportsAttachments: effectiveSupportsAttachments,
         support: attachmentSupport,
+        steerSupport: steerAttachmentSupport,
       }),
-    [attachmentSupport, effectiveSupportsAttachments],
+    [attachmentSupport, effectiveSupportsAttachments, steerAttachmentSupport],
   );
   const attachmentPickers = useAttachmentPickers({
     pickers,

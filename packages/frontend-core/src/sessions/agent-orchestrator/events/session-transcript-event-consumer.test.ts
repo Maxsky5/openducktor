@@ -131,6 +131,82 @@ describe("agent session transcript event consumer", () => {
     expect(getTodos(sessionRef)).toEqual([todo]);
   });
 
+  test.each([
+    { text: "Before ", synthetic: false, expected: "Before after" },
+    { text: "Corrected ", synthetic: false, expected: "Corrected after" },
+    { text: "   ", synthetic: false, expected: "Before after" },
+    { text: "Hidden ", synthetic: true, expected: "Before after" },
+  ])(
+    "appends queued text across a part with text '$text' and synthetic=$synthetic",
+    ({ text, synthetic, expected }) => {
+      const { consumer, sessionsRef } = createConsumerHarness(60_000);
+      const base = {
+        sessionRef,
+        externalSessionId: sessionRef.externalSessionId,
+        timestamp: "2026-02-22T08:00:01.000Z",
+      };
+      const messageId = "assistant-1";
+      const append = (delta: string) =>
+        consumer.handle({
+          ...base,
+          type: "assistant_delta",
+          channel: "text",
+          messageId,
+          delta,
+        });
+      try {
+        append("Before ");
+        consumer.handle({
+          ...base,
+          type: "assistant_part",
+          part: {
+            kind: "text",
+            messageId,
+            partId: "assistant-1-text",
+            text,
+            synthetic,
+            completed: false,
+          },
+        });
+        append("af");
+        append("ter");
+        consumer.flushSession(sessionRef);
+        expect(getSessionMessages(sessionsRef)).toMatchObject([
+          { id: messageId, role: "assistant", content: expected },
+        ]);
+      } finally {
+        consumer.close();
+      }
+    },
+  );
+
+  test("replaces a replayed reasoning part when an earlier section changes", () => {
+    const { consumer, sessionsRef } = createConsumerHarness(60_000);
+    try {
+      for (const text of ["Summary\nDetail", "Summary updated\nDetail"]) {
+        consumer.handle({
+          type: "assistant_part",
+          sessionRef,
+          externalSessionId: sessionRef.externalSessionId,
+          timestamp: "2026-02-22T08:00:01.000Z",
+          part: {
+            kind: "reasoning",
+            messageId: "reply",
+            partId: "thought",
+            text,
+            completed: false,
+          },
+        });
+        consumer.flushSession(sessionRef);
+      }
+      expect(getSessionMessages(sessionsRef)).toMatchObject([
+        { role: "thinking", content: "Summary updated\nDetail" },
+      ]);
+    } finally {
+      consumer.close();
+    }
+  });
+
   test("combines queued assistant text before the next user message", () => {
     const { consumer, sessionsRef } = createConsumerHarness(60_000);
     try {

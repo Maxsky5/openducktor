@@ -7,7 +7,7 @@ export type CodexToolTimingFields = Pick<
 >;
 
 export type CodexToolTimingOptions = {
-  allowStartedAtOnly?: boolean;
+  running?: boolean;
 };
 
 export const safeCodexTimestampFromMilliseconds = (millis: number | null): string | null => {
@@ -49,7 +49,7 @@ export const codexToolTimingFields = (
     (durationMs !== null && endedAtMs !== null ? Math.max(0, endedAtMs - durationMs) : null);
 
   const canEmitStartedAtMs =
-    startedAtMs !== null && (options.allowStartedAtOnly === true || endedAtMs !== null);
+    startedAtMs !== null && (options.running === true || endedAtMs !== null);
 
   const timing: CodexToolTimingFields = {};
   if (canEmitStartedAtMs) {

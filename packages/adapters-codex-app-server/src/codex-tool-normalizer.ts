@@ -134,6 +134,7 @@ export const statusFromCodexStatus = (status: string | undefined): AgentToolStat
     : "";
   if (
     normalized === "failed" ||
+    normalized === "interrupted" ||
     normalized === "failure" ||
     normalized === "error" ||
     normalized === "declined"

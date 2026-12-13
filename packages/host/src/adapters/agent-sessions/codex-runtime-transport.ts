@@ -20,14 +20,14 @@ export const createCodexRuntimeTransport = (
   port: CodexAppServerPort & CodexSessionHistoryPort,
   runtimeId: string,
 ) => ({
-  request: async (request: CodexJsonRpcRequest) => {
+  request: async (request: CodexJsonRpcRequest, onResponse?: () => void) => {
     const operation: Effect.Effect<
       CodexAppServerRequestResult,
       CodexAppServerError | CodexSessionHistoryError
     > =
       request.method === "thread/turns/list"
         ? port.listThreadTurns({ runtimeId, ...request.params })
-        : port.request({ runtimeId, ...request });
+        : port.request({ runtimeId, ...request }, onResponse);
     const exit = await Effect.runPromiseExit(operation);
     if (Exit.isSuccess(exit)) return exit.value;
     const error = causeToHostBoundaryError(exit.cause);

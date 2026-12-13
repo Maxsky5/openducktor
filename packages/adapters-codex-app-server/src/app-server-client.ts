@@ -21,8 +21,9 @@ import {
 const requestCodex = async <Method extends CodexJsonRpcRequest["method"]>(
   transport: CodexJsonRpcTransport,
   request: Extract<CodexJsonRpcRequest, { method: Method }>,
+  onResponse?: () => void,
 ): Promise<CodexAppServerClientRequestMap[Method]["result"]> => {
-  const result = await transport.request(request);
+  const result = await transport.request(request, onResponse);
   return parseCodexAppServerRequestResult(request.method, result);
 };
 
@@ -39,8 +40,11 @@ export const createCodexAppServerClient = (
     async configRequirementsRead() {
       return requestCodex(transport, { method: "configRequirements/read", params: undefined });
     },
-    async modelList() {
-      return requestCodex(transport, { method: "model/list", params: {} });
+    async experimentalFeatureList(params) {
+      return requestCodex(transport, { method: "experimentalFeature/list", params });
+    },
+    async modelList(params = {}) {
+      return requestCodex(transport, { method: "model/list", params });
     },
     async skillsList(params: CodexSkillsListParams) {
       return requestCodex(transport, { method: "skills/list", params });
@@ -84,11 +88,26 @@ export const createCodexAppServerClient = (
     async threadBackgroundTerminalsClean(params) {
       return requestCodex(transport, { method: "thread/backgroundTerminals/clean", params });
     },
-    async threadResume(params: CodexThreadResumeParams) {
-      return requestCodex(transport, { method: "thread/resume", params });
+    async threadResume(params: CodexThreadResumeParams, onResponse) {
+      // Codex can omit unfinished items from the stream when we request only turn metadata.
+      const resume =
+        params.excludeTurns && !params.initialTurnsPage
+          ? {
+              ...params,
+              initialTurnsPage: {
+                limit: 1,
+                sortDirection: "desc" as const,
+                itemsView: "full" as const,
+              },
+            }
+          : params;
+      return requestCodex(transport, { method: "thread/resume", params: resume }, onResponse);
     },
     async threadFork(params: CodexThreadForkParams) {
       return requestCodex(transport, { method: "thread/fork", params });
+    },
+    async turnSettingsUpdate(params) {
+      return requestCodex(transport, { method: "turn/settings/update", params });
     },
     async turnStart(params: CodexTurnStartParams) {
       return requestCodex(transport, { method: "turn/start", params });

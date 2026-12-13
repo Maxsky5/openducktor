@@ -69,19 +69,13 @@ const userInputText = (input: CodexUserInput): string => {
   if (input.type === "skill") {
     return `$${input.name}`;
   }
-  if (input.type === "image" || input.type === "audio") {
-    return input.url;
-  }
-  if (input.type === "localImage") {
-    return "";
-  }
-  return input.path;
+  return "";
 };
 
 const stagedAttachmentUuidPrefixPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-/i;
 
-const codexLocalImageNameFromPath = (path: string): string => {
+const codexLocalAttachmentName = (path: string): string => {
   const fileName = basenameForPath(path) || path;
   if (fileName.length <= 37 || !stagedAttachmentUuidPrefixPattern.test(fileName)) {
     return fileName;
@@ -204,13 +198,27 @@ const codexUserInputToDisplayPart = (
   if (input.type === "mention" && isCodexFileMentionInput(input)) {
     return codexFileMentionInputToDisplayPart(input);
   }
-  if (input.type === "localImage") {
+  if (input.type === "audio" || input.type === "image") {
+    const id = `codex-${input.type}:${messageId}:${index}`;
     return {
       kind: "attachment",
       attachment: {
-        id: `codex-local-image:${messageId}:${index}`,
-        kind: "image",
-        name: codexLocalImageNameFromPath(input.path),
+        kind: input.type,
+        id,
+        localPreviewAvailable: false,
+        name: input.type === "audio" ? "Audio" : "Image",
+        path: id,
+      },
+    };
+  }
+  if (input.type === "localImage" || input.type === "localAudio") {
+    const kind = input.type === "localImage" ? "image" : "audio";
+    return {
+      kind: "attachment",
+      attachment: {
+        id: `codex-local-${kind}:${messageId}:${index}`,
+        kind,
+        name: codexLocalAttachmentName(input.path),
         path: input.path,
       },
     };

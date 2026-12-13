@@ -1,5 +1,6 @@
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import { describe, expect, test } from "bun:test";
+import { z } from "zod";
 import {
   codexSessionRef,
   codexSessionRuntimeRef,
@@ -11,7 +12,12 @@ import {
   flushCodexAdapterWork,
   RecordingTransport,
 } from "./codex-app-server-adapter.test-harness";
-import { codexTokenUsageFixture } from "./test-fixtures/codex-protocol";
+import type { AgentEvent } from "@openducktor/core";
+import {
+  codexCommandExecutionItemFixture,
+  codexTurnFixture,
+  codexTokenUsageFixture,
+} from "./test-fixtures/codex-protocol";
 
 const tokenUsageNotification = (totalTokens: number, threadId = "thread/start-runtime-live") => ({
   method: "thread/tokenUsage/updated",
@@ -108,6 +114,130 @@ describe("CodexAppServerAdapter context loading", () => {
       },
     });
   });
+
+  test.each(["cold context", "retained context", "transition", "resume", "import"])(
+    "restores unfinished items before deltas on %s",
+    async (mode) => {
+      const stream = createRuntimeStreamSubscription();
+      const transport = new RecordingTransport("runtime-live", false);
+      const events: AgentEvent[] = [];
+      const { adapter } = createHarness({
+        transportFactory: () => transport,
+        subscribeEvents: stream.subscribeEvents,
+        onLiveSessionMutation: ({ transcriptEvents }) => {
+          events.push(...transcriptEvents);
+        },
+      });
+      const ref = codexSessionRef();
+      const threadId = ref.externalSessionId;
+      const paged = mode === "resume" || mode === "import";
+      if (mode === "retained context" || mode === "transition")
+        await adapter.resumeSession({ ...codexStartSessionInput(), externalSessionId: threadId });
+      const request = transport.request.bind(transport);
+      transport.request = async (input, onResponse?: () => void) => {
+        if (input.method !== "thread/resume") return request(input);
+        expect(input.params.excludeTurns).toBe(paged);
+        const result = codexThreadStartResultFixture(threadId, "thread/resume");
+        const command = codexCommandExecutionItemFixture({
+          id: "command",
+          status: "inProgress",
+          exitCode: null,
+          startedAtMs: 2000,
+          aggregatedOutput: "before ",
+        });
+        const turn = codexTurnFixture({
+          id: "turn-1",
+          status: "inProgress",
+          items: [
+            { type: "sleep", id: "done", durationMs: 1000, startedAtMs: 1000, completedAtMs: 2000 },
+            {
+              type: "sleep",
+              id: "waiting",
+              durationMs: 60000,
+              startedAtMs: 2000,
+              completedAtMs: null,
+            },
+            command,
+          ],
+        });
+        if (mode === "transition") {
+          stream.emitNotification({
+            method: "turn/completed",
+            params: {
+              threadId,
+              turn: z
+                .json()
+                .parse(codexTurnFixture({ id: "previous", status: "completed", items: [] })),
+            },
+          });
+          stream.emitNotification({
+            method: "turn/started",
+            params: { threadId, turn: z.json().parse({ ...turn, items: [] }) },
+          });
+          stream.emitNotification({
+            method: "item/started",
+            params: {
+              threadId,
+              turnId: turn.id,
+              startedAtMs: 2000,
+              item: z.json().parse({ ...command, aggregatedOutput: "" }),
+            },
+          });
+        }
+        stream.emitNotification({
+          method: "item/commandExecution/outputDelta",
+          params: { threadId, turnId: turn.id, itemId: "command", delta: "before " },
+        });
+        onResponse?.();
+        stream.emitNotification(tokenUsageNotification(1000, threadId));
+        stream.emitNotification({
+          method: "item/commandExecution/outputDelta",
+          params: { threadId, turnId: turn.id, itemId: "command", delta: "after" },
+        });
+        if (paged)
+          return {
+            ...result,
+            initialTurnsPage: { data: [turn], nextCursor: null, backwardsCursor: null },
+          };
+        return { ...result, thread: { ...result.thread, turns: [turn] } };
+      };
+      if (mode === "resume") {
+        await adapter.resumeSession({ ...codexStartSessionInput(), externalSessionId: threadId });
+      } else if (mode === "import") {
+        const handle = await adapter.openExistingSession(ref);
+        expect(events).toEqual([]);
+        await handle.attach();
+      } else {
+        await expect(adapter.loadSessionContextUsage(ref)).resolves.toMatchObject({
+          totalTokens: 1000,
+        });
+      }
+      const parts = events.flatMap((event) =>
+        event.type === "assistant_part" && event.part.kind === "tool" ? [event.part] : [],
+      );
+      expect(parts).toMatchObject([
+        { partId: "waiting", title: "Sleeping for 60 s", status: "running" },
+        { partId: "command", output: "before " },
+        { partId: "command", output: "before after" },
+      ]);
+      if (mode === "transition") {
+        const beforeReplay = events.slice(
+          0,
+          events.findIndex((event) => event.type === "assistant_part"),
+        );
+        expect(beforeReplay.map((event) => event.type)).toContain("session_idle");
+        await adapter.updateSessionModel({
+          ...ref,
+          model: { providerId: "codex", modelId: "gpt-5", variant: "high" },
+        });
+        expect(transport.calls.at(-1)).toMatchObject({
+          method: "turn/settings/update",
+          params: { threadId, turnId: "turn-1" },
+        });
+      }
+      await adapter.releaseRuntime("runtime-live");
+    },
+  );
 
   test("returns retained context without a Codex resume", async () => {
     const runtimeStream = createRuntimeStreamSubscription();

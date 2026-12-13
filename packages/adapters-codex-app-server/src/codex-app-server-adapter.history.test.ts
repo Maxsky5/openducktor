@@ -200,56 +200,116 @@ describe("CodexAppServerAdapter history loading", () => {
     }
   });
 
-  test("native history keeps the running turn model after a next-turn model change", async () => {
+  test("keeps running output when a paginated turn omits its unfinished command", async () => {
+    const stream = createRuntimeStreamSubscription();
     const base = new RecordingTransport("runtime-live", false);
-    const active = codexTurnFixture({
-      id: "active-turn",
-      status: "inProgress",
-      items: [
-        codexUserMessageItemFixture({
-          id: "active-input",
-          content: [{ type: "text", text: "Continue", text_elements: [] }],
-        }),
-        codexAgentMessageItemFixture({ id: "active-reply", text: "Working" }),
-      ],
-    });
-    const thread = { id: "thread-idle", status: { type: "idle" as const }, turns: [active] };
-    const adapter = createAdapterWithTransport({
-      request: async (request) => {
-        if (request.method === "turn/start") return { turn: active };
-        if (request.method === "thread/read") return paginatedThreadReadResponse(thread);
-        if (request.method === "thread/turns/list") return paginatedTurnsListResponse(thread);
-        return base.request(request);
-      },
-    });
     const ref = codexSessionRuntimeRef("thread-idle");
-    const running = { providerId: "openai", modelId: "gpt-5", variant: "medium" };
+    const turn = codexTurnFixture({ id: "active", status: "inProgress", items: [] });
+    const adapter = createAdapterWithTransport(
+      {
+        request: async (request) => {
+          if (request.method === "thread/read")
+            return paginatedThreadReadResponse({ id: ref.externalSessionId, turns: [] });
+          if (request.method === "thread/turns/list") return paginatedTurnsResponse([turn]);
+          if (request.method === "turn/start") return { turn };
+          return base.request(request);
+        },
+      },
+      { subscribeEvents: stream.subscribeEvents },
+    );
     try {
       await adapter.resumeSession(ref);
       await adapter.sendUserMessage(
         codexUserMessageInput({
           ...ref,
-          model: running,
-          parts: [{ kind: "text", text: "Continue" }],
+          parts: [{ kind: "text", text: "Run" }],
+          model: { providerId: "openai", modelId: "gpt-5" },
         }),
       );
-      await adapter.updateSessionModel({
-        ...codexSessionRef("thread-idle"),
-        model: { ...running, variant: "high" },
+      const ids = { threadId: ref.externalSessionId, turnId: turn.id };
+      const item = codexCommandExecutionItemFixture({
+        id: "command",
+        status: "inProgress",
+        aggregatedOutput: "Before ",
+        exitCode: null,
       });
-      const history = await adapter.loadSessionHistory(ref);
-      expect(history.find((message) => message.messageId === "active-input")).toMatchObject({
-        role: "user",
-        model: running,
+      stream.emitNotification({
+        method: "item/started",
+        params: { ...ids, item, startedAtMs: 1000 },
       });
-      expect(history.find((message) => message.messageId === "active-reply")).toMatchObject({
-        role: "assistant",
-        model: running,
+      stream.emitNotification({
+        method: "item/commandExecution/outputDelta",
+        params: { ...ids, itemId: item.id, delta: "reload" },
       });
+      await flushCodexAdapterWork();
+      const commands = async () =>
+        (await adapter.loadSessionHistory(ref)).filter((message) => message.messageId === item.id);
+      expect(await commands()).toMatchObject([
+        { parts: [{ status: "running", output: "Before reload", startedAtMs: 1000 }] },
+      ]);
+      turn.items.push(codexCommandExecutionItemFixture({ id: item.id, aggregatedOutput: "Done" }));
+      expect(await commands()).toMatchObject([
+        { parts: [{ status: "completed", output: "Done" }] },
+      ]);
     } finally {
-      adapter.releaseRuntime("runtime-live");
+      await adapter.releaseRuntime("runtime-live");
     }
   });
+
+  test.each(["applied", "targetUnavailable"] as const)(
+    "tracks the running model after turn/settings/update returns %s",
+    async (status) => {
+      const base = new RecordingTransport("runtime-live", false);
+      base.turnSettingsStatus = status;
+      const active = codexTurnFixture({
+        id: "active-turn",
+        status: "inProgress",
+        items: [
+          codexUserMessageItemFixture({
+            id: "active-input",
+            content: [{ type: "text", text: "Continue", text_elements: [] }],
+          }),
+          codexAgentMessageItemFixture({ id: "active-reply", text: "Working" }),
+        ],
+      });
+      const thread = { id: "thread-idle", status: { type: "idle" as const }, turns: [active] };
+      const adapter = createAdapterWithTransport({
+        request: async (request) => {
+          if (request.method === "turn/start") return { turn: active };
+          if (request.method === "thread/read") return paginatedThreadReadResponse(thread);
+          if (request.method === "thread/turns/list") return paginatedTurnsListResponse(thread);
+          return base.request(request);
+        },
+      });
+      const ref = codexSessionRuntimeRef("thread-idle");
+      const running = { providerId: "openai", modelId: "gpt-5", variant: "medium" };
+      try {
+        await adapter.resumeSession(ref);
+        await adapter.sendUserMessage(
+          codexUserMessageInput({
+            ...ref,
+            model: running,
+            parts: [{ kind: "text", text: "Continue" }],
+          }),
+        );
+        await adapter.updateSessionModel({
+          ...codexSessionRef("thread-idle"),
+          model: { ...running, variant: "high" },
+        });
+        const history = await adapter.loadSessionHistory(ref);
+        expect(history.find((message) => message.messageId === "active-input")).toMatchObject({
+          role: "user",
+          model: status === "applied" ? { ...running, variant: "high" } : running,
+        });
+        expect(history.find((message) => message.messageId === "active-reply")).toMatchObject({
+          role: "assistant",
+          model: status === "applied" ? { ...running, variant: "high" } : running,
+        });
+      } finally {
+        adapter.releaseRuntime("runtime-live");
+      }
+    },
+  );
 
   test("keeps the usage-limit notice of a failed turn that has no items", async () => {
     const base = new RecordingTransport("runtime-live", false);

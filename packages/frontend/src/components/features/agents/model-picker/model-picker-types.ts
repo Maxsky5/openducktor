@@ -10,6 +10,8 @@ import type {
 import type { SpeedControlModel } from "@openducktor/frontend-core/sessions/model-selection/use-speed-control";
 import type { Ref } from "react";
 
+export const MAX_EFFORT_SLIDER_STOPS = 7;
+
 export type ModelPickerEffortOptions = {
   options: readonly SelectOption[];
   value: string | undefined;

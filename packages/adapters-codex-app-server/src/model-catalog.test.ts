@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readAttachmentValidationError } from "@openducktor/core";
+import { toCodexTurnInputList } from "./codex-user-inputs";
 import { CodexModels, toCatalog } from "./model-catalog";
 import type { CodexAppServerClient, CodexModelListResponse } from "./types";
 
@@ -57,6 +59,25 @@ describe("Codex model catalog mapping", () => {
     });
   });
 
+  test("accepts only native audio formats in the picker and at the transport boundary", () => {
+    const support = toCatalog(createModelListResponse(["text", "audio"])).models[0]
+      ?.attachmentSupport;
+    const encode = (path: string) =>
+      toCodexTurnInputList([
+        { kind: "attachment", attachment: { kind: "audio", name: "voice.wav", path, id: "voice" } },
+      ]);
+    for (const name of ["a.WAV", "a.mp3", "a.m4a", "a.webm", "a.ogg"]) {
+      expect(readAttachmentValidationError({ kind: "audio", name }, support)).toBeNull();
+      expect(encode(name)).toEqual([{ type: "localAudio", path: name }]);
+    }
+    for (const name of ["a.flac", "a.aac", "a.oga", "a.opus", "unnamed"]) {
+      expect(
+        readAttachmentValidationError({ kind: "audio", name, mime: "audio/ogg" }, support),
+      ).toContain(".wav");
+      expect(() => encode(name)).toThrow(".wav");
+    }
+  });
+
   test("rejects a speed that the model does not advertise", async () => {
     const response = createModelListResponse(["text"]);
     response.data[0]!.serviceTiers = [{ id: "priority", name: "Fast", description: "Fast" }];
@@ -65,7 +86,10 @@ describe("Codex model catalog mapping", () => {
 
     await expect(
       new CodexModels().validate(client, "runtime", { ...model, speed: "priority" }),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({
+      catalog: response,
+      defaultReasoningEffort: response.data[0]!.defaultReasoningEffort,
+    });
     await expect(
       new CodexModels().validate(client, "runtime", { ...model, speed: "flex" }),
     ).rejects.toThrow("does not support service tier 'flex'");

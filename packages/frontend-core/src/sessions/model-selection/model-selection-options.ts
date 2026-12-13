@@ -67,8 +67,13 @@ export const findRunningTurnMessage = (
 export const findRunningTurnModelEntry = (
   selectionCatalog: AgentModelCatalog | null,
   messages: readonly AgentChatMessage[],
+  runningTurnModel?: AgentModelSelection | null,
 ): AgentModelCatalog["models"][number] | null => {
-  return findCatalogModel(selectionCatalog, findRunningTurnMessage(messages)?.meta);
+  if (runningTurnModel === null) return null;
+  return findCatalogModel(
+    selectionCatalog,
+    runningTurnModel ?? findRunningTurnMessage(messages)?.meta,
+  );
 };
 
 const toAgentProfileOptions = (
@@ -92,6 +97,17 @@ const toAgentProfileOptions = (
   return options;
 };
 
+export const modelEffortLabel = (value: string): string =>
+  value === "persistent" ? "∞ Persistent" : value;
+
+export const modelEffortOptions = (model: AgentModelCatalog["models"][number]): SelectOption[] =>
+  model.variants.map((value) => {
+    const description = model.variantDescriptions?.[value];
+    const option: SelectOption = { value, label: modelEffortLabel(value) };
+    if (description) option.description = description;
+    return option;
+  });
+
 const toVariantOptions = (
   selectedModelEntry: AgentModelCatalog["models"][number] | null,
   selectedModelSelection: AgentModelSelection | null,
@@ -103,22 +119,19 @@ const toVariantOptions = (
       return [
         {
           value: selectedVariant,
-          label: selectedVariant,
+          label: modelEffortLabel(selectedVariant),
         },
       ];
     }
     return [];
   }
   const { variants } = selectedModelEntry;
-  const options: SelectOption[] = variants.map((variant) => ({
-    value: variant,
-    label: variant,
-  }));
+  const options = modelEffortOptions(selectedModelEntry);
   const currentVariant = selectedModelSelection?.variant;
   if (liveSession && currentVariant && !variants.includes(currentVariant)) {
     options.unshift({
       value: currentVariant,
-      label: currentVariant,
+      label: modelEffortLabel(currentVariant),
       disabled: true,
       description: "Current session effort",
     });

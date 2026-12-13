@@ -14,6 +14,7 @@ export type AgentSessionTranscriptActivityFacts = Pick<
   | "pendingUserMessageStartedAt"
   | "stopRequestedAt"
   | "foregroundTurnActive"
+  | "runningTurnModel"
   | "statusUnavailableReason"
 > & {
   pendingApprovals: readonly unknown[];
@@ -33,6 +34,7 @@ export const projectSessionTranscriptActivity = <T extends AgentSessionTranscrip
     next.runtimeStatusMessage === current.runtimeStatusMessage &&
     next.pendingUserMessageStartedAt === current.pendingUserMessageStartedAt &&
     next.foregroundTurnActive === current.foregroundTurnActive &&
+    next.runningTurnModel === current.runningTurnModel &&
     next.statusUnavailableReason === current.statusUnavailableReason &&
     next.pendingApprovals === current.pendingApprovals &&
     next.pendingQuestions === current.pendingQuestions
@@ -84,6 +86,7 @@ const projectActivity = (
         event.type === "session_error"
           ? current.pendingQuestions.filter((request) => request.blocking === false)
           : [],
+      runningTurnModel: undefined,
       foregroundTurnActive: current.foregroundTurnActive === undefined ? undefined : false,
     };
   }
@@ -105,6 +108,7 @@ const projectActivity = (
       status,
       runtimeStatusMessage: null,
       pendingUserMessageStartedAt: undefined,
+      runningTurnModel: undefined,
       foregroundTurnActive: current.foregroundTurnActive === undefined ? undefined : false,
     };
   }

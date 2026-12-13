@@ -274,7 +274,7 @@ A durable write requires `workspaceRepoPath`. Missing repository identity is an 
 
 ## Transcript events
 
-Files: `events/session-transcript-events.ts`, `events/session-event-types.ts`, `events/session-lifecycle.ts`, `events/session-parts.ts`, `events/session-tool-parts.ts`, `support/session-turn-metadata.ts`, and `support/session-turn-timing.ts`.
+Files: `events/session-transcript-events.ts`, `events/session-event-batching.ts`, `events/session-event-types.ts`, `events/session-lifecycle.ts`, `events/session-parts.ts`, `events/session-tool-parts.ts`, `support/session-turn-metadata.ts`, and `support/session-turn-timing.ts`.
 
 Owns transcript event routing, per-session batching, todo event forwarding, active-turn anchors, and duration.
 
@@ -287,6 +287,7 @@ Rules:
 - `SessionTranscriptEventContext.session` is the only event target. Other capability groups do not copy session identity.
 - Transcript text exists only in `session.messages`.
 - `SessionTurnMetadata` owns turn anchors. `SessionTurnTiming` owns timing.
+- A visible text snapshot replaces earlier text deltas for the same message. If the batcher delays a snapshot, it must also delay the deltas that extend it.
 - Batching can reduce noisy stream updates. It cannot reconcile sessions, load history, poll, or decide runtime readiness.
 
 ## Assistant timing

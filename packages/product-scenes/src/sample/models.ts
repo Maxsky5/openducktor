@@ -30,6 +30,10 @@ export const RUNTIME_LABELS = {
 /** The models that the picker lists for each runtime. */
 export type Catalogs = { [Kind in RuntimeKind]: Model[] };
 
+export function effortLabel(value: string): string {
+  return value === "xhigh" ? "Extra high" : value.charAt(0).toUpperCase() + value.slice(1);
+}
+
 const LOW_TO_HIGH = ["low", "medium", "high"];
 const LOW_TO_XHIGH = ["low", "medium", "high", "xhigh"];
 

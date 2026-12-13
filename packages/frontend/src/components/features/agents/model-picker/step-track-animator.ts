@@ -1,18 +1,10 @@
 import { MOTION_EASE_OUT_POINTS } from "@/components/ui/motion";
-import {
-  centerFor,
-  clamp,
-  EDGE_PAD,
-  labelCenter,
-  plateauFor,
-  shellPath,
-  TRACK_HEIGHT,
-  thumbBounds,
-} from "./step-track-geometry";
+import { centerFor, clamp, EDGE_PAD, TRACK_HEIGHT, thumbBounds } from "./step-track-geometry";
 
 export type StepTrackStopLike = {
   value: string;
   label: string;
+  description?: string | undefined;
   disabled?: boolean | undefined;
 };
 
@@ -23,8 +15,6 @@ export type StepTrackFillLike = {
 };
 
 export const DEFAULT_TRACK_WIDTH = 200;
-export const INITIAL_LABEL_WIDTH = 44;
-const TICK_ON_THUMB = "var(--step-track-tick-on-thumb)";
 
 export const SPEED_STREAKS = [
   { y: -6, width: 12, delay: 0.1 },
@@ -34,7 +24,6 @@ export const SPEED_STREAKS = [
 
 const MOVE_MS = 220;
 const DRAG_STRETCH_MS = 160;
-const PLATEAU_MS = 110;
 const BURST_MS = 460;
 const POP_IN_MS = 90;
 const POP_OUT_MS = 320;
@@ -67,30 +56,6 @@ const easeMotionOut = (t: number): number => {
     u = clamp(u - (sampleBezier(u, EASE_X1, EASE_X2) - x) / slope, 0, 1);
   }
   return sampleBezier(u, EASE_Y1, EASE_Y2);
-};
-
-const resolveTickOpacity = (
-  onThumb: boolean,
-  hideTickOnThumb: boolean,
-  isStopDisabled: boolean,
-): string => {
-  if (onThumb && hideTickOnThumb) {
-    return "0";
-  }
-  if (isStopDisabled) {
-    return "0.28";
-  }
-  return "1";
-};
-
-const resolveTickColor = (onThumb: boolean, active: boolean, fillTick: string): string => {
-  if (onThumb) {
-    return TICK_ON_THUMB;
-  }
-  if (active) {
-    return fillTick;
-  }
-  return "var(--step-track-tick)";
 };
 
 /** Critically underdamped spring curve matching mobile's dampingRatio 0.55 return to 1. */
@@ -167,19 +132,17 @@ const stepChannel = (channel: AnimChannel, now: number): boolean => {
 };
 
 type StepTrackDomNodes = {
-  shellPath: SVGPathElement | null;
   fillRects: Array<SVGRectElement | null>;
   thumb: HTMLDivElement | null;
   mark: HTMLSpanElement | null;
   ticks: Array<HTMLSpanElement | null>;
   streaks: Array<HTMLSpanElement | null>;
-  label: HTMLDivElement | null;
 };
 
 type StepTrackAnimatorSync = {
   stops: readonly StepTrackStopLike[];
   fills: readonly StepTrackFillLike[];
-  hideTickOnThumb: boolean;
+  showStreaks: boolean;
   restIndex: number;
   selectedIndex: number;
   onArrive: (index: number) => void;
@@ -189,8 +152,7 @@ export type StepTrackAnimator = {
   nodes: StepTrackDomNodes;
   getTrackWidth: () => number;
   sync: (input: StepTrackAnimatorSync) => void;
-  setTrackWidth: (width: number) => boolean;
-  setLabelWidth: (width: number) => void;
+  setTrackWidth: (width: number) => void;
   beginDrag: () => void;
   moveDrag: (position: number) => void;
   endDrag: () => number;
@@ -202,43 +164,26 @@ export type StepTrackAnimator = {
 export function createStepTrackAnimator(initialIndex: number): StepTrackAnimator {
   const display = createChannel(initialIndex);
   const dragStretch = createChannel(0);
-  const plateau = createChannel(plateauFor(INITIAL_LABEL_WIDTH));
   const burst = createChannel(0);
   const pop = createChannel(1);
 
   let trackWidth = DEFAULT_TRACK_WIDTH;
-  let labelWidth = INITIAL_LABEL_WIDTH;
-  let hasMeasuredLabel = false;
   let dragging = false;
   let liveIndex = initialIndex;
   let targetIndex = initialIndex;
   let prevStopCount = -1;
-  let lastShellD = "";
   let rafId: number | null = null;
   let stops: readonly StepTrackStopLike[] = [];
   let fills: readonly StepTrackFillLike[] = [];
-  let hideTickOnThumb = false;
+  let showStreaks = false;
   let onArrive: (index: number) => void = () => {};
 
   const nodes: StepTrackDomNodes = {
-    shellPath: null,
     fillRects: [],
     thumb: null,
     mark: null,
     ticks: [],
     streaks: [],
-    label: null,
-  };
-
-  /** Positions tick centers only when track width or stop count changes (never per-frame). */
-  const layoutTicks = (): void => {
-    const stopCount = stops.length;
-    for (let i = 0; i < stopCount; i += 1) {
-      const tick = nodes.ticks[i];
-      if (tick) {
-        tick.style.left = `${centerFor(i, stopCount, trackWidth) - 0.75}px`;
-      }
-    }
   };
 
   const paint = (): void => {
@@ -248,17 +193,8 @@ export function createStepTrackAnimator(initialIndex: number): StepTrackAnimator
     }
     const pos = clamp(display.value, 0, Math.max(0, stopCount - 1));
     const stretchValue = clamp(dragStretch.value, 0, 1);
-    const plateauValue = plateau.value;
     const cx = centerFor(pos, stopCount, trackWidth);
     const bounds = thumbBounds(cx, stretchValue, trackWidth);
-
-    if (nodes.shellPath) {
-      const nextShellD = shellPath(cx, 1, plateauValue, trackWidth);
-      if (nextShellD !== lastShellD) {
-        lastShellD = nextShellD;
-        nodes.shellPath.setAttribute("d", nextShellD);
-      }
-    }
 
     const blend = fills.length > 1;
     const fillStrength = fillStrengthFor(pos, stopCount);
@@ -290,14 +226,12 @@ export function createStepTrackAnimator(initialIndex: number): StepTrackAnimator
       }
       const tickX = centerFor(i, stopCount, trackWidth);
       const onThumb = tickX >= bounds.left + 0.5 && tickX <= bounds.right - 0.5;
-      const active = nearest === i && !onThumb;
-      const isStopDisabled = stops[i]?.disabled === true;
-      const fillTick = (fills[i] ?? fills[0])?.tick ?? "var(--step-track-tick)";
-      tick.style.opacity = resolveTickOpacity(onThumb, hideTickOnThumb, isStopDisabled);
-      tick.style.backgroundColor = resolveTickColor(onThumb, active, fillTick);
+      tick.style.opacity = onThumb ? "0" : stops[i]?.disabled ? "0.28" : "1";
+      tick.style.backgroundColor =
+        tickX < cx ? (fills[nearest] ?? fills[0])!.tick : "var(--step-track-tick)";
     }
 
-    if (hideTickOnThumb) {
+    if (showStreaks) {
       const burstValue = burst.value;
       const visible = burstValue > 0 && burstValue < 1;
       for (let i = 0; i < SPEED_STREAKS.length; i += 1) {
@@ -315,12 +249,6 @@ export function createStepTrackAnimator(initialIndex: number): StepTrackAnimator
         streakEl.style.transform = `translate3d(${bounds.left - spec.width - 4 - 34 * t}px, 0, 0) scaleX(${1 - 0.4 * t})`;
       }
     }
-
-    if (nodes.label) {
-      const lx = labelCenter(cx, plateauValue, trackWidth);
-      nodes.label.style.opacity = "1";
-      nodes.label.style.transform = `translate3d(${lx - labelWidth / 2}px, 0, 0)`;
-    }
   };
 
   const startLoop = (): void => {
@@ -331,7 +259,6 @@ export function createStepTrackAnimator(initialIndex: number): StepTrackAnimator
       const stillRunning = [
         stepChannel(display, now),
         stepChannel(dragStretch, now),
-        stepChannel(plateau, now),
         stepChannel(burst, now),
         stepChannel(pop, now),
       ].some(Boolean);
@@ -362,7 +289,7 @@ export function createStepTrackAnimator(initialIndex: number): StepTrackAnimator
       ],
       false,
     );
-    if (index > previous && hideTickOnThumb) {
+    if (index > previous && showStreaks) {
       snapChannel(burst, 0);
       animateChannel(burst, now, [{ to: 1, duration: BURST_MS, easing: "cubic" }], false);
     }
@@ -387,12 +314,9 @@ export function createStepTrackAnimator(initialIndex: number): StepTrackAnimator
       prevStopCount = input.stops.length;
       stops = input.stops;
       fills = input.fills;
-      hideTickOnThumb = input.hideTickOnThumb;
+      showStreaks = input.showStreaks;
       onArrive = input.onArrive;
 
-      if (isFirstSync || countChanged) {
-        layoutTicks();
-      }
       if (dragging) {
         paint();
         return;
@@ -420,36 +344,10 @@ export function createStepTrackAnimator(initialIndex: number): StepTrackAnimator
       startLoop();
     },
     setTrackWidth(nextWidth) {
-      const resolved = nextWidth > TRACK_HEIGHT ? nextWidth : DEFAULT_TRACK_WIDTH;
-      if (Math.abs(resolved - trackWidth) < 0.5) {
-        return false;
-      }
+      const resolved = nextWidth >= TRACK_HEIGHT ? nextWidth : DEFAULT_TRACK_WIDTH;
+      if (Math.abs(resolved - trackWidth) < 0.5) return;
       trackWidth = resolved;
-      lastShellD = "";
-      layoutTicks();
       paint();
-      return true;
-    },
-    setLabelWidth(measured) {
-      const resolved = measured > 0 ? measured : INITIAL_LABEL_WIDTH;
-      if (!hasMeasuredLabel) {
-        hasMeasuredLabel = true;
-        labelWidth = resolved;
-        snapChannel(plateau, plateauFor(resolved));
-        paint();
-        return;
-      }
-      if (Math.abs(resolved - labelWidth) < 0.4) {
-        return;
-      }
-      labelWidth = resolved;
-      animateChannel(
-        plateau,
-        performance.now(),
-        [{ to: plateauFor(resolved), duration: PLATEAU_MS, easing: "cubic" }],
-        prefersReducedMotion(),
-      );
-      startLoop();
     },
     beginDrag() {
       dragging = true;

@@ -1167,7 +1167,7 @@ describe("ModelPicker", () => {
       fireEvent.click(screen.getByRole("button", { name: "Select model, OpenCode, GPT Five" }));
     });
 
-    expect(screen.getByText("OpenAI · gpt-5")).toBeTruthy();
+    expect(screen.getByText("OpenAI")).toBeTruthy();
     expect(screen.getByText("200K context")).toBeTruthy();
     expect(screen.queryByText(/OpenCode · OpenAI/)).toBeNull();
     expect(screen.getByRole("img", { name: "Supports images" })).toBeTruthy();
@@ -1279,7 +1279,7 @@ describe("ModelPicker", () => {
       fireEvent.click(screen.getByRole("button", { name: "Select model, OpenCode, GPT Five" }));
     });
 
-    expect(screen.getByText("OpenAI · gpt-5")).toBeTruthy();
+    expect(screen.getByText("OpenAI")).toBeTruthy();
     expect(screen.queryByText(/context/)).toBeNull();
     expect(screen.queryByRole("img")).toBeNull();
   });
@@ -1442,6 +1442,61 @@ describe("ModelPicker", () => {
     expect(screen.queryByPlaceholderText("Search models...")).toBeNull();
   });
 
+  test("previews effort and closes on a quick pick for a new or current model", async () => {
+    const onValueChange = mock(() => {});
+    const onSelect = mock(() => {});
+    const runtimes = makeLargeRuntimes(3);
+    const resource = runtimes[0]!.resource;
+    if (resource.status !== "ready") throw new Error("Missing catalog");
+    for (const model of resource.catalog.models) model.variants = ["low", "xhigh", "persistent"];
+    render(
+      <ModelPicker
+        runtimes={runtimes}
+        value={{ ...value, modelId: "model-0" }}
+        favoriteState={favoriteState()}
+        selectionPolicy={{ kind: "editable" }}
+        options={{
+          effort: {
+            value: "low",
+            options: [
+              { value: "low", label: "low" },
+              { value: "xhigh", label: "xhigh" },
+              { value: "persistent", label: "∞ Persistent" },
+            ],
+            onSelect,
+          },
+        }}
+        getModelDisabledReason={(item) => (item.model.modelId === "model-2" ? "Unavailable" : null)}
+        onValueChange={onValueChange}
+      />,
+    );
+    const trigger = screen.getByRole("button", { name: /Select model, OpenCode, Model 0/ });
+    await act(async () => fireEvent.click(trigger));
+    expect(screen.queryByRole("group", { name: "Effort for Model 2" })).toBeNull();
+    const group = screen.getByRole("group", { name: "Effort for Model 1" });
+    const extraHigh = within(group).getByRole("button", { name: "Model 1, Extra high effort" });
+    await act(async () => extraHigh.focus());
+    await act(async () => fireEvent.keyDown(extraHigh, { key: "ArrowRight" }));
+    const persistent = within(group).getByRole("button", { name: "Model 1, ∞ Persistent effort" });
+    expect(document.activeElement).toBe(persistent);
+    expect(onValueChange).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(persistent));
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenCalledWith(
+      expect.objectContaining({ modelId: "model-1", variant: "persistent" }),
+    );
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(screen.queryByPlaceholderText("Search models...")).toBeNull();
+
+    await act(async () => fireEvent.click(trigger));
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Model 0, Extra high effort" })),
+    );
+    expect(onSelect).toHaveBeenCalledWith("xhigh");
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(screen.queryByPlaceholderText("Search models...")).toBeNull();
+  });
+
   test("renders effort stepped slider for 2 to 7 levels and inline list fallback otherwise", async () => {
     const onSelectEffort = mock(() => {});
     const runtimes = makeRuntimes();
@@ -1455,7 +1510,7 @@ describe("ModelPicker", () => {
           effort: {
             options: [
               { value: "low", label: "Low" },
-              { value: "medium", label: "Medium" },
+              { value: "medium", label: "Medium", description: "Weigh the options" },
               { value: "high", label: "High" },
             ],
             value: "medium",
@@ -1471,6 +1526,8 @@ describe("ModelPicker", () => {
     });
     const slider = screen.getByRole("slider", { name: "Effort" });
     expect(slider.getAttribute("aria-valuetext")).toBe("Medium");
+    expect(screen.queryByText("Weigh the options")).toBeNull();
+    expect(within(slider).getByText("Medium").title).toBe("Weigh the options");
     await act(async () => {
       fireEvent.keyDown(slider, { key: "ArrowRight" });
     });
@@ -1925,7 +1982,9 @@ describe("ModelPicker", () => {
         value={{ runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" }}
         favoriteState={favoriteState()}
         selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
+        options={{
+          effort: { ...defaultOptions.effort, options: [{ value: "low", label: "Low" }] },
+        }}
         onValueChange={() => {}}
       />,
     );

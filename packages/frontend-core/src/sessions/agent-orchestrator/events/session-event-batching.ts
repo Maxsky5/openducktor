@@ -151,35 +151,31 @@ const mergeQueuedSessionEvent = <Event extends QueuedSessionEvent>(
   return event;
 };
 
-const shouldDropQueuedCandidate = (
-  item: QueuedSessionEventBatchItem,
-  candidate: QueuedSessionEventBatchItem,
+const replacesDelta = (
+  snapshot: QueuedSessionEventBatchItem,
+  update: QueuedSessionEventBatchItem,
 ): boolean => {
-  const { event } = item;
-  if (candidate.routeKey !== item.routeKey) {
-    return false;
-  }
-
-  if (candidate.event.externalSessionId !== event.externalSessionId) {
-    return false;
-  }
-
-  // History keeps the part IDs and order, so final messages must keep queued parts.
-  if (event.type === "assistant_message" && candidate.event.type === "assistant_delta") {
-    return candidate.event.messageId === event.messageId;
-  }
-
+  const { event } = snapshot;
+  const delta = update.event;
   if (
+    delta.type !== "assistant_delta" ||
+    snapshot.routeKey !== update.routeKey ||
+    event.externalSessionId !== delta.externalSessionId
+  )
+    return false;
+
+  // History keeps part IDs and order, so a final message replaces only deltas.
+  if (event.type === "assistant_message") return event.messageId === delta.messageId;
+
+  // An unfinished replay also replaces the text already streamed for this message.
+  return (
     event.type === "assistant_part" &&
     event.part.kind === "text" &&
-    event.part.completed &&
+    delta.channel === "text" &&
+    event.part.messageId === delta.messageId &&
     !event.part.synthetic &&
-    candidate.event.type === "assistant_delta"
-  ) {
-    return candidate.event.messageId === event.part.messageId && candidate.event.channel === "text";
-  }
-
-  return false;
+    event.part.text.trim().length > 0
+  );
 };
 
 export const isImmediateSessionEvent = (event: SessionEvent): event is ImmediateSessionEvent => {
@@ -199,7 +195,7 @@ const mergeQueuedSessionEvents = <Item extends QueuedSessionEventBatchItem>(
   for (const [eventIndex, item] of events.entries()) {
     for (let index = entries.length - 1; index >= 0; index -= 1) {
       const candidate = entries[index]?.item;
-      if (candidate && shouldDropQueuedCandidate(item, candidate)) {
+      if (candidate && replacesDelta(item, candidate)) {
         entries.splice(index, 1);
       }
     }
@@ -274,6 +270,14 @@ export const createSessionEventBatcher = (
       const emittedAtMs = nowMs();
 
       for (const entry of mergedEntries) {
+        // A delta cannot overtake the snapshot it extends.
+        if (
+          entry.item.event.type === "assistant_delta" &&
+          deferredEvents.some((earlier) => replacesDelta(earlier, entry.item))
+        ) {
+          deferredEvents.push(entry.item);
+          continue;
+        }
         const minEmitIntervalMs = queuedSessionEventMinEmitIntervalMs(entry.item.event);
         if (!minEmitIntervalMs) {
           lastEmittedAtByKey.set(entry.key, emittedAtMs);

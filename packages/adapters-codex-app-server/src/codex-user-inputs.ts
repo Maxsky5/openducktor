@@ -1,5 +1,7 @@
+import { extname } from "node:path";
 import type { CodexAppServerThreadItem } from "@openducktor/contracts";
 import type { AgentUserMessagePart } from "@openducktor/core";
+import { CODEX_AUDIO_FORMATS } from "./model-catalog";
 import { utf8ByteLength } from "./codex-user-input-display";
 import {
   CODEX_ASYNC_QUESTION_SKIP_CARRIER,
@@ -26,6 +28,15 @@ const toCodexUserInput = (part: AgentUserMessagePart): CodexUserInput => {
       throw new Error("Codex skill references require a non-empty name and path.");
     }
     return { type: "skill", name: part.skill.name, path: part.skill.path };
+  }
+  if (part.kind === "attachment" && part.attachment.kind === "audio") {
+    const { path } = part.attachment;
+    if (!CODEX_AUDIO_FORMATS.has(extname(path).toLowerCase())) {
+      throw new Error(
+        `Codex supports audio files only as ${[...CODEX_AUDIO_FORMATS.keys()].join(", ")}.`,
+      );
+    }
+    return { type: "localAudio", path };
   }
   if (part.kind === "attachment" && part.attachment.kind === "image") {
     return { type: "localImage", path: part.attachment.path };

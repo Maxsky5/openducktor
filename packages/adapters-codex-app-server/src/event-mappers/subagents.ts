@@ -54,10 +54,7 @@ const shouldMapAsSubagentItem = (item: CodexTimedThreadItem): item is CodexSubag
   if (codexItemTypeMatches(item, "subAgentActivity")) {
     return true;
   }
-  return (
-    codexItemTypeMatches(item, "collabAgentToolCall") &&
-    (item.tool === "spawnAgent" || item.receiverThreadIds.length > 0)
-  );
+  return codexItemTypeMatches(item, "collabAgentToolCall");
 };
 
 export const createSubagentMapper = (linkState: CodexSubagentLinkState): CodexEventMapper => ({

@@ -48,6 +48,7 @@ const createStore = () => {
       clear: (runtimeId, threadId) => clearedThreadStatusOverrides.push({ runtimeId, threadId }),
     },
     runtimeEvents: {
+      restoreResumedTurn: () => {},
       clearSession: (externalSessionId, runtimeId) => {
         cleanupOrder.push("runtimeEvents");
         clearedRuntimeEvents.push({ externalSessionId, runtimeId });

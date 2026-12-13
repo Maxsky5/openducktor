@@ -127,6 +127,29 @@ describe("createCodexAppServerTransport", () => {
     }
   });
 
+  test("marks the response between notifications in one read before resolving the request", async () => {
+    const child = createChild();
+    const order: string[] = [];
+    const transport = createCodexAppServerTransport("runtime-1", child, 1000, (event) =>
+      order.push(event.message.method),
+    );
+    const result = Effect.runPromise(
+      transport.request({ method: "model/list", params: {} }, () => order.push("response")),
+    );
+    child.stdout.write(
+      [
+        { method: "thread/closed", params: { threadId: "first" } },
+        { jsonrpc: "2.0", id: 1, result: { data: [], nextCursor: null } },
+        { method: "skills/changed", params: {} },
+      ]
+        .map((message) => JSON.stringify(message) + "\n")
+        .join(""),
+    );
+    await result;
+    expect(order).toEqual(["thread/closed", "response", "skills/changed"]);
+    await Effect.runPromise(transport.close());
+  });
+
   test("delivers notifications to the prepared event sink after a request response", async () => {
     const child = createChild();
     const emitted: unknown[] = [];
