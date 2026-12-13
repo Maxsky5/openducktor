@@ -343,28 +343,26 @@ const emitFinalAgentMessage = (
   durationMs?: number,
 ): void => {
   const itemId = item.id;
-  const text = item.text;
-  if (text) {
-    const event: Extract<AgentEvent, { type: "assistant_message" }> = {
-      type: "assistant_message",
-      externalSessionId: session.threadId,
-      timestamp,
-      messageId: itemId,
-      message: text,
-      forkPoint: { messageId: itemId },
-    };
-    if (tokenUsage?.totalTokens !== undefined) {
-      event.totalTokens = tokenUsage.totalTokens;
-    }
-    if (tokenUsage?.contextWindow !== undefined) {
-      event.contextWindow = tokenUsage.contextWindow;
-    }
-    if (model) {
-      event.model = model;
-    }
-    if (durationMs !== undefined) event.durationMs = durationMs;
-    emitCodexSessionEvent(context, session.threadId, event);
+  // A blank final answer still ends the turn, so it is sent as an empty final message.
+  const event: Extract<AgentEvent, { type: "assistant_message" }> = {
+    type: "assistant_message",
+    externalSessionId: session.threadId,
+    timestamp,
+    messageId: itemId,
+    message: item.text,
+    forkPoint: { messageId: itemId },
+  };
+  if (tokenUsage?.totalTokens !== undefined) {
+    event.totalTokens = tokenUsage.totalTokens;
   }
+  if (tokenUsage?.contextWindow !== undefined) {
+    event.contextWindow = tokenUsage.contextWindow;
+  }
+  if (model) {
+    event.model = model;
+  }
+  if (durationMs !== undefined) event.durationMs = durationMs;
+  emitCodexSessionEvent(context, session.threadId, event);
 };
 
 export const createCodexAcceptedUserMessage = ({
@@ -546,9 +544,9 @@ const emitCompletedItem = (
       emitCanonicalEvents(context, withTurnModel(context, canonicalEvents, session, turnId));
       return;
     }
-    if (!item.text) return;
-    emitAgentText(context, session.threadId, item, timestamp, true);
+    if (item.text) emitAgentText(context, session.threadId, item, timestamp, true);
     if (!turnId || item.phase === "partial_answer") return;
+    if (!item.text && item.phase !== "final_answer") return;
 
     const turnKey = codexTurnKey(session.threadId, turnId);
     const existing = context.completedAgentMessagesByTurnKey.get(turnKey);

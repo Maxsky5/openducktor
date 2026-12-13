@@ -1612,6 +1612,59 @@ describe("CodexAppServerAdapter streaming", () => {
     },
   );
 
+  test("ends a turn whose final answer is blank with an empty final message", async () => {
+    const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
+    const { adapter } = createHarness({ subscribeEvents });
+    await adapter.startSession(codexStartSessionInput());
+    const events: AgentEvent[] = [];
+    await adapter.subscribeEvents(codexSessionRuntimeRef("thread/start-runtime-live"), (event) =>
+      events.push(event),
+    );
+    await flushCodexAdapterWork();
+
+    emitNotification({
+      method: "turn/started",
+      params: {
+        threadId: "thread/start-runtime-live",
+        turn: codexTurnFixture({ id: "turn-blank", items: [], status: "inProgress" }),
+      },
+    });
+    emitNotification({
+      method: "item/completed",
+      params: {
+        threadId: "thread/start-runtime-live",
+        turnId: "turn-blank",
+        completedAtMs: 1_777_766_419_650,
+        item: {
+          type: "agentMessage",
+          id: "agent-blank",
+          phase: "final_answer",
+          text: "",
+          memoryCitation: null,
+        },
+      },
+    });
+    emitNotification({
+      method: "turn/completed",
+      params: {
+        threadId: "thread/start-runtime-live",
+        turn: codexTurnFixture({
+          id: "turn-blank",
+          status: "completed",
+          completedAt: 1_777_766_420,
+          durationMs: 1_400,
+          items: [],
+        }),
+      },
+    });
+    await flushCodexAdapterWork();
+
+    // The frontend counts a turn as finished only after a final assistant message.
+    expect(events.filter((event) => event.type === "assistant_message")).toMatchObject([
+      { messageId: "agent-blank", message: "", durationMs: 1_400 },
+    ]);
+  });
+
   test("waits for turn completion timing before flushing a final assistant message", async () => {
     const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
     const mutations: CodexLiveSessionMutation[] = [];
