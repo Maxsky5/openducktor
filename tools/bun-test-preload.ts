@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setStandardsMode } from "./happy-dom-standards-mode";
 
 const repoRoot = path.resolve(import.meta.dir, "..");
 const frontendRoot = path.join(repoRoot, "packages/frontend");
@@ -96,14 +97,7 @@ if (testRoot === frontendRoot) {
     GlobalRegistrator.register({
       settings: { navigation: { disableChildFrameNavigation: true } },
     });
-    // Electron and the web app open an HTML5 document. Happy DOM starts without a doctype
-    // or compatMode, so give its document the same standards mode as those entry pages.
-    const document = globalThis.window.document;
-    document.prepend(document.implementation.createDocumentType("html", "", ""));
-    Object.defineProperty(document, "compatMode", {
-      configurable: true,
-      get: () => (document.doctype ? "CSS1Compat" : "BackCompat"),
-    });
+    setStandardsMode(globalThis.window.document);
   }
 
   // happy-dom has no FontFaceSet. Tests load no web fonts, so every font load ends at once.
