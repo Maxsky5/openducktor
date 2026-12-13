@@ -325,7 +325,9 @@ describe("createNodeEffectHostCommandRouter", () => {
       events.push(event),
     );
     try {
-      const children = await Effect.runPromise(router.invoke("side_chats_list", workspace));
+      const children = await Effect.runPromise(
+        invokeHostCommand(router, "side_chats_list", workspace),
+      );
       expect(children).toMatchObject([{ id: "child", used: true, parent }]);
       const input = {
         workspaceId: workspace.workspaceId,
@@ -333,16 +335,18 @@ describe("createNodeEffectHostCommandRouter", () => {
         limit: 10,
         order: "recent",
       };
-      const roots = await Effect.runPromise(router.invoke("session_directory_list", input));
+      const roots = await Effect.runPromise(
+        invokeHostCommand(router, "session_directory_list", input),
+      );
       expect(roots.entries).toHaveLength(0);
       const lookup = await Effect.runPromise(
-        router.invoke("session_directory_list", { ...input, includeSideChats: true }),
+        invokeHostCommand(router, "session_directory_list", { ...input, includeSideChats: true }),
       );
       expect(lookup.entries).toMatchObject([
         { displayName: "Question", sideChat: { id: "child", parentTitle: "Parent" } },
       ]);
       await Effect.runPromise(
-        router.invoke("side_chat_update_title", {
+        invokeHostCommand(router, "side_chat_update_title", {
           ...workspace,
           id: "child",
           action: "rename",
@@ -359,15 +363,17 @@ describe("createNodeEffectHostCommandRouter", () => {
         },
       ]);
       const renamed = await Effect.runPromise(
-        router.invoke("session_directory_list", { ...input, includeSideChats: true }),
+        invokeHostCommand(router, "session_directory_list", { ...input, includeSideChats: true }),
       );
       expect(renamed.entries).toMatchObject([
         { displayName: "Follow-up", sideChat: { id: "child", parentTitle: "Parent" } },
       ]);
       await Effect.runPromise(
-        router.invoke("side_chat_discard_unused", { ...workspace, id: "child" }),
+        invokeHostCommand(router, "side_chat_discard_unused", { ...workspace, id: "child" }),
       );
-      expect(await Effect.runPromise(router.invoke("side_chats_list", workspace))).toHaveLength(1);
+      expect(
+        await Effect.runPromise(invokeHostCommand(router, "side_chats_list", workspace)),
+      ).toHaveLength(1);
     } finally {
       unsubscribe();
       await Effect.runPromise(router.dispose());
