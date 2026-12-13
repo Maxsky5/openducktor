@@ -111,6 +111,8 @@ const DESKTOP_TOKEN_NAMES = [
   "terminal-selection-inactive",
   "workspace-rail-tile",
   "markdown-bullet",
+  "inline-code-foreground",
+  "inline-code-background",
   "workspace-rail-tile-active",
   "workspace-rail-tile-active-foreground",
   "warning-ring",

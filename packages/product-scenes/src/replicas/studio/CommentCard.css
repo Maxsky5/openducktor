@@ -160,17 +160,6 @@
     .cc-body p {
       margin: calc(4 * var(--u)) 0;
     }
-    .cc-body code {
-      padding: 0 calc(4 * var(--u));
-      border-radius: calc(10 * var(--u));
-      color: var(--rose-600);
-      font-family: var(--mono);
-      font-size: calc(11 * var(--u));
-      font-weight: 500;
-    }
-    :where([data-theme="dark"]) & .cc-body code {
-      color: var(--rose-400);
-    }
     /* A suggested change: an info box with a header and the diff of the suggestion. */
     .cc-suggestion {
       min-width: 0;

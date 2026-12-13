@@ -78,6 +78,7 @@ const TEXT_ON_SURFACES: ReadonlyArray<readonly [string, readonly string[]]> = [
     ],
   ],
   ["primary-emphasis", ["background", "card", "popover", "sidebar"]],
+  ["inline-code-foreground", ["inline-code-background"]],
   ["destructive", ["background", "card", "muted", "sidebar"]],
   // A session row: the viewed row, and the row of a session that needs you.
   ["sidebar-foreground", ["sidebar", "session-row-selected", "warning-surface"]],

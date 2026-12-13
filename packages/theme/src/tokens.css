@@ -50,8 +50,10 @@
   --control-border: var(--input);
   /* The hover edge of an unchecked option card or color swatch. */
   --option-hover-border: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
-  /* The bullet of a list in rendered Markdown. */
+  /* Markdown */
   --markdown-bullet: var(--input);
+  --inline-code-foreground: color-mix(in oklab, var(--foreground) 77%, var(--muted-foreground));
+  --inline-code-background: color-mix(in srgb, var(--foreground) 7%, transparent);
   --switch-checked: oklch(0.5 0.31 277.49); /* #5100FF */
   --switch-thumb: oklch(1 0 0); /* white */
   /* chat transcript, composer, and user messages */
@@ -409,6 +411,7 @@
   --selected-accent: oklch(0.631 0.158 241.966); /* ~sky-500 */
   --selected-control: #2d3036;
   --segmented-selected: #2d3036;
+  --inline-code-background: color-mix(in srgb, var(--foreground) 10%, transparent);
   --switch-checked: oklch(0.55 0.32 277.49); /* saturated brand indigo for dark controls */
   --switch-thumb: #f7f8f8;
 

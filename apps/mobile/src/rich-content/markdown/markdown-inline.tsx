@@ -93,7 +93,7 @@ const inlineLeaf = (
     case "text":
       return textWithSessionLinks(node.value);
     case "inlineCode":
-      // `prose-code:px-1`: nested text has no padding, so thin spaces keep the room around it.
+      // Nested text has no padding, so thin spaces keep the room around the code.
       return <Text style={[styles.code, CODE_SIZE[variant]]}>{`\u2009${node.value}\u2009`}</Text>;
     case "break":
       return "\n";
@@ -180,13 +180,12 @@ const styles = StyleSheet.create((theme, rt) => ({
   strong: sansWeight("semibold"),
   emphasis: { fontStyle: "italic" },
   delete: { textDecorationLine: "line-through" },
-  // `prose-code:text-rose-600 dark:text-rose-400 font-medium`, 12px in `document` and 11px in
-  // `compact`: one step larger on the phone. It is never italic, as `[&_code]:not-italic`.
   code: {
     fontFamily: theme.fonts.mono.medium,
     fontWeight: "500",
     fontStyle: "normal",
-    color: theme.scheme === "dark" ? theme.palette.rose400 : theme.palette.rose600,
+    color: theme.desktop.inlineCodeForeground,
+    backgroundColor: theme.desktop.inlineCodeBackground,
   },
   // A 20-point compact chip sits on the text line, with space on each side. An inline view
   // stands on the text baseline, so a 14-point placeholder puts the baseline of the 11-point chip

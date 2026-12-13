@@ -166,7 +166,7 @@ function IssueReviewCard({
               }}
               variant="compact"
               lightweight
-              className="break-words prose-code:text-rose-700 dark:prose-code:text-rose-300 [&_img]:max-h-48 [&_img]:rounded-md [&_pre]:overflow-x-hidden [&_pre]:whitespace-pre-wrap [&_pre]:break-all"
+              className="break-words [&_img]:max-h-48 [&_img]:rounded-md [&_pre]:overflow-x-hidden [&_pre]:whitespace-pre-wrap [&_pre]:break-all"
             />
           ) : (
             <p className="text-sm text-muted-foreground">{ISSUE_IMPORT_LABELS.noDescription}</p>

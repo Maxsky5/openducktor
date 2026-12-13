@@ -16,18 +16,6 @@
         padding-right: 0;
       }
     }
-    /* Inline code of markdown-renderer.tsx: rose text without a background. */
-    .st-agent code {
-      padding: 0 calc(4 * var(--u));
-      border-radius: calc(10 * var(--u));
-      color: var(--rose-600);
-      font-family: var(--mono);
-      font-size: calc(12 * var(--u));
-      font-weight: 500;
-    }
-    :where([data-theme="dark"]) & .st-agent code {
-      color: var(--rose-400);
-    }
     /* The separator of a turn: a line on each side of the time of the turn. */
     .st-worked {
       display: flex;

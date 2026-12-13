@@ -77,6 +77,17 @@
     .replica .mono {
       font-family: var(--mono);
     }
+    :is(.st-agent, .ch-task-text, .cc-body, .doc) code:not(pre code, a code) {
+      padding: 0.13em 0.34em;
+      border-radius: 0.34em;
+      background: var(--inline-code-background);
+      color: var(--inline-code-foreground);
+      font-family: var(--mono);
+      font-size: 0.89em;
+      font-weight: 500;
+      letter-spacing: -0.012em;
+      overflow-wrap: anywhere;
+    }
     /* animate-spin. */
     .replica .spin {
       animation: spin 1s linear infinite;

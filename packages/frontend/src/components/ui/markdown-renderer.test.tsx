@@ -259,6 +259,33 @@ describe("document content", () => {
     expect(view.getByText("Euler $e^x$.")).toBeTruthy();
   });
 
+  test.each(["document", "compact"] as const)(
+    "keeps the inline code fill off links and fenced code in %s Markdown",
+    async (variant) => {
+      const { container } = render(
+        <MarkdownRenderer
+          variant={variant}
+          markdown={"`inline` [`link`](https://example.com)\n\n```\nblock\n```"}
+        />,
+      );
+      const page = document.implementation.createHTMLDocument();
+      const style = page.createElement("style");
+      style.textContent = await Bun.file(new URL("./markdown.css", import.meta.url)).text();
+      page.head.append(style);
+      page.body.style.setProperty("--inline-code-background", "silver");
+      page.body.style.setProperty("--inline-code-foreground", "navy");
+      page.body.append(page.importNode(container, true));
+
+      const [inline, link, block] = Array.from(page.querySelectorAll("code"), (code) =>
+        getComputedStyle(code),
+      );
+      expect(inline?.color).toBe("navy");
+      expect(inline?.backgroundColor).toBe("silver");
+      expect(link?.backgroundColor).toBe("transparent");
+      expect(block?.backgroundColor).toBe("transparent");
+    },
+  );
+
   test("highlights fenced code in the Pierre themes", async () => {
     const view = render(<MarkdownRenderer markdown={"```ts\nconst value = 1;\n```"} />);
 

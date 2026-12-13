@@ -49,17 +49,6 @@
     .doc li::marker {
       color: var(--gray-300);
     }
-    .doc code {
-      padding: 0 calc(4 * var(--u));
-      border-radius: calc(10 * var(--u));
-      color: var(--rose-600);
-      font-family: var(--mono);
-      font-size: calc(12 * var(--u));
-      font-weight: 500;
-    }
-    :where([data-theme="dark"]) & .doc code {
-      color: var(--rose-400);
-    }
     .doc > :first-child {
       margin-top: 0;
     }
