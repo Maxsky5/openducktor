@@ -43,6 +43,7 @@ export type CodexSubagentLinkInput = CodexToolTimingFields & {
   status: AgentSubagentStatus;
   prompt?: string;
   description?: string;
+  responsePreview?: string;
   error?: string;
   agent?: string;
   metadata?: CodexSubagentLinkMetadata;
@@ -85,6 +86,7 @@ type CodexStoredSubagentLink = {
   status: AgentSubagentStatus;
   prompt?: string;
   description?: string;
+  responsePreview?: string;
   error?: string;
   agent?: string;
   metadata?: CodexSubagentLinkMetadata;
@@ -389,6 +391,10 @@ export class CodexSubagentLinkState {
     if (description) {
       link.description = description;
     }
+    const responsePreview = input.responsePreview ?? existing?.responsePreview;
+    if (status === "completed" && responsePreview) {
+      link.responsePreview = responsePreview;
+    }
     if (error) {
       link.error = error;
     }
@@ -679,6 +685,9 @@ export class CodexSubagentLinkState {
     }
     if (link.description) {
       part.description = link.description;
+    }
+    if (link.responsePreview) {
+      part.responsePreview = link.responsePreview;
     }
     if (link.error) {
       part.error = link.error;

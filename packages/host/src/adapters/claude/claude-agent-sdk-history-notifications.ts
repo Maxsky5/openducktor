@@ -28,5 +28,6 @@ export const toClaudeTaskNotificationMessage = (
   if (notification.summary) {
     message.summary = notification.summary;
   }
+  if (notification.result) message.result = notification.result;
   return message;
 };

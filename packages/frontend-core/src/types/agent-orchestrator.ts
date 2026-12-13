@@ -116,6 +116,7 @@ export type AgentChatMessageMeta =
       agent?: string;
       prompt?: string;
       description?: string;
+      responsePreview?: string;
       error?: string;
       externalSessionId?: string;
       sourceSession?: AgentSessionIdentity & {

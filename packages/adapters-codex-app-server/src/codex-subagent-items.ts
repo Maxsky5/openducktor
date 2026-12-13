@@ -3,7 +3,7 @@ import type {
   CodexAppServerCollabAgentTool,
   CodexAppServerCollabAgentToolCallStatus,
 } from "@openducktor/contracts";
-import type { AgentStreamPart, AgentSubagentStatus } from "@openducktor/core";
+import { type AgentStreamPart, subagentResponsePreview } from "@openducktor/core";
 import type { CodexMappingContext } from "./codex-canonical-events";
 import type { CodexTimedThreadItem } from "./codex-event-mapper";
 import type { CodexSubagentLinkInput, CodexSubagentLinkState } from "./codex-subagent-link-state";
@@ -13,10 +13,7 @@ type CodexCollabItem = Extract<CodexTimedThreadItem, { type: "collabAgentToolCal
 type CodexSubagentActivityItem = Extract<CodexTimedThreadItem, { type: "subAgentActivity" }>;
 type CodexSubagentItem = CodexCollabItem | CodexSubagentActivityItem;
 
-type StatusMapping = {
-  status: AgentSubagentStatus;
-  error?: string;
-};
+type StatusMapping = Pick<CodexSubagentLinkInput, "status" | "error" | "responsePreview">;
 
 type CodexSubagentItemErrorContext = {
   aggregateStatus?: CodexAppServerCollabAgentToolCallStatus;
@@ -49,14 +46,15 @@ const mapAgentStatus = (
   state: CodexAppServerCollabAgentState,
   childThreadId: string,
 ): StatusMapping => {
-  const error = state.message?.trim() || undefined;
   switch (state.status) {
     case "pendingInit":
       return { status: "pending" };
     case "running":
       return { status: "running" };
-    case "completed":
-      return { status: "completed" };
+    case "completed": {
+      const responsePreview = subagentResponsePreview(state.message);
+      return responsePreview ? { status: "completed", responsePreview } : { status: "completed" };
+    }
     case "interrupted":
       return { status: "running" };
     case "shutdown":
@@ -65,7 +63,8 @@ const mapAgentStatus = (
     case "notFound":
       return {
         status: "error",
-        error: error ?? `Codex subagent '${childThreadId}' status is ${state.status}.`,
+        error:
+          state.message?.trim() || `Codex subagent '${childThreadId}' status is ${state.status}.`,
       };
     default:
       return assertNever(state.status);
@@ -164,11 +163,10 @@ const collabAgentParts = (
   const creationDescription = creationDescriptionForPrompt(item.tool, item.prompt);
   if (item.receiverThreadIds.length === 0) {
     if (item.tool !== "spawnAgent") return [];
-    const mapped = mapAggregateStatus(item.status, item.tool);
     const link: CodexSubagentLinkInput = {
       parentThreadId: item.senderThreadId,
       itemId: item.id,
-      status: mapped.status,
+      ...mapAggregateStatus(item.status, item.tool),
       metadata: collabMetadata(item, item.senderThreadId),
     };
     if (ctx.runtimeId) {
@@ -180,9 +178,6 @@ const collabAgentParts = (
     if (creationDescription) {
       link.description = creationDescription;
     }
-    if (mapped.error) {
-      link.error = mapped.error;
-    }
     return [linkState.upsertLink(link)];
   }
 
@@ -192,7 +187,7 @@ const collabAgentParts = (
       parentThreadId: item.senderThreadId,
       childThreadId,
       itemId: item.id,
-      status: mapped.status,
+      ...mapped,
       metadata: collabMetadata(item, item.senderThreadId, childThreadId),
       preferItemCorrelationKey: item.tool === "spawnAgent",
       allowStatusRestart: item.tool === "resumeAgent" && mapped.status === "running",
@@ -206,9 +201,6 @@ const collabAgentParts = (
     }
     if (creationDescription) {
       link.description = creationDescription;
-    }
-    if (mapped.error) {
-      link.error = mapped.error;
     }
     return linkState.upsertLink(link);
   });

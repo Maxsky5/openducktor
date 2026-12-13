@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentStreamPart } from "@openducktor/core";
+import { type AgentEvent, type AgentStreamPart, subagentResponsePreview } from "@openducktor/core";
 import { z } from "zod";
 import type { ClaudeBackgroundToolState } from "./claude-agent-sdk-background-tools";
 import type { ClaudeEventSession } from "./claude-agent-sdk-event-session";
@@ -30,23 +30,11 @@ import {
   retireClaudeSubagentTask,
 } from "./claude-agent-sdk-transcript-correlation";
 import { settleClaudeStreamedAssistantText } from "./claude-agent-sdk-transcript-retractions";
-import { readStringProp } from "./claude-agent-sdk-utils";
+import { readStringProp, textFromContentBlocks } from "./claude-agent-sdk-utils";
 
 type ClaudeSubagentPart = Extract<AgentStreamPart, { kind: "subagent" }>;
 type ClaudeSubagentPartDetails = Partial<
-  Pick<
-    ClaudeSubagentPart,
-    | "agent"
-    | "description"
-    | "endedAtMs"
-    | "error"
-    | "executionMode"
-    | "externalSessionId"
-    | "messageId"
-    | "metadata"
-    | "prompt"
-    | "startedAtMs"
-  >
+  Omit<ClaudeSubagentPart, "kind" | "partId" | "correlationKey" | "status">
 >;
 
 type ClaudeSubagentSession = {
@@ -69,6 +57,7 @@ type ClaudeTaskNotificationMessage = Extract<
   { subtype: "task_notification" }
 >;
 export type ClaudeHistoryTaskNotificationMessage = {
+  result?: string;
   output_file?: ClaudeTaskNotificationMessage["output_file"];
   summary?: ClaudeTaskNotificationMessage["summary"];
   uuid?: ClaudeTaskNotificationMessage["uuid"];
@@ -90,7 +79,7 @@ const shouldSuppressSubagentTask = (
   }
   return session.hiddenSubagentTaskIds?.has(taskId) ?? false;
 };
-const isAgentToolName = (toolName: string | undefined): boolean =>
+export const isClaudeAgentToolName = (toolName: string | undefined): boolean =>
   toolName?.toLowerCase() === "agent" || toolName?.toLowerCase() === "task";
 const isVisibleSubagentTaskStart = (
   message: ClaudeSubagentSystemMessage,
@@ -99,7 +88,7 @@ const isVisibleSubagentTaskStart = (
   if (readStringProp(message, "subagent_type")) {
     return true;
   }
-  if (isAgentToolName(toolName)) {
+  if (isClaudeAgentToolName(toolName)) {
     return true;
   }
   const taskType = readStringProp(message, "task_type");
@@ -115,6 +104,14 @@ const emitSubagentPart = (
   details: ClaudeSubagentPartDetails,
 ): void => {
   const correlationKey = toolUseId ?? agentId;
+  if (status === "completed" && toolUseId && !details.responsePreview) {
+    const child = session.subagentEventSessionsByToolUseId?.get(toolUseId);
+    const preview = subagentResponsePreview(
+      child?.pendingSubagentAssistantMessage?.text ??
+        (child?.lastAssistantTextFinal ? child.lastAssistantText : undefined),
+    );
+    if (preview) details.responsePreview = preview;
+  }
   const messageId =
     (toolUseId ? session.toolMessageIdsByCallId.get(toolUseId) : undefined) ??
     session.subagentMessageIdsByTaskId.get(agentId) ??
@@ -216,11 +213,7 @@ export const emitClaudeAgentToolResultSubagentPart = ({
   const description = readStringProp(input, "description");
   const error =
     status === "error"
-      ? (firstClaudeTaskText(
-          readClaudeFailedTaskReason(structuredResult),
-          resultText,
-          description,
-        ) ?? `Claude subagent ${agentId} failed.`)
+      ? firstClaudeTaskText(readClaudeFailedTaskReason(structuredResult), resultText)
       : undefined;
   const endedAtMs = timestampMs(timestamp);
   const parsedTotalDurationMs = z.number().safeParse(structuredResult.totalDurationMs);
@@ -276,6 +269,14 @@ export const emitClaudeAgentToolResultSubagentPart = ({
   }
   if (error) {
     details.error = error;
+  }
+  if (status === "completed") {
+    const preview = subagentResponsePreview(
+      structuredResult.content === undefined
+        ? resultText
+        : textFromContentBlocks(structuredResult.content),
+    );
+    if (preview) details.responsePreview = preview;
   }
   if (startedAtMs !== undefined) {
     details.startedAtMs = startedAtMs;
@@ -408,7 +409,7 @@ export const handleClaudeSubagentSystemMessage = ({
     message.task_id,
     undefined,
   );
-  if (!knownSubagentToolUseId && toolName && !isAgentToolName(toolName)) {
+  if (!knownSubagentToolUseId && toolName && !isClaudeAgentToolName(toolName)) {
     shouldSuppressSubagentTask(session, message.task_id, true);
     return;
   }
@@ -435,12 +436,7 @@ export const handleClaudeSubagentSystemMessage = ({
     }
     const details: ClaudeSubagentPartDetails = {};
     const { patch } = message;
-    const error =
-      patch.error ??
-      (patch.status === "failed"
-        ? (firstClaudeTaskText(readClaudeFailedTaskReason(patch)) ??
-          `Claude subagent ${message.task_id} failed.`)
-        : undefined);
+    const error = patch.status === "failed" ? readClaudeFailedTaskReason(patch) : patch.error;
     if (error) {
       details.error = error;
     }
@@ -466,18 +462,19 @@ export const handleClaudeSubagentSystemMessage = ({
   if (shouldSuppressSubagentTask(session, message.task_id, message.skip_transcript)) {
     return;
   }
-  const notificationError =
-    message.status === "failed"
-      ? (readClaudeFailedTaskMessage(message) ?? `Claude subagent ${message.task_id} failed.`)
-      : undefined;
+  const result = "result" in message ? message.result : undefined;
   const agentId =
     (resolvedToolUseId ? session.subagentAgentIdsByToolUseId?.get(resolvedToolUseId) : undefined) ??
     message.task_id;
   const details: ClaudeSubagentPartDetails = {
     endedAtMs: timestampMs(timestamp),
   };
-  if (notificationError) {
-    details.error = notificationError;
+  if (message.status === "failed") {
+    const error = result ?? readClaudeFailedTaskMessage(message);
+    if (error) details.error = error;
+  } else if (message.status === "completed") {
+    const preview = subagentResponsePreview(result);
+    if (preview) details.responsePreview = preview;
   }
   if (message.output_file) {
     details.metadata = { outputFile: message.output_file };

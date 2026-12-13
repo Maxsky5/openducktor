@@ -4,6 +4,7 @@ import { z } from "zod";
 
 export type ClaudeTaskNotification = {
   outputFile?: string;
+  result?: string;
   status: "completed" | "failed" | "stopped";
   summary?: string;
   taskId: string;
@@ -81,6 +82,7 @@ export const readClaudeTaskNotifications = (
   }
   const outputFile = readXmlElement(content, "output-file");
   const summary = readXmlElement(content, "summary");
+  const result = taskIds.length === 1 ? readXmlElement(content, "result") : undefined;
   return taskIds
     .filter((taskId) => !taskId.startsWith("__orphan_summary__"))
     .map((taskId) => {
@@ -94,6 +96,7 @@ export const readClaudeTaskNotifications = (
       if (summary) {
         notification.summary = summary;
       }
+      if (result) notification.result = result;
       return notification;
     });
 };

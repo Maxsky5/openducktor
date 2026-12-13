@@ -8,6 +8,8 @@ import {
   claudeTranscriptStringLimit,
   ClaudeTranscriptDepthError,
   isClaudeTranscriptSummaryTextPath,
+  CLAUDE_SUMMARY_TEXT_LIMIT,
+  retainClaudeSummaryText,
   retainClaudeTranscriptRecord,
   retainParsedClaudeTranscriptRecord,
   claudeTranscriptReadModePathSelectors,
@@ -88,12 +90,14 @@ const createStringValue = (limit: number | undefined) => {
 };
 
 const createSummaryTextValue = () => {
-  let hasText = false;
+  let prefix = "";
   return {
     append: (chunk: string) => {
-      hasText ||= chunk.trim().length > 0;
+      if (prefix.length >= CLAUDE_SUMMARY_TEXT_LIMIT) return;
+      const text = prefix ? chunk : chunk.trimStart();
+      prefix += text.slice(0, CLAUDE_SUMMARY_TEXT_LIMIT - prefix.length);
     },
-    finish: () => (hasText ? "x" : ""),
+    finish: () => retainClaudeSummaryText(prefix),
   };
 };
 

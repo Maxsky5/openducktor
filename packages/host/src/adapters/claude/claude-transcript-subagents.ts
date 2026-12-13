@@ -1,6 +1,10 @@
 import { lstat, readdir } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { AgentRuntimeQueryError, type AgentSessionHistoryMessage } from "@openducktor/core";
+import {
+  AgentRuntimeQueryError,
+  type AgentSessionHistoryMessage,
+  subagentResponsePreview,
+} from "@openducktor/core";
 import { Effect } from "effect";
 import { z } from "zod";
 import { errorMessage, HostOperationError } from "../../effect/host-errors";
@@ -12,7 +16,7 @@ import {
   type ClaudeProtocolObject,
 } from "./claude-agent-sdk-ingress-schemas";
 import { readStructuredClaudeAgentResult } from "./claude-agent-sdk-subagent-results";
-import { readText } from "./claude-agent-sdk-utils";
+import { readText, textFromContentBlocks } from "./claude-agent-sdk-utils";
 import {
   CLAUDE_TRANSCRIPT_MISSING_MESSAGE,
   readClaudeTranscriptSidecar,
@@ -26,8 +30,8 @@ import type { ClaudeTranscriptSource } from "./claude-transcript-reader";
 
 type ReadFailure = HostOperationError | AgentRuntimeQueryError;
 type ChildFile = { agentId: string; path: string };
-type Completion = { complete: boolean; finalText: boolean };
-const emptyCompletion: Completion = { complete: false, finalText: false };
+type Completion = { complete: boolean; responsePreview: string | undefined };
+const emptyCompletion: Completion = { complete: false, responsePreview: undefined };
 const fileErrorSchema = z.object({ code: z.string() });
 const sidecarSchema = z.object({
   toolUseId: z.string().optional(),
@@ -61,9 +65,7 @@ const completionOf = (
   if (!parsed.success) return emptyCompletion;
   return {
     complete: isLiveFinalAssistantStopReason(parsed.data.stop_reason ?? undefined),
-    finalText:
-      parsed.data.content?.some((block) => block.type === "text" && Boolean(block.text?.trim())) ===
-      true,
+    responsePreview: subagentResponsePreview(textFromContentBlocks(parsed.data.content)),
   };
 };
 
@@ -252,7 +254,10 @@ export const createClaudeTranscriptSubagentReader = (
         if (running.length === 0) return;
         const files = yield* listChildren();
         const parent = lastConversationCompletion(messages);
-        const statuses = new Map<string, "completed" | "cancelled">();
+        const updates = new Map<
+          string,
+          { status: "completed" | "cancelled"; responsePreview?: string }
+        >();
         for (const part of running) {
           const matches = files.filter((file) => file.agentId === part.agentId);
           if (matches.length > 1)
@@ -269,16 +274,21 @@ export const createClaudeTranscriptSubagentReader = (
                 ),
               )
             : emptyCompletion;
-          if (child.complete) statuses.set(part.agentId!, "completed");
-          else if (part.executionMode !== "background" && parent.complete)
-            statuses.set(part.agentId!, child.finalText ? "completed" : "cancelled");
+          const foregroundEnded = part.executionMode !== "background" && parent.complete;
+          if (!child.complete && !foregroundEnded) continue;
+          updates.set(
+            part.agentId!,
+            child.responsePreview
+              ? { status: "completed", responsePreview: child.responsePreview }
+              : { status: child.complete ? "completed" : "cancelled" },
+          );
         }
         for (const message of history)
           message.parts = message.parts.map((part) => {
             if (part.kind !== "subagent" || part.status !== "running") return part;
             const agentId = readText(part.metadata?.agentId);
-            const status = agentId ? statuses.get(agentId) : undefined;
-            return status ? { ...part, status } : part;
+            const update = agentId ? updates.get(agentId) : undefined;
+            return update ? { ...part, ...update } : part;
           });
       }),
   };

@@ -685,6 +685,7 @@ describe("Codex subagent event mapper", () => {
     expect(completedPart?.description?.length ?? 0).toBeLessThanOrEqual(140);
     expect(completedPart?.description?.startsWith("Read the file")).toBe(true);
     expect(completedPart?.description).not.toContain("Key fields");
+    expect(completedPart?.responsePreview).toStartWith("`/Users/maxsky5/maxsky5.omp.json` exists");
   });
 
   test("marks failed provisional spawn rows as error without losing creation description", () => {
@@ -755,7 +756,7 @@ describe("Codex subagent event mapper", () => {
             receiverThreadIds: ["child-ok", "child-failed"],
             prompt: null,
             agentsStates: {
-              "child-ok": { status: "completed", message: null },
+              "child-ok": { status: "completed", message: "Checks passed" },
               "child-failed": { status: "errored", message: "Tests failed" },
             },
           },
@@ -772,6 +773,7 @@ describe("Codex subagent event mapper", () => {
       expect.objectContaining({
         correlationKey: "codex-subagent:parent-thread:child-ok",
         status: "completed",
+        responsePreview: "Checks passed",
         externalSessionId: "child-ok",
       }),
       expect.objectContaining({
@@ -857,6 +859,7 @@ describe("Codex subagent event mapper", () => {
       }),
     ]);
     expect(projectedSubagents(interruptedEvents)[0]?.description).toBeUndefined();
+    expect(projectedSubagents(interruptedEvents)[0]?.responsePreview).toBeUndefined();
 
     const resumedEvents = projectCodexCanonicalEvents(
       pipeline.runLive(
@@ -1238,6 +1241,7 @@ describe("Codex subagent event mapper", () => {
         kind: "subagent",
         correlationKey: "codex-subagent:parent-thread:spawn-history",
         status: "completed",
+        responsePreview: "Done",
         externalSessionId: "child-thread",
         description: "Summarize the failing tests",
       }),
@@ -1408,6 +1412,7 @@ describe("Codex subagent event mapper", () => {
         externalSessionId: "child-thread",
       }),
     ]);
+    expect(projectedSubagents(erroredEvents)[0]?.responsePreview).toBeUndefined();
   });
 
   test("keeps completed subagent status after later close cleanup", () => {
@@ -1457,6 +1462,7 @@ describe("Codex subagent event mapper", () => {
       expect.objectContaining({
         correlationKey: "codex-subagent:parent-thread:spawn-1",
         status: "completed",
+        responsePreview: "Done",
         externalSessionId: "child-thread",
       }),
     ]);

@@ -187,8 +187,10 @@ describe("OpenCode V2 subagent projection and history", () => {
             signal.event.part.kind === "subagent" &&
             signal.event.part.externalSessionId === "ses_child"
           ) {
-            if (signal.event.part.status === "completed") completed.resolve();
-            else {
+            if (signal.event.part.status === "completed") {
+              expect(signal.event.part.responsePreview).toBe("Review complete");
+              completed.resolve();
+            } else {
               expect(signal.event.part).toMatchObject({
                 status: "running",
                 executionMode: "foreground",
@@ -290,6 +292,7 @@ describe("OpenCode V2 subagent projection and history", () => {
             kind: "subagent",
             externalSessionId: "ses_child",
             status: "completed",
+            responsePreview: "Review complete",
             endedAtMs: 9,
           },
         ]);
@@ -576,6 +579,7 @@ describe("OpenCode V2 subagent projection and history", () => {
       externalSessionId: "ses_child",
     });
     expect(projectMessage(message).parts[0]).not.toHaveProperty("endedAtMs");
+    expect(projectMessage(message).parts[0]).not.toHaveProperty("responsePreview");
     // The report shows on the card while it waits in the inbox for delivery.
     const queued = projector.apply({
       id: "evt_child_complete",
@@ -589,8 +593,8 @@ describe("OpenCode V2 subagent projection and history", () => {
           type: "synthetic",
           delivery: "steer",
           payload: {
-            text: "Native child result",
-            description: "Research completed",
+            text: '<background-result kind="subagent" sessionID="ses_child" state="completed" description="Research">\nFound\ntwo uses.\n</background-result>',
+            description: "Research",
             metadata: {
               source: "subagent",
               childID: "ses_child",
@@ -607,12 +611,14 @@ describe("OpenCode V2 subagent projection and history", () => {
         part: expect.objectContaining({
           partId: "call_child:subagent",
           status: "completed",
+          responsePreview: "Found two uses.",
           endedAtMs: 9,
         }),
       }),
     ]);
     expect(projector.projectHistory([message])[0]?.parts[0]).toMatchObject({
       status: "completed",
+      responsePreview: "Found two uses.",
       endedAtMs: 9,
     });
     const delivery: V2Event = {
@@ -630,6 +636,7 @@ describe("OpenCode V2 subagent projection and history", () => {
     });
     expect(projectMessages([...projector.messages.values()])[0]?.parts[0]).toMatchObject({
       status: "completed",
+      responsePreview: "Found two uses.",
       endedAtMs: 10,
     });
     expect(projectMessages([...projector.messages.values()])).toHaveLength(1);
@@ -656,16 +663,60 @@ describe("OpenCode V2 subagent projection and history", () => {
         },
       }) satisfies SessionMessageInfo;
     const launch = backgroundLaunch();
-    expect(
-      projectMessages([launch, report("msg_first_report", "running", 9)])[0]?.parts[0],
-    ).toMatchObject({ kind: "subagent", status: "running" });
+    const running = projectMessages([launch, report("msg_first_report", "running", 9)])[0]
+      ?.parts[0];
+    expect(running).toMatchObject({ kind: "subagent", status: "running" });
+    expect(running).not.toHaveProperty("responsePreview");
     expect(
       projectMessages([
         launch,
         report("msg_first_report", "running", 9),
         report("msg_last_report", "completed", 12),
       ])[0]?.parts[0],
-    ).toMatchObject({ kind: "subagent", status: "completed", endedAtMs: 12 });
+    ).toMatchObject({
+      kind: "subagent",
+      status: "completed",
+      responsePreview: "Found",
+      endedAtMs: 12,
+    });
+  });
+  test.each([
+    "Research completed",
+    '<background-result kind="subagent" sessionID="ses_child" state="completed" description="Research">\nSubagent completed without a text response.\n</background-result>',
+  ])("omits a preview when a child report has no reply (%#)", (text) => {
+    const history = projectMessages([
+      backgroundLaunch(),
+      {
+        id: "msg_empty",
+        type: "synthetic",
+        time: { created: 9 },
+        description: "Research",
+        text,
+        metadata: { source: "subagent", childID: "ses_child", state: "completed" },
+      },
+    ]);
+    expect(history[0]?.parts[0]).toMatchObject({ status: "completed" });
+    expect(history[0]?.parts[0]).not.toHaveProperty("responsePreview");
+  });
+  test("redacts native errors from the child report in live and loaded parts", () => {
+    const projector = new OpenCodeLiveMessageProjector(false, (text) =>
+      text.replace("secret", "***"),
+    );
+    const launch = backgroundLaunch();
+    projector.seed([
+      launch,
+      {
+        id: "msg_failure",
+        type: "synthetic",
+        time: { created: 9 },
+        description: "Research",
+        text: '<background-result kind="subagent" sessionID="ses_child" state="error" description="Research">\nInvalid token secret\n</background-result>',
+        metadata: { source: "subagent", childID: "ses_child", state: "error" },
+      },
+    ]);
+    const failure = { kind: "subagent", status: "error", error: "Invalid token ***" };
+    expect(projector.snapshotEvents(ref.externalSessionId)).toMatchObject([{ part: failure }]);
+    expect(projector.projectHistory([launch])[0]?.parts[0]).toMatchObject(failure);
   });
   test("links a continued child only after native progress confirms it", () => {
     const projector = new OpenCodeLiveMessageProjector();
@@ -869,7 +920,8 @@ describe("OpenCode V2 subagent projection and history", () => {
       id,
       type: "synthetic",
       time: { created: at },
-      text: `Native ${state} result`,
+      description: "Check source",
+      text: `<background-result kind="subagent" sessionID="ses_child" state="${state}" description="Check source">\nNative ${state} result\n</background-result>`,
       metadata: { source: "subagent", childID: "ses_child", state },
     });
     const history = projectMessages([
@@ -883,8 +935,18 @@ describe("OpenCode V2 subagent projection and history", () => {
     expect(
       history.filter((message) => message.role === "assistant").map((message) => message.parts[0]),
     ).toMatchObject([
-      { correlationKey: "call:call_first", status: "error", endedAtMs: 5 },
-      { correlationKey: "call:call_second", status: "completed", endedAtMs: 12 },
+      {
+        correlationKey: "call:call_first",
+        status: "error",
+        error: "Native error result",
+        endedAtMs: 5,
+      },
+      {
+        correlationKey: "call:call_second",
+        status: "completed",
+        responsePreview: "Native completed result",
+        endedAtMs: 12,
+      },
       { correlationKey: "call:call_third", status: "cancelled", endedAtMs: 18 },
     ]);
   });

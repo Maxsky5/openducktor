@@ -167,6 +167,11 @@ export const isClaudeTranscriptSummaryTextPath = (path: ClaudeTranscriptPath): b
   path[1] === "content" &&
   (path.length === 2 || (path.length === 4 && Number.isInteger(path[2]) && path[3] === "text"));
 
+// Keep enough text for a 240-character reply preview. Detach it from the source record.
+export const CLAUDE_SUMMARY_TEXT_LIMIT = 256;
+export const retainClaudeSummaryText = (text: string): string =>
+  Buffer.from(text.trimStart().slice(0, CLAUDE_SUMMARY_TEXT_LIMIT), "utf16le").toString("utf16le");
+
 const messageFields = new Set(["content", "id", "model", "role", "stop_reason"]);
 const attachmentFields = new Set([
   "type",
@@ -343,7 +348,7 @@ export const retainParsedClaudeTranscriptRecord = (
     // eslint-disable-next-line anti-slop/no-runtime-typeof -- JSON.parse already validates this JSON value.
     if (typeof value === "string") {
       if (mode === "summary" && isClaudeTranscriptSummaryTextPath(path))
-        return value.trim().length > 0 ? "x" : "";
+        return retainClaudeSummaryText(value);
       const limit = claudeTranscriptStringLimit(path, parent);
       if (limit === undefined) return value;
       const bytes = Buffer.byteLength(value);

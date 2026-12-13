@@ -2,6 +2,35 @@ import { describe, expect, test } from "bun:test";
 import { CodexSubagentLinkState } from "./codex-subagent-link-state";
 
 describe("CodexSubagentLinkState", () => {
+  test("clears the previous reply when a child restarts and finishes without a reply", () => {
+    const subagents = new CodexSubagentLinkState();
+    const child = { parentThreadId: "parent", childThreadId: "child" };
+    const first = subagents.upsertLink({
+      ...child,
+      itemId: "wait-1",
+      status: "completed",
+      responsePreview: "First answer",
+      endedAtMs: 100,
+    });
+    const restarted = subagents.upsertLink({
+      ...child,
+      itemId: "resume",
+      status: "running",
+      allowStatusRestart: true,
+      startedAtMs: 200,
+    });
+    const completed = subagents.upsertLink({
+      ...child,
+      itemId: "wait-2",
+      status: "completed",
+      endedAtMs: 300,
+    });
+
+    expect(first.responsePreview).toBe("First answer");
+    expect(restarted.responsePreview).toBeUndefined();
+    expect(completed.responsePreview).toBeUndefined();
+  });
+
   test("restarts a terminal child only for an explicit new activity transition", () => {
     const subagents = new CodexSubagentLinkState();
     subagents.upsertLink({

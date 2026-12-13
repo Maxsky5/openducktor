@@ -275,14 +275,18 @@ test.each(cases)("restores saved subagent state for $name", async (scenario) => 
       return;
     }
     const history = await load;
-    expect(
-      history.flatMap((message) => message.parts).filter((part) => part.kind === "subagent"),
-    ).toEqual([
+    const subagents = history
+      .flatMap((message) => message.parts)
+      .filter((part) => part.kind === "subagent");
+    expect(subagents).toEqual([
       expect.objectContaining({
         externalSessionId: `${sessionId}::claude-subagent::child`,
         status: scenario.expected,
       }),
     ]);
+    expect(subagents[0]?.responsePreview).toBe(
+      scenario.expected === "completed" ? "Child done" : undefined,
+    );
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

@@ -68,6 +68,7 @@ const call = (
   };
   if (endedAtMs !== undefined) part.endedAtMs = endedAtMs;
   if (status === "error") part.error = "Subagent failed.";
+  if (status === "completed") part.responsePreview = `Result of ${id}`;
   return {
     role: "assistant",
     messageId: `msg_${id}`,
@@ -94,6 +95,7 @@ const expected = [
       correlationKey: "call:second",
       status: "completed",
       description: "Review second",
+      responsePreview: "Result of second",
       prompt: "Prompt second",
       endedAtMs: 12,
     },
