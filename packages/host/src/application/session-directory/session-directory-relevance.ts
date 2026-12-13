@@ -2,21 +2,18 @@ import {
   formatSessionId,
   type SessionDirectoryEntry,
   type SessionDirectorySearchContext,
+  type SideChat,
 } from "@openducktor/contracts";
+import { scoreFuzzyInField } from "./session-directory-fuzzy-match";
 import {
   bestDirectInField,
   type DirectOccurrence,
   foldCodePoints,
-  foldText,
   hasWordCharacter,
-  type NormalizedField,
-  normalizeField,
-  scoreFuzzyInField,
+  type PreparedField,
+  prepareField,
 } from "./session-directory-text-match";
 
-export { foldText };
-
-const NEG_INF = Number.NEGATIVE_INFINITY;
 const RELATIVE_FUZZY_CUTOFF = 0.55;
 
 export type SearchableDirectorySource = {
@@ -30,6 +27,19 @@ export type RelevanceSearchContext = {
   readonly workspaceId: string;
   readonly context?: SessionDirectorySearchContext | undefined;
   readonly workspaceFamilyRootId?: string | undefined;
+};
+
+/** Resolves the root workspace session ID for a workspace chat or any of its side chats. */
+export const resolveWorkspaceFamilyRoot = (
+  workspaceSessionId: string,
+  sideChats: readonly SideChat[],
+): string => {
+  for (const child of sideChats) {
+    if (child.kind === "workspace_session" && child.record.id === workspaceSessionId) {
+      return child.parent.sessionId;
+    }
+  }
+  return workspaceSessionId;
 };
 
 type DirectMatch = {
@@ -47,14 +57,19 @@ type FuzzyMatch = {
 
 type CandidateMatch = DirectMatch | FuzzyMatch;
 
+const EMPTY_QUERY_MATCH: DirectMatch = { matchClass: 0, fieldTier: 0, level: 0, position: 0 };
+
 const bestDirectAcrossFields = (
-  fields: readonly NormalizedField[],
+  rawFields: readonly string[],
   queryChars: readonly string[],
   fieldTier: 0 | 1,
+  preparedOut: PreparedField[],
 ): DirectMatch | null => {
   let best: DirectOccurrence | null = null;
-  for (const field of fields) {
-    const match = bestDirectInField(field, queryChars);
+  for (const raw of rawFields) {
+    const prepared = prepareField(raw);
+    preparedOut.push(prepared);
+    const match = bestDirectInField(prepared, queryChars);
     if (!match) continue;
     if (
       best === null ||
@@ -69,7 +84,7 @@ const bestDirectAcrossFields = (
 };
 
 const bestFuzzyAcrossFields = (
-  fields: readonly NormalizedField[],
+  fields: readonly PreparedField[],
   queryChars: readonly string[],
   fieldTier: 0 | 1,
 ): FuzzyMatch | null => {
@@ -81,6 +96,37 @@ const bestFuzzyAcrossFields = (
     }
   }
   return bestScore === null ? null : { matchClass: 1, fieldTier, score: bestScore };
+};
+
+const matchSource = (
+  source: SearchableDirectorySource,
+  queryChars: readonly string[],
+  allowFuzzy: boolean,
+): CandidateMatch | null => {
+  const preparedPrimary: PreparedField[] = [];
+  const primaryDirect = bestDirectAcrossFields(
+    source.primaryFields,
+    queryChars,
+    0,
+    preparedPrimary,
+  );
+  if (primaryDirect) return primaryDirect;
+
+  const preparedSecondary: PreparedField[] = [];
+  const secondaryDirect = bestDirectAcrossFields(
+    source.secondaryFields,
+    queryChars,
+    1,
+    preparedSecondary,
+  );
+  if (secondaryDirect) return secondaryDirect;
+
+  if (!allowFuzzy) return null;
+
+  return (
+    bestFuzzyAcrossFields(preparedPrimary, queryChars, 0) ??
+    bestFuzzyAcrossFields(preparedSecondary, queryChars, 1)
+  );
 };
 
 const selfSessionIdOf = (context: SessionDirectorySearchContext | undefined): string | null => {
@@ -165,56 +211,29 @@ export const rankSessionDirectorySources = (
   const allowFuzzy = queryChars.length >= 2 && hasWordCharacter(queryChars);
 
   const ranked: RankedCandidate[] = [];
-  let maxFuzzyScore = NEG_INF;
+  let maxFuzzyScore = 0;
 
   for (const source of sources) {
     if (isSelfSource(source, searchContext.workspaceId, selfSessionId)) continue;
-    const scopeTier = scopeTierOf(source.entry, searchContext);
-
-    if (trimmedQuery.length === 0) {
-      ranked.push({
-        entry: source.entry,
-        scopeTier,
-        match: { matchClass: 0, fieldTier: 0, level: 0, position: 0 },
-      });
-      continue;
+    const match =
+      trimmedQuery.length === 0 ? EMPTY_QUERY_MATCH : matchSource(source, queryChars, allowFuzzy);
+    if (!match) continue;
+    if (match.matchClass === 1 && match.score > maxFuzzyScore) {
+      maxFuzzyScore = match.score;
     }
-
-    const primaryFields = source.primaryFields.map(normalizeField);
-    const primaryDirect = bestDirectAcrossFields(primaryFields, queryChars, 0);
-    if (primaryDirect) {
-      ranked.push({ entry: source.entry, scopeTier, match: primaryDirect });
-      continue;
-    }
-
-    const secondaryFields = source.secondaryFields.map(normalizeField);
-    const secondaryDirect = bestDirectAcrossFields(secondaryFields, queryChars, 1);
-    if (secondaryDirect) {
-      ranked.push({ entry: source.entry, scopeTier, match: secondaryDirect });
-      continue;
-    }
-
-    if (!allowFuzzy) continue;
-
-    const primaryFuzzy = bestFuzzyAcrossFields(primaryFields, queryChars, 0);
-    if (primaryFuzzy) {
-      if (primaryFuzzy.score > maxFuzzyScore) maxFuzzyScore = primaryFuzzy.score;
-      ranked.push({ entry: source.entry, scopeTier, match: primaryFuzzy });
-      continue;
-    }
-
-    const secondaryFuzzy = bestFuzzyAcrossFields(secondaryFields, queryChars, 1);
-    if (secondaryFuzzy) {
-      if (secondaryFuzzy.score > maxFuzzyScore) maxFuzzyScore = secondaryFuzzy.score;
-      ranked.push({ entry: source.entry, scopeTier, match: secondaryFuzzy });
-    }
+    ranked.push({
+      entry: source.entry,
+      scopeTier: scopeTierOf(source.entry, searchContext),
+      match,
+    });
   }
 
-  const fuzzyCutoff = maxFuzzyScore > 0 ? maxFuzzyScore * RELATIVE_FUZZY_CUTOFF : NEG_INF;
   const accepted =
-    fuzzyCutoff > 0
+    maxFuzzyScore > 0
       ? ranked.filter(
-          (candidate) => candidate.match.matchClass === 0 || candidate.match.score >= fuzzyCutoff,
+          (candidate) =>
+            candidate.match.matchClass === 0 ||
+            candidate.match.score >= maxFuzzyScore * RELATIVE_FUZZY_CUTOFF,
         )
       : ranked;
 

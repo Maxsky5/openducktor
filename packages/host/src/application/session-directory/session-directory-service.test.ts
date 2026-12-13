@@ -8,7 +8,24 @@ import type {
 import { Effect } from "effect";
 import { createSessionDirectoryCommandHandlers } from "../../interface/commands/session-directory-command-handlers";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
-import { createSessionDirectory } from "./session-directory-service";
+import {
+  createSessionDirectory,
+  type SessionDirectoryDependencies,
+} from "./session-directory-service";
+
+const createTestDirectory = (overrides: Partial<SessionDirectoryDependencies> = {}) =>
+  createSessionDirectory({
+    workspaceScope: (workspaceId) => Effect.succeed({ workspaceId, workspaceName: "Main" }),
+    workspaceScopes: () => Effect.succeed([{ workspaceId: "ws", workspaceName: "Main" }]),
+    listSideChats: () => Effect.succeed([]),
+    listTaskReferences: () => Effect.succeed([]),
+    listTaskSessions: () => Effect.succeed([]),
+    listActiveChats: () => Effect.succeed([]),
+    listArchivedChats: () => Effect.succeed([]),
+    roleLabels: () => Effect.succeed(new Map()),
+    liveSnapshots: () => Effect.succeed([]),
+    ...overrides,
+  });
 
 const record = (
   externalSessionId: string,
@@ -403,7 +420,7 @@ describe("session directory", () => {
       parent: parentRef,
       records: [record("side-unused", "build", "2026-11-05T00:00:00Z")],
     };
-    const d = createSessionDirectory({
+    const d = createTestDirectory({
       workspaceScope: (workspaceId) =>
         Effect.succeed({ workspaceId, workspaceName: `Name of ${workspaceId}` }),
       workspaceScopes: () =>
@@ -447,7 +464,6 @@ describe("session directory", () => {
         Effect.succeed([
           chat("c1", { manualTitle: "Login", updatedAt: Date.parse("2026-12-01T00:00:00Z") }),
         ]),
-      listArchivedChats: () => Effect.succeed([]),
       roleLabels: () =>
         Effect.succeed(
           new Map([
@@ -456,7 +472,6 @@ describe("session directory", () => {
             ["spec", "Spec"],
           ]),
         ),
-      liveSnapshots: () => Effect.succeed([]),
     });
 
     // Active task session passed via earlier handoff ID: excludes active handoff target in `ws`,
@@ -573,12 +588,8 @@ describe("session directory", () => {
         readOnly: false,
       },
     ];
-    const d = createSessionDirectory({
-      workspaceScope: (workspaceId) => Effect.succeed({ workspaceId, workspaceName: "Main" }),
-      workspaceScopes: () => Effect.succeed([{ workspaceId: "ws", workspaceName: "Main" }]),
+    const d = createTestDirectory({
       listSideChats: () => Effect.succeed(sideChats),
-      listTaskReferences: () => Effect.succeed([]),
-      listTaskSessions: () => Effect.succeed([]),
       listActiveChats: () =>
         Effect.succeed([
           chat("root-a", {
@@ -590,9 +601,6 @@ describe("session directory", () => {
             updatedAt: Date.parse("2026-12-02T00:00:00Z"),
           }),
         ]),
-      listArchivedChats: () => Effect.succeed([]),
-      roleLabels: () => Effect.succeed(new Map()),
-      liveSnapshots: () => Effect.succeed([]),
     });
 
     // Root workspace chat: excludes self, ranks its own used side chat in Tier 0 ahead of exact Tier 1.
@@ -651,12 +659,11 @@ describe("session directory", () => {
 
   test("ranks all six direct match levels, multi-occurrence hits, camelCase/acronym/Unicode boundaries, and recency ties", async () => {
     const sameTime = Date.parse("2026-12-01T00:00:00Z");
-    const d = createSessionDirectory({
+    const d = createTestDirectory({
       workspaceScope: (workspaceId) =>
         Effect.succeed({ workspaceId, workspaceName: "AlphaWorkspace" }),
       workspaceScopes: () =>
         Effect.succeed([{ workspaceId: "ws", workspaceName: "AlphaWorkspace" }]),
-      listSideChats: () => Effect.succeed([]),
       listTaskReferences: () =>
         Effect.succeed([
           { id: "odt-1", title: "Auth" },
@@ -686,9 +693,7 @@ describe("session directory", () => {
           chat("http", { manualTitle: "HTTPServer", updatedAt: sameTime }),
           chat("accent-camel", { manualTitle: "ÉclairÉditor", updatedAt: sameTime }),
         ]),
-      listArchivedChats: () => Effect.succeed([]),
       roleLabels: () => Effect.succeed(new Map([["build", "Builder"]])),
-      liveSnapshots: () => Effect.succeed([]),
     });
 
     // Exact task title ("Auth" in "Auth · Builder") -> Prefix whole (recency breaks tie, NOT length)
@@ -740,7 +745,7 @@ describe("session directory", () => {
       role: "planner",
       first: native("root-1"),
     };
-    const d = createSessionDirectory({
+    const d = createTestDirectory({
       workspaceScope: (workspaceId) => Effect.succeed({ workspaceId, workspaceName: workspaceId }),
       workspaceScopes: () =>
         Effect.succeed([
@@ -785,8 +790,6 @@ describe("session directory", () => {
                 },
               ],
         ),
-      listActiveChats: () => Effect.succeed([]),
-      listArchivedChats: () => Effect.succeed([]),
       roleLabels: () =>
         Effect.succeed(
           new Map([
@@ -794,7 +797,6 @@ describe("session directory", () => {
             ["spec", "Spec"],
           ]),
         ),
-      liveSnapshots: () => Effect.succeed([]),
     });
 
     // Primary field ("Fix login bug · Planner") beats secondary field (side chat role + parentTitle)
@@ -837,10 +839,7 @@ describe("session directory", () => {
 
   test("handles fuzzy acronyms, joined words on long titles, separator-less IDs, guards, scatter rejection, and non-self relative cutoff", async () => {
     const t = Date.parse("2026-12-01T00:00:00Z");
-    const d = createSessionDirectory({
-      workspaceScope: (workspaceId) => Effect.succeed({ workspaceId, workspaceName: "Main" }),
-      workspaceScopes: () => Effect.succeed([{ workspaceId: "ws", workspaceName: "Main" }]),
-      listSideChats: () => Effect.succeed([]),
+    const d = createTestDirectory({
       listTaskReferences: () =>
         Effect.succeed([
           { id: "odt-42", title: "Fix login bug" },
@@ -869,9 +868,7 @@ describe("session directory", () => {
           chat("self-strong", { manualTitle: "Fix login bug", updatedAt: t + 1000 }),
           chat("weak-flb", { manualTitle: "Fix the login bug", updatedAt: t }),
         ]),
-      listArchivedChats: () => Effect.succeed([]),
       roleLabels: () => Effect.succeed(new Map([["planner", "Planner"]])),
-      liveSnapshots: () => Effect.succeed([]),
     });
 
     // Acronym `flb` matches "Fix login bug · Planner" and "Fix login bug".
@@ -938,20 +935,12 @@ describe("session directory", () => {
 
   test("applies relative fuzzy cutoff only against non-self candidates", async () => {
     const t = Date.parse("2026-12-01T00:00:00Z");
-    const d = createSessionDirectory({
-      workspaceScope: (workspaceId) => Effect.succeed({ workspaceId, workspaceName: "Main" }),
-      workspaceScopes: () => Effect.succeed([{ workspaceId: "ws", workspaceName: "Main" }]),
-      listSideChats: () => Effect.succeed([]),
-      listTaskReferences: () => Effect.succeed([]),
-      listTaskSessions: () => Effect.succeed([]),
+    const d = createTestDirectory({
       listActiveChats: () =>
         Effect.succeed([
           chat("strong", { manualTitle: "Fix bug", updatedAt: t }),
           chat("weaker", { manualTitle: "Fix the bug", updatedAt: t }),
         ]),
-      listArchivedChats: () => Effect.succeed([]),
-      roleLabels: () => Effect.succeed(new Map()),
-      liveSnapshots: () => Effect.succeed([]),
     });
 
     // Without self-exclusion, strong fuzzy match ("Fix bug") prunes weaker straggler ("Fix the bug").
@@ -1033,7 +1022,7 @@ describe("session directory", () => {
 
   test("orders empty relevance queries by scope tier, recency, and deterministic workspace+session identity", async () => {
     const sameTime = Date.parse("2026-12-01T00:00:00Z");
-    const d = createSessionDirectory({
+    const d = createTestDirectory({
       workspaceScope: (workspaceId) => Effect.succeed({ workspaceId, workspaceName: workspaceId }),
       workspaceScopes: () =>
         Effect.succeed([
@@ -1041,14 +1030,8 @@ describe("session directory", () => {
           { workspaceId: "ws-a", workspaceName: "A" },
           { workspaceId: "ws-main", workspaceName: "Main" },
         ]),
-      listSideChats: () => Effect.succeed([]),
-      listTaskReferences: () => Effect.succeed([]),
-      listTaskSessions: () => Effect.succeed([]),
       listActiveChats: () =>
         Effect.succeed([chat("same", { manualTitle: "Shared", updatedAt: sameTime })]),
-      listArchivedChats: () => Effect.succeed([]),
-      roleLabels: () => Effect.succeed(new Map()),
-      liveSnapshots: () => Effect.succeed([]),
     });
 
     const result = await run(
@@ -1071,10 +1054,7 @@ describe("session directory", () => {
 
   test("preserves spacing punctuation (`·`, `^`, backtick) for boundaries and literal matching, and rejects combining-mark-only queries", async () => {
     const t = Date.parse("2026-12-01T00:00:00Z");
-    const d = createSessionDirectory({
-      workspaceScope: (workspaceId) => Effect.succeed({ workspaceId, workspaceName: "Main" }),
-      workspaceScopes: () => Effect.succeed([{ workspaceId: "ws", workspaceName: "Main" }]),
-      listSideChats: () => Effect.succeed([]),
+    const d = createTestDirectory({
       listTaskReferences: () =>
         Effect.succeed([
           { id: "odt-1", title: "Fix·auth" },
@@ -1093,7 +1073,6 @@ describe("session directory", () => {
           chat("backtick", { manualTitle: "fix`plan literal", updatedAt: t + 2000 }),
           chat("accents", { manualTitle: "Résumé naïve façade Ångström", updatedAt: t + 1000 }),
         ]),
-      listArchivedChats: () => Effect.succeed([]),
       roleLabels: () =>
         Effect.succeed(
           new Map([
@@ -1101,7 +1080,6 @@ describe("session directory", () => {
             ["planner", "Planner"],
           ]),
         ),
-      liveSnapshots: () => Effect.succeed([]),
     });
 
     // `·` without spaces acts as a word boundary: `Fix·auth` (whole word) outranks `Unauthenticated` (mid-word pos 2).

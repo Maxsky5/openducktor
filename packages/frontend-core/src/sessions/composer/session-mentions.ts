@@ -14,6 +14,7 @@ import { resolvePastedSessionLinks } from "../../drafts/session-link-paste";
 import { errorMessage } from "../../lib/errors";
 import {
   lookupOfEntryRead,
+  matchesSessionDirectorySearchScope,
   sessionDirectoryContextKey,
   sessionDirectoryQueryKeys,
   sessionDirectorySearchQueryOptions,
@@ -123,16 +124,6 @@ const useScopedSettledQuery = (
   return settled.query;
 };
 
-const isSameSearchScope = (
-  queryKey: readonly unknown[],
-  workspaceId: string,
-  contextKey: string,
-): boolean =>
-  queryKey[0] === "session-directory" &&
-  queryKey[1] === workspaceId &&
-  queryKey[2] === "search" &&
-  queryKey[3] === contextKey;
-
 const filterMentionEntries = (
   entries: readonly SessionDirectoryEntry[] | undefined,
   workspaceId: string | undefined,
@@ -160,7 +151,7 @@ export const useSessionMentionResults = (
   const activeQuery = scope !== null && query !== null && query.length > 0 ? query : null;
   const settledQuery = useScopedSettledQuery(scopeKey, activeQuery);
   const search = useQuery(
-    scope !== null && contextKey !== null && settledQuery !== null
+    scope !== null && settledQuery !== null
       ? {
           ...sessionDirectorySearchQueryOptions(
             queryClient,
@@ -170,7 +161,12 @@ export const useSessionMentionResults = (
           ),
           placeholderData: (previousData, previousQuery) =>
             previousQuery &&
-            isSameSearchScope(previousQuery.queryKey, scope.workspaceId, contextKey)
+            contextKey !== null &&
+            matchesSessionDirectorySearchScope(
+              previousQuery.queryKey,
+              scope.workspaceId,
+              contextKey,
+            )
               ? previousData
               : undefined,
         }

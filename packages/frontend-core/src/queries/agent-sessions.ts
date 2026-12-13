@@ -17,7 +17,7 @@ import { z } from "zod";
 import type { HostClient } from "@openducktor/host-client";
 import { connectionHost } from "../connection/client-connection";
 import { getAgentSessionListBatch, shareAgentSessionList } from "./agent-session-list-batch";
-import { invalidateTaskSessionDirectoryEntries } from "./session-directory";
+import { invalidateTaskSessionDirectoryForRecords } from "./session-directory";
 
 const AGENT_SESSION_LIST_STALE_TIME = Number.POSITIVE_INFINITY;
 const queryKeyStringSchema = z.string();
@@ -42,30 +42,6 @@ export const agentSessionQueryKeys = {
     [...agentSessionQueryKeys.repoLists(workspace), taskId] as const,
 };
 
-const directorySessionRecordsKey = (records: readonly AgentSessionRecord[]): string =>
-  JSON.stringify(
-    records
-      .map((record) =>
-        JSON.stringify([
-          record.externalSessionId,
-          record.role,
-          record.runtimeKind,
-          record.runtimeProfileId ?? null,
-          record.selectedModel
-            ? [
-                record.selectedModel.runtimeKind,
-                record.selectedModel.providerId,
-                record.selectedModel.modelId,
-                record.selectedModel.variant ?? null,
-                record.selectedModel.profileId ?? null,
-              ]
-            : null,
-          record.handoff ?? null,
-        ]),
-      )
-      .sort(),
-  );
-
 /** A committed host update replaces the full task list and the read in progress for it. */
 export const updateAgentSessionListQuery = (
   queryClient: QueryClient,
@@ -78,14 +54,13 @@ export const updateAgentSessionListQuery = (
   getAgentSessionListBatch(queryClient).markCommitted(workspace, records.taskId);
   void cancelTaskListReads(queryClient, workspace, [records.taskId]);
   queryClient.setQueryData(queryKey, records.agentSessions);
-  if (
-    previous === undefined ||
-    directorySessionRecordsKey(previous) !== directorySessionRecordsKey(records.agentSessions)
-  ) {
-    void invalidateTaskSessionDirectoryEntries(queryClient, workspace.workspaceId, [
-      records.taskId,
-    ]);
-  }
+  void invalidateTaskSessionDirectoryForRecords(
+    queryClient,
+    workspace.workspaceId,
+    records.taskId,
+    previous,
+    records.agentSessions,
+  );
 };
 
 /** Each task has its own list query. Reads of one workspace share one host request. */

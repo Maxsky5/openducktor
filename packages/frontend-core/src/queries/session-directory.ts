@@ -1,9 +1,12 @@
 import {
+  type AgentSessionModelSelection,
+  type AgentSessionRecord,
   formatSessionId,
   parseSessionId,
   REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
   REMOTE_SESSION_MENTIONS_CAPABILITY,
   type SessionDirectoryEntry,
+  type SessionDirectoryListInput,
   type SessionDirectorySearchContext,
   type SideChat,
   type SessionKey,
@@ -58,6 +61,17 @@ export const sessionDirectoryQueryKeys = {
     ["session-directory", workspaceId, "entry", sessionId] as const,
 };
 
+/** True when `queryKey` is a search query for the same workspace and autocomplete context. */
+export const matchesSessionDirectorySearchScope = (
+  queryKey: readonly unknown[],
+  workspaceId: string,
+  contextKey: string,
+): boolean =>
+  queryKey[0] === sessionDirectoryQueryKeys.all[0] &&
+  queryKey[1] === workspaceId &&
+  queryKey[2] === "search" &&
+  queryKey[3] === contextKey;
+
 /**
  * Sessions of every open workspace that match the text, ordered by match class, context scope,
  * field priority, text match quality, and recency. Archived chats are excluded.
@@ -75,7 +89,7 @@ export const sessionDirectorySearchQueryOptions = (
         connectionOf(queryClient).host.hasCapability?.(
           REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
         ) !== false;
-      const input: Parameters<ReturnType<typeof connectionHost>["sessionDirectoryList"]>[0] = {
+      const input: SessionDirectoryListInput = {
         workspaceId,
         query,
         ...sideChatDirectoryInput(queryClient),
@@ -133,6 +147,42 @@ export const invalidateTaskSessionDirectoryEntries = (
   });
 };
 
+const directoryModelKey = (model: AgentSessionModelSelection | null) =>
+  model ? [model.providerId, model.modelId, model.variant ?? null] : null;
+
+const taskSessionRecordsKey = (records: readonly AgentSessionRecord[]): string =>
+  JSON.stringify(
+    records
+      .map((record) =>
+        JSON.stringify([
+          record.externalSessionId,
+          record.role,
+          record.runtimeKind,
+          record.runtimeProfileId ?? null,
+          directoryModelKey(record.selectedModel),
+          record.handoff ?? null,
+        ]),
+      )
+      .sort(),
+  );
+
+/**
+ * Marks stale task directory entries and searches when a task's session records change
+ * structurally (or on first observation), skipping activity-only updates.
+ */
+export const invalidateTaskSessionDirectoryForRecords = (
+  queryClient: QueryClient,
+  workspaceId: string,
+  taskId: string,
+  previous: readonly AgentSessionRecord[] | undefined,
+  next: readonly AgentSessionRecord[],
+): Promise<void> => {
+  if (previous !== undefined && taskSessionRecordsKey(previous) === taskSessionRecordsKey(next)) {
+    return Promise.resolve();
+  }
+  return invalidateTaskSessionDirectoryEntries(queryClient, workspaceId, [taskId]);
+};
+
 type DirectoryRecordFields = Pick<
   WorkspaceSession,
   | "id"
@@ -154,9 +204,7 @@ const entryFieldsKey = (session: DirectoryRecordFields): string =>
     session.archivedAt === null,
     session.runtimeKind,
     session.runtimeProfileId ?? null,
-    session.selectedModel?.providerId ?? null,
-    session.selectedModel?.modelId ?? null,
-    session.selectedModel?.variant ?? null,
+    directoryModelKey(session.selectedModel),
   ]);
 
 /**

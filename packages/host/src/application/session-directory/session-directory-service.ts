@@ -30,8 +30,8 @@ import {
 } from "../agent-sessions/session-foreground-readiness";
 import { sessionSendTargetKey } from "./session-send-tracker";
 import {
-  foldText,
   rankSessionDirectorySources,
+  resolveWorkspaceFamilyRoot,
   type SearchableDirectorySource,
 } from "./session-directory-relevance";
 
@@ -132,17 +132,12 @@ const activeTaskRecords = (records: readonly AgentSessionRecord[]) => {
   });
 };
 
-const resolveWorkspaceFamilyRoot = (
-  workspaceSessionId: string,
-  sideChats: readonly SideChat[],
-): string => {
-  for (const child of sideChats) {
-    if (child.kind === "workspace_session" && child.record.id === workspaceSessionId) {
-      return child.parent.sessionId;
-    }
-  }
-  return workspaceSessionId;
-};
+/** Lowercase text without accents, preserved for `order: "recent"` (`odt_list_sessions`). */
+const foldText = (value: string): string =>
+  value
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase();
 
 const readCursor = (cursor: string | undefined): Effect.Effect<number, HostValidationError> => {
   if (cursor === undefined) return Effect.succeed(0);
