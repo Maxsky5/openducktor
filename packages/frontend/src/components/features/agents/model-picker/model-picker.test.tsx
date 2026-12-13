@@ -1442,7 +1442,7 @@ describe("ModelPicker", () => {
     expect(screen.queryByPlaceholderText("Search models...")).toBeNull();
   });
 
-  test("previews effort without changing the model and commits both in one click", async () => {
+  test("previews effort and closes on a quick pick for a new or current model", async () => {
     const onValueChange = mock(() => {});
     const onSelect = mock(() => {});
     const runtimes = makeLargeRuntimes(3);
@@ -1470,9 +1470,8 @@ describe("ModelPicker", () => {
         onValueChange={onValueChange}
       />,
     );
-    await act(async () =>
-      fireEvent.click(screen.getByRole("button", { name: /Select model, OpenCode, Model 0/ })),
-    );
+    const trigger = screen.getByRole("button", { name: /Select model, OpenCode, Model 0/ });
+    await act(async () => fireEvent.click(trigger));
     expect(screen.queryByRole("group", { name: "Effort for Model 2" })).toBeNull();
     const group = screen.getByRole("group", { name: "Effort for Model 1" });
     const extraHigh = within(group).getByRole("button", { name: "Model 1, Extra high effort" });
@@ -1487,11 +1486,15 @@ describe("ModelPicker", () => {
       expect.objectContaining({ modelId: "model-1", variant: "persistent" }),
     );
     expect(onSelect).not.toHaveBeenCalled();
+    expect(screen.queryByPlaceholderText("Search models...")).toBeNull();
+
+    await act(async () => fireEvent.click(trigger));
     await act(async () =>
       fireEvent.click(screen.getByRole("button", { name: "Model 0, Extra high effort" })),
     );
     expect(onSelect).toHaveBeenCalledWith("xhigh");
     expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(screen.queryByPlaceholderText("Search models...")).toBeNull();
   });
 
   test("renders effort stepped slider for 2 to 7 levels and inline list fallback otherwise", async () => {

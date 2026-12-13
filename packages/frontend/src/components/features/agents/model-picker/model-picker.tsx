@@ -307,12 +307,18 @@ function useModelPickerController({
     focusModel(target);
   };
 
+  const closeAfterSelection = (): void => {
+    setSearchQuery("");
+    handleOpenChange(false);
+  };
+
   const onPickEffort = (item: ModelPickerItem, variant: string) => {
     if (isSameModelPickerValue(value, item.value)) {
       if (variant !== options.effort.value) void options.effort.onSelect(variant);
     } else {
       onValueChange({ ...item.value, variant });
     }
+    closeAfterSelection();
   };
 
   const onSelect = (index: number, close: boolean, skipEmit = false): void => {
@@ -333,15 +339,7 @@ function useModelPickerController({
       });
       onValueChange(emitted);
     }
-    if (close) {
-      wasOpenBeforeReadOnlyRef.current = false;
-      pendingFocusKey.current = null;
-      focusedModelKey.current = null;
-      lastEmittedValueRef.current = null;
-      setSearchQuery("");
-      setOpen(false);
-      onOpenChange?.(false);
-    }
+    if (close) closeAfterSelection();
   };
 
   const handleOpenChange = (nextOpen: boolean): void => {
