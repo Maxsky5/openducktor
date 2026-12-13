@@ -3,12 +3,16 @@ import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runti
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import { subagentCardDetail } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
-import { useSubagentDuration } from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
+import {
+  createSubagentClock,
+  useSubagentDuration,
+} from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
 import { toSubagentTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
 import { memo, type ReactElement, useMemo } from "react";
 import { View } from "react-native";
 import { ScrollView } from "react-native-gesture-handler";
 import { StyleSheet } from "react-native-unistyles";
+import { appStateVisibility } from "@/composition/app-visibility";
 import {
   describeSubagent,
   subagentCardLabel,
@@ -22,11 +26,13 @@ import { Icon } from "@/ui/icon";
 import { POPOVER_EDGE } from "@/ui/popover-placement";
 import { StatusDot } from "@/ui/status-dot";
 import { Text } from "@/ui/text";
-import { Touchable } from "@/ui/touchable";
+import { Touchable, type TouchableProps } from "@/ui/touchable";
 import { SessionFact } from "../../session-fact";
 import { useSessionSelector } from "../../use-session-selector";
 import { useTranscriptRows } from "../transcript-rows-context";
+import { useRowVisible } from "../transcript-visibility";
 
+const subagentClock = createSubagentClock(appStateVisibility);
 const CHEVRON_SIZE = 16;
 const RUNTIME_SIZE = 18;
 
@@ -48,10 +54,12 @@ export const SubagentRow = memo(function SubagentRow({
   meta,
   pendingCount,
   timeLabel,
+  rowKey,
 }: {
   meta: SubagentMeta;
   pendingCount: number;
   timeLabel: string;
+  rowKey: string;
 }): ReactElement {
   const theme = useAppTheme();
   const { parentSession, onOpenSubagent } = useTranscriptRows();
@@ -70,20 +78,23 @@ export const SubagentRow = memo(function SubagentRow({
     runtimeProfileId: runtime.runtimeProfileId,
     profiles,
   });
-  const duration = useSubagentDuration(meta);
   const task = subagent.summary ?? subagent.name;
   const detail = subagentCardDetail(meta, pendingCount);
-  const label = subagentCardLabel(subagent, detail, profile.ariaLabel, duration, timeLabel);
   return (
     <View ref={trigger} collapsable={false} style={styles.card}>
-      <Touchable
+      <SubagentButton
+        meta={meta}
+        rowKey={rowKey}
+        timeLabel={timeLabel}
+        label={(duration) =>
+          subagentCardLabel(subagent, detail, profile.ariaLabel, duration, timeLabel)
+        }
         feedback={target ? "highlight" : "none"}
         radius={theme.radius.md}
         onPress={target ? () => onOpenSubagent({ ...target, title }) : undefined}
         onLongPress={show}
         delayLongPress={500}
         accessibilityRole={target ? "button" : "text"}
-        accessibilityLabel={label}
         accessibilityHint={
           target
             ? "Opens the read-only subagent transcript. Long press for details."
@@ -109,9 +120,7 @@ export const SubagentRow = memo(function SubagentRow({
             {detail}
           </Text>
         </View>
-        <SubagentTiming duration={duration} timeLabel={timeLabel} />
-        {target ? <Icon name="chevron-right" size={CHEVRON_SIZE} color="secondaryLabel" /> : null}
-      </Touchable>
+      </SubagentButton>
       <AnchoredPopover popover={view} accessibilityLabel="Subagent details">
         {() => (
           <SubagentDetails
@@ -124,6 +133,34 @@ export const SubagentRow = memo(function SubagentRow({
     </View>
   );
 });
+
+/** Only the time and the button's screen reader label change on each tick. */
+function SubagentButton({
+  meta,
+  rowKey,
+  timeLabel,
+  label,
+  children,
+  ...props
+}: TouchableProps & {
+  meta: SubagentMeta;
+  rowKey: string;
+  timeLabel: string;
+  label: (duration: string | null) => string;
+}): ReactElement {
+  const { visibleRows } = useTranscriptRows();
+  const visible = useRowVisible(visibleRows, meta.status === "running" ? rowKey : null);
+  const duration = useSubagentDuration(meta, subagentClock, visible);
+  return (
+    <Touchable {...props} accessibilityLabel={label(duration)}>
+      {children}
+      <SubagentTiming duration={duration} timeLabel={timeLabel} />
+      {props.onPress ? (
+        <Icon name="chevron-right" size={CHEVRON_SIZE} color="secondaryLabel" />
+      ) : null}
+    </Touchable>
+  );
+}
 
 function SubagentTiming({
   duration,

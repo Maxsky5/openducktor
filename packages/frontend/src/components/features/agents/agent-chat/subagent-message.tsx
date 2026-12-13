@@ -11,7 +11,10 @@ import {
   subagentStatusLabel,
 } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
-import { useSubagentDuration } from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
+import {
+  createSubagentClock,
+  useSubagentDuration,
+} from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
 import { ChevronRight, Cpu } from "lucide-react";
 import { use, useId, type ReactElement } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
@@ -22,8 +25,11 @@ import {
   nativeRow,
   OpenSubagentContext,
 } from "@/features/session-panels/session-child-rows";
+import { documentVisibility } from "@/features/session-navigation/document-visibility";
 import { cn } from "@/lib/utils";
 import { SubagentPreview } from "./subagent-preview";
+
+const subagentClock = createSubagentClock(documentVisibility);
 
 const dotClasses = {
   pending: "bg-status-read",
@@ -98,7 +104,7 @@ function SubagentTiming({
   meta,
   timeLabel,
 }: Pick<SubagentMessageProps, "meta" | "timeLabel">): ReactElement | null {
-  const duration = useSubagentDuration(meta);
+  const duration = useSubagentDuration(meta, subagentClock);
   if (!duration && !timeLabel) return null;
   return (
     <span className="flex shrink-0 flex-col items-end gap-0.5 whitespace-nowrap tabular-nums">

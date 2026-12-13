@@ -1,4 +1,5 @@
-import { describe, expect, jest, mock, setSystemTime, test } from "bun:test";
+import { documentVisibility } from "@/features/session-navigation/document-visibility";
+import { describe, expect, jest, mock, setSystemTime, spyOn, test } from "bun:test";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
@@ -122,9 +123,57 @@ describe("SubagentMessage", () => {
       act(() => {
         jest.advanceTimersByTime(2_000);
       });
+      expect(jest.getTimerCount()).toBe(0);
       expect(screen.getByText("6.5s")).toBeTruthy();
       expect(screen.getByText("10:36 PM")).toBeTruthy();
     } finally {
+      jest.useRealTimers();
+      setSystemTime();
+    }
+  });
+
+  test("shares one clock across running cards and catches up after the app was hidden", () => {
+    jest.useFakeTimers();
+    const start = Date.UTC(2026, 1, 22, 10, 36);
+    setSystemTime(start + 5_500);
+    const visibility = spyOn(documentVisibility, "isHidden").mockReturnValue(false);
+    const props = { parentSession, onOpenTranscript: mock() };
+    const first = createSubagentMeta({ status: "running", startedAtMs: start });
+    const second = createSubagentMeta({ status: "running", startedAtMs: start - 2_250 });
+    try {
+      const cards = render(
+        <>
+          <Card {...props} meta={first} />
+          <Card {...props} meta={second} />
+        </>,
+      );
+      expect(jest.getTimerCount()).toBe(1);
+      act(() => {
+        jest.advanceTimersByTime(600);
+      });
+      expect(screen.getByText("6s")).toBeTruthy();
+      expect(screen.getByText("8s")).toBeTruthy();
+      visibility.mockReturnValue(true);
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      act(() => {
+        jest.advanceTimersByTime(60_000);
+      });
+      expect(jest.getTimerCount()).toBe(0);
+      expect(screen.getByText("6s")).toBeTruthy();
+      visibility.mockReturnValue(false);
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(screen.getByText("1m6s")).toBeTruthy();
+      expect(screen.getByText("1m8s")).toBeTruthy();
+      expect(jest.getTimerCount()).toBe(1);
+      cards.unmount();
+      jest.advanceTimersByTime(1_000);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      visibility.mockRestore();
       jest.useRealTimers();
       setSystemTime();
     }

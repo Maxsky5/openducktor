@@ -224,7 +224,12 @@ function MessageRow({
       return <HtmlPreviewRow meta={row.meta} preview={row.preview} rowKey={rowKey} />;
     case "subagent":
       return (
-        <SubagentRow meta={row.meta} pendingCount={subagentPendingCount} timeLabel={timeLabel} />
+        <SubagentRow
+          meta={row.meta}
+          pendingCount={subagentPendingCount}
+          timeLabel={timeLabel}
+          rowKey={rowKey}
+        />
       );
     case "notice":
       return row.meta.reason === "runtime_handoff" ? (

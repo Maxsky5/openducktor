@@ -70,8 +70,10 @@ export const rowVisibility = (store: VisibleRowsStore, key: string): RowVisibili
   isVisible: () => store.isVisible(key),
 });
 
-/** True while the row is in or near the viewport. */
-export const useRowVisible = (store: VisibleRowsStore, key: string): boolean => {
-  const read = useCallback(() => store.isVisible(key), [key, store]);
-  return useSyncExternalStore(store.subscribe, read, read);
+const noSubscription = () => () => {};
+
+/** Pass a null key when the row no longer needs viewport updates. */
+export const useRowVisible = (store: VisibleRowsStore, key: string | null): boolean => {
+  const read = useCallback(() => key !== null && store.isVisible(key), [key, store]);
+  return useSyncExternalStore(key === null ? noSubscription : store.subscribe, read, read);
 };

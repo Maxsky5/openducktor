@@ -1,26 +1,54 @@
-import { useEffect, useState } from "react";
+import { useCallback, useSyncExternalStore } from "react";
+import type { AppVisibility } from "../../platform/app-visibility";
 import type { SubagentMeta } from "../messages/agent-chat-message-card-model.types";
 import { formatAgentDuration } from "../transcript/format-agent-duration";
 import { readSubagentDurationMs } from "./subagent-activity";
 
-export function useSubagentDuration(meta: SubagentMeta): string | null {
-  const start = meta.status === "running" ? meta.startedAtMs : undefined;
-  const [now, setNow] = useState(Date.now);
+/** Align the shared tick to the first card. Each card reads elapsed time from its own start. */
+export function createSubagentClock(visibility: AppVisibility) {
+  const listeners = new Set<() => void>();
+  let timer: ReturnType<typeof setTimeout>;
+  let unsubscribe: () => void;
 
-  useEffect(() => {
-    if (start === undefined) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const tick = () => {
-      const current = Date.now();
-      setNow(current);
-      timer = setTimeout(tick, 1_000 - (Math.max(0, current - start) % 1_000));
+  return (start: number, notify: () => void) => {
+    listeners.add(notify);
+    if (listeners.size === 1) {
+      const tick = () => {
+        timer = setTimeout(tick, 1_000 - (Math.max(0, Date.now() - start) % 1_000));
+        for (const listener of listeners) listener();
+      };
+      unsubscribe = visibility.subscribe(() => {
+        clearTimeout(timer);
+        if (!visibility.isHidden()) tick();
+      });
+      if (!visibility.isHidden()) tick();
+    }
+    return () => {
+      listeners.delete(notify);
+      if (listeners.size === 0) {
+        clearTimeout(timer);
+        unsubscribe();
+      }
     };
-    timer = setTimeout(tick, 0);
-    return () => clearTimeout(timer);
-  }, [start]);
+  };
+}
 
-  if (start !== undefined) {
-    const seconds = Math.max(0, Math.floor((now - start) / 1_000));
+const noop = () => {};
+
+export function useSubagentDuration(
+  meta: SubagentMeta,
+  clock: ReturnType<typeof createSubagentClock>,
+  visible = true,
+): string | null {
+  const start = meta.status === "running" ? meta.startedAtMs : undefined;
+  const subscribe = useCallback(
+    (notify: () => void) => (visible && start !== undefined ? clock(start, notify) : noop),
+    [clock, start, visible],
+  );
+  const read = () =>
+    start === undefined ? null : Math.max(0, Math.floor((Date.now() - start) / 1_000));
+  const seconds = useSyncExternalStore(subscribe, read, read);
+  if (seconds !== null) {
     return seconds < 60 ? `${seconds}s` : formatAgentDuration(seconds * 1_000);
   }
   const durationMs = readSubagentDurationMs(meta);
