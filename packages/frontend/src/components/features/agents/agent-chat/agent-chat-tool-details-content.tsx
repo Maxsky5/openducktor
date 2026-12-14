@@ -1,3 +1,4 @@
+import type { RunnerId } from "@openducktor/contracts";
 import { formatRawJsonLikeText } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import {
@@ -6,12 +7,14 @@ import {
   readToolDetailsError,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-tool-presentation";
 import { getToolDuration } from "@openducktor/frontend-core/sessions/messages/tool-duration";
+import { extractToolCallImages } from "@openducktor/frontend-core/sessions/messages/tool-images";
 import { getToolLifecyclePhase } from "@openducktor/frontend-core/sessions/messages/tool-lifecycle";
 import { formatAgentDuration } from "@openducktor/frontend-core/sessions/transcript/format-agent-duration";
 import { ChevronRight, TriangleAlert } from "lucide-react";
 import { Fragment, type ReactElement, type ReactNode, useMemo } from "react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { CopyIconButton } from "@/components/ui/copy-icon-button";
+import { AgentChatImageStrip } from "./agent-chat-image-strip";
 import { AgentChatMarkdownRenderer } from "./agent-chat-markdown-renderer";
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
 import { cn } from "@/lib/utils";
@@ -176,6 +179,7 @@ export const ToolCallDetails = ({
   title,
   icon,
   note = null,
+  runnerId = null,
   workingDirectory,
   closeAction,
   messageTimestamp,
@@ -188,12 +192,18 @@ export const ToolCallDetails = ({
   icon: ReactNode;
   /** The Markdown note of a workflow event, which shows before its input. */
   note?: string | null;
+  /** Runner that owns local image reads for this call. */
+  runnerId?: RunnerId | null | undefined;
   workingDirectory: string | null;
   /** The close control of details that are not a panel tab. */
   closeAction?: ReactNode;
 } & ToolDetailsTiming): ReactElement => {
   const { hasInput, hasOutput } = readToolDetailAvailability(meta);
   const error = readToolDetailsError(meta);
+  const previewImages = useMemo(
+    () => extractToolCallImages(meta, workingDirectory),
+    [meta, workingDirectory],
+  );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pt-4 pb-5">
@@ -206,6 +216,20 @@ export const ToolCallDetails = ({
           closeAction={closeAction}
         />
         {error ? <DetailsError error={error} /> : null}
+        {previewImages.length > 0 ? (
+          <section aria-label="Preview" className="flex flex-col gap-1.5">
+            <div className="flex h-7 items-center">
+              <h4 className="text-xs font-medium">Preview</h4>
+            </div>
+            <AgentChatImageStrip
+              images={previewImages}
+              runnerId={runnerId}
+              label="Tool image preview"
+              dialogTitle={title}
+              className="mt-0"
+            />
+          </section>
+        ) : null}
         {note ? (
           <section aria-label="Note" className="flex flex-col gap-1.5">
             <div className="flex h-7 items-center">
@@ -215,7 +239,7 @@ export const ToolCallDetails = ({
           </section>
         ) : null}
         <ToolCallInputOutput meta={meta} workingDirectory={workingDirectory} />
-        {hasInput || hasOutput || error || note ? null : (
+        {hasInput || hasOutput || error || note || previewImages.length > 0 ? null : (
           <p className="text-xs leading-5 text-muted-foreground">
             The tool call has no input or output.
           </p>

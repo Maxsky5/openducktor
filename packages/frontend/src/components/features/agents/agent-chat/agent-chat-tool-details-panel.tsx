@@ -162,6 +162,7 @@ const ToolCallDetailsBody = ({
         title={title}
         icon={toolIcon(shownMeta, iconKind)}
         note={note}
+        runnerId={state.source?.runnerId ?? state.source?.toolPartSession?.runnerId ?? null}
         workingDirectory={sessionFolder}
         closeAction={closeAction}
         {...timing}

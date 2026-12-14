@@ -114,5 +114,6 @@ export const planMapper = streamPartMapper("plan", "plan");
 export const commandToolMapper = streamPartMapper("command_tool", "commandExecution");
 export const mcpToolMapper = streamPartMapper("mcp_tool", "mcpToolCall");
 export const webSearchMapper = streamPartMapper("web_search", "webSearch");
+export const imageViewMapper = streamPartMapper("image_view", "imageView");
 export const collabToolMapper = streamPartMapper("collab_tool", "collabAgentToolCall");
 export const dynamicToolMapper = streamPartMapper("dynamic_tool", "dynamicToolCall");

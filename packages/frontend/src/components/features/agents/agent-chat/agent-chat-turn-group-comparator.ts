@@ -50,6 +50,7 @@ const areAgentSessionTranscriptTargetsEqual = (
 
   return (
     left.externalSessionId === right.externalSessionId &&
+    left.runnerId === right.runnerId &&
     left.runtimeKind === right.runtimeKind &&
     left.workingDirectory === right.workingDirectory &&
     scopesEqual

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { Activity, type ReactElement } from "react";
 import { MediaPreviewDialog } from "./media-preview-dialog";
@@ -59,7 +59,7 @@ describe("MediaPreviewDialog", () => {
     },
   );
 
-  test("waits for every preview to load or fail and keeps a fast loader for 500 ms", () => {
+  test("waits for the active remote preview to load or fail and keeps a fast loader for 500 ms", () => {
     jest.useFakeTimers();
     const view = render(
       <MediaPreviewDialog
@@ -73,21 +73,26 @@ describe("MediaPreviewDialog", () => {
     );
     try {
       expect(view.queryAllByRole("img").length).toBe(0);
-      const [first, second] = view.getByRole("dialog").querySelectorAll("img");
-      if (!first || !second) throw new Error("Expected two pending images.");
+      const first = view.getByRole("dialog").querySelector('img[alt="First"]');
+      if (!first) throw new Error("Expected the pending active image.");
       fireEvent.load(first);
-      expect(view.queryAllByRole("img").length).toBe(0);
-      fireEvent.error(second);
       expect(view.queryAllByRole("img").length).toBe(0);
       act(() => jest.advanceTimersByTime(499));
       expect(view.queryByRole("img", { name: "First" })).toBeNull();
       act(() => jest.advanceTimersByTime(1));
       expect(view.getByRole("img", { name: "First" })).toBeDefined();
+
+      fireEvent.click(view.getByRole("button", { name: "Next image" }));
+      const second = view.getByRole("dialog").querySelector('img[alt="Second"]');
+      if (!second) throw new Error("Expected the pending second image.");
+      fireEvent.error(second);
+      act(() => jest.advanceTimersByTime(500));
       expect(view.getByRole("alert").textContent).toBe("Preview unavailable.");
     } finally {
       view.unmount();
     }
   });
+
   test("hides the portal, pauses a retained video, and restores its ready preview", async () => {
     const media = [
       { id: "video", kind: "video" as const, src: "blob:video", ariaLabel: "Preview video" },
@@ -189,7 +194,7 @@ describe("MediaPreviewDialog", () => {
     }
   });
 
-  test("renders images and videos in order", () => {
+  test("navigates images and videos in order with buttons, keyboard, and filmstrip", () => {
     const view = render(
       <MediaPreviewDialog
         {...baseProps}
@@ -200,23 +205,127 @@ describe("MediaPreviewDialog", () => {
             kind: "image",
             src: "data:image/png;base64,AAAA",
             alt: "First screenshot",
+            title: "hero.png",
+            width: 1280,
+            height: 720,
           },
-          { id: "video-1", kind: "video", src: "blob:video", ariaLabel: "Preview video clip" },
+          {
+            id: "video-1",
+            kind: "video",
+            src: "blob:video",
+            ariaLabel: "Preview video clip",
+            title: "demo.mp4",
+          },
+          {
+            id: "screenshot-2",
+            kind: "image",
+            src: "data:image/png;base64,BBBB",
+            alt: "Second screenshot",
+            title: "footer.png",
+          },
         ]}
       />,
     );
     try {
-      const dialog = view.getByRole("dialog", { name: "Screenshots" });
-      const media = dialog.querySelectorAll("img, video");
-      expect(media).toHaveLength(2);
-      expect(media[0]?.getAttribute("src")).toBe("data:image/png;base64,AAAA");
-      expect(media[0]?.getAttribute("alt")).toBe("First screenshot");
-      expect(media[1]?.getAttribute("aria-label")).toBe("Preview video clip");
-      const video = media[1];
+      const dialog = view.getByRole("dialog");
+      expect(view.getByText("1 / 3")).toBeDefined();
+      expect(view.getByRole("heading", { name: "hero.png" })).toBeDefined();
+      expect(dialog.textContent).toContain("1280 × 720");
+      expect(view.getByRole("img", { name: "First screenshot" }).getAttribute("src")).toBe(
+        "data:image/png;base64,AAAA",
+      );
+
+      fireEvent.keyDown(dialog, { key: "ArrowRight" });
+      expect(view.getByText("2 / 3")).toBeDefined();
+      const video = dialog.querySelector("video");
       if (!(video instanceof HTMLVideoElement)) {
-        throw new Error("Expected the video element.");
+        throw new Error("Expected the video element on slide 2.");
       }
+      expect(video.getAttribute("aria-label")).toBe("Preview video clip");
       expect(video.muted).toBe(true);
+
+      fireEvent.click(view.getByRole("button", { name: "View footer.png (3 of 3)" }));
+      expect(view.getByText("3 / 3")).toBeDefined();
+      expect(view.getByRole("img", { name: "Second screenshot" }).getAttribute("src")).toBe(
+        "data:image/png;base64,BBBB",
+      );
+
+      fireEvent.keyDown(dialog, { key: "Home" });
+      expect(view.getByText("1 / 3")).toBeDefined();
+      fireEvent.keyDown(dialog, { key: "End" });
+      expect(view.getByText("3 / 3")).toBeDefined();
+      fireEvent.keyDown(dialog, { key: "ArrowLeft" });
+      expect(view.getByText("2 / 3")).toBeDefined();
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("opens at initialIndex and supports zoom controls and reset on slide switch", () => {
+    const view = render(
+      <MediaPreviewDialog
+        {...baseProps}
+        open
+        initialIndex={1}
+        media={[
+          { id: "first", kind: "image", src: "data:image/png;base64,AAAA", alt: "First" },
+          { id: "second", kind: "image", src: "data:image/png;base64,BBBB", alt: "Second" },
+        ]}
+      />,
+    );
+    try {
+      const dialog = view.getByRole("dialog");
+      expect(view.getByText("2 / 2")).toBeDefined();
+      expect(view.getByRole("img", { name: "Second" })).toBeDefined();
+      expect(view.getByRole("button", { name: "Reset zoom" }).textContent).toBe("100%");
+
+      fireEvent.click(view.getByRole("button", { name: "Zoom in" }));
+      expect(view.getByRole("button", { name: "Reset zoom" }).textContent).toBe("125%");
+      expect(view.getByRole("img", { name: "Second" }).style.transform).toContain("scale(1.25)");
+
+      fireEvent.keyDown(dialog, { key: "0" });
+      expect(view.getByRole("button", { name: "Reset zoom" }).textContent).toBe("100%");
+
+      fireEvent.doubleClick(view.getByRole("img", { name: "Second" }));
+      expect(view.getByRole("button", { name: "Reset zoom" }).textContent).toBe("200%");
+
+      fireEvent.click(view.getByRole("button", { name: "Previous image" }));
+      expect(view.getByText("1 / 2")).toBeDefined();
+      expect(view.getByRole("button", { name: "Reset zoom" }).textContent).toBe("100%");
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("exposes download filename and open file callback that closes the dialog", () => {
+    const onOpenChange = mock((_open: boolean) => {});
+    const onOpenFile = mock((_trigger: HTMLElement) => {});
+    const view = render(
+      <MediaPreviewDialog
+        {...baseProps}
+        open
+        onOpenChange={onOpenChange}
+        media={[
+          {
+            id: "shot",
+            kind: "image",
+            src: "data:image/png;base64,AAAA",
+            alt: "Dashboard",
+            filePath: "/repo/screens/dashboard.png",
+            onOpenFile,
+          },
+        ]}
+      />,
+    );
+    try {
+      const downloadLink = view.getByRole("link", { name: "Download media" });
+      expect(downloadLink.getAttribute("download")).toBe("dashboard.png");
+      expect(downloadLink.getAttribute("href")).toBe("data:image/png;base64,AAAA");
+
+      const openFileButton = view.getByRole("button", { name: "Open file in workspace" });
+      fireEvent.click(openFileButton);
+      expect(onOpenFile).toHaveBeenCalledTimes(1);
+      expect(onOpenChange).toHaveBeenCalledWith(false);
     } finally {
       view.unmount();
     }
@@ -293,7 +402,7 @@ describe("MediaPreviewDialog", () => {
     }
   });
 
-  test("renders repeated identical sources once per item", () => {
+  test("renders repeated identical sources as separate filmstrip items", () => {
     const view = render(
       <MediaPreviewDialog
         {...baseProps}
@@ -315,10 +424,157 @@ describe("MediaPreviewDialog", () => {
       />,
     );
     try {
-      const dialog = view.getByRole("dialog", { name: "Screenshots" });
-      expect(dialog.querySelectorAll("img")).toHaveLength(2);
+      const filmstrip = view.getByRole("group", { name: "Gallery filmstrip" });
+      expect(filmstrip.querySelectorAll("button")).toHaveLength(2);
+      expect(view.getByRole("img", { name: "First screenshot" })).toBeDefined();
+      fireEvent.click(view.getByRole("button", { name: "Next image" }));
+      expect(view.getByRole("img", { name: "Second screenshot" })).toBeDefined();
     } finally {
       view.unmount();
+    }
+  });
+
+  test("preserves the active slide and zoom when live updates append or prepend items", () => {
+    const first = {
+      id: "shot-1",
+      kind: "image" as const,
+      src: "data:image/png;base64,AAAA",
+      alt: "First shot",
+      title: "first.png",
+    };
+    const second = {
+      id: "shot-2",
+      kind: "image" as const,
+      src: "data:image/png;base64,BBBB",
+      alt: "Second shot",
+      title: "second.png",
+    };
+    const third = {
+      id: "shot-3",
+      kind: "image" as const,
+      src: "data:image/png;base64,CCCC",
+      alt: "Third shot",
+      title: "third.png",
+    };
+    const view = render(
+      <MediaPreviewDialog {...baseProps} open initialIndex={0} media={[second]} />,
+    );
+    try {
+      fireEvent.click(view.getByRole("button", { name: "Zoom in" }));
+      expect(view.getByRole("button", { name: "Reset zoom" }).textContent).toBe("125%");
+
+      // Appending a new slide keeps the active slide and zoom intact.
+      view.rerender(
+        <MediaPreviewDialog {...baseProps} open initialIndex={0} media={[second, third]} />,
+      );
+      expect(view.getByText("1 / 2")).toBeDefined();
+      expect(view.getByRole("heading", { name: "second.png" })).toBeDefined();
+      expect(view.getByRole("button", { name: "Reset zoom" }).textContent).toBe("125%");
+
+      // Prepending an earlier slide that finished loading keeps `shot-2` active and zoomed.
+      view.rerender(
+        <MediaPreviewDialog {...baseProps} open initialIndex={0} media={[first, second, third]} />,
+      );
+      expect(view.getByText("2 / 3")).toBeDefined();
+      expect(view.getByRole("heading", { name: "second.png" })).toBeDefined();
+      expect(view.getByRole("button", { name: "Reset zoom" }).textContent).toBe("125%");
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("resets copied confirmation when navigating to another slide", async () => {
+    const originalClipboard = navigator.clipboard;
+    const originalClipboardItem = globalThis.ClipboardItem;
+    const write = mock(async () => {});
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { write },
+    });
+    class FakeClipboardItem {
+      readonly items: Record<string, Blob>;
+      constructor(items: Record<string, Blob>) {
+        this.items = items;
+      }
+    }
+    Object.defineProperty(globalThis, "ClipboardItem", {
+      configurable: true,
+      value: FakeClipboardItem,
+    });
+
+    const view = render(
+      <MediaPreviewDialog
+        {...baseProps}
+        open
+        media={[
+          { id: "first", kind: "image", src: "data:image/png;base64,AAAA", alt: "First" },
+          { id: "second", kind: "image", src: "data:image/png;base64,BBBB", alt: "Second" },
+        ]}
+      />,
+    );
+    try {
+      fireEvent.click(view.getByRole("button", { name: "Copy image" }));
+      await view.findByRole("button", { name: "Image copied" });
+      expect(write).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(view.getByRole("button", { name: "Next image" }));
+      expect(view.getByRole("button", { name: "Copy image" })).toBeDefined();
+      expect(view.queryByRole("button", { name: "Image copied" })).toBeNull();
+    } finally {
+      view.unmount();
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: originalClipboard,
+      });
+      Object.defineProperty(globalThis, "ClipboardItem", {
+        configurable: true,
+        value: originalClipboardItem,
+      });
+    }
+  });
+
+  test("downloads cross-origin remote media via fetch blob button instead of a navigable anchor", async () => {
+    const fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(new Blob(["png"], { type: "image/png" })),
+    );
+    const createObjectUrl = spyOn(URL, "createObjectURL").mockReturnValue("blob:remote-copy");
+    const revokeObjectUrl = spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const anchorClick = spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    const view = render(
+      <MediaPreviewDialog
+        {...baseProps}
+        open
+        media={[
+          {
+            id: "remote",
+            kind: "image",
+            src: "https://cdn.example.invalid/chart.png",
+            alt: "Chart",
+            title: "Chart",
+          },
+        ]}
+      />,
+    );
+    try {
+      const image = view.getByRole("dialog").querySelector('img[alt="Chart"]');
+      if (!image) throw new Error("Expected the remote image.");
+      fireEvent.load(image);
+
+      expect(view.queryByRole("link", { name: "Download media" })).toBeNull();
+      const button = view.getByRole("button", { name: "Download media" });
+      fireEvent.click(button);
+
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+      expect(fetchSpy).toHaveBeenCalledWith("https://cdn.example.invalid/chart.png");
+      await waitFor(() => expect(anchorClick).toHaveBeenCalledTimes(1));
+      expect(createObjectUrl).toHaveBeenCalledTimes(1);
+    } finally {
+      view.unmount();
+      fetchSpy.mockRestore();
+      createObjectUrl.mockRestore();
+      revokeObjectUrl.mockRestore();
+      anchorClick.mockRestore();
     }
   });
 });

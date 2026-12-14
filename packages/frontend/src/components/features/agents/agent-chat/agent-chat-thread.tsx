@@ -2,7 +2,7 @@ import { AgentChatForkActionsContext } from "./agent-chat-fork-context";
 import type { ToolPartSession } from "@openducktor/frontend-core/queries/agent-session-tool-part";
 import { ToolPartSessionContext } from "@openducktor/frontend-core/sessions/messages/use-tool-part-details";
 import { AgentChatImageSessionContext } from "./agent-chat-image-session-context";
-import type { AgentSessionLiveRef } from "@openducktor/contracts";
+import type { AgentSessionLiveRef, AgentSessionScope } from "@openducktor/contracts";
 import type { AgentSessionTodoItem } from "@openducktor/core";
 import { AlertTriangle, Info, LoaderCircle, RefreshCcw, Sparkles } from "lucide-react";
 import {
@@ -298,7 +298,35 @@ const useTranscriptToolCalls = ({
         : null,
     [runnerId, workspaceId, runtimeKind, workingDirectory, externalSessionId],
   );
-  const toolPartSessionScope = transcriptTarget?.sessionScope ?? null;
+  // Stabilize sessionScope by its primitive fields so streaming transcriptTarget updates never
+  // churn ToolPartSessionContext or ToolCallSourceContext across completed tool rows.
+  const rawScope = transcriptTarget?.sessionScope ?? null;
+  const scopeKind = rawScope?.kind ?? null;
+  const scopeWorkspaceId = rawScope?.workspaceId ?? null;
+  const scopeTitle = rawScope?.kind === "repository" ? rawScope.title : undefined;
+  const scopeTaskId = rawScope?.kind === "workflow" ? rawScope.taskId : null;
+  const scopeRole = rawScope?.kind === "workflow" ? rawScope.role : null;
+  const toolPartSessionScope = useMemo<AgentSessionScope | null>(() => {
+    if (scopeKind === "repository" && scopeWorkspaceId !== null) {
+      return scopeTitle !== undefined
+        ? { kind: "repository", workspaceId: scopeWorkspaceId, title: scopeTitle }
+        : { kind: "repository", workspaceId: scopeWorkspaceId };
+    }
+    if (
+      scopeKind === "workflow" &&
+      scopeWorkspaceId !== null &&
+      scopeTaskId !== null &&
+      scopeRole !== null
+    ) {
+      return {
+        kind: "workflow",
+        workspaceId: scopeWorkspaceId,
+        taskId: scopeTaskId,
+        role: scopeRole,
+      };
+    }
+    return null;
+  }, [scopeKind, scopeRole, scopeTaskId, scopeTitle, scopeWorkspaceId]);
   const toolPartSession = useMemo<ToolPartSession | null>(
     () => (imageSessionRef ? { ...imageSessionRef, sessionScope: toolPartSessionScope } : null),
     [imageSessionRef, toolPartSessionScope],
@@ -307,12 +335,21 @@ const useTranscriptToolCalls = ({
   const toolCallSource = useMemo<ToolCallSource>(
     () => ({
       key: sessionKey,
+      runnerId: runnerId ?? transcriptTarget?.runnerId ?? null,
       workingDirectory,
       runtimePresentation,
       toolPartSession,
       chatSettings,
     }),
-    [chatSettings, runtimePresentation, sessionKey, workingDirectory, toolPartSession],
+    [
+      chatSettings,
+      runnerId,
+      runtimePresentation,
+      sessionKey,
+      transcriptTarget?.runnerId,
+      workingDirectory,
+      toolPartSession,
+    ],
   );
   const sessionRef = useRef(session);
   const toolCallSourceContext = useMemo<ToolCallSourceContextValue>(

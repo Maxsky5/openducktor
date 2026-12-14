@@ -8,7 +8,11 @@ import { Effect } from "effect";
 import { createLocalAttachmentAdapter } from "../../adapters/attachments/local-attachment-adapter";
 import { readLocalImage } from "./local-image-reader";
 
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const PNG_SIG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const PNG = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  0x00, 0x00, 0x02, 0x80, 0x00, 0x00, 0x01, 0xe0,
+]);
 const folders: string[] = [];
 
 afterEach(async () => {
@@ -27,13 +31,23 @@ const read = (file: string) =>
   );
 
 describe("readLocalImage", () => {
-  test("reads an image anywhere on the host, such as an agent screenshot in a temp folder", async () => {
-    const file = path.join(await tempFolder(), "Shot.PNG");
+  test("reads an image anywhere on the host, returning header dimensions when available", async () => {
+    const folder = await tempFolder();
+    const file = path.join(folder, "Shot.PNG");
     await writeFile(file, PNG);
 
     expect(await read(file)).toEqual({
       mediaType: "image/png",
       bytesBase64: Buffer.from(PNG).toString("base64"),
+      width: 640,
+      height: 480,
+    });
+
+    const headerless = path.join(folder, "short.png");
+    await writeFile(headerless, PNG_SIG);
+    expect(await read(headerless)).toEqual({
+      mediaType: "image/png",
+      bytesBase64: Buffer.from(PNG_SIG).toString("base64"),
     });
   });
 

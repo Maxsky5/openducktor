@@ -9,6 +9,7 @@ import {
   type TaskAssetImageContext,
 } from "./markdown-host-image-kind";
 import { MarkdownLocalImage } from "./markdown-local-image";
+import { MARKDOWN_IMAGE_CLASS_NAME } from "./markdown-variants";
 
 function ImageAlert({ children }: { children: ReactNode }) {
   return (
@@ -60,6 +61,7 @@ function TaskAssetImage({
       src={resource.src}
       alt={alt}
       title={title || undefined}
+      className={MARKDOWN_IMAGE_CLASS_NAME}
       onError={() => setFailedSrc(resource.src)}
     />
   );
@@ -83,7 +85,14 @@ export function MarkdownHostImage({
       }
       const stagedSrc = options.stagedTaskAssets?.get(assetId);
       if (stagedSrc) {
-        return <img src={stagedSrc} alt={alt} title={title || undefined} />;
+        return (
+          <img
+            src={stagedSrc}
+            alt={alt}
+            title={title || undefined}
+            className={MARKDOWN_IMAGE_CLASS_NAME}
+          />
+        );
       }
       if (!options.taskAssets) {
         return <ImageAlert>Image could not be loaded: task context is unavailable.</ImageAlert>;
@@ -91,7 +100,14 @@ export function MarkdownHostImage({
       return <TaskAssetImage {...image} taskAssets={options.taskAssets} />;
     }
     case "local":
-      return <MarkdownLocalImage path={hostImage.path} alt={alt} title={title || undefined} />;
+      return (
+        <MarkdownLocalImage
+          path={hostImage.path}
+          alt={alt}
+          title={title || undefined}
+          runnerId={options.localImages?.runnerId}
+        />
+      );
     case "source": {
       const { Image } = hostImage.source;
       return <Image {...image} />;

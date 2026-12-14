@@ -1,33 +1,31 @@
 import {
   buildComputerUsePresentation,
   computerUseScreenshotLabel,
-  computerUseScreenshotUri,
   readToolTiming,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-tool-presentation";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
-import { useRecyclingState } from "@shopify/flash-list";
-import { Image } from "expo-image";
+import { computerUseToolImages } from "@openducktor/frontend-core/sessions/messages/tool-images";
+import { getToolLifecyclePhase } from "@openducktor/frontend-core/sessions/messages/tool-lifecycle";
 import { memo, type ReactElement, useCallback, useMemo } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { useOptionalImageGallery } from "@/rich-content/images/image-gallery-context";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { sansWeight } from "@/theme/tokens";
 import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
-import { useTranscriptRows } from "../transcript-rows-context";
-import { useRowVisible } from "../transcript-visibility";
 import { useDisclosure } from "./disclosure";
 import { DisclosureMarker, PreText, ToolTiming } from "./row-parts";
 import { ToolPartLoader, WithFullToolPart } from "./tool-details";
-import { getToolLifecyclePhase } from "@openducktor/frontend-core/sessions/messages/tool-lifecycle";
+import { ToolImageStrip } from "./tool-image-strip";
 import { toolActivity } from "./tool-status-presentation";
 
 /**
  * The desktop `ComputerUseToolMessage`: a card with the pointer icon, "Computer Use", the
- * action, the screenshot pill, and the timing. A press on the card opens the JavaScript, Error,
- * and Output sections. The screenshot pill shows the screenshots under the card, where the
- * desktop opens a preview dialog.
+ * action, the screenshot pill, inline screenshot thumbnails, and the timing. A press on the card
+ * opens the JavaScript, Error, and Output sections. Tapping the screenshot pill or any inline
+ * thumbnail opens the full-screen swipe/pinch-to-zoom image gallery.
  */
 export const ComputerUseRow = memo(function ComputerUseRow({
   meta,
@@ -42,16 +40,26 @@ export const ComputerUseRow = memo(function ComputerUseRow({
 }): ReactElement {
   const theme = useAppTheme();
   const { desktop } = theme;
+  const gallery = useOptionalImageGallery();
   const presentation = useMemo(() => buildComputerUsePresentation(meta), [meta]);
   const { actionTitle, isFailed, hasDetails, screenshots } = presentation;
   const disclosure = useDisclosure(false, rowKey);
-  const [screenshotsOpen, setScreenshotsOpen] = useRecyclingState(false, [rowKey]);
-  const toggleScreenshots = useCallback(
-    () => setScreenshotsOpen((open) => !open),
-    [setScreenshotsOpen],
-  );
   const timing = readToolTiming(meta, messageTimestamp);
   const screenshotLabel = computerUseScreenshotLabel(screenshots.length);
+  const stripImages = computerUseToolImages(meta);
+  const openScreenshots = useCallback(() => {
+    if (!gallery || stripImages.length === 0) return;
+    gallery.openGallery(
+      stripImages.map((image) => ({
+        id: image.id,
+        uri: image.uri,
+        title: image.name,
+        mediaType: image.mediaType,
+        unavailableLabel: image.unavailableLabel,
+      })),
+      0,
+    );
+  }, [gallery, stripImages]);
   styles.useVariants({ failed: isFailed });
   const summary = (
     <>
@@ -105,17 +113,18 @@ export const ComputerUseRow = memo(function ComputerUseRow({
         <Touchable
           feedback="scale"
           radius={theme.radius.pill}
-          onPress={toggleScreenshots}
+          onPress={openScreenshots}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel={screenshotLabel}
-          accessibilityState={{ expanded: screenshotsOpen }}
+          accessibilityHint="Opens the full-screen image gallery."
           style={styles.pill}
         >
           <Icon name="image" size={12} colorValue={desktop.foreground} />
           <Text style={styles.pillText}>{screenshotLabel}</Text>
         </Touchable>
       ) : null}
+      {stripImages.length > 0 ? <ToolImageStrip images={stripImages} rowKey={rowKey} /> : null}
       {hasDetails && disclosure.open ? (
         <View style={styles.details}>
           <WithFullToolPart meta={meta}>
@@ -123,18 +132,6 @@ export const ComputerUseRow = memo(function ComputerUseRow({
           </WithFullToolPart>
         </View>
       ) : null}
-      {screenshotsOpen
-        ? screenshots.map((image, index) => (
-            <Screenshot
-              // Screenshots keep their order in the call, so the index names each one.
-              // react-doctor-disable-next-line react-doctor/no-array-index-as-key
-              key={index}
-              uri={computerUseScreenshotUri(image)}
-              index={index}
-              rowKey={rowKey}
-            />
-          ))
-        : null}
     </View>
   );
 });
@@ -184,41 +181,6 @@ function Section({
       <View style={styles.sectionBody}>
         {children ?? <PreText text={text ?? ""} color={color} />}
       </View>
-    </View>
-  );
-}
-
-function Screenshot({
-  uri,
-  index,
-  rowKey,
-}: {
-  uri: string;
-  index: number;
-  rowKey: string;
-}): ReactElement {
-  const { visibleRows } = useTranscriptRows();
-  const visible = useRowVisible(visibleRows, rowKey);
-  const source = useMemo(() => ({ uri }), [uri]);
-  // The failure belongs to one image, so it resets when the screenshot changes.
-  const [failed, setFailed] = useRecyclingState(false, [uri]);
-  return (
-    <View style={[styles.screenshot, failed ? styles.unavailable : null]}>
-      {failed ? (
-        <Text variant="footnote" style={styles.unavailableText}>
-          {`Screenshot ${index + 1} is unavailable.`}
-        </Text>
-      ) : visible ? (
-        <Image
-          source={source}
-          recyclingKey={`${rowKey}:${index}`}
-          contentFit="contain"
-          cachePolicy="none"
-          accessibilityLabel={`Computer Use screenshot ${index + 1}`}
-          onError={() => setFailed(true)}
-          style={styles.image}
-        />
-      ) : null}
     </View>
   );
 }
@@ -309,14 +271,4 @@ const styles = StyleSheet.create((theme) => ({
     paddingVertical: theme.space.xs,
   },
   sectionBody: { paddingHorizontal: theme.space.sm, paddingBottom: theme.space.sm },
-  screenshot: {
-    aspectRatio: 16 / 10,
-    borderRadius: theme.radius.lg,
-    borderCurve: "continuous",
-    backgroundColor: theme.desktop.muted,
-    overflow: "hidden",
-  },
-  image: { width: "100%", height: "100%" },
-  unavailable: { alignItems: "center", justifyContent: "center", padding: theme.space.md },
-  unavailableText: { textAlign: "center", color: theme.desktop.mutedForeground },
 }));

@@ -1,3 +1,4 @@
+import type { RunnerId } from "@openducktor/contracts";
 import { createContext, use, useSyncExternalStore } from "react";
 import type { TaskImageContext } from "../images/image-source";
 import type { MarkdownDefinitions } from "./markdown-document";
@@ -55,6 +56,10 @@ export type MarkdownRenderContext = {
   readonly definitions: MarkdownDefinitions;
   readonly openLink: (href: string) => void;
   readonly imageContext: TaskImageContext | null;
+  /** Working directory for resolving repo-relative Markdown image paths. */
+  readonly workingDirectory: string | null;
+  /** Owning runner for local Markdown image reads, or null to use the embedded runner. */
+  readonly runnerId: RunnerId | null;
   /** Task images that an editor staged and the host has not saved yet: asset ID to device file. */
   readonly stagedImages: ReadonlyMap<string, string> | null;
   readonly selectable: boolean;

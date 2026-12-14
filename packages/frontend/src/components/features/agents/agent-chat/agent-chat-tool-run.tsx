@@ -1,5 +1,7 @@
+import type { RunnerId } from "@openducktor/contracts";
 import { readMessageTimeLabel } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-kind";
 import { getToolDuration } from "@openducktor/frontend-core/sessions/messages/tool-duration";
+import { readToolRunImages } from "@openducktor/frontend-core/sessions/messages/tool-images";
 import { getToolLifecyclePhase } from "@openducktor/frontend-core/sessions/messages/tool-lifecycle";
 import {
   readEarlierCallStep,
@@ -32,6 +34,7 @@ import {
   useContext,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
 } from "react";
 import { CssPresenceReveal } from "@/components/ui/css-presence-reveal";
@@ -39,6 +42,7 @@ import { FileTypeIcon } from "@/components/ui/file-type-icon";
 import { MOTION_EASE_OUT, prefersReducedMotion } from "@/components/ui/motion";
 import { plural } from "@openducktor/frontend-core/lib/plural";
 import { cn } from "@/lib/utils";
+import { AgentChatImageStrip } from "./agent-chat-image-strip";
 import { ToolRunActionsContext } from "./agent-chat-tool-run-folds";
 import type { ToolRunItem } from "./agent-chat-tool-run-layout";
 import { useToolDetailsRow } from "./agent-chat-tool-details-store";
@@ -57,11 +61,14 @@ type ToolRunGroupProps = {
   runtimePresentation: RuntimePresentation;
   /** The folder of the session. The paths of file reads and searches show relative to it. */
   workingDirectory: string | null;
+  /** The runner of the session, which reads local images referenced by the run. */
+  runnerId?: RunnerId | null | undefined;
 };
 
 const areToolRunGroupPropsEqual = (previous: ToolRunGroupProps, next: ToolRunGroupProps): boolean =>
   previous.runtimePresentation === next.runtimePresentation &&
   previous.workingDirectory === next.workingDirectory &&
+  previous.runnerId === next.runnerId &&
   // A tool run keeps its item while its calls and its folds do not change.
   previous.item === next.item;
 
@@ -104,12 +111,17 @@ export const ToolRunGroup = memo(function ToolRunGroup({
   item,
   runtimePresentation,
   workingDirectory,
+  runnerId = null,
 }: ToolRunGroupProps): ReactElement {
   const actions = useContext(ToolRunActionsContext);
   const headerRef = useRef<HTMLButtonElement>(null);
   const bodyId = useId();
   const countLabels = readToolRunCountLabels(item);
   const summary = <ToolRunHeader item={item} countLabels={countLabels} />;
+  const stripImages = useMemo(
+    () => readToolRunImages(item.run.rows, workingDirectory),
+    [item.run.rows, workingDirectory],
+  );
   // The run is one row of the row window, so the window measures and anchors the whole run.
   return (
     <section
@@ -140,6 +152,15 @@ export const ToolRunGroup = memo(function ToolRunGroup({
           workingDirectory={workingDirectory}
         />
       </CssPresenceReveal>
+      {stripImages.length > 0 ? (
+        <AgentChatImageStrip
+          images={stripImages}
+          runnerId={runnerId}
+          label="Tool run images"
+          dialogTitle="Tool run images"
+          className="ml-[13px]"
+        />
+      ) : null}
     </section>
   );
 }, areToolRunGroupPropsEqual);

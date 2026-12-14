@@ -18,7 +18,7 @@ import { memo, type ReactElement, type ReactNode, useLayoutEffect, useMemo } fro
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useFeedbackStore } from "@/app-shell/app-services";
-import { readDataUri } from "@/platform/data-uri";
+import { writeDataUri } from "@/platform/resource-files";
 import { useResourceFiles } from "@/platform/resource-files-context";
 import { shareDeviceFile } from "@/rich-content/images/use-image-actions";
 import { useAppTheme } from "@/theme/app-theme-context";
@@ -139,7 +139,7 @@ export function ToolOutput({
   );
 }
 
-/** The desktop `AgentNativeFileReferenceView`: the file name and type, its URI, and why it is missing. */
+/** The desktop `AgentNativeFileReferenceView`: file name, type, non-data URI, download, and reason. */
 function NativeFileReference({
   file,
   color,
@@ -148,12 +148,14 @@ function NativeFileReference({
   color: string;
 }): ReactElement {
   const theme = useAppTheme();
+  const displayName = file.name ?? "Native file";
+  const showRawUri = Boolean(file.uri && !file.uri.startsWith("data:"));
   return (
     <View style={styles.file}>
       <Text selectable style={[styles.fileText, { color }]}>
-        {`${file.name ?? "Native file"}${file.mime ? ` (${file.mime})` : ""}`}
+        {`${displayName}${file.mime ? ` (${file.mime})` : ""}`}
       </Text>
-      {file.uri ? (
+      {showRawUri ? (
         <Text selectable style={[styles.fileUri, { color: theme.desktop.mutedForeground }]}>
           {file.uri}
         </Text>
@@ -192,19 +194,17 @@ function DownloadAttachment({
   // The list reuses the view of a row for other rows, so the flag resets for another file.
   const [busy, setBusy] = useRecyclingState(false, [downloadUri]);
   const download = async (): Promise<void> => {
-    const content = readDataUri(downloadUri);
-    if (!content) {
-      feedback.show("error", "The attachment cannot be read.", {
-        description: "Its data URI is not valid.",
-      });
-      return;
-    }
     setBusy(true);
     try {
-      const saved = await ("base64" in content
-        ? files.writeBase64({ base64: content.base64, mediaType: content.mediaType })
-        : files.write(new TextEncoder().encode(content.text), content.mediaType));
-      if (!(await shareDeviceFile(saved.uri, name, content.mediaType))) {
+      const saved = await writeDataUri(files, downloadUri);
+      if (!saved) {
+        feedback.show("error", "The attachment cannot be read.", {
+          description: "Its data URI is not valid.",
+        });
+        setBusy(false);
+        return;
+      }
+      if (!(await shareDeviceFile(saved.uri, name, saved.mediaType))) {
         feedback.show("warning", "Sharing is not available on this device.");
       }
     } catch (cause) {

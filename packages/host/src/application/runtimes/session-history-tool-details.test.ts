@@ -50,7 +50,18 @@ describe("withToolDetailsOnDemand", () => {
           preview: long,
           resultContent: [
             { kind: "text", text: long },
-            { kind: "file", file: { name: "shot.png", downloadUri: `data:${long}` } },
+            {
+              kind: "file",
+              file: {
+                name: "shot.png",
+                mime: "image/png",
+                downloadUri: `data:image/png;base64,${long}`,
+              },
+            },
+            {
+              kind: "file",
+              file: { mime: "image/png", uri: `data:image/png;base64,${long}` },
+            },
           ],
         }),
       ),
@@ -63,7 +74,8 @@ describe("withToolDetailsOnDemand", () => {
         preview: long,
         resultContent: [
           { kind: "text", text: preview },
-          { kind: "file", file: { name: "shot.png", downloadUri: `data:${preview.slice(5)}` } },
+          { kind: "file", file: { name: "shot.png", mime: "image/png" } },
+          { kind: "file", file: { name: "attachment", mime: "image/png" } },
         ],
         detailsOmitted: { input: true, output: true },
       }),

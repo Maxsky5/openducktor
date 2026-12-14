@@ -628,6 +628,106 @@ describe("AntigravityTranscript", () => {
     });
   });
 
+  test("captures raster MCP image content blocks while skipping file-backed reads and browser screenshots", () => {
+    const transcript = createTranscript();
+    const [mcpEvent] = transcript.applyUpdate(
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: "mcp-img-1",
+        title: "playwright.screenshot",
+        name: "call_mcp_tool",
+        status: "completed",
+        rawInput: { ServerName: "playwright", ToolName: "screenshot", Arguments: {} },
+        content: [
+          {
+            type: "content",
+            content: {
+              type: "text",
+              text: "Viewport captured. Saved to file:///tmp/ignored-marker.png.",
+            },
+          },
+          {
+            type: "content",
+            content: { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" },
+          },
+        ],
+      },
+      "live",
+    );
+    expect(mcpEvent?.type === "assistant_part" ? mcpEvent.part : null).toMatchObject({
+      tool: "playwright.screenshot",
+      output: "Viewport captured. Saved to file:///tmp/ignored-marker.png.",
+      resultContent: [
+        { kind: "text", text: "Viewport captured. Saved to file:///tmp/ignored-marker.png." },
+        {
+          kind: "file",
+          file: {
+            downloadUri: "data:image/png;base64,iVBORw0KGgo=",
+            mime: "image/png",
+            name: "Image 1",
+          },
+        },
+      ],
+    });
+
+    const [browserEvent] = transcript.applyUpdate(
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: "browser-img-1",
+        title: "MCP Tool odt_browser_screenshot",
+        name: "call_mcp_tool",
+        status: "completed",
+        rawInput: {
+          ServerName: "openducktor",
+          ToolName: "odt_browser_screenshot",
+          Arguments: { tabId: "tab-1" },
+        },
+        content: [
+          {
+            type: "content",
+            content: {
+              type: "text",
+              text: "Screenshot of the visible page. Saved to file:///tmp/shot.png.",
+            },
+          },
+          {
+            type: "content",
+            content: { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" },
+          },
+        ],
+      },
+      "live",
+    );
+    const browserPart = browserEvent?.type === "assistant_part" ? browserEvent.part : null;
+    expect(browserPart).toMatchObject({
+      tool: "odt_browser_screenshot",
+      output: "Screenshot of the visible page. Saved to file:///tmp/shot.png.",
+    });
+    expect(browserPart).not.toHaveProperty("resultContent");
+
+    const [readEvent] = transcript.applyUpdate(
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: "read-img-1",
+        title: "Read /repo/shot.png",
+        kind: "read",
+        name: "read_file",
+        status: "completed",
+        rawInput: { Path: "/repo/shot.png" },
+        content: [
+          {
+            type: "content",
+            content: { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" },
+          },
+        ],
+      },
+      "live",
+    );
+    const readPart = readEvent?.type === "assistant_part" ? readEvent.part : null;
+    expect(readPart).toMatchObject({ tool: "read_file", toolType: "read" });
+    expect(readPart).not.toHaveProperty("resultContent");
+  });
+
   test("gives the next admitted message the ID that it names in advance", () => {
     const transcript = createTranscript();
     const expected = transcript.nextUserMessageId();

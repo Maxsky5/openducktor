@@ -45,12 +45,71 @@ describe("Codex event mapper pipeline", () => {
     const result = pipeline.runThreadItemResult(
       {
         index: 0,
-        item: { type: "imageView", id: "image-1", path: "/repo/image.png" },
+        item: { type: "enteredReviewMode", id: "review-1", review: "Checking branch" },
       },
       { source: "thread_read", threadId: "thread-1" },
     );
 
     expect(result).toEqual({ events: [], handled: false });
+  });
+
+  test("maps imageView items into read tool parts with live and history parity", () => {
+    const pipeline = createCodexEventMapperPipeline();
+    const item = { type: "imageView" as const, id: "image-1", path: "/repo/screens/hero.png" };
+
+    const started = pipeline.runLiveResult(
+      { kind: "item_started", item },
+      { source: "live", threadId: "thread-1", turnId: "turn-1" },
+    );
+    expect(started.handled).toBe(true);
+    expect(started.events).toEqual([
+      {
+        kind: "stream_part",
+        source: "live",
+        mapper: "image_view",
+        threadId: "thread-1",
+        turnId: "turn-1",
+        part: {
+          kind: "tool",
+          messageId: "image-1",
+          partId: "image-1",
+          callId: "image-1",
+          tool: "view_image",
+          toolType: "read",
+          title: "View image",
+          displayLabel: "read",
+          preview: "/repo/screens/hero.png",
+          status: "running",
+          input: { path: "/repo/screens/hero.png" },
+          metadata: { rawToolName: "view_image" },
+        },
+      },
+    ]);
+
+    const completed = pipeline.runLiveResult(
+      { kind: "item_completed", item },
+      { source: "live", threadId: "thread-1", turnId: "turn-1" },
+    );
+    const history = pipeline.runThreadItemResult(
+      { index: 0, item },
+      { source: "thread_read", threadId: "thread-1", turnId: "turn-1" },
+    );
+    expect(completed.handled).toBe(true);
+    expect(history.handled).toBe(true);
+    expect(
+      history.events.map((event) => (event.kind === "stream_part" ? event.part : null)),
+    ).toEqual(completed.events.map((event) => (event.kind === "stream_part" ? event.part : null)));
+    expect(history.events[0]).toMatchObject({
+      kind: "stream_part",
+      part: {
+        kind: "tool",
+        tool: "view_image",
+        toolType: "read",
+        displayLabel: "read",
+        status: "completed",
+        input: { path: "/repo/screens/hero.png" },
+      },
+    });
   });
 
   test("projects asynchronous questions with live and history parity", () => {

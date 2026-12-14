@@ -1,4 +1,5 @@
 import type { SDKMessage, SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
+import type { AgentToolImage } from "@openducktor/contracts";
 import type { AgentStreamPart } from "@openducktor/core";
 import { z } from "zod";
 import {
@@ -209,8 +210,49 @@ const stringifyToolResultContent = (value: ClaudeProtocolValue): string => {
   return JSON.stringify(value, null, 2);
 };
 
-/** An image block of a tool result, such as a browser screenshot. History reads drop its data. */
+/** An image block of a tool result, such as a browser screenshot or MCP image. */
 const claudeToolResultImageSchema = z.object({ type: z.literal("image") });
+const claudeAnthropicImageBlockSchema = z.object({
+  type: z.literal("image"),
+  source: z.object({
+    type: z.literal("base64").optional(),
+    media_type: z.string().min(1),
+    data: z.string().min(1),
+  }),
+});
+const claudeMcpImageBlockSchema = z.object({
+  type: z.literal("image"),
+  mimeType: z.string().min(1),
+  data: z.string().min(1),
+});
+
+export const extractClaudeToolResultImages = (value: ClaudeProtocolObject): AgentToolImage[] => {
+  if (!Array.isArray(value.content)) {
+    return [];
+  }
+  const images: AgentToolImage[] = [];
+  for (const block of value.content) {
+    if (!(block instanceof Object) || Array.isArray(block) || block.type !== "image") {
+      continue;
+    }
+    const anthropic = claudeAnthropicImageBlockSchema.safeParse(block);
+    if (anthropic.success) {
+      images.push({
+        mimeType: anthropic.data.source.media_type,
+        dataBase64: anthropic.data.source.data,
+      });
+      continue;
+    }
+    const mcp = claudeMcpImageBlockSchema.safeParse(block);
+    if (mcp.success) {
+      images.push({
+        mimeType: mcp.data.mimeType,
+        dataBase64: mcp.data.data,
+      });
+    }
+  }
+  return images;
+};
 
 const toolResultBlockText = (block: ClaudeProtocolValue): string => {
   const text = toolContentStringSchema.safeParse(block);

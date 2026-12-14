@@ -4,8 +4,17 @@ import type {
   ToolCallUpdate,
   ToolKind,
 } from "@agentclientprotocol/sdk/unstable";
-import type { AgentToolPart, FileDiff } from "@openducktor/contracts";
-import { countRenderableFileDiffLines } from "@openducktor/core";
+import {
+  isOdtBrowserToolName,
+  type AgentToolImage,
+  type AgentToolPart,
+  type FileDiff,
+} from "@openducktor/contracts";
+import {
+  buildToolResultImageContent,
+  countRenderableFileDiffLines,
+  hasSavedBrowserScreenshotPath,
+} from "@openducktor/core";
 import { createTwoFilesPatch } from "diff";
 import {
   type AntigravityMcpCall,
@@ -72,6 +81,16 @@ const contentText = (content: ToolCallContent[] | undefined): string => {
     if (entry.type === "content" && entry.content.type === "text") lines.push(entry.content.text);
   }
   return lines.join("\n");
+};
+
+const contentImages = (content: ToolCallContent[] | undefined): AgentToolImage[] => {
+  const images: AgentToolImage[] = [];
+  for (const entry of content ?? []) {
+    if (entry.type === "content" && entry.content.type === "image") {
+      images.push({ mimeType: entry.content.mimeType, dataBase64: entry.content.data });
+    }
+  }
+  return images;
 };
 
 /** The file changes of an edit, from the ACP `diff` content of its tool call. */
@@ -166,6 +185,20 @@ export const toAntigravityToolPart = (
   const input = mcp ? mcp.args : readAntigravityToolInput(state);
   if (input) part.input = input;
   if (output) part.output = output;
+  const isBrowserTool = managedMcp && mcp !== null && isOdtBrowserToolName(mcp.toolName);
+  if (
+    !declined &&
+    state.status !== "failed" &&
+    part.toolType !== "read" &&
+    !(isBrowserTool && hasSavedBrowserScreenshotPath(output))
+  ) {
+    const resultContent = buildToolResultImageContent({
+      text: output || null,
+      images: contentImages(state.content),
+      isBrowserTool,
+    });
+    if (resultContent) part.resultContent = resultContent;
+  }
   const fileDiffs = toFileDiffs(state.content);
   if (fileDiffs.length > 0) part.fileDiffs = fileDiffs;
   if (exitCode !== null) part.metadata = { exit: exitCode };

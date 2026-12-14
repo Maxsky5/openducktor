@@ -38,3 +38,11 @@ export const CODE_HIGHLIGHT_FAILURE_CLASS_NAME =
 
 export const codeHighlightFailureText = (message: string): string =>
   `Syntax highlighting unavailable: ${message}`;
+
+/** Shared frame for inline host and local images inside Markdown views. */
+export const MARKDOWN_IMAGE_CLASS_NAME =
+  "my-2 block max-h-96 w-auto max-w-full cursor-zoom-in rounded-lg border border-border/70 bg-muted/30 object-contain";
+
+/** Typed DOM attributes written by local Markdown images and read when opening the lightbox. */
+export const LOCAL_IMAGE_PATH_ATTR = "data-local-image-path";
+export const IMAGE_MEDIA_TYPE_ATTR = "data-image-media-type";

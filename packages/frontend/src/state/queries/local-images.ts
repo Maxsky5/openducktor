@@ -7,7 +7,10 @@ import {
 } from "@openducktor/frontend-core/queries/skipped-query";
 
 const localImageQueryKeys = {
-  image: (runnerId: RunnerId, path: string) => ["local-image", runnerId, path] as const,
+  image: (runnerId: RunnerId, path: string, revision?: string) =>
+    revision
+      ? (["local-image", runnerId, path, revision] as const)
+      : (["local-image", runnerId, path] as const),
   skipped: ["local-image", SKIPPED_QUERY_KEY_SEGMENT] as const,
 };
 
@@ -15,7 +18,11 @@ const localImageQueryKeys = {
  * An image file of a runner, such as an agent screenshot that a reply or a browser card shows.
  * The bytes stay only while a view shows them. A null runner reads nothing.
  */
-export const localImageQueryOptions = (runnerId: RunnerId | null, path: string) =>
+export const localImageQueryOptions = (
+  runnerId: RunnerId | null,
+  path: string,
+  revision?: string,
+) =>
   runnerId === null
     ? skippedQueryOptions<LocalImageReadResult, QueryKey>({
         queryKey: localImageQueryKeys.skipped,
@@ -23,12 +30,19 @@ export const localImageQueryOptions = (runnerId: RunnerId | null, path: string) 
       })
     : // A plain key type lets a view swap these options for the skipped options.
       queryOptions<LocalImageReadResult, Error, LocalImageReadResult, QueryKey>({
-        queryKey: localImageQueryKeys.image(runnerId, path),
+        queryKey: localImageQueryKeys.image(runnerId, path, revision),
         queryFn: ({ client }) => connectionHost(client).localImageRead({ runnerId, path }),
         staleTime: Infinity,
         gcTime: 0,
       });
 
-/** The data URL of a read image. */
-export const localImageDataUrl = (image: { mediaType: string; bytesBase64: string }): string =>
-  `data:${image.mediaType};base64,${image.bytesBase64}`;
+const localImageDataUrlCache = new WeakMap<object, string>();
+
+/** The data URL of a read image, cached per result object to avoid rebuilding multi-MB strings. */
+export const localImageDataUrl = (image: { mediaType: string; bytesBase64: string }): string => {
+  const cached = localImageDataUrlCache.get(image);
+  if (cached !== undefined) return cached;
+  const dataUrl = `data:${image.mediaType};base64,${image.bytesBase64}`;
+  localImageDataUrlCache.set(image, dataUrl);
+  return dataUrl;
+};

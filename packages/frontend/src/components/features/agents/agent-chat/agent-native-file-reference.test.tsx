@@ -22,3 +22,25 @@ test("keeps native attachment bytes downloadable when the original path is unava
     view.unmount();
   }
 });
+
+test("hides raw data URI text while keeping the download link", () => {
+  const view = render(
+    <AgentNativeFileReferenceView
+      file={{
+        name: "capture.png",
+        mime: "image/png",
+        uri: "data:image/png;base64,DDDD",
+        downloadUri: "data:image/png;base64,DDDD",
+      }}
+    />,
+  );
+  try {
+    expect(view.container.querySelector("code")).toBeNull();
+    expect(screen.getByText("capture.png (image/png)")).toBeTruthy();
+    const link = screen.getByRole("link", { name: "Download attachment" });
+    expect(link.getAttribute("href")).toBe("data:image/png;base64,DDDD");
+    expect(link.getAttribute("download")).toBe("capture.png");
+  } finally {
+    view.unmount();
+  }
+});

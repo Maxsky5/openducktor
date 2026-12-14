@@ -57,6 +57,7 @@ export const AgentChatTurnGroup = memo(function AgentChatTurnGroup({
             item={item}
             runtimePresentation={runtimePresentation}
             workingDirectory={transcriptTarget?.workingDirectory ?? null}
+            runnerId={transcriptTarget?.runnerId ?? null}
           />
         ) : (
           <AgentChatTurnRow

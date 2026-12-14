@@ -37,7 +37,7 @@ export const TranscriptMarkdown = memo(function TranscriptMarkdown({
   previousRevision?: string | undefined;
   streaming?: boolean | undefined;
 }): ReactElement {
-  const { visibleRows, onFileLinkPress, imageContext } = useTranscriptRows();
+  const { visibleRows, onFileLinkPress, imageContext, sessionRef } = useTranscriptRows();
   const visibility = useMemo(() => rowVisibility(visibleRows, rowKey), [rowKey, visibleRows]);
   const document = useMarkdownBlocks(markdown, revision);
   const first = document.blocks[0];
@@ -54,6 +54,8 @@ export const TranscriptMarkdown = memo(function TranscriptMarkdown({
       document={document}
       onFileLinkPress={onFileLinkPress}
       imageContext={imageContext}
+      workingDirectory={sessionRef.workingDirectory}
+      runnerId={sessionRef.runnerId}
       selectable
       streaming={streaming}
       visibility={visibility}

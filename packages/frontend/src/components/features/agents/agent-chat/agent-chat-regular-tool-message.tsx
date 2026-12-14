@@ -1,4 +1,5 @@
-import type { ReactElement } from "react";
+import type { RunnerId } from "@openducktor/contracts";
+import { type ReactElement, useMemo } from "react";
 import {
   FILE_DIFF_UNAVAILABLE_MESSAGE,
   hasExpandableToolDetails,
@@ -6,8 +7,10 @@ import {
   readToolFileEdits,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-tool-presentation";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
+import { extractToolCallImages } from "@openducktor/frontend-core/sessions/messages/tool-images";
 import { cn } from "@/lib/utils";
 import { AgentChatFileEditCard } from "./agent-chat-file-edit-card";
+import { AgentChatImageStrip } from "./agent-chat-image-strip";
 import { QuestionToolAnswers } from "./agent-chat-question-tool-answers";
 import { RegularToolSummary } from "./agent-chat-regular-tool-summary";
 import { readSessionToolLine } from "@openducktor/frontend-core/sessions/messages/session-tool-call";
@@ -22,6 +25,7 @@ type RegularToolMessageProps = {
   messageContent: string;
   messageTimestamp: string;
   timeLabel: string;
+  runnerId?: RunnerId | null | undefined;
   sessionWorkingDirectory?: string | null | undefined;
   displayName: string;
 };
@@ -37,6 +41,7 @@ export const RegularToolMessage = ({
   messageContent,
   messageTimestamp,
   timeLabel,
+  runnerId = null,
   sessionWorkingDirectory,
   displayName,
 }: RegularToolMessageProps): ReactElement => {
@@ -46,6 +51,10 @@ export const RegularToolMessage = ({
   const { edits: fileEditData, diffUnavailable: fileDiffUnavailable } = readToolFileEdits(
     meta,
     sessionWorkingDirectory,
+  );
+  const toolImages = useMemo(
+    () => extractToolCallImages(meta, sessionWorkingDirectory),
+    [meta, sessionWorkingDirectory],
   );
 
   const summaryRow = (
@@ -84,6 +93,16 @@ export const RegularToolMessage = ({
       ))}
       {fileDiffUnavailable ? (
         <p className="text-xs text-muted-foreground">{FILE_DIFF_UNAVAILABLE_MESSAGE}</p>
+      ) : null}
+
+      {toolImages.length > 0 ? (
+        <AgentChatImageStrip
+          images={toolImages}
+          runnerId={runnerId}
+          label={`${displayName} images`}
+          dialogTitle={displayName}
+          className="pl-[22px]"
+        />
       ) : null}
     </div>
   );

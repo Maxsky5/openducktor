@@ -219,7 +219,7 @@ Keep these values outside TanStack Query:
 
 ## Local images
 
-`state/queries/local-images.ts` keys each host image by its path. A read keeps its data with `staleTime: Infinity` and `gcTime: 0`, so the data goes away when no view shows the image. A browser card reads its screenshot only after the user opens it.
+`state/queries/local-images.ts` keys each host image by its runner ID, path, and optional read revision. A read keeps its data with `staleTime: Infinity` and `gcTime: 0`, so the data goes away when no view shows the image. Visible browser cards and tool image strips load their local images eagerly when mounted and advance the revision when a later call reads the same path again. The host parses optional pixel `width` and `height` from image headers so thumbnails preserve aspect ratio before decode. On mobile, `localImageResourceQueryOptions` writes each host image directly to a device cache file through `base64ResourceFileQueryOptions` and keeps only the file URI in the query with the default 10-minute inactive lifetime.
 
 ## Generated images
 

@@ -1,6 +1,7 @@
 import "@openducktor/frontend-core/queries/query-meta";
 import { artifactQueryKeys } from "@openducktor/frontend-core/queries/artifacts";
 import { type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-query";
+import { readDataUri } from "./data-uri";
 import { localFiles } from "./local-file-system";
 
 /** A host resource, such as a task image, written to a device cache file for native views. */
@@ -88,6 +89,21 @@ export const createResourceFiles = (connectionKey: number) => {
 };
 
 export type ResourceFiles = ReturnType<typeof createResourceFiles>;
+
+/**
+ * Decodes a `data:` URI and writes it to a device cache file in `files`, or returns null when
+ * the URI is not a valid data URI.
+ */
+export const writeDataUri = async (
+  files: ResourceFiles,
+  uri: string,
+): Promise<ResourceFile | null> => {
+  const decoded = readDataUri(uri);
+  if (!decoded) return null;
+  return "base64" in decoded
+    ? files.writeBase64({ base64: decoded.base64, mediaType: decoded.mediaType })
+    : files.write(new TextEncoder().encode(decoded.text), decoded.mediaType);
+};
 
 const isFileRead = (queryKey: QueryKey): boolean =>
   queryKey[0] === QUERY_ROOT ||

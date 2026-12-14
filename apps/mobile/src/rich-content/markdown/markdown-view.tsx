@@ -14,6 +14,7 @@
  * Native views draw blocks without math or Mermaid. Math and Mermaid blocks render in the
  * isolated page view, which mounts only while `visibility` reports the row in view.
  */
+import type { RunnerId } from "@openducktor/contracts";
 import { memo, type ReactElement, useId, useMemo } from "react";
 import { View, type ViewStyle } from "react-native";
 import type { TaskImageContext } from "../images/image-source";
@@ -82,6 +83,10 @@ export type MarkdownBlockViewProps = MarkdownAppearanceProps & {
   onFileLinkPress?: FileLinkHandler | undefined;
   /** The task of `odt-asset:` images. Without it, task images show a notice. */
   imageContext?: TaskImageContext | null | undefined;
+  /** Working directory for resolving repo-relative Markdown image paths. */
+  workingDirectory?: string | null | undefined;
+  /** Owning runner for local Markdown image reads. */
+  runnerId?: RunnerId | null | undefined;
   /** Staged task images that are not saved on the host yet: asset ID to device file URI. */
   stagedImages?: ReadonlyMap<string, string> | null | undefined;
   selectable?: boolean | undefined;
@@ -108,6 +113,8 @@ export const MarkdownBlockView = memo(
     definitions,
     onFileLinkPress,
     imageContext = null,
+    workingDirectory = null,
+    runnerId = null,
     stagedImages = null,
     selectable = false,
     streaming = false,
@@ -122,6 +129,8 @@ export const MarkdownBlockView = memo(
         definitions,
         openLink,
         imageContext,
+        workingDirectory,
+        runnerId,
         stagedImages,
         selectable,
         streaming,
@@ -132,10 +141,12 @@ export const MarkdownBlockView = memo(
         definitions,
         imageContext,
         openLink,
+        runnerId,
         selectable,
         stagedImages,
         streaming,
         visibility,
+        workingDirectory,
       ],
     );
     return (
@@ -167,6 +178,8 @@ export const MarkdownBlockView = memo(
     previous.muted === next.muted &&
     previous.italic === next.italic &&
     previous.highlightCode === next.highlightCode &&
+    previous.workingDirectory === next.workingDirectory &&
+    previous.runnerId === next.runnerId &&
     sameImageContext(previous.imageContext ?? null, next.imageContext ?? null),
 );
 
@@ -174,6 +187,8 @@ export type MarkdownBlocksProps = MarkdownAppearanceProps & {
   document: MarkdownDocument;
   onFileLinkPress?: FileLinkHandler | undefined;
   imageContext?: TaskImageContext | null | undefined;
+  workingDirectory?: string | null | undefined;
+  runnerId?: RunnerId | null | undefined;
   stagedImages?: ReadonlyMap<string, string> | null | undefined;
   selectable?: boolean | undefined;
   streaming?: boolean | undefined;
@@ -227,6 +242,8 @@ export type MarkdownViewProps = MarkdownAppearanceProps & {
   revision?: string | number | undefined;
   onFileLinkPress?: FileLinkHandler | undefined;
   imageContext?: TaskImageContext | null | undefined;
+  workingDirectory?: string | null | undefined;
+  runnerId?: RunnerId | null | undefined;
   stagedImages?: ReadonlyMap<string, string> | null | undefined;
   selectable?: boolean | undefined;
 };

@@ -151,6 +151,9 @@ export const stableToolTitle = (tool: string): string => {
   if (tool === "read") {
     return "Read";
   }
+  if (tool === "view_image") {
+    return "View image";
+  }
   if (tool === "search") {
     return "Search";
   }
@@ -210,7 +213,7 @@ const codexToolType = (
   if (rawToolName === "bash") {
     return "bash";
   }
-  if (rawToolName === "read") {
+  if (rawToolName === "read" || rawToolName === "view_image") {
     return "read";
   }
   if (rawToolName === "search" || rawToolName === "find") {

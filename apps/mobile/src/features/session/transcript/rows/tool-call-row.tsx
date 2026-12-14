@@ -12,7 +12,8 @@ import {
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-tool-presentation";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { readSessionToolLine } from "@openducktor/frontend-core/sessions/messages/session-tool-call";
-import { memo, type ReactElement } from "react";
+import { extractToolCallImages } from "@openducktor/frontend-core/sessions/messages/tool-images";
+import { memo, type ReactElement, useMemo } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranscriptRows } from "../transcript-rows-context";
@@ -21,6 +22,7 @@ import { QuestionAnswers, ToolFileEdits } from "./tool-details";
 import { sessionToolSummaryText } from "./session-tool-line";
 import { SessionToolCallLine } from "./session-tool-target";
 import { ToolDenialNotice } from "./tool-denial";
+import { ToolImageStrip } from "./tool-image-strip";
 
 const PATH_TOOL_TYPES: ReadonlySet<ToolMeta["toolType"]> = new Set(["read", "list", "file_edit"]);
 
@@ -68,6 +70,10 @@ export const ToolCallRow = memo(function ToolCallRow({
   const summaryText = sessionLine ? sessionToolSummaryText(sessionLine) : summary.text;
   const stateLabel = toolStateLabel(phase, timing.isActive && !preparing);
   const errorLabel = summary.errorPreview === null ? "" : `: ${summary.errorPreview}`;
+  const toolImages = useMemo(
+    () => extractToolCallImages(meta, workingDirectory),
+    [meta, workingDirectory],
+  );
   const lineProps = {
     meta,
     phase,
@@ -93,6 +99,7 @@ export const ToolCallRow = memo(function ToolCallRow({
       {meta.denial ? <ToolDenialNotice callId={meta.callId} denial={meta.denial} /> : null}
       <QuestionAnswers meta={meta} />
       <ToolFileEdits meta={meta} resetKey={rowKey} />
+      {toolImages.length > 0 ? <ToolImageStrip images={toolImages} rowKey={rowKey} /> : null}
     </View>
   );
 });

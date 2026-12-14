@@ -39,7 +39,7 @@ export function ChatFileLinkProvider({
     };
   }, [identity]);
   const openFile = useCallback(
-    (href: string, trigger: HTMLAnchorElement) => {
+    (href: string, trigger: HTMLElement) => {
       if (activeIdentity.current !== identity) return;
       const request = ++generation.current;
       void (async () => {

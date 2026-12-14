@@ -73,7 +73,22 @@ const compact = (part: AgentToolPart): AgentToolPart => {
   const shortenContent = (content: AgentToolResultContent): AgentToolResultContent => {
     if (content.kind === "text") return { ...content, text: shorten(content.text) };
     const file = { ...content.file };
-    if (file.downloadUri !== undefined) file.downloadUri = shorten(file.downloadUri);
+    // A truncated data URL is unreadable; omit it so clients load the full part on demand.
+    if (file.downloadUri !== undefined && file.downloadUri.length > TOOL_DETAIL_PREVIEW_LENGTH) {
+      cut = true;
+      delete file.downloadUri;
+    }
+    if (
+      file.uri !== undefined &&
+      file.uri.startsWith("data:") &&
+      file.uri.length > TOOL_DETAIL_PREVIEW_LENGTH
+    ) {
+      cut = true;
+      delete file.uri;
+    }
+    if (!file.uri && !file.downloadUri && !file.name && !file.unavailableReason) {
+      file.name = "attachment";
+    }
     return { ...content, file };
   };
   const result: AgentToolPart = { ...part };

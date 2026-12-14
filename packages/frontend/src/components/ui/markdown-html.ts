@@ -16,7 +16,7 @@ import {
 /** A link that the app opens itself, such as a file of the worktree in a chat reply. */
 export type MarkdownLocalLinks = {
   handles(href: string): boolean;
-  open(href: string, anchor: HTMLAnchorElement): void;
+  open(href: string, anchor: HTMLElement): void;
   /** Detect unambiguous file paths in inline code. */
   inlineFilePaths?: "posix" | "windows";
   /** Trusted markup for a local link chip. */

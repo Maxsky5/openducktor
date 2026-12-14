@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import type { LocalImageReadResult } from "@openducktor/contracts";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { BrowserToolMessage } from "./agent-chat-browser-tool";
@@ -32,23 +32,63 @@ const renderCall = (localImageRead: () => Promise<LocalImageReadResult>) =>
   );
 
 describe("BrowserToolMessage", () => {
-  test("loads the saved screenshot from the host only when the user opens it", async () => {
+  test("renders the saved screenshot inline eagerly and opens the lightbox on click", async () => {
     const localImageRead = mock(async () => ({
       mediaType: "image/png" as const,
       bytesBase64: "iVBORw0KGgo=",
+      width: 1280,
+      height: 720,
     }));
     const view = renderCall(localImageRead);
     try {
-      expect(localImageRead).not.toHaveBeenCalled();
-
-      fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
-
-      const image = await screen.findByAltText("Browser screenshot 1");
+      const thumbnail = await screen.findByAltText("Browser screenshot 1");
+      expect(localImageRead).toHaveBeenCalledTimes(1);
       expect(localImageRead).toHaveBeenCalledWith({
         runnerId: TEST_RUNNER_ID,
         path: "/tmp/shot.png",
       });
-      expect(image.getAttribute("src")).toBe("data:image/png;base64,iVBORw0KGgo=");
+      expect(thumbnail.getAttribute("src")).toBe("data:image/png;base64,iVBORw0KGgo=");
+
+      fireEvent.click(screen.getByRole("button", { name: "Open Browser screenshot 1" }));
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByRole("img", { name: "Browser screenshot 1" })).toBeDefined();
+      expect(
+        within(dialog).getByRole("link", { name: "Download media" }).getAttribute("download"),
+      ).toBe("shot.png");
+      expect(dialog.textContent).toContain("1280 × 720");
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("disables the Screenshot pill while loading so clicking early never pops open the lightbox later", async () => {
+    let resolveImage: ((result: LocalImageReadResult) => void) | null = null;
+    const view = renderCall(
+      () =>
+        new Promise<LocalImageReadResult>((resolve) => {
+          resolveImage = resolve;
+        }),
+    );
+    try {
+      const pill = screen.getByRole("button", { name: "Screenshot" });
+      expect(pill.hasAttribute("disabled")).toBe(true);
+      fireEvent.click(pill);
+
+      await act(async () => {
+        resolveImage?.({
+          mediaType: "image/png",
+          bytesBase64: "iVBORw0KGgo=",
+          width: 1280,
+          height: 720,
+        });
+      });
+
+      await screen.findByAltText("Browser screenshot 1");
+      expect(pill.hasAttribute("disabled")).toBe(false);
+      expect(screen.queryByRole("dialog")).toBeNull();
+
+      fireEvent.click(pill);
+      expect(await screen.findByRole("dialog")).toBeDefined();
     } finally {
       view.unmount();
     }
@@ -59,10 +99,61 @@ describe("BrowserToolMessage", () => {
       throw new Error("/tmp/shot.png does not exist.");
     });
     try {
-      fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
-
       expect((await screen.findByRole("alert")).textContent).toBe(
         "Screenshot could not be loaded: /tmp/shot.png does not exist.",
+      );
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("keeps loaded screenshots visible alongside failed tiles on partial failure", async () => {
+    let resolveGood: ((result: LocalImageReadResult) => void) | null = null;
+    const localImageRead = mock(({ path }: { path: string }) => {
+      if (path === "/tmp/missing.png") {
+        return Promise.reject(new Error("/tmp/missing.png does not exist."));
+      }
+      return new Promise<LocalImageReadResult>((resolve) => {
+        resolveGood = resolve;
+      });
+    });
+
+    const view = render(
+      <QueryProvider connection={createTestClientConnection({ client: { localImageRead } })}>
+        <BrowserToolMessage
+          runnerId={TEST_RUNNER_ID}
+          meta={{
+            ...screenshotCall,
+            output: "Saved to file:///tmp/missing.png. Saved to file:///tmp/good.png.",
+          }}
+          action="screenshot"
+          messageTimestamp="2026-10-21T20:00:00.000Z"
+          timeLabel="20:00"
+        />
+      </QueryProvider>,
+    );
+    try {
+      const strip = screen.getByRole("region", { name: "Browser screenshots" });
+      expect((await within(strip).findByRole("alert")).textContent).toContain(
+        "/tmp/missing.png does not exist.",
+      );
+      expect(
+        within(strip).getByRole("status", { name: "Loading Browser screenshot 2" }),
+      ).toBeDefined();
+
+      await act(async () => {
+        resolveGood?.({
+          mediaType: "image/png",
+          bytesBase64: "iVBORw0KGgo=",
+          width: 1024,
+          height: 768,
+        });
+      });
+
+      const loaded = await within(strip).findByAltText("Browser screenshot 2");
+      expect(loaded.getAttribute("src")).toBe("data:image/png;base64,iVBORw0KGgo=");
+      expect(within(strip).getByRole("alert").textContent).toContain(
+        "/tmp/missing.png does not exist.",
       );
     } finally {
       view.unmount();

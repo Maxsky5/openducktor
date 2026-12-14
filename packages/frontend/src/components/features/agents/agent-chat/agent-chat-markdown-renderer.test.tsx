@@ -24,7 +24,7 @@ const chat = (markdown: string, streaming = false): ReactElement => (
   <AgentChatMarkdownRenderer markdown={markdown} streaming={streaming} />
 );
 
-type OpenFile = (href: string, trigger: HTMLAnchorElement) => void;
+type OpenFile = (href: string, trigger: HTMLElement) => void;
 
 const withFiles = (
   open: OpenFile,
