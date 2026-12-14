@@ -1,3 +1,4 @@
+import { enableIframeLoading } from "@/test-utils/enable-iframe-loading";
 import { ShellPlatformContext } from "@/lib/shell-platform";
 import { createUnavailableShellBridge } from "@/lib/shell-bridge";
 import { ChatFileLinkProvider } from "./agent-chat/agent-chat-file-link-provider";
@@ -5,7 +6,7 @@ import type { ChatFileLinkOwner } from "./agent-chat/agent-chat-file-link-contex
 import { AgentChatMarkdownRenderer } from "./agent-chat/agent-chat-markdown-renderer";
 import { useTaskExecutionFilePreviewController } from "./file-preview/use-task-execution-file-preview-controller";
 import { taskWorktreeQueryOptions } from "@openducktor/frontend-core/queries/build-runtime";
-import { describe, expect, mock, spyOn, test } from "bun:test";
+import { describe, expect, mock, onTestFinished, spyOn, test } from "bun:test";
 import type {
   WorkspaceTextFileReadResult,
   WorkspaceTextFileWriteResult,
@@ -22,7 +23,6 @@ import {
   useEffect,
   useState,
 } from "react";
-import * as isolatedPreview from "../file-preview/isolated-html-preview";
 import { QueryProvider } from "@/test-utils/query-provider";
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
@@ -684,13 +684,22 @@ describe("TaskExecutionSelectedFilePreview", () => {
   previewTest(
     "opens HTML as source and keeps the unsaved draft and editor through preview",
     async () => {
+      onTestFinished(enableIframeLoading());
       const selectedFile = { rootPath: "/repo", relativePath: "examples/nested/page.HTM" };
       readTextFileMock.mockResolvedValue(textFileResult(selectedFile, "before"));
-      const preview = spyOn(isolatedPreview, "IsolatedHtmlPreview").mockImplementation(
-        ({ html }) => <pre>{html}</pre>,
+      const shell = {
+        ...createUnavailableShellBridge(),
+        getArtifactPreviewEnvironment: async () => ({
+          bootstrapUrl: "about:blank",
+          htmlPreviewBootstrapUrl: "about:blank",
+          scriptedHtml: { supported: true as const },
+        }),
+      };
+      render(
+        <ShellPlatformContext.Provider value={shell}>
+          {renderPreview({ selectedFile, onClose: () => {} })}
+        </ShellPlatformContext.Provider>,
       );
-      moduleSpies.push(preview);
-      render(renderPreview({ selectedFile, onClose: () => {} }));
       const source = await screen.findByRole("radio", { name: "Source" });
       expect(source.getAttribute("aria-checked")).toBe("true");
       expect(screen.getByTitle(selectedFile.relativePath).textContent).toBe(
@@ -698,23 +707,44 @@ describe("TaskExecutionSelectedFilePreview", () => {
       );
       expect(screen.getByText("page.HTM")).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
-      expect(preview).not.toHaveBeenCalled();
+      expect(document.querySelector("iframe")).toBeNull();
       const item = firstCodeViewItem();
       act(() =>
         latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "<h1>Draft</h1>" }),
       );
       await waitForDirtyFile();
-      fireEvent.click(screen.getByRole("radio", { name: "Preview" }));
-      expect(screen.getByText("<h1>Draft</h1>")).toBeTruthy();
+      const preview = screen.getByRole("radio", { name: "Preview" });
+      fireEvent.click(preview);
+      const title = "examples/nested/page.HTM HTML preview";
+      const frame = await screen.findByTitle(title);
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
       expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
       expect(writeTextFileMock).not.toHaveBeenCalled();
       fireEvent.click(source);
-      expect(screen.queryByText("<h1>Draft</h1>")).toBeNull();
+      expect(screen.queryByRole("group", { name: "Zoom" })).toBeNull();
+      fireEvent.click(preview);
+      expect(screen.getByTitle(title)).toBe(frame);
+      expect(screen.getByText("110%")).toBeTruthy();
+      fireEvent.click(source);
+      act(() =>
+        latestCodeViewProps?.onItemEditChange?.(item, {
+          ...item.file,
+          contents: "<h1>Updated</h1>",
+        }),
+      );
+      expect(screen.getByTitle(title)).toBe(frame);
+      fireEvent.click(preview);
+      const updated = screen.getByTitle(title);
+      expect(updated).not.toBe(frame);
+      fireEvent.click(screen.getByRole("button", { name: "Reload preview" }));
+      expect(screen.getByTitle(title)).not.toBe(updated);
+      expect(screen.getByText("110%")).toBeTruthy();
+      fireEvent.click(source);
       expect(codeViewMountCount).toBe(1);
       await dispatchPreviewSaveShortcut();
       await waitForCleanFile();
       expect(writeTextFileMock).toHaveBeenCalledWith(
-        expect.objectContaining({ contents: "<h1>Draft</h1>" }),
+        expect.objectContaining({ contents: "<h1>Updated</h1>" }),
       );
     },
   );

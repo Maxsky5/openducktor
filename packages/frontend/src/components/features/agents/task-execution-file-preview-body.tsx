@@ -3,7 +3,7 @@ import { MediaFilePreview } from "../file-preview/media-file-preview";
 import { IsolatedHtmlPreview } from "../file-preview/isolated-html-preview";
 import type { RunnerId, WorkspaceTextFileReadResult } from "@openducktor/contracts";
 import type { EditorFocus } from "@/types/editor-focus";
-import { type ReactElement, type RefObject, useCallback, useMemo } from "react";
+import { type ReactElement, type RefObject, useCallback, useMemo, useState } from "react";
 import TaskDescriptionEditor from "../task-description-editor/task-description-editor";
 import type { MarkdownImageSource } from "@/components/ui/markdown-host-image-kind";
 import { isChatLocalDestination } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
@@ -89,7 +89,7 @@ export function FilePreviewBody({
     );
   }
   return (
-    <>
+    <div className="relative h-full">
       <div className={previewHtml ? "hidden" : "h-full"}>
         <TaskExecutionFileCodeView
           key={fileId}
@@ -101,14 +101,37 @@ export function FilePreviewBody({
           onItemEditChange={editor.onItemEditChange}
         />
       </div>
-      {previewHtml && (
-        <IsolatedHtmlPreview
-          key={fileId}
-          name={snapshot.selectedFile.relativePath}
-          html={editor.draftContents}
-        />
-      )}
-    </>
+      <HtmlPreviewPane
+        key={fileId}
+        name={snapshot.selectedFile.relativePath}
+        visible={previewHtml}
+        draft={editor.draftContents}
+      />
+    </div>
+  );
+}
+
+function HtmlPreviewPane({
+  visible,
+  draft,
+  name,
+}: {
+  visible: boolean;
+  draft: string;
+  name: string;
+}) {
+  // Keep the page alive in Source without running edits until the user previews them.
+  const [html, setHtml] = useState<string | null>(visible ? draft : null);
+  if (visible && html !== draft) setHtml(draft);
+  if (html === null) return null;
+  return (
+    <div
+      className={visible ? "absolute inset-0" : "invisible absolute inset-0"}
+      aria-hidden={!visible}
+      inert={!visible}
+    >
+      <IsolatedHtmlPreview name={name} html={html} />
+    </div>
   );
 }
 

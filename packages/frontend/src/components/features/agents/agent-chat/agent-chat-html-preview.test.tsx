@@ -1,3 +1,4 @@
+import { enableIframeLoading } from "@/test-utils/enable-iframe-loading";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type {
   ArtifactPreviewEnvironment,
@@ -99,27 +100,7 @@ describe("AgentChatHtmlPreview", () => {
 
   beforeEach(() => {
     intersections.install();
-    // SAFETY: The test preload registers happy-dom, which adds `happyDOM` with mutable settings to the window.
-    const settings = (
-      window as typeof window & {
-        happyDOM?: {
-          settings: {
-            enableIframePageLoading: boolean;
-            disableIframePageLoading: boolean;
-          };
-        };
-      }
-    ).happyDOM?.settings;
-    if (settings) {
-      const previousEnable = settings.enableIframePageLoading;
-      const previousDisable = settings.disableIframePageLoading;
-      settings.enableIframePageLoading = true;
-      settings.disableIframePageLoading = false;
-      restoreIframeLoading = () => {
-        settings.enableIframePageLoading = previousEnable;
-        settings.disableIframePageLoading = previousDisable;
-      };
-    }
+    restoreIframeLoading = enableIframeLoading();
   });
 
   afterEach(() => {
