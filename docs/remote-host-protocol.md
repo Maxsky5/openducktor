@@ -172,6 +172,7 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 | Optional capability | Meaning |
 |---|---|
 | `agent.queue_dismiss.v1` | The host accepts the `dismiss` action in `agent_session_message_queue_manage` for messages with unknown delivery. The client offers Dismiss when the host supports it and asks for confirmation before sending the action. |
+| `filesystem.media_stream.v1` | Read audio and video metadata and play a file through [media streams](#media-streams). |
 | `history.tool_details.v1` | The host reads `toolDetails: "on_demand"` in a session history read and serves `agent_runtime_load_session_tool_part`. See [reply size and compact history](#reply-size-and-compact-history). |
 | `session.html_previews.v1` | The host stores published session HTML previews in a workspace folder and serves `session_html_preview_read`. |
 | `session.side_chats.v1` | With `session.mentions.v1`, the host serves `side_chat_start`, `side_chats_list` and `side_chat_discard_unused`. It publishes `side_chat_record_changed` on the session stream. Set `includeSideChats` on `session_directory_list` to search or resolve side chats. |
@@ -220,7 +221,7 @@ Clients use host commands for runtime work; a host runtime's loopback route is n
 
 Let `R` be the complete work endpoint.
 Every resource read, host channel, and terminal upgrade must resolve a current negotiated connection.
-All HTTP clients send `x-openducktor-connection-id` and `Authorization: Bearer <connectionToken>`.
+Except for the native player requests under [media streams](#media-streams), HTTP clients send `x-openducktor-connection-id` and `Authorization: Bearer <connectionToken>`.
 Negotiation does not set a cookie, and cookies cannot select a remote connection.
 Connection IDs remain in memory and expire after 60 seconds without requests or open sockets.
 The host bounds admissions to 128 and task leases to 32 per connection.
@@ -234,6 +235,7 @@ The ID alone grants no access. Each live token belongs to its admission and reme
 | `GET R/channel` | Upgrade to the [host channel](#host-channel). |
 | `GET R/terminal` | Upgrade to terminal protocol 3. |
 | `GET R/task-assets/{workspaceId}/{taskId}/{scope}/{assetId}` | Read a registered task asset. |
+| `GET R/media-preview/{streamId}` and `HEAD R/media-preview/{streamId}` | Read one authorized audio or video file or a byte range of it. |
 | `GET R/local-attachment-preview?path={stagedPath}` | Resolve and read a staged attachment. |
 
 Startup progress uses `openducktor://session-startup-progress` on the host event name `startup`. Each event carries a cumulative operation snapshot. Its replay gap is separate from task, browser, and runtime events. Clients establish the event subscription before they send a tracked startup command.
@@ -274,7 +276,7 @@ Report only the evidence the platform supplies.
 
 ## Host channel
 
-Each client opens one host channel WebSocket. Remote clients open `R/channel` after admission. The local web runner opens `/channel` with its session cookie. An Electron window opens the `/channel` route of a loopback listener in the Electron main process. That listener serves no other route, checks the renderer origin and the `Host` header, and needs a per-launch token in the `openducktor-authorization.<token>` subprotocol tag. Only OpenDucktor windows get the token, over preload IPC. A packaged window sends the socket origin `file://`; a development window sends the origin of its development server. Browsers allow only six HTTP/1.1 connections per site, and WebSockets do not count against that limit. So one client never blocks the requests of another client of the same host. `packages/contracts/src/host-channel-schemas.ts` defines every message.
+Each client opens one host channel WebSocket. Remote clients open `R/channel` after admission. The local web runner opens `/channel` with its session cookie. An Electron window opens the `/channel` route of a loopback listener in the Electron main process. That listener also serves [media streams](#media-streams). The socket checks the renderer origin and the `Host` header, and needs a per-launch token in the `openducktor-authorization.<token>` subprotocol tag. Only OpenDucktor windows get the token, over preload IPC. A packaged window sends the socket origin `file://`; a development window sends the origin of its development server. Browsers allow only six HTTP/1.1 connections per site, and WebSockets do not count against that limit. So one client never blocks the requests of another client of the same host. `packages/contracts/src/host-channel-schemas.ts` defines every message.
 
 The channel uses binary frames of UTF-8 text. Each frame starts with one JSON header. An optional JSON body follows the first line feed. A client reads a body only when it needs it.
 
@@ -349,6 +351,8 @@ The runner sends the host events of its sessions, terminals, and browser in `hos
 
 The runner sends its session facts as a journal. Each fact goes in a `journal_frame` frame: the header has the `cursor` of the fact, and the body has the fact. The cursors start at 1 at each start of the runner and have no gaps. The server applies the facts in cursor order. It skips a fact that it cannot read, but it counts the fact as applied. When a cursor is not higher than the last cursor, the server closes the link.
 
+The runner advertises `filesystem.media_stream.v1` for [media streams](#media-streams). The server checks this capability before it forwards a read with `mediaPreview: true`.
+
 The runner advertises `live.side_chats.v1` for `live.sideChatFork` and active fork targets. The server sends these requests only after it accepts the capability.
 
 `RUNNER_PROTOCOL_VERSION` changes only for a breaking change. The runner protocol uses the [change rules](remote-protocol-versioning.md#change-rules) and the tolerant reads of the remote protocol, as [ADR 0015](adr/0015-split-the-host-into-a-server-and-runners.md) defines. A new runner operation or server request needs an optional capability, because an older end answers it with `function_unavailable`.
@@ -373,6 +377,22 @@ When the user opens a cut detail, the client reads the full part with `agent_run
 The remote client asks for compact history only from a host with `history.tool_details.v1`. It adds `toolDetails` to each history read when it sends the read on such an admission. An older host does not know the field, so the client reads full history from it. Local history stays complete.
 
 A client can list `tasks.shared_workflow.v1` in its optional capabilities. On that admission, the host can send the `tasks_list` result as `{ projections, tasks }` when the table reduces the result size. Each projection contains `workflow`, `workflowSteps`, `availableActions`, and `agentWorkflows`. Each task carries the other task-card fields and a zero-based `projection` index. The client validates these fields and reconstructs complete task cards in the same order. Clients that omit the capability receive the task-card array. Clients that request it accept both formats.
+
+## Media streams
+
+A client that negotiated `filesystem.media_stream.v1` sends `mediaPreview: true` with `filesystem_read_text_file`.
+The runner checks file access and returns `kind: "media"`, the media type, size, date, and revision. It reads no file contents.
+The authenticated host channel adds a random `streamId` for this file, scope, and revision. A channel keeps up to 128 of these identifiers in memory.
+The remote host refuses media reads with the local file scope.
+
+Native audio and video players cannot set the admission headers. The stream URL grants read access to that revision while the channel and admission are open. Keep this URL private.
+The host checks the requesting origin and the channel lifetime. The private web runner also checks its app cookie.
+A stream URL contains no file path, host token, or connection ID.
+On each request the runner checks file access again. The embedded runner file adapter checks the revision of the open file before it streams any bytes.
+A closed channel or revoked admission stops the stream and invalidates its URLs.
+
+The player can request a single byte range, including an open end or a suffix. The host returns `206` with `Content-Range` for a valid range and `416` for an invalid range. A full read returns `200`.
+The host streams the response with backpressure. The host channel reply size limit applies only to the metadata.
 
 ## Portable client and recovery
 

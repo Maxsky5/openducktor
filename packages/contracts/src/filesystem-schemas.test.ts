@@ -37,6 +37,23 @@ describe("workspace text file contracts", () => {
     ).toBe(false);
   });
 
+  test("restricts media previews to supported audio and video types", () => {
+    const media = {
+      kind: "media",
+      rootPath: "/repo",
+      relativePath: "clip.mp4",
+      size: 3,
+      mtimeMs: 0,
+      revision: "v1",
+      streamId: crypto.randomUUID(),
+      mime: "video/mp4",
+    };
+    expect(workspaceTextFileReadResultSchema.parse(media)).toEqual(media);
+    expect(
+      workspaceTextFileReadResultSchema.safeParse({ ...media, mime: "text/html" }).success,
+    ).toBe(false);
+  });
+
   test("rejects unknown write input fields", () => {
     expect(
       workspaceTextFileWriteInputSchema.safeParse({

@@ -9,7 +9,7 @@ import {
   type RemoteTransport,
 } from "@openducktor/host-client/remote";
 import { browserRemoteAuthorizationStore } from "./authorization-store";
-import type { RemoteClientKind } from "@openducktor/contracts";
+import { MEDIA_PREVIEW_PATH, type RemoteClientKind } from "@openducktor/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 import { createDisabledAppUpdateBridge, type ShellBridge } from "../shell-bridge";
 import { browserArtifactPreviewEnvironment } from "../artifact-preview-environment";
@@ -70,6 +70,10 @@ export const createRemoteShellBridge = ({
         throw new Error("Use an http or https external URL.");
       window.open(parsed.href, "_blank", "noopener,noreferrer");
     },
+    resolveMediaSource: async (streamId) => ({
+      src: new URL(endpoint).href.replace(/\/$/, "") + MEDIA_PREVIEW_PATH + streamId,
+      crossOrigin: "anonymous",
+    }),
     resolveTaskAssetSource: async (context, signal) => {
       await waitForAdmission(signal);
       return { kind: "blob", blob: resourceBlob(await remote.readTaskAsset(context, signal)) };

@@ -22,6 +22,12 @@ export const fileContentView = (result: WorkspaceTextFileReadResult): FileConten
         uri: `data:${result.mime};base64,${result.base64}`,
         mime: result.mime,
       };
+    case "media":
+      return {
+        kind: "message",
+        title: "Media File",
+        message: "Open this file in a desktop or web session panel to play it.",
+      };
     case "unsupported":
       return result.reason === "binary"
         ? { kind: "message", title: "Binary File", message: result.message }

@@ -1,3 +1,4 @@
+import { MEDIA_PREVIEW_PATH } from "@openducktor/contracts";
 import { createBrowserRemoteAccessBridge } from "./browser-remote-access-bridge";
 import type { HostClient } from "@openducktor/host-client";
 import { browserArtifactPreviewEnvironment } from "@openducktor/frontend/lib/artifact-preview-environment";
@@ -104,6 +105,10 @@ export const createBrowserShellBridge = (queryClient: QueryClient): ShellBridge 
     },
     notifications: createBrowserNotificationBridge(),
     openExternalUrl: (url) => runWebBoundary(openExternalUrlEffect(url)),
+    resolveMediaSource: async (streamId) => ({
+      src: (await runWebBoundary(getBrowserBackendUrlEffect())) + MEDIA_PREVIEW_PATH + streamId,
+      crossOrigin: "use-credentials",
+    }),
     resolveLocalAttachmentPreview: async (path, signal) => {
       signal.throwIfAborted();
       const src = await runWebBoundary(

@@ -103,7 +103,7 @@ describe("runner link", () => {
     expect(failure.message).toContain("before runner.hello");
   });
 
-  test("an older runner receives ordinary forks but no side chat operations", async () => {
+  test("an older runner receives ordinary forks and file reads without new options", async () => {
     const [server, runner] = createInMemoryLinkTransport();
     const accepted = acceptRunnerLink({
       transport: server,
@@ -129,6 +129,10 @@ describe("runner link", () => {
     });
     const invoke = (command: string, input: HostCommandInputRecord) =>
       accepted.end.request({ method: "invoke", command, args: { input } });
+    const read = (args: HostCommandInputRecord) =>
+      accepted.end.request({ method: "invoke", command: "filesystem_read_text_file", args });
+    expect(await read({})).toBe("ran");
+    await expect(read({ mediaPreview: true })).rejects.toThrow("does not support media previews");
     expect(await invoke("live.forkSession", {})).toBe("ran");
     await expect(invoke("live.sideChatFork", {})).rejects.toThrow("does not support side chats");
     await expect(invoke("live.forkSession", { activeForkMessageId: "reply" })).rejects.toThrow(

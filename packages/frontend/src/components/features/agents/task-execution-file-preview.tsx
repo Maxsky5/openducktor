@@ -2,7 +2,6 @@ import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/bac
 import { ShortcutScope, ShortcutButton } from "@/features/shortcuts/shortcut-controls";
 
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
-import { Check } from "lucide-react";
 import type {
   RunnerId,
   WorkspaceFileScope,
@@ -13,7 +12,7 @@ import { type FileContents, getFiletypeFromFileName } from "@pierre/diffs";
 import type { EditorFocus } from "@/types/editor-focus";
 import { cn } from "@/lib/utils";
 import { useQuery } from "@tanstack/react-query";
-import { LoaderCircle, Save, X } from "lucide-react";
+import { Check, CodeXml, Eye, LoaderCircle, Save, X } from "lucide-react";
 import {
   memo,
   type ReactElement,
@@ -27,6 +26,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { ToggleTabs, ToggleTabsItem } from "@/components/ui/toggle-tabs";
 import { Button } from "@/components/ui/button";
 import { FileTypeIcon } from "@/components/ui/file-type-icon";
 import {
@@ -121,26 +121,19 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
   const [retainedSnapshot, setRetainedSnapshot] = useState<FilePreviewSnapshot | null>(null);
   const root = useRef<HTMLElement>(null);
   const editorRef = useRef<EditorFocus | null>(null);
-  const fileScope = useMemo((): WorkspaceFileScope | undefined => {
-    // An explicitly opened local file is outside the chat directory.
-    if (selectedFile?.access === "local") return { kind: "local" };
-    return workspaceSession ? { kind: "chat", session: workspaceSession } : undefined;
-  }, [selectedFile?.access, workspaceSession]);
+  const { fileScope, query } = useSelectedFileQuery(
+    runnerId,
+    selectedFile,
+    workspaceSession,
+    isActive,
+  );
   const {
     data: fileData,
     error: fileError,
     isError: isFileError,
     isFetching: isFileFetching,
     isLoading: isFileLoading,
-  } = useQuery({
-    ...workspaceFilePreviewQueryOptions(
-      runnerId,
-      selectedFile?.rootPath ?? "__inactive_file_preview__",
-      selectedFile?.relativePath ?? "__inactive_file_preview__",
-      fileScope,
-    ),
-    enabled: selectedFile !== null && isActive,
-  });
+  } = query;
   const currentSnapshot = useMemo<FilePreviewSnapshot | null>(() => {
     if (!selectedFile || !resultBelongsToSelectedFile(fileData, selectedFile)) {
       return null;
@@ -225,7 +218,9 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
     }
   }, [currentSnapshot, isCurrentSnapshotReady, selectedFile]);
 
+  const htmlView = useHtmlFileView(hasActiveEditorSession ? selectedFile : null);
   const takeFocusOnOpen = useFocusRequest({
+    previewHtml: htmlView.previewHtml,
     focus,
     isActive,
     isLoading,
@@ -264,7 +259,8 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
     return null;
   }
 
-  const displayedFile = visibleSnapshot?.selectedFile ?? selectedFile;
+  const displayedFile =
+    isSwitchingFiles && visibleSnapshot ? visibleSnapshot.selectedFile : selectedFile;
   const displayPath = taskExecutionFileDisplayPath(displayedFile);
   return (
     <ShortcutScope owners={[shortcutOwner]}>
@@ -278,6 +274,8 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
       >
         <FilePreviewHeader
           relativePath={displayPath}
+          htmlMode={htmlView.mode}
+          onHtmlModeChange={htmlView.changeMode}
           saveState={saveState}
           onSave={() => void editor.save()}
           onClose={onClose}
@@ -296,6 +294,8 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
             message={message}
             editor={editor}
             editable={hasActiveEditorSession}
+            active={isActive && !isSwitchingFiles}
+            previewHtml={htmlView.previewHtml}
             hasPendingDiscard={hasPendingDiscard}
             editorRef={editorRef}
             takeFocusOnOpen={takeFocusOnOpen}
@@ -312,6 +312,46 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
     </ShortcutScope>
   );
 });
+
+function useSelectedFileQuery(
+  runnerId: RunnerId,
+  selectedFile: TaskExecutionSelectedFile | null,
+  workspaceSession: WorkspaceSessionRefInput | undefined,
+  isActive: boolean,
+) {
+  const fileScope = useMemo((): WorkspaceFileScope | undefined => {
+    // An explicitly opened local file is outside the chat directory.
+    if (selectedFile?.access === "local") return { kind: "local" };
+    return workspaceSession ? { kind: "chat", session: workspaceSession } : undefined;
+  }, [selectedFile?.access, workspaceSession]);
+  const query = useQuery({
+    ...workspaceFilePreviewQueryOptions(
+      runnerId,
+      selectedFile?.rootPath ?? "__inactive_file_preview__",
+      selectedFile?.relativePath ?? "__inactive_file_preview__",
+      fileScope,
+      { mediaPreview: true },
+    ),
+    enabled: selectedFile !== null && isActive,
+  });
+  return { fileScope, query };
+}
+
+function useHtmlFileView(selectedFile: TaskExecutionSelectedFile | null) {
+  const htmlFile =
+    selectedFile && /\.html?$/i.test(selectedFile.relativePath)
+      ? taskExecutionSelectedFileKey(selectedFile)
+      : null;
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const previewHtml = htmlFile !== null && previewId === htmlFile;
+  if (previewId && !previewHtml) setPreviewId(null);
+  const mode = previewHtml ? "preview" : "source";
+  return {
+    previewHtml,
+    mode: htmlFile ? mode : null,
+    changeMode: (next: "source" | "preview") => setPreviewId(next === "preview" ? htmlFile : null),
+  } as const;
+}
 
 /** The question about unsaved edits of an owner that asks inside the view. */
 function FilePreviewLeaveDialog({
@@ -338,6 +378,7 @@ function FilePreviewLeaveDialog({
  * It returns `takeFocusOnOpen`, which an editor calls when it opens.
  */
 function useFocusRequest({
+  previewHtml,
   focus,
   isActive,
   isLoading,
@@ -347,6 +388,7 @@ function useFocusRequest({
   root,
   editorRef,
 }: {
+  previewHtml: boolean;
   focus: TaskExecutionSelectedFilePreviewProps["focus"];
   isActive: boolean;
   /** The view waits for the first read of its file, so it has nothing to focus yet. */
@@ -362,13 +404,13 @@ function useFocusRequest({
   const request = focus?.request ?? 0;
   const onDone = focus?.onDone;
   const isContentReady = !isLoading && !isSwitchingFiles && (message !== null || snapshot !== null);
-  const expectsEditor = message === null && snapshot?.result.kind === "text";
+  const expectsEditor = !previewHtml && message === null && snapshot?.result.kind === "text";
   const pending = useRef(false);
   useEffect(() => {
     pending.current = false;
     if (request === 0 || !onDone || !isActive || !isContentReady) return;
     const editor = editorRef.current;
-    if (editor) {
+    if (editor && expectsEditor) {
       editor.focus({ preventScroll: true });
       onDone();
     } else if (expectsEditor) {
@@ -554,11 +596,15 @@ const resolveFilePreviewSaveState = ({
 };
 
 function FilePreviewHeader({
+  htmlMode,
+  onHtmlModeChange,
   relativePath,
   saveState,
   onSave,
   onClose,
 }: {
+  htmlMode: "source" | "preview" | null;
+  onHtmlModeChange: (mode: "source" | "preview") => void;
   relativePath: string;
   saveState: FilePreviewSaveState;
   onSave: () => void;
@@ -568,11 +614,21 @@ function FilePreviewHeader({
   const showsUnsavedIndicator = isAvailable && saveState !== "clean";
   const isSaving = saveState === "saving";
   const saveLabel = isSaving ? "Saving file" : "Save file";
+  const nameStart = relativePath.lastIndexOf("/") + 1;
   return (
-    <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-3">
+    <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-2.5">
       <FileTypeIcon filePath={relativePath} className="size-4 text-muted-foreground" />
       <div className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="truncate text-sm font-medium">{relativePath}</span>
+        <span title={relativePath} className="flex min-w-0 items-baseline text-xs">
+          {nameStart > 0 && (
+            <span dir="rtl" className="truncate text-muted-foreground">
+              <bdi dir="ltr">{relativePath.slice(0, nameStart)}</bdi>
+            </span>
+          )}
+          <span className="max-w-full shrink-0 truncate font-medium">
+            {relativePath.slice(nameStart)}
+          </span>
+        </span>
         {showsUnsavedIndicator ? (
           <span
             className="size-2 shrink-0 rounded-full bg-foreground"
@@ -582,7 +638,32 @@ function FilePreviewHeader({
           />
         ) : null}
       </div>
-      {isAvailable ? (
+      {htmlMode && (
+        <ToggleTabs
+          aria-label="HTML view"
+          className="h-7 shrink-0 p-0.5"
+          value={htmlMode}
+          onValueChange={onHtmlModeChange}
+        >
+          <ToggleTabsItem
+            className="w-8 px-0"
+            value="source"
+            aria-label="Source"
+            title="Show HTML source"
+          >
+            <CodeXml className="size-4" aria-hidden="true" />
+          </ToggleTabsItem>
+          <ToggleTabsItem
+            className="w-8 px-0"
+            value="preview"
+            aria-label="Preview"
+            title="Preview HTML"
+          >
+            <Eye className="size-4" aria-hidden="true" />
+          </ToggleTabsItem>
+        </ToggleTabs>
+      )}
+      {isAvailable && !htmlMode ? (
         <ShortcutButton
           shortcutId="file-save"
           type="button"
@@ -731,8 +812,6 @@ function resolveFilePreviewPresentation({
     message = errorMessage(fileError);
   } else if (isLoading) {
     message = "Loading file…";
-  } else if (visibleSnapshot?.result.kind === "unsupported") {
-    message = visibleSnapshot.result.message;
   }
   let readError: string | null = null;
   if (hasActiveEditorSession) {

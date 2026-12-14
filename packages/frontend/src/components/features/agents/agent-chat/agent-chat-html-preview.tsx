@@ -1,3 +1,4 @@
+import { HtmlPreviewViewport } from "../../file-preview/html-preview-viewport";
 import type { ArtifactPreviewEnvironment } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useSessionHtmlPreview } from "@openducktor/frontend-core/queries/session-html-previews";
@@ -331,17 +332,19 @@ function HtmlPreviewDialog({
           ) : null}
           {environment.status === "ready" && fullscreenHtml !== null ? (
             <div className={mode === "preview" ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"}>
-              <HtmlPreviewFrame
-                html={fullscreenHtml}
-                name={title}
-                bootstrapUrl={environment.environment.htmlPreviewBootstrapUrl}
-                failureMessage={`Cannot preview ${title}: the isolated preview did not start or stopped. Switch to Source to read the HTML, or close the view and try again.`}
-                themeCss={themeCss}
-                bootstrapSurface={surface}
-                onOpenLink={onOpenLink}
-                onViewSource={onOpenSource}
-                onEscape={onClose}
-              />
+              <HtmlPreviewViewport>
+                <HtmlPreviewFrame
+                  html={fullscreenHtml}
+                  name={title}
+                  bootstrapUrl={environment.environment.htmlPreviewBootstrapUrl}
+                  failureMessage={`Cannot preview ${title}: the isolated preview did not start or stopped. Switch to Source to read the HTML, or close the view and try again.`}
+                  themeCss={themeCss}
+                  bootstrapSurface={surface}
+                  onOpenLink={onOpenLink}
+                  onViewSource={onOpenSource}
+                  onEscape={onClose}
+                />
+              </HtmlPreviewViewport>
             </div>
           ) : null}
           {mode === "source" && html !== null ? (

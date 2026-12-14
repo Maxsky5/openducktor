@@ -47,6 +47,33 @@ const citations: SentChatCitation[] = [
 ];
 
 describe("citations block", () => {
+  test("reads a saved version 1 reply from before artifact citations", () => {
+    const text = `One word answer, no tools.
+
+<cited_passages version="1">
+Lines that start with "> " quote this conversation. Lines that start with "| " are the user's comment on that quote.
+
+<passage from="reply">
+ref: {"messageId":"msg_01","textIndex":0,"occurrence":0}
+> The dashboard preview is published.
+| Codex reload check.
+</passage>
+</cited_passages>`;
+    expect(readSentCitations(text)).toEqual({
+      start: "One word answer, no tools.".length,
+      end: text.length,
+      items: [
+        sent(
+          { kind: "reply", messageId: "msg_01", textIndex: 0 },
+          "The dashboard preview is published.",
+          0,
+          "Codex reload check.",
+        ),
+      ],
+    });
+    expect(readSentCitations(text.replace("quote this conversation", "quote anything"))).toBeNull();
+  });
+
   test("marks the quote and the comment, and reads them back", () => {
     const block = formatCitationsBlock(citations);
     expect(block).toContain("> First cited line with $a^2$.\n>\n> Second cited line.\n| Why does");

@@ -1,3 +1,4 @@
+import { createMediaPreviews } from "@openducktor/remote-host/media-preview";
 import { createLocalAttachmentService } from "../../host/src/application/attachments/local-attachment-service";
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -572,6 +573,7 @@ describe("TypeScript web host backend", () => {
       },
       fetch: (request, requestServer) =>
         handleHostFetch({
+          mediaPreviews: createMediaPreviews(),
           allowedHostnames: allowedHostnamesFor({
             bindHost,
             externalUrl: TERMINAL_UPGRADE_FRONTEND_ORIGIN,
@@ -597,6 +599,18 @@ describe("TypeScript web host backend", () => {
         }),
       websocket: hostWebSocketHandler,
     });
+
+  test("checks the app cookie before it looks up a media stream under a base path", async () => {
+    const server = await createTerminalUpgradeTestServer();
+    try {
+      const url = `http://127.0.0.1:${server.port}${TERMINAL_UPGRADE_BASE_PATH}/media-preview/${crypto.randomUUID()}`;
+      expect((await Bun.fetch(url)).status).toBe(401);
+      const headers = { cookie: `${APP_SESSION_COOKIE_NAME}=${APP_TOKEN}` };
+      expect((await Bun.fetch(url, { headers })).status).toBe(404);
+    } finally {
+      await server.stop(true);
+    }
+  });
 
   test("uses one session cookie name per development instance", () => {
     expect(
@@ -1012,6 +1026,7 @@ describe("TypeScript web host backend", () => {
       },
       fetch: (request, requestServer) =>
         handleHostFetch({
+          mediaPreviews: createMediaPreviews(),
           allowedHostnames: allowedHostnamesFor({ bindHost: "127.0.0.1", externalUrl: undefined }),
           allowedOrigins: allowedFrontendOrigins(TERMINAL_UPGRADE_FRONTEND_ORIGIN),
           appSessionCookieName: APP_SESSION_COOKIE_NAME,

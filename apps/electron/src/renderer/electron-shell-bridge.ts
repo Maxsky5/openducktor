@@ -1,4 +1,8 @@
-import { themePreferenceSchema, type ThemePreference } from "@openducktor/contracts";
+import {
+  MEDIA_PREVIEW_PATH,
+  themePreferenceSchema,
+  type ThemePreference,
+} from "@openducktor/contracts";
 import type { ShellBridge } from "@openducktor/frontend";
 import { createLocalHostConnection } from "@openducktor/frontend-core/connection/local-host-connection";
 import type { HostClient } from "@openducktor/host-client";
@@ -131,6 +135,12 @@ export const createElectronShellBridge = (): ShellBridge => {
         }),
     },
     openExternalUrl: (url) => electronApi.openExternalUrl(url),
+    resolveMediaSource: async (streamId) => {
+      const endpoint = new URL((await electronApi.hostChannelEndpoint()).url);
+      endpoint.protocol = "http:";
+      endpoint.pathname = MEDIA_PREVIEW_PATH + streamId;
+      return { src: endpoint.href, crossOrigin: "anonymous" };
+    },
     resolveLocalAttachmentPreview: async (path, signal) => {
       signal.throwIfAborted();
       const src = await electronApi.resolveLocalAttachmentPreviewSrc(path);

@@ -1,9 +1,12 @@
+import { enableIframeLoading } from "@/test-utils/enable-iframe-loading";
+import { ShellPlatformContext } from "@/lib/shell-platform";
+import { createUnavailableShellBridge } from "@/lib/shell-bridge";
 import { ChatFileLinkProvider } from "./agent-chat/agent-chat-file-link-provider";
 import type { ChatFileLinkOwner } from "./agent-chat/agent-chat-file-link-context";
 import { AgentChatMarkdownRenderer } from "./agent-chat/agent-chat-markdown-renderer";
 import { useTaskExecutionFilePreviewController } from "./file-preview/use-task-execution-file-preview-controller";
 import { taskWorktreeQueryOptions } from "@openducktor/frontend-core/queries/build-runtime";
-import { describe, expect, mock, spyOn, test } from "bun:test";
+import { describe, expect, mock, onTestFinished, spyOn, test } from "bun:test";
 import type {
   WorkspaceTextFileReadResult,
   WorkspaceTextFileWriteResult,
@@ -678,6 +681,117 @@ describe("TaskExecutionSelectedFilePreview", () => {
     5000,
   );
 
+  previewTest(
+    "opens HTML as source and keeps the unsaved draft and editor through preview",
+    async () => {
+      onTestFinished(enableIframeLoading());
+      const selectedFile = { rootPath: "/repo", relativePath: "examples/nested/page.HTM" };
+      readTextFileMock.mockResolvedValue(textFileResult(selectedFile, "before"));
+      const shell = {
+        ...createUnavailableShellBridge(),
+        getArtifactPreviewEnvironment: async () => ({
+          bootstrapUrl: "about:blank",
+          htmlPreviewBootstrapUrl: "about:blank",
+          scriptedHtml: { supported: true as const },
+        }),
+      };
+      render(
+        <ShellPlatformContext.Provider value={shell}>
+          {renderPreview({ selectedFile, onClose: () => {} })}
+        </ShellPlatformContext.Provider>,
+      );
+      const source = await screen.findByRole("radio", { name: "Source" });
+      expect(source.getAttribute("aria-checked")).toBe("true");
+      expect(screen.getByTitle(selectedFile.relativePath).textContent).toBe(
+        selectedFile.relativePath,
+      );
+      expect(screen.getByText("page.HTM")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
+      expect(document.querySelector("iframe")).toBeNull();
+      const item = firstCodeViewItem();
+      act(() =>
+        latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "<h1>Draft</h1>" }),
+      );
+      await waitForDirtyFile();
+      const preview = screen.getByRole("radio", { name: "Preview" });
+      fireEvent.click(preview);
+      const title = "examples/nested/page.HTM HTML preview";
+      const frame = await screen.findByTitle(title);
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+      expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
+      expect(writeTextFileMock).not.toHaveBeenCalled();
+      fireEvent.click(source);
+      expect(screen.queryByRole("group", { name: "Zoom" })).toBeNull();
+      fireEvent.click(preview);
+      expect(screen.getByTitle(title)).toBe(frame);
+      expect(screen.getByText("110%")).toBeTruthy();
+      fireEvent.click(source);
+      act(() =>
+        latestCodeViewProps?.onItemEditChange?.(item, {
+          ...item.file,
+          contents: "<h1>Updated</h1>",
+        }),
+      );
+      expect(screen.getByTitle(title)).toBe(frame);
+      fireEvent.click(preview);
+      const updated = screen.getByTitle(title);
+      expect(updated).not.toBe(frame);
+      fireEvent.click(screen.getByRole("button", { name: "Reload preview" }));
+      expect(screen.getByTitle(title)).not.toBe(updated);
+      expect(screen.getByText("110%")).toBeTruthy();
+      fireEvent.click(source);
+      expect(codeViewMountCount).toBe(1);
+      await dispatchPreviewSaveShortcut();
+      await waitForCleanFile();
+      expect(writeTextFileMock).toHaveBeenCalledWith(
+        expect.objectContaining({ contents: "<h1>Updated</h1>" }),
+      );
+    },
+  );
+
+  for (const [file, mime, tag] of [
+    ["track.wav", "audio/wav", "audio"],
+    ["clip.webm", "video/webm", "video"],
+  ] as const) {
+    previewTest(
+      `streams ${file} with playback controls and stops after a decode error`,
+      async () => {
+        const selectedFile = { rootPath: "/repo", relativePath: file };
+        readTextFileMock.mockResolvedValue({
+          ...selectedFile,
+          kind: "media",
+          mime,
+          streamId: "test-stream",
+          size: 3,
+          mtimeMs: 1,
+          revision: "rev",
+        });
+        const shell = {
+          ...createUnavailableShellBridge(),
+          resolveMediaSource: async (id: string) => ({
+            src: `https://host.test/media-preview/${id}`,
+            crossOrigin: "anonymous" as const,
+          }),
+        };
+        render(
+          <ShellPlatformContext.Provider value={shell}>
+            {renderPreview({ selectedFile, onClose: () => {} })}
+          </ShellPlatformContext.Provider>,
+        );
+        const player = await screen.findByLabelText(file);
+        expect(player.localName).toBe(tag);
+        expect(player.hasAttribute("controls")).toBe(true);
+        await waitFor(() =>
+          expect(player.getAttribute("src")).toBe("https://host.test/media-preview/test-stream"),
+        );
+        expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
+        fireEvent.error(player);
+        expect(screen.getByRole("alert").textContent).toContain("Cannot play");
+        expect(player.hasAttribute("src")).toBe(false);
+      },
+    );
+  }
+
   previewTest("retains the current access mode while the next image is loading", async () => {
     const selectedFile: TaskExecutionSelectedFile = {
       rootPath: "/repo",
@@ -709,7 +823,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
           }),
         ),
       );
-      await screen.findByText("/repo/first.png");
+      await screen.findByTitle("/repo/first.png");
       await waitFor(() =>
         expect(
           latestQueryClient?.getQueryData<WorkspaceTextFileReadResult>(
@@ -745,7 +859,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
           scope: { kind: "local" },
         }),
       );
-      expect(screen.getByText("/repo/first.png")).toBeTruthy();
+      expect(screen.getByTitle("/repo/first.png")).toBeTruthy();
     } finally {
       view.unmount();
       await act(async () => nextRead.resolve({ ...result, relativePath: "next.png" }));
@@ -775,6 +889,13 @@ describe("TaskExecutionSelectedFilePreview", () => {
       expect(screen.queryByLabelText("Code editor")).toBeNull();
       expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
       expect(readTextFileMock).toHaveBeenCalledWith(localRequest(selectedFile));
+      const fit = screen.getByRole("button", { name: "Fit image" });
+      expect(fit.getAttribute("aria-pressed")).toBe("true");
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+      expect(fit.getAttribute("aria-pressed")).toBe("false");
+      expect(screen.getByText("110%")).toBeTruthy();
+      fireEvent.click(fit);
+      expect(fit.getAttribute("aria-pressed")).toBe("true");
       fireEvent.error(image);
       expect(screen.getByText(/The image could not be displayed/)).toBeTruthy();
       view.unmount();
@@ -923,7 +1044,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
     );
 
     await waitFor(() => expect(readTextFileMock).toHaveBeenCalledTimes(2));
-    expect(screen.getByText("src/first.ts")).toBeTruthy();
+    expect(screen.getByTitle("src/first.ts")).toBeTruthy();
     expect(screen.getByText("const first = true;")).toBe(previous);
     expect(screen.queryByText("Loading...")).toBeNull();
     expect(screen.queryByText("Loading file…")).toBeNull();
@@ -950,7 +1071,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
     act(() => notifyStatsChanged?.());
 
     await screen.findByText("const second = true;");
-    expect(screen.getByText("src/second.ts")).toBeTruthy();
+    expect(screen.getByTitle("src/second.ts")).toBeTruthy();
     expect(screen.getByLabelText("Selected file preview").getAttribute("aria-busy")).toBe("false");
   });
 
@@ -981,9 +1102,9 @@ describe("TaskExecutionSelectedFilePreview", () => {
       view.rerender(renderPreview({ selectedFile: secondFile, onClose }));
 
       await waitFor(() => expect(readTextFileMock).toHaveBeenCalledTimes(2));
-      expect(screen.queryAllByText("src/first.ts").length).toBe(0);
+      expect(screen.queryAllByTitle("src/first.ts").length).toBe(0);
       expect(screen.queryAllByText("const first = true;").length).toBe(0);
-      expect(screen.getByText("src/second.ts")).toBeTruthy();
+      expect(screen.getByTitle("src/second.ts")).toBeTruthy();
       expect(screen.getByText("Loading file…")).toBeTruthy();
       expect(screen.queryAllByText("Loading...").length).toBe(0);
     },

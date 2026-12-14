@@ -1,6 +1,15 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  truncate,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Cause, Effect, Option } from "effect";
@@ -162,6 +171,62 @@ describe("createWorkspaceTextFileService", () => {
       expect(["invalid_input", "path_escape"]).toContain(failure.code);
     }
     expect(await readFile(path.join(outsideRoot, "outside.txt"), "utf8")).toBe("private");
+  });
+
+  test.each([
+    ["sound.MP3", "audio/mpeg"],
+    ["clip.webm", "video/webm"],
+  ])("only sends %s as media on a preview read", async (relativePath, mime) => {
+    const rootPath = await createRoot();
+    const input = { runnerId: TEST_RUNNER_ID, rootPath, relativePath };
+    const service = createWorkspaceTextFileService(
+      createFilesystemAdapter(),
+      createGitPort([relativePath]),
+    );
+    const bytes = Buffer.from([1, 0, 3]);
+    await writeFile(path.join(rootPath, relativePath), bytes);
+    expect(await Effect.runPromise(service.readTextFile(input))).toMatchObject({
+      kind: "unsupported",
+      reason: "binary",
+    });
+    const result = await Effect.runPromise(service.readTextFile({ ...input, mediaPreview: true }));
+    expect(result).toMatchObject({
+      kind: "media",
+      mime,
+      size: 3,
+    });
+    if (result.kind !== "media") throw new Error("Expected media.");
+    expect(
+      await writeFailure(
+        service.writeTextFile({ ...input, contents: "", revision: result.revision }),
+      ),
+    ).toMatchObject({ code: "unsupported_file" });
+  });
+
+  test("rejects empty media and reads only metadata for a multi-gigabyte file", async () => {
+    const rootPath = await createRoot();
+    const relativePath = "clip.mp4";
+    const file = path.join(rootPath, relativePath);
+    const service = createWorkspaceTextFileService(
+      createFilesystemAdapter(),
+      createGitPort([relativePath]),
+    );
+    const read = () =>
+      Effect.runPromise(
+        service.readTextFile({
+          runnerId: TEST_RUNNER_ID,
+          rootPath,
+          relativePath,
+          mediaPreview: true,
+        }),
+      );
+    await writeFile(file, "");
+    await expect(read()).rejects.toThrow("is empty");
+    const size = 2 ** 32 + 1;
+    await truncate(file, size);
+    const result = await read();
+    expect(result).toMatchObject({ kind: "media", size });
+    expect(result).not.toHaveProperty("base64");
   });
 
   test("previews images above the text limit and rejects image text writes and oversized images", async () => {

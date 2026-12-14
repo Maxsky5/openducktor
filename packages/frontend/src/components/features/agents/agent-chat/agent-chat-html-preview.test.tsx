@@ -1,3 +1,4 @@
+import { enableIframeLoading } from "@/test-utils/enable-iframe-loading";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type {
   ArtifactPreviewEnvironment,
@@ -99,27 +100,7 @@ describe("AgentChatHtmlPreview", () => {
 
   beforeEach(() => {
     intersections.install();
-    // SAFETY: The test preload registers happy-dom, which adds `happyDOM` with mutable settings to the window.
-    const settings = (
-      window as typeof window & {
-        happyDOM?: {
-          settings: {
-            enableIframePageLoading: boolean;
-            disableIframePageLoading: boolean;
-          };
-        };
-      }
-    ).happyDOM?.settings;
-    if (settings) {
-      const previousEnable = settings.enableIframePageLoading;
-      const previousDisable = settings.disableIframePageLoading;
-      settings.enableIframePageLoading = true;
-      settings.disableIframePageLoading = false;
-      restoreIframeLoading = () => {
-        settings.enableIframePageLoading = previousEnable;
-        settings.disableIframePageLoading = previousDisable;
-      };
-    }
+    restoreIframeLoading = enableIframeLoading();
   });
 
   afterEach(() => {
@@ -164,6 +145,22 @@ describe("AgentChatHtmlPreview", () => {
     );
     expect(screen.queryByRole("heading", { name: "Weekly report" })).toBeNull();
     expect(screen.queryByRole("button", { name: "View source" })).toBeNull();
+  });
+
+  test("zooms the full-screen page in place and reloads only on request", async () => {
+    renderPreview();
+    fireEvent.click(await screen.findByRole("button", { name: "Open full screen" }));
+    const dialog = await screen.findByRole("dialog", { name: "Weekly report" });
+    const frame = dialog.querySelector("iframe");
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(dialog.querySelector("iframe")).toBe(frame);
+    fireEvent.click(screen.getByText("110%"));
+    expect(screen.getByText("100%")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Reload preview" }));
+    expect(dialog.querySelector("iframe")).not.toBe(frame);
+    expect(dialog.querySelector("iframe")?.getAttribute("sandbox")).toBe(
+      "allow-scripts allow-forms",
+    );
   });
 
   test("opens the complete source from the full-screen view", async () => {

@@ -1,3 +1,4 @@
+import type { MediaPreviews } from "./media-preview";
 import {
   type HostCommandInputRecord,
   encodeHostChannelFrame,
@@ -50,6 +51,7 @@ const TASK_FRAME_BUFFER_BYTES = 1024 * 1024;
 const EVENT_BUFFER_LIMIT_BYTES = 64 * 1024 * 1024;
 
 export type HostChannelOptions = {
+  media?: { previews: MediaPreviews; origin: string };
   hostEvents: BufferedHostEventStream;
   notifications: EffectNodeHostCommandRouter["notificationStream"];
   /** Task leases of this admission or local operator. */
@@ -138,7 +140,9 @@ const sendEvent = (socket: HostChannelSocket, frame: Uint8Array): void => {
 const createResponder = (socket: HostChannelSocket): HostChannelResponder<HostChannelResult> => {
   const { options } = socket.data;
   const responderOptions: HostChannelResponderOptions<HostChannelResult> = {
-    invoke: (command, args, signal) => options.invoke(command, args, signal),
+    invoke: options.media
+      ? options.media.previews.attach(options, options.media.origin, socket.data.stops)
+      : options.invoke,
     isCancellable: isHostReadCommand,
     refusal: () => options.refusal(),
     reportFailure: (cause) => options.reportFailure(cause),

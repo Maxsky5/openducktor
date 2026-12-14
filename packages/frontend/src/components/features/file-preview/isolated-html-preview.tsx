@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { HtmlPreviewViewport } from "./html-preview-viewport";
+import { memo, useEffect, useRef, useState } from "react";
 import type { ArtifactPreviewEnvironment } from "@openducktor/contracts";
 import { useShellPlatform } from "@/lib/shell-platform";
 import { z } from "zod";
@@ -13,7 +14,13 @@ type PreviewState =
   | { status: "environment"; environment: ArtifactPreviewEnvironment }
   | { status: "error"; message: string };
 
-export function TaskArtifactHtmlPreview({ html, name }: { html: string; name: string }) {
+export const IsolatedHtmlPreview = memo(function IsolatedHtmlPreview({
+  html,
+  name,
+}: {
+  html: string;
+  name: string;
+}) {
   const { getArtifactPreviewEnvironment } = useShellPlatform();
   const [state, setState] = useState<PreviewState>({ status: "loading" });
   useEffect(() => {
@@ -29,7 +36,7 @@ export function TaskArtifactHtmlPreview({ html, name }: { html: string; name: st
             message:
               cause instanceof Error
                 ? cause.message
-                : "Cannot check HTML preview isolation. Reopen the artifact to try again.",
+                : "Cannot check HTML preview isolation. Reopen the preview to try again.",
           });
       },
     );
@@ -39,19 +46,13 @@ export function TaskArtifactHtmlPreview({ html, name }: { html: string; name: st
   }, [getArtifactPreviewEnvironment]);
 
   let preview;
-  if (state.status === "loading") {
-    preview = (
-      <p role="status" className="min-h-0 overflow-auto p-4 text-sm text-muted-foreground">
-        Preparing preview…
-      </p>
-    );
-  } else if (state.status === "error") {
+  if (state.status === "error") {
     preview = (
       <p role="alert" className="min-h-0 overflow-auto p-4 text-sm text-destructive">
         Cannot preview {name}: {state.message}
       </p>
     );
-  } else if (!state.environment.scriptedHtml.supported) {
+  } else if (state.status === "environment" && !state.environment.scriptedHtml.supported) {
     preview = (
       <p className="min-h-0 overflow-auto p-4 text-sm text-muted-foreground">
         {state.environment.scriptedHtml.reason}
@@ -59,12 +60,34 @@ export function TaskArtifactHtmlPreview({ html, name }: { html: string; name: st
     );
   } else {
     preview = (
-      <IsolatedHtmlFrame html={html} name={name} bootstrapUrl={state.environment.bootstrapUrl} />
+      <HtmlPreviewViewport>
+        <IsolatedHtmlFrame
+          html={html}
+          name={name}
+          bootstrapUrl={state.status === "environment" ? state.environment.bootstrapUrl : null}
+        />
+      </HtmlPreviewViewport>
     );
   }
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{preview}</div>
   );
+});
+
+function PreviewLoading() {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setVisible(true), 200);
+    return () => clearTimeout(timer);
+  }, []);
+  return visible ? (
+    <p
+      role="status"
+      className="absolute inset-0 grid place-items-center text-sm text-muted-foreground"
+    >
+      Loading preview…
+    </p>
+  ) : null;
 }
 
 function IsolatedHtmlFrame({
@@ -74,14 +97,14 @@ function IsolatedHtmlFrame({
 }: {
   html: string;
   name: string;
-  bootstrapUrl: string;
+  bootstrapUrl: string | null;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   useEffect(() => {
     const owner = container.current;
-    if (!owner) return;
+    if (!owner || !bootstrapUrl) return;
     const frame = document.createElement("iframe");
     frameRef.current = frame;
     setStatus("loading");
@@ -111,6 +134,7 @@ function IsolatedHtmlFrame({
     frame.sandbox.add("allow-scripts");
     frame.referrerPolicy = "no-referrer";
     frame.className = "block h-full w-full border-0 bg-white";
+    frame.style.visibility = "hidden";
     const initialize = () => {
       if (disposed || initialized || !frame.contentWindow) return;
       initialized = true;
@@ -128,6 +152,7 @@ function IsolatedHtmlFrame({
         channel.port1.postMessage({ type: "render", generation, html });
       } else if (message.data.type === "displayed" && transferred) {
         clearTimeout(timeout);
+        frame.style.visibility = "";
         setStatus("ready");
       }
     };
@@ -142,14 +167,10 @@ function IsolatedHtmlFrame({
 
   return (
     <>
-      {status === "loading" ? (
-        <p role="status" className="min-h-0 overflow-auto p-4 text-sm text-muted-foreground">
-          Loading preview…
-        </p>
-      ) : null}
+      {status === "loading" ? <PreviewLoading /> : null}
       {status === "error" ? (
         <p role="alert" className="min-h-0 overflow-auto p-4 text-sm text-destructive">
-          Cannot preview {name}: the isolated preview did not start. Reopen the artifact to try
+          Cannot preview {name}: the isolated preview did not start. Reload the preview to try
           again.
         </p>
       ) : null}

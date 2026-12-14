@@ -1,3 +1,4 @@
+import { enableIframeLoading } from "@/test-utils/enable-iframe-loading";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, render } from "@testing-library/react";
 import { Profiler, createElement } from "react";
@@ -28,17 +29,6 @@ type FakeChannel = {
   port1: FakePort;
   port2: FakePort;
 };
-
-declare global {
-  interface Window {
-    happyDOM?: {
-      settings: {
-        enableIframePageLoading: boolean;
-        disableIframePageLoading: boolean;
-      };
-    };
-  }
-}
 
 const createPort = (): FakePort => {
   const posted: FakeMessage[] = [];
@@ -78,23 +68,6 @@ const installTestMessageChannel = () => {
     value: TestMessageChannel,
   });
   return channels;
-};
-
-const enableIframeLoading = () => {
-  const settings = window.happyDOM?.settings;
-  const previous = settings
-    ? { enable: settings.enableIframePageLoading, disable: settings.disableIframePageLoading }
-    : null;
-  if (settings) {
-    settings.enableIframePageLoading = true;
-    settings.disableIframePageLoading = false;
-  }
-  return () => {
-    if (settings && previous) {
-      settings.enableIframePageLoading = previous.enable;
-      settings.disableIframePageLoading = previous.disable;
-    }
-  };
 };
 
 describe("HtmlPreviewFrame", () => {

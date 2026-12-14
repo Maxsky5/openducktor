@@ -7,7 +7,10 @@ import type {
 } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
 import type { QueryClient } from "@tanstack/react-query";
-import { createTestClientConnection } from "../test-support/test-client-connection";
+import {
+  createTestClientConnection,
+  createTestHostConnection,
+} from "../test-support/test-client-connection";
 import {
   filesystemQueryKeys,
   workspaceFilePreviewQueryOptions,
@@ -69,6 +72,62 @@ test.each([".png", "nested/.PNG", "nested.png/jpg", "picture.avif"])(
       });
 
       expect(queryClient.getQueryData(preview.queryKey)).toEqual(saved);
+    } finally {
+      queryClient.clear();
+    }
+  },
+);
+
+test.each([true, false])(
+  "media reads respect host support (%s) and retain the file scope",
+  async (supported) => {
+    const inputs: Parameters<HostClient["filesystemReadTextFile"]>[0][] = [];
+    const host = createTestHostConnection({
+      hasCapability: () => supported,
+      client: {
+        filesystemReadTextFile: async (input) => {
+          inputs.push(input);
+          return {
+            ...input,
+            kind: "media",
+            mime: "audio/wav",
+            streamId: crypto.randomUUID(),
+            revision: "rev",
+            size: 3,
+            mtimeMs: 0,
+          };
+        },
+      },
+    });
+    const { queryClient } = createTestClientConnection({ host });
+    const scope = { kind: "local" } as const;
+    const preview = workspaceFilePreviewQueryOptions(TEST_RUNNER_ID, "/tmp", "sample.WAV", scope, {
+      mediaPreview: true,
+    });
+    try {
+      expect(preview.gcTime).toBe(0);
+      const ordinary = workspaceFilePreviewQueryOptions(
+        TEST_RUNNER_ID,
+        "/tmp",
+        "sample.WAV",
+        scope,
+      );
+      expect(ordinary.queryKey).not.toEqual(preview.queryKey);
+      if (supported) {
+        await queryClient.fetchQuery(preview);
+        expect(inputs).toEqual([
+          {
+            runnerId: TEST_RUNNER_ID,
+            rootPath: "/tmp",
+            relativePath: "sample.WAV",
+            scope,
+            mediaPreview: true,
+          },
+        ]);
+      } else {
+        await expect(queryClient.fetchQuery(preview)).rejects.toThrow("Update the host");
+        expect(inputs).toHaveLength(0);
+      }
     } finally {
       queryClient.clear();
     }

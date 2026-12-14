@@ -1,7 +1,9 @@
+import { createFilesystemAdapter } from "../../host/src/adapters/filesystem/filesystem-adapter";
+import { createWorkspaceTextFileService } from "../../host/src/application/filesystem/workspace-text-file-service";
 import { invokeHostCommand } from "../../host/src/test-support/invoke-host-command";
 import { createLocalAttachmentService } from "../../host/src/application/attachments/local-attachment-service";
 import { createLocalAttachmentAdapter } from "@openducktor/host";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, open, writeFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import {
   createFilesystemRemoteApprovalStore,
@@ -16,6 +18,9 @@ import { get, type IncomingMessage } from "node:http";
 import { setImmediate } from "node:timers/promises";
 import os from "node:os";
 import {
+  MEDIA_PREVIEW_PATH,
+  MEDIA_PREVIEW_CAPABILITY,
+  workspaceTextFileReadInputSchema,
   REMOTE_BASELINE_CAPABILITIES,
   REMOTE_COMPACT_TASK_LIST_CAPABILITY,
   REMOTE_CONNECTION_HEADER,
@@ -68,7 +73,13 @@ const hello: RemoteConnectionRequest = {
   ],
 };
 type MutationBarrier = { started(): void; gate: Promise<void> };
-const fixture = async (barrier?: MutationBarrier, cards: TaskCard[] = []) => {
+const fixture = async (barrier?: MutationBarrier, cards: TaskCard[] = [], mediaRoot?: string) => {
+  const files = createWorkspaceTextFileService(createFilesystemAdapter(), {
+    readCheckout: (root) => Effect.succeed({ root, commonDirectory: root }),
+    listFiles: (root) =>
+      Effect.succeed(root === mediaRoot ? [{ kind: "file", path: "video.webm" }] : []),
+    getCurrentBranch: () => Effect.succeed({ name: "main", detached: false }),
+  });
   const terminal = await makeService();
   const notifications = createNotificationStream();
   const eventBus = new BufferedHostEventBus({ report: () => {} });
@@ -76,6 +87,8 @@ const fixture = async (barrier?: MutationBarrier, cards: TaskCard[] = []) => {
   const router = createEffectHostCommandRouter({
     runnerId: TEST_RUNNER_ID,
     handlers: {
+      filesystem_read_text_file: (args) =>
+        files.readTextFile(workspaceTextFileReadInputSchema.parse(args)),
       system_get_platform: () => Effect.succeed("linux"),
       system_list_open_in_tools: () => Effect.succeed([{ toolId: "zed" }]),
       tasks_list: () => Effect.succeed(cards),
@@ -183,6 +196,80 @@ const fixture = async (barrier?: MutationBarrier, cards: TaskCard[] = []) => {
     },
   };
 };
+
+test("streams only authorized file ranges while the remote channel is open", async () => {
+  const rootPath = await realpath(await mkdtemp(path.join(os.tmpdir(), "odt-media-")));
+  const f = await fixture(undefined, [], rootPath);
+  const origin = "https://app.openducktor.dev";
+  const relativePath = "video.webm";
+  const file = path.join(rootPath, relativePath);
+  const size = 64 * 1024 * 1024;
+  try {
+    const handle = await open(file, "w");
+    try {
+      await handle.write(Buffer.from("start"), 0, 5, 0);
+      await handle.write(Buffer.from("finish"), 0, 6, size - 6);
+    } finally {
+      await handle.close();
+    }
+    const { result } = await f.negotiate({
+      ...hello,
+      optionalCapabilities: [MEDIA_PREVIEW_CAPABILITY],
+    });
+    const channel = await f.channel(result.connectionId, { origin });
+    const args = { runnerId: TEST_RUNNER_ID, rootPath, relativePath, mediaPreview: true };
+    const command = "filesystem_read_text_file";
+    const denied = await channel.request({
+      method: "invoke",
+      command,
+      args: { ...args, scope: { kind: "local" } },
+    });
+    expect(denied.header.type).toBe("error");
+    const reply = await channel.request({ method: "invoke", command, args });
+    expect(reply.header.type).toBe("result");
+    const metadata = JSON.parse(reply.body ?? "");
+    expect(metadata).toMatchObject({ kind: "media", size, mime: "video/webm" });
+    expect(metadata).not.toHaveProperty("base64");
+    const url = f.base + MEDIA_PREVIEW_PATH + metadata.streamId;
+    const read = (range: string) => fetch(url, { headers: { origin, range } });
+    expect((await fetch(url, { headers: { origin: "http://localhost:56789" } })).status).toBe(404);
+    const other = await f.negotiate();
+    expect(
+      (await fetch(url, { headers: { origin, ...f.headers(other.result.connectionId) } })).status,
+    ).toBe(403);
+    const head = await fetch(url, { method: "HEAD", headers: { origin } });
+    expect(head.headers.get("accept-ranges")).toBe("bytes");
+    expect(head.headers.get("content-length")).toBe(String(size));
+    const first = await read("bytes=0-4");
+    expect(first.status).toBe(206);
+    expect(first.headers.get("content-range")).toBe(`bytes 0-4/${size}`);
+    expect(first.headers.get("content-length")).toBe("5");
+    expect(first.headers.get("content-type")).toBe("video/webm");
+    expect(await first.text()).toBe("start");
+    expect(await (await read("bytes=-6")).text()).toBe("finish");
+    expect(await (await read(`bytes=${size - 3}-`)).text()).toBe("ish");
+    expect(await (await read(`bytes=${size - 3}-${size + 90}`)).text()).toBe("ish");
+    for (const range of [`bytes=${size}-`, "bytes=-0", "bytes=5-1", "bytes=0-1,4-5", "bytes=-"]) {
+      const bad = await read(range);
+      expect(bad.status).toBe(416);
+      expect(bad.headers.get("content-range")).toBe(`bytes */${size}`);
+    }
+    const full = await fetch(url, { headers: { origin } });
+    expect(full.status).toBe(200);
+    expect(full.headers.get("content-length")).toBe(String(size));
+    await full.body?.cancel();
+    await writeFile(file, "new version");
+    expect((await read("bytes=0-4")).status).toBe(410);
+    const replacement = await channel.request({ method: "invoke", command, args });
+    expect(JSON.parse(replacement.body ?? "").streamId).not.toBe(metadata.streamId);
+    expect((await read("bytes=0-4")).status).toBe(410);
+    await channel.close();
+    expect((await read("bytes=0-4")).status).toBe(404);
+  } finally {
+    await f.close();
+    await rm(rootPath, { recursive: true, force: true });
+  }
+});
 
 test("bounds negotiation bytes before parsing or admission and cancels rejected bodies", async () => {
   const f = await fixture();

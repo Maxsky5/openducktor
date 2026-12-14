@@ -105,6 +105,9 @@ export type ShellBridge = HostConnection & {
   capabilities: ShellCapabilities;
   notifications: NotificationBridge;
   openExternalUrl: (url: string) => Promise<void>;
+  resolveMediaSource(
+    streamId: string,
+  ): Promise<{ src: string; crossOrigin: "anonymous" | "use-credentials" }>;
   resolveLocalAttachmentPreview: (path: string, signal: AbortSignal) => Promise<ResourceData>;
   resolveTaskAssetSource: (
     context: TaskAssetRenderContext,
@@ -228,6 +231,7 @@ export const createUnavailableShellBridge = (): ShellBridge => ({
     dispose: () => {},
   },
   openExternalUrl: failUnavailable,
+  resolveMediaSource: failUnavailable,
   resolveLocalAttachmentPreview: failUnavailable,
   resolveTaskAssetSource: failUnavailable,
   terminals: { connect: failUnavailable },

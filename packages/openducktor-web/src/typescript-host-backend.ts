@@ -1,3 +1,5 @@
+import { MEDIA_PREVIEW_PATH } from "@openducktor/contracts";
+import { createMediaPreviews, type MediaPreviews } from "@openducktor/remote-host/media-preview";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -160,7 +162,7 @@ const tryUpgradeHostWebSocket = ({
   allowedOrigins: Set<string>;
   appSessionCookieName: string;
   appToken: string;
-  createChannel(): HostChannelSocketData;
+  createChannel(origin: string): HostChannelSocketData;
   hostCommandRouter: EffectNodeHostCommandRouter;
   logger: WebLogger;
   onBackgroundFailure(cause: unknown): void;
@@ -185,7 +187,7 @@ const tryUpgradeHostWebSocket = ({
   const upgraded = server.upgrade({
     data:
       path === "/channel"
-        ? createChannel()
+        ? createChannel(origin)
         : createSocketData({
             connectionId: globalThis.crypto.randomUUID(),
             terminalService: hostCommandRouter.terminalService,
@@ -570,11 +572,12 @@ const stripBasePath = (basePath: string | undefined, requestUrl: string): string
 type HostFetchInput = Omit<Parameters<typeof handleTypescriptHostBackendRequest>[0], "request"> & {
   allowedHostnames: ReadonlySet<string>;
   basePath: string | undefined;
-  createChannel(): HostChannelSocketData;
+  createChannel(origin: string): HostChannelSocketData;
   hostCommandRouter: EffectNodeHostCommandRouter;
   onBackgroundFailure(cause: unknown): void;
   request: Request;
   server: TypescriptHostBackendServer;
+  mediaPreviews: MediaPreviews;
 };
 
 export const handleHostFetch = (
@@ -594,6 +597,12 @@ export const handleHostFetch = (
     return new Response("Host not allowed.", { status: 403 });
   }
   const routedUrl = stripBasePath(basePath, request.url);
+  const pathname = new URL(routedUrl).pathname;
+  if (pathname.startsWith(MEDIA_PREVIEW_PATH)) {
+    if (readCookie(request, backendInput.appSessionCookieName) !== backendInput.appToken)
+      return new Response(null, { status: 401 });
+    return input.mediaPreviews.serve(request, pathname);
+  }
   const socketUpgrade = tryUpgradeHostWebSocket({
     allowedOrigins: backendInput.allowedOrigins,
     appSessionCookieName: backendInput.appSessionCookieName,
@@ -602,7 +611,7 @@ export const handleHostFetch = (
     hostCommandRouter,
     logger: backendInput.logger,
     onBackgroundFailure,
-    path: new URL(routedUrl).pathname,
+    path: pathname,
     request,
     server,
     shutdownStarted: backendInput.shutdownStarted,
@@ -770,8 +779,10 @@ export const startTypescriptHostBackendEffect = ({
         ),
       taskEventStream: hostCommandRouter.taskEventStream,
     });
-    const createChannel = (): HostChannelSocketData =>
+    const mediaPreviews = createMediaPreviews();
+    const createChannel = (origin: string): HostChannelSocketData =>
       createHostChannelSocketData({
+        media: { previews: mediaPreviews, origin },
         hostEvents: eventBus.stream(),
         notifications: hostCommandRouter.notificationStream,
         leases: taskEventLeaseManager,
@@ -872,6 +883,7 @@ export const startTypescriptHostBackendEffect = ({
                   appToken,
                   browserPreviews,
                   controlToken,
+                  mediaPreviews,
                   createChannel,
                   hostCommandRouter,
                   taskAssetReadService: hostCommandRouter.taskAssetReadService,

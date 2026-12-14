@@ -1,3 +1,4 @@
+import { createMediaPreviews } from "./media-preview";
 import path from "node:path";
 import { WebHostRequestError } from "./effect/web-errors";
 import {
@@ -23,6 +24,9 @@ import {
   REMOTE_SESSION_MENTIONS_CAPABILITY,
   REMOTE_SIDE_CHATS_CAPABILITY,
   REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
+  MEDIA_PREVIEW_CAPABILITY,
+  MEDIA_PREVIEW_PATH,
+  workspaceTextFileReadInputSchema,
   REMOTE_CONNECTION_HEADER,
   REMOTE_MAX_REPLY_BYTES,
   REMOTE_PROTOCOL_VERSION,
@@ -78,6 +82,7 @@ export type RemoteHostServices = Pick<
 type Connection = {
   clientId: string;
   token: string;
+  mediaStreams: boolean;
   compactTaskLists: boolean;
   modelFavoriteProfiles: boolean;
   abort: AbortController;
@@ -160,6 +165,7 @@ const HOST_CAPABILITIES: readonly string[] = [
   REMOTE_SESSION_MENTIONS_CAPABILITY,
   REMOTE_SIDE_CHATS_CAPABILITY,
   REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
+  MEDIA_PREVIEW_CAPABILITY,
 ];
 
 const WORK_COMMANDS = new Set<string>(HOST_COMMAND_NAMES);
@@ -210,6 +216,7 @@ export const createRemoteWorkInterface = (
     "file://",
     ...(options.frontendOrigins ?? []),
   ]);
+  const mediaPreviews = createMediaPreviews();
   const connections = new Map<string, Connection>();
   let closed = false;
   const clientsChanged = () =>
@@ -336,6 +343,7 @@ export const createRemoteWorkInterface = (
         const connection: Connection = {
           clientId: admitted.success.clientId,
           token: connectionToken,
+          mediaStreams: hello.optionalCapabilities.includes(MEDIA_PREVIEW_CAPABILITY),
           compactTaskLists: hello.optionalCapabilities.includes(
             REMOTE_COMPACT_TASK_LIST_CAPABILITY,
           ),
@@ -370,7 +378,10 @@ export const createRemoteWorkInterface = (
     command: string,
     args: HostCommandInputRecord,
     signal: AbortSignal,
-    connectionCapabilities: Pick<Connection, "compactTaskLists" | "modelFavoriteProfiles">,
+    connectionCapabilities: Pick<
+      Connection,
+      "compactTaskLists" | "modelFavoriteProfiles" | "mediaStreams"
+    >,
   ): Promise<HostChannelReply> => {
     const refused = (code: RemoteFailure["code"], message: string, nextAction: string) => ({
       error: { kind: "refused" as const, failure: remoteFailure(code, message, nextAction) },
@@ -381,6 +392,20 @@ export const createRemoteWorkInterface = (
         `Shell function ${command} is unavailable remotely.`,
         "Use the local shell for this action.",
       );
+    if (command === "filesystem_read_text_file" && args.mediaPreview === true) {
+      if (!connectionCapabilities.mediaStreams)
+        return refused(
+          "function_unavailable",
+          "This connection did not request media streams.",
+          "Reconnect with media preview support.",
+        );
+      if (workspaceTextFileReadInputSchema.safeParse(args).data?.scope?.kind === "local")
+        return refused(
+          "function_unavailable",
+          "Local media files are unavailable remotely.",
+          "Open a file in the workspace.",
+        );
+    }
     if (command === "system_list_open_in_tools") {
       if (!systemListOpenInToolsRequestSchema.safeParse(args).success)
         return refused(
@@ -472,6 +497,11 @@ export const createRemoteWorkInterface = (
         if (result.status === "rejected") return remoteFailureResponse(result.failure, cors);
         return remoteJson(result, 201, cors);
       }
+      if (route.startsWith(MEDIA_PREVIEW_PATH)) {
+        if (request.headers.has("authorization") || request.headers.has(REMOTE_CONNECTION_HEADER))
+          return new Response(null, { status: 403 });
+        return await mediaPreviews.serve(request, route);
+      }
       const routed = new Request(url, request);
       const socketProtocol =
         request.method === "GET" ? HOST_SOCKET_PROTOCOLS.get(route) : undefined;
@@ -550,6 +580,7 @@ export const createRemoteWorkInterface = (
           data:
             route === "/channel"
               ? createHostChannelSocketData({
+                  media: { previews: mediaPreviews, origin: origin ?? "" },
                   hostEvents: services.eventBus.stream(),
                   notifications: services.notificationStream,
                   leases: connection.leases,

@@ -1,3 +1,4 @@
+export { openMediaFileStream } from "./adapters/filesystem/filesystem-adapter";
 export { HostResourceError } from "./effect/host-errors";
 export { Effect } from "effect";
 export {

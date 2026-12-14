@@ -1,6 +1,7 @@
 import {
   type GitReadContext,
   imagePreviewMime,
+  mediaPreviewMime,
   type WorkspaceTextFileReadResult,
   type WorkspaceFileScope,
   type WorkspaceTextFileReadInput,
@@ -248,7 +249,40 @@ export const createWorkspaceTextFileService = (
           cause._tag === "WorkspaceFileAccessError" ? mapReadAccessFailure(cause) : cause,
         ),
       );
-      const mime = imagePreviewMime(filesystem.extension(relativePath));
+      const extension = filesystem.extension(relativePath);
+      const media = input.mediaPreview && mediaPreviewMime(extension);
+      if (media) {
+        const metadata = yield* filesystem
+          .stat(canonicalPath, { mediaRevision: true })
+          .pipe(
+            Effect.mapError((cause) =>
+              workspaceFileValidationError(
+                cause,
+                `Cannot inspect '${relativePath}'. Reopen the file.`,
+                { rootPath: canonicalRoot, relativePath },
+              ),
+            ),
+          );
+        if (!metadata.isFile || !metadata.mediaRevision || !metadata.size)
+          return yield* new HostValidationError({
+            field: "relativePath",
+            message:
+              metadata.isFile && metadata.size === 0
+                ? `File '${relativePath}' is empty. Select a file with content.`
+                : "Select a regular media file.",
+            details: input,
+          });
+        return workspaceTextFileReadResultSchema.parse({
+          kind: "media",
+          rootPath: canonicalRoot,
+          relativePath,
+          mime: media,
+          size: metadata.size,
+          revision: metadata.mediaRevision,
+          mtimeMs: metadata.mtimeMs ?? null,
+        });
+      }
+      const mime = imagePreviewMime(extension);
       const maxBytes = mime ? MAX_IMAGE_PREVIEW_BYTES : MAX_WORKSPACE_TEXT_FILE_BYTES;
       const snapshot = yield* filesystem.readFileSnapshot(canonicalPath, maxBytes + 1).pipe(
         Effect.mapError((cause) =>
@@ -262,13 +296,13 @@ export const createWorkspaceTextFileService = (
           ),
         ),
       );
-      if (snapshot.bytes.byteLength > maxBytes) {
+      if (snapshot.size > maxBytes || snapshot.bytes.byteLength > maxBytes) {
         return workspaceTextFileReadResultSchema.parse({
           kind: "unsupported",
           rootPath: canonicalRoot,
           relativePath,
           reason: "too_large",
-          message: `File is too large to preview (${snapshot.size} bytes).`,
+          message: `File is too large to preview (${snapshot.size} bytes). Select a file of at most ${maxBytes / 1024 / 1024} MiB.`,
           size: snapshot.size,
           mtimeMs: snapshot.mtimeMs,
         });
@@ -282,7 +316,7 @@ export const createWorkspaceTextFileService = (
       if (mime && snapshot.bytes.byteLength === 0)
         return yield* new HostValidationError({
           field: "relativePath",
-          message: `Image '${relativePath}' is empty. Select an image file with content.`,
+          message: `File '${relativePath}' is empty. Select a file with content.`,
           details: input,
         });
       if (mime)
@@ -329,6 +363,8 @@ export const createWorkspaceTextFileService = (
         return yield* Effect.fail(invalidWriteInput(rawInput, parsedInput.error));
       }
       const input = parsedInput.data;
+      if (mediaPreviewMime(filesystem.extension(input.relativePath)))
+        return yield* unsupportedWrite("Audio and video files cannot be saved as text.", input);
       if (imagePreviewMime(filesystem.extension(input.relativePath)))
         return yield* unsupportedWrite("Images cannot be saved as text.", input);
       if (input.contents.length > MAX_WORKSPACE_TEXT_FILE_BYTES) {

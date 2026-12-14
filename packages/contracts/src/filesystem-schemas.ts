@@ -1,3 +1,4 @@
+import { mediaPreviewMimeSchema } from "./media-preview";
 import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import { gitReadContextSchema } from "./git-schemas";
@@ -88,6 +89,7 @@ export const workspaceTextFileReadInputSchema = z
     runnerId: runnerIdSchema,
     rootPath: z.string().min(1),
     relativePath: z.string().min(1),
+    mediaPreview: z.literal(true).optional(),
     scope: workspaceFileScopeSchema.optional(),
     readContext: gitReadContextSchema.optional(),
   })
@@ -122,6 +124,17 @@ export const workspaceTextFileReadResultSchema = z.discriminatedUnion("kind", [
     base64: z.string().min(1),
     revision: z.string().min(1),
     size: z.number().nonnegative(),
+    mtimeMs: z.number().nonnegative().nullable(),
+  }),
+  z.object({
+    kind: z.literal("media"),
+    rootPath: z.string().min(1),
+    relativePath: z.string().min(1),
+    mime: mediaPreviewMimeSchema,
+    // The host channel adds the identifier after the runner authorizes the file.
+    streamId: z.uuid().optional(),
+    revision: z.string().min(1),
+    size: z.number().int().positive(),
     mtimeMs: z.number().nonnegative().nullable(),
   }),
   z.object({
