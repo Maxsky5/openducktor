@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { z } from "zod";
 import { BUILTIN_WORKFLOW_DESIGNER_ROLE_ID } from "@openducktor/contracts";
 import {
   AgentSessionMessageRefusedError,
@@ -212,6 +213,32 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
       input: [],
       approvalPolicy: "on-request",
     });
+  });
+
+  test("tells the model to continue, with a new note for each resume", async () => {
+    const continueOnce = async () => {
+      const { adapter, calls } = createContinuationAdapter({
+        threadStatus: { type: "idle" },
+        latestTurnStatus: "interrupted",
+      });
+      await adapter.continueInterruptedTurn(continuationInput());
+      return z
+        .record(z.string(), z.unknown())
+        .parse(calls.find((call) => call.method === "turn/start")?.params.additionalContext);
+    };
+
+    const first = await continueOnce();
+    const second = await continueOnce();
+
+    // An empty input gives the model nothing after Codex's "interrupted on purpose" note.
+    const note = Object.entries(first).filter(([key]) => key.startsWith("openducktor-resume-"));
+    expect(note).toEqual([
+      [expect.any(String), { kind: "application", value: expect.stringContaining("Continue") }],
+    ]);
+    // Codex skips an unchanged context set, so each resume needs its own key.
+    expect(Object.keys(second)).not.toContain(note[0]?.[0]);
+    // The workflow context stays with the note.
+    expect(Object.keys(first).some((key) => key.startsWith("openducktor-workflow-"))).toBe(true);
   });
 
   test("continues an open imported session without a resume", async () => {
