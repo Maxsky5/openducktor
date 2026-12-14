@@ -17,6 +17,7 @@ import { z } from "zod";
 import type { HostClient } from "@openducktor/host-client";
 import { connectionHost } from "../connection/client-connection";
 import { getAgentSessionListBatch, shareAgentSessionList } from "./agent-session-list-batch";
+import { invalidateTaskSessionDirectoryForRecords } from "./session-directory";
 
 const AGENT_SESSION_LIST_STALE_TIME = Number.POSITIVE_INFINITY;
 const queryKeyStringSchema = z.string();
@@ -47,11 +48,17 @@ export const updateAgentSessionListQuery = (
   workspace: WorkspaceRef,
   records: TaskAgentSessions,
 ): void => {
+  const queryKey = agentSessionQueryKeys.list(workspace, records.taskId);
+  const previous = queryClient.getQueryData<AgentSessionRecord[]>(queryKey);
   // An older read cannot replace this update, also when its response has already returned.
   getAgentSessionListBatch(queryClient).markCommitted(workspace, records.taskId);
   void cancelTaskListReads(queryClient, workspace, [records.taskId]);
-  queryClient.setQueryData(
-    agentSessionQueryKeys.list(workspace, records.taskId),
+  queryClient.setQueryData(queryKey, records.agentSessions);
+  void invalidateTaskSessionDirectoryForRecords(
+    queryClient,
+    workspace.workspaceId,
+    records.taskId,
+    previous,
     records.agentSessions,
   );
 };

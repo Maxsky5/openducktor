@@ -1,7 +1,6 @@
-import { SessionChipRuntimeIcon } from "@/features/session/reference-chip";
-import { useSessionChipRuntime } from "@openducktor/frontend-core/sessions/session-directory-presentation";
+import { referenceMenuSectionHeaders } from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
+import { sessionDirectoryMenuActivity } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
-import { sessionDirectoryEntrySubtitle } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import { memo, type ReactElement, type ReactNode } from "react";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -62,9 +61,23 @@ const iconFor = (suggestion: ComposerSuggestion): IconName => {
   );
 };
 
-/** The kind of a session row and the time since its last activity, such as `Chat · 6m ago`. */
-const sessionSubtitle = (suggestion: ComposerSuggestion, now: number): string | null =>
-  suggestion.kind === "session" ? sessionDirectoryEntrySubtitle(suggestion.entry, now) : null;
+/** Relative activity timestamp for a session row, matching desktop's right-aligned meta. */
+const sessionActivity = (suggestion: ComposerSuggestion, now: number): string | null =>
+  suggestion.kind === "session" ? sessionDirectoryMenuActivity(suggestion.entry, now) : null;
+
+const referenceSectionHeaders = (
+  trigger: ComposerTrigger,
+  items: readonly ComposerSuggestion[],
+): ReadonlyMap<number, string> => {
+  if (trigger.kind !== "reference") return new Map();
+  const referenceItems = items.filter(
+    (item): item is Extract<ComposerSuggestion, { kind: "session" | "subagent" | "file" }> =>
+      item.kind === "session" || item.kind === "subagent" || item.kind === "file",
+  );
+  return referenceItems.length === items.length
+    ? referenceMenuSectionHeaders(referenceItems)
+    : new Map();
+};
 
 /**
  * The colors of the round icon tile of a row: muted for commands and files, the purple family
@@ -128,6 +141,7 @@ export function ComposerSuggestionList({
   const { scrollRef, onListLayout, onScroll, onRowLayout } = useActiveRowInView(activeIndex);
   useAnnounce(error);
   const label = MENU_LABELS[trigger.kind];
+  const sectionHeaders = referenceSectionHeaders(trigger, items);
   const emptyTitle =
     trigger.kind === "reference" && !supportsSubagentReferences
       ? "No files found."
@@ -208,11 +222,21 @@ export function ComposerSuggestionList({
       >
         {/* The list shows at most 30 suggestions. */}
         {/* react-doctor-disable-next-line react-doctor/rn-no-scrollview-mapped-list */}
-        {items.map((item, index) => (
-          <SuggestionListRow key={item.id} index={index} onRowLayout={onRowLayout}>
-            <SuggestionRow suggestion={item} isActive={index === activeIndex} onPick={onPick} />
-          </SuggestionListRow>
-        ))}
+        {items.map((item, index) => {
+          const sectionLabel = sectionHeaders.get(index);
+          return (
+            <SuggestionListRow key={item.id} index={index} onRowLayout={onRowLayout}>
+              {sectionLabel ? (
+                <View style={[styles.sectionHeader, index > 0 ? styles.sectionHeaderBorder : null]}>
+                  <Text variant="caption2" overline style={styles.muted}>
+                    {sectionLabel}
+                  </Text>
+                </View>
+              ) : null}
+              <SuggestionRow suggestion={item} isActive={index === activeIndex} onPick={onPick} />
+            </SuggestionListRow>
+          );
+        })}
       </ScrollView>
     </View>
   );
@@ -251,6 +275,41 @@ function SuggestionNotice({ text }: { text: string }): ReactElement {
   );
 }
 
+function SuggestionTile({
+  suggestion,
+  tile,
+  singleLine,
+}: {
+  suggestion: ComposerSuggestion;
+  tile: ReturnType<typeof tileColors>;
+  singleLine: boolean;
+}): ReactElement {
+  return (
+    <View
+      style={[
+        styles.tile,
+        singleLine ? null : styles.tileOffset,
+        { backgroundColor: tile.backgroundColor },
+      ]}
+    >
+      {suggestion.kind === "session" &&
+      suggestion.entry.kind === "task" &&
+      !suggestion.entry.sideChat ? (
+        <SessionRoleGlyph
+          role={sessionRoleOf(suggestion.entry.address)}
+          size={14}
+          color={tile.color}
+        />
+      ) : (
+        <Icon name={iconFor(suggestion)} size={14} colorValue={tile.color} />
+      )}
+    </View>
+  );
+}
+
+const isReferenceSuggestion = (suggestion: ComposerSuggestion): boolean =>
+  suggestion.kind === "session" || suggestion.kind === "subagent" || suggestion.kind === "file";
+
 const SuggestionRow = memo(function SuggestionRow({
   suggestion,
   isActive,
@@ -261,37 +320,25 @@ const SuggestionRow = memo(function SuggestionRow({
   onPick: (suggestion: ComposerSuggestion) => void;
 }): ReactElement {
   const theme = useAppTheme();
-  const text = suggestionText(suggestion);
-  const { title, description, source, accessibilityLabel } = text;
-  const subtitle = useMinuteClockLabel((now) => sessionSubtitle(suggestion, now)) ?? text.subtitle;
+  const { title, subtitle, description, source, accessibilityLabel } = suggestionText(suggestion);
+  const activity = useMinuteClockLabel((now) => sessionActivity(suggestion, now));
   const tile = tileColors(theme, suggestion);
-  const runtime = useSessionChipRuntime(suggestion.kind === "session" ? suggestion.entry : null);
+  const singleLine = subtitle === null && description === null;
+  const showChevron = !isReferenceSuggestion(suggestion);
   return (
     <Touchable
       feedback="highlight"
       onPress={() => onPick(suggestion)}
       accessibilityRole="button"
-      accessibilityLabel={runtime ? `${accessibilityLabel}, ${runtime.label}` : accessibilityLabel}
+      accessibilityLabel={accessibilityLabel}
       accessibilityHint={isActive ? "Inserts it. Enter on a keyboard picks it too." : "Inserts it."}
       accessibilityState={{ selected: isActive }}
       // The pressed highlight replaces the background of the row, so the active row keeps its
       // highlight on the touch area.
-      containerStyle={isActive ? styles.activeRow : null}
-      style={styles.row}
+      containerStyle={isActive ? styles.activeRow : undefined}
+      style={[styles.row, singleLine ? styles.rowCentered : null]}
     >
-      <View style={[styles.tile, { backgroundColor: tile.backgroundColor }]}>
-        {runtime ? (
-          <SessionChipRuntimeIcon runtime={runtime} size={14} />
-        ) : suggestion.kind === "session" && suggestion.entry.kind === "task" ? (
-          <SessionRoleGlyph
-            role={sessionRoleOf(suggestion.entry.address)}
-            size={14}
-            color={tile.color}
-          />
-        ) : (
-          <Icon name={iconFor(suggestion)} size={14} colorValue={tile.color} />
-        )}
-      </View>
+      <SuggestionTile suggestion={suggestion} tile={tile} singleLine={singleLine} />
       <View style={styles.grow}>
         <View style={styles.titleLine}>
           <Text variant="callout" weight="medium" numberOfLines={1} style={styles.title}>
@@ -303,6 +350,11 @@ const SuggestionRow = memo(function SuggestionRow({
                 {source}
               </Text>
             </View>
+          ) : null}
+          {activity ? (
+            <Text variant="caption1" tabular style={[styles.muted, styles.activity]}>
+              {activity}
+            </Text>
           ) : null}
         </View>
         {subtitle ? (
@@ -321,7 +373,9 @@ const SuggestionRow = memo(function SuggestionRow({
           </Text>
         ) : null}
       </View>
-      <Icon name="chevron-right" size={16} colorValue={theme.desktop.mutedForeground} />
+      {showChevron ? (
+        <Icon name="chevron-right" size={16} colorValue={theme.desktop.mutedForeground} />
+      ) : null}
     </Touchable>
   );
 });
@@ -398,6 +452,16 @@ const styles = StyleSheet.create((theme) => ({
   },
   // The desktop list is at most 16rem high.
   list: { flexShrink: 1, maxHeight: 256 },
+  sectionHeader: {
+    paddingHorizontal: theme.space.md,
+    paddingTop: theme.space.sm,
+    paddingBottom: theme.space.xs,
+  },
+  sectionHeaderBorder: {
+    marginTop: theme.space.xs,
+    borderTopWidth: 1,
+    borderTopColor: theme.desktop.border,
+  },
   row: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -406,18 +470,20 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.space.md,
     paddingVertical: theme.space.sm,
   },
+  rowCentered: { alignItems: "center" },
   activeRow: { backgroundColor: theme.desktop.selectedSurface },
   tile: {
     width: 28,
     height: 28,
-    marginTop: 2,
     borderRadius: theme.radius.pill,
     alignItems: "center",
     justifyContent: "center",
   },
+  tileOffset: { marginTop: 2 },
   grow: { flex: 1, minWidth: 0 },
   titleLine: { flexDirection: "row", alignItems: "center", gap: theme.space.sm },
   title: { flexShrink: 1, color: theme.desktop.foreground },
+  activity: { marginLeft: "auto" },
   source: {
     paddingHorizontal: theme.space.sm,
     paddingVertical: 2,

@@ -29,6 +29,109 @@ export const sessionDirectoryEntrySubtitle = (
   return Number.isNaN(lastActivity) ? kind : `${kind} · ${formatElapsedAgo(now - lastActivity)}`;
 };
 
+/** How one session row displays in the `@` autocomplete menu on desktop and mobile. */
+export type SessionDirectoryMenuItem = {
+  readonly title: string;
+  readonly subtitle: string | null;
+};
+
+const joinMeta = (parts: readonly (string | null | undefined)[]): string =>
+  parts.filter((part): part is string => Boolean(part)).join(" · ");
+
+const activeSessionStatusLabel = (
+  status: SessionDirectoryEntry["status"] | undefined,
+): string | null => {
+  switch (status) {
+    case "running":
+      return "Running";
+    case "waiting_for_input":
+      return "Waiting for input";
+    case "error":
+      return "Error";
+    default:
+      return null;
+  }
+};
+
+const stripTrailingRoleSuffix = (displayName: string, roleLabel: string | undefined): string => {
+  if (!roleLabel) return displayName;
+  const suffix = ` · ${roleLabel}`;
+  return displayName.endsWith(suffix) ? displayName.slice(0, -suffix.length) : displayName;
+};
+
+/**
+ * Formats the title and subtitle of a session row for the `@` menu.
+ * - Current-task root sessions show `Spec #1` with live status only when active.
+ * - Current-task side chats show their title and `Side chat of Spec #2`.
+ * - Current-chat family entries show their title and `Parent chat` or `Side chat`.
+ * - Other task sessions show the task title on line 1 and `Spec · workspace` on line 2.
+ */
+export const sessionDirectoryMenuItem = (
+  entry: Pick<
+    SessionDirectoryEntry,
+    | "displayName"
+    | "workspaceName"
+    | "kind"
+    | "sideChat"
+    | "roleLabel"
+    | "roleSessionNumber"
+    | "inCurrentContext"
+  > & { readonly status?: SessionDirectoryEntry["status"] | undefined },
+): SessionDirectoryMenuItem => {
+  if (entry.inCurrentContext) {
+    if (entry.kind === "task") {
+      if (entry.sideChat) {
+        return {
+          title: entry.displayName,
+          subtitle: entry.sideChat.parentShortTitle
+            ? `Side chat of ${entry.sideChat.parentShortTitle}`
+            : "Side chat",
+        };
+      }
+      const title =
+        entry.roleLabel && entry.roleSessionNumber !== undefined
+          ? `${entry.roleLabel} #${entry.roleSessionNumber}`
+          : (entry.roleLabel ?? entry.displayName);
+      return { title, subtitle: activeSessionStatusLabel(entry.status) };
+    }
+    return {
+      title: entry.displayName,
+      subtitle: entry.sideChat ? "Side chat" : "Parent chat",
+    };
+  }
+
+  if (entry.sideChat) {
+    return {
+      title: entry.displayName,
+      subtitle: joinMeta([`Side chat of ${entry.sideChat.parentTitle}`, entry.workspaceName]),
+    };
+  }
+  if (entry.kind === "task") {
+    const title = stripTrailingRoleSuffix(entry.displayName, entry.roleLabel);
+    const meta =
+      title === entry.displayName
+        ? entry.workspaceName
+        : joinMeta([entry.roleLabel, entry.workspaceName]);
+    return {
+      title,
+      subtitle: meta || null,
+    };
+  }
+  return {
+    title: entry.displayName,
+    subtitle: joinMeta(["Chat", entry.workspaceName]),
+  };
+};
+
+/** Relative activity timestamp for the right side of a session row, such as `8d ago`. */
+export const sessionDirectoryMenuActivity = (
+  entry: Pick<SessionDirectoryEntry, "lastActivityAt">,
+  now: number,
+): string | null => {
+  const parsed = Date.parse(entry.lastActivityAt);
+  return Number.isNaN(parsed) ? null : formatElapsedAgo(now - parsed);
+};
+
 /** How a session chip shows from the read of its directory entry. */
 export type SessionChipState = {
   label: string;

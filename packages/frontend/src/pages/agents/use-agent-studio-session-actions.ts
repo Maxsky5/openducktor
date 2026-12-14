@@ -181,14 +181,21 @@ function resolveSessionActionDerivedValues(input: {
       : input.loadedSession?.sessionAssociation;
   return { kickoffLabel, canStopSession, questionSessionScope };
 }
-/** The task session that the composer sends to, or null before a session is selected. */
+/** The task context of the composer, with the active session ID once a session is selected. */
 const currentTaskSession = (
   taskId: string | null | undefined,
   identity: { externalSessionId: string } | null,
-) =>
-  taskId && identity
-    ? { kind: "task" as const, taskId, externalSessionId: identity.externalSessionId }
-    : null;
+) => {
+  const trimmedTaskId = taskId?.trim();
+  if (!trimmedTaskId) return null;
+  return identity
+    ? {
+        kind: "task" as const,
+        taskId: trimmedTaskId,
+        externalSessionId: identity.externalSessionId,
+      }
+    : { kind: "task" as const, taskId: trimmedTaskId };
+};
 
 export function useAgentStudioSessionActions({
   activeWorkspaceId,

@@ -179,7 +179,7 @@ export const resolveDraftSessionReferences = async <Draft extends AgentChatCompo
   draft,
 }: {
   queryClient: QueryClient;
-  scope: SessionMentionScope;
+  scope: Pick<SessionMentionScope, "workspaceId" | "currentSessionId">;
   draft: Draft;
 }): Promise<Draft> => {
   const linked = await Promise.all(

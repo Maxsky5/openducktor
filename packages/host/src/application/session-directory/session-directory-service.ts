@@ -29,6 +29,8 @@ import {
   hasForegroundTurn,
 } from "../agent-sessions/session-foreground-readiness";
 import { sessionSendTargetKey } from "./session-send-tracker";
+import { rankSessionDirectorySources } from "./session-directory-relevance";
+import { activeTaskRecords, roleSessionNumbers } from "./session-directory-task-records";
 
 /** The failures of the reads that the Session Directory and the session tools join. */
 export type SessionDirectoryError =
@@ -90,8 +92,12 @@ export type SessionDirectory = {
   ) => Effect.Effect<SessionDirectoryLookup, SessionDirectoryError>;
 };
 
-/** One directory entry with the IDs of the earlier members of its runtime handoff chain. */
-type DirectorySource = { entry: SessionDirectoryEntry; memberIds: readonly string[] };
+/** One directory entry with its handoff members and domain metadata used for relevance search. */
+export type DirectorySource = {
+  readonly entry: SessionDirectoryEntry;
+  readonly memberIds: readonly string[];
+  readonly taskTitle?: string;
+};
 
 export const liveStatus = (
   snapshot: AgentSessionLiveSnapshot | undefined,
@@ -105,55 +111,12 @@ export const liveStatus = (
 const recordActivity = (record: AgentSessionRecord): number =>
   record.lastActivityAt ?? Date.parse(record.startedAt);
 
-/** The records that end a handoff chain, each with the earlier members that it replaced. */
-const activeTaskRecords = (records: readonly AgentSessionRecord[]) => {
-  const earlier = new Set<string>();
-  const membersOfActive = new Map<string, string[]>();
-  for (const record of records) {
-    const links = record.handoff?.links ?? [];
-    const last = links.at(-1);
-    if (!last) continue;
-    for (const { runnerId, from } of links)
-      earlier.add(sessionSendTargetKey({ ...from, runnerId }));
-    const activeKey = sessionSendTargetKey({ ...last.to, runnerId: last.runnerId });
-    membersOfActive.set(activeKey, [
-      ...(membersOfActive.get(activeKey) ?? []),
-      ...links.map(({ from }) => from.externalSessionId),
-    ]);
-  }
-  return records.flatMap((record) => {
-    const key = sessionSendTargetKey(record);
-    return earlier.has(key) ? [] : [{ record, earlierSessionIds: membersOfActive.get(key) ?? [] }];
-  });
-};
-
-/** Lowercase text without accents, so matching ignores case and accents. */
-const fold = (value: string): string =>
+/** Lowercase text without accents, preserved for `order: "recent"` (`odt_list_sessions`). */
+const foldText = (value: string): string =>
   value
     .normalize("NFD")
     .replace(/\p{Diacritic}/gu, "")
     .toLowerCase();
-
-/** The rank of a match at `index`: 0 exact, 1 prefix, 2 word start, 3 other. */
-const matchRankAt = (text: string, query: string, index: number): number => {
-  if (text === query) return 0;
-  if (index === 0) return 1;
-  if (/[^\p{L}\p{N}]/u.test(text[index - 1] ?? "")) return 2;
-  return 3;
-};
-
-/** 0: exact, 1: prefix, 2: word start, 3: other match, null: no match. */
-const matchRank = (query: string, values: readonly string[]): number | null => {
-  let best: number | null = null;
-  for (const value of values) {
-    const text = fold(value);
-    const index = text.indexOf(query);
-    if (index < 0) continue;
-    const rank = matchRankAt(text, query, index);
-    if (best === null || rank < best) best = rank;
-  }
-  return best;
-};
 
 const readCursor = (cursor: string | undefined): Effect.Effect<number, HostValidationError> => {
   if (cursor === undefined) return Effect.succeed(0);
@@ -225,7 +188,9 @@ const buildSessionDirectorySources = (input: {
   ) => {
     const title = titles.get(taskId);
     if (title === undefined) return;
-    for (const { record, earlierSessionIds } of activeTaskRecords(agentSessions)) {
+    const active = activeTaskRecords(agentSessions);
+    const roleNumberByKey = child ? null : roleSessionNumbers(agentSessions);
+    for (const { record, earlierSessionIds } of active) {
       const address: SessionAddress = {
         workspaceId: input.workspaceId,
         kind: "task",
@@ -233,24 +198,30 @@ const buildSessionDirectorySources = (input: {
         role: record.role,
         externalSessionId: record.externalSessionId,
       };
+      const recordKey = sessionSendTargetKey(record);
+      const roleLabel = input.roleLabels.get(record.role) ?? record.role;
+      const roleSessionNumber = roleNumberByKey?.get(recordKey);
+      const displayName = child?.title ?? `${title} · ${roleLabel}`;
       sources.push({
         entry: directoryEntry(address, record.externalSessionId, {
           workspaceName: input.workspaceName,
           runnerId: record.runnerId,
           ...(child && { sideChat: child.sideChat }),
-          displayName:
-            child?.title ?? `${title} · ${input.roleLabels.get(record.role) ?? record.role}`,
+          displayName,
+          roleLabel,
+          ...(roleSessionNumber !== undefined && { roleSessionNumber }),
           runtimeKind: record.runtimeKind,
           ...(record.runtimeProfileId && { runtimeProfileId: record.runtimeProfileId }),
           ...directoryModel(record.selectedModel),
           workingDirectory: record.workingDirectory,
-          status: liveStatus(snapshots.get(sessionSendTargetKey(record))),
+          status: liveStatus(snapshots.get(recordKey)),
           lastActivityAt: new Date(recordActivity(record)).toISOString(),
           archived: false,
         }),
         memberIds: earlierSessionIds.map((externalSessionId) =>
           formatSessionId({ kind: "task", taskId, externalSessionId }),
         ),
+        taskTitle: title,
       });
     }
   };
@@ -262,11 +233,12 @@ const buildSessionDirectorySources = (input: {
       kind: "workspace",
       workspaceSessionId: chat.id,
     };
+    const displayName = displayTitle(chat);
     sources.push({
       entry: directoryEntry(address, chat.externalSessionId, {
         workspaceName: input.workspaceName,
         ...(sideChat && { sideChat }),
-        displayName: displayTitle(chat),
+        displayName,
         runnerId: chat.runnerId,
         runtimeKind: chat.runtimeKind,
         ...(chat.runtimeProfileId && { runtimeProfileId: chat.runtimeProfileId }),
@@ -297,7 +269,16 @@ const buildSessionDirectorySources = (input: {
       ),
     );
     if (!root) continue;
-    const sideChat = { id: child.id, parent: root.address, parentTitle: root.displayName };
+    const parentShortTitle =
+      root.roleLabel && root.roleSessionNumber !== undefined
+        ? `${root.roleLabel} #${root.roleSessionNumber}`
+        : undefined;
+    const sideChat = {
+      id: child.id,
+      parent: root.address,
+      parentTitle: root.displayName,
+      ...(parentShortTitle && { parentShortTitle }),
+    };
     if (child.kind === "workspace_session") addChat(child.record, sideChat);
     else if (root.address.kind === "task")
       addTask(root.address.taskId, child.records, { title: child.title, sideChat });
@@ -306,33 +287,48 @@ const buildSessionDirectorySources = (input: {
 };
 
 /**
- * Filters, orders, and pages the entries of a search. The sessions of the workspace of the search
- * come first among equal matches.
+ * Filters, orders, and pages the entries of a search. Relevance searches rank by match class,
+ * context scope tier, field tier, text match quality, recency, and session identity; recent
+ * searches keep case- and diacritic-insensitive substring filtering in newest-activity order.
  */
 const searchPage = (
   sources: readonly DirectorySource[],
   input: Omit<SessionDirectorySearch, "cursor">,
   offset: number,
+  workspaceSideChats?: readonly SideChat[],
 ): SessionDirectoryListResult => {
-  const otherWorkspace = (entry: SessionDirectoryEntry): number =>
-    entry.address.workspaceId === input.workspaceId ? 0 : 1;
-  const query = fold(input.query?.trim() ?? "");
-  const candidates = sources.flatMap(({ entry }) => {
-    if (entry.archived && input.includeArchived !== true) return [];
-    if (input.taskId !== undefined && entry.taskId !== input.taskId) return [];
-    if (query.length === 0) return [{ entry, rank: 0 }];
-    const rank = matchRank(query, [entry.displayName, ...(entry.taskId ? [entry.taskId] : [])]);
-    return rank === null ? [] : [{ entry, rank }];
+  const eligible = sources.filter(({ entry }) => {
+    if (entry.archived && input.includeArchived !== true) return false;
+    if (input.taskId !== undefined && entry.taskId !== input.taskId) return false;
+    return true;
   });
-  const ordered = candidates
-    .toSorted(
+  let ordered: SessionDirectoryEntry[];
+  if (input.order === "relevance") {
+    ordered = rankSessionDirectorySources(eligible, input.query ?? "", {
+      workspaceId: input.workspaceId,
+      context: input.context,
+      workspaceSideChats,
+    });
+  } else {
+    const otherWorkspace = (entry: SessionDirectoryEntry): number =>
+      entry.address.workspaceId === input.workspaceId ? 0 : 1;
+    const query = foldText(input.query?.trim() ?? "");
+    const matched =
+      query.length === 0
+        ? eligible.map(({ entry }) => entry)
+        : eligible.flatMap(({ entry }) =>
+            foldText(entry.displayName).includes(query) ||
+            (entry.taskId !== undefined && foldText(entry.taskId).includes(query))
+              ? [entry]
+              : [],
+          );
+    ordered = matched.toSorted(
       (left, right) =>
-        (input.order === "relevance" ? left.rank - right.rank : 0) ||
-        otherWorkspace(left.entry) - otherWorkspace(right.entry) ||
-        right.entry.lastActivityAt.localeCompare(left.entry.lastActivityAt) ||
-        left.entry.sessionId.localeCompare(right.entry.sessionId),
-    )
-    .map(({ entry }) => entry);
+        otherWorkspace(left) - otherWorkspace(right) ||
+        right.lastActivityAt.localeCompare(left.lastActivityAt) ||
+        left.sessionId.localeCompare(right.sessionId),
+    );
+  }
   const end = offset + input.limit;
   return {
     entries: ordered.slice(offset, end),
@@ -360,14 +356,23 @@ type DirectoryReads = {
   readonly chats: boolean;
   readonly archivedChats: boolean;
   readonly children: "none" | "used" | "all";
+  readonly workspaceFamilySideChats?: boolean;
 };
 
 /** A search reads archived chats only on request, and no chat for a task filter. */
-const searchReads = (input: SessionDirectorySearch): DirectoryReads => ({
+const searchReads = (
+  input: SessionDirectorySearch,
+  isCurrentWorkspace: boolean,
+): DirectoryReads => ({
   taskIds: input.taskId === undefined ? "all" : new Set([input.taskId]),
   chats: input.taskId === undefined,
   children: input.includeSideChats ? "used" : "none",
   archivedChats: input.includeArchived === true,
+  workspaceFamilySideChats:
+    isCurrentWorkspace &&
+    input.order === "relevance" &&
+    input.context?.kind === "workspace" &&
+    input.taskId === undefined,
 });
 
 /** A lookup reads only the tasks and the chats that its IDs name, archived chats included. */
@@ -400,6 +405,7 @@ export const createSessionDirectory = (deps: SessionDirectoryDependencies): Sess
         reads.taskIds === "all" || reads.taskIds?.has(id) ? [id] : [],
       );
       const none = Effect.succeed<WorkspaceSession[]>([]);
+      const readListedChildren = reads.children !== "none" && (reads.chats || taskIds.length > 0);
       const [taskSessions, activeChats, archivedChats, roleLabels, snapshots, sideChats] =
         yield* Effect.all(
           [
@@ -413,25 +419,36 @@ export const createSessionDirectory = (deps: SessionDirectoryDependencies): Sess
               ? Effect.succeed<ReadonlyMap<string, string>>(new Map())
               : deps.roleLabels(),
             deps.liveSnapshots(scope.workspaceId),
-            reads.children === "none" || (!reads.chats && !taskIds.length)
-              ? Effect.succeed<SideChat[]>([])
-              : deps.listSideChats(
+            readListedChildren
+              ? deps.listSideChats(
                   scope,
                   reads.taskIds === "all" ? undefined : { taskIds, chats: reads.chats },
-                ),
+                )
+              : reads.workspaceFamilySideChats
+                ? deps.listSideChats(scope, { taskIds: [], chats: true })
+                : Effect.succeed<SideChat[]>([]),
           ],
           { concurrency: "unbounded" },
         );
-      return buildSessionDirectorySources({
+      return {
         workspaceId: scope.workspaceId,
-        workspaceName: scope.workspaceName,
-        tasks,
-        taskSessions,
-        sideChats: reads.children === "used" ? sideChats.filter((child) => child.used) : sideChats,
-        chats: [...activeChats, ...archivedChats],
-        roleLabels,
-        snapshots,
-      });
+        sideChats,
+        sources: buildSessionDirectorySources({
+          workspaceId: scope.workspaceId,
+          workspaceName: scope.workspaceName,
+          tasks,
+          taskSessions,
+          sideChats:
+            reads.children === "none"
+              ? []
+              : reads.children === "used"
+                ? sideChats.filter((child) => child.used)
+                : sideChats,
+          chats: [...activeChats, ...archivedChats],
+          roleLabels,
+          snapshots,
+        }),
+      };
     });
   return {
     search: (input) =>
@@ -440,19 +457,26 @@ export const createSessionDirectory = (deps: SessionDirectoryDependencies): Sess
         const scopes = input.allWorkspaces
           ? yield* deps.workspaceScopes()
           : [yield* deps.workspaceScope(input.workspaceId)];
-        const sources = yield* Effect.forEach(
+        const loaded = yield* Effect.forEach(
           scopes,
-          (scope) => sourcesFor(scope, searchReads(input)),
+          (scope) => sourcesFor(scope, searchReads(input, scope.workspaceId === input.workspaceId)),
           { concurrency: "unbounded" },
         );
-        return searchPage(sources.flat(), input, offset);
+        const workspaceSideChats = loaded.find(
+          (item) => item.workspaceId === input.workspaceId,
+        )?.sideChats;
+        return searchPage(
+          loaded.flatMap((item) => item.sources),
+          input,
+          offset,
+          workspaceSideChats,
+        );
       }),
     lookup: (workspaceId, sessionIds, includeSideChats = false) =>
       Effect.gen(function* () {
         const scope = yield* deps.workspaceScope(workspaceId);
-        const entryOf = entriesById(
-          yield* sourcesFor(scope, lookupReads(sessionIds, includeSideChats)),
-        );
+        const { sources } = yield* sourcesFor(scope, lookupReads(sessionIds, includeSideChats));
+        const entryOf = entriesById(sources);
         return { scope, entryOf };
       }),
   };

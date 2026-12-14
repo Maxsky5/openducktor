@@ -1551,6 +1551,36 @@ describe("useAgentStudioSessionActions", () => {
     await harness.unmount();
   });
 
+  test("supplies task-only sessionMentionScope on unstarted task tabs and includes externalSessionId once selected", async () => {
+    const unstartedHarness = createHookHarness({
+      ...createBaseArgs(),
+      taskId: "task-1",
+      selectedTask: createTask(),
+      selectedSession: createSelectedSessionState({ identity: null }),
+    });
+    await unstartedHarness.mount();
+    expect(unstartedHarness.getLatest().sessionMentionScope).toEqual({
+      workspaceId: "workspace-1",
+      currentSessionId: null,
+      context: { kind: "task", taskId: "task-1" },
+    });
+    await unstartedHarness.unmount();
+
+    const startedHarness = createHookHarness({
+      ...createBaseArgs(),
+      taskId: "task-1",
+      selectedTask: createTask(),
+      ...selectedSessionArgs({ externalSessionId: "session-1" }),
+    });
+    await startedHarness.mount();
+    expect(startedHarness.getLatest().sessionMentionScope).toEqual({
+      workspaceId: "workspace-1",
+      currentSessionId: "task:task-1:session-1",
+      context: { kind: "task", taskId: "task-1", externalSessionId: "session-1" },
+    });
+    await startedHarness.unmount();
+  });
+
   test("selection actions ignore invalid session ids without mutating selection state", async () => {
     const selectAgentStudioSelection = mock(() => {});
     const harness = createCoreHookHarness(useAgentStudioSelectionActions, {

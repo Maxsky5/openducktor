@@ -624,27 +624,44 @@ describe("workspace tree refresh", () => {
   test("shares an initial refresh and includes a later edit only in the queued refresh", async () => {
     await withRepository(async (root) => {
       const captured = Effect.runSync(Deferred.make<void>());
+      const queued = Effect.runSync(Deferred.make<void>());
       const release = Effect.runSync(Deferred.make<void>());
       let inventories = 0;
       let readingFirstStatus = true;
+      let waitingForQueued = false;
+      let queuedStats = 0;
+      const fs = createFilesystemAdapter();
       const git = createGitCliAdapter({ runner: liveRunner });
-      const service = createWorkspaceFilesService(createFilesystemAdapter(), {
-        ...git,
-        listFiles: (...args) => {
-          inventories += 1;
-          return git.listFiles(...args);
+      const service = createWorkspaceFilesService(
+        {
+          ...fs,
+          stat: (target) =>
+            fs.stat(target).pipe(
+              Effect.tap(() => {
+                if (!waitingForQueued) return Effect.void;
+                queuedStats += 1;
+                return queuedStats === 2 ? Deferred.succeed(queued, undefined) : Effect.void;
+              }),
+            ),
         },
-        getStatus: (...args) =>
-          git.getStatus(...args).pipe(
-            Effect.tap(() => {
-              if (!readingFirstStatus) return Effect.void;
-              readingFirstStatus = false;
-              return Deferred.succeed(captured, undefined).pipe(
-                Effect.andThen(Deferred.await(release)),
-              );
-            }),
-          ),
-      });
+        {
+          ...git,
+          listFiles: (...args) => {
+            inventories += 1;
+            return git.listFiles(...args);
+          },
+          getStatus: (...args) =>
+            git.getStatus(...args).pipe(
+              Effect.tap(() => {
+                if (!readingFirstStatus) return Effect.void;
+                readingFirstStatus = false;
+                return Deferred.succeed(captured, undefined).pipe(
+                  Effect.andThen(Deferred.await(release)),
+                );
+              }),
+            ),
+        },
+      );
       try {
         await Effect.runPromise(
           Effect.gen(function* () {
@@ -656,10 +673,13 @@ describe("workspace tree refresh", () => {
             };
             const first = yield* Effect.forkChild(service.refreshTree(input));
             yield* Deferred.await(captured);
+            waitingForQueued = true;
             const repeat = yield* Effect.forkChild(service.refreshTree(input));
             const later = yield* Effect.forkChild(
               service.refreshTree({ ...input, refreshId: "later" }),
             );
+            // Wait until both forked refreshes finish root canonicalization and queue before release.
+            yield* Deferred.await(queued);
             yield* Effect.promise(() => writeFile(path.join(root, "late.txt"), "late\n"));
             yield* Deferred.succeed(release, undefined);
             const initial = yield* Fiber.join(first);

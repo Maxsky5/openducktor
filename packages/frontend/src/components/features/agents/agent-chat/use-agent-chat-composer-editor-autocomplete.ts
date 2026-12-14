@@ -80,6 +80,7 @@ type AutocompleteAvailabilityContext = {
   supportsSubagentReferences: boolean;
   supportsPullRequestReferences: boolean;
   supportsSessionMentions: boolean;
+  hasSessionMentionContext: boolean;
 };
 
 type InternalSlashMenuState = SlashMenuState & {
@@ -267,6 +268,7 @@ export const useAgentChatComposerEditorAutocomplete = ({
   useEffect(() => {
     searchFilesRef.current = searchFiles;
   }, [searchFiles]);
+  const hasSessionMentionContext = sessionMentionScope?.context != null;
   const availabilityContext = useMemo<AutocompleteAvailabilityContext>(
     () => ({
       disabled,
@@ -276,9 +278,11 @@ export const useAgentChatComposerEditorAutocomplete = ({
       supportsSubagentReferences,
       supportsPullRequestReferences,
       supportsSessionMentions,
+      hasSessionMentionContext,
     }),
     [
       disabled,
+      hasSessionMentionContext,
       supportsFileSearch,
       supportsPullRequestReferences,
       supportsSessionMentions,

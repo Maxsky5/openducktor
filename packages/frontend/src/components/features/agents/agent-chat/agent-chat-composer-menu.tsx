@@ -30,8 +30,15 @@ export function AgentChatComposerMenu({
 
   useLayoutEffect(() => {
     const list = listRef.current;
-    const activeRow = list?.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (!list || !activeRow) {
+    if (!list) {
+      return;
+    }
+    if (activeIndex === 0) {
+      list.scrollTop = 0;
+      return;
+    }
+    const activeRow = list.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!activeRow) {
       return;
     }
 
@@ -99,15 +106,37 @@ export function AgentChatComposerMenuEmptyState({ title }: { title: string }): R
   );
 }
 
+export function AgentChatComposerMenuSectionHeader({
+  label,
+  isFirst,
+}: {
+  label: string;
+  isFirst: boolean;
+}): ReactElement {
+  return (
+    <div
+      role="presentation"
+      className={cn(
+        "px-3 pt-2 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground",
+        !isFirst && "mt-1 border-t border-border/70",
+      )}
+    >
+      {label}
+    </div>
+  );
+}
+
 export function AgentChatComposerMenuRow({
   optionId,
   isActive,
   onSelect,
+  className,
   children,
 }: {
   optionId: string;
   isActive: boolean;
   onSelect: () => void;
+  className?: string | undefined;
   children: ReactNode;
 }): ReactElement {
   return (
@@ -120,6 +149,7 @@ export function AgentChatComposerMenuRow({
       className={cn(
         "flex w-full shrink-0 gap-3 px-3 py-2 text-left",
         isActive ? "bg-selected-surface" : "hover:bg-muted/80",
+        className,
       )}
       onPointerDown={(event) => {
         event.preventDefault();

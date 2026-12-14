@@ -1,55 +1,114 @@
 import {
+  type AgentSessionModelSelection,
+  type AgentSessionRecord,
   formatSessionId,
   parseSessionId,
+  REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
   REMOTE_SESSION_MENTIONS_CAPABILITY,
   type SessionDirectoryEntry,
+  type SessionDirectoryListInput,
+  type SessionDirectorySearchContext,
   type SideChat,
   type SessionKey,
   type WorkspaceSession,
 } from "@openducktor/contracts";
 import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import { connectionHost } from "../connection/client-connection";
+import { connectionHost, connectionOf } from "../connection/client-connection";
 import { useHostCapability } from "../connection/use-host-capability";
 import { errorMessage } from "../lib/errors";
 import { loadSessionDirectoryEntry, sideChatDirectoryInput } from "./session-directory-entry-batch";
 import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "./skipped-query";
 import { workspaceListQueryOptions } from "./workspace";
 
-/** The picker asks for one more entry, so it can drop the current session and keep 5 rows. */
-const SESSION_SEARCH_LIMIT = 6;
+const SESSION_SEARCH_LIMIT = 5;
+/** Older hosts do not exclude the current session, so ask for one extra entry to keep 5 rows. */
+const LEGACY_SESSION_SEARCH_LIMIT = 6;
 const SESSION_SEARCH_STALE_TIME_MS = 30_000;
+
+export type SessionDirectorySearchQueryKey = readonly [
+  "session-directory",
+  string,
+  "search",
+  string,
+  string,
+];
+
+/** Canonical, collision-free cache key segment for an autocomplete search context. */
+export const sessionDirectoryContextKey = (
+  context?: SessionDirectorySearchContext | null,
+): string => {
+  if (!context) return "none";
+  return context.kind === "task"
+    ? JSON.stringify([context.kind, context.taskId, context.externalSessionId ?? null])
+    : JSON.stringify([context.kind, context.workspaceSessionId]);
+};
 
 export const sessionDirectoryQueryKeys = {
   all: ["session-directory"] as const,
   workspace: (workspaceId: string) => ["session-directory", workspaceId] as const,
-  search: (workspaceId: string, query: string) =>
-    ["session-directory", workspaceId, "search", query] as const,
+  search: (
+    workspaceId: string,
+    query: string,
+    context?: SessionDirectorySearchContext | null,
+  ): SessionDirectorySearchQueryKey => [
+    "session-directory",
+    workspaceId,
+    "search",
+    sessionDirectoryContextKey(context),
+    query,
+  ],
   entry: (workspaceId: string, sessionId: string) =>
     ["session-directory", workspaceId, "entry", sessionId] as const,
 };
 
+/** True when `queryKey` is a search query for the same workspace and autocomplete context. */
+export const matchesSessionDirectorySearchScope = (
+  queryKey: readonly unknown[],
+  workspaceId: string,
+  contextKey: string,
+): boolean =>
+  queryKey[0] === sessionDirectoryQueryKeys.all[0] &&
+  queryKey[1] === workspaceId &&
+  queryKey[2] === "search" &&
+  queryKey[3] === contextKey;
+
+/** True when the connected host supports `context` ranking on `session_directory_list`. */
+export const supportsSessionDirectoryContext = (queryClient: QueryClient): boolean =>
+  connectionOf(queryClient).host.hasCapability?.(REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY) !==
+  false;
+
 /**
- * Sessions of every open workspace that match the text, best matches first, and the sessions of
- * `workspaceId` first among equal matches. Archived chats are not here.
+ * Sessions matching the query, ordered by match class, context scope, field priority, text match
+ * quality, and recency. A bare `@` query (`""`) with context reads only the current workspace (and
+ * current task when inside a task) so same-context sessions load immediately.
  */
 export const sessionDirectorySearchQueryOptions = (
   queryClient: QueryClient,
   workspaceId: string,
   query: string,
+  context?: SessionDirectorySearchContext | null,
 ) =>
   queryOptions<SessionDirectoryEntry[]>({
-    queryKey: sessionDirectoryQueryKeys.search(workspaceId, query),
-    queryFn: async () =>
-      (
-        await connectionHost(queryClient).sessionDirectoryList({
-          workspaceId,
-          query,
-          ...sideChatDirectoryInput(queryClient),
-          allWorkspaces: true,
-          order: "relevance",
-          limit: SESSION_SEARCH_LIMIT,
-        })
-      ).entries,
+    queryKey: sessionDirectoryQueryKeys.search(workspaceId, query, context),
+    queryFn: async () => {
+      const supportsContext = supportsSessionDirectoryContext(queryClient);
+      const currentContextOnly = query.length === 0 && supportsContext && Boolean(context);
+      const input: SessionDirectoryListInput = {
+        workspaceId,
+        query,
+        ...sideChatDirectoryInput(queryClient),
+        allWorkspaces: !currentContextOnly,
+        order: "relevance",
+        limit: supportsContext ? SESSION_SEARCH_LIMIT : LEGACY_SESSION_SEARCH_LIMIT,
+      };
+      if (supportsContext && context) {
+        input.context = context;
+        if (currentContextOnly && context.kind === "task") {
+          input.taskId = context.taskId;
+        }
+      }
+      return (await connectionHost(queryClient).sessionDirectoryList(input)).entries;
+    },
     staleTime: SESSION_SEARCH_STALE_TIME_MS,
   });
 
@@ -95,9 +154,46 @@ export const invalidateTaskSessionDirectoryEntries = (
   });
 };
 
+const directoryModelKey = (model: AgentSessionModelSelection | null) =>
+  model ? [model.providerId, model.modelId, model.variant ?? null] : null;
+
+const taskSessionRecordsKey = (records: readonly AgentSessionRecord[]): string =>
+  JSON.stringify(
+    records
+      .map((record) =>
+        JSON.stringify([
+          record.externalSessionId,
+          record.role,
+          record.runtimeKind,
+          record.runtimeProfileId ?? null,
+          directoryModelKey(record.selectedModel),
+          record.handoff ?? null,
+        ]),
+      )
+      .sort(),
+  );
+
+/**
+ * Marks stale task directory entries and searches when a task's session records change
+ * structurally (or on first observation), skipping activity-only updates.
+ */
+export const invalidateTaskSessionDirectoryForRecords = (
+  queryClient: QueryClient,
+  workspaceId: string,
+  taskId: string,
+  previous: readonly AgentSessionRecord[] | undefined,
+  next: readonly AgentSessionRecord[],
+): Promise<void> => {
+  if (previous !== undefined && taskSessionRecordsKey(previous) === taskSessionRecordsKey(next)) {
+    return Promise.resolve();
+  }
+  return invalidateTaskSessionDirectoryEntries(queryClient, workspaceId, [taskId]);
+};
+
 type DirectoryRecordFields = Pick<
   WorkspaceSession,
   | "id"
+  | "externalSessionId"
   | "manualTitle"
   | "generatedTitle"
   | "archivedAt"
@@ -109,14 +205,13 @@ type DirectoryRecordFields = Pick<
 /** The fields of a chat record that its directory entry and its session card show. */
 const entryFieldsKey = (session: DirectoryRecordFields): string =>
   JSON.stringify([
+    session.externalSessionId,
     session.manualTitle,
     session.generatedTitle,
     session.archivedAt === null,
     session.runtimeKind,
     session.runtimeProfileId ?? null,
-    session.selectedModel?.providerId ?? null,
-    session.selectedModel?.modelId ?? null,
-    session.selectedModel?.variant ?? null,
+    directoryModelKey(session.selectedModel),
   ]);
 
 /**

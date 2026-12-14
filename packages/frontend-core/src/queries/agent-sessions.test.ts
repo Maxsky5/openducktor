@@ -14,6 +14,7 @@ import {
   retryAgentSessionListQueries,
   updateAgentSessionListQuery,
 } from "./agent-sessions";
+import { sessionDirectoryQueryKeys } from "./session-directory";
 import { createLiveSnapshotEnvelope } from "../test-support/agent-session-live-fixture";
 import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
@@ -518,5 +519,57 @@ describe("agent session list reads", () => {
     } finally {
       stopObserving();
     }
+  });
+
+  test("invalidates task session directory entries on structural changes and uncached first updates, but skips activity-only updates", () => {
+    const workspace = workspaceRefFixture();
+    const queryClient = createQueryClient();
+    const searchKey = sessionDirectoryQueryKeys.search(workspace.workspaceId, "fix");
+    const entryKey = sessionDirectoryQueryKeys.entry(
+      workspace.workspaceId,
+      `task:task-1:${sessionFixture.externalSessionId}`,
+    );
+    const otherTaskEntryKey = sessionDirectoryQueryKeys.entry(
+      workspace.workspaceId,
+      "task:task-2:external-other",
+    );
+
+    const seedDirectory = () => {
+      queryClient.setQueryData(searchKey, []);
+      queryClient.setQueryData(entryKey, null);
+      queryClient.setQueryData(otherTaskEntryKey, null);
+    };
+
+    // First-seen uncached task list invalidates once.
+    seedDirectory();
+    updateAgentSessionListQuery(queryClient, workspace, {
+      taskId: "task-1",
+      agentSessions: [sessionFixture],
+    });
+    expect(queryClient.getQueryState(searchKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(entryKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(otherTaskEntryKey)?.isInvalidated).toBe(false);
+
+    // Activity-only change does not invalidate directory searches or entries.
+    seedDirectory();
+    updateAgentSessionListQuery(queryClient, workspace, {
+      taskId: "task-1",
+      agentSessions: [{ ...sessionFixture, lastActivityAt: Date.parse("2026-12-02T00:00:00Z") }],
+    });
+    expect(queryClient.getQueryState(searchKey)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(entryKey)?.isInvalidated).toBe(false);
+
+    // Structural change (handoff / new externalSessionId) invalidates directory searches and task entries.
+    seedDirectory();
+    updateAgentSessionListQuery(queryClient, workspace, {
+      taskId: "task-1",
+      agentSessions: [
+        sessionFixture,
+        { ...sessionFixture, externalSessionId: "external-handed-off" },
+      ],
+    });
+    expect(queryClient.getQueryState(searchKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(entryKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(otherTaskEntryKey)?.isInvalidated).toBe(false);
   });
 });

@@ -10,6 +10,7 @@ import {
   REMOTE_MAX_REPLY_BYTES,
   REMOTE_PROTOCOL_VERSION,
   REMOTE_SHARED_REPO_FILES_CAPABILITY,
+  REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
   REMOTE_SIDE_CHATS_CAPABILITY,
   REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
   type AgentSessionLiveEnvelope,
@@ -433,6 +434,22 @@ describe("optional capabilities", () => {
       try {
         expect(connection.hasCapability?.(REMOTE_SIDE_CHATS_CAPABILITY)).toBe(true);
         expect(connection.hasCapability?.(REMOTE_SIDE_CHAT_TITLES_CAPABILITY)).toBe(supported);
+      } finally {
+        await connection.remote.disconnect();
+      }
+    },
+  );
+
+  test.each([false, true])(
+    "negotiates session directory context ranking separately (supported: %s)",
+    async (supported) => {
+      const connection = await admitted(
+        supported ? [REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY] : [],
+      );
+      try {
+        expect(connection.hasCapability?.(REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY)).toBe(
+          supported,
+        );
       } finally {
         await connection.remote.disconnect();
       }

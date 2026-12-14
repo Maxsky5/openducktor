@@ -2,8 +2,12 @@ import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
   formatSessionId,
+  REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
+  REMOTE_SIDE_CHATS_CAPABILITY,
   type SessionAddress,
   type SessionDirectoryEntry,
+  type SessionDirectoryListInput,
+  type SessionDirectorySearchContext,
 } from "@openducktor/contracts";
 import {
   sessionDirectoryConnectionFixture,
@@ -51,6 +55,76 @@ describe("session entry reads", () => {
       await queryClient.fetchQuery(sessionDirectorySearchQueryOptions(queryClient, "ws-1", "plan"));
       expect(values).toEqual(enabled ? [true, true] : [undefined, undefined]);
     }
+  });
+
+  test("gates context and search limit on session.directory_context.v1 capability", async () => {
+    const context: SessionDirectorySearchContext = {
+      kind: "task",
+      taskId: "odt-42",
+      externalSessionId: "ses-9",
+    };
+    for (const supported of [false, true]) {
+      const received: SessionDirectoryListInput[] = [];
+      const host = createTestHostConnection({
+        hasCapability: (capability) =>
+          capability === REMOTE_SIDE_CHATS_CAPABILITY ||
+          (capability === REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY && supported),
+        client: {
+          sessionDirectoryList: async (input) => {
+            received.push(input);
+            return { entries: [], total: 0, nextCursor: null };
+          },
+        },
+      });
+      const { queryClient } = createTestClientConnection({ host });
+      await queryClient.fetchQuery(
+        sessionDirectorySearchQueryOptions(queryClient, "ws-1", "plan", context),
+      );
+      const expected: SessionDirectoryListInput = {
+        workspaceId: "ws-1",
+        query: "plan",
+        includeSideChats: true,
+        allWorkspaces: true,
+        order: "relevance",
+        limit: supported ? 5 : 6,
+      };
+      if (supported) {
+        expected.context = context;
+      }
+      expect(received).toEqual([expected]);
+    }
+  });
+
+  test("keys autocomplete searches without context collisions while preserving search invalidation", async () => {
+    const first = sessionDirectoryQueryKeys.search("ws-1", "fix", {
+      kind: "task",
+      taskId: "a:b",
+    });
+    const second = sessionDirectoryQueryKeys.search("ws-1", "fix", {
+      kind: "task",
+      taskId: "a",
+      externalSessionId: "b",
+    });
+    const workspaceKey = sessionDirectoryQueryKeys.search("ws-1", "fix", {
+      kind: "workspace",
+      workspaceSessionId: "a:b",
+    });
+
+    const { queryClient } = createTestClientConnection();
+    const firstEntries = [sessionEntryFixture(task, "First")];
+    const secondEntries = [sessionEntryFixture(task, "Second")];
+    const workspaceEntries = [sessionEntryFixture(chat, "Workspace")];
+    queryClient.setQueryData(first, firstEntries);
+    queryClient.setQueryData(second, secondEntries);
+    queryClient.setQueryData(workspaceKey, workspaceEntries);
+    expect(queryClient.getQueryData(first)).toBe(firstEntries);
+    expect(queryClient.getQueryData(second)).toBe(secondEntries);
+    expect(queryClient.getQueryData(workspaceKey)).toBe(workspaceEntries);
+
+    await invalidateTaskSessionDirectoryEntries(queryClient, "ws-1", ["a:b"]);
+    expect(queryClient.getQueryState(first)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(second)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(workspaceKey)?.isInvalidated).toBe(true);
   });
 
   test("reads the entries that start together in one host request", async () => {
@@ -184,18 +258,33 @@ describe("session directory invalidation", () => {
     expect(stale()).toEqual([false, true, false, true]);
   });
 
-  test("marks a chat entry stale only when a field that its card shows changes", async () => {
-    const record = {
+  test("marks a chat entry stale only when a field that its card shows or its runtime binding changes", async () => {
+    const record: Parameters<typeof invalidateWorkspaceSessionDirectoryEntry>[3] = {
       id: "c-1",
+      externalSessionId: "ext-1",
       manualTitle: null,
       generatedTitle: "Plan",
       archivedAt: null,
-      runtimeKind: "codex" as const,
+      runtimeKind: "codex",
       selectedModel: null,
     };
     const activity = seed();
     await invalidateWorkspaceSessionDirectoryEntry(activity.queryClient, "ws-1", record, record);
     expect(activity.stale()).toEqual([false, false, false, false]);
+    const bound = seed();
+    await invalidateWorkspaceSessionDirectoryEntry(
+      bound.queryClient,
+      "ws-1",
+      { ...record, externalSessionId: null },
+      record,
+    );
+    expect(bound.stale()).toEqual([true, false, false, true]);
+    const handedOff = seed();
+    await invalidateWorkspaceSessionDirectoryEntry(handedOff.queryClient, "ws-1", record, {
+      ...record,
+      externalSessionId: "ext-2",
+    });
+    expect(handedOff.stale()).toEqual([true, false, false, true]);
     const renamed = seed();
     await invalidateWorkspaceSessionDirectoryEntry(renamed.queryClient, "ws-1", record, {
       ...record,
