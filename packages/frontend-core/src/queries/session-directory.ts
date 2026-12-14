@@ -72,9 +72,15 @@ export const matchesSessionDirectorySearchScope = (
   queryKey[2] === "search" &&
   queryKey[3] === contextKey;
 
+/** True when the connected host supports `context` ranking on `session_directory_list`. */
+export const supportsSessionDirectoryContext = (queryClient: QueryClient): boolean =>
+  connectionOf(queryClient).host.hasCapability?.(REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY) !==
+  false;
+
 /**
- * Sessions of every open workspace that match the text, ordered by match class, context scope,
- * field priority, text match quality, and recency. Archived chats are excluded.
+ * Sessions matching the query, ordered by match class, context scope, field priority, text match
+ * quality, and recency. A bare `@` query (`""`) with context reads only the current workspace (and
+ * current task when inside a task) so same-context sessions load immediately.
  */
 export const sessionDirectorySearchQueryOptions = (
   queryClient: QueryClient,
@@ -85,20 +91,21 @@ export const sessionDirectorySearchQueryOptions = (
   queryOptions<SessionDirectoryEntry[]>({
     queryKey: sessionDirectoryQueryKeys.search(workspaceId, query, context),
     queryFn: async () => {
-      const supportsContext =
-        connectionOf(queryClient).host.hasCapability?.(
-          REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
-        ) !== false;
+      const supportsContext = supportsSessionDirectoryContext(queryClient);
+      const currentContextOnly = query.length === 0 && supportsContext && Boolean(context);
       const input: SessionDirectoryListInput = {
         workspaceId,
         query,
         ...sideChatDirectoryInput(queryClient),
-        allWorkspaces: true,
+        allWorkspaces: !currentContextOnly,
         order: "relevance",
         limit: supportsContext ? SESSION_SEARCH_LIMIT : LEGACY_SESSION_SEARCH_LIMIT,
       };
       if (supportsContext && context) {
         input.context = context;
+        if (currentContextOnly && context.kind === "task") {
+          input.taskId = context.taskId;
+        }
       }
       return (await connectionHost(queryClient).sessionDirectoryList(input)).entries;
     },

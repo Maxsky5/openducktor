@@ -149,11 +149,13 @@ export type ReferenceTriggerSupport = {
   supportsSubagentReferences: boolean;
   /** True when the composer has a session mention scope. */
   supportsSessionMentions: boolean;
+  /** True when the composer is inside a task or chat and bare `@` can offer same-context sessions. */
+  hasSessionMentionContext?: boolean;
 };
 
 /**
- * True when `@` and this query can show the menu. Sessions need at least one character, so a bare
- * `@` opens the menu only for files or subagents.
+ * True when `@` and this query can show the menu. A bare `@` opens the menu for files, subagents,
+ * or same-context sessions; non-contextual session mentions need at least one character.
  */
 export const isReferenceTriggerAvailable = (
   support: ReferenceTriggerSupport,
@@ -161,7 +163,8 @@ export const isReferenceTriggerAvailable = (
 ): boolean =>
   support.supportsFileSearch ||
   support.supportsSubagentReferences ||
-  (support.supportsSessionMentions && query.length > 0);
+  (support.supportsSessionMentions &&
+    (query.length > 0 || support.hasSessionMentionContext === true));
 
 /**
  * The failure that the `@` menu shows when it has room for one: a failed file search, then a

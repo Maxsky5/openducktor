@@ -29,6 +29,75 @@ export const sessionDirectoryEntrySubtitle = (
   return Number.isNaN(lastActivity) ? kind : `${kind} · ${formatElapsedAgo(now - lastActivity)}`;
 };
 
+/** How one session row displays in the `@` autocomplete menu on desktop and mobile. */
+export type SessionDirectoryMenuItem = {
+  readonly title: string;
+  readonly badge: string | null;
+  readonly inCurrentContext: boolean;
+};
+
+const elapsedActivityLabel = (lastActivityAt: string, now: number): string | null => {
+  const parsed = Date.parse(lastActivityAt);
+  return Number.isNaN(parsed) ? null : formatElapsedAgo(now - parsed);
+};
+
+const joinMeta = (parts: readonly (string | null | undefined)[]): string =>
+  parts.filter((part): part is string => Boolean(part)).join(" · ");
+
+/**
+ * Formats the title and badge of a session row for the `@` menu. Sessions from the active task
+ * show their role label and sequence number (`Spec #1`, `Spec #2`) with a `This task` badge;
+ * sessions from the active chat family show a `This chat` badge.
+ */
+export const sessionDirectoryMenuItem = (
+  entry: Pick<
+    SessionDirectoryEntry,
+    "displayName" | "kind" | "sideChat" | "roleLabel" | "roleSessionNumber" | "inCurrentContext"
+  >,
+): SessionDirectoryMenuItem => {
+  if (!entry.inCurrentContext) {
+    return { title: entry.displayName, badge: null, inCurrentContext: false };
+  }
+  if (entry.kind === "task") {
+    if (entry.sideChat) {
+      return { title: entry.displayName, badge: "This task", inCurrentContext: true };
+    }
+    const compactTitle =
+      entry.roleLabel && entry.roleSessionNumber !== undefined
+        ? `${entry.roleLabel} #${entry.roleSessionNumber}`
+        : (entry.roleLabel ?? entry.displayName);
+    return { title: compactTitle, badge: "This task", inCurrentContext: true };
+  }
+  return { title: entry.displayName, badge: "This chat", inCurrentContext: true };
+};
+
+/**
+ * Formats the subtitle of a session row for the `@` menu, omitting redundant workspace/task text
+ * for entries in the active task or chat family.
+ */
+export const sessionDirectoryMenuSubtitle = (
+  entry: Pick<
+    SessionDirectoryEntry,
+    "workspaceName" | "kind" | "lastActivityAt" | "sideChat" | "inCurrentContext"
+  >,
+  now: number,
+): string => {
+  if (!entry.inCurrentContext) {
+    return sessionDirectoryEntrySubtitle(entry, now);
+  }
+  const age = elapsedActivityLabel(entry.lastActivityAt, now);
+  if (entry.kind === "task") {
+    if (entry.sideChat) {
+      const origin = entry.sideChat.parentShortTitle
+        ? `Side chat of ${entry.sideChat.parentShortTitle}`
+        : "Side chat";
+      return joinMeta([origin, age]);
+    }
+    return age ?? "Task session";
+  }
+  return joinMeta([entry.sideChat ? "Side chat" : "Parent chat", age]);
+};
+
 /** How a session chip shows from the read of its directory entry. */
 export type SessionChipState = {
   label: string;

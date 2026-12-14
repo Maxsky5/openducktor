@@ -4,7 +4,7 @@ import {
   type SessionDirectoryEntry,
   type SessionDirectorySearchContext,
 } from "@openducktor/contracts";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import type {
   AgentChatComposerDraft,
@@ -19,6 +19,7 @@ import {
   sessionDirectoryQueryKeys,
   sessionDirectorySearchQueryOptions,
   sessionEntryQueryOptions,
+  supportsSessionDirectoryContext,
   useSessionMentionsAvailable,
 } from "../../queries/session-directory";
 import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "../../queries/skipped-query";
@@ -93,7 +94,10 @@ const SKIPPED_SESSION_SEARCH_OPTIONS = skippedQueryOptions<SessionDirectoryEntry
   staleTime: Number.POSITIVE_INFINITY,
 });
 
-/** Debounces `activeQuery` within one composer scope and clears immediately on scope change or close. */
+/**
+ * Debounces typed queries within one composer scope, settles bare `@` (`""`) immediately so
+ * same-context sessions appear right away, and clears immediately on scope change or close.
+ */
 const useScopedSettledQuery = (
   scopeKey: string | null,
   activeQuery: string | null,
@@ -106,13 +110,19 @@ const useScopedSettledQuery = (
       setSettled(null);
       return;
     }
+    if (activeQuery.length === 0) {
+      setSettled({ scopeKey, query: "" });
+      return;
+    }
     const timer = setTimeout(
       () => setSettled({ scopeKey, query: activeQuery }),
       SESSION_SEARCH_DEBOUNCE_MS,
     );
     return () => clearTimeout(timer);
   }, [activeQuery, scopeKey]);
-  if (activeQuery === null || scopeKey === null || settled?.scopeKey !== scopeKey) return null;
+  if (activeQuery === null || scopeKey === null) return null;
+  if (activeQuery.length === 0) return "";
+  if (settled?.scopeKey !== scopeKey) return null;
   return settled.query;
 };
 
@@ -120,54 +130,78 @@ const filterMentionEntries = (
   entries: readonly SessionDirectoryEntry[] | undefined,
   workspaceId: string | undefined,
   currentSessionId: string | null,
+  currentContextOnly: boolean,
 ): SessionDirectoryEntry[] =>
   (entries ?? [])
     .filter(
-      (entry) => entry.address.workspaceId !== workspaceId || entry.sessionId !== currentSessionId,
+      (entry) =>
+        (entry.address.workspaceId !== workspaceId || entry.sessionId !== currentSessionId) &&
+        (!currentContextOnly || entry.inCurrentContext === true),
     )
     .slice(0, SESSION_MENTION_MENU_LIMIT);
 
+const resolveActiveMentionQuery = (
+  scope: SessionMentionScope | null,
+  query: string | null,
+  supportsContext: boolean,
+): string | null => {
+  if (scope === null || query === null) return null;
+  if (query.length > 0) return query;
+  return scope.context !== null && supportsContext ? query : null;
+};
+
+const sessionMentionSearchOptions = (
+  queryClient: QueryClient,
+  scope: SessionMentionScope | null,
+  settledQuery: string | null,
+  contextKey: string | null,
+) => {
+  if (scope === null || settledQuery === null) return SKIPPED_SESSION_SEARCH_OPTIONS;
+  return {
+    ...sessionDirectorySearchQueryOptions(
+      queryClient,
+      scope.workspaceId,
+      settledQuery,
+      scope.context,
+    ),
+    placeholderData: (
+      previousData: SessionDirectoryEntry[] | undefined,
+      previousQuery: { readonly queryKey: readonly unknown[] } | undefined,
+    ) =>
+      previousQuery &&
+      contextKey !== null &&
+      matchesSessionDirectorySearchScope(previousQuery.queryKey, scope.workspaceId, contextKey)
+        ? previousData
+        : undefined,
+  };
+};
+
 /**
  * The sessions that the `@` menu offers for the query: at most 5, ranked for the current composer
- * context, without the current session. A null scope, a null query, or a bare `@` offers none.
- * Typing waits as long as a file search after the last key, keeping previous rows only for the
- * same composer context while the next query loads.
+ * context, without the current session. A bare `@` proposes only sessions from the current task or
+ * chat family on hosts that support context ranking; a null scope or null query offers none.
+ * Typed queries wait as long as a file search after the last key, keeping previous rows only for
+ * the same composer context while the next query loads.
  */
 export const useSessionMentionResults = (
   scope: SessionMentionScope | null,
   query: string | null,
 ): SessionMentionResults => {
   const queryClient = useQueryClient();
+  const supportsContext = supportsSessionDirectoryContext(queryClient);
   const contextKey = scope === null ? null : sessionDirectoryContextKey(scope.context);
   const scopeKey = scope === null ? null : `${scope.workspaceId}\0${contextKey}`;
-  const activeQuery = scope !== null && query !== null && query.length > 0 ? query : null;
+  const activeQuery = resolveActiveMentionQuery(scope, query, supportsContext);
+  const currentContextOnly = activeQuery === "";
   const settledQuery = useScopedSettledQuery(scopeKey, activeQuery);
   const search = useQuery(
-    scope !== null && settledQuery !== null
-      ? {
-          ...sessionDirectorySearchQueryOptions(
-            queryClient,
-            scope.workspaceId,
-            settledQuery,
-            scope.context,
-          ),
-          placeholderData: (previousData, previousQuery) =>
-            previousQuery &&
-            contextKey !== null &&
-            matchesSessionDirectorySearchScope(
-              previousQuery.queryKey,
-              scope.workspaceId,
-              contextKey,
-            )
-              ? previousData
-              : undefined,
-        }
-      : SKIPPED_SESSION_SEARCH_OPTIONS,
+    sessionMentionSearchOptions(queryClient, scope, settledQuery, contextKey),
   );
   const currentSessionId = scope?.currentSessionId ?? null;
   const entries = useMemo(
-    () => filterMentionEntries(search.data, scope?.workspaceId, currentSessionId),
-    [currentSessionId, scope?.workspaceId, search.data],
+    () =>
+      filterMentionEntries(search.data, scope?.workspaceId, currentSessionId, currentContextOnly),
+    [currentContextOnly, currentSessionId, scope?.workspaceId, search.data],
   );
   if (activeQuery === null) return NO_SESSION_RESULTS;
   return {

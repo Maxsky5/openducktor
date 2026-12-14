@@ -173,7 +173,7 @@ export function useComposerSuggestions(
     searchFiles,
     "Failed to search files.",
   );
-  // A bare `@` keeps the menu of files and subagents. Sessions need at least one character.
+  // A bare `@` proposes sessions from the current task or chat first, followed by subagents and files.
   const sessions = useSessionMentionResults(sessionMentionScope, referenceQuery);
 
   const commandCatalog = slashCommands.slashCommands;

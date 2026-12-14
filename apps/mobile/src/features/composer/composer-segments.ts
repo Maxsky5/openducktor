@@ -4,6 +4,7 @@ import {
   type SessionChipDisplays,
   sessionChipDisplayOf,
   sessionDirectoryKindLabel,
+  sessionDirectoryMenuItem,
 } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import type {
   AgentFileSearchResult,
@@ -307,13 +308,16 @@ export const suggestionText = (suggestion: ComposerSuggestion): SuggestionText =
       };
     }
     case "session": {
+      const menu = sessionDirectoryMenuItem(suggestion.entry);
       const kind = sessionDirectoryKindLabel(suggestion.entry);
       return {
-        title: suggestion.entry.displayName,
+        title: menu.title,
         subtitle: kind,
         description: null,
-        source: null,
-        accessibilityLabel: `${kind} ${suggestion.entry.displayName}`,
+        source: menu.badge,
+        accessibilityLabel: menu.badge
+          ? `${menu.badge}, ${menu.title}`
+          : `${kind} ${suggestion.entry.displayName}`,
       };
     }
   }

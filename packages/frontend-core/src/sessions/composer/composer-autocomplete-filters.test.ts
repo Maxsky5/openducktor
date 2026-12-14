@@ -114,7 +114,7 @@ describe("composer autocomplete filters", () => {
     ).toEqual(["session:chat:c-1", "file:read", "subagent:reader"]);
   });
 
-  test("opens the @ menu for sessions only with a query", () => {
+  test("opens the @ menu for bare @ when the composer has session mention context", () => {
     const sessionsOnly = {
       supportsFileSearch: false,
       supportsSubagentReferences: false,
@@ -122,6 +122,9 @@ describe("composer autocomplete filters", () => {
     };
     expect(isReferenceTriggerAvailable(sessionsOnly, "")).toBe(false);
     expect(isReferenceTriggerAvailable(sessionsOnly, "fix")).toBe(true);
+    expect(
+      isReferenceTriggerAvailable({ ...sessionsOnly, hasSessionMentionContext: true }, ""),
+    ).toBe(true);
     expect(isReferenceTriggerAvailable({ ...sessionsOnly, supportsFileSearch: true }, "")).toBe(
       true,
     );

@@ -126,7 +126,9 @@ describe("useSessionMentionResults", () => {
     context: taskContextB,
   };
 
-  test("skips bare @ queries, keeps same-context placeholder rows while typing, and drops stale rows immediately on context switch or close", async () => {
+  test("proposes only same-context sessions immediately on bare @, keeps same-context placeholder rows while typing, and drops stale rows on context switch or close", async () => {
+    const entryAInContext: SessionDirectoryEntry = { ...entryA, inCurrentContext: true };
+    const entryBInContext: SessionDirectoryEntry = { ...entryB, inCurrentContext: true };
     const requests: SessionDirectoryListInput[] = [];
     let pendingNext: PromiseWithResolvers<SessionDirectoryListResult> | null = null;
     const connection = createTestClientConnection({
@@ -139,50 +141,72 @@ describe("useSessionMentionResults", () => {
             return current.promise;
           }
           if (input.context?.kind === "task" && input.context.taskId === "odt-2") {
-            return { entries: [entryB], total: 1, nextCursor: null };
+            return { entries: [entryBInContext, entryA], total: 2, nextCursor: null };
           }
-          return { entries: [entryA], total: 1, nextCursor: null };
+          return { entries: [entryAInContext, entryB], total: 2, nextCursor: null };
         },
       },
     });
 
+    const draftScope: SessionMentionScope = {
+      workspaceId: "ws-1",
+      currentSessionId: null,
+      context: null,
+    };
     const view = renderHook<ReturnType<typeof useSessionMentionResults>, ResultsHookProps>(
       ({ scope, query }) => useSessionMentionResults(scope, query),
       {
-        initialProps: { scope: scopeTaskA, query: "" },
+        initialProps: { scope: draftScope, query: "" },
         wrapper: wrapperFor(connection),
       },
     );
 
-    // Bare `@` does not query.
+    // Bare `@` without task/chat context (such as a new chat draft) does not query.
     act(() => {
       jest.advanceTimersByTime(200);
     });
     expect(requests).toHaveLength(0);
     expect(view.result.current).toEqual({ entries: [], error: null, isPending: false });
 
-    // Typing `"a"` waits 100 ms then sends task A context.
+    // Bare `@` inside a task queries immediately (no 100 ms debounce) scoped to the task and keeps
+    // only `inCurrentContext` sessions.
+    view.rerender({ scope: scopeTaskA, query: "" });
+    await waitFor(() => expect(view.result.current.entries).toEqual([entryAInContext]));
+    expect(requests[0]).toMatchObject({
+      workspaceId: "ws-1",
+      query: "",
+      taskId: "odt-1",
+      context: taskContextA,
+      allWorkspaces: false,
+    });
+
+    // Typing `"a"` waits 100 ms then sends task A context across all workspaces.
     view.rerender({ scope: scopeTaskA, query: "a" });
     expect(view.result.current.isPending).toBe(true);
-    expect(requests).toHaveLength(0);
+    expect(requests).toHaveLength(1);
     act(() => {
       jest.advanceTimersByTime(100);
     });
-    await waitFor(() => expect(view.result.current.entries).toEqual([entryA]));
-    expect(requests[0]?.context).toEqual(taskContextA);
+    await waitFor(() => expect(requests).toHaveLength(2));
+    await waitFor(() => expect(view.result.current.entries).toEqual([entryAInContext, entryB]));
+    expect(requests[1]).toMatchObject({
+      query: "a",
+      context: taskContextA,
+      allWorkspaces: true,
+    });
 
-    // Typing `"au"` in the SAME context keeps `entryA` visible via scoped placeholderData while loading.
+    // Typing `"au"` in the SAME context keeps previous entries visible via scoped placeholderData while loading.
     const requestAu = Promise.withResolvers<SessionDirectoryListResult>();
     pendingNext = requestAu;
     view.rerender({ scope: scopeTaskA, query: "au" });
     act(() => {
       jest.advanceTimersByTime(100);
     });
-    await waitFor(() => expect(requests).toHaveLength(2));
-    expect(view.result.current.entries).toEqual([entryA]);
+    await waitFor(() => expect(requests).toHaveLength(3));
+    expect(view.result.current.entries).toEqual([entryAInContext, entryB]);
     expect(view.result.current.isPending).toBe(true);
     await act(async () => {
-      requestAu.resolve({ entries: [entryA], total: 1, nextCursor: null });
+      requestAu.resolve({ entries: [entryAInContext], total: 1, nextCursor: null });
     });
 
     // Switching composer context immediately clears stale task-A entries instead of reusing them.
@@ -194,13 +218,13 @@ describe("useSessionMentionResults", () => {
     act(() => {
       jest.advanceTimersByTime(100);
     });
-    await waitFor(() => expect(requests).toHaveLength(3));
-    expect(requests[2]?.context).toEqual(taskContextB);
+    await waitFor(() => expect(requests).toHaveLength(4));
+    expect(requests[3]?.context).toEqual(taskContextB);
     expect(view.result.current.entries).toEqual([]);
     await act(async () => {
-      requestTaskB.resolve({ entries: [entryB], total: 1, nextCursor: null });
+      requestTaskB.resolve({ entries: [entryBInContext], total: 1, nextCursor: null });
     });
-    await waitFor(() => expect(view.result.current.entries).toEqual([entryB]));
+    await waitFor(() => expect(view.result.current.entries).toEqual([entryBInContext]));
 
     // Closing `@` immediately clears results and cancels any pending debounce without fetching.
     const countBeforeClose = requests.length;
@@ -242,10 +266,24 @@ describe("useSessionMentionResults", () => {
       context: { kind: "workspace", workspaceSessionId: "c-self" },
     };
 
-    const view = renderHook(() => useSessionMentionResults(scope, "chat"), {
-      wrapper: wrapperFor(connection),
-    });
+    const view = renderHook<ReturnType<typeof useSessionMentionResults>, { query: string }>(
+      ({ query }) => useSessionMentionResults(scope, query),
+      {
+        initialProps: { query: "" },
+        wrapper: wrapperFor(connection),
+      },
+    );
 
+    // Older hosts without context ranking skip bare `@`.
+    act(() => {
+      jest.advanceTimersByTime(200);
+    });
+    expect(search).toHaveBeenCalledTimes(0);
+
+    view.rerender({ query: "chat" });
+    act(() => {
+      jest.advanceTimersByTime(100);
+    });
     await waitFor(() => expect(view.result.current.entries).toHaveLength(5));
     expect(search.mock.calls[0]?.[0]).toMatchObject({
       limit: 6,

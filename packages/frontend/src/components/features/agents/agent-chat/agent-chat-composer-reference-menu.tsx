@@ -14,8 +14,12 @@ import {
 import { AgentChatFileReferenceIcon } from "./agent-chat-file-reference-icon";
 import type { SessionDirectoryEntry } from "@openducktor/contracts";
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
-import { sessionDirectoryEntrySubtitle } from "@openducktor/frontend-core/sessions/session-directory-presentation";
+import {
+  sessionDirectoryMenuItem,
+  sessionDirectoryMenuSubtitle,
+} from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import type { ReferenceMenuItem } from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
+import { cn } from "@/lib/utils";
 import { SessionIcon } from "./agent-chat-session-icon";
 
 type AgentChatComposerReferenceMenuProps = {
@@ -121,12 +125,18 @@ export function AgentChatComposerReferenceMenu({
       {items.map((item, index) => {
         const isActive = index === activeIndex;
         if (item.kind === "session") {
+          const nextItem = items[index + 1];
+          const isEndOfCurrentContextGroup =
+            item.entry.inCurrentContext === true &&
+            nextItem !== undefined &&
+            !(nextItem.kind === "session" && nextItem.entry.inCurrentContext === true);
           return (
             <SessionReferenceMenuRow
               key={item.id}
               optionId={getComposerPopupOptionId(listboxId, index)}
               entry={item.entry}
               isActive={isActive}
+              showGroupDivider={isEndOfCurrentContextGroup}
               onSelect={onSelectSession}
             />
           );
@@ -160,27 +170,43 @@ function SessionReferenceMenuRow({
   optionId,
   entry,
   isActive,
+  showGroupDivider,
   onSelect,
 }: {
   optionId: string;
   entry: SessionDirectoryEntry;
   isActive: boolean;
+  showGroupDivider: boolean;
   onSelect: (entry: SessionDirectoryEntry) => void;
 }): ReactElement {
   // The time since the last activity tells apart the sessions of one role. It updates each minute.
-  const subtitle = useMinuteClockLabel((now) => sessionDirectoryEntrySubtitle(entry, now));
+  const subtitle = useMinuteClockLabel((now) => sessionDirectoryMenuSubtitle(entry, now));
+  const { title, badge, inCurrentContext } = sessionDirectoryMenuItem(entry);
   return (
     <AgentChatComposerMenuRow
       optionId={optionId}
       isActive={isActive}
+      className={showGroupDivider ? "border-b border-border" : undefined}
       onSelect={() => onSelect(entry)}
     >
-      <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-500/(--chip-fill) dark:text-indigo-300">
+      <span
+        className={cn(
+          "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full",
+          inCurrentContext
+            ? "bg-info-tint text-info-muted ring-1 ring-info-border"
+            : "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/(--chip-fill) dark:text-indigo-300",
+        )}
+      >
         <SessionIcon entry={entry} address={entry.address} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium text-foreground">
-          {entry.displayName}
+        <span className="flex items-center gap-2">
+          <span className="min-w-0 truncate text-sm font-medium text-foreground">{title}</span>
+          {badge ? (
+            <span className="shrink-0 rounded-full border border-info-border bg-info-surface px-1.5 py-0.5 text-[10px] font-medium leading-none text-info-muted">
+              {badge}
+            </span>
+          ) : null}
         </span>
         <span className="block truncate text-xs text-muted-foreground">{subtitle}</span>
       </span>

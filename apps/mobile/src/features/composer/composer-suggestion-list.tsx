@@ -1,7 +1,9 @@
 import { SessionChipRuntimeIcon } from "@/features/session/reference-chip";
-import { useSessionChipRuntime } from "@openducktor/frontend-core/sessions/session-directory-presentation";
+import {
+  sessionDirectoryMenuSubtitle,
+  useSessionChipRuntime,
+} from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
-import { sessionDirectoryEntrySubtitle } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import { memo, type ReactElement, type ReactNode } from "react";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -62,9 +64,9 @@ const iconFor = (suggestion: ComposerSuggestion): IconName => {
   );
 };
 
-/** The kind of a session row and the time since its last activity, such as `Chat · 6m ago`. */
+/** The subtitle of a session row, matching desktop's compact current-context formatting. */
 const sessionSubtitle = (suggestion: ComposerSuggestion, now: number): string | null =>
-  suggestion.kind === "session" ? sessionDirectoryEntrySubtitle(suggestion.entry, now) : null;
+  suggestion.kind === "session" ? sessionDirectoryMenuSubtitle(suggestion.entry, now) : null;
 
 /**
  * The colors of the round icon tile of a row: muted for commands and files, the purple family
@@ -92,6 +94,12 @@ const tileColors = (theme: AppTheme, suggestion: ComposerSuggestion) => {
         color: dark ? palette.emerald200 : palette.emerald700,
       };
     case "session":
+      if (suggestion.entry.inCurrentContext) {
+        return {
+          backgroundColor: theme.badges.info.surface,
+          color: theme.badges.info.text,
+        };
+      }
       return {
         backgroundColor: dark ? withAlpha(palette.indigo950, 0.5) : palette.indigo100,
         color: dark ? palette.indigo200 : palette.indigo700,
@@ -208,11 +216,24 @@ export function ComposerSuggestionList({
       >
         {/* The list shows at most 30 suggestions. */}
         {/* react-doctor-disable-next-line react-doctor/rn-no-scrollview-mapped-list */}
-        {items.map((item, index) => (
-          <SuggestionListRow key={item.id} index={index} onRowLayout={onRowLayout}>
-            <SuggestionRow suggestion={item} isActive={index === activeIndex} onPick={onPick} />
-          </SuggestionListRow>
-        ))}
+        {items.map((item, index) => {
+          const nextItem = items[index + 1];
+          const showGroupDivider =
+            item.kind === "session" &&
+            item.entry.inCurrentContext === true &&
+            nextItem !== undefined &&
+            !(nextItem.kind === "session" && nextItem.entry.inCurrentContext === true);
+          return (
+            <SuggestionListRow key={item.id} index={index} onRowLayout={onRowLayout}>
+              <SuggestionRow
+                suggestion={item}
+                isActive={index === activeIndex}
+                showGroupDivider={showGroupDivider}
+                onPick={onPick}
+              />
+            </SuggestionListRow>
+          );
+        })}
       </ScrollView>
     </View>
   );
@@ -251,13 +272,62 @@ function SuggestionNotice({ text }: { text: string }): ReactElement {
   );
 }
 
+function SuggestionTile({
+  suggestion,
+  runtime,
+  tile,
+}: {
+  suggestion: ComposerSuggestion;
+  runtime: ReturnType<typeof useSessionChipRuntime>;
+  tile: ReturnType<typeof tileColors>;
+}): ReactElement {
+  return (
+    <View style={[styles.tile, { backgroundColor: tile.backgroundColor }]}>
+      {runtime ? (
+        <SessionChipRuntimeIcon runtime={runtime} size={14} />
+      ) : suggestion.kind === "session" && suggestion.entry.kind === "task" ? (
+        <SessionRoleGlyph
+          role={sessionRoleOf(suggestion.entry.address)}
+          size={14}
+          color={tile.color}
+        />
+      ) : (
+        <Icon name={iconFor(suggestion)} size={14} colorValue={tile.color} />
+      )}
+    </View>
+  );
+}
+
+function SuggestionBadge({
+  source,
+  isCurrentContextSession,
+}: {
+  source: string;
+  isCurrentContextSession: boolean;
+}): ReactElement {
+  return (
+    <View style={isCurrentContextSession ? styles.currentContextBadge : styles.source}>
+      <Text
+        variant="caption2"
+        overline={!isCurrentContextSession}
+        numberOfLines={1}
+        style={isCurrentContextSession ? styles.currentContextBadgeText : styles.sourceText}
+      >
+        {source}
+      </Text>
+    </View>
+  );
+}
+
 const SuggestionRow = memo(function SuggestionRow({
   suggestion,
   isActive,
+  showGroupDivider,
   onPick,
 }: {
   suggestion: ComposerSuggestion;
   isActive: boolean;
+  showGroupDivider: boolean;
   onPick: (suggestion: ComposerSuggestion) => void;
 }): ReactElement {
   const theme = useAppTheme();
@@ -265,6 +335,8 @@ const SuggestionRow = memo(function SuggestionRow({
   const { title, description, source, accessibilityLabel } = text;
   const subtitle = useMinuteClockLabel((now) => sessionSubtitle(suggestion, now)) ?? text.subtitle;
   const tile = tileColors(theme, suggestion);
+  const isCurrentContextSession =
+    suggestion.kind === "session" && suggestion.entry.inCurrentContext === true;
   const runtime = useSessionChipRuntime(suggestion.kind === "session" ? suggestion.entry : null);
   return (
     <Touchable
@@ -276,33 +348,20 @@ const SuggestionRow = memo(function SuggestionRow({
       accessibilityState={{ selected: isActive }}
       // The pressed highlight replaces the background of the row, so the active row keeps its
       // highlight on the touch area.
-      containerStyle={isActive ? styles.activeRow : null}
+      containerStyle={[
+        isActive ? styles.activeRow : null,
+        showGroupDivider ? styles.groupDivider : null,
+      ]}
       style={styles.row}
     >
-      <View style={[styles.tile, { backgroundColor: tile.backgroundColor }]}>
-        {runtime ? (
-          <SessionChipRuntimeIcon runtime={runtime} size={14} />
-        ) : suggestion.kind === "session" && suggestion.entry.kind === "task" ? (
-          <SessionRoleGlyph
-            role={sessionRoleOf(suggestion.entry.address)}
-            size={14}
-            color={tile.color}
-          />
-        ) : (
-          <Icon name={iconFor(suggestion)} size={14} colorValue={tile.color} />
-        )}
-      </View>
+      <SuggestionTile suggestion={suggestion} runtime={runtime} tile={tile} />
       <View style={styles.grow}>
         <View style={styles.titleLine}>
           <Text variant="callout" weight="medium" numberOfLines={1} style={styles.title}>
             {title}
           </Text>
           {source ? (
-            <View style={styles.source}>
-              <Text variant="caption2" overline numberOfLines={1} style={styles.sourceText}>
-                {source}
-              </Text>
-            </View>
+            <SuggestionBadge source={source} isCurrentContextSession={isCurrentContextSession} />
           ) : null}
         </View>
         {subtitle ? (
@@ -407,6 +466,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingVertical: theme.space.sm,
   },
   activeRow: { backgroundColor: theme.desktop.selectedSurface },
+  groupDivider: { borderBottomWidth: 1, borderBottomColor: theme.desktop.border },
   tile: {
     width: 28,
     height: 28,
@@ -425,4 +485,18 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.desktop.muted,
   },
   sourceText: { fontSize: 10, lineHeight: 12, color: theme.desktop.mutedForeground },
+  currentContextBadge: {
+    paddingHorizontal: theme.space.sm,
+    paddingVertical: 2,
+    borderRadius: theme.radius.pill,
+    borderWidth: 1,
+    borderColor: theme.badges.info.border,
+    backgroundColor: theme.badges.info.surface,
+  },
+  currentContextBadgeText: {
+    fontSize: 10,
+    lineHeight: 12,
+    fontWeight: "500",
+    color: theme.badges.info.text,
+  },
 }));

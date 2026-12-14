@@ -103,11 +103,13 @@ export function AgentChatComposerMenuRow({
   optionId,
   isActive,
   onSelect,
+  className,
   children,
 }: {
   optionId: string;
   isActive: boolean;
   onSelect: () => void;
+  className?: string | undefined;
   children: ReactNode;
 }): ReactElement {
   return (
@@ -120,6 +122,7 @@ export function AgentChatComposerMenuRow({
       className={cn(
         "flex w-full shrink-0 gap-3 px-3 py-2 text-left",
         isActive ? "bg-selected-surface" : "hover:bg-muted/80",
+        className,
       )}
       onPointerDown={(event) => {
         event.preventDefault();

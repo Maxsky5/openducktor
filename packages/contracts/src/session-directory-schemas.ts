@@ -33,7 +33,13 @@ export const sessionDirectoryEntrySchema = z.strictObject({
   sessionId: z.string().min(1),
   link: z.string().min(1),
   sideChat: z
-    .strictObject({ id: z.string().min(1), parent: sessionAddressSchema, parentTitle: z.string() })
+    .strictObject({
+      id: z.string().min(1),
+      parent: sessionAddressSchema,
+      parentTitle: z.string(),
+      /** Compact label of the parent task session within its task, such as `Planner #1`. */
+      parentShortTitle: z.string().min(1).optional(),
+    })
     .optional(),
   address: sessionAddressSchema,
   /** The name of the workspace of the session, as the workspace list shows it. */
@@ -42,6 +48,12 @@ export const sessionDirectoryEntrySchema = z.strictObject({
   kind: z.enum(["task", "workspace"]),
   taskId: z.string().min(1).optional(),
   role: z.string().min(1).optional(),
+  /** Human-readable role label of a task session, such as `Planner` or `Spec`. */
+  roleLabel: z.string().min(1).optional(),
+  /** 1-based chronological sequence number among active sessions of the same task and role. */
+  roleSessionNumber: z.number().int().min(1).optional(),
+  /** True on relevance searches when the entry belongs to the active task or chat family. */
+  inCurrentContext: z.boolean().optional(),
   /** The runner that runs the session. */
   runnerId: runnerIdSchema,
   runtimeKind: knownRuntimeKindSchema,

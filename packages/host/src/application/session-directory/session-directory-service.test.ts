@@ -1193,4 +1193,128 @@ describe("session directory", () => {
       "chat:greek-final-sigma",
     ]);
   });
+
+  test("assigns chronological roleSessionNumber, parentShortTitle, and inCurrentContext only on Tier 0 entries", async () => {
+    const parentRef = {
+      kind: "task_session" as const,
+      workspaceId: "ws",
+      taskId: "odt-1",
+      role: "spec",
+      first: native("spec-2"),
+    };
+    const d = createTestDirectory({
+      listTaskReferences: () =>
+        Effect.succeed([
+          { id: "odt-1", title: "Add Facebook login" },
+          { id: "odt-2", title: "Add Github login" },
+        ]),
+      listTaskSessions: () =>
+        Effect.succeed([
+          {
+            taskId: "odt-1",
+            agentSessions: [
+              record("spec-2", "spec", "2026-11-02T00:00:00Z"),
+              record("spec-1", "spec", "2026-11-01T00:00:00Z"),
+              record("plan-1", "planner", "2026-11-03T00:00:00Z"),
+              record("build-1", "build", "2026-11-04T00:00:00Z"),
+            ],
+          },
+          {
+            taskId: "odt-2",
+            agentSessions: [record("other-spec", "spec", "2026-11-05T00:00:00Z")],
+          },
+        ]),
+      listSideChats: () =>
+        Effect.succeed([
+          {
+            kind: "task_session",
+            id: "side-spec-2",
+            used: true,
+            readOnly: false,
+            title: "Check OAuth scopes",
+            parent: parentRef,
+            records: [record("side-ext", "spec", "2026-11-06T00:00:00Z")],
+          },
+        ]),
+      roleLabels: () =>
+        Effect.succeed(
+          new Map([
+            ["spec", "Spec"],
+            ["planner", "Planner"],
+            ["build", "Builder"],
+          ]),
+        ),
+    });
+
+    // Empty relevance query with task context marks only Tier 0 entries with `inCurrentContext: true`
+    // and numbers multiple Spec sessions chronologically (`Spec #1`, `Spec #2`) plus `parentShortTitle`.
+    const result = await run(
+      d.search({
+        workspaceId: "ws",
+        query: "",
+        context: { kind: "task", taskId: "odt-1", externalSessionId: "build-1" },
+        includeSideChats: true,
+        order: "relevance",
+        limit: 10,
+      }),
+    );
+    expect(
+      result.entries.map((entry) => ({
+        sessionId: entry.sessionId,
+        roleLabel: entry.roleLabel,
+        roleSessionNumber: entry.roleSessionNumber,
+        parentShortTitle: entry.sideChat?.parentShortTitle,
+        inCurrentContext: entry.inCurrentContext,
+      })),
+    ).toEqual([
+      {
+        sessionId: "task:odt-1:side-ext",
+        roleLabel: "Spec",
+        roleSessionNumber: undefined,
+        parentShortTitle: "Spec #2",
+        inCurrentContext: true,
+      },
+      {
+        sessionId: "task:odt-1:plan-1",
+        roleLabel: "Planner",
+        roleSessionNumber: 1,
+        parentShortTitle: undefined,
+        inCurrentContext: true,
+      },
+      {
+        sessionId: "task:odt-1:spec-2",
+        roleLabel: "Spec",
+        roleSessionNumber: 2,
+        parentShortTitle: undefined,
+        inCurrentContext: true,
+      },
+      {
+        sessionId: "task:odt-1:spec-1",
+        roleLabel: "Spec",
+        roleSessionNumber: 1,
+        parentShortTitle: undefined,
+        inCurrentContext: true,
+      },
+      {
+        sessionId: "task:odt-2:other-spec",
+        roleLabel: "Spec",
+        roleSessionNumber: 1,
+        parentShortTitle: undefined,
+        inCurrentContext: undefined,
+      },
+    ]);
+
+    // Typing `spec #2` matches `Spec #2` directly.
+    const byNumber = await run(
+      d.search({
+        workspaceId: "ws",
+        query: "spec #2",
+        context: { kind: "task", taskId: "odt-1", externalSessionId: "build-1" },
+        includeSideChats: true,
+        order: "relevance",
+        limit: 10,
+      }),
+    );
+    expect(byNumber.entries.map(({ sessionId }) => sessionId)).toEqual(["task:odt-1:spec-2"]);
+  });
 });

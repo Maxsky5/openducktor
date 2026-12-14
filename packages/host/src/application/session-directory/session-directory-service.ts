@@ -30,6 +30,7 @@ import {
 } from "../agent-sessions/session-foreground-readiness";
 import { sessionSendTargetKey } from "./session-send-tracker";
 import { rankSessionDirectorySources } from "./session-directory-relevance";
+import { activeTaskRecords, roleSessionNumbers } from "./session-directory-task-records";
 
 /** The failures of the reads that the Session Directory and the session tools join. */
 export type SessionDirectoryError =
@@ -96,7 +97,6 @@ export type DirectorySource = {
   readonly entry: SessionDirectoryEntry;
   readonly memberIds: readonly string[];
   readonly taskTitle?: string;
-  readonly roleLabel?: string;
 };
 
 export const liveStatus = (
@@ -110,28 +110,6 @@ export const liveStatus = (
 
 const recordActivity = (record: AgentSessionRecord): number =>
   record.lastActivityAt ?? Date.parse(record.startedAt);
-
-/** The records that end a handoff chain, each with the earlier members that it replaced. */
-const activeTaskRecords = (records: readonly AgentSessionRecord[]) => {
-  const earlier = new Set<string>();
-  const membersOfActive = new Map<string, string[]>();
-  for (const record of records) {
-    const links = record.handoff?.links ?? [];
-    const last = links.at(-1);
-    if (!last) continue;
-    for (const { runnerId, from } of links)
-      earlier.add(sessionSendTargetKey({ ...from, runnerId }));
-    const activeKey = sessionSendTargetKey({ ...last.to, runnerId: last.runnerId });
-    membersOfActive.set(activeKey, [
-      ...(membersOfActive.get(activeKey) ?? []),
-      ...links.map(({ from }) => from.externalSessionId),
-    ]);
-  }
-  return records.flatMap((record) => {
-    const key = sessionSendTargetKey(record);
-    return earlier.has(key) ? [] : [{ record, earlierSessionIds: membersOfActive.get(key) ?? [] }];
-  });
-};
 
 /** Lowercase text without accents, preserved for `order: "recent"` (`odt_list_sessions`). */
 const foldText = (value: string): string =>
@@ -210,7 +188,9 @@ const buildSessionDirectorySources = (input: {
   ) => {
     const title = titles.get(taskId);
     if (title === undefined) return;
-    for (const { record, earlierSessionIds } of activeTaskRecords(agentSessions)) {
+    const active = activeTaskRecords(agentSessions);
+    const roleNumberByKey = child ? null : roleSessionNumbers(active);
+    for (const { record, earlierSessionIds } of active) {
       const address: SessionAddress = {
         workspaceId: input.workspaceId,
         kind: "task",
@@ -218,7 +198,9 @@ const buildSessionDirectorySources = (input: {
         role: record.role,
         externalSessionId: record.externalSessionId,
       };
+      const recordKey = sessionSendTargetKey(record);
       const roleLabel = input.roleLabels.get(record.role) ?? record.role;
+      const roleSessionNumber = roleNumberByKey?.get(recordKey);
       const displayName = child?.title ?? `${title} · ${roleLabel}`;
       sources.push({
         entry: directoryEntry(address, record.externalSessionId, {
@@ -226,11 +208,13 @@ const buildSessionDirectorySources = (input: {
           runnerId: record.runnerId,
           ...(child && { sideChat: child.sideChat }),
           displayName,
+          roleLabel,
+          ...(roleSessionNumber !== undefined && { roleSessionNumber }),
           runtimeKind: record.runtimeKind,
           ...(record.runtimeProfileId && { runtimeProfileId: record.runtimeProfileId }),
           ...directoryModel(record.selectedModel),
           workingDirectory: record.workingDirectory,
-          status: liveStatus(snapshots.get(sessionSendTargetKey(record))),
+          status: liveStatus(snapshots.get(recordKey)),
           lastActivityAt: new Date(recordActivity(record)).toISOString(),
           archived: false,
         }),
@@ -238,7 +222,6 @@ const buildSessionDirectorySources = (input: {
           formatSessionId({ kind: "task", taskId, externalSessionId }),
         ),
         taskTitle: title,
-        roleLabel,
       });
     }
   };
@@ -286,7 +269,16 @@ const buildSessionDirectorySources = (input: {
       ),
     );
     if (!root) continue;
-    const sideChat = { id: child.id, parent: root.address, parentTitle: root.displayName };
+    const parentShortTitle =
+      root.roleLabel && root.roleSessionNumber !== undefined
+        ? `${root.roleLabel} #${root.roleSessionNumber}`
+        : undefined;
+    const sideChat = {
+      id: child.id,
+      parent: root.address,
+      parentTitle: root.displayName,
+      ...(parentShortTitle && { parentShortTitle }),
+    };
     if (child.kind === "workspace_session") addChat(child.record, sideChat);
     else if (root.address.kind === "task")
       addTask(root.address.taskId, child.records, { title: child.title, sideChat });

@@ -68,7 +68,7 @@ const fieldsOfSource = (source: DirectorySource) => {
     };
   }
   const role = entry.role;
-  const roleLabel = source.roleLabel;
+  const roleLabel = entry.roleLabel;
   const roleFields =
     role === undefined
       ? []
@@ -82,11 +82,15 @@ const fieldsOfSource = (source: DirectorySource) => {
       secondary: [...roleFields, entry.sideChat.parentTitle],
     };
   }
+  const roleNumberField =
+    roleLabel !== undefined && entry.roleSessionNumber !== undefined
+      ? [`${roleLabel} #${entry.roleSessionNumber}`]
+      : [];
   return {
     primary:
       source.taskTitle === undefined
-        ? [entry.displayName, ...taskIdFields]
-        : [source.taskTitle, entry.displayName, ...taskIdFields],
+        ? [entry.displayName, ...roleNumberField, ...taskIdFields]
+        : [source.taskTitle, entry.displayName, ...roleNumberField, ...taskIdFields],
     secondary: roleFields,
   };
 };
@@ -273,5 +277,10 @@ export const rankSessionDirectorySources = (
     accepted = ranked;
   }
 
-  return accepted.toSorted(compareRankedCandidates).map(({ entry }) => entry);
+  const hasContext = searchContext.context !== undefined;
+  return accepted
+    .toSorted(compareRankedCandidates)
+    .map(({ entry, scopeTier }) =>
+      hasContext && scopeTier === 0 ? { ...entry, inCurrentContext: true } : entry,
+    );
 };

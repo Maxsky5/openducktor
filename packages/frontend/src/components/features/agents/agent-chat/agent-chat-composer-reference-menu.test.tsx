@@ -1,5 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
+import type { SessionDirectoryEntry } from "@openducktor/contracts";
 import type { AgentFileSearchResult, AgentSubagentReference } from "@openducktor/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { AgentChatComposerReferenceMenu } from "./agent-chat-composer-reference-menu";
 import type { ReferenceMenuItem } from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
@@ -324,5 +326,110 @@ describe("AgentChatComposerReferenceMenu", () => {
     expect(listbox.contains(emptyFeedback)).toBe(false);
     expect(emptyFeedback.textContent).toContain("No files found.");
     expect(emptyFeedback.textContent).toContain("Try a different name or clear your search.");
+  });
+
+  test("renders current-task sessions with role number, badge, and group divider", () => {
+    const currentTaskSession: SessionDirectoryEntry = {
+      sessionId: "task:t-1:spec-2",
+      link: "ws-1/task:t-1:spec-2",
+      address: {
+        workspaceId: "ws-1",
+        kind: "task",
+        taskId: "t-1",
+        externalSessionId: "spec-2",
+        role: "spec",
+      },
+      workspaceName: "fairnest",
+      displayName: "Add Facebook login · Spec",
+      kind: "task",
+      taskId: "t-1",
+      role: "spec",
+      roleLabel: "Spec",
+      roleSessionNumber: 2,
+      inCurrentContext: true,
+      runnerId: "local",
+      runtimeKind: "opencode",
+      externalSessionId: "spec-2",
+      workingDirectory: "/repo",
+      status: "idle",
+      lastActivityAt: "2026-04-10T10:00:00.000Z",
+      archived: false,
+    };
+    const otherTaskSession: SessionDirectoryEntry = {
+      sessionId: "task:t-2:spec-1",
+      link: "ws-1/task:t-2:spec-1",
+      address: {
+        workspaceId: "ws-1",
+        kind: "task",
+        taskId: "t-2",
+        externalSessionId: "spec-1",
+        role: "spec",
+      },
+      workspaceName: "fairnest",
+      displayName: "Add GitHub login · Spec",
+      kind: "task",
+      taskId: "t-2",
+      role: "spec",
+      roleLabel: "Spec",
+      roleSessionNumber: 1,
+      runnerId: "local",
+      runtimeKind: "opencode",
+      externalSessionId: "spec-1",
+      workingDirectory: "/repo",
+      status: "idle",
+      lastActivityAt: "2026-04-09T10:00:00.000Z",
+      archived: false,
+    };
+    const onSelectSession = mock((_entry: SessionDirectoryEntry) => {});
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AgentChatComposerReferenceMenu
+          listboxId={LISTBOX_ID}
+          items={[
+            {
+              kind: "session",
+              id: `session:${currentTaskSession.sessionId}`,
+              entry: currentTaskSession,
+            },
+            {
+              kind: "session",
+              id: `session:${otherTaskSession.sessionId}`,
+              entry: otherTaskSession,
+            },
+            ...subagentItems(SUBAGENTS),
+          ]}
+          activeIndex={0}
+          fileSearchError={null}
+          isFileSearchPending={false}
+          isFileSearchLoading={false}
+          supportsSubagentReferences={true}
+          subagentsError={null}
+          isSubagentsLoading={false}
+          onSelectFile={() => {}}
+          onRetrySubagents={null}
+          onSelectSubagent={() => {}}
+          onSelectSession={onSelectSession}
+          sessionSearchError={null}
+        />
+      </QueryClientProvider>,
+    );
+
+    const options = screen.getAllByRole("option");
+    expect(options).toHaveLength(3);
+    expect(options[0]?.textContent).toContain("Spec #2");
+    expect(options[0]?.textContent).toContain("This task");
+    expect(options[0]?.textContent).not.toContain("Add Facebook login");
+    expect(options[0]?.className).toContain("border-b");
+
+    expect(options[1]?.textContent).toContain("Add GitHub login · Spec");
+    expect(options[1]?.textContent).not.toContain("This task");
+    expect(options[1]?.className).not.toContain("border-b");
+
+    fireEvent.pointerDown(options[0]!);
+    expect(onSelectSession).toHaveBeenCalledWith(currentTaskSession);
   });
 });
