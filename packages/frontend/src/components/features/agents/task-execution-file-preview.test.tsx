@@ -684,7 +684,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
   previewTest(
     "opens HTML as source and keeps the unsaved draft and editor through preview",
     async () => {
-      const selectedFile = { rootPath: "/repo", relativePath: "page.HTM" };
+      const selectedFile = { rootPath: "/repo", relativePath: "examples/nested/page.HTM" };
       readTextFileMock.mockResolvedValue(textFileResult(selectedFile, "before"));
       const preview = spyOn(isolatedPreview, "IsolatedHtmlPreview").mockImplementation(
         ({ html }) => <pre>{html}</pre>,
@@ -693,6 +693,11 @@ describe("TaskExecutionSelectedFilePreview", () => {
       render(renderPreview({ selectedFile, onClose: () => {} }));
       const source = await screen.findByRole("radio", { name: "Source" });
       expect(source.getAttribute("aria-checked")).toBe("true");
+      expect(screen.getByTitle(selectedFile.relativePath).textContent).toBe(
+        selectedFile.relativePath,
+      );
+      expect(screen.getByText("page.HTM")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
       expect(preview).not.toHaveBeenCalled();
       const item = firstCodeViewItem();
       act(() =>
@@ -701,6 +706,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       await waitForDirtyFile();
       fireEvent.click(screen.getByRole("radio", { name: "Preview" }));
       expect(screen.getByText("<h1>Draft</h1>")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
       expect(writeTextFileMock).not.toHaveBeenCalled();
       fireEvent.click(source);
       expect(screen.queryByText("<h1>Draft</h1>")).toBeNull();
@@ -787,7 +793,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
           }),
         ),
       );
-      await screen.findByText("/repo/first.png");
+      await screen.findByTitle("/repo/first.png");
       await waitFor(() =>
         expect(
           latestQueryClient?.getQueryData<WorkspaceTextFileReadResult>(
@@ -823,7 +829,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
           scope: { kind: "local" },
         }),
       );
-      expect(screen.getByText("/repo/first.png")).toBeTruthy();
+      expect(screen.getByTitle("/repo/first.png")).toBeTruthy();
     } finally {
       view.unmount();
       await act(async () => nextRead.resolve({ ...result, relativePath: "next.png" }));
@@ -1008,7 +1014,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
     );
 
     await waitFor(() => expect(readTextFileMock).toHaveBeenCalledTimes(2));
-    expect(screen.getByText("src/first.ts")).toBeTruthy();
+    expect(screen.getByTitle("src/first.ts")).toBeTruthy();
     expect(screen.getByText("const first = true;")).toBe(previous);
     expect(screen.queryByText("Loading...")).toBeNull();
     expect(screen.queryByText("Loading file…")).toBeNull();
@@ -1035,7 +1041,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
     act(() => notifyStatsChanged?.());
 
     await screen.findByText("const second = true;");
-    expect(screen.getByText("src/second.ts")).toBeTruthy();
+    expect(screen.getByTitle("src/second.ts")).toBeTruthy();
     expect(screen.getByLabelText("Selected file preview").getAttribute("aria-busy")).toBe("false");
   });
 
@@ -1066,9 +1072,9 @@ describe("TaskExecutionSelectedFilePreview", () => {
       view.rerender(renderPreview({ selectedFile: secondFile, onClose }));
 
       await waitFor(() => expect(readTextFileMock).toHaveBeenCalledTimes(2));
-      expect(screen.queryAllByText("src/first.ts").length).toBe(0);
+      expect(screen.queryAllByTitle("src/first.ts").length).toBe(0);
       expect(screen.queryAllByText("const first = true;").length).toBe(0);
-      expect(screen.getByText("src/second.ts")).toBeTruthy();
+      expect(screen.getByTitle("src/second.ts")).toBeTruthy();
       expect(screen.getByText("Loading file…")).toBeTruthy();
       expect(screen.queryAllByText("Loading...").length).toBe(0);
     },

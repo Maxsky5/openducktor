@@ -2,7 +2,6 @@ import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/bac
 import { ShortcutScope, ShortcutButton } from "@/features/shortcuts/shortcut-controls";
 
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
-import { Check } from "lucide-react";
 import type {
   RunnerId,
   WorkspaceFileScope,
@@ -13,7 +12,7 @@ import { type FileContents, getFiletypeFromFileName } from "@pierre/diffs";
 import type { EditorFocus } from "@/types/editor-focus";
 import { cn } from "@/lib/utils";
 import { useQuery } from "@tanstack/react-query";
-import { LoaderCircle, Save, X } from "lucide-react";
+import { Check, CodeXml, Eye, LoaderCircle, Save, X } from "lucide-react";
 import {
   memo,
   type ReactElement,
@@ -615,12 +614,20 @@ function FilePreviewHeader({
   const showsUnsavedIndicator = isAvailable && saveState !== "clean";
   const isSaving = saveState === "saving";
   const saveLabel = isSaving ? "Saving file" : "Save file";
+  const nameStart = relativePath.lastIndexOf("/") + 1;
   return (
-    <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-3">
+    <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-2.5">
       <FileTypeIcon filePath={relativePath} className="size-4 text-muted-foreground" />
       <div className="flex min-w-0 flex-1 items-center gap-2">
-        <span title={relativePath} className="truncate text-sm font-medium">
-          {relativePath}
+        <span title={relativePath} className="flex min-w-0 items-baseline text-sm">
+          {nameStart > 0 && (
+            <span dir="rtl" className="truncate text-muted-foreground">
+              <bdi dir="ltr">{relativePath.slice(0, nameStart)}</bdi>
+            </span>
+          )}
+          <span className="max-w-full shrink-0 truncate font-medium">
+            {relativePath.slice(nameStart)}
+          </span>
         </span>
         {showsUnsavedIndicator ? (
           <span
@@ -638,15 +645,25 @@ function FilePreviewHeader({
           value={htmlMode}
           onValueChange={onHtmlModeChange}
         >
-          <ToggleTabsItem className="px-2 text-xs" value="source">
-            Source
+          <ToggleTabsItem
+            className="w-8 px-0"
+            value="source"
+            aria-label="Source"
+            title="Show HTML source"
+          >
+            <CodeXml className="size-4" aria-hidden="true" />
           </ToggleTabsItem>
-          <ToggleTabsItem className="px-2 text-xs" value="preview">
-            Preview
+          <ToggleTabsItem
+            className="w-8 px-0"
+            value="preview"
+            aria-label="Preview"
+            title="Preview HTML"
+          >
+            <Eye className="size-4" aria-hidden="true" />
           </ToggleTabsItem>
         </ToggleTabs>
       )}
-      {isAvailable ? (
+      {isAvailable && !htmlMode ? (
         <ShortcutButton
           shortcutId="file-save"
           type="button"

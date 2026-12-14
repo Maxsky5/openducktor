@@ -27,6 +27,9 @@ const BLOCK_OPEN = '<cited_passages version="1">';
 const BLOCK_CLOSE = "</cited_passages>";
 const INTRO =
   'Lines that start with "> " quote Markdown from this conversation or its task artifacts. Lines that start with "| " are the user\'s comment on that quote.';
+// Earlier version 1 messages predate artifact citations.
+const REPLY_ONLY_INTRO =
+  'Lines that start with "> " quote this conversation. Lines that start with "| " are the user\'s comment on that quote.';
 const PASSAGE_CLOSE = "</passage>";
 const REF_PREFIX = "ref: ";
 const QUOTE_PREFIX = ">";
@@ -160,7 +163,7 @@ export const readSentCitations = (
   const [intro, blank, ...lines] = text
     .slice(start + BLOCK_OPEN.length + 1, closeIndex)
     .split("\n");
-  if (intro !== INTRO || blank !== "") return null;
+  if ((intro !== INTRO && intro !== REPLY_ONLY_INTRO) || blank !== "") return null;
   const items = readPassages(lines);
   return items ? { start: text.slice(0, start).trimEnd().length, end, items } : null;
 };
