@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   inlineCodeLines,
   inlineParagraph,
-  isCode,
+  isInlineCode,
   type InlineParagraph,
 } from "./inline-code-layout";
 import { parseMarkdownDocument } from "./markdown-document";
@@ -41,7 +41,9 @@ describe("inline code backgrounds", () => {
       [0, "id"],
       [5, "id"],
     ]);
-    expect(parts.filter((part) => isCode(part.run)).map(({ run }) => run.start)).toEqual([2, 7]);
+    expect(
+      parts.filter((part) => isInlineCode(part.run.format)).map(({ run }) => run.start),
+    ).toEqual([2, 7]);
   });
 
   test("keeps the native offsets of bare links, hard breaks and surrogate pairs", () => {
@@ -64,7 +66,7 @@ describe("inline code backgrounds", () => {
     expect(
       parts.map((line) =>
         line
-          .filter((part) => isCode(part.run))
+          .filter((part) => isInlineCode(part.run.format))
           .map(({ text, first, last }) => ({ text, first, last })),
       ),
     ).toEqual([
@@ -86,8 +88,10 @@ describe("inline code backgrounds", () => {
       bold: true,
       italic: true,
     });
-    expect(source.runs.filter((run) => run.text === "file.ts").map(isCode)).toEqual([false, true]);
-    expect(paragraph("[`file.ts`](/path)").hasCode).toBe(false);
+    expect(
+      source.runs.filter((run) => run.text === "file.ts").map((run) => isInlineCode(run.format)),
+    ).toEqual([false, true]);
+    expect(paragraph("[`file.ts`](/path)").codeEnd).toBe(0);
   });
 
   test("reserves spacing on punctuation without adding characters to selectable text", () => {
@@ -98,6 +102,17 @@ describe("inline code backgrounds", () => {
     expect(android.text).toBe(ios.text);
     expect(android.runs.find((run) => run.text === ":")).toMatchObject({ before: 1, after: 1 });
     expect(ios.runs.find((run) => run.text === "foo")).toMatchObject({ after: 1 });
+  });
+
+  test("counts extra Android spacing only on the line that contains the punctuation", () => {
+    const source = paragraph("`x`, then (`y`) and more", { android: true });
+    const [first, second] = layout(source, "x, then ", "(y) and ", "more");
+    expect(first?.map((part) => part.text)).toEqual(["x"]);
+    expect(second?.map((part) => [part.text, part.extraInsets])).toEqual([
+      ["(", 1],
+      ["y", 0],
+    ]);
+    expect(source.codeEnd).toBe("x, then (y".length);
   });
 
   test("reserves both edges of a chip between adjacent code spans", () => {

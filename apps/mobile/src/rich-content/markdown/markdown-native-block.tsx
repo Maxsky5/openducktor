@@ -209,21 +209,24 @@ function ParagraphBlock({ node }: { node: Paragraph }): ReactElement {
   );
   const open = quote.first === node ? "“" : null;
   const close = quote.last === node ? "”" : null;
+  const textProps = {
+    typography: MARKDOWN_BODY[appearance.variant],
+    style: [
+      styles.paragraph,
+      ...textAppearance(appearance),
+      quote.quoted ? styles.quoteText : null,
+    ],
+    selectable,
+  };
   const first = segments[0];
   if (segments.length === 1 && first?.kind === "text") {
     return (
       <MarkdownText
+        {...textProps}
         nodes={first.nodes}
-        typography={MARKDOWN_BODY[appearance.variant]}
         open={open}
         close={close}
         key={paragraphKey}
-        style={[
-          styles.paragraph,
-          ...textAppearance(appearance),
-          quote.quoted ? styles.quoteText : null,
-        ]}
-        selectable={selectable}
       />
     );
   }
@@ -237,18 +240,12 @@ function ParagraphBlock({ node }: { node: Paragraph }): ReactElement {
           <MarkdownImage key={index} url={segment.url} alt={segment.alt} />
         ) : (
           <MarkdownText
+            {...textProps}
             nodes={segment.nodes}
-            typography={MARKDOWN_BODY[appearance.variant]}
             open={index === 0 ? open : null}
             close={index === lastIndex ? close : null}
             // react-doctor-disable-next-line react-doctor/no-array-index-as-key
             key={paragraphKey === undefined ? index : `${index}:${paragraphKey}`}
-            style={[
-              styles.paragraph,
-              ...textAppearance(appearance),
-              quote.quoted ? styles.quoteText : null,
-            ]}
-            selectable={selectable}
           />
         ),
       )}

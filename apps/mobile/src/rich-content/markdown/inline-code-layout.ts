@@ -14,7 +14,7 @@ export type InlineFormat = {
   italic?: boolean;
   strike?: boolean;
   link?: string;
-  code?: "inline" | "linked";
+  code?: boolean;
   footnote?: boolean;
 };
 
@@ -32,7 +32,8 @@ export type InlineRun = {
 export type InlineParagraph = {
   runs: InlineRun[];
   text: string;
-  hasCode: boolean;
+  /** End of the last background in native text, or zero when there is no inline code. */
+  codeEnd: number;
 };
 
 /** The visible text and its background share one ordered list of styled runs. */
@@ -45,6 +46,7 @@ export function inlineParagraph(
 ): InlineParagraph {
   const runs: InlineRun[] = [];
   let text = "";
+  let codeEnd = 0;
 
   function append(value: string, format: InlineFormat, chip?: InlineRun["chip"]): void {
     if (!value) return;
@@ -57,6 +59,7 @@ export function inlineParagraph(
       chip,
     });
     text += value;
+    if (isInlineCode(format)) codeEnd = text.length;
   }
 
   function session(address: SessionAddress, title: string | null, format: InlineFormat): void {
@@ -108,7 +111,7 @@ export function inlineParagraph(
         }
         case "inlineCode":
         case "inlineMath":
-          append(node.value, { ...format, code: format.link === undefined ? "inline" : "linked" });
+          append(node.value, { ...format, code: true });
           break;
         case "break":
           append("\n", format);
@@ -129,19 +132,19 @@ export function inlineParagraph(
   if (open) append(open, {});
   visit(nodes, {});
   if (close) append(close, {});
-  const hasCode = runs.some(isCode);
-  if (hasCode) reserveInsets(runs, android);
-  return { runs, text, hasCode };
+  if (codeEnd) reserveInsets(runs, android);
+  return { runs, text, codeEnd };
 }
 
-export const isCode = (run: InlineRun | undefined): boolean => run?.format.code === "inline";
+export const isInlineCode = (format: InlineFormat | undefined): boolean =>
+  format?.code === true && format.link === undefined;
 
 // iOS puts kerning after each glyph. Android divides it between both sides, so place
 // the gap on surrounding prose. A space can absorb the whole inset. Punctuation needs
 // one inset on each side to keep its ink clear of the code.
 function reserveInsets(runs: InlineRun[], android: boolean): void {
   for (const [i, run] of runs.entries()) {
-    if (!isCode(run)) continue;
+    if (!isInlineCode(run.format)) continue;
     const prev = runs[i - 1];
     const next = runs[i + 1];
     if (prev && !prev.text.endsWith("\n")) prev.after++;
@@ -158,21 +161,27 @@ function reserveInsets(runs: InlineRun[], android: boolean): void {
   }
 }
 
-type LinePart = { run: InlineRun; text: string; first: boolean; last: boolean };
+type LinePart = {
+  run: InlineRun;
+  text: string;
+  first: boolean;
+  last: boolean;
+  extraInsets: number;
+};
 
 /** Native line offsets and JS string offsets both count UTF-16 code units. */
 export function inlineCodeLines<T extends { text: string }>(
   lines: readonly T[],
   paragraph: InlineParagraph,
 ) {
-  const { runs, text } = paragraph;
+  const { runs, text, codeEnd } = paragraph;
   const result: { line: T; parts: LinePart[] }[] = [];
   let offset = 0;
   let index = 0;
   for (const line of lines) {
     // The last measured line can still belong to the previous streaming update.
-    if (!text.startsWith(line.text, offset)) break;
-    const end = offset + line.text.length;
+    if (offset >= codeEnd || !text.startsWith(line.text, offset)) break;
+    const end = Math.min(offset + line.text.length, codeEnd);
     const parts: LinePart[] = [];
     let throughCode = 0;
     while (offset < end) {
@@ -180,13 +189,17 @@ export function inlineCodeLines<T extends { text: string }>(
       if (!run) break;
       const limit = run.start + run.text.length;
       const next = Math.min(end, limit);
+      const first = offset === run.start;
+      const last = next === limit;
       parts.push({
         run,
         text: text.slice(offset, next),
-        first: offset === run.start,
-        last: next === limit,
+        first,
+        last,
+        // The code box already occupies one inset at each end.
+        extraInsets: (first && run.before === 2 ? 1 : 0) + (last && run.after === 2 ? 1 : 0),
       });
-      if (isCode(run)) throughCode = parts.length;
+      if (isInlineCode(run.format)) throughCode = parts.length;
       if (next === limit) index++;
       offset = next;
     }

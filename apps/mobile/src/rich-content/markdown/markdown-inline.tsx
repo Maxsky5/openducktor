@@ -10,14 +10,14 @@ import {
   type TextLayoutEvent,
 } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { segmentGraphemes } from "@/platform/grapheme-segmenter";
+import { graphemeBreaks } from "@/platform/grapheme-segmenter";
 import { monoWeight, sansWeight } from "@/theme/tokens";
 import { useFontScale } from "@/ui/window-metrics";
 import { useSessionLinks } from "../links/session-links";
 import {
   inlineParagraph,
-  isCode,
   inlineCodeLines,
+  isInlineCode,
   type InlineFormat,
   type InlineParagraph,
   type InlineRun,
@@ -74,7 +74,7 @@ export function MarkdownText({
             { paddingLeft: before * em * INSET, paddingRight: after * em * INSET },
           ]}
         >
-          {paragraph.hasCode ? (
+          {start < paragraph.codeEnd ? (
             <View onLayout={(e) => measureChip(start, e.nativeEvent.layout.width)}>{content}</View>
           ) : (
             content
@@ -98,7 +98,7 @@ export function MarkdownText({
     );
   });
 
-  if (!paragraph.hasCode) {
+  if (!paragraph.codeEnd) {
     return (
       <Text {...props} style={[style, typography]}>
         {children}
@@ -119,10 +119,14 @@ export function MarkdownText({
   );
 }
 
-type RunTextProps = InlineFormat &
-  Pick<InlineRun, "text" | "before" | "after"> & {
-    size: number;
-    variant: MarkdownVariant;
+type TextPartProps = InlineFormat & {
+  text: string;
+  size: number;
+  variant: MarkdownVariant;
+};
+
+type RunTextProps = TextPartProps &
+  Pick<InlineRun, "before" | "after"> & {
     openLink: (url: string) => void;
     spacing: number;
   };
@@ -153,9 +157,16 @@ const RunText = memo(function RunText({
 // Use the original first and last graphemes. Adding spacer characters changes what users copy.
 function spaced(text: string, before: number, after: number): ReactNode {
   if (!before && !after) return text;
-  const chars = /\P{ASCII}/u.test(text) ? segmentGraphemes(text) : null;
-  const first = chars?.[0]?.segment.length ?? 1;
-  const last = chars?.at(-1)?.index ?? text.length - 1;
+  let first = 1;
+  let last = text.length - 1;
+  if (/\P{ASCII}/u.test(text)) {
+    first = text.length;
+    for (const offset of graphemeBreaks(text)) {
+      first = Math.min(first, offset);
+      last = offset;
+      if (!after) break;
+    }
+  }
   if (first === text.length) return <Text style={{ letterSpacing: before + after }}>{text}</Text>;
   return (
     <>
@@ -173,8 +184,8 @@ function runStyle(format: InlineFormat, size: number, variant: MarkdownVariant) 
     format.italic && styles.emphasis,
     format.strike && styles.delete,
     format.footnote && FOOTNOTE_SIZE[variant],
-    format.code === "linked" && styles.linkCode,
-    format.code === "inline" && [styles.code, { fontSize: size, letterSpacing: -size * 0.012 }],
+    format.code && styles.mono,
+    isInlineCode(format) && [styles.code, { fontSize: size, letterSpacing: -size * 0.012 }],
   ];
 }
 
@@ -205,7 +216,7 @@ function CodeParagraph({
     [fontFamily, fontWeight, fontStyle, fontSize, letterSpacing],
   );
   return (
-    <View style={isCode(paragraph.runs[0]) ? { marginLeft: inset } : undefined}>
+    <View style={isInlineCode(paragraph.runs[0]?.format) ? { marginLeft: inset } : undefined}>
       <View
         style={NativeStyles.absoluteFill}
         pointerEvents="none"
@@ -215,7 +226,7 @@ function CodeParagraph({
         {inlineCodeLines(lines, paragraph).map(({ line, parts }) => {
           if (parts.some(({ run }) => run.chip && !widths.has(run.start))) return null;
           const first = parts[0];
-          const left = line.x - (first?.first && isCode(first.run) ? inset : 0);
+          const left = line.x - (first?.first && isInlineCode(first.run.format) ? inset : 0);
           return (
             <View
               key={line.y}
@@ -224,22 +235,18 @@ function CodeParagraph({
                 { left, width: line.width + 2 * inset, top: line.y, height: line.height },
               ]}
             >
-              {parts.map(({ run, text, first, last }) =>
+              {parts.map(({ run, ...part }) =>
                 run.chip ? (
                   <View key={run.start} style={{ width: widths.get(run.start) }} />
                 ) : (
                   <BackgroundPart
                     key={run.start}
                     {...run.format}
-                    text={text}
+                    {...part}
                     font={font}
                     size={size}
                     variant={appearance.variant}
                     em={em}
-                    first={first}
-                    last={last}
-                    before={run.before}
-                    after={run.after}
                   />
                 ),
               )}
@@ -254,11 +261,12 @@ function CodeParagraph({
   );
 }
 
-type BackgroundPartProps = Omit<RunTextProps, "openLink" | "spacing"> & {
+type BackgroundPartProps = TextPartProps & {
   font: TextStyle;
   em: number;
   first: boolean;
   last: boolean;
+  extraInsets: number;
 };
 
 // Use primitive run props and a stable font so appending text does not measure finished runs again.
@@ -270,14 +278,11 @@ const BackgroundPart = memo(function BackgroundPart({
   variant,
   em,
   size,
-  before,
-  after,
+  extraInsets,
   ...format
 }: BackgroundPartProps): ReactElement {
   "use no memo";
   const inset = em * INSET;
-  // The box provides one inset on each side. Include the other half of Android punctuation spacing.
-  const extra = (first && before === 2 ? inset : 0) + (last && after === 2 ? inset : 0);
   const label = (
     <Text
       numberOfLines={1}
@@ -285,25 +290,27 @@ const BackgroundPart = memo(function BackgroundPart({
         font,
         runStyle(format, size, variant),
         styles.measure,
-        extra ? { marginRight: extra } : null,
+        extraInsets ? { marginRight: extraInsets * inset } : null,
       ]}
     >
       {text}
     </Text>
   );
-  if (format.code !== "inline") return label;
+  if (!isInlineCode(format)) return label;
+  const left = first ? inset : 0;
+  const right = last ? inset : 0;
   return (
     <View
       style={[
         styles.codeBox,
         {
           paddingVertical: em * 0.13,
-          paddingLeft: first ? inset : 0,
-          paddingRight: last ? inset : 0,
-          borderTopLeftRadius: first ? inset : 0,
-          borderBottomLeftRadius: first ? inset : 0,
-          borderTopRightRadius: last ? inset : 0,
-          borderBottomRightRadius: last ? inset : 0,
+          paddingLeft: left,
+          paddingRight: right,
+          borderTopLeftRadius: left,
+          borderBottomLeftRadius: left,
+          borderTopRightRadius: right,
+          borderBottomRightRadius: right,
         },
       ]}
     >
@@ -322,11 +329,11 @@ const styles = StyleSheet.create((theme, rt) => ({
   strong: sansWeight("semibold"),
   emphasis: { fontStyle: "italic" },
   delete: { textDecorationLine: "line-through" },
-  linkCode: { ...monoWeight("medium"), fontStyle: "normal" },
+  mono: { ...monoWeight("medium"), fontStyle: "normal" },
   backgroundLine: { position: "absolute", flexDirection: "row", alignItems: "center" },
   measure: { opacity: 0 },
   codeBox: { maxHeight: "90%", backgroundColor: theme.desktop.inlineCodeBackground },
-  code: { ...monoWeight("medium"), color: theme.desktop.inlineCodeForeground, fontStyle: "normal" },
+  code: { color: theme.desktop.inlineCodeForeground },
   // Inline views sit on the baseline. Center the chip within the iOS attachment so the
   // first line contains both rounded ends. Android positions its label from the top.
   sessionChip: {

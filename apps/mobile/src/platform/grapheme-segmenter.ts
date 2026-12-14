@@ -30,34 +30,36 @@ const isRegionalIndicator = (codePoint: number): boolean =>
 
 const ZERO_WIDTH_JOINER = 0x200d;
 
-export const segmentGraphemes = (input: string): GraphemeSegment[] => {
-  const segments: GraphemeSegment[] = [];
-  let current = "";
-  let start = 0;
+/** UTF-16 offsets between graphemes. Callers that need only the first break can stop there. */
+export function* graphemeBreaks(input: string): Generator<number, void> {
   let index = 0;
   let previous = -1;
   let regionalRun = 0;
   for (const character of input) {
     const codePoint = character.codePointAt(0) ?? 0;
     const joins =
-      current !== "" &&
-      (isExtender(codePoint) ||
-        previous === ZERO_WIDTH_JOINER ||
-        (previous === 0x0d && codePoint === 0x0a) ||
-        (isRegionalIndicator(codePoint) && regionalRun % 2 === 1));
-    if (joins) {
-      current += character;
-    } else {
-      if (current !== "") segments.push({ segment: current, index: start, input });
-      current = character;
-      start = index;
+      isExtender(codePoint) ||
+      previous === ZERO_WIDTH_JOINER ||
+      (previous === 0x0d && codePoint === 0x0a) ||
+      (isRegionalIndicator(codePoint) && regionalRun % 2 === 1);
+    if (index > 0 && !joins) {
+      yield index;
       regionalRun = 0;
     }
     regionalRun = isRegionalIndicator(codePoint) ? regionalRun + 1 : 0;
     previous = codePoint;
     index += character.length;
   }
-  if (current !== "") segments.push({ segment: current, index: start, input });
+}
+
+export const segmentGraphemes = (input: string): GraphemeSegment[] => {
+  const segments: GraphemeSegment[] = [];
+  let start = 0;
+  for (const end of graphemeBreaks(input)) {
+    segments.push({ segment: input.slice(start, end), index: start, input });
+    start = end;
+  }
+  if (start < input.length) segments.push({ segment: input.slice(start), index: start, input });
   return segments;
 };
 

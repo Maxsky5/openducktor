@@ -77,7 +77,7 @@
     .replica .mono {
       font-family: var(--mono);
     }
-    :is(.st-agent, .ch-task-text, .cc-body, .doc, .mob-agent-text) code:not(pre code, a code) {
+    .replica-markdown code:not(pre code, a code) {
       padding: 0.13em 0.34em;
       border-radius: 0.34em;
       background: var(--inline-code-background);

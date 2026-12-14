@@ -5,7 +5,7 @@ import "./Prose.css";
 
 export function Prose({ children }: { children?: ReactNode }): ReactElement {
   return (
-    <div className="doc" data-prose="">
+    <div className="doc replica-markdown" data-prose="">
       {children}
     </div>
   );
