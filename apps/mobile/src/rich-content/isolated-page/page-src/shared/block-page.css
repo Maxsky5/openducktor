@@ -204,13 +204,16 @@ code {
   font-family: "IBM Plex Mono", monospace;
   font-weight: 500;
   font-style: normal;
-  font-size: calc(var(--code-size) * var(--font-scale));
 }
 
-code:not(pre code) {
+code:not(pre code, a code) {
+  padding: 0.13em 0.34em;
+  border-radius: 0.34em;
   color: var(--code);
   background: var(--inline-code-background);
-  padding: 0 0.2em;
+  font-size: 0.89em;
+  letter-spacing: -0.012em;
+  overflow-wrap: anywhere;
 }
 
 pre {
@@ -223,6 +226,7 @@ pre {
 
 pre code {
   color: var(--foreground);
+  font-size: calc(var(--code-size) * var(--font-scale));
   line-height: calc(var(--code-line-height) * var(--font-scale));
 }
 

@@ -6,19 +6,48 @@ import {
   sessionLinkLabel,
 } from "@openducktor/contracts";
 import type { PhrasingContent } from "mdast";
-import { Fragment, type ReactElement, type ReactNode, useCallback } from "react";
-import { Text, type TextStyle, View } from "react-native";
+import {
+  createContext,
+  Fragment,
+  type ReactElement,
+  type ReactNode,
+  use,
+  useCallback,
+  useState,
+  useMemo,
+} from "react";
+import {
+  Text,
+  Platform,
+  type TextStyle,
+  View,
+  type TextProps,
+  type TextLayoutEvent,
+  StyleSheet as NativeStyles,
+} from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { sansWeight } from "@/theme/tokens";
+import { monoWeight, sansWeight } from "@/theme/tokens";
+import { useFontScale } from "@/ui/window-metrics";
 import { type MarkdownVariant, useMarkdownContext } from "./markdown-context";
+import { inlineCodeRuns, inlineCodeLines } from "./inline-code-layout";
 import { plainText } from "./markdown-layout";
 import { useSessionLinks } from "../links/session-links";
+
+const CodeSizeContext = createContext<number | null>(null);
+
+// A nonbreaking space in IBM Plex Mono reserves the 0.34em inset. Android substitutes
+// a narrower system glyph for the narrow no-break space. Its figure space is one mono cell.
+const CODE_PAD = Platform.OS === "android" ? "\u2007" : "\u202f";
+const CODE_INSET = 0.34;
+const MONO_ADVANCE = 0.6;
+// IBM Plex Mono's 1.28em text box plus the 0.13em top and bottom padding on desktop.
+const CODE_HEIGHT = 1.28 + 2 * 0.13;
 
 /**
  * Inline Markdown as nested `Text`, styled as the desktop `prose` inline text. Render it inside a
  * `Text` that sets the block font and color; strong and emphasis text keep that color.
  */
-export function InlineContent({ nodes }: { nodes: readonly PhrasingContent[] }): ReactElement {
+function InlineContent({ nodes }: { nodes: readonly PhrasingContent[] }): ReactElement {
   return (
     <>
       {nodes.map((node, index) => (
@@ -93,8 +122,7 @@ const inlineLeaf = (
     case "text":
       return textWithSessionLinks(node.value);
     case "inlineCode":
-      // Nested text has no padding, so thin spaces keep the room around the code.
-      return <Text style={[styles.code, CODE_SIZE[variant]]}>{`\u2009${node.value}\u2009`}</Text>;
+      return <InlineCode value={node.value} />;
     case "break":
       return "\n";
     case "image":
@@ -111,7 +139,7 @@ const inlineLeaf = (
       return node.value;
     case "inlineMath":
       // Math shows in the isolated page. Only a block that is still streaming shows math here.
-      return <Text style={[styles.code, CODE_SIZE[variant]]}>{`\u2009${node.value}\u2009`}</Text>;
+      return <InlineCode value={node.value} />;
   }
 };
 
@@ -157,19 +185,159 @@ function InlineLink({ url, children }: { url: string; children: ReactNode }): Re
   const onPress = useCallback(() => openLink(url), [openLink, url]);
   return (
     <Text accessibilityRole="link" onPress={onPress} style={styles.link}>
-      {children}
+      <CodeSizeContext value={null}>{children}</CodeSizeContext>
     </Text>
   );
 }
 
+function InlineCode({ value }: { value: string }): ReactElement {
+  const size = use(CodeSizeContext);
+  return size === null ? (
+    <Text style={styles.linkCode}>{value}</Text>
+  ) : (
+    <CodeRun text={value} size={size} first last />
+  );
+}
+
+type CodeRunProps = { text: string; size: number; first: boolean; last: boolean };
+
+function CodeRun({ text, size, first, last }: CodeRunProps): ReactElement {
+  "use no memo";
+  const pad = [styles.pad, { fontSize: size * (CODE_INSET / MONO_ADVANCE) }];
+  return (
+    <>
+      {first && <Text style={pad}>{CODE_PAD}</Text>}
+      <Text style={[styles.code, { fontSize: size, letterSpacing: -size * 0.012 }]}>{text}</Text>
+      {last && <Text style={pad}>{CODE_PAD}</Text>}
+    </>
+  );
+}
+
+type NativeLines = TextLayoutEvent["nativeEvent"]["lines"];
+type MarkdownTextProps = Pick<TextProps, "selectable" | "accessibilityRole" | "style"> & {
+  nodes: readonly PhrasingContent[];
+  typography: { fontSize: number; lineHeight: number };
+  open?: string | null;
+  close?: string | null;
+};
+
+export function MarkdownText({
+  nodes,
+  style,
+  typography,
+  open,
+  close,
+  ...props
+}: MarkdownTextProps): ReactElement {
+  "use no memo";
+  const { definitions } = useMarkdownContext();
+  const runs = useMemo(() => inlineCodeRuns(nodes, definitions, CODE_PAD), [nodes, definitions]);
+  const children = (
+    <>
+      {open}
+      <InlineContent nodes={nodes} />
+      {close}
+    </>
+  );
+  if (!runs.some((run) => run.font === "code")) {
+    return (
+      <Text {...props} style={[style, typography]}>
+        {children}
+      </Text>
+    );
+  }
+  return (
+    <CodeParagraph
+      {...props}
+      runs={runs}
+      size={typography.fontSize * 0.89}
+      style={[style, typography]}
+    >
+      {children}
+    </CodeParagraph>
+  );
+}
+
 /**
- * Inline sizes by variant. These are static styles, because a stylesheet variant applies only in
- * the component that selects it, and inline nodes nest to any depth.
+ * A nested native Text paints a square background across the entire line. Keep the text in
+ * one selectable paragraph and paint the rounded boxes behind it. Invisible text gives each
+ * box its native width without taking part in wrapping, selection or accessibility.
  */
-const CODE_SIZE = {
-  document: { fontSize: 13 },
-  compact: { fontSize: 12 },
-} as const satisfies Record<MarkdownVariant, TextStyle>;
+function CodeParagraph({
+  style,
+  runs,
+  size,
+  children,
+  ...props
+}: TextProps & { runs: ReturnType<typeof inlineCodeRuns>; size: number }): ReactElement {
+  "use no memo";
+  const [lines, setLines] = useState<NativeLines>([]);
+  const { appearance } = useMarkdownContext();
+  const em = size * useFontScale();
+  const radius = em * CODE_INSET;
+  const maxHeight = em * CODE_HEIGHT;
+  const fonts = {
+    body: null,
+    strong: styles.strong,
+    emphasis: styles.emphasis,
+    link: styles.link,
+    linkCode: styles.linkCode,
+    footnote: FOOTNOTE_SIZE[appearance.variant],
+  };
+  return (
+    <View>
+      <View
+        style={NativeStyles.absoluteFill}
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        {inlineCodeLines(lines, runs).map(({ line, parts }) => {
+          // Android scales line height and type independently at larger text sizes.
+          const height = Math.min(maxHeight, line.height * 0.9);
+          return (
+            <View
+              key={line.y}
+              style={[
+                styles.backgroundLine,
+                { left: line.x, top: line.y + (line.height - height) / 2, height },
+              ]}
+            >
+              {parts.map(({ offset, font, ...part }) =>
+                font === "code" ? (
+                  <View
+                    key={offset}
+                    style={[
+                      styles.codeBox,
+                      {
+                        borderTopLeftRadius: part.first ? radius : 0,
+                        borderBottomLeftRadius: part.first ? radius : 0,
+                        borderTopRightRadius: part.last ? radius : 0,
+                        borderBottomRightRadius: part.last ? radius : 0,
+                      },
+                    ]}
+                  >
+                    <Text style={[style, styles.measure]} numberOfLines={1}>
+                      <CodeRun {...part} size={size} />
+                    </Text>
+                  </View>
+                ) : (
+                  <Text key={offset} style={[style, fonts[font], styles.measure]} numberOfLines={1}>
+                    {part.text}
+                  </Text>
+                ),
+              )}
+            </View>
+          );
+        })}
+      </View>
+      <Text {...props} style={style} onTextLayout={(event) => setLines(event.nativeEvent.lines)}>
+        <CodeSizeContext value={size}>{children}</CodeSizeContext>
+      </Text>
+    </View>
+  );
+}
+
 const FOOTNOTE_SIZE = {
   document: { fontSize: 11 },
   compact: { fontSize: 10 },
@@ -180,13 +348,12 @@ const styles = StyleSheet.create((theme, rt) => ({
   strong: sansWeight("semibold"),
   emphasis: { fontStyle: "italic" },
   delete: { textDecorationLine: "line-through" },
-  code: {
-    fontFamily: theme.fonts.mono.medium,
-    fontWeight: "500",
-    fontStyle: "normal",
-    color: theme.desktop.inlineCodeForeground,
-    backgroundColor: theme.desktop.inlineCodeBackground,
-  },
+  linkCode: { ...monoWeight("medium"), fontStyle: "normal" },
+  backgroundLine: { position: "absolute", flexDirection: "row" },
+  measure: { opacity: 0 },
+  pad: { ...monoWeight("medium"), letterSpacing: 0 },
+  codeBox: { backgroundColor: theme.desktop.inlineCodeBackground },
+  code: { ...monoWeight("medium"), color: theme.desktop.inlineCodeForeground, fontStyle: "normal" },
   // A 20-point compact chip sits on the text line, with space on each side. An inline view
   // stands on the text baseline, so a 14-point placeholder puts the baseline of the 11-point chip
   // label on the baseline of the text. It follows the label growth when the text size changes.

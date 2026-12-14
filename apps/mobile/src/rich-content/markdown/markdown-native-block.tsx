@@ -22,7 +22,7 @@ import { CodeBlock } from "../code/code-block";
 import { MARKDOWN_BODY, type MarkdownAppearance, useMarkdownContext } from "./markdown-context";
 import { lastDescendant } from "./markdown-document";
 import { MarkdownImage } from "./markdown-image";
-import { InlineContent } from "./markdown-inline";
+import { MarkdownText } from "./markdown-inline";
 import {
   type ListItemMarker,
   listItemMarker,
@@ -69,16 +69,12 @@ const QuoteMarksContext = createContext<QuoteMarks>(NO_QUOTE);
 const OpenFenceContext = createContext<Nodes | null>(null);
 
 /**
- * The text styles of an appearance: the body size, then the muted color and the italic slant.
+ * The muted color and the italic slant apply to body text, headings and cells.
  * Blocks pick plain style entries instead of stylesheet variants: a long message renders many
  * blocks, and each variant selection computes the whole stylesheet again in native code.
  */
 const textAppearance = (appearance: MarkdownAppearance) =>
-  [
-    appearance.variant === "compact" ? styles.compactBody : styles.documentBody,
-    appearance.muted ? styles.mutedText : null,
-    appearance.italic ? styles.italic : null,
-  ] as const;
+  [appearance.muted ? styles.mutedText : null, appearance.italic ? styles.italic : null] as const;
 
 /**
  * A top-level block that native views draw, styled as the desktop `.markdown-body prose` text.
@@ -156,7 +152,7 @@ function PlainTextBlock({ text }: { text: string }): ReactElement {
   return (
     <Text
       key={paragraphKey}
-      style={[styles.paragraph, ...textAppearance(appearance)]}
+      style={[styles.paragraph, MARKDOWN_BODY[appearance.variant], ...textAppearance(appearance)]}
       selectable={selectable}
     >
       {text}
@@ -173,7 +169,12 @@ function FootnoteBlock({ node }: { node: FootnoteDefinition }): ReactElement {
     <View style={styles.footnote}>
       <Text
         key={paragraphKey}
-        style={[styles.paragraph, ...textAppearance(appearance), styles.footnoteLabel]}
+        style={[
+          styles.paragraph,
+          MARKDOWN_BODY[appearance.variant],
+          ...textAppearance(appearance),
+          styles.footnoteLabel,
+        ]}
       >
         {`${node.label ?? node.identifier}.`}
       </Text>
@@ -211,7 +212,11 @@ function ParagraphBlock({ node }: { node: Paragraph }): ReactElement {
   const first = segments[0];
   if (segments.length === 1 && first?.kind === "text") {
     return (
-      <Text
+      <MarkdownText
+        nodes={first.nodes}
+        typography={MARKDOWN_BODY[appearance.variant]}
+        open={open}
+        close={close}
         key={paragraphKey}
         style={[
           styles.paragraph,
@@ -219,11 +224,7 @@ function ParagraphBlock({ node }: { node: Paragraph }): ReactElement {
           quote.quoted ? styles.quoteText : null,
         ]}
         selectable={selectable}
-      >
-        {open}
-        <InlineContent nodes={first.nodes} />
-        {close}
-      </Text>
+      />
     );
   }
   const lastIndex = segments.length - 1;
@@ -235,7 +236,11 @@ function ParagraphBlock({ node }: { node: Paragraph }): ReactElement {
           // react-doctor-disable-next-line react-doctor/no-array-index-as-key
           <MarkdownImage key={index} url={segment.url} alt={segment.alt} />
         ) : (
-          <Text
+          <MarkdownText
+            nodes={segment.nodes}
+            typography={MARKDOWN_BODY[appearance.variant]}
+            open={index === 0 ? open : null}
+            close={index === lastIndex ? close : null}
             // react-doctor-disable-next-line react-doctor/no-array-index-as-key
             key={paragraphKey === undefined ? index : `${index}:${paragraphKey}`}
             style={[
@@ -244,11 +249,7 @@ function ParagraphBlock({ node }: { node: Paragraph }): ReactElement {
               quote.quoted ? styles.quoteText : null,
             ]}
             selectable={selectable}
-          >
-            {index === 0 ? open : null}
-            <InlineContent nodes={segment.nodes} />
-            {index === lastIndex ? close : null}
-          </Text>
+          />
         ),
       )}
     </View>
@@ -276,19 +277,14 @@ function HeadingBlock({ node }: { node: Heading }): ReactElement {
   const level: HeadingLevel =
     appearance.variant === "compact" ? "compactHeading" : HEADING_LEVELS[node.depth];
   return (
-    <Text
+    <MarkdownText
+      nodes={node.children}
+      typography={styles[level]}
       key={paragraphKey}
       accessibilityRole="header"
-      style={[
-        styles.heading,
-        styles[level],
-        appearance.muted ? styles.mutedText : null,
-        appearance.italic ? styles.italic : null,
-      ]}
+      style={[styles.heading, ...textAppearance(appearance)]}
       selectable={selectable}
-    >
-      <InlineContent nodes={node.children} />
-    </Text>
+    />
   );
 }
 
@@ -387,7 +383,7 @@ function ListItemRow({
           key={paragraphKey}
           style={[
             styles.listMarker,
-            compact ? styles.compactBody : styles.documentBody,
+            MARKDOWN_BODY[appearance.variant],
             ordered ? styles.orderedMarker : styles.bulletMarker,
             appearance.italic ? styles.italic : null,
             markerColumn,
@@ -480,20 +476,18 @@ function TableBlock({ node }: { node: Table }): ReactElement {
                     column === lastColumn && styles.tableLastCell,
                   ]}
                 >
-                  <Text
+                  <MarkdownText
+                    nodes={cell?.children ?? []}
+                    typography={compact ? styles.compactCellText : styles.documentCellText}
                     key={paragraphKey}
                     style={[
                       styles.cellText,
-                      compact ? styles.compactCellText : styles.documentCellText,
-                      appearance.muted ? styles.mutedText : null,
-                      appearance.italic ? styles.italic : null,
+                      ...textAppearance(appearance),
                       rowIndex === 0 && styles.headerText,
                       align !== null && ALIGN_STYLES[align],
                     ]}
                     selectable={selectable}
-                  >
-                    {cell === undefined ? null : <InlineContent nodes={cell.children} />}
-                  </Text>
+                  />
                 </View>
               );
             })}
@@ -523,8 +517,6 @@ const styles = StyleSheet.create((theme, rt) => ({
   flow: { flex: 1, minWidth: 0 },
   segments: { gap: 16 },
   paragraph: { ...sansWeight("regular"), color: theme.desktop.foreground },
-  documentBody: MARKDOWN_BODY.document,
-  compactBody: MARKDOWN_BODY.compact,
   mutedText: { color: theme.desktop.mutedForeground },
   heading: { ...sansWeight("semibold"), color: theme.desktop.foreground },
   // `prose` h1 2.25em, h2 1.5em, h3 1.25em, h4 1em of the 15-point base, and every `compact`
