@@ -94,7 +94,6 @@ describe("CodexAppServerAdapter runtime teardown", () => {
     const cleanupCalls: string[] = [];
     expect(() =>
       releaseCodexRuntimeState("runtime-live", {
-        cancelContextUsage: () => cleanupCalls.push("context:runtime-live"),
         releaseSessions: () => {
           cleanupCalls.push("sessions:runtime-live");
           throw new Error("unsubscribe failed");
@@ -106,7 +105,6 @@ describe("CodexAppServerAdapter runtime teardown", () => {
       }),
     ).toThrow("unsubscribe failed");
     expect(cleanupCalls).toEqual([
-      "context:runtime-live",
       "sessions:runtime-live",
       "pending:runtime-live",
       "subagents:runtime-live",

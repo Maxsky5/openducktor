@@ -68,6 +68,39 @@ const createStore = () => {
 };
 
 describe("CodexLocalSessionState", () => {
+  test("runs one open of a thread at a time, in call order", async () => {
+    const { store } = createStore();
+    const order: string[] = [];
+    const firstOpen = Promise.withResolvers<void>();
+    const first = store.openExclusively("thread-1", async () => {
+      order.push("first starts");
+      await firstOpen.promise;
+      order.push("first ends");
+    });
+    const second = store.openExclusively("thread-1", async () => {
+      order.push("second");
+    });
+    const otherThread = store.openExclusively("thread-2", async () => {
+      order.push("other thread");
+    });
+    await otherThread;
+    firstOpen.resolve();
+    await Promise.all([first, second]);
+
+    expect(order).toEqual(["first starts", "other thread", "first ends", "second"]);
+  });
+
+  test("releases the open lock when an open fails", async () => {
+    const { store } = createStore();
+    await expect(
+      store.openExclusively("thread-1", async () => {
+        throw new Error("resume failed");
+      }),
+    ).rejects.toThrow("resume failed");
+
+    await expect(store.openExclusively("thread-1", async () => "opened")).resolves.toBe("opened");
+  });
+
   test("remembers sessions by runtime identity", async () => {
     const { store } = createStore();
     store.remember(session("thread-1", "runtime-1"));

@@ -10,7 +10,6 @@ import {
   codexTurnFixture,
   codexUserMessageInput,
   createHarness,
-  createRuntimeStreamSubscription,
   defaultCodexEffectivePolicy,
   flushCodexAdapterWork,
   RecordingTransport,
@@ -25,7 +24,6 @@ import type {
   CodexAppServerStreamEvent,
   CodexJsonRpcRequest,
 } from "./index";
-import { codexTokenUsageFixture } from "./test-fixtures/codex-protocol";
 
 const runtimeEventReceivedAt = "2026-07-06T12:00:00.000Z";
 
@@ -275,47 +273,6 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
     );
   });
 
-  test("retains an idle live session after a successful null context resume", async () => {
-    const transport = new StoredIdleHistoryTransport("runtime-live", false);
-    const subscribeEvents = mock((_runtimeId: string, _listener) => () => undefined);
-    const { adapter } = createHarness({
-      subscribeEvents,
-      transportFactory: mock(() => transport),
-    });
-
-    await adapter.prepareRuntime("runtime-live");
-    await expect(
-      adapter.loadSessionContextUsage({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo",
-        externalSessionId: "thread-idle",
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      }),
-    ).resolves.toBeNull();
-    expect(transport.calls).toContainEqual(
-      expect.objectContaining({
-        method: "thread/resume",
-        params: expect.objectContaining({ threadId: "thread-idle", excludeTurns: false }),
-      }),
-    );
-
-    await expect(
-      adapter.readSessionRuntimeSnapshot({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo",
-        externalSessionId: "thread-idle",
-      }),
-    ).resolves.toMatchObject({
-      availability: "runtime",
-      classification: "idle",
-    });
-  });
-
   test("keeps real pending input visible after a Codex idle history load", async () => {
     const transport = new StoredIdleHistoryTransport("runtime-live", false);
     let streamListener: RuntimeListener | null = null;
@@ -387,44 +344,6 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
       classification: "waiting_for_question",
       pendingQuestions: [expect.objectContaining({ requestId: question.requestId })],
     });
-  });
-
-  test("applies delayed live context usage to the retained session", async () => {
-    const transport = new StoredIdleHistoryTransport("runtime-live", false);
-    const stream = createRuntimeStreamSubscription();
-    const { adapter } = createHarness({
-      subscribeEvents: stream.subscribeEvents,
-      transportFactory: mock(() => transport),
-    });
-
-    await adapter.prepareRuntime("runtime-live");
-    await expect(
-      adapter.loadSessionContextUsage({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo",
-        externalSessionId: "thread-idle",
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      }),
-    ).resolves.toBeNull();
-
-    stream.emitNotification({
-      method: "thread/tokenUsage/updated",
-      params: {
-        threadId: "thread-idle",
-        turnId: "turn-1",
-        tokenUsage: codexTokenUsageFixture(42_000),
-      },
-    });
-    await flushCodexAdapterWork();
-    expect(adapter.listLiveSessionSnapshots("runtime-live")).toContainEqual(
-      expect.objectContaining({
-        ref: expect.objectContaining({ externalSessionId: "thread-idle" }),
-        contextUsage: { totalTokens: 42_000, contextWindow: 200_000 },
-      }),
-    );
   });
 
   test("subscribes to a stored Codex session without resuming it", async () => {

@@ -1,4 +1,4 @@
-import { codexWorkflowContext } from "./codex-workflow-context";
+import { codexContinuationContext, codexWorkflowContext } from "./codex-workflow-context";
 import type {
   AgentUserMessageDelivery,
   CodexEffectivePolicy,
@@ -149,6 +149,7 @@ export const startCodexContinuationTurn = async (
     null,
     requestedModel,
     false,
+    true,
   );
   // The `turn/start` answer already settled a turn that ended at once and left the session idle.
   const { status } = (await turnStartPromise).turn;
@@ -302,6 +303,7 @@ const startNewTurn = async (
   acceptedUserMessage: AcceptedAgentUserMessage | null,
   requestedModel: AgentModelSelection | undefined,
   echoProvesAcceptance: boolean,
+  continuation = false,
 ): Promise<{
   readonly turnStartPromise: Promise<CodexTurnStartResult>;
   readonly echo: CodexExpectedEcho;
@@ -345,6 +347,11 @@ const startNewTurn = async (
   if (context.handoff) turnInput.clientUserMessageId = context.handoff.admissionId;
   if (context.systemPrompt)
     turnInput.additionalContext = codexWorkflowContext(context.systemPrompt);
+  if (continuation)
+    turnInput.additionalContext = {
+      ...turnInput.additionalContext,
+      ...codexContinuationContext(),
+    };
   if (!session.preserveNativeSettings) {
     turnInput.approvalPolicy = policy.approvalPolicy;
     turnInput.approvalsReviewer = codexApprovalsReviewer(policy);

@@ -95,7 +95,7 @@ test("child history pending at parent release cannot revive an unseen image", as
   const history = adapter.loadSessionHistory({ ...ref, externalSessionId: "nested" });
   try {
     await entered.promise;
-    await adapter.stopSession(ref);
+    await adapter.releaseSession(ref);
     resume.resolve();
     expect(
       (await history)

@@ -36,7 +36,7 @@ describe("resolveCodexThreadConfig per-session MCP overrides", () => {
   });
 });
 
-describe("CodexAppServerAdapter resume and context-usage MCP overrides", () => {
+describe("CodexAppServerAdapter resume MCP overrides", () => {
   const runtimePolicy = { kind: "codex" as const, policy: defaultCodexEffectivePolicy() };
   const mcpPlan = {
     onRuntimeFailure: "notice" as const,
@@ -75,39 +75,6 @@ describe("CodexAppServerAdapter resume and context-usage MCP overrides", () => {
     const resumeCall = transport.calls.find((call) => call.method === "thread/resume");
     expect(resumeCall?.params).toMatchObject({
       threadId,
-      config: {
-        mcp_servers: {
-          github: { enabled: false },
-          linear: { enabled: true },
-        },
-      },
-    });
-  });
-
-  test("retains session MCP overrides during live context-usage reload", async () => {
-    const transport = new RecordingTransport("runtime-live", false);
-    const { adapter } = createHarness({ transportFactory: () => transport });
-    await adapter.resumeSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "ws-1",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "thread-live-context",
-      sessionScope: { kind: "repository", workspaceId: "ws-1" },
-      runtimePolicy,
-      mcpPlan,
-    });
-
-    await adapter.loadLiveSessionContextUsage({
-      runtimeId: "runtime-live",
-      externalSessionId: "thread-live-context",
-    });
-
-    const resumeCalls = transport.calls.filter((call) => call.method === "thread/resume");
-    expect(resumeCalls).toHaveLength(2);
-    expect(resumeCalls[1]?.params).toMatchObject({
-      threadId: "thread-live-context",
-      excludeTurns: false,
       config: {
         mcp_servers: {
           github: { enabled: false },

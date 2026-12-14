@@ -258,44 +258,6 @@ describe("external Codex sessions", () => {
     },
   );
 
-  for (const cold of [true, false]) {
-    test(`context loading preserves native settings for a ${cold ? "cold" : "live"} imported session`, async () => {
-      const transport = new RecordingTransport("runtime-live", false);
-      const adapter = createAdapterWithTransport(transport);
-      const binding = {
-        ...ref,
-        sessionScope: { kind: "repository" as const, workspaceId: "workspace-1" },
-        runtimePolicy: { kind: "codex" as const, policy: defaultCodexEffectivePolicy() },
-      };
-      if (!cold) {
-        const prepared = await adapter.openExistingSession(binding);
-        await prepared.attach();
-      }
-      transport.calls.length = 0;
-      await adapter.loadSessionContextUsage(binding);
-      expect(transport.calls.filter((call) => call.method === "thread/resume")).toEqual([
-        {
-          method: "thread/resume",
-          params: {
-            config: expectedThreadConfig("repo", ODT_MCP_TOOL_NAMES),
-            threadId: "native",
-            excludeTurns: false,
-          },
-        },
-      ]);
-      await adapter.sendUserMessage({
-        ...binding,
-        parts: [{ kind: "text", text: "Continue" }],
-        delivery: "new_turn",
-      });
-      const turn = transport.calls.find((call) => call.method === "turn/start");
-      expect(turn?.params).not.toHaveProperty("sandboxPolicy");
-      expect(turn?.params).not.toHaveProperty("approvalPolicy");
-      expect(transport.calls.some((call) => call.method === "thread/name/set")).toBe(false);
-      await adapter.releaseRuntime("runtime-live");
-    });
-  }
-
   test("opening a source leaves its native thread unowned before registration", async () => {
     const transport = new RecordingTransport("runtime-live", false);
     const adapter = createAdapterWithTransport(transport);

@@ -158,6 +158,12 @@ type ResolveCodexPolicyBoundSessionInput = {
   input: RuntimePolicyBoundSessionRef;
 };
 
+/** An open session covers a ref unless the ref needs a scope that the session lacks. */
+export const openSessionCovers = (
+  session: CodexSessionState,
+  input: Pick<RuntimePolicyBoundSessionRef, "sessionScope">,
+): boolean => session.summary.sessionAssociation.kind !== "unbound" || !input.sessionScope;
+
 export function resolveCodexPolicyBoundSession(
   resolution: ResolveCodexPolicyBoundSessionInput & { bindMissing: true },
 ): CodexSessionState | Promise<CodexSessionState>;
@@ -172,7 +178,7 @@ export function resolveCodexPolicyBoundSession(
   if (session) {
     assertCodexSessionRef(session, input, actions.lookup);
     assertRuntimeContextCompatibleWithSession(session, input, actions.lookup);
-    if (session.summary.sessionAssociation.kind !== "unbound" || !input.sessionScope) {
+    if (openSessionCovers(session, input)) {
       applyRuntimeContextToSession(session, input, actions.context);
       return session;
     }

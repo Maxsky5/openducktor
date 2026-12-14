@@ -370,16 +370,6 @@ export class CodexRuntimeSessionEvents {
     this.latestTodosBySessionId.set(threadId, []);
   }
 
-  loadSessionContextUsage(
-    runtimeId: string,
-    threadId: string,
-    resumeWithTurns: (onResponse: () => void) => Promise<void>,
-  ): Promise<CodexSessionContextUsage | null> {
-    return this.contextUsage.load(runtimeId, threadId, () =>
-      this.resumeReplay.withHold(threadId, resumeWithTurns),
-    );
-  }
-
   notifyDeferredSettings(
     session: CodexSessionState,
     reason: "disabled" | "targetUnavailable" | "reviewChanged",
@@ -1150,6 +1140,20 @@ export class CodexRuntimeSessionEvents {
     if (notification?.method === "serverRequest/resolved") {
       this.handleServerRequestResolvedNotification(event.runtimeId, notification);
       return;
+    }
+    // Codex drops the pending requests of a thread without a notice when a turn starts, and those
+    // of a turn when it ends.
+    if (notification?.method === "turn/started" || notification?.method === "turn/completed") {
+      const endedTurnId =
+        notification.method === "turn/completed" ? notification.params.turn.id : undefined;
+      const dropped = this.deps.pendingInput.nativeRequestsOfThread(
+        event.runtimeId,
+        threadId,
+        endedTurnId,
+      );
+      if (dropped.length > 0) this.markSnapshotChanged(event.runtimeId, threadId);
+      for (const request of dropped)
+        this.resolvePendingServerRequest(threadId, request.id, event.runtimeId);
     }
     const session = this.deps.sessions.get(threadId);
     if (session && session.runtimeId !== event.runtimeId) {

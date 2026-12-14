@@ -30,6 +30,21 @@ describe("Codex App Server transcript parsing", () => {
       "answer",
     ]);
   });
+  test("a blank answer ends a completed turn that has no visible answer", () => {
+    const blank = {
+      type: "agentMessage",
+      id: "blank",
+      text: "",
+      phase: "final_answer",
+      memoryCitation: null,
+    } as const;
+    const items = codexTurnItemsFromThreadRead({
+      thread: { turns: [codexTurnFixture({ id: "resumed", status: "completed", items: [blank] })] },
+    });
+    expect(items.filter((item) => item.isFinalAgentMessage).map((item) => item.item.id)).toEqual([
+      "blank",
+    ]);
+  });
   test("shows the requested sleep duration in history", () => {
     const message = toHistoryMessage({
       type: "sleep",

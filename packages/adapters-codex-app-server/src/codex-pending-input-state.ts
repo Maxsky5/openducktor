@@ -2,6 +2,7 @@ import type { CodexAppServerRequestId } from "@openducktor/contracts";
 import type { AgentPendingApprovalRequest, AgentPendingQuestionRequest } from "@openducktor/core";
 import { codexServerRequestKey } from "./codex-app-server-approvals";
 import type { ActiveCodexTurn } from "./codex-app-server-shared";
+import { codexServerRequestTurnId } from "./codex-app-server-requests";
 import type { CodexRuntimeServerRequest } from "./codex-runtime-event-schema";
 import type { CodexSubagentRoute } from "./codex-subagent-link-state";
 
@@ -453,6 +454,36 @@ export class CodexPendingInputState {
     this.deleteSessionRequestId(this.pendingQuestionIdsBySessionId, requestId);
     this.deleteSessionRequestId(this.mirroredQuestionIdsBySessionId, requestId);
     return activeTurn;
+  }
+
+  /**
+   * The native requests that a thread owns. With a turn ID, only the requests of that turn and
+   * the requests without a turn.
+   */
+  nativeRequestsOfThread(
+    runtimeId: string,
+    threadId: string,
+    turnId?: string,
+  ): CodexNativeServerRequest[] {
+    const entries = [
+      ...this.pendingApprovalEntriesForIndex(
+        this.pendingApprovalIdsBySessionId,
+        threadId,
+        runtimeId,
+      ),
+      ...this.pendingQuestionEntriesForIndex(
+        this.pendingQuestionIdsBySessionId,
+        threadId,
+        runtimeId,
+      ),
+    ];
+    return entries
+      .map((entry) => entry.nativeRequest)
+      .filter((request) => {
+        if (turnId === undefined) return true;
+        const requestTurnId = codexServerRequestTurnId(request);
+        return requestTurnId === null || requestTurnId === turnId;
+      });
   }
 
   clearSession(externalSessionId: string, runtimeId?: string): void {

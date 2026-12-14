@@ -194,21 +194,14 @@ describe("Codex auto-review denials", () => {
     expect(deniedActions()).toEqual([{ callId: "auto-review:review-net", state: "available" }]);
   });
 
-  test("forgets the Allow entries when the session stops", async () => {
+  test("keeps the Allow entries when the session stops", async () => {
     const { adapter, stream, deniedActions } = await setup();
     stream.emitNotification(reviewNotification());
     await flushCodexAdapterWork();
-    expect(deniedActions()).toHaveLength(1);
 
+    // Codex keeps the thread open after Stop and approves a denied action on any loaded thread.
     await adapter.stopSession(codexSessionRef(THREAD_ID));
-    expect(adapter.listLiveSessionSnapshots(RUNTIME_ID)).toEqual([]);
-    expect(
-      adapter.claimDeniedAction({
-        runtimeId: RUNTIME_ID,
-        externalSessionId: THREAD_ID,
-        callId: "command-1",
-      }),
-    ).toMatchObject({ kind: "unavailable" });
+    expect(deniedActions()).toEqual([{ callId: "command-1", state: "available" }]);
   });
 
   test("shows a permission request that the host rejects for the read-only role", async () => {

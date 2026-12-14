@@ -56,10 +56,13 @@ export class CodexResumeReplay {
   }
 
   // The resume response and replay can arrive in one read. An import registers its
-  // owner only after the workspace accepts the source.
+  // owner only after the workspace accepts the source. Callers hold the open lock of the thread
+  // in `CodexLocalSessionState`.
   hold(threadId: string) {
     if (this.byThread.has(threadId))
-      throw new Error("This Codex thread is already being attached. Wait for it to open.");
+      throw new Error(
+        `Codex thread '${threadId}' was resumed twice at once without its open lock.`,
+      );
     const pending: PendingReplay = { events: [] };
     this.byThread.set(threadId, pending);
     const release = () => {

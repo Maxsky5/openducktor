@@ -141,6 +141,11 @@ const selectCodexFinalAgentMessage = (
     visibleAgentMessages.findLast((item) => item.phase === "final_answer") ??
     visibleAgentMessages.findLast((item) => item.phase !== "commentary") ??
     visibleAgentMessages.at(-1) ??
+    // A blank final answer still ends the turn when the turn has no visible answer.
+    items.findLast(
+      (item): item is CodexAgentMessageItem =>
+        item.type === "agentMessage" && item.phase === "final_answer",
+    ) ??
     null
   );
 };

@@ -830,13 +830,6 @@ describe("CodexAppServerAdapter repository sessions", () => {
         }),
       ),
     ).rejects.toThrow("does not belong to the requested scope");
-    await expect(
-      adapter.loadSessionContextUsage(
-        codexSessionRuntimeRef(started.externalSessionId, {
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "qa" },
-        }),
-      ),
-    ).rejects.toThrow("requested workflow scope for task 'task-1' and role 'qa'");
     expect(transports.get("runtime-live")?.calls).toHaveLength(callCount ?? 0);
   });
 

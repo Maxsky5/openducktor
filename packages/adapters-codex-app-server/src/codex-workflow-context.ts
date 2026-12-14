@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { CodexAppServerTurnStartParams } from "@openducktor/contracts";
 
 /** Native application context truncates each value at 4000 UTF-8 bytes. */
@@ -30,3 +30,18 @@ export const codexWorkflowContext = (
     ]),
   );
 };
+
+/**
+ * A continuation turn has no user input, and Codex ends an interrupted turn with a note that the
+ * turn stopped on purpose. This context tells the model to continue. Codex skips a context set
+ * that did not change, so each continuation uses its own key.
+ */
+export const codexContinuationContext = (): NonNullable<
+  CodexAppServerTurnStartParams["additionalContext"]
+> => ({
+  [`openducktor-resume-${randomUUID()}`]: {
+    kind: "application",
+    value:
+      "Continue the work of the previous turn from where it stopped. Do not start over and do not wait for a new message.",
+  },
+});

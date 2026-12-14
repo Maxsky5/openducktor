@@ -270,7 +270,6 @@ describe("stopBackgroundWork", () => {
       };
     },
     tooMany: (tasks) => new Error(`Still runs: ${tasks.map(({ title }) => title).join(", ")}.`),
-    idle: () => log.push("idle"),
     ...overrides,
   });
 
@@ -279,7 +278,7 @@ describe("stopBackgroundWork", () => {
     ledger.start(task("a", "other"));
     const log: string[] = [];
     await stopBackgroundWork(ledger, "child", stopSteps(ledger, log));
-    expect(log).toEqual(["read", "idle"]);
+    expect(log).toEqual(["read"]);
   });
 
   test("stops the tasks of each round and checks the tree again", async () => {
@@ -300,7 +299,7 @@ describe("stopBackgroundWork", () => {
         },
       }),
     );
-    expect(log).toEqual(["read", "watch a", "read", "watch b", "read", "idle"]);
+    expect(log).toEqual(["read", "watch a", "read", "watch b", "read"]);
   });
 
   test("fails after the last round and keeps the tasks that still run", async () => {
@@ -323,7 +322,6 @@ describe("stopBackgroundWork", () => {
     );
     expect(String(failure)).toBe(`Error: Still runs: run t${BACKGROUND_STOP_ROUNDS}.`);
     expect(ledger.tasksIn("root").map(({ key }) => key)).toEqual([`t${BACKGROUND_STOP_ROUNDS}`]);
-    expect(log).not.toContain("idle");
   });
 
   test("settles the undelivered results without a round, then checks the tree again", async () => {
@@ -340,7 +338,7 @@ describe("stopBackgroundWork", () => {
         },
       }),
     );
-    expect(log).toEqual(["read", "settle inbox-1", "read", "idle"]);
+    expect(log).toEqual(["read", "settle inbox-1", "read"]);
   });
 
   test("fails before any stop request when the tree lost its tracking", async () => {

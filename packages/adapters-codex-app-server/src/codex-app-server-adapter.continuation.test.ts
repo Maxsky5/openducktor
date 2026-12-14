@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { BUILTIN_WORKFLOW_DESIGNER_ROLE_ID, ODT_MCP_TOOL_NAMES } from "@openducktor/contracts";
+import { z } from "zod";
+import { BUILTIN_WORKFLOW_DESIGNER_ROLE_ID } from "@openducktor/contracts";
 import {
   AgentSessionMessageRefusedError,
   type ContinueInterruptedAgentTurnInput,
@@ -95,19 +96,12 @@ const createContinuationAdapter = ({
           case "configRequirements/read":
             return { requirements: null };
           case "thread/read":
+            return { thread: codexThreadFixture({ id: threadId, cwd, status: threadStatus }) };
+          case "thread/turns/list":
             return {
-              thread: codexThreadFixture({
-                id: threadId,
-                cwd,
-                status: threadStatus,
-                turns: [
-                  codexTurnFixture({
-                    id: "turn-1",
-                    items: [],
-                    status: latestTurnStatus,
-                  }),
-                ],
-              }),
+              data: [codexTurnFixture({ id: "turn-1", items: [], status: latestTurnStatus })],
+              nextCursor: null,
+              backwardsCursor: null,
             };
           case "thread/resume": {
             resumeCount += 1;
@@ -192,13 +186,27 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
       runtimeKind: "codex",
       workingDirectory: "/repo",
     });
-    expect(methodsOf(calls)).toEqual(["model/list", "thread/read", "thread/resume", "turn/start"]);
+    expect(methodsOf(calls)).toEqual([
+      "model/list",
+      "thread/read",
+      "thread/turns/list",
+      "thread/resume",
+      "turn/start",
+    ]);
     expect(calls.find((call) => call.method === "thread/resume")?.params).toMatchObject({
       config: expectedThreadConfig("repo", specPlanBuildWorkflow.role("build").tools),
       cwd: "/repo",
     });
-    const threadRead = calls.find((call) => call.method === "thread/read");
-    expect(threadRead?.params).toMatchObject({ threadId: "thread-1", includeTurns: true });
+    // The probe reads the latest turn only, not the whole history.
+    expect(calls.find((call) => call.method === "thread/read")?.params).toEqual({
+      threadId: "thread-1",
+      includeTurns: false,
+    });
+    expect(calls.find((call) => call.method === "thread/turns/list")?.params).toMatchObject({
+      threadId: "thread-1",
+      limit: 1,
+      sortDirection: "desc",
+    });
     const turnStart = calls.find((call) => call.method === "turn/start");
     expect(turnStart?.params).toMatchObject({
       threadId: "thread-1",
@@ -207,7 +215,33 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
     });
   });
 
-  test("keeps native settings when continuing an imported repository session", async () => {
+  test("tells the model to continue, with a new note for each resume", async () => {
+    const continueOnce = async () => {
+      const { adapter, calls } = createContinuationAdapter({
+        threadStatus: { type: "idle" },
+        latestTurnStatus: "interrupted",
+      });
+      await adapter.continueInterruptedTurn(continuationInput());
+      return z
+        .record(z.string(), z.unknown())
+        .parse(calls.find((call) => call.method === "turn/start")?.params.additionalContext);
+    };
+
+    const first = await continueOnce();
+    const second = await continueOnce();
+
+    // An empty input gives the model nothing after Codex's "interrupted on purpose" note.
+    const note = Object.entries(first).filter(([key]) => key.startsWith("openducktor-resume-"));
+    expect(note).toEqual([
+      [expect.any(String), { kind: "application", value: expect.stringContaining("Continue") }],
+    ]);
+    // Codex skips an unchanged context set, so each resume needs its own key.
+    expect(Object.keys(second)).not.toContain(note[0]?.[0]);
+    // The workflow context stays with the note.
+    expect(Object.keys(first).some((key) => key.startsWith("openducktor-workflow-"))).toBe(true);
+  });
+
+  test("continues an open imported session without a resume", async () => {
     const { adapter, calls } = createContinuationAdapter({
       threadStatus: { type: "idle" },
       latestTurnStatus: "interrupted",
@@ -221,13 +255,8 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
 
     await adapter.continueInterruptedTurn(input);
 
-    // Native settings stay unchanged, but the workspace MCP server is still bound.
-    expect(calls.find((call) => call.method === "thread/resume")?.params).toEqual({
-      config: expectedThreadConfig("repo", ODT_MCP_TOOL_NAMES),
-      threadId: "thread-1",
-      excludeTurns: true,
-      initialTurnsPage: { limit: 1, itemsView: "full", sortDirection: "desc" },
-    });
+    // Codex keeps the interrupted thread open and ignores resume overrides while it is subscribed.
+    expect(methodsOf(calls)).not.toContain("thread/resume");
     expect(methodsOf(calls)).not.toContain("thread/name/set");
     const turnStart = calls.find((call) => call.method === "turn/start");
     expect(turnStart?.params).not.toHaveProperty("approvalPolicy");
@@ -235,7 +264,7 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
     expect(turnStart?.params).not.toHaveProperty("approvalsReviewer");
   });
 
-  test("sends user review and the current prompt when it continues a Workflow designer session", async () => {
+  test("sends user review when it continues an open Workflow designer session", async () => {
     const { adapter, calls } = createContinuationAdapter({
       threadStatus: { type: "idle" },
       latestTurnStatus: "interrupted",
@@ -263,12 +292,7 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
 
     await adapter.continueInterruptedTurn(input);
 
-    expect(calls.find((call) => call.method === "thread/resume")?.params).toMatchObject({
-      approvalPolicy: "on-request",
-      approvalsReviewer: "user",
-      cwd: "/repo",
-      developerInstructions: "You are the current Workflow designer.",
-    });
+    expect(methodsOf(calls)).not.toContain("thread/resume");
     expect(calls.find((call) => call.method === "turn/start")?.params).toMatchObject({
       approvalPolicy: "on-request",
       approvalsReviewer: "user",
@@ -293,32 +317,46 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
     expect(adapter.listLiveSessionSnapshots("runtime-live")).toEqual([]);
   });
 
-  test("keeps the attached session when the thread rename fails for a continuation", async () => {
-    const renameError = new Error("rename rejected");
-    let failRename = false;
-    const { adapter } = createContinuationAdapter({
+  test("continues an open session without a resume or a rename", async () => {
+    const { adapter, calls } = createContinuationAdapter({
       threadStatus: { type: "idle" },
       latestTurnStatus: "interrupted",
-      threadSetNameError: () => (failRename ? renameError : undefined),
     });
-    const resumed = await adapter.resumeSession(
+    const input = continuationInput({
+      sessionScope: { kind: "repository", workspaceId: "workspace-1", title: "Fairnest" },
+    });
+    const resumed = await adapter.resumeSession(input);
+    calls.length = 0;
+
+    await adapter.continueInterruptedTurn(input);
+
+    expect(methodsOf(calls)).not.toContain("thread/resume");
+    expect(methodsOf(calls)).not.toContain("thread/name/set");
+    expect(methodsOf(calls)).toContain("turn/start");
+    expect(adapter.listLiveSessionSnapshots("runtime-live")[0]?.startedAt).toBe(resumed.startedAt);
+  });
+
+  test("continues an open session with the current runtime policy", async () => {
+    const { adapter, calls } = createContinuationAdapter({
+      threadStatus: { type: "idle" },
+      latestTurnStatus: "interrupted",
+    });
+    await adapter.resumeSession(continuationInput());
+    calls.length = 0;
+
+    await adapter.continueInterruptedTurn(
       continuationInput({
-        sessionScope: { kind: "repository", workspaceId: "workspace-1", title: "Fairnest" },
+        runtimePolicy: {
+          kind: "codex",
+          policy: { ...defaultCodexEffectivePolicy(), approvalPolicy: "untrusted" },
+        },
       }),
     );
 
-    failRename = true;
-    await expect(
-      adapter.continueInterruptedTurn(
-        continuationInput({
-          sessionScope: { kind: "repository", workspaceId: "workspace-1", title: "Fairnest" },
-        }),
-      ),
-    ).rejects.toMatchObject({ reason: "continuation_failed" });
-
-    const snapshots = adapter.listLiveSessionSnapshots("runtime-live");
-    expect(snapshots.map((snapshot) => snapshot.ref.externalSessionId)).toEqual(["thread-1"]);
-    expect(snapshots[0]?.startedAt).toBe(resumed.startedAt);
+    expect(methodsOf(calls)).not.toContain("thread/resume");
+    expect(calls.find((call) => call.method === "turn/start")?.params).toMatchObject({
+      approvalPolicy: "untrusted",
+    });
   });
 
   test("rejects a continuation whose session scope conflicts with the attached session", async () => {
