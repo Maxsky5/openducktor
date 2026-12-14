@@ -619,7 +619,7 @@ function FilePreviewHeader({
     <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-2.5">
       <FileTypeIcon filePath={relativePath} className="size-4 text-muted-foreground" />
       <div className="flex min-w-0 flex-1 items-center gap-2">
-        <span title={relativePath} className="flex min-w-0 items-baseline text-sm">
+        <span title={relativePath} className="flex min-w-0 items-baseline text-xs">
           {nameStart > 0 && (
             <span dir="rtl" className="truncate text-muted-foreground">
               <bdi dir="ltr">{relativePath.slice(0, nameStart)}</bdi>
