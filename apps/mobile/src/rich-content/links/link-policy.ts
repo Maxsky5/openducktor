@@ -33,7 +33,7 @@ export const classifyLink = (href: string): LinkTarget => {
   if (destination.startsWith("#")) {
     return rejected("The link points to a place in this text. Scroll to find it.");
   }
-  // The app link of a session, or the address of a session in the web runner or a remote client.
+  // OpenDucktor session links open in the app; HTTP session URLs stay web links.
   const session = parseSessionLink(destination);
   if (session) return { kind: "session", session };
   const scheme = SCHEME.exec(destination)?.[1]?.toLowerCase();

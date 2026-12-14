@@ -21,7 +21,6 @@ export const sessionAddressSchema = z.discriminatedUnion("kind", [
 export type SessionAddress = z.infer<typeof sessionAddressSchema>;
 
 const SESSION_LINK_PREFIX = "openducktor://session?";
-const SESSIONS_PATH = "/sessions";
 
 const TASK_SESSION_ID_PREFIX = "task:";
 const CHAT_SESSION_ID_PREFIX = "chat:";
@@ -92,8 +91,14 @@ const formatSessionSearchParams = (address: SessionAddress): URLSearchParams => 
 export const formatSessionLink = (address: SessionAddress): string =>
   `${SESSION_LINK_PREFIX}${formatSessionSearchParams(address).toString()}`;
 
-const addressFromSearch = (search: string): SessionAddress | null => {
-  const params = new URLSearchParams(search);
+/**
+ * Reads an `openducktor://session?…` link. Extra query keys do not matter. Web addresses and
+ * malformed links give null.
+ */
+export const parseSessionLink = (value: string): SessionAddress | null => {
+  const link = value.trim();
+  if (!link.startsWith(SESSION_LINK_PREFIX) || /\s/.test(link)) return null;
+  const params = new URLSearchParams(link.slice(SESSION_LINK_PREFIX.length));
   const workspaceId = params.get("workspace");
   const session = params.get("session");
   if (!workspaceId || !session) return null;
@@ -104,33 +109,6 @@ const addressFromSearch = (search: string): SessionAddress | null => {
   const role = params.get("agent");
   if (!taskId || !role) return null;
   return { workspaceId, kind, taskId, role, externalSessionId: session };
-};
-
-/**
- * Reads a session link: `openducktor://session?…`, the browser address of the web runner
- * (`http(s)://<host>/sessions?…`), or the address of a hash-routed client (`…#/sessions?…`).
- * Other query keys, such as `draft`, do not matter. A malformed link gives null.
- */
-export const parseSessionLink = (value: string): SessionAddress | null => {
-  const link = value.trim();
-  if (link.startsWith(SESSION_LINK_PREFIX)) {
-    return addressFromSearch(link.slice(SESSION_LINK_PREFIX.length));
-  }
-  let url: URL;
-  try {
-    url = new URL(link);
-  } catch {
-    return null;
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:" && url.protocol !== "file:") {
-    return null;
-  }
-  const hashRoute = url.hash.startsWith(`#${SESSIONS_PATH}?`) ? url.hash.slice(1) : null;
-  if (hashRoute !== null) {
-    return addressFromSearch(hashRoute.slice(SESSIONS_PATH.length));
-  }
-  if (url.pathname !== SESSIONS_PATH || url.protocol === "file:") return null;
-  return addressFromSearch(url.search);
 };
 
 /** One session link in a text. `start` and `end` cover the whole Markdown link or URL. */
@@ -203,18 +181,14 @@ export const findCodeRanges = (text: string): TextRange[] => {
   return ranges.toSorted((left, right) => left.start - right.start);
 };
 
-/** A session link: the app link, or a browser address of the Sessions page. */
-const sessionHref = (stop: string): string =>
-  `(?:openducktor:\\/\\/session\\?[^${stop}]+|(?:https?|file):\\/\\/[^${stop}]*?\\/sessions\\?[^${stop}]*)`;
-const LINK_PATTERN = new RegExp(
-  `\\[([^\\]\\n]*)\\]\\(<?(${sessionHref("\\s<>()")})>?\\)|<(${sessionHref("\\s<>")})>|(${sessionHref("\\s<>()[\\]`\"'")})`,
-  "g",
-);
+/** Matches whole Markdown links, autolinks, and bare URLs so non-session links are skipped intact. */
+const LINK_PATTERN =
+  /\[(?<label>[^[\]\n]*)\]\(<?(?<mdHref>[^\s<>()]+)>?\)|<(?<autoHref>[^\s<>]+)>|(?<bareHref>[a-zA-Z][a-zA-Z\d+.-]{0,31}:\/\/[^\s<>()[\]`"']+)/g;
 const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
+const BARE_URL_PREFIX = /[\w:+./-]/;
 
 /** False when a text cannot hold a session link, so a caller can skip the full scan. */
-export const mayHoldSessionLink = (text: string): boolean =>
-  text.includes("openducktor://session?") || text.includes("/sessions?");
+export const mayHoldSessionLink = (text: string): boolean => text.includes(SESSION_LINK_PREFIX);
 
 /**
  * Finds the session links in a text: Markdown links, autolinks, and bare URLs. Links in code
@@ -232,11 +206,13 @@ export const findSessionLinks = (text: string): SessionLinkMatch[] => {
   };
   const matches: SessionLinkMatch[] = [];
   for (const match of text.matchAll(LINK_PATTERN)) {
+    const { label, mdHref, autoHref, bareHref } = match.groups ?? {};
     const start = match.index;
     let end = start + match[0].length;
-    let href = match[2] ?? match[3] ?? match[4] ?? "";
-    const label = match[2] !== undefined ? (match[1] ?? "") : null;
-    if (match[4] !== undefined) {
+    let href = mdHref ?? autoHref ?? bareHref ?? "";
+    if (bareHref !== undefined) {
+      const previous = start > 0 ? text[start - 1] : undefined;
+      if (previous !== undefined && BARE_URL_PREFIX.test(previous)) continue;
       const trimmed = href.replace(TRAILING_PUNCTUATION, "");
       end -= href.length - trimmed.length;
       href = trimmed;
@@ -244,7 +220,7 @@ export const findSessionLinks = (text: string): SessionLinkMatch[] => {
     if (insideCode(start, end)) continue;
     const address = parseSessionLink(href);
     if (address === null) continue;
-    matches.push({ start, end, href, label, address });
+    matches.push({ start, end, href, label: mdHref !== undefined ? (label ?? "") : null, address });
   }
   return matches;
 };
