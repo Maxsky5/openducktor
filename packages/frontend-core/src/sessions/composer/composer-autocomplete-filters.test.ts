@@ -10,6 +10,7 @@ import {
   buildReferenceMenuItems,
   isReferenceTriggerAvailable,
   referenceMenuError,
+  referenceMenuSectionHeaders,
   filterSkills,
   filterSlashCommands,
   filterSubagents,
@@ -136,5 +137,59 @@ describe("composer autocomplete filters", () => {
       error: "No host",
     });
     expect(referenceMenuError({ files: null, sessions: null, subagents: null })).toBeNull();
+  });
+
+  test("groups reference menu items into sections without repeating headers", () => {
+    const thisTask = {
+      ...sessionEntryFixture(
+        { workspaceId: "ws-1", kind: "task", taskId: "t-1", role: "spec", externalSessionId: "s1" },
+        "Add login · Spec",
+      ),
+      inCurrentContext: true,
+    };
+    const otherTask = sessionEntryFixture(
+      { workspaceId: "ws-1", kind: "task", taskId: "t-2", role: "spec", externalSessionId: "s2" },
+      "Add signup · Spec",
+    );
+    const thisChat = {
+      ...sessionEntryFixture(
+        { workspaceId: "ws-1", kind: "workspace", workspaceSessionId: "c-1" },
+        "Auth chat",
+      ),
+      inCurrentContext: true,
+    };
+
+    expect([
+      ...referenceMenuSectionHeaders([
+        { kind: "session", entry: thisTask },
+        { kind: "session", entry: otherTask },
+        { kind: "file" },
+      ]),
+    ]).toEqual([
+      [0, "This task"],
+      [1, "Other sessions"],
+      [2, "Files"],
+    ]);
+
+    expect([
+      ...referenceMenuSectionHeaders([{ kind: "session", entry: thisChat }, { kind: "subagent" }]),
+    ]).toEqual([
+      [0, "This chat"],
+      [1, "Subagents"],
+    ]);
+
+    expect([
+      ...referenceMenuSectionHeaders([
+        { kind: "session", entry: otherTask },
+        { kind: "file" },
+        { kind: "subagent" },
+        { kind: "file" },
+      ]),
+    ]).toEqual([
+      [0, "Sessions"],
+      [1, "Subagents & files"],
+    ]);
+
+    expect([...referenceMenuSectionHeaders([{ kind: "file" }, { kind: "file" }])]).toEqual([]);
   });
 });

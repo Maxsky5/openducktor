@@ -328,7 +328,7 @@ describe("AgentChatComposerReferenceMenu", () => {
     expect(emptyFeedback.textContent).toContain("Try a different name or clear your search.");
   });
 
-  test("renders current-task sessions with role number, badge, and group divider", () => {
+  test("groups current-task sessions, other sessions, and subagents under section headers", () => {
     const currentTaskSession: SessionDirectoryEntry = {
       sessionId: "task:t-1:spec-2",
       link: "ws-1/task:t-1:spec-2",
@@ -418,16 +418,20 @@ describe("AgentChatComposerReferenceMenu", () => {
       </QueryClientProvider>,
     );
 
+    const listbox = screen.getByRole("listbox", { name: "References" });
+    expect(listbox.textContent).toContain("This task");
+    expect(listbox.textContent).toContain("Other sessions");
+    expect(listbox.textContent).toContain("Subagents");
+
     const options = screen.getAllByRole("option");
     expect(options).toHaveLength(3);
     expect(options[0]?.textContent).toContain("Spec #2");
-    expect(options[0]?.textContent).toContain("This task");
     expect(options[0]?.textContent).not.toContain("Add Facebook login");
-    expect(options[0]?.className).toContain("border-b");
+    expect(options[0]?.textContent).not.toContain("This task");
 
-    expect(options[1]?.textContent).toContain("Add GitHub login · Spec");
-    expect(options[1]?.textContent).not.toContain("This task");
-    expect(options[1]?.className).not.toContain("border-b");
+    expect(options[1]?.textContent).toContain("Add GitHub login");
+    expect(options[1]?.textContent).toContain("Spec · fairnest");
+    expect(options[1]?.textContent).not.toContain("Task session");
 
     fireEvent.pointerDown(options[0]!);
     expect(onSelectSession).toHaveBeenCalledWith(currentTaskSession);

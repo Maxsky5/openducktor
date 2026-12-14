@@ -30,8 +30,15 @@ export function AgentChatComposerMenu({
 
   useLayoutEffect(() => {
     const list = listRef.current;
-    const activeRow = list?.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (!list || !activeRow) {
+    if (!list) {
+      return;
+    }
+    if (activeIndex === 0) {
+      list.scrollTop = 0;
+      return;
+    }
+    const activeRow = list.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!activeRow) {
       return;
     }
 
@@ -95,6 +102,26 @@ export function AgentChatComposerMenuEmptyState({ title }: { title: string }): R
           Try a different name or clear your search.
         </p>
       </div>
+    </div>
+  );
+}
+
+export function AgentChatComposerMenuSectionHeader({
+  label,
+  isFirst,
+}: {
+  label: string;
+  isFirst: boolean;
+}): ReactElement {
+  return (
+    <div
+      role="presentation"
+      className={cn(
+        "px-3 pt-2 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground",
+        !isFirst && "mt-1 border-t border-border/70",
+      )}
+    >
+      {label}
     </div>
   );
 }

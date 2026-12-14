@@ -1,6 +1,7 @@
 import { SessionChipRuntimeIcon } from "@/features/session/reference-chip";
+import { referenceMenuSectionHeaders } from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
 import {
-  sessionDirectoryMenuSubtitle,
+  sessionDirectoryMenuActivity,
   useSessionChipRuntime,
 } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
@@ -64,9 +65,23 @@ const iconFor = (suggestion: ComposerSuggestion): IconName => {
   );
 };
 
-/** The subtitle of a session row, matching desktop's compact current-context formatting. */
-const sessionSubtitle = (suggestion: ComposerSuggestion, now: number): string | null =>
-  suggestion.kind === "session" ? sessionDirectoryMenuSubtitle(suggestion.entry, now) : null;
+/** Relative activity timestamp for a session row, matching desktop's right-aligned meta. */
+const sessionActivity = (suggestion: ComposerSuggestion, now: number): string | null =>
+  suggestion.kind === "session" ? sessionDirectoryMenuActivity(suggestion.entry, now) : null;
+
+const referenceSectionHeaders = (
+  trigger: ComposerTrigger,
+  items: readonly ComposerSuggestion[],
+): ReadonlyMap<number, string> => {
+  if (trigger.kind !== "reference") return new Map();
+  const referenceItems = items.filter(
+    (item): item is Extract<ComposerSuggestion, { kind: "session" | "subagent" | "file" }> =>
+      item.kind === "session" || item.kind === "subagent" || item.kind === "file",
+  );
+  return referenceItems.length === items.length
+    ? referenceMenuSectionHeaders(referenceItems)
+    : new Map();
+};
 
 /**
  * The colors of the round icon tile of a row: muted for commands and files, the purple family
@@ -94,12 +109,6 @@ const tileColors = (theme: AppTheme, suggestion: ComposerSuggestion) => {
         color: dark ? palette.emerald200 : palette.emerald700,
       };
     case "session":
-      if (suggestion.entry.inCurrentContext) {
-        return {
-          backgroundColor: theme.badges.info.surface,
-          color: theme.badges.info.text,
-        };
-      }
       return {
         backgroundColor: dark ? withAlpha(palette.indigo950, 0.5) : palette.indigo100,
         color: dark ? palette.indigo200 : palette.indigo700,
@@ -136,6 +145,7 @@ export function ComposerSuggestionList({
   const { scrollRef, onListLayout, onScroll, onRowLayout } = useActiveRowInView(activeIndex);
   useAnnounce(error);
   const label = MENU_LABELS[trigger.kind];
+  const sectionHeaders = referenceSectionHeaders(trigger, items);
   const emptyTitle =
     trigger.kind === "reference" && !supportsSubagentReferences
       ? "No files found."
@@ -217,20 +227,17 @@ export function ComposerSuggestionList({
         {/* The list shows at most 30 suggestions. */}
         {/* react-doctor-disable-next-line react-doctor/rn-no-scrollview-mapped-list */}
         {items.map((item, index) => {
-          const nextItem = items[index + 1];
-          const showGroupDivider =
-            item.kind === "session" &&
-            item.entry.inCurrentContext === true &&
-            nextItem !== undefined &&
-            !(nextItem.kind === "session" && nextItem.entry.inCurrentContext === true);
+          const sectionLabel = sectionHeaders.get(index);
           return (
             <SuggestionListRow key={item.id} index={index} onRowLayout={onRowLayout}>
-              <SuggestionRow
-                suggestion={item}
-                isActive={index === activeIndex}
-                showGroupDivider={showGroupDivider}
-                onPick={onPick}
-              />
+              {sectionLabel ? (
+                <View style={[styles.sectionHeader, index > 0 ? styles.sectionHeaderBorder : null]}>
+                  <Text variant="caption2" overline style={styles.muted}>
+                    {sectionLabel}
+                  </Text>
+                </View>
+              ) : null}
+              <SuggestionRow suggestion={item} isActive={index === activeIndex} onPick={onPick} />
             </SuggestionListRow>
           );
         })}
@@ -276,13 +283,21 @@ function SuggestionTile({
   suggestion,
   runtime,
   tile,
+  singleLine,
 }: {
   suggestion: ComposerSuggestion;
   runtime: ReturnType<typeof useSessionChipRuntime>;
   tile: ReturnType<typeof tileColors>;
+  singleLine: boolean;
 }): ReactElement {
   return (
-    <View style={[styles.tile, { backgroundColor: tile.backgroundColor }]}>
+    <View
+      style={[
+        styles.tile,
+        singleLine ? null : styles.tileOffset,
+        { backgroundColor: tile.backgroundColor },
+      ]}
+    >
       {runtime ? (
         <SessionChipRuntimeIcon runtime={runtime} size={14} />
       ) : suggestion.kind === "session" && suggestion.entry.kind === "task" ? (
@@ -298,46 +313,25 @@ function SuggestionTile({
   );
 }
 
-function SuggestionBadge({
-  source,
-  isCurrentContextSession,
-}: {
-  source: string;
-  isCurrentContextSession: boolean;
-}): ReactElement {
-  return (
-    <View style={isCurrentContextSession ? styles.currentContextBadge : styles.source}>
-      <Text
-        variant="caption2"
-        overline={!isCurrentContextSession}
-        numberOfLines={1}
-        style={isCurrentContextSession ? styles.currentContextBadgeText : styles.sourceText}
-      >
-        {source}
-      </Text>
-    </View>
-  );
-}
+const isReferenceSuggestion = (suggestion: ComposerSuggestion): boolean =>
+  suggestion.kind === "session" || suggestion.kind === "subagent" || suggestion.kind === "file";
 
 const SuggestionRow = memo(function SuggestionRow({
   suggestion,
   isActive,
-  showGroupDivider,
   onPick,
 }: {
   suggestion: ComposerSuggestion;
   isActive: boolean;
-  showGroupDivider: boolean;
   onPick: (suggestion: ComposerSuggestion) => void;
 }): ReactElement {
   const theme = useAppTheme();
-  const text = suggestionText(suggestion);
-  const { title, description, source, accessibilityLabel } = text;
-  const subtitle = useMinuteClockLabel((now) => sessionSubtitle(suggestion, now)) ?? text.subtitle;
+  const { title, subtitle, description, source, accessibilityLabel } = suggestionText(suggestion);
+  const activity = useMinuteClockLabel((now) => sessionActivity(suggestion, now));
   const tile = tileColors(theme, suggestion);
-  const isCurrentContextSession =
-    suggestion.kind === "session" && suggestion.entry.inCurrentContext === true;
   const runtime = useSessionChipRuntime(suggestion.kind === "session" ? suggestion.entry : null);
+  const singleLine = subtitle === null && description === null;
+  const showChevron = !isReferenceSuggestion(suggestion);
   return (
     <Touchable
       feedback="highlight"
@@ -348,20 +342,31 @@ const SuggestionRow = memo(function SuggestionRow({
       accessibilityState={{ selected: isActive }}
       // The pressed highlight replaces the background of the row, so the active row keeps its
       // highlight on the touch area.
-      containerStyle={[
-        isActive ? styles.activeRow : null,
-        showGroupDivider ? styles.groupDivider : null,
-      ]}
-      style={styles.row}
+      containerStyle={isActive ? styles.activeRow : undefined}
+      style={[styles.row, singleLine ? styles.rowCentered : null]}
     >
-      <SuggestionTile suggestion={suggestion} runtime={runtime} tile={tile} />
+      <SuggestionTile
+        suggestion={suggestion}
+        runtime={runtime}
+        tile={tile}
+        singleLine={singleLine}
+      />
       <View style={styles.grow}>
         <View style={styles.titleLine}>
           <Text variant="callout" weight="medium" numberOfLines={1} style={styles.title}>
             {title}
           </Text>
           {source ? (
-            <SuggestionBadge source={source} isCurrentContextSession={isCurrentContextSession} />
+            <View style={styles.source}>
+              <Text variant="caption2" overline numberOfLines={1} style={styles.sourceText}>
+                {source}
+              </Text>
+            </View>
+          ) : null}
+          {activity ? (
+            <Text variant="caption1" tabular style={[styles.muted, styles.activity]}>
+              {activity}
+            </Text>
           ) : null}
         </View>
         {subtitle ? (
@@ -380,7 +385,9 @@ const SuggestionRow = memo(function SuggestionRow({
           </Text>
         ) : null}
       </View>
-      <Icon name="chevron-right" size={16} colorValue={theme.desktop.mutedForeground} />
+      {showChevron ? (
+        <Icon name="chevron-right" size={16} colorValue={theme.desktop.mutedForeground} />
+      ) : null}
     </Touchable>
   );
 });
@@ -457,6 +464,16 @@ const styles = StyleSheet.create((theme) => ({
   },
   // The desktop list is at most 16rem high.
   list: { flexShrink: 1, maxHeight: 256 },
+  sectionHeader: {
+    paddingHorizontal: theme.space.md,
+    paddingTop: theme.space.sm,
+    paddingBottom: theme.space.xs,
+  },
+  sectionHeaderBorder: {
+    marginTop: theme.space.xs,
+    borderTopWidth: 1,
+    borderTopColor: theme.desktop.border,
+  },
   row: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -465,19 +482,20 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.space.md,
     paddingVertical: theme.space.sm,
   },
+  rowCentered: { alignItems: "center" },
   activeRow: { backgroundColor: theme.desktop.selectedSurface },
-  groupDivider: { borderBottomWidth: 1, borderBottomColor: theme.desktop.border },
   tile: {
     width: 28,
     height: 28,
-    marginTop: 2,
     borderRadius: theme.radius.pill,
     alignItems: "center",
     justifyContent: "center",
   },
+  tileOffset: { marginTop: 2 },
   grow: { flex: 1, minWidth: 0 },
   titleLine: { flexDirection: "row", alignItems: "center", gap: theme.space.sm },
   title: { flexShrink: 1, color: theme.desktop.foreground },
+  activity: { marginLeft: "auto" },
   source: {
     paddingHorizontal: theme.space.sm,
     paddingVertical: 2,
@@ -485,18 +503,4 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.desktop.muted,
   },
   sourceText: { fontSize: 10, lineHeight: 12, color: theme.desktop.mutedForeground },
-  currentContextBadge: {
-    paddingHorizontal: theme.space.sm,
-    paddingVertical: 2,
-    borderRadius: theme.radius.pill,
-    borderWidth: 1,
-    borderColor: theme.badges.info.border,
-    backgroundColor: theme.badges.info.surface,
-  },
-  currentContextBadgeText: {
-    fontSize: 10,
-    lineHeight: 12,
-    fontWeight: "500",
-    color: theme.badges.info.text,
-  },
 }));

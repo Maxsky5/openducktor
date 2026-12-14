@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   sessionDirectoryEntrySubtitle,
+  sessionDirectoryMenuActivity,
   sessionDirectoryMenuItem,
-  sessionDirectoryMenuSubtitle,
 } from "./session-directory-presentation";
 
 describe("sessionDirectoryEntrySubtitle", () => {
@@ -18,31 +18,36 @@ describe("sessionDirectoryEntrySubtitle", () => {
   });
 });
 
-describe("sessionDirectoryMenuItem and sessionDirectoryMenuSubtitle", () => {
+describe("sessionDirectoryMenuItem and sessionDirectoryMenuActivity", () => {
   const now = Date.parse("2026-12-01T00:06:00.000Z");
   const base = {
     workspaceName: "fairnest",
     lastActivityAt: "2026-12-01T00:00:00.000Z",
   };
 
-  test("shows role label and sequence number with This task badge for current-task sessions", () => {
-    const entry = {
+  test("formats current-task root sessions with role number and active status only when live", () => {
+    const idleEntry = {
       ...base,
       kind: "task" as const,
       displayName: "Add Facebook login · Spec",
       roleLabel: "Spec",
       roleSessionNumber: 2,
       inCurrentContext: true,
+      status: "idle" as const,
     };
-    expect(sessionDirectoryMenuItem(entry)).toEqual({
+    expect(sessionDirectoryMenuItem(idleEntry)).toEqual({
       title: "Spec #2",
-      badge: "This task",
-      inCurrentContext: true,
+      subtitle: null,
     });
-    expect(sessionDirectoryMenuSubtitle(entry, now)).toBe("6m ago");
+    expect(sessionDirectoryMenuActivity(idleEntry, now)).toBe("6m ago");
+
+    expect(sessionDirectoryMenuItem({ ...idleEntry, status: "running" as const })).toEqual({
+      title: "Spec #2",
+      subtitle: "Running",
+    });
   });
 
-  test("shows compact parent short title for current-task side chats and This chat for workspace chat families", () => {
+  test("formats current-task side chats, current chat families, and other sessions cleanly", () => {
     const taskSideChat = {
       ...base,
       kind: "task" as const,
@@ -63,10 +68,8 @@ describe("sessionDirectoryMenuItem and sessionDirectoryMenuSubtitle", () => {
     };
     expect(sessionDirectoryMenuItem(taskSideChat)).toEqual({
       title: "Check OAuth scopes",
-      badge: "This task",
-      inCurrentContext: true,
+      subtitle: "Side chat of Spec #2",
     });
-    expect(sessionDirectoryMenuSubtitle(taskSideChat, now)).toBe("Side chat of Spec #2 · 6m ago");
 
     const parentChat = {
       ...base,
@@ -76,10 +79,8 @@ describe("sessionDirectoryMenuItem and sessionDirectoryMenuSubtitle", () => {
     };
     expect(sessionDirectoryMenuItem(parentChat)).toEqual({
       title: "Discuss auth flow",
-      badge: "This chat",
-      inCurrentContext: true,
+      subtitle: "Parent chat",
     });
-    expect(sessionDirectoryMenuSubtitle(parentChat, now)).toBe("Parent chat · 6m ago");
 
     const otherTask = {
       ...base,
@@ -89,10 +90,18 @@ describe("sessionDirectoryMenuItem and sessionDirectoryMenuSubtitle", () => {
       roleSessionNumber: 1,
     };
     expect(sessionDirectoryMenuItem(otherTask)).toEqual({
-      title: "Add Github login · Planner",
-      badge: null,
-      inCurrentContext: false,
+      title: "Add Github login",
+      subtitle: "Planner · fairnest",
     });
-    expect(sessionDirectoryMenuSubtitle(otherTask, now)).toBe("fairnest · Task session · 6m ago");
+
+    const otherChat = {
+      ...base,
+      kind: "workspace" as const,
+      displayName: "Release notes",
+    };
+    expect(sessionDirectoryMenuItem(otherChat)).toEqual({
+      title: "Release notes",
+      subtitle: "Chat · fairnest",
+    });
   });
 });

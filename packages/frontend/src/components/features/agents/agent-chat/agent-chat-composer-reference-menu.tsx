@@ -1,11 +1,12 @@
 import type { AgentFileSearchResult, AgentSubagentReference } from "@openducktor/core";
-import { Bot, ChevronRight } from "lucide-react";
-import type { ReactElement } from "react";
+import { Bot } from "lucide-react";
+import { Fragment, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import {
   AgentChatComposerMenu,
   AgentChatComposerMenuEmptyState,
   AgentChatComposerMenuRow,
+  AgentChatComposerMenuSectionHeader,
 } from "./agent-chat-composer-menu";
 import {
   getComposerPopupOptionId,
@@ -15,10 +16,13 @@ import { AgentChatFileReferenceIcon } from "./agent-chat-file-reference-icon";
 import type { SessionDirectoryEntry } from "@openducktor/contracts";
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
 import {
+  sessionDirectoryMenuActivity,
   sessionDirectoryMenuItem,
-  sessionDirectoryMenuSubtitle,
 } from "@openducktor/frontend-core/sessions/session-directory-presentation";
-import type { ReferenceMenuItem } from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
+import {
+  referenceMenuSectionHeaders,
+  type ReferenceMenuItem,
+} from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
 import { cn } from "@/lib/utils";
 import { SessionIcon } from "./agent-chat-session-icon";
 
@@ -76,6 +80,8 @@ export function AgentChatComposerReferenceMenu({
     return null;
   }
 
+  const sectionHeaders = referenceMenuSectionHeaders(items);
+
   return (
     <AgentChatComposerMenu
       listboxId={listboxId}
@@ -124,45 +130,70 @@ export function AgentChatComposerReferenceMenu({
     >
       {items.map((item, index) => {
         const isActive = index === activeIndex;
-        if (item.kind === "session") {
-          const nextItem = items[index + 1];
-          const isEndOfCurrentContextGroup =
-            item.entry.inCurrentContext === true &&
-            nextItem !== undefined &&
-            !(nextItem.kind === "session" && nextItem.entry.inCurrentContext === true);
-          return (
-            <SessionReferenceMenuRow
-              key={item.id}
-              optionId={getComposerPopupOptionId(listboxId, index)}
-              entry={item.entry}
-              isActive={isActive}
-              showGroupDivider={isEndOfCurrentContextGroup}
-              onSelect={onSelectSession}
-            />
-          );
-        }
-        if (item.kind === "subagent") {
-          return (
-            <SubagentReferenceMenuRow
-              key={item.id}
-              optionId={getComposerPopupOptionId(listboxId, index)}
-              subagent={item.subagent}
-              isActive={isActive}
-              onSelect={onSelectSubagent}
-            />
-          );
-        }
+        const optionId = getComposerPopupOptionId(listboxId, index);
+        const sectionLabel = sectionHeaders.get(index);
         return (
-          <FileReferenceMenuRow
-            key={item.id}
-            optionId={getComposerPopupOptionId(listboxId, index)}
-            result={item.result}
-            isActive={isActive}
-            onSelect={onSelectFile}
-          />
+          <Fragment key={item.id}>
+            {sectionLabel ? (
+              <AgentChatComposerMenuSectionHeader label={sectionLabel} isFirst={index === 0} />
+            ) : null}
+            <ReferenceMenuItemRow
+              item={item}
+              optionId={optionId}
+              isActive={isActive}
+              onSelectSession={onSelectSession}
+              onSelectSubagent={onSelectSubagent}
+              onSelectFile={onSelectFile}
+            />
+          </Fragment>
         );
       })}
     </AgentChatComposerMenu>
+  );
+}
+
+function ReferenceMenuItemRow({
+  item,
+  optionId,
+  isActive,
+  onSelectSession,
+  onSelectSubagent,
+  onSelectFile,
+}: {
+  item: ReferenceMenuItem;
+  optionId: string;
+  isActive: boolean;
+  onSelectSession: (entry: SessionDirectoryEntry) => void;
+  onSelectSubagent: (subagent: AgentSubagentReference) => void;
+  onSelectFile: (result: AgentFileSearchResult) => void;
+}): ReactElement {
+  if (item.kind === "session") {
+    return (
+      <SessionReferenceMenuRow
+        optionId={optionId}
+        entry={item.entry}
+        isActive={isActive}
+        onSelect={onSelectSession}
+      />
+    );
+  }
+  if (item.kind === "subagent") {
+    return (
+      <SubagentReferenceMenuRow
+        optionId={optionId}
+        subagent={item.subagent}
+        isActive={isActive}
+        onSelect={onSelectSubagent}
+      />
+    );
+  }
+  return (
+    <FileReferenceMenuRow
+      optionId={optionId}
+      result={item.result}
+      isActive={isActive}
+      onSelect={onSelectFile}
+    />
   );
 }
 
@@ -170,47 +201,43 @@ function SessionReferenceMenuRow({
   optionId,
   entry,
   isActive,
-  showGroupDivider,
   onSelect,
 }: {
   optionId: string;
   entry: SessionDirectoryEntry;
   isActive: boolean;
-  showGroupDivider: boolean;
   onSelect: (entry: SessionDirectoryEntry) => void;
 }): ReactElement {
   // The time since the last activity tells apart the sessions of one role. It updates each minute.
-  const subtitle = useMinuteClockLabel((now) => sessionDirectoryMenuSubtitle(entry, now));
-  const { title, badge, inCurrentContext } = sessionDirectoryMenuItem(entry);
+  const activity = useMinuteClockLabel((now) => sessionDirectoryMenuActivity(entry, now));
+  const { title, subtitle } = sessionDirectoryMenuItem(entry);
+  const singleLine = subtitle === null;
   return (
     <AgentChatComposerMenuRow
       optionId={optionId}
       isActive={isActive}
-      className={showGroupDivider ? "border-b border-border" : undefined}
+      className={singleLine ? "items-center" : undefined}
       onSelect={() => onSelect(entry)}
     >
       <span
         className={cn(
-          "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full",
-          inCurrentContext
-            ? "bg-info-tint text-info-muted ring-1 ring-info-border"
-            : "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/(--chip-fill) dark:text-indigo-300",
+          "flex size-7 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-500/(--chip-fill) dark:text-indigo-300",
+          !singleLine && "mt-0.5",
         )}
       >
         <SessionIcon entry={entry} address={entry.address} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
+        <span className="flex items-baseline justify-between gap-2">
           <span className="min-w-0 truncate text-sm font-medium text-foreground">{title}</span>
-          {badge ? (
-            <span className="shrink-0 rounded-full border border-info-border bg-info-surface px-1.5 py-0.5 text-[10px] font-medium leading-none text-info-muted">
-              {badge}
-            </span>
+          {activity ? (
+            <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{activity}</span>
           ) : null}
         </span>
-        <span className="block truncate text-xs text-muted-foreground">{subtitle}</span>
+        {subtitle ? (
+          <span className="block truncate text-xs text-muted-foreground">{subtitle}</span>
+        ) : null}
       </span>
-      <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
     </AgentChatComposerMenuRow>
   );
 }
@@ -246,7 +273,6 @@ function SubagentReferenceMenuRow({
           <span className="line-clamp-2 text-xs text-muted-foreground">{subagent.description}</span>
         ) : null}
       </span>
-      <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
     </AgentChatComposerMenuRow>
   );
 }
@@ -281,7 +307,6 @@ function FileReferenceMenuRow({
         <span className="block truncate text-sm font-medium text-foreground">{result.name}</span>
         <span className="block truncate text-xs text-muted-foreground">{result.path}</span>
       </span>
-      <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
     </AgentChatComposerMenuRow>
   );
 }

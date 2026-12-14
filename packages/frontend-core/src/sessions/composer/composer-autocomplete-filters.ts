@@ -180,3 +180,84 @@ export const referenceMenuError = (errors: {
   if (errors.subagents) return { source: "subagents", error: errors.subagents };
   return null;
 };
+
+type ReferenceSectionItem =
+  | {
+      readonly kind: "session";
+      readonly entry: Pick<SessionDirectoryEntry, "kind" | "inCurrentContext">;
+    }
+  | { readonly kind: "subagent" | "file" };
+
+const areNonSessionKindsContiguous = (items: readonly ReferenceSectionItem[]): boolean => {
+  let seenSubagent = false;
+  let seenFile = false;
+  let previous: "subagent" | "file" | null = null;
+  for (const item of items) {
+    if (item.kind === "session") continue;
+    if (item.kind !== previous) {
+      if ((item.kind === "subagent" && seenSubagent) || (item.kind === "file" && seenFile)) {
+        return false;
+      }
+      if (item.kind === "subagent") seenSubagent = true;
+      else seenFile = true;
+      previous = item.kind;
+    }
+  }
+  return true;
+};
+
+/**
+ * Maps the first item index of each visual section in the `@` menu to its header label
+ * (`This task` / `This chat`, `Other sessions` / `Sessions`, `Subagents`, `Files`, or
+ * `Subagents & files` when query match ranking interleaves them). Returns an empty map when the
+ * menu contains only files or only subagents, where the menu title already names the list.
+ */
+export const referenceMenuSectionHeaders = (
+  items: readonly ReferenceSectionItem[],
+): ReadonlyMap<number, string> => {
+  const headers = new Map<number, string>();
+  if (items.length === 0) return headers;
+
+  let hasSessions = false;
+  let hasCurrentContext = false;
+  let hasSubagents = false;
+  let hasFiles = false;
+  for (const item of items) {
+    if (item.kind === "session") {
+      hasSessions = true;
+      if (item.entry.inCurrentContext) hasCurrentContext = true;
+    } else if (item.kind === "subagent") {
+      hasSubagents = true;
+    } else {
+      hasFiles = true;
+    }
+  }
+
+  if (!hasSessions && !(hasSubagents && hasFiles)) return headers;
+
+  const nonSessionInterleaved = hasSubagents && hasFiles && !areNonSessionKindsContiguous(items);
+  let previousSection: string | null = null;
+
+  for (const [index, item] of items.entries()) {
+    const section =
+      item.kind === "session"
+        ? item.entry.inCurrentContext
+          ? item.entry.kind === "task"
+            ? "This task"
+            : "This chat"
+          : hasCurrentContext
+            ? "Other sessions"
+            : "Sessions"
+        : nonSessionInterleaved
+          ? "Subagents & files"
+          : item.kind === "subagent"
+            ? "Subagents"
+            : "Files";
+    if (section !== previousSection) {
+      headers.set(index, section);
+      previousSection = section;
+    }
+  }
+
+  return headers;
+};

@@ -312,11 +312,11 @@ export const suggestionText = (suggestion: ComposerSuggestion): SuggestionText =
       const kind = sessionDirectoryKindLabel(suggestion.entry);
       return {
         title: menu.title,
-        subtitle: kind,
+        subtitle: menu.subtitle,
         description: null,
-        source: menu.badge,
-        accessibilityLabel: menu.badge
-          ? `${menu.badge}, ${menu.title}`
+        source: null,
+        accessibilityLabel: suggestion.entry.inCurrentContext
+          ? [menu.title, menu.subtitle].filter(Boolean).join(", ")
           : `${kind} ${suggestion.entry.displayName}`,
       };
     }
