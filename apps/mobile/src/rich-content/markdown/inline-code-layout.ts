@@ -5,6 +5,7 @@ import {
   type SessionAddress,
   sessionLinkLabel,
 } from "@openducktor/contracts";
+import bidiFactory, { type EmbeddingLevels } from "bidi-js";
 import type { PhrasingContent } from "mdast";
 import type { MarkdownDefinitions } from "./markdown-document";
 import { plainText } from "./markdown-layout";
@@ -26,6 +27,9 @@ export type InlineRun = {
   /** Extra spacing on the first and last graphemes, in multiples of the code inset. */
   before: number;
   after: number;
+  /** Space beyond the padding already painted by the adjacent code boxes. */
+  extraBefore?: boolean;
+  extraAfter?: boolean;
   chip: { address: SessionAddress; title: string | null } | undefined;
 };
 
@@ -34,6 +38,7 @@ export type InlineParagraph = {
   text: string;
   /** End of the last background in native text, or zero when there is no inline code. */
   codeEnd: number;
+  embedding: EmbeddingLevels | null;
 };
 
 /** The visible text and its background share one ordered list of styled runs. */
@@ -132,79 +137,181 @@ export function inlineParagraph(
   if (open) append(open, {});
   visit(nodes, {});
   if (close) append(close, {});
-  if (codeEnd) reserveInsets(runs, android);
-  return { runs, text, codeEnd };
+  const embedding = codeEnd && /\P{ASCII}/u.test(text) ? bidi.getEmbeddingLevels(text) : null;
+  if (codeEnd) reserveInsets(runs, android, embedding);
+  return { runs, text, codeEnd, embedding };
 }
 
 export const isInlineCode = (format: InlineFormat | undefined): boolean =>
   format?.code === true && format.link === undefined;
 
+const bidi = bidiFactory();
+const isRtl = (embedding: EmbeddingLevels | null, offset: number): boolean =>
+  (embedding?.levels[offset] ?? 0) % 2 === 1;
+
 // iOS puts kerning after each glyph. Android divides it between both sides, so place
 // the gap on surrounding prose. A space can absorb the whole inset. Punctuation needs
 // one inset on each side to keep its ink clear of the code.
-function reserveInsets(runs: InlineRun[], android: boolean): void {
+function reserveInsets(
+  runs: InlineRun[],
+  android: boolean,
+  embedding: EmbeddingLevels | null,
+): void {
   for (const [i, run] of runs.entries()) {
     if (!isInlineCode(run.format)) continue;
     const prev = runs[i - 1];
     const next = runs[i + 1];
-    if (prev && !prev.text.endsWith("\n")) prev.after++;
+    // Splitting a link label creates a second Android accessibility target.
+    if (prev && !prev.text.endsWith("\n")) {
+      if (android && prev.format.link !== undefined) run.before++;
+      else if (!android && isRtl(embedding, run.start - 1) && !isRtl(embedding, run.start))
+        run.after++;
+      else prev.after++;
+    }
     if (next && !next.text.startsWith("\n")) {
-      if (android) next.before++;
+      // When the next glyph is on the left, kerning the end of a Latin command
+      // would put the gap on its right.
+      if ((android || isRtl(embedding, next.start)) && next.format.link === undefined)
+        next.before++;
       else run.after++;
     }
   }
   if (!android) return;
   for (const run of runs) {
+    if (isInlineCode(run.format)) {
+      // Android trims half the spacing from the first glyph at the edge of a line.
+      if (run.start === 0 && run.text.length === 1 && run.after) run.after++;
+      continue;
+    }
     if (run.chip || (run.text.length === 1 && run.before && run.after)) continue;
-    if (run.before && !run.text.startsWith(" ")) run.before = 2;
-    if (run.after && !run.text.endsWith(" ")) run.after = 2;
+    if (run.before && !run.text.startsWith(" ") && !isRtl(embedding, run.start)) {
+      run.before++;
+      run.extraBefore = true;
+    }
+    if (run.after && !run.text.endsWith(" ")) {
+      run.after++;
+      run.extraAfter = true;
+    }
   }
 }
 
 type LinePart = {
   run: InlineRun;
+  start: number;
   text: string;
   first: boolean;
   last: boolean;
   extraInsets: number;
 };
 
+type MeasuredLine = { text: string; x: number; y: number; width: number; height: number };
+
+/** A streaming suffix can change native line metrics long after the last code box. */
+export function codeMeasurements<T extends MeasuredLine>(
+  previous: readonly T[],
+  lines: readonly T[],
+  codeEnd: number,
+): readonly T[] {
+  let length = 0;
+  let count = 0;
+  let changed = false;
+  for (const line of lines) {
+    if (length >= codeEnd) break;
+    const old = previous[count];
+    changed ||=
+      old?.text !== line.text ||
+      old.x !== line.x ||
+      old.y !== line.y ||
+      old.width !== line.width ||
+      old.height !== line.height;
+    length += line.text.length;
+    count++;
+  }
+  return changed || count !== previous.length ? lines.slice(0, count) : previous;
+}
+
+function linePart(run: InlineRun, start: number, end: number, rtl = false): LinePart {
+  const first = start === run.start;
+  const last = end === run.start + run.text.length;
+  return {
+    run,
+    start,
+    text: run.text.slice(start - run.start, end - run.start),
+    first: rtl ? last : first,
+    last: rtl ? first : last,
+    extraInsets: (first && run.extraBefore ? 1 : 0) + (last && run.extraAfter ? 1 : 0),
+  };
+}
+
+// Native layout gives logical text per line. Only the background needs visual order.
+// Resolve direction over the paragraph so a soft wrap retains its surrounding context.
+function visualParts(
+  parts: LinePart[],
+  text: string,
+  start: number,
+  embedding: EmbeddingLevels,
+): LinePart[] {
+  const level = embedding.paragraphs.find((p) => p.end >= start)?.level ?? 0;
+  // Trailing whitespace hangs outside the measured line. In RTL it would push
+  // the first visible glyph to the right and give it a separate background.
+  const visible = text.trimEnd();
+  const indices = bidi.getReorderedIndices(visible, {
+    levels: embedding.levels.subarray(start, start + visible.length),
+    paragraphs: [{ start: 0, end: visible.length - 1, level }],
+  });
+  const owners = Array.from<InlineRun>({ length: text.length });
+  for (const part of parts) {
+    const from = part.start - start;
+    owners.fill(part.run, from, from + part.text.length);
+  }
+  const ranges: { run: InlineRun; from: number; to: number; rtl: boolean }[] = [];
+  for (const index of indices) {
+    const run = owners[index];
+    if (!run) continue;
+    const last = ranges.at(-1);
+    if (last?.run === run && index === last.to + (last.rtl ? -1 : 1)) {
+      last.to = index;
+    } else {
+      ranges.push({ run, from: index, to: index, rtl: isRtl(embedding, start + index) });
+    }
+  }
+  return ranges.map(({ run, from, to, rtl }) =>
+    linePart(run, start + Math.min(from, to), start + Math.max(from, to) + 1, rtl),
+  );
+}
+
 /** Native line offsets and JS string offsets both count UTF-16 code units. */
 export function inlineCodeLines<T extends { text: string }>(
   lines: readonly T[],
   paragraph: InlineParagraph,
 ) {
-  const { runs, text, codeEnd } = paragraph;
+  const { runs, text, codeEnd, embedding } = paragraph;
   const result: { line: T; parts: LinePart[] }[] = [];
   let offset = 0;
   let index = 0;
   for (const line of lines) {
     // The last measured line can still belong to the previous streaming update.
     if (offset >= codeEnd || !text.startsWith(line.text, offset)) break;
-    const end = Math.min(offset + line.text.length, codeEnd);
-    const parts: LinePart[] = [];
-    let throughCode = 0;
+    const start = offset;
+    const lineEnd = start + line.text.length;
+    const reorder = embedding?.levels.subarray(start, lineEnd).some((level) => level % 2 === 1);
+    const end = reorder ? lineEnd : Math.min(lineEnd, codeEnd);
+    let parts: LinePart[] = [];
     while (offset < end) {
       const run = runs[index];
       if (!run) break;
       const limit = run.start + run.text.length;
       const next = Math.min(end, limit);
-      const first = offset === run.start;
-      const last = next === limit;
-      parts.push({
-        run,
-        text: text.slice(offset, next),
-        first,
-        last,
-        // The code box already occupies one inset at each end.
-        extraInsets: (first && run.before === 2 ? 1 : 0) + (last && run.after === 2 ? 1 : 0),
-      });
-      if (isInlineCode(run.format)) throughCode = parts.length;
+      parts.push(linePart(run, offset, next));
       if (next === limit) index++;
       offset = next;
     }
-    if (throughCode) {
-      parts.length = throughCode;
+    if (embedding && reorder) {
+      parts = visualParts(parts, line.text, start, embedding);
+    }
+    const lastCode = parts.findLastIndex((part) => isInlineCode(part.run.format));
+    if (lastCode >= 0) {
+      parts.length = lastCode + 1;
       result.push({ line, parts });
     }
   }

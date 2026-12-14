@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  codeMeasurements,
   inlineCodeLines,
   inlineParagraph,
   isInlineCode,
@@ -119,6 +120,58 @@ describe("inline code backgrounds", () => {
     const source = paragraph(`\`first\`[id](${session})\`last\``, { android: true });
     expect(source.text).toBe("first\ufffclast");
     expect(source.runs[1]).toMatchObject({ start: 5, before: 1, after: 1, chip: { title: "id" } });
+  });
+
+  test("keeps the whole Android link label on the pressable text next to code", () => {
+    for (const label of ["A", "Docs"]) {
+      const link = `[${label}](https://example.com)`;
+      const source = paragraph(`${link}\`run\`${link}`, { android: true });
+      expect(source.text).toBe(`${label}run${label}`);
+      expect(source.runs.map(({ text, before, after }) => [text, before, after])).toEqual([
+        [label, 0, 0],
+        ["run", 1, 1],
+        [label, 0, 0],
+      ]);
+    }
+  });
+
+  test("counts the two adjacent iOS code edges once across emphasis and strong text", () => {
+    const source = paragraph("`a`*`b`***`c`** and `end`");
+    const parts = layout(source, source.text)[0] ?? [];
+    expect(parts.map(({ text }) => text)).toEqual(["a", "b", "c", " and ", "end"]);
+    expect(parts.map(({ extraInsets }) => extraInsets)).toEqual([0, 0, 0, 0, 0]);
+    expect(source.runs.slice(0, 2).map((run) => run.after)).toEqual([2, 2]);
+  });
+
+  test("lays out code and its preceding visual text in RTL order without changing copy text", () => {
+    for (const android of [true, false]) {
+      const source = paragraph("ابدأ `npm` ثم `git status` الآن.", { android });
+      expect(source.text).toBe("ابدأ npm ثم git status الآن.");
+      const parts = layout(source, source.text)[0] ?? [];
+      expect(parts.map(({ text }) => text)).toEqual([" الآن.", "git status", " ثم ", "npm"]);
+    }
+  });
+
+  test("keeps paragraph direction across a soft wrap and excludes the hanging space", () => {
+    const source = paragraph("שימוש `npm install --save` ואז `git`");
+    const [first, second] = layout(source, "שימוש npm install ", "--save ואז git");
+    expect(first?.map(({ text, first, last }) => [text, first, last])).toEqual([
+      ["npm install", true, false],
+    ]);
+    expect(second?.map(({ text }) => text)).toEqual(["git", " ואז ", "--save"]);
+  });
+
+  test("keeps the same measured lines as text streams below the last code box", () => {
+    const line = { text: "Use id ", x: 0, y: 0, width: 48, height: 24 };
+    const suffix = { ...line, y: 24, text: "then" };
+    const previous = codeMeasurements([], [line, suffix], 6);
+    expect(previous).toEqual([line]);
+    const append = [{ ...line }, { ...suffix, text: "then continue" }];
+    expect(codeMeasurements(previous, append, 6)).toBe(previous);
+    expect(codeMeasurements(previous, append, 12)).toEqual(append);
+    const resized = { ...line, width: 60 };
+    expect(codeMeasurements(previous, [resized, suffix], 6)).toEqual([resized]);
+    expect(codeMeasurements(previous, [{ ...line, text: "Use db " }], 6)).not.toBe(previous);
   });
 
   test("keeps completed lines and drops obsolete native positions after a streaming update", () => {

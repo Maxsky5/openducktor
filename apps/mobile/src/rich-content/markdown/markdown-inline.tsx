@@ -15,6 +15,7 @@ import { monoWeight, sansWeight } from "@/theme/tokens";
 import { useFontScale } from "@/ui/window-metrics";
 import { useSessionLinks } from "../links/session-links";
 import {
+  codeMeasurements,
   inlineParagraph,
   inlineCodeLines,
   isInlineCode,
@@ -29,7 +30,7 @@ type Widths = ReadonlyMap<number, number>;
 const EMPTY_WIDTHS: Widths = new Map();
 const ANDROID = Platform.OS === "android";
 
-type NativeLines = TextLayoutEvent["nativeEvent"]["lines"];
+type NativeLines = Readonly<TextLayoutEvent["nativeEvent"]["lines"]>;
 type MarkdownTextProps = Pick<TextProps, "selectable" | "accessibilityRole" | "style"> & {
   nodes: readonly PhrasingContent[];
   typography: { fontSize: number; lineHeight: number };
@@ -74,15 +75,10 @@ export function MarkdownText({
             { paddingLeft: before * em * INSET, paddingRight: after * em * INSET },
           ]}
         >
-          {start < paragraph.codeEnd ? (
-            <View onLayout={(e) => measureChip(start, e.nativeEvent.layout.width)}>{content}</View>
-          ) : (
-            content
-          )}
+          <View onLayout={(e) => measureChip(start, e.nativeEvent.layout.width)}>{content}</View>
         </View>
       );
     }
-    if (!before && !after && Object.keys(format).length === 0) return text;
     return (
       <RunText
         key={start}
@@ -98,15 +94,8 @@ export function MarkdownText({
     );
   });
 
-  if (!paragraph.codeEnd) {
-    return (
-      <Text {...props} style={[style, typography]}>
-        {children}
-      </Text>
-    );
-  }
   return (
-    <CodeParagraph
+    <Paragraph
       {...props}
       paragraph={paragraph}
       widths={widths}
@@ -115,7 +104,7 @@ export function MarkdownText({
       style={[style, typography]}
     >
       {children}
-    </CodeParagraph>
+    </Paragraph>
   );
 }
 
@@ -140,8 +129,11 @@ const RunText = memo(function RunText({
   before,
   after,
   ...format
-}: RunTextProps): ReactElement {
+}: RunTextProps): ReactNode {
   "use no memo";
+  // Keep the outer Text's children as elements even before the first code span closes.
+  // React Native changes the text context wrapper for an array of plain strings.
+  if (!before && !after && Object.keys(format).length === 0) return text;
   const link = format.link;
   return (
     <Text
@@ -191,7 +183,7 @@ function runStyle(format: InlineFormat, size: number, variant: MarkdownVariant) 
 
 // Nested native Text backgrounds are square. Let the selectable paragraph choose the
 // line breaks and use the same fonts in a noninteractive layer behind the code.
-function CodeParagraph({
+function Paragraph({
   style,
   paragraph,
   widths,
@@ -207,6 +199,14 @@ function CodeParagraph({
 }): ReactElement {
   "use no memo";
   const [lines, setLines] = useState<NativeLines>([]);
+  const { codeEnd } = paragraph;
+  const measure = useCallback(
+    (event: TextLayoutEvent) => {
+      const next = codeMeasurements(lines, event.nativeEvent.lines, codeEnd);
+      if (next !== lines) setLines(next);
+    },
+    [codeEnd, lines],
+  );
   const { appearance } = useMarkdownContext();
   const inset = em * INSET;
   const { fontFamily, fontWeight, fontStyle, fontSize, letterSpacing } =
@@ -217,44 +217,46 @@ function CodeParagraph({
   );
   return (
     <View style={isInlineCode(paragraph.runs[0]?.format) ? { marginLeft: inset } : undefined}>
-      <View
-        style={NativeStyles.absoluteFill}
-        pointerEvents="none"
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-      >
-        {inlineCodeLines(lines, paragraph).map(({ line, parts }) => {
-          if (parts.some(({ run }) => run.chip && !widths.has(run.start))) return null;
-          const first = parts[0];
-          const left = line.x - (first?.first && isInlineCode(first.run.format) ? inset : 0);
-          return (
-            <View
-              key={line.y}
-              style={[
-                styles.backgroundLine,
-                { left, width: line.width + 2 * inset, top: line.y, height: line.height },
-              ]}
-            >
-              {parts.map(({ run, ...part }) =>
-                run.chip ? (
-                  <View key={run.start} style={{ width: widths.get(run.start) }} />
-                ) : (
-                  <BackgroundPart
-                    key={run.start}
-                    {...run.format}
-                    {...part}
-                    font={font}
-                    size={size}
-                    variant={appearance.variant}
-                    em={em}
-                  />
-                ),
-              )}
-            </View>
-          );
-        })}
-      </View>
-      <Text {...props} style={style} onTextLayout={(e) => setLines(e.nativeEvent.lines)}>
+      {codeEnd > 0 ? (
+        <View
+          style={NativeStyles.absoluteFill}
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          {inlineCodeLines(lines, paragraph).map(({ line, parts }) => {
+            if (parts.some(({ run }) => run.chip && !widths.has(run.start))) return null;
+            const first = parts[0];
+            const left = line.x - (first?.first && isInlineCode(first.run.format) ? inset : 0);
+            return (
+              <View
+                key={line.y}
+                style={[
+                  styles.backgroundLine,
+                  { left, width: line.width + 2 * inset, top: line.y, height: line.height },
+                ]}
+              >
+                {parts.map(({ run, start, ...part }) =>
+                  run.chip ? (
+                    <View key={start} style={{ width: widths.get(run.start) }} />
+                  ) : (
+                    <BackgroundPart
+                      key={start}
+                      {...run.format}
+                      {...part}
+                      font={font}
+                      size={size}
+                      variant={appearance.variant}
+                      em={em}
+                    />
+                  ),
+                )}
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
+      <Text {...props} style={style} onTextLayout={codeEnd ? measure : undefined}>
         {children}
       </Text>
     </View>
@@ -330,7 +332,12 @@ const styles = StyleSheet.create((theme, rt) => ({
   emphasis: { fontStyle: "italic" },
   delete: { textDecorationLine: "line-through" },
   mono: { ...monoWeight("medium"), fontStyle: "normal" },
-  backgroundLine: { position: "absolute", flexDirection: "row", alignItems: "center" },
+  backgroundLine: {
+    position: "absolute",
+    direction: "ltr",
+    flexDirection: "row",
+    alignItems: "center",
+  },
   measure: { opacity: 0 },
   codeBox: { maxHeight: "90%", backgroundColor: theme.desktop.inlineCodeBackground },
   code: { color: theme.desktop.inlineCodeForeground },
