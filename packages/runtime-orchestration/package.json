@@ -13,7 +13,7 @@
   "dependencies": {
     "@openducktor/contracts": "workspace:*",
     "@openducktor/core": "workspace:*",
-    "effect": "4.1.7"
+    "effect": "4.2.1"
   },
   "devDependencies": {
     "bun-types": "^1.4.5"
