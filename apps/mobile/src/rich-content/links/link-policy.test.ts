@@ -31,18 +31,18 @@ describe("classifyLink", () => {
     });
   });
 
-  test("opens session links in the app, also as a browser address", () => {
+  test("opens openducktor session links in the app and keeps HTTP session URLs external", () => {
     const session = {
       workspaceId: "ws-1",
       kind: "workspace",
       workspaceSessionId: "chat-7",
     } as const;
+    const httpSessionUrl =
+      "http://127.0.0.1:4000/sessions?workspace=ws-1&kind=workspace&session=chat-7";
     expect(
       classifyLink("openducktor://session?workspace=ws-1&kind=workspace&session=chat-7"),
     ).toEqual({ kind: "session", session });
-    expect(
-      classifyLink("http://127.0.0.1:4000/sessions?workspace=ws-1&kind=workspace&session=chat-7"),
-    ).toEqual({ kind: "session", session });
+    expect(classifyLink(httpSessionUrl)).toEqual({ kind: "external", url: httpSessionUrl });
   });
 
   test("rejects empty, fragment, and malformed links with a reason", () => {

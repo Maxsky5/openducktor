@@ -427,9 +427,11 @@ describe("chat file links", () => {
     }
   });
 
-  test("shows session links as chips with the current title", async () => {
+  test("shows openducktor session links as chips and keeps HTTP session URLs as links", async () => {
     const address = { workspaceId: "ws-1", kind: "workspace" as const, workspaceSessionId: "c-1" };
     const link = formatSessionLink(address);
+    const devServerUrl =
+      "http://localhost:57317/sessions?workspace=ws-1&kind=workspace&session=c-1";
     const entry: SessionDirectoryEntry = {
       sessionId: "chat:c-1",
       link,
@@ -462,7 +464,9 @@ describe("chat file links", () => {
     const view = renderView(
       <MemoryRouter>
         <QueryProvider connection={connection}>
-          {chat(`See [the plan](${link}) and ${link}. Not \`${link}\`.`)}
+          {chat(
+            `See [the plan](${link}) and ${link}. Not \`${link}\` or [Dev server](${devServerUrl}) or ${devServerUrl}.`,
+          )}
         </QueryProvider>
       </MemoryRouter>,
     );
@@ -470,6 +474,13 @@ describe("chat file links", () => {
     await waitFor(() =>
       expect(view.getAllByRole("button", { name: "Open session: Login decision" })).toHaveLength(2),
     );
+    expect(view.queryAllByTestId("session-chip")).toHaveLength(2);
     expect(view.container.querySelector("code")?.textContent).toBe(link);
+    expect(
+      view.getAllByRole("link").map((anchor) => [anchor.textContent, anchor.getAttribute("href")]),
+    ).toEqual([
+      ["Dev server", devServerUrl],
+      [devServerUrl, devServerUrl],
+    ]);
   });
 });
