@@ -189,7 +189,7 @@ const buildSessionDirectorySources = (input: {
     const title = titles.get(taskId);
     if (title === undefined) return;
     const active = activeTaskRecords(agentSessions);
-    const roleNumberByKey = child ? null : roleSessionNumbers(active);
+    const roleNumberByKey = child ? null : roleSessionNumbers(agentSessions);
     for (const { record, earlierSessionIds } of active) {
       const address: SessionAddress = {
         workspaceId: input.workspaceId,

@@ -1317,4 +1317,54 @@ describe("session directory", () => {
     );
     expect(byNumber.entries.map(({ sessionId }) => sessionId)).toEqual(["task:odt-1:spec-2"]);
   });
+
+  test("keeps role session numbers aligned with task lists across handoff chains", async () => {
+    const specA = record("spec-a", "spec", "2026-11-01T00:00:00Z");
+    const specB = record("spec-b", "spec", "2026-11-02T00:00:00Z");
+    const specC = record("spec-c", "spec", "2026-11-03T00:00:00Z", {
+      links: [
+        {
+          runnerId: TEST_RUNNER_ID,
+          from: native("spec-a"),
+          to: native("spec-c"),
+          firstMessageId: "m-1",
+          partialHistory: false,
+        },
+      ],
+    });
+    const d = createTestDirectory({
+      listTaskReferences: () => Effect.succeed([{ id: "odt-1", title: "Add login" }]),
+      listTaskSessions: () =>
+        Effect.succeed([{ taskId: "odt-1", agentSessions: [specA, specB, specC] }]),
+      listActiveChats: () => Effect.succeed([]),
+      roleLabels: () => Effect.succeed(new Map([["spec", "Spec"]])),
+    });
+
+    const all = await run(
+      d.search({
+        workspaceId: "ws",
+        query: "",
+        context: { kind: "task", taskId: "odt-1" },
+        order: "relevance",
+        limit: 10,
+      }),
+    );
+    expect(
+      all.entries.map(({ sessionId, roleSessionNumber }) => ({ sessionId, roleSessionNumber })),
+    ).toEqual([
+      { sessionId: "task:odt-1:spec-c", roleSessionNumber: 3 },
+      { sessionId: "task:odt-1:spec-b", roleSessionNumber: 2 },
+    ]);
+
+    const searchSpec2 = await run(
+      d.search({
+        workspaceId: "ws",
+        query: "spec #2",
+        context: { kind: "task", taskId: "odt-1" },
+        order: "relevance",
+        limit: 10,
+      }),
+    );
+    expect(searchSpec2.entries.map(({ sessionId }) => sessionId)).toEqual(["task:odt-1:spec-b"]);
+  });
 });

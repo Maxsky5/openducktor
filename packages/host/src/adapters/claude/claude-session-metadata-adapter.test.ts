@@ -42,7 +42,7 @@ test("reads a native fork's original directory after both worktrees are removed 
     const workingDirectory = JSON.parse(await runMetadata(config, "read", saved.externalSessionId));
     expect(workingDirectory).toBe(saved.workingDirectory);
   } finally {
-    await rm(config, { recursive: true, force: true });
+    await rm(config, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -51,6 +51,6 @@ test("returns actionable typed failures for unavailable or invalid Claude metada
   try {
     expect(await runMetadata(config, "failures")).toBe("Claude metadata failures verified.");
   } finally {
-    await rm(config, { recursive: true, force: true });
+    await rm(config, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
