@@ -1,102 +1,199 @@
+import {
+  findSessionLinks,
+  formatSessionLink,
+  parseSessionLink,
+  type SessionAddress,
+  sessionLinkLabel,
+} from "@openducktor/contracts";
 import type { PhrasingContent } from "mdast";
 import type { MarkdownDefinitions } from "./markdown-document";
+import { plainText } from "./markdown-layout";
 
-type Font = "body" | "strong" | "emphasis" | "link" | "linkCode" | "footnote" | "code";
-type Run = { text: string; font: Font };
+export type InlineFormat = {
+  bold?: boolean;
+  italic?: boolean;
+  strike?: boolean;
+  link?: string;
+  code?: "inline" | "linked";
+  footnote?: boolean;
+};
 
-/** Keep the fonts of text before code. A link can contain monospace text with no background. */
-export function inlineCodeRuns(
+export type InlineRun = {
+  /** The UTF-16 offset in the native paragraph, including its inline views. */
+  start: number;
+  text: string;
+  format: InlineFormat;
+  /** Extra spacing on the first and last graphemes, in multiples of the code inset. */
+  before: number;
+  after: number;
+  chip: { address: SessionAddress; title: string | null } | undefined;
+};
+
+export type InlineParagraph = {
+  runs: InlineRun[];
+  text: string;
+  hasCode: boolean;
+};
+
+/** The visible text and its background share one ordered list of styled runs. */
+export function inlineParagraph(
   nodes: readonly PhrasingContent[],
   definitions: MarkdownDefinitions,
-  pad: string,
-): Run[] {
-  const runs: Run[] = [];
-  function visit(children: readonly PhrasingContent[], font: Font, linked: boolean): void {
+  { chips, android }: { chips: boolean; android: boolean },
+  open?: string | null,
+  close?: string | null,
+): InlineParagraph {
+  const runs: InlineRun[] = [];
+  let text = "";
+
+  function append(value: string, format: InlineFormat, chip?: InlineRun["chip"]): void {
+    if (!value) return;
+    runs.push({
+      start: text.length,
+      text: value,
+      format,
+      before: 0,
+      after: 0,
+      chip,
+    });
+    text += value;
+  }
+
+  function session(address: SessionAddress, title: string | null, format: InlineFormat): void {
+    if (!chips) {
+      const link = formatSessionLink(address);
+      append(title ?? link, { ...format, link });
+      return;
+    }
+    // React Native represents each inline view with one object replacement character.
+    append("\ufffc", format, { address, title });
+  }
+
+  function visit(children: readonly PhrasingContent[], format: InlineFormat): void {
     for (const node of children) {
       switch (node.type) {
-        case "inlineCode":
-        case "inlineMath":
-          runs.push(
-            linked
-              ? { text: node.value, font: "linkCode" }
-              : { text: pad + node.value + pad, font: "code" },
-          );
+        case "text": {
+          let cursor = 0;
+          for (const link of findSessionLinks(node.value)) {
+            append(node.value.slice(cursor, link.start), format);
+            session(link.address, link.label, format);
+            cursor = link.end;
+          }
+          append(node.value.slice(cursor), format);
           break;
+        }
         case "strong":
+          visit(node.children, { ...format, bold: true });
+          break;
         case "emphasis":
-          visit(node.children, node.type, linked);
-          break;
-        case "link":
-          visit(node.children, "link", true);
-          break;
-        case "linkReference":
-          if (definitions.has(node.identifier)) visit(node.children, "link", true);
-          else visit(node.children, font, linked);
+          visit(node.children, { ...format, italic: true });
           break;
         case "delete":
-          visit(node.children, font, linked);
+          visit(node.children, { ...format, strike: true });
+          break;
+        case "link":
+        case "linkReference": {
+          const url = node.type === "link" ? node.url : definitions.get(node.identifier)?.url;
+          if (url === undefined) {
+            visit(node.children, format);
+            break;
+          }
+          const address = parseSessionLink(url);
+          if (address) {
+            session(address, sessionLinkLabel(plainText(node), url), format);
+          } else {
+            visit(node.children, { ...format, link: url });
+          }
+          break;
+        }
+        case "inlineCode":
+        case "inlineMath":
+          append(node.value, { ...format, code: format.link === undefined ? "inline" : "linked" });
+          break;
+        case "break":
+          append("\n", format);
+          break;
+        case "image":
+        case "imageReference":
+          append(`[${node.alt || "Image"}]`, format);
           break;
         case "footnoteReference":
-          runs.push({ text: node.label ?? node.identifier, font: "footnote" });
+          append(node.label ?? node.identifier, { ...format, footnote: true });
           break;
-        case "text":
         case "html":
-          runs.push({ text: node.value, font });
+          append(node.value, format);
       }
     }
   }
-  visit(nodes, "body", false);
-  return runs;
+
+  if (open) append(open, {});
+  visit(nodes, {});
+  if (close) append(close, {});
+  const hasCode = runs.some(isCode);
+  if (hasCode) reserveInsets(runs, android);
+  return { runs, text, hasCode };
 }
 
-type Part = Run & { offset: number; first: boolean; last: boolean };
+export const isCode = (run: InlineRun | undefined): boolean => run?.format.code === "inline";
 
-/** Split runs at the actual native line breaks, including breaks inside long identifiers. */
+// iOS puts kerning after each glyph. Android divides it between both sides, so place
+// the gap on surrounding prose. A space can absorb the whole inset. Punctuation needs
+// one inset on each side to keep its ink clear of the code.
+function reserveInsets(runs: InlineRun[], android: boolean): void {
+  for (const [i, run] of runs.entries()) {
+    if (!isCode(run)) continue;
+    const prev = runs[i - 1];
+    const next = runs[i + 1];
+    if (prev && !prev.text.endsWith("\n")) prev.after++;
+    if (next && !next.text.startsWith("\n")) {
+      if (android) next.before++;
+      else run.after++;
+    }
+  }
+  if (!android) return;
+  for (const run of runs) {
+    if (run.chip || (run.text.length === 1 && run.before && run.after)) continue;
+    if (run.before && !run.text.startsWith(" ")) run.before = 2;
+    if (run.after && !run.text.endsWith(" ")) run.after = 2;
+  }
+}
+
+type LinePart = { run: InlineRun; text: string; first: boolean; last: boolean };
+
+/** Native line offsets and JS string offsets both count UTF-16 code units. */
 export function inlineCodeLines<T extends { text: string }>(
   lines: readonly T[],
-  runs: readonly Run[],
+  paragraph: InlineParagraph,
 ) {
-  const text = lines.map((line) => line.text).join("");
+  const { runs, text } = paragraph;
+  const result: { line: T; parts: LinePart[] }[] = [];
   let offset = 0;
-  const spans = runs.flatMap(({ text: value, font }) => {
-    const start = text.indexOf(value, offset);
-    if (start < 0) return [];
-    offset = start + value.length;
-    return [{ start, end: offset, font }];
-  });
-
-  let next = 0;
-  let position = 0;
-  return lines.flatMap((line) => {
-    const parts: Part[] = [];
-    let cursor = position;
-    const limit = position + line.text.length;
+  let index = 0;
+  for (const line of lines) {
+    // The last measured line can still belong to the previous streaming update.
+    if (!text.startsWith(line.text, offset)) break;
+    const end = offset + line.text.length;
+    const parts: LinePart[] = [];
     let throughCode = 0;
-    for (let span = spans[next]; span && span.start < limit; span = spans[++next]) {
-      const start = Math.max(position, span.start);
-      const end = Math.min(limit, span.end);
-      if (cursor < start) {
-        // Native text also includes the quote marks and image labels that surround Markdown.
-        parts.push({
-          offset: cursor,
-          text: text.slice(cursor, start),
-          font: "body",
-          first: true,
-          last: true,
-        });
-      }
-      const first = start === span.start;
-      const last = end === span.end;
-      const code = span.font === "code";
-      const content = text.slice(code && first ? start + 1 : start, code && last ? end - 1 : end);
-      if (content) {
-        parts.push({ offset: start, text: content, font: span.font, first, last });
-        if (code) throughCode = parts.length;
-      }
-      cursor = end;
-      if (!last) break;
+    while (offset < end) {
+      const run = runs[index];
+      if (!run) break;
+      const limit = run.start + run.text.length;
+      const next = Math.min(end, limit);
+      parts.push({
+        run,
+        text: text.slice(offset, next),
+        first: offset === run.start,
+        last: next === limit,
+      });
+      if (isCode(run)) throughCode = parts.length;
+      if (next === limit) index++;
+      offset = next;
     }
-    position = limit;
-    return throughCode ? [{ line, parts: parts.slice(0, throughCode) }] : [];
-  });
+    if (throughCode) {
+      parts.length = throughCode;
+      result.push({ line, parts });
+    }
+  }
+  return result;
 }

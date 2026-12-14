@@ -95,7 +95,9 @@ export const ReferenceChip = memo(function ReferenceChip({
   );
 });
 
-const styles = StyleSheet.create((theme) => ({
+const COMPACT_LABEL_HEIGHT = 14;
+
+const styles = StyleSheet.create((theme, rt) => ({
   chip: {
     flexDirection: "row",
     alignItems: "center",
@@ -104,13 +106,18 @@ const styles = StyleSheet.create((theme) => ({
   },
   // Messages and composers render many chips, so a chip picks plain style entries for its size
   // instead of stylesheet variants, which run native code on each render.
-  compactChip: { height: 20, gap: 4, paddingHorizontal: 8 },
+  // Inline attachments can constrain the height. Keep the scaled line and both borders visible.
+  compactChip: {
+    minHeight: Math.max(20, COMPACT_LABEL_HEIGHT * rt.fontScale + 2),
+    gap: 4,
+    paddingHorizontal: 8,
+  },
   defaultChip: { height: 24, gap: 6, paddingHorizontal: 10 },
   label: {
     flexShrink: 1,
     fontFamily: theme.fonts.sans.medium,
     fontWeight: "500",
   },
-  compactLabel: { fontSize: 11, lineHeight: 14 },
+  compactLabel: { fontSize: 11, lineHeight: COMPACT_LABEL_HEIGHT },
   defaultLabel: { fontSize: 12, lineHeight: 16 },
 }));
