@@ -1,9 +1,5 @@
-import { SessionChipRuntimeIcon } from "@/features/session/reference-chip";
 import { referenceMenuSectionHeaders } from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
-import {
-  sessionDirectoryMenuActivity,
-  useSessionChipRuntime,
-} from "@openducktor/frontend-core/sessions/session-directory-presentation";
+import { sessionDirectoryMenuActivity } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
 import { memo, type ReactElement, type ReactNode } from "react";
 import { ScrollView, View } from "react-native";
@@ -281,12 +277,10 @@ function SuggestionNotice({ text }: { text: string }): ReactElement {
 
 function SuggestionTile({
   suggestion,
-  runtime,
   tile,
   singleLine,
 }: {
   suggestion: ComposerSuggestion;
-  runtime: ReturnType<typeof useSessionChipRuntime>;
   tile: ReturnType<typeof tileColors>;
   singleLine: boolean;
 }): ReactElement {
@@ -298,9 +292,9 @@ function SuggestionTile({
         { backgroundColor: tile.backgroundColor },
       ]}
     >
-      {runtime ? (
-        <SessionChipRuntimeIcon runtime={runtime} size={14} />
-      ) : suggestion.kind === "session" && suggestion.entry.kind === "task" ? (
+      {suggestion.kind === "session" &&
+      suggestion.entry.kind === "task" &&
+      !suggestion.entry.sideChat ? (
         <SessionRoleGlyph
           role={sessionRoleOf(suggestion.entry.address)}
           size={14}
@@ -329,7 +323,6 @@ const SuggestionRow = memo(function SuggestionRow({
   const { title, subtitle, description, source, accessibilityLabel } = suggestionText(suggestion);
   const activity = useMinuteClockLabel((now) => sessionActivity(suggestion, now));
   const tile = tileColors(theme, suggestion);
-  const runtime = useSessionChipRuntime(suggestion.kind === "session" ? suggestion.entry : null);
   const singleLine = subtitle === null && description === null;
   const showChevron = !isReferenceSuggestion(suggestion);
   return (
@@ -337,7 +330,7 @@ const SuggestionRow = memo(function SuggestionRow({
       feedback="highlight"
       onPress={() => onPick(suggestion)}
       accessibilityRole="button"
-      accessibilityLabel={runtime ? `${accessibilityLabel}, ${runtime.label}` : accessibilityLabel}
+      accessibilityLabel={accessibilityLabel}
       accessibilityHint={isActive ? "Inserts it. Enter on a keyboard picks it too." : "Inserts it."}
       accessibilityState={{ selected: isActive }}
       // The pressed highlight replaces the background of the row, so the active row keeps its
@@ -345,12 +338,7 @@ const SuggestionRow = memo(function SuggestionRow({
       containerStyle={isActive ? styles.activeRow : undefined}
       style={[styles.row, singleLine ? styles.rowCentered : null]}
     >
-      <SuggestionTile
-        suggestion={suggestion}
-        runtime={runtime}
-        tile={tile}
-        singleLine={singleLine}
-      />
+      <SuggestionTile suggestion={suggestion} tile={tile} singleLine={singleLine} />
       <View style={styles.grow}>
         <View style={styles.titleLine}>
           <Text variant="callout" weight="medium" numberOfLines={1} style={styles.title}>

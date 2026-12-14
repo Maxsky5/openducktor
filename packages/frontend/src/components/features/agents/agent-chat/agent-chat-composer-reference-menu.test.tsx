@@ -420,8 +420,7 @@ describe("AgentChatComposerReferenceMenu", () => {
 
     const listbox = screen.getByRole("listbox", { name: "References" });
     expect(listbox.textContent).toContain("This task");
-    expect(listbox.textContent).toContain("Other sessions");
-    expect(listbox.textContent).toContain("Subagents");
+    expect(listbox.textContent).toContain("Other matches");
 
     const options = screen.getAllByRole("option");
     expect(options).toHaveLength(3);
@@ -435,5 +434,80 @@ describe("AgentChatComposerReferenceMenu", () => {
 
     fireEvent.pointerDown(options[0]!);
     expect(onSelectSession).toHaveBeenCalledWith(currentTaskSession);
+  });
+
+  test("renders side chats with a clean monochrome chat icon instead of a runtime badge", () => {
+    const sideChatSession: SessionDirectoryEntry = {
+      sessionId: "task:t-1:side-1",
+      link: "ws-1/task:t-1:side-1",
+      address: {
+        workspaceId: "ws-1",
+        kind: "task",
+        taskId: "t-1",
+        externalSessionId: "side-1",
+        role: "planner",
+      },
+      sideChat: {
+        id: "side-1",
+        parent: {
+          workspaceId: "ws-1",
+          kind: "task",
+          taskId: "t-1",
+          externalSessionId: "plan-1",
+          role: "planner",
+        },
+        parentTitle: "Add Facebook login · Planner",
+        parentShortTitle: "Planner #1",
+      },
+      workspaceName: "fairnest",
+      displayName: "Casual friendly greeting chat",
+      kind: "task",
+      taskId: "t-1",
+      role: "planner",
+      inCurrentContext: true,
+      runnerId: "local",
+      runtimeKind: "opencode",
+      externalSessionId: "side-1",
+      workingDirectory: "/repo",
+      status: "idle",
+      lastActivityAt: "2026-04-10T10:00:00.000Z",
+      archived: false,
+    };
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AgentChatComposerReferenceMenu
+          listboxId={LISTBOX_ID}
+          items={[
+            {
+              kind: "session",
+              id: `session:${sideChatSession.sessionId}`,
+              entry: sideChatSession,
+            },
+          ]}
+          activeIndex={0}
+          fileSearchError={null}
+          isFileSearchPending={false}
+          isFileSearchLoading={false}
+          supportsSubagentReferences={false}
+          subagentsError={null}
+          isSubagentsLoading={false}
+          onSelectFile={() => {}}
+          onRetrySubagents={null}
+          onSelectSubagent={() => {}}
+          onSelectSession={() => {}}
+          sessionSearchError={null}
+        />
+      </QueryClientProvider>,
+    );
+
+    const option = screen.getByRole("option");
+    expect(option.textContent).toContain("Casual friendly greeting chat");
+    expect(option.textContent).toContain("Side chat of Planner #1");
+    expect(option.querySelector('[role="img"]')).toBeNull();
+    expect(option.querySelector(".lucide-messages-square")).not.toBeNull();
   });
 });

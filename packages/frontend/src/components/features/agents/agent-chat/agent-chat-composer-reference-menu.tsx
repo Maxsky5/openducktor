@@ -1,5 +1,5 @@
 import type { AgentFileSearchResult, AgentSubagentReference } from "@openducktor/core";
-import { Bot } from "lucide-react";
+import { Bot, MessagesSquare } from "lucide-react";
 import { Fragment, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -225,7 +225,11 @@ function SessionReferenceMenuRow({
           !singleLine && "mt-0.5",
         )}
       >
-        <SessionIcon entry={entry} address={entry.address} />
+        {entry.sideChat ? (
+          <MessagesSquare aria-hidden="true" className="size-3.5" />
+        ) : (
+          <SessionIcon address={entry.address} />
+        )}
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline justify-between gap-2">
