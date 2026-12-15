@@ -42,7 +42,7 @@ export function MarkdownLocalImage({
     const placeholderStyle: CSSProperties | undefined = known
       ? {
           aspectRatio: `${known.width} / ${known.height}`,
-          width: `${Math.min(known.width, Math.round(384 * (known.width / known.height)))}px`,
+          width: `min(100%, ${Math.min(known.width, Math.round(384 * (known.width / known.height)))}px)`,
         }
       : undefined;
     return (
@@ -87,7 +87,7 @@ export function MarkdownLocalImage({
       src={src}
       width={image.data.width}
       height={image.data.height}
-      decoding="async"
+      decoding="sync"
       {...{
         [LOCAL_IMAGE_PATH_ATTR]: path,
         [IMAGE_MEDIA_TYPE_ATTR]: image.data.mediaType,

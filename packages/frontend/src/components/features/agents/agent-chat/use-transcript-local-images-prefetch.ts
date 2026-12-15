@@ -1,4 +1,5 @@
-import type { RunnerId } from "@openducktor/contracts";
+import type { RunnerId, RunnersListResult } from "@openducktor/contracts";
+import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
 import {
   browserToolScreenshotPaths,
   resolveLocalImageFilePath,
@@ -13,7 +14,7 @@ import { AGENT_CHAT_ROW_WINDOW_SIZE } from "./agent-chat-row-windows";
 import type { ToolRunWindowRows } from "./agent-chat-tool-run-layout";
 
 /** Maximum wait before revealing the initial transcript frame if a host image read is slow. */
-const INITIAL_IMAGE_GATE_TIMEOUT_MS = 300;
+const INITIAL_IMAGE_GATE_TIMEOUT_MS = 600;
 /** Cap on initial tail images awaited before first frame. */
 const MAX_GATED_TAIL_IMAGES = 24;
 /** Cap on total unique local images background-prefetched for an open session. */
@@ -117,7 +118,7 @@ export type TranscriptLocalImagesPrefetch = {
 
 /**
  * Prefetches local images referenced by the session's initial tail window before the first paint
- * (bounded by a 300 ms cap so slow remote hosts never block reading text), then warms earlier
+ * (bounded by a 600 ms cap so slow remote hosts never block reading text), then warms earlier
  * turns in the background so scrolling up paints without skeletons or layout shifts.
  */
 export function useTranscriptLocalImagesPrefetch({
@@ -133,11 +134,18 @@ export function useTranscriptLocalImagesPrefetch({
 }): TranscriptLocalImagesPrefetch {
   const queryClient = useContext(QueryClientContext);
   const [settledLoadKey, setSettledLoadKey] = useState<string | null>(null);
+  // Match `MarkdownLocalImage`'s embedded runner fallback so historical sessions still prefetch.
+  const effectiveRunnerId =
+    runnerId ??
+    queryClient
+      ?.getQueryData<RunnersListResult>(runnerQueryKeys.list)
+      ?.runners.find((entry) => entry.embedded)?.runnerId ??
+    null;
 
   const tailStart = Math.max(0, windowRows.rows.length - AGENT_CHAT_ROW_WINDOW_SIZE);
   const tailPaths = useMemo(
     () =>
-      runnerId && queryClient
+      effectiveRunnerId && queryClient
         ? collectUniquePaths(
             windowRows,
             tailStart,
@@ -146,11 +154,11 @@ export function useTranscriptLocalImagesPrefetch({
             MAX_GATED_TAIL_IMAGES,
           )
         : EMPTY_PATHS,
-    [queryClient, runnerId, tailStart, windowRows, workingDirectory],
+    [effectiveRunnerId, queryClient, tailStart, windowRows, workingDirectory],
   );
 
   const earlierPaths = useMemo(() => {
-    if (!runnerId || !queryClient || tailStart === 0) return EMPTY_PATHS;
+    if (!effectiveRunnerId || !queryClient || tailStart === 0) return EMPTY_PATHS;
     const budget = MAX_SESSION_PREFETCH_IMAGES - tailPaths.length;
     if (budget <= 0) return EMPTY_PATHS;
     return collectUniquePaths(
@@ -161,22 +169,22 @@ export function useTranscriptLocalImagesPrefetch({
       budget,
       new Set(tailPaths),
     );
-  }, [queryClient, runnerId, tailPaths, tailStart, windowRows, workingDirectory]);
+  }, [effectiveRunnerId, queryClient, tailPaths, tailStart, windowRows, workingDirectory]);
 
   const uncachedTail =
     loadKey !== null &&
     settledLoadKey !== loadKey &&
-    runnerId !== null &&
+    effectiveRunnerId !== null &&
     queryClient !== undefined &&
     tailPaths.length > 0 &&
-    hasUncachedImage(queryClient, runnerId, tailPaths);
+    hasUncachedImage(queryClient, effectiveRunnerId, tailPaths);
 
   useEffect(() => {
-    if (!queryClient || !runnerId || loadKey === null) return;
+    if (!queryClient || !effectiveRunnerId || loadKey === null) return;
     if (tailPaths.length === 0) return;
 
     const pending = tailPaths.filter((path) => {
-      const state = queryClient.getQueryState(localImageQueryKeys.image(runnerId, path));
+      const state = queryClient.getQueryState(localImageQueryKeys.image(effectiveRunnerId, path));
       return state?.status !== "success" && state?.status !== "error";
     });
     if (pending.length === 0) return;
@@ -187,31 +195,30 @@ export function useTranscriptLocalImagesPrefetch({
     };
     const timer = globalThis.setTimeout(markSettled, INITIAL_IMAGE_GATE_TIMEOUT_MS);
     void Promise.allSettled(
-      pending.map((path) => queryClient.prefetchQuery(localImageQueryOptions(runnerId, path))),
+      pending.map((path) =>
+        queryClient.prefetchQuery(localImageQueryOptions(effectiveRunnerId, path)),
+      ),
     ).then(markSettled);
 
     return () => {
       cancelled = true;
       globalThis.clearTimeout(timer);
     };
-  }, [loadKey, queryClient, runnerId, tailPaths]);
+  }, [effectiveRunnerId, loadKey, queryClient, tailPaths]);
 
-  // Warm earlier turns once the initial tail window is settled so scrolling up has 0 skeletons.
+  // Warm earlier turns right after the initial tail window settles so scrolling up has 0 skeletons.
   useEffect(() => {
-    if (uncachedTail || !queryClient || !runnerId || earlierPaths.length === 0) return;
+    if (uncachedTail || !queryClient || !effectiveRunnerId || earlierPaths.length === 0) return;
     const pending = earlierPaths.filter((path) => {
-      const state = queryClient.getQueryState(localImageQueryKeys.image(runnerId, path));
+      const state = queryClient.getQueryState(localImageQueryKeys.image(effectiveRunnerId, path));
       return state?.status !== "success" && state?.status !== "error";
     });
     if (pending.length === 0) return;
 
-    const timer = globalThis.setTimeout(() => {
-      for (const path of pending) {
-        void queryClient.prefetchQuery(localImageQueryOptions(runnerId, path));
-      }
-    }, 30);
-    return () => globalThis.clearTimeout(timer);
-  }, [earlierPaths, queryClient, runnerId, uncachedTail]);
+    for (const path of pending) {
+      void queryClient.prefetchQuery(localImageQueryOptions(effectiveRunnerId, path));
+    }
+  }, [earlierPaths, effectiveRunnerId, queryClient, uncachedTail]);
 
   return { waiting: uncachedTail };
 }

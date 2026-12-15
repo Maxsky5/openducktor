@@ -1,19 +1,7 @@
 /*
  * Horizontal image strip for tool runs and tool calls. Uses native horizontal scroll with
- * progressive CSS scroll-driven edge masks and reduced-motion-safe smooth scrolling.
+ * hidden scrollbars and reduced-motion-safe smooth scrolling.
  */
-
-@property --strip-fade-start {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@property --strip-fade-end {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
 
 .agent-chat-image-strip-track {
   overflow-x: auto;
@@ -30,42 +18,5 @@
 @media (prefers-reduced-motion: no-preference) {
   .agent-chat-image-strip-track {
     scroll-behavior: smooth;
-  }
-}
-
-@supports (animation-timeline: scroll()) {
-  @keyframes agent-chat-image-strip-fade-start {
-    from {
-      --strip-fade-start: 0px;
-    }
-    to {
-      --strip-fade-start: 28px;
-    }
-  }
-
-  @keyframes agent-chat-image-strip-fade-end {
-    from {
-      --strip-fade-end: 28px;
-    }
-    to {
-      --strip-fade-end: 0px;
-    }
-  }
-
-  .agent-chat-image-strip-track[data-overflowing="true"] {
-    mask-image: linear-gradient(
-      to right,
-      transparent 0,
-      #000 var(--strip-fade-start),
-      #000 calc(100% - var(--strip-fade-end)),
-      transparent 100%
-    );
-    animation:
-      agent-chat-image-strip-fade-start linear both,
-      agent-chat-image-strip-fade-end linear both;
-    animation-timeline: scroll(self inline), scroll(self inline);
-    animation-range:
-      0px 32px,
-      calc(100% - 32px) 100%;
   }
 }

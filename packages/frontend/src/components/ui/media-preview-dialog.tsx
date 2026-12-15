@@ -742,11 +742,11 @@ function LightboxFilmstrip({ media, activeIndex, onSelect }: LightboxFilmstripPr
           >
             {item.kind === "image" ? (
               <img
-                src={item.src}
+                src={item.thumbnailSrc ?? item.src}
                 alt=""
                 width={64}
                 height={48}
-                decoding="async"
+                decoding={(item.thumbnailSrc ?? item.src).startsWith("blob:") ? "sync" : "async"}
                 className="h-full w-full object-cover"
               />
             ) : (

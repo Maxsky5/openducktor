@@ -613,4 +613,44 @@ describe("MediaPreviewDialog", () => {
       root.remove();
     }
   });
+
+  test("renders downscaled thumbnailSrc in the filmstrip while keeping full-resolution src on the stage", () => {
+    const view = render(
+      <MediaPreviewDialog
+        {...baseProps}
+        open
+        media={[
+          {
+            id: "a",
+            kind: "image",
+            src: "blob:full-a",
+            thumbnailSrc: "blob:thumb-a",
+            alt: "First capture",
+          },
+          {
+            id: "b",
+            kind: "image",
+            src: "blob:full-b",
+            thumbnailSrc: "blob:thumb-b",
+            alt: "Second capture",
+          },
+        ]}
+      />,
+    );
+    try {
+      const dialog = view.getByRole("dialog");
+      const stageImage = dialog.querySelector('img[alt="First capture"]');
+      expect(stageImage?.getAttribute("src")).toBe("blob:full-a");
+
+      const firstThumb = view.getByRole("button", { name: "View First capture (1 of 2)" });
+      const secondThumb = view.getByRole("button", { name: "View Second capture (2 of 2)" });
+      expect(firstThumb.querySelector("img")?.getAttribute("src")).toBe("blob:thumb-a");
+      expect(secondThumb.querySelector("img")?.getAttribute("src")).toBe("blob:thumb-b");
+      expect(view.getByRole("link", { name: "Download media" }).getAttribute("href")).toBe(
+        "blob:full-a",
+      );
+    } finally {
+      view.unmount();
+    }
+  });
 });

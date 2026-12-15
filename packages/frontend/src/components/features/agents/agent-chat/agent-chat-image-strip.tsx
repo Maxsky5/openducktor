@@ -24,6 +24,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -37,6 +38,7 @@ import { cn } from "@/lib/utils";
 import {
   getKnownLocalImageDimensions,
   localImageQueryOptions,
+  localImageThumbnailUrl,
   localImageUrl,
 } from "@/state/queries/local-images";
 import { useChatFileLinks } from "./agent-chat-file-link-context";
@@ -50,6 +52,7 @@ type LocalTileQueryState =
   | {
       readonly kind: "ready";
       readonly src: string;
+      readonly thumbnailSrc?: string | undefined;
       readonly mediaType: string;
       readonly width?: number | undefined;
       readonly height?: number | undefined;
@@ -74,6 +77,7 @@ type ResolvedTile =
       id: string;
       label: string;
       src: string;
+      thumbnailSrc?: string | undefined;
       mediaType?: string | undefined;
       filePath?: string | undefined;
       width?: number | undefined;
@@ -226,6 +230,7 @@ const resolveDesktopStripTile = (
           id: source.id,
           label: source.name,
           src: query.src,
+          thumbnailSrc: query.thumbnailSrc,
           mediaType: query.mediaType,
           filePath: source.path,
           width: query.width,
@@ -349,6 +354,7 @@ function AgentChatImageStripWithQueries({
               query.data,
               runnerId ? { client: queryClient, runnerId, path: source.path } : undefined,
             ),
+            thumbnailSrc: localImageThumbnailUrl(query.data),
             mediaType: query.data.mediaType,
             width: query.data.width,
             height: query.data.height,
@@ -443,6 +449,7 @@ const AgentChatImageStripView = memo(function AgentChatImageStripView({
         alt: tile.label,
         title: tile.label,
       };
+      if (tile.thumbnailSrc) item.thumbnailSrc = tile.thumbnailSrc;
       if (tile.mediaType) item.mediaType = tile.mediaType;
       if (tile.unavailableLabel) item.unavailableLabel = tile.unavailableLabel;
       if (tile.filePath) {
@@ -492,7 +499,7 @@ const AgentChatImageStripView = memo(function AgentChatImageStripView({
     );
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     updateScrollEdges();
     const track = trackRef.current;
     if (!track || !globalThis.ResizeObserver) return;
@@ -526,7 +533,6 @@ const AgentChatImageStripView = memo(function AgentChatImageStripView({
       <div
         ref={trackRef}
         tabIndex={isOverflowing ? 0 : undefined}
-        data-overflowing={isOverflowing ? "true" : "false"}
         onScroll={updateScrollEdges}
         className="agent-chat-image-strip-track flex items-stretch gap-2 py-0.5 outline-none focus-visible:rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
       >
@@ -589,11 +595,11 @@ const AgentChatImageStripView = memo(function AgentChatImageStripView({
                 )}
               >
                 <img
-                  src={tile.src}
+                  src={tile.thumbnailSrc ?? tile.src}
                   alt={tile.label}
                   width={tile.width}
                   height={tile.height}
-                  decoding="async"
+                  decoding="sync"
                   onLoad={updateScrollEdges}
                   className={cn(
                     "h-full w-full",
@@ -617,7 +623,7 @@ const AgentChatImageStripView = memo(function AgentChatImageStripView({
             disabled={!scrollEdges.canPrev}
             onClick={() => scrollByDirection(-1)}
             className={cn(
-              "absolute left-1 top-1/2 z-10 size-7 -translate-y-1/2 rounded-full border border-border bg-card/95 text-foreground shadow-sm backdrop-blur-xs transition-opacity duration-150 hover:bg-card motion-reduce:transition-none",
+              "absolute left-1 top-1/2 z-10 size-7 -translate-y-1/2 rounded-full border border-border bg-card/95 text-foreground shadow-sm transition-opacity duration-150 hover:bg-card motion-reduce:transition-none",
               !scrollEdges.canPrev && "pointer-events-none opacity-0 disabled:opacity-0",
             )}
           >
@@ -632,7 +638,7 @@ const AgentChatImageStripView = memo(function AgentChatImageStripView({
             disabled={!scrollEdges.canNext}
             onClick={() => scrollByDirection(1)}
             className={cn(
-              "absolute right-1 top-1/2 z-10 size-7 -translate-y-1/2 rounded-full border border-border bg-card/95 text-foreground shadow-sm backdrop-blur-xs transition-opacity duration-150 hover:bg-card motion-reduce:transition-none",
+              "absolute right-1 top-1/2 z-10 size-7 -translate-y-1/2 rounded-full border border-border bg-card/95 text-foreground shadow-sm transition-opacity duration-150 hover:bg-card motion-reduce:transition-none",
               !scrollEdges.canNext && "pointer-events-none opacity-0 disabled:opacity-0",
             )}
           >

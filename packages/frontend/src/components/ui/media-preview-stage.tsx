@@ -24,6 +24,8 @@ export type MediaPreviewItem =
       mediaType?: string | undefined;
       /** Optional file path shown as metadata and passed to `onOpenFile`. */
       filePath?: string | undefined;
+      /** Optional downscaled thumbnail URL for compact filmstrip previews; `src` stays full-res. */
+      thumbnailSrc?: string | undefined;
       /** Optional natural pixel width. */
       width?: number | undefined;
       /** Optional natural pixel height. */
@@ -250,7 +252,7 @@ function ImagePreviewStage({
         alt={item.alt}
         width={item.width}
         height={item.height}
-        decoding="async"
+        decoding={item.src.startsWith("blob:") ? "sync" : "async"}
         draggable={false}
         style={imageTransformStyle(zoom, effectivePan)}
         className={cn(

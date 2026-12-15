@@ -6,7 +6,11 @@ import {
   skippedQueryOptions,
 } from "@openducktor/frontend-core/queries/skipped-query";
 import { type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-query";
-import { getCachedBase64ImageUrl } from "@/lib/image-object-url";
+import {
+  getCachedBase64ImageUrl,
+  getCachedThumbnailImageUrl,
+  warmCachedBase64Image,
+} from "@/lib/image-object-url";
 
 export type LocalImageDimensions = { readonly width: number; readonly height: number };
 
@@ -63,8 +67,12 @@ export const localImageQueryOptions = (runnerId: RunnerId | null, path: string) 
         Math.ceil((result.bytesBase64.length * 3) / 4),
         result,
       );
-      // Warm the decoded blob URL right away so first paint hits Chromium's memory cache.
-      getCachedBase64ImageUrl(result, result.mediaType, result.bytesBase64, { client, queryKey });
+      // Warm the decoded blob URL and downscaled strip thumbnail before settling so first paint
+      // has zero blank-frame flicker and thumbnails stay lightweight in the GPU decode cache.
+      await warmCachedBase64Image(result, result.mediaType, result.bytesBase64, {
+        height: result.height,
+        eviction: { client, queryKey },
+      });
       return result;
     },
     staleTime: Infinity,
@@ -91,3 +99,12 @@ export const localImageUrl = (
         }
       : undefined,
   );
+
+/**
+ * Returns the cached downscaled thumbnail `blob:` URL for a large local image when available, so
+ * compact strips and filmstrips avoid uploading multi-megapixel textures while lightboxes stay sharp.
+ */
+export const localImageThumbnailUrl = (image: {
+  mediaType: string;
+  bytesBase64: string;
+}): string | undefined => getCachedThumbnailImageUrl(image);
