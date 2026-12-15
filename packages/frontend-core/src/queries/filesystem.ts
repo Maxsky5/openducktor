@@ -105,6 +105,9 @@ export const resolvedPathQueryOptions = (runnerId: RunnerId, path: string) =>
     retry: false,
   });
 
+const LOCAL_IMAGE_QUERY_ROOT = "local-image";
+const MOBILE_RESOURCE_FILE_QUERY_ROOT = "mobile-resource-file";
+
 const isPathWithinRoot = (candidate: string, root: string): boolean => {
   const normalizedCandidate = normalizePathForComparison(candidate);
   const normalizedRoot = normalizePathForComparison(root).replace(/\/+$/, "");
@@ -113,30 +116,30 @@ const isPathWithinRoot = (candidate: string, root: string): boolean => {
   );
 };
 
-const invalidateChangedLocalImages = (
+const matchesLocalImageRoot = (
+  queryKey: QueryKey,
+  pathIndex: number,
+  rootPath: string,
+): boolean => {
+  const pathSegment = queryKey[pathIndex];
+  return pathSegment !== undefined && isPathWithinRoot(String(pathSegment), rootPath);
+};
+
+const invalidateWorkspaceLocalImages = (
   queryClient: QueryClient,
   runnerId: RunnerId,
   rootPath: string,
-  changedRelativePaths: readonly string[],
-): void => {
-  if (changedRelativePaths.length === 0) return;
-  const normalizedRoot = normalizePathForComparison(rootPath).replace(/\/+$/, "");
-  const absoluteSet = new Set(
-    changedRelativePaths.map((relativePath) =>
-      normalizePathForComparison(`${normalizedRoot}/${relativePath.replace(/^\/+/, "")}`),
-    ),
-  );
-  void queryClient.invalidateQueries({
-    queryKey: ["local-image", runnerId],
-    predicate: (query) => {
-      const pathSegment = query.queryKey[2];
-      return (
-        pathSegment !== undefined &&
-        absoluteSet.has(normalizePathForComparison(String(pathSegment)))
-      );
-    },
-  });
-};
+): Promise<void[]> =>
+  Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: [LOCAL_IMAGE_QUERY_ROOT, runnerId],
+      predicate: (query) => matchesLocalImageRoot(query.queryKey, 2, rootPath),
+    }),
+    queryClient.invalidateQueries({
+      queryKey: [MOBILE_RESOURCE_FILE_QUERY_ROOT, LOCAL_IMAGE_QUERY_ROOT, runnerId],
+      predicate: (query) => matchesLocalImageRoot(query.queryKey, 3, rootPath),
+    }),
+  ]);
 
 export const refreshWorkspaceFileQueries = (
   queryClient: QueryClient,
@@ -169,22 +172,11 @@ export const refreshWorkspaceFileQueries = (
         // Inactive trees cannot read during this refresh. Drop their cursors for the next read.
         queryClient.removeQueries({ queryKey: treeKey, type: "inactive" });
       }
-      const invalidations: Promise<void>[] = [
+      await Promise.all([
         queryClient.invalidateQueries({ queryKey: treeKey }, { throwOnError: true }),
         queryClient.invalidateQueries({ queryKey: textKey }, { throwOnError: true }),
-      ];
-      if (isFull) {
-        invalidations.push(
-          queryClient.invalidateQueries({
-            queryKey: ["local-image", runnerId],
-            predicate: (query) => {
-              const pathSegment = query.queryKey[2];
-              return pathSegment !== undefined && isPathWithinRoot(String(pathSegment), rootPath);
-            },
-          }),
-        );
-      }
-      await Promise.all(invalidations);
+        invalidateWorkspaceLocalImages(queryClient, runnerId, rootPath),
+      ]);
     },
     refreshGit,
   );
@@ -264,12 +256,6 @@ export const workspaceFileTreeQueryOptions = (
           : { ...common, mode: "full" };
       const result = await host.filesystemRefreshTree(input);
       signal.throwIfAborted();
-      if (result.kind === "patch") {
-        invalidateChangedLocalImages(client, runnerId, rootPath, [
-          ...result.upserts.map((entry) => entry.path),
-          ...result.removals,
-        ]);
-      }
       let view = applyRefresh(prior, result);
       if (view === null) {
         const resetResult = await host.filesystemRefreshTree({

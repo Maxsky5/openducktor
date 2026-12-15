@@ -396,4 +396,38 @@ describe("workspace session file context", () => {
       queryClient.clear();
     }
   });
+
+  test("incremental workspace file refreshes invalidate desktop and mobile local-image queries under that root", async () => {
+    const { queryClient } = createTestClientConnection({});
+    try {
+      const desktopInRoot = ["local-image", TEST_RUNNER_ID, "/repo/screens/shot.png"] as const;
+      const desktopOutsideRoot = ["local-image", TEST_RUNNER_ID, "/other/shot.png"] as const;
+      const mobileInRoot = [
+        "mobile-resource-file",
+        "local-image",
+        TEST_RUNNER_ID,
+        "/repo/screens/shot.png",
+      ] as const;
+      const mobileOutsideRoot = [
+        "mobile-resource-file",
+        "local-image",
+        TEST_RUNNER_ID,
+        "/other/shot.png",
+      ] as const;
+
+      queryClient.setQueryData(desktopInRoot, { mediaType: "image/png", bytesBase64: "AAAA" });
+      queryClient.setQueryData(desktopOutsideRoot, { mediaType: "image/png", bytesBase64: "BBBB" });
+      queryClient.setQueryData(mobileInRoot, { uri: "file:///1.png", mediaType: "image/png" });
+      queryClient.setQueryData(mobileOutsideRoot, { uri: "file:///2.png", mediaType: "image/png" });
+
+      await refreshWorkspaceFileQueries(queryClient, TEST_RUNNER_ID, "/repo", "incremental");
+
+      expect(queryClient.getQueryState(desktopInRoot)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(mobileInRoot)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(desktopOutsideRoot)?.isInvalidated).toBe(false);
+      expect(queryClient.getQueryState(mobileOutsideRoot)?.isInvalidated).toBe(false);
+    } finally {
+      queryClient.clear();
+    }
+  });
 });

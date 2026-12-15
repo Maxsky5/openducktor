@@ -56,6 +56,16 @@ export const localImageQueryOptions = (runnerId: RunnerId | null, path: string) 
     queryKey,
     queryFn: async ({ client }) => {
       const result = await connectionHost(client).localImageRead({ runnerId, path });
+      const existing = client.getQueryData<LocalImageReadResult>(queryKey);
+      if (
+        existing &&
+        existing.mediaType === result.mediaType &&
+        existing.bytesBase64 === result.bytesBase64 &&
+        existing.width === result.width &&
+        existing.height === result.height
+      ) {
+        return existing;
+      }
       rememberLocalImageDimensions(path, result.width, result.height);
       recordCachedImageBytes(
         client,
