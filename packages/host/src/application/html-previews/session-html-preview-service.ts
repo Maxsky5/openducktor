@@ -21,7 +21,7 @@ import type {
   WorkspaceSettingsService,
 } from "../workspaces/workspace-settings-service";
 import { inlineLocalHtmlPreviewImages } from "./html-preview-image-inliner";
-import { rewriteHtmlPreviewViewportHeights } from "./html-preview-validation";
+import { rewriteHtmlPreviewViewportHeights } from "./html-preview-viewport-heights";
 
 export type SessionHtmlPreviewPublishError =
   | HostError

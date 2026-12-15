@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { rewriteHtmlPreviewViewportHeights } from "./html-preview-validation";
+import { rewriteHtmlPreviewViewportHeights } from "./html-preview-viewport-heights";
 
 describe("rewriteHtmlPreviewViewportHeights", () => {
   test("rewrites viewport height CSS units in style elements and style attributes", () => {
@@ -52,6 +52,14 @@ describe("rewriteHtmlPreviewViewportHeights", () => {
     ).toBe(
       '<main class="h-[calc(800px-4rem)] min-h-[calc(800px_-_2rem)] max-h-[min(400px,40rem)]">x</main>',
     );
+  });
+
+  test("rewrites viewport lengths in every Tailwind arbitrary value, as the CSS rewrite does", () => {
+    expect(
+      rewriteHtmlPreviewViewportHeights(
+        '<div class="w-[50vh] mt-[100vh] sm:[height:100vh] size-[25dvh]">x</div>',
+      ),
+    ).toBe('<div class="w-[400px] mt-[800px] sm:[height:800px] size-[200px]">x</div>');
   });
 
   test("keeps operators, signs, and custom property names in Tailwind arbitrary values", () => {
@@ -113,7 +121,7 @@ describe("rewriteHtmlPreviewViewportHeights", () => {
 
   test("leaves ordinary Tailwind heights and non-viewport units unchanged", () => {
     const html =
-      '<div class="h-full min-h-0 h-64 max-w-screen-lg h-[400px] w-[50vh]" style="height: 400px; width: 100vw">ok</div>';
+      '<div class="h-full min-h-0 h-64 max-w-screen-lg h-[400px] w-[50vmin] h-[100vw]" style="height: 400px; width: 100vw">ok</div>';
     expect(rewriteHtmlPreviewViewportHeights(html)).toBe(html);
   });
 

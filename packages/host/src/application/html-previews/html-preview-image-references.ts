@@ -6,8 +6,9 @@ import {
   HTML_START_TAG,
   HTML_STYLE_ELEMENT,
   maskHtmlNonMarkup,
+  maskHtmlStyleElements,
   scanStartTagAttributes,
-} from "./html-preview-validation";
+} from "./html-preview-markup";
 
 const ABSOLUTE_PATH = /^(?:file:\/\/)?(?:\/(?!\/)|[a-z]:[\\/]).{0,2048}$/i;
 const WINDOWS_DRIVE_PATH = /^[a-z]:[\\/]/i;
@@ -166,7 +167,7 @@ export const scanLocalImageReferences = (
     );
   }
 
-  const tagsOnly = masked.replaceAll(HTML_STYLE_ELEMENT, (match) => " ".repeat(match.length));
+  const tagsOnly = maskHtmlStyleElements(masked);
   for (const tagMatch of tagsOnly.matchAll(HTML_START_TAG)) {
     const tag = tagMatch[0];
     const attributes = scanStartTagAttributes(tag, tagMatch.index);
