@@ -134,7 +134,10 @@ export const getCachedBase64ImageUrl = (
     if (!clients.has(eviction.client)) {
       clients.add(eviction.client);
       const boundUrl = url;
+      const boundClients = clients;
+      const boundClient = eviction.client;
       const revoke = () => {
+        boundClients.delete(boundClient);
         if (objectUrlByOwner.get(owner) === boundUrl) {
           objectUrlByOwner.delete(owner);
           blobByOwner.delete(owner);
@@ -149,7 +152,7 @@ export const getCachedBase64ImageUrl = (
         }
       };
       if (eviction.queryKey) {
-        onCachedImageEvicted(eviction.client, eviction.queryKey, revoke);
+        onCachedImageEvicted(eviction.client, eviction.queryKey, revoke, owner);
       } else {
         onCachedImageOwnerEvicted(eviction.client, owner, revoke);
       }

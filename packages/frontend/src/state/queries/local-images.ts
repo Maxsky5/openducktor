@@ -18,11 +18,7 @@ const MAX_KNOWN_DIMENSIONS = 512;
 const knownDimensionsByPath = new Map<string, LocalImageDimensions>();
 
 /** Remembers natural pixel dimensions of a local host image path to stabilize future placeholders. */
-export const rememberLocalImageDimensions = (
-  path: string,
-  width?: number,
-  height?: number,
-): void => {
+const rememberLocalImageDimensions = (path: string, width?: number, height?: number): void => {
   if (!width || !height || width <= 0 || height <= 0) return;
   if (knownDimensionsByPath.has(path)) {
     knownDimensionsByPath.delete(path);

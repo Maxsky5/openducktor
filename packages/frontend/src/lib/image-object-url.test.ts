@@ -146,4 +146,72 @@ describe("image-object-url", () => {
       });
     }
   });
+
+  test("preserves existing blob URLs when a refetch returns identical data and revokes them only when payload changes", async () => {
+    const revokeSpy = spyOn(URL, "revokeObjectURL");
+    const client = createClientQueryClient();
+    attachImageCacheBudget(client, 1024);
+    try {
+      const key = ["local-image", "runner-1", "/same.png"] as const;
+      let payload = "AAAA";
+
+      const queryOptions = {
+        queryKey: key,
+        queryFn: async () => {
+          const result = { mediaType: "image/png", bytesBase64: payload };
+          recordCachedImageBytes(client, key, 40, result);
+          await warmCachedBase64Image(result, result.mediaType, result.bytesBase64, {
+            eviction: { client, queryKey: key },
+          });
+          return result;
+        },
+        staleTime: Infinity,
+      };
+
+      await client.fetchQuery(queryOptions);
+      const firstData = client.getQueryData<{ mediaType: string; bytesBase64: string }>(key);
+      if (!firstData) throw new Error("Expected firstData in cache.");
+      const firstUrl = getCachedBase64ImageUrl(
+        firstData,
+        firstData.mediaType,
+        firstData.bytesBase64,
+        { client, queryKey: key },
+      );
+
+      // Refetching identical data retains `firstData` via TanStack Query structural sharing:
+      // `firstUrl` must stay unrevoked.
+      await client.invalidateQueries({ queryKey: key });
+      await client.fetchQuery(queryOptions);
+      const secondData = client.getQueryData<{ mediaType: string; bytesBase64: string }>(key);
+      expect(secondData).toBe(firstData);
+      expect(revokeSpy).not.toHaveBeenCalledWith(firstUrl);
+      expect(
+        getCachedBase64ImageUrl(secondData!, secondData!.mediaType, secondData!.bytesBase64, {
+          client,
+          queryKey: key,
+        }),
+      ).toBe(firstUrl);
+
+      // Refetching modified bytes replaces the cached payload and revokes the superseded URL.
+      payload = "BBBB";
+      await client.invalidateQueries({ queryKey: key });
+      await client.fetchQuery(queryOptions);
+      const thirdData = client.getQueryData<{ mediaType: string; bytesBase64: string }>(key);
+      if (!thirdData) throw new Error("Expected thirdData in cache.");
+      expect(thirdData).not.toBe(firstData);
+      expect(revokeSpy).toHaveBeenCalledWith(firstUrl);
+      const thirdUrl = getCachedBase64ImageUrl(
+        thirdData,
+        thirdData.mediaType,
+        thirdData.bytesBase64,
+        { client, queryKey: key },
+      );
+      expect(thirdUrl).toStartWith("blob:");
+      expect(thirdUrl).not.toBe(firstUrl);
+      expect(revokeSpy).not.toHaveBeenCalledWith(thirdUrl);
+    } finally {
+      client.clear();
+      revokeSpy.mockRestore();
+    }
+  });
 });

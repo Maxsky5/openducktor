@@ -30,7 +30,7 @@ const resolveChevronState = (hasSections: boolean, detailsOpen: boolean): Chevro
 type ShownActionToolSection = ActionToolSection & { open: boolean };
 
 /** The screenshots of an action card, resolved once for both the summary pill and inline strip. */
-export type ActionToolScreenshotsConfig = {
+type ActionToolScreenshotsConfig = {
   readonly images: readonly ToolImageSource[];
   readonly runnerId: RunnerId | null;
   readonly stripLabel: string;

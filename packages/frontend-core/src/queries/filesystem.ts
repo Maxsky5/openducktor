@@ -23,7 +23,6 @@ import {
 import { normalizePathForComparison } from "@openducktor/path-support";
 import {
   mutationOptions,
-  type Query,
   type QueryClient,
   type QueryKey,
   queryOptions,
@@ -106,9 +105,6 @@ export const resolvedPathQueryOptions = (runnerId: RunnerId, path: string) =>
     retry: false,
   });
 
-const isImagePreviewQuery = (queryKey: QueryKey): boolean =>
-  queryKey[queryKey.length - 1] === "image-preview";
-
 const isPathWithinRoot = (candidate: string, root: string): boolean => {
   const normalizedCandidate = normalizePathForComparison(candidate);
   const normalizedRoot = normalizePathForComparison(root).replace(/\/+$/, "");
@@ -117,7 +113,7 @@ const isPathWithinRoot = (candidate: string, root: string): boolean => {
   );
 };
 
-const invalidateChangedImageQueries = (
+const invalidateChangedLocalImages = (
   queryClient: QueryClient,
   runnerId: RunnerId,
   rootPath: string,
@@ -125,20 +121,11 @@ const invalidateChangedImageQueries = (
 ): void => {
   if (changedRelativePaths.length === 0) return;
   const normalizedRoot = normalizePathForComparison(rootPath).replace(/\/+$/, "");
-  const relativeSet = new Set(changedRelativePaths);
   const absoluteSet = new Set(
     changedRelativePaths.map((relativePath) =>
       normalizePathForComparison(`${normalizedRoot}/${relativePath.replace(/^\/+/, "")}`),
     ),
   );
-  void queryClient.invalidateQueries({
-    queryKey: filesystemQueryKeys.textFileRoot(runnerId, rootPath),
-    predicate: (query) => {
-      if (!isImagePreviewQuery(query.queryKey)) return false;
-      const relativeSegment = query.queryKey[4];
-      return relativeSegment !== undefined && relativeSet.has(String(relativeSegment));
-    },
-  });
   void queryClient.invalidateQueries({
     queryKey: ["local-image", runnerId],
     predicate: (query) => {
@@ -174,12 +161,9 @@ export const refreshWorkspaceFileQueries = (
       const treeKey = filesystemQueryKeys.treeRoot(runnerId, rootPath);
       const textKey = filesystemQueryKeys.textFileRoot(runnerId, rootPath);
       const isFull = workspaceRefreshMode(queryClient, runnerId, rootPath) === "full";
-      const textFilter = isFull
-        ? { queryKey: textKey }
-        : { queryKey: textKey, predicate: (query: Query) => !isImagePreviewQuery(query.queryKey) };
       await Promise.all([
         queryClient.cancelQueries({ queryKey: treeKey }),
-        queryClient.cancelQueries(textFilter),
+        queryClient.cancelQueries({ queryKey: textKey }),
       ]);
       if (isFull) {
         // Inactive trees cannot read during this refresh. Drop their cursors for the next read.
@@ -187,7 +171,7 @@ export const refreshWorkspaceFileQueries = (
       }
       const invalidations: Promise<void>[] = [
         queryClient.invalidateQueries({ queryKey: treeKey }, { throwOnError: true }),
-        queryClient.invalidateQueries(textFilter, { throwOnError: true }),
+        queryClient.invalidateQueries({ queryKey: textKey }, { throwOnError: true }),
       ];
       if (isFull) {
         invalidations.push(
@@ -281,7 +265,7 @@ export const workspaceFileTreeQueryOptions = (
       const result = await host.filesystemRefreshTree(input);
       signal.throwIfAborted();
       if (result.kind === "patch") {
-        invalidateChangedImageQueries(client, runnerId, rootPath, [
+        invalidateChangedLocalImages(client, runnerId, rootPath, [
           ...result.upserts.map((entry) => entry.path),
           ...result.removals,
         ]);
@@ -398,7 +382,7 @@ const imageReadOptions = (
         }
         return result;
       }),
-    // Full workspace refreshes and matching tree patches invalidate changed panel images, while
+    // Workspace file refreshes invalidate panel image previews so overwritten files reload, while
     // unchanged images stay cached across tab and session switches within the inactive byte budget.
     staleTime: Number.POSITIVE_INFINITY,
   };

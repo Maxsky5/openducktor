@@ -13,8 +13,10 @@ import {
 } from "../test-support/test-client-connection";
 import {
   filesystemQueryKeys,
+  refreshWorkspaceFileQueries,
   workspaceFilePreviewQueryOptions,
   workspaceFileTreeQueryOptions,
+  workspaceImageFileQueryOptions,
   workspaceTextFileQueryOptions,
   workspaceTextFileWriteMutationOptions,
 } from "./filesystem";
@@ -359,5 +361,39 @@ describe("workspace session file context", () => {
       ),
     ).toMatchObject({ contents: "saved" });
     expect(queryClient.getQueryData(unscopedKey)).toBe("unscoped");
+  });
+
+  test("incremental workspace file refreshes invalidate cached image previews when file contents change", async () => {
+    let revision = 1;
+    const { queryClient } = createTestClientConnection({
+      client: {
+        filesystemReadTextFile: async (input) => ({
+          kind: "image",
+          rootPath: input.rootPath,
+          relativePath: input.relativePath,
+          mime: "image/png",
+          base64: revision === 1 ? "AAAA" : "BBBB",
+          size: 4,
+          mtimeMs: revision,
+          revision: `rev-${revision}`,
+        }),
+      },
+    });
+    try {
+      const options = workspaceImageFileQueryOptions(TEST_RUNNER_ID, "/repo", "shot.png");
+      const first = await queryClient.fetchQuery(options);
+      expect(first).toMatchObject({ kind: "image", base64: "AAAA", revision: "rev-1" });
+
+      // Overwriting an already-tracked/untracked image produces no tree patch upsert, so the
+      // incremental refresh must still mark the preview stale for the next read.
+      revision = 2;
+      await refreshWorkspaceFileQueries(queryClient, TEST_RUNNER_ID, "/repo", "incremental");
+
+      expect(queryClient.getQueryState(options.queryKey)?.isInvalidated).toBe(true);
+      const reopened = await queryClient.fetchQuery(options);
+      expect(reopened).toMatchObject({ kind: "image", base64: "BBBB", revision: "rev-2" });
+    } finally {
+      queryClient.clear();
+    }
   });
 });

@@ -45,11 +45,11 @@ import {
   MEDIA_PREVIEW_ZOOM_STEP,
   type MediaElement,
   type MediaPreviewItem,
-  MediaPreviewStage,
-} from "./media-preview-stage";
+} from "./media-preview-model";
+import { MediaPreviewStage } from "./media-preview-stage";
 import { prefersReducedMotion } from "./motion";
 
-export type { MediaPreviewItem } from "./media-preview-stage";
+export type { MediaPreviewItem } from "./media-preview-model";
 
 type MediaPreviewDialogProps = {
   open: boolean;

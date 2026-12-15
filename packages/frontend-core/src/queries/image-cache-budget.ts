@@ -15,6 +15,7 @@ type CachedImageBudgetEntry = {
   readonly queryHash: string;
   bytes: number;
   evictCallbacks: Set<() => void>;
+  ownerCallbacks: Map<CachedImageOwner, Set<() => void>>;
 };
 
 type BudgetController = {
@@ -47,6 +48,22 @@ const ensureController = (
       runEvictCallbacks(entry);
       return;
     }
+    if (
+      event.type === "updated" &&
+      (event.action.type === "success" ||
+        event.action.type === "setState" ||
+        event.action.type === "error")
+    ) {
+      const currentData = event.query.state.data;
+      for (const [owner, callbacks] of entry.ownerCallbacks) {
+        if (owner === currentData) continue;
+        entry.ownerCallbacks.delete(owner);
+        for (const callback of callbacks) {
+          callback();
+        }
+      }
+      return;
+    }
     if (event.type === "observerAdded") {
       touchEntry(controller, entry);
       return;
@@ -67,9 +84,28 @@ const touchEntry = (controller: BudgetController, entry: CachedImageBudgetEntry)
 const runEvictCallbacks = (entry: CachedImageBudgetEntry): void => {
   const callbacks = [...entry.evictCallbacks];
   entry.evictCallbacks.clear();
+  for (const ownerSet of entry.ownerCallbacks.values()) {
+    for (const callback of ownerSet) {
+      callbacks.push(callback);
+    }
+  }
+  entry.ownerCallbacks.clear();
   for (const callback of callbacks) {
     callback();
   }
+};
+
+const registerOwnerCallback = (
+  entry: CachedImageBudgetEntry,
+  owner: CachedImageOwner,
+  callback: () => void,
+): void => {
+  let callbacks = entry.ownerCallbacks.get(owner);
+  if (!callbacks) {
+    callbacks = new Set();
+    entry.ownerCallbacks.set(owner, callbacks);
+  }
+  callbacks.add(callback);
 };
 
 const pruneInactiveEntries = (client: QueryClient, controller: BudgetController): void => {
@@ -128,8 +164,8 @@ export const recordCachedImageBytes = (
   const normalizedBytes = Math.max(0, Math.round(bytes));
   const existing = controller.entries.get(queryHash);
   if (existing) {
-    // A fresh fetch replaced the entry's bytes; release any object URLs bound to the previous payload.
-    runEvictCallbacks(existing);
+    // Keep existing owner URLs alive until TanStack Query actually publishes a different payload
+    // (structural sharing retains the previous owner when a refetch returns identical data).
     existing.bytes = normalizedBytes;
     touchEntry(controller, existing);
   } else {
@@ -137,6 +173,7 @@ export const recordCachedImageBytes = (
       queryHash,
       bytes: normalizedBytes,
       evictCallbacks: new Set(),
+      ownerCallbacks: new Map(),
     });
   }
   if (owner) {
@@ -147,21 +184,27 @@ export const recordCachedImageBytes = (
 
 /**
  * Registers a cleanup callback (such as `URL.revokeObjectURL`) that runs when `queryKey` is
- * evicted, replaced by a fresh read, or cleared from `client`.
+ * evicted or cleared from `client`, or when `owner` is superseded by a different cached payload.
  */
 export const onCachedImageEvicted = (
   client: QueryClient,
   queryKey: QueryKey,
   callback: () => void,
+  owner?: CachedImageOwner,
 ): void => {
   const controller = ensureController(client);
   const queryHash = hashKey(queryKey);
   let entry = controller.entries.get(queryHash);
   if (!entry) {
-    entry = { queryHash, bytes: 0, evictCallbacks: new Set() };
+    entry = { queryHash, bytes: 0, evictCallbacks: new Set(), ownerCallbacks: new Map() };
     controller.entries.set(queryHash, entry);
   }
-  entry.evictCallbacks.add(callback);
+  if (owner) {
+    controller.queryHashByOwner.set(owner, queryHash);
+    registerOwnerCallback(entry, owner, callback);
+  } else {
+    entry.evictCallbacks.add(callback);
+  }
 };
 
 /**
@@ -177,5 +220,6 @@ export const onCachedImageOwnerEvicted = (
   const queryHash = controller.queryHashByOwner.get(owner);
   if (!queryHash) return;
   const entry = controller.entries.get(queryHash);
-  entry?.evictCallbacks.add(callback);
+  if (!entry) return;
+  registerOwnerCallback(entry, owner, callback);
 };

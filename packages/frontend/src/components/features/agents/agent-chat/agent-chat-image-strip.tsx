@@ -98,7 +98,7 @@ export type AgentChatImageStripProps = {
   className?: string | undefined;
 };
 
-export type AgentChatImageStripFrameState = {
+type AgentChatImageStripFrameState = {
   readonly count: number;
   readonly readyCount: number;
   readonly allFailedError: string | null;
