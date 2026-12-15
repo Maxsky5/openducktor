@@ -1,5 +1,4 @@
 import { query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { isWorkflowDesignerSessionScope } from "@openducktor/contracts";
 import {
   type AgentSessionSummary,
   type AgentSessionTodoItem,
@@ -24,6 +23,7 @@ import {
   type ClaudeSessionLaunchInput,
   requireClaudeOpenDucktorMcpForScope,
   requireClaudeWorkflowsApprovalPrompts,
+  usesClaudeWorkflowsMcp,
 } from "./claude-agent-sdk-session-policy";
 import { createClaudeSessionSummary } from "./claude-agent-sdk-session-shape";
 import type {
@@ -202,19 +202,21 @@ export const createClaudeAgentSdkSession = async ({
       resolvedDependencies.claudeExecutablePath,
     );
     if (compatibilityError) throw compatibilityError;
-    if (isWorkflowDesignerSessionScope(input.sessionScope)) {
+    if (usesClaudeWorkflowsMcp(input.sessionScope)) {
       await requireClaudeWorkflowsApprovalPrompts(sdkQuery, {
         externalSessionId: session.externalSessionId,
         runtimeId,
       });
     }
-    const verificationNotices = await verifyClaudeSessionMcpOverrides({
-      mcpPlan: input.mcpPlan,
-      existingNotices: sessionContext.summary.mcpNotices ?? [],
-      query: sdkQuery,
-      externalSessionId: session.externalSessionId,
-      runtimeId,
-    });
+    const verificationNotices = input.sessionScope.subagent
+      ? []
+      : await verifyClaudeSessionMcpOverrides({
+          mcpPlan: input.mcpPlan,
+          existingNotices: sessionContext.summary.mcpNotices ?? [],
+          query: sdkQuery,
+          externalSessionId: session.externalSessionId,
+          runtimeId,
+        });
     if (verificationNotices.length > 0) {
       sessionContext.summary.mcpNotices = [
         ...(sessionContext.summary.mcpNotices ?? []),

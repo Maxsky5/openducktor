@@ -690,6 +690,7 @@ export const projectMessage = (
         .join(""),
       parts,
       model: { ...modelSelection(message.model), profileId: message.agent },
+      reportedModelId: message.model.id,
     };
     if (message.error && message.error.type !== "aborted") {
       const redactError = context?.redactError ?? ((value: string) => value);
@@ -924,15 +925,18 @@ export const messageEvents = (
   const events = projected.parts.map((part): AgentEvent => ({
     ...base,
     type: "assistant_part",
+    ...(projected.reportedModelId && { reportedModelId: projected.reportedModelId }),
     part,
   }));
   if (isStoppedOpenCodeReply(message)) {
     const completed: Extract<AgentEvent, { type: "assistant_message" }> = {
-      ...base,
+      externalSessionId,
+      timestamp: iso(message.time.completed),
       type: "assistant_message",
       messageId: projected.messageId,
       message: projected.text,
       model: projected.model,
+      reportedModelId: projected.reportedModelId,
     };
     if (projected.durationMs !== undefined) completed.durationMs = projected.durationMs;
     if (projected.totalTokens !== undefined) completed.totalTokens = projected.totalTokens;

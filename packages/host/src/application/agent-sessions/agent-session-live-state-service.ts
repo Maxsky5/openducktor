@@ -328,7 +328,7 @@ export const createAgentSessionLiveStateService = ({
       sequence: () => liveSequence.value,
     }),
     readStartedRoots: startedRoots.read,
-    hasScheduledAutoResume: (ref) => observations.hasScheduledAutoResume(agentSessionRefKey(ref)),
+    sessionActivations: startedRoots.activations,
     resolvePendingApproval: (input) =>
       resolveProfileId(input).pipe(
         Effect.flatMap((runtimeProfileId) =>

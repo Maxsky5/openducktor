@@ -105,7 +105,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
   const { ports, settingsConfig, gitProviders, assets, taskSessions, workspaceSessions } = services;
   const { workspaceSettingsService, messageDelivery, notificationService, eventBus } = services;
   const { runner, taskWorkflows, workspaceWorkflows } = ports;
-  const { runnerId } = runner;
+  const { runnerId, features } = runner;
   const { taskService, agentSessionCommandService } = taskSessions;
   const sessionDirectory = createNodeSessionDirectory({
     runnerId,
@@ -239,6 +239,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
         ...createRuntimeSettingsServerRequests(services.runtimeSettings),
         ...createRuntimeHostServerRequests(() => agentSessionCommandService.handoff),
         ...createLiveServerRequests({
+          supportsSubagents: features.subagents,
           readSessionRootRefs: workspaceSessions.readSessionRootRefs,
           workspaceWorkflows,
           profiles: services.profileSessions,

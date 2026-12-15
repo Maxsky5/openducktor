@@ -42,6 +42,7 @@ export const handleClaudeToolProgressMessage = ({
 export const emitClaudeRunningToolPart = ({
   emit,
   fallbackMessageId,
+  reportedModelId,
   session,
   startedAtMs,
   timestamp,
@@ -49,6 +50,7 @@ export const emitClaudeRunningToolPart = ({
 }: {
   emit: (event: ClaudeAgentSdkEvent) => void;
   fallbackMessageId: string;
+  reportedModelId?: string | undefined;
   session: ClaudeEventSession;
   startedAtMs?: number;
   timestamp: string;
@@ -80,6 +82,7 @@ export const emitClaudeRunningToolPart = ({
     type: "assistant_part",
     externalSessionId: session.externalSessionId,
     timestamp,
+    ...(reportedModelId && { reportedModelId }),
     part: createClaudeRunningToolPart({
       messageId,
       startedAtMs: executionStartedAtMs,

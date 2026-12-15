@@ -1,5 +1,6 @@
 import {
   CodexMessageAcceptedError,
+  CodexSteerTurnEndedError,
   type CodexLiveSessionMutation,
 } from "@openducktor/adapters-codex-app-server";
 import type { AgentSessionLiveRef } from "@openducktor/contracts";
@@ -10,6 +11,7 @@ import {
   type AgentSessionAcceptanceUnknownError,
   type AgentSessionCommandAcceptedError,
   AgentSessionMessageAcceptedError,
+  AgentSessionBusyError,
   type AgentSessionMessageRejectedError,
   messageAcceptedFailure,
   toAgentSessionSendError,
@@ -27,15 +29,19 @@ type RefreshProjection = (
 export const toCodexMessageSendError = (
   cause: unknown,
   sessionRef: AgentSessionLiveRef,
+  notice = false,
 ):
   | AgentSessionMessageAcceptedError
   | AgentSessionCommandAcceptedError
   | AgentSessionMessageRejectedError
   | AgentSessionAcceptanceUnknownError
-  | null =>
-  cause instanceof CodexMessageAcceptedError
-    ? messageAcceptedFailure(sessionRef, cause.acceptedMessage, "live_update")(cause)
-    : toAgentSessionSendError(cause);
+  | null => {
+  if (notice && cause instanceof CodexSteerTurnEndedError)
+    return new AgentSessionBusyError({ message: cause.message, cause });
+  if (cause instanceof CodexMessageAcceptedError)
+    return messageAcceptedFailure(sessionRef, cause.acceptedMessage, "live_update")(cause);
+  return toAgentSessionSendError(cause);
+};
 
 const refreshAcceptedCodexMessage = (
   acceptedMessage: AcceptedAgentUserMessage,

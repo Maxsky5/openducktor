@@ -54,6 +54,7 @@ export type CodexSessionController = Pick<
   | "settleGeneratedImages"
   | "prepareRuntime"
   | "listLiveSessionSnapshots"
+  | "isThreadReadOnly"
   | "readSessionContextUsage"
   | "loadSessionDiff"
   | "replyLiveApproval"

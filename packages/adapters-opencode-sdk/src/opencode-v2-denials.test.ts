@@ -96,6 +96,37 @@ const runCall = (
 };
 
 describe("OpenCode automatic denials", () => {
+  test.each([false, true])(
+    "an interrupted call closes only its own pending approval (already replied: %s)",
+    (replied) => {
+      const projector = new OpenCodeLiveMessageProjector();
+      projector.apply(stepStarted);
+      projector.apply(toolStarted);
+      projector.apply(toolCalled);
+      projector.recordApprovalAsk("permission_1", callId);
+      projector.recordApprovalAsk("permission_2", "other_call");
+      if (replied) {
+        expect(
+          projector.apply({
+            type: "permission.replied",
+            id: "evt_replied",
+            created: 5,
+            data: { sessionID: ref.externalSessionId, requestID: "permission_1", reply: "reject" },
+          }),
+        ).toMatchObject([{ type: "approval_resolved", requestId: "permission_1" }]);
+      }
+
+      const events = projector.apply(
+        toolFailed({ type: "aborted", message: "Tool execution interrupted" }),
+      );
+      const resolved = events.flatMap((event) =>
+        event.type === "approval_resolved" ? [event.requestId] : [],
+      );
+      expect(resolved).toEqual(replied ? [] : ["permission_1"]);
+      expect(toolPart(events)?.denial).toBeUndefined();
+    },
+  );
+
   test("marks a rejection with no prompt as a permission settings denial", () => {
     const projector = runCall(rejected);
     const expected = { source: "permission_settings", reason: rejected.message };

@@ -1,3 +1,4 @@
+import type { createStartedSessionRoots } from "./started-session-roots";
 import type {
   AgentWorkStartOptions,
   WithRuntimeSessionScope,
@@ -5,6 +6,9 @@ import type {
 } from "@openducktor/core";
 import type {
   AcceptedAgentInput,
+  SubagentBinding,
+  SubagentLaunch,
+  SubagentActivation,
   AgentSessionContextUsage,
   AgentSessionControlForkInput,
   AgentSessionControlReleaseInput,
@@ -88,7 +92,7 @@ export type AgentSessionLiveControlPort = Omit<
   | "forkSession"
   | "resumeSession"
   | "readStartedRoots"
-  | "hasScheduledAutoResume"
+  | "sessionActivations"
   | "listRuntimeSessions"
   | "resolvePendingApproval"
   | "reportApprovalPolicyFailure"
@@ -99,9 +103,18 @@ export type AgentSessionLiveControlPort = Omit<
   | "releaseRuntime"
   | "createRuntimeRegistration"
 > & {
-  readonly startSession: WithRolePolicy<AgentSessionLiveStateService["startSession"]>;
+  readonly startSession: (
+    input: Parameters<AgentSessionLiveStateService["startSession"]>[0] &
+      AgentSessionRolePolicyOption & { delegation?: SubagentLaunch | undefined },
+  ) => Effect.Effect<
+    AgentSessionControlSummary & { delegation?: SubagentBinding | undefined },
+    HostError
+  >;
   readonly forkSession: WithRolePolicy<AgentSessionLiveStateService["forkSession"]>;
-  readonly resumeSession: WithRolePolicy<AgentSessionLiveStateService["resumeSession"]>;
+  readonly resumeSession: (
+    input: Parameters<AgentSessionLiveStateService["resumeSession"]>[0] &
+      AgentSessionRolePolicyOption & { delegation?: SubagentActivation | undefined },
+  ) => Effect.Effect<AgentSessionControlSummary, HostError>;
   readonly readStartedRoots: (
     scope: RunnerWorkspaceRef,
   ) => Effect.Effect<AgentSessionAuthorizedRoot[], HostError>;
@@ -114,13 +127,12 @@ export type AgentSessionLiveMcpLaunchOptions = AgentSessionMcpStartOptions & {
 };
 
 export type AgentSessionLiveStateService = {
+  readonly sessionActivations: ReturnType<typeof createStartedSessionRoots>["activations"];
   readonly finalizeStartupPreparation: (
     ref: AgentSessionLiveRef,
     expectedRuntimeId?: string,
   ) => Effect.Effect<StartupPreparedHandoff, HostError>;
   readonly readStartedRoots: (scope: RunnerWorkspaceRef) => AgentSessionAuthorizedRoot[];
-  /** True while the host plans the auto-resume of a usage-limit stop of the session. */
-  readonly hasScheduledAutoResume: (ref: AgentSessionLiveRef) => boolean;
   readonly resolvePendingApproval: (
     input: Parameters<AgentSessionLiveAdapterPort["resolvePendingApproval"]>[0],
   ) => Effect.Effect<
@@ -225,7 +237,8 @@ export type AgentSessionLiveStateService = {
       AgentSessionLiveMcpLaunchOptions,
   ) => Effect.Effect<AgentSessionControlSummary, HostError>;
   readonly sendUserMessage: (
-    input: WithRuntimeSessionScope<AgentSessionControlSendInput> & AgentWorkStartOptions,
+    input: WithRuntimeSessionScope<AgentSessionControlSendInput> &
+      AgentWorkStartOptions & { notice?: true | undefined },
     options?: AgentSessionSendOptions,
   ) => Effect.Effect<AcceptedAgentInput, HostError>;
   readonly controlGoal: AgentSessionControlAdapterPort["controlGoal"];

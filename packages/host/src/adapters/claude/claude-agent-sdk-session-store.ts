@@ -37,11 +37,31 @@ import type {
   ClaudeSessionStore,
 } from "./claude-agent-sdk-types";
 import { rejectPendingAdmissions } from "./claude-agent-sdk-user-message-admission";
+import { withTimeout } from "./claude-agent-sdk-utils";
 
 export type CreateClaudeAgentSdkSessionStoreInput = {
   emit?: ClaudeAgentSdkEventEmitter;
   now?: () => string;
 };
+
+// Closing the permission stream first can make Claude issue another request with the tool error.
+function interruptDelegatedInput(session: ClaudeSession): Effect.Effect<void, ClaudeSessionError> {
+  if (
+    !session.input.sessionScope?.subagent ||
+    isClaudeSessionClosing(session) ||
+    (!session.pendingApprovals.size && !session.pendingQuestions.size)
+  )
+    return Effect.void;
+  return Effect.tryPromise({
+    try: () =>
+      withTimeout(
+        session.query.interrupt(),
+        2_000,
+        "Claude did not acknowledge the interruption. Check the subagent history before resuming.",
+      ),
+    catch: (cause) => new ClaudeSessionError("claudeRuntime.interruptInput", [cause]),
+  }).pipe(Effect.asVoid);
+}
 
 /** Own consumers until they finish, even after close removes the session. */
 export const createClaudeAgentSdkSessionStore = ({
@@ -243,19 +263,24 @@ export const createClaudeAgentSdkSessionStore = ({
   const stop = (session: ClaudeSession, message: string) =>
     Effect.suspend(() => {
       const wasAttached = sessions.get(session.externalSessionId) === session;
-      stateFor(session).finishMessage = message;
-      return Effect.gen(function* () {
-        const settled = yield* Effect.exit(settle(session));
-        yield* runAllSteps([
-          settled,
-          Effect.try({
-            try: () => {
-              if (wasAttached && isClaudeSessionClosed(session)) finish(session, message);
-            },
-            catch: (cause) => new ClaudeSessionError("claudeRuntime.finishSession", [cause]),
+      const state = stateFor(session);
+      state.finishMessage = message;
+      return runAllSteps([
+        // The interrupt limits further requests. Only settle confirms process termination.
+        interruptDelegatedInput(session).pipe(
+          Effect.catch((error) => {
+            state.finishMessage = `${message}. Claude input interruption failed. ${error.message}`;
+            return Effect.logWarning("Claude input interruption failed.", error.message);
           }),
-        ]);
-      });
+        ),
+        settle(session),
+        Effect.try({
+          try: () => {
+            if (wasAttached && isClaudeSessionClosed(session)) finish(session, message);
+          },
+          catch: (cause) => new ClaudeSessionError("claudeRuntime.finishSession", [cause]),
+        }),
+      ]);
     }).pipe(
       Effect.catchCause((cause) => Effect.fail(toSessionError(cause, "claudeRuntime.stopSession"))),
     );

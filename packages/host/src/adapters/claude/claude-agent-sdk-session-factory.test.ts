@@ -224,6 +224,12 @@ describe("createClaudeAgentSdkSession", () => {
     { name: "fresh", options: {}, events: ["session_started", "session_idle"] },
     { name: "restored", options: { resume: "session-1" }, events: [] },
     {
+      name: "restored child with excluded MCP overrides",
+      child: true,
+      options: { resume: "session-1" },
+      events: [],
+    },
+    {
       name: "forked",
       options: { resume: "source-session", forkSession: true },
       events: ["session_started", "session_idle"],
@@ -281,7 +287,29 @@ describe("createClaudeAgentSdkSession", () => {
               workspaceId: "repo",
               taskId: "task-1",
               role: "build",
+              ...(scenario.child && {
+                subagent: {
+                  subagentId: "review",
+                  binding: {
+                    native: [{ kind: "claude" as const, policy: {} }],
+                    mcpTools: [],
+                    rolePolicy: { tools: [], readOnly: true },
+                  },
+                },
+              }),
             },
+            ...(scenario.child && {
+              mcpPlan: {
+                onRuntimeFailure: "fail" as const,
+                overrides: [
+                  {
+                    name: "private",
+                    enabled: true,
+                    definition: { type: "http", url: "https://example.test/mcp" },
+                  },
+                ],
+              },
+            }),
             systemPrompt: "Build",
           },
           initialTodos: [],
@@ -310,6 +338,10 @@ describe("createClaudeAgentSdkSession", () => {
         status: "idle",
       });
 
+      if (scenario.child) {
+        expect(fakeQuery.mcpServerStatus).not.toHaveBeenCalled();
+        expect(querySpy.mock.calls[0]?.[0].options?.mcpServers?.private).toBeUndefined();
+      }
       expect(events.map((event) => event.type)).toEqual([...scenario.events]);
       const session = sessionStore.get("session-1");
       if (!session) {
@@ -1299,7 +1331,7 @@ describe("createClaudeAgentSdkSession", () => {
 });
 
 describe("createClaudeAgentSdkSession for a Workflow designer session", () => {
-  const startDesignerSession = async (query: Partial<realClaudeSdk.Query>) => {
+  const startDesignerSession = async (query: Partial<realClaudeSdk.Query>, delegated = false) => {
     const streamFinished = Promise.withResolvers<void>();
     const fakeQuery = createClaudeQueryFixture({
       close: () => streamFinished.resolve(),
@@ -1329,6 +1361,16 @@ describe("createClaudeAgentSdkSession for a Workflow designer session", () => {
             kind: "repository",
             workspaceId: "workspace-1",
             builtinRole: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+            ...(delegated && {
+              subagent: {
+                subagentId: "review",
+                binding: {
+                  native: [{ kind: "claude" as const, policy: {} }],
+                  mcpTools: [],
+                  rolePolicy: { tools: [], readOnly: true },
+                },
+              },
+            }),
           },
           systemPrompt: "Design OpenDucktor workflows",
           onWorkAccepted,
@@ -1397,6 +1439,20 @@ describe("createClaudeAgentSdkSession for a Workflow designer session", () => {
       "default",
     );
     expect(started.onWorkAccepted).toHaveBeenCalledTimes(1);
+    started.sessionStore.get("designer-session")?.abortController.abort();
+  });
+
+  test("a delegated scope requires only the main MCP server", async () => {
+    const setMcpPermissionModeOverride = mock(async () => ({}));
+    const started = await startDesignerSession(
+      {
+        setMcpPermissionModeOverride,
+        mcpServerStatus: async () => [{ name: "openducktor", status: "connected" }],
+      },
+      true,
+    );
+    expect(started.result.status).toBe("fulfilled");
+    expect(setMcpPermissionModeOverride).not.toHaveBeenCalled();
     started.sessionStore.get("designer-session")?.abortController.abort();
   });
 

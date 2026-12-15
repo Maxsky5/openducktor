@@ -1,6 +1,5 @@
 import { liveSessionRefKey, toLiveSessionRef } from "./live-session-ref";
 import { runnerWorkspaceScopeOf } from "../../application/agent-sessions/runner-workspace-scope";
-import type { AgentTextGenerationPort } from "../../ports/agent-text-generation-port";
 import type { OpencodeSessionRuntimeConnection } from "@openducktor/adapters-opencode-sdk";
 import type { AgentJsonGenerationInput } from "@openducktor/contracts";
 import {
@@ -35,6 +34,7 @@ import type {
   AgentSessionControlAdapterPort,
   AgentSessionControlLaunchSummary,
   AgentSessionLiveAdapterMutation,
+  AgentSessionRuntimeAdapterPort,
   AgentSessionTitleUpdateOutcome,
 } from "../../ports/agent-session-live-adapter-port";
 import type { OpenCodeRuntimeInstance } from "./opencode-live-session-normalization";
@@ -81,9 +81,8 @@ const toOpenCodeUserMessagePart = (part: AgentSessionUserMessagePart): AgentUser
   };
 };
 
-type OpenCodeSessionControls = AgentSessionControlAdapterPort & {
-  readonly textGeneration: AgentTextGenerationPort;
-};
+type OpenCodeSessionControls = AgentSessionControlAdapterPort &
+  Pick<AgentSessionRuntimeAdapterPort, "textGeneration">;
 
 export const createOpenCodeSessionControlAdapter = ({
   runtime,

@@ -47,7 +47,7 @@ type ServerRequestHandlers = OperationHandlers<typeof SERVER_REQUESTS>;
  */
 export type RunnerCoreLink = Pick<
   RunnerLinkPort,
-  "runner" | "relayCommand" | "awaitJournalApplied"
+  "runner" | "relayCommand" | "awaitJournalApplied" | "capabilities"
 > &
   Pick<ServerLinkPort, "server" | "publishHostEvent"> & { close(): void };
 
@@ -134,5 +134,13 @@ export const openRunnerCoreLink = async (
   );
   const { runner, relayCommand, awaitJournalApplied } = link.serverEnd;
   const { server, publishHostEvent } = link.runnerEnd;
-  return { runner, relayCommand, awaitJournalApplied, server, publishHostEvent, close: link.close };
+  return {
+    capabilities: link.serverEnd.capabilities,
+    runner,
+    relayCommand,
+    awaitJournalApplied,
+    server,
+    publishHostEvent,
+    close: link.close,
+  };
 };

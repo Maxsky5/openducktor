@@ -43,7 +43,12 @@ export const toFileSearchResults = (result: MixedSearchResult): AgentFileSearchR
     .map((entry) =>
       entry.type === "directory" ? toDirectoryResult(entry.item) : toFileResult(entry.item),
     )
-    .filter((entry) => entry.path.length > 0)
+    // The index excludes the contents of the self-ignored Claude command folder but keeps its name.
+    .filter(
+      (entry) =>
+        entry.path.length > 0 &&
+        !(entry.kind === "directory" && /^\.odt-claude-[a-zA-Z0-9]{6}$/.test(entry.path)),
+    )
     .slice(0, FILE_SEARCH_LIMIT);
 
 const toFileResult = (item: FileItem): AgentFileSearchResult => {

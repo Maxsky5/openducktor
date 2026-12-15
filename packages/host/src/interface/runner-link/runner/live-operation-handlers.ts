@@ -10,6 +10,10 @@ import type {
   WorkflowRolePolicy,
 } from "@openducktor/core";
 import { Effect } from "effect";
+import type {
+  ActivationInput,
+  SubagentActivations,
+} from "../../../application/subagents/subagent-activation";
 import type { RunnerSessionRolePolicies } from "../../../application/agent-sessions/session-role-policies";
 import type { HostError } from "../../../effect/host-errors";
 import type { AgentSessionLiveStateService } from "../../../application/agent-sessions/agent-session-live-state-service";
@@ -58,9 +62,14 @@ const sendOptionsOf = (
  * or resume binds the role policy of the server to its workflow session.
  */
 export const createLiveOperationHandlers = (
-  { live, resolveSessionProfileId }: Pick<NodeRunnerLiveDeps, "live" | "resolveSessionProfileId">,
+  {
+    live,
+    autoResume,
+    resolveSessionProfileId,
+  }: Pick<NodeRunnerLiveDeps, "live" | "autoResume" | "resolveSessionProfileId">,
   guards: RunnerWorkStartGuards,
   rolePolicies: Pick<RunnerSessionRolePolicies, "bind">,
+  activations: SubagentActivations,
 ): OperationHandlers<typeof LIVE_OPERATIONS> => {
   const withRolePolicy = (
     sessionScope: RuntimeSessionScope,
@@ -70,10 +79,10 @@ export const createLiveOperationHandlers = (
   ): Effect.Effect<AgentSessionControlSummary, HostError> => {
     // The server sends a role policy only for a workflow session.
     if (policy === null || sessionScope.kind !== "workflow") return control();
-    const { workspaceId, taskId, role } = sessionScope;
+    const { workspaceId, taskId, role, subagent } = sessionScope;
     // The control starts after the bind, so the runtime adapter reads the policy.
     return rolePolicies.bind(
-      { workspaceId, taskId, role, externalSessionId },
+      { workspaceId, taskId, role, externalSessionId, subagent },
       policy,
       Effect.suspend(control),
     );
@@ -109,7 +118,7 @@ export const createLiveOperationHandlers = (
    * Runs a start, fork, or resume with its work start check and the role policy of the server.
    * `externalSessionId` is the session that the role policy binds to, when the server knows it.
    */
-  const launchCall = <Input extends { sessionScope: RuntimeSessionScope }>(
+  const launchCall = <Input extends ActivationInput>(
     {
       input,
       workStart,
@@ -127,8 +136,10 @@ export const createLiveOperationHandlers = (
     ) => Effect.Effect<AgentSessionControlSummary, HostError>,
   ) =>
     guarded(request, emit, [workStart.guardId], ([check], callbacks) =>
-      withRolePolicy(input.sessionScope, externalSessionId, rolePolicy, () =>
-        control({ ...input, ...workStartOf(check, callbacks) }),
+      activations.activate(input, externalSessionId, rolePolicy, (activated, policy) =>
+        withRolePolicy(activated.sessionScope, externalSessionId, policy, () =>
+          control({ ...activated, ...workStartOf(check, callbacks) }),
+        ),
       ),
     );
   return {
@@ -141,7 +152,7 @@ export const createLiveOperationHandlers = (
     "live.loadSessionDiff": ({ input }) => live.loadSessionDiff(input),
     "live.readStartedRoots": ({ scope }) => Effect.sync(() => live.readStartedRoots(scope)),
     "live.readScheduledAutoResume": ({ ref }) =>
-      Effect.sync(() => ({ scheduled: live.hasScheduledAutoResume(ref) })),
+      Effect.sync(() => ({ scheduled: autoResume.hasScheduled(ref) })),
     "live.resolveSessionProfileId": ({ ref }) => resolveSessionProfileId(ref),
     "live.finalizeStartupPreparation": ({ ref, expectedRuntimeId, ...request }, _signal, emit) =>
       runLiveCall(emit, request, () =>
@@ -167,25 +178,44 @@ export const createLiveOperationHandlers = (
       ),
     "live.continueInterruptedTurn": ({ input, workStart, ...request }, _signal, emit) =>
       guarded(request, emit, [workStart.guardId], ([check], callbacks) =>
-        live.continueInterruptedTurn({ ...input, ...workStartOf(check, callbacks) }),
-      ),
-    "live.sendUserMessage": ({ input, workStart, send, ...request }, _signal, emit) =>
-      guarded(request, emit, [workStart.guardId, send.guardId], ([check, sendCheck], callbacks) =>
-        live.sendUserMessage(
-          { ...input, ...workStartOf(check, callbacks) },
-          sendOptionsOf(sendCheck, callbacks.onSent),
+        activations.activate(input, input.externalSessionId, null, (activated) =>
+          live.continueInterruptedTurn({ ...activated, ...workStartOf(check, callbacks) }),
         ),
       ),
+    "live.sendUserMessage": ({ input, workStart, send, ...request }, _signal, emit) =>
+      guarded(request, emit, [workStart.guardId, send.guardId], ([check, sendCheck], callbacks) => {
+        const bound = activations.scopeFor(input);
+        return live.sendUserMessage(
+          {
+            ...bound,
+            ...workStartOf(check, callbacks),
+            ...((input.notice || bound.sessionScope.subagent) && {
+              resolvedQuestionRequestIds: [],
+            }),
+          },
+          sendOptionsOf(sendCheck, callbacks.onSent),
+        );
+      }),
     "live.controlGoal": ({ input, workStart, send, ...request }, _signal, emit) =>
       guarded(request, emit, [workStart.guardId, send.guardId], ([check, sendCheck], callbacks) =>
         live.controlGoal(
-          { ...input, ...workStartOf(check, callbacks) },
+          { ...activations.scopeFor(input), ...workStartOf(check, callbacks) },
           sendOptionsOf(sendCheck, callbacks.onSent),
         ),
       ),
-    "live.updateSessionModel": ({ input, workStart, ...request }, _signal, emit) =>
+    "live.updateSessionModel": (
+      { input, workStart, restoreSavedModel, ...request },
+      _signal,
+      emit,
+    ) =>
       guarded(request, emit, [workStart.guardId], ([check], callbacks) =>
-        live.updateSessionModel({ ...input, ...workStartOf(check, callbacks) }),
+        live.updateSessionModel(
+          {
+            ...activations.scopeFor(input),
+            ...workStartOf(check, callbacks),
+          },
+          restoreSavedModel ? "restore" : undefined,
+        ),
       ),
     "live.stopSession": ({ ref, ...request }, _signal, emit) =>
       runLiveCall(emit, request, () => live.stopSession(ref)),

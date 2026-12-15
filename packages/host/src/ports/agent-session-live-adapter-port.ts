@@ -166,6 +166,8 @@ export type AgentSessionLiveAdapterScope = Pick<
 };
 
 type AgentSessionLiveAdapterBase = {
+  /** A restored native thread can be read-only even if the current profile is writable. */
+  readonly isSessionReadOnly?: (ref: AgentSessionLiveRef) => Effect.Effect<boolean, HostError>;
   readonly resolvePendingApproval: (
     input: AgentSessionLiveRef & { requestId: string },
   ) => Effect.Effect<
@@ -290,7 +292,8 @@ export type AgentSessionControlAdapterPort = {
     options?: Pick<AgentSessionSendOptions, "assertCurrent" | "onSent">,
   ) => Effect.Effect<AcceptedAgentInput, HostError>;
   readonly updateSessionModel: (
-    input: WithRuntimeSessionScope<AgentSessionControlUpdateModelInput> & AgentWorkStartOptions,
+    input: WithRuntimeSessionScope<AgentSessionControlUpdateModelInput> &
+      AgentWorkStartOptions & { systemPrompt?: string | undefined },
   ) => Effect.Effect<void, HostError>;
   readonly updateSessionTitle: (
     input: AgentSessionControlUpdateTitleInput,

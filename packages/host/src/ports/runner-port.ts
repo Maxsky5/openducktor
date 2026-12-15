@@ -35,6 +35,7 @@ export type RunnerPort = {
 
 /** What the server uses of its runner link. */
 export type RunnerLinkPort = {
+  readonly capabilities: ReadonlySet<string>;
   /** The server calls runner operations through this port. */
   readonly runner: RunnerPort;
   /** Sends a client command to the runner and returns its JSON result unchanged. */

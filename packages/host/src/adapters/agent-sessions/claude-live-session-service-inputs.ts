@@ -237,7 +237,7 @@ const toClaudeUserMessagePart = (part: AgentSessionUserMessagePart): AgentUserMe
 };
 
 export const toClaudeSendInput = (
-  input: AgentSessionControlSendInput,
+  input: AgentSessionControlSendInput & { notice?: true },
 ): SendAgentUserMessageInput => {
   const result: SendAgentUserMessageInput = {
     runnerId: input.runnerId,
@@ -246,6 +246,10 @@ export const toClaudeSendInput = (
     externalSessionId: input.externalSessionId,
     sessionScope: input.sessionScope,
     parts: input.parts.map(toClaudeUserMessagePart),
+    ...(input.notice && { notice: true }),
+    ...(input.resolvedQuestionRequestIds && {
+      resolvedQuestionRequestIds: input.resolvedQuestionRequestIds,
+    }),
     delivery: input.delivery,
     handoff: input.handoff,
     ...CLAUDE_RUNTIME_POLICY_BINDING,

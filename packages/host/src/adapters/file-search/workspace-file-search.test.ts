@@ -99,6 +99,22 @@ describe("toFileSearchResults", () => {
     ]);
   });
 
+  test("omits the ignored command folder from the shared checkout", () => {
+    const rows = toFileSearchResults(
+      mixedResult([
+        directoryItem(".odt-claude-Waq5b3/"),
+        directoryItem("src/.odt-claude-Waq5b3/"),
+        fileItem(".odt-claude-Waq5b3"),
+        directoryItem(".odt-claude-docs/"),
+      ]),
+    );
+    expect(rows.map((row) => row.path)).toEqual([
+      "src/.odt-claude-Waq5b3",
+      ".odt-claude-Waq5b3",
+      ".odt-claude-docs",
+    ]);
+  });
+
   test("drops the root result that has an empty path", () => {
     expect(toFileSearchResults(mixedResult([fileItem("", ""), directoryItem("", "")]))).toEqual([]);
   });

@@ -152,15 +152,33 @@ export const createHostApprovalPolicy = (deps: {
                   externalSessionId: root.externalSessionId,
                 }
               : null;
-          const workflowRole = workflowSession
-            ? yield* Effect.try({
-                try: () => deps.resolveWorkflowRolePolicy(workflowSession),
-                catch: (cause) => toHostOperationError(cause, "approval-policy.role-policy"),
-              })
-            : null;
+          const workflowRole =
+            scope.subagent?.binding.rolePolicy ??
+            (workflowSession
+              ? yield* Effect.try({
+                  try: () => deps.resolveWorkflowRolePolicy(workflowSession),
+                  catch: (cause) => toHostOperationError(cause, "approval-policy.role-policy"),
+                })
+              : null);
+          const restricted = scope.subagent?.binding;
+          if (!policyOnly && restricted && input.outcome === "approve_always")
+            return yield* new HostValidationError({
+              field: "outcome",
+              message:
+                "A subagent cannot grant permanent access. Approve once or reject the request.",
+            });
+          const forbidden =
+            restricted &&
+            [resolved.request.action?.name, resolved.request.tool?.name].some((name) => {
+              const canonical =
+                name &&
+                normalizeOdtWorkflowToolName(name, descriptor.workflowToolAliasesByCanonical);
+              return canonical && !restricted.mcpTools.includes(canonical);
+            });
           const reject =
-            workflowRole !== null &&
-            requiresReadOnlyApprovalRejection(workflowRole, resolved.request, descriptor);
+            forbidden ||
+            (workflowRole !== null &&
+              requiresReadOnlyApprovalRejection(workflowRole, resolved.request, descriptor));
           if (policyOnly && !reject) return;
           const outcome = reject ? "reject" : input.outcome;
           if (
@@ -178,7 +196,10 @@ export const createHostApprovalPolicy = (deps: {
           claims.set(key, claim);
           const work = Effect.gen(function* () {
             let message = input.message;
-            if (reject && workflowSession)
+            if (reject && restricted)
+              message =
+                "The parent does not permit this action. Return the limitation to the parent.";
+            else if (reject && workflowSession)
               message = yield* deps.readReadOnlyRejection(workflowSession);
             const replyInput: AgentSessionLiveReplyApprovalInput = {
               ...resolved.owner,

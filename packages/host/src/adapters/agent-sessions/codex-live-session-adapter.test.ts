@@ -12,7 +12,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFilesystemAdapter } from "../filesystem/filesystem-adapter";
 import { createCodexDirectoryMatcher } from "../codex/codex-directory-identity";
-import { CodexMessageAcceptedError } from "@openducktor/adapters-codex-app-server";
+import {
+  CodexMessageAcceptedError,
+  CodexSteerTurnEndedError,
+} from "@openducktor/adapters-codex-app-server";
 import type {
   CodexAppServerAdapter,
   CodexAppServerAdapterOptions,
@@ -252,6 +255,7 @@ const createControllerHarness = ({
   const contextReads: unknown[] = [];
   const sessionDiffLoads: unknown[] = [];
   const sendOptions: Array<AgentSessionSendOptions | undefined> = [];
+  const modelBindings: Parameters<CodexSessionController["updateSessionModel"]>[1][] = [];
   const controlInputs: AgentControlInputs = {
     starts: [],
     resumes: [],
@@ -351,6 +355,7 @@ const createControllerHarness = ({
           await nextOptions.subscribeEvents?.(runtimeId, (event) => rawEvents.push(event));
         },
         listLiveSessionSnapshots: () => snapshots,
+        isThreadReadOnly: () => false,
         readSessionContextUsage: (runtimeId: string, externalSessionId: string) => {
           contextReads.push({ runtimeId, externalSessionId });
           return liveContextUsage;
@@ -477,7 +482,9 @@ const createControllerHarness = ({
         },
         updateSessionModel: async (
           input: Parameters<CodexAppServerAdapter["updateSessionModel"]>[0],
+          binding?: Parameters<CodexSessionController["updateSessionModel"]>[1],
         ) => {
+          modelBindings.push(binding);
           snapshots = snapshots.map((snapshot) => {
             if (snapshot.ref.externalSessionId !== input.externalSessionId) return snapshot;
             const updated = { ...snapshot };
@@ -532,6 +539,7 @@ const createControllerHarness = ({
     goalInputs,
     backgroundTaskStops,
     sendOptions,
+    modelBindings,
     approvalReplies,
     deniedActions,
   };
@@ -896,13 +904,32 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
       });
       expect(await Effect.runPromise(adapter.listSnapshots())).toEqual([initial, idle]);
       changes.length = 0;
+      const sessionScope = {
+        kind: "workflow" as const,
+        workspaceId: "repo",
+        taskId: "task-1",
+        role: "build",
+        subagent: {
+          subagentId: "worker",
+          binding: {
+            native: [{ kind: "claude" as const, policy: {} }],
+            mcpTools: [],
+            rolePolicy: { tools: [], readOnly: true },
+          },
+        },
+      };
       await Effect.runPromise(
         adapter.updateSessionModel({
           ...ref,
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
+          sessionScope,
+          systemPrompt: "Delegated review",
           model: nextModel,
         }),
       );
+      expect(harness.modelBindings[0]).toMatchObject({
+        sessionScope,
+        systemPrompt: "Delegated review",
+      });
       expect(changes).toEqual([{ type: "session_upsert", snapshot: changed }]);
       changes.length = 0;
       for (const delta of ["first", "second", "third"]) {
@@ -1405,6 +1432,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
 
   test.each([
     ["busy", () => new AgentSessionTurnActiveError("thread-1"), AgentSessionBusyError, {}],
+    ["missed notice steer", () => new CodexSteerTurnEndedError(), AgentSessionBusyError, {}],
     [
       "unknown",
       () =>
@@ -1453,7 +1481,9 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
       const result = await Effect.runPromise(
         Effect.result(
           prepared.adapter.sendUserMessage({
-            delivery: "new_turn",
+            ...(_label === "missed notice steer"
+              ? { delivery: "steer" as const, notice: true }
+              : { delivery: "new_turn" as const }),
             ...ref,
             sessionScope: { kind: "repository", workspaceId: "repo" },
             parts: [{ kind: "text", text: "Hello" }],

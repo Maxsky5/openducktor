@@ -36,6 +36,7 @@ export type LiveServerRequestHandlers = OperationHandlers<
 >;
 
 export type LiveServerRequestsInput = {
+  readonly supportsSubagents: boolean;
   readonly readSessionRootRefs: (
     scope: RunnerWorkspaceRef,
   ) => Effect.Effect<AgentSessionAuthorizedRoot[], HostError>;
@@ -63,12 +64,20 @@ export const createLiveServerRequests = (
   input: LiveServerRequestsInput,
 ): LiveServerRequestHandlers => {
   return {
-    "session.rootsRead": ({ scope }) => input.readSessionRootRefs(scope),
+    "session.rootsRead": ({ scope }) =>
+      input
+        .readSessionRootRefs(scope)
+        .pipe(
+          Effect.map((roots) =>
+            input.supportsSubagents ? roots : roots.filter((root) => !root.sessionScope.subagent),
+          ),
+        ),
     "session.policyRead": ({ workspaceId, sessions, includeRejection }) =>
       readSessionRolePolicies(
         input.workspaceWorkflows.sessionTaskWorkflow,
         workspaceId,
         sessions,
+        input.supportsSubagents,
         includeRejection ? readOnlyRejectionWith(input.promptSettings) : undefined,
       ).pipe(Effect.map((reads) => ({ sessions: reads }))),
     "session.profileRead": (query) => input.profiles.findSessionProfileId(query),

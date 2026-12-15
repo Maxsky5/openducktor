@@ -5,7 +5,7 @@ import type {
   WorkflowRolePolicyScope,
 } from "@openducktor/core";
 import type { PromptSettings, TaskWorkflow } from "@openducktor/workflows";
-import type { AgentSessionControlSummary } from "@openducktor/contracts";
+import { type AgentSessionControlSummary, availableOdtTools } from "@openducktor/contracts";
 import { Effect, Exit, type Result } from "effect";
 import {
   type HostError,
@@ -15,8 +15,8 @@ import {
 
 const sessionKey = ({ workspaceId, externalSessionId }: WorkflowRolePolicyScope) =>
   JSON.stringify([workspaceId, externalSessionId]);
-const startKey = ({ workspaceId, taskId, role }: WorkflowRolePolicyScope) =>
-  JSON.stringify([workspaceId, taskId, role]);
+const startKey = ({ workspaceId, taskId, role, subagent }: WorkflowRolePolicyScope) =>
+  JSON.stringify([workspaceId, taskId, role, subagent?.subagentId]);
 const detailsOf = ({
   workspaceId,
   taskId,
@@ -64,7 +64,14 @@ export const sessionRolePolicyOf = (
     : Effect.succeed(workflowRolePolicyOf(workflow, scope.role));
 };
 
-const policyRead = ({ tools, readOnly }: WorkflowRolePolicy) => ({ tools: [...tools], readOnly });
+/** Older runners validate every tool name on both launch and policy restore. */
+export const runnerRolePolicy = (
+  { tools, readOnly }: WorkflowRolePolicy,
+  supportsSubagents: boolean,
+) => ({
+  tools: availableOdtTools(tools, supportsSubagents),
+  readOnly,
+});
 
 /** The reply text of a rejected approval of a read-only role, with the prompt settings of the role. */
 export type ReadOnlyRejectionOf = (
@@ -103,6 +110,7 @@ export const readSessionRolePolicies = <E extends { readonly message: string }>(
   }) => Effect.Effect<TaskWorkflow, E>,
   workspaceId: string,
   sessions: ReadonlyArray<Omit<WorkflowRolePolicyScope, "workspaceId">>,
+  supportsSubagents: boolean,
   readOnlyRejectionOf?: ReadOnlyRejectionOf,
 ): Effect.Effect<SessionRolePolicyRead[], HostError> =>
   Effect.gen(function* () {
@@ -131,7 +139,10 @@ export const readSessionRolePolicies = <E extends { readonly message: string }>(
       }
       reads.push({
         status: "bound",
-        policy: policyRead(workflowRolePolicyOf(workflow.success, scope.role)),
+        policy: runnerRolePolicy(
+          workflowRolePolicyOf(workflow.success, scope.role),
+          supportsSubagents,
+        ),
         readOnlyRejection: readOnlyRejectionOf
           ? yield* readOnlyRejectionOf(workflow.success, scope)
           : null,
@@ -172,7 +183,7 @@ export const createRunnerSessionRolePolicies = (): RunnerSessionRolePolicies => 
   const sessions = new Map<string, WorkflowRolePolicy>();
   // The rejections that the server read for saved sessions.
   const rejections = new Map<string, { field: string; message: string }>();
-  // The task lifecycle lock of the server allows one start of a task at a time.
+  // Subagents of the same role can start concurrently, before they have a runtime ID.
   const starting = new Map<string, WorkflowRolePolicy>();
   return {
     bind: (scope, policy, control) => {
@@ -216,6 +227,7 @@ export const createRunnerSessionRolePolicies = (): RunnerSessionRolePolicies => 
       else rejections.set(sessionKey(scope), { field: read.field, message: read.message });
     },
     resolve: (scope) => {
+      if (scope.subagent) return scope.subagent.binding.rolePolicy;
       if (scope.externalSessionId === null) {
         const policy = starting.get(startKey(scope));
         if (policy) return policy;

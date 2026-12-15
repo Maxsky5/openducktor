@@ -944,14 +944,6 @@ export const createPrepareOpencodeSessionRuntime =
         });
         return;
       }
-      if (event.type === "permission.replied") {
-        emit({
-          type: "session_event",
-          externalSessionId,
-          event: { ...base, type: "approval_resolved", requestId: event.data.requestID },
-        });
-        return;
-      }
       if (event.type === "form.created") {
         emit({
           type: "session_event",

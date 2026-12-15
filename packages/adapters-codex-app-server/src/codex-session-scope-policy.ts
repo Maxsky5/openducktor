@@ -23,6 +23,25 @@ const codexWorkflowDesignerPolicy = (policy: CodexEffectivePolicy): CodexEffecti
   approvalsReviewerApplies: true,
 });
 
+// A read-only child cannot ask Codex to retry a command outside its sandbox.
+const sessionPolicy = (
+  association: RuntimeSessionAssociation,
+  policy: CodexEffectivePolicy,
+): CodexEffectivePolicy => {
+  if (association.kind !== "unbound" && association.subagent) {
+    return association.subagent.binding.rolePolicy.readOnly
+      ? {
+          ...policy,
+          sandboxMode: "read-only",
+          commandNetworkAccess: false,
+          approvalPolicy: "never",
+          approvalsReviewerApplies: false,
+        }
+      : policy;
+  }
+  return isWorkflowDesignerSessionScope(association) ? codexWorkflowDesignerPolicy(policy) : policy;
+};
+
 /**
  * The runtime policy that a session keeps for its turns. A Workflow designer session keeps user
  * review, so each `turn/start` sends it again.
@@ -31,8 +50,8 @@ export const codexSessionRuntimePolicy = (
   association: RuntimeSessionAssociation,
   runtimePolicy: AgentSessionRuntimePolicy,
 ): AgentSessionRuntimePolicy =>
-  isWorkflowDesignerSessionScope(association) && runtimePolicy.kind === "codex"
-    ? { kind: "codex", policy: codexWorkflowDesignerPolicy(runtimePolicy.policy) }
+  runtimePolicy.kind === "codex"
+    ? { kind: "codex", policy: sessionPolicy(association, runtimePolicy.policy) }
     : runtimePolicy;
 
 /**
@@ -41,7 +60,10 @@ export const codexSessionRuntimePolicy = (
  */
 export const codexAssociationPreservesNativeSettings = (
   association: RuntimeSessionAssociation,
-): boolean => association.kind === "repository" && !isWorkflowDesignerSessionScope(association);
+): boolean =>
+  association.kind === "repository" &&
+  !association.subagent &&
+  !isWorkflowDesignerSessionScope(association);
 
 type CodexSessionScopePolicyBase = {
   /** Runtime session title. `undefined` keeps the current title. */
@@ -89,11 +111,10 @@ export const resolveCodexSessionScopePolicy = (
     throw new Error(`Cannot ${action} without session context.`);
   }
   const effectivePolicy = requireCodexRuntimePolicy(runtimePolicy, action);
-  const workflowDesigner = isWorkflowDesignerSessionScope(sessionScope);
+  const binding = sessionScope.subagent?.binding;
+  const workflowDesigner = !binding && isWorkflowDesignerSessionScope(sessionScope);
   const settings = {
-    runtimePolicy: workflowDesigner
-      ? codexWorkflowDesignerPolicy(effectivePolicy)
-      : effectivePolicy,
+    runtimePolicy: sessionPolicy(sessionScope, effectivePolicy),
     workflowDesigner,
     preserveNativeSettings: codexAssociationPreservesNativeSettings(sessionScope),
   };
@@ -103,15 +124,15 @@ export const resolveCodexSessionScopePolicy = (
           kind: "repository",
           sessionScope,
           ...settings,
-          enabledTools: [...ODT_MCP_TOOL_NAMES],
+          enabledTools: [...(binding?.mcpTools ?? ODT_MCP_TOOL_NAMES)],
         }
       : {
           kind: "workflow",
           sessionScope,
           ...settings,
-          enabledTools: [
-            ...resolveWorkflowRolePolicy({ ...sessionScope, externalSessionId }).tools,
-          ],
+          enabledTools: binding
+            ? [...binding.mcpTools]
+            : [...resolveWorkflowRolePolicy({ ...sessionScope, externalSessionId }).tools],
         };
   return withAgentSessionTitle(policy, sessionScope);
 };

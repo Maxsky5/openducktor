@@ -198,6 +198,50 @@ const expectHostFailure = async <Success>(
   return result.failure;
 };
 
+test.each(["claude", "codex", "opencode", "antigravity"] as const)(
+  "%s keeps a permission binding only while the native session is attached",
+  async (runtimeKind) => {
+    const { service } = createHarness();
+    const ref = { ...sessionRef("parent"), runtimeKind };
+    const binding = service.createRuntimeRegistration({
+      runtimeId: "runtime",
+      runtimeKind,
+      runtimeProfileId: runtimeKind,
+    });
+    const adapter = createAgentSessionRuntimeAdapterTestDouble(binding, {
+      listSnapshots: () => Effect.succeed([]),
+      stopSession: () => Effect.void,
+      releaseRuntime: () => Effect.succeed([]),
+    });
+    await Effect.runPromise(service.registerRuntimeAdapter(adapter));
+    const active = service.sessionActivations;
+    const session = {
+      scope: { kind: "repository" as const, workspaceId: ref.workspaceId },
+      profileId: runtimeKind,
+      binding: { native: [], rolePolicy: { readOnly: true, tools: [] }, mcpTools: [] },
+    };
+    active.set(ref, session);
+    await Effect.runPromise(service.stopSession(ref));
+    expect(active.get(ref)).toBe(runtimeKind === "claude" ? undefined : session);
+    active.set(ref, session);
+    await Effect.runPromise(
+      binding.runMutation(
+        Effect.succeed({
+          value: undefined,
+          changes: [{ type: "session_removed", ref }],
+        }),
+      ),
+    );
+    expect(active.get(ref)).toBeUndefined();
+    active.set(ref, session);
+    const sibling = { ...ref, externalSessionId: "other-profile" };
+    active.set(sibling, { ...session, profileId: "other" });
+    await Effect.runPromise(service.releaseRuntime(binding.runtimeId));
+    expect(active.get(ref)).toBeUndefined();
+    expect(active.get(sibling)?.profileId).toBe("other");
+  },
+);
+
 test("startup preparation receipt identifies a published target boundary", async () => {
   const h = createHarness();
   const binding = h.service.createRuntimeRegistration({

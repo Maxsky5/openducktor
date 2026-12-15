@@ -1,5 +1,4 @@
 import { realpath } from "node:fs/promises";
-import { isAbsolute, relative } from "node:path";
 import type { CanUseTool, PermissionResult } from "@anthropic-ai/claude-agent-sdk";
 import {
   type AgentToolDenial,
@@ -7,17 +6,17 @@ import {
   claudeToolName,
   isOdtWorkflowDesignerApprovalToolName,
   isOdtWorkflowDesignerToolName,
+  ODT_MCP_SERVER_NAME,
   ODT_WORKFLOWS_MCP_SERVER_NAME,
+  toClaudeOdtToolId,
   parseOdtRuntimeToolId,
 } from "@openducktor/contracts";
 import type { AgentEvent, WorkflowRolePolicy } from "@openducktor/core";
 import {
-  normalizePathForComparison,
-  pathStartsWith,
-  resolveAgainstWorkingDirectory,
-  toProjectRelativePath,
-} from "@openducktor/path-support";
-import { z } from "zod";
+  rewriteSessionPath,
+  normalizeToolInputForSession,
+  findReadOnlyPathPolicyViolation,
+} from "./claude-tool-paths";
 import { disabledToolReason } from "./claude-tool-availability";
 import { claudeReadOnlyRoleDenial, recordClaudeToolDenial } from "./claude-agent-sdk-tool-denials";
 import {
@@ -91,124 +90,20 @@ const denyReadOnlyPolicy = (message: string): PermissionResult => ({
   message,
 });
 
-const SESSION_PATH_INPUT_KEYS = [
-  "file_path",
-  "path",
-  "repo",
-  "notebook_path",
-  "target_file",
-] as const;
-const claudePathInputSchema = z.string().refine((value) => value.trim().length > 0);
+const inspectionTools = ["Read", "Glob", "Grep", "AskUserQuestion", "ToolSearch"];
+const writableTools = [
+  ...inspectionTools,
+  "Edit",
+  "Write",
+  "MultiEdit",
+  "NotebookEdit",
+  "Bash",
+  "TodoWrite",
+];
 
-const rewriteSessionPath = (session: ClaudeSessionContext, value: string): string => {
-  const repoPath = session.checkoutPath;
-  const { workingDirectory } = session.input;
-  if (normalizePathForComparison(repoPath) === normalizePathForComparison(workingDirectory)) {
-    return value;
-  }
-  if (pathStartsWith(value, workingDirectory)) {
-    return value;
-  }
-  if (normalizePathForComparison(value) === normalizePathForComparison(repoPath)) {
-    return workingDirectory;
-  }
-  if (pathStartsWith(value, repoPath)) {
-    return resolveAgainstWorkingDirectory(workingDirectory, toProjectRelativePath(value, repoPath));
-  }
-  return value;
-};
-
-const normalizeToolInputForSession = (
-  session: ClaudeSessionContext,
-  _toolName: string,
-  toolInput: ClaudeProtocolObject,
-): ClaudeProtocolObject => {
-  const nextInput = { ...toolInput };
-  let changed = false;
-
-  for (const key of SESSION_PATH_INPUT_KEYS) {
-    const value = nextInput[key];
-    const parsed = claudePathInputSchema.safeParse(value);
-    if (!parsed.success) {
-      continue;
-    }
-    const rewritten = rewriteSessionPath(session, parsed.data);
-    if (rewritten !== parsed.data) {
-      nextInput[key] = rewritten;
-      changed = true;
-    }
-  }
-
-  return changed ? nextInput : toolInput;
-};
-
-const readOnlyToolPathValues = (
-  session: ClaudeSessionContext,
-  toolInput: ClaudeProtocolObject,
-  blockedPath: string | undefined,
-): string[] => {
-  const paths: string[] = [];
-  if (blockedPath) {
-    paths.push(rewriteSessionPath(session, blockedPath));
-  }
-
-  for (const key of SESSION_PATH_INPUT_KEYS) {
-    const value = toolInput[key];
-    const parsed = claudePathInputSchema.safeParse(value);
-    if (parsed.success) {
-      paths.push(parsed.data);
-    }
-  }
-
-  return paths;
-};
-
-const isInsideCanonicalWorkingDirectory = (
-  canonicalWorkingDirectory: string,
-  canonicalCandidate: string,
-): boolean => {
-  const relativePath = relative(canonicalWorkingDirectory, canonicalCandidate);
-  return relativePath === "" || (!relativePath.startsWith("..") && !isAbsolute(relativePath));
-};
-
-const canonicalReadPathViolation = async (
-  session: ClaudeSessionContext,
-  rawPath: string,
-  canonicalizePath: (path: string) => Promise<string>,
-): Promise<string | null> => {
-  const candidate = rawPath.trim();
-  if (!candidate || candidate.startsWith("~")) {
-    return rawPath;
-  }
-  const resolvedPath = resolveAgainstWorkingDirectory(session.input.workingDirectory, candidate);
-  try {
-    const [canonicalWorkingDirectory, canonicalCandidate] = await Promise.all([
-      canonicalizePath(session.input.workingDirectory),
-      canonicalizePath(resolvedPath),
-    ]);
-    return isInsideCanonicalWorkingDirectory(canonicalWorkingDirectory, canonicalCandidate)
-      ? null
-      : rawPath;
-  } catch {
-    return `${rawPath} (path could not be resolved canonically)`;
-  }
-};
-
-const findReadOnlyPathPolicyViolation = async (
-  session: ClaudeSessionContext,
-  toolInput: ClaudeProtocolObject,
-  blockedPath: string | undefined,
-  canonicalizePath: (path: string) => Promise<string>,
-): Promise<string | null> => {
-  const paths = readOnlyToolPathValues(session, toolInput, blockedPath);
-  for (const path of paths) {
-    const violation = await canonicalReadPathViolation(session, path, canonicalizePath);
-    if (violation) {
-      return violation;
-    }
-  }
-  return null;
-};
+// Match the SDK tool list in both permission callbacks, including native descendants.
+export const delegatedClaudeTools = (readOnly: boolean) =>
+  readOnly ? inspectionTools : writableTools;
 
 export const authorizeClaudeToolUse = ({
   blockedPath,
@@ -223,6 +118,35 @@ export const authorizeClaudeToolUse = ({
   if (session.disabledTools?.has(claudeToolName(toolName))) {
     return { behavior: "deny", message: disabledToolReason(toolName) };
   }
+  const binding = session.input.sessionScope.subagent?.binding;
+  const effectiveToolInput = normalizeToolInputForSession(session, toolName, toolInput);
+  if (binding) {
+    if (binding.mcpTools.some((name) => toolName === toClaudeOdtToolId(ODT_MCP_SERVER_NAME, name)))
+      return { behavior: "allow", approval: "trusted_odt", toolInput: effectiveToolInput };
+    const readOnly = binding.rolePolicy.readOnly;
+    if (!delegatedClaudeTools(readOnly).includes(toolName)) {
+      return {
+        behavior: "deny",
+        message: `The parent did not authorize ${toolName} for this subagent.`,
+      };
+    }
+    if (readOnly && (toolName === "Read" || toolName === "Glob" || toolName === "Grep")) {
+      return findReadOnlyPathPolicyViolation(
+        session,
+        effectiveToolInput,
+        blockedPath,
+        canonicalizePath,
+      ).then((violation): ClaudeToolUseAuthorization =>
+        violation
+          ? {
+              behavior: "deny",
+              message: `Read only files in the shared checkout. Cannot authorize ${violation}.`,
+            }
+          : { behavior: "allow", approval: "interactive", toolInput: effectiveToolInput },
+      );
+    }
+    return { behavior: "allow", approval: "interactive", toolInput: effectiveToolInput };
+  }
   const workflowsTool = parseOdtRuntimeToolId(ODT_WORKFLOWS_MCP_SERVER_NAME, toolName);
   if (workflowsTool !== null) {
     // The approval tools stay interactive, so the `permissions.ask` rules of the session make
@@ -232,7 +156,6 @@ export const authorizeClaudeToolUse = ({
       !isOdtWorkflowDesignerApprovalToolName(workflowsTool);
     return { behavior: "allow", approval: trusted ? "trusted_odt" : "interactive", toolInput };
   }
-  const effectiveToolInput = normalizeToolInputForSession(session, toolName, toolInput);
   if (isClaudeAskUserQuestionTool(toolName)) {
     return { behavior: "allow", approval: "interactive", toolInput: effectiveToolInput };
   }

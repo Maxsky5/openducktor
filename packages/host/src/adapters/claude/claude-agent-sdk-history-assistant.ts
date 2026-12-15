@@ -236,6 +236,7 @@ export const projectClaudeHistoryAssistantMessage = ({
   };
   if (model) {
     assistantMessage.model = model;
+    assistantMessage.reportedModelId = model.modelId;
   }
   if (text.trim().length > 0) {
     addClaudeHistoryFinishStep(assistantMessage, finishReasonForClaudeStopReason(stopReason));

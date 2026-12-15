@@ -48,6 +48,8 @@ import {
   createLiveOperationHandlers,
   type NodeRunnerLiveDeps,
 } from "../../../interface/runner-link/runner/live-operation-handlers";
+import { createSessionImportOperationHandlers } from "../../../interface/runner-link/runner/session-import-operation-handlers";
+import { createSubagentActivations } from "../../../application/subagents/subagent-activation";
 import { createRunnerWorkStartGuards } from "../../../interface/runner-link/runner/live-work-starts";
 import { createRolePolicyOperationHandlers } from "../../../interface/runner-link/runner/role-policy-operation-handlers";
 import {
@@ -250,6 +252,14 @@ export const createNodeRunnerCore = (
       worktreeFiles: machine.worktreeFiles,
     },
   });
+  const activations = createSubagentActivations({
+    readSessionRootRefs: liveInputs.readSessionRootRefs,
+    resolveWorkflowRolePolicy: liveInputs.resolveWorkflowRolePolicy,
+    ...runtimeSettings.runtimeInputs,
+    queries: runtimeQueryReads,
+    live: live.live,
+    resolveAdapter: live.adapterRegistry.resolveForScope,
+  });
   /**
    * A stop phase of the runner. The server calls each phase at its place in the host shutdown. It
    * stops its parts in order, logs each part, goes on after a failed part, and reports each failed
@@ -303,7 +313,8 @@ export const createNodeRunnerCore = (
     ...createWorktreeFileOperationHandlers(machine.worktreeFiles),
     ...createRepositoryFileOperationHandlers(machine.repositoryFiles),
     ...createFilesystemOperationHandlers(machine.filesystem),
-    ...createLiveOperationHandlers(live, createRunnerWorkStartGuards(), rolePolicies),
+    ...createLiveOperationHandlers(live, createRunnerWorkStartGuards(), rolePolicies, activations),
+    ...createSessionImportOperationHandlers(live.adapterRegistry, activations),
     ...createRolePolicyOperationHandlers(rolePolicies),
     ...createRunnerStoreOperationHandlers(machine.store, machine.git),
     ...createRunnerSettingsOperationHandlers({

@@ -2,7 +2,6 @@ import type {
   CLAUDE_SESSION_OPERATIONS,
   RUNTIME_ADMISSION_OPERATIONS,
   RunnerOperationResult,
-  SESSION_IMPORT_OPERATIONS,
   SESSION_MCP_OPERATIONS,
 } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
@@ -13,7 +12,6 @@ import type { AgentSessionLiveAdapterRegistryPort } from "../../../ports/agent-s
 import type { ClaudeSessionMetadataPort } from "../../../ports/claude-session-metadata-port";
 import type { RunnerRuntimeAdmissionPort } from "../../../ports/runtime-admission-port";
 import { createRuntimeAdmissionOperationHandlers } from "./runtime-admission-operation-handlers";
-import { createSessionImportOperationHandlers } from "./session-import-operation-handlers";
 
 /** The live session adapters and the runtime admission of the runner. */
 export type NodeRunnerSessionAdapters = {
@@ -23,8 +21,7 @@ export type NodeRunnerSessionAdapters = {
 };
 
 /**
- * Runs the session MCP reads, the native Claude metadata reads, the runtime admission holds, and
- * the Workspace Session import reads of the server on the runner.
+ * Runs session MCP reads, native Claude metadata reads, and runtime admission holds.
  */
 export const createSessionToolOperationHandlers = (
   sessionMcp: Pick<SessionMcpService, "resolveStrict" | "resolveLenient">,
@@ -33,8 +30,7 @@ export const createSessionToolOperationHandlers = (
 ): OperationHandlers<
   typeof CLAUDE_SESSION_OPERATIONS &
     typeof SESSION_MCP_OPERATIONS &
-    typeof RUNTIME_ADMISSION_OPERATIONS &
-    typeof SESSION_IMPORT_OPERATIONS
+    typeof RUNTIME_ADMISSION_OPERATIONS
 > => ({
   "claudeSessions.readWorkingDirectories": ({ externalSessionIds }) =>
     claudeSessionMetadata.readWorkingDirectories(externalSessionIds).pipe(
@@ -76,5 +72,4 @@ export const createSessionToolOperationHandlers = (
       }),
     ),
   ...createRuntimeAdmissionOperationHandlers(live.runtimeAdmission),
-  ...createSessionImportOperationHandlers(live.adapterRegistry),
 });

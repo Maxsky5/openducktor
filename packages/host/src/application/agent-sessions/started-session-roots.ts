@@ -2,13 +2,23 @@ import type {
   AgentSessionAuthorizedRoot,
   AgentSessionLiveRef,
   RunnerWorkspaceRef,
+  RuntimeSessionScope,
+  SubagentBinding,
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
 import { isInRunnerWorkspace } from "./runner-workspace-scope";
 import type { AgentSessionLiveRegistration } from "../../ports/agent-session-live-adapter-port";
 
+type SessionActivation = {
+  scope: RuntimeSessionScope;
+  binding: SubagentBinding;
+  profileId: string;
+};
+
 /** Native creation binds a root before publication and durable ownership save. */
 export const createStartedSessionRoots = () => {
+  // A restored root also has an activation, even if it did not start on this runner.
+  const active = new Map<string, SessionActivation>();
   const entries = new Map<
     string,
     { binding: AgentSessionLiveRegistration; root: AgentSessionAuthorizedRoot }
@@ -19,6 +29,12 @@ export const createStartedSessionRoots = () => {
       .map((entry) => entry.root);
   return {
     read,
+    activations: {
+      get: (ref: AgentSessionLiveRef) => active.get(agentSessionRefKey(ref)),
+      set: (ref: AgentSessionLiveRef, session: SessionActivation) => {
+        active.set(agentSessionRefKey(ref), session);
+      },
+    },
     accept: (binding: AgentSessionLiveRegistration, root: AgentSessionAuthorizedRoot) => {
       entries.set(agentSessionRefKey(root), { binding, root });
     },
@@ -28,7 +44,14 @@ export const createStartedSessionRoots = () => {
     },
     releaseRuntime: (binding: AgentSessionLiveRegistration) => {
       for (const [key, entry] of entries) if (entry.binding === binding) entries.delete(key);
+      // The registry has one live adapter per profile.
+      for (const [key, session] of active)
+        if (session.profileId === binding.runtimeProfileId) active.delete(key);
     },
-    releaseSession: (ref: AgentSessionLiveRef) => entries.delete(agentSessionRefKey(ref)),
+    releaseSession: (ref: AgentSessionLiveRef) => {
+      const key = agentSessionRefKey(ref);
+      active.delete(key);
+      entries.delete(key);
+    },
   };
 };

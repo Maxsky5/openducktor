@@ -696,6 +696,73 @@ describe("Claude host live-session adapter", () => {
   });
 
   test.each(["Stop", "runtime release"] as const)(
+    "finishes a delegated session when its input interrupt fails during %s",
+    async (operation) => {
+      const current = createNonAdmittingClaudeSession({
+        input: {
+          ...session.input,
+          sessionScope: {
+            ...session.input.sessionScope,
+            subagent: {
+              subagentId: "review",
+              binding: { rolePolicy: { tools: [], readOnly: true }, native: [], mcpTools: [] },
+            },
+          },
+        },
+        runtimeId: runtime.runtimeId,
+        summary: { ...summary },
+      });
+      current.query.interrupt = async () => {
+        throw new Error("No interrupt receipt");
+      };
+      current.pendingQuestions.set("question", {
+        event: {
+          type: "question_required",
+          externalSessionId: current.externalSessionId,
+          timestamp: summary.startedAt,
+          requestId: "question",
+          questions: [],
+        },
+        resolve: () => {},
+      });
+      const store = createClaudeAgentSdkSessionStore({
+        emit: (source, event) => harness.eventHub.emit(source, event),
+      });
+      store.set(current);
+      const harness = await createHarness(workingDirectoryDependencies, store);
+      harness.setStartSession(() => Effect.succeed(current.summary));
+      harness.setStopSession(store.stopSession);
+      harness.setStopSessionsForRuntime(store.stopSessionsForRuntime);
+      let disposed = false;
+      harness.setDispose(() =>
+        Effect.sync(() => {
+          disposed = true;
+        }),
+      );
+      await Effect.runPromise(harness.adapter.startSession(startInput));
+      if (operation === "Stop") {
+        await Effect.runPromise(harness.adapter.stopSession(sessionRef));
+        expect(harness.changes.filter((change) => change.type === "session_removed")).toHaveLength(
+          1,
+        );
+      } else {
+        expect(await Effect.runPromise(harness.adapter.releaseRuntime())).toEqual([sessionRef]);
+      }
+      expect(disposed).toBe(operation === "runtime release");
+      expect(store.getForCleanup(current.externalSessionId)).toBeUndefined();
+      expect(harness.changes).toContainEqual(
+        expect.objectContaining({
+          type: "transcript_event",
+          event: expect.objectContaining({
+            type: "session_finished",
+            message: expect.stringContaining("No interrupt receipt"),
+          }),
+        }),
+      );
+    },
+  );
+
+  test.each(["Stop", "runtime release"] as const)(
     "delivers an accepted error before finish during %s",
     async (operation) => {
       const current = createNonAdmittingClaudeSession({

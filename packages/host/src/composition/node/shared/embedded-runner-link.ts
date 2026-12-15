@@ -50,6 +50,7 @@ export const openEmbeddedRunnerLink = async ({
   ]);
   return {
     serverEnd: {
+      capabilities: server.capabilities,
       runner: {
         runnerId: server.runnerId,
         invoke: (name, input, options) =>

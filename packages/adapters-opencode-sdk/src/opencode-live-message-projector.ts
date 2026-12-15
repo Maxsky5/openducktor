@@ -192,7 +192,10 @@ export class OpenCodeLiveMessageProjector {
   // Older servers keep time.created when they restart a step with the same ID.
   private readonly legacyRestarts = new Map<string, number>();
   /** The permission prompts of running calls, by call ID. */
-  private readonly asks = new Map<string, { requestId: string; roleRejected: boolean }>();
+  private readonly asks = new Map<
+    string,
+    { requestId: string; roleRejected: boolean; replied: boolean }
+  >();
   private readonly denials = new Map<string, AgentToolDenial>();
   private projectionContext: ReturnType<OpenCodeLiveMessageProjector["createProjectionContext"]>;
 
@@ -207,7 +210,7 @@ export class OpenCodeLiveMessageProjector {
   recordApprovalAsk(requestId: string, callId: string): void {
     // A snapshot read can list a prompt again; keep its role reject.
     if (this.asks.get(callId)?.requestId === requestId) return;
-    this.asks.set(callId, { requestId, roleRejected: false });
+    this.asks.set(callId, { requestId, roleRejected: false, replied: false });
   }
 
   /** Records that the host rejects the prompt for the read-only role, not for the user. */
@@ -402,6 +405,11 @@ export class OpenCodeLiveMessageProjector {
     const created = "created" in event ? event.created : Date.now();
     const base = { externalSessionId: sessionID, timestamp: iso(created) };
     const data = event.data;
+    if (event.type === "permission.replied") {
+      const requestId = event.data.requestID;
+      for (const ask of this.asks.values()) if (ask.requestId === requestId) ask.replied = true;
+      return [{ ...base, type: "approval_resolved", requestId }];
+    }
     if (event.type === "session.inbox.enqueued") {
       const item: SessionInboxInfo = {
         id: event.data.inboxID,
@@ -507,6 +515,7 @@ export class OpenCodeLiveMessageProjector {
         .filter((part) => part.type === "reasoning")
         .at(ordinal ?? -1);
       const textKey = `${message.id}:${ordinal}`;
+      let interruptedApproval: string | undefined;
       switch (event.type) {
         case "session.text.started":
           if (!text) message.content.push({ type: "text", text: "" });
@@ -595,6 +604,10 @@ export class OpenCodeLiveMessageProjector {
             if (event.data.content) state.content = resultContent(event.data.content);
             if (event.data.metadata) state.metadata = event.data.metadata;
             tool.state = state;
+            // OpenCode drops an interrupted permission wait without a permission.replied event.
+            const ask = this.asks.get(tool.id);
+            if (event.data.error.type === "aborted" && ask && !ask.replied)
+              interruptedApproval = ask.requestId;
             this.recordDenial(tool.id, event.data.error);
           }
           break;
@@ -651,7 +664,10 @@ export class OpenCodeLiveMessageProjector {
         this.refreshTurnProjection();
       else if (event.type === "session.tool.success" || event.type === "session.tool.failed")
         this.updateProjectionContext();
-      return messageEvents(sessionID, message, this.projectionContext, this.settledInput);
+      const updates = messageEvents(sessionID, message, this.projectionContext, this.settledInput);
+      if (interruptedApproval)
+        updates.push({ ...base, type: "approval_resolved", requestId: interruptedApproval });
+      return updates;
     }
     let system: SessionMessageInfo | undefined;
     switch (event.type) {

@@ -439,6 +439,9 @@ const emitSuccessfulResultText = ({
   if (resultModel) {
     assistantMessage.model = resultModel;
   }
+  if (duplicatesAssistantTextFromSameTurn && session.lastAssistantTextModel) {
+    assistantMessage.reportedModelId = session.lastAssistantTextModel.modelId;
+  }
   if (session.lastAssistantTextDurationMs !== undefined)
     assistantMessage.durationMs = session.lastAssistantTextDurationMs;
   if (lifecycleOutcomeForClaudeResult(message) === "completed") {

@@ -7,7 +7,6 @@ import type {
   AgentModelSelection,
   RuntimeSessionAssociation,
   AgentSessionSummary,
-  ForkAgentSessionInput,
   RuntimePolicyBoundSessionRef,
   ResumeAgentSessionInput,
   StartAgentSessionInput,
@@ -31,18 +30,9 @@ import {
   codexSessionRuntimePolicy,
 } from "./codex-session-scope-policy";
 import { CODEX_MODEL_PROVIDER_ID, CODEX_STANDARD_SERVICE_TIER } from "./model-catalog";
-import type {
-  CodexSessionState,
-  CodexThreadForkResult,
-  CodexThreadResumeResult,
-  CodexThreadStartResult,
-} from "./types";
+import type { CodexSessionState, CodexThreadResumeResult, CodexThreadStartResult } from "./types";
 
-type SessionInput =
-  | StartAgentSessionInput
-  | ResumeAgentSessionInput
-  | ForkAgentSessionInput
-  | RuntimePolicyBoundSessionRef;
+type SessionInput = StartAgentSessionInput | ResumeAgentSessionInput | RuntimePolicyBoundSessionRef;
 
 const inputAssociation = (input: SessionInput): RuntimeSessionAssociation =>
   input.sessionScope ?? { kind: "unbound" };
@@ -122,13 +112,15 @@ const applyRuntimeContextToSession = (
   action = "apply runtime context",
 ): void => {
   assertRuntimeContextCompatibleWithSession(session, input, action);
-  const registered = session.summary.sessionAssociation;
-  const sessionScope =
-    // Only the host grants a built-in role, so a later scope without it never removes it.
-    input.sessionScope?.kind === "repository" && isWorkflowDesignerSessionScope(registered)
-      ? { ...input.sessionScope, builtinRole: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID }
-      : input.sessionScope;
-  if (sessionScope) {
+  if (input.sessionScope) {
+    const registered = session.summary.sessionAssociation;
+    let sessionScope = input.sessionScope;
+    // A client scope can omit the delegation or built-in role that the host assigned.
+    if (registered.kind !== "unbound" && registered.subagent && !sessionScope.subagent) {
+      sessionScope = { ...sessionScope, subagent: registered.subagent };
+    } else if (sessionScope.kind === "repository" && isWorkflowDesignerSessionScope(registered)) {
+      sessionScope = { ...sessionScope, builtinRole: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID };
+    }
     requireCodexRuntimePolicy(input.runtimePolicy, action);
     // A summary title comes from the runtime or from a successful title update.
     // A scope update must not claim a title the runtime did not accept.
@@ -192,7 +184,7 @@ export function resolveCodexPolicyBoundSession(
   });
 }
 
-export const sessionStateFromThreadStart = (
+export const sessionStateFromThreadLaunch = (
   input: StartAgentSessionInput,
   runtimeId: string,
   model: AgentModelSelection,
@@ -210,6 +202,7 @@ export const sessionStateFromThreadStart = (
     status: agentSessionStatusFromActivity(status.classification),
   });
   const session = buildSessionState(input, summary, runtimeId, model, status);
+  session.threadReadOnly = response.sandbox.type === "readOnly";
   session.canAcceptDirectInput = response.thread.canAcceptDirectInput;
   return session;
 };
@@ -220,28 +213,6 @@ export const sessionStateFromThreadResume = (
   model: AgentModelSelection,
   response: CodexThreadResumeResult,
 ): CodexSessionState => sessionStateFromThreadResumeResponse(input, runtimeId, model, response);
-
-export const sessionStateFromThreadFork = (
-  input: ForkAgentSessionInput,
-  runtimeId: string,
-  model: AgentModelSelection,
-  response: CodexThreadForkResult,
-  title: string | undefined,
-): CodexSessionState => {
-  const { externalSessionId, startedAt } = extractThreadId(response);
-  const status = codexThreadStatusSnapshot(response.thread.status);
-  const summary = toSessionSummary({
-    externalSessionId,
-    workingDirectory: input.workingDirectory,
-    startedAt: startedAt ?? new Date().toISOString(),
-    title,
-    sessionAssociation: inputAssociation(input),
-    status: agentSessionStatusFromActivity(status.classification),
-  });
-  const session = buildSessionState(input, summary, runtimeId, model, status);
-  session.canAcceptDirectInput = response.thread.canAcceptDirectInput;
-  return session;
-};
 
 export const sessionStateFromExistingThread = (
   input: RuntimePolicyBoundSessionRef,
@@ -320,6 +291,7 @@ const sessionStateFromThreadResumeResponse = (
   });
   const session = buildSessionState(input, summary, runtimeId, model, threadSnapshot.status);
   session.nativeName = response.thread.name;
+  session.threadReadOnly = response.sandbox.type === "readOnly";
   session.canAcceptDirectInput = response.thread.canAcceptDirectInput;
   return session;
 };

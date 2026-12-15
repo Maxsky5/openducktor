@@ -1,10 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { CodexAppServerTurnStartParams } from "@openducktor/contracts";
+import {
+  type CodexAppServerTurnStartParams,
+  type RuntimeSessionAssociation,
+  isWorkflowDesignerSessionScope,
+} from "@openducktor/contracts";
+
+type TurnContext = NonNullable<CodexAppServerTurnStartParams["additionalContext"]>;
 
 /** Native application context truncates each value at 4000 UTF-8 bytes. */
-export const codexWorkflowContext = (
-  prompt: string,
-): NonNullable<CodexAppServerTurnStartParams["additionalContext"]> => {
+export const codexWorkflowContext = (prompt: string): TurnContext => {
   const revision = createHash("sha256").update(prompt).digest("hex");
   const parts: string[] = [];
   let part = "";
@@ -31,17 +35,27 @@ export const codexWorkflowContext = (
   );
 };
 
-/**
- * A continuation turn has no user input, and Codex ends an interrupted turn with a note that the
- * turn stopped on purpose. This context tells the model to continue. Codex skips a context set
- * that did not change, so each continuation uses its own key.
- */
-export const codexContinuationContext = (): NonNullable<
-  CodexAppServerTurnStartParams["additionalContext"]
-> => ({
-  [`openducktor-resume-${randomUUID()}`]: {
-    kind: "application",
-    value:
-      "Continue the work of the previous turn from where it stopped. Do not start over and do not wait for a new message.",
-  },
-});
+export const codexTurnContext = (
+  scope: RuntimeSessionAssociation,
+  prompt: string | undefined,
+  continuation: boolean,
+): TurnContext | undefined => {
+  const context: TurnContext = prompt ? codexWorkflowContext(prompt) : {};
+  // Codex defers MCP definitions. Ordinary chats lack a role prompt that names these tools.
+  if (scope.kind === "repository" && !scope.subagent && !isWorkflowDesignerSessionScope(scope)) {
+    context["openducktor-delegation"] = {
+      kind: "application",
+      value:
+        "When asked to consult a model, stay in OpenDucktor. Resolve unknown IDs with odt_list_subagent_models. Delegate with odt_start_subagent.",
+    };
+  }
+  // A continuation has no user input. Codex skips unchanged context, so each resume needs a new key.
+  if (continuation) {
+    context[`openducktor-resume-${randomUUID()}`] = {
+      kind: "application",
+      value:
+        "Continue the work of the previous turn from where it stopped. Do not start over and do not wait for a new message.",
+    };
+  }
+  return Object.keys(context).length ? context : undefined;
+};

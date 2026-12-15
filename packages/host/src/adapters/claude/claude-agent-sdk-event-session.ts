@@ -57,6 +57,7 @@ export type ClaudeEventSession = ClaudeBackgroundToolState &
     };
     streamReasoningByBlockIndex?: Map<number, string>;
     streamAssistantResponseId?: string;
+    streamAssistantModelId?: string;
     streamAssistantMessageOrdinal: number;
     streamAssistantMessageIdsByBlockIndex: Map<number, string>;
     todoProjection?: ClaudeTodoProjection;
@@ -264,6 +265,7 @@ export const advanceStreamAssistantMessageIdentity = (session: ClaudeEventSessio
     session.streamAssistantMessageOrdinal += 1;
   }
   delete session.streamAssistantResponseId;
+  delete session.streamAssistantModelId;
   session.streamReasoningByBlockIndex?.clear();
 };
 

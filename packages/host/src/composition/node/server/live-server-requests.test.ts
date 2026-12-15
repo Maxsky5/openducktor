@@ -61,6 +61,7 @@ const removed = (externalSessionId: string): AgentSessionLiveEnvelope => ({
 const unserved = (name: string) => () => Effect.die(new Error(`This test does not serve ${name}.`));
 
 const serverInput = (input: Partial<LiveServerRequestsInput>): LiveServerRequestsInput => ({
+  supportsSubagents: true,
   readSessionRootRefs: unserved("session.rootsRead"),
   workspaceWorkflows: { sessionTaskWorkflow: unserved("session.policyRead") },
   profiles: { findSessionProfileId: unserved("session.profileRead") },
@@ -468,7 +469,11 @@ describe("live server requests", () => {
     await forwarded;
     const attached = await Effect.runPromise(
       withServerMessageQueues(
-        createRemoteAgentSessionLive(link.runner, createWorkStartGuardRelay(link.runner)),
+        createRemoteAgentSessionLive(
+          link.runner,
+          createWorkStartGuardRelay(link.runner),
+          link.capabilities,
+        ),
         () => ({ listQueues: () => [queue], observeAttached: () => {} }),
       ).attach(scope),
     );

@@ -196,7 +196,11 @@ export const createOpenCodeLiveSessionState = ({
         subagentCorrelationKey: _subagentCorrelationKey,
         ...nativeRequest
       } = event;
-      const staged = pendingRequests.stageApproval(ref, nativeRequest);
+      const staged = pendingRequests.stageApproval(
+        ref,
+        nativeRequest,
+        !!session.sessionScope?.subagent,
+      );
       const next = {
         ...session,
         snapshot: parseOpenCodeLiveSnapshot(
@@ -281,23 +285,22 @@ export const createOpenCodeLiveSessionState = ({
       return commitSnapshot(next);
     }
     if (event.type === "assistant_part" && event.part.kind === "subagent") {
-      const running = event.part.status === "pending" || event.part.status === "running";
-      const next = {
+      // OpenCode can reject the tool before it creates a child. The parent is still replying.
+      if (ref.externalSessionId === ownerRef.externalSessionId) return [];
+      const runtimeActivity =
+        event.part.status === "pending" || event.part.status === "running" ? "running" : "idle";
+      return commitStatus({
         ...session,
-        runtimeActivity: running ? ("running" as const) : ("idle" as const),
+        runtimeActivity,
         snapshot: parseOpenCodeLiveSnapshot(
           {
             ...withConfirmedStatus(session.snapshot),
-            activity: openCodeActivityForPending({
-              ...session,
-              runtimeActivity: running ? "running" : "idle",
-            }),
+            activity: openCodeActivityForPending({ ...session, runtimeActivity }),
             title: event.part.agent ?? event.part.description ?? session.snapshot.title,
           },
           "opencode-live-session.set-subagent",
         ),
-      };
-      return commitStatus(next);
+      });
     }
     const runtimeActivity = openCodeActivityFromEvent(event);
     if (!runtimeActivity) {

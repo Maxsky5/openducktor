@@ -441,6 +441,54 @@ describe("createClaudeAgentSdkSessionStore", () => {
     expect(session.pendingApprovals.size).toBe(0);
   });
 
+  for (const fail of [false, true]) {
+    test(`stops a delegated turn before closing its permission stream (interrupt fails: ${fail})`, async () => {
+      const store = createClaudeAgentSdkSessionStore();
+      const calls: string[] = [];
+      const session = createSession({
+        query: createClaudeQueryFixture({
+          interrupt: async () => {
+            calls.push("interrupt");
+            if (fail) throw new Error("Claude interrupt failed");
+            return undefined;
+          },
+          close: () => {
+            calls.push("close");
+          },
+        }),
+      });
+      session.input.sessionScope = {
+        kind: "repository",
+        workspaceId: "repo",
+        subagent: {
+          subagentId: "worker",
+          binding: {
+            native: [{ kind: "claude", policy: {} }],
+            mcpTools: [],
+            rolePolicy: { tools: [], readOnly: false },
+          },
+        },
+      };
+      session.pendingApprovals.set("request", {
+        event: {
+          type: "approval_required",
+          requestId: "request",
+          externalSessionId: session.externalSessionId,
+          timestamp: session.startedAt,
+          requestType: "file_change",
+          title: "Write",
+          tool: { name: "Write", input: {} },
+          mutation: "mutating",
+        },
+        resolve: (decision) => calls.push(decision.behavior),
+      });
+      store.set(session);
+      await Effect.runPromise(store.stopSessionsForRuntime("runtime-1"));
+      expect(calls).toEqual(["interrupt", "deny", "close"]);
+      expect(session.activity).toBe("stopped");
+    });
+  }
+
   test("drains live context refreshes before finishing runtime shutdown", async () => {
     const contextRead =
       Promise.withResolvers<ReturnType<typeof createClaudeContextUsageResponse>>();

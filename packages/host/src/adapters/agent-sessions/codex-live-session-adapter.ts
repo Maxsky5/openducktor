@@ -213,9 +213,10 @@ export const createCodexLiveSessionAdapterPreparer = ({
         sessionError,
       });
       // A failure after Codex admitted the message keeps the message accepted.
-      const messageError = (operation: string, input: AgentSessionLiveRef) => (cause: unknown) =>
-        toCodexMessageSendError(cause, toLiveSessionRef(input)) ??
-        sessionError(operation, input.externalSessionId)(cause);
+      const messageError =
+        (operation: string, input: AgentSessionLiveRef, notice?: boolean) => (cause: unknown) =>
+          toCodexMessageSendError(cause, toLiveSessionRef(input), notice) ??
+          sessionError(operation, input.externalSessionId)(cause);
       const goals = createCodexGoalControls({
         controller,
         refreshProjection,
@@ -251,6 +252,11 @@ export const createCodexLiveSessionAdapterPreparer = ({
             ),
           ),
         binding: projection.binding,
+        isSessionReadOnly: (ref) =>
+          Effect.try({
+            try: () => controller.isThreadReadOnly(ref),
+            catch: sessionError("codex-live-session.thread-policy", ref.externalSessionId),
+          }),
         listSnapshots: projection.listSnapshots,
         readSnapshot: projection.readSnapshot,
         loadContext: (input) =>
@@ -389,7 +395,7 @@ export const createCodexLiveSessionAdapterPreparer = ({
               const request = toCodexSendRequest(boundInput);
               return Effect.tryPromise({
                 try: () => controller.sendUserMessage(request, options),
-                catch: messageError("codex-live-session.send-user-message", input),
+                catch: messageError("codex-live-session.send-user-message", input, request.notice),
               });
             }),
             Effect.flatMap((value) =>
@@ -404,21 +410,19 @@ export const createCodexLiveSessionAdapterPreparer = ({
             ),
           ),
         controlGoal: goals.controlGoal,
-        updateSessionModel: (input) =>
-          Effect.tryPromise({
-            try: async () => {
-              const policy = await Effect.runPromise(resolveRuntimePolicy(input));
-              return controller.updateSessionModel(input, {
-                runnerId: input.runnerId,
-                workspaceId: input.workspaceId,
-                runtimeKind: "codex",
-                workingDirectory: input.workingDirectory,
-                externalSessionId: input.externalSessionId,
-                runtimePolicy: { kind: "codex", policy },
-              });
-            },
-            catch: sessionError("codex-live-session.update-session-model", input.externalSessionId),
-          }).pipe(Effect.tap(() => refreshProjection())),
+        updateSessionModel: (input) => {
+          const { model: _model, ...session } = input;
+          const { externalSessionId } = session;
+          return bindControlPolicy(session, "update-session-model", externalSessionId).pipe(
+            Effect.flatMap((binding) =>
+              Effect.tryPromise({
+                try: () => controller.updateSessionModel(input, binding),
+                catch: sessionError("codex-live-session.update-session-model", externalSessionId),
+              }),
+            ),
+            Effect.tap(() => refreshProjection()),
+          );
+        },
         updateSessionTitle: (input) =>
           runTitleUpdate("codex-live-session.update-session-title", toLiveSessionRef(input), () =>
             controller.updateSessionTitle(input),

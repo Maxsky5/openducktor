@@ -1,4 +1,4 @@
-import { codexContinuationContext, codexWorkflowContext } from "./codex-workflow-context";
+import { codexTurnContext } from "./codex-workflow-context";
 import type {
   AgentUserMessageDelivery,
   CodexEffectivePolicy,
@@ -24,7 +24,7 @@ import {
   codexPolicyLogEntry,
   codexSandboxPolicy,
 } from "./codex-session-policy";
-import { toCodexTurnInputList } from "./codex-user-inputs";
+import { joinCodexLiteralText, toCodexTurnInputList } from "./codex-user-inputs";
 import {
   codexUserInputListToText,
   codexUserInputsToDisplayParts,
@@ -36,6 +36,18 @@ import type {
   CodexTurnStartResult,
   CodexUserInput,
 } from "./types";
+
+/** A steer that never reached Codex. A notice can wait for the next eligible turn. */
+export class CodexSteerTurnEndedError extends AgentSessionMessageRefusedError {
+  constructor() {
+    super(
+      new Error(
+        "The running turn ended before steering. Send a new turn with current host context.",
+      ),
+    );
+    this.name = "CodexSteerTurnEndedError";
+  }
+}
 
 export type CodexTurnLifecycleContext = {
   sessions: CodexSessionLookup;
@@ -63,6 +75,7 @@ export type CodexTurnLifecycleContext = {
   assertCurrent?: (() => void) | undefined;
   systemPrompt?: string | undefined;
   handoff?: NativeHandoffInput | undefined;
+  verbatim?: boolean;
 };
 
 /** Starts a turn for a user message, or steers the running turn, and publishes the message. */
@@ -77,12 +90,13 @@ export const sendCodexUserMessage = async (
   const nativeParts: AgentUserMessagePart[] = context.handoff?.historyPrefix
     ? [{ kind: "text", text: context.handoff.historyPrefix }, ...parts]
     : parts;
-  const input = toCodexTurnInputList(nativeParts, resolvedQuestionRequestIds);
+  const input = toCodexTurnInputList(nativeParts, resolvedQuestionRequestIds, context.verbatim);
+  const display = context.handoff?.historyPrefix ? joinCodexLiteralText(input) : input;
   const message = context.handoff?.historyPrefix
     ? {
         ...acceptedUserMessage,
-        message: codexUserInputListToText(input),
-        parts: codexUserInputsToDisplayParts(input, acceptedUserMessage.messageId),
+        message: codexUserInputListToText(display),
+        parts: codexUserInputsToDisplayParts(display, acceptedUserMessage.messageId),
       }
     : acceptedUserMessage;
   const admitted = await admitCodexMessage(context, {
@@ -200,12 +214,7 @@ const admitCodexMessage = async (
     }
     return steerRunningTurn(context, session, runningTurn, input, message, echoProvesAcceptance);
   }
-  if (delivery === "steer")
-    throw new AgentSessionMessageRefusedError(
-      new Error(
-        "The running turn ended before steering. Send a new turn with current host context.",
-      ),
-    );
+  if (delivery === "steer") throw new CodexSteerTurnEndedError();
   const { turnStartPromise, echo } = await startNewTurn(
     context,
     session,
@@ -272,6 +281,7 @@ const steerRunningTurn = async (
   let turnId: string;
   try {
     turnId = await requireStartedTurnId(context, runningTurn);
+    if (runningTurn.isTurnSettled()) throw new CodexSteerTurnEndedError();
   } catch (error) {
     echo.cancel();
     throw error;
@@ -283,6 +293,7 @@ const steerRunningTurn = async (
       threadId: runningTurn.session.threadId,
       input,
       expectedTurnId: turnId,
+      ...(context.verbatim && { clientUserMessageId: steeredMessage.messageId }),
     });
     context.onSent?.();
     await steered;
@@ -344,14 +355,16 @@ const startNewTurn = async (
     input,
     ...toTransportModelSelection(model),
   };
+  // A delegated turn must keep the ID in the host journal when Codex reloads the rollout.
   if (context.handoff) turnInput.clientUserMessageId = context.handoff.admissionId;
-  if (context.systemPrompt)
-    turnInput.additionalContext = codexWorkflowContext(context.systemPrompt);
-  if (continuation)
-    turnInput.additionalContext = {
-      ...turnInput.additionalContext,
-      ...codexContinuationContext(),
-    };
+  else if (context.verbatim && acceptedUserMessage)
+    turnInput.clientUserMessageId = acceptedUserMessage.messageId;
+  const additionalContext = codexTurnContext(
+    session.summary.sessionAssociation,
+    context.systemPrompt,
+    continuation,
+  );
+  if (additionalContext) turnInput.additionalContext = additionalContext;
   if (!session.preserveNativeSettings) {
     turnInput.approvalPolicy = policy.approvalPolicy;
     turnInput.approvalsReviewer = codexApprovalsReviewer(policy);
@@ -470,11 +483,7 @@ const requireStartedTurnId = async (
   }
   await activeTurn.turnStartPromise;
   requireRetainedTurnSession(context, activeTurn.session);
-  if (activeTurn.isTurnSettled() || !activeTurn.turnId) {
-    throw new Error(
-      `Codex turn for session '${activeTurn.session.threadId}' ended before it could accept the message. Retry the message.`,
-    );
-  }
+  if (!activeTurn.turnId) throw new CodexSteerTurnEndedError();
   return activeTurn.turnId;
 };
 

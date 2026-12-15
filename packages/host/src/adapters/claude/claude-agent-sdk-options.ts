@@ -2,11 +2,12 @@ import { toClaudeEffort } from "./claude-effort";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
-import { type McpServerConfig, type Options } from "@anthropic-ai/claude-agent-sdk";
+import type { HookCallback, McpServerConfig, Options } from "@anthropic-ai/claude-agent-sdk";
 import {
   type ClaudePolicyFields,
   CLAUDE_RUNTIME_DESCRIPTOR,
-  isWorkflowDesignerSessionScope,
+  MODEL_DELEGATION_GUIDANCE,
+  modelMentions,
   ODT_WORKFLOW_DESIGNER_APPROVAL_TOOL_NAMES,
   ODT_WORKFLOWS_MCP_SERVER_NAME,
   type SessionMcpNotice,
@@ -20,7 +21,7 @@ import {
   OPENDUCKTOR_MCP_RUNTIME_SESSION_ID_ENV,
   type OpenDucktorMcpBridgeConnection,
 } from "../mcp/openducktor-mcp-environment";
-import { createClaudeCanUseTool } from "./claude-agent-sdk-permissions";
+import { createClaudeCanUseTool, delegatedClaudeTools } from "./claude-agent-sdk-permissions";
 import { planClaudeSessionMcpOverrides } from "./claude-agent-sdk-session-mcp";
 import { toClaudeFastMode } from "./claude-agent-sdk-session-model";
 import { createClaudePostToolUseHook } from "./claude-agent-sdk-post-tool-use-hook";
@@ -36,6 +37,7 @@ import type {
   CreateClaudeAgentSdkServiceInput,
 } from "./claude-agent-sdk-types";
 import { toWorkflowsMcpEnvironment, type WorkflowRolePolicy } from "@openducktor/core";
+import { usesClaudeWorkflowsMcp } from "./claude-agent-sdk-session-policy";
 import { claudeWorkflowScope } from "./claude-agent-sdk-utils";
 import { withOpenDucktorClaudeCodeEnv } from "./claude-code-process-env";
 import { createClaudeProfileProcessSpawner } from "./claude-agent-sdk-native-process";
@@ -83,6 +85,18 @@ const CLAUDE_WORKFLOW_DESIGNER_ASK_RULES = ODT_WORKFLOW_DESIGNER_APPROVAL_TOOL_N
 );
 const buildClaudeOpenDucktorRuntimePrompt = (workingDirectory: string): string =>
   `OpenDucktor starts this Claude Code session with cwd set to ${workingDirectory}. Use relative paths and do not prefix Bash commands with cd ${workingDirectory}; only change directories when that is the actual task.`;
+
+// Claude reads the system prompt at launch. Repository chats can select models on later turns.
+const guideModelMentions: HookCallback = async (input) => {
+  if (input.hook_event_name !== "UserPromptSubmit" || !modelMentions(input.prompt).length)
+    return {};
+  return {
+    hookSpecificOutput: {
+      hookEventName: "UserPromptSubmit",
+      additionalContext: MODEL_DELEGATION_GUIDANCE,
+    },
+  };
+};
 
 export const buildClaudeAgentSdkBaseOptions = ({
   claudeExecutablePath,
@@ -150,14 +164,16 @@ export const buildClaudeAgentSdkOptions = async ({
   sessionOptions,
 }: BuildClaudeAgentSdkOptionsInput): Promise<BuiltClaudeAgentSdkOptions> => {
   const workflowScope = claudeWorkflowScope(input);
+  const binding = input.sessionScope.subagent?.binding;
   const rolePolicy =
-    workflowScope === null
+    binding?.rolePolicy ??
+    (workflowScope === null
       ? null
       : serviceInput.resolveWorkflowRolePolicy({
           ...workflowScope,
           externalSessionId: session.externalSessionId,
-        });
-  const workflowDesigner = isWorkflowDesignerSessionScope(input.sessionScope);
+        }));
+  const workflowDesigner = usesClaudeWorkflowsMcp(input.sessionScope);
   session.disabledTools = getDisabledTools(claudePolicy?.toolAvailability);
   const [mcpServers, resolvedSettings] = await Promise.all([
     buildClaudeMcpServers({
@@ -186,8 +202,16 @@ export const buildClaudeAgentSdkOptions = async ({
     now,
     emit: (event) => emit(session, event),
   });
+  const hooks: NonNullable<Options["hooks"]> = {
+    PreToolUse: [{ hooks: [createClaudePreToolUseHook({ session, rolePolicy })] }],
+    PostToolUse: [{ hooks: [postToolUseHook] }],
+    PostToolUseFailure: [{ hooks: [postToolUseHook] }],
+  };
+  if (input.sessionScope.kind === "repository" && !binding) {
+    hooks.UserPromptSubmit = [{ hooks: [guideModelMentions] }];
+  }
   const { dynamicMcpServers, deniedMcpServers, mcpNotices } = planClaudeSessionMcpOverrides({
-    mcpPlan: input.mcpPlan,
+    mcpPlan: binding ? undefined : input.mcpPlan,
     readRuntimeVersion: serviceInput.readRuntimeVersion,
   });
   Object.assign(mcpServers, dynamicMcpServers);
@@ -204,23 +228,7 @@ export const buildClaudeAgentSdkOptions = async ({
     abortController: session.abortController,
     forwardSubagentText: true,
     includePartialMessages: true,
-    hooks: {
-      PreToolUse: [
-        {
-          hooks: [createClaudePreToolUseHook({ session, rolePolicy })],
-        },
-      ],
-      PostToolUse: [
-        {
-          hooks: [postToolUseHook],
-        },
-      ],
-      PostToolUseFailure: [
-        {
-          hooks: [postToolUseHook],
-        },
-      ],
-    },
+    hooks,
     mcpServers,
     // Claude Code before 2.1.332 cannot read servers from the initialize request. Use initialize
     // delivery only when enabling user `.mcp.json` entries so their secrets never enter `argv`.
@@ -231,7 +239,7 @@ export const buildClaudeAgentSdkOptions = async ({
       append: systemPrompt,
       // Claude renders the current built-in instructions for each request. It does not reuse the
       // prompt that it recorded on the first request.
-      ...(workflowDesigner && { snapshot: false }),
+      ...((workflowDesigner || binding) && { snapshot: false }),
     },
     canUseTool: createClaudeCanUseTool({ session, rolePolicy, now, randomId, emit }),
     onUserDialog: createClaudeUserDialogHandler({
@@ -249,9 +257,9 @@ export const buildClaudeAgentSdkOptions = async ({
     // that has no `command_lifecycle` frames, and it marks a steered message read.
     extraArgs: { "replay-user-messages": null },
   };
-  // A Workflow designer session renders its prompt fresh, so it always sends the current one.
   if (
     !workflowDesigner &&
+    !binding &&
     (preserveNativeSettings ||
       (sessionOptions.resume &&
         !sessionOptions.forkSession &&
@@ -324,6 +332,12 @@ export const buildClaudeAgentSdkOptions = async ({
     for (const name of CLAUDE_RUNTIME_DESCRIPTOR.readOnlyRoleBlockedTools)
       disallowedTools.add(name);
   if (disallowedTools.size) options.disallowedTools = [...disallowedTools];
+  if (binding) {
+    options.strictMcpConfig = true;
+    options.verbatimPrompts = true;
+    options.skills = [];
+    options.tools = delegatedClaudeTools(readOnlyWorkflowRole);
+  }
   return { options, mcpNotices };
 };
 

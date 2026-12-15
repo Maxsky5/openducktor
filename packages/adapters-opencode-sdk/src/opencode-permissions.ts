@@ -257,7 +257,7 @@ export const computeOpenCodeSessionMcpDenyRules = (
   return buildOpenCodeMcpDenyRules([...denied]);
 };
 
-const wildcardMatches = (pattern: string, value: string): boolean => {
+export const wildcardMatches = (pattern: string, value: string): boolean => {
   const escaped = pattern
     .replace(/[.+^${}()|[\]\\]/g, "\\$&")
     .replace(/\*/g, ".*")

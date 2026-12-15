@@ -1,4 +1,8 @@
-import type { AgentSessionLiveRef, RuntimeProfileId } from "@openducktor/contracts";
+import {
+  type AgentSessionLiveRef,
+  type RuntimeProfileId,
+  RUNTIME_HOST_TRAITS_BY_KIND,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
   type ReadModelPreferences,
@@ -176,6 +180,12 @@ export const createLiveSessionControlOperations = ({
     ),
   stopSession: (input) =>
     runControl(input, (adapter) => adapter.stopSession(input)).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          if (RUNTIME_HOST_TRAITS_BY_KIND[input.runtimeKind].stopReleasesSession)
+            startedRoots.releaseSession(input);
+        }),
+      ),
       Effect.andThen(releaseWorkflowLaunchHold(input)),
     ),
   stopBackgroundTask: (input) => runControl(input, (adapter) => adapter.stopBackgroundTask(input)),

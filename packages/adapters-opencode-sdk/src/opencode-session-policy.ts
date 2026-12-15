@@ -31,6 +31,36 @@ export const resolveOpencodeSessionPolicy = (
   if (!sessionScope) {
     throw new Error(`Cannot ${action} without session context.`);
   }
+  if (sessionScope.subagent) {
+    const { rolePolicy, mcpTools } = sessionScope.subagent.binding;
+    const deny = (permission: string): OpencodePermissionRule => ({
+      permission,
+      pattern: "*",
+      action: "deny",
+    });
+    // OpenCode uses the last matching rule. Keep other directory MCP servers out of
+    // this session, then enable only the exact OpenDucktor identities it inherited.
+    const permission = [
+      deny("*_*"),
+      ...buildRoleScopedPermissionRules({
+        rolePolicy: { ...rolePolicy, tools: mcpTools },
+        runtimeDescriptor,
+      }),
+      ...buildWorkflowsToolPermissionRules(false),
+      ...(rolePolicy.readOnly ? [deny("shell")] : []),
+      deny("subagent"),
+    ];
+    return withAgentSessionTitle<OpencodeSessionPolicy>(
+      {
+        permission,
+        scope:
+          sessionScope.kind === "workflow"
+            ? { kind: "workflow", role: sessionScope.role }
+            : { kind: "repository" },
+      },
+      sessionScope,
+    );
+  }
   const policy: OpencodeSessionPolicy =
     sessionScope.kind === "workflow"
       ? {

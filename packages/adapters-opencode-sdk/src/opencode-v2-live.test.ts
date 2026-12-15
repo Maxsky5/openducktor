@@ -4391,8 +4391,12 @@ describe("OpenCode V2 live observation", () => {
       },
     });
     expect(events.find((event) => event.type === "assistant_message")).toMatchObject({
+      timestamp: new Date(40).toISOString(),
       durationMs: 30,
     });
+    expect(events.find((event) => event.type === "assistant_part")?.timestamp).toBe(
+      new Date(25).toISOString(),
+    );
     const history = projectMessages([...projector.messages.values()]);
     expect(history.find((message) => message.messageId === "msg_final")).toMatchObject({
       durationMs: 30,

@@ -14,7 +14,33 @@ import type { CodexUserInput } from "./types";
 type CodexUserMessageItem = Extract<CodexAppServerThreadItem, { type: "userMessage" }>;
 
 export const codexUserInputsFromItem = (item: CodexUserMessageItem): CodexUserInput[] =>
-  item.content;
+  joinCodexLiteralText(item.content);
+
+const emptySkips = encodeCodexAsyncQuestionSkips([]);
+
+export const joinCodexLiteralText = (content: CodexUserInput[]): CodexUserInput[] => {
+  const first = content[0];
+  if (
+    content.length < 2 ||
+    first?.type !== "text" ||
+    !first.text_elements?.some((element) => element.placeholder === emptySkips)
+  )
+    return content;
+  const inputs: CodexUserInput[] = [];
+  for (const part of content) {
+    const previous = inputs.at(-1);
+    if (
+      previous?.type === "text" &&
+      previous.text.endsWith("$") &&
+      part.type === "text" &&
+      !part.text_elements?.length &&
+      /^[a-zA-Z0-9_:-]/.test(part.text)
+    ) {
+      inputs[inputs.length - 1] = { ...previous, text: previous.text + part.text };
+    } else inputs.push(part);
+  }
+  return inputs;
+};
 
 const toCodexUserInput = (part: AgentUserMessagePart): CodexUserInput => {
   if (part.kind === "text") {
@@ -83,8 +109,18 @@ const toCodexMarkedTextInput = (
 export const toCodexTurnInputList = (
   parts: AgentUserMessagePart[],
   resolvedQuestionRequestIds?: readonly string[],
+  verbatim = false,
 ): CodexUserInput[] => {
   const inputs = parts.flatMap((part, index): CodexUserInput[] => {
+    // Codex scans each text input for $skill even when the skill catalog is hidden.
+    // Keep the text intact across input boundaries and rejoin it on the native echo.
+    if (verbatim && part.kind === "text") {
+      return part.text.split(/(?<=\$)(?=[a-zA-Z0-9_:-])/).map((text) => ({
+        type: "text",
+        text,
+        text_elements: [],
+      }));
+    }
     if (part.kind === "file_reference") {
       const marker = `@${part.file.path}`;
       const placeholder = `@${part.file.name || part.file.path}`;

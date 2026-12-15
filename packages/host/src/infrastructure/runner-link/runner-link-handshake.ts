@@ -1,13 +1,17 @@
 import {
   hostCommandInputRecordSchema,
   MEDIA_PREVIEW_CAPABILITY,
+  requiresSubagentCallerCapability,
   remoteFailure,
   type RemoteFailure,
 } from "@openducktor/contracts";
 import {
   RUNNER_SIDE_CHATS_CAPABILITY,
+  RUNNER_MODEL_SELECTION_CAPABILITY,
+  RUNNER_SUBAGENTS_CAPABILITY,
   type RunnerChannelRequest,
   runnerWelcomeSchema,
+  mcpToolInvokeInputSchema,
   selectRunnerProtocolVersion,
   SUPPORTED_RUNNER_PROTOCOL_VERSIONS,
   type RunnerProtocolRange,
@@ -21,8 +25,6 @@ import {
   type RunnerLinkEnd,
   type RunnerLinkEndOptions,
 } from "./runner-link-end";
-
-const RUNNER_CAPABILITIES = [RUNNER_SIDE_CHATS_CAPABILITY, MEDIA_PREVIEW_CAPABILITY];
 
 const rangeText = ({ min, max }: RunnerProtocolRange): string =>
   min === max ? `version ${min}` : `versions ${min} to ${max}`;
@@ -52,6 +54,62 @@ const unknownControl = refusal(
   ),
 );
 
+const CAPABILITIES = [
+  RUNNER_SIDE_CHATS_CAPABILITY,
+  MEDIA_PREVIEW_CAPABILITY,
+  RUNNER_MODEL_SELECTION_CAPABILITY,
+  RUNNER_SUBAGENTS_CAPABILITY,
+];
+function unsupportedFeature(
+  request: RunnerChannelRequest,
+  capabilities: ReadonlySet<string>,
+): string | null {
+  if (request.method !== "invoke") return null;
+  if (!capabilities.has(RUNNER_SIDE_CHATS_CAPABILITY) && needsSideChats(request))
+    return "side chats";
+  if (
+    request.command === "filesystem_read_text_file" &&
+    request.args.mediaPreview === true &&
+    !capabilities.has(MEDIA_PREVIEW_CAPABILITY)
+  )
+    return "media previews";
+  if (!capabilities.has(RUNNER_SUBAGENTS_CAPABILITY) && request.command.startsWith("live.")) {
+    const input = hostCommandInputRecordSchema.safeParse(request.args.input);
+    const scope = input.success && hostCommandInputRecordSchema.safeParse(input.data.sessionScope);
+    if (
+      input.success &&
+      (input.data.delegation !== undefined ||
+        input.data.notice !== undefined ||
+        (scope && scope.success && scope.data.subagent !== undefined))
+    )
+      return "OpenDucktor subagents";
+  }
+  if (
+    !capabilities.has(RUNNER_MODEL_SELECTION_CAPABILITY) &&
+    (request.command === "runtimeProfiles.planPatch" ||
+      request.command === "runnerSettings.commitReviewed")
+  ) {
+    const record = hostCommandInputRecordSchema;
+    const edit = record.safeParse(
+      request.command === "runtimeProfiles.planPatch" ? request.args : request.args.profileEdit,
+    );
+    const patch = record.safeParse(edit.success ? edit.data.patch : null);
+    if (
+      patch.success &&
+      [patch.data.create, patch.data.update].some(
+        (rows) =>
+          Array.isArray(rows) &&
+          rows.some((row) => {
+            const profile = record.safeParse(row);
+            return profile.success && profile.data.disabledModels !== undefined;
+          }),
+      )
+    )
+      return "runtime model preferences";
+  }
+  return null;
+}
+
 function needsSideChats(request: RunnerChannelRequest): boolean {
   if (request.method !== "invoke") return false;
   if (request.command === "live.sideChatFork") return true;
@@ -63,6 +121,7 @@ function needsSideChats(request: RunnerChannelRequest): boolean {
 type LinkEndInput = Pick<RunnerLinkEndOptions, "transport" | "responder" | "reportFailure">;
 
 export type ServerRunnerLink = {
+  capabilities: ReadonlySet<string>;
   end: RunnerLinkEnd;
   /** Resolves with the runner ID when the runner sent a `runner.hello` that the server accepted. */
   welcomed: Promise<string>;
@@ -84,7 +143,7 @@ export const acceptRunnerLink = ({
   onJournalFrame(frame: { cursor: number; body: Uint8Array }): void;
 }): ServerRunnerLink => {
   let runnerId: string | null = null;
-  let capabilities: string[] = [];
+  const capabilities = new Set<string>();
   let resolveWelcomed: (runnerId: string) => void = () => {};
   let rejectWelcomed: (cause: unknown) => void = () => {};
   const welcomed = new Promise<string>((resolve, reject) => {
@@ -118,13 +177,12 @@ export const acceptRunnerLink = ({
         return refusal(failure);
       }
       runnerId = request.runnerId;
-      capabilities = RUNNER_CAPABILITIES.filter((name) =>
-        request.optionalCapabilities.includes(name),
-      );
+      for (const capability of CAPABILITIES)
+        if (request.optionalCapabilities.includes(capability)) capabilities.add(capability);
       resolveWelcomed(runnerId);
       const welcome: RunnerWelcome = {
         protocolVersion,
-        optionalCapabilities: capabilities,
+        optionalCapabilities: [...capabilities],
       };
       return { result: welcome };
     },
@@ -135,25 +193,18 @@ export const acceptRunnerLink = ({
   });
   return {
     welcomed,
+    capabilities,
     end: {
       ...end,
       request(request, options) {
-        const missingSideChats =
-          !capabilities.includes(RUNNER_SIDE_CHATS_CAPABILITY) && needsSideChats(request);
-        const missingMedia =
-          request.method === "invoke" &&
-          request.command === "filesystem_read_text_file" &&
-          request.args.mediaPreview === true &&
-          !capabilities.includes(MEDIA_PREVIEW_CAPABILITY);
-        if (missingSideChats || missingMedia) {
+        const feature = unsupportedFeature(request, capabilities);
+        if (feature) {
           return Promise.reject(
             new HostChannelRequestError({
               kind: "refused",
               failure: remoteFailure(
                 "function_unavailable",
-                missingMedia
-                  ? "The runner does not support media previews."
-                  : "The runner does not support side chats.",
+                `The runner does not support ${feature}.`,
                 "Update the runner to the server version.",
               ),
             }),
@@ -187,11 +238,29 @@ export const connectRunnerLink = async ({
     runnerId,
     appVersion,
     supportedProtocolVersions: SUPPORTED_RUNNER_PROTOCOL_VERSIONS,
-    optionalCapabilities: RUNNER_CAPABILITIES,
+    optionalCapabilities: CAPABILITIES,
   });
-  if (readWire(runnerWelcomeSchema, reply).status !== "read") {
+  const welcome = readWire(runnerWelcomeSchema, reply);
+  if (welcome.status !== "read") {
     end.close(new Error("The server sent an invalid runner welcome."));
     throw new Error("The server sent an invalid runner welcome.");
   }
-  return end;
+  if (welcome.data.optionalCapabilities.includes(RUNNER_SUBAGENTS_CAPABILITY)) return end;
+  return {
+    ...end,
+    request(request, options) {
+      if (request.method === "invoke" && request.command === "mcp.toolInvoke") {
+        const call = mcpToolInvokeInputSchema.safeParse(request.args);
+        if (
+          call.success &&
+          requiresSubagentCallerCapability(call.data.toolName) &&
+          call.data.caller &&
+          !("rejected" in call.data.caller)
+        ) {
+          return end.request({ ...request, args: { ...request.args, caller: null } }, options);
+        }
+      }
+      return end.request(request, options);
+    },
+  };
 };
