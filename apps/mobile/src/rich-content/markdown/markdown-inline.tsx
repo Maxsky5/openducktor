@@ -12,6 +12,7 @@ import {
 import { StyleSheet } from "react-native-unistyles";
 import { graphemeBreaks } from "@/platform/grapheme-segmenter";
 import { monoWeight, sansWeight } from "@/theme/tokens";
+import { useNativeParagraphKey } from "@/ui/use-native-paragraph-key";
 import { useFontScale } from "@/ui/window-metrics";
 import { useSessionLinks } from "../links/session-links";
 import {
@@ -199,6 +200,7 @@ function Paragraph({
 }): ReactElement {
   "use no memo";
   const [lines, setLines] = useState<NativeLines>([]);
+  const paragraphKey = useNativeParagraphKey();
   const { codeEnd } = paragraph;
   const measure = useCallback(
     (event: TextLayoutEvent) => {
@@ -256,7 +258,12 @@ function Paragraph({
           })}
         </View>
       ) : null}
-      <Text {...props} style={style} onTextLayout={codeEnd ? measure : undefined}>
+      <Text
+        key={paragraphKey}
+        {...props}
+        style={style}
+        onTextLayout={codeEnd ? measure : undefined}
+      >
         {children}
       </Text>
     </View>

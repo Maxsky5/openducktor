@@ -161,17 +161,17 @@ function reserveInsets(
     if (!isInlineCode(run.format)) continue;
     const prev = runs[i - 1];
     const next = runs[i + 1];
+    const endsRtl = isRtl(embedding, run.start + run.text.length - 1);
     // Splitting a link label creates a second Android accessibility target.
     if (prev && !prev.text.endsWith("\n")) {
       if (android && prev.format.link !== undefined) run.before++;
-      else if (!android && isRtl(embedding, run.start - 1) && !isRtl(embedding, run.start))
-        run.after++;
+      else if (!android && isRtl(embedding, run.start - 1) && !endsRtl) run.after++;
       else prev.after++;
     }
     if (next && !next.text.startsWith("\n")) {
       // When the next glyph is on the left, kerning the end of a Latin command
       // would put the gap on its right.
-      if ((android || isRtl(embedding, next.start)) && next.format.link === undefined)
+      if ((android || endsRtl || isRtl(embedding, next.start)) && next.format.link === undefined)
         next.before++;
       else run.after++;
     }
@@ -264,20 +264,33 @@ function visualParts(
     const from = part.start - start;
     owners.fill(part.run, from, from + part.text.length);
   }
-  const ranges: { run: InlineRun; from: number; to: number; rtl: boolean }[] = [];
-  for (const index of indices) {
+  // Measure each visually contiguous span once. A change of script inside a
+  // single code box can otherwise give its two halves different font heights.
+  const ranges: { run: InlineRun; from: number; to: number; visualStart: number }[] = [];
+  for (const [position, index] of indices.entries()) {
     const run = owners[index];
     if (!run) continue;
     const last = ranges.at(-1);
-    if (last?.run === run && index === last.to + (last.rtl ? -1 : 1)) {
-      last.to = index;
+    if (last?.run === run) {
+      last.from = Math.min(last.from, index);
+      last.to = Math.max(last.to, index);
     } else {
-      ranges.push({ run, from: index, to: index, rtl: isRtl(embedding, start + index) });
+      ranges.push({ run, from: index, to: index, visualStart: position });
     }
   }
-  return ranges.map(({ run, from, to, rtl }) =>
-    linePart(run, start + Math.min(from, to), start + Math.max(from, to) + 1, rtl),
-  );
+  return ranges.map(({ run, from, to, visualStart }, i) => {
+    const range = linePart(run, start + from, start + to + 1, isRtl(embedding, start + from));
+    const visualEnd = ranges[i + 1]?.visualStart ?? indices.length;
+    // A bidi boundary can put part of this run on the other side of a neighbor.
+    if (visualEnd - visualStart !== range.text.length) {
+      range.text = indices
+        .slice(visualStart, visualEnd)
+        .sort((a, b) => a - b)
+        .map((index) => visible.charAt(index))
+        .join("");
+    }
+    return range;
+  });
 }
 
 /** Native line offsets and JS string offsets both count UTF-16 code units. */

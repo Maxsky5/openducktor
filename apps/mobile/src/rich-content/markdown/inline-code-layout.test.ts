@@ -161,6 +161,22 @@ describe("inline code backgrounds", () => {
     expect(second?.map(({ text }) => text)).toEqual(["git", " ואז ", "--save"]);
   });
 
+  test("rounds only the two outside edges of code that changes direction", () => {
+    for (const text of ["abc אבג", "אבג abc", "abc אבג def"]) {
+      const source = paragraph(`Use \`${text}\`.`);
+      const code =
+        layout(source, source.text)[0]?.filter(({ run }) => isInlineCode(run.format)) ?? [];
+      expect(code).toHaveLength(1);
+      expect(code[0]).toMatchObject({ text, first: true, last: true });
+    }
+  });
+
+  test("measures each character only once when a number crosses a bidi boundary", () => {
+    const source = paragraph("`xא1`1 and `ok`");
+    const parts = layout(source, source.text)[0] ?? [];
+    expect(parts.map((part) => part.text)).toEqual(["x1", "1", "א", " and ", "ok"]);
+  });
+
   test("keeps the same measured lines as text streams below the last code box", () => {
     const line = { text: "Use id ", x: 0, y: 0, width: 48, height: 24 };
     const suffix = { ...line, y: 24, text: "then" };

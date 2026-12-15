@@ -201,7 +201,6 @@ function ParagraphBlock({ node }: { node: Paragraph }): ReactElement {
   "use no memo";
 
   const { definitions, selectable, appearance } = useMarkdownContext();
-  const paragraphKey = useNativeParagraphKey();
   const quote = use(QuoteMarksContext);
   const segments = useMemo(
     () => paragraphSegments(node.children, definitions),
@@ -220,15 +219,7 @@ function ParagraphBlock({ node }: { node: Paragraph }): ReactElement {
   };
   const first = segments[0];
   if (segments.length === 1 && first?.kind === "text") {
-    return (
-      <MarkdownText
-        {...textProps}
-        nodes={first.nodes}
-        open={open}
-        close={close}
-        key={paragraphKey}
-      />
-    );
+    return <MarkdownText {...textProps} nodes={first.nodes} open={open} close={close} />;
   }
   const lastIndex = segments.length - 1;
   return (
@@ -245,7 +236,7 @@ function ParagraphBlock({ node }: { node: Paragraph }): ReactElement {
             open={index === 0 ? open : null}
             close={index === lastIndex ? close : null}
             // react-doctor-disable-next-line react-doctor/no-array-index-as-key
-            key={paragraphKey === undefined ? index : `${index}:${paragraphKey}`}
+            key={index}
           />
         ),
       )}
@@ -270,14 +261,12 @@ function HeadingBlock({ node }: { node: Heading }): ReactElement {
   "use no memo";
 
   const { selectable, appearance } = useMarkdownContext();
-  const paragraphKey = useNativeParagraphKey();
   const level: HeadingLevel =
     appearance.variant === "compact" ? "compactHeading" : HEADING_LEVELS[node.depth];
   return (
     <MarkdownText
       nodes={node.children}
       typography={styles[level]}
-      key={paragraphKey}
       accessibilityRole="header"
       style={[styles.heading, ...textAppearance(appearance)]}
       selectable={selectable}
@@ -438,7 +427,6 @@ function TableBlock({ node }: { node: Table }): ReactElement {
   "use no memo";
 
   const { selectable, appearance } = useMarkdownContext();
-  const paragraphKey = useNativeParagraphKey();
   const fontScale = useFontScale();
   const compact = appearance.variant === "compact";
   const columnStyles = useMemo(
@@ -476,7 +464,6 @@ function TableBlock({ node }: { node: Table }): ReactElement {
                   <MarkdownText
                     nodes={cell?.children ?? []}
                     typography={compact ? styles.compactCellText : styles.documentCellText}
-                    key={paragraphKey}
                     style={[
                       styles.cellText,
                       ...textAppearance(appearance),
