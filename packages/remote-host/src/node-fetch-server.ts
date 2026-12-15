@@ -182,7 +182,8 @@ export const startNodeFetchServer = async <Data>({
           upgraded = true;
           sockets.add(nativeSocket);
           // SAFETY: an HTTP server emits `upgrade` with the TCP socket of the connection.
-          watchPeer(nativeSocket, socket as Socket);
+          const connection = socket as Socket;
+          watchPeer(nativeSocket, connection);
           let backpressured = false;
           const wrapped: NodeServerSocket<Data> = {
             data: options.data,
@@ -193,7 +194,11 @@ export const startNodeFetchServer = async <Data>({
               try {
                 nativeSocket.send(frame, { binary: true, compress }, (cause) => {
                   if (cause) {
-                    onError(cause);
+                    // A peer that went away fails every frame in flight, as an HTTP client that
+                    // leaves ends its response. Its close event ends the session.
+                    if (!connection.destroyed && nativeSocket.readyState === WebSocket.OPEN) {
+                      onError(cause);
+                    }
                     nativeSocket.terminate();
                     return;
                   }
