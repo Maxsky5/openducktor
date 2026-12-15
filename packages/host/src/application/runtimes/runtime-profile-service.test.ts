@@ -109,6 +109,26 @@ const createFakeSecretStore = () => {
 };
 
 describe("runtime-profile-service", () => {
+  test("a missing patch preserves disabled models and an empty patch clears them", async () => {
+    const [codex] = makeDefaultProfiles();
+    const disabledModels = [{ providerId: "openai", modelIds: ["one"] }];
+    const { store: profileStore } = createFakeProfileStore([{ ...codex!, disabledModels }]);
+    const service = createRuntimeProfileService({
+      profileStore,
+      secretStore: createFakeSecretStore().store,
+      readEnv: () => ({}),
+      checkDirectory: () => Effect.succeed({ exists: true, isDirectory: true }),
+    });
+    const renamed = await Effect.runPromise(
+      service.planPatch({ patch: { update: [{ id: "codex", name: "Team" }] } }),
+    );
+    expect(renamed.dbPlan.update[0]?.disabledModels).toEqual(disabledModels);
+    const clear = await Effect.runPromise(
+      service.planPatch({ patch: { update: [{ id: "codex", disabledModels: [] }] } }),
+    );
+    expect(clear.dbPlan.update[0]).toBeDefined();
+    expect(clear.dbPlan.update[0]?.disabledModels ?? []).toEqual([]);
+  });
   test("creates a profile with secrets, validates rules, and resolves launch environment with redaction", async () => {
     const { store: profileStore, applyWritePlan } = createFakeProfileStore(makeDefaultProfiles());
     const { store: secretStore, raw: secretRaw } = createFakeSecretStore();

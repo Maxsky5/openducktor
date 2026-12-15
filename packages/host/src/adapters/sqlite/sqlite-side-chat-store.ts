@@ -1,5 +1,5 @@
 import { TASK_CLOSED_STATE, type WorkspaceRef } from "@openducktor/contracts";
-import { and, eq, inArray, isNotNull, max, or } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql, max, or } from "drizzle-orm";
 import { Effect } from "effect";
 import { hasSameAgentSessionIdentity as same } from "../../domain/agent-session-identity";
 import { displayTitle } from "../../domain/workspace-sessions/workspace-session-title";
@@ -12,7 +12,6 @@ import {
   sideChats,
   taskSessions,
   workspaceSessions,
-  runtimeHandoffs,
 } from "./sqlite-host-database-schema";
 import { sqliteValues } from "./sqlite-parameters";
 import { assertRuntimeOwnershipScope } from "./sqlite-runtime-ownership-scope";
@@ -24,13 +23,16 @@ import {
 } from "./sqlite-session-message-queues";
 import {
   acceptSideChat,
+  findSideChatBySession,
   readSideChatLink,
   readSideChatLinks,
   sideChatScope,
   storedSideChatCopy,
+  savedDelegationSchema,
 } from "./sqlite-side-chat-links";
 import {
   sideChatFields,
+  readSubagents,
   missingSideChat,
   publishSideChatRecords,
   publishSideChatRemovals,
@@ -55,9 +57,12 @@ const getLink = (tx: HostDatabaseSession, ref: Ref) =>
     return link;
   });
 
-const getRecord = (tx: HostDatabaseSession, ref: Ref) =>
+const getNonDelegatedLink = (tx: HostDatabaseSession, ref: Ref) =>
+  getLink(tx, ref).pipe(Effect.filterOrFail((link) => !link.delegation, missingSideChat));
+
+const getRecord = (tx: HostDatabaseSession, link: SideChatRow) =>
   Effect.gen(function* () {
-    const [record] = yield* readSideChatRecords(tx, ref, [yield* getLink(tx, ref)]);
+    const [record] = yield* readSideChatRecords(tx, link, [link]);
     if (!record) return yield* missingSideChat();
     return record;
   });
@@ -75,7 +80,7 @@ const insertOwner = (tx: HostDatabaseSession, input: Parameters<SideChatStorePor
     if (
       child.workspaceId !== workspaceId ||
       !session.externalSessionId ||
-      (yield* readSideChatLink(tx, parent))
+      (!input.subagent && (yield* readSideChatLink(tx, parent)))
     )
       return yield* mismatch();
     const ids = yield* assertRuntimeOwnershipScope(tx, ownershipScope, parent);
@@ -157,7 +162,11 @@ const insertOwner = (tx: HostDatabaseSession, input: Parameters<SideChatStorePor
       session,
     );
     yield* tx.execute((db) => db.insert(taskSessions).values(row), "sideChats.createTaskSession");
-    return { taskId: parent.taskId, taskRole: parent.role, taskTitle: "Side chat" };
+    return {
+      taskId: parent.taskId,
+      taskRole: parent.role,
+      taskTitle: input.subagent?.title ?? "Side chat",
+    };
   });
 
 const removeUnused = (
@@ -213,97 +222,6 @@ const removeUnused = (
     }
   });
 
-const findBySession = (
-  tx: HostDatabaseSession,
-  ref: Parameters<SideChatStorePort["findBySession"]>[0],
-) =>
-  Effect.gen(function* () {
-    const matches = (table: typeof workspaceSessions | typeof taskSessions) =>
-      and(
-        eq(table.workspaceId, ref.workspaceId),
-        eq(table.runnerId, ref.runnerId),
-        eq(table.runtimeKind, ref.runtimeKind),
-        eq(table.externalSessionId, ref.externalSessionId),
-        eq(table.workingDirectory, ref.workingDirectory),
-      );
-    const [chat] = yield* tx.execute(
-      (db) =>
-        db
-          .select({ key: sideChats.childKey })
-          .from(workspaceSessions)
-          .innerJoin(
-            sideChats,
-            and(
-              eq(sideChats.workspaceId, workspaceSessions.workspaceId),
-              eq(sideChats.workspaceSessionId, workspaceSessions.id),
-            ),
-          )
-          .where(matches(workspaceSessions)),
-      "sideChats.workspaceOwner",
-    );
-    if (chat)
-      return (yield* readSideChatLinks(tx, ref, eq(sideChats.childKey, chat.key)))[0] ?? null;
-    const [task] = yield* tx.execute(
-      (db) =>
-        db
-          .select({ taskId: taskSessions.taskId, role: taskSessions.role })
-          .from(taskSessions)
-          .where(matches(taskSessions)),
-      "sideChats.taskOwner",
-    );
-    if (task) {
-      const first = {
-        runtimeKind: ref.runtimeKind,
-        workingDirectory: ref.workingDirectory,
-        externalSessionId: ref.externalSessionId,
-      };
-      const link = yield* readSideChatLink(tx, { ...ref, ...task, kind: "task_session", first });
-      if (link) return link;
-    }
-    const [handoff] = yield* tx.execute(
-      (db) =>
-        db
-          .select()
-          .from(runtimeHandoffs)
-          .where(
-            and(
-              eq(runtimeHandoffs.workspaceId, ref.workspaceId),
-              eq(runtimeHandoffs.runnerId, ref.runnerId),
-              eq(runtimeHandoffs.workingDirectory, ref.workingDirectory),
-              or(
-                and(
-                  eq(runtimeHandoffs.targetRuntime, ref.runtimeKind),
-                  eq(runtimeHandoffs.targetSessionId, ref.externalSessionId),
-                ),
-                and(
-                  eq(runtimeHandoffs.sourceRuntime, ref.runtimeKind),
-                  eq(runtimeHandoffs.sourceSessionId, ref.externalSessionId),
-                ),
-              ),
-            ),
-          ),
-      "sideChats.handoffOwner",
-    );
-    if (!handoff) return null;
-    if (handoff.workspaceSessionId)
-      return yield* readSideChatLink(tx, {
-        ...ref,
-        kind: "workspace_session",
-        sessionId: handoff.workspaceSessionId,
-      });
-    const links = yield* readSideChatLinks(tx, ref, eq(sideChats.taskId, handoff.taskId ?? ""));
-    return (
-      links.find(
-        ({ child }) =>
-          child.kind === "task_session" &&
-          child.role === handoff.taskRole &&
-          child.first.runtimeKind === handoff.firstRuntime &&
-          child.first.externalSessionId === handoff.firstSessionId &&
-          child.first.workingDirectory === handoff.workingDirectory,
-      ) ?? null
-    );
-  });
-
 export const createSqliteSideChatStore = (
   database: SqliteTaskRepositoryContextProvider,
   publish?: SideChatPublisher,
@@ -328,6 +246,20 @@ export const createSqliteSideChatStore = (
         Effect.gen(function* () {
           const { id, parent, child, copy } = input;
           const cutoff = yield* storedSideChatCopy(copy);
+          const delegation =
+            input.subagent && savedDelegationSchema.safeParse(input.subagent.delegation);
+          if (
+            delegation &&
+            (!delegation.success ||
+              copy ||
+              !input.subagent?.title.trim() ||
+              ("roleSnapshot" in input.session && input.session.roleSnapshot !== null))
+          )
+            return yield* new HostValidationError({
+              field: "delegation",
+              message:
+                "Start the subagent with a title, a unique request and a valid permission binding.",
+            });
           const owner = yield* insertOwner(tx, input);
           yield* tx.execute(
             (db) =>
@@ -338,31 +270,65 @@ export const createSqliteSideChatStore = (
                 childKey: handoffChatKey(child),
                 ...owner,
                 copy: cutoff,
+                delegation: delegation?.data ?? null,
               }),
             "sideChats.link",
           );
-          return yield* getRecord(tx, { ...parent, id });
+          const link = yield* getLink(tx, { workspaceId: parent.workspaceId, id });
+          const chat = yield* getRecord(tx, link);
+          if (delegation)
+            yield* tx.afterCommit(Effect.sync(() => publish?.(parent, id, chat, child)));
+          return chat;
         }),
       ),
     find: (chat) => read(chat, "sideChats.find", (tx) => readSideChatLink(tx, chat)),
-    findBySession: (ref) => read(ref, "sideChats.findBySession", (tx) => findBySession(tx, ref)),
-    get: (ref) => read(ref, "sideChats.get", (tx) => getRecord(tx, ref)),
-    list: (scope, filter) =>
+    findBySession: (ref) =>
+      read(ref, "sideChats.findBySession", (tx) => findSideChatBySession(tx, ref)),
+    get: (ref) =>
+      read(ref, "sideChats.get", (tx) =>
+        getNonDelegatedLink(tx, ref).pipe(Effect.flatMap((link) => getRecord(tx, link))),
+      ),
+    findLaunch: (parent, clientRequestId) =>
+      read(parent, "subagents.findLaunch", (tx) =>
+        readSubagents(
+          tx,
+          parent,
+          and(
+            eq(sideChats.parentKey, handoffChatKey(parent)),
+            sql`json_extract(${sideChats.delegation}, '$.clientRequestId') = ${clientRequestId}`,
+          ),
+        ).pipe(Effect.map((items) => items[0] ?? null)),
+      ),
+    listSubagents: (scope, filter) =>
+      read(scope, "subagents.list", (tx) =>
+        readSubagents(
+          tx,
+          scope,
+          filter &&
+            ("parent" in filter
+              ? eq(sideChats.parentKey, handoffChatKey(filter.parent))
+              : eq(sideChats.id, filter.id)),
+        ),
+      ),
+    list: (scope, filter, includeDelegated = false) =>
       read(scope, "sideChats.list", (tx) =>
         Effect.gen(function* () {
           const links = yield* readSideChatLinks(
             tx,
             scope,
-            filter &&
-              or(
-                filter.chats ? isNotNull(sideChats.workspaceSessionId) : undefined,
-                inArray(sideChats.taskId, sqliteValues(filter.taskIds)),
-              ),
+            and(
+              includeDelegated ? undefined : isNull(sideChats.delegation),
+              filter &&
+                or(
+                  filter.chats ? isNotNull(sideChats.workspaceSessionId) : undefined,
+                  inArray(sideChats.taskId, sqliteValues(filter.taskIds)),
+                ),
+            ),
           );
-          return yield* readSideChatRecords(
-            tx,
-            scope,
-            links.filter((link) => !staged.has(link.id)),
+          const visible = links.filter((link) => !staged.has(link.id));
+          const records = yield* readSideChatRecords(tx, scope, visible);
+          return records.map((record, index) =>
+            visible[index]?.delegation ? { ...record, delegated: true as const } : record,
           );
         }),
       ),
@@ -383,7 +349,8 @@ export const createSqliteSideChatStore = (
     setTitle: (input) =>
       write(input, "sideChats.setTitle", (tx) =>
         Effect.gen(function* () {
-          const chat = yield* getRecord(tx, input);
+          const link = yield* getNonDelegatedLink(tx, input);
+          const chat = yield* getRecord(tx, link);
           const { action, title } = input;
           if (!chat.used || chat.readOnly) {
             if (action === "automatic") return;
@@ -437,27 +404,34 @@ export const createSqliteSideChatStore = (
           if (!link) return false;
           if (link.parent.kind !== "workspace_session") return yield* missingSideChat();
           if (!staged.has(link.id))
-            publish?.(scope, link.id, {
-              ...sideChatFields(link),
-              kind: "workspace_session",
-              parent: link.parent,
-              record,
-              readOnly: record.archivedAt !== null,
-            });
+            publish?.(
+              scope,
+              link.id,
+              {
+                ...sideChatFields(link),
+                kind: "workspace_session",
+                parent: link.parent,
+                record,
+                readOnly: record.archivedAt !== null,
+              },
+              link.delegation ? link.child : undefined,
+            );
           return true;
         }),
       ),
     publish: (ref) =>
       read(ref, "sideChats.publish", (tx) =>
         Effect.gen(function* () {
-          const record = yield* getRecord(tx, ref);
-          if (!staged.has(ref.id)) publish?.(ref, ref.id, record);
+          const link = yield* getLink(tx, ref);
+          const record = yield* getRecord(tx, link);
+          if (!staged.has(ref.id))
+            publish?.(ref, ref.id, record, link.delegation ? link.child : undefined);
         }),
       ),
     discard: (ref) =>
       write(ref, "sideChats.discard", (tx) =>
         Effect.gen(function* () {
-          const link = yield* getLink(tx, ref);
+          const link = yield* getNonDelegatedLink(tx, ref);
           yield* removeUnused(tx, link, onQueuesCleared);
           if (!staged.has(ref.id)) yield* publishSideChatRemovals(tx, ref, [link], publish);
         }),

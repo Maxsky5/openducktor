@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Effect } from "effect";
+import { createSqliteRuntimeProfileStore } from "./sqlite-runtime-profiles-store";
 import { createSqliteRunnerSettings } from "./sqlite-runner-settings";
+import { runtimeProfiles } from "./sqlite-runner-store-schema";
 import { createRunnerStoreFixture } from "./sqlite-runner-store-test-support";
 import { createSqliteWorkspaceCheckouts } from "./sqlite-workspace-checkouts";
 
@@ -33,6 +35,7 @@ describe("runner settings", () => {
               id: "codex-work",
               runtimeKind: "codex",
               name: "Work",
+              disabledModels: [{ providerId: "p", modelIds: ["m1", "m2"] }],
               enabled: true,
               executablePath: "/bin/codex-work",
               loginFolder: null,
@@ -48,6 +51,11 @@ describe("runner settings", () => {
       }),
     );
 
+    const profiles = createSqliteRuntimeProfileStore({ runnerStore: fixture.store });
+    expect((await run(profiles.getById("codex-work")))?.disabledModels).toEqual([
+      { providerId: "p", modelIds: ["m1", "m2"] },
+    ]);
+    expect((await run(profiles.getById("codex")))?.disabledModels).toBeUndefined();
     const values = await run(settings.readValues());
     expect(values.runnerId).toBe(await run(fixture.store.runnerId()));
     expect([...values.checkouts]).toEqual([
@@ -57,6 +65,26 @@ describe("runner settings", () => {
     expect([...values.runtimes]).toEqual([
       ["codex", { enabled: true, executablePath: "/bin/codex" }],
     ]);
+  });
+
+  test("an empty disabled model list has the same meaning for any JSON spacing", async () => {
+    const settings = createSqliteRunnerSettings(fixture.store);
+    await run(
+      settings.commitSettings({
+        checkouts: [],
+        defaults: { claude: { enabled: true, executablePath: "/bin/claude" } },
+      }),
+    );
+    await run(
+      fixture.store.withRunnerStore("test", (session) =>
+        session.execute(
+          (db) => db.update(runtimeProfiles).set({ disabledModelsJson: "[ ]" }),
+          "test",
+        ),
+      ),
+    );
+    const profiles = createSqliteRuntimeProfileStore({ runnerStore: fixture.store });
+    expect(await run(profiles.getById("claude"))).not.toHaveProperty("disabledModels");
   });
 
   test("updates the default profile and keeps its name", async () => {

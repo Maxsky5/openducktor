@@ -19,6 +19,15 @@ export const createMemoryAgentSessionTurnStore = () => {
         const existing = turns.get(key(turn));
         if (existing) turns.set(key(turn), { ...existing, end });
       }),
+    relateTurn: (turn, relation) =>
+      Effect.sync(() => {
+        const previous = turns.get(key(turn));
+        if (previous)
+          turns.set(key(turn), {
+            ...previous,
+            delegation: { ...previous.delegation, ...relation },
+          });
+      }),
     listTurns: (session) =>
       Effect.sync(() =>
         [...turns.values()]

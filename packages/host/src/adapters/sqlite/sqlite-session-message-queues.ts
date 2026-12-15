@@ -46,7 +46,7 @@ const keyOf = (target: AgentMessageTarget): PersistedQueueKey => ({
   workingDirectory: target.workingDirectory,
 });
 
-const queueIdentityFilter = (key: PersistedQueueKey) =>
+export const queueIdentityFilter = (key: PersistedQueueKey) =>
   and(
     eq(queues.workspaceId, key.workspaceId),
     eq(queues.runtimeKind, key.runtimeKind),

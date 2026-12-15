@@ -64,6 +64,39 @@ const withStore = async (
   }
 };
 
+test("keeps the run and result relationships on a single native turn", async () => {
+  await withStore(async ({ store, workspaceId }) => {
+    const ref = { ...session, workspaceId, userMessageId: "read" };
+    await Effect.runPromise(
+      store.recordTurnStart({
+        ...ref,
+        startedAt: "2026-11-22T10:00:00Z",
+        userMessageHash: "original",
+      }),
+    );
+    const a = { subagentId: "a", runId: "x" },
+      b = { subagentId: "b", runId: "y" };
+    await Effect.runPromise(store.relateTurn(ref, { resultOf: [a, a] }));
+    expect((await Effect.runPromise(store.listTurns(session)))[0]?.delegation).toEqual({
+      resultOf: [a],
+    });
+    await Effect.runPromise(store.relateTurn(ref, { runId: "p", resultOf: [a, b] }));
+    await Effect.runPromise(store.relateTurn(ref, { terminal: "succeeded" }));
+    await expect(Effect.runPromise(store.relateTurn(ref, { runId: "wrong" }))).rejects.toThrow(
+      "another run",
+    );
+    await expect(Effect.runPromise(store.relateTurn(ref, { terminal: "failed" }))).rejects.toThrow(
+      "already ended",
+    );
+    expect(await Effect.runPromise(store.listTurns(session))).toMatchObject([
+      {
+        userMessageHash: "original",
+        delegation: { runId: "p", resultOf: [a, b], terminal: "succeeded" },
+      },
+    ]);
+  });
+});
+
 test("saves the start and end of each turn and lists them in start order", async () => {
   await withStore(async ({ store, workspaceId }) => {
     const model = {

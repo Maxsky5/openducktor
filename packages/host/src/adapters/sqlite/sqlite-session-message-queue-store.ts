@@ -14,9 +14,11 @@ import {
   workspaceSessions,
   type HostDatabaseSession,
 } from "./sqlite-host-database-schema";
+import { findSideChatBySession } from "./sqlite-side-chat-links";
 import type { SqliteHostDatabaseManager } from "./sqlite-task-repository-context";
 import {
   invalidQueue,
+  queueIdentityFilter,
   operation,
   readEntries,
   readEntry,
@@ -103,33 +105,49 @@ export const createSqliteSessionMessageQueueStore = (
               operation,
             );
             return yield* Effect.forEach(rows, ({ queue, runnerId }) =>
-              readEntries(tx, queue).pipe(
-                Effect.flatMap((pending) =>
-                  Effect.try({
-                    try: () => ({
-                      target: agentMessageTargetSchema.parse({
-                        runnerId,
-                        workspaceId: queue.workspaceId,
-                        runtimeKind: queue.runtimeKind,
-                        workingDirectory: queue.workingDirectory,
-                        externalSessionId: queue.externalSessionId,
-                        sessionScope:
-                          queue.ownerKind === "workflow"
-                            ? {
-                                kind: queue.ownerKind,
-                                workspaceId: queue.workspaceId,
-                                taskId: queue.taskId,
-                                role: queue.taskRole,
-                              }
-                            : { kind: queue.ownerKind, workspaceId: queue.workspaceId },
-                      }),
-                      entries: pending.map(readEntry),
-                      pause: readPause(queue),
+              Effect.gen(function* () {
+                const pending = yield* readEntries(tx, queue);
+                const recovered = yield* Effect.try({
+                  try: () => ({
+                    target: agentMessageTargetSchema.parse({
+                      runnerId,
+                      workspaceId: queue.workspaceId,
+                      runtimeKind: queue.runtimeKind,
+                      workingDirectory: queue.workingDirectory,
+                      externalSessionId: queue.externalSessionId,
+                      sessionScope:
+                        queue.ownerKind === "workflow"
+                          ? {
+                              kind: queue.ownerKind,
+                              workspaceId: queue.workspaceId,
+                              taskId: queue.taskId,
+                              role: queue.taskRole,
+                            }
+                          : { kind: queue.ownerKind, workspaceId: queue.workspaceId },
                     }),
-                    catch: invalidQueue,
+                    entries: pending.map(readEntry),
+                    pause: readPause(queue),
                   }),
-                ),
-              ),
+                  catch: invalidQueue,
+                });
+                // This transaction includes closed workspaces. Reuse its session for
+                // ownership checks so recovery never needs open workspace access.
+                if (
+                  !recovered.pause &&
+                  (yield* findSideChatBySession(tx, recovered.target))?.delegation
+                ) {
+                  yield* tx.execute(
+                    (db) =>
+                      db
+                        .update(queues)
+                        .set({ pauseCause: "stopped", updatedAt: Date.now() })
+                        .where(queueIdentityFilter(recovered.target)),
+                    operation,
+                  );
+                  recovered.pause = { cause: "stopped" };
+                }
+                return recovered;
+              }),
             );
           }),
         ),

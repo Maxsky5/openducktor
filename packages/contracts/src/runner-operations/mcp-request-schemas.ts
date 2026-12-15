@@ -68,6 +68,7 @@ export const odtRequestCallerSchema = z
 export type OdtRequestCaller = z.infer<typeof odtRequestCallerSchema>;
 
 const runtimeSessionOwnerFields = {
+  delegated: z.literal(true).optional(),
   runtimeKind: runtimeKindSchema,
   runtimeProfileId: runtimeProfileIdSchema,
   externalSessionId: z.string().min(1),

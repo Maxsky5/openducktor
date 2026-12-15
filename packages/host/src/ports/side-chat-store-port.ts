@@ -4,6 +4,8 @@ import type {
   HandoffContextPrefix,
   HandoffNativeSession,
   SideChat,
+  SubagentBinding,
+  SubagentLink,
   RunnerWorkspaceRef,
   WorkspaceRef,
   WorkspaceSession,
@@ -24,6 +26,18 @@ export type SideChatCopy = {
       }
     | { member: HandoffNativeSession; prefix: HandoffContextPrefix };
 };
+type SavedDelegation = {
+  firstRunId: string;
+  clientRequestId: string;
+  requestFingerprint: string;
+  binding: SubagentBinding;
+};
+export type SavedSubagent = {
+  link: SubagentLink;
+  delegation: SavedDelegation;
+  firstMessageId: string | null;
+  readOnly: boolean;
+};
 export type SideChatRow = {
   workspaceId: string;
   id: string;
@@ -31,6 +45,7 @@ export type SideChatRow = {
   child: AgentChatRef;
   firstMessageId: string | null;
   taskTitle?: string;
+  delegation?: SavedDelegation;
   copy?: SideChatCopy;
 };
 
@@ -50,9 +65,19 @@ export type SideChatStorePort = {
     child: AgentChatRef;
     session: AgentSessionRecord | WorkspaceSession;
     ownershipScope: RuntimeOwnershipScope;
+    subagent?: { title: string; delegation: SavedDelegation };
     copy?: SideChatCopy | undefined;
   }): Result<SideChat>;
-  list(scope: WorkspaceRef, filter?: SideChatListFilter): Result<SideChat[]>;
+  list(
+    scope: WorkspaceRef,
+    filter?: SideChatListFilter,
+    includeDelegated?: boolean,
+  ): Result<(SideChat & { delegated?: true })[]>;
+  listSubagents(
+    scope: WorkspaceRef,
+    filter?: { parent: AgentChatRef } | { id: string },
+  ): Result<SavedSubagent[]>;
+  findLaunch(parent: AgentChatRef, clientRequestId: string): Result<SavedSubagent | null>;
   get(input: Ref): Result<SideChat>;
   find(chat: AgentChatRef): Result<SideChatRow | null>;
   findBySession(input: RunnerWorkspaceRef & HandoffNativeSession): Result<SideChatRow | null>;

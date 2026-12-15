@@ -40,6 +40,108 @@ describe("saved side chats", () => {
     };
   };
 
+  test("keeps a unique launch receipt per parent and restores a nested workspace session with the same permissions", async () => {
+    const { scope, chats, side, ownershipScope, handoffs } = setup();
+    const parent = { ...scope, kind: "workspace_session" as const, sessionId: "parent" };
+    const original: WorkspaceSession = {
+      id: "parent",
+      runnerId: TEST_RUNNER_ID,
+      runtimeKind: "codex",
+      externalSessionId: "parent-native",
+      roleSnapshot: null,
+      executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
+      selectedModel: null,
+      targetBranch: null,
+      manualTitle: "Parent",
+      generatedTitle: null,
+      archivedAt: null,
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    await run(chats.create({ ...scope, ownershipScope, session: original }));
+    const launch = (id: string, owner = parent) => ({
+      id,
+      ownershipScope,
+      parent: owner,
+      child: { ...parent, sessionId: id },
+      session: { ...original, id, externalSessionId: id + "-native", manualTitle: "Review" },
+      subagent: {
+        title: "Review",
+        delegation: {
+          clientRequestId: "request",
+          firstRunId: id + "-run",
+          requestFingerprint: "e".repeat(64),
+          binding: {
+            rolePolicy: { tools: [], readOnly: true },
+            native: [{ kind: "claude" as const, policy: {} }],
+            mcpTools: [],
+          },
+        },
+      },
+    });
+    const first = launch("first");
+    await run(side.create(first));
+    await expect(run(side.create(launch("duplicate")))).rejects.toThrow();
+    await run(side.create(launch("second", first.child)));
+    expect(await run(side.list(scope))).toEqual([]);
+    expect(await run(chats.listIds(scope))).toEqual(["parent"]);
+    expect(await run(side.findLaunch(parent, "request"))).toMatchObject({
+      link: { title: "Review", subagentId: "first" },
+      delegation: first.subagent.delegation,
+    });
+    const roots = () => run(chats.listLiveSessionRoots({ workspaces: [scope] }));
+    expect(
+      (await roots()).find((item) => item.externalSessionId === "second-native")?.sessionScope
+        .subagent?.binding,
+    ).toEqual(first.subagent.delegation.binding);
+    expect(
+      (await run(chats.listRuntimeOwners(scope))).filter((owner) => owner.delegated),
+    ).toHaveLength(2);
+    expect(await run(chats.listSideChatIds(parent))).toEqual(["first", "second"]);
+    await run(side.accept({ ...scope, id: first.id, firstMessageId: "original" }));
+    const previous = first.subagent.delegation.binding;
+    const binding = {
+      ...previous,
+      native: [...previous.native, { kind: "opencode" as const, policy: [] }],
+    };
+    const commit = {
+      chat: first.child,
+      acceptedAt: 3,
+      model: { runtimeKind: "opencode" as const, providerId: "p", modelId: "m" },
+      contextPrefix: null,
+      link: {
+        runnerId: TEST_RUNNER_ID,
+        from: {
+          runtimeKind: "codex" as const,
+          externalSessionId: "first-native",
+          workingDirectory: "/repo",
+        },
+        to: {
+          runtimeKind: "opencode" as const,
+          externalSessionId: "next",
+          workingDirectory: "/repo",
+        },
+        firstMessageId: "handoff",
+        partialHistory: false,
+      },
+    };
+    await expect(run(handoffs.commit(commit))).rejects.toThrow("permissions");
+    await run(handoffs.commit({ ...commit, subagent: { subagentId: first.id, binding } }));
+    expect(
+      (await roots()).find((item) => item.externalSessionId === "next")?.sessionScope.subagent
+        ?.binding,
+    ).toEqual(binding);
+    expect(await run(side.findLaunch(parent, "request"))).toMatchObject({
+      delegation: { ...first.subagent.delegation, binding },
+      firstMessageId: "original",
+    });
+    await run(chats.archive({ ...parent, archivedAt: 4 }));
+    expect(await roots()).toEqual([]);
+    expect((await run(side.listSubagents(scope))).every((entry) => entry.readOnly)).toBe(true);
+    await run(chats.restore({ ...parent, executionTarget: original.executionTarget }));
+    expect(await roots()).toHaveLength(3);
+  });
+
   test("workspace ownership survives staging, a copy receipt, archive and restore", async () => {
     const { events, scope, side, chats, ownershipScope, handoffs } = setup();
     const parent = { ...scope, kind: "workspace_session" as const, sessionId: "parent" };

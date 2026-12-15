@@ -23,6 +23,9 @@ export const stripStoredRuntimeProfile = (
   executablePath: profile.executablePath,
   loginFolder: profile.loginFolder,
   arguments: [...profile.arguments],
+  ...(profile.disabledModels?.length && {
+    disabledModels: structuredClone(profile.disabledModels),
+  }),
   environment: profile.environment.map((entry) => ({ ...entry })),
 });
 

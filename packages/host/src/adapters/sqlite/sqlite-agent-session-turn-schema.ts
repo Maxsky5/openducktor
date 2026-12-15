@@ -34,10 +34,15 @@ export const agentSessionTurns = sqliteTable(
     modelVariant: text("model_variant"),
     modelProfileId: text("model_profile_id"),
     modelSpeed: text("model_speed"),
+    delegation: text("delegation", { mode: "json" }),
   },
   (table) => [
     primaryKey({ columns: [table.runtimeKind, table.externalSessionId, table.userMessageId] }),
     index("idx_agent_session_turns_workspace").on(table.workspaceId),
+    check(
+      "chk_agent_session_turns_delegation",
+      sql`${column(table.delegation)} is null or (json_valid(${column(table.delegation)}) and json_type(${column(table.delegation)})='object')`,
+    ),
     check(
       "chk_agent_session_turns_outcome",
       sql`${column(table.outcome)} is null or ${enumCheck(table.outcome, TURN_OUTCOMES)}`,

@@ -67,6 +67,9 @@ const blockingTaskStoreHealth = (detail: string) => ({
 
 export type CreateSqliteTaskRepositoryInput = {
   publishSideChat?: SideChatPublisher | undefined;
+  onSessionsCleared?:
+    | ((scope: { workspaceId: string; taskId: string; roles?: string[] }) => void)
+    | undefined;
   onQueuesCleared?: ((result: ClearedQueues) => void) | undefined;
   contextProvider: SqliteTaskRepositoryContextProvider;
   now?: () => Date;
@@ -75,6 +78,7 @@ export type CreateSqliteTaskRepositoryInput = {
 export const createSqliteTaskRepository = ({
   contextProvider: withDatabase,
   publishSideChat,
+  onSessionsCleared,
   onQueuesCleared,
   now = () => new Date(),
 }: CreateSqliteTaskRepositoryInput): TaskStorePort => {
@@ -189,7 +193,10 @@ export const createSqliteTaskRepository = ({
             now(),
             onQueuesCleared,
             publishSideChat,
-          ).pipe(Effect.map((value) => ({ value, taskId: input.taskId }))),
+          ).pipe(
+            Effect.tap(() => session.afterCommit(Effect.sync(() => onSessionsCleared?.(input)))),
+            Effect.map((value) => ({ value, taskId: input.taskId })),
+          ),
         ),
       ),
     deleteAgentSession: (input) =>
@@ -262,6 +269,7 @@ export const createSqliteTaskRepository = ({
             );
             yield* clearTaskSideChats(session, input, publishSideChat);
             yield* deleteTasks(session, context.workspaceId, [input.taskId]);
+            yield* session.afterCommit(Effect.sync(() => onSessionsCleared?.(input)));
             return { value: true, taskId: input.taskId, removed: true };
           }),
         ),

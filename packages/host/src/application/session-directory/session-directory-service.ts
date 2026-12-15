@@ -171,7 +171,7 @@ const buildSessionDirectorySources = (input: {
   workspaceName: string;
   tasks: readonly TaskReference[];
   taskSessions: readonly TaskAgentSessions[];
-  sideChats: readonly SideChat[];
+  sideChats: readonly (SideChat & { delegated?: true })[];
   chats: readonly WorkspaceSession[];
   roleLabels: ReadonlyMap<string, string>;
   snapshots: ReadonlyArray<AgentSessionLiveSnapshot>;
@@ -258,30 +258,41 @@ const buildSessionDirectorySources = (input: {
   for (const { taskId, agentSessions } of input.taskSessions) addTask(taskId, agentSessions);
   for (const chat of input.chats) addChat(chat);
   if (input.sideChats.length === 0) return sources;
-  const rootById = entriesById(sources);
+  const children = new Map<string, (typeof input.sideChats)[number][]>();
   for (const child of input.sideChats) {
     const ref = child.parent;
-    const root = rootById(
-      formatSessionId(
-        ref.kind === "workspace_session"
-          ? { kind: "workspace", workspaceSessionId: ref.sessionId }
-          : { kind: "task", taskId: ref.taskId, externalSessionId: ref.first.externalSessionId },
-      ),
+    const id = formatSessionId(
+      ref.kind === "workspace_session"
+        ? { kind: "workspace", workspaceSessionId: ref.sessionId }
+        : { kind: "task", taskId: ref.taskId, externalSessionId: ref.first.externalSessionId },
     );
-    if (!root) continue;
-    const parentShortTitle =
-      root.roleLabel && root.roleSessionNumber !== undefined
-        ? `${root.roleLabel} #${root.roleSessionNumber}`
-        : undefined;
-    const sideChat = {
-      id: child.id,
-      parent: root.address,
-      parentTitle: root.displayName,
-      ...(parentShortTitle && { parentShortTitle }),
-    };
-    if (child.kind === "workspace_session") addChat(child.record, sideChat);
-    else if (root.address.kind === "task")
-      addTask(root.address.taskId, child.records, { title: child.title, sideChat });
+    const group = children.get(id) ?? [];
+    group.push(child);
+    children.set(id, group);
+  }
+  // Each added source can have children. Visit every branch once, even if rows arrived out of order.
+  for (const { entry: root, memberIds } of sources) {
+    for (const id of [root.sessionId, ...memberIds]) {
+      const group = children.get(id);
+      if (!group) continue;
+      children.delete(id);
+      const parentShortTitle =
+        root.roleLabel && root.roleSessionNumber !== undefined
+          ? `${root.roleLabel} #${root.roleSessionNumber}`
+          : undefined;
+      for (const child of group) {
+        const sideChat = {
+          id: child.id,
+          parent: root.address,
+          parentTitle: root.displayName,
+          ...(parentShortTitle && { parentShortTitle }),
+          ...(child.delegated && { delegated: true as const }),
+        };
+        if (child.kind === "workspace_session") addChat(child.record, sideChat);
+        else if (root.address.kind === "task")
+          addTask(root.address.taskId, child.records, { title: child.title, sideChat });
+      }
+    }
   }
   return sources;
 };
@@ -395,7 +406,7 @@ const lookupReads = (sessionIds: readonly string[], includeSideChats: boolean): 
 
 /**
  * The managed sessions of a workspace: task sessions of every task, closed tasks included, and
- * chats, archived chats included. Subagent sessions are not saved, so they never show.
+ * chats, archived chats included. An exact lookup can also resolve a delegated session.
  */
 export const createSessionDirectory = (deps: SessionDirectoryDependencies): SessionDirectory => {
   const sourcesFor = (scope: DirectoryScope, reads: DirectoryReads) =>
@@ -423,6 +434,7 @@ export const createSessionDirectory = (deps: SessionDirectoryDependencies): Sess
               ? deps.listSideChats(
                   scope,
                   reads.taskIds === "all" ? undefined : { taskIds, chats: reads.chats },
+                  reads.children === "all",
                 )
               : reads.workspaceFamilySideChats
                 ? deps.listSideChats(scope, { taskIds: [], chats: true })
