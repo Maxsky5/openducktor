@@ -1,4 +1,8 @@
-import { mcpBridgeDiscoveryFileSchema, type OdtHostBridgeReady } from "@openducktor/contracts";
+import {
+  isOdtSubagentToolName,
+  mcpBridgeDiscoveryFileSchema,
+  type OdtHostBridgeReady,
+} from "@openducktor/contracts";
 import { readFile } from "node:fs/promises";
 import { type RuntimeCallerResolver, readRuntimeCaller } from "./runtime-caller";
 import { OdtHostBridgeClient } from "./host-bridge-client";
@@ -21,6 +25,7 @@ export type OdtStoreOptions = {
   forbidWorkspaceIdInput?: boolean;
   /** Set only when an OpenDucktor runtime started this process. */
   resolveCaller?: RuntimeCallerResolver;
+  supportsSubagents?: true;
 };
 
 export type OdtStoreContext = {
@@ -246,36 +251,14 @@ export const resolveStoreContext = async (context: OdtStoreContext): Promise<Odt
     resolvedHostToken = discovered.hostToken;
     ready = discovered.ready;
   }
-  const { activeStatuses } = ready;
-  const workspaceIdInputMode =
-    forbidWorkspaceIdInput !== undefined ? { forbidWorkspaceIdInput } : {};
-
-  if (!workspaceId) {
-    const options: OdtStoreOptions = {
-      hostUrl,
-      activeStatuses,
-      ...workspaceIdInputMode,
-    };
-    if (resolvedHostToken) {
-      options.hostToken = resolvedHostToken;
-    }
-    if (resolveCaller) {
-      options.resolveCaller = resolveCaller;
-    }
-    return options;
-  }
-
-  const options: OdtStoreOptions = {
-    workspaceId,
+  return {
     hostUrl,
-    activeStatuses,
-    ...workspaceIdInputMode,
+    activeStatuses: ready.activeStatuses,
+    ...(workspaceId && { workspaceId }),
+    ...(resolvedHostToken && { hostToken: resolvedHostToken }),
+    ...(forbidWorkspaceIdInput !== undefined && { forbidWorkspaceIdInput }),
+    ...(resolveCaller && { resolveCaller }),
+    ...(resolveCaller &&
+      ready.toolNames.some(isOdtSubagentToolName) && { supportsSubagents: true }),
   };
-  if (resolvedHostToken) {
-    options.hostToken = resolvedHostToken;
-  }
-  if (resolveCaller) {
-    options.resolveCaller = resolveCaller;
-  }
-  return options;
 };

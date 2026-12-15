@@ -6,6 +6,7 @@ import {
   ODT_BROWSER_TOOL_NAMES,
   ODT_BROWSER_TOOL_TIMEOUT_MS,
   ODT_SESSION_TOOL_NAMES,
+  availableOdtTools,
   ODT_BROWSER_WAIT_DEFAULT_TIMEOUT_MS,
   ODT_EXTERNAL_MCP_TOOL_NAMES,
   ODT_READ_ONLY_TOOL_NAMES,
@@ -109,12 +110,15 @@ export const createMcpServer = async (
       name: "openducktor",
       version: packageJson.version,
     },
-    forbidWorkspaceIdInput ? {} : { instructions: WORKSPACE_SERVER_INSTRUCTIONS },
+    {
+      capabilities: { tools: {} },
+      ...(!forbidWorkspaceIdInput && { instructions: WORKSPACE_SERVER_INSTRUCTIONS }),
+    },
   );
 
   registerTools(server, store, {
     forbidWorkspaceIdInput,
-    allowedToolNames,
+    allowedToolNames: availableOdtTools(allowedToolNames, resolved.supportsSubagents === true),
     activeStatuses: resolved.activeStatuses,
   });
   return server;
@@ -123,10 +127,11 @@ export const createMcpServer = async (
 /** Managed runtimes always list their tools. Other clients never get browser tools. */
 const parseAllowedToolNames = (): RegisteredToolName[] => {
   const raw = process.env[ALLOWED_TOOLS_ENV]?.trim();
-  if (!raw) {
+  if (raw === undefined) {
     return [...ODT_EXTERNAL_MCP_TOOL_NAMES];
   }
 
+  if (raw === "") return [];
   const toolNames = raw
     .split(",")
     .map((toolName) => toolName.trim())
@@ -201,7 +206,7 @@ const registerOdtTool = <
         ? definition.nativeResult(payload, requestId)
         : toToolResult(mcpToolPayloadSchema.parse(payload));
     } catch (cause) {
-      return toToolError(cause);
+      return toToolError(cause, name);
     }
   };
   // SAFETY: the MCP SDK parses tool input with the registered inputSchema before it calls this
@@ -346,8 +351,8 @@ const SESSION_TOOL_DESCRIPTIONS = {
   odt_read_session:
     "Read a session and its messages. Newest page first; older: `beforePosition`; from the start: `afterPosition=-1`, then the `afterPosition` of each result. Cut text: `messageId` and `textOffset=nextTextOffset`. In your reply, name the session by its `link`, verbatim.",
   odt_send_session_message:
-    "Send a message to another session. Use it only when the user or the task asks. In the text, `/command` at the start (such as `/goal <objective>`), `$skill`, and `@path` or `@\"path with spaces\"` of its working directory reach it as references when it has them; other tokens stay text. `mode:'default'` starts a turn, or queues while one runs; `steer` updates the running turn, but not with a command. Returns a `sendId` at once; get the reply with `odt_wait_session_reply`.",
-  odt_wait_session_reply: `Wait up to ${SESSION_WAIT_TIMEOUT_MS / 1000} s for the reply to a send. Returns at once when the session needs input, fails, stops, or has a paused queue. On \`still_working\`, call it again.`,
+    "Message another session only when the user or task asks. For a subagent send literal text to its full session link. Never pass subagentId. Ordinary sessions resolve a leading /command, $skill and @path or @\"path with spaces\" in their working directory when available. Mode 'default' starts a turn or queues. Use 'steer' to update a running turn without a command.",
+  odt_wait_session_reply: `Only for ordinary sessions. Never call for subagents. Wait up to ${SESSION_WAIT_TIMEOUT_MS / 1000}s with a sendId from odt_send_session_message, never a runId. Returns early on input, failure, stop or pause. Repeat only on still_working.`,
 } satisfies Record<OdtSessionToolName, string>;
 
 const defineSessionTool = (name: OdtSessionToolName): OdtToolDefinition<OdtSessionToolName> =>
@@ -357,7 +362,7 @@ const defineSessionTool = (name: OdtSessionToolName): OdtToolDefinition<OdtSessi
   });
 
 const ODT_TOOL_DEFINITIONS = [
-  defineWorkspaceTool("odt_create_task", {
+  defineCallerTool("odt_create_task", {
     description: "Create a task, feature, or bug, and return its summary.",
   }),
   defineWorkspaceTool("odt_search_tasks", {
@@ -388,7 +393,7 @@ const ODT_TOOL_DEFINITIONS = [
     description:
       "Delete a free artifact by its stable code. This cannot delete workflow artifacts or change task status.",
   }),
-  defineWorkspaceTool("odt_update_task", {
+  defineCallerTool("odt_update_task", {
     description:
       "Update fields of one task. Omitted fields stay. An empty description or labels clears it. It never changes status or artifacts.",
   }),
@@ -396,7 +401,7 @@ const ODT_TOOL_DEFINITIONS = [
     description:
       "Send a workflow event of the task. Use only an event that your role instructions list, and add a note when they require one.",
   }),
-  defineWorkspaceTool("odt_set_pull_request", {
+  defineCallerTool("odt_set_pull_request", {
     description:
       "Save the pull request of a task by its number, after you create or update it. The host reads its details from the repository provider.",
   }),
@@ -411,6 +416,34 @@ const ODT_TOOL_DEFINITIONS = [
     execute: (store) => store.listWorkspaces(),
   }),
   ...ODT_SESSION_TOOL_NAMES.map(defineSessionTool),
+  defineCallerTool("odt_list_subagent_models", {
+    description: "Find enabled models. Launch exact targets directly. Keep filters when paging.",
+  }),
+  defineCallerTool("odt_start_subagent", {
+    description: [
+      "Delegate across runtimes. Preserve the request and constraints in a self-contained prompt.",
+      "For an answer from supplied text, tell the child to use only that text.",
+      "Copy the JSON after model: unchanged. For names use odt_list_subagent_models. Never guess IDs.",
+      "Omit modelName, profileName and unknown runtimeProfileId. Never infer it from providerId.",
+      "In OpenCode call outside execute. Reuse clientRequestId only after a lost reply.",
+      `Default async. Only wait accepts timeoutMs (1–${SESSION_WAIT_TIMEOUT_MS}, default ${SESSION_WAIT_TIMEOUT_MS}).`,
+      "For revisions use odt_send_session_message. Results wake you. Never poll.",
+    ].join(" "),
+    // The MCP output schema must be an object. The bridge validates the tagged reply union.
+    nativeResult: (payload) => toToolResult(mcpToolPayloadSchema.parse(payload)),
+  }),
+  defineCallerTool("odt_get_subagent", {
+    description:
+      "Inspect a direct child only for questions, errors or user requests. Latest run by default. History via odt_read_session (messageId=promptMessageId).",
+  }),
+  defineCallerTool("odt_answer_subagent_question", {
+    description:
+      "Answer only from task or user instructions. One array per question in order. Use option value, else label. Leave decisions, private input and approvals to users. Don't fetch results. They arrive automatically.",
+  }),
+  defineCallerTool("odt_stop_subagent", {
+    description:
+      "Cancel a direct child and descendants. No cleanup needed. Keeps results and edits.",
+  }),
 ] satisfies readonly OdtToolDefinition[];
 
 const registerTools = (

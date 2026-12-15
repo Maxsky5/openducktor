@@ -7,7 +7,10 @@ import type {
   OdtToolErrorPayload,
 } from "@openducktor/contracts";
 import {
+  fitsModelToolResponse,
+  isSubagentModelTool,
   odtBrowserToolResultSchema,
+  odtStructuredToolResult,
   readTaskAssetsResultSchema,
   readTaskArtifactsResultSchema,
   taskAssetMediaTypeSchema,
@@ -113,20 +116,10 @@ const readOdtToolErrorIssues = (cause: unknown): ZodIssueSummary[] | undefined =
   return normalizeOdtToolErrorIssues(cause.issues);
 };
 
-export const toToolResult = (payload: McpToolPayload): ToolResult => {
-  const result: ToolResult = {
-    content: [
-      {
-        type: "text",
-        text: JSON.stringify(payload),
-      },
-    ],
-  };
-  if (isStructuredToolPayload(payload)) {
-    result.structuredContent = payload;
-  }
-  return result;
-};
+export const toToolResult = (payload: McpToolPayload): ToolResult =>
+  isStructuredToolPayload(payload)
+    ? odtStructuredToolResult(payload)
+    : { content: [{ type: "text", text: JSON.stringify(payload) }] };
 
 export const toTaskAssetsToolResult = (
   payload: z.input<typeof readTaskAssetsResultSchema>,
@@ -183,7 +176,14 @@ export const toBrowserToolResult = (
     ),
 });
 
-export const toToolError = (cause: unknown): ToolResult => {
+const errorResult = (error: OdtToolErrorPayload["error"]): ToolResult => ({
+  content: [
+    { type: "text", text: JSON.stringify({ ok: false, error } satisfies OdtToolErrorPayload) },
+  ],
+  isError: true,
+});
+
+export const toToolError = (cause: unknown, toolName?: string): ToolResult => {
   const message = toErrorMessage(cause);
   const zodIssues = readZodIssues(cause);
   const odtIssues = readOdtToolErrorIssues(cause);
@@ -204,19 +204,16 @@ export const toToolError = (cause: unknown): ToolResult => {
   if (issues) {
     error.issues = issues;
   }
-  const errorPayload: OdtToolErrorPayload = {
-    ok: false,
-    error,
-  };
-  return {
-    content: [
-      {
-        type: "text",
-        text: JSON.stringify(errorPayload),
-      },
-    ],
-    isError: true,
-  };
+  const result = errorResult(error);
+  if (toolName && isSubagentModelTool(toolName) && !fitsModelToolResponse(result))
+    return errorResult({
+      code,
+      message:
+        toolName === "odt_list_subagent_models"
+          ? "The search error exceeds 4096 bytes. Check the profile and repeat the search without a cursor."
+          : "The launch error exceeds 4096 bytes. Check the exact model and profile. Retry a lost reply with the same request ID.",
+    });
+  return result;
 };
 
 type ArtifactResult = {

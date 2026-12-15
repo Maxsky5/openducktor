@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import {
   ODT_BROWSER_BRIDGE_TIMEOUT_MS,
   ODT_TOOL_SCHEMAS,
+  isOdtSubagentToolName,
   ODT_MCP_BRIDGE_VERSION,
   ODT_WORKFLOW_DESIGNER_TOOL_NAMES,
 } from "@openducktor/contracts";
@@ -160,10 +161,28 @@ describe("OdtHostBridgeClient", () => {
       code: "ODT_HOST_RESPONSE_INVALID",
       details: {
         missingToolNames: Object.keys(ODT_TOOL_SCHEMAS).filter(
-          (toolName) => toolName !== "odt_read_task",
+          (toolName) => toolName !== "odt_read_task" && !isOdtSubagentToolName(toolName),
         ),
       },
     });
+  });
+
+  test("accepts a legacy host but rejects an incomplete subagent tool set", async () => {
+    const toolNames = Object.keys(ODT_TOOL_SCHEMAS).filter((name) => !isOdtSubagentToolName(name));
+    const client = new OdtHostBridgeClient(
+      { baseUrl: "http://127.0.0.1:14327" },
+      {
+        fetchImpl: async () =>
+          jsonResponse({
+            bridgeVersion: ODT_MCP_BRIDGE_VERSION,
+            toolNames,
+            activeStatuses: TEST_ACTIVE_STATUSES,
+          }),
+      },
+    );
+    expect((await client.ready()).toolNames).toEqual(toolNames);
+    toolNames.push("odt_start_subagent");
+    await expect(client.ready()).rejects.toThrow("missing required subagent tools");
   });
 
   test("wraps host transport failures as bridge errors", async () => {

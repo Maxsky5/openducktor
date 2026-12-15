@@ -77,6 +77,7 @@ export const ODT_EVERY_SESSION_TOOL_NAMES = [
 export const ODT_WORKFLOW_AGENT_TOOL_NAMES = [
   ...ODT_ROLE_TOOL_NAMES,
   ...ODT_EVERY_SESSION_TOOL_NAMES,
+  ...ODT_SUBAGENT_TOOL_NAMES,
 ] as const;
 
 /**
@@ -99,6 +100,8 @@ export const ODT_READ_ONLY_TOOL_NAMES = [
   ...ODT_TASK_READ_TOOL_NAMES,
   ...ODT_BROWSER_READ_TOOL_NAMES,
   ...ODT_SESSION_READ_TOOL_NAMES,
+  "odt_list_subagent_models",
+  "odt_get_subagent",
 ] as const;
 
 export const ODT_MCP_TOOL_NAMES = ODT_WORKFLOW_AGENT_TOOL_NAMES;

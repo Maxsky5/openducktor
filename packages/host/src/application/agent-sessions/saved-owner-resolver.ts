@@ -47,6 +47,8 @@ export const createSavedOwnerResolver = ({
   resolve: ({ workspaceId, chain }) =>
     Effect.gen(function* () {
       const caller = chain.nativeCaller;
+      if (chain.runnerId !== runnerId)
+        return yield* unmanagedCaller(caller, "does not belong to this runner");
       yield* requireCheckout(yield* workspaceSettings.getLocalRepoConfig(workspaceId));
       const externalSessionIds = chain.sessionChain;
       const saved = yield* workspaceSessions.listRuntimeOwners({

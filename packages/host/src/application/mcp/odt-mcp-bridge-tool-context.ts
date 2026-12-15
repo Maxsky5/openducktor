@@ -2,6 +2,7 @@ import type { TaskWorkflowResolver, WorkspaceWorkflowPort } from "../../ports/ta
 import type {
   OdtBrowserToolName,
   OdtSessionToolName,
+  OdtSubagentToolName,
   WorkspaceScopedOdtToolName,
 } from "@openducktor/contracts";
 import type {
@@ -51,7 +52,7 @@ export type OdtMcpReadToolName = (typeof ODT_MCP_READ_TOOL_NAMES)[number];
 /** Workspace tools that act on tasks. Browser and session tools have their own handlers. */
 export type OdtMcpTaskToolName = Exclude<
   WorkspaceScopedOdtToolName,
-  OdtBrowserToolName | OdtSessionToolName
+  OdtBrowserToolName | OdtSessionToolName | OdtSubagentToolName
 >;
 
 export type OdtMcpMutationToolName = Exclude<OdtMcpTaskToolName, OdtMcpReadToolName>;
@@ -97,6 +98,7 @@ export type CreateOdtMcpToolContextInput = {
   /** The server part of the caller resolution: the saved owner of a caller chain. */
   savedOwners: SavedOwnerResolver;
   sessionTools: SessionTools;
+  subagents?: import("./odt-mcp-bridge-subagent-tools").SubagentTools | undefined;
   taskAssetReadService: OdtMcpTaskAssetReadService;
   taskService: OdtMcpTaskService;
   workspaceSettingsService: OdtMcpWorkspaceSettingsService;
@@ -107,6 +109,7 @@ export const createOdtMcpToolContext = ({
   workspaceWorkflows,
   savedOwners,
   sessionTools,
+  subagents,
   taskAssetReadService,
   taskService,
   workspaceSettingsService,
@@ -145,6 +148,7 @@ export const createOdtMcpToolContext = ({
     workspaceWorkflows,
     savedOwners,
     sessionTools,
+    subagents,
     taskAssetReadService,
     taskService,
     workspaceSettingsService,
@@ -184,6 +188,30 @@ export const resolveRequestCaller = (
     ? Effect.fail(rejectedCallerError(caller))
     : savedOwners.resolve({ workspaceId, chain: caller });
 
+export const isDirectCaller = (caller: NonNullable<OdtRequestCaller>, owner: RuntimeSessionOwner) =>
+  !("rejected" in caller) &&
+  caller.end === "root" &&
+  caller.sessionChain.length === 1 &&
+  caller.sessionChain[0] === owner.externalSessionId &&
+  caller.runtimeKind === owner.runtimeKind;
+
+export const resolveMutationCaller = (
+  context: OdtMcpToolContext,
+  caller: OdtRequestCaller,
+  workspaceId: string,
+) =>
+  Effect.gen(function* () {
+    if (caller === null) return undefined;
+    const owner = yield* resolveRequestCaller(context.savedOwners, workspaceId, caller);
+    if (owner.delegated)
+      return yield* new HostValidationError({
+        field: "caller",
+        message:
+          "A subagent cannot change tasks, artifacts, workflows or pull requests. Return the findings to the parent.",
+      });
+    return owner;
+  });
+
 /**
  * The saved root session of a managed caller. A call without a caller comes from a user client
  * and has no owner. A task session may act only on its own task.
@@ -196,9 +224,8 @@ export const resolveTaskCaller = (
   action: string,
 ): Effect.Effect<RuntimeSessionOwner | undefined, OdtMcpBridgeError> =>
   Effect.gen(function* () {
-    if (caller === null) return undefined;
-    const owner = yield* resolveRequestCaller(context.savedOwners, workspaceId, caller);
-    if (owner.kind === "task" && owner.taskId !== taskId) {
+    const owner = yield* resolveMutationCaller(context, caller, workspaceId);
+    if (owner?.kind === "task" && owner.taskId !== taskId) {
       return yield* new HostValidationError({
         field: "taskId",
         message: `Managed task sessions can ${action} only for their own task.`,

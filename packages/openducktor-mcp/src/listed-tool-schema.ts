@@ -133,6 +133,14 @@ export const getListedToolInputSchema = (
     ),
   );
 
+  if (toolName === "odt_start_subagent") {
+    // Search results also contain display names, which the launch model rejects.
+    const model = jsonObjectSchema.parse(jsonSchema.properties?.model);
+    jsonSchema.properties = {
+      ...jsonSchema.properties,
+      model: { ...model, additionalProperties: false },
+    };
+  }
   if (options.hideWorkspaceId && WORKSPACE_BOUND_TOOL_NAMES.has(toolName)) {
     return removeWorkspaceId(jsonSchema);
   }

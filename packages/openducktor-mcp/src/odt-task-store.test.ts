@@ -124,12 +124,16 @@ describe("OdtTaskStore", () => {
     const store = new OdtTaskStore({ hostUrl: "http://127.0.0.1:14327" }, { client });
 
     await expect(
-      store.callWorkspaceTask("odt_create_task", {
-        workspaceId: "repo",
-        title: "Bridge task",
-        issueType: "task",
-        priority: 2,
-      }),
+      store.callWithCaller(
+        "odt_create_task",
+        {
+          workspaceId: "repo",
+          title: "Bridge task",
+          issueType: "task",
+          priority: 2,
+        },
+        undefined,
+      ),
     ).resolves.toEqual(taskSummaryPayload);
 
     expect(calls).toEqual([

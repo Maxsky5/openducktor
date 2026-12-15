@@ -1,3 +1,5 @@
+import type { SubagentTools } from "../../../application/mcp/odt-mcp-bridge-subagent-tools";
+import { createAgentSessionRuntimeAdapterTestDouble } from "../../../test-support/service-test-doubles";
 import { createRunnerStoreTestPorts } from "../../../test-support/runner-store-test-doubles";
 import { createMachinePathsTestDouble } from "../../../test-support/worktree-bases";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -85,7 +87,7 @@ const task = taskCardFixture({
 });
 
 /** The task tools of the server, with one task and one owned session. */
-const serverToolInput = () => ({
+const serverToolInput = (saved = owner) => ({
   taskWorkflows: builtinTaskWorkflows,
   workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
   savedOwners: createSavedOwnerResolver({
@@ -93,7 +95,7 @@ const serverToolInput = () => ({
     workspaceSettings: { getLocalRepoConfig: () => Effect.succeed(repoConfig) },
     workspaceSessions: {
       listRuntimeOwners: ({ filter }) =>
-        Effect.succeed(filter?.externalSessionIds.includes(owner.externalSessionId) ? [owner] : []),
+        Effect.succeed(filter?.externalSessionIds.includes(saved.externalSessionId) ? [saved] : []),
     },
   }),
   taskAssetReadService: {
@@ -116,8 +118,8 @@ const serverToolInput = () => ({
 const unexpected = () => Effect.die(new Error("The test runs no Workflow designer tool."));
 
 /** The MCP server requests of the server, with the real task tools. */
-const serverRequests = (): McpServerRequestHandlers => {
-  const tools = serverToolInput();
+const serverRequests = (saved = owner, subagents?: SubagentTools): McpServerRequestHandlers => {
+  const tools = { ...serverToolInput(saved), subagents };
   return createMcpServerRequestHandlers({
     bridgeService: createOdtMcpServerTools(tools),
     workflowsService: { invokeForwarded: unexpected },
@@ -142,6 +144,7 @@ const postTo = (
   });
 
 type BridgeRunnerOptions = {
+  adapters?: typeof liveDeps.adapterRegistry.list;
   /** Replaces server requests, such as `mcp.toolInvoke`, of the real server tools. */
   requests?: Partial<McpServerRequestHandlers>;
 };
@@ -164,7 +167,7 @@ const bridgeLiveDeps = {
 };
 
 /** A runner core with a real MCP host bridge, over an embedded link to a server. */
-const openBridgeRunner = async ({ requests = {} }: BridgeRunnerOptions = {}) => {
+const openBridgeRunner = async ({ requests = {}, adapters }: BridgeRunnerOptions = {}) => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "openducktor-runner-mcp-")));
   cleanups.push(() => removeTestDirectory(root));
   const discoveryPath = path.join(root, "runtime", "mcp-bridge.json");
@@ -189,7 +192,13 @@ const openBridgeRunner = async ({ requests = {} }: BridgeRunnerOptions = {}) => 
         resolveConfiguredPath: (value: string) => value,
       }),
     },
-    () => bridgeLiveDeps,
+    () =>
+      adapters
+        ? {
+            ...bridgeLiveDeps,
+            adapterRegistry: { ...bridgeLiveDeps.adapterRegistry, list: adapters },
+          }
+        : bridgeLiveDeps,
     {
       ...server,
       "mcp.toolInvoke": (input, signal, emit) => {
@@ -237,6 +246,95 @@ const inProcessPayload = async (command: string, body: JSONType) => {
 };
 
 describe("MCP host bridge of the runner", () => {
+  test("requires one live caller, passes the literal launch over the link and blocks native descendant mutations", async () => {
+    const active: WorkspaceRuntimeSessionOwner = {
+      ...owner,
+      runtimeKind: "codex",
+      runtimeProfileId: "codex",
+      externalSessionId: "parent",
+      delegated: true,
+    };
+    const caller = { runtime: "codex", runtimeSessionId: "parent" };
+    const agent = (externalSessionId: string) => ({
+      ref: {
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "repo",
+        runtimeKind: "codex" as const,
+        externalSessionId,
+        workingDirectory: "/repo",
+      },
+      title: "Agent",
+      startedAt: "2026-02-01T04:05:06Z",
+      activity: "running" as const,
+      pendingApprovals: [],
+      pendingQuestions: [],
+      contextUsage: null,
+    });
+    const adapter = createAgentSessionRuntimeAdapterTestDouble(
+      { runtimeId: "runtime", runtimeKind: "codex", runtimeProfileId: "codex" },
+      {
+        listSnapshots: () =>
+          Effect.succeed([
+            agent("parent"),
+            { ...agent("native"), parentExternalSessionId: "parent" },
+          ]),
+      },
+    );
+    const body = {
+      workspaceId: "repo",
+      clientRequestId: "once",
+      prompt: "  /goal review @file  ",
+      title: "Look",
+      model: { runtimeKind: "claude", providerId: "claude", modelId: "opus" },
+    };
+    const launches: unknown[] = [];
+    const requests = serverRequests(active, {
+      odt_start_subagent: (sender, input) => {
+        launches.push({ sender, input });
+        return Effect.succeed({
+          returned: "started",
+          runId: "first",
+          subagentId: "worker",
+          status: "starting",
+        });
+      },
+      odt_get_subagent: unexpected,
+      odt_list_subagent_models: unexpected,
+      odt_answer_subagent_question: unexpected,
+      odt_stop_subagent: unexpected,
+    });
+    let count = 1;
+    const runner = await openBridgeRunner({
+      requests,
+      adapters: () => Array.from({ length: count }, () => adapter),
+    });
+    const ready = await runner.post("odt_mcp_ready", {});
+    expect(ready.body).toMatchObject({
+      toolNames: expect.arrayContaining(["odt_start_subagent", "odt_stop_subagent"]),
+    });
+    expect((await runner.post("odt_start_subagent", body)).status).toBe(400);
+    expect(await runner.post("odt_start_subagent", { ...body, caller })).toMatchObject({
+      status: 200,
+      body: { returned: "started", runId: "first", subagentId: "worker" },
+    });
+    const native = { ...caller, runtimeSessionId: "native" };
+    const impersonation = await runner.post("odt_start_subagent", { ...body, caller: native });
+    expect(impersonation.status).toBe(400);
+    expect(JSON.stringify(impersonation.body)).toContain("direct");
+    for (count of [0, 2])
+      expect((await runner.post("odt_start_subagent", { ...body, caller })).status).toBe(400);
+    expect(launches).toEqual([{ sender: { workspaceId: "repo", owner: active }, input: body }]);
+    count = 1;
+    const denied = await runner.post("odt_create_task", {
+      workspaceId: "repo",
+      title: "New",
+      issueType: "task",
+      priority: 1,
+      caller: native,
+    });
+    expect(denied.status).toBe(400);
+    expect(JSON.stringify(denied.body)).toContain("subagent cannot change");
+  });
   test("publishes its status to the server and stops with the runner", async () => {
     const runner = await openBridgeRunner();
     const { hostUrl } = runner.discovery;

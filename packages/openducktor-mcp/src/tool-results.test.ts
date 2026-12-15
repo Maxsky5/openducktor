@@ -51,6 +51,18 @@ describe("tool result error normalization", () => {
     expect(text).toBe(JSON.stringify(parsed));
   });
 
+  test("the model tool budget includes issue details and escaped JSON", () => {
+    const cause = new OdtToolError({
+      code: "ODT_TOOL_INPUT_INVALID",
+      message: "Invalid field",
+      details: { field: "\\".repeat(2000) },
+    });
+    const bounded = toToolError(cause, "odt_list_subagent_models");
+    expect(Buffer.byteLength(JSON.stringify(bounded))).toBeLessThanOrEqual(4096);
+    expect(bounded.content[0]?.text).toContain("repeat the search");
+    expect(toToolError(cause, "odt_read_task").content[0]?.text).toContain("details");
+  });
+
   test("preserves actionable messages for thrown primitive values", () => {
     expect(toErrorMessage(" bridge failed ")).toBe("bridge failed");
     expect(toErrorMessage(404)).toBe("404");

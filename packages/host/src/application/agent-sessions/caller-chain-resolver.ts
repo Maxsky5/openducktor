@@ -18,12 +18,14 @@ import { unmanagedCaller } from "./managed-caller-error";
 type LiveSessionSource = Pick<AgentSessionLiveAdapterPort, "resolveCallerBinding"> & {
   readonly binding: Pick<AgentSessionLiveAdapterBinding, "runtimeKind">;
   listSnapshots(): Effect.Effect<
-    ReadonlyArray<Pick<AgentSessionLiveSnapshot, "ref" | "parentExternalSessionId">>,
+    ReadonlyArray<
+      Pick<AgentSessionLiveSnapshot, "ref" | "parentExternalSessionId" | "statusUnavailableReason">
+    >,
     HostError
   >;
 };
 
-type CallerChainResolverInput = { workspaceId: string; caller: OdtCaller };
+type CallerChainResolverInput = { workspaceId: string; caller: OdtCaller; requireLive?: boolean };
 
 /**
  * Reads the calling session of a tool call and its live ancestors on this runner. The runner knows
@@ -77,15 +79,18 @@ export const createCallerChainResolver = ({
         .filter((source) => source.binding.runtimeKind === caller.runtime);
       const snapshots = yield* Effect.forEach(sources, (source) => source.listSnapshots());
       const parents = new Map<string, string | null>();
+      const active = new Map<string, number>();
       for (const snapshot of snapshots.flat()) {
         if (
-          snapshot.parentExternalSessionId !== undefined &&
           agentSessionRefsShareRuntimeStream(snapshot.ref, {
             runnerId,
             workspaceId,
             runtimeKind: caller.runtime,
           })
         ) {
+          const id = snapshot.ref.externalSessionId;
+          if (!snapshot.statusUnavailableReason) active.set(id, (active.get(id) ?? 0) + 1);
+          if (snapshot.parentExternalSessionId === undefined) continue;
           const previousParent = parents.get(snapshot.ref.externalSessionId);
           parents.set(
             snapshot.ref.externalSessionId,
@@ -95,15 +100,15 @@ export const createCallerChainResolver = ({
           );
         }
       }
-      return parents;
+      return { parents, active };
     });
 
   return {
-    resolve: ({ workspaceId, caller: nativeCaller }) =>
+    resolve: ({ workspaceId, caller: nativeCaller, requireLive }) =>
       Effect.gen(function* () {
         const caller = yield* toRuntimeSessionCaller(nativeCaller);
         // A subagent session calls with its own ID. Its live parent links lead to the root.
-        const parents = yield* readParentLinks(caller, workspaceId);
+        const { parents, active } = yield* readParentLinks(caller, workspaceId);
         let sessionId = caller.runtimeSessionId;
         const sessionChain = [sessionId];
         let end: OdtCallerChainEnd | undefined;
@@ -117,6 +122,11 @@ export const createCallerChainResolver = ({
             sessionId = parentId;
           }
         }
+        if (requireLive && (end !== "root" || sessionChain.some((id) => active.get(id) !== 1)))
+          return yield* unmanagedCaller(
+            nativeCaller,
+            "does not have a unique live session on this runner. Reopen the session",
+          );
         return { runnerId, runtimeKind: caller.runtime, nativeCaller, sessionChain, end };
       }),
   };

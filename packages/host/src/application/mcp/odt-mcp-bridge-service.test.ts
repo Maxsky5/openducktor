@@ -11,6 +11,7 @@ import {
 } from "../../test-support/task-service-test-double";
 import {
   ODT_MCP_TOOL_NAMES,
+  isOdtSubagentToolName,
   type RepoConfig,
   type TaskCard,
   type WorkflowTaskArtifact,
@@ -173,6 +174,26 @@ const createOdtMcpBridgeServiceForTest = (input: TestOdtMcpBridgeServiceInput) =
     },
   });
 describe("createOdtMcpBridgeService", () => {
+  test("model search input errors do not echo arbitrary unknown field names", async () => {
+    const service = createOdtMcpBridgeServiceForTest({
+      taskService: createTaskServiceTestDouble({}),
+      workspaceSettingsService: createWorkspaceSettingsService(),
+    });
+    const error = await Effect.runPromise(
+      Effect.flip(
+        service.invokeForwardedSessionTool(
+          "odt_list_subagent_models",
+          {
+            workspaceId: "repo",
+            ["🦆".repeat(2000)]: true,
+          },
+          null,
+        ),
+      ),
+    );
+    expect(error.message).toContain("listed model search fields");
+    expect(Buffer.byteLength(JSON.stringify(error.message))).toBeLessThan(4096);
+  });
   test("reports MCP tool coverage, the active states of the host workflows, and workspaces", async () => {
     const service = createOdtMcpBridgeServiceForTest({
       taskService: createTaskServiceTestDouble({}),
@@ -180,7 +201,7 @@ describe("createOdtMcpBridgeService", () => {
     });
     await expect(Effect.runPromise(service.ready())).resolves.toEqual({
       bridgeVersion: ODT_MCP_BRIDGE_VERSION,
-      toolNames: [...ODT_MCP_TOOL_NAMES],
+      toolNames: ODT_MCP_TOOL_NAMES.filter((name) => !isOdtSubagentToolName(name)),
       activeStatuses: [
         "open",
         "spec_ready",

@@ -27,6 +27,7 @@ import {
   type OdtMcpRunnerToolContext,
   type OdtMcpToolContext,
   resolveTaskCaller,
+  resolveMutationCaller,
 } from "./odt-mcp-bridge-tool-context";
 
 const RESPONSE_SCHEMAS = ODT_HOST_BRIDGE_RESPONSE_SCHEMAS;
@@ -56,7 +57,7 @@ export const executeOdtMcpMutationTool = (
 ): Effect.Effect<OdtMcpMutationToolResult, OdtMcpBridgeError> =>
   MUTATION_HANDLERS[toolName](context, input, caller);
 
-const executeCreateTask: OdtMcpMutationHandler = (context, input) =>
+const executeCreateTask: OdtMcpMutationHandler = (context, input, caller) =>
   Effect.gen(function* () {
     const { workspaceScopeForWorkspace, taskService } = context;
     const parsed = yield* parseToolInput(
@@ -65,6 +66,7 @@ const executeCreateTask: OdtMcpMutationHandler = (context, input) =>
       input,
     );
     const { workspaceId } = yield* workspaceScopeForWorkspace(parsed.workspaceId ?? "");
+    yield* resolveMutationCaller(context, caller, workspaceId);
     const created = yield* taskService.createTask({
       workspaceId,
       task: {
@@ -82,7 +84,7 @@ const executeCreateTask: OdtMcpMutationHandler = (context, input) =>
     );
   });
 
-const executeUpdateTask: OdtMcpMutationHandler = (context, input) =>
+const executeUpdateTask: OdtMcpMutationHandler = (context, input, caller) =>
   Effect.gen(function* () {
     const { taskScopeForWorkspace, taskService } = context;
     const parsed = yield* parseToolInput(
@@ -94,6 +96,7 @@ const executeUpdateTask: OdtMcpMutationHandler = (context, input) =>
       parsed.workspaceId ?? "",
       parsed.taskId,
     );
+    yield* resolveMutationCaller(context, caller, workspaceId);
     const patch = buildTaskUpdatePatch(task, parsed);
     if (Object.keys(patch).length === 0) {
       return yield* parseResponse(
@@ -177,7 +180,7 @@ const executeApplyWorkflowEvent: OdtMcpMutationHandler = (context, input, caller
     );
   });
 
-const executeSetPullRequest: OdtMcpMutationHandler = (context, input) =>
+const executeSetPullRequest: OdtMcpMutationHandler = (context, input, caller) =>
   Effect.gen(function* () {
     const { taskScopeForWorkspace, taskService } = context;
     const parsed = yield* parseToolInput(
@@ -189,6 +192,7 @@ const executeSetPullRequest: OdtMcpMutationHandler = (context, input) =>
       parsed.workspaceId ?? "",
       parsed.taskId,
     );
+    yield* resolveMutationCaller(context, caller, workspaceId);
     const pullRequest = yield* taskService.linkPullRequest({
       workspaceId,
       taskId: task.id,

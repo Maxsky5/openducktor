@@ -118,7 +118,9 @@ export const requireWorkflowDesignerCaller = (
   return savedOwners.resolve({ workspaceId, chain: caller }).pipe(
     Effect.mapError(callerFailure),
     Effect.flatMap((owner) =>
-      owner.kind === "workspace" && owner.roleSnapshotId === BUILTIN_WORKFLOW_DESIGNER_ROLE_ID
+      !owner.delegated &&
+      owner.kind === "workspace" &&
+      owner.roleSnapshotId === BUILTIN_WORKFLOW_DESIGNER_ROLE_ID
         ? Effect.succeed(caller)
         : Effect.fail(designerCallerError(toolName, callerDescription(owner))),
     ),
