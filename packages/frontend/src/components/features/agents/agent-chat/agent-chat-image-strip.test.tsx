@@ -10,6 +10,7 @@ import {
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
+import { Activity } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MarkdownView } from "@/components/ui/markdown-view";
 import { localImageQueryOptions } from "@/state/queries/local-images";
@@ -96,8 +97,8 @@ describe("AgentChatImageStrip and transcript image integration", () => {
     try {
       const strip = screen.getByRole("region", { name: "Tool run images" });
       const secondButton = await within(strip).findByRole("button", { name: "Open second.png" });
-      expect(within(strip).getByRole("img", { name: "first.png" }).getAttribute("src")).toBe(
-        "data:image/png;base64,AAAA",
+      expect(within(strip).getByRole("img", { name: "first.png" }).getAttribute("src")).toMatch(
+        /^blob:/,
       );
       expect(localImageRead).toHaveBeenCalledTimes(2);
 
@@ -272,7 +273,7 @@ describe("AgentChatImageStrip and transcript image integration", () => {
     }));
     const connection = createTestClientConnection({ client: { localImageRead } });
     connection.queryClient.setQueryData(
-      localImageQueryOptions(TEST_RUNNER_ID, "/repo/cached.png", "rev-1").queryKey,
+      localImageQueryOptions(TEST_RUNNER_ID, "/repo/cached.png").queryKey,
       {
         mediaType: "image/png",
         bytesBase64: "EEEE",
@@ -291,7 +292,6 @@ describe("AgentChatImageStrip and transcript image integration", () => {
               id: "cached-1",
               path: "/repo/cached.png",
               name: "cached.png",
-              revision: "rev-1",
               pending: false,
             },
           ]}
@@ -300,10 +300,57 @@ describe("AgentChatImageStrip and transcript image integration", () => {
     );
     try {
       expect(screen.queryByRole("status")).toBeNull();
-      expect(screen.getByRole("img", { name: "cached.png" }).getAttribute("src")).toBe(
-        "data:image/png;base64,EEEE",
-      );
+      expect(screen.getByRole("img", { name: "cached.png" }).getAttribute("src")).toMatch(/^blob:/);
       expect(localImageRead).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("keeps local images cached across Activity hidden and visible session switches without refetching", async () => {
+    const localImageRead = mock(async (): Promise<LocalImageReadResult> => ({
+      mediaType: "image/png",
+      bytesBase64: "AAAA",
+      width: 1200,
+      height: 800,
+    }));
+    const connection = createTestClientConnection({ client: { localImageRead } });
+    const images = [
+      {
+        kind: "local_file" as const,
+        id: "switch-1",
+        path: "/repo/switch.png",
+        name: "switch.png",
+        pending: false,
+      },
+    ];
+    const renderStrip = (mode: "visible" | "hidden") => (
+      <QueryProvider connection={connection}>
+        <Activity mode={mode}>
+          <AgentChatImageStrip runnerId={TEST_RUNNER_ID} images={images} />
+        </Activity>
+      </QueryProvider>
+    );
+
+    const view = render(renderStrip("visible"));
+    try {
+      const initialImg = await screen.findByRole("img", { name: "switch.png" });
+      const initialSrc = initialImg.getAttribute("src");
+      expect(initialSrc).toMatch(/^blob:/);
+      expect(localImageRead).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        view.rerender(renderStrip("hidden"));
+      });
+      await act(async () => {
+        view.rerender(renderStrip("visible"));
+      });
+
+      expect(screen.queryByRole("status")).toBeNull();
+      const restoredImg = screen.getByRole("img", { name: "switch.png" });
+      expect(restoredImg).toBe(initialImg);
+      expect(restoredImg.getAttribute("src")).toBe(initialSrc);
+      expect(localImageRead).toHaveBeenCalledTimes(1);
     } finally {
       view.unmount();
     }
@@ -336,7 +383,6 @@ describe("AgentChatImageStrip and transcript image integration", () => {
               id: "tile-1",
               path: "/repo/slow.png",
               name: "slow.png",
-              revision: "rev-1",
               pending: true,
             },
             readyTile,
@@ -367,7 +413,6 @@ describe("AgentChatImageStrip and transcript image integration", () => {
                 id: "tile-1",
                 path: "/repo/slow.png",
                 name: "slow.png",
-                revision: "rev-2",
                 pending: false,
               },
               readyTile,

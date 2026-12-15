@@ -152,7 +152,7 @@ const resolveMobileStripTile = (
       };
     }
     case "local_file": {
-      const recyclingKey = localImageRecyclingKey(runnerId, source.path, source.revision);
+      const recyclingKey = localImageRecyclingKey(runnerId, source.path);
       const width = tileWidthForRatio(knownAspectRatio(recyclingKey));
       if (source.pending || !visible) {
         return {
@@ -297,7 +297,7 @@ function ToolImageStripWithQueries({
   const localQueryConfigs = useMemo(() => {
     if (localSources.length === 0) return EMPTY_LOCAL_QUERY_CONFIGS;
     return localSources.map((source) => ({
-      ...localImageResourceQueryOptions(files, host, runnerId, source.path, source.revision),
+      ...localImageResourceQueryOptions(files, host, runnerId, source.path),
       enabled: visible && !source.pending,
     }));
   }, [files, host, localSources, runnerId, visible]);

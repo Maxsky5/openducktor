@@ -11,7 +11,12 @@ import {
   EMPTY_DEFERRED_RESOLUTIONS,
   useDeferredToolImages,
 } from "@openducktor/frontend-core/sessions/messages/use-deferred-tool-images";
-import { QueryClientContext, useQueries, type UseQueryResult } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  QueryClientContext,
+  useQueries,
+  type UseQueryResult,
+} from "@tanstack/react-query";
 import { AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
 import {
   memo,
@@ -29,7 +34,11 @@ import { MediaPreviewDialog, type MediaPreviewItem } from "@/components/ui/media
 import { Skeleton } from "@/components/ui/skeleton";
 import { OnSessionViewHide } from "@/features/session-navigation/session-view-visibility";
 import { cn } from "@/lib/utils";
-import { localImageDataUrl, localImageQueryOptions } from "@/state/queries/local-images";
+import {
+  getKnownLocalImageDimensions,
+  localImageQueryOptions,
+  localImageUrl,
+} from "@/state/queries/local-images";
 import { useChatFileLinks } from "./agent-chat-file-link-context";
 import "./agent-chat-image-strip.css";
 
@@ -52,6 +61,7 @@ type ResolvedTile =
       id: string;
       label: string;
       pending: boolean;
+      aspectRatio?: number | undefined;
     }
   | {
       kind: "error";
@@ -101,6 +111,7 @@ type AgentChatImageStripInternalProps = AgentChatImageStripProps & {
 };
 
 type AgentChatImageStripWithQueriesProps = AgentChatImageStripInternalProps & {
+  queryClient: QueryClient;
   localSources: readonly LocalFileToolImage[];
   deferredSources: readonly DeferredToolImage[];
 };
@@ -181,8 +192,16 @@ const resolveDesktopStripTile = (
       return { kind: "loading", id: source.id, label: source.name, pending: false };
     }
     case "local_file": {
+      const known = getKnownLocalImageDimensions(source.path);
+      const knownAspectRatio = known ? clampRatio(known.width, known.height) : undefined;
       if (source.pending) {
-        return { kind: "loading", id: source.id, label: source.name, pending: true };
+        return {
+          kind: "loading",
+          id: source.id,
+          label: source.name,
+          pending: true,
+          aspectRatio: knownAspectRatio,
+        };
       }
       if (runnerId === null || !hasLocalQueryClient) {
         return {
@@ -213,7 +232,13 @@ const resolveDesktopStripTile = (
           height: query.height,
         };
       }
-      return { kind: "loading", id: source.id, label: source.name, pending: false };
+      return {
+        kind: "loading",
+        id: source.id,
+        label: source.name,
+        pending: false,
+        aspectRatio: knownAspectRatio,
+      };
     }
   }
 };
@@ -241,6 +266,7 @@ function AgentChatImageStripRoot(props: AgentChatImageStripInternalProps): React
     return (
       <AgentChatImageStripWithQueries
         {...props}
+        queryClient={queryClient}
         localSources={localSources}
         deferredSources={deferredSources}
       />
@@ -292,6 +318,7 @@ export function AgentChatImageStripFrame({
  * images paint on the first render with no intermediate state mirror or loading flash.
  */
 function AgentChatImageStripWithQueries({
+  queryClient,
   localSources,
   deferredSources,
   runnerId,
@@ -300,7 +327,7 @@ function AgentChatImageStripWithQueries({
   const localQueryConfigs = useMemo(() => {
     if (runnerId === null || localSources.length === 0) return EMPTY_LOCAL_QUERY_CONFIGS;
     return localSources.map((source) => ({
-      ...localImageQueryOptions(runnerId, source.path, source.revision),
+      ...localImageQueryOptions(runnerId, source.path),
       enabled: !source.pending,
     }));
   }, [localSources, runnerId]);
@@ -318,7 +345,10 @@ function AgentChatImageStripWithQueries({
         } else if (query.isSuccess) {
           byId[source.id] = {
             kind: "ready",
-            src: localImageDataUrl(query.data),
+            src: localImageUrl(
+              query.data,
+              runnerId ? { client: queryClient, runnerId, path: source.path } : undefined,
+            ),
             mediaType: query.data.mediaType,
             width: query.data.width,
             height: query.data.height,
@@ -329,7 +359,7 @@ function AgentChatImageStripWithQueries({
       }
       return byId;
     },
-    [localSources],
+    [localSources, queryClient, runnerId],
   );
 
   const localQueryById = useQueries({ queries: localQueryConfigs, combine: combineLocal });
@@ -446,7 +476,7 @@ const AgentChatImageStripView = memo(function AgentChatImageStripView({
       }
       setOpenInitialIndex(0);
     },
-    [resolvedTiles, setOpenInitialIndex],
+    [resolvedTiles],
   );
 
   const updateScrollEdges = useCallback(() => {
@@ -507,7 +537,11 @@ const AgentChatImageStripView = memo(function AgentChatImageStripView({
                 key={tile.id}
                 role="status"
                 aria-label={tile.pending ? `Reading ${tile.label}` : `Loading ${tile.label}`}
-                className="flex h-24 w-36 shrink-0 overflow-hidden rounded-lg border border-border bg-card"
+                style={tile.aspectRatio ? { aspectRatio: String(tile.aspectRatio) } : undefined}
+                className={cn(
+                  "flex h-24 shrink-0 overflow-hidden rounded-lg border border-border bg-card",
+                  !tile.aspectRatio && "w-36",
+                )}
               >
                 <Skeleton className="size-full rounded-none motion-reduce:animate-none" />
               </div>
@@ -533,7 +567,7 @@ const AgentChatImageStripView = memo(function AgentChatImageStripView({
 
           const naturalRatio = tile.width && tile.height ? tile.width / tile.height : undefined;
           const aspectRatio =
-            tile.width && tile.height ? clampRatio(tile.width, tile.height) : undefined;
+            naturalRatio !== undefined ? Math.min(2.2, Math.max(0.72, naturalRatio)) : undefined;
           // Ultra-wide captures (> 2.2:1) fit inside the frame with object-contain so edge text
           // and buttons are never clipped horizontally; standard and portrait captures fill cleanly.
           const isUltraWide = naturalRatio !== undefined && naturalRatio > 2.2;
@@ -557,6 +591,8 @@ const AgentChatImageStripView = memo(function AgentChatImageStripView({
                 <img
                   src={tile.src}
                   alt={tile.label}
+                  width={tile.width}
+                  height={tile.height}
                   decoding="async"
                   onLoad={updateScrollEdges}
                   className={cn(

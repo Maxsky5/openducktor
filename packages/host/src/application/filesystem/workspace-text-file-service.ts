@@ -15,6 +15,7 @@ import {
 } from "@openducktor/contracts";
 import { Data, Effect } from "effect";
 import { z } from "zod";
+import { readImageDimensions } from "../attachments/image-dimensions";
 import { HostValidationError, type HostValidationErrorAggregate } from "../../effect/host-errors";
 import type {
   FilesystemFileOperationError,
@@ -319,9 +320,10 @@ export const createWorkspaceTextFileService = (
           message: `File '${relativePath}' is empty. Select a file with content.`,
           details: input,
         });
-      if (mime)
-        return workspaceTextFileReadResultSchema.parse({
-          kind: "image",
+      if (mime) {
+        const dimensions = readImageDimensions(snapshot.bytes);
+        const base = {
+          kind: "image" as const,
           rootPath: canonicalRoot,
           relativePath,
           mime,
@@ -329,7 +331,13 @@ export const createWorkspaceTextFileService = (
           size: snapshot.size,
           mtimeMs: snapshot.mtimeMs,
           revision: snapshot.revision,
-        });
+        };
+        return workspaceTextFileReadResultSchema.parse(
+          dimensions === null
+            ? base
+            : { ...base, width: dimensions.width, height: dimensions.height },
+        );
+      }
       if (isBinaryBytes(snapshot.bytes)) {
         return workspaceTextFileReadResultSchema.parse({
           kind: "unsupported",

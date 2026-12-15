@@ -12,7 +12,7 @@ import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-f
 
 setupTestingLibraryFakeTimers();
 
-test("bounds image reads, cancels queued reads on close, and releases unused image data", async () => {
+test("bounds image reads, cancels queued reads on close, and retains completed image data within budget", async () => {
   const names = ["one.png", "two.png", "three.png", "four.png"];
   const pending = new Map(
     names.map((name) => [name, Promise.withResolvers<WorkspaceTextFileReadResult>()]),
@@ -89,9 +89,14 @@ test("bounds image reads, cancels queued reads on close, and releases unused ima
             queryKey: filesystemQueryKeys.textFileRoot(TEST_RUNNER_ID, "/repo/docs"),
           })
           .filter(([, data]) => data?.kind === "image"),
-      ).toHaveLength(1),
+      ).toHaveLength(2),
     );
     expect(client.getQueryData<WorkspaceTextFileReadResult>(sharedKey)).toEqual(result(first));
+    expect(
+      client.getQueryData<WorkspaceTextFileReadResult>(
+        filesystemQueryKeys.image(TEST_RUNNER_ID, "/repo/docs", first, { kind: "local" }),
+      ),
+    ).toEqual(result(first));
     expect(read).toHaveBeenCalledTimes(3);
   } finally {
     view.unmount();
@@ -149,9 +154,8 @@ test("keeps each Markdown image tied to its file across pending reads and report
       </QueryProvider>
     );
     view.rerender(nextView("../media/plot.png"));
-    expect((await view.findByRole("img", { name: "Plot" })).getAttribute("src")).toBe(
-      "data:image/png;base64,bmV3",
-    );
+    const plotSrc = (await view.findByRole("img", { name: "Plot" })).getAttribute("src");
+    expect(plotSrc).toMatch(/^blob:/);
     expect(resolvePath).toHaveBeenCalledWith(TEST_RUNNER_ID, "C:/repo/notes/../media/plot.png");
     await act(async () => {
       pending.resolve({
@@ -166,9 +170,7 @@ test("keeps each Markdown image tied to its file across pending reads and report
       });
       await pending.promise;
     });
-    expect(view.getByRole("img", { name: "Plot" }).getAttribute("src")).toBe(
-      "data:image/png;base64,bmV3",
-    );
+    expect(view.getByRole("img", { name: "Plot" }).getAttribute("src")).toBe(plotSrc);
     fireEvent.error(view.getByRole("img", { name: "Plot" }));
     expect(view.getByRole("status").textContent).toContain("could not be displayed");
     view.rerender(nextView("./gone.png"));

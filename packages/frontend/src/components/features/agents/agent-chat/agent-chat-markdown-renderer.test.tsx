@@ -142,13 +142,12 @@ describe("AgentChatMarkdownRenderer", () => {
     );
 
     await waitFor(() =>
-      expect(view.getByRole("img", { name: "Shot" }).getAttribute("src")).toBe(
-        "data:image/png;base64,AAAA",
-      ),
+      expect(view.getByRole("img", { name: "Shot" }).getAttribute("src")).toMatch(/^blob:/),
     );
-    expect(view.getByRole("img", { name: "File" }).getAttribute("src")).toBe(
-      "data:image/png;base64,BBBB",
-    );
+    const shotSrc = view.getByRole("img", { name: "Shot" }).getAttribute("src");
+    const fileSrc = view.getByRole("img", { name: "File" }).getAttribute("src");
+    expect(fileSrc).toMatch(/^blob:/);
+    expect(fileSrc).not.toBe(shotSrc);
     expect(view.getByRole("img", { name: "Web" }).getAttribute("src")).toBe("https://x.dev/a.png");
     expect(localImageRead.mock.calls.map(([input]) => input.path).sort()).toEqual([
       "/tmp/a b.png",

@@ -7,12 +7,8 @@ import {
 } from "@/platform/resource-files";
 import { keepAspectRatio } from "./image-aspect-ratio";
 
-export const localImageRecyclingKey = (
-  runnerId: RunnerId,
-  path: string,
-  revision?: string,
-): string =>
-  revision ? `local-image:${runnerId}:${path}:${revision}` : `local-image:${runnerId}:${path}`;
+export const localImageRecyclingKey = (runnerId: RunnerId, path: string): string =>
+  `local-image:${runnerId}:${path}`;
 
 /**
  * Reads a host image file via `localImageRead` and writes the bytes straight to a device cache
@@ -24,12 +20,9 @@ export const localImageResourceQueryOptions = (
   host: ClientConnection["host"],
   runnerId: RunnerId,
   path: string,
-  revision?: string,
 ) => {
-  const recyclingKey = localImageRecyclingKey(runnerId, path, revision);
-  const key = revision
-    ? ["local-image", runnerId, path, revision]
-    : ["local-image", runnerId, path];
+  const recyclingKey = localImageRecyclingKey(runnerId, path);
+  const key = ["local-image", runnerId, path];
   return base64ResourceFileQueryOptions(files, key, async (signal): Promise<Base64Resource> => {
     const result = await host.client.localImageRead({ runnerId, path });
     signal.throwIfAborted();

@@ -88,7 +88,6 @@ describe("extractToolCallImages", () => {
         id: "local:/repo/mockups/sidebar.png",
         path: "/repo/mockups/sidebar.png",
         name: "sidebar.png",
-        revision: "c1:running",
         pending: true,
       },
     ]);
@@ -126,7 +125,6 @@ describe("extractToolCallImages", () => {
         id: "local:/tmp/page.png",
         path: "/tmp/page.png",
         name: "page.png",
-        revision: "browser-1:completed",
         pending: false,
       },
     ]);
@@ -290,7 +288,7 @@ describe("extractToolCallImages", () => {
 });
 
 describe("readToolRunImages", () => {
-  test("deduplicates repeated image reads, advances revision on completion, and keeps order", () => {
+  test("deduplicates repeated image reads, clears pending on completion, and keeps order", () => {
     const rows: ToolRunRow[] = [
       makeRunRow(
         "r1",
@@ -334,7 +332,6 @@ describe("readToolRunImages", () => {
         id: "local:/repo/a.png",
         path: "/repo/a.png",
         name: "a.png",
-        revision: "c4:2000",
         pending: false,
       },
       {
@@ -342,7 +339,6 @@ describe("readToolRunImages", () => {
         id: "local:/repo/b.png",
         path: "/repo/b.png",
         name: "b.png",
-        revision: "c3:running",
         pending: true,
       },
     ]);

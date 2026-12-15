@@ -1,33 +1,21 @@
 import type { RunnerId } from "@openducktor/contracts";
-import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle } from "lucide-react";
-import { type CSSProperties, type ReactElement, useEffect } from "react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
+import { QueryClientContext, useQuery } from "@tanstack/react-query";
+import { AlertTriangle } from "lucide-react";
+import { type CSSProperties, type ReactElement, useContext } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { localImageDataUrl, localImageQueryOptions } from "@/state/queries/local-images";
+import {
+  getKnownLocalImageDimensions,
+  localImageQueryOptions,
+  localImageUrl,
+} from "@/state/queries/local-images";
 import {
   IMAGE_MEDIA_TYPE_ATTR,
   LOCAL_IMAGE_PATH_ATTR,
   MARKDOWN_IMAGE_CLASS_NAME,
 } from "./markdown-variants";
-
-type ImageDimensions = { readonly width: number; readonly height: number };
-
-const MAX_KNOWN_DIMENSIONS = 256;
-const knownDimensionsByPath = new Map<string, ImageDimensions>();
-
-const rememberDimensions = (path: string, width?: number, height?: number): void => {
-  if (!width || !height || width <= 0 || height <= 0) return;
-  if (knownDimensionsByPath.has(path)) {
-    knownDimensionsByPath.delete(path);
-  } else if (knownDimensionsByPath.size >= MAX_KNOWN_DIMENSIONS) {
-    const oldest = knownDimensionsByPath.keys().next().value;
-    if (oldest !== undefined) knownDimensionsByPath.delete(oldest);
-  }
-  knownDimensionsByPath.set(path, { width, height });
-};
 
 /** A Markdown image of a host file, such as `![Shot](/tmp/shot.png)` in an agent reply. */
 export function MarkdownLocalImage({
@@ -43,19 +31,14 @@ export function MarkdownLocalImage({
   runnerId?: RunnerId | null | undefined;
   className?: string | undefined;
 }): ReactElement {
+  const queryClient = useContext(QueryClientContext);
   // Prefer the session's owning runner when provided; fall back to the host's embedded runner.
   const embeddedRunnerId = useEmbeddedRunnerId();
   const runnerId = explicitRunnerId ?? embeddedRunnerId;
   const image = useQuery(localImageQueryOptions(runnerId, path));
-  const dataWidth = image.data?.width;
-  const dataHeight = image.data?.height;
-
-  useEffect(() => {
-    rememberDimensions(path, dataWidth, dataHeight);
-  }, [dataHeight, dataWidth, path]);
 
   if (image.isPending) {
-    const known = knownDimensionsByPath.get(path);
+    const known = getKnownLocalImageDimensions(path);
     const placeholderStyle: CSSProperties | undefined = known
       ? {
           aspectRatio: `${known.width} / ${known.height}`,
@@ -69,7 +52,7 @@ export function MarkdownLocalImage({
         style={placeholderStyle}
         className={cn(
           "relative my-2 block max-h-96 max-w-full overflow-hidden rounded-lg border border-border/70 bg-muted/30",
-          !known && "h-48 w-80",
+          !known && "h-48 w-full max-w-80",
           className,
         )}
         data-citation-skip
@@ -93,11 +76,15 @@ export function MarkdownLocalImage({
       </span>
     );
   }
+  const src = localImageUrl(
+    image.data,
+    queryClient && runnerId ? { client: queryClient, runnerId, path } : undefined,
+  );
   return (
     <img
       alt={alt ?? ""}
       title={title}
-      src={localImageDataUrl(image.data)}
+      src={src}
       width={image.data.width}
       height={image.data.height}
       decoding="async"

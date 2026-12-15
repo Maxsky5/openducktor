@@ -494,83 +494,77 @@ describe("TaskExecutionSelectedFilePreview", () => {
     });
   }
 
-  previewTest("bounds image reads across file switches and drops unused image data", async () => {
-    const files = ["one.png", "two.JPG", "three.webp", "four.svg"].map((relativePath) => ({
-      rootPath: "/tmp",
-      relativePath,
-      access: "local" as const,
-    }));
-    const reads = files.map(() => Promise.withResolvers<WorkspaceTextFileReadResult>());
-    const result = (index: number): WorkspaceTextFileReadResult => ({
-      kind: "image",
-      ...files[index]!,
-      mime: "image/png",
-      base64: "aW1hZ2U=",
-      revision: `image-${index}`,
-      size: 5,
-      mtimeMs: 1,
-    });
-    readTextFileMock.mockImplementation((input: { relativePath: string }) => {
-      const index = files.findIndex((file) => file.relativePath === input.relativePath);
-      return reads[index]!.promise;
-    });
-    const content = (index: number) =>
-      renderPreview({ selectedFile: files[index]!, onClose: () => {} });
-    const view = await act(async () => render(content(0)));
-    const client = latestQueryClient!;
-    try {
-      expect(readTextFileMock).toHaveBeenCalledTimes(1);
-      await act(async () => view.rerender(content(1)));
-      expect(readTextFileMock).toHaveBeenCalledTimes(2);
-      for (const index of [2, 3]) {
-        await act(async () => view.rerender(content(index)));
-        expect(
-          client.isFetching({
-            queryKey: filesystemQueryKeys.textFile(
-              TEST_RUNNER_ID,
-              "/tmp",
-              files[index]!.relativePath,
-              {
-                kind: "local",
-              },
-            ),
-          }),
-        ).toBe(1);
+  previewTest(
+    "bounds image reads across file switches and reuses cached image data on return",
+    async () => {
+      const files = ["one.png", "two.JPG", "three.webp", "four.svg"].map((relativePath) => ({
+        rootPath: "/tmp",
+        relativePath,
+        access: "local" as const,
+      }));
+      const reads = files.map(() => Promise.withResolvers<WorkspaceTextFileReadResult>());
+      const result = (index: number): WorkspaceTextFileReadResult => ({
+        kind: "image",
+        ...files[index]!,
+        mime: "image/png",
+        base64: "aW1hZ2U=",
+        revision: `image-${index}`,
+        size: 5,
+        mtimeMs: 1,
+      });
+      readTextFileMock.mockImplementation((input: { relativePath: string }) => {
+        const index = files.findIndex((file) => file.relativePath === input.relativePath);
+        return reads[index]!.promise;
+      });
+      const content = (index: number) =>
+        renderPreview({ selectedFile: files[index]!, onClose: () => {} });
+      const view = await act(async () => render(content(0)));
+      const client = latestQueryClient!;
+      try {
+        expect(readTextFileMock).toHaveBeenCalledTimes(1);
+        await act(async () => view.rerender(content(1)));
+        expect(readTextFileMock).toHaveBeenCalledTimes(2);
+        for (const index of [2, 3]) {
+          await act(async () => view.rerender(content(index)));
+          expect(
+            client.isFetching({
+              queryKey: filesystemQueryKeys.textFile(
+                TEST_RUNNER_ID,
+                "/tmp",
+                files[index]!.relativePath,
+                {
+                  kind: "local",
+                },
+              ),
+            }),
+          ).toBe(1);
+        }
+        expect(readTextFileMock).toHaveBeenCalledTimes(2);
+        await act(async () => reads[0]!.resolve(result(0)));
+        expect(readTextFileMock).toHaveBeenCalledTimes(3);
+        expect(readTextFileMock.mock.calls.at(-1)?.[0]).toEqual(localRequest(files[3]!));
+        await act(async () => {
+          reads[1]!.resolve(result(1));
+          reads[3]!.resolve(result(3));
+        });
+        await screen.findByRole("img", { name: "four.svg" });
+        // Hiding and returning to a completed image reuses its cached entry without another read.
+        await act(async () =>
+          view.rerender(renderPreview({ selectedFile: null, onClose: () => {} })),
+        );
+        await act(async () => view.rerender(content(3)));
+        expect(screen.getByRole("img", { name: "four.svg" })).toBeTruthy();
+        expect(readTextFileMock).toHaveBeenCalledTimes(3);
+      } finally {
+        view.unmount();
+        await act(async () => {
+          reads.forEach((read, index) => read.resolve(result(index)));
+          await Promise.all(reads.map((read) => read.promise));
+        });
+        client.clear();
       }
-      expect(readTextFileMock).toHaveBeenCalledTimes(2);
-      await act(async () => reads[0]!.resolve(result(0)));
-      expect(readTextFileMock).toHaveBeenCalledTimes(3);
-      expect(readTextFileMock.mock.calls.at(-1)?.[0]).toEqual(localRequest(files[3]!));
-      await act(async () => {
-        reads[1]!.resolve(result(1));
-        reads[3]!.resolve(result(3));
-      });
-      await screen.findByRole("img", { name: "four.svg" });
-      await waitFor(() =>
-        expect(
-          client.getQueryCache().findAll({
-            queryKey: filesystemQueryKeys.textFileRoot(TEST_RUNNER_ID, "/tmp"),
-          }),
-        ).toHaveLength(1),
-      );
-      view.unmount();
-      await waitFor(() =>
-        expect(
-          client.getQueryCache().findAll({
-            queryKey: filesystemQueryKeys.textFileRoot(TEST_RUNNER_ID, "/tmp"),
-          }),
-        ).toHaveLength(0),
-      );
-      expect(readTextFileMock).toHaveBeenCalledTimes(3);
-    } finally {
-      view.unmount();
-      await act(async () => {
-        reads.forEach((read, index) => read.resolve(result(index)));
-        await Promise.all(reads.map((read) => read.promise));
-      });
-      client.clear();
-    }
-  });
+    },
+  );
 
   // This flow loads the real rich editor and its Markdown extensions.
   previewTest(
@@ -613,7 +607,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       await reportRequested.promise;
       await runAsyncUiAction(() => report.resolve(textFileResult(selectedFile, markdown)));
       const image = await screen.findByRole("img", { name: "Diagram" }, { timeout: 4_000 });
-      await waitFor(() => expect(image.getAttribute("src")).toBe("data:image/png;base64,aW1hZ2U="));
+      await waitFor(() => expect(image.getAttribute("src")).toMatch(/^blob:/));
       expect(readTextFileMock).toHaveBeenCalledWith({
         runnerId: TEST_RUNNER_ID,
         rootPath: "/tmp/assets",
@@ -673,9 +667,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       );
       expect(screen.getByRole("alert").textContent).toContain("Raw HTML");
       await waitFor(() =>
-        expect(preview.querySelector('img[alt="Diagram"]')?.getAttribute("src")).toBe(
-          "data:image/png;base64,aW1hZ2U=",
-        ),
+        expect(preview.querySelector('img[alt="Diagram"]')?.getAttribute("src")).toMatch(/^blob:/),
       );
     },
     5000,
@@ -831,13 +823,6 @@ describe("TaskExecutionSelectedFilePreview", () => {
           ),
         ).toBe(result),
       );
-      await waitFor(() =>
-        expect(
-          latestQueryClient?.getQueryData(
-            filesystemQueryKeys.image(TEST_RUNNER_ID, "/repo", "first.png"),
-          ),
-        ).toBeUndefined(),
-      );
       await act(async () =>
         view.rerender(
           renderPreview({
@@ -880,12 +865,17 @@ describe("TaskExecutionSelectedFilePreview", () => {
         mime: "image/png",
         base64: "aW1hZ2U=",
         size: 5,
+        width: 800,
+        height: 600,
         mtimeMs: 1,
         revision: "image-1",
       });
       const view = render(renderPreview({ selectedFile, onClose: () => {} }));
       const image = await screen.findByRole("img", { name: "screen.png" });
-      expect(image.getAttribute("src")).toBe("data:image/png;base64,aW1hZ2U=");
+      expect(image.getAttribute("src")).toMatch(/^blob:/);
+      expect(image.getAttribute("width")).toBe("800");
+      expect(image.getAttribute("height")).toBe("600");
+      expect(screen.getByText(/800 × 600/)).toBeTruthy();
       expect(screen.queryByLabelText("Code editor")).toBeNull();
       expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
       expect(readTextFileMock).toHaveBeenCalledWith(localRequest(selectedFile));

@@ -47,7 +47,7 @@ describe("BrowserToolMessage", () => {
         runnerId: TEST_RUNNER_ID,
         path: "/tmp/shot.png",
       });
-      expect(thumbnail.getAttribute("src")).toBe("data:image/png;base64,iVBORw0KGgo=");
+      expect(thumbnail.getAttribute("src")).toMatch(/^blob:/);
 
       fireEvent.click(screen.getByRole("button", { name: "Open Browser screenshot 1" }));
       const dialog = await screen.findByRole("dialog");
@@ -151,7 +151,7 @@ describe("BrowserToolMessage", () => {
       });
 
       const loaded = await within(strip).findByAltText("Browser screenshot 2");
-      expect(loaded.getAttribute("src")).toBe("data:image/png;base64,iVBORw0KGgo=");
+      expect(loaded.getAttribute("src")).toMatch(/^blob:/);
       expect(within(strip).getByRole("alert").textContent).toContain(
         "/tmp/missing.png does not exist.",
       );

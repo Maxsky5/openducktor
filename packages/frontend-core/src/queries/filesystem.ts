@@ -20,8 +20,10 @@ import {
   mediaPreviewMime,
   MEDIA_PREVIEW_CAPABILITY,
 } from "@openducktor/contracts";
+import { normalizePathForComparison } from "@openducktor/path-support";
 import {
   mutationOptions,
+  type Query,
   type QueryClient,
   type QueryKey,
   queryOptions,
@@ -34,6 +36,7 @@ import {
 } from "./workspace-refresh";
 import { connectionHost, connectionOf } from "../connection/client-connection";
 import { runImagePreview } from "../lib/image-preview-queue";
+import { recordCachedImageBytes } from "./image-cache-budget";
 import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "./skipped-query";
 
 const DIRECTORY_LISTING_STALE_TIME_MS = 1_000;
@@ -103,6 +106,51 @@ export const resolvedPathQueryOptions = (runnerId: RunnerId, path: string) =>
     retry: false,
   });
 
+const isImagePreviewQuery = (queryKey: QueryKey): boolean =>
+  queryKey[queryKey.length - 1] === "image-preview";
+
+const isPathWithinRoot = (candidate: string, root: string): boolean => {
+  const normalizedCandidate = normalizePathForComparison(candidate);
+  const normalizedRoot = normalizePathForComparison(root).replace(/\/+$/, "");
+  return (
+    normalizedCandidate === normalizedRoot || normalizedCandidate.startsWith(`${normalizedRoot}/`)
+  );
+};
+
+const invalidateChangedImageQueries = (
+  queryClient: QueryClient,
+  runnerId: RunnerId,
+  rootPath: string,
+  changedRelativePaths: readonly string[],
+): void => {
+  if (changedRelativePaths.length === 0) return;
+  const normalizedRoot = normalizePathForComparison(rootPath).replace(/\/+$/, "");
+  const relativeSet = new Set(changedRelativePaths);
+  const absoluteSet = new Set(
+    changedRelativePaths.map((relativePath) =>
+      normalizePathForComparison(`${normalizedRoot}/${relativePath.replace(/^\/+/, "")}`),
+    ),
+  );
+  void queryClient.invalidateQueries({
+    queryKey: filesystemQueryKeys.textFileRoot(runnerId, rootPath),
+    predicate: (query) => {
+      if (!isImagePreviewQuery(query.queryKey)) return false;
+      const relativeSegment = query.queryKey[4];
+      return relativeSegment !== undefined && relativeSet.has(String(relativeSegment));
+    },
+  });
+  void queryClient.invalidateQueries({
+    queryKey: ["local-image", runnerId],
+    predicate: (query) => {
+      const pathSegment = query.queryKey[2];
+      return (
+        pathSegment !== undefined &&
+        absoluteSet.has(normalizePathForComparison(String(pathSegment)))
+      );
+    },
+  });
+};
+
 export const refreshWorkspaceFileQueries = (
   queryClient: QueryClient,
   runnerId: RunnerId,
@@ -125,18 +173,34 @@ export const refreshWorkspaceFileQueries = (
     async () => {
       const treeKey = filesystemQueryKeys.treeRoot(runnerId, rootPath);
       const textKey = filesystemQueryKeys.textFileRoot(runnerId, rootPath);
+      const isFull = workspaceRefreshMode(queryClient, runnerId, rootPath) === "full";
+      const textFilter = isFull
+        ? { queryKey: textKey }
+        : { queryKey: textKey, predicate: (query: Query) => !isImagePreviewQuery(query.queryKey) };
       await Promise.all([
         queryClient.cancelQueries({ queryKey: treeKey }),
-        queryClient.cancelQueries({ queryKey: textKey }),
+        queryClient.cancelQueries(textFilter),
       ]);
-      if (workspaceRefreshMode(queryClient, runnerId, rootPath) === "full") {
+      if (isFull) {
         // Inactive trees cannot read during this refresh. Drop their cursors for the next read.
         queryClient.removeQueries({ queryKey: treeKey, type: "inactive" });
       }
-      await Promise.all([
+      const invalidations: Promise<void>[] = [
         queryClient.invalidateQueries({ queryKey: treeKey }, { throwOnError: true }),
-        queryClient.invalidateQueries({ queryKey: textKey }, { throwOnError: true }),
-      ]);
+        queryClient.invalidateQueries(textFilter, { throwOnError: true }),
+      ];
+      if (isFull) {
+        invalidations.push(
+          queryClient.invalidateQueries({
+            queryKey: ["local-image", runnerId],
+            predicate: (query) => {
+              const pathSegment = query.queryKey[2];
+              return pathSegment !== undefined && isPathWithinRoot(String(pathSegment), rootPath);
+            },
+          }),
+        );
+      }
+      await Promise.all(invalidations);
     },
     refreshGit,
   );
@@ -216,6 +280,12 @@ export const workspaceFileTreeQueryOptions = (
           : { ...common, mode: "full" };
       const result = await host.filesystemRefreshTree(input);
       signal.throwIfAborted();
+      if (result.kind === "patch") {
+        invalidateChangedImageQueries(client, runnerId, rootPath, [
+          ...result.upserts.map((entry) => entry.path),
+          ...result.removals,
+        ]);
+      }
       let view = applyRefresh(prior, result);
       if (view === null) {
         const resetResult = await host.filesystemRefreshTree({
@@ -311,13 +381,26 @@ const imageReadOptions = (
   scope?: WorkspaceFileScope,
 ) => {
   const read = fileReadOptions(runnerId, rootPath, relativePath, scope);
+  const queryKey = filesystemQueryKeys.image(runnerId, rootPath, relativePath, scope);
   return {
     ...read,
-    queryKey: filesystemQueryKeys.image(runnerId, rootPath, relativePath, scope),
+    queryKey,
     queryFn: (context: { client: QueryClient; signal: AbortSignal }) =>
-      runImagePreview(context.signal, () => read.queryFn(context)),
-    // Large file data must leave the cache when its last preview closes.
-    gcTime: 0,
+      runImagePreview(context.signal, async () => {
+        const result = await read.queryFn(context);
+        if (result.kind === "image") {
+          recordCachedImageBytes(
+            context.client,
+            queryKey,
+            result.size || Math.ceil((result.base64.length * 3) / 4),
+            result,
+          );
+        }
+        return result;
+      }),
+    // Full workspace refreshes and matching tree patches invalidate changed panel images, while
+    // unchanged images stay cached across tab and session switches within the inactive byte budget.
+    staleTime: Number.POSITIVE_INFINITY,
   };
 };
 

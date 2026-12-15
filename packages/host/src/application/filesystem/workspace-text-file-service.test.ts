@@ -229,9 +229,15 @@ describe("createWorkspaceTextFileService", () => {
     expect(result).not.toHaveProperty("base64");
   });
 
-  test("previews images above the text limit and rejects image text writes and oversized images", async () => {
+  test("previews images above the text limit, returns header dimensions, and rejects image text writes and oversized images", async () => {
     const rootPath = await createRoot();
     const bytes = Buffer.alloc(MAX_WORKSPACE_TEXT_FILE_BYTES + 1);
+    // Write a valid 640x480 PNG IHDR header at the start of the buffer.
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bytes, 0);
+    bytes.writeUInt32BE(13, 8);
+    bytes.write("IHDR", 12, "ascii");
+    bytes.writeUInt32BE(640, 16);
+    bytes.writeUInt32BE(480, 20);
     const relativePath = "screenshot.PNG";
     await writeFile(path.join(rootPath, relativePath), bytes);
     const service = createWorkspaceTextFileService(
@@ -243,6 +249,8 @@ describe("createWorkspaceTextFileService", () => {
     expect(result.kind).toBe("image");
     if (result.kind !== "image") throw new Error("Expected image.");
     expect(result.mime).toBe("image/png");
+    expect(result.width).toBe(640);
+    expect(result.height).toBe(480);
     expect(Buffer.from(result.base64, "base64")).toEqual(bytes);
     expect(
       (

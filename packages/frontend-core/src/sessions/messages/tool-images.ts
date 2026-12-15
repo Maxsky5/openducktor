@@ -18,8 +18,6 @@ export type LocalFileToolImage = {
   readonly id: string;
   readonly path: string;
   readonly name: string;
-  /** Changes when the same path is read by a later call so refreshed screenshots reload. */
-  readonly revision: string;
   /** True while only running calls read this path; UI holds a placeholder without fetching yet. */
   readonly pending: boolean;
 };
@@ -83,10 +81,6 @@ const resultContentImageMime = (file: AgentNativeFileReference): string | null =
   return rasterDataUriMime(file.downloadUri) ?? rasterDataUriMime(file.uri);
 };
 
-/** Cache revision token for a tool call's local image reads so repeated captures refresh. */
-export const toolCallImageRevision = (meta: ToolMeta): string =>
-  `${meta.callId}:${meta.endedAtMs ?? meta.status}`;
-
 const fileNameOf = (filePath: string): string => basenameForPath(filePath) || "image";
 
 const computerUseImagesCache = new WeakMap<ToolMeta, readonly DataUriToolImage[]>();
@@ -126,7 +120,6 @@ const computeToolCallImages = (
   if (meta.denial || isToolMessageFailure(meta)) return EMPTY_TOOL_IMAGES;
 
   const active = isToolMessageActive(meta);
-  const revision = toolCallImageRevision(meta);
 
   if (meta.toolType === "read") {
     const rawPath = extractPathFromInput(meta.input);
@@ -138,7 +131,6 @@ const computeToolCallImages = (
           id: `local:${normalizePathForComparison(resolved)}`,
           path: resolved,
           name: fileNameOf(resolved),
-          revision,
           pending: active,
         },
       ];
@@ -154,7 +146,6 @@ const computeToolCallImages = (
         id: `local:${normalizePathForComparison(filePath)}`,
         path: filePath,
         name: fileNameOf(filePath),
-        revision,
         pending: false,
       }));
     }
@@ -208,7 +199,6 @@ const computeToolCallImages = (
           id: `local:${normalizePathForComparison(localPath)}`,
           path: localPath,
           name: file.name?.trim() || fileNameOf(localPath),
-          revision,
           pending: active,
         });
         continue;
@@ -277,8 +267,8 @@ export const extractToolPartDataUris = (
 
 /**
  * Distinct images viewed or returned across a `ToolRun`, in viewing order.
- * Repeated reads of the same file keep its first slot, advance its cache revision to the latest
- * completed read, and stay `pending` only while every read of that file is still running.
+ * Repeated reads of the same file keep its first slot and stay `pending` only while every read of
+ * that file is still running.
  */
 export const readToolRunImages = (
   rows: readonly ToolRunRow[],
@@ -300,7 +290,6 @@ export const readToolRunImages = (
       if (existing?.kind === "local_file" && image.kind === "local_file") {
         ordered[existingIndex] = {
           ...existing,
-          revision: image.pending ? existing.revision : image.revision,
           pending: existing.pending && image.pending,
         };
       }
@@ -316,10 +305,7 @@ const isToolImageSourceEqual = (left: ToolImageSource, right: ToolImageSource): 
   switch (left.kind) {
     case "local_file":
       return (
-        right.kind === "local_file" &&
-        left.path === right.path &&
-        left.revision === right.revision &&
-        left.pending === right.pending
+        right.kind === "local_file" && left.path === right.path && left.pending === right.pending
       );
     case "data_uri":
       return (

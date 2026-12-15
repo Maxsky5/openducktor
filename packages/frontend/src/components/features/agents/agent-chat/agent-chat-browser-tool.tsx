@@ -2,10 +2,7 @@ import type { RunnerId } from "@openducktor/contracts";
 import { formatRawJsonLikeText } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { browserToolScreenshotPaths } from "@openducktor/frontend-core/sessions/messages/local-image-path";
-import {
-  toolCallImageRevision,
-  type LocalFileToolImage,
-} from "@openducktor/frontend-core/sessions/messages/tool-images";
+import type { LocalFileToolImage } from "@openducktor/frontend-core/sessions/messages/tool-images";
 import {
   hasNonEmptyInput,
   hasNonEmptyText,
@@ -39,7 +36,6 @@ export const BrowserToolMessage = ({
   messageTimestamp,
   timeLabel,
 }: BrowserToolMessageProps): ReactElement => {
-  const revision = toolCallImageRevision(meta);
   const images = useMemo<readonly LocalFileToolImage[]>(
     () =>
       browserToolScreenshotPaths(meta.output).map((path, index) => ({
@@ -47,10 +43,9 @@ export const BrowserToolMessage = ({
         id: `${meta.callId}:browser-screenshot:${index}`,
         path,
         name: `Browser screenshot ${index + 1}`,
-        revision,
         pending: false,
       })),
-    [meta.callId, meta.output, revision],
+    [meta.callId, meta.output],
   );
 
   return (
