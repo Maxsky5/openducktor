@@ -6,6 +6,30 @@ description: Choose the default model of each agent role, and change the model, 
 
 Each agent role has a default model, and you can change the model, effort, or speed of one session. Each [harness](/harnesses/) lists the models that your harness account can use.
 
+## Choose the available models [#model-availability]
+
+On desktop or web, open **Settings** > **Agent runtimes**. Select a harness and its default or named profile. If the profile is new, enable it and save it first.
+
+<Steps>
+<Step>Below the connection settings, select **Choose models**. The list opens in the profile.</Step>
+<Step>Search by name, ID, or provider. You can combine words such as `OpenAI Luna` or filter the list by provider and status.</Step>
+<Step>Use a switch to change one model. To keep only a few models, select **Bulk actions** > **Disable all**, then enable the models you want.</Step>
+<Step>To change only one provider, open the three-dot menu in its heading. Select **Enable all** or **Disable all**. Both actions include models that the filters hide.</Step>
+<Step>Select <Action>Save settings</Action> to apply the changes or **Cancel** to discard them.</Step>
+</Steps>
+
+<Screenshot id="settings-models" alt="The OpenCode profile with the model list open. The profile and provider each show an enabled count. Switches turn individual models on and off." />
+
+All workspaces on the same runner use the choices for that profile. New models start enabled. A disabled model stays disabled if the provider removes it and adds it again.
+
+**Enable all** also enables unavailable models when they return. The menu shows how many saved choices this affects. To reverse a bulk change, select **Undo** before you change another model or leave the profile.
+
+A change to this list keeps the runtime running. The model picker, favorites, [model mentions](/coding-sessions/#delegate), and agent searches show only enabled models. Enable a model again to see its saved favorite.
+
+You can continue a session on its current model, including queued messages. To start a new session, fork, switch models, or delegate work, select an enabled model.
+
+If you disable a saved default, select the warning beside **Models** to see the affected workspaces. Enable the model again or change the default before you start new work with it.
+
 ## Set the default models [#role-defaults]
 
 <Steps>

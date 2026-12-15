@@ -6,22 +6,26 @@ description: Find what each OpenDucktor setting changes, its values, its default
 
 Each entry gives what a setting changes, its values, its default, and when a change applies. Each section links to the guide with its steps.
 
-## Open the Settings dialog [#open-settings]
+## Open Settings [#open-settings]
 
 - Select the gear icon, **Settings**, at the bottom of the sidebar.
 - Run **Open settings** in the [command palette](/command-palette/).
 - Run a palette command that starts with `Settings:`, such as **Settings: Notifications**, to open that section.
 - Select a control that opens one section. For example, **Manage actions** in the actions menu of a session opens [Scripts](#repository-scripts).
 
-<Screenshot id="settings-general" alt="The Settings dialog on the General section. The section list is on the left. Updates shows the Browser runner badge, Current version, and Check for updates. Feature tour has Show tour. A note names database.sqlite and config.json." />
+<Screenshot id="settings-general" alt="Settings fills the window. General is selected on the left. Updates and Feature tour appear on the right. Cancel and Save settings stay at the bottom." />
 
-Settings opens on the section that you used last. The first time, it opens **Configuration** in **Repositories**.
+Settings fills the app window. Select a section on the left. In a narrow window, use the menu next to **Settings**.
+
+Settings opens on the section that you used last. The first time, it opens **Configuration** in **Repositories**. A command or link to a specific section opens that section.
 
 ## Save or discard changes [#save-changes]
 
-Your changes stay a draft until you select **Save settings**. The dialog closes when the save succeeds.
+Your changes stay in a draft until you select **Save settings**. Settings stays open during the save and closes when the save succeeds.
 
-**Cancel** discards the draft without a confirmation. <kbd>Esc</kbd>, the close button, and a click outside the dialog close it but keep the draft. The next time that you open Settings, the draft comes back. Values that you did not change show the latest saved values. The dialog stays open while a save runs.
+Select **Cancel** to discard the draft without confirmation.
+
+To keep the draft, use the close button in the upper right or press <kbd>Esc</kbd>. When you open Settings again, you see your edits and the latest saved values for the other fields.
 
 A change applies after you save, unless its entry says otherwise. Some changes apply only to new work, such as new sessions or new worktrees.
 
@@ -225,6 +229,17 @@ Sets up OpenCode, Codex, Claude Code, and Antigravity. Select a harness in the l
 - **Launch arguments**: Available for OpenCode, Codex, and Claude Code, passed in the listed order. Antigravity accepts no custom launch arguments. Protocol and permission-bypass arguments are blocked.
 - Removing a profile or changing its login folder opens a confirmation dialog when saved sessions, running sessions, or workspace defaults reference that profile. Saved sessions keep their profile record and show as **Removed** until you keep or remove them; they never fall back to another profile.
 - The harness permission policy applies to every profile of that harness.
+- Use [Models](#models) in the profile to choose the available models.
+
+### Models [#models]
+
+Each saved and enabled profile shows the number of enabled models below the connection settings. Select **Choose models** to see the switches. If the profile has more than one provider, each provider has its own count.
+
+Search by model name, ID, or provider. Select **Enabled** or **Disabled** to show only those models. **Hide models** closes the list and keeps your edits.
+
+Use the menu in a provider heading to change only that provider. Use **Bulk actions** to change the entire profile. Both menus include models that the filters hide.
+
+Select **Undo** to reverse the last bulk change before you make another model change or leave the profile. See [Choose the available models](/models/#model-availability).
 
 ### Enabled [#harnesses-enabled]
 
