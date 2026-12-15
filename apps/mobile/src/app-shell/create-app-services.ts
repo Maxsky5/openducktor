@@ -9,6 +9,7 @@ import { BACKGROUND_GRACE_MS, startLifecycleController } from "@/host-session/li
 import { createAttachmentStager } from "@/platform/attachment-stager";
 import { createDemoSessionAdapter } from "@/demo/demo-session-adapter";
 import { createDeviceRemoteTransport } from "@/platform/remote-transport";
+import { localFiles } from "@/platform/local-file-system";
 import { clearResourceCache } from "@/platform/resource-files";
 import { createDevicePreferences } from "@/preferences/device-preferences";
 import { appVersionLabel } from "@/platform/app-version";
@@ -18,7 +19,7 @@ import { followThemePreference } from "./app-theme";
 /** Creates the device services of this app process and restores the last active host. */
 export const createAppServices = (): AppServices => {
   // Resource files of an earlier run belong to connections that no longer exist.
-  clearResourceCache();
+  clearResourceCache(localFiles);
   const appStore = openAppStore();
   const feedback = createFeedbackStore();
   const network = createDeviceNetworkSource();

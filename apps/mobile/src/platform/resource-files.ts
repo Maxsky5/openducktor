@@ -2,7 +2,7 @@ import "@openducktor/frontend-core/queries/query-meta";
 import { artifactQueryKeys } from "@openducktor/frontend-core/queries/artifacts";
 import { type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-query";
 import { readDataUri } from "./data-uri";
-import { localFiles } from "./local-file-system";
+import type { LocalFileSystem } from "./local-file-system";
 
 /** A host resource, such as a task image, written to a device cache file for native views. */
 export type ResourceFile = { uri: string; mediaType: string };
@@ -26,37 +26,39 @@ const EXTENSIONS = new Map([
 ]);
 
 /** Removes resource files that an earlier app run left behind. */
-export const clearResourceCache = (): void => {
-  localFiles.removeDirectory(localFiles.cacheUri([CACHE_ROOT]));
+export const clearResourceCache = (fileSystem: LocalFileSystem): void => {
+  fileSystem.removeDirectory(fileSystem.cacheUri([CACHE_ROOT]));
 };
 
 /**
  * Keeps resource bytes out of JavaScript memory. Each connection has its own folder; a file goes
  * away when its read leaves the query cache, and the folder goes away with the connection.
  */
-export const createResourceFiles = (connectionKey: number) => {
+export const createResourceFiles = (connectionKey: number, fileSystem: LocalFileSystem) => {
   const parts = [CACHE_ROOT, String(connectionKey)];
-  const directory = localFiles.cacheUri(parts);
+  const directory = fileSystem.cacheUri(parts);
   let next = 0;
   let directoryReady = false;
+  const retainers = new Map<string, number>();
+  const pendingRemovals = new Set<string>();
   const nextFile = (mediaType: string) => {
     if (!directoryReady) {
-      localFiles.createDirectory(directory);
+      fileSystem.createDirectory(directory);
       directoryReady = true;
     }
     next += 1;
-    return localFiles.cacheUri([...parts, `${next}${EXTENSIONS.get(mediaType) ?? ""}`]);
+    return fileSystem.cacheUri([...parts, `${next}${EXTENSIONS.get(mediaType) ?? ""}`]);
   };
   return {
     async write(bytes: Uint8Array, mediaType: string): Promise<ResourceFile> {
       const uri = nextFile(mediaType);
-      await localFiles.writeBytes(uri, bytes);
+      await fileSystem.writeBytes(uri, bytes);
       return { uri, mediaType };
     },
     /** Decodes base64 text natively, so the decoded bytes never enter JavaScript memory. */
     async writeBase64({ base64, mediaType }: Base64Resource): Promise<ResourceFile> {
       const uri = nextFile(mediaType);
-      await localFiles.writeBase64(uri, base64, false);
+      await fileSystem.writeBase64(uri, base64, false);
       return { uri, mediaType };
     },
     /**
@@ -66,24 +68,51 @@ export const createResourceFiles = (connectionKey: number) => {
     createPartFile(fileName: string): PartFile {
       next += 1;
       const part = String(next);
-      const uri = localFiles.cacheUri([...parts, part, fileName]);
-      localFiles.createDirectory(localFiles.cacheUri([...parts, part]));
-      localFiles.createFile(uri);
+      const uri = fileSystem.cacheUri([...parts, part, fileName]);
+      fileSystem.createDirectory(fileSystem.cacheUri([...parts, part]));
+      fileSystem.createFile(uri);
       return {
         uri,
-        appendBase64: (base64) => localFiles.writeBase64(uri, base64, true),
+        appendBase64: (base64) => fileSystem.writeBase64(uri, base64, true),
       };
     },
     /** The bytes of a file, for the text of a text artifact. */
     readBytes(uri: string): Promise<Uint8Array> {
-      return localFiles.readBytes(uri);
+      return fileSystem.readBytes(uri);
+    },
+    /**
+     * Keeps a cached file on disk until the returned release callback runs, even if its query is
+     * replaced or evicted while a viewer still holds the URI.
+     */
+    retain(uri: string): () => void {
+      retainers.set(uri, (retainers.get(uri) ?? 0) + 1);
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        const remaining = (retainers.get(uri) ?? 0) - 1;
+        if (remaining > 0) {
+          retainers.set(uri, remaining);
+          return;
+        }
+        retainers.delete(uri);
+        if (pendingRemovals.delete(uri)) {
+          fileSystem.removeFile(uri);
+        }
+      };
     },
     remove(uri: string): void {
-      localFiles.removeFile(uri);
+      if ((retainers.get(uri) ?? 0) > 0) {
+        pendingRemovals.add(uri);
+        return;
+      }
+      fileSystem.removeFile(uri);
     },
     dispose(): void {
       directoryReady = false;
-      localFiles.removeDirectory(directory);
+      retainers.clear();
+      pendingRemovals.clear();
+      fileSystem.removeDirectory(directory);
     },
   };
 };

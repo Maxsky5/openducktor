@@ -179,6 +179,17 @@ export function useTranscriptLocalImagesPrefetch({
     tailPaths.length > 0 &&
     hasUncachedImage(queryClient, effectiveRunnerId, tailPaths);
 
+  // Keep the reveal deadline tied to the load key so streaming updates never push it back.
+  useEffect(() => {
+    if (!uncachedTail || loadKey === null) return;
+    const timer = globalThis.setTimeout(() => {
+      setSettledLoadKey(loadKey);
+    }, INITIAL_IMAGE_GATE_TIMEOUT_MS);
+    return () => {
+      globalThis.clearTimeout(timer);
+    };
+  }, [loadKey, uncachedTail]);
+
   useEffect(() => {
     if (!queryClient || !effectiveRunnerId || loadKey === null) return;
     if (tailPaths.length === 0) return;
@@ -190,19 +201,16 @@ export function useTranscriptLocalImagesPrefetch({
     if (pending.length === 0) return;
 
     let cancelled = false;
-    const markSettled = () => {
-      if (!cancelled) setSettledLoadKey(loadKey);
-    };
-    const timer = globalThis.setTimeout(markSettled, INITIAL_IMAGE_GATE_TIMEOUT_MS);
     void Promise.allSettled(
       pending.map((path) =>
         queryClient.prefetchQuery(localImageQueryOptions(effectiveRunnerId, path)),
       ),
-    ).then(markSettled);
+    ).then(() => {
+      if (!cancelled) setSettledLoadKey(loadKey);
+    });
 
     return () => {
       cancelled = true;
-      globalThis.clearTimeout(timer);
     };
   }, [effectiveRunnerId, loadKey, queryClient, tailPaths]);
 
