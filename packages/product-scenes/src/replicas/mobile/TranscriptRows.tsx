@@ -50,7 +50,7 @@ export function AgentMessage({
 }): ReactElement {
   return (
     <div className="mob-agent" hidden={hidden} data-row={row}>
-      <div className="mob-agent-text" data-text="">
+      <div className="mob-agent-text replica-markdown" data-text="">
         {paragraphs.map((paragraph) => (
           <MessageParagraph key={paragraph} text={paragraph} />
         ))}

@@ -46,7 +46,6 @@
   --label: #020618;
   --secondary-label: #62748e;
   --foreground: #020618;
-  --code: #ec003f;
   --separator: #cad5e2;
   --list-number: #62748e;
   --list-bullet: #cad5e2;
@@ -201,14 +200,20 @@ a {
   text-decoration-color: var(--secondary-label);
 }
 
-/* `prose-code:text-rose-600 dark:text-rose-400 font-medium`. Code is never italic. */
 code {
   font-family: "IBM Plex Mono", monospace;
   font-weight: 500;
   font-style: normal;
-  font-size: calc(var(--code-size) * var(--font-scale));
+}
+
+code:not(pre code, a code) {
+  padding: 0.13em 0.34em;
+  border-radius: 0.34em;
   color: var(--code);
-  padding: 0 0.2em;
+  background: var(--inline-code-background);
+  font-size: 0.89em;
+  letter-spacing: -0.012em;
+  overflow-wrap: anywhere;
 }
 
 pre {
@@ -220,8 +225,8 @@ pre {
 }
 
 pre code {
-  padding: 0;
   color: var(--foreground);
+  font-size: calc(var(--code-size) * var(--font-scale));
   line-height: calc(var(--code-line-height) * var(--font-scale));
 }
 

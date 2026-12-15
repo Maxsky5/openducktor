@@ -60,12 +60,6 @@
   flex-shrink: 0;
 }
 
-.markdown-body a[data-file-link-chip] code {
-  padding-inline: 0;
-  color: inherit;
-  font-size: inherit;
-}
-
 .markdown-body a[data-file-link-chip] :is(strong, em) {
   color: inherit;
 }
@@ -100,6 +94,26 @@
   border-bottom-color: var(--input);
 }
 
+.markdown-body code {
+  padding: 0.13em 0.34em;
+  border-radius: 0.34em;
+  background: var(--inline-code-background);
+  color: var(--inline-code-foreground);
+  font-size: 0.89em;
+  letter-spacing: -0.012em;
+  overflow-wrap: anywhere;
+}
+
+.markdown-body :is(a, pre) code {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  letter-spacing: inherit;
+  overflow-wrap: inherit;
+}
+
 /* A code block is one frame without a header, as the other code views of the app. */
 .markdown-body [data-markdown="code-block"] {
   margin-block: 0.75rem;
@@ -126,12 +140,7 @@
 
 .markdown-body pre code {
   display: block;
-  padding: 0;
   border: none;
-  border-radius: 0;
-  background: transparent;
-  color: inherit;
-  font-size: inherit;
 }
 
 .markdown-body [data-markdown="code-lines"] {

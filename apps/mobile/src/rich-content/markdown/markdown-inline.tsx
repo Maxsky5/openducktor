@@ -1,175 +1,333 @@
-import {
-  findSessionLinks,
-  formatSessionLink,
-  parseSessionLink,
-  type SessionAddress,
-  sessionLinkLabel,
-} from "@openducktor/contracts";
 import type { PhrasingContent } from "mdast";
-import { Fragment, type ReactElement, type ReactNode, useCallback } from "react";
-import { Text, type TextStyle, View } from "react-native";
+import { memo, type ReactElement, type ReactNode, useCallback, useMemo, useState } from "react";
+import {
+  Platform,
+  Text,
+  View,
+  StyleSheet as NativeStyles,
+  type TextProps,
+  type TextStyle,
+  type TextLayoutEvent,
+} from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { sansWeight } from "@/theme/tokens";
-import { type MarkdownVariant, useMarkdownContext } from "./markdown-context";
-import { plainText } from "./markdown-layout";
+import { graphemeBreaks } from "@/platform/grapheme-segmenter";
+import { monoWeight, sansWeight } from "@/theme/tokens";
+import { useNativeParagraphKey } from "@/ui/use-native-paragraph-key";
+import { useFontScale } from "@/ui/window-metrics";
 import { useSessionLinks } from "../links/session-links";
+import {
+  codeMeasurements,
+  inlineParagraph,
+  inlineCodeLines,
+  isInlineCode,
+  type InlineFormat,
+  type InlineParagraph,
+  type InlineRun,
+} from "./inline-code-layout";
+import { type MarkdownVariant, useMarkdownContext } from "./markdown-context";
 
-/**
- * Inline Markdown as nested `Text`, styled as the desktop `prose` inline text. Render it inside a
- * `Text` that sets the block font and color; strong and emphasis text keep that color.
- */
-export function InlineContent({ nodes }: { nodes: readonly PhrasingContent[] }): ReactElement {
+const INSET = 0.34;
+type Widths = ReadonlyMap<number, number>;
+const EMPTY_WIDTHS: Widths = new Map();
+const ANDROID = Platform.OS === "android";
+
+type NativeLines = Readonly<TextLayoutEvent["nativeEvent"]["lines"]>;
+type MarkdownTextProps = Pick<TextProps, "selectable" | "accessibilityRole" | "style"> & {
+  nodes: readonly PhrasingContent[];
+  typography: { fontSize: number; lineHeight: number };
+  open?: string | null;
+  close?: string | null;
+};
+
+export function MarkdownText({
+  nodes,
+  style,
+  typography,
+  open,
+  close,
+  ...props
+}: MarkdownTextProps): ReactElement {
+  "use no memo";
+  const { definitions, appearance, openLink } = useMarkdownContext();
+  const sessionLinks = useSessionLinks();
+  const chips = sessionLinks !== null;
+  const paragraph = useMemo(
+    () => inlineParagraph(nodes, definitions, { chips, android: ANDROID }, open, close),
+    [nodes, definitions, chips, open, close],
+  );
+  const size = typography.fontSize * 0.89;
+  const em = size * useFontScale();
+  // Android scales letter spacing with the font. iOS takes the spacing in points.
+  const spacing = (ANDROID ? size : em) * INSET;
+  const [widths, setWidths] = useState<Widths>(EMPTY_WIDTHS);
+  const measureChip = useCallback((start: number, width: number) => {
+    setWidths((prev) => (prev.get(start) === width ? prev : new Map(prev).set(start, width)));
+  }, []);
+
+  const children = paragraph.runs.map((run) => {
+    const { start, format, chip, text, before, after } = run;
+    if (chip && sessionLinks) {
+      const content = sessionLinks.renderChip(chip.address, chip.title);
+      return (
+        <View
+          key={start}
+          style={[
+            styles.sessionChip,
+            { paddingLeft: before * em * INSET, paddingRight: after * em * INSET },
+          ]}
+        >
+          <View onLayout={(e) => measureChip(start, e.nativeEvent.layout.width)}>{content}</View>
+        </View>
+      );
+    }
+    return (
+      <RunText
+        key={start}
+        {...format}
+        text={text}
+        size={size}
+        spacing={spacing}
+        variant={appearance.variant}
+        before={before}
+        after={after}
+        openLink={openLink}
+      />
+    );
+  });
+
+  return (
+    <Paragraph
+      {...props}
+      paragraph={paragraph}
+      widths={widths}
+      em={em}
+      size={size}
+      style={[style, typography]}
+    >
+      {children}
+    </Paragraph>
+  );
+}
+
+type TextPartProps = InlineFormat & {
+  text: string;
+  size: number;
+  variant: MarkdownVariant;
+};
+
+type RunTextProps = TextPartProps &
+  Pick<InlineRun, "before" | "after"> & {
+    openLink: (url: string) => void;
+    spacing: number;
+  };
+
+const RunText = memo(function RunText({
+  text,
+  size,
+  variant,
+  openLink,
+  spacing,
+  before,
+  after,
+  ...format
+}: RunTextProps): ReactNode {
+  "use no memo";
+  // Keep the outer Text's children as elements even before the first code span closes.
+  // React Native changes the text context wrapper for an array of plain strings.
+  if (!before && !after && Object.keys(format).length === 0) return text;
+  const link = format.link;
+  return (
+    <Text
+      style={runStyle(format, size, variant)}
+      accessibilityRole={link !== undefined ? "link" : undefined}
+      onPress={link !== undefined ? () => openLink(link) : undefined}
+    >
+      {spaced(text, spacing * before, spacing * after)}
+    </Text>
+  );
+});
+
+// Use the original first and last graphemes. Adding spacer characters changes what users copy.
+function spaced(text: string, before: number, after: number): ReactNode {
+  if (!before && !after) return text;
+  let first = 1;
+  let last = text.length - 1;
+  if (/\P{ASCII}/u.test(text)) {
+    first = text.length;
+    for (const offset of graphemeBreaks(text)) {
+      first = Math.min(first, offset);
+      last = offset;
+      if (!after) break;
+    }
+  }
+  if (first === text.length) return <Text style={{ letterSpacing: before + after }}>{text}</Text>;
   return (
     <>
-      {nodes.map((node, index) => (
-        // Inline nodes of a parsed block never change order, so the index is a stable key.
-        // react-doctor-disable-next-line react-doctor/no-array-index-as-key
-        <InlineNode key={index} node={node} />
-      ))}
+      {before ? <Text style={{ letterSpacing: before }}>{text.slice(0, first)}</Text> : null}
+      {text.slice(before ? first : 0, after ? last : text.length)}
+      {after ? <Text style={{ letterSpacing: after }}>{text.slice(last)}</Text> : null}
     </>
   );
 }
 
-/** Inline nodes that hold other inline nodes. */
-type InlineParent = Extract<PhrasingContent, { children: unknown }>;
-
-function InlineNode({ node }: { node: PhrasingContent }): ReactNode {
-  const { definitions, appearance } = useMarkdownContext();
-  switch (node.type) {
-    case "strong":
-      return (
-        <Text style={styles.strong}>
-          <InlineContent nodes={node.children} />
-        </Text>
-      );
-    case "emphasis":
-      return (
-        <Text style={styles.emphasis}>
-          <InlineContent nodes={node.children} />
-        </Text>
-      );
-    case "delete":
-      return (
-        <Text style={styles.delete}>
-          <InlineContent nodes={node.children} />
-        </Text>
-      );
-    case "link": {
-      const session = parseSessionLink(node.url);
-      if (session) {
-        return (
-          <InlineSessionChip
-            session={session}
-            title={sessionLinkLabel(plainText(node), node.url)}
-          />
-        );
-      }
-      return (
-        <InlineLink url={node.url}>
-          <InlineContent nodes={node.children} />
-        </InlineLink>
-      );
-    }
-    case "linkReference": {
-      const definition = definitions.get(node.identifier);
-      const children = <InlineContent nodes={node.children} />;
-      return definition === undefined ? (
-        children
-      ) : (
-        <InlineLink url={definition.url}>{children}</InlineLink>
-      );
-    }
-    default:
-      return inlineLeaf(node, appearance.variant);
-  }
+function runStyle(format: InlineFormat, size: number, variant: MarkdownVariant) {
+  return [
+    (format.link !== undefined || format.footnote) && styles.link,
+    format.bold && styles.strong,
+    format.italic && styles.emphasis,
+    format.strike && styles.delete,
+    format.footnote && FOOTNOTE_SIZE[variant],
+    format.code && styles.mono,
+    isInlineCode(format) && [styles.code, { fontSize: size, letterSpacing: -size * 0.012 }],
+  ];
 }
 
-/** An inline node without inline children: text, code, math, a break, an image, or a footnote. */
-const inlineLeaf = (
-  node: Exclude<PhrasingContent, InlineParent>,
-  variant: MarkdownVariant,
-): ReactNode => {
-  switch (node.type) {
-    case "text":
-      return textWithSessionLinks(node.value);
-    case "inlineCode":
-      // `prose-code:px-1`: nested text has no padding, so thin spaces keep the room around it.
-      return <Text style={[styles.code, CODE_SIZE[variant]]}>{`\u2009${node.value}\u2009`}</Text>;
-    case "break":
-      return "\n";
-    case "image":
-    case "imageReference":
-      // A paragraph shows its own images as blocks. An image inside a link or emphasis shows its alt text.
-      return <Text>{`[${node.alt || "Image"}]`}</Text>;
-    case "footnoteReference":
-      // The desktop shows a superscript footnote link.
-      return (
-        <Text style={[styles.link, FOOTNOTE_SIZE[variant]]}>{node.label ?? node.identifier}</Text>
-      );
-    case "html":
-      // Raw HTML shows as its text. It never renders as HTML.
-      return node.value;
-    case "inlineMath":
-      // Math shows in the isolated page. Only a block that is still streaming shows math here.
-      return <Text style={[styles.code, CODE_SIZE[variant]]}>{`\u2009${node.value}\u2009`}</Text>;
-  }
-};
-
-/** Text with each bare session link as a session chip, as an agent names a session. */
-const textWithSessionLinks = (value: string): ReactNode => {
-  const links = findSessionLinks(value);
-  if (links.length === 0) return value;
-  const parts: ReactNode[] = [];
-  let cursor = 0;
-  for (const link of links) {
-    if (link.start > cursor) {
-      parts.push(<Fragment key={`text-${cursor}`}>{value.slice(cursor, link.start)}</Fragment>);
-    }
-    parts.push(
-      <InlineSessionChip key={`session-${link.start}`} session={link.address} title={link.label} />,
-    );
-    cursor = link.end;
-  }
-  if (cursor < value.length) {
-    parts.push(<Fragment key={`text-${cursor}`}>{value.slice(cursor)}</Fragment>);
-  }
-  return parts;
-};
-
-/** A session chip inside a line of Markdown text. */
-function InlineSessionChip({
-  session,
-  title,
-}: {
-  session: SessionAddress;
-  title: string | null;
+// Nested native Text backgrounds are square. Let the selectable paragraph choose the
+// line breaks and use the same fonts in a noninteractive layer behind the code.
+function Paragraph({
+  style,
+  paragraph,
+  widths,
+  em,
+  size,
+  children,
+  ...props
+}: TextProps & {
+  paragraph: InlineParagraph;
+  widths: Widths;
+  em: number;
+  size: number;
 }): ReactElement {
-  const sessionLinks = useSessionLinks();
-  if (sessionLinks === null) {
-    const link = formatSessionLink(session);
-    return <InlineLink url={link}>{title ?? link}</InlineLink>;
-  }
-  return <View style={styles.sessionChip}>{sessionLinks.renderChip(session, title)}</View>;
-}
-
-function InlineLink({ url, children }: { url: string; children: ReactNode }): ReactElement {
-  const { openLink } = useMarkdownContext();
-  const onPress = useCallback(() => openLink(url), [openLink, url]);
+  "use no memo";
+  const [lines, setLines] = useState<NativeLines>([]);
+  const paragraphKey = useNativeParagraphKey();
+  const { codeEnd } = paragraph;
+  const measure = useCallback(
+    (event: TextLayoutEvent) => {
+      const next = codeMeasurements(lines, event.nativeEvent.lines, codeEnd);
+      if (next !== lines) setLines(next);
+    },
+    [codeEnd, lines],
+  );
+  const { appearance } = useMarkdownContext();
+  const inset = em * INSET;
+  const { fontFamily, fontWeight, fontStyle, fontSize, letterSpacing } =
+    NativeStyles.flatten(style) ?? {};
+  const font = useMemo(
+    () => ({ fontFamily, fontWeight, fontStyle, fontSize, letterSpacing }),
+    [fontFamily, fontWeight, fontStyle, fontSize, letterSpacing],
+  );
   return (
-    <Text accessibilityRole="link" onPress={onPress} style={styles.link}>
-      {children}
-    </Text>
+    <View style={isInlineCode(paragraph.runs[0]?.format) ? { marginLeft: inset } : undefined}>
+      {codeEnd > 0 ? (
+        <View
+          style={NativeStyles.absoluteFill}
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          {inlineCodeLines(lines, paragraph).map(({ line, parts }) => {
+            if (parts.some(({ run }) => run.chip && !widths.has(run.start))) return null;
+            const first = parts[0];
+            const left = line.x - (first?.first && isInlineCode(first.run.format) ? inset : 0);
+            return (
+              <View
+                key={line.y}
+                style={[
+                  styles.backgroundLine,
+                  { left, width: line.width + 2 * inset, top: line.y, height: line.height },
+                ]}
+              >
+                {parts.map(({ run, start, ...part }) =>
+                  run.chip ? (
+                    <View key={start} style={{ width: widths.get(run.start) }} />
+                  ) : (
+                    <BackgroundPart
+                      key={start}
+                      {...run.format}
+                      {...part}
+                      font={font}
+                      size={size}
+                      variant={appearance.variant}
+                      em={em}
+                    />
+                  ),
+                )}
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
+      <Text
+        key={paragraphKey}
+        {...props}
+        style={style}
+        onTextLayout={codeEnd ? measure : undefined}
+      >
+        {children}
+      </Text>
+    </View>
   );
 }
 
-/**
- * Inline sizes by variant. These are static styles, because a stylesheet variant applies only in
- * the component that selects it, and inline nodes nest to any depth.
- */
-const CODE_SIZE = {
-  document: { fontSize: 13 },
-  compact: { fontSize: 12 },
-} as const satisfies Record<MarkdownVariant, TextStyle>;
+type BackgroundPartProps = TextPartProps & {
+  font: TextStyle;
+  em: number;
+  first: boolean;
+  last: boolean;
+  extraInsets: number;
+};
+
+// Use primitive run props and a stable font so appending text does not measure finished runs again.
+const BackgroundPart = memo(function BackgroundPart({
+  text,
+  first,
+  last,
+  font,
+  variant,
+  em,
+  size,
+  extraInsets,
+  ...format
+}: BackgroundPartProps): ReactElement {
+  "use no memo";
+  const inset = em * INSET;
+  const label = (
+    <Text
+      numberOfLines={1}
+      style={[
+        font,
+        runStyle(format, size, variant),
+        styles.measure,
+        extraInsets ? { marginRight: extraInsets * inset } : null,
+      ]}
+    >
+      {text}
+    </Text>
+  );
+  if (!isInlineCode(format)) return label;
+  const left = first ? inset : 0;
+  const right = last ? inset : 0;
+  return (
+    <View
+      style={[
+        styles.codeBox,
+        {
+          paddingVertical: em * 0.13,
+          paddingLeft: left,
+          paddingRight: right,
+          borderTopLeftRadius: left,
+          borderBottomLeftRadius: left,
+          borderTopRightRadius: right,
+          borderBottomRightRadius: right,
+        },
+      ]}
+    >
+      {label}
+    </View>
+  );
+});
+
 const FOOTNOTE_SIZE = {
   document: { fontSize: 11 },
   compact: { fontSize: 10 },
@@ -180,18 +338,23 @@ const styles = StyleSheet.create((theme, rt) => ({
   strong: sansWeight("semibold"),
   emphasis: { fontStyle: "italic" },
   delete: { textDecorationLine: "line-through" },
-  // `prose-code:text-rose-600 dark:text-rose-400 font-medium`, 12px in `document` and 11px in
-  // `compact`: one step larger on the phone. It is never italic, as `[&_code]:not-italic`.
-  code: {
-    fontFamily: theme.fonts.mono.medium,
-    fontWeight: "500",
-    fontStyle: "normal",
-    color: theme.scheme === "dark" ? theme.palette.rose400 : theme.palette.rose600,
+  mono: { ...monoWeight("medium"), fontStyle: "normal" },
+  backgroundLine: {
+    position: "absolute",
+    direction: "ltr",
+    flexDirection: "row",
+    alignItems: "center",
   },
-  // A 20-point compact chip sits on the text line, with space on each side. An inline view
-  // stands on the text baseline, so a 14-point placeholder puts the baseline of the 11-point chip
-  // label on the baseline of the text. It follows the label growth when the text size changes.
-  sessionChip: { marginHorizontal: theme.space.xs, height: 14 + 4 * (rt.fontScale - 1) },
+  measure: { opacity: 0 },
+  codeBox: { maxHeight: "90%", backgroundColor: theme.desktop.inlineCodeBackground },
+  code: { color: theme.desktop.inlineCodeForeground },
+  // Inline views sit on the baseline. Center the chip within the iOS attachment so the
+  // first line contains both rounded ends. Android positions its label from the top.
+  sessionChip: {
+    marginHorizontal: theme.space.xs,
+    height: ANDROID ? 14 + 8 * (rt.fontScale - 1) : 16 * rt.fontScale,
+    justifyContent: ANDROID ? "flex-start" : "center",
+  },
   // The desktop link: `text-foreground underline decoration-muted-foreground`, with the
   // `prose a` weight 500.
   link: {

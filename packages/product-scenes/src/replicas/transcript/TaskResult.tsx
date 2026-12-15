@@ -30,7 +30,7 @@ export function TaskResult({ task }: { task: ChatTask }): ReactElement {
           <StatusPill status="open" badge />
         </TaskBadges>
         {/* The description preview renders inline code spans, as the compact Markdown renderer does. */}
-        <Paragraph className="ch-task-text" text={task.description} />
+        <Paragraph className="ch-task-text replica-markdown" text={task.description} />
         <div className="ch-labels">
           {task.labels.map((name) => (
             <LabelChip key={name} name={name} />

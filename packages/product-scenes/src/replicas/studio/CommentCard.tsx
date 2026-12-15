@@ -55,7 +55,7 @@ function CommentBody({ comment }: { comment: CiComment }): ReactElement {
         </div>
       )}
       {comment.body && (
-        <div className="cc-body">
+        <div className="cc-body replica-markdown">
           {comment.body.split("\n\n").map((text) => (
             <Paragraph text={text} key={text} />
           ))}

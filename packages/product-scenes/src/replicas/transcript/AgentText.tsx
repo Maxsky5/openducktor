@@ -24,7 +24,7 @@ export function AgentText({
   children,
 }: AgentTextProps): ReactElement {
   return (
-    <div className="st-agent" data-row={row}>
+    <div className="st-agent replica-markdown" data-row={row}>
       {worked && (
         <p className="st-worked" data-worked="">
           <span>Worked for {worked}</span>

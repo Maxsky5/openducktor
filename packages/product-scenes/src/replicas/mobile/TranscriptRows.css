@@ -15,20 +15,6 @@
       font-size: calc(15 * var(--u));
       line-height: calc(24 * var(--u));
     }
-    /* Inline code: medium IBM Plex Mono at 13 points in rose, with a thin space on each side. */
-    .mob-agent-text code {
-      color: var(--rose-600);
-      font-family: var(--mono);
-      font-size: calc(13 * var(--u));
-      font-weight: 500;
-    }
-    :where([data-theme="dark"]) & .mob-agent-text code {
-      color: var(--rose-400);
-    }
-    .mob-agent-text code::before,
-    .mob-agent-text code::after {
-      content: "\2009";
-    }
     /* A link: medium text in the foreground color, underlined in the muted color. */
     .mob-agent-link {
       color: var(--foreground);

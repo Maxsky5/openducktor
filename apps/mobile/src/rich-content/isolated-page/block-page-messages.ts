@@ -29,6 +29,7 @@ const blockPageColorsSchema = z.strictObject({
   foreground: colorSchema,
   /** Inline code. */
   code: colorSchema,
+  inlineCodeBackground: colorSchema,
   /** Rules, quote bars, and code block borders. */
   separator: colorSchema,
   /** Ordered list numbers and bullets. */

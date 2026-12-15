@@ -135,6 +135,7 @@ const applyTheme = ({
   style.setProperty("--secondary-label", colors.secondaryLabel);
   style.setProperty("--foreground", colors.foreground);
   style.setProperty("--code", colors.code);
+  style.setProperty("--inline-code-background", colors.inlineCodeBackground);
   style.setProperty("--separator", colors.separator);
   style.setProperty("--list-number", colors.listNumber);
   style.setProperty("--list-bullet", colors.listBullet);

@@ -27,6 +27,7 @@
   --selected-accent: oklch(0.631 0.158 241.966);
   --selected-control: #2d3036;
   --segmented-selected: #2d3036;
+  --inline-code-background: color-mix(in srgb, var(--foreground) 10%, transparent);
   --switch-checked: oklch(0.55 0.32 277.49);
   --switch-thumb: #f7f8f8;
   --chat-background: var(--background);

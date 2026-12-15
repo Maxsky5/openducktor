@@ -34,6 +34,8 @@
   --control-border: var(--input);
   --option-hover-border: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
   --markdown-bullet: var(--input);
+  --inline-code-foreground: color-mix(in oklab, var(--foreground) 77%, var(--muted-foreground));
+  --inline-code-background: color-mix(in srgb, var(--foreground) 7%, transparent);
   --switch-checked: oklch(0.5 0.31 277.49);
   --switch-thumb: oklch(1 0 0);
   --chat-background: var(--muted);
