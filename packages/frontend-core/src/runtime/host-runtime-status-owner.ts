@@ -1,10 +1,11 @@
 import type {
   HostRuntimeSnapshot,
+  RunnersListResult,
   HostRuntimeStatus,
   RuntimeKind,
   RuntimeProfileId,
 } from "@openducktor/contracts";
-import type { QueryClient } from "@tanstack/react-query";
+import { matchQuery, type QueryClient } from "@tanstack/react-query";
 import { CONNECTION_RECONNECTED_EVENT_KIND } from "../recovery/connection-control-events";
 import { errorMessage } from "../lib/errors";
 import { runtimeProfilesOfSnapshot } from "../lib/runtime-profile-labels";
@@ -15,7 +16,12 @@ import {
   hostRuntimeStatusQueryKeys,
   hostRuntimeStatusQueryOptions,
 } from "../queries/host-runtime-status";
-import { invalidateRuntimeProfileQueries } from "../queries/runtime-query-invalidation";
+import { runnerQueryKeys } from "../queries/runners";
+import { invalidateWorkspaceSettingsSnapshot } from "../queries/workspace";
+import {
+  resetProfileModelCatalogs,
+  invalidateRuntimeProfileQueries,
+} from "../queries/runtime-query-invalidation";
 import type { HostStatusSnapshot } from "../types/diagnostics";
 import type { HostRuntimeEventListener, HostRuntimeEvents } from "../types/session-slices";
 import { withRuntimeStatusTimeout } from "./host-runtime-status-timeout";
@@ -68,6 +74,9 @@ export const createHostRuntimeStatusOwner = ({
   const options = hostRuntimeStatusQueryOptions(ports.runtimeStatus, scheduler);
   const connectionListeners = new Set<() => void>();
   const eventListeners = new Set<HostRuntimeEventListener>();
+  // A change can arrive before the first baseline. Null means its catalogs still need a reset.
+  const profileRevisions = new Map<RuntimeProfileId, string | null>();
+  let stopRunnerObservation: (() => void) | undefined;
   const observedGenerations = new Map<RuntimeProfileId, ObservedGeneration>();
   let connection: HostRuntimeStatusConnection = {
     streamError: null,
@@ -110,6 +119,35 @@ export const createHostRuntimeStatusOwner = ({
     const snapshot = queryClient.getQueryData<HostStatusSnapshot>(
       hostRuntimeStatusQueryKeys.snapshot,
     );
+    // A settings change can exclude models without replacing the runtime. Clear stale choices before the next read.
+    const runner = queryClient
+      .getQueryData<RunnersListResult>(runnerQueryKeys.list)
+      ?.runners.find((item) => item.embedded);
+    let profilesChanged = false;
+    for (const entry of snapshot?.runtimeProfiles ?? []) {
+      const revision = JSON.stringify([snapshot?.hostInstanceId, entry.revision]);
+      const previous = profileRevisions.get(entry.id);
+      if (previous === revision) continue;
+      if (previous !== undefined) {
+        // Keep the earlier revision until the runner list identifies the affected cache entries.
+        if (!runner) continue;
+        profilesChanged = true;
+        const generation = observedGenerations.get(entry.id);
+        const ready = entry.status?.state === "ready";
+        const generationWillRefetch =
+          ready &&
+          generation !== undefined &&
+          (!generation.isReady || generation.runtimeId !== entry.status?.runtimeId);
+        resetProfileModelCatalogs(
+          queryClient,
+          runner.runnerId,
+          entry,
+          ready && !generationWillRefetch,
+        );
+      }
+      profileRevisions.set(entry.id, revision);
+    }
+    if (profilesChanged) void invalidateWorkspaceSettingsSnapshot(queryClient);
     for (const entry of runtimeProfilesOfSnapshot(snapshot)) {
       if (!entry.status) continue;
       const status = entry.status;
@@ -203,6 +241,8 @@ export const createHostRuntimeStatusOwner = ({
         queryClient.setQueryData<HostStatusSnapshot>(options.queryKey, (current) =>
           applyHostStatusEvent(current, event),
         );
+        if (event.type === "runtime_profile_changed" && !profileRevisions.has(event.profile.id))
+          profileRevisions.set(event.profile.id, null);
         observeGenerations();
         if (observedHostInstanceId !== null && observedHostInstanceId !== event.hostInstanceId) {
           // A new host instance replaced the cache with one entry. Read its full state.
@@ -272,11 +312,21 @@ export const createHostRuntimeStatusOwner = ({
       // The subscription reports a connection that is still lost.
       lostConnection = null;
       const startSession = session;
+      stopRunnerObservation = queryClient.getQueryCache().subscribe((event) => {
+        if (
+          event.type === "updated" &&
+          event.action.type === "success" &&
+          matchQuery({ queryKey: runnerQueryKeys.list, exact: true }, event.query)
+        )
+          observeGenerations();
+      });
       // Subscribe before the baseline so no change between them is lost.
       void subscribe().then(() => readBaseline(startSession));
     },
     stop: () => {
       isActive = false;
+      stopRunnerObservation?.();
+      stopRunnerObservation = undefined;
       session += 1;
       streamController?.abort();
       streamController = null;

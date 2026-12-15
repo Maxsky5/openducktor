@@ -5,15 +5,19 @@ import {
   knownRuntimeKindValues,
   RUNTIME_DESCRIPTORS_BY_KIND,
   resolveRuntimeProfileId,
+  type AgentModelCatalog,
   type AgentRuntimes,
   type RuntimeKind,
   type RuntimeProfileId,
   type RuntimeProfileSettings,
   type RuntimeProfileVariable,
+  type DisabledProviderModels,
   type SettingsSnapshot,
   type WorkspaceRecord,
 } from "@openducktor/contracts";
 import {
+  isModelDisabled,
+  sessionModelDescriptor,
   validateRuntimeProfileArgumentsIssues,
   validateRuntimeProfileEnvironmentIssues,
 } from "@openducktor/core";
@@ -427,9 +431,11 @@ export const validateRuntimeProfilesDraft = (
 
 /** Lists workspace defaults (Default model, Naming model, role defaults) referencing a profile. */
 export const findDefaultsUsingProfile = (
-  snapshot: SettingsSnapshot,
+  snapshot: Pick<SettingsSnapshot, "workspaces">,
   workspaces: readonly WorkspaceRecord[],
   profileId: RuntimeProfileId,
+  disabled?: readonly DisabledProviderModels[],
+  catalog?: AgentModelCatalog | null,
 ): RuntimeProfileAffectedDefault[] => {
   const workspaceNameById = new Map(
     workspaces.map((workspace) => [workspace.workspaceId, workspace.workspaceName]),
@@ -437,12 +443,18 @@ export const findDefaultsUsingProfile = (
   const affected: RuntimeProfileAffectedDefault[] = [];
   const matchesProfile = (
     model:
-      | { runtimeKind: RuntimeKind; runtimeProfileId?: RuntimeProfileId | undefined }
+      | {
+          runtimeKind: RuntimeKind;
+          runtimeProfileId?: RuntimeProfileId | undefined;
+          providerId: string;
+          modelId: string;
+        }
       | null
       | undefined,
   ): boolean =>
     model != null &&
-    resolveRuntimeProfileId(model.runtimeKind, model.runtimeProfileId) === profileId;
+    resolveRuntimeProfileId(model.runtimeKind, model.runtimeProfileId) === profileId &&
+    (!disabled || isModelDisabled(disabled, sessionModelDescriptor(catalog, model) ?? model));
 
   for (const [workspaceId, repoConfig] of Object.entries(snapshot.workspaces)) {
     const workspaceName = workspaceNameById.get(workspaceId) ?? workspaceId;

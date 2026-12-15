@@ -9,6 +9,8 @@ import type { RuntimeExecutableValidationResult } from "@openducktor/frontend-co
 import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type { ProfileModelSelection } from "./settings-runtime-models";
+import { RuntimeProfileModels } from "./settings-runtime-profile-models";
 import { runtimeExecutableResultForPath } from "@/state/operations/runtime-executables/runtime-executable-validation";
 import { RuntimeProfileArgumentsEditor } from "./settings-runtime-profile-arguments-editor";
 import {
@@ -27,6 +29,7 @@ type RuntimeProfileEditorSlice = RuntimeProfileEnvironmentSlice & {
 };
 
 type ProfileEditorProps = {
+  modelSelection?: ProfileModelSelection | undefined;
   profile: RuntimeProfileSettings;
   profileValidation: RuntimeProfileValidation;
   definition: RuntimeDescriptor;
@@ -42,10 +45,11 @@ type ProfileEditorProps = {
   onRemoveProfile?: (() => void) | undefined;
   onCheckAgain: () => void;
   errorBanner?: ReactNode;
-  policySection?: ReactNode;
+  policySection: ReactNode;
 };
 
 export function RuntimeProfileEditor({
+  modelSelection,
   profile,
   profileValidation,
   definition,
@@ -66,16 +70,7 @@ export function RuntimeProfileEditor({
   const { supportsRuntimeProfiles } = runtimeProfiles;
   const isDefault = isDefaultRuntimeProfileId(profile.runtimeKind, profile.id);
   const rules = RUNTIME_PROFILE_RULES[profile.runtimeKind];
-  const executableInputRef = useRef<HTMLInputElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (!focusExecutable) return;
-    const input = executableInputRef.current;
-    if (!input) return;
-    input.focus();
-    onFocusExecutableHandled?.();
-  }, [focusExecutable, onFocusExecutableHandled]);
 
   useEffect(() => {
     if (!shouldAutofocusName) return;
@@ -92,7 +87,6 @@ export function RuntimeProfileEditor({
     executableResults,
   );
   const showInvalidState = !isCheckingExecutable && result?.ok === false;
-  const inputInvalid = profile.enabled && showInvalidState;
   const baseId = isDefault
     ? `runtime-executable-${profile.runtimeKind}`
     : `runtime-profile-${profile.id}`;
@@ -116,7 +110,7 @@ export function RuntimeProfileEditor({
 
   return (
     <section
-      className="flex min-h-0 flex-1 flex-col"
+      className="@container flex min-h-0 w-full flex-1 flex-col [@media(max-height:43rem)]:overflow-y-auto [overflow-anchor:none]"
       aria-labelledby={`${baseId}-title`}
       data-runtime-profile-editor={profile.id}
     >
@@ -132,12 +126,16 @@ export function RuntimeProfileEditor({
         onEnabledChange={(enabled) => onUpdateProfile((current) => ({ ...current, enabled }))}
         onRemoveProfile={onRemoveProfile}
       />
-
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-5 pb-8">
-        <div className="flex flex-col gap-6">
-          {errorBanner}
-
-          <div className="flex flex-col gap-5">
+      {errorBanner}
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-8 @max-[38rem]:px-3 [overflow-anchor:none] [@media(max-height:43rem)]:flex-none [@media(max-height:43rem)]:overflow-visible">
+        <div className="flex flex-col gap-4 py-5 @max-[38rem]:py-3">
+          <div
+            className={
+              supportsRuntimeProfiles
+                ? "grid items-start gap-4 @min-[32rem]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"
+                : undefined
+            }
+          >
             {supportsRuntimeProfiles ? (
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor={`${baseId}-name`}>Profile name</Label>
@@ -148,6 +146,7 @@ export function RuntimeProfileEditor({
                   disabled={disabled}
                   maxLength={64}
                   aria-invalid={Boolean(profileNameError)}
+                  aria-describedby={profileNameError ? `${baseId}-name-error` : undefined}
                   placeholder={`${definition.label} profile name`}
                   className="aria-[invalid=true]:border-destructive"
                   onChange={(event) => {
@@ -156,7 +155,7 @@ export function RuntimeProfileEditor({
                   }}
                 />
                 {profileNameError ? (
-                  <p role="alert" className="text-xs text-destructive dark:text-destructive-muted">
+                  <p id={`${baseId}-name-error`} role="alert" className="text-xs text-destructive">
                     {profileNameError}
                   </p>
                 ) : null}
@@ -168,38 +167,47 @@ export function RuntimeProfileEditor({
               profile={profile}
               definition={definition}
               isDefault={isDefault}
-              executableInputRef={executableInputRef}
+              focusExecutable={focusExecutable}
+              onFocusExecutableHandled={onFocusExecutableHandled}
               result={result}
               isCheckingExecutable={isCheckingExecutable}
               showInvalidState={showInvalidState}
-              inputInvalid={inputInvalid}
               disabled={disabled}
               onExecutablePathChange={(executablePath) =>
                 onUpdateProfile((current) => ({ ...current, executablePath }))
               }
               onCheckAgain={onCheckAgain}
             />
-
-            {supportsRuntimeProfiles ? (
-              <RuntimeProfileLoginFolderField
-                baseId={baseId}
-                profile={profile}
-                definition={definition}
-                disabled={disabled}
-                onLoginFolderChange={(loginFolder) =>
-                  onUpdateProfile((current) => ({ ...current, loginFolder }))
-                }
-              />
-            ) : (
-              <p className="rounded-md border border-border bg-well-60 px-3 py-2 text-xs text-muted-foreground">
-                The connected host does not support named runtime profiles. Update the host to add
-                profiles, login folders, environment variables, or launch arguments.
-              </p>
-            )}
           </div>
-
           {supportsRuntimeProfiles ? (
-            <div className="flex flex-col gap-6 border-t border-border pt-6">
+            <RuntimeProfileLoginFolderField
+              baseId={baseId}
+              profile={profile}
+              definition={definition}
+              disabled={disabled}
+              onLoginFolderChange={(loginFolder) =>
+                onUpdateProfile((current) => ({ ...current, loginFolder }))
+              }
+            />
+          ) : (
+            <p className="rounded-md border border-border bg-well-60 px-3 py-2 text-xs text-muted-foreground">
+              The connected host does not support named runtime profiles. Update the host to add
+              profiles, login folders, environment variables, or launch arguments.
+            </p>
+          )}
+        </div>
+
+        {supportsRuntimeProfiles && modelSelection ? (
+          <RuntimeProfileModels
+            selection={modelSelection}
+            profile={profile}
+            disabled={disabled}
+            onUpdateProfile={onUpdateProfile}
+          />
+        ) : null}
+        <div className="flex flex-col gap-6 pt-6">
+          {supportsRuntimeProfiles ? (
+            <>
               <RuntimeProfileEnvironmentEditor
                 baseId={baseId}
                 profile={profile}
@@ -219,10 +227,17 @@ export function RuntimeProfileEditor({
                 disabled={disabled}
                 onUpdateArguments={updateArguments}
               />
-            </div>
+            </>
           ) : null}
 
-          {policySection}
+          <div className="space-y-4 not-first:border-t not-first:border-border not-first:pt-6">
+            {supportsRuntimeProfiles ? (
+              <h4 className="text-sm font-semibold text-foreground">
+                Permissions for all {definition.label} profiles
+              </h4>
+            ) : null}
+            {policySection}
+          </div>
         </div>
       </div>
     </section>

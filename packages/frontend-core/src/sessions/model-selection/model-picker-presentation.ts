@@ -8,8 +8,8 @@ import {
   type AgentModelAttachmentSupport,
   type AgentModelCatalog,
   type AgentModelSelection,
-  findCatalogModel,
-  resolveSavedModelAlias,
+  sessionModelDescriptor,
+  disabledSelectionMessage,
   STANDARD_SPEED,
 } from "@openducktor/core";
 import { modelEffortLabel } from "./model-selection-options";
@@ -114,10 +114,7 @@ export const resolveModelTriggerSummary = ({
   const effectiveSupportsSpeed =
     supportsSpeed ?? (runtime ? runtime.capabilities.speed.support !== "none" : false);
 
-  const catalogModel =
-    catalog && selection
-      ? findCatalogModel(catalog, resolveSavedModelAlias(catalog, selection))
-      : null;
+  const catalogModel = catalog && selection ? sessionModelDescriptor(catalog, selection) : null;
   const modelLabel = catalogModel?.modelName ?? selection?.modelId ?? placeholder;
 
   const profileId = selection?.profileId?.trim() || undefined;
@@ -295,11 +292,12 @@ export function resolveModelPickerPresentation({
   lockedRuntimeKind: RuntimeKind | null;
   lockedRuntimeProfileId?: RuntimeProfileId | null | undefined;
 }) {
+  const allLoading = runtimes.every((runtime) => runtime.resource.status === "loading");
   const visibleResources = runtimes.filter((runtime) => {
     if (!matchesRuntimeProfileLock(runtime, lockedRuntimeKind, lockedRuntimeProfileId)) {
       return false;
     }
-    if (searchQuery.trim() || activeView === "favorites") {
+    if (allLoading || searchQuery.trim() || activeView === "favorites") {
       return true;
     }
     return modelPickerRuntimeProfileId(runtime) === activeView;
@@ -326,6 +324,8 @@ export function resolveModelPickerPresentation({
     if (activeRuntime && activeRuntime.resource.status !== "ready") {
       return null;
     }
+    const disabled = disabledSelectionMessage(activeRuntime?.resource.catalog);
+    if (disabled) return disabled;
     const label = activeRuntime
       ? formatHarnessAndProfileName(activeRuntime.descriptor.label, activeRuntime.profileLabel)
       : "runtime";

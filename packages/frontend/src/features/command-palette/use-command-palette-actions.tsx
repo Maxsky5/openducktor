@@ -319,7 +319,17 @@ export function useCommandPaletteActions({
       appAction(
         `settings:${section.id}`,
         icon(section.icon),
-        ["settings", "preferences", "configure"],
+        section.id === "runtimes"
+          ? [
+              "settings",
+              "preferences",
+              "configure",
+              "providers",
+              "models",
+              "enable models",
+              "disable models",
+            ]
+          : ["settings", "preferences", "configure"],
         () =>
           openSettings({
             deepLink:

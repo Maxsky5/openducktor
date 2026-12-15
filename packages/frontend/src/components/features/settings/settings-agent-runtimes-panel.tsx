@@ -7,7 +7,7 @@ import {
   type RuntimeProfileSettings,
 } from "@openducktor/contracts";
 import { Plus } from "lucide-react";
-import type { ReactElement } from "react";
+import type { KeyboardEvent, ReactElement } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -77,15 +77,14 @@ function SidebarProfileRow({
   return (
     <Button
       type="button"
-      variant="ghost"
+      variant={isSelected ? "accent" : "ghost"}
       size="sm"
       aria-current={isSelected ? "true" : undefined}
+      title={profile.name.trim() || definitionLabel}
       disabled={disabled}
       className={cn(
-        "h-8 w-full justify-between gap-2 px-2.5 text-left text-xs font-normal",
-        isSelected
-          ? "bg-selected-surface font-medium text-foreground hover:bg-selected-surface"
-          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+        "h-8 justify-between gap-2 px-2.5 text-left text-xs font-normal focus-visible:ring-inset max-lg:min-w-24 max-lg:max-w-full max-lg:shrink lg:w-full",
+        isSelected && "font-medium",
         hasErrors && !isSelected && "text-destructive",
       )}
       onClick={onSelect}
@@ -95,10 +94,43 @@ function SidebarProfileRow({
         <span className="truncate">{profile.name.trim() || definitionLabel}</span>
       </span>
       {suffix ? (
-        <span className="shrink-0 text-[11px] font-normal text-muted-foreground">{suffix}</span>
+        <span className="shrink-0 text-[11px] font-normal text-muted-foreground max-lg:sr-only">
+          {suffix}
+        </span>
       ) : null}
     </Button>
   );
+}
+
+function moveRuntimeTab(event: KeyboardEvent<HTMLButtonElement>) {
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  const list = event.currentTarget.closest('[role="tablist"]');
+  if (!list) return;
+  const tabs = Array.from(list.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  const current = tabs.indexOf(event.currentTarget);
+  const last = tabs.length - 1;
+  let next: number;
+  switch (event.key) {
+    case "ArrowUp":
+    case "ArrowLeft":
+      next = current === 0 ? last : current - 1;
+      break;
+    case "ArrowDown":
+    case "ArrowRight":
+      next = current === last ? 0 : current + 1;
+      break;
+    case "Home":
+      next = 0;
+      break;
+    case "End":
+      next = last;
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  tabs[next]!.focus();
+  tabs[next]!.click();
 }
 
 export function RuntimeKindSidebar({
@@ -118,13 +150,15 @@ export function RuntimeKindSidebar({
   return (
     <aside
       aria-label="Agent runtimes"
-      className="flex min-h-0 flex-col gap-3 border-b border-border bg-pane/50 p-3 lg:h-full lg:border-r lg:border-b-0"
+      className="flex min-h-0 min-w-0 gap-2 border-b border-border bg-pane p-2 max-lg:items-start lg:h-full lg:flex-col lg:gap-3 lg:border-r lg:border-b-0 lg:p-3"
     >
-      <p className="shrink-0 px-2.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        Agent runtimes
-      </p>
+      <p className="hidden shrink-0 text-xs font-medium text-muted-foreground lg:block">Runtime</p>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" role="tablist">
+      <div
+        className="grid min-h-0 min-w-0 flex-1 grid-cols-4 gap-1 overflow-auto max-lg:max-h-32 lg:flex lg:flex-col"
+        role="tablist"
+        aria-label="Agent runtimes"
+      >
         {sortedRuntimeDefinitions.map((definition) => {
           const runtimeKind = definition.kind;
           const kindProfiles = sortRuntimeProfiles(
@@ -148,21 +182,21 @@ export function RuntimeKindSidebar({
             kindProfiles[0]?.id;
 
           return (
-            <div key={definition.kind} className="flex flex-col">
+            <div key={definition.kind} className="flex min-w-0 flex-col max-lg:contents">
               <Button
                 id={tabId}
                 type="button"
                 role="tab"
                 aria-controls={panelId}
                 aria-selected={isSelectedKind}
-                variant="ghost"
+                title={`${definition.label} · ${statusLabel}`}
+                tabIndex={isSelectedKind ? 0 : -1}
+                onKeyDown={moveRuntimeTab}
+                variant={highlightKindRow ? "accent" : "ghost"}
                 className={cn(
-                  "h-9 w-full justify-between gap-2 px-2.5 text-left",
-                  highlightKindRow
-                    ? "bg-selected-surface font-medium text-foreground hover:bg-selected-surface"
-                    : isSelectedKind
-                      ? "font-medium text-foreground hover:bg-accent/60"
-                      : "font-normal text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                  "h-9 w-full justify-between gap-2 px-2.5 text-left focus-visible:ring-inset max-lg:px-1.5 max-lg:gap-1 max-sm:justify-center",
+                  highlightKindRow && "[--background:var(--sidebar-accent)]",
+                  isSelectedKind && hasMultipleProfiles && "max-lg:bg-selected-surface",
                 )}
                 disabled={disabled}
                 onClick={() => onSelectKind(definition.kind)}
@@ -180,7 +214,7 @@ export function RuntimeKindSidebar({
                       />
                     ) : null}
                   </span>
-                  <span className="truncate text-sm">{definition.label}</span>
+                  <span className="truncate text-sm max-sm:sr-only">{definition.label}</span>
                 </span>
                 <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-normal text-muted-foreground">
                   <span
@@ -190,7 +224,7 @@ export function RuntimeKindSidebar({
                       enabled ? "bg-green-500" : "bg-muted-foreground/35",
                     )}
                   />
-                  <span>{statusLabel}</span>
+                  <span className="max-xl:sr-only">{statusLabel}</span>
                 </span>
               </Button>
 
@@ -198,7 +232,10 @@ export function RuntimeKindSidebar({
                 <div
                   role="group"
                   aria-label={`${definition.label} profiles`}
-                  className="mt-0.5 ml-4 flex flex-col gap-0.5 border-l border-border pl-2.5"
+                  className={cn(
+                    "mt-0.5 flex gap-0.5 border-border max-lg:order-last max-lg:col-span-full max-lg:overflow-x-auto lg:ml-4 lg:flex-col lg:border-l lg:pl-2.5",
+                    !isSelectedKind && "max-lg:hidden",
+                  )}
                 >
                   {kindProfiles.map((profile) => (
                     <SidebarProfileRow
@@ -220,12 +257,13 @@ export function RuntimeKindSidebar({
       </div>
 
       {supportsRuntimeProfiles ? (
-        <div className="shrink-0 border-t border-border/60 pt-3">
+        <div className="shrink-0 lg:border-t lg:border-border/60 lg:pt-3">
           <Button
             type="button"
             variant="outline"
             size="sm"
-            className="w-full"
+            className="w-full max-lg:size-9 max-lg:p-0"
+            title={`Add ${selectedKindLabel} profile`}
             disabled={disabled}
             onClick={() =>
               onAddProfile(
@@ -234,7 +272,7 @@ export function RuntimeKindSidebar({
             }
           >
             <Plus data-icon="inline-start" className="size-3.5" />
-            Add {selectedKindLabel} profile
+            <span className="max-lg:sr-only">Add {selectedKindLabel} profile</span>
           </Button>
         </div>
       ) : null}

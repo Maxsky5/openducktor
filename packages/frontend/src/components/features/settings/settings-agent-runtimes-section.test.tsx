@@ -224,6 +224,28 @@ describe("AgentRuntimesSection", () => {
     }
   });
 
+  test("arrow keys move focus and the selected runtime together", () => {
+    const view = render(createSection());
+    try {
+      const tabs = screen.getAllByRole("tab");
+      tabs[0]!.focus();
+      for (const [key, index] of [
+        ["ArrowUp", 2],
+        ["ArrowRight", 0],
+        ["ArrowDown", 1],
+        ["End", 2],
+        ["Home", 0],
+      ] as const) {
+        fireEvent.keyDown(document.activeElement!, { key });
+        expect(document.activeElement === tabs[index]).toBe(true);
+        expect(tabs.filter((tab) => tab.tabIndex === 0)).toEqual([tabs[index]!]);
+        expect(tabs[index]!.getAttribute("aria-selected")).toBe("true");
+      }
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("selects and focuses the requested invalid runtime", async () => {
     const focusRequest = { kind: "runtime-executable" as const, runtimeKind: "codex" as const };
     const onFocusRequestHandled = mock(() => {});
@@ -824,9 +846,16 @@ describe("AgentRuntimesSection", () => {
       clearSecretDraft: () => {},
       setActiveIncompleteEnvironmentRow: () => {},
     });
-    const renderWithProfiles = () =>
+    const renderWithProfiles = (focus = false) =>
       createSection(DEFAULT_AGENT_RUNTIMES, {
         runtimeProfiles: buildSlice(),
+        modelSelection: {
+          resources: [],
+          hasCheckout: true,
+          snapshot: { workspaces: {} },
+          workspaces: [],
+        },
+        focusRequest: focus ? { kind: "runtime-executable", runtimeKind: "claude" } : null,
         runtimeDefinitions: [CLAUDE_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR],
       });
     const renderer = render(renderWithProfiles());
@@ -841,6 +870,12 @@ describe("AgentRuntimesSection", () => {
       expect(workButton.getAttribute("aria-current")).toBe("true");
       expect(screen.getByLabelText<HTMLInputElement>("Profile name").value).toBe("Work");
 
+      expect(screen.getByRole("region", { name: "Models" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Add Claude profile" })).toBeTruthy();
+      renderer.rerender(renderWithProfiles(true));
+      expect(document.activeElement === screen.getByLabelText("Executable path")).toBe(true);
+      renderer.rerender(renderWithProfiles());
+      expect(screen.getByLabelText<HTMLInputElement>("Profile name").value).toBe("Claude");
       fireEvent.click(screen.getByRole("button", { name: "Add Claude profile" }));
       await waitFor(() => {
         const nameInput = screen.getByLabelText<HTMLInputElement>("Profile name");

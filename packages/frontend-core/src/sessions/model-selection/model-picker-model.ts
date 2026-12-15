@@ -11,6 +11,7 @@ import {
 import {
   type AgentModelCatalog,
   type AgentModelSelection,
+  findCatalogModel,
   resolveSavedModelAlias,
 } from "@openducktor/core";
 
@@ -323,7 +324,7 @@ export const matchesFavoriteRuntime = (
   modelPickerRuntimeProfileId(runtime) ===
     resolveRuntimeProfileId(favorite.runtimeKind, favorite.runtimeProfileId);
 
-/** Returns true when at least one enabled runtime (matching an optional lock) owns a favorite. */
+/** Only favorites that can produce a picker row make the Favorites tab available. */
 export const hasAvailableModelPickerFavorites = (
   runtimes: readonly ModelPickerRuntime[],
   favorites: readonly AgentModelFavorite[] | null,
@@ -331,12 +332,16 @@ export const hasAvailableModelPickerFavorites = (
   lockedRuntimeProfileId?: RuntimeProfileId | null,
 ): boolean =>
   (favorites ?? []).some((favorite) =>
-    runtimes.some(
-      (runtime) =>
-        runtime.isEnabledForFavorites &&
-        matchesRuntimeProfileLock(runtime, lockedRuntimeKind, lockedRuntimeProfileId) &&
-        matchesFavoriteRuntime(runtime, favorite),
-    ),
+    runtimes.some((runtime) => {
+      if (
+        !runtime.isEnabledForFavorites ||
+        !matchesRuntimeProfileLock(runtime, lockedRuntimeKind, lockedRuntimeProfileId) ||
+        !matchesFavoriteRuntime(runtime, favorite)
+      )
+        return false;
+      const catalog = selectableModelPickerCatalog(runtime.resource);
+      return !!catalog && !!findCatalogModel(catalog, resolveSavedModelAlias(catalog, favorite));
+    }),
   );
 
 export const buildModelPickerSelectionPolicy = (

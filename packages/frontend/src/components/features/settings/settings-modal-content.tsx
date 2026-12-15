@@ -167,6 +167,7 @@ export function SettingsModalContent({
       <AgentRuntimesSection
         agentRuntimes={snapshotDraft.agentRuntimes}
         runtimeProfiles={controller.runtimeProfiles}
+        modelSelection={controller.modelSelection}
         runtimeDefinitions={runtimeDefinitions}
         isLoadingRuntimeDefinitions={isLoadingRuntimeDefinitions}
         runtimeDefinitionsError={runtimeDefinitionsError}

@@ -12,6 +12,14 @@ export const rebaseSettingsDraft = (
   fresh: SettingsSnapshot,
 ): SettingsSnapshot => {
   const result = { ...rebaseFields(baseline, draft, fresh) };
+  if (baseline.runtimeProfiles && draft.runtimeProfiles && fresh.runtimeProfiles) {
+    result.runtimeProfiles = rebaseRecords(
+      baseline.runtimeProfiles,
+      draft.runtimeProfiles,
+      fresh.runtimeProfiles,
+      (profile) => profile.id,
+    );
+  }
   result.customAgentRoles = rebaseRecords(
     baseline.customAgentRoles,
     draft.customAgentRoles,

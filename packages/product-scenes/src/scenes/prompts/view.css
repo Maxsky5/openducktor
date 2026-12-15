@@ -15,33 +15,8 @@
       height: auto;
       min-height: calc(680 * var(--u));
     }
-    .pd-header {
-      position: relative;
-      display: flex;
-      flex: 0 0 auto;
-      flex-direction: column;
-      gap: calc(6 * var(--u));
-      padding: calc(24 * var(--u)) calc(24 * var(--u)) calc(16 * var(--u));
-      border-bottom: calc(1 * var(--u)) solid var(--border);
-    }
-    .pd-header strong {
-      font-size: calc(18 * var(--u));
-      font-weight: 600;
-      line-height: calc(28 * var(--u));
-    }
-    .pd-header p {
-      color: var(--muted-foreground);
-      font-size: calc(14 * var(--u));
-      line-height: calc(20 * var(--u));
-    }
-    .pd-close {
-      position: absolute;
-      top: calc(16 * var(--u));
-      right: calc(16 * var(--u));
-      display: grid;
-      padding: calc(4 * var(--u));
-      border-radius: calc(8 * var(--u));
-      color: var(--muted-foreground);
+    .pd-section-picker {
+      width: min(60%, calc(256 * var(--u)));
     }
     .pd-body {
       display: grid;
@@ -49,34 +24,8 @@
       grid-template-columns: minmax(0, 1fr);
       min-height: 0;
     }
-    .pd-nav {
+    .pd-body .set-menu {
       display: none;
-    }
-    .pd-nav-item {
-      display: flex;
-      flex: 0 0 auto;
-      align-items: center;
-      justify-content: space-between;
-      height: calc(36 * var(--u));
-      padding: 0 calc(16 * var(--u));
-      border-radius: calc(10 * var(--u));
-      font-size: calc(14 * var(--u));
-      font-weight: 500;
-    }
-    .pd-nav-item[data-active] {
-      background: var(--sidebar-accent);
-      color: var(--sidebar-accent-foreground);
-    }
-    .pd-nav-label {
-      display: inline-flex;
-      align-items: center;
-      gap: calc(8 * var(--u));
-      min-width: 0;
-    }
-    .pd-nav-label span {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
     }
     /* The overview or the editor of the open prompt fills the content pane. */
     .pd-content {
@@ -342,15 +291,11 @@
       .pd-body {
         grid-template-columns: minmax(calc(220 * var(--u)), max-content) minmax(0, 1fr);
       }
-      .pd-nav {
+      .pd-section-picker {
+        display: none;
+      }
+      .pd-body .set-menu {
         display: flex;
-        flex-direction: column;
-        gap: calc(4 * var(--u));
-        min-height: 0;
-        overflow: hidden;
-        padding: calc(12 * var(--u));
-        border-right: calc(1 * var(--u)) solid var(--border);
-        background: color-mix(in oklch, var(--muted) 50%, transparent);
       }
     }
   }

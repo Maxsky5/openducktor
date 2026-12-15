@@ -1,8 +1,7 @@
 import {
   type AgentModelCatalog,
   type AgentModelSelection,
-  findCatalogModel,
-  resolveSavedModelAlias,
+  sessionModelDescriptor,
 } from "@openducktor/core";
 
 const findModel = (
@@ -11,7 +10,7 @@ const findModel = (
   modelId: string | undefined,
 ) =>
   catalog && providerId && modelId
-    ? findCatalogModel(catalog, resolveSavedModelAlias(catalog, { providerId, modelId }))
+    ? sessionModelDescriptor(catalog, { providerId, modelId })
     : null;
 
 /** The name of a model: its catalog name, or its model ID when the catalog does not list it. */

@@ -92,8 +92,8 @@ export function RepoActionsList({ actions, isDisabled, onUpdateActions }: Props)
   );
 
   return (
-    <div className="grid gap-3">
-      <div className="flex items-start justify-between gap-3">
+    <div className="@container grid min-w-0 gap-3">
+      <div className="flex items-start justify-between gap-3 @max-md:flex-col">
         <div className="grid gap-1">
           <h3 className="text-sm font-medium text-foreground">Actions</h3>
           <p className="text-xs text-muted-foreground">
@@ -176,7 +176,7 @@ function RepoActionRow({
 
   return (
     <li className="grid gap-1 px-3 py-2.5">
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 @max-md:flex-wrap">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground">
           <Icon className="size-4" aria-hidden="true" />
         </span>
@@ -201,7 +201,7 @@ function RepoActionRow({
           </code>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1 @max-md:w-full @max-md:justify-end">
           <RowButton
             label={`Move ${action.name} up`}
             tooltip="Move up"

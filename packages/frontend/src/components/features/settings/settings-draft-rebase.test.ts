@@ -3,6 +3,7 @@ import {
   applyCustomAgentRoleEdits,
   applyGlobalSettingsPatch,
   applyWorkspaceSettingsPatch,
+  defaultRuntimeProfileFromSetting,
   diffSettingsSnapshot,
   globalConfigSchema,
   promptOverrideKey,
@@ -22,6 +23,27 @@ const REMOVED_PROMPT = rolePrompt("removed");
 const CLEAN_PROMPT = rolePrompt("clean");
 const CURRENT_PROMPT = rolePrompt("current");
 const LOCAL_PROMPT = rolePrompt("local");
+
+test("refreshes model choices without saving over another profile or losing local edits", () => {
+  const baseline = createSettingsSnapshotFixture();
+  const profile = defaultRuntimeProfileFromSetting("opencode", baseline.agentRuntimes.opencode);
+  const team = { ...profile, id: "team", name: "Team" };
+  baseline.runtimeProfiles = [profile, team];
+  const draft = { ...baseline, runtimeProfiles: [{ ...profile, name: "Personal" }, team] };
+  const disabledModels = [{ providerId: "gateway", modelIds: ["luna"] }];
+  const fresh = {
+    ...baseline,
+    runtimeProfiles: [
+      { ...profile, disabledModels },
+      { ...team, disabledModels },
+      { ...profile, id: "new", name: "New" },
+    ],
+  };
+  const rebased = rebaseSettingsDraft(baseline, draft, fresh);
+  expect(diffSettingsSnapshot(fresh, rebased)).toEqual({
+    global: { runtimeProfiles: { update: [{ id: "opencode", name: "Personal" }] } },
+  });
+});
 
 test("keeps edits of a removed workspace by ID while refreshing saved fields", () => {
   const baseline = createSettingsSnapshotFixture({

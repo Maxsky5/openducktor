@@ -31,6 +31,11 @@ export type SettingsSectionId =
   | "notifications";
 export type RepositorySectionId = "configuration" | "scripts" | "git" | "agents" | "prompts";
 
+export const SETTINGS_DESCRIPTION = "Manage your agents, workspaces and app preferences.";
+
+export const SETTINGS_SPLIT_CLASS_NAME =
+  "settings-split grid h-full min-h-0 min-w-0 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[240px_minmax(0,1fr)] lg:grid-rows-1";
+
 /** The title of System prompts, in the Settings menu and on its screen. */
 export const SYSTEM_PROMPTS_TITLE = "System prompts";
 /** The title of Repository prompts, in the repository menu and on its screen. */

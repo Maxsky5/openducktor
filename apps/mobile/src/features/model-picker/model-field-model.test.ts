@@ -53,6 +53,18 @@ describe("modelSummary", () => {
     ).toEqual({ runtimeKind: "claude", title: "Opus 4", detail: "Claude · Anthropic" });
   });
 
+  test("keeps the name of a disabled bound model and never reads it from another profile", () => {
+    const target = {
+      ...runtimes[0]!,
+      resource: {
+        status: "ready" as const,
+        catalog: { ...catalog, disabledEntries: catalog.models, models: [] },
+      },
+    };
+    const selected = { runtimeKind: "claude" as const, providerId: "anthropic", modelId: "opus" };
+    expect(modelSummary([target], selected).title).toBe("Opus 4");
+    expect(modelSummary([target], { ...selected, runtimeProfileId: "other" }).title).toBe("opus");
+  });
   test("shows the saved IDs while the catalog has no entry for the model", () => {
     expect(modelSummary(runtimes, { providerId: "openai", modelId: "gpt-5" })).toEqual({
       runtimeKind: null,

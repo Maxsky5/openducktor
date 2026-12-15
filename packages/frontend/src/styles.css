@@ -318,6 +318,10 @@ body {
   user-select: none;
 }
 
+.electron-platform-darwin .settings-shell .electron-titlebar-safe-area {
+  margin-left: 5rem;
+}
+
 .electron-platform-darwin .workspace-rail {
   height: calc(100% - var(--electron-titlebar-height));
   margin-top: var(--electron-titlebar-height);
@@ -380,7 +384,8 @@ body {
   --electron-navigation-width: 7.5rem;
 }
 
-:is(.electron-platform-win32, .electron-platform-linux) :is(.app-shell, .onboarding-shell) {
+:is(.electron-platform-win32, .electron-platform-linux)
+  :is(.app-shell, .onboarding-shell, .settings-shell) {
   --electron-left-controls-height: clamp(
     0px,
     env(titlebar-area-x, 0px),
@@ -392,7 +397,7 @@ body {
   );
 }
 
-:is(.electron-platform-win32, .electron-platform-linux) .onboarding-shell {
+:is(.electron-platform-win32, .electron-platform-linux) :is(.onboarding-shell, .settings-shell) {
   --electron-navigation-width: 0px;
 }
 
@@ -417,6 +422,34 @@ body {
 
 .electron-shell .electron-titlebar-safe-area :is(button, input) {
   -webkit-app-region: no-drag;
+}
+
+/* Bound the form width after the last sidebar. The scroll bar stays at the window edge. */
+.settings-pane > :not(.settings-split) {
+  max-width: 64rem;
+  margin-inline: auto;
+}
+
+@media (height <= 30rem) {
+  .settings-shell .electron-titlebar-safe-area {
+    max-height: 2.75rem;
+  }
+
+  .settings-shell [data-slot="dialog-footer"] {
+    padding-block: 0.5rem;
+  }
+}
+
+/* Let the runtime tabs scroll away in landscape so the model toolbar leaves room for switches. */
+@media (width < 64rem) and (height <= 30rem) {
+  .settings-runtimes {
+    height: auto;
+    min-height: 100%;
+  }
+
+  .settings-runtimes [data-runtime-profile-editor] {
+    overflow: visible;
+  }
 }
 
 /* A popover can open over the header drag area. Without this rule, a click on it drags the window. */

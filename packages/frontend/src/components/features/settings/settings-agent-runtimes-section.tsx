@@ -8,7 +8,7 @@ import {
   type RuntimeProfileSettings,
 } from "@openducktor/contracts";
 import type { ReactElement } from "react";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
@@ -16,7 +16,9 @@ import { sortRuntimeProfiles } from "@openducktor/frontend-core/lib/runtime-prof
 import type { RuntimeExecutableValidationState } from "@openducktor/frontend-core/queries/use-runtime-executable-validation";
 import { RuntimeKindSidebar, RuntimePolicyPanel } from "./settings-agent-runtimes-panel";
 import type { SettingsContentFocusRequest } from "./settings-deep-link";
+import { SETTINGS_SPLIT_CLASS_NAME } from "./settings-modal-constants";
 import { RuntimeProfileEditor } from "./settings-runtime-profile-editor";
+import type { ProfileModelSelection } from "./settings-runtime-models";
 import {
   EMPTY_RUNTIME_PROFILE_VALIDATION,
   type PendingRuntimeProfileSecrets,
@@ -31,6 +33,7 @@ type RuntimeExecutableFocusRequest = Extract<
 >;
 
 type AgentRuntimesSectionProps = {
+  modelSelection?: ProfileModelSelection | undefined;
   agentRuntimes: AgentRuntimes;
   runtimeProfiles?: RuntimeProfilesControllerSlice;
   runtimeDefinitions: RuntimeDescriptor[];
@@ -55,6 +58,14 @@ type AgentRuntimesSectionProps = {
 
 const EMPTY_SECRETS: PendingRuntimeProfileSecrets = {};
 const NOOP = (): void => {};
+const DEFAULT_EDITOR = {
+  baseline: undefined,
+  supportsRuntimeProfiles: true,
+  pendingSecrets: EMPTY_SECRETS,
+  setSecretValue: NOOP,
+  clearSecretDraft: NOOP,
+  setActiveIncompleteEnvironmentRow: NOOP,
+};
 
 const sortRuntimeDefinitionsForSettings = (
   runtimeDefinitions: RuntimeDescriptor[],
@@ -83,30 +94,28 @@ const resolveEffectiveProfiles = (
 type RuntimeErrorsBannerProps = {
   runtimeDiscoveryError: string | null;
   runtimeDefinitionsError: string | null;
-  executableQueryError: string | null;
+  executableValidation: RuntimeExecutableValidationState;
   disabled: boolean;
   isCheckingExecutables: boolean;
   isLoadingRuntimeDefinitions: boolean;
-  isCheckingValidation: boolean;
   onCheckAgain: () => Promise<void>;
   onRetryRuntimeDefinitions: () => Promise<RuntimeDescriptor[]>;
-  onRetryExecutableValidation: () => void;
 };
 
 function RuntimeErrorsBanner({
   runtimeDiscoveryError,
   runtimeDefinitionsError,
-  executableQueryError,
+  executableValidation,
   disabled,
   isCheckingExecutables,
   isLoadingRuntimeDefinitions,
-  isCheckingValidation,
   onCheckAgain,
   onRetryRuntimeDefinitions,
-  onRetryExecutableValidation,
-}: RuntimeErrorsBannerProps): ReactElement {
+}: RuntimeErrorsBannerProps): ReactElement | null {
+  const { error, checkingRuntimeKinds } = executableValidation;
+  if (!runtimeDiscoveryError && !runtimeDefinitionsError && !error) return null;
   return (
-    <>
+    <div className="max-h-36 overflow-auto px-6 pt-3">
       {runtimeDiscoveryError ? (
         <div className="flex items-center justify-between gap-3 text-sm" role="alert">
           <span className="text-destructive">
@@ -145,22 +154,22 @@ function RuntimeErrorsBanner({
         </div>
       ) : null}
 
-      {executableQueryError ? (
+      {error ? (
         <div className="flex items-center justify-between gap-3 text-sm" role="alert">
           <span className="text-destructive">
-            Failed to check runtime executables: {executableQueryError}
+            Failed to check runtime executables: {errorMessage(error)}
           </span>
           <Button
             type="button"
             variant="outline"
-            disabled={disabled || isCheckingValidation}
-            onClick={onRetryExecutableValidation}
+            disabled={disabled || checkingRuntimeKinds.length > 0}
+            onClick={() => void executableValidation.refetch()}
           >
             Retry executable check
           </Button>
         </div>
       ) : null}
-    </>
+    </div>
   );
 }
 
@@ -169,20 +178,17 @@ const resolveRuntimeSectionSelection = ({
   runtimeProfiles,
   agentRuntimes,
   selectedRuntimeKind,
-  lastFocusedRuntimeKind,
   requestedRuntimeKind,
   selectedProfileIdByKind,
 }: {
   sortedRuntimeDefinitions: RuntimeDescriptor[];
   runtimeProfiles: RuntimeProfileSettings[] | undefined;
   agentRuntimes: AgentRuntimes;
-  selectedRuntimeKind: string;
-  lastFocusedRuntimeKind: RuntimeKind | null;
+  selectedRuntimeKind: RuntimeKind | null;
   requestedRuntimeKind: RuntimeKind | null;
   selectedProfileIdByKind: Partial<Record<RuntimeKind, RuntimeProfileId>>;
 }) => {
-  const effectiveSelectedRuntimeKind =
-    requestedRuntimeKind ?? (selectedRuntimeKind || lastFocusedRuntimeKind);
+  const effectiveSelectedRuntimeKind = requestedRuntimeKind ?? selectedRuntimeKind;
   const selectedDefinition =
     sortedRuntimeDefinitions.find(
       (definition) => definition.kind === effectiveSelectedRuntimeKind,
@@ -201,7 +207,8 @@ const resolveRuntimeSectionSelection = ({
     };
   }
   const kind = selectedDefinition.kind;
-  const selectedProfileId = selectedProfileIdByKind[kind] ?? kind;
+  const selectedProfileId =
+    requestedRuntimeKind === kind ? kind : (selectedProfileIdByKind[kind] ?? kind);
   const kindProfiles = sortRuntimeProfiles(
     effectiveProfiles.filter((profile) => profile.runtimeKind === kind),
     undefined,
@@ -213,6 +220,7 @@ const resolveRuntimeSectionSelection = ({
 };
 
 export function AgentRuntimesSection({
+  modelSelection,
   agentRuntimes,
   runtimeProfiles,
   runtimeDefinitions,
@@ -235,49 +243,38 @@ export function AgentRuntimesSection({
   onFocusRequestHandled,
 }: AgentRuntimesSectionProps): ReactElement {
   const sortedRuntimeDefinitions = sortRuntimeDefinitionsForSettings(runtimeDefinitions);
-  const [selectedRuntimeKind, setSelectedRuntimeKind] = useState("");
+  const [selectedRuntimeKind, setSelectedRuntimeKind] = useState<RuntimeKind | null>(null);
   const [selectedProfileIdByKind, setSelectedProfileIdByKind] = useState<
     Partial<Record<RuntimeKind, RuntimeProfileId>>
   >({});
   const [autofocusNameProfileId, setAutofocusNameProfileId] = useState<RuntimeProfileId | null>(
     null,
   );
-  const lastFocusedRuntimeKind = useRef<RuntimeKind | null>(null);
   const requestedRuntimeKind = focusRequest?.runtimeKind ?? null;
-  const executableQueryError = executableValidation.error
-    ? errorMessage(executableValidation.error)
-    : null;
-  const supportsRuntimeProfiles = runtimeProfiles?.supportsRuntimeProfiles ?? true;
+  const editorSlice = runtimeProfiles ?? DEFAULT_EDITOR;
+  const { supportsRuntimeProfiles } = editorSlice;
   const { selectedDefinition, effectiveProfiles, selectedProfileId, selectedProfile } =
     resolveRuntimeSectionSelection({
       sortedRuntimeDefinitions,
       runtimeProfiles: runtimeProfiles?.draft,
       agentRuntimes,
       selectedRuntimeKind,
-      lastFocusedRuntimeKind: lastFocusedRuntimeKind.current,
       requestedRuntimeKind,
       selectedProfileIdByKind,
     });
-  const fallbackValidation = useMemo(
+  const validation = useMemo(
     () =>
-      runtimeProfiles
-        ? null
-        : validateRuntimeProfilesDraft(effectiveProfiles, undefined, EMPTY_SECRETS),
-    [effectiveProfiles, runtimeProfiles],
+      runtimeProfiles?.validation ??
+      validateRuntimeProfilesDraft(effectiveProfiles, undefined, EMPTY_SECRETS),
+    [effectiveProfiles, runtimeProfiles?.validation],
   );
-  const validation = runtimeProfiles?.validation ?? fallbackValidation!;
-  const editorSlice = useMemo(
-    () =>
-      runtimeProfiles ?? {
-        baseline: undefined,
-        supportsRuntimeProfiles: true,
-        pendingSecrets: EMPTY_SECRETS,
-        setSecretValue: NOOP,
-        clearSecretDraft: NOOP,
-        setActiveIncompleteEnvironmentRow: NOOP,
-      },
-    [runtimeProfiles],
-  );
+
+  const selectProfile = (kind: RuntimeKind, id: RuntimeProfileId) => {
+    setSelectedRuntimeKind(kind);
+    setSelectedProfileIdByKind((current) =>
+      current[kind] === id ? current : { ...current, [kind]: id },
+    );
+  };
 
   const updateProfiles = (
     updater: (current: RuntimeProfileSettings[]) => RuntimeProfileSettings[],
@@ -290,23 +287,26 @@ export function AgentRuntimesSection({
     onUpdateAgentRuntimes((current) => syncAgentRuntimesWithProfiles(current, nextProfiles));
   };
 
-  const errorBanner =
-    runtimeDiscoveryError || runtimeDefinitionsError || executableQueryError ? (
-      <RuntimeErrorsBanner
-        runtimeDiscoveryError={runtimeDiscoveryError}
-        runtimeDefinitionsError={runtimeDefinitionsError}
-        executableQueryError={executableQueryError}
-        disabled={disabled}
-        isCheckingExecutables={isCheckingExecutables}
-        isLoadingRuntimeDefinitions={isLoadingRuntimeDefinitions}
-        isCheckingValidation={executableValidation.checkingRuntimeKinds.length > 0}
-        onCheckAgain={onCheckAgain}
-        onRetryRuntimeDefinitions={onRetryRuntimeDefinitions}
-        onRetryExecutableValidation={() => {
-          void executableValidation.refetch();
-        }}
-      />
-    ) : null;
+  const updateSelectedProfile = (
+    updater: (current: RuntimeProfileSettings) => RuntimeProfileSettings,
+  ) => {
+    updateProfiles((current) =>
+      current.map((entry) => (entry.id === selectedProfile?.id ? updater(entry) : entry)),
+    );
+  };
+
+  const errorBanner = (
+    <RuntimeErrorsBanner
+      runtimeDiscoveryError={runtimeDiscoveryError}
+      runtimeDefinitionsError={runtimeDefinitionsError}
+      executableValidation={executableValidation}
+      disabled={disabled}
+      isCheckingExecutables={isCheckingExecutables}
+      isLoadingRuntimeDefinitions={isLoadingRuntimeDefinitions}
+      onCheckAgain={onCheckAgain}
+      onRetryRuntimeDefinitions={onRetryRuntimeDefinitions}
+    />
+  );
 
   if (!selectedDefinition) {
     return (
@@ -320,11 +320,19 @@ export function AgentRuntimesSection({
   }
 
   const kind = selectedDefinition.kind;
+  const removeSelectedProfile = () => {
+    updateProfiles((current) => current.filter((entry) => entry.id !== selectedProfile?.id));
+    selectProfile(kind, kind);
+  };
+  const focusHandled = () => {
+    selectProfile(kind, kind);
+    if (focusRequest?.runtimeKind === kind) onFocusRequestHandled?.(focusRequest);
+  };
   const isCheckingKind =
     isCheckingExecutables || executableValidation.checkingRuntimeKinds.includes(kind);
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[248px_minmax(0,1fr)] lg:grid-rows-1">
+    <div className={`settings-runtimes ${SETTINGS_SPLIT_CLASS_NAME}`}>
       <RuntimeKindSidebar
         sortedRuntimeDefinitions={sortedRuntimeDefinitions}
         selectedKind={kind}
@@ -334,19 +342,12 @@ export function AgentRuntimesSection({
         validationByProfileId={validation.byProfileId}
         supportsRuntimeProfiles={supportsRuntimeProfiles}
         disabled={disabled}
-        onSelectKind={(nextKind) => {
-          lastFocusedRuntimeKind.current = null;
-          setSelectedRuntimeKind(nextKind);
-        }}
-        onSelectProfile={(nextKind, profileId) => {
-          lastFocusedRuntimeKind.current = null;
-          setSelectedRuntimeKind(nextKind);
-          setSelectedProfileIdByKind((current) => ({ ...current, [nextKind]: profileId }));
-        }}
+        onSelectKind={setSelectedRuntimeKind}
+        onSelectProfile={selectProfile}
         onAddProfile={(nextProfile) => {
           setAutofocusNameProfileId(nextProfile.id);
           updateProfiles((current) => [...current, nextProfile]);
-          setSelectedProfileIdByKind((current) => ({ ...current, [kind]: nextProfile.id }));
+          selectProfile(kind, nextProfile.id);
         }}
         agentRuntimes={agentRuntimes}
       />
@@ -354,12 +355,13 @@ export function AgentRuntimesSection({
         id={`agent-runtime-panel-${kind}`}
         role="tabpanel"
         aria-labelledby={`agent-runtime-tab-${kind}`}
-        className="flex min-h-0 min-w-0 flex-col overflow-hidden"
+        className="settings-pane flex min-h-0 min-w-0 flex-col overflow-clip"
       >
         {selectedProfile ? (
           <RuntimeProfileEditor
             key={selectedProfile.id}
             profile={selectedProfile}
+            modelSelection={modelSelection}
             profileValidation={
               validation.byProfileId[selectedProfile.id] ?? EMPTY_RUNTIME_PROFILE_VALIDATION
             }
@@ -373,54 +375,28 @@ export function AgentRuntimesSection({
             }
             shouldAutofocusName={autofocusNameProfileId === selectedProfile.id}
             onNameAutofocused={() => setAutofocusNameProfileId(null)}
-            onFocusExecutableHandled={() => {
-              lastFocusedRuntimeKind.current = kind;
-              if (focusRequest?.runtimeKind === kind) {
-                onFocusRequestHandled?.(focusRequest);
-              }
-            }}
-            onUpdateProfile={(updater) =>
-              updateProfiles((current) =>
-                current.map((entry) => (entry.id === selectedProfile.id ? updater(entry) : entry)),
-              )
-            }
+            onFocusExecutableHandled={focusHandled}
+            onUpdateProfile={updateSelectedProfile}
             onRemoveProfile={
               isDefaultRuntimeProfileId(kind, selectedProfile.id)
                 ? undefined
-                : () => {
-                    updateProfiles((current) =>
-                      current.filter((entry) => entry.id !== selectedProfile.id),
-                    );
-                    setSelectedProfileIdByKind((current) => ({ ...current, [kind]: kind }));
-                  }
+                : removeSelectedProfile
             }
             onCheckAgain={() => void onCheckAgain()}
             errorBanner={errorBanner}
             policySection={
-              <div className="space-y-4 border-t border-border pt-6">
-                <div className="space-y-1">
-                  <h4 className="text-sm font-semibold text-foreground">
-                    {selectedDefinition.label} permissions
-                  </h4>
-                  {supportsRuntimeProfiles ? (
-                    <p className="text-xs text-muted-foreground">
-                      Applies to all {selectedDefinition.label} runtime profiles.
-                    </p>
-                  ) : null}
-                </div>
-                <RuntimePolicyPanel
-                  kind={kind}
-                  agentRuntimes={agentRuntimes}
-                  disabled={disabled}
-                  requiresClaudeDangerAcknowledgement={requiresClaudeDangerAcknowledgement}
-                  isClaudeDangerAcknowledged={isClaudeDangerAcknowledged}
-                  onClaudeDangerAcknowledgedChange={onClaudeDangerAcknowledgedChange}
-                  requiresCodexDangerAcknowledgement={requiresCodexDangerAcknowledgement}
-                  isCodexDangerAcknowledged={isCodexDangerAcknowledged}
-                  onCodexDangerAcknowledgedChange={onCodexDangerAcknowledgedChange}
-                  onUpdateAgentRuntimes={onUpdateAgentRuntimes}
-                />
-              </div>
+              <RuntimePolicyPanel
+                kind={kind}
+                agentRuntimes={agentRuntimes}
+                disabled={disabled}
+                requiresClaudeDangerAcknowledgement={requiresClaudeDangerAcknowledgement}
+                isClaudeDangerAcknowledged={isClaudeDangerAcknowledged}
+                onClaudeDangerAcknowledgedChange={onClaudeDangerAcknowledgedChange}
+                requiresCodexDangerAcknowledgement={requiresCodexDangerAcknowledgement}
+                isCodexDangerAcknowledged={isCodexDangerAcknowledged}
+                onCodexDangerAcknowledgedChange={onCodexDangerAcknowledgedChange}
+                onUpdateAgentRuntimes={onUpdateAgentRuntimes}
+              />
             }
           />
         ) : null}

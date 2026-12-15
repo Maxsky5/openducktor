@@ -65,6 +65,31 @@ const runtimes = [
 ];
 
 describe("model-picker-model", () => {
+  test("hides an excluded favorite until that provider model returns to the enabled list", () => {
+    const original = catalog("opencode");
+    const saved = [favorite];
+    const favorites = (models: AgentModelCatalog) =>
+      buildModelPickerItems({
+        runtimes: [
+          {
+            descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
+            resource: { status: "ready", catalog: models },
+            isEnabledForFavorites: true,
+          },
+        ],
+        favorites: saved,
+        activeView: "favorites",
+        searchQuery: "",
+        lockedRuntimeKind: null,
+      });
+    const filtered = {
+      ...original,
+      models: original.models.slice(0, 1),
+      disabledEntries: original.models.slice(1),
+    };
+    expect(favorites(filtered)).toEqual([]);
+    expect(favorites(original).map((item) => item.value)).toEqual([favorite]);
+  });
   test("keys exact runtime, provider, and model tuples", () => {
     expect(modelPickerValueKey(favorite)).not.toBe(
       modelPickerValueKey({ ...favorite, runtimeKind: "codex" }),

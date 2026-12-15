@@ -1,3 +1,5 @@
+import { REMOTE_MODEL_SELECTION_CAPABILITY } from "@openducktor/contracts";
+import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import { useWorkflowSettings } from "@openducktor/frontend-core/queries/workflow-settings";
 import { validateOpenCodePermissions } from "./opencode-permission-validation";
 import type {
@@ -36,6 +38,7 @@ import type { PromptValidationState } from "./settings-modal-controller.types";
 import type { PromptValidationErrors } from "./settings-prompt-layers";
 import type { SettingsWorkspaceSelectionPolicy } from "./settings-workspace-selection";
 import { useSettingsModalBranchesState } from "./use-settings-modal-branches-state";
+import type { ProfileModelSelection } from "./settings-runtime-models";
 import { useSettingsModalCatalogState } from "./use-settings-modal-catalog-state";
 import { useSettingsModalClaudePolicy } from "./use-settings-modal-claude-policy";
 import {
@@ -101,6 +104,7 @@ export type SettingsModalController = SettingsModalDraftActions & {
     runtimeProfileId?: RuntimeProfileId,
   ) => boolean;
   catalogResources: RuntimeModelCatalogQueryResource[];
+  modelSelection: ProfileModelSelection | undefined;
   favoriteState: ModelPickerFavoriteState;
   workspaces: WorkspaceRecord[];
   workspaceIds: string[];
@@ -158,9 +162,7 @@ export type SettingsModalController = SettingsModalDraftActions & {
 
 type UseSettingsModalControllerArgs = {
   open: boolean;
-  shouldLoadCatalog: boolean;
-  /** True in Repository settings, the only place that reads the shared files of a checkout. */
-  shouldReadSharedFiles: boolean;
+  section: SettingsSectionId;
   workspaceSelectionPolicy?: SettingsWorkspaceSelectionPolicy | undefined;
   onRuntimeAvailabilityError: (runtimeKind: RuntimeKind) => void;
 };
@@ -247,10 +249,46 @@ const resolveSelectedWorkspaceContext = (
   };
 };
 
+// Only profiles with exclusions need the shared defaults check.
+function settingsReads(
+  section: SettingsSectionId | null,
+  draft: SettingsSnapshot | null,
+  checkout: WorkspaceCheckoutRef | null,
+  supportsModelSelection: boolean,
+) {
+  const readFiles = section === "repositories";
+  const inspectModelDefaults =
+    section === "runtimes" &&
+    supportsModelSelection &&
+    checkout &&
+    draft?.runtimeProfiles?.some((profile) => profile.disabledModels?.length)
+      ? Object.values(draft.workspaces).filter(
+          (config) => config.checkout?.runnerId === checkout.runnerId,
+        )
+      : [];
+  return {
+    loadCatalog: readFiles || (section === "runtimes" && supportsModelSelection),
+    readFiles,
+    inspectModelDefaults,
+    modelSelection(
+      resources: ProfileModelSelection["resources"],
+      shared: ProfileModelSelection["snapshot"],
+      workspaces: WorkspaceRecord[],
+    ): ProfileModelSelection | undefined {
+      if (!supportsModelSelection) return undefined;
+      return {
+        resources,
+        hasCheckout: !!checkout,
+        snapshot: checkout ? shared : { workspaces: draft?.workspaces ?? {} },
+        workspaces,
+      };
+    },
+  };
+}
+
 export const useSettingsModalController = ({
   open,
-  shouldLoadCatalog,
-  shouldReadSharedFiles,
+  section,
   workspaceSelectionPolicy,
   onRuntimeAvailabilityError,
 }: UseSettingsModalControllerArgs): SettingsModalController => {
@@ -363,8 +401,15 @@ export const useSettingsModalController = ({
     [availableRuntimeDefinitions],
   );
 
+  const supportsModelSelection = useHostCapability(REMOTE_MODEL_SELECTION_CAPABILITY);
+  const reads = settingsReads(
+    open ? section : null,
+    snapshotDraft,
+    selectedCheckout,
+    supportsModelSelection && draftBaseline?.runtimeProfiles !== undefined,
+  );
   const catalogState = useSettingsModalCatalogState({
-    enabled: shouldLoadCatalog,
+    enabled: reads.loadCatalog,
     selectedCheckout,
     runtimeKinds: catalogRuntimeKinds,
   });
@@ -401,7 +446,8 @@ export const useSettingsModalController = ({
   });
   const sharing = useRepositorySharing({
     open,
-    readFiles: shouldReadSharedFiles,
+    readFiles: reads.readFiles,
+    inspectModelDefaults: reads.inspectModelDefaults,
     workspace: selectedWorkspace,
     local: selectedRepoConfig,
     updateLocal: draftActions.updateSelectedRepoConfig,
@@ -557,6 +603,7 @@ export const useSettingsModalController = ({
     getCatalogErrorForRuntime: catalogState.getCatalogErrorForRuntime,
     isCatalogLoadingForRuntime: catalogState.isCatalogLoadingForRuntime,
     catalogResources: catalogState.resources,
+    modelSelection: reads.modelSelection(catalogState.resources, sharing.modelDefaults, workspaces),
     favoriteState,
     workspaces,
     workspaceIds,

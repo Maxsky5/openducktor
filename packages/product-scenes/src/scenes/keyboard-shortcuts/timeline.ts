@@ -81,7 +81,6 @@ export const build: SceneBuilder = (scene) => {
   scene.mark("mod-up-rest", modUp + 0.1);
   scene.mark("jump-keys-end", modUp + 0.3);
 
-  // The default keys of Open Settings open the dialog with its open motion.
   const settingsDown = modUp + 0.7;
   const opened = settingsDown + 0.2;
   held.hold(keys.settings.slice(0, 1), settingsDown);

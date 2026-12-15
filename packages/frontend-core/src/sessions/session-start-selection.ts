@@ -6,6 +6,7 @@ import {
   type AgentModelSelection,
   type AgentRuntimeCatalog,
   coerceVisibleSelectionToCatalog,
+  disabledSelectionMessage,
   type RuntimeWorkingDirectoryRef,
   STANDARD_SPEED,
 } from "@openducktor/core";
@@ -122,6 +123,8 @@ export const resolveRequiredDefaultSessionSelection = async ({
       { cause },
     );
   }
+  const disabled = disabledSelectionMessage(catalog, savedDefaultSelection);
+  if (disabled) throw new Error(disabled);
   const validatedSelection = coerceVisibleSelectionToCatalog(catalog, savedDefaultSelection);
   if (
     !validatedSelection ||

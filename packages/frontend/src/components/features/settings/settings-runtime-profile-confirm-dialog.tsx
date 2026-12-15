@@ -20,6 +20,7 @@ export type RuntimeProfileConfirmEntry = {
 };
 
 type RuntimeProfileConfirmDialogProps = {
+  onCloseAutoFocus: (event: Event) => void;
   open: boolean;
   entries: readonly RuntimeProfileConfirmEntry[];
   onConfirm: () => void;
@@ -37,6 +38,7 @@ const confirmDialogTitle = (removalCount: number, loginFolderChangeCount: number
 };
 
 export function RuntimeProfileConfirmDialog({
+  onCloseAutoFocus,
   open,
   entries,
   onConfirm,
@@ -55,7 +57,7 @@ export function RuntimeProfileConfirmDialog({
         if (!nextOpen) onCancel();
       }}
     >
-      <DialogContent className="max-w-lg overflow-hidden p-0">
+      <DialogContent className="max-w-lg overflow-hidden p-0" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader className="border-b border-border px-6 py-5 pr-14">
           <DialogTitle className="text-lg">{title}</DialogTitle>
           <DialogDescription>

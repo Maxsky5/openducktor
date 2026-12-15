@@ -38,7 +38,11 @@ export function SettingsSegmentedOptionRow<Value extends string>({
         className="h-auto max-w-full flex-wrap sm:h-9 sm:flex-nowrap sm:justify-self-end"
       >
         {options.map((option) => (
-          <ToggleTabsItem key={option.value} value={option.value} className="h-7">
+          <ToggleTabsItem
+            key={option.value}
+            value={option.value}
+            className="h-7 max-sm:px-1.5 max-sm:text-xs"
+          >
             {option.label}
           </ToggleTabsItem>
         ))}

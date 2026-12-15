@@ -1,5 +1,9 @@
-import { defaultRuntimeProfileId, type RuntimeDescriptor } from "@openducktor/contracts";
-import type { AgentModelCatalog } from "@openducktor/core";
+import {
+  resolveRuntimeProfileId,
+  defaultRuntimeProfileId,
+  type RuntimeDescriptor,
+} from "@openducktor/contracts";
+import { disabledSelectionMessage, type AgentModelCatalog } from "@openducktor/core";
 import { type ReactElement, useMemo } from "react";
 import {
   ModelPicker,
@@ -70,26 +74,40 @@ export function RepositoryModelPickerField({
     });
   }, [catalogResources, profiles, runtimeDefinitions]);
 
+  const profile = value && resolveRuntimeProfileId(value.runtimeKind, value.runtimeProfileId);
+  const disabled =
+    value &&
+    disabledSelectionMessage(
+      catalogResources.find((item) => item.runtimeProfileId === profile)?.catalog,
+      value,
+    );
   return (
-    <ModelPicker
-      triggerVariant="form"
-      runtimes={runtimes}
-      value={value}
-      favoriteState={favoriteState}
-      options={options}
-      selectionPolicy={
-        isReadOnly
-          ? { kind: "read_only", reason: "Settings are being saved or loaded." }
-          : { kind: "editable" }
-      }
-      placeholder={isLoadingCatalog ? "Loading models…" : placeholder}
-      onValueChange={(selectedValue) => {
-        const catalog = findSelectableCatalogForPickerValue(runtimes, selectedValue);
-        if (!catalog) {
-          return;
+    <>
+      <ModelPicker
+        triggerVariant="form"
+        runtimes={runtimes}
+        value={value}
+        favoriteState={favoriteState}
+        options={options}
+        selectionPolicy={
+          isReadOnly
+            ? { kind: "read_only", reason: "Settings are being saved or loaded." }
+            : { kind: "editable" }
         }
-        onSelect(selectedValue, catalog);
-      }}
-    />
+        placeholder={isLoadingCatalog ? "Loading models…" : placeholder}
+        onValueChange={(selectedValue) => {
+          const catalog = findSelectableCatalogForPickerValue(runtimes, selectedValue);
+          if (!catalog) {
+            return;
+          }
+          onSelect(selectedValue, catalog);
+        }}
+      />
+      {disabled && (
+        <p role="status" className="wrap-anywhere text-xs text-warning-muted">
+          {disabled}
+        </p>
+      )}
+    </>
   );
 }
