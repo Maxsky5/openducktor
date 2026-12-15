@@ -38,6 +38,40 @@ describe("settings snapshot edits", () => {
     ).toEqual({ enabled: false, target: "os", sound: "none" });
   });
 
+  test("a clear sends an empty exclusion list but leaves no empty field in the acknowledged profile", () => {
+    const before = settingsSnapshotSchema.parse({
+      theme: "light",
+      workspaces: {},
+      runtimeProfiles: [
+        {
+          id: "claude",
+          runtimeKind: "claude",
+          name: "Claude",
+          enabled: true,
+          executablePath: "",
+          loginFolder: null,
+          arguments: [],
+          environment: [],
+          disabledModels: [{ providerId: "claude", modelIds: ["opus"] }],
+        },
+      ],
+    });
+    const after = structuredClone(before);
+    after.runtimeProfiles![0]!.disabledModels = undefined;
+    const edits = diffSettingsSnapshot(before, after);
+    expect(edits.global?.runtimeProfiles?.update).toEqual([{ id: "claude", disabledModels: [] }]);
+    const saved = applySettingsSnapshotPatch(before, edits, { preferences: true });
+    expect(saved.runtimeProfiles![0]!.disabledModels).toBeUndefined();
+    expect(diffSettingsSnapshot(saved, after).global?.runtimeProfiles).toBeUndefined();
+    expect(
+      applySettingsSnapshotPatch(
+        before,
+        { global: { runtimeProfiles: { update: [{ id: "claude", name: "Team" }] } } },
+        { preferences: true },
+      ).runtimeProfiles![0]!.disabledModels,
+    ).toEqual(before.runtimeProfiles![0]!.disabledModels);
+  });
+
   test("round-trips a change of every editable field through diff and apply", () => {
     const before = settingsSnapshotSchema.parse({
       theme: "light",
@@ -78,6 +112,7 @@ describe("settings snapshot edits", () => {
         id: "opencode",
         runtimeKind: "opencode",
         name: "OpenCode Work",
+        disabledModels: [{ providerId: "acme", modelIds: ["nx"] }],
         enabled: true,
         executablePath: "/bin/opencode",
         loginFolder: null,

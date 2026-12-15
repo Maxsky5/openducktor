@@ -1,5 +1,6 @@
 import { runnerWorkspaceRefSchema, workspaceIdSchema } from "./workspace-id-schemas";
 import { runnerIdSchema } from "./runner-id-schemas";
+import { liveSubagentRunSchema, subagentLinkSchema } from "./managed-subagent-schemas";
 import { sideChatSchema } from "./side-chat-schemas";
 import { agentChatRefSchema } from "./agent-chat-handoff-schemas";
 import { sessionSnoozeSchema } from "./session-snooze-schemas";
@@ -241,6 +242,7 @@ export const agentSessionLiveSnapshotEnvelopeSchema = z
     sessions: z.array(agentSessionLiveSnapshotSchema),
     /** Every message queue of the checkout, including queues of missing sessions. */
     messageQueues: z.array(agentMessageQueueSnapshotSchema),
+    subagentRuns: z.array(liveSubagentRunSchema).optional(),
     sessionOperations: z.array(sessionOperationObservationSchema).optional(),
     submissionAcknowledgements: z.array(submissionAcknowledgementSchema).optional(),
     taskCompletions: z.array(taskCompletionObservationSchema).optional(),
@@ -285,6 +287,15 @@ export const agentSessionLiveEnvelopeSchema = z.discriminatedUnion("type", [
     type: z.literal("runtime_notice"),
     scope: agentSessionLiveScopeSchema,
     message: nonEmptyStringSchema,
+  }),
+  runnerWorkspaceRefSchema.extend({
+    type: z.literal("subagent_link_changed"),
+    subagentId: nonEmptyStringSchema,
+    link: subagentLinkSchema.nullable(),
+  }),
+  runnerWorkspaceRefSchema.extend({
+    type: z.literal("subagent_run_changed"),
+    ...liveSubagentRunSchema.shape,
   }),
   runnerWorkspaceRefSchema.extend({
     type: z.literal("side_chat_record_changed"),
@@ -450,6 +461,7 @@ export type AgentSessionLiveReplyApprovalInput = z.infer<
 >;
 
 export const agentSessionLiveReplyQuestionInputSchema = agentSessionLiveRefSchema.extend({
+  requestInstanceId: z.string().optional(),
   requestId: agentPendingRequestIdSchema,
   answers: z.array(z.array(z.string())),
   blocking: z.boolean().optional(),

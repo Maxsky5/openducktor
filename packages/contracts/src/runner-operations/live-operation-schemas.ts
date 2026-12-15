@@ -10,7 +10,13 @@ import {
   agentSessionWorkflowScopeSchema,
 } from "../agent-session-schemas";
 import { builtinWorkspaceSessionRoleIdSchema } from "../workspace-session-builtin-roles";
-import { agentToolNameSchema } from "../agent-workflow-schemas";
+import {
+  subagentActivationSchema,
+  subagentBindingSchema,
+  subagentLaunchSchema,
+  workflowRolePolicySchema,
+} from "../subagent-policy-schemas";
+export { workflowRolePolicySchema } from "../subagent-policy-schemas";
 import {
   acceptedAgentInputSchema,
   agentSessionBackgroundTaskStopInputSchema,
@@ -50,8 +56,9 @@ const nonEmptyStringSchema = z.string().trim().min(1);
 
 /** The session scope that the host gives a runtime, with the built-in role of a chat. */
 export const runtimeSessionScopeSchema = z.discriminatedUnion("kind", [
-  agentSessionWorkflowScopeSchema,
+  agentSessionWorkflowScopeSchema.extend({ subagent: subagentActivationSchema.optional() }),
   agentSessionRepositoryScopeSchema.extend({
+    subagent: subagentActivationSchema.optional(),
     builtinRole: builtinWorkspaceSessionRoleIdSchema.optional(),
   }),
 ]);
@@ -78,12 +85,6 @@ export const liveOperationEventSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("startup"), preparationRuntimeId: nonEmptyStringSchema }),
 ]);
 export type LiveOperationEvent = z.infer<typeof liveOperationEventSchema>;
-
-/** The tools and workspace access of a workflow role. */
-export const workflowRolePolicySchema = z.strictObject({
-  tools: z.array(agentToolNameSchema),
-  readOnly: z.boolean(),
-});
 
 /**
  * The role policy that a start, fork, or resume of a workflow session binds to its session on the
@@ -121,6 +122,7 @@ const mcpLaunchFields = {
 // control does not read.
 const startInputSchema = z.object({
   ...agentSessionControlStartInputSchema.shape,
+  delegation: subagentLaunchSchema.optional(),
   sessionScope: runtimeSessionScopeSchema,
   ...mcpLaunchFields,
 });
@@ -144,12 +146,14 @@ const forkInputSchema = agentSessionControlForkInputSchema
   );
 const resumeInputSchema = z.object({
   ...agentSessionControlResumeInputSchema.shape,
+  delegation: subagentActivationSchema.optional(),
   sessionScope: runtimeSessionScopeSchema,
   ...mcpLaunchFields,
 });
 const { resumeMode: _resumeMode, ...continueInputFields } = resumeInputSchema.shape;
 const sendInputSchema = z.object({
   ...agentSessionControlSendInputSchema.shape,
+  notice: z.literal(true).optional(),
   sessionScope: runtimeSessionScopeSchema,
   handoff: z
     .object({ admissionId: nonEmptyStringSchema, historyPrefix: z.string().nullable() })
@@ -323,7 +327,9 @@ export const LIVE_OPERATIONS = {
   // Controls.
   "live.startSession": {
     input: z.strictObject({ input: startInputSchema, ...workStartFields, ...rolePolicyFields }),
-    result: agentSessionControlSummarySchema,
+    result: agentSessionControlSummarySchema.extend({
+      delegation: subagentBindingSchema.optional(),
+    }),
     event: liveOperationEventSchema,
   },
   "live.forkSession": {
@@ -352,7 +358,11 @@ export const LIVE_OPERATIONS = {
     event: liveOperationEventSchema,
   },
   "live.updateSessionModel": {
-    input: z.strictObject({ input: updateModelInputSchema, ...workStartFields }),
+    input: z.strictObject({
+      input: updateModelInputSchema,
+      restoreSavedModel: z.literal(true).optional(),
+      ...workStartFields,
+    }),
     result: voidOperationResultSchema,
     event: liveOperationEventSchema,
   },

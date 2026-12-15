@@ -183,6 +183,7 @@ export const sendSessionMessageResultSchema = z.strictObject({
   delivery: z.enum(["started", "queued", "steered", "uncertain"]),
   /** Why the queue of the target is paused, when it is. */
   queuePaused: z.string().optional(),
+  note: z.string().optional(),
 });
 export type SendSessionMessageResult = z.infer<typeof sendSessionMessageResultSchema>;
 

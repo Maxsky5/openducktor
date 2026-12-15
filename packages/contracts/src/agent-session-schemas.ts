@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { SubagentActivation } from "./subagent-policy-schemas";
 import { repoRuntimeRefSchema, runtimeKindSchema } from "./agent-runtime-schemas";
 import { agentRoleSchema } from "./agent-workflow-schemas";
 import { runtimeProfileIdSchema } from "./runtime-profile-schemas";
@@ -65,7 +66,9 @@ export type RuntimeSessionRepositoryScope = AgentSessionRepositoryScope & {
   readonly builtinRole?: BuiltinWorkspaceSessionRoleId | undefined;
 };
 /** The session scope that the host gives a runtime. */
-export type RuntimeSessionScope = AgentSessionWorkflowScope | RuntimeSessionRepositoryScope;
+export type RuntimeSessionScope = (AgentSessionWorkflowScope | RuntimeSessionRepositoryScope) & {
+  readonly subagent?: SubagentActivation | undefined;
+};
 
 /** Task and workspace records supply this root; do not store it separately. */
 export type AgentSessionAuthorizedRoot = AgentSessionLiveRef & {

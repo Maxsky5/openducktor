@@ -464,6 +464,8 @@ const inferredAgentRuntimeEventSchema = z.discriminatedUnion("type", [
   }),
   transcriptEventSchema({
     type: z.literal("assistant_message"),
+    /** The native assistant response identified this model. A selection alone is not evidence. */
+    reportedModelId: z.string().trim().min(1).optional(),
     generationTokensPerSecond: z.number().positive().optional(),
     messageId: z.string(),
     forkPoint: agentSessionForkPointSchema.optional(),
@@ -490,6 +492,7 @@ const inferredAgentRuntimeEventSchema = z.discriminatedUnion("type", [
   agentUserMessageEventSchema,
   transcriptEventSchema({
     type: z.literal("assistant_part"),
+    reportedModelId: z.string().trim().min(1).optional(),
     part: agentStreamPartSchema,
   }),
   transcriptEventSchema({

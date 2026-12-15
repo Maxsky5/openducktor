@@ -114,7 +114,10 @@ export type WorkflowRolePolicy = {
 export type WorkflowRolePolicyScope = Pick<
   AgentSessionWorkflowScope,
   "workspaceId" | "taskId" | "role"
-> & { readonly externalSessionId: string | null };
+> & {
+  readonly externalSessionId: string | null;
+  readonly subagent?: import("@openducktor/contracts").SubagentActivation | undefined;
+};
 /** Reads the role policy that a live session keeps from its start. */
 export type WorkflowRolePolicyResolver = (scope: WorkflowRolePolicyScope) => WorkflowRolePolicy;
 
@@ -225,6 +228,8 @@ export type SendAgentUserMessageInput = SessionRef &
      * them again.
      */
     delivery: AgentUserMessageDelivery;
+    /** A server-generated notice must never expand user commands or references. */
+    notice?: true;
     resolvedQuestionRequestIds?: string[];
     /** The adapter copies it to the accepted user message, so readers can correlate both. */
     submissionId?: string;
@@ -263,7 +268,10 @@ export type LoadAgentSessionToolPartInput =
 export type LoadAgentSessionTodosInput = RuntimePolicyBoundSessionRef;
 
 export type LoadAgentRuntimeCatalogInput =
-  import("@openducktor/contracts").AgentRuntimeLoadCatalogInput;
+  import("@openducktor/contracts").AgentRuntimeLoadCatalogInput & {
+    /** Apply delegated checkout restrictions before starting a catalog process. */
+    readonly forSubagent?: true | undefined;
+  };
 
 export type AgentRuntimeCatalogSurfaceRead<Catalog> =
   | { status: "available"; catalog: Catalog }

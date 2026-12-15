@@ -46,10 +46,28 @@ export const ODT_ROLE_TOOL_NAMES = [
   ...ODT_BROWSER_TOOL_NAMES,
 ] as const;
 
-/**
- * The managed tools that a session can call. Runtime aliases, permission rules, and approval
- * rules cover each of them.
- */
+/** These task calls added caller identity with managed delegation. */
+export const ODT_SUBAGENT_CALLER_TASK_TOOLS = [
+  "odt_create_task",
+  "odt_update_task",
+  "odt_set_pull_request",
+] as const;
+const subagentCallerTasks: ReadonlySet<string> = new Set(ODT_SUBAGENT_CALLER_TASK_TOOLS);
+export const requiresSubagentCallerCapability = (name: string): boolean =>
+  subagentCallerTasks.has(name);
+
+export const ODT_SUBAGENT_TOOL_NAMES = [
+  "odt_list_subagent_models",
+  "odt_start_subagent",
+  "odt_get_subagent",
+  "odt_answer_subagent_question",
+  "odt_stop_subagent",
+] as const;
+export type OdtSubagentToolName = (typeof ODT_SUBAGENT_TOOL_NAMES)[number];
+const subagentTools: ReadonlySet<string> = new Set(ODT_SUBAGENT_TOOL_NAMES);
+export const isOdtSubagentToolName = (name: string): name is OdtSubagentToolName =>
+  subagentTools.has(name);
+
 /** The tools that every session gets, whatever its role: the workspaces and their sessions. */
 export const ODT_EVERY_SESSION_TOOL_NAMES = [
   ODT_WORKSPACE_DISCOVERY_TOOL_NAME,
@@ -84,12 +102,17 @@ export const ODT_READ_ONLY_TOOL_NAMES = [
 ] as const;
 
 export const ODT_MCP_TOOL_NAMES = ODT_WORKFLOW_AGENT_TOOL_NAMES;
-
 export const ODT_TOOL_NAMES = ODT_MCP_TOOL_NAMES;
+
+/** Prompts, role policies and MCP registration must agree on the runner's tools. */
+export const availableOdtTools = <T extends (typeof ODT_MCP_TOOL_NAMES)[number]>(
+  tools: readonly T[],
+  supportsSubagents: boolean,
+): T[] => (supportsSubagents ? [...tools] : tools.filter((name) => !isOdtSubagentToolName(name)));
 
 /** Tools that need the session of a managed runtime. Other MCP clients never get them. */
 export const isOdtManagedOnlyToolName = (name: string): boolean =>
-  isOdtBrowserToolName(name) || name === ODT_HTML_PREVIEW_TOOL_NAME;
+  isOdtBrowserToolName(name) || isOdtSubagentToolName(name) || name === ODT_HTML_PREVIEW_TOOL_NAME;
 
 /** Tools that an MCP client without `ODT_ALLOWED_TOOLS` gets. */
 export const ODT_EXTERNAL_MCP_TOOL_NAMES = ODT_MCP_TOOL_NAMES.filter(
