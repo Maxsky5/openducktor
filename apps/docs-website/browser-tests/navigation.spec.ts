@@ -144,6 +144,7 @@ test("a wide table scrolls with the keyboard inside its own box", async ({ page 
 
 test("a tab shows its focus ring after keyboard use only", async ({ page }) => {
   await page.goto("/install-and-update/");
+  await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
   const windows = page.getByRole("tab", { name: "Windows" });
   await windows.click();
   await expect(windows).toHaveAttribute("aria-selected", "true");
