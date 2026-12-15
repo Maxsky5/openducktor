@@ -4,6 +4,12 @@ import { useMemo } from "react";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { sansWeight } from "@/theme/tokens";
 
+/** The root stack owns the iOS status bar even while a form sheet covers the current screen. */
+export const iosStatusBar = (
+  scheme: "light" | "dark",
+): Pick<NativeStackNavigationOptions, "statusBarStyle"> =>
+  Platform.OS === "ios" ? { statusBarStyle: scheme === "dark" ? "light" : "dark" } : {};
+
 /**
  * Native stack colors from the theme, so headers follow light and dark mode. Plain screens use
  * the content background; grouped screens use the grouped background, so the header and the

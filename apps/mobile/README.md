@@ -297,7 +297,7 @@ Run these commands in `apps/mobile`. `bun run ios`, `bun run android`, and `bun 
 | Area | Library |
 |---|---|
 | Navigation | `expo-router` (native stack, JavaScript tabs with the app tab bar in `src/navigation/tab-bar`), `react-native-screens`. The swipe back of `src/navigation/swipe-back-detector.tsx` reads a source module and the Fabric fields of `react-native-screens`, so `package.json` pins its exact version. Test the swipe back before you change it. |
-| Styles | `react-native-unistyles` v3 with `react-native-nitro-modules`. `AppSystemBars` in `src/ui/app-system-bars.tsx` sets the system bar icons: the React Native `StatusBar` for the activity status bar and `react-native-edge-to-edge` for Android navigation buttons. `AndroidModalWindow` applies icon styles to each Android modal window. |
+| Styles | `react-native-unistyles` v3 with `react-native-nitro-modules`. On iOS, `src/navigation/stack-theme.ts` sets the status bar icons from the app theme. The live camera keeps light icons. On Android, `AppSystemBars` sets the activity status bar and navigation buttons. `AndroidModalWindow` applies icon styles to each Android modal window. |
 | Lists | `@shopify/flash-list` v2, with `patches/@shopify%2Fflash-list@2.3.3.patch`. The patch applies the guard of the open upstream pull request [Shopify/flash-list#2293](https://github.com/Shopify/flash-list/pull/2293): a cell layout event that arrives after the list data shrank no longer stops the app. It also skips a render stack entry past the end of the data in the render after the data shrank, so the list does not read an item that is gone. It also changes the anchor of an inverted list. See [Transcript list](#transcript-list). Remove each part when a release has it. |
 | Motion and gestures | `react-native-reanimated` 4, `react-native-worklets`, `react-native-gesture-handler` |
 | Keyboard | `react-native-keyboard-controller`, `modules/openducktor-keyboard` |
@@ -342,6 +342,7 @@ Automated tests cannot measure frame timing, input latency, memory, or accessibi
 | A 5,000-line diff in Changes and in a Tool Call | Changes scrolls smoothly. In the transcript, Show all opens the full diff in its own list. |
 | Background for 5 seconds, then for 2 minutes; network off and on; host restart; host switch | The app reconnects, restores work, and repeats no command. |
 | VoiceOver and TalkBack, large text, rotation, light, dark, and Midnight themes | Every control has a label and a usable size. |
+| Midnight on light iOS and Light on dark iOS | The clock and battery stay readable in setup, tabs, sessions and sheets. The live camera keeps light icons. |
 
 Measure frames with the Android GPU rendering profile (`adb shell dumpsys gfxinfo com.openducktor.mobile`) and the Xcode Instruments Animation Hitches template. Measure memory with Android Studio Memory Profiler and the Instruments Allocations template. Record the device, OS version, build number, and the results in the release pull request.
 
