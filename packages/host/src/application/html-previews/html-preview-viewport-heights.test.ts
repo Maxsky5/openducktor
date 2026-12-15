@@ -56,6 +56,16 @@ describe("rewriteHtmlPreviewViewportHeights", () => {
     ).toBe('<div class="w-[400px] mt-[800px] sm:[height:800px] size-[200px]">x</div>');
   });
 
+  test("keeps classes that a style rule of the page defines and rewrites that rule", () => {
+    expect(
+      rewriteHtmlPreviewViewportHeights(
+        '<style>.min-h-screen{min-height:100vh}.h-\\[80vh\\]{height:80vh}</style><div class="min-h-screen h-[80vh] max-h-screen">x</div>',
+      ),
+    ).toBe(
+      '<style>.min-h-screen{min-height:800px}.h-\\[80vh\\]{height:640px}</style><div class="min-h-screen h-[80vh] max-h-[800px]">x</div>',
+    );
+  });
+
   test("keeps operators, signs, and custom property names in Tailwind arbitrary values", () => {
     expect(
       rewriteHtmlPreviewViewportHeights(

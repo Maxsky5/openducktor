@@ -13,7 +13,6 @@ const TEMPLATE_TAG = /<(\/?)template(?:\s[^>]*)?\/?>/gi;
 const HTML_START_TAG = /<[a-z][a-z0-9:-]*(?:\s+(?:[^"'>]|"[^"]*"|'[^']*')*)?>/dgi;
 type HtmlTagAttribute = {
   name: string;
-  value: string;
   valueStart: number;
   valueEnd: number;
 };
@@ -51,7 +50,7 @@ const maskHtmlNonMarkup = (html: string): string => {
  * Parses attributes of one HTML start tag sequentially so quoted values of other attributes cannot
  * match as target attributes and valid adjacent HTML5 attributes (`alt="x"src="..."`) are read.
  */
-const scanStartTagAttributes = (tag: string, tagOffset = 0): HtmlTagAttribute[] => {
+const scanStartTagAttributes = (tag: string, tagOffset: number): HtmlTagAttribute[] => {
   const attributes: HtmlTagAttribute[] = [];
   let cursor = 1;
   while (cursor < tag.length && !/[\s/>]/.test(tag.charAt(cursor))) cursor += 1;
@@ -90,7 +89,6 @@ const scanStartTagAttributes = (tag: string, tagOffset = 0): HtmlTagAttribute[] 
 
     attributes.push({
       name,
-      value: tag.slice(valueStart, valueEnd),
       valueStart: tagOffset + valueStart,
       valueEnd: tagOffset + valueEnd,
     });
@@ -107,7 +105,7 @@ export type HtmlMarkupVisitor = {
 };
 
 /**
- * Visits the stylesheets and start tags of real markup in document order of each kind. Skips
+ * Visits the stylesheets of real markup, then its start tags, each kind in document order. Skips
  * comments, raw-text elements, and templates.
  */
 export const scanHtmlMarkup = (html: string, visitor: HtmlMarkupVisitor): void => {

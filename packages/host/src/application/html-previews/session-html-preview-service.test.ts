@@ -142,7 +142,7 @@ describe("createSessionHtmlPreviewService", () => {
     const escapedAmpUrl = pathToFileURL(ampPngPath).href.replaceAll("&", "&amp;");
     await writeFile(
       htmlPath,
-      `<!doctype html><html><head><link rel="icon" href="/favicon.ico" /><style>.hero{background:url("${pngPath}")}</style></head><body><div title='img src="file:///missing-decoy.png"' data-snippet='src="${pngPath}"'></div><img alt="x"src="${pngPath}" /><img src="${escapedAmpUrl}" /><img src="${pathToFileURL(svgPath).href}" /><script>const untouched = "${pngPath}";</script></body></html>`,
+      `<!doctype html><html><head><link rel="icon" href="/favicon.ico" /><style>/* Style <textarea> embeds. <!-- */ .hero{background:url("${pngPath}")}</style></head><body><div title='img src="file:///missing-decoy.png"' data-snippet='src="${pngPath}"'></div><img alt="x"src="${pngPath}" /><img src="${escapedAmpUrl}" /><img src="${pathToFileURL(svgPath).href}" /><script>const untouched = "${pngPath}";</script></body></html>`,
     );
 
     const published = await Effect.runPromise(
@@ -162,6 +162,7 @@ describe("createSessionHtmlPreviewService", () => {
     );
 
     const pngDataUri = `data:image/png;base64,${ONE_PIXEL_PNG.toString("base64")}`;
+    // Tag names and `<!--` in CSS text must not hide the images after the stylesheet.
     expect(loaded.html).toContain(`background:url("${pngDataUri}")`);
     expect(loaded.html).toContain(`alt="x"src="${pngDataUri}"`);
     expect(loaded.html).not.toContain("&amp;b.png");
