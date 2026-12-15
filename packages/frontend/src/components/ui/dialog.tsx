@@ -11,7 +11,7 @@ import { DialogLoadingContent } from "./dialog-loading";
 import { DialogLoadingContext } from "./dialog-loading-context";
 import { afterDialogCloseAutoFocus } from "./open-dialogs";
 
-function Dialog(props: React.ComponentProps<typeof DialogPrimitive.Root>) {
+function Dialog(props: React.ComponentProps<typeof DialogRoot>) {
   return <DialogRoot {...props} data-slot="dialog" />;
 }
 
@@ -46,6 +46,8 @@ function DialogContent({
   overlayClassName,
   positionerClassName,
   motion = "animated",
+  resize,
+  visualOverlay = false,
   children,
   closeButton,
   loading,
@@ -59,6 +61,10 @@ function DialogContent({
   positionerClassName?: string;
   /** Use the same value in `useDialogPresence`. "instant" also resizes the dialog at once. */
   motion?: DialogMotion;
+  /** Whether to observe and animate content-driven width/height changes. Defaults to `motion === "animated"`. */
+  resize?: boolean;
+  /** Renders a plain backdrop overlay for `modal={false}` dialogs without mutating `body.style.pointerEvents`. */
+  visualOverlay?: boolean;
   closeButton?: React.ReactNode;
   /** Loads the body and its actions for at least 500 ms while the header stays visible. */
   loading?: boolean | undefined;
@@ -66,6 +72,7 @@ function DialogContent({
 }) {
   const isOpen = useDialogOpen("DialogContent", "Dialog");
   const isLoading = useMinimumLoader(loading === true, isOpen);
+  const shouldResize = resize ?? motion === "animated";
   const loadingState = useMemo(
     () => (loading === undefined ? null : { loading: isLoading, label: loadingLabel }),
     [loading, isLoading, loadingLabel],
@@ -73,7 +80,7 @@ function DialogContent({
   const setContentRef = useCallback(
     (element: HTMLDivElement | null) => {
       if (!element) return;
-      const stopObserving = motion === "animated" ? observeDialogResize(element) : () => {};
+      const stopObserving = shouldResize ? observeDialogResize(element) : () => {};
       if (ref && "current" in ref) {
         ref.current = element;
         return () => {
@@ -91,7 +98,7 @@ function DialogContent({
       }
       return stopObserving;
     },
-    [motion, ref],
+    [shouldResize, ref],
   );
   const renderedCloseButton =
     closeButton === undefined ? (
@@ -105,13 +112,25 @@ function DialogContent({
 
   return (
     <DialogPortal>
-      <DialogOverlay className={overlayClassName} data-motion={motion} />
+      {visualOverlay ? (
+        <div
+          aria-hidden="true"
+          data-slot="dialog-overlay"
+          data-page-occluder=""
+          data-state={isOpen ? "open" : "closed"}
+          data-motion={motion}
+          className={cn("fixed inset-0 z-[70] bg-scrim", overlayClassName)}
+        />
+      ) : (
+        <DialogOverlay className={overlayClassName} data-motion={motion} />
+      )}
       <div
         data-slot="dialog-positioner"
         data-state={isOpen ? "open" : "closed"}
         data-motion={motion}
         className={cn(
           "fixed inset-0 z-[70] grid items-start justify-items-center overflow-y-auto p-4 sm:items-center",
+          !isOpen && "pointer-events-none",
           positionerClassName,
         )}
       >
@@ -122,7 +141,7 @@ function DialogContent({
           ref={setContentRef}
           className={cn(
             "t-modal pointer-events-auto relative z-[70] flex outline-none w-full min-h-0 max-h-[calc(100dvh-2rem)] max-w-2xl flex-col overflow-y-auto rounded-xl border border-overlay-border bg-dialog p-6 shadow-xl",
-            motion === "animated" && "t-resize",
+            shouldResize && "t-resize",
             className,
           )}
           {...props}

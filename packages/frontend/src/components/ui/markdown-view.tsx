@@ -362,7 +362,24 @@ const resolveHookLinks = (
   return hasLinks ? localLinks : null;
 };
 
-function useMarkdownPreviews(localLinks: MarkdownLocalLinks | null) {
+type MarkdownPreviewController = {
+  openDiagram: (svg: string, opener: HTMLElement | null) => void;
+  openImageGallery: (container: HTMLElement, clickedImage: HTMLImageElement) => boolean;
+};
+
+/**
+ * Owns diagram and image lightbox state outside `MarkdownView` so opening or closing a preview
+ * never re-renders the rendered Markdown tree.
+ */
+const MarkdownPreviewDialogs = memo(function MarkdownPreviewDialogs({
+  controllerRef,
+  localLinks,
+  hasPreviews,
+}: {
+  controllerRef: { current: MarkdownPreviewController | null };
+  localLinks: MarkdownLocalLinks | null;
+  hasPreviews: boolean;
+}): ReactElement | null {
   const [preview, setPreview] = useState<DiagramPreview | null>(null);
   const previewMounted = useDialogPresence(preview?.open ?? false);
   const [imagePreview, setImagePreview] = useState<ImageGalleryPreview | null>(null);
@@ -386,49 +403,39 @@ function useMarkdownPreviews(localLinks: MarkdownLocalLinks | null) {
     closeImagePreview();
   }, [closeImagePreview, closePreview]);
 
-  const openImageGallery = useCallback(
-    (container: HTMLElement, clickedImage: HTMLImageElement): boolean => {
-      const gallery = collectMarkdownGalleryImages(container, clickedImage, localLinksRef.current);
-      if (!gallery) return false;
-      setImagePreview({ ...gallery, open: true, opener: activeFocusElement() });
-      return true;
-    },
-    [],
-  );
-
-  const handleHostImageClick = useCallback(
-    (clickedImage: HTMLImageElement): void => {
-      const container = clickedImage.closest(".markdown-body");
-      if (container instanceof HTMLElement) openImageGallery(container, clickedImage);
-    },
-    [openImageGallery],
-  );
-
-  const handlePreviewClick = useCallback(
-    (event: MouseEvent<HTMLDivElement>): boolean => {
-      const svg = resolveDiagramSvgFromClick(event);
-      if (svg) {
-        setPreview({ svg: svg.outerHTML, open: true, opener: activeFocusElement() });
+  useLayoutEffect(() => {
+    controllerRef.current = {
+      openDiagram: (svg, opener) => {
+        setPreview({ svg, open: true, opener });
+      },
+      openImageGallery: (container, clickedImage) => {
+        const gallery = collectMarkdownGalleryImages(
+          container,
+          clickedImage,
+          localLinksRef.current,
+        );
+        if (!gallery) return false;
+        setImagePreview({ ...gallery, open: true, opener: activeFocusElement() });
         return true;
-      }
-      const inlineImage = resolveClickableInlineImage(event);
-      return inlineImage !== null && openImageGallery(event.currentTarget, inlineImage);
-    },
-    [openImageGallery],
-  );
+      },
+    };
+    return () => {
+      controllerRef.current = null;
+    };
+  }, [controllerRef]);
 
-  return {
-    preview,
-    previewMounted,
-    imagePreview,
-    imagePreviewMounted,
-    closePreview,
-    closeImagePreview,
-    closeAllPreviews,
-    handleHostImageClick,
-    handlePreviewClick,
-  };
-}
+  return (
+    <>
+      {hasPreviews ? <ClosesOnViewHide onHide={closeAllPreviews} /> : null}
+      {previewMounted && preview ? (
+        <DiagramPreviewDialog preview={preview} onClose={closePreview} />
+      ) : null}
+      {imagePreviewMounted && imagePreview ? (
+        <MarkdownImageGalleryDialog preview={imagePreview} onClose={closeImagePreview} />
+      ) : null}
+    </>
+  );
+});
 
 export const MarkdownView = memo(function MarkdownView({
   markdown,
@@ -463,7 +470,25 @@ export const MarkdownView = memo(function MarkdownView({
   );
   const localLinks = resolveLocalLinks(links);
   const fileLinkRootId = useFileLinkSpriteRootId(markdown, streaming, hasLinks, localLinks);
-  const previews = useMarkdownPreviews(localLinks);
+  const previewControllerRef = useRef<MarkdownPreviewController | null>(null);
+  const handleHostImageClick = useCallback((clickedImage: HTMLImageElement): void => {
+    const container = clickedImage.closest(".markdown-body");
+    if (container instanceof HTMLElement) {
+      previewControllerRef.current?.openImageGallery(container, clickedImage);
+    }
+  }, []);
+  const handlePreviewClick = useCallback((event: MouseEvent<HTMLDivElement>): boolean => {
+    const svg = resolveDiagramSvgFromClick(event);
+    if (svg) {
+      previewControllerRef.current?.openDiagram(svg.outerHTML, activeFocusElement());
+      return true;
+    }
+    const inlineImage = resolveClickableInlineImage(event);
+    return (
+      inlineImage !== null &&
+      (previewControllerRef.current?.openImageGallery(event.currentTarget, inlineImage) ?? false)
+    );
+  }, []);
 
   // The URL rule is always on. Words formats in place also with it, but a change of the rule
   // formats all the text again. A label shows any image, also one whose source the browser
@@ -487,13 +512,8 @@ export const MarkdownView = memo(function MarkdownView({
     [codeFailure, hasImages, hasLinks, hasTaskItems, imageMode, links, localLinks],
   );
   const islands = useMemo(
-    () =>
-      markdownIslands(
-        sessionLinks.island,
-        hasImages ? hostImages : null,
-        previews.handleHostImageClick,
-      ),
-    [hasImages, hostImages, previews.handleHostImageClick, sessionLinks.island],
+    () => markdownIslands(sessionLinks.island, hasImages ? hostImages : null, handleHostImageClick),
+    [handleHostImageClick, hasImages, hostImages, sessionLinks.island],
   );
   const plugins = useMemo(
     () => buildMarkdownPlugins(showsCode, highlighter, showsDiagrams, diagrams),
@@ -502,7 +522,7 @@ export const MarkdownView = memo(function MarkdownView({
 
   // A click on a diagram or image opens its lightbox preview. Other clicks go to the links.
   const handleClick = (event: MouseEvent<HTMLDivElement>): void => {
-    if (!previews.handlePreviewClick(event)) linkEvents.onClick(event);
+    if (!handlePreviewClick(event)) linkEvents.onClick(event);
   };
 
   const options = useMemo<Omit<HtmlOptions, "islands">>(() => {
@@ -548,16 +568,11 @@ export const MarkdownView = memo(function MarkdownView({
           {source}
         </Markdown>
       )}
-      {showsDiagrams || hasImages ? <ClosesOnViewHide onHide={previews.closeAllPreviews} /> : null}
-      {previews.previewMounted && previews.preview ? (
-        <DiagramPreviewDialog preview={previews.preview} onClose={previews.closePreview} />
-      ) : null}
-      {previews.imagePreviewMounted && previews.imagePreview ? (
-        <MarkdownImageGalleryDialog
-          preview={previews.imagePreview}
-          onClose={previews.closeImagePreview}
-        />
-      ) : null}
+      <MarkdownPreviewDialogs
+        controllerRef={previewControllerRef}
+        localLinks={localLinks}
+        hasPreviews={showsDiagrams || hasImages}
+      />
     </>
   );
 });

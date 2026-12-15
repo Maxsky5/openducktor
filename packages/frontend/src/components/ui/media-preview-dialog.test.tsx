@@ -2,6 +2,7 @@ import { afterEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { Activity, type ReactElement } from "react";
 import { MediaPreviewDialog } from "./media-preview-dialog";
+import { hasOpenModalDialog } from "./open-dialogs";
 
 afterEach(() => {
   jest.useRealTimers();
@@ -575,6 +576,41 @@ describe("MediaPreviewDialog", () => {
       createObjectUrl.mockRestore();
       revokeObjectUrl.mockRestore();
       anchorClick.mockRestore();
+    }
+  });
+
+  test("opens as a tracked modal without locking body pointer events, hides #root, and wraps Tab focus", () => {
+    const root = document.createElement("div");
+    root.id = "root";
+    document.body.appendChild(root);
+
+    const view = render(
+      <MediaPreviewDialog
+        {...baseProps}
+        open
+        media={[{ id: "img", kind: "image", src: "blob:fast", alt: "Fast image" }]}
+      />,
+    );
+    try {
+      const dialog = view.getByRole("dialog");
+      expect(dialog.getAttribute("aria-modal")).toBe("true");
+      expect(document.body.style.pointerEvents).toBe("");
+      expect(root.getAttribute("aria-hidden")).toBe("true");
+      expect(hasOpenModalDialog()).toBe(true);
+
+      const zoomIn = view.getByRole("button", { name: "Zoom in" });
+      const close = view.getByRole("button", { name: "Close" });
+      close.focus();
+      fireEvent.keyDown(dialog, { key: "Tab" });
+      expect(document.activeElement).toBe(zoomIn);
+
+      fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
+      expect(document.activeElement).toBe(close);
+    } finally {
+      view.unmount();
+      expect(root.hasAttribute("aria-hidden")).toBe(false);
+      expect(hasOpenModalDialog()).toBe(false);
+      root.remove();
     }
   });
 });

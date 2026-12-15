@@ -6,15 +6,13 @@ export type DialogMotion = "animated" | "instant";
 
 export function useDialogPresence(open: boolean, motion: DialogMotion = "animated"): boolean {
   const [mounted, setMounted] = useState(open);
+  if (open && !mounted) setMounted(true);
   const currentOpen = useRef(open);
   useLayoutEffect(() => {
     currentOpen.current = open;
   }, [open]);
   useLayoutEffect(() => {
-    if (open) {
-      setMounted(true);
-      return;
-    }
+    if (open) return;
     if (!mounted) return;
     if (motion === "instant" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       setMounted(false);
@@ -28,5 +26,5 @@ export function useDialogPresence(open: boolean, motion: DialogMotion = "animate
     }, milliseconds);
     return () => window.clearTimeout(timeout);
   }, [open, mounted, motion]);
-  return mounted;
+  return open || mounted;
 }

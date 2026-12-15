@@ -248,6 +248,9 @@ function ImagePreviewStage({
         ref={setImageRef}
         src={item.src}
         alt={item.alt}
+        width={item.width}
+        height={item.height}
+        decoding="async"
         draggable={false}
         style={imageTransformStyle(zoom, effectivePan)}
         className={cn(

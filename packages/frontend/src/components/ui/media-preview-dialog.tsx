@@ -21,7 +21,6 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   downloadCrossOriginMedia,
   isDirectDownloadUrl,
@@ -120,10 +119,46 @@ type LightboxKeyHandlerContext = {
   resetZoom: () => void;
 };
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+const trapTabFocusWithin = (
+  event: KeyboardEvent<HTMLDivElement>,
+  container: HTMLDivElement | null,
+): void => {
+  if (!container) return;
+  const focusable = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (element) => element.offsetParent !== null || element === document.activeElement,
+  );
+  if (focusable.length === 0) {
+    event.preventDefault();
+    container.focus({ preventScroll: true });
+    return;
+  }
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (!first || !last) return;
+  const active = document.activeElement;
+  if (event.shiftKey) {
+    if (active === first || active === container || !container.contains(active)) {
+      event.preventDefault();
+      last.focus({ preventScroll: true });
+    }
+  } else if (active === last || !container.contains(active)) {
+    event.preventDefault();
+    first.focus({ preventScroll: true });
+  }
+};
+
 const handleLightboxKeyDown = (
   event: KeyboardEvent<HTMLDivElement>,
   context: LightboxKeyHandlerContext,
+  container: HTMLDivElement | null,
 ): void => {
+  if (event.key === "Tab") {
+    trapTabFocusWithin(event, container);
+    return;
+  }
   if (isEditableKeyboardTarget(event.target)) return;
   if (context.hasMultiple && !(event.target instanceof HTMLVideoElement)) {
     if (event.key === "ArrowLeft") {
@@ -169,14 +204,16 @@ const buildSubtitleText = (activeItem: MediaPreviewItem | null, description: str
   return dimensions ? `${base} · ${dimensions}` : base;
 };
 
-const isRemoteLoadingItem = (
+const isRemoteMediaSource = (src: string): boolean =>
+  !src.startsWith("blob:") && !src.startsWith("data:");
+
+const resolveDialogLoadingState = (
   activeItem: MediaPreviewItem | null,
   settledItems: ReadonlySet<string>,
-): boolean =>
-  activeItem !== null &&
-  !activeItem.src.startsWith("blob:") &&
-  !activeItem.src.startsWith("data:") &&
-  !settledItems.has(activeItem.id);
+): boolean | undefined => {
+  if (activeItem === null || !isRemoteMediaSource(activeItem.src)) return undefined;
+  return !settledItems.has(activeItem.id);
+};
 
 export function MediaPreviewDialog({
   open,
@@ -214,6 +251,17 @@ export function MediaPreviewDialog({
 
   useEffect(() => {
     setFailedSources((previous) => (previous.size === 0 ? previous : new Set()));
+  }, [open]);
+
+  // Hide the app root from assistive technologies while open without mutating `body.style.pointerEvents`.
+  useEffect(() => {
+    if (!open) return;
+    const root = document.getElementById("root");
+    if (!root || root.hasAttribute("aria-hidden")) return;
+    root.setAttribute("aria-hidden", "true");
+    return () => {
+      root.removeAttribute("aria-hidden");
+    };
   }, [open]);
 
   // Reset to `initialIndex` only when opening the dialog or when the caller explicitly changes
@@ -285,31 +333,39 @@ export function MediaPreviewDialog({
   const slideTitle = activeItem?.title ?? title;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog modal={false} trackModal open={open} onOpenChange={onOpenChange}>
       {trigger}
       <DialogContent
-        // Blob and data URLs already contain the bytes; a new element needs no read.
-        loading={isRemoteLoadingItem(activeItem, settledItems)}
+        visualOverlay
+        resize={false}
+        aria-modal="true"
+        // Blob and data URLs already contain the bytes; omit loading wrapper for instant paint.
+        loading={resolveDialogLoadingState(activeItem, settledItems)}
         loadingLabel="Loading preview…"
         ref={dialogRef}
-        className="my-0 max-w-[min(96vw,76rem)] gap-3 border-border bg-dialog p-4 sm:p-5"
+        overlayClassName="t-lightbox"
+        className="t-lightbox my-0 max-w-[min(96vw,76rem)] gap-3 border-border bg-dialog p-4 sm:p-5"
         onKeyDown={(event) =>
-          handleLightboxKeyDown(event, {
-            hasMultiple,
-            canGoPrev,
-            canGoNext,
-            clampedIndex,
-            mediaLength: media.length,
-            canZoomActive,
-            selectSlide,
-            zoomIn,
-            zoomOut,
-            resetZoom,
-          })
+          handleLightboxKeyDown(
+            event,
+            {
+              hasMultiple,
+              canGoPrev,
+              canGoNext,
+              clampedIndex,
+              mediaLength: media.length,
+              canZoomActive,
+              selectSlide,
+              zoomIn,
+              zoomOut,
+              resetZoom,
+            },
+            dialogRef.current,
+          )
         }
         onOpenAutoFocus={(event) => {
           event.preventDefault();
-          dialogRef.current?.focus();
+          dialogRef.current?.focus({ preventScroll: true });
         }}
         onCloseAutoFocus={onCloseAutoFocus}
       >
@@ -327,7 +383,6 @@ export function MediaPreviewDialog({
             </div>
             {activeItem && !isActiveFailed ? (
               <LightboxToolbar
-                key={activeItem.id}
                 item={activeItem}
                 zoom={zoom}
                 canZoom={canZoomActive}
@@ -444,54 +499,42 @@ function LightboxZoomControls({
   const zoomPercent = `${Math.round(zoom * 100)}%`;
   return (
     <div className="mr-1 flex items-center rounded-md border border-border bg-muted/50 p-0.5">
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-7 text-muted-foreground hover:text-foreground"
-            aria-label="Zoom out"
-            disabled={zoom <= MEDIA_PREVIEW_MIN_ZOOM}
-            onClick={onZoomOut}
-          >
-            <Minus aria-hidden="true" className="size-3.5" />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>Zoom out (-)</TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 min-w-12 px-1.5 text-xs font-medium tabular-nums text-foreground"
-            aria-label="Reset zoom"
-            disabled={zoom === MEDIA_PREVIEW_MIN_ZOOM}
-            onClick={onResetZoom}
-          >
-            {zoomPercent}
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>Reset zoom (0)</TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-7 text-muted-foreground hover:text-foreground"
-            aria-label="Zoom in"
-            disabled={zoom >= MEDIA_PREVIEW_MAX_ZOOM}
-            onClick={onZoomIn}
-          >
-            <Plus aria-hidden="true" className="size-3.5" />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>Zoom in (+)</TooltipContent>
-      </Tooltip>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="size-7 text-muted-foreground hover:text-foreground"
+        aria-label="Zoom out"
+        title="Zoom out (-)"
+        disabled={zoom <= MEDIA_PREVIEW_MIN_ZOOM}
+        onClick={onZoomOut}
+      >
+        <Minus aria-hidden="true" className="size-3.5" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-7 min-w-12 px-1.5 text-xs font-medium tabular-nums text-foreground"
+        aria-label="Reset zoom"
+        title="Reset zoom (0)"
+        disabled={zoom === MEDIA_PREVIEW_MIN_ZOOM}
+        onClick={onResetZoom}
+      >
+        {zoomPercent}
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="size-7 text-muted-foreground hover:text-foreground"
+        aria-label="Zoom in"
+        title="Zoom in (+)"
+        disabled={zoom >= MEDIA_PREVIEW_MAX_ZOOM}
+        onClick={onZoomIn}
+      >
+        <Plus aria-hidden="true" className="size-3.5" />
+      </Button>
     </div>
   );
 }
@@ -499,27 +542,23 @@ function LightboxZoomControls({
 function LightboxCopyButton({ src }: { src: string }): ReactElement {
   const { copied, isCopying, copyImageBlob } = useCopyImageToClipboard();
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-8 text-muted-foreground hover:text-foreground"
-          aria-label={copied ? "Image copied" : "Copy image"}
-          aria-disabled={isCopying}
-          aria-busy={isCopying}
-          onClick={() => void copyImageBlob(() => resolveImageClipboardBlob(src))}
-        >
-          {copied ? (
-            <Check aria-hidden="true" className="size-4 text-success-icon" />
-          ) : (
-            <Copy aria-hidden="true" className="size-4" />
-          )}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{copied ? "Copied" : "Copy image"}</TooltipContent>
-    </Tooltip>
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="size-8 text-muted-foreground hover:text-foreground"
+      aria-label={copied ? "Image copied" : "Copy image"}
+      title={copied ? "Copied" : "Copy image"}
+      aria-disabled={isCopying}
+      aria-busy={isCopying}
+      onClick={() => void copyImageBlob(() => resolveImageClipboardBlob(src))}
+    >
+      {copied ? (
+        <Check aria-hidden="true" className="size-4 text-success-icon" />
+      ) : (
+        <Copy aria-hidden="true" className="size-4" />
+      )}
+    </Button>
   );
 }
 
@@ -549,37 +588,35 @@ function LightboxDownloadButton({ item }: { item: MediaPreviewItem }): ReactElem
     }
   };
 
+  if (isDirectDownloadUrl(item.src)) {
+    return (
+      <Button
+        asChild
+        variant="ghost"
+        size="icon"
+        className="size-8 text-muted-foreground hover:text-foreground"
+      >
+        <a href={item.src} download={downloadName} aria-label="Download media" title="Download">
+          <Download aria-hidden="true" className="size-4" />
+        </a>
+      </Button>
+    );
+  }
+
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        {isDirectDownloadUrl(item.src) ? (
-          <Button
-            asChild
-            variant="ghost"
-            size="icon"
-            className="size-8 text-muted-foreground hover:text-foreground"
-          >
-            <a href={item.src} download={downloadName} aria-label="Download media">
-              <Download aria-hidden="true" className="size-4" />
-            </a>
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-8 text-muted-foreground hover:text-foreground"
-            aria-label="Download media"
-            aria-disabled={isDownloading}
-            aria-busy={isDownloading}
-            onClick={() => void handleCrossOriginDownload()}
-          >
-            <Download aria-hidden="true" className="size-4" />
-          </Button>
-        )}
-      </TooltipTrigger>
-      <TooltipContent>Download</TooltipContent>
-    </Tooltip>
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="size-8 text-muted-foreground hover:text-foreground"
+      aria-label="Download media"
+      title="Download"
+      aria-disabled={isDownloading}
+      aria-busy={isDownloading}
+      onClick={() => void handleCrossOriginDownload()}
+    >
+      <Download aria-hidden="true" className="size-4" />
+    </Button>
   );
 }
 
@@ -607,45 +644,41 @@ function LightboxToolbar({
   const onOpenFile = item.kind === "image" ? item.onOpenFile : undefined;
 
   return (
-    <TooltipProvider>
-      <div className="flex shrink-0 items-center gap-1">
-        {canZoom ? (
-          <LightboxZoomControls
-            zoom={zoom}
-            onZoomIn={onZoomIn}
-            onZoomOut={onZoomOut}
-            onResetZoom={onResetZoom}
-          />
-        ) : null}
+    <div className="flex shrink-0 items-center gap-1">
+      {canZoom ? (
+        <LightboxZoomControls
+          zoom={zoom}
+          onZoomIn={onZoomIn}
+          onZoomOut={onZoomOut}
+          onResetZoom={onResetZoom}
+        />
+      ) : null}
 
-        {onOpenFile ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-8 text-muted-foreground hover:text-foreground"
-                aria-label="Open file in workspace"
-                onClick={(event) => {
-                  onOpenFile(event.currentTarget);
-                  onClose();
-                }}
-              >
-                <ExternalLink aria-hidden="true" className="size-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Open file</TooltipContent>
-          </Tooltip>
-        ) : null}
+      {onOpenFile ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-8 text-muted-foreground hover:text-foreground"
+          aria-label="Open file in workspace"
+          title="Open file"
+          onClick={(event) => {
+            onOpenFile(event.currentTarget);
+            onClose();
+          }}
+        >
+          <ExternalLink aria-hidden="true" className="size-4" />
+        </Button>
+      ) : null}
 
-        {showCopyAndDownload && item.kind === "image" ? (
-          <LightboxCopyButton src={item.src} />
-        ) : null}
+      {showCopyAndDownload && item.kind === "image" ? (
+        <LightboxCopyButton key={`copy:${item.id}`} src={item.src} />
+      ) : null}
 
-        {showCopyAndDownload ? <LightboxDownloadButton item={item} /> : null}
-      </div>
-    </TooltipProvider>
+      {showCopyAndDownload ? (
+        <LightboxDownloadButton key={`download:${item.id}`} item={item} />
+      ) : null}
+    </div>
   );
 }
 
@@ -657,10 +690,25 @@ type LightboxFilmstripProps = {
 
 function LightboxFilmstrip({ media, activeIndex, onSelect }: LightboxFilmstripProps): ReactElement {
   const activeThumbRef = useRef<HTMLButtonElement>(null);
+  const hasMountedRef = useRef(false);
 
   useEffect(() => {
     const thumb = activeThumbRef.current;
-    thumb?.scrollIntoView?.({
+    const isInitialMount = !hasMountedRef.current;
+    hasMountedRef.current = true;
+    if (!thumb || (isInitialMount && activeIndex === 0)) return;
+    // Defer initial alignment past first paint so opening never triggers a synchronous layout flush.
+    if (isInitialMount) {
+      const frame = requestAnimationFrame(() => {
+        activeThumbRef.current?.scrollIntoView?.({
+          block: "nearest",
+          inline: "nearest",
+          behavior: "instant",
+        });
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+    thumb.scrollIntoView?.({
       block: "nearest",
       inline: "nearest",
       behavior: prefersReducedMotion() ? "auto" : "smooth",
@@ -693,7 +741,14 @@ function LightboxFilmstrip({ media, activeIndex, onSelect }: LightboxFilmstripPr
             )}
           >
             {item.kind === "image" ? (
-              <img src={item.src} alt="" className="h-full w-full object-cover" />
+              <img
+                src={item.src}
+                alt=""
+                width={64}
+                height={48}
+                decoding="async"
+                className="h-full w-full object-cover"
+              />
             ) : (
               <Film aria-hidden="true" className="size-4 text-muted-foreground" />
             )}
