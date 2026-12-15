@@ -50,6 +50,7 @@ describe("session execution ownership", () => {
   test("retains a partial publication failure without sending the settled operation again", async () => {
     const events: AgentSessionLiveEnvelope[] = [];
     const live = createAgentSessionLiveStateService({
+      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
       processStartAdmission: createInMemoryProcessStartAdmission(),
       adapterRegistry: createLiveSessionAdapterRegistry(),
       runtimeAdmission: { admit: (_runtimeKind, effect) => effect },

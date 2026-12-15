@@ -306,6 +306,7 @@ export const createPersistenceHarness = async (
     log: () => Effect.void,
   });
   const live = createAgentSessionLiveStateService({
+    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
     processStartAdmission: createInMemoryProcessStartAdmission(),
     batchPublications: unbatchedPublications,
     adapterRegistry: createLiveSessionAdapterRegistry(),

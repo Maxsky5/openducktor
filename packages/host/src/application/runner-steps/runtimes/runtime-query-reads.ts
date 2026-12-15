@@ -6,6 +6,10 @@ import {
   type RuntimeProfileId,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
+import {
+  applyModelPreferences,
+  type ReadModelPreferences,
+} from "../../runtimes/runtime-model-selection";
 import { checkoutConfigOf } from "../../../config/server-settings";
 import { requireCheckout } from "../../../domain/workspace-checkout";
 import { hasNestedNodeErrorCode } from "../../../effect/host-errors";
@@ -31,6 +35,7 @@ import { requireSessionScope, type QueryInput } from "../../runtimes/runtime-que
 
 /** The parts of a runner that its runtime query reads use. */
 export type RuntimeQueryReadDependencies = {
+  readModelPreferences: ReadModelPreferences;
   checkouts: Pick<WorkspaceCheckoutsPort, "read">;
   checkoutReads: Pick<MachineCheckoutReadPort, "resolveRepository" | "requireRuntimeDirectory">;
   worktreeGates: Pick<WorktreeGates, "runWorktreeRead">;
@@ -163,7 +168,18 @@ export const createRuntimeQueryReads = (
   return {
     loadRuntimeCatalog: (input) =>
       read("loadRuntimeCatalog", input, DIRECT, (queries, runtime) =>
-        queries.loadRuntimeCatalog(input, runtime.descriptor.label),
+        queries
+          .loadRuntimeCatalog(input, runtime.descriptor.label)
+          .pipe(
+            Effect.flatMap((native) =>
+              applyModelPreferences(
+                dependencies.readModelPreferences,
+                "loadRuntimeCatalog",
+                input,
+                native,
+              ),
+            ),
+          ),
       ),
     searchFiles: (input) =>
       read("searchFiles", input, DIRECT, (queries) => queries.searchFiles(input)),

@@ -13,7 +13,6 @@ import type {
   AgentSessionControlStartInput,
   AgentSessionControlStopInput,
   AgentSessionControlSummary,
-  AgentSessionControlUpdateModelInput,
   AgentSessionControlUpdateTitleInput,
   AgentSessionLiveAttachInput,
   AgentSessionLiveEnvelope,
@@ -230,9 +229,10 @@ export type AgentSessionLiveStateService = {
     options?: AgentSessionSendOptions,
   ) => Effect.Effect<AcceptedAgentInput, HostError>;
   readonly controlGoal: AgentSessionControlAdapterPort["controlGoal"];
+  /** Only the server can restore the saved model after a failed commit. */
   readonly updateSessionModel: (
-    input: WithRuntimeSessionScope<AgentSessionControlUpdateModelInput> &
-      AgentWorkStartOptions & { systemPrompt?: string | undefined },
+    input: Parameters<AgentSessionControlAdapterPort["updateSessionModel"]>[0],
+    mode?: "restore",
   ) => Effect.Effect<void, HostError>;
   readonly updateSessionTitle: (
     input: AgentSessionControlUpdateTitleInput,
@@ -254,6 +254,7 @@ export type AgentSessionLiveStateService = {
 };
 
 export type CreateAgentSessionLiveStateServiceInput = {
+  readonly readModelPreferences: import("../runtimes/runtime-model-selection").ReadModelPreferences;
   readonly readSessionRootRefs?: (
     scope: RunnerWorkspaceRef,
   ) => Effect.Effect<AgentSessionAuthorizedRoot[], HostError>;

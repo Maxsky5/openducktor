@@ -431,6 +431,7 @@ test.each(["before", "after"])(
       ),
     );
     const live = createAgentSessionLiveStateService({
+      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
       processStartAdmission: createInMemoryProcessStartAdmission(),
       batchPublications: unbatchedPublications,
       adapterRegistry: createLiveSessionAdapterRegistry(),

@@ -177,6 +177,7 @@ const createHarness = (processStartAdmission = createInMemoryProcessStartAdmissi
   const faultLogs: string[] = [];
   const adapterRegistry = createLiveSessionAdapterRegistry();
   const service = createAgentSessionLiveStateService({
+    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
     processStartAdmission,
     batchPublications: unbatchedPublications,
     runtimeAdmission: passThroughAdmission,
@@ -259,6 +260,7 @@ test.each(["runtime", "session"] as const)(
     let failPublication = false;
     const adapterRegistry = createLiveSessionAdapterRegistry();
     const service = createAgentSessionLiveStateService({
+      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
       processStartAdmission: createInMemoryProcessStartAdmission(),
       batchPublications: unbatchedPublications,
       runtimeAdmission: passThroughAdmission,
@@ -332,6 +334,7 @@ test.each(["session_idle", "session_status", "session_finished"] as const)(
       });
       let current = liveSnapshot("held");
       const service = createAgentSessionLiveStateService({
+        readModelPreferences: (_, id) => Effect.succeed({ name: id }),
         processStartAdmission: createInMemoryProcessStartAdmission(),
         batchPublications: unbatchedPublications,
         runtimeAdmission: passThroughAdmission,
@@ -447,6 +450,7 @@ test.each(["before", "after"] as const)(
       }),
     });
     const service = createAgentSessionLiveStateService({
+      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
       processStartAdmission: createInMemoryProcessStartAdmission(),
       batchPublications: unbatchedPublications,
       runtimeAdmission: passThroughAdmission,
@@ -585,6 +589,7 @@ test("a launch failure stays in session snapshots and notifies once until an acc
   const current = liveSnapshot("launched");
   const other = liveSnapshot("other");
   const service = createAgentSessionLiveStateService({
+    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
     processStartAdmission: createInMemoryProcessStartAdmission(),
     runtimeAdmission: passThroughAdmission,
     adapterRegistry: createLiveSessionAdapterRegistry(),
@@ -672,6 +677,7 @@ test("a launch failure of a session that is not live is left to the caller", asy
   const envelopes: AgentSessionLiveEnvelope[] = [];
   const current = liveSnapshot("launched");
   const service = createAgentSessionLiveStateService({
+    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
     processStartAdmission: createInMemoryProcessStartAdmission(),
     runtimeAdmission: passThroughAdmission,
     adapterRegistry: createLiveSessionAdapterRegistry(),
@@ -703,6 +709,7 @@ describe("createAgentSessionLiveStateService", () => {
   test("does not read saved roots when the adapter has no snapshot refresh", async () => {
     const events: AgentSessionLiveEnvelope[] = [];
     const service = createAgentSessionLiveStateService({
+      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
       processStartAdmission: createInMemoryProcessStartAdmission(),
       batchPublications: unbatchedPublications,
       runtimeAdmission: passThroughAdmission,
@@ -734,6 +741,7 @@ describe("createAgentSessionLiveStateService", () => {
       const adapterRegistry = createLiveSessionAdapterRegistry();
       const events: AgentSessionLiveEnvelope[] = [];
       const service = createAgentSessionLiveStateService({
+        readModelPreferences: (_, id) => Effect.succeed({ name: id }),
         processStartAdmission: createInMemoryProcessStartAdmission(),
         batchPublications: unbatchedPublications,
         runtimeAdmission: passThroughAdmission,
@@ -776,6 +784,7 @@ describe("createAgentSessionLiveStateService", () => {
       const control = { failRoots: false, failRefresh: false };
       const failure = new HostOperationError({ operation: "test.roots", message: "Roots failed" });
       const service = createAgentSessionLiveStateService({
+        readModelPreferences: (_, id) => Effect.succeed({ name: id }),
         processStartAdmission: createInMemoryProcessStartAdmission(),
         runtimeAdmission: passThroughAdmission,
         adapterRegistry: createLiveSessionAdapterRegistry(),
@@ -1621,6 +1630,7 @@ describe("createAgentSessionLiveStateService", () => {
       message: "fault logging failed",
     });
     const service = createAgentSessionLiveStateService({
+      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
       processStartAdmission: createInMemoryProcessStartAdmission(),
       batchPublications: unbatchedPublications,
       runtimeAdmission: passThroughAdmission,
@@ -1667,6 +1677,7 @@ describe("createAgentSessionLiveStateService", () => {
     });
     const snapshot = liveSnapshot("session-1");
     const service = createAgentSessionLiveStateService({
+      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
       processStartAdmission: createInMemoryProcessStartAdmission(),
       batchPublications: unbatchedPublications,
       runtimeAdmission: passThroughAdmission,
@@ -1719,6 +1730,7 @@ describe("createAgentSessionLiveStateService", () => {
       message: "fault publication failed",
     });
     const service = createAgentSessionLiveStateService({
+      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
       processStartAdmission: createInMemoryProcessStartAdmission(),
       batchPublications: unbatchedPublications,
       runtimeAdmission: passThroughAdmission,
@@ -1762,6 +1774,7 @@ describe("createAgentSessionLiveStateService", () => {
     });
     const snapshot = liveSnapshot("session-1");
     const service = createAgentSessionLiveStateService({
+      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
       processStartAdmission: createInMemoryProcessStartAdmission(),
       batchPublications: unbatchedPublications,
       runtimeAdmission: passThroughAdmission,
@@ -1814,6 +1827,7 @@ describe("createAgentSessionLiveStateService", () => {
       message: "fault publication failed",
     });
     const service = createAgentSessionLiveStateService({
+      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
       processStartAdmission: createInMemoryProcessStartAdmission(),
       batchPublications: unbatchedPublications,
       runtimeAdmission: passThroughAdmission,
@@ -2568,10 +2582,85 @@ test("allow denied action fails for a runtime that cannot allow denied calls", a
   expect(failure.message).toBe("Runtime 'opencode' cannot allow denied tool calls.");
 });
 
+test.each(["codex", "claude"] as const)(
+  "%s checks committed choices for new work and keeps the bound model usable",
+  async (runtimeKind) => {
+    const calls: string[] = [];
+    const providerId = runtimeKind === "claude" ? "claude" : "openai";
+    const runtimeProfileId = `${runtimeKind}-work`;
+    let disabled = true;
+    const service = createAgentSessionLiveStateService({
+      readModelPreferences: (_, id) =>
+        Effect.succeed({
+          name: id,
+          disabledModels: disabled ? [{ providerId, modelIds: ["review"] }] : [],
+        }),
+      processStartAdmission: createInMemoryProcessStartAdmission(),
+      adapterRegistry: createLiveSessionAdapterRegistry(),
+      runtimeAdmission: passThroughAdmission,
+      batchPublications: unbatchedPublications,
+      faultLog: () => Effect.void,
+      publish: () => {},
+      resolveSessionProfileId: () => Effect.succeed(runtimeProfileId),
+    });
+    const start = {
+      ...repoScope,
+      runtimeKind,
+      workingDirectory: "/repo/wt",
+      runtimeProfileId,
+      sessionScope: { kind: "repository" as const, workspaceId: "repo" },
+      systemPrompt: "Work.",
+      model: { providerId, modelId: "review" },
+    };
+    const ref = { ...start, externalSessionId: "current" };
+    await Effect.runPromise(
+      service.registerRuntimeAdapter(
+        createAgentSessionRuntimeAdapterTestDouble(
+          { runtimeId: "rt-work", runtimeKind, runtimeProfileId },
+          {
+            listSnapshots: () => Effect.succeed([]),
+            resumeSession: () =>
+              Effect.sync(() => {
+                calls.push("resume");
+                return { ...ref, startedAt: "2026-07-16T10:00:00.000Z", status: "idle" as const };
+              }),
+            updateSessionModel: ({ model }) => Effect.sync(() => void calls.push(model!.modelId)),
+          },
+        ),
+      ),
+    );
+    const rejectNewWork = async (model: typeof start.model, reason: RegExp) => {
+      const launch = { ...start, model };
+      for (const operation of [
+        service.startSession(launch),
+        service.forkSession({ ...launch, parentExternalSessionId: ref.externalSessionId }),
+        service.updateSessionModel({ ...ref, model }),
+      ]) {
+        expect((await expectHostFailure(operation)).message).toMatch(reason);
+      }
+    };
+    await Effect.runPromise(service.resumeSession({ ...ref, resumeMode: "reattach" }));
+    await Effect.runPromise(
+      service.updateSessionModel({ ...ref, model: { ...ref.model, modelId: "next" } }),
+    );
+    await rejectNewWork(start.model, /disabled.*-work.*Settings/);
+    if (runtimeKind === "claude") {
+      await rejectNewWork(
+        { ...start.model, providerId: "stale" },
+        /enabled Claude model.*claude-work/,
+      );
+    }
+    disabled = false;
+    await Effect.runPromise(service.updateSessionModel(ref));
+    expect(calls).toEqual(["resume", "next", "review"]);
+  },
+);
+
 test("rejects conflicting explicit runtimeProfileId for a persisted or started session", async () => {
   const adapterRegistry = createLiveSessionAdapterRegistry();
   const resumedBy: string[] = [];
   const service = createAgentSessionLiveStateService({
+    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
     processStartAdmission: createInMemoryProcessStartAdmission(),
     adapterRegistry,
     runtimeAdmission: passThroughAdmission,

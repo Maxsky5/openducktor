@@ -124,6 +124,7 @@ const openFactLink = async (
   const facts = createSessionFactRunnerServices(link.runnerEnd, () => live);
   runnerFacts = facts;
   const live = createAgentSessionLiveStateService({
+    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
     processStartAdmission: createInMemoryProcessStartAdmission(),
     batchPublications: unbatchedPublications,
     adapterRegistry: createLiveSessionAdapterRegistry(),

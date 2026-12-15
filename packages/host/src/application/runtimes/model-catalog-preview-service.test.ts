@@ -14,6 +14,7 @@ const catalog = {
 test("reads models for a canonical Git repository without a saved workspace", async () => {
   const readModels = mock(() => Effect.succeed(catalog));
   const service = createModelCatalogPreviewService({
+    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
     gitPort: {
       canonicalizePath: () => Effect.succeed("/canonical/repo"),
       isGitRepository: () => Effect.succeed(true),
@@ -37,6 +38,7 @@ test("reads models for a canonical Git repository without a saved workspace", as
 test("rejects a non-Git folder before starting a catalog reader", async () => {
   const readModels = mock(() => Effect.succeed(catalog));
   const service = createModelCatalogPreviewService({
+    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
     gitPort: {
       canonicalizePath: () => Effect.succeed("/not-git"),
       isGitRepository: () => Effect.succeed(false),
@@ -58,6 +60,7 @@ test("rejects a non-Git folder before starting a catalog reader", async () => {
 test("rejects an unavailable runtime before starting a catalog reader", async () => {
   const readModels = mock(() => Effect.succeed(catalog));
   const service = createModelCatalogPreviewService({
+    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
     gitPort: {
       canonicalizePath: () => Effect.succeed("/repo"),
       isGitRepository: () => Effect.succeed(true),
@@ -86,6 +89,7 @@ test("reports native catalog failures and rejects a mismatched runtime", async (
     },
   };
   const failed = createModelCatalogPreviewService({
+    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
     ...dependencies,
     readModels: () =>
       Effect.fail(
@@ -102,6 +106,7 @@ test("reports native catalog failures and rejects a mismatched runtime", async (
   expect(failure.message).toContain("could not list providers");
 
   const mismatched = createModelCatalogPreviewService({
+    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
     ...dependencies,
     readModels: () => Effect.succeed({ ...catalog, runtime: undefined }),
   });
@@ -115,6 +120,7 @@ test("reports native catalog failures and rejects a mismatched runtime", async (
 
 test("maps disabled and removed runtime profile errors to runtime_unavailable", async () => {
   const service = createModelCatalogPreviewService({
+    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
     gitPort: {
       canonicalizePath: () => Effect.succeed("/repo"),
       isGitRepository: () => Effect.succeed(true),

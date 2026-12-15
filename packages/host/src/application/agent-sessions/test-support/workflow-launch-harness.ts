@@ -346,6 +346,7 @@ export const createLaunchHarness = async (
     now: () => timestamp,
   });
   const runtime = createAgentSessionLiveStateService({
+    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
     processStartAdmission: createInMemoryProcessStartAdmission(),
     batchPublications: unbatchedPublications,
     adapterRegistry: createLiveSessionAdapterRegistry(),

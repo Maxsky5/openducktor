@@ -1,5 +1,9 @@
 import type { AgentSessionLiveRef, RuntimeProfileId } from "@openducktor/contracts";
 import { Effect } from "effect";
+import {
+  type ReadModelPreferences,
+  requireEnabledModel,
+} from "../runtimes/runtime-model-selection";
 import type { HostError } from "../../effect/host-errors";
 import type {
   AgentSessionLiveAdapterRegistryPort,
@@ -51,6 +55,7 @@ export type LiveSessionControlOperations = Pick<
 >;
 
 export const createLiveSessionControlOperations = ({
+  readModelPreferences,
   adapterRegistry,
   engagement,
   lifecycle,
@@ -63,6 +68,7 @@ export const createLiveSessionControlOperations = ({
   runAdmittedControl,
   releaseWorkflowLaunchHold,
 }: {
+  readModelPreferences: ReadModelPreferences;
   adapterRegistry: AgentSessionLiveAdapterRegistryPort;
   engagement: ReturnType<typeof createRuntimeSessionEngagement>;
   lifecycle: ReturnType<typeof createAgentSessionLiveRuntimeLifecycle>;
@@ -101,7 +107,12 @@ export const createLiveSessionControlOperations = ({
       .pipe(Effect.flatMap((adapter) => engagement.trackReplies(adapter).replyQuestion(input))),
   ),
   startSession: wrapMcpLaunch((input, runtimeProfileId) =>
-    runResolvedControl(input, runtimeProfileId, (adapter) => adapter.startSession(input)),
+    runResolvedControl(input, runtimeProfileId, (adapter) =>
+      readModelPreferences(input.runtimeKind, adapter.binding.runtimeProfileId).pipe(
+        Effect.flatMap((profile) => requireEnabledModel(input.runtimeKind, profile, input.model)),
+        Effect.andThen(() => adapter.startSession(input)),
+      ),
+    ),
   ),
   resumeSession: wrapMcpLaunch((input, runtimeProfileId) =>
     runResolvedControl(input, runtimeProfileId, (adapter) => adapter.resumeSession(input)),
@@ -111,7 +122,12 @@ export const createLiveSessionControlOperations = ({
   ),
   sideChatFork: (input) => runControl(input, (adapter) => adapter.sideChatFork(input)),
   forkSession: wrapMcpLaunch((input, runtimeProfileId) =>
-    runResolvedControl(input, runtimeProfileId, (adapter) => adapter.forkSession(input)),
+    runResolvedControl(input, runtimeProfileId, (adapter) =>
+      readModelPreferences(input.runtimeKind, adapter.binding.runtimeProfileId).pipe(
+        Effect.flatMap((profile) => requireEnabledModel(input.runtimeKind, profile, input.model)),
+        Effect.andThen(() => adapter.forkSession(input)),
+      ),
+    ),
   ),
   sendUserMessage: (input, options) =>
     withStartAdmission(
@@ -141,8 +157,17 @@ export const createLiveSessionControlOperations = ({
           adapter.controlGoal(input, options),
         ),
     )(input),
-  updateSessionModel: (input) =>
-    runAdmittedControl(input, (adapter) => adapter.updateSessionModel(input)),
+  updateSessionModel: (input, mode) =>
+    runAdmittedControl(input, (adapter) =>
+      readModelPreferences(input.runtimeKind, adapter.binding.runtimeProfileId).pipe(
+        Effect.flatMap((profile) =>
+          mode === "restore"
+            ? Effect.void
+            : requireEnabledModel(input.runtimeKind, profile, input.model),
+        ),
+        Effect.andThen(() => adapter.updateSessionModel(input)),
+      ),
+    ),
   updateSessionTitle: (input) =>
     runAdmittedControl(
       input,

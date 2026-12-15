@@ -1,6 +1,7 @@
 import type { GitPort } from "../../../ports/git-port";
 import type { RuntimeDefinitionsService } from "../../../application/runtimes/runtime-definitions-service";
 import type { RuntimeProfileService } from "../../../application/runtimes/runtime-profile-service";
+import { readModelPreferences } from "../../../application/runtimes/runtime-model-selection";
 import { createModelCatalogPreviewService } from "../../../application/runtimes/model-catalog-preview-service";
 import { createNodeModelCatalogPreview } from "../../../adapters/runtimes/process-model-catalog-preview";
 import type { NodeHostDefaultPorts } from "./node-machine-ports";
@@ -14,9 +15,13 @@ export const createModelCatalogPreviewComposition = (
   gitPort: GitPort,
   runtimeDefinitionsService: RuntimeDefinitionsService,
   clientVersion: string,
-  runtimeProfileService: Pick<RuntimeProfileService, "resolveLaunchSettingsById">,
+  runtimeProfileService: Pick<
+    RuntimeProfileService,
+    "resolveLaunchSettingsById" | "requireProfileForKind"
+  >,
 ) =>
   createModelCatalogPreviewService({
+    readModelPreferences: readModelPreferences(runtimeProfileService),
     gitPort,
     runtimeDefinitionsService,
     readModels: guardModelCatalogPreview(

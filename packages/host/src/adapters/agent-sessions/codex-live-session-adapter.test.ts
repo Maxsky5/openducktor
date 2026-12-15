@@ -656,6 +656,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
       const sessionScope = { kind: "repository" as const, workspaceId: "repo" };
       const publishedRoots: AgentSessionAuthorizedRoot[][] = [];
       const service = createAgentSessionLiveStateService({
+        readModelPreferences: (_, id) => Effect.succeed({ name: id }),
         processStartAdmission: createInMemoryProcessStartAdmission(),
         batchPublications: unbatchedPublications,
         adapterRegistry: createLiveSessionAdapterRegistry(),
@@ -1705,6 +1706,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
   test("releases through the host lifecycle without re-entering its coordinator", async () => {
     const events: AgentSessionLiveEnvelope[] = [];
     const service = createAgentSessionLiveStateService({
+      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
       processStartAdmission: createInMemoryProcessStartAdmission(),
       batchPublications: unbatchedPublications,
       adapterRegistry: createLiveSessionAdapterRegistry(),
@@ -1863,6 +1865,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     });
     const events: AgentSessionLiveEnvelope[] = [];
     const service = createAgentSessionLiveStateService({
+      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
       processStartAdmission: createInMemoryProcessStartAdmission(),
       batchPublications: unbatchedPublications,
       adapterRegistry: createLiveSessionAdapterRegistry(),
@@ -2303,6 +2306,7 @@ for (const action of ["stop", "release", "runtime"] as const) {
   test(`publishes settled image output before ${action} removes the session`, async () => {
     const events: AgentSessionLiveEnvelope[] = [];
     const service = createAgentSessionLiveStateService({
+      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
       processStartAdmission: createInMemoryProcessStartAdmission(),
       batchPublications: unbatchedPublications,
       adapterRegistry: createLiveSessionAdapterRegistry(),

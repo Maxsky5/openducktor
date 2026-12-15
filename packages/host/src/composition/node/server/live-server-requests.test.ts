@@ -102,6 +102,7 @@ const openLiveLink = async (
     },
     (inputs) => {
       const live = createAgentSessionLiveStateService({
+        readModelPreferences: (_, id) => Effect.succeed({ name: id }),
         processStartAdmission: createInMemoryProcessStartAdmission(),
         batchPublications: unbatchedPublications,
         runtimeAdmission: { admit: (_profileId, effect) => effect },

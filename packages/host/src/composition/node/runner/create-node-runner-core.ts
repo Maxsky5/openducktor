@@ -57,6 +57,7 @@ import {
 } from "../../../interface/runner-link/runner/runtime-operation-handlers";
 import { createSessionAutomationRunnerCommands } from "../../../interface/runner-link/runner/session-automation-operation-handlers";
 import { createWorktreeGates } from "../../../application/tasks/worktrees/task-session-lifecycle-coordinator";
+import { readModelPreferences } from "../../../application/runtimes/runtime-model-selection";
 import { createRuntimeQueryReads } from "../../../application/runner-steps/runtimes/runtime-query-reads";
 import {
   createRunnerStoreOperationHandlers,
@@ -237,6 +238,7 @@ export const createNodeRunnerCore = (
   );
   const git = createGitRunnerServices(link.server, machine, checkoutReads, runnerId);
   const runtimeQueryReads = createRuntimeQueryReads({
+    readModelPreferences: readModelPreferences(runtimeSettings.runtimeInputs.runtimeProfiles),
     checkouts: machine.store.checkouts,
     checkoutReads,
     worktreeGates,
