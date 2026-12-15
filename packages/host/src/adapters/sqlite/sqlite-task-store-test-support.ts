@@ -89,8 +89,7 @@ export const toLegacyGlobalConfig = ({
   ),
 });
 
-/** Prepares the runner store of a test config root with the fixed test runner ID. */
-export const prepareTestRunnerStore = (storePath: string) =>
+const initializeRunnerStoreWithTestId = (storePath: string) =>
   Effect.acquireUseRelease(
     openRunnerStoreConnection(storePath),
     ({ session, runnerId }) =>
@@ -101,6 +100,36 @@ export const prepareTestRunnerStore = (storePath: string) =>
             "test.setRunnerId",
           ),
     (connection) => connection.release.pipe(Effect.orDie),
+  );
+
+let emptyTestRunnerStore: Promise<ArrayBuffer> | undefined;
+
+async function createEmptyTestRunnerStore(): Promise<ArrayBuffer> {
+  const directory = await makeTempDirectory();
+  const storePath = path.join(directory, "runner.sqlite");
+  try {
+    await Effect.runPromise(initializeRunnerStoreWithTestId(storePath));
+    return await Bun.file(storePath).arrayBuffer();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+/** Prepares the runner store of a test config root with the fixed test runner ID. */
+export const prepareTestRunnerStore = (storePath: string) =>
+  Effect.tryPromise({
+    try: async () => {
+      const store = Bun.file(storePath);
+      if (await store.exists()) return true;
+      await mkdir(path.dirname(storePath), { recursive: true });
+      await Bun.write(store, await (emptyTestRunnerStore ??= createEmptyTestRunnerStore()));
+      return false;
+    },
+    catch: (cause) => toHostOperationError(cause, "test.copyRunnerStoreFixture", { storePath }),
+  }).pipe(
+    Effect.andThen((existed) =>
+      existed ? initializeRunnerStoreWithTestId(storePath) : Effect.void,
+    ),
   );
 
 export const openHostDatabaseTestConnection: OpenHostDatabaseConnection = (databasePath) =>
