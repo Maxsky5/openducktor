@@ -3,6 +3,8 @@ import {
   type AgentModelCatalog,
   type AgentModelSelection,
   coerceVisibleSelectionToCatalog,
+  disabledSelectionMessage,
+  isCatalogModelDisabled,
   resolveInitialModelSelection,
   resolveModelSelectionForPair,
   resolveModelSelectionForProfileChange,
@@ -25,6 +27,7 @@ type UseSessionStartModalSelectionStateArgs = {
 
 type UseSessionStartModalSelectionStateResult = {
   resolvedSelection: AgentModelSelection | null;
+  disabledModelReason: string | null;
   resetSelection: () => void;
   initializeSelection: (
     defaultSelection: AgentModelSelection | null,
@@ -55,6 +58,7 @@ const resolveVisibleSelection = ({
     return coerceVisibleSelectionToCatalog(catalog, selection);
   }
 
+  if (catalog && selection && isCatalogModelDisabled(catalog, selection)) return null;
   const normalizedCurrent = coerceVisibleSelectionToCatalog(catalog, selection);
   const nonDefaultProfileId =
     selectedRuntimeProfileId && selectedRuntimeProfileId !== selectedRuntimeKind
@@ -181,6 +185,10 @@ export function useSessionStartModalSelectionState({
 
   return {
     resolvedSelection,
+    disabledModelReason:
+      !resolvedSelection && selectedStartMode !== "reuse"
+        ? disabledSelectionMessage(catalog, selection ?? intentSelectedModel ?? defaultSelection)
+        : null,
     resetSelection,
     initializeSelection,
     handleSelectRuntimeProfile,

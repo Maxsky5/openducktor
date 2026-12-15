@@ -3,7 +3,8 @@ import { UPSTREAM_TARGET_BRANCH } from "@openducktor/contracts";
 import { describe, expect, test } from "bun:test";
 import { createMemoryClientStorage, type ClientStorage } from "../platform/client-storage";
 import { createTestClientConnection } from "../test-support/test-client-connection";
-import { createEmptyComposerDraft } from "./agent-chat-composer-draft";
+import { draftToSerializedText } from "./agent-chat-composer-message-parts";
+import { createModelMentionSegment, createEmptyComposerDraft } from "./agent-chat-composer-draft";
 import { createAgentChatDraftStore } from "./agent-chat-draft-store";
 import {
   createNewWorkspaceSessionDraftStore,
@@ -71,6 +72,18 @@ describe("NewWorkspaceSessionDraftStore", () => {
     expect(workspaceSessionDraftTitle(restored!)).toBe("First line title");
   });
 
+  test("draft titles and submitted previews show the model label without changing the saved target", () => {
+    const target = {
+      runtimeKind: "claude" as const,
+      runtimeProfileId: "team",
+      providerId: "acme",
+      modelId: "opus",
+    };
+    const composer = { segments: [createModelMentionSegment(target)] };
+    expect(workspaceSessionDraftTitle({ composer })).toBe("@opus:team");
+    expect(draftToSerializedText(composer)).toBe("@opus:team");
+    expect(composer.segments[0]?.target).toEqual(target);
+  });
   test("names a /goal draft by its objective", () => {
     const { store } = createStores();
     const draft = store.createDraft("ws-1");

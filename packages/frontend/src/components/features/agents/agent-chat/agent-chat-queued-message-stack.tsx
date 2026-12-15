@@ -48,6 +48,7 @@ import {
   type QueuedMessageSteerContext,
   queuedMessageSteerBlockedReason,
 } from "@openducktor/frontend-core/sessions/send/agent-chat-steering";
+import { MessageModelMention } from "./agent-chat-model-mention";
 import {
   renderUserMessagePullRequestChip,
   renderUserMessageReferenceChip,
@@ -379,6 +380,8 @@ const renderQueuedItem = (item: QueuedMessageItem): ReactElement => {
       />
     );
   }
+  if (item.kind === "model")
+    return <MessageModelMention compact key={item.key} target={item.target} />;
   if (item.kind === "pull_request") {
     return renderUserMessagePullRequestChip(item.pullRequest, item.key, "compact");
   }

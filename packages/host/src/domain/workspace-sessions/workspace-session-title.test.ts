@@ -3,6 +3,7 @@ import {
   type AcceptedAgentUserMessage,
   appendWorkflowEditorContext,
   formatMessageContextParts,
+  formatModelMention,
   formatMessageContextText,
 } from "@openducktor/contracts";
 import {
@@ -67,6 +68,25 @@ test("names a chat and its branch without the hidden open workflow context", () 
   // A block that is not a valid context stays visible text.
   const invalid = "Explain <openducktor_workflow_context>{}</openducktor_workflow_context>";
   expect(visibleMessageText([{ kind: "text", text: invalid }])).toBe(invalid);
+});
+
+test("uses readable model names before it cuts the first message into a title", () => {
+  const target = formatModelMention({
+    runtimeKind: "codex",
+    runtimeProfileId: "codex",
+    providerId: "codex",
+    modelId: "gpt-6-luna",
+  });
+  const second = formatModelMention({
+    runtimeKind: "opencode",
+    runtimeProfileId: "opencode",
+    providerId: "openai",
+    modelId: "gpt-6-luna",
+  });
+  const text = `Please ask ${target} and ${second} for a poem`;
+  expect(titleOf(message([{ kind: "text", text }]))).toBe(
+    "Please ask @gpt-6-luna:codex and @gpt-6-luna:opencode for a poem",
+  );
 });
 
 test("limits titles at a word boundary with a complete ellipsis", () => {

@@ -1,7 +1,7 @@
 import {
   type AgentModelCatalog,
   type AgentModelSelection,
-  findCatalogModel,
+  sessionModelDescriptor,
 } from "@openducktor/core";
 
 import {
@@ -34,7 +34,7 @@ export function useContextUsage({
   selectedModel: AgentModelSelection | null;
 }): ContextUsagePresentation | null {
   const selectedModelEntry = useMemo(
-    () => (catalog && selectedModel ? findCatalogModel(catalog, selectedModel) : null),
+    () => (catalog && selectedModel ? sessionModelDescriptor(catalog, selectedModel) : null),
     [catalog, selectedModel],
   );
   const latest = useSelectedSessionContextUsage({ contextUsage, catalog, selectedModelEntry });

@@ -1,3 +1,5 @@
+import type { AgentChatComposerDraftEdit } from "../../drafts/agent-chat-composer-draft";
+import type { ModelMenuItem } from "./model-mentions";
 import type { SessionDirectoryEntry } from "@openducktor/contracts";
 import type {
   AgentFileSearchResult,
@@ -7,8 +9,9 @@ import type {
 } from "@openducktor/core";
 import { sessionDirectoryMenuItem } from "../session-directory-presentation";
 
-/** A row of the `@` menu: a session of the workspace, a subagent, or a file. */
+/** A session, model, subagent or file in the `@` menu. */
 export type ReferenceMenuItem =
+  | ModelMenuItem
   | { kind: "session"; id: string; entry: SessionDirectoryEntry }
   | {
       kind: "subagent";
@@ -20,6 +23,27 @@ export type ReferenceMenuItem =
       id: string;
       result: AgentFileSearchResult;
     };
+
+export function referenceDraftEdit(
+  item: ReferenceMenuItem,
+  range: { textSegmentId: string; rangeStart: number; rangeEnd: number },
+): AgentChatComposerDraftEdit {
+  switch (item.kind) {
+    case "model":
+      return { ...range, type: "insert_model_mention", target: item.target };
+    case "file":
+      return { ...range, type: "insert_file_reference", file: item.result };
+    case "session":
+      return {
+        ...range,
+        type: "insert_session_mention",
+        session: item.entry.address,
+        label: item.entry.displayName,
+      };
+    case "subagent":
+      return { ...range, type: "insert_subagent_reference", subagent: item.subagent };
+  }
+}
 
 /** The slash commands whose trigger contains the query, in catalog order. */
 export const filterSlashCommands = (
@@ -125,6 +149,13 @@ const referenceItemRank = (item: ReferenceMenuItem, query: string): number => {
       .map(normalizeMatchText);
     return directTextRank(names, query);
   }
+  if (item.kind === "model") {
+    const names = [item.label, item.target.modelId].map(normalizeMatchText);
+    const separator = query.lastIndexOf(":");
+    // A literal model ID can contain a colon. Otherwise the suffix selects a runtime or profile.
+    const term = separator < 0 || names.includes(query) ? query : query.slice(0, separator);
+    return directTextRank(names, term);
+  }
   const name = normalizeMatchText(item.result.name);
   const path = normalizeMatchText(item.result.path);
   return directTextRank([name, fileStem(name), path], query);
@@ -133,17 +164,19 @@ const referenceItemRank = (item: ReferenceMenuItem, query: string): number => {
 /**
  * The `@` menu.
  * - Bare `@` lists current-context sessions first, then subagents, then files.
- * - Typed `@query` pins direct current-task/chat matches first, then ranks subagents, files, and
+ * - Typed `@query` pins direct current-task/chat matches first, then ranks subagents, models, files, and
  *   other sessions together by text match quality (exact, prefix, substring, then secondary/fuzzy)
  *   so weak or distant session hits never bury an exact file or subagent match.
  */
 export const buildReferenceMenuItems = ({
   sessions,
+  models = [],
   subagents,
   files,
   query,
 }: {
   sessions: readonly SessionDirectoryEntry[];
+  models?: readonly ModelMenuItem[];
   subagents: readonly AgentSubagentReference[];
   files: readonly AgentFileSearchResult[];
   query: string;
@@ -169,9 +202,8 @@ export const buildReferenceMenuItems = ({
     return [...sessionItems, ...subagentItems, ...fileItems];
   }
 
-  // Within equal cross-type match ranks (1..4), subagents and files precede non-current-context
-  // sessions while preserving each group's internal ranking via stable sort.
-  const combined = [...subagentItems, ...fileItems, ...sessionItems];
+  // Keep the order within each source when matches have the same rank.
+  const combined = [...subagentItems, ...models, ...fileItems, ...sessionItems];
   return combined.toSorted(
     (left, right) =>
       referenceItemRank(left, normalizedQuery) - referenceItemRank(right, normalizedQuery),
@@ -182,15 +214,15 @@ export const buildReferenceMenuItems = ({
 export type ReferenceTriggerSupport = {
   supportsFileSearch: boolean;
   supportsSubagentReferences: boolean;
-  /** True when the composer has a session mention scope. */
-  supportsSessionMentions: boolean;
+  /** The composer can search session links or model targets. */
+  supportsSessionOrModelMentions: boolean;
   /** True when the composer is inside a task or chat and bare `@` can offer same-context sessions. */
   hasSessionMentionContext?: boolean;
 };
 
 /**
  * True when `@` and this query can show the menu. A bare `@` opens the menu for files, subagents,
- * or same-context sessions; non-contextual session mentions need at least one character.
+ * or same-context sessions. Other sessions and models need at least one character.
  */
 export const isReferenceTriggerAvailable = (
   support: ReferenceTriggerSupport,
@@ -198,21 +230,23 @@ export const isReferenceTriggerAvailable = (
 ): boolean =>
   support.supportsFileSearch ||
   support.supportsSubagentReferences ||
-  (support.supportsSessionMentions &&
+  (support.supportsSessionOrModelMentions &&
     (query.length > 0 || support.hasSessionMentionContext === true));
 
 /**
  * The failure that the `@` menu shows when it has room for one: a failed file search, then a
- * failed session search, then failed subagents, which the composer can load again.
+ * failed session search, then failed subagents or model catalogs.
  */
 export const referenceMenuError = (errors: {
   files: string | null;
   sessions: string | null;
   subagents: string | null;
-}): { source: "files" | "sessions" | "subagents"; error: string } | null => {
+  models: string | null;
+}): { source: "files" | "sessions" | "subagents" | "models"; error: string } | null => {
   if (errors.files) return { source: "files", error: errors.files };
   if (errors.sessions) return { source: "sessions", error: errors.sessions };
   if (errors.subagents) return { source: "subagents", error: errors.subagents };
+  if (errors.models) return { source: "models", error: errors.models };
   return null;
 };
 
@@ -221,12 +255,13 @@ type ReferenceSectionItem =
       readonly kind: "session";
       readonly entry: Pick<SessionDirectoryEntry, "kind" | "inCurrentContext">;
     }
-  | { readonly kind: "subagent" | "file" };
+  | { readonly kind: "subagent" | "model" | "file" };
 
 const tailSectionLabel = (tail: readonly ReferenceSectionItem[]): string => {
   const firstKind = tail[0]?.kind;
   if (firstKind && tail.every((item) => item.kind === firstKind)) {
     if (firstKind === "subagent") return "Subagents";
+    if (firstKind === "model") return "Models";
     if (firstKind === "file") return "Files";
     return "Other sessions";
   }
@@ -235,7 +270,7 @@ const tailSectionLabel = (tail: readonly ReferenceSectionItem[]): string => {
 
 /**
  * Labels the leading current-task/current-chat section (`This task` / `This chat`) and the
- * section that follows it (`Subagents`, `Files`, `Other sessions`, or `Other matches`).
+ * section that follows it (`Subagents`, `Models`, `Files`, `Other sessions`, or `Other matches`).
  * Returns an empty map when no current-context sessions lead the list so relevance-ranked results
  * render directly without artificial category walls.
  */

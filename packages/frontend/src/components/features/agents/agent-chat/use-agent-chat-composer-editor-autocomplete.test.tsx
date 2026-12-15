@@ -97,7 +97,7 @@ const createAutocompleteProps = (
   searchFiles,
   pullRequestSource: null,
   sessionMentionScope: options.searchSessions
-    ? { workspaceId: "ws-1", currentSessionId: null, context: null }
+    ? { directory: { workspaceId: "ws-1", currentSessionId: null, context: null } }
     : null,
 });
 

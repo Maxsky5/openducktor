@@ -313,6 +313,7 @@ export function useAgentStudioSessionActions({
   const sessionMentionScope = useSessionMentionScope(
     activeWorkspaceId,
     currentTaskSession(taskId, stableSelectedSessionIdentity),
+    stableSelectedSessionIdentity?.workingDirectory,
   );
   const messageDelivery = useAgentChatSend({
     identity: stableSelectedSessionIdentity,

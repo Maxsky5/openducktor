@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { formatSessionLink, type SessionDirectoryEntry } from "@openducktor/contracts";
+import {
+  formatModelMention,
+  formatSessionLink,
+  type SessionDirectoryEntry,
+} from "@openducktor/contracts";
 import {
   type AgentChatComposerDraft,
   appendTerminalExcerptToDraft,
@@ -28,12 +32,50 @@ const allSupport = {
   supportsSubagentReferences: true,
   supportsSkillReferences: true,
   supportsPullRequestReferences: true,
-  supportsSessionMentions: true,
+  supportsSessionOrModelMentions: true,
 };
 
 const file = { id: "src/app.ts", path: "src/app.ts", name: "app.ts", kind: "code" as const };
 
 describe("buildComposerTokens", () => {
+  test("inserts a model at the query and preserves surrounding text", () => {
+    const draft = {
+      segments: [createTextSegment("Ask @opus:opencode now", "one")],
+      attachments: [],
+    };
+    const trigger = readComposerTrigger(draft, "one", "Ask @opus:opencode".length, allSupport);
+    if (!trigger) throw new Error("Missing reference trigger");
+    expect(trigger.query).toBe("opus:opencode");
+    const target = {
+      runtimeKind: "opencode",
+      runtimeProfileId: "team",
+      providerId: "anthropic",
+      modelId: "opus",
+    } as const;
+    const item = toReferenceSuggestion({
+      kind: "model",
+      id: formatModelMention(target),
+      label: "Opus",
+      harness: "OpenCode",
+      profileName: "Team",
+      providerName: "Anthropic",
+      target,
+    });
+    const result = applyComposerDraftEdit(draft, insertSuggestionEdit(trigger, item));
+    if (!result) throw new Error("Missing model edit");
+    expect(buildComposerTokens(result.draft)).toMatchObject([
+      { text: "Ask " },
+      { chip: "model", runtime: { kind: "opencode" }, text: formatModelMention(target) },
+      { text: " now" },
+    ]);
+    const mention = result.draft.segments[1];
+    if (!mention) throw new Error("Missing model mention");
+    expect(
+      buildComposerTokens(result.draft, {
+        [mention.id]: { unavailable: true, label: "Opus" },
+      })[1],
+    ).toMatchObject({ chip: "model", unavailable: true, text: formatModelMention(target) });
+  });
   test("draws a session chip with its display and keeps the title of the draft", () => {
     const session = { workspaceId: "ws-1", kind: "workspace" as const, workspaceSessionId: "c-1" };
     const draft = {
@@ -204,7 +246,7 @@ describe("readComposerTrigger", () => {
         ...allSupport,
         supportsFileSearch: false,
         supportsSubagentReferences: false,
-        supportsSessionMentions: false,
+        supportsSessionOrModelMentions: false,
       }),
     ).toBeNull();
   });

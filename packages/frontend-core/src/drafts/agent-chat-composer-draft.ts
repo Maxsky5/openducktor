@@ -1,5 +1,6 @@
 import type {
   AgentMessageSender,
+  ModelTarget,
   PullRequestReference,
   SessionAddress,
 } from "@openducktor/contracts";
@@ -66,7 +67,10 @@ export type AgentChatComposerSessionMentionSegment = {
   label: string;
 };
 
+export type ModelMentionSegment = { kind: "model_mention"; id: string; target: ModelTarget };
+
 export type AgentChatComposerSegment =
+  | ModelMentionSegment
   | AgentChatComposerTextSegment
   | AgentChatComposerSessionMentionSegment
   | AgentChatComposerSlashCommandSegment
@@ -184,6 +188,14 @@ export type AgentChatComposerDraftEdit =
       rangeEnd: number;
       subagent: AgentSubagentReference;
     }
+  | {
+      type: "insert_model_mention";
+      textSegmentId: string;
+      rangeStart: number;
+      rangeEnd: number;
+      target: ModelTarget;
+    }
+  | { type: "remove_model_mention"; segmentId: string }
   | {
       type: "insert_pull_request_reference";
       textSegmentId: string;
@@ -305,6 +317,11 @@ export const createTerminalExcerptSegment = (
     text: excerpt.text,
   },
 });
+
+export const createModelMentionSegment = (
+  target: ModelTarget,
+  id = createSegmentId(),
+): ModelMentionSegment => ({ id, kind: "model_mention", target });
 
 export const createPullRequestReferenceSegment = (
   pullRequest: PullRequestReference,
@@ -730,6 +747,16 @@ export const applyComposerDraftEdit = (
         edit.rangeEnd,
         edit.subagent,
       );
+    case "insert_model_mention":
+      return replaceTextRangeWithSegment(
+        draft,
+        edit.textSegmentId,
+        edit.rangeStart,
+        edit.rangeEnd,
+        createModelMentionSegment(edit.target),
+      );
+    case "remove_model_mention":
+      return removeNonTextSegmentFromDraft(draft, edit.segmentId, "model_mention");
     case "insert_pull_request_reference":
       return replaceTextRangeWithSegment(
         draft,
@@ -949,7 +976,7 @@ export const readSlashTriggerMatchForDraft = (
 
 const SLASH_QUERY_ALLOWED_PATTERN = /^[a-zA-Z0-9._:-]*$/;
 const SKILL_QUERY_ALLOWED_PATTERN = /^[a-zA-Z0-9._:-]*$/;
-const FILE_QUERY_ALLOWED_PATTERN = /^[^\s)\]}",'`:;!?]*$/;
+const FILE_QUERY_ALLOWED_PATTERN = /^[^\s)\]}",'`;!?]*$/;
 const PULL_REQUEST_QUERY_ALLOWED_PATTERN = /^[^\s#)\]},.;:!?"'`]*$/;
 
 const isTriggerBoundaryCharacter = (value: string | undefined): boolean => {

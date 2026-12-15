@@ -440,7 +440,8 @@ export function useNewSessionDraftLaunch({
   const { options } = choices;
   const { workspaceId } = checkout;
   // A new session has no session yet, so every session of the workspace can be mentioned.
-  const sessionMentionScope = useSessionMentionScope(workspaceId, null);
+  const workingDirectory = resolvePromptWorkingDirectory(options, checkout);
+  const sessionMentionScope = useSessionMentionScope(workspaceId, null, workingDirectory);
 
   const [isLaunching, setIsLaunching] = useState(false);
   const { preSaveError, setPreSaveError } = useWorkspacePreSaveError(workspaceId);
@@ -485,7 +486,7 @@ export function useNewSessionDraftLaunch({
     checkout,
     runtimeKind: model.runtimeKind,
     runtimeProfileId: model.runtimeProfileId,
-    workingDirectory: resolvePromptWorkingDirectory(options, checkout),
+    workingDirectory,
     identity: null,
     runtimeReadinessState: runtimeReadiness.state,
     reusablePrompts,
@@ -494,6 +495,7 @@ export function useNewSessionDraftLaunch({
   const hostValidationError =
     options.location === "local_worktree" ? workspaceSessionValidationError(preSaveError) : null;
   const runtimeSelectionError =
+    model.disabledReason ??
     modelReadiness.error ??
     (runtimeReadiness.state === "blocked"
       ? (runtimeReadiness.message ?? "The selected runtime is unavailable.")

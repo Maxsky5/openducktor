@@ -3,13 +3,19 @@ import { buildMessage } from "../../test-support/agent-chat-transcript-fixtures"
 import { formatCitationsBlock } from "../../citations/chat-citation-block";
 import { formatReviewCommentsBlock } from "../../drafts/review-comment-message";
 import type { AgentUserMessageDisplayPart } from "@openducktor/core";
-import { formatMessageContextText, formatSessionLink } from "@openducktor/contracts";
+import {
+  formatMessageContextText,
+  formatSessionLink,
+  SUBAGENT_RESULTS_HEADER,
+  SUBAGENT_QUESTION_HEADER,
+} from "@openducktor/contracts";
 import {
   buildQueuedMessageContent,
   buildUserMessageContent,
   isUserMessageReferencePart,
   queuedMessagePreview,
   readUserMessageSummary,
+  userMessageBlocks,
 } from "./agent-chat-user-message-content";
 
 const file = {
@@ -154,6 +160,13 @@ describe("goal command node", () => {
       { kind: "text", key: "text", text: "tell me some poems" },
     ]);
     expect(nodesOf("/goal", [])).toEqual([{ kind: "goal_command", key: "goal-command" }]);
+  });
+
+  test("keeps the original /goal text in a delegated conversation", () => {
+    const message = buildMessage("user", "/goal  review the change");
+    expect(buildUserMessageContent(message, null, true).nodes).toMatchObject([
+      { kind: "text", text: "/goal  review the change" },
+    ]);
   });
 
   test("keeps other text that only starts like /goal", () => {
@@ -305,6 +318,101 @@ describe("message context content", () => {
       { kind: "context", context: { kind: "session", session, title: "Login" } },
       { kind: "text", text: " then " },
     ],
+  });
+
+  test("shows attributed subagent replies and question notices without machine instructions", () => {
+    const row = {
+      subagentId: "one",
+      runId: "first",
+      title: "Review",
+      session: formatSessionLink(session),
+    };
+    const tools = (text: string) =>
+      buildMessage(
+        "user",
+        formatMessageContextText({
+          sender: { kind: "tools" },
+          body: [{ kind: "text", text }],
+        }),
+      );
+    const question = tools(
+      SUBAGENT_QUESTION_HEADER + "\n" + JSON.stringify({ ...row, requestId: "choose" }),
+    );
+    expect(readUserMessageSummary(question)).toBe("Review asked a question.");
+    const results = tools(
+      [
+        SUBAGENT_RESULTS_HEADER,
+        JSON.stringify({ ...row, outcome: "succeeded", answer: "OK" }),
+        JSON.stringify({
+          ...row,
+          runId: "second",
+          outcome: "failed",
+          problem: { reason: "Offline.", correction: "Reconnect." },
+        }),
+      ].join("\n"),
+    );
+    const content = buildUserMessageContent(results);
+    expect(content).toMatchObject({
+      origin: { kind: "tools" },
+      nodes: [
+        { kind: "session", title: "Review", session },
+        { kind: "text", text: " finished." },
+        { kind: "text", text: "\nOK", subagentReply: true },
+        { kind: "text", text: "\n\n" },
+        { kind: "session", session },
+        { kind: "text", text: " failed.\nOffline.\nReconnect." },
+      ],
+    });
+    expect(userMessageBlocks(content.nodes ?? []).map(({ inline }) => inline[0]?.kind)).toEqual([
+      "session",
+      "session",
+    ]);
+    const incomplete = SUBAGENT_RESULTS_HEADER + "\n{";
+    expect(buildUserMessageContent(tools(incomplete)).nodes).toMatchObject([
+      { kind: "text", text: incomplete },
+    ]);
+    expect(
+      readUserMessageSummary(
+        buildMessage(
+          "user",
+          SUBAGENT_QUESTION_HEADER + "\n" + JSON.stringify({ ...row, requestId: "choose" }),
+        ),
+      ),
+    ).toStartWith("A subagent has a question.");
+  });
+
+  test("links to the full reply below a cut preview, even before a sibling result", () => {
+    const review = {
+      subagentId: "one",
+      runId: "first",
+      title: "Review",
+      session: formatSessionLink(session),
+      outcome: "succeeded",
+      answer: "First row",
+      more: { messageId: "reply", textOffset: 9 },
+    };
+    const sibling = { subagentId: "two", runId: "second", title: "Notes", outcome: "cancelled" };
+    const message = formatMessageContextText({
+      sender: { kind: "tools" },
+      body: [
+        {
+          kind: "text",
+          text: [SUBAGENT_RESULTS_HEADER, JSON.stringify(review), JSON.stringify(sibling)].join(
+            "\n",
+          ),
+        },
+      ],
+    });
+    const { nodes } = buildUserMessageContent(buildMessage("user", message));
+    const blocks = userMessageBlocks(nodes ?? []);
+    expect(blocks[0]?.reply).toContain("First row");
+    expect(blocks[1]?.inline).toMatchObject([
+      { kind: "text", text: "\nFull reply in " },
+      { kind: "session", title: "Review", session },
+      { kind: "text", text: "\n\n" },
+      { kind: "text", text: "Notes" },
+      { kind: "text", text: " was cancelled." },
+    ]);
   });
 
   test("shows inline chips and the sender of an agent message", () => {

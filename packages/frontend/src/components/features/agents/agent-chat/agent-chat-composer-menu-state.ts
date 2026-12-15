@@ -1,3 +1,5 @@
+import type { ModelMentionResults } from "@openducktor/frontend-core/sessions/composer/model-mentions";
+
 type ComposerMenuClosers = {
   closeSlashMenu: () => void;
   closeReferenceMenu: () => void;
@@ -7,6 +9,8 @@ type ComposerMenuClosers = {
 
 type ReferenceMenuVisibilityState = {
   itemCount: number;
+  modelResults: ModelMentionResults | undefined;
+  sessionSearchError: string | null;
   fileSearchError: string | null;
   isFileSearchPending: boolean;
   isFileSearchLoading: boolean;
@@ -28,6 +32,8 @@ export const getComposerPopupOptionId = (listboxId: string, index: number): stri
 
 export const resolveAgentChatComposerReferenceMenuVisibility = ({
   itemCount,
+  modelResults,
+  sessionSearchError,
   fileSearchError,
   isFileSearchPending,
   isFileSearchLoading,
@@ -37,20 +43,17 @@ export const resolveAgentChatComposerReferenceMenuVisibility = ({
   const hasResults = itemCount > 0;
   const showSubagentsLoading = isSubagentsLoading && !hasResults;
   const showFileSearchLoading = isFileSearchLoading && !hasResults;
-  const showEmptyState =
-    !hasResults &&
-    !isFileSearchPending &&
-    !isSubagentsLoading &&
-    !fileSearchError &&
-    !subagentsError;
-
-  const shouldRenderMenu =
-    hasResults ||
+  const feedback = Boolean(
     showFileSearchLoading ||
     showSubagentsLoading ||
-    Boolean(fileSearchError) ||
-    Boolean(subagentsError) ||
-    showEmptyState;
+    fileSearchError ||
+    subagentsError ||
+    sessionSearchError ||
+    modelResults?.isLoading ||
+    modelResults?.error,
+  );
+  const showEmptyState = !hasResults && !feedback && !isFileSearchPending;
+  const shouldRenderMenu = hasResults || feedback || showEmptyState;
 
   return {
     hasResults,

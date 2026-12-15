@@ -3,7 +3,10 @@ import type {
   AgentChatComposerDraftEdit,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { useCallback, useMemo, useState } from "react";
-import type { HardwareNavigationEvent } from "../../../modules/openducktor-keyboard";
+import type {
+  HardwareEnterEvent,
+  HardwareNavigationEvent,
+} from "../../../modules/openducktor-keyboard";
 import {
   type ComposerSuggestion,
   type ComposerTrigger,
@@ -38,14 +41,17 @@ export function useDismissibleTrigger(trigger: ComposerTrigger | null) {
   return { trigger: closed ? null : trigger, dismiss };
 }
 
-/** The highlighted row of a suggestion list. New rows start at the first row. */
+/** Catalogs can rebuild or reorder the rows while the user chooses a target. */
 function useSuggestionHighlight(items: readonly ComposerSuggestion[]) {
-  const [highlight, setHighlight] = useState({ items, index: 0 });
-  const activeIndex = highlight.items === items ? highlight.index : 0;
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const index = activeId === null ? 0 : items.findIndex((item) => item.id === activeId);
+  if (index < 0) setActiveId(null);
+  const activeIndex = Math.max(0, index);
   const move = useCallback(
     (direction: 1 | -1) => {
       if (items.length === 0) return;
-      setHighlight({ items, index: (activeIndex + direction + items.length) % items.length });
+      const next = (activeIndex + direction + items.length) % items.length;
+      setActiveId(items[next]!.id);
     },
     [activeIndex, items],
   );
@@ -147,4 +153,31 @@ export function useSuggestionPicking({
     navigationKeys: suggestionNavigationKeys(trigger !== null, suggestions),
     onHardwareNavigation,
   };
+}
+
+/** Enter in a form picks a suggestion or adds a line. Only the form button submits the edit. */
+export function useFormSuggestions(
+  editor: ReturnType<typeof useComposerDraftEditor>,
+  trigger: ComposerTrigger | null,
+  suggestions: ComposerSuggestions,
+  dismiss: () => void,
+) {
+  const { caret, applyStructuralEdit } = editor;
+  const picking = useSuggestionPicking({ trigger, suggestions, dismiss, applyStructuralEdit });
+  const { pickActive } = picking;
+  const onHardwareEnter = useCallback(
+    ({ nativeEvent }: HardwareEnterEvent) => {
+      if (nativeEvent.shift) return;
+      if (suggestions.items.length) return pickActive();
+      if (caret) {
+        applyStructuralEdit({
+          type: "insert_newline",
+          segmentId: caret.segmentId,
+          caretOffset: caret.offset,
+        });
+      }
+    },
+    [applyStructuralEdit, caret, pickActive, suggestions.items.length],
+  );
+  return { ...picking, onHardwareEnter };
 }

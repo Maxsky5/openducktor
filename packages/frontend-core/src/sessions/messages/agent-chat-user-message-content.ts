@@ -1,18 +1,23 @@
 import {
   type AgentMessageSender,
+  type ModelTarget,
+  modelMentionLabel,
+  modelMentions,
+  splitModelMentionText,
   type AgentSessionUserMessagePart,
   findPullRequestReferences,
   formatTerminalExcerptSource,
   isGoalSlashCommand,
-  type MessageContextBodyPart,
   messageContextBodyLength,
   type MessageContextOpaquePart,
   parseMessageContextParts,
   parseSessionLink,
   type PullRequestReference,
-  readMessageContextVisibleText,
+  messageContextBodyText,
+  parseMessageContextText,
   type SessionAddress,
   shortenPullRequestReferences,
+  shortenModelMentions,
   splitPullRequestReferences,
   textAfterLeadingGoalCommand,
 } from "@openducktor/contracts";
@@ -30,6 +35,8 @@ import type { SentReviewComment } from "../../drafts/review-comment-message";
 import { withoutTextRange } from "./message-text-range";
 import { readSentMessageBlocks } from "./sent-message-blocks";
 import { findSessionLinks } from "./session-links";
+import { displayDelegatedPrompt } from "./delegated-prompt";
+import { visibleMessageBody, type VisibleMessagePart } from "./subagent-notice-content";
 
 const USER_MESSAGE_REFERENCE_KINDS = [
   "file_reference",
@@ -67,7 +74,7 @@ export type UserAttachmentPart = Extract<AgentUserMessageDisplayPart, { kind: "a
  * mention.
  */
 export type MessageTextContentNode =
-  | { kind: "text"; key: string; text: string }
+  | { kind: "text"; key: string; text: string; subagentReply?: true }
   | { kind: "terminal_excerpt"; key: string; excerpt: TerminalExcerpt }
   | {
       kind: "session";
@@ -76,6 +83,7 @@ export type MessageTextContentNode =
       title: string | null;
       linkText: string | null;
     }
+  | { kind: "model"; key: string; target: ModelTarget }
   | { kind: "pull_request"; key: string; pullRequest: PullRequestReference };
 
 /**
@@ -122,6 +130,14 @@ export const userMessageOriginLabel = (origin: UserMessageOrigin): string => {
 
 /** The text and chips of plain message text: pull request references, then session links. */
 const linkNodes = (text: string, key: string): MessageTextContentNode[] => {
+  return splitModelMentionText(text).flatMap((piece): MessageTextContentNode[] =>
+    piece.kind === "model"
+      ? [{ kind: "model", target: piece.target, key: `${key}-model-${piece.start}` }]
+      : referenceLinkNodes(piece.text, piece.start === 0 ? key : `${key}-${piece.start}`),
+  );
+};
+
+const referenceLinkNodes = (text: string, key: string): MessageTextContentNode[] => {
   const pieces = splitPullRequestReferences(text);
   // A text without pull requests keeps its key.
   if (pieces.length <= 1 && pieces[0]?.kind !== "pull_request") return sessionLinkNodes(text, key);
@@ -164,12 +180,15 @@ const sessionLinkNodes = (text: string, key: string): MessageTextContentNode[] =
 
 /** The nodes of one text piece of a parsed message: its text with links, and its context chips. */
 const textPieceNodes = (
-  body: readonly MessageContextBodyPart[],
+  body: readonly VisibleMessagePart[],
   key: string,
 ): MessageTextContentNode[] =>
   body.flatMap((piece, index): MessageTextContentNode[] => {
     const pieceKey = index === 0 ? key : `${key}-${index}`;
-    if (piece.kind === "text") return linkNodes(piece.text, pieceKey);
+    if (piece.kind === "text") {
+      if (piece.subagentReply) return [{ ...piece, key: pieceKey }];
+      return linkNodes(piece.text, pieceKey);
+    }
     const { context } = piece;
     if (context.kind === "terminal") {
       return [{ kind: "terminal_excerpt", key: pieceKey, excerpt: context.excerpt }];
@@ -187,6 +206,27 @@ const textPieceNodes = (
     }
     return [];
   });
+
+/** Keep the session chip and status outside the Markdown of each delivered answer. */
+export function userMessageBlocks(nodes: UserMessageContentNode[]) {
+  const blocks: { key: string; inline: UserMessageContentNode[]; reply?: string }[] = [];
+  let start = 0;
+  for (const [index, node] of nodes.entries()) {
+    if (node.kind !== "text" || !node.subagentReply) continue;
+    blocks.push({
+      key: node.key,
+      inline: nodes.slice(start, index),
+      reply: shortenModelMentions(node.text),
+    });
+    start = index + 1;
+    // The text version separates siblings with a blank line. The Markdown block adds its own gap.
+    const separator = nodes[start];
+    if (separator?.kind === "text" && separator.text === "\n\n") start++;
+  }
+  if (start < nodes.length)
+    blocks.push({ key: "tail", inline: start ? nodes.slice(start) : nodes });
+  return blocks;
+}
 
 const senderOrigin = (sender: AgentMessageSender | null): UserMessageOrigin | null => {
   if (sender === null) return null;
@@ -263,13 +303,11 @@ const textContainsReferenceMarker = (text: string, part: DisplayReferencePart): 
 const canUseOrderedParts = (parts: readonly AgentUserMessageDisplayPart[]): boolean => {
   const visibleText = readVisibleText(parts);
   if (visibleText.length === 0) return false;
-  let hasReference = false;
   for (const part of parts) {
     if (!isUserMessageReferencePart(part)) continue;
-    hasReference = true;
     if (part.sourceText || textContainsReferenceMarker(visibleText, part)) return false;
   }
-  return hasReference;
+  return true;
 };
 
 const pushText = (nodes: UserMessageContentNode[], text: string, key: string): void => {
@@ -334,16 +372,19 @@ const buildUserMessageContentNodes = (
   rawText: string,
   parts: readonly AgentUserMessageDisplayPart[],
 ): UserMessageContentNode[] | null => {
+  if (!parts.some(isUserMessageReferencePart)) {
+    return rawText ? [{ kind: "text", key: "text", text: rawText }] : null;
+  }
   const ordered = buildOrderedNodes(parts);
   if (ordered) return ordered;
 
   const nodes: UserMessageContentNode[] = [];
-  const pullRequestRanges = findPullRequestReferences(rawText);
+  const chipRanges = [...findPullRequestReferences(rawText), ...modelMentions(rawText)];
   const renderedInline = new Set<AgentUserMessageDisplayPart>();
   // A pull request title can hold a reference marker, such as "Bump @types/node". The pull
   // request chip shows the whole link, so a reference inside it does not show.
   const inlineRanges = readInlineRanges(rawText, parts).filter((range) => {
-    const insidePullRequest = pullRequestRanges.some(
+    const insidePullRequest = chipRanges.some(
       (pullRequest) => range.start < pullRequest.end && range.end > pullRequest.start,
     );
     if (insidePullRequest) renderedInline.add(range.part);
@@ -456,10 +497,14 @@ const readUserMessageBody = (
 export const buildUserMessageContent = (
   message: AgentChatMessage,
   textEnd: number | null = null,
+  literalPrompt = false,
 ): UserMessageContent => {
   const meta = message.meta?.kind === "user" ? message.meta : null;
   const { text, parts, citations, reviewComments } = readUserMessageBody(message, textEnd);
-  const sourceNodes = buildUserMessageContentNodes(text, parts) ?? [];
+  // Runtime history can infer references from @paths that a delegated session received as text.
+  const literal = literalPrompt || !!meta?.delegatedRun;
+  const display = meta?.delegatedRun ? displayDelegatedPrompt(text, meta.delegatedRun.model) : text;
+  const sourceNodes = buildUserMessageContentNodes(display, literal ? [] : parts) ?? [];
   // One parse reads the sender note, the envelope, and the markers of every text node.
   const parsed = parseMessageContextParts(
     sourceNodes.map((node) =>
@@ -468,12 +513,16 @@ export const buildUserMessageContent = (
   );
   const nodes = parsed.parts.flatMap((piece, index): UserMessageContentNode[] => {
     if (piece.kind === "opaque") return [piece.value];
-    return textPieceNodes(piece.body, sourceNodes[index]?.key ?? `text-${index}`);
+    return textPieceNodes(
+      visibleMessageBody(parsed.sender, piece.body),
+      sourceNodes[index]?.key ?? `text-${index}`,
+    );
   });
   const origin =
     senderOrigin(parsed.sender) ??
     (meta?.origin ? { kind: "automation" as const, name: meta.origin.name } : null);
-  const contentNodes = withGoalCommandNode(nodes.length > 0 ? nodes : null);
+  const body = nodes.length ? nodes : null;
+  const contentNodes = literal ? body : withGoalCommandNode(body);
   const attachments = readUserMessageParts(message).filter(isAttachmentPart);
   return {
     nodes: contentNodes,
@@ -573,17 +622,23 @@ export const buildQueuedMessageContent = (
   };
 };
 
-/** The text of one queued item as a compact row reads it: chips read as their labels. */
-const queuedItemText = (item: QueuedMessageItem): string => {
+/** Read chips by name in compact rows and screen reader labels. */
+export const messageItemText = (item: QueuedMessageItem | UserMessageContentNode): string => {
   switch (item.kind) {
     case "text":
       return item.text;
     case "session":
       return item.title ?? SESSION_PLACEHOLDER_LABEL;
+    case "model":
+      return modelMentionLabel(item.target);
     case "pull_request":
       return pullRequestChipLabel(item.pullRequest);
     case "terminal_excerpt":
       return formatTerminalExcerptSource(item.excerpt);
+    case "goal_command":
+      return "/goal";
+    case "reference":
+      return userMessageReferenceLabel(item.part);
     case "part":
       return item.part.kind === "slash_command"
         ? `/${item.part.command.trigger}`
@@ -599,7 +654,7 @@ const queuedOriginText = (origin: UserMessageOrigin): string =>
 
 /** The text of a queued message on one line, with each chip as its label, after its sender. */
 export const queuedMessagePreview = (content: QueuedMessageContent): string => {
-  const text = content.items.map(queuedItemText).join(" ").replace(/\s+/g, " ").trim();
+  const text = content.items.map(messageItemText).join(" ").replace(/\s+/g, " ").trim();
   return [content.origin === null ? null : queuedOriginText(content.origin), text]
     .filter(Boolean)
     .join(": ");
@@ -621,7 +676,11 @@ export const citationQuoteLine = (citations: readonly SentChatCitation[]): strin
 export const readUserMessageSummary = (message: AgentChatMessage): string => {
   const { text, citations, reviewComments } = readUserMessageBody(message, null);
   // A context reads as its label, and a pull request as its chip text, such as `#42`.
-  const readable = shortenPullRequestReferences(readMessageContextVisibleText(text));
+  const { sender, body } = parseMessageContextText(text);
+  const readable = shortenModelMentions(
+    shortenPullRequestReferences(messageContextBodyText(visibleMessageBody(sender, body))),
+    "summary",
+  );
   const firstLine = readable
     .split("\n")
     .map((line) => line.trim())

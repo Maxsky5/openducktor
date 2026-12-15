@@ -8,14 +8,22 @@ import {
   within,
 } from "@testing-library/react";
 import { act, createElement, type ReactElement } from "react";
-import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { MemoryRouter } from "react-router";
+import {
+  createTestClientConnection,
+  createTestHostConnection,
+} from "@openducktor/frontend-core/test-support/test-client-connection";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { useRuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { AppRuntimeProvider } from "@openducktor/frontend-core/app-state/providers/app-runtime-provider";
 import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 import type { SessionStartModalModel } from "@openducktor/frontend-core/sessions/start/session-start-modal-model";
 import { SessionStartModal } from "./session-start-modal";
-import { CLAUDE_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
+import {
+  CLAUDE_RUNTIME_DESCRIPTOR,
+  OPENCODE_RUNTIME_DESCRIPTOR,
+  REMOTE_SUBAGENTS_CAPABILITY,
+} from "@openducktor/contracts";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 /** The modal reads its connection for feedback, as in the app. */
@@ -924,6 +932,44 @@ describe("SessionStartModal", () => {
 });
 
 describe("kickoff customization", () => {
+  test("Enter adds a line to the first message without starting a session", () => {
+    const connection = createTestClientConnection({
+      host: createTestHostConnection({
+        hasCapability: (name) => name === REMOTE_SUBAGENTS_CAPABILITY,
+      }),
+    });
+    const onConfirm = mock(() => {});
+    const model = createModel({
+      workspace: { runnerId: TEST_RUNNER_ID, workspaceId: "workspace", repoPath: "/repo" },
+      kickoffPrompt: "Review this",
+      onConfirm,
+    });
+    const view = renderWithoutConnection(
+      <QueryProvider connection={connection}>
+        <MemoryRouter>
+          <SessionStartModal model={model} />
+        </MemoryRouter>
+      </QueryProvider>,
+    );
+    try {
+      fireEvent.click(screen.getByRole("switch", { name: "Customize first message" }));
+      const field = screen.getByRole("combobox", { name: "First message" });
+      field.focus();
+      const selection = window.getSelection()!;
+      selection.selectAllChildren(field);
+      selection.collapseToEnd();
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(onConfirm).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Start session" }));
+      expect(onConfirm).toHaveBeenCalledWith(
+        expect.objectContaining({ kickoffPrompt: "Review this\n" }),
+      );
+    } finally {
+      view.unmount();
+      connection.dispose();
+    }
+  });
+
   test.each([undefined, "", " \n "])(
     "hides customization for absent prompt %j",
     (kickoffPrompt) => {

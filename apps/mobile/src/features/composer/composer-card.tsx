@@ -1,10 +1,13 @@
 import type { ComponentProps, ReactElement, ReactNode } from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { withAlpha } from "@/theme/color-alpha";
+import { useAppTheme } from "@/theme/app-theme-context";
 import { touchSlop } from "@/theme/tokens";
-import type { useBottomEdgePadding } from "@/ui/keyboard-inset-view";
+import { breakpoints } from "@/theme/unistyles";
+import { useCompactHeight } from "@/ui/window-metrics";
+import { useBottomEdgePadding } from "@/ui/keyboard-inset-view";
 import { Text } from "@/ui/text";
 import {
   HardwareKeyboardView,
@@ -16,7 +19,7 @@ import { ComposerAttachmentStrip } from "./composer-attachment-strip";
 import type { AttachmentPickers } from "./composer-attachments";
 import type { ComposerCardState } from "./composer-presentation";
 import type { ComposerSuggestion, readComposerTrigger } from "./composer-segments";
-import { ComposerSuggestionList } from "./composer-suggestion-list";
+import { ComposerSuggestionList, MIN_SUGGESTION_HEIGHT } from "./composer-suggestion-list";
 import { ComposerTextField } from "./composer-text-field";
 import type { useAttachmentPickers } from "./use-attachment-pickers";
 import type { useComposerDraftEditor } from "./use-composer-draft-editor";
@@ -29,13 +32,32 @@ export const COMPOSER_CARD_RADIUS = 16;
 
 type AttachmentStripProps = ComponentProps<typeof ComposerAttachmentStrip>;
 
+/** The keyboard can stay open through rotation. Use the space above it after layout. */
+export function useComposerDockLayout(availableHeight: number) {
+  const { width } = useWindowDimensions();
+  const theme = useAppTheme();
+  const compact = useCompactHeight();
+  const keyboardPadding = useBottomEdgePadding(theme.space.sm);
+  const maxHeight =
+    availableHeight > 0
+      ? Math.max(0, availableHeight - theme.space.xs - keyboardPadding.paddingBottom)
+      : undefined;
+  const inlineSuggestions =
+    compact &&
+    width >= breakpoints.md &&
+    maxHeight !== undefined &&
+    maxHeight < MIN_SUGGESTION_HEIGHT + theme.space.sm + theme.touchTarget;
+  return { compact, keyboardPadding, maxHeight, inlineSuggestions };
+}
+
+type ComposerDockLayout = ReturnType<typeof useComposerDockLayout>;
+
 /**
  * Outer keyboard-padded composer container with optional notices and inline trigger suggestions.
- * Suggestions take room above the composer instead of floating over the transcript so Android
- * touches inside the panel do not fall through to selectable transcript text.
+ * Suggestions share the editor row when a landscape keyboard leaves space for only one line.
  */
 export function ComposerDock({
-  keyboardPadding,
+  layout,
   notices,
   trigger,
   suggestions,
@@ -44,7 +66,7 @@ export function ComposerDock({
   onPickSuggestion,
   children,
 }: {
-  keyboardPadding: ReturnType<typeof useBottomEdgePadding>;
+  layout: ComposerDockLayout;
   notices?: ReactNode;
   trigger: ReturnType<typeof readComposerTrigger>;
   suggestions: ReturnType<typeof useComposerSuggestions>;
@@ -53,19 +75,24 @@ export function ComposerDock({
   onPickSuggestion: (suggestion: ComposerSuggestion) => void;
   children: ReactNode;
 }): ReactElement {
+  const open = trigger !== null && suggestions.visible;
+  const inline = open && layout.inlineSuggestions;
   return (
-    <Animated.View style={[styles.container, keyboardPadding]}>
+    <Animated.View style={[styles.container, layout.keyboardPadding]}>
       {notices}
-      {trigger && suggestions.visible ? (
-        <ComposerSuggestionList
-          trigger={trigger}
-          suggestions={suggestions}
-          activeIndex={activeSuggestionIndex}
-          supportsSubagentReferences={supportsSubagentReferences}
-          onPick={onPickSuggestion}
-        />
-      ) : null}
-      {children}
+      <View style={[styles.pickerAndEditor, inline && styles.sideBySide]}>
+        {open ? (
+          <ComposerSuggestionList
+            trigger={trigger}
+            suggestions={suggestions}
+            activeIndex={activeSuggestionIndex}
+            supportsSubagentReferences={supportsSubagentReferences}
+            onPick={onPickSuggestion}
+            inline={inline}
+          />
+        ) : null}
+        <View style={[styles.pickerAndEditor, inline && styles.inlineField]}>{children}</View>
+      </View>
     </Animated.View>
   );
 }
@@ -79,8 +106,7 @@ export function ComposerCard({
   editable,
   onRemoveAttachment,
   hasSlashAttachmentConflict,
-  compact,
-  maxHeight,
+  layout: { compact, maxHeight },
   focused,
   onHardwareEnter,
   navigationKeys,
@@ -99,8 +125,7 @@ export function ComposerCard({
   editable: boolean;
   onRemoveAttachment: AttachmentStripProps["onRemove"];
   hasSlashAttachmentConflict: boolean;
-  compact: boolean;
-  maxHeight?: number | undefined;
+  layout: ComposerDockLayout;
   focused: boolean;
   onHardwareEnter: (event: { nativeEvent: { shift: boolean } }) => void;
   /** The hardware navigation keys that the shown suggestion list takes. */
@@ -217,13 +242,15 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.background,
   },
   card: { flexShrink: 1, minHeight: 0 },
+  pickerAndEditor: { flexShrink: 1, gap: theme.space.sm },
+  sideBySide: { flexDirection: "row-reverse", alignItems: "flex-end" },
   editor: { flexShrink: 1, minHeight: 0 },
   field: { flexShrink: 1, minHeight: 0, minWidth: 0 },
   actions: { flexShrink: 0 },
   // A low window keeps a full scaled input line beside the controls instead of stacking them.
   inlineEditor: { flexDirection: "row", alignItems: "stretch" },
   inlineField: { flex: 1 },
-  inlineActions: { flex: 1, minWidth: 0, justifyContent: "flex-end" },
+  inlineActions: { flex: 1.25, minWidth: 0, justifyContent: "center" },
   // The desktop card has no border: its chat surface and shadow set it apart from the transcript.
   // While the session waits for input, it has the warning outline and glow. While input is off,
   // its surface fades.

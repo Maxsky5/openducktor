@@ -1,11 +1,6 @@
 import type { AgentMessageSubmitMode } from "@openducktor/contracts";
 import { isSteerShortcut } from "@/lib/steer-shortcut";
-import type {
-  AgentFileSearchResult,
-  AgentSkillReference,
-  AgentSlashCommand,
-  AgentSubagentReference,
-} from "@openducktor/core";
+import type { AgentSkillReference, AgentSlashCommand } from "@openducktor/core";
 import {
   type AgentChatComposerDraft,
   applyComposerDraftEdit,
@@ -22,7 +17,6 @@ import type {
   SlashMenuState,
 } from "./use-agent-chat-composer-editor-autocomplete";
 import type { ReferenceMenuItem } from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
-import type { SessionDirectoryEntry } from "@openducktor/contracts";
 import {
   type ActiveTextSelection,
   type ActiveTextSelectionRange,
@@ -88,14 +82,12 @@ type HandleComposerEditorKeyDownArgs = {
   closeSkillMenu: () => void;
   closePullRequestMenu: () => void;
   primaryMode?: AgentMessageSubmitMode;
-  onSend: (mode: AgentMessageSubmitMode) => void;
+  onSend: ((mode: AgentMessageSubmitMode) => void) | null;
   clearComposerContents: () => boolean;
   insertNewlineAtSelectionTarget: (selectionTarget: TextSelectionTarget | null) => boolean;
   selectSlashCommand: (command: AgentSlashCommand) => void;
   selectSkillReference: (skill: AgentSkillReference) => void;
-  selectSubagentReference: (subagent: AgentSubagentReference) => void;
-  selectFileSearchResult: (result: AgentFileSearchResult) => void;
-  selectSessionMention: (entry: SessionDirectoryEntry) => void;
+  selectReference: (item: ReferenceMenuItem) => void;
   applyEditResult: (result: ReturnType<typeof applyComposerDraftEdit>) => boolean;
   promptRecall?: AgentChatComposerPromptRecall | undefined;
 };
@@ -153,19 +145,15 @@ const handleReferenceMenuKeyDown = ({
   referenceMenuState,
   activeReferenceIndex,
   moveActiveReferenceIndex,
-  selectFileSearchResult,
   referenceMenuItems,
-  selectSubagentReference,
-  selectSessionMention,
+  selectReference,
 }: {
   event: ComposerKeyboardEvent;
   referenceMenuState: ReferenceMenuState | null;
   activeReferenceIndex: number;
   moveActiveReferenceIndex: (direction: 1 | -1) => boolean;
-  selectFileSearchResult: (result: AgentFileSearchResult) => void;
   referenceMenuItems: ReferenceMenuItem[];
-  selectSubagentReference: (subagent: AgentSubagentReference) => void;
-  selectSessionMention: (entry: SessionDirectoryEntry) => void;
+  selectReference: (item: ReferenceMenuItem) => void;
 }): boolean => {
   if (!referenceMenuState) {
     return false;
@@ -189,20 +177,8 @@ const handleReferenceMenuKeyDown = ({
     }
 
     event.preventDefault();
-    if (item.kind === "session") {
-      selectSessionMention(item.entry);
-      return true;
-    }
-
-    if (item?.kind === "subagent") {
-      selectSubagentReference(item.subagent);
-      return true;
-    }
-
-    if (item?.kind === "file") {
-      selectFileSearchResult(item.result);
-      return true;
-    }
+    selectReference(item);
+    return true;
   }
 
   return false;
@@ -297,6 +273,7 @@ const removeChipEditType = (
     | "skill_mention"
     | "subagent_reference"
     | "terminal_excerpt"
+    | "model_mention"
     | "pull_request_reference"
     | "session_mention",
 ):
@@ -305,9 +282,12 @@ const removeChipEditType = (
   | "remove_skill_reference"
   | "remove_subagent_reference"
   | "remove_terminal_excerpt"
+  | "remove_model_mention"
   | "remove_pull_request_reference"
   | "remove_session_mention" => {
   switch (kind) {
+    case "model_mention":
+      return "remove_model_mention";
     case "pull_request_reference":
       return "remove_pull_request_reference";
     case "slash_command":
@@ -666,9 +646,7 @@ export const handleComposerEditorKeyDown = ({
   insertNewlineAtSelectionTarget,
   selectSlashCommand,
   selectSkillReference,
-  selectSubagentReference,
-  selectFileSearchResult,
-  selectSessionMention,
+  selectReference,
   applyEditResult,
   promptRecall,
 }: HandleComposerEditorKeyDownArgs): boolean => {
@@ -685,7 +663,7 @@ export const handleComposerEditorKeyDown = ({
     return false;
   }
 
-  if (isSteerShortcut(event)) {
+  if (onSend && isSteerShortcut(event)) {
     event.preventDefault();
     if (!disabled && !event.repeat) {
       onSend(primaryMode === "default" ? "steer" : "default");
@@ -719,10 +697,8 @@ export const handleComposerEditorKeyDown = ({
       referenceMenuState,
       activeReferenceIndex,
       moveActiveReferenceIndex,
-      selectFileSearchResult,
       referenceMenuItems,
-      selectSubagentReference,
-      selectSessionMention,
+      selectReference,
     })
   ) {
     return true;
@@ -789,7 +765,7 @@ export const handleComposerEditorKeyDown = ({
     return true;
   }
 
-  if (event.key === "Enter" && !event.shiftKey) {
+  if (event.key === "Enter" && !event.shiftKey && onSend) {
     event.preventDefault();
     if (!disabled) {
       onSend(primaryMode);
@@ -797,7 +773,7 @@ export const handleComposerEditorKeyDown = ({
     return true;
   }
 
-  if (event.key === "Enter" && event.shiftKey) {
+  if (event.key === "Enter") {
     event.preventDefault();
     void insertNewlineAtSelectionTarget(
       selection.resolveSelectionTargetForLineBreak(root, sourceDraft, activeSelection),

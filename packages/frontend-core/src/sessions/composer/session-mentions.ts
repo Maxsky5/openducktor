@@ -1,16 +1,21 @@
-import { useHostRuntimeProfiles } from "../session-contexts";
+import { useHostCapability } from "../../connection/use-host-capability";
+import { WorkspaceScopeContext } from "../../app-state/app-state-contexts";
+import { useWorkspaceCheckout } from "../../workspaces/use-workspace-checkout";
+import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
+import { useModelMentionCatalogs, modelMentionDisplay } from "./model-mentions";
 import {
+  REMOTE_SUBAGENTS_CAPABILITY,
   sessionDirectoryContextSessionId,
   type SessionDirectoryEntry,
   type SessionDirectorySearchContext,
 } from "@openducktor/contracts";
 import { type QueryClient, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { use, useEffect, useMemo, useState } from "react";
 import type {
   AgentChatComposerDraft,
   AgentChatComposerSegment,
 } from "../../drafts/agent-chat-composer-draft";
-import { resolvePastedSessionLinks } from "../../drafts/session-link-paste";
+import { type SessionLinkScope, resolvePastedSessionLinks } from "../../drafts/session-link-paste";
 import { errorMessage } from "../../lib/errors";
 import {
   lookupOfEntryRead,
@@ -34,34 +39,36 @@ const SESSION_MENTION_MENU_LIMIT = 5;
 const SESSION_SEARCH_DEBOUNCE_MS = 100;
 const SESSION_SEARCH_FAILED_MESSAGE = "Failed to search sessions.";
 
-/**
- * The workspace of a composer, the OpenDucktor session ID that it sends to (if any), and the
- * search context used for `@` session autocomplete ranking. A composer gets one only when the host
- * serves session mentions.
- */
-export type SessionMentionScope = {
-  workspaceId: string;
-  currentSessionId: string | null;
+type SessionMentionDirectory = SessionLinkScope & {
   context: SessionDirectorySearchContext | null;
 };
 
-/**
- * The session mention scope of a composer, or null when the host has no session mentions or no
- * workspace is set. It is the only check of the capability that composers make. `current` names
- * the task or session context of the composer, or null for a new chat draft.
- */
+/** The host advertises session links and model mentions independently. */
+export type SessionMentionScope = {
+  directory: SessionMentionDirectory | null;
+  modelCheckout?: WorkspaceCheckoutRef;
+  workingDirectory?: string | undefined;
+};
+
+/** Return null when neither source can supply mentions in this workspace. */
 export const useSessionMentionScope = (
   workspaceId: string | null,
   current: SessionDirectorySearchContext | null,
+  workingDirectory?: string,
 ): SessionMentionScope | null => {
   const available = useSessionMentionsAvailable();
+  const models = useHostCapability(REMOTE_SUBAGENTS_CAPABILITY);
+  const workspace = use(WorkspaceScopeContext)?.workspaces.find(
+    (item) => item.workspaceId === workspaceId,
+  );
+  const checkout = useWorkspaceCheckout(workspace);
   const kind = current?.kind ?? null;
   const taskId = current?.kind === "task" ? current.taskId.trim() : null;
   const externalSessionId =
     current?.kind === "task" ? current.externalSessionId?.trim() || null : null;
   const workspaceSessionId =
     current?.kind === "workspace" ? current.workspaceSessionId.trim() : null;
-  return useMemo(() => {
+  const directory = useMemo(() => {
     if (!available || workspaceId === null) return null;
     let context: SessionDirectorySearchContext | null = null;
     if (kind === "task" && taskId) {
@@ -78,6 +85,11 @@ export const useSessionMentionScope = (
       context,
     };
   }, [available, externalSessionId, kind, taskId, workspaceId, workspaceSessionId]);
+  const modelCheckout = models && workspaceId !== null ? checkout : null;
+  return useMemo(() => {
+    if (!directory && !modelCheckout) return null;
+    return { directory, ...(modelCheckout && { modelCheckout, workingDirectory }) };
+  }, [directory, modelCheckout, workingDirectory]);
 };
 
 /** The sessions that the `@` menu offers for a query, and whether they load or failed. */
@@ -141,7 +153,7 @@ const filterMentionEntries = (
     .slice(0, SESSION_MENTION_MENU_LIMIT);
 
 const resolveActiveMentionQuery = (
-  scope: SessionMentionScope | null,
+  scope: SessionMentionDirectory | null,
   query: string | null,
   supportsContext: boolean,
 ): string | null => {
@@ -152,7 +164,7 @@ const resolveActiveMentionQuery = (
 
 const sessionMentionSearchOptions = (
   queryClient: QueryClient,
-  scope: SessionMentionScope | null,
+  scope: SessionMentionDirectory | null,
   settledQuery: string | null,
   contextKey: string | null,
 ) => {
@@ -184,9 +196,10 @@ const sessionMentionSearchOptions = (
  * the same composer context while the next query loads.
  */
 export const useSessionMentionResults = (
-  scope: SessionMentionScope | null,
+  mentions: SessionMentionScope | null,
   query: string | null,
 ): SessionMentionResults => {
+  const scope = mentions?.directory ?? null;
   const queryClient = useQueryClient();
   const supportsContext = supportsSessionDirectoryContext(queryClient);
   const contextKey = scope === null ? null : sessionDirectoryContextKey(scope.context);
@@ -217,7 +230,7 @@ const sessionMentionsOf = (draft: AgentChatComposerDraft) =>
   draft.segments.flatMap((segment) => (segment.kind === "session_mention" ? [segment] : []));
 
 /**
- * The display of each session chip of a draft, by segment ID: its current title, or that it is not
+ * The display of each session or model chip in a draft. Use its current title, or mark it as not
  * available, also after a failed read. A null scope reads nothing. The record keeps its identity
  * while no title or availability changes, so it can be a dependency.
  */
@@ -226,17 +239,18 @@ const useSessionChipDisplays = (
   draft: AgentChatComposerDraft,
 ): SessionChipDisplays => {
   const queryClient = useQueryClient();
-  const profiles = useHostRuntimeProfiles();
-  const mentions = sessionMentionsOf(draft);
+  const models = draft.segments.filter((segment) => segment.kind === "model_mention");
+  const { profiles, resources } = useModelMentionCatalogs(
+    scope,
+    models.map(({ target }) => target),
+  );
+  const mentions = scope?.directory ? sessionMentionsOf(draft) : [];
   // The query client shares the structure of an equal result, so the record stays the same.
   return useQueries({
-    queries: mentions.map(({ session }) => ({
-      ...sessionEntryQueryOptions(queryClient, session),
-      enabled: scope !== null,
-    })),
+    queries: mentions.map(({ session }) => sessionEntryQueryOptions(queryClient, session)),
     combine: (results) =>
-      Object.fromEntries(
-        results.flatMap((result, index) => {
+      Object.fromEntries([
+        ...results.flatMap((result, index) => {
           const mention = mentions[index];
           if (mention === undefined || result.isPending) return [];
           const { label, status, entry } = sessionChipOfLookup(
@@ -254,37 +268,39 @@ const useSessionChipDisplays = (
             ],
           ];
         }),
-      ),
+        ...models.flatMap(({ id, target }) => {
+          const display = modelMentionDisplay(target, resources, profiles);
+          return display ? [[id, display]] : [];
+        }),
+      ]),
   });
 };
 
-/** What a composer with session mentions can do with its draft. */
+/** The link converter and chip labels for a draft. */
 export type SessionMentionSource = {
   /**
    * The pasted text with its session links as chips, or null when no link converts. It rejects
-   * when the directory read fails. Null without a scope.
+   * when the directory read fails. Null without session directory access.
    */
   resolvePastedText: ((text: string) => Promise<AgentChatComposerSegment[] | null>) | null;
-  /** The display of each session chip of the draft that has loaded, by segment ID. */
+  /** The display of each session or model chip, by segment ID. */
   chipDisplays: SessionChipDisplays;
 };
 
-/**
- * The paste conversion and the chip displays of a composer. A null scope, from a host without
- * session mentions, converts no link and reads no entry.
- */
+/** Only a session directory can resolve pasted links. Model chips use their own catalogs. */
 export const useSessionMentionSource = (
   scope: SessionMentionScope | null,
   draft: AgentChatComposerDraft,
 ): SessionMentionSource => {
   const queryClient = useQueryClient();
   const chipDisplays = useSessionChipDisplays(scope, draft);
+  const directory = scope?.directory;
   const resolvePastedText = useMemo(
     () =>
-      scope === null
-        ? null
-        : (text: string) => resolvePastedSessionLinks({ queryClient, ...scope, text }),
-    [queryClient, scope],
+      directory
+        ? (text: string) => resolvePastedSessionLinks({ queryClient, ...directory, text })
+        : null,
+    [queryClient, directory],
   );
   return { resolvePastedText, chipDisplays };
 };

@@ -118,9 +118,7 @@ const createEventsTestSetup = (overrides: EventsTestSetupOverrides = {}) => {
   const insertNewlineAtSelectionTarget = mock(() => true);
   const selectSlashCommand = mock(() => {});
   const selectSkillReference = mock(() => {});
-  const selectSubagentReference = mock(() => {});
-  const selectFileSearchResult = mock(() => {});
-  const selectSessionMention = mock(() => {});
+  const selectReference = mock(() => {});
 
   const args: EventsHookArgs = {
     disabled: overrides.disabled ?? false,
@@ -160,9 +158,7 @@ const createEventsTestSetup = (overrides: EventsTestSetupOverrides = {}) => {
     insertNewlineAtSelectionTarget,
     selectSlashCommand,
     selectSkillReference,
-    selectSubagentReference,
-    selectFileSearchResult,
-    selectSessionMention,
+    selectReference,
     resolvePastedText: overrides.resolvePastedText ?? null,
   };
 

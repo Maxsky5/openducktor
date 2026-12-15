@@ -1,16 +1,11 @@
-import type { AgentMessageSubmitMode, SessionDirectoryEntry } from "@openducktor/contracts";
+import type { AgentMessageSubmitMode } from "@openducktor/contracts";
 import {
   convertPastedSessionLinks,
   SESSION_LINK_CHECK_FAILED_TITLE,
   sessionLinkCheckFailedDescription,
 } from "@openducktor/frontend-core/drafts/session-link-paste";
 import { toast } from "sonner";
-import type {
-  AgentFileSearchResult,
-  AgentSkillReference,
-  AgentSlashCommand,
-  AgentSubagentReference,
-} from "@openducktor/core";
+import type { AgentSkillReference, AgentSlashCommand } from "@openducktor/core";
 import {
   type MutableRefObject,
   type FocusEvent as ReactFocusEvent,
@@ -149,7 +144,7 @@ type UseAgentChatComposerEditorEventsArgs = {
   onEditorInput: () => void;
   onAddFiles: (files: File[]) => void;
   primaryMode?: AgentMessageSubmitMode;
-  onSend: (mode: AgentMessageSubmitMode) => void;
+  onSend: ((mode: AgentMessageSubmitMode) => void) | null;
   latestDraftRef: MutableRefObject<AgentChatComposerDraft>;
   selection: Pick<
     UseAgentChatComposerEditorSelectionResult,
@@ -191,9 +186,7 @@ type UseAgentChatComposerEditorEventsArgs = {
   insertNewlineAtSelectionTarget: (selectionTarget: TextSelectionTarget | null) => boolean;
   selectSlashCommand: (command: AgentSlashCommand) => void;
   selectSkillReference: (skill: AgentSkillReference) => void;
-  selectSubagentReference: (subagent: AgentSubagentReference) => void;
-  selectFileSearchResult: (result: AgentFileSearchResult) => void;
-  selectSessionMention: (entry: SessionDirectoryEntry) => void;
+  selectReference: (item: ReferenceMenuItem) => void;
   /** Turns the session links of pasted text into chips, or null when the composer offers no sessions. */
   resolvePastedText: ((text: string) => Promise<AgentChatComposerSegment[] | null>) | null;
   promptRecall?: AgentChatComposerPromptRecall | undefined;
@@ -231,9 +224,7 @@ export const useAgentChatComposerEditorEvents = ({
   insertNewlineAtSelectionTarget,
   selectSlashCommand,
   selectSkillReference,
-  selectSubagentReference,
-  selectFileSearchResult,
-  selectSessionMention,
+  selectReference,
   resolvePastedText,
   promptRecall,
 }: UseAgentChatComposerEditorEventsArgs) => {
@@ -549,9 +540,7 @@ export const useAgentChatComposerEditorEvents = ({
         insertNewlineAtSelectionTarget,
         selectSlashCommand,
         selectSkillReference,
-        selectSubagentReference,
-        selectFileSearchResult,
-        selectSessionMention,
+        selectReference,
         applyEditResult,
         promptRecall,
       });
@@ -580,11 +569,9 @@ export const useAgentChatComposerEditorEvents = ({
       onSend,
       promptRecall,
       pullRequestMenu,
-      selectFileSearchResult,
-      selectSessionMention,
+      selectReference,
       selectSlashCommand,
       selectSkillReference,
-      selectSubagentReference,
       selection,
       skillMenuState,
       slashMenuState,

@@ -125,14 +125,13 @@ export async function submitWorkspaceSessionDraft({
   onBoundRecord,
   onPreSaveError,
 }: SubmitWorkspaceSessionDraftArgs): Promise<WorkspaceSessionDraftLaunchOutcome | null> {
-  const draft =
-    sessionMentionScope === null
-      ? submittedComposer
-      : await resolveDraftSessionReferences({
-          queryClient: connection.queryClient,
-          scope: sessionMentionScope,
-          draft: submittedComposer,
-        });
+  const draft = !sessionMentionScope?.directory
+    ? submittedComposer
+    : await resolveDraftSessionReferences({
+        queryClient: connection.queryClient,
+        scope: sessionMentionScope.directory,
+        draft: submittedComposer,
+      });
   const resolvedParts = await resolveAgentChatSendDraftParts({
     // A typed `/goal` counts as the command, so the check below refuses it without goals.
     draft: promoteTypedGoalCommand(draft),

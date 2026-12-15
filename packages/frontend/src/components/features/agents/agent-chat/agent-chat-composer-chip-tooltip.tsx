@@ -44,7 +44,7 @@ const readComposerChipTooltipState = (
   };
 };
 
-/** The hover tooltip of a composer chip: a file path or a pull request title. */
+/** The details of the hovered or focused editor chip. */
 export function ComposerChipTooltip({
   tooltip,
 }: {
@@ -52,17 +52,24 @@ export function ComposerChipTooltip({
 }): ReactElement {
   return createPortal(
     <div
-      data-page-occluder=""
       className={cn(
-        "pointer-events-none fixed z-50 max-w-80 rounded-md bg-foreground px-3 py-1.5 text-xs text-background text-balance shadow-sm",
-        tooltip.side === "top" ? "-translate-x-1/2 -translate-y-full" : "-translate-x-1/2",
+        "pointer-events-none fixed left-0 z-50",
+        tooltip.side === "top" && "-translate-y-full",
       )}
-      style={{ left: `${tooltip.left}px`, top: `${tooltip.top}px` }}
+      style={{ top: tooltip.top }}
     >
-      <div>{tooltip.text}</div>
       <div
+        data-page-occluder=""
+        role="tooltip"
+        className="w-max max-w-[min(20rem,calc(100vw-1rem))] rounded-md bg-foreground px-3 py-1.5 text-xs text-background text-balance wrap-anywhere shadow-sm"
+        style={{ translate: `clamp(0.5rem, ${tooltip.left}px - 50%, 100vw - 100% - 0.5rem)` }}
+      >
+        {tooltip.text}
+      </div>
+      <div
+        style={{ left: tooltip.left }}
         className={cn(
-          "absolute left-1/2 size-2.5 -translate-x-1/2 rotate-45 bg-foreground",
+          "absolute size-2.5 -translate-x-1/2 rotate-45 bg-foreground",
           tooltip.side === "top" ? "bottom-0 translate-y-1/2" : "top-0 -translate-y-1/2",
         )}
       />
@@ -92,8 +99,8 @@ export const useComposerChipTooltip = () => {
     };
   }, [tooltip]);
 
-  const onMouseOver = (event: MouseEvent<HTMLDivElement>): void => {
-    const nextTooltip = readComposerChipTooltipState(event.target);
+  const show = (target: EventTarget): void => {
+    const nextTooltip = readComposerChipTooltipState(target);
     if (!nextTooltip) {
       return;
     }
@@ -126,5 +133,5 @@ export const useComposerChipTooltip = () => {
     setTooltip(null);
   };
 
-  return { tooltip, onMouseOver, onMouseOut, hide: () => setTooltip(null) };
+  return { tooltip, show, onMouseOut, hide: () => setTooltip(null) };
 };

@@ -42,6 +42,7 @@ export const isComposerDraftEmpty = (draft: AgentChatComposerDraft): boolean =>
 /** Maps one loaded conversation message to a recallable composer draft, or null when not recallable. */
 export const mapUserMessageToRecallDraft = (
   message: AgentChatMessage,
+  literalPrompt = false,
 ): AgentChatComposerDraft | null => {
   if (message.role !== "user") {
     return null;
@@ -55,31 +56,13 @@ export const mapUserMessageToRecallDraft = (
 
   // Recall restores the text and inline chips. Browser annotations describe a past page, so they
   // stay out. A message that another agent sent is not a prompt of the user.
-  const { nodes, origin } = readUserMessageDisplayContent(message);
+  const { nodes, origin } = readUserMessageDisplayContent(message, literalPrompt);
   if (origin !== null || !nodes || nodes.length === 0) {
     return null;
   }
 
   const draft = userMessageContentToComposerDraft(nodes);
   return draftHasMeaningfulContent(draft) ? draft : null;
-};
-
-const findRecallPrompt = (
-  messages: readonly AgentChatMessage[],
-  startIndex: number,
-  delta: -1 | 1,
-): PromptRecallPosition | null => {
-  for (let index = startIndex; index >= 0 && index < messages.length; index += delta) {
-    const message = messages[index];
-    if (!message) {
-      continue;
-    }
-    const draft = mapUserMessageToRecallDraft(message);
-    if (draft) {
-      return { messageId: message.id, draft };
-    }
-  }
-  return null;
 };
 
 /** Evaluates one Up (`older`) or Down (`newer`) recall step against the loaded messages. */
@@ -89,19 +72,31 @@ export const stepPromptRecall = ({
   isCaretOnEdgeLine,
   position,
   messages,
+  literalPrompt = false,
 }: {
   direction: PromptRecallDirection;
   draft: AgentChatComposerDraft;
   isCaretOnEdgeLine: () => boolean;
   position: PromptRecallPosition | null;
   messages: readonly AgentChatMessage[];
+  literalPrompt?: boolean;
 }): PromptRecallTransition => {
+  function findPrompt(start: number, delta: -1 | 1): PromptRecallPosition | null {
+    for (let index = start; index >= 0 && index < messages.length; index += delta) {
+      const message = messages[index];
+      if (!message) continue;
+      const recalled = mapUserMessageToRecallDraft(message, literalPrompt);
+      if (recalled) return { messageId: message.id, draft: recalled };
+    }
+    return null;
+  }
+
   const activePosition = position && position.draft === draft ? position : null;
   if (!activePosition) {
     if (direction !== "older" || !isComposerDraftEmpty(draft)) {
       return { position: null, step: { kind: "ignored" } };
     }
-    const newest = findRecallPrompt(messages, messages.length - 1, -1);
+    const newest = findPrompt(messages.length - 1, -1);
     if (!newest) {
       return { position: null, step: { kind: "ignored" } };
     }
@@ -121,7 +116,7 @@ export const stepPromptRecall = ({
   }
 
   if (direction === "older") {
-    const older = findRecallPrompt(messages, currentIndex - 1, -1);
+    const older = findPrompt(currentIndex - 1, -1);
     if (!older) {
       return { position: activePosition, step: { kind: "stay" } };
     }
@@ -131,7 +126,7 @@ export const stepPromptRecall = ({
     };
   }
 
-  const newer = findRecallPrompt(messages, currentIndex + 1, 1);
+  const newer = findPrompt(currentIndex + 1, 1);
   if (!newer) {
     return {
       position: null,

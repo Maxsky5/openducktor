@@ -69,6 +69,7 @@ type UseSessionStartModalStateResult = {
   supportsProfiles: boolean;
   supportsVariants: boolean;
   catalogError: string | null;
+  disabledModelReason: string | null;
   isCatalogLoading: boolean;
   runtimeDefinitionsError: string | null;
   isRuntimeDefinitionsLoading: boolean;
@@ -195,6 +196,7 @@ export function useSessionStartModalState({
 
   const {
     resolvedSelection,
+    disabledModelReason,
     resetSelection,
     initializeSelection,
     handleSelectRuntimeProfile,
@@ -421,6 +423,7 @@ export function useSessionStartModalState({
     supportsVariants:
       selectedRuntimeDescriptor?.capabilities.optionalSurfaces.supportsVariants ?? false,
     catalogError,
+    disabledModelReason,
     isCatalogLoading,
     runtimeDefinitionsError,
     isRuntimeDefinitionsLoading: isLoadingRuntimeDefinitions,

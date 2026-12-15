@@ -142,10 +142,14 @@ function useWorkspaceSessionChatSurface({
   const session = useAgentSession(identity);
   useWorkspaceSessionToolRefresh(session, onToolRefresh);
   const chatDrafts = useClientConnection().drafts.chat;
-  const sessionMentionScope = useSessionMentionScope(workspace.workspaceId, {
-    kind: "workspace",
-    workspaceSessionId: record.id,
-  });
+  const sessionMentionScope = useSessionMentionScope(
+    workspace.workspaceId,
+    {
+      kind: "workspace",
+      workspaceSessionId: record.id,
+    },
+    record.executionTarget.workingDirectory,
+  );
   const draftPersistence = useMemo(
     () => createWorkspaceSessionChatDraftPersistence(chatDrafts, workspace.workspaceId, record.id),
     [chatDrafts, workspace.workspaceId, record.id],

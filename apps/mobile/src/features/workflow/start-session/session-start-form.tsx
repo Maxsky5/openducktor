@@ -21,8 +21,9 @@ import {
   type SessionStartKickoffDraft,
 } from "@openducktor/frontend-core/sessions/start/use-session-start-kickoff-draft";
 import { useSessionStartSpeed } from "@openducktor/frontend-core/sessions/start/use-session-start-speed";
-import { type ReactElement, useMemo, useState } from "react";
+import { type ReactElement, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
+import type { KeyboardAwareScrollViewRef } from "react-native-keyboard-controller";
 import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
@@ -43,6 +44,7 @@ import { Text } from "@/ui/text";
 import { ActionForm } from "@/ui/action-form";
 import type { BranchesFailure } from "../use-workspace-repo-settings";
 import { FormBody, FormField, MenuSelect, SelectTrigger } from "@/ui/form-rows";
+import { KickoffMessageField } from "./kickoff-message-field";
 import {
   optionLabel,
   reportingChoices,
@@ -53,6 +55,21 @@ import {
 
 const NO_EDIT_REPORT = (): void => {};
 
+function modelNotice(model: SessionStartModalModel) {
+  if (model.selectedStartMode === "reuse") return null;
+  if (model.selectionCatalogError)
+    return (
+      <Callout
+        tone="destructive"
+        title="Models did not load"
+        message={model.selectionCatalogError}
+      />
+    );
+  if (model.disabledModelReason)
+    return <Callout tone="warning" title="Model unavailable" message={model.disabledModelReason} />;
+  return null;
+}
+
 /** The read failures of a start, each with Try Again when the read can repeat. */
 function StartNotices({
   model,
@@ -62,11 +79,11 @@ function StartNotices({
   branchesFailure: BranchesFailure | null;
 }): ReactElement | null {
   const runtimeSettingsFailed = !model.hasRuntimeSettingsSnapshot && model.runtimeSettingsError;
-  const reuse = model.selectedStartMode === "reuse";
+  const selectionNotice = modelNotice(model);
   if (
     !model.runtimeDefinitionsError &&
     !runtimeSettingsFailed &&
-    !(model.selectionCatalogError && !reuse) &&
+    !selectionNotice &&
     !model.kickoffPromptError &&
     !branchesFailure
   ) {
@@ -122,13 +139,7 @@ function StartNotices({
           }
         />
       ) : null}
-      {model.selectionCatalogError && !reuse ? (
-        <Callout
-          tone="destructive"
-          title="Models did not load"
-          message={model.selectionCatalogError}
-        />
-      ) : null}
+      {selectionNotice}
       {model.kickoffPromptError ? (
         <Callout
           tone="destructive"
@@ -198,6 +209,7 @@ export function SessionStartForm({
   const model = useMemo(() => ({ ...shown, ...reportingChoices(shown, onEdit) }), [onEdit, shown]);
   const speed = useSessionStartSpeed(model);
   const { goal, kickoff } = useSessionStartInstructionDrafts(model);
+  const formScroll = useRef<KeyboardAwareScrollViewRef>(null);
   const { mcpServerOverrides, setMcpServerOverrides, mcpTarget } = useSessionStartMcpState(model);
   const availability = resolveSessionStartAvailability(model, {
     kickoffInvalid: kickoff.invalid,
@@ -235,6 +247,7 @@ export function SessionStartForm({
 
   return (
     <ActionForm
+      scrollRef={formScroll}
       note={blockedReason ?? availability.blockedReason}
       secondary={
         model.allowRunInBackground ? (
@@ -328,7 +341,15 @@ export function SessionStartForm({
         <GoalModeField goal={goal} busy={busy} onEdit={onEdit} />
         {kickoff.hasPrompt ? (
           <Animated.View entering={REVEAL_ENTERING} exiting={REVEAL_EXITING} layout={REVEAL_LAYOUT}>
-            <KickoffPromptField kickoff={kickoff} busy={busy} onEdit={onEdit} />
+            <KickoffPromptField
+              kickoff={kickoff}
+              busy={busy}
+              onEdit={onEdit}
+              revealEditor={(focused) => {
+                if (focused) formScroll.current?.assureFocusedInputVisible();
+                else formScroll.current?.scrollToEnd({ animated: false });
+              }}
+            />
           </Animated.View>
         ) : null}
       </FormBody>
@@ -495,11 +516,14 @@ function KickoffPromptField({
   kickoff,
   busy,
   onEdit,
+  revealEditor,
 }: {
   kickoff: SessionStartKickoffDraft;
   busy: boolean;
   onEdit: () => void;
+  revealEditor: (focused: boolean) => void;
 }): ReactElement {
+  const error = kickoff.invalid ? BLANK_KICKOFF_PROMPT_ERROR : null;
   return (
     <View style={styles.kickoff}>
       <View style={styles.switch}>
@@ -516,18 +540,32 @@ function KickoffPromptField({
       </View>
       {kickoff.enabled ? (
         <Animated.View entering={REVEAL_ENTERING} exiting={REVEAL_EXITING}>
-          <TextField
-            label="First message"
-            value={kickoff.text}
-            onChangeText={(text) => {
-              onEdit();
-              kickoff.setText(text);
-            }}
-            multiline
-            editable={!busy}
-            error={kickoff.invalid ? BLANK_KICKOFF_PROMPT_ERROR : null}
-            style={styles.promptInput}
-          />
+          {kickoff.modelScope && kickoff.editor ? (
+            <KickoffMessageField
+              revealEditor={revealEditor}
+              draft={kickoff.editor}
+              scope={kickoff.modelScope}
+              commitDraft={(next) => {
+                onEdit();
+                kickoff.setEditor(next);
+              }}
+              disabled={busy}
+              error={error}
+            />
+          ) : (
+            <TextField
+              label="First message"
+              value={kickoff.text}
+              onChangeText={(text) => {
+                onEdit();
+                kickoff.setText(text);
+              }}
+              multiline
+              editable={!busy}
+              error={error}
+              style={styles.promptInput}
+            />
+          )}
         </Animated.View>
       ) : null}
     </View>

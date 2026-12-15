@@ -62,6 +62,7 @@
   --color-switch-thumb: var(--switch-thumb);
   --color-chat-background: var(--chat-background);
   --color-chat-surface: var(--chat-surface);
+  --color-transcript-file-link-foreground: var(--transcript-file-link-foreground);
   --shadow-chat: var(--chat-shadow);
   --shadow-chat-focus: var(--chat-shadow-focus);
   --color-secondary: var(--secondary);

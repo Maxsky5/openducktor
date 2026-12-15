@@ -1,5 +1,5 @@
 import "@openducktor/frontend-core/test-support/dom-environment";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import {
   type AgentChatComposerDraft,
   type AgentChatComposerSegment,
@@ -10,11 +10,20 @@ import {
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { act, renderHook } from "@testing-library/react";
 import { layoutComposerDraft } from "./composer-text";
-import { useComposerDraftEditor } from "./use-composer-draft-editor";
+import {
+  type ComposerEditorSessionMentions,
+  useComposerDraftEditor,
+} from "./use-composer-draft-editor";
 
 type SessionLinkConverter = (text: string) => Promise<AgentChatComposerSegment[] | null>;
 
 const review = { id: "review", trigger: "review", title: "review", hints: [] };
+const emptyDisplays = {};
+
+type EditorProps = {
+  draft: AgentChatComposerDraft;
+  chipDisplays?: ComposerEditorSessionMentions["chipDisplays"];
+};
 
 const draftWith = (text: string, id: string): AgentChatComposerDraft => ({
   segments: [createTextSegment(text, id)],
@@ -26,21 +35,25 @@ const renderEditor = (
   convertSessionLinks: SessionLinkConverter | null = null,
 ) => {
   const commits: AgentChatComposerDraft[] = [];
+  const showModel = mock();
+  const initialProps: EditorProps = { draft: initial };
   const hook = renderHook(
-    ({ draft }: { draft: AgentChatComposerDraft }) =>
+    ({ draft, chipDisplays = emptyDisplays }: EditorProps) =>
       useComposerDraftEditor({
+        fontScale: 1,
         draft,
         commitDraft: (next) => commits.push(next),
-        sessionMentions: convertSessionLinks && {
+        sessionMentions: {
           resolvePastedText: convertSessionLinks,
-          chipDisplays: {},
+          chipDisplays,
+          showModel,
           openSession: () => {},
           reportLinkCheckFailure: () => {},
         },
       }),
-    { initialProps: { draft: initial } },
+    { initialProps },
   );
-  return { ...hook, commits };
+  return { ...hook, commits, showModel };
 };
 
 const segmentTexts = (draft: AgentChatComposerDraft | undefined) =>
@@ -72,21 +85,38 @@ describe("useComposerDraftEditor", () => {
     expect(result.current.caret).toBeNull();
   });
 
-  test("removes a chip with a backspace and moves the caret to where it was", () => {
+  test("keeps a removed model out of the draft when the keyboard repeats Backspace", () => {
     const draft: AgentChatComposerDraft = {
       segments: [
         createTextSegment("go ", "text-4"),
-        createSlashCommandSegment(review, "chip"),
-        createTextSegment("", "text-5"),
+        {
+          kind: "model_mention",
+          id: "chip",
+          target: {
+            runtimeKind: "opencode",
+            runtimeProfileId: "opencode",
+            modelId: "gpt-6-luna",
+            providerId: "openai",
+          },
+        },
+        createTextSegment(" now", "text-5"),
       ],
       attachments: [],
     };
-    const { result, commits } = renderEditor(draft);
-    // A backspace after the chip deletes the last character of its text.
-    act(() => result.current.changeText(layoutComposerDraft(draft).text.slice(0, -1)));
-
-    expect(commits.at(-1)?.segments.map((segment) => segment.kind)).toEqual(["text"]);
-    expect(result.current.selectionRequest).toMatchObject({ position: 3 });
+    const { result, commits, rerender } = renderEditor(draft);
+    rerender({ draft, chipDisplays: { chip: { label: "GPT-6 Luna", unavailable: false } } });
+    const text = result.current.layout.text;
+    const tail = " now";
+    const before = text.slice(0, -tail.length);
+    for (const removed of [1, 2, 12]) {
+      act(() => result.current.changeText(before.slice(0, -removed) + tail));
+      const next = result.current.draftRef.current;
+      expect(segmentTexts(next)).toEqual(["go  now"]);
+      expect(result.current.selectionRequest).toMatchObject({ position: 3 });
+      rerender({ draft: next });
+    }
+    act(() => result.current.changeText("go here now"));
+    expect(segmentTexts(commits.at(-1))).toEqual(["go here now"]);
   });
 
   test("moves a caret that a tap puts inside a chip to the end of the chip", async () => {
@@ -109,8 +139,105 @@ describe("useComposerDraftEditor", () => {
     expect(result.current.caret).toEqual({ segmentId: "text-8", offset: 0 });
   });
 
+  test("shows the full model target on tap without changing the draft", async () => {
+    const target = {
+      runtimeKind: "opencode",
+      runtimeProfileId: "opencode",
+      modelId: "deepseek-v4.1-flash",
+      providerId: "opencode-go",
+    } as const;
+    const draft: AgentChatComposerDraft = {
+      segments: [
+        { kind: "model_mention", id: "model", target },
+        createTextSegment(" here", "after"),
+      ],
+      attachments: [],
+    };
+    const { result, commits, showModel } = renderEditor(draft);
+    await act(async () => {
+      result.current.select(5, 5);
+      await new Promise<number>((resolve) => requestAnimationFrame(resolve));
+    });
+    expect(showModel).toHaveBeenCalledWith(target, false);
+    expect(commits).toHaveLength(0);
+    expect(result.current.caret).toEqual({ segmentId: "after", offset: 0 });
+  });
+
+  test("keeps the caret in the same text run when a model label changes length", async () => {
+    const draft: AgentChatComposerDraft = {
+      segments: [
+        createTextSegment("Check ", "before"),
+        {
+          kind: "model_mention",
+          id: "model",
+          target: {
+            runtimeKind: "claude",
+            runtimeProfileId: "review",
+            modelId: "claude-haiku-5-5",
+            providerId: "claude",
+          },
+        },
+        createTextSegment(" @haiku:review", "after"),
+      ],
+      attachments: [],
+    };
+    const { result, rerender } = renderEditor(draft);
+    const end = result.current.layout.text.length;
+    act(() => {
+      result.current.noteFocus(true);
+      result.current.select(end, end);
+    });
+    const chipDisplays = { model: { label: "Haiku 5.5 · Review lab", unavailable: false } };
+    rerender({ draft, chipDisplays });
+    expect(result.current.layout.text.length).toBeGreaterThan(end);
+    expect(result.current.caret).toEqual({ segmentId: "after", offset: " @haiku:review".length });
+    expect(result.current.selectionRequest).toBeNull();
+
+    act(() => result.current.select(2, 2));
+    rerender({ draft });
+    expect(result.current.selectionRequest).toBeNull();
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    expect(result.current.selectionRequest).toEqual({ position: 2 });
+  });
+
+  test("places the caret after the displayed model name when a suggestion replaces its query", () => {
+    const { result, rerender, showModel } = renderEditor(draftWith("Ask @vega now", "query"));
+    act(() => {
+      result.current.noteFocus(true);
+      result.current.applyStructuralEdit({
+        type: "insert_model_mention",
+        textSegmentId: "query",
+        rangeStart: 4,
+        rangeEnd: 9,
+        target: {
+          runtimeKind: "opencode",
+          runtimeProfileId: "opencode",
+          providerId: "vega",
+          modelId: "vega-2-pro",
+        },
+      });
+    });
+    const draft = result.current.draftRef.current;
+    const model = draft.segments.find((segment) => segment.kind === "model_mention");
+    if (!model) throw new Error("Missing model mention");
+    rerender({
+      draft,
+      chipDisplays: { [model.id]: { label: "Vega V4.1 Pro Flash 1214", unavailable: false } },
+    });
+    const { text } = result.current.layout;
+    const after = text.indexOf(" now");
+    expect(result.current.selectionRequest).toEqual({ position: after });
+    act(() => result.current.changeText(text.slice(0, after) + " to check" + text.slice(after)));
+    expect(segmentTexts(result.current.draftRef.current)).toEqual([
+      "Ask ",
+      "model_mention",
+      " to check now",
+    ]);
+    expect(showModel).not.toHaveBeenCalled();
+  });
+
   test("puts the caret after a chip that a suggestion inserted", () => {
-    const { result, commits } = renderEditor(draftWith("/rev", "text-6"));
+    const { result, commits, rerender } = renderEditor(draftWith("/rev", "text-6"));
     act(() => {
       result.current.applyStructuralEdit({
         type: "insert_slash_command",
@@ -122,6 +249,7 @@ describe("useComposerDraftEditor", () => {
     });
     const inserted = commits.at(-1);
     if (!inserted) throw new Error("The edit committed no draft.");
+    rerender({ draft: inserted });
     const chip = layoutComposerDraft(inserted).spans.find((span) => span.kind === "chip");
 
     expect(result.current.selectionRequest).toMatchObject({ position: chip?.end });

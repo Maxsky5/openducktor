@@ -1,4 +1,11 @@
+import { needsSpaceAfterReference } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
+import { MODEL_UNAVAILABLE_GUIDANCE } from "@openducktor/frontend-core/sessions/composer/model-mentions";
+import { Text as AppText } from "@/ui/text";
 import { SessionChipRuntimeIcon } from "@/features/session/reference-chip";
+import {
+  modelMentionStyle,
+  MODEL_MENTION_SIZE,
+} from "@/features/session/model-mention-presentation";
 import {
   type ComponentRef,
   memo,
@@ -72,14 +79,14 @@ const INPUT_FONT_SIZE = 16;
 const INPUT_PADDING_VERTICAL = 10;
 /** The start margin is a no-break space, 0.255 em wide: 2 points, as the desktop `mx-0.5`. */
 const MARGIN_START_FONT_SIZE = 8;
-/** How far above the baseline the middle of the 12-point label is: half its cap height. */
-const LABEL_MIDDLE_ABOVE_BASELINE = 4.5;
+/** Half the cap height of Space Grotesk, in em. */
+const LABEL_MIDDLE_ABOVE_BASELINE = 4.5 / 12;
+const PILL_FONT_SIZE = 12;
 
 /**
  * The editable draft as one native multiline input, as the desktop editor: text and chips flow on
- * the same lines, and a line break after a chip starts a line below it. Each chip is its label in
- * the input, between glued spacing characters, and the field draws the desktop pill under it.
- * Backspace after a chip removes the whole chip.
+ * the same lines. The field draws a runtime icon beside a model and a pill under other references.
+ * Backspace removes the whole reference.
  */
 export function ComposerTextField({
   layout,
@@ -122,54 +129,76 @@ export function ComposerTextField({
   // A chip edit or a replaced draft changes the text, so the caret goes where the edit names.
   useEffect(() => {
     if (!selectionRequest) return;
-    selection.current = { start: selectionRequest.position, end: selectionRequest.position };
-    input.current?.setSelection(selectionRequest.position, selectionRequest.position);
-  }, [selectionRequest]);
+    const { position } = selectionRequest;
+    selection.current = { start: position, end: position };
+    // Android preserves the distance from the end when it replaces the attributed text.
+    // Move the caret after that replacement, or removing a chip can send it to the start.
+    if (Platform.OS === "android" && hasChips) {
+      const frame = requestAnimationFrame(() => input.current?.setSelection(position, position));
+      return () => cancelAnimationFrame(frame);
+    }
+    input.current?.setSelection(position, position);
+  }, [hasChips, selectionRequest]);
 
   return (
     <View style={styles.field}>
-      {hasChips ? <ChipPills layout={layout} scrollY={scrollY} /> : null}
-      {placeholderHeight.measure ? (
-        <PlaceholderCopy placeholder={placeholder} onHeight={placeholderHeight.set} />
-      ) : null}
-      <AnimatedTextInput
-        ref={input}
-        editable={editable}
-        multiline
-        submitBehavior="newline"
-        textAlignVertical="top"
-        // The pill copies break lines the same way, so each pill stays on its chip.
-        textBreakStrategy="simple"
-        autoCorrect
-        placeholder={placeholder}
-        placeholderTextColor={theme.desktop.mutedForeground}
-        selectionColor={theme.colors.selection}
-        selectionHandleColor={theme.colors.tint}
-        cursorColor={theme.colors.tint}
-        accessibilityLabel={accessibilityLabel}
-        accessibilityHint={
-          accessibilityHint === undefined ? placeholder : (accessibilityHint ?? undefined)
-        }
-        style={[styles.input, styles.text, { minHeight: fieldMinHeight, maxHeight }]}
-        onChangeText={onChangeText}
-        onSelectionChange={(event) => {
-          const { start, end } = event.nativeEvent.selection;
-          selection.current = { start, end };
-          onSelectionChange(start, end);
-        }}
-        onLayout={() => {
-          if (Platform.OS === "ios" && input.current?.isFocused()) {
-            const { start, end } = selection.current;
-            input.current.setSelection(start, end);
+      <View style={styles.textArea}>
+        {hasChips ? <ChipPills layout={layout} scrollY={scrollY} /> : null}
+        {placeholderHeight.measure ? (
+          <PlaceholderCopy placeholder={placeholder} onHeight={placeholderHeight.set} />
+        ) : null}
+        <AnimatedTextInput
+          ref={input}
+          editable={editable}
+          value={hasChips ? undefined : layout.text}
+          multiline
+          disableFullscreenUI
+          submitBehavior="newline"
+          textAlignVertical="top"
+          // The pill copies break lines the same way, so each pill stays on its chip.
+          textBreakStrategy="simple"
+          autoCorrect
+          placeholder={placeholder}
+          placeholderTextColor={theme.desktop.mutedForeground}
+          selectionColor={theme.colors.selection}
+          selectionHandleColor={theme.colors.tint}
+          cursorColor={theme.colors.tint}
+          accessibilityLabel={accessibilityLabel}
+          accessibilityHint={
+            accessibilityHint === undefined ? placeholder : (accessibilityHint ?? undefined)
           }
-        }}
-        onScroll={onScroll}
-        onFocus={() => onFocusChange(true)}
-        onBlur={() => onFocusChange(false)}
-      >
-        {/* An empty input has no children, so it sizes to its placeholder. */}
-        {empty ? null : <DraftText spans={layout.spans} visible />}
-      </AnimatedTextInput>
+          style={[styles.input, styles.text, { minHeight: fieldMinHeight, maxHeight }]}
+          onChangeText={onChangeText}
+          onSelectionChange={(event) => {
+            const { start, end } = event.nativeEvent.selection;
+            selection.current = { start, end };
+            onSelectionChange(start, end);
+          }}
+          onLayout={() => {
+            if (Platform.OS === "ios" && input.current?.isFocused()) {
+              const { start, end } = selection.current;
+              input.current.setSelection(start, end);
+            }
+          }}
+          onScroll={onScroll}
+          onFocus={() => onFocusChange(true)}
+          onBlur={() => onFocusChange(false)}
+        >
+          {hasChips ? <DraftText spans={layout.spans} visible /> : null}
+        </AnimatedTextInput>
+      </View>
+      {layout.spans.some(
+        (span) => span.kind === "chip" && span.chip === "model" && span.unavailable,
+      ) ? (
+        <AppText
+          accessibilityLiveRegion="polite"
+          variant="footnote"
+          tone="amber"
+          style={styles.guidance}
+        >
+          {MODEL_UNAVAILABLE_GUIDANCE}
+        </AppText>
+      ) : null}
     </View>
   );
 }
@@ -210,14 +239,21 @@ function PlaceholderCopy({
 function DraftText({ spans, visible }: { spans: ComposerSpan[]; visible: boolean }): ReactElement {
   return (
     <>
-      {spans.map((span) => {
+      {spans.map((span, index) => {
         if (span.text.length === 0) return null;
         if (span.kind === "text") return <Text key={span.segmentId}>{span.text}</Text>;
+        const next = spans[index + 1];
+        const close =
+          next?.kind === "text" && next.text.length > 0 && !needsSpaceAfterReference(next.text);
         return (
           <Text key={span.segmentId}>
             <Text style={styles.marginStart}>{CHIP_MARGIN_START}</Text>
             <ChipLabel span={span} visible={visible} />
-            {CHIP_MARGIN_END}
+            {span.chip === "model" ? (
+              <Text style={close ? styles.tightMargin : styles.marginStart}>{CHIP_MARGIN_END}</Text>
+            ) : (
+              CHIP_MARGIN_END
+            )}
           </Text>
         );
       })}
@@ -227,27 +263,32 @@ function DraftText({ spans, visible }: { spans: ComposerSpan[]; visible: boolean
 
 /** The colors of a chip pill: muted for a session that is not available. */
 const chipColors = (theme: ReturnType<typeof useAppTheme>, chip: ChipSpan) =>
-  chip.unavailable ? unavailableChipColors(theme) : referenceChipColors(theme, chip.chip);
+  chip.chip === "model"
+    ? null
+    : chip.unavailable
+      ? unavailableChipColors(theme)
+      : referenceChipColors(theme, chip.chip);
 
-/** The part of a chip that the pill covers: the pads and the label in the 12-point chip font. */
 function ChipLabel({ span, visible }: { span: ChipSpan; visible: boolean }): ReactElement {
   const theme = useAppTheme();
-  const color = visible ? chipColors(theme, span).color : undefined;
+  const model = span.chip === "model";
+  const labelStyle = model
+    ? modelMentionStyle(theme, span.unavailable)
+    : [styles.chipText, visible && { color: chipColors(theme, span)?.color }];
   return (
     <Text>
       {span.padStart}
-      <Text style={[styles.chipText, color === undefined ? null : { color }]}>{span.label}</Text>
-      {CHIP_PAD}
+      <Text style={labelStyle}>{span.label}</Text>
+      {!model && CHIP_PAD}
     </Text>
   );
 }
 
 /**
  * The pills under the input. The pill of a chip ends where a copy of the input text up to the
- * end of the chip ends, on the last line of that copy, and it is as wide as the chip alone. A chip
- * never breaks across lines, and the copies break lines as the input does, so each pill covers the
- * chip text of the input. The pills follow the scroll of the input on the UI thread, so a scroll
- * renders nothing.
+ * end of the chip ends, on the last line of that copy, and it is as wide as the chip alone.
+ * For a model, measure only the first word so its icon stays at the start of a wrapped name.
+ * The pills follow the scroll of the input on the UI thread, so a scroll renders nothing.
  */
 function ChipPills({
   layout,
@@ -282,6 +323,28 @@ function ChipPills({
   );
 }
 
+function ComposerReferenceIcon({
+  chip,
+  fontScale,
+  color,
+}: {
+  chip: ChipSpan;
+  fontScale: number;
+  color: string | undefined;
+}) {
+  if (chip.runtime) {
+    const size = chip.chip === "model" ? MODEL_MENTION_SIZE : PILL_ICON_SIZE;
+    return <SessionChipRuntimeIcon runtime={chip.runtime} size={Math.round(size * fontScale)} />;
+  }
+  if (!color) return null;
+  const size = PILL_ICON_SIZE * fontScale;
+  if (chip.chip === "session_task") {
+    return <SessionRoleGlyph role={chip.sessionRole} size={size} color={color} />;
+  }
+  const icon = referenceChipIcon(chip.chip, chip.fileKind);
+  return icon ? <Icon name={icon} size={size} colorValue={color} /> : null;
+}
+
 type PillPlace = { line: TextLayoutLine | null; width: number | null };
 
 const ChipPill = memo(function ChipPill({
@@ -295,7 +358,9 @@ const ChipPill = memo(function ChipPill({
   const fontScale = useFontScale();
   const [place, setPlace] = useState<PillPlace>({ line: null, width: null });
   const colors = chipColors(theme, chip);
-  const icon = referenceChipIcon(chip.chip, chip.fileKind);
+  const model = chip.chip === "model";
+  const firstSpace = model ? chip.label.indexOf(" ") : -1;
+  const measured = firstSpace < 0 ? chip : { ...chip, label: chip.label.slice(0, firstSpace) };
   const height = PILL_HEIGHT * fontScale;
   const { line, width } = place;
   return (
@@ -310,7 +375,7 @@ const ChipPill = memo(function ChipPill({
       >
         <DraftText spans={before} visible={false} />
         <Text style={styles.marginStart}>{CHIP_MARGIN_START}</Text>
-        <ChipLabel span={chip} visible={false} />
+        <ChipLabel span={measured} visible={false} />
       </Text>
       <Text
         style={[styles.text, styles.copy]}
@@ -320,39 +385,33 @@ const ChipPill = memo(function ChipPill({
           setPlace((current) => ({ ...current, width: alone }));
         }}
       >
-        <ChipLabel span={chip} visible={false} />
+        <ChipLabel span={measured} visible={false} />
       </Text>
       {line && width !== null ? (
         <View
           style={[
-            styles.pill,
+            model ? styles.modelIcon : styles.pill,
             {
-              left: theme.space.md + line.x + line.width - width,
+              left: line.x + line.width - width,
               top:
                 INPUT_PADDING_VERTICAL +
                 line.y +
                 line.ascender -
-                LABEL_MIDDLE_ABOVE_BASELINE * fontScale -
+                (model ? MODEL_MENTION_SIZE : PILL_FONT_SIZE) *
+                  LABEL_MIDDLE_ABOVE_BASELINE *
+                  fontScale -
                 height / 2,
               width,
               height,
+            },
+            colors && {
               paddingLeft: PILL_PADDING * fontScale - 1,
               backgroundColor: colors.backgroundColor,
               borderColor: colors.borderColor,
             },
           ]}
         >
-          {chip.runtime ? (
-            <SessionChipRuntimeIcon runtime={chip.runtime} size={PILL_ICON_SIZE * fontScale} />
-          ) : chip.chip === "session_task" ? (
-            <SessionRoleGlyph
-              role={chip.sessionRole}
-              size={PILL_ICON_SIZE * fontScale}
-              color={colors.color}
-            />
-          ) : icon ? (
-            <Icon name={icon} size={PILL_ICON_SIZE * fontScale} colorValue={colors.color} />
-          ) : null}
+          <ComposerReferenceIcon chip={chip} fontScale={fontScale} color={colors?.color} />
         </View>
       ) : null}
     </>
@@ -361,12 +420,15 @@ const ChipPill = memo(function ChipPill({
 
 const styles = StyleSheet.create((theme) => ({
   field: { flexShrink: 1, minHeight: 0 },
+  // Give the input and measuring text one width. Android rounds native padding and absolute insets differently.
+  textArea: { flexShrink: 1, minHeight: 0, marginHorizontal: theme.space.md },
+  guidance: { paddingHorizontal: theme.space.md, paddingBottom: theme.space.xs },
   // The desktop editor: `min-h-11 px-3 py-2.5`, 15 points on a 24-point line; the phone uses one
   // step more. A multiline input with a line height moves its caret on iOS, so the input takes
   // only the size.
   input: {
     flexShrink: 1,
-    paddingHorizontal: theme.space.md,
+    paddingHorizontal: 0,
     paddingVertical: INPUT_PADDING_VERTICAL,
   },
   text: {
@@ -376,7 +438,10 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.desktop.foreground,
   },
   marginStart: { fontSize: MARGIN_START_FONT_SIZE },
-  chipText: { ...sansWeight("medium"), fontSize: 12 },
+  // Keep the text stable between native keystrokes, including before punctuation.
+  tightMargin: { fontSize: 1 },
+  chipText: { ...sansWeight("medium"), fontSize: PILL_FONT_SIZE },
+  modelIcon: { position: "absolute", justifyContent: "center" },
   pills: { ...StyleSheet.absoluteFillObject, overflow: "hidden" },
   pillsContent: { ...StyleSheet.absoluteFillObject },
   // The copies draw nothing and take no room. Each lays out from the start of the text area of
@@ -384,10 +449,10 @@ const styles = StyleSheet.create((theme) => ({
   copy: {
     position: "absolute",
     top: INPUT_PADDING_VERTICAL,
-    left: theme.space.md,
+    left: 0,
     opacity: 0,
   },
-  copyWidth: { right: theme.space.md },
+  copyWidth: { right: 0 },
   pill: {
     position: "absolute",
     flexDirection: "row",

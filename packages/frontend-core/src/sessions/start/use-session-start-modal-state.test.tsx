@@ -649,6 +649,46 @@ describe("useSessionStartModalState", () => {
     },
   );
 
+  test("a disabled target missing from the catalog requires a deliberate replacement", async () => {
+    const harness = createHookHarness(
+      createBaseProps({
+        initialCatalog: {
+          ...CATALOG,
+          unlistedDisabledModels: [{ providerId: "openai", modelIds: ["old"] }],
+          disabledProfileName: "Team",
+        },
+      }),
+    );
+    await harness.mount();
+    try {
+      await harness.run((state) =>
+        state.openStartModal({
+          source: "task_action",
+          taskWorkflow: specPlanBuildWorkflow,
+          taskId: "TASK-2",
+          role: "spec",
+          launchActionId: "spec_initial",
+          postStartAction: "kickoff",
+          title: "Start Spec Session",
+          selectedModel: { runtimeKind: "opencode", providerId: "openai", modelId: "old" },
+        }),
+      );
+      expect(harness.getLatest().selection).toBeNull();
+      expect(harness.getLatest().disabledModelReason).toContain("disabled in profile “Team”");
+      await harness.run((state) =>
+        state.handleSelectModelPair({
+          runtimeKind: "opencode",
+          providerId: "openai",
+          modelId: "gpt-5",
+        }),
+      );
+      expect(harness.getLatest().selection?.modelId).toBe("gpt-5");
+      expect(harness.getLatest().disabledModelReason).toBeNull();
+    } finally {
+      await harness.unmount();
+    }
+  });
+
   test("drops a stale default that is absent from the loaded catalog", async () => {
     const harness = createHookHarness(
       createBaseProps({

@@ -169,6 +169,7 @@ Follow these rules, or sheets and screens open and close late. React Native show
 - Tap an archived session title to read it and open its side chats. Restore remains a separate action.
 - Select a subagent in the Subagents sheet or from its transcript card. Press and hold the card for Subagent details. Native subagents open a read-only transcript. Answer native requests in the parent.
 - An OpenDucktor subagent opens an interactive session. Send follow-ups and answer requests there. Back returns to the previous session. Stop applies to the selected session and its delegated work.
+- Use `@` to select an enabled model for a prompt. The text keeps the exact harness, profile, provider, and model across drafts, queue edits, and history. See [Delegate work to a subagent](../docs-website/content/coding-sessions/index.mdx#delegate).
 
 ### Runtime globals
 

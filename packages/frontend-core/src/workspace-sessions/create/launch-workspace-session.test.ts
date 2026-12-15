@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type { WorkspaceSession, WorkspaceSessionLaunchResult } from "@openducktor/contracts";
 import { QueryClient } from "@tanstack/react-query";
 import { createAgentSessionsStore } from "../../sessions/agent-sessions-store";
+import { subagentInventoryOptions } from "../../queries/subagents";
 import { workspaceSessionQueryKeys } from "../../queries/workspace-sessions";
 import { sessionMessagesToArray } from "../../test-support/session-message-test-helpers";
 import {
@@ -72,6 +73,42 @@ test.each([false, true])(
     client.clear();
   },
 );
+
+test("opening a delegated chat keeps it out of the parent workspace list", async () => {
+  const record = createRecord();
+  const parent = {
+    kind: "workspace_session",
+    workspaceId: "workspace",
+    sessionId: "parent",
+  } as const;
+  const client = new QueryClient();
+  const active = workspaceSessionQueryKeys.list(parent.workspaceId, false);
+  const root = { ...record, id: parent.sessionId, externalSessionId: "native-parent" };
+  client.setQueryData(active, [root]);
+  client.setQueryData(subagentInventoryOptions(parent).queryKey, [
+    {
+      kind: "workspace_session",
+      subagentId: "review",
+      title: "Check addition",
+      parent,
+      child: { ...parent, sessionId: record.id },
+      record,
+    },
+  ]);
+  try {
+    const result = await startWorkspaceSessionRuntime({
+      host: { workspaceSessionStart: async () => ({ session: record, runtimeSession: null }) },
+      store: createAgentSessionsStore(parent.workspaceId),
+      queryClient: client,
+      workspace: parent,
+      sessionId: record.id,
+    });
+    expect(result.session).toBe(record);
+    expect(client.getQueryData(active)).toEqual([root]);
+  } finally {
+    client.clear();
+  }
+});
 
 test("starts the runtime of a chat and shows its session at once", async () => {
   const record = createRecord();

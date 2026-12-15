@@ -47,7 +47,7 @@ export type ComposerPolicyModel = {
   steerBlockedReason: string | null;
   supportsFileSearch: boolean;
   supportsSubagentReferences: boolean;
-  /** Where `@` finds the sessions of the workspace, or null when the composer has none. */
+  /** Sources for session links and model mentions in the workspace. */
   sessionMentionScope: SessionMentionScope | null;
   supportsSlashCommands: boolean;
   supportsSkillReferences: boolean;
@@ -341,7 +341,8 @@ const composerPlaceholderFor = (
   const references = [
     supportsFileSearch ? "files" : null,
     supportsSubagentReferences ? "subagents" : null,
-    model.sessionMentionScope !== null ? "sessions" : null,
+    model.sessionMentionScope?.directory ? "sessions" : null,
+    model.sessionMentionScope?.modelCheckout ? "models" : null,
   ].filter((reference): reference is string => reference !== null);
   const referenceHint =
     references.length === 0

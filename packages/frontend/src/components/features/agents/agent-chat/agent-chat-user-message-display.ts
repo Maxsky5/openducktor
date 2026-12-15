@@ -19,9 +19,10 @@ export type UserMessageDisplayContentResult = UserMessageContent & {
  */
 export const readUserMessageDisplayContent = (
   message: AgentChatMessage,
+  literalPrompt = false,
 ): UserMessageDisplayContentResult => {
   const sent = readSentBrowserAnnotations(readUserMessageText(message));
-  const content = buildUserMessageContent(message, sent?.textEnd ?? null);
+  const content = buildUserMessageContent(message, sent?.textEnd ?? null, literalPrompt);
   return {
     ...content,
     annotations: sent?.annotations ?? null,

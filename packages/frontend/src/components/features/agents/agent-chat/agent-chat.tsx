@@ -16,6 +16,7 @@ import {
 } from "react";
 import type { AgentChatSurfaceModel } from "./agent-chat.types";
 import { AgentChatComposer, type AgentChatComposerHandle } from "./agent-chat-composer";
+import { ModelMentionScopeContext } from "./agent-chat-model-mention-context";
 import { AgentChatSettingsProvider } from "./agent-chat-settings-context";
 import { AgentChatThreads } from "./agent-chat-threads";
 import { ChatWorkflowContext } from "./agent-chat-workflow-context";
@@ -274,25 +275,27 @@ export function AgentChatSurface({
               </div>
             </div>
           ) : null}
-          <AgentChatSettingsProvider value={model.chatSettings}>
-            <ChatWorkflowContext.Provider value={model.thread.workflowTask ?? null}>
-              <ChatCitationOwnerContext value={citationOwnerKey}>
-                <ChatCitationNavigatorSlotContext value={citationNavigators.slot}>
-                  <MemoizedAgentChatThreads model={model.thread} visitKey={visitKey} />
-                </ChatCitationNavigatorSlotContext>
-              </ChatCitationOwnerContext>
-            </ChatWorkflowContext.Provider>
-            {composerModel ? (
-              // Queued messages open their citations in the visible transcript.
-              <ChatCitationNavigatorContext value={citationNavigators.navigator}>
-                <MemoizedAgentChatComposer
-                  ref={composerRef}
-                  model={composerModel}
-                  autoFocus={!child}
-                />
-              </ChatCitationNavigatorContext>
-            ) : null}
-          </AgentChatSettingsProvider>
+          <ModelMentionScopeContext value={composerModel?.sessionMentionScope ?? null}>
+            <AgentChatSettingsProvider value={model.chatSettings}>
+              <ChatWorkflowContext.Provider value={model.thread.workflowTask ?? null}>
+                <ChatCitationOwnerContext value={citationOwnerKey}>
+                  <ChatCitationNavigatorSlotContext value={citationNavigators.slot}>
+                    <MemoizedAgentChatThreads model={model.thread} visitKey={visitKey} />
+                  </ChatCitationNavigatorSlotContext>
+                </ChatCitationOwnerContext>
+              </ChatWorkflowContext.Provider>
+              {composerModel ? (
+                // Queued messages open their citations in the visible transcript.
+                <ChatCitationNavigatorContext value={citationNavigators.navigator}>
+                  <MemoizedAgentChatComposer
+                    ref={composerRef}
+                    model={composerModel}
+                    autoFocus={!child}
+                  />
+                </ChatCitationNavigatorContext>
+              ) : null}
+            </AgentChatSettingsProvider>
+          </ModelMentionScopeContext>
         </div>
       </div>
     </div>

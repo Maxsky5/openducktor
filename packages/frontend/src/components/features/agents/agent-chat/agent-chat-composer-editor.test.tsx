@@ -17,6 +17,7 @@ import {
   createComposerAttachment,
   createFileReferenceSegment,
   createSessionMentionSegment,
+  createModelMentionSegment,
   createSkillReferenceSegment,
   createSlashCommandSegment,
   createSubagentReferenceSegment,
@@ -35,7 +36,12 @@ import { SettingsModalContext } from "@/components/features/settings/settings-mo
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
 import type { SessionMentionScope } from "@openducktor/frontend-core/sessions/composer/session-mentions";
-import { createGitProviderContextFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
+import {
+  createHostRuntimeStatusContextValue,
+  createRuntimeCatalogFixture,
+  createGitProviderContextFixture,
+} from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import {
   createTestClientConnection,
   createTestHostConnection,
@@ -134,10 +140,12 @@ beforeEach(() => {
   ];
 });
 
-afterEach(() => {
+const restoreSelection = () => {
   for (const selectionSpy of selectionSpies) selectionSpy.mockRestore();
   selectionSpies = [];
-});
+};
+
+afterEach(restoreSelection);
 
 const resetSelectionMocks = (): void => {
   setCaretOffsetWithinElementMock.mockClear();
@@ -664,7 +672,9 @@ describe("AgentChatComposerEditor", () => {
           slashCommands={COMMANDS}
           slashCommandsError={null}
           connection={connection}
-          sessionMentionScope={{ workspaceId: "ws-1", currentSessionId: null, context: null }}
+          sessionMentionScope={{
+            directory: { workspaceId: "ws-1", currentSessionId: null, context: null },
+          }}
           initialDraft={{
             segments: [
               createTextSegment("See "),
@@ -685,6 +695,159 @@ describe("AgentChatComposerEditor", () => {
     await waitFor(() => expect(chipText()).toEqual(["Renamed plan", "Session not available"]), {
       timeout: COMPOSER_WAIT_TIMEOUT_MS,
     });
+  });
+
+  const modelOnlyScope = {
+    directory: null,
+    modelCheckout: { runnerId: TEST_RUNNER_ID, workspaceId: "ws-1", repoPath: "/repo" },
+  };
+  const opusCatalog = (enabled: boolean) => {
+    const model = {
+      id: "opus",
+      modelId: "opus",
+      modelName: "Opus",
+      providerId: "anthropic",
+      providerName: "Anthropic",
+      variants: [],
+    };
+    return createRuntimeCatalogFixture({
+      models: {
+        models: enabled ? [model] : [],
+        disabledEntries: enabled ? [] : [model],
+        defaultModelsByProvider: {},
+      },
+    });
+  };
+
+  test("retrying a model-only query returns focus and keeps the search text", async () => {
+    restoreSelection();
+    const refresh = mock(async () => {});
+    const connection = createTestClientConnection({
+      client: { agentRuntimeLoadCatalog: async () => opusCatalog(true) },
+    });
+    const view = (loaded: boolean) => (
+      <HostRuntimeStatusContext
+        value={createHostRuntimeStatusContextValue(
+          loaded
+            ? {}
+            : {
+                snapshot: null,
+                readError: "Reconnect the host.",
+                refresh,
+              },
+        )}
+      >
+        <MemoryRouter>
+          <EditorHarness
+            slashCommands={COMMANDS}
+            slashCommandsError={null}
+            connection={connection}
+            supportsFileSearch={false}
+            sessionMentionScope={modelOnlyScope}
+          />
+        </MemoryRouter>
+      </HostRuntimeStatusContext>
+    );
+    const rendered = render(view(false));
+    const editor = typeIntoEditor(rendered.container, "Ask @missing");
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    retry.focus();
+    document.getSelection()?.collapse(editor.firstChild, 0);
+    fireEvent.click(retry);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(document.getSelection()?.anchorOffset).toBe("Ask @missing".length);
+    expect(document.activeElement).toBe(getEditorRoot(rendered.container));
+    rendered.rerender(view(true));
+    expect(await screen.findByText("No references found.")).toBeDefined();
+    expect(editor.textContent).toContain("Ask @missing");
+  });
+
+  const modelDraft = (): AgentChatComposerDraft => {
+    const target = {
+      runtimeKind: "claude",
+      runtimeProfileId: "claude",
+      modelId: "opus",
+      providerId: "anthropic",
+    } as const;
+    return {
+      segments: [
+        createTextSegment("Ask "),
+        createModelMentionSegment(target, "chip"),
+        createTextSegment(" for a review"),
+      ],
+      attachments: [],
+    };
+  };
+
+  test("marks an unavailable model and clears the warning in place when it is enabled", async () => {
+    let enabled = false;
+    const load = mock(async () => opusCatalog(enabled));
+    const connection = createTestClientConnection({ client: { agentRuntimeLoadCatalog: load } });
+    const { container } = render(
+      <HostRuntimeStatusContext value={createHostRuntimeStatusContextValue()}>
+        <MemoryRouter>
+          <EditorHarness
+            slashCommands={COMMANDS}
+            slashCommandsError={null}
+            connection={connection}
+            sessionMentionScope={modelOnlyScope}
+            initialDraft={modelDraft()}
+          />
+        </MemoryRouter>
+      </HostRuntimeStatusContext>,
+    );
+    const trailing = getLastTextSegment(container);
+    await screen.findByText(/Model unavailable\. Type @/);
+    expect(load).toHaveBeenCalledTimes(1);
+    const chip = () => container.querySelector('[data-model-mention="chip"]');
+    expect(chip()?.textContent).toContain("Unavailable · opus");
+    expect(chip()?.querySelector("button")).toBeNull();
+    expect(chip()?.getAttribute("aria-label")).toContain("Model unavailable");
+    enabled = true;
+    await act(async () => {
+      await connection.queryClient.refetchQueries({ type: "active" });
+    });
+    await waitFor(() => expect(chip()?.textContent).toBe("Opus"));
+    expect(chip()?.getAttribute("data-chip-tooltip")).toBe("opus · Claude · Default · anthropic");
+    expect(screen.queryByText(/Model unavailable\. Type @/)).toBeNull();
+    expect(getLastTextSegment(container)).toBe(trailing);
+    expect(trailing.textContent).toBe(" for a review");
+  });
+
+  test("places the caret from the runtime icon and lets the keyboard inspect and remove the mention", () => {
+    const onSend = mock(() => {});
+    const { container } = render(
+      <EditorHarness
+        slashCommands={COMMANDS}
+        slashCommandsError={null}
+        initialDraft={modelDraft()}
+        onSend={onSend}
+      />,
+    );
+    const mention = screen.getByLabelText("opus · Claude · Default · anthropic");
+    const icon = mention.querySelector("svg");
+    if (!icon) throw new Error("Missing runtime icon");
+    mention.getBoundingClientRect = () => new DOMRect(40, 0, 100, 24);
+    window.getSelection()?.collapse(getLastTextSegment(container), 0);
+    fireEvent.mouseDown(icon, { clientX: 48 });
+    expect(window.getSelection()?.anchorNode?.textContent).toBe("Ask ");
+    expect(window.getSelection()?.anchorOffset).toBe(4);
+
+    act(() => mention.focus());
+    expect(screen.getByRole("tooltip").textContent).toBe("opus · Claude · Default · anthropic");
+    fireEvent.keyDown(mention, { key: "Enter" });
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.keyDown(mention, { key: "Escape" });
+    expect(document.activeElement).toBe(getEditorRoot(container));
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    act(() => mention.focus());
+    fireEvent.keyDown(mention, { key: "Delete" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(mention.isConnected).toBe(false);
+    const editor = getEditorRoot(container);
+    expect(document.activeElement).toBe(editor);
+    expect(editor.textContent).toBe("Ask  for a review");
+    expect(window.getSelection()?.anchorOffset).toBe(4);
   });
 
   test("keeps separate gradient IDs for Antigravity side chat chips", async () => {
@@ -714,7 +877,9 @@ describe("AgentChatComposerEditor", () => {
           slashCommands={COMMANDS}
           slashCommandsError={null}
           connection={connection}
-          sessionMentionScope={{ workspaceId: "ws-1", currentSessionId: null, context: null }}
+          sessionMentionScope={{
+            directory: { workspaceId: "ws-1", currentSessionId: null, context: null },
+          }}
           initialDraft={{
             segments: children.flatMap(({ address, displayName }) => [
               createTextSegment(" "),
@@ -753,7 +918,9 @@ describe("AgentChatComposerEditor", () => {
           connection={sessionDirectoryWorkspaceConnection("ws-1", [entry], {
             gitGetCurrentBranch: async () => ({ name: "main", detached: false }),
           })}
-          sessionMentionScope={{ workspaceId: "ws-1", currentSessionId: null, context: null }}
+          sessionMentionScope={{
+            directory: { workspaceId: "ws-1", currentSessionId: null, context: null },
+          }}
           initialDraft={{
             segments: [
               createTextSegment("Ask "),

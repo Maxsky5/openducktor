@@ -27,7 +27,7 @@ const NO_DISPLAYS: SessionChipDisplays = {};
 /** What the editor does with session chips and pasted session links. */
 export type ComposerEditorSessionMentions = Pick<
   SessionMentions,
-  "resolvePastedText" | "chipDisplays" | "openSession" | "reportLinkCheckFailure"
+  "resolvePastedText" | "chipDisplays" | "openSession" | "showModel" | "reportLinkCheckFailure"
 >;
 
 export type { ComposerCaret } from "./composer-text";
@@ -47,8 +47,10 @@ export function useComposerDraftEditor({
   draft,
   commitDraft,
   sessionMentions = null,
+  fontScale,
 }: {
   draft: AgentChatComposerDraft;
+  fontScale: number;
   commitDraft: (draft: AgentChatComposerDraft) => void;
   /**
    * The session chips and the paste conversion of the composer, or null without session mentions.
@@ -58,7 +60,8 @@ export function useComposerDraftEditor({
 }) {
   // A session chip shows the current name of its session, so a rename shows in the draft too. The
   // draft keeps the title that it holds; only the layout of the input uses the displays.
-  const displays = sessionMentions?.chipDisplays ?? NO_DISPLAYS;
+  const sessions = sessionMentions?.chipDisplays ?? NO_DISPLAYS;
+  const displays = useMemo(() => ({ sessions, fontScale }), [sessions, fontScale]);
   const displaysRef = useRef(displays);
   const layoutOf = useCallback(
     (next: AgentChatComposerDraft) => layoutComposerDraft(next, displaysRef.current),
@@ -67,6 +70,7 @@ export function useComposerDraftEditor({
   const draftRef = useRef(draft);
   // The last draft that this editor wrote. Any other draft came from outside the field.
   const committedRef = useRef(draft);
+  const focusAfterEdit = useRef<ComposerCaret | null>(null);
   const layout = useMemo(() => layoutComposerDraft(draft, displays), [displays, draft]);
   // The caret position in the input text, while the input has focus.
   const [selection, setSelection] = useState<number | null>(null);
@@ -98,27 +102,38 @@ export function useComposerDraftEditor({
     const previousDisplays = displaysRef.current;
     displaysRef.current = displays;
     draftRef.current = draft;
+    const target = focusAfterEdit.current;
+    focusAfterEdit.current = null;
     if (draft === committedRef.current) {
-      // Only a session name changed. The caret keeps its place in its text run.
+      // A new mention can get its catalog name on this render. Its ID can have a different length.
+      if (target) {
+        request(positionInLayout(layout, target));
+        return;
+      }
       if (displays === previousDisplays || !focusedRef.current || selectionRef.current === null) {
         return;
       }
-      const caretBefore = caretInLayout(
-        layoutComposerDraft(draft, previousDisplays),
-        selectionRef.current,
-      );
-      if (caretBefore) request(positionInLayout(layoutComposerDraft(draft, displays), caretBefore));
-      return;
+      const previous = layoutComposerDraft(draft, previousDisplays);
+      const caretBefore = caretInLayout(previous, selectionRef.current);
+      if (!caretBefore) return;
+      const position = positionInLayout(layout, caretBefore);
+      // Native inputs keep the distance from the end. Only a change after the caret
+      // needs correction, once the new text is on screen.
+      const fromEnd = previous.text.length - selectionRef.current;
+      place(position);
+      if (fromEnd === layout.text.length - position) return;
+      const frame = requestAnimationFrame(() => request(position));
+      return () => cancelAnimationFrame(frame);
     }
     // A send cleared the draft, a failed send restored it, or the draft loaded from storage. A
     // focused input keeps the focus with the caret at the end.
     committedRef.current = draft;
-    if (focusedRef.current) request(layoutComposerDraft(draft, displays).text.length);
+    if (focusedRef.current) request(layout.text.length);
     else {
       selectionRef.current = null;
       setSelection(null);
     }
-  }, [displays, draft, request]);
+  }, [displays, draft, layout, place, request]);
 
   /** Records the focus of the field, so a draft from outside keeps it. */
   const noteFocus = useCallback((focused: boolean): void => {
@@ -171,10 +186,28 @@ export function useComposerDraftEditor({
     [commit, layoutOf, request, sessionMentions],
   );
 
-  /** Applies a change of the input text. A change that touches a chip removes the whole chip. */
+  // Until the native field replaces a deleted pill, key repeat can keep shortening its label.
+  const removal = useRef<{ change: ComposerTextChange; native: string } | null>(null);
   const changeText = useCallback(
     (text: string): void => {
+      const pending = removal.current;
+      if (pending?.change.draft === draftRef.current) {
+        const { text: corrected, caret } = pending.change;
+        const suffix = corrected.slice(caret);
+        if (
+          text.length > corrected.length &&
+          text.endsWith(suffix) &&
+          pending.native.startsWith(text.slice(0, text.length - suffix.length))
+        ) {
+          request(caret);
+          return;
+        }
+      }
       const result = applyComposerTextChange(draftRef.current, text, displaysRef.current);
+      removal.current =
+        !result.inserted && result.text.length < text.length
+          ? { change: result, native: text }
+          : null;
       commit(result.draft);
       if (result.text === text) place(result.caret);
       else request(result.caret);
@@ -197,23 +230,13 @@ export function useComposerDraftEditor({
         snapFrameRef.current = null;
         if (selectionRef.current !== end) return;
         const chip = chipAtPosition(layoutOf(draftRef.current), end);
-        if (chip) {
-          if (chip.chip === "terminal_excerpt") {
-            const segment = draftRef.current.segments.find(
-              (entry) => entry.kind === "terminal_excerpt" && entry.id === chip.segmentId,
-            );
-            if (segment?.kind === "terminal_excerpt") {
-              setInspectedExcerpt(segment.excerpt);
-            }
-          }
-          if (chip.chip === "session_task" || chip.chip === "session_chat") {
-            const segment = draftRef.current.segments.find(
-              (entry) => entry.kind === "session_mention" && entry.id === chip.segmentId,
-            );
-            if (segment?.kind === "session_mention") sessionMentions?.openSession(segment.session);
-          }
-          request(chip.end);
-        }
+        if (!chip) return;
+        const segment = draftRef.current.segments.find((entry) => entry.id === chip.segmentId);
+        if (segment?.kind === "terminal_excerpt") setInspectedExcerpt(segment.excerpt);
+        if (segment?.kind === "session_mention") sessionMentions?.openSession?.(segment.session);
+        if (segment?.kind === "model_mention")
+          sessionMentions?.showModel(segment.target, chip.unavailable);
+        request(chip.end);
       });
     },
     [layoutOf, place, request, sessionMentions],
@@ -224,12 +247,11 @@ export function useComposerDraftEditor({
     (edit: AgentChatComposerDraftEdit): boolean => {
       const result = applyComposerDraftEdit(draftRef.current, edit);
       if (!result) return false;
+      focusAfterEdit.current = result.focusTarget;
       commit(result.draft);
-      const target = result.focusTarget;
-      if (target) request(positionInLayout(layoutOf(result.draft), target));
       return true;
     },
-    [commit, layoutOf, request],
+    [commit],
   );
 
   const addAttachments = useCallback(
