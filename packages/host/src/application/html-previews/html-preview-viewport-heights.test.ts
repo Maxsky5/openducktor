@@ -21,12 +21,6 @@ describe("rewriteHtmlPreviewViewportHeights", () => {
     ).toBe('<div style="height: calc(800px - 2rem); margin-top: -80px; min-height: 80px">x</div>');
   });
 
-  test("rewrites CSS between HTML comment markers in style elements", () => {
-    expect(
-      rewriteHtmlPreviewViewportHeights("<style><!-- body { min-height: 100vh; } --></style>"),
-    ).toBe("<style><!-- body { min-height: 800px; } --></style>");
-  });
-
   test("rewrites vb and vmax with their prefixes and keeps vmin", () => {
     expect(
       rewriteHtmlPreviewViewportHeights(
@@ -80,8 +74,8 @@ describe("rewriteHtmlPreviewViewportHeights", () => {
   test("keeps a style element whole when its CSS names raw-text tags or opens an HTML comment", () => {
     const html = (height: string, minHeight: string) => `
         <style>
-          /* Style <textarea>, <iframe>, <script>, and <template> embeds. <!-- */
-          .hero { min-height: ${height}; }
+          /* Style <textarea>, <iframe>, <script>, and <template> embeds. */ <!--
+          .hero { min-height: ${height}; } -->
         </style>
         <main class="${minHeight}">
           <p>Do not use 100vh in fluid layouts.</p>

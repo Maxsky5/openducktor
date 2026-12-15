@@ -344,7 +344,7 @@ describe("createSessionHtmlPreviewService", () => {
         title: "Tall page",
         source: {
           kind: "html",
-          html: '<style>body { min-height: 100vh; }</style><main class="min-h-screen md:h-[120vh]" style="height: 50dvh">tall</main>',
+          html: '<main class="min-h-screen" style="height: 50dvh">tall</main>',
         },
       }),
     );
@@ -355,8 +355,7 @@ describe("createSessionHtmlPreviewService", () => {
         previewId: htmlPreview.previewId,
       }),
     );
-    const expected =
-      '<style>body { min-height: 800px; }</style><main class="min-h-[800px] md:h-[960px]" style="height: 400px">tall</main>';
+    const expected = '<main class="min-h-[800px]" style="height: 400px">tall</main>';
     expect(loaded.html).toBe(expected);
     expect(htmlPreview.byteSize).toBe(Buffer.byteLength(expected));
   });

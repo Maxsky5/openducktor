@@ -2,13 +2,7 @@ import { tokenizer, TokenType } from "@csstools/css-tokenizer";
 import { imagePreviewMime } from "@openducktor/contracts";
 import { decodeHTMLAttribute, DecodingMode, EntityDecoder, htmlDecodeTree } from "entities/decode";
 import type { HtmlPreviewFilePort } from "../../ports/html-preview-file-port";
-import {
-  HTML_START_TAG,
-  HTML_STYLE_ELEMENT,
-  maskHtmlNonMarkup,
-  maskHtmlStyleElements,
-  scanStartTagAttributes,
-} from "./html-preview-markup";
+import { scanHtmlMarkup } from "./html-preview-markup";
 
 const ABSOLUTE_PATH = /^(?:file:\/\/)?(?:\/(?!\/)|[a-z]:[\\/]).{0,2048}$/i;
 const WINDOWS_DRIVE_PATH = /^[a-z]:[\\/]/i;
@@ -126,7 +120,6 @@ export const scanLocalImageReferences = (
   resolveLocalImage: HtmlPreviewFilePort["resolveLocalImage"],
   baseDir?: string,
 ): LocalImageReference[] => {
-  const masked = maskHtmlNonMarkup(html);
   const refs: LocalImageReference[] = [];
   let hasHttpsBase: boolean | undefined;
 
@@ -158,49 +151,43 @@ export const scanLocalImageReferences = (
     refs.push({ start, end, reference, relative, file });
   };
 
-  for (const styleMatch of masked.matchAll(HTML_STYLE_ELEMENT)) {
-    const bodySpan = styleMatch.indices?.[1];
-    if (!bodySpan) continue;
-    const [start, end] = bodySpan;
-    scanCssUrls(html.slice(start, end), (span) =>
-      collect({ ...span, start: start + span.start, end: start + span.end }),
-    );
-  }
-
-  const tagsOnly = maskHtmlStyleElements(masked);
-  for (const tagMatch of tagsOnly.matchAll(HTML_START_TAG)) {
-    const tag = tagMatch[0];
-    const attributes = scanStartTagAttributes(tag, tagMatch.index);
-    if (hasHttpsBase === undefined && /^<base[\s>]/i.test(tag)) {
-      const href = attributes.find(({ name }) => name === "href");
-      if (href) {
-        hasHttpsBase =
-          URL.parse(decodeHTMLAttribute(html.slice(href.valueStart, href.valueEnd)))?.protocol ===
-          "https:";
+  scanHtmlMarkup(html, {
+    styleBody: (start, end) =>
+      scanCssUrls(html.slice(start, end), (span) =>
+        collect({ ...span, start: start + span.start, end: start + span.end }),
+      ),
+    startTag: (tag, attributes) => {
+      if (hasHttpsBase === undefined && /^<base[\s>]/i.test(tag)) {
+        const href = attributes.find(({ name }) => name === "href");
+        if (href) {
+          hasHttpsBase =
+            URL.parse(decodeHTMLAttribute(html.slice(href.valueStart, href.valueEnd)))?.protocol ===
+            "https:";
+        }
       }
-    }
 
-    for (const { name, valueStart, valueEnd } of attributes) {
-      if (!IMAGE_ATTRIBUTES.has(name)) continue;
-      const value = html.slice(valueStart, valueEnd);
-      if (name === "style" || name === "srcset") {
-        const { text, sourceOffset } = decodeAttributeWithOffsets(value);
-        const scan = name === "style" ? scanCssUrls : scanSrcset;
-        scan(text, ({ start, end, value }) =>
-          collect({
-            start: valueStart + sourceOffset(start),
-            end: valueStart + sourceOffset(end),
-            value,
-          }),
-        );
-      } else {
-        collect(
-          { start: valueStart, end: valueEnd, value: decodeHTMLAttribute(value) },
-          name === "src" && /^<img[\s>]/i.test(tag),
-        );
+      for (const { name, valueStart, valueEnd } of attributes) {
+        if (!IMAGE_ATTRIBUTES.has(name)) continue;
+        const value = html.slice(valueStart, valueEnd);
+        if (name === "style" || name === "srcset") {
+          const { text, sourceOffset } = decodeAttributeWithOffsets(value);
+          const scan = name === "style" ? scanCssUrls : scanSrcset;
+          scan(text, ({ start, end, value }) =>
+            collect({
+              start: valueStart + sourceOffset(start),
+              end: valueStart + sourceOffset(end),
+              value,
+            }),
+          );
+        } else {
+          collect(
+            { start: valueStart, end: valueEnd, value: decodeHTMLAttribute(value) },
+            name === "src" && /^<img[\s>]/i.test(tag),
+          );
+        }
       }
-    }
-  }
+    },
+  });
 
   refs.sort((left, right) => left.start - right.start);
   // An HTTPS base resolves relative and root-relative URLs over HTTPS, as in a browser.

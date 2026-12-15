@@ -1,7 +1,7 @@
 // A tag name ends at whitespace, `/`, or `>`, so `<style-guide>` is not a `<style>` element. A
 // quoted attribute value can hold `>`, as in `<style media="(width > 400px)">`.
 const STYLE_ELEMENT = String.raw`<style(?=[\s/>]|$)(?:[^>"']|"[^"]*(?:"|$)|'[^']*(?:'|$))*(?:>|$)([\s\S]*?)(?:<\/style\s*>|$)`;
-export const HTML_STYLE_ELEMENT = new RegExp(STYLE_ELEMENT, "dgi");
+const HTML_STYLE_ELEMENT = new RegExp(STYLE_ELEMENT, "dgi");
 // Mask HTML comments, raw-text elements, and templates without shifting offsets so scans only
 // inspect real stylesheets and attributes inside HTML start tags. A <style> element matches
 // first and stays whole, so tag names or `<!--` in its CSS do not mask the rest of the page.
@@ -10,8 +10,8 @@ const NON_MARKUP_BLOCK = new RegExp(
   "gi",
 );
 const TEMPLATE_TAG = /<(\/?)template(?:\s[^>]*)?\/?>/gi;
-export const HTML_START_TAG = /<[a-z][a-z0-9:-]*(?:\s+(?:[^"'>]|"[^"]*"|'[^']*')*)?>/dgi;
-export type HtmlTagAttribute = {
+const HTML_START_TAG = /<[a-z][a-z0-9:-]*(?:\s+(?:[^"'>]|"[^"]*"|'[^']*')*)?>/dgi;
+type HtmlTagAttribute = {
   name: string;
   value: string;
   valueStart: number;
@@ -20,16 +20,12 @@ export type HtmlTagAttribute = {
 
 const blank = (text: string): string => " ".repeat(text.length);
 
-/** Masks <style> elements of masked HTML, so CSS text cannot look like HTML tags. */
-export const maskHtmlStyleElements = (masked: string): string =>
-  masked.replaceAll(HTML_STYLE_ELEMENT, blank);
-
-export const maskHtmlNonMarkup = (html: string): string => {
+const maskHtmlNonMarkup = (html: string): string => {
   const masked = html.replaceAll(NON_MARKUP_BLOCK, (match, styleBody: string | undefined) =>
     styleBody === undefined ? blank(match) : match,
   );
   // Template tags in CSS text are not markup.
-  const outsideStyles = maskHtmlStyleElements(masked);
+  const outsideStyles = masked.replaceAll(HTML_STYLE_ELEMENT, blank);
   const parts: string[] = [];
   let depth = 0;
   let start = 0;
@@ -55,7 +51,7 @@ export const maskHtmlNonMarkup = (html: string): string => {
  * Parses attributes of one HTML start tag sequentially so quoted values of other attributes cannot
  * match as target attributes and valid adjacent HTML5 attributes (`alt="x"src="..."`) are read.
  */
-export const scanStartTagAttributes = (tag: string, tagOffset = 0): HtmlTagAttribute[] => {
+const scanStartTagAttributes = (tag: string, tagOffset = 0): HtmlTagAttribute[] => {
   const attributes: HtmlTagAttribute[] = [];
   let cursor = 1;
   while (cursor < tag.length && !/[\s/>]/.test(tag.charAt(cursor))) cursor += 1;
@@ -103,4 +99,42 @@ export const scanStartTagAttributes = (tag: string, tagOffset = 0): HtmlTagAttri
   return attributes;
 };
 
-// The sign stays as written, so `-0vh` becomes `-0px` and an operator such as `+20vh` keeps its `+`.
+export type HtmlMarkupVisitor = {
+  /** The body of a `<style>` element, as offsets into the HTML. */
+  styleBody: (start: number, end: number) => void;
+  /** A start tag outside `<style>` elements, with attribute offsets into the HTML. */
+  startTag: (tag: string, attributes: HtmlTagAttribute[]) => void;
+};
+
+/**
+ * Visits the stylesheets and start tags of real markup in document order of each kind. Skips
+ * comments, raw-text elements, and templates.
+ */
+export const scanHtmlMarkup = (html: string, visitor: HtmlMarkupVisitor): void => {
+  const masked = maskHtmlNonMarkup(html);
+  for (const match of masked.matchAll(HTML_STYLE_ELEMENT)) {
+    const body = match.indices?.[1];
+    if (body) visitor.styleBody(body[0], body[1]);
+  }
+
+  // Mask <style> elements before scanning start tags so CSS content cannot look like HTML tags.
+  const tagsOnly = masked.replaceAll(HTML_STYLE_ELEMENT, blank);
+  for (const tagMatch of tagsOnly.matchAll(HTML_START_TAG)) {
+    visitor.startTag(tagMatch[0], scanStartTagAttributes(tagMatch[0], tagMatch.index));
+  }
+};
+
+export type TextEdit = { start: number; end: number; text: string };
+
+/** Replaces each span of `text` with its edit. Edits must not overlap. */
+export const spliceText = (text: string, edits: readonly TextEdit[]): string => {
+  if (edits.length === 0) return text;
+  const parts: string[] = [];
+  let at = 0;
+  for (const edit of edits.toSorted((left, right) => left.start - right.start)) {
+    parts.push(text.slice(at, edit.start), edit.text);
+    at = edit.end;
+  }
+  parts.push(text.slice(at));
+  return parts.join("");
+};
