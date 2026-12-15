@@ -319,15 +319,23 @@ export const createNodeTaskSessionServices = ({
       settingsConfig: taskServiceInput.settingsConfig,
       runtimeStatus: taskServiceInput.runtimeRegistry.status,
       runtime: live,
-      hasScheduledWork: (ref) =>
-        workflowLaunch.messageDelivery
-          .listQueues(ref)
-          .some(
-            ({ target, entries }) =>
-              entries.length > 0 && agentSessionRefKey(target) === agentSessionRefKey(ref),
-          )
-          ? Effect.succeed(true)
-          : live.hasScheduledAutoResume(ref),
+      hasScheduledWork: (members) =>
+        Effect.gen(function* () {
+          const queued = new Set(
+            workflowLaunch.messageDelivery
+              .listQueues(members[0]!)
+              .filter((queue) => queue.entries.length)
+              .map((queue) => agentSessionRefKey(queue.target)),
+          );
+          for (const member of members) {
+            if (
+              queued.has(agentSessionRefKey(member)) ||
+              (yield* live.hasScheduledAutoResume(member))
+            )
+              return true;
+          }
+          return false;
+        }),
       queries: agentRuntimeQueries,
       resolveParts: workflowLaunch.resolveParts,
       worktreeReads: taskServiceInput.taskSessionLifecycleCoordinator,

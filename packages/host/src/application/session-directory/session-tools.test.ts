@@ -56,12 +56,17 @@ const assistant = (id: string, text: string): AgentSessionHistoryMessage => ({
 
 const harness = (
   input: {
-    sideChats?: SideChat[];
+    sideChats?: (SideChat & { delegated?: true })[];
     history?: AgentSessionHistoryMessage[];
     taskStatus?: string;
     queues?: AgentMessageQueueSnapshot[];
     liveSnapshots?: AgentSessionLiveSnapshot[];
-    tasks?: Array<{ id: string; title: string; session: AgentSessionRecord }>;
+    tasks?: Array<{
+      id: string;
+      title: string;
+      session: AgentSessionRecord;
+      next?: AgentSessionRecord;
+    }>;
     catalog?: AgentRuntimeCatalog;
     files?: Record<string, WorkingDirectoryEntry>;
   } = {},
@@ -81,7 +86,8 @@ const harness = (
         return { workspaceId, workspaceName: workspaceId };
       }),
     workspaceScopes: () => Effect.succeed([]),
-    listSideChats: () => Effect.succeed(input.sideChats ?? []),
+    listSideChats: (_, __, includeDelegated) =>
+      Effect.succeed(input.sideChats?.filter((item) => includeDelegated || !item.delegated) ?? []),
     listTaskReferences: () =>
       Effect.succeed(
         input.tasks?.map(({ id, title }) => ({ id, title })) ?? [
@@ -91,7 +97,10 @@ const harness = (
       ),
     listTaskSessions: () =>
       Effect.succeed(
-        input.tasks?.map(({ id, session }) => ({ taskId: id, agentSessions: [session] })) ?? [
+        input.tasks?.map(({ id, session, next }) => ({
+          taskId: id,
+          agentSessions: next ? [session, next] : [session],
+        })) ?? [
           { taskId: "odt-1", agentSessions: [record("build-1", "build")] },
           { taskId: "odt-2", agentSessions: [record("spec-2", "spec")] },
         ],
@@ -204,6 +213,114 @@ describe("session tools", () => {
     expect(submits).toHaveLength(1);
   });
 
+  test("resolves nested sessions in reverse order and accepts only literal direct-parent sends", async () => {
+    const child = (id: string, parent: string) => ({
+      id,
+      kind: "task_session" as const,
+      title: id,
+      readOnly: false,
+      used: true,
+      delegated: true as const,
+      parent: {
+        kind: "task_session" as const,
+        workspaceId: "ws",
+        taskId: "odt-1",
+        role: "build",
+        first: record(parent, "build"),
+      },
+      records: [record(id, "build")],
+    });
+    const queues: AgentMessageQueueSnapshot[] = [];
+    const { tools, submits, catalogReads } = harness({
+      queues,
+      sideChats: [child("nested", "review"), child("review", "build-1")],
+    });
+    const message = {
+      session: "task:odt-1:nested",
+      message: "/goal @a.ts $skill",
+      mode: "default" as const,
+    };
+    expect((await Effect.runPromise(tools.list("ws", { limit: 10 }))).sessions).toHaveLength(2);
+    await expect(Effect.runPromise(tools.send("ws", caller, message))).rejects.toThrow(
+      "direct parent",
+    );
+    const parent = { ...caller, externalSessionId: "review", direct: true };
+    const descendant = { ...parent, direct: false };
+    await expect(Effect.runPromise(tools.send("ws", descendant, message))).rejects.toThrow(
+      "direct parent",
+    );
+    const sent = await Effect.runPromise(tools.send("ws", parent, message));
+    expect(sent).toMatchObject({
+      sendId: "send-1",
+      delivery: "queued",
+      note: expect.stringContaining("automatically"),
+    });
+    expect(submits[0]?.parts).toEqual([{ kind: "text", text: message.message }]);
+    expect(catalogReads).toEqual([]);
+    queues.push({
+      target: submits[0]!,
+      revision: 1,
+      entries: [],
+      pause: { message: "The last turn failed." },
+    });
+    expect(await Effect.runPromise(tools.send("ws", parent, message))).toEqual({
+      sendId: "send-1",
+      delivery: "queued",
+      queuePaused: "The last turn failed.",
+    });
+  });
+
+  test("an old parent ID after a handoff cannot send a delegated follow-up", async () => {
+    const from = record("build-1", "build");
+    const to = record("new-build", "build");
+    const parent = {
+      kind: "task_session" as const,
+      workspaceId: "ws",
+      taskId: "odt-1",
+      role: "build",
+      first: from,
+    };
+    const { tools, submits } = harness({
+      tasks: [
+        {
+          id: "odt-1",
+          title: "Login",
+          session: {
+            ...from,
+            handoff: {
+              links: [
+                {
+                  runnerId: TEST_RUNNER_ID,
+                  from,
+                  to,
+                  firstMessageId: "first",
+                  partialHistory: false,
+                },
+              ],
+            },
+          },
+          next: to,
+        },
+      ],
+      sideChats: [
+        {
+          id: "check",
+          kind: "task_session",
+          title: "Check",
+          used: true,
+          readOnly: false,
+          delegated: true,
+          parent,
+          records: [record("check", "build")],
+        },
+      ],
+    });
+    const input = { session: "task:odt-1:check", message: "Review", mode: "default" as const };
+    const old = { ...caller, direct: true };
+    await expect(Effect.runPromise(tools.send("ws", old, input))).rejects.toThrow("direct parent");
+    expect(submits).toHaveLength(0);
+  });
+
   test("lists filtered sessions with the newest activity first", async () => {
     const { tools } = harness({
       tasks: [
@@ -217,6 +334,36 @@ describe("session tools", () => {
     });
     const result = await Effect.runPromise(tools.list("ws", { query: "login", limit: 10 }));
     expect(result.sessions.map(({ taskId }) => taskId)).toEqual(["odt-3", "odt-1"]);
+  });
+
+  test("a mixed private question cannot be read as an assistant message", async () => {
+    const history: AgentSessionHistoryMessage[] = [
+      user("first", "Check"),
+      {
+        role: "assistant",
+        messageId: "private",
+        timestamp: "2026-11-01T00:00:00Z",
+        text: "Which? Password?",
+        parts: [],
+        questionRequest: {
+          requestId: "q",
+          questions: [
+            { header: "Scope", question: "Which?", options: [] },
+            { header: "Private", question: "Password?", secret: true, options: [] },
+          ],
+        },
+      },
+      assistant("reply", "Done"),
+    ];
+    const { tools } = harness({ history });
+    const input = { session: "task:odt-2:spec-2", limit: 10, maxCharsPerMessage: 500 };
+    const page = await Effect.runPromise(tools.read("ws", input));
+    expect(page.messages.map((message) => message.text)).toEqual(["Check", "Done"]);
+    expect(
+      failureMessage(
+        await Effect.runPromiseExit(tools.read("ws", { ...input, messageId: "private" })),
+      ),
+    ).toContain("no message");
   });
 
   test("reads the newest page first and pages to older messages", async () => {

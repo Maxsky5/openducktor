@@ -29,7 +29,7 @@ export const createNodeMessageDelivery = ({
   ...dependencies
 }: Pick<
   AgentMessageDeliveryDependencies,
-  "prepare" | "send" | "isWorkspaceBlocked" | "persistence"
+  "prepare" | "send" | "isWorkspaceBlocked" | "persistence" | "subagents"
 > & {
   /** The command service that owns the message operations. It exists after this service. */
   readonly commands: () => {

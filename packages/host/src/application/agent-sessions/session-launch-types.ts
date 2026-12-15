@@ -56,7 +56,13 @@ export type SessionLaunchContext<Request, Result extends SessionLaunchResult> = 
   ) => Effect.Effect<void, HostError>;
 };
 
+export type AdmittedLaunch<Result extends SessionLaunchResult> = {
+  settled: Effect.Effect<Result>;
+  /** Invalidate work immediately. The returned effect joins native cleanup. */
+  cancelAndWait: () => Effect.Effect<Result>;
+};
 export type SessionLaunchService<Request, Result extends SessionLaunchResult> = {
+  admit: (request: Request) => Effect.Effect<AdmittedLaunch<Result>, HostError>;
   launch: (request: Request) => Effect.Effect<Result, HostError>;
   /** Cancels active launches that target this session. It does not wait for them. */
   cancelSessionLaunches: (ref: AgentSessionLiveRef) => void;

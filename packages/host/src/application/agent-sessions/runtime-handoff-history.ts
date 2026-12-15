@@ -107,7 +107,7 @@ export type ReadInheritedHistory<Input> = (
   RuntimeQueryError
 >;
 
-export const readRuntimeHandoffHistory = (
+export const prepareRuntimeHandoffSource = (
   deps: Pick<RuntimeHandoffCommandDependencies, "runnerId" | "sideChats" | "readHistory">,
   chat: AgentChatRef,
   owner: RuntimeHandoffOwner,
@@ -120,7 +120,8 @@ export const readRuntimeHandoffHistory = (
       sessionScope: owner.scope,
     }));
     const side = deps.sideChats ? yield* deps.sideChats.inheritance(chat, members) : null;
-    const segments = yield* Effect.forEach(members, (member, index) =>
+    // The catalog needs the delegation policy. Read the segments only after the destination is valid.
+    const readSegments = Effect.forEach(members, (member, index) =>
       Effect.gen(function* () {
         const messages =
           side?.copied?.index === index ? side.copied.messages : yield* deps.readHistory(member);
@@ -130,7 +131,7 @@ export const readRuntimeHandoffHistory = (
         };
       }),
     );
-    return { side, segments };
+    return { side, readSegments };
   });
 
 export const prepareRuntimeHandoffHistory = (input: {

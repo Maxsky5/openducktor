@@ -59,6 +59,7 @@ export function createSideChatDelivery(
     parts: readonly AgentSessionUserMessagePart[],
   ) =>
     Effect.gen(function* () {
+      if (row.delegation) return;
       const visible = visibleMessageText(parts);
       const text = textAfterLeadingGoalCommand(visible) ?? visible;
       const title = shortenWorkspaceSessionTitle(text);
@@ -128,7 +129,7 @@ export function createSideChatDelivery(
         copy,
       });
       context.pending.delete(key);
-      if (first) yield* name(row, target, parts);
+      if (first && !row.delegation) yield* name(row, target, parts);
       return recovered;
     }).pipe(Effect.mapError(sideChatError));
 

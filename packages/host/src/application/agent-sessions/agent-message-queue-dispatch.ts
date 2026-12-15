@@ -239,6 +239,10 @@ export const createQueuedMessageDispatch = ({
   const steerEntry = (queue: MessageQueue, entry: QueueEntry) =>
     Effect.gen(function* () {
       if (conditions.isBlockedOnInput(queue.key)) return yield* blockedOnInputError();
+      if (dependencies.subagents?.holdSteer(queue.key))
+        return yield* actionError(
+          "Wait for the first prompt and outstanding subagent results before steering.",
+        );
       if (conditions.isDetached(queue.key)) return yield* actionError(SESSION_LEFT_RUNTIME_REASON);
       const { isCurrent, assertCurrent } = captureDeliveryGuard(queue);
       yield* dependencies.prepareQueueResume(entry.content);

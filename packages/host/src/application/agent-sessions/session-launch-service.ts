@@ -49,7 +49,8 @@ type Attempt<Request, Result extends SessionLaunchResult> = {
   /**
    * Stop or launch cleanup already asked the runtime to stop the session, so settlement does not.
    */
-  stopped: boolean;
+  stopRequested: boolean;
+  stopFailure?: string;
   done: Deferred.Deferred<Result>;
   worker?: Fiber.Fiber<void>;
 };
@@ -118,8 +119,14 @@ export const createSessionLaunchService = <Request, Result extends SessionLaunch
     assertCurrent: () => assertCurrent(attempt),
     stopSession: (ref) =>
       Effect.suspend(() => {
-        attempt.stopped = true;
-        return deps.runtime.stopSession(ref);
+        attempt.stopRequested = true;
+        return deps.runtime.stopSession(ref).pipe(
+          Effect.tapError((failure) =>
+            Effect.sync(() => {
+              attempt.stopFailure = failure.message;
+            }),
+          ),
+        );
       }),
     send: (instruction, deliver) =>
       Effect.gen(function* () {
@@ -209,7 +216,7 @@ export const createSessionLaunchService = <Request, Result extends SessionLaunch
         const result = attempt.result;
         const outcome = yield* Effect.exit(restore(work));
         yield* updateStartup((progress) => progress.phase("settling"));
-        const cleanupErrors: string[] = [];
+        const cleanupErrors: string[] = attempt.stopFailure ? [attempt.stopFailure] : [];
         if (attempt.session) {
           if (attempt.held) {
             const released = yield* Effect.result(
@@ -219,7 +226,8 @@ export const createSessionLaunchService = <Request, Result extends SessionLaunch
           }
           // A Stop can reach the runtime before the accepted first instruction starts its turn.
           const stopAfterCancel =
-            result.acceptedMessage !== undefined || (attempt.session.created && !attempt.stopped);
+            result.acceptedMessage !== undefined ||
+            (attempt.session.created && !attempt.stopRequested);
           if (attempt.canceled && stopAfterCancel) {
             const stopped = yield* Effect.result(
               stopStartupSession(
@@ -277,71 +285,80 @@ export const createSessionLaunchService = <Request, Result extends SessionLaunch
         yield* Deferred.succeed(attempt.done, structuredClone(result));
       }),
     );
-  return {
-    launch: (request) =>
-      Effect.uninterruptibleMask((restore) =>
-        Effect.gen(function* () {
-          if (closing)
-            return yield* invalid(
-              "The host is shutting down. It does not accept new session launches.",
-            );
-          const attempt: Attempt<Request, Result> = {
-            request,
-            result: yield* deps.initial(request),
-            ownershipSaved: false,
-            held: false,
-            canceled: false,
-            stopped: false,
-            done: Deferred.makeUnsafe<Result>(),
-          };
-          const target = deps.target?.(request);
-          if (target) attempt.target = target;
-          active.add(attempt);
-          const progress = yield* CurrentStartupProgress;
-          const ownerKey = deps.key(request);
-          if (owners.isActive(ownerKey)) {
-            progress?.phase("waiting");
-            progress?.step({
-              id: "waiting",
-              label: "Wait for the earlier session operation",
-              state: "waiting",
-            });
-          }
-          attempt.worker = yield* Effect.forkDetach(
-            owners
-              .run(
-                ownerKey,
-                settle(
-                  attempt,
-                  Effect.sync(() => {
-                    progress?.phase("running");
-                    if (progress?.snapshot().steps.some((step) => step.id === "waiting"))
-                      progress.step({
-                        id: "waiting",
-                        label: "Wait for the earlier session operation",
-                        state: "completed",
-                      });
-                  }).pipe(Effect.andThen(deps.run(contextFor(attempt)))),
-                ),
-              )
-              .pipe(
-                Effect.onExit((exit) =>
-                  Effect.sync(() => active.delete(attempt)).pipe(
-                    // Settlement completes the result. This reports a worker that shutdown
-                    // interrupted while it waited in the queue.
-                    Effect.andThen(
-                      Exit.isFailure(exit)
-                        ? Deferred.failCause(attempt.done, exit.cause)
-                        : Effect.void,
-                    ),
+  const admit = (request: Request) =>
+    Effect.uninterruptible(
+      Effect.gen(function* () {
+        if (closing)
+          return yield* invalid(
+            "The host is shutting down. It does not accept new session launches.",
+          );
+        const attempt: Attempt<Request, Result> = {
+          request,
+          result: yield* deps.initial(request),
+          ownershipSaved: false,
+          held: false,
+          canceled: false,
+          stopRequested: false,
+          done: Deferred.makeUnsafe<Result>(),
+        };
+        const target = deps.target?.(request);
+        if (target) attempt.target = target;
+        active.add(attempt);
+        const progress = yield* CurrentStartupProgress;
+        const ownerKey = deps.key(request);
+        if (owners.isActive(ownerKey)) {
+          progress?.phase("waiting");
+          progress?.step({
+            id: "waiting",
+            label: "Wait for the earlier session operation",
+            state: "waiting",
+          });
+        }
+        attempt.worker = yield* Effect.forkDetach(
+          owners
+            .run(
+              ownerKey,
+              settle(
+                attempt,
+                Effect.sync(() => {
+                  progress?.phase("running");
+                  if (progress?.snapshot().steps.some((step) => step.id === "waiting"))
+                    progress.step({
+                      id: "waiting",
+                      label: "Wait for the earlier session operation",
+                      state: "completed",
+                    });
+                }).pipe(Effect.andThen(deps.run(contextFor(attempt)))),
+              ),
+            )
+            .pipe(
+              Effect.onExit((exit) =>
+                Effect.sync(() => active.delete(attempt)).pipe(
+                  // Settlement completes the result. This reports a worker that shutdown
+                  // interrupted while it waited in the queue.
+                  Effect.andThen(
+                    Exit.isFailure(exit)
+                      ? Deferred.failCause(attempt.done, exit.cause)
+                      : Effect.void,
                   ),
                 ),
-                Effect.asVoid,
               ),
-          );
-          return yield* restore(Deferred.await(attempt.done));
-        }),
-      ),
+              Effect.asVoid,
+            ),
+        );
+        const settled = Deferred.await(attempt.done);
+        return {
+          settled,
+          cancelAndWait: () => {
+            attempt.canceled = true;
+            return settled;
+          },
+        };
+      }),
+    );
+  return {
+    admit,
+    launch: (request) => admit(request).pipe(Effect.flatMap((handle) => handle.settled)),
     cancelSessionLaunches: (ref) => {
       for (const attempt of active) {
         const target = attempt.session?.ref ?? attempt.target;
@@ -354,7 +371,7 @@ export const createSessionLaunchService = <Request, Result extends SessionLaunch
         ) {
           attempt.canceled = true;
           // The Stop command stops the native session.
-          attempt.stopped = true;
+          attempt.stopRequested = true;
         }
       }
     },

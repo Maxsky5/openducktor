@@ -30,6 +30,7 @@ export const createNodeSessionMessageQueues = ({
   | "runtimeRegistry"
   | "resolveSessionProfileId"
   | "send"
+  | "subagents"
 > & {
   defaultPorts: Pick<NodeServerPorts, "taskDatabase">;
   lifecycleLogger: HostLifecycleLogger;

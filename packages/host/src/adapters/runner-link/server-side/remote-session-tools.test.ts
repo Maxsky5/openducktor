@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { Deferred, Effect, Fiber } from "effect";
 import { createFilesystemAdapter } from "../../filesystem/filesystem-adapter";
 import { createLiveSessionAdapterRegistry } from "../../agent-sessions/live-session-adapter-registry";
+import { createAgentSessionLiveStateService } from "../../../application/agent-sessions/agent-session-live-state-service";
 import { createDeniedToolPartRecords } from "../../../application/agent-sessions/denied-tool-part-records";
 import { createRuntimeQueryAdapters } from "../../../application/runtimes/runtime-query-adapters";
 import {
@@ -18,6 +19,8 @@ import type { RuntimeSessionImportPort } from "../../../ports/runtime-session-im
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { openRunnerCoreLink } from "../../../test-support/runner-core-link";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
+import { createInMemoryProcessStartAdmission } from "../../../test-support/in-memory-process-start-admission";
+import { unbatchedPublications } from "../../../test-support/live-publication-test-double";
 import { testRunnerLiveDeps } from "../../../test-support/runner-live-deps";
 import { createRunnerSessionToolsTestDouble } from "../../../test-support/runner-machine-test-ports";
 import { createTestRuntimeAdmissionGate } from "../../../test-support/runtime-admission-test-gate";
@@ -57,6 +60,15 @@ const openRunner = async (
 ) => {
   const registry = createLiveSessionAdapterRegistry();
   const gate = createTestRuntimeAdmissionGate();
+  const live = createAgentSessionLiveStateService({
+    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
+    processStartAdmission: createInMemoryProcessStartAdmission(),
+    batchPublications: unbatchedPublications,
+    runtimeAdmission: gate,
+    adapterRegistry: registry,
+    publish: () => {},
+    faultLog: () => Effect.void,
+  });
   const resolveSessionProfileId = () => Effect.succeed(null);
   const link = await openRunnerCoreLink(
     {
@@ -70,8 +82,7 @@ const openRunner = async (
     },
     () =>
       testRunnerLiveDeps({
-        // SAFETY: these tests call no live session operation, so the runner never reads the live state.
-        live: {} as LiveOverrides["live"],
+        live,
         resolveSessionProfileId,
         adapterRegistry: registry,
         runtimeAdmission: gate,
@@ -83,6 +94,7 @@ const openRunner = async (
         ...overrides,
       }),
     {
+      "settings.agentRuntimesRead": () => Effect.succeed({}),
       "settings.repoConfigRead": () =>
         Effect.succeed(
           repoConfigFixture({ checkout: { runnerId: TEST_RUNNER_ID, repoPath: "/repo" } }),
@@ -90,7 +102,7 @@ const openRunner = async (
     },
   );
   links.push(link);
-  return { link, registry, gate };
+  return { link, registry, gate, live };
 };
 
 describe("runtime admission holds", () => {
@@ -256,7 +268,7 @@ describe("session import reads", () => {
     );
 
   test("scans, reads, and attaches a native conversation on the runner", async () => {
-    const { link, registry } = await openRunner();
+    const { link, registry, live } = await openRunner();
     const attached: string[] = [];
     const signals: AbortSignal[] = [];
     await run(registry.register(importAdapter("runtime-1", attached, signals)));
@@ -275,7 +287,9 @@ describe("session import reads", () => {
 
     const source = await run(adapter.sessionImport.inspectSession(request));
     expect(source).toMatchObject({ metadata: row, selectedModel: null });
+    expect(live.sessionActivations.get(request)).toBeUndefined();
     await run(source.attach);
+    expect(live.sessionActivations.get(request)?.profileId).toBe("codex");
     expect(attached).toEqual(["runtime-1"]);
     const again = await run(Effect.flip(source.attach));
     expect(again).toBeInstanceOf(HostValidationError);
