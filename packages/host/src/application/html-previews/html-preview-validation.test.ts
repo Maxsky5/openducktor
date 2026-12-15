@@ -54,6 +54,50 @@ describe("rewriteHtmlPreviewViewportHeights", () => {
     );
   });
 
+  test("keeps operators, signs, and custom property names in Tailwind arbitrary values", () => {
+    expect(
+      rewriteHtmlPreviewViewportHeights(
+        '<div class="h-[calc(100%+20vh)] min-h-[calc(var(--header)+50vh)] max-h-[calc(theme(spacing.16)-0vh)] md:h-[var(--h-100vh)]">x</div>',
+      ),
+    ).toBe(
+      '<div class="h-[calc(100%+160px)] min-h-[calc(var(--header)+400px)] max-h-[calc(theme(spacing.16)-0px)] md:h-[var(--h-100vh)]">x</div>',
+    );
+    expect(
+      rewriteHtmlPreviewViewportHeights(
+        '<div style="margin-top: -0vh; height: calc(100% + -10vh); --h-100vh: 1px">x</div>',
+      ),
+    ).toBe('<div style="margin-top: -0px; height: calc(100% + -80px); --h-100vh: 1px">x</div>');
+  });
+
+  test("keeps a style element whole when its CSS names raw-text tags or opens an HTML comment", () => {
+    const html = (height: string, minHeight: string) => `
+        <style>
+          /* Style <textarea>, <iframe>, <script>, and <template> embeds. <!-- */
+          .hero { min-height: ${height}; }
+        </style>
+        <main class="${minHeight}">
+          <p>Do not use 100vh in fluid layouts.</p>
+          <template><div class="h-screen"></div></template>
+          <script>const tmpl = \`height: 50vh\`;</script>
+        </main>`;
+    expect(rewriteHtmlPreviewViewportHeights(html("100vh", "min-h-screen"))).toBe(
+      html("800px", "min-h-[800px]"),
+    );
+  });
+
+  test("matches style elements by exact tag name and reads quoted > in their attributes", () => {
+    expect(
+      rewriteHtmlPreviewViewportHeights(
+        '<style media="(width > 400px)">body { height: 100vh; }</style>',
+      ),
+    ).toBe('<style media="(width > 400px)">body { height: 800px; }</style>');
+    expect(
+      rewriteHtmlPreviewViewportHeights(
+        '<style-guide class="min-h-screen"><p>height: 100vh</p></style-guide>',
+      ),
+    ).toBe('<style-guide class="min-h-[800px]"><p>height: 100vh</p></style-guide>');
+  });
+
   test("leaves comments, scripts, templates, prose, CSS strings, URLs, and base64 payloads unchanged", () => {
     const html = `
         <!doctype html>

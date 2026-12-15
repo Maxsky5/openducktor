@@ -1,22 +1,30 @@
+// A tag name ends at whitespace, `/`, or `>`, so `<style-guide>` is not a `<style>` element. A
+// quoted attribute value can hold `>`, as in `<style media="(width > 400px)">`.
+const STYLE_ELEMENT = String.raw`<style(?=[\s/>]|$)(?:[^>"']|"[^"]*(?:"|$)|'[^']*(?:'|$))*(?:>|$)([\s\S]*?)(?:<\/style\s*>|$)`;
+export const HTML_STYLE_ELEMENT = new RegExp(STYLE_ELEMENT, "dgi");
 // Mask HTML comments, raw-text elements, and templates without shifting offsets so scans only
-// inspect real stylesheets and attributes inside HTML start tags.
-const NON_MARKUP_BLOCK =
-  /<!--[\s\S]*?(?:-->|$)|<(script|textarea|title|xmp|iframe|noembed|noframes|noscript)\b[\s\S]*?(?:<\/\1\s*>|$)|<plaintext\b[\s\S]*$/gi;
-export const HTML_STYLE_ELEMENT = /<style\b[^>]*(?:>|$)([\s\S]*?)(?:<\/style\s*>|$)/dgi;
+// inspect real stylesheets and attributes inside HTML start tags. A <style> element matches
+// first and stays whole, so tag names or `<!--` in its CSS do not mask the rest of the page.
+const NON_MARKUP_BLOCK = new RegExp(
+  String.raw`${STYLE_ELEMENT}|<!--[\s\S]*?(?:-->|$)|<(script|textarea|title|xmp|iframe|noembed|noframes|noscript)(?=[\s/>]|$)[\s\S]*?(?:<\/\2\s*>|$)|<plaintext(?=[\s/>]|$)[\s\S]*$`,
+  "gi",
+);
+const TEMPLATE_TAG = /<(\/?)template(?:\s[^>]*)?\/?>/gi;
 export const HTML_START_TAG = /<[a-z][a-z0-9:-]*(?:\s+(?:[^"'>]|"[^"]*"|'[^']*')*)?>/dgi;
 /** The frame height that viewport height units resolve to, in CSS pixels. */
 const HTML_PREVIEW_VIEWPORT_HEIGHT_PX = 800;
 // vb and vmax follow the frame height too; vmin stays, as the frame width caps it.
-const VIEWPORT_HEIGHT_LENGTH = String.raw`[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?[sld]?v(?:h|b|max)`;
+const VIEWPORT_HEIGHT_LENGTH = String.raw`(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?[sld]?v(?:h|b|max)`;
 // In CSS, skip escapes, comments, strings, and unquoted url() bodies whole. The lookbehind skips
 // base64 runs and identifiers such as `.h-100vh`.
 const CSS_VIEWPORT_HEIGHT_LENGTH = new RegExp(
-  String.raw`\\[\s\S][\w-]*|url\((?!\s*["'])[^)]*\)?|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\r\n\f])*"?|'(?:\\[\s\S]|[^'\\\r\n\f])*'?|(?<![\w.+\\-])(${VIEWPORT_HEIGHT_LENGTH})(?![\w-])`,
+  String.raw`\\[\s\S][\w-]*|url\((?!\s*["'])[^)]*\)?|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\r\n\f])*"?|'(?:\\[\s\S]|[^'\\\r\n\f])*'?|(?<![\w.+\\-])([+-]?${VIEWPORT_HEIGHT_LENGTH})(?![\w-])`,
   "gi",
 );
-// Tailwind arbitrary values join tokens with `-` and `_`, as in `h-[calc(100vh-4rem)]`.
+// Tailwind arbitrary values join tokens with `-`, `+`, and `_`, as in `h-[calc(100vh-4rem)]`, so a
+// sign before a length is an operator and stays. Skip custom property names such as `--h-100vh`.
 const TAILWIND_VIEWPORT_HEIGHT_LENGTH = new RegExp(
-  String.raw`(?<![a-z0-9.])${VIEWPORT_HEIGHT_LENGTH}(?![a-z0-9])`,
+  String.raw`--[\w-]*|(?<![a-z0-9.])(${VIEWPORT_HEIGHT_LENGTH})(?![a-z0-9])`,
   "gi",
 );
 // Tailwind height utilities with variants and `!`, like min-h-screen, md:h-dvh, lg:!h-[85vh].
@@ -29,13 +37,19 @@ export type HtmlTagAttribute = {
   valueEnd: number;
 };
 
+const blank = (text: string): string => " ".repeat(text.length);
+
 export const maskHtmlNonMarkup = (html: string): string => {
-  const masked = html.replaceAll(NON_MARKUP_BLOCK, (match) => " ".repeat(match.length));
+  const masked = html.replaceAll(NON_MARKUP_BLOCK, (match, styleBody: string | undefined) =>
+    styleBody === undefined ? blank(match) : match,
+  );
+  // Template tags in CSS text are not markup.
+  const outsideStyles = masked.replaceAll(HTML_STYLE_ELEMENT, blank);
   const parts: string[] = [];
   let depth = 0;
   let start = 0;
   let at = 0;
-  for (const match of masked.matchAll(/<(\/?)template(?:\s[^>]*)?\/?>/gi)) {
+  for (const match of outsideStyles.matchAll(TEMPLATE_TAG)) {
     if (!match[1]) {
       if (depth++ === 0) start = match.index;
     } else if (depth > 0 && --depth === 0) {
@@ -104,16 +118,19 @@ export const scanStartTagAttributes = (tag: string, tagOffset = 0): HtmlTagAttri
   return attributes;
 };
 
+// The sign stays as written, so `-0vh` becomes `-0px` and an operator such as `+20vh` keeps its `+`.
 const viewportHeightToPixels = (length: string): string => {
-  const value = Number.parseFloat(length);
+  const sign = /^[+-]/.test(length) ? length.charAt(0) : "";
+  const value = Number.parseFloat(length.slice(sign.length));
   const pixels = Number(((value * HTML_PREVIEW_VIEWPORT_HEIGHT_PX) / 100).toFixed(4));
-  return `${pixels}px`;
+  return `${sign}${pixels}px`;
 };
 
+const rewriteLength = (match: string, length: string | undefined): string =>
+  length === undefined ? match : viewportHeightToPixels(length);
+
 const rewriteCssViewportHeights = (css: string): string =>
-  css.replace(CSS_VIEWPORT_HEIGHT_LENGTH, (match, length: string | undefined) =>
-    length === undefined ? match : viewportHeightToPixels(length),
-  );
+  css.replace(CSS_VIEWPORT_HEIGHT_LENGTH, rewriteLength);
 
 const rewriteTailwindClass = (className: string): string =>
   className.replace(
@@ -127,7 +144,7 @@ const rewriteTailwindClass = (className: string): string =>
       suffix: string,
     ) => {
       const arbitrary = value.startsWith("[")
-        ? value.replace(TAILWIND_VIEWPORT_HEIGHT_LENGTH, viewportHeightToPixels)
+        ? value.replace(TAILWIND_VIEWPORT_HEIGHT_LENGTH, rewriteLength)
         : `[${HTML_PREVIEW_VIEWPORT_HEIGHT_PX}px]`;
       return `${boundary}${important}${utility}-${arbitrary}${suffix}`;
     },
@@ -160,7 +177,7 @@ export const rewriteHtmlPreviewViewportHeights = (html: string): string => {
   }
 
   // Mask <style> bodies before scanning start tags so CSS content cannot look like HTML tags.
-  const tagsOnly = masked.replaceAll(HTML_STYLE_ELEMENT, (match) => " ".repeat(match.length));
+  const tagsOnly = masked.replaceAll(HTML_STYLE_ELEMENT, blank);
   for (const tagMatch of tagsOnly.matchAll(HTML_START_TAG)) {
     for (const attribute of scanStartTagAttributes(tagMatch[0], tagMatch.index)) {
       if (attribute.name === "style") {
