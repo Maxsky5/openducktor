@@ -43,7 +43,12 @@ const selection = (modelId: string): AgentSessionModelSelection => ({
   modelId,
 });
 const setup = (
-  evidence: "available" | "missing snapshot" | "missing model" | "removed model" = "available",
+  evidence:
+    | "available"
+    | "missing snapshot"
+    | "missing model"
+    | "removed model"
+    | "delegated" = "available",
 ) => {
   const unexpected = () => Effect.die(new Error("Unexpected native or stored change"));
   const continuations: AgentSessionControlContinueInterruptedTurnInput[] = [];
@@ -63,6 +68,7 @@ const setup = (
     return snapshot;
   });
   const taskReader = { getTask: () => Effect.succeed(task({ status: "in_progress" })) };
+  const profiles: Array<string | undefined> = [];
   const commands = createAgentSessionCommandService({
     sessionMcp: passthroughSessionMcpService(),
     prepareRolePolicy: prepareNoRolePolicy,
@@ -72,15 +78,36 @@ const setup = (
     taskSessionStart: { prepare: unexpected, complete: unexpected },
     persistTaskModel: unexpected,
     pauseForStop: () => Effect.void,
-    readSessionRootRefs: () => Effect.succeed([root]),
+    readSessionRootRefs: () =>
+      Effect.succeed([
+        {
+          ...root,
+          runtimeProfileId: "work",
+          sessionScope: {
+            ...root.sessionScope,
+            ...(evidence === "delegated" && {
+              subagent: {
+                subagentId: "review",
+                binding: {
+                  native: [{ kind: "claude" as const, policy: {} }],
+                  rolePolicy: { readOnly: true, tools: [] },
+                  mcpTools: [],
+                },
+              },
+            }),
+          },
+        },
+      ]),
     turnPreparation: createSessionTurnPreparation({
+      supportsSubagents: true,
       taskWorkflows: builtinTaskWorkflows,
       taskReader,
       settingsConfig: { readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()) },
       settings: savedRepoSettingsReads(repoConfigFixture({ workspaceName: "Workspace" })),
       queries: {
-        loadRuntimeCatalog: () =>
-          Effect.succeed({
+        loadRuntimeCatalog: (input) => {
+          profiles.push(input.runtimeProfileId);
+          return Effect.succeed({
             models: {
               status: "available" as const,
               catalog: agentModelCatalogSchema.parse({
@@ -100,7 +127,8 @@ const setup = (
                 profiles: [],
               }),
             },
-          }),
+          });
+        },
       },
     }),
     goalRules: allowAllGoalCommands,
@@ -150,6 +178,7 @@ const setup = (
             runtimeKind: "codex",
             workingDirectory: "/repo/tree",
             role: "build",
+            runtimeProfileId: "work",
             selectedModel: selection("root-model"),
             startedAt: "2026-10-14T10:00:00Z",
           },
@@ -171,7 +200,7 @@ const setup = (
       validateRef: unexpected,
     },
   });
-  return { commands, continuations };
+  return { commands, continuations, profiles };
 };
 
 describe("host continuation model ownership", () => {
@@ -191,6 +220,8 @@ describe("host continuation model ownership", () => {
         );
         expect(result.externalSessionId).toBe(externalSessionId);
         expect(h.continuations).toHaveLength(1);
+        expect(h.profiles).toEqual(["work"]);
+        expect(h.continuations[0]?.runtimeProfileId).toBe("work");
         expect(h.continuations[0]).toMatchObject({
           externalSessionId,
           model: selection(`${externalSessionId}-model`),
@@ -200,6 +231,40 @@ describe("host continuation model ownership", () => {
       }
     },
   );
+
+  test("a change with no profile ID still reads the saved profile's catalog", async () => {
+    const h = setup();
+    try {
+      await expect(
+        Effect.runPromise(
+          h.commands.updateSessionModel({
+            ...root,
+            model: { providerId: "openai", modelId: "absent" },
+          }),
+        ),
+      ).rejects.toThrow();
+      expect(h.profiles).toEqual(["work"]);
+    } finally {
+      await Effect.runPromise(h.commands.shutdownOperations());
+    }
+  });
+
+  test("a delegated model change cannot select a native agent preset", async () => {
+    const h = setup("delegated");
+    try {
+      await expect(
+        Effect.runPromise(
+          h.commands.updateSessionModel({
+            ...root,
+            model: { providerId: "openai", modelId: "root-model", profileId: "edit" },
+          }),
+        ),
+      ).rejects.toThrow("native agent preset");
+      expect(h.profiles).toEqual([]);
+    } finally {
+      await Effect.runPromise(h.commands.shutdownOperations());
+    }
+  });
 
   test.each(["missing snapshot", "missing model", "removed model"] as const)(
     "rejects child continuation with %s before native work",

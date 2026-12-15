@@ -231,7 +231,12 @@ export const createWorkspaceLifecycleService = ({
         reason: "removal",
         workspaceId: input.workspaceId,
       });
-      yield* activity.releaseSessions(input.workspaceId);
+      // The removal reservation blocks ordinary session reads. Cleanup still has
+      // to resolve saved descendants before releasing the workspace.
+      yield* admission.withAdministrativeAccess(
+        input.workspaceId,
+        activity.releaseSessions(input.workspaceId),
+      );
 
       const removedWorktrees: string[] = [];
       let phase = startedRecord.phase;

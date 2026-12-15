@@ -16,6 +16,7 @@ export const savedRootScope = (
   root: AgentSessionAuthorizedRoot,
 ): RuntimeSessionScope => {
   const saved = root.sessionScope;
+  if (saved.subagent) return saved;
   if (saved.kind !== "repository") return requested;
   return requested.kind === "repository" && requested.title !== undefined
     ? { ...saved, title: requested.title }

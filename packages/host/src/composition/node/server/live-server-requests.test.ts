@@ -5,7 +5,14 @@ import type {
   AgentSessionLiveEnvelope,
   HostEventEnvelope,
 } from "@openducktor/contracts";
-import { Effect, Fiber } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
+import { createReviewTaskWorkflow } from "@openducktor/workflows/test-support";
+import { createSubagentCoordinator } from "../../../application/subagents/subagent-coordinator";
+import {
+  setupSubagentTests,
+  transcript,
+} from "../../../application/subagents/test-support/coordinator";
+import { createNodeSubagentPersistence } from "./node-subagents";
 import { createLiveSessionAdapterRegistry } from "../../../adapters/agent-sessions/live-session-adapter-registry";
 import { createRemoteAgentSessionLive } from "../../../adapters/runner-link/server-side/remote-agent-session-live";
 import { createWorkStartGuardRelay } from "../../../adapters/runner-link/server-side/work-start-guard-relay";
@@ -36,6 +43,62 @@ import {
 } from "../../../application/agent-sessions/test-support/agent-message-delivery-harness";
 
 const links: { close(): void }[] = [];
+
+describe("subagent persistence during shutdown", () => {
+  const fixture = setupSubagentTests();
+  test("the last runner batch still links a follow-up after outbound delivery has stopped", async () => {
+    const h = await fixture();
+    const first = await h.start();
+    if (first.returned !== "started") throw new Error("Missing admission");
+    await h.flush();
+    const child = h.child(first.subagentId);
+    await h.end(child, "Done");
+    await h.flush();
+    const pending = Deferred.makeUnsafe<void>();
+    const errors: Error[] = [];
+    const report = (error: Error) =>
+      Effect.sync(() => {
+        errors.push(error);
+      });
+    const persistence = createNodeSubagentPersistence(report);
+    const coordinator = createSubagentCoordinator({
+      ...h.deps,
+      persist: persistence.persist,
+      awaitJournal: () => Deferred.await(pending),
+    });
+    await Effect.runPromise(coordinator.prepareSubagent(child));
+    await Effect.runPromise(coordinator.shutdown());
+    const forward = createRunnerHostEventForwarder({
+      publish: () => {},
+      observeLive: () => {},
+      reportFailure: report,
+      messageQueues: {
+        listQueues: () => [],
+        observeChanges: (changes) => Effect.sync(() => coordinator.observe(changes)),
+      },
+    });
+    const accepted = await Effect.runPromise(h.accept({ ...h.sent[0]!, submissionId: "follow" }));
+    forward.onHostEventBatch("start");
+    forward.onHostEvent({
+      channel: "openducktor://agent-session-live-event",
+      payload: transcript({ ...accepted, sessionRef: child }),
+    });
+    forward.onHostEventBatch("end");
+    await Effect.runPromise(forward.flush());
+    const draining = Effect.runFork(persistence.drain());
+    expect(draining.pollUnsafe()).toBeUndefined();
+    Deferred.doneUnsafe(pending, Effect.void);
+    await Effect.runPromise(Fiber.join(draining));
+    forward.close();
+    expect(errors).toEqual([]);
+    const recovered = createSubagentCoordinator(h.deps);
+    const current = await Effect.runPromise(
+      recovered.tools.odt_get_subagent(h.caller, { subagentId: first.subagentId }),
+    );
+    expect(current.runId).not.toBe(first.runId);
+    expect(current.promptMessageId).toBe(accepted.messageId);
+  });
+});
 
 afterEach(() => {
   for (const link of links.splice(0)) link.close();
@@ -127,6 +190,59 @@ const openLiveLink = async (
 };
 
 describe("live server requests", () => {
+  test.each([true, false])(
+    "restores subagent tools only when the runner can enforce them (%s)",
+    async (supportsSubagents) => {
+      const { inputs } = await openLiveLink({
+        supportsSubagents,
+        workspaceWorkflows: {
+          sessionTaskWorkflow: () => Effect.succeed(createReviewTaskWorkflow()),
+        },
+      });
+      const sessionScope = {
+        kind: "workflow" as const,
+        workspaceId: scope.workspaceId,
+        taskId: "t",
+        role: "editor",
+      };
+      const session = { ...ref, externalSessionId: "restored", sessionScope };
+      await Effect.runPromise(inputs.primeRolePolicies(scope, [session]));
+      const policy = inputs.resolveWorkflowRolePolicy({
+        ...sessionScope,
+        externalSessionId: session.externalSessionId,
+      });
+      expect(policy.readOnly).toBe(true);
+      expect(policy.tools).toContain("odt_list_sessions");
+      expect(policy.tools.includes("odt_start_subagent")).toBe(supportsSubagents);
+    },
+  );
+
+  test.each([true, false])(
+    "returns delegated roots only when the runner can enforce them (%s)",
+    async (supportsSubagents) => {
+      const ordinary = queue.target;
+      const subagent = {
+        subagentId: "worker",
+        binding: {
+          native: [{ kind: "opencode" as const, policy: [] }],
+          mcpTools: [],
+          rolePolicy: { tools: [], readOnly: true },
+        },
+      };
+      const child = {
+        ...ordinary,
+        externalSessionId: "child",
+        sessionScope: { ...ordinary.sessionScope, subagent },
+      };
+      const { inputs } = await openLiveLink({
+        supportsSubagents,
+        readSessionRootRefs: () => Effect.succeed([ordinary, child]),
+      });
+      const roots = await Effect.runPromise(inputs.readSessionRootRefs(scope));
+      expect(roots).toEqual(supportsSubagents ? [ordinary, child] : [ordinary]);
+    },
+  );
+
   test("count a process start of the runner on the server until the start ends", async () => {
     let active = 0;
     const { inputs } = await openLiveLink({

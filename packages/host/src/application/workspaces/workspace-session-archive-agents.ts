@@ -6,15 +6,18 @@ import type {
   WorkspaceSessionStoreRef,
 } from "../../ports/workspace-session-store-port";
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
+import { hasSessionWork } from "../agent-sessions/session-foreground-readiness";
 import { backgroundStep } from "../operation-progress/background-operation-progress";
 
 /** Check every live member before stopping any agent in the family. */
 export const releaseWorkspaceSessionAgents = (
   {
     store,
+    subagents,
     live,
   }: {
     store: Pick<WorkspaceSessionStorePort, "get">;
+    subagents?: import("./workspace-session-service").WorkspaceSessionServiceDependencies["subagents"];
     live: Pick<AgentSessionLiveStateService, "read" | "stopSession" | "releaseSession">;
   },
   family: readonly WorkspaceSessionStoreRef[],
@@ -22,6 +25,7 @@ export const releaseWorkspaceSessionAgents = (
   confirmStop: boolean,
 ) =>
   Effect.gen(function* () {
+    const refs: AgentSessionLiveRef[] = [];
     const liveSessions: { ref: AgentSessionLiveRef; running: boolean }[] = [];
     for (const member of family) {
       const owner = member.sessionId === session.id ? session : yield* store.get(member);
@@ -33,15 +37,18 @@ export const releaseWorkspaceSessionAgents = (
         externalSessionId: owner.externalSessionId,
         workingDirectory: owner.executionTarget.workingDirectory,
       };
+      refs.push(runtimeRef);
       const observed = yield* live.read(runtimeRef);
       if (observed.type === "live")
         liveSessions.push({
           ref: runtimeRef,
-          running: observed.session.activity !== "idle",
+          running: hasSessionWork(observed.session),
         });
     }
-    if (liveSessions.length) {
-      const running = liveSessions.some((member) => member.running);
+    if (refs.length) {
+      const running =
+        liveSessions.some((member) => member.running) ||
+        refs.some((ref) => subagents?.hasWork(ref));
       if (running && !confirmStop)
         return yield* new HostValidationError({
           message:
@@ -51,7 +58,7 @@ export const releaseWorkspaceSessionAgents = (
           field: "confirmStop",
         });
       // An idle session keeps its agent process, so the archive also releases it.
-      yield* backgroundStep(
+      const release = backgroundStep(
         running
           ? { id: "session", label: "Stop agent work" }
           : { id: "session", label: "Close agent session" },
@@ -64,5 +71,6 @@ export const releaseWorkspaceSessionAgents = (
           { discard: true },
         ),
       );
+      yield* subagents ? subagents.withOwnerCleanup(refs, release) : release;
     }
   });

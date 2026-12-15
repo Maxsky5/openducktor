@@ -1,3 +1,8 @@
+import {
+  literalSubagentParts,
+  SUBAGENT_PROMPT,
+  withModelMentionGuidance,
+} from "../subagents/subagent-prompt";
 import { createSessionCreationPreparation } from "./session-creation-preparation";
 import { createSessionModelPreparation } from "./session-model-preparation";
 import type {
@@ -58,7 +63,7 @@ type ObservedSessionCommands = Pick<
 export const createAgentSessionCommandService = ({
   repositoryPolicy,
   pauseForStop,
-  queueHoldsSubmission,
+  deliveryOwnsSubmission,
   turnPreparation,
   readSessionRootRefs,
   goalRules,
@@ -67,7 +72,10 @@ export const createAgentSessionCommandService = ({
 }: Omit<Parameters<typeof createTaskWorkflowSessionPolicy>[0], "resolveRoot"> & {
   repositoryPolicy: AgentSessionOperationPolicy;
   pauseForStop: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>;
-  queueHoldsSubmission?: (ref: AgentSessionLiveRef, submissionId: string) => boolean;
+  /** Only a new dispatch can resume stopped delegation. Late receipts cannot. */
+  onInputIssued?: (ref: AgentSessionLiveRef) => void;
+  prepareSubagent?: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>;
+  deliveryOwnsSubmission?: (ref: AgentSessionLiveRef, submissionId: string) => boolean;
   turnPreparation: ReturnType<typeof createSessionTurnPreparation>;
   readSessionRootRefs: (
     scope: RunnerWorkspaceRef,
@@ -110,20 +118,22 @@ export const createAgentSessionCommandService = ({
     publish: runtime.publishOperation,
     retain: runtime.retainOperation,
     guardWork: handoff?.guardWork,
-    queueHoldsSubmission,
+    deliveryOwnsSubmission,
   });
   const { readAvailableSession, checkPending, requireReadySession } =
     createSessionCommandReadiness(runtime);
   const {
     continuationModel,
-    updateModel,
-    waitUntilReady,
+    updateSessionModel,
     observe: observeModelUpdate,
     cancel: cancelModelUpdate,
   } = createSessionModelPreparation({
     owner,
     runtime,
     turnPreparation,
+    readAvailableSession,
+    checkPending,
+    policyFor,
   });
   const sideChats = handoff?.sideChats;
   const goals = createSessionGoalCommands({
@@ -197,6 +207,7 @@ export const createAgentSessionCommandService = ({
         }),
       ),
     prepareSessionCreation: creation,
+    policyFor,
     runForkSourceOperation: <A, E, R>(target: AgentMessageTarget, work: Effect.Effect<A, E, R>) =>
       owner.supervise(owner.withRootLock(target, work)),
     runWorkflowForkOperation: <A, E>(
@@ -267,12 +278,15 @@ export const createAgentSessionCommandService = ({
         }),
       ),
     loadContext: (input: Parameters<typeof runtime.loadContext>[0]) =>
-      repositoryPolicy.run(
+      owner.runContextRead(
         input,
-        "load session context",
-        owner
-          .root(input)
-          .pipe(Effect.flatMap((root) => runtime.loadContext(withSavedRootScope(input, root)))),
+        repositoryPolicy.run(
+          input,
+          "load session context",
+          owner
+            .root(input)
+            .pipe(Effect.flatMap((root) => runtime.loadContext(withSavedRootScope(input, root)))),
+        ),
       ),
     loadSessionDiff: (input: Parameters<typeof runtime.loadSessionDiff>[0]) =>
       repositoryPolicy.run(
@@ -309,17 +323,23 @@ export const createAgentSessionCommandService = ({
               const live = yield* continuesTurn ? checkPending(ref) : readAvailableSession(ref);
               const prepared = yield* policy.prepareResume(ref);
               let model = prepared.input.model;
-              let systemPrompt = prepared.input.systemPrompt;
+              const root = yield* owner.root(ref);
+              const delegated = root.sessionScope.subagent;
+              if (delegated && dependencies.prepareSubagent)
+                yield* dependencies.prepareSubagent(ref);
+              let systemPrompt = delegated ? SUBAGENT_PROMPT : prepared.input.systemPrompt;
               if (continuesTurn) {
                 model =
                   (yield* continuationModel(
                     prepared.input,
                     live.type === "live" ? live.session : undefined,
                   )) ?? undefined;
-                systemPrompt = (yield* turnPreparation.context(ref)) ?? systemPrompt;
+                if (!delegated)
+                  systemPrompt = (yield* turnPreparation.context(ref)) ?? systemPrompt;
               }
               const runtimeInput = {
                 ...prepared.input,
+                ...(delegated && { sessionScope: root.sessionScope, delegation: delegated }),
                 model,
                 systemPrompt,
               };
@@ -336,7 +356,10 @@ export const createAgentSessionCommandService = ({
                   workStartGuard: options.assertCurrent
                     ? { assertCurrent: options.assertCurrent }
                     : undefined,
-                  onWorkIssued: options.onSent,
+                  onWorkIssued: () => {
+                    options.onSent();
+                    dependencies.onInputIssued?.(ref);
+                  },
                   onWorkAccepted: options.onAccepted,
                 });
                 yield* owner.controlAccepted();
@@ -380,6 +403,10 @@ export const createAgentSessionCommandService = ({
           Effect.gen(function* () {
             yield* requireReadySession(ref);
             const prepared = yield* policy.prepareSend(ref);
+            if ((yield* owner.root(ref)).sessionScope.subagent) {
+              if (dependencies.prepareSubagent) yield* dependencies.prepareSubagent(ref);
+              return { ...prepared, parts: yield* literalSubagentParts(prepared.parts) };
+            }
             const goalCommand = yield* sessionGoalCommandOf(prepared.parts);
             if (goalCommand) yield* goals.requireAllowed(ref, goalCommand);
             return prepared;
@@ -395,7 +422,8 @@ export const createAgentSessionCommandService = ({
           ref,
           "submission",
           Effect.gen(function* () {
-            const live = yield* requireReadySession(ref);
+            const noticeDelivery = options?.notice ? input.delivery : undefined;
+            const live = yield* requireReadySession(ref, noticeDelivery);
             const steering =
               input.delivery === "steer" && live.type === "live" && hasForegroundTurn(live.session);
             if (input.delivery === "steer" && !steering)
@@ -404,24 +432,38 @@ export const createAgentSessionCommandService = ({
                 message:
                   "The running turn ended before steering. Send a new message with current context.",
               });
+            const root = yield* owner.root(ref);
+            const delegated = root.sessionScope.subagent;
             const content = yield* policy.prepareSend(ref);
-            if (!steering) yield* policy.prepareDelivery(content);
-            const goalCommand = yield* sessionGoalCommandOf(content.parts);
+            if (delegated) content.parts = yield* literalSubagentParts(content.parts);
+            if (!steering && !delegated) yield* policy.prepareDelivery(content);
+            const goalCommand =
+              delegated || options?.notice ? null : yield* sessionGoalCommandOf(content.parts);
             if (goalCommand) return yield* goals.send(content, goalCommand, steering, options);
-            const systemPrompt = steering ? undefined : yield* turnPreparation.context(ref);
-            const current = yield* checkPending(ref);
+            let systemPrompt: string | undefined;
+            if (!steering) {
+              systemPrompt = delegated
+                ? SUBAGENT_PROMPT
+                : ((yield* turnPreparation.context(ref)) ?? content.systemPrompt);
+              if (!delegated && !options?.notice && ref.sessionScope.kind === "repository")
+                systemPrompt = withModelMentionGuidance(systemPrompt, content.parts);
+            }
+            const current = yield* checkPending(ref, noticeDelivery);
             if (steering && (current.type !== "live" || !hasForegroundTurn(current.session)))
               return yield* new HostOperationError({
                 operation: "session.steer",
                 message:
                   "The running turn ended before steering. Send a new message with current context.",
               });
-            const request: AgentSessionControlSendInput = {
+            const request: AgentSessionControlSendInput & { notice?: true } = {
               ...content,
+              ...(delegated && { sessionScope: root.sessionScope }),
+              ...(options?.notice && { notice: true }),
               delivery: steering ? ("steer" as const) : ("new_turn" as const),
-              systemPrompt: steering ? undefined : (systemPrompt ?? content.systemPrompt),
+              systemPrompt,
             };
-            if (ref.sessionScope.kind === "workflow" && !steering && current.type === "live") {
+            if (delegated || options?.notice) request.resolvedQuestionRequestIds = [];
+            else if (ref.sessionScope.kind === "workflow" && !steering && current.type === "live") {
               const questionIds = current.session.pendingQuestions
                 .filter((question) => question.blocking === false)
                 .map((question) => question.requestId);
@@ -431,10 +473,13 @@ export const createAgentSessionCommandService = ({
               owner,
               ref,
               (guard) =>
-                sideChats
+                sideChats && !delegated && !options?.notice
                   ? sideChats.send(request, (prepared) => runtime.sendUserMessage(prepared, guard))
                   : runtime.sendUserMessage(request, guard),
-              options?.onSent,
+              () => {
+                options?.onSent?.();
+                if (!options?.notice) dependencies.onInputIssued?.(ref);
+              },
             );
             if (accepted.type === "command_accepted") return accepted;
             yield* policy
@@ -447,41 +492,6 @@ export const createAgentSessionCommandService = ({
         );
       }),
     applyGoalAction: goals.applyAction,
-    updateSessionModel: (input: Parameters<typeof runtime.updateSessionModel>[0]) =>
-      Effect.gen(function* () {
-        const ref = input;
-        const policy = policyFor(input.sessionScope);
-        return yield* owner.run(
-          ref,
-          "model",
-          Effect.gen(function* () {
-            yield* readAvailableSession(ref);
-            yield* waitUntilReady(ref);
-            yield* policy.run(
-              ref,
-              "model",
-              Effect.gen(function* () {
-                yield* checkPending(ref);
-                const prepared = yield* policy.prepareModelUpdate(ref);
-                if (input.model)
-                  yield* turnPreparation.model(
-                    ref,
-                    {
-                      ...input.model,
-                      profileId: input.model.profileId ?? prepared.previousModel?.profileId,
-                      runtimeKind: input.runtimeKind,
-                    },
-                    prepared.previousModel
-                      ? { ...prepared.previousModel, runtimeKind: input.runtimeKind }
-                      : null,
-                  );
-                yield* updateModel(prepared);
-              }),
-            );
-          }),
-          undefined,
-          input.workStartGuard?.assertCurrent,
-        );
-      }),
+    updateSessionModel,
   };
 };

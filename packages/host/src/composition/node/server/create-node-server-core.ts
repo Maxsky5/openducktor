@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { readServerModelPreferences } from "../../../application/runtimes/runtime-model-selection";
 import type { GitProviderFetch } from "../../../adapters/git-providers/git-provider-fetch";
 import { createSqliteRuntimeProfileSessions } from "../../../adapters/sqlite/sqlite-runtime-profile-sessions";
 import { withServerMessageQueues } from "../../../application/agent-sessions/server-message-queue-live";
@@ -59,6 +60,7 @@ import { createNodeServerPorts, type NodeServerPorts } from "./node-server-ports
 import { createNodeHostCommandProgress } from "./node-session-startup-progress";
 import { createNodeSessionLaunchControls } from "./node-session-launch-controls";
 import { createNodeSessionMessageQueues } from "./node-session-message-queues";
+import { createNodeSubagents } from "./node-subagents";
 import type { NodeServerStorage } from "./node-shared-storage";
 import { createNodeTaskAssetServices } from "./node-task-asset-services";
 import { createNodeTaskSessionServices } from "./node-task-session-services";
@@ -85,6 +87,7 @@ export type NodeServerCoreInput = {
 
 /** The server core. The process root adds the runner parts that the transports reach directly. */
 export type NodeServerCore = EffectHostCommandRouter & {
+  readonly runnerFeatures: NodeServerPorts["runner"]["features"];
   readonly taskAssetReadService: TaskAssetReadService;
   readonly notificationStream: NotificationStream;
   readonly hostInstanceId: string;
@@ -126,7 +129,11 @@ const buildNodeServerCore = (
   const { runnerId, rolePolicies, sessionFacts, git, filesystem, worktreeFiles } = runnerPorts;
   const { sessionMcp, checkoutReads, worktreeStart, sessionWorktrees, taskCleanup } = runnerPorts;
   const { azureDevOpsConnection, gitlab } = gitProviders;
-  const live = withServerMessageQueues(runnerPorts.live, () => messageDelivery);
+  const live = withServerMessageQueues(
+    runnerPorts.live,
+    () => messageDelivery,
+    (scope) => subagents.listRuns(scope),
+  );
   const { terminals, attachments, queueAttachments } = runnerPorts.workspaceTools;
   const browserTabs = runnerPorts.browserTabs;
   const { eventBus, lifecycleLogger = defaultLifecycleLogger, onBackgroundFailure } = input;
@@ -170,7 +177,7 @@ const buildNodeServerCore = (
     resolveTaskStoreAccess: workspaceAdmissionService.resolveTaskStoreAccess,
     configuredTaskStore: input.taskStore,
     onQueuesCleared: (result) => messageDelivery.evict(result),
-    sessionEvents: { eventBus, runnerId },
+    sessionEvents: { eventBus, runnerId, onSessionsCleared: (scope) => subagents.evict(scope) },
     isWorkspaceBlocked: workspaceAdmissionService.isWorkspaceBlocked,
     onBackgroundFailure,
     workspaceSettingsService,
@@ -209,6 +216,11 @@ const buildNodeServerCore = (
     attachments,
     queueAttachments,
     commands: () => agentSessionCommandService,
+    subagents: {
+      hold: (key) => subagents.queues.hold(key),
+      holdSteer: (key) => subagents.queues.holdSteer(key),
+      queueChanged: (ref, paused) => subagents.queues.queueChanged(ref, paused),
+    },
     send: (input, options) => launchControls.commands.sendUserMessage(input, options),
     runtimeRegistry,
     runtimeDefinitions: runtimeDefinitionsService,
@@ -225,6 +237,8 @@ const buildNodeServerCore = (
     savedRepoConfigs: settingsConfig,
     worktreeReads: taskCleanup,
   });
+  const agentSessionTurnStore = sessionFacts.withJournalTurnReads(assets.agentSessionTurnStore);
+  const readModelPreferences = readServerModelPreferences(runnerPorts.runtimeProfiles);
   const taskSessions = createNodeTaskSessionServices({
     runnerId,
     taskBranchClaims: runnerPorts.taskBranchClaims,
@@ -269,12 +283,11 @@ const buildNodeServerCore = (
     live,
     workspaceSessions,
     pauseForStop: messageDelivery.pauseForStop,
-    queueHoldsSubmission: messageDelivery.holdsSubmission,
+    deliveryOwnsSubmission: (target, id) =>
+      messageDelivery.holdsSubmission(target, id) || subagents.ownsNotice(target, id),
+    subagents: () => subagents,
     sessionMcp,
-    savedSessions: {
-      ...assets,
-      agentSessionTurnStore: sessionFacts.withJournalTurnReads(assets.agentSessionTurnStore),
-    },
+    savedSessions: { ...assets, agentSessionTurnStore },
     claudeSessionMetadata,
     readWorkflowRolePolicy: rolePolicies.read,
     prepareRolePolicy,
@@ -282,6 +295,8 @@ const buildNodeServerCore = (
     workflowLibraryStore: ports.workflowLibraryStore,
     eventBus,
     workflowLaunch: {
+      supportsSubagents: runnerPorts.features.subagents,
+      readModelPreferences,
       messageDelivery,
       resolveParts: (parts) => resolveSessionMessageParts(parts, attachments),
       queryReads: runnerPorts.runtimes.queryReads,
@@ -295,7 +310,21 @@ const buildNodeServerCore = (
   );
   const { taskEventStream, taskService, taskSyncService, agentSessionCommandService } =
     taskSessions;
+  const { subagents, drainSubagentWrites } = createNodeSubagents({
+    runner: runnerPorts,
+    taskSessions,
+    assets,
+    turns: agentSessionTurnStore,
+    live,
+    messages: messageDelivery,
+    settings: workspaceSettingsService,
+    settingsConfig,
+    worktreeReads: taskSessionLifecycleCoordinator,
+    eventBus,
+    onBackgroundFailure,
+  });
   const workspaceLifecycleService = createNodeWorkspaceLifecycle({
+    subagents,
     runner: runnerPorts,
     onWorkspaceReopened: observeWorkflowWorkspace,
     agentSessionLiveStateService: live,
@@ -352,6 +381,9 @@ const buildNodeServerCore = (
     workflowLaunch: taskSessions.workflowLaunchService,
   });
   const workspaceChats = createNodeWorkspaceSessionServices({
+    queries: taskSessions.agentRuntimeQueries,
+    readModelPreferences,
+    subagents,
     runnerId,
     naming,
     terminalService: terminals,
@@ -382,36 +414,8 @@ const buildNodeServerCore = (
     agentSessionCommandService,
     [taskSessions.workflowLaunchService, workspaceChats.workspaceSessionLaunchService],
     runnerPorts.live.revokeStaleWorkStarts,
+    subagents.withDescendants,
   );
-  const hostRouterLifecycle = createNodeHostRouterLifecycle({
-    initializeAdmission: createWorkflowObservationInitializer(
-      workspaceAdmissionService,
-      workspaceSettingsService,
-      live,
-    ),
-    shutdownWorkspaceImports: workspaceChats.workspaceSessionImports.shutdown,
-    shutdownWorkspaceSessionPersistence: workspaceSessions.persistence.shutdown,
-    drainSessionFacts: sessionFacts.drainJournal,
-    shutdownMessageDeliveries: messageDelivery.shutdown,
-    initializeMessageQueues: messageDelivery.initialize,
-    unsubscribeImportCatalogs: workspaceChats.unsubscribeImportCatalogs,
-    notifications: notificationService,
-    sessionSnoozes: createNodeSessionSnoozeEvents(sessionSnoozes, eventBus),
-    autopilot,
-    assets,
-    azureDevOpsConnection,
-    workspaceProviderSetup,
-    runner: runnerPorts.lifecycle,
-    lifecycleLogger,
-    startupSweep: () => startupSweep().pipe(Effect.andThen(gitlab.connection.sweep())),
-    taskAssetStagingService,
-    taskSyncService,
-    mergeDetection: taskSessions.mergeDetection,
-    sessionLaunches: {
-      ...launchControls,
-      shutdown: () => workflowShutdown(launchControls, agentSessionCommandService, taskSessions),
-    },
-  });
   const handlers = createNodeServerHandlers({
     ports,
     settingsConfig,
@@ -427,7 +431,8 @@ const buildNodeServerCore = (
     taskSessions,
     taskWorktreeService,
     messageDelivery,
-    launchCommands: launchControls.commands,
+    subagents,
+    launchCommands: { ...launchControls.commands, replyQuestion: subagents.replyQuestion },
     notificationService,
     sessionSnoozes,
     autopilot,
@@ -435,6 +440,37 @@ const buildNodeServerCore = (
     runtimeSettings,
     eventBus,
     onBackgroundFailure,
+  });
+  const hostRouterLifecycle = createNodeHostRouterLifecycle({
+    initializeAdmission: createWorkflowObservationInitializer(
+      workspaceAdmissionService,
+      workspaceSettingsService,
+      live,
+    ),
+    shutdownWorkspaceImports: workspaceChats.workspaceSessionImports.shutdown,
+    shutdownWorkspaceSessionPersistence: workspaceSessions.persistence.shutdown,
+    drainSessionFacts: () =>
+      sessionFacts
+        .drainJournal()
+        .pipe(Effect.ensuring(handlers.flushHostEvents()), Effect.ensuring(drainSubagentWrites())),
+    shutdownSubagents: subagents.shutdown,
+    shutdownSessionLaunches: () =>
+      workflowShutdown(launchControls, agentSessionCommandService, taskSessions),
+    shutdownMessageDeliveries: messageDelivery.shutdown,
+    initializeMessageQueues: messageDelivery.initialize,
+    unsubscribeImportCatalogs: workspaceChats.unsubscribeImportCatalogs,
+    notifications: notificationService,
+    sessionSnoozes: createNodeSessionSnoozeEvents(sessionSnoozes, eventBus),
+    autopilot,
+    assets,
+    azureDevOpsConnection,
+    workspaceProviderSetup,
+    runner: runnerPorts.lifecycle,
+    lifecycleLogger,
+    startupSweep: () => startupSweep().pipe(Effect.andThen(gitlab.connection.sweep())),
+    taskAssetStagingService,
+    taskSyncService,
+    mergeDetection: taskSessions.mergeDetection,
   });
   const router = createEffectHostCommandRouter({
     runnerId,
@@ -453,6 +489,7 @@ const buildNodeServerCore = (
   });
   return Object.assign(router, {
     hostInstanceId,
+    runnerFeatures: runnerPorts.features,
     hostSettings: workspaceSettingsService,
     taskAssetReadService,
     taskEventStream,

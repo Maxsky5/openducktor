@@ -1,3 +1,7 @@
+import {
+  type LaunchModelDependencies,
+  requireLaunchModel,
+} from "../runtimes/runtime-model-selection";
 import { requireShared } from "./shared-repo-settings-reads";
 import { targetBranchSettings, workspaceSessionDestinationSettings } from "./shared-setting-needs";
 import type { WorkspaceSessionDestination } from "./workspace-session-target";
@@ -58,7 +62,8 @@ import {
   type RuntimeOwnershipScopeDependencies,
 } from "./workspace-session-import-owners";
 
-export type WorkspaceSessionForkDependencies = WorkspaceSessionRecordReaderDependencies &
+export type WorkspaceSessionForkDependencies = LaunchModelDependencies &
+  WorkspaceSessionRecordReaderDependencies &
   RuntimeOwnershipScopeDependencies &
   WorkspaceSessionTargetCreationDependencies &
   WorkspaceSessionTargetValidationDependencies & {
@@ -146,6 +151,17 @@ export const createWorkspaceSessionFork = (deps: WorkspaceSessionForkDependencie
                         "The source session has no accepted model settings. Select its model before forking.",
                     });
                   const model = source.selectedModel;
+                  yield* requireLaunchModel(
+                    deps,
+                    {
+                      runnerId: source.runnerId,
+                      workspaceId: input.workspaceId,
+                      runtimeKind: source.runtimeKind,
+                      runtimeProfileId: sourceProfileId,
+                      workingDirectory: source.executionTarget.workingDirectory,
+                    },
+                    model,
+                  );
                   const id = crypto.randomUUID();
                   const create = (
                     target: WorkspaceSessionExecutionTarget,

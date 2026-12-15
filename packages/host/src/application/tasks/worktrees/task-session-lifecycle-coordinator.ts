@@ -63,12 +63,14 @@ export const createWorktreeGates = () => {
  * `gates` defaults to the gates of this process.
  */
 export const createTaskSessionLifecycleCoordinator = (gates: WorktreeGates) => {
-  const lifecycleLocks = new Set<string>();
+  // Independent sessions can run together. Task and workspace changes need exclusive access.
+  type Access = "exclusive" | "session";
+  const lifecycleLocks = new Map<string, { access: Access; count: number }>();
   const workspaceLifecycleLocks = new Set<string>();
   const taskKey = (workspaceId: string, taskId: string): string => `${workspaceId}\0${taskId}`;
   const hasTaskLifecycle = (workspaceId: string): boolean => {
     const prefix = `${workspaceId}\0`;
-    return [...lifecycleLocks].some((key) => key.startsWith(prefix));
+    return [...lifecycleLocks.keys()].some((key) => key.startsWith(prefix));
   };
   const acquireWorkspaceLifecycle = (workspaceId: string, operation: string) =>
     Effect.acquireRelease(
@@ -88,7 +90,12 @@ export const createTaskSessionLifecycleCoordinator = (gates: WorktreeGates) => {
     );
 
   return {
-    acquireLifecycle(workspaceId: string, taskIds: string[], operation: string) {
+    acquireLifecycle(
+      workspaceId: string,
+      taskIds: string[],
+      operation: string,
+      access: Access = "exclusive",
+    ) {
       return Effect.acquireRelease(
         Effect.gen(function* () {
           if (workspaceLifecycleLocks.has(workspaceId)) {
@@ -100,9 +107,10 @@ export const createTaskSessionLifecycleCoordinator = (gates: WorktreeGates) => {
               }),
             );
           }
-          const existingLifecycle = taskIds.find((taskId) =>
-            lifecycleLocks.has(taskKey(workspaceId, taskId)),
-          );
+          const existingLifecycle = taskIds.find((taskId) => {
+            const held = lifecycleLocks.get(taskKey(workspaceId, taskId));
+            return held && (held.access === "exclusive" || access === "exclusive");
+          });
           if (existingLifecycle) {
             return yield* Effect.fail(
               new HostOperationError({
@@ -113,13 +121,19 @@ export const createTaskSessionLifecycleCoordinator = (gates: WorktreeGates) => {
             );
           }
           for (const taskId of taskIds) {
-            lifecycleLocks.add(taskKey(workspaceId, taskId));
+            const key = taskKey(workspaceId, taskId);
+            const held = lifecycleLocks.get(key);
+            if (held) held.count++;
+            else lifecycleLocks.set(key, { access, count: 1 });
           }
         }),
         () =>
           Effect.sync(() => {
             for (const taskId of taskIds) {
-              lifecycleLocks.delete(taskKey(workspaceId, taskId));
+              const key = taskKey(workspaceId, taskId);
+              const held = lifecycleLocks.get(key)!;
+              held.count--;
+              if (held.count === 0) lifecycleLocks.delete(key);
             }
           }),
       );

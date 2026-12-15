@@ -138,6 +138,7 @@ const unexpectedTerminalOperation = (operation: string): Effect.Effect<never> =>
 const createTestNodeHostCommandRouter = (): EffectNodeHostCommandRouter => ({
   ...createTestHostCommandRouter(),
   hostInstanceId: "test-host",
+  runnerFeatures: { subagents: false, modelSelection: false },
   localAttachmentService: createLocalAttachmentService(createLocalAttachmentAdapter()),
   localAttachments: createLocalAttachmentAdapter(),
   hostSettings: {

@@ -23,6 +23,7 @@ const WHOLE_OUTPUT_TOOLS = new Set(
   [
     "odt_search_tasks",
     "odt_create_task",
+    "odt_start_subagent",
     "odt_update_task",
     "odt_set_task_artifact",
     ODT_HTML_PREVIEW_TOOL_NAME,

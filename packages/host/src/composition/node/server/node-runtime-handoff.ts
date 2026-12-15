@@ -77,6 +77,7 @@ export const composeRuntimeHandoff = (deps: {
   /** The embedded runner, which runs both sessions of a handoff. */
   runnerId: string;
   sideChatServices: SideChatServices;
+  subagents: NonNullable<CommandDependencies["subagents"]>;
   assets: Pick<NodeTaskAssetServices, "workspaceSessionStore" | "runtimeHandoffs" | "taskStore">;
   taskWorkflows: TaskWorkflowResolver;
   /** The role policy that a live session keeps on the runner. */

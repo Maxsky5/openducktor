@@ -6,7 +6,11 @@ import {
 } from "@openducktor/contracts";
 import type { RepoSettingsRead } from "../workspaces/shared-repo-settings-reads";
 import { readModelDefault } from "../workspaces/shared-setting-needs";
-import { findCatalogModel, resolveSavedModelAlias } from "@openducktor/core";
+import {
+  disabledSelectionMessage,
+  findCatalogModel,
+  resolveSavedModelAlias,
+} from "@openducktor/core";
 import {
   isPullRequestLaunch,
   type TaskWorkflow,
@@ -185,6 +189,12 @@ const resolveConfiguredDefaultModel = (
       return yield* launchValidationError(
         `The ${role} default model for runtime ${runtimeKind} could not load: ${models?.status === "failed" ? models.message : "the runtime returned no model catalog."} Update the default in repository settings.`,
       );
+    const disabled = disabledSelectionMessage(
+      models.catalog,
+      savedDefault,
+      models.catalog.disabledProfileName ?? runtimeProfileId,
+    );
+    if (disabled) return yield* launchValidationError(disabled);
     const configured = resolveSavedModelAlias(models.catalog, savedDefault);
     const entry = findCatalogModel(models.catalog, configured);
     const profiles = models.catalog.profiles ?? [];

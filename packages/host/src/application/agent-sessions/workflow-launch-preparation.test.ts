@@ -183,6 +183,37 @@ test("a saved override with an unsupported placeholder fails before any task mut
   expect(h.starts).toHaveLength(0);
 });
 
+test.each(["model", "model-alias"])(
+  "a disabled manual target %s fails before the feedback event",
+  async (modelId) => {
+    const h = await createLaunchHarness("codex", {
+      modelPreferences: {
+        name: "Team",
+        disabledModels: [{ providerId: "provider", modelIds: ["model"] }],
+      },
+    });
+    h.setTaskStatus("human_review");
+    const result = await Effect.runPromise(
+      h.service.launch({
+        ...requestFor("codex"),
+        policy: {
+          kind: "manual",
+          actionId: "build_after_human_request_changes",
+          decision: { startMode: "fresh", selectedModel: { ...modelFor("codex"), modelId } },
+        },
+        instruction: { kind: "kickoff", feedback: "Required changes" },
+        beforeStartAction: { eventId: "human-request-changes" },
+      }),
+    );
+    expect(result.failure?.message).toContain(
+      `“${modelId}” from “provider” is disabled in profile “Team”`,
+    );
+    expect(h.getTask().status).toBe("human_review");
+    expect(h.appliedEvents).toEqual([]);
+    expect(h.starts).toHaveLength(0);
+  },
+);
+
 test("manual fresh launch starts a model that the catalog does not list without loading the catalog", async () => {
   const h = await createLaunchHarness();
   const selectedModel = { ...modelFor("codex"), modelId: "unlisted" };
@@ -244,6 +275,32 @@ test("automatic fresh launch fills an unset default variant from the runtime cat
   expect(h.catalogLoads()).toBe(1);
   expect(h.records[0]?.selectedModel).toEqual({ ...modelFor("codex"), runtimeProfileId: "codex" });
   expect(h.sends[0]).not.toHaveProperty("model");
+});
+
+test("an automatic editor launch keeps the disabled default and explains how to enable it", async () => {
+  const h = await createLaunchHarness("codex", {
+    taskWorkflows: reviewTaskWorkflows,
+    task: { issueType: "feature", status: "reviewing" },
+    modelPreferences: {
+      name: "Team",
+      disabledModels: [{ providerId: "provider", modelIds: ["model", "other"] }],
+    },
+  });
+  const selected = { ...modelFor("codex"), modelId: "model-alias" };
+  h.config.agentDefaults.editor = selected;
+  const result = await Effect.runPromise(
+    h.launchAutomatic({
+      ...requestFor("codex"),
+      policy: { kind: "automatic", actionId: "startEditor" },
+    }),
+  );
+
+  expect(result.status).toBe("failed");
+  expect(result.failure?.message).toContain("No models are enabled in profile “Team”");
+  expect(result.failure?.message).toContain("Settings > Agent runtimes");
+  expect(h.config.agentDefaults.editor).toEqual(selected);
+  expect(h.starts).toHaveLength(0);
+  expect(h.sends).toHaveLength(0);
 });
 
 test("automatic fresh launch starts the model that a saved alias default points to", async () => {
@@ -501,6 +558,36 @@ test("automatic Pull Request launch skips missing prerequisites and forks the la
   });
   expect(h.forks).toEqual(["builder"]);
   expect(h.catalogLoads()).toBe(0);
+});
+
+test("Autopilot checks a saved alias against the fork source profile before creating a session", async () => {
+  const h = await createLaunchHarness("codex", {
+    runtimeProfileId: "codex-work",
+    modelPreferences: {
+      name: "Team",
+      disabledModels: [{ providerId: "provider", modelIds: ["model"] }],
+    },
+  });
+  h.setTaskStatus("human_review");
+  h.enablePullRequests();
+  h.addTaskSession("builder", {
+    runtimeProfileId: "codex-work",
+    selectedModel: { ...modelFor("codex"), modelId: "model-alias" },
+  });
+  const result = await Effect.runPromise(
+    h.launchAutomatic({
+      ...requestFor("codex"),
+      policy: { kind: "automatic", actionId: "startGeneratePullRequest" },
+      instruction: { kind: "kickoff" },
+    }),
+  );
+  expect(result.status).toBe("failed");
+  expect(result.failure?.message).toContain(
+    "“model-alias” from “provider” is disabled in profile “Team”",
+  );
+  expect(h.catalogLoadProfileIds).toEqual(["codex-work"]);
+  expect(h.forks).toEqual([]);
+  expect(h.sends).toEqual([]);
 });
 
 const launchPullRequestAutomation = async (

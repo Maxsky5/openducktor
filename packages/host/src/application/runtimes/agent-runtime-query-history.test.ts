@@ -1,6 +1,7 @@
 import { createLocalRuntimeQueryService as createAgentRuntimeQueryService } from "../../test-support/local-runtime-query-service";
 import { createMachinePathsTestDouble } from "../../test-support/worktree-bases";
 import { afterEach, expect, test } from "bun:test";
+import type { AgentSessionTurnSessionKey } from "../../ports/agent-session-turn-store-port";
 import { createMemoryAgentSessionTurnStore } from "../../ports/agent-session-turn-store.test-support";
 import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -17,6 +18,7 @@ import {
   createTaskSessionLifecycleCoordinator,
   createWorktreeGates,
 } from "../tasks/worktrees/task-session-lifecycle-coordinator";
+import { readHistoryTurns, withHistoryTurnReads } from "./session-history-turn-reads";
 import { createRuntimeQueryAdapters } from "./runtime-query-adapters";
 import { createDeniedToolPartRecords } from "../agent-sessions/denied-tool-part-records";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
@@ -160,6 +162,39 @@ const historyHarness = async (
     service: createAgentRuntimeQueryService(dependencies),
   };
 };
+
+test("runtime and subagent history share saved turns only for the same request and runtime", async () => {
+  const { input, dependencies } = await historyHarness();
+  const reads: string[] = [];
+  const sessionTurns = {
+    listTurns: (session: AgentSessionTurnSessionKey) =>
+      Effect.suspend(() => {
+        reads.push(session.runtimeKind);
+        return dependencies.sessionTurns.listTurns(session);
+      }),
+  };
+  const service = createAgentRuntimeQueryService({ ...dependencies, sessionTurns });
+  const reopen = Effect.gen(function* () {
+    yield* service.loadSessionHistory(input);
+    const saved = yield* readHistoryTurns(sessionTurns, input).pipe(withHistoryTurnReads);
+    const other = yield* readHistoryTurns(sessionTurns, { ...input, runtimeKind: "claude" });
+    return { saved, other };
+  }).pipe(withHistoryTurnReads);
+
+  expect(await Effect.runPromise(reopen)).toEqual({ saved: [], other: [] });
+  const turn = {
+    runtimeKind: input.runtimeKind,
+    externalSessionId: input.externalSessionId,
+    userMessageId: "prompt",
+    userMessageHash: "hash",
+    startedAt: "2026-12-01T10:00:00Z",
+  };
+  await Effect.runPromise(
+    dependencies.sessionTurns.recordTurnStart({ ...turn, workspaceId: input.workspaceId }),
+  );
+  expect(await Effect.runPromise(reopen)).toEqual({ saved: [turn], other: [] });
+  expect(reads).toEqual(["codex", "claude", "codex", "claude"]);
+});
 
 for (const rootKind of ["default", "configured", "legacy"] as const) {
   test(`reads owned history after removal of the ${rootKind} worktree root`, async () => {

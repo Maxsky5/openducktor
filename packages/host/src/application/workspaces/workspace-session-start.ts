@@ -15,6 +15,10 @@ import type {
   AgentWorkStartOptions,
   WithRuntimeSessionScope,
 } from "@openducktor/core";
+import {
+  type LaunchModelDependencies,
+  requireLaunchModel,
+} from "../runtimes/runtime-model-selection";
 import { Cause, Effect, Exit } from "effect";
 import { startupStep, updateStartup } from "../agent-sessions/session-startup-progress";
 import { existingCheckoutStepMeta } from "../agent-sessions/worktree-setup-plan";
@@ -41,7 +45,8 @@ import {
   type RuntimeOwnershipScopeDependencies,
 } from "./workspace-session-import-owners";
 
-export type WorkspaceSessionStartDependencies = WorkspaceSessionRecordReaderDependencies &
+export type WorkspaceSessionStartDependencies = LaunchModelDependencies &
+  WorkspaceSessionRecordReaderDependencies &
   RuntimeOwnershipScopeDependencies & {
     /** Checks the saved target and reads the ownership scope, each in one runner operation. */
     checkoutReads: Pick<CheckoutReadPort, "validateSessionTarget" | "readCommonDirectories">;
@@ -115,7 +120,21 @@ const runStartAndBind = (
         );
         yield* startupStep(
           { id: "checks", label: "Check runtime availability" },
-          runtime.requireReady(runtimeProfileId),
+          runtime.requireReady(runtimeProfileId).pipe(
+            Effect.andThen(
+              requireLaunchModel(
+                dependencies,
+                {
+                  runnerId: session.runnerId,
+                  workspaceId: input.workspaceId,
+                  runtimeKind: session.runtimeKind,
+                  runtimeProfileId,
+                  workingDirectory: session.executionTarget.workingDirectory,
+                },
+                session.selectedModel,
+              ),
+            ),
+          ),
         );
       }
       let mcpPlan = options?.mcpPlan;

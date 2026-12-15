@@ -326,3 +326,27 @@ test("each execution of a task lifecycle Effect checks and reserves the task", a
     ),
   );
 });
+
+test("parallel session commands exclude task and workspace changes until both finish", async () => {
+  const lifecycle = createTaskSessionLifecycleCoordinator(createWorktreeGates());
+  const session = () => lifecycle.acquireLifecycle("repo", ["task"], "send", "session");
+  const reset = () => Effect.scoped(lifecycle.acquireLifecycle("repo", ["task"], "reset"));
+  const close = () => lifecycle.runWorkspaceLifecycle("repo", "close", Effect.void);
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* session();
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* session();
+            expect((yield* Effect.result(reset()))._tag).toBe("Failure");
+          }),
+        );
+        expect((yield* Effect.result(close()))._tag).toBe("Failure");
+        expect((yield* Effect.result(reset()))._tag).toBe("Failure");
+      }),
+    ),
+  );
+  await Effect.runPromise(reset());
+  await Effect.runPromise(close());
+});

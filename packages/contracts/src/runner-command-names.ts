@@ -44,6 +44,8 @@ export const SERVER_RUN_RUNNER_COMMANDS = [
   "agent_session_stop",
   "agent_session_workflow_fork",
   "agent_session_workflow_start",
+  "subagent_result_resend",
+  "subagent_stop",
   "workspace_provider_setup_begin",
   "workspace_resolve_path",
 ] as const satisfies readonly RunnerCommandName[];

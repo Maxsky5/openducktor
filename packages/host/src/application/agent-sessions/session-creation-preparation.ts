@@ -26,6 +26,7 @@ export const createSessionCreationPreparation = ({
           field: "workingDirectory",
           message: "The host must prepare a checkout before starting a session.",
         });
+      if (input.delegation) return yield* runtime.startSession(input);
       const target = {
         ...input,
         workingDirectory: input.workingDirectory,
@@ -54,6 +55,12 @@ export const createSessionCreationPreparation = ({
         externalSessionId: input.parentExternalSessionId,
       };
       const root = yield* resolveRoot(source);
+      if (root.sessionScope.subagent)
+        return yield* new HostValidationError({
+          field: "sessionScope",
+          message:
+            "A delegated conversation cannot become a separate fork. Continue in the subagent session.",
+        });
       const sameTask =
         root.sessionScope.kind === "workflow" &&
         input.sessionScope.kind === "workflow" &&

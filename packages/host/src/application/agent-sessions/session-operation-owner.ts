@@ -23,6 +23,7 @@ import {
 } from "../../effect/host-errors";
 import {
   AgentSessionAcceptanceUnknownError,
+  AgentSessionBusyError,
   AgentSessionCommandAcceptedError,
   AgentSessionMessageAcceptedError,
   AgentSessionMessageRejectedError,
@@ -51,8 +52,10 @@ export const createSessionOperationOwner = (deps: {
   publish: AgentSessionLiveStateService["publishOperation"];
   retain: AgentSessionLiveStateService["retainOperation"];
   guardWork?: ((target: AgentMessageTarget) => Effect.Effect<void, HostError>) | undefined;
-  /** Tells if the session queue keeps this submission, so its entry blocks a repeat. */
-  queueHoldsSubmission?: ((ref: AgentSessionLiveRef, submissionId: string) => boolean) | undefined;
+  /** The queue or subagent coordinator tracks this submission and controls any resend. */
+  deliveryOwnsSubmission?:
+    | ((ref: AgentSessionLiveRef, submissionId: string) => boolean)
+    | undefined;
 }) => {
   const workers = createHostOperationWorkers();
   const gate = createSerialGate();
@@ -200,6 +203,10 @@ export const createSessionOperationOwner = (deps: {
                   ? error.cause
                   : error;
               operation.observation.pending = false;
+              const deliveryOwnsSubmission = () =>
+                kind === "submission" &&
+                submissionId !== undefined &&
+                deps.deliveryOwnsSubmission?.(ref, submissionId);
               if (outcome._tag === "Failure") {
                 if (failure instanceof AgentSessionMessageAcceptedError)
                   operation.observation.acceptedInput = failure.failure.acceptedMessage;
@@ -244,7 +251,12 @@ export const createSessionOperationOwner = (deps: {
                   failure instanceof HostResourceError &&
                   failure.resource === "agent_runtime" &&
                   unavailableRuntimeStateSchema.safeParse(failure.details).success;
-                if (!skipUnavailableReattach) {
+                const deferred =
+                  failure instanceof AgentSessionBusyError &&
+                  !preparationUnknown &&
+                  operation.observation.nativeOutcome === "refused" &&
+                  deliveryOwnsSubmission();
+                if (!skipUnavailableReattach && !deferred) {
                   operation.observation.failure = {
                     stage,
                     code,
@@ -260,14 +272,9 @@ export const createSessionOperationOwner = (deps: {
                 delete operation.observation.modelChange;
               const publication = yield* Effect.result(publish(operation));
               if (
-                // A queued submission with an uncertain result stays in its queue, which blocks
-                // only that queue. Other operations stay allowed.
+                // An uncertain queue entry or result notice must not block unrelated session work.
                 (operation.observation.nativeOutcome === "uncertain" &&
-                  !(
-                    kind === "submission" &&
-                    submissionId !== undefined &&
-                    deps.queueHoldsSubmission?.(ref, submissionId)
-                  )) ||
+                  !deliveryOwnsSubmission()) ||
                 operation.preparation.model === "uncertain" ||
                 operation.preparation.reattach === "uncertain"
               )
@@ -315,6 +322,9 @@ export const createSessionOperationOwner = (deps: {
     });
   return {
     run,
+    // Codex reads context with thread/resume. It needs the same exclusive replay window as reattach.
+    runContextRead: <A, E, R>(ref: AgentSessionLiveRef, read: Effect.Effect<A, E, R>) =>
+      ref.runtimeKind === "codex" ? supervise(gate.run(agentSessionRefKey(ref), read)) : read,
     queueOwnership: {
       /** Runs a queue change that needs no live runtime, such as Remove or Dismiss. */
       runQueueMaintenance: <A, E>(target: AgentMessageTarget, work: Effect.Effect<A, E>) =>

@@ -8,7 +8,7 @@ import type { TaskWorkflowResolver } from "../../ports/task-workflow-port";
 import type { TaskStorePort } from "../../ports/task-repository-ports";
 import type { RuntimeRegistryPort } from "../../ports/runtime-registry-port";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
-import type { AgentRuntimeQueryPort } from "../../ports/agent-runtime-query-port";
+import type { LaunchModelDependencies } from "../runtimes/runtime-model-selection";
 import type { GitPort } from "../../ports/git-port";
 import type { TaskSessionStartPreparationService } from "../tasks/worktrees/task-session-start-preparation-service";
 import type { Effect } from "effect";
@@ -27,7 +27,8 @@ import type { SessionLaunchRuntimePort } from "../../ports/session-launch-runtim
 import type { AgentMessageDeliveryService } from "./agent-message-delivery-service";
 import type { EventPublishingTaskService } from "../tasks/event-publishing-task-service";
 
-export type WorkflowLaunchPreparationDependencies = {
+export type WorkflowLaunchPreparationDependencies = LaunchModelDependencies & {
+  supportsSubagents: boolean;
   /** The runner of the sessions that the launch starts. */
   runnerId: string;
   resolveParts: (
@@ -44,7 +45,6 @@ export type WorkflowLaunchPreparationDependencies = {
   git: Pick<GitPort, "canonicalizePath">;
   definitions: RuntimeDefinitionsService;
   registry: Pick<RuntimeRegistryPort, "requireReady" | "status">;
-  queries: Pick<AgentRuntimeQueryPort, "loadRuntimeCatalog">;
   provider: Pick<GitProviderService, "getContext">;
   runtime: Pick<SessionLaunchRuntimePort, "read">;
 };

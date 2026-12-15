@@ -1,4 +1,8 @@
-import { agentPromptPlaceholderValues, ODT_BROWSER_TOOL_NAMES } from "@openducktor/contracts";
+import {
+  agentPromptPlaceholderValues,
+  ODT_BROWSER_TOOL_NAMES,
+  ODT_SUBAGENT_TOOL_NAMES,
+} from "@openducktor/contracts";
 import { describe, expect, test } from "bun:test";
 import { buildReadOnlyPermissionRejectionMessage } from "./agent-prompts";
 import { EMPTY_PROMPT_SETTINGS, type PromptSettings } from "../../task-workflow/prompt-layers";
@@ -52,6 +56,21 @@ const expectHeadingsInOrder = (prompt: string, headings: string[]) => {
 };
 
 describe("buildAgentSystemPrompt", () => {
+  test("names the available delegation tools without repeating their schemas", () => {
+    const prompt = systemPromptForRole("build");
+    for (const tool of ODT_SUBAGENT_TOOL_NAMES) {
+      expect(prompt).toContain(tool);
+      expect(prompt).not.toContain(`${tool}({`);
+    }
+    const legacy = specPlanBuildWorkflow.prompts.systemPrompt({
+      role: "build",
+      task: taskContext,
+      supportsSubagents: false,
+      settings: EMPTY_PROMPT_SETTINGS,
+    });
+    expect(legacy.prompt).not.toContain("odt_start_subagent");
+  });
+
   test.each([
     ["spec", "spec"],
     ["planner", "plan"],

@@ -26,7 +26,11 @@ import { createAgentMessageDeliveryService } from "../agent-message-delivery-ser
 import { createTaskSessionOperations } from "../task-session-operations";
 import { createRuntimeRegistryPort } from "../../tasks/test-support/task-workflow-harness";
 import { createTestRuntimeAdmissionGate } from "../../../test-support/runtime-admission-test-gate";
-import { type AgentModelCatalog, agentSessionRefKey } from "@openducktor/core";
+import {
+  type AgentModelCatalog,
+  agentSessionRefKey,
+  withModelAvailability,
+} from "@openducktor/core";
 import {
   type AgentSessionControlSendInput,
   type AgentSessionModelSelection,
@@ -35,6 +39,7 @@ import {
   type IssueType,
   type RuntimeKind,
   type RuntimeProfileId,
+  type RuntimeProfileSettings,
   type WorkflowLaunchRequest,
   RUNTIME_DESCRIPTORS_BY_KIND,
   GITHUB_PROVIDER_DESCRIPTOR,
@@ -91,6 +96,7 @@ export const createLaunchHarness = async (
   gates: {
     /** The runtime profile ID to register in the harness (defaults to the runtime kind). */
     runtimeProfileId?: string;
+    modelPreferences?: Pick<RuntimeProfileSettings, "name" | "disabledModels">;
     /** The version that the registry reads from the runtime executable. */
     runtimeVersion?: string | null;
     holdRelease?: Effect.Effect<void>;
@@ -346,7 +352,7 @@ export const createLaunchHarness = async (
     now: () => timestamp,
   });
   const runtime = createAgentSessionLiveStateService({
-    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
+    readModelPreferences: (_, id) => Effect.succeed(gates.modelPreferences ?? { name: id }),
     processStartAdmission: createInMemoryProcessStartAdmission(),
     batchPublications: unbatchedPublications,
     adapterRegistry: createLiveSessionAdapterRegistry(),
@@ -643,6 +649,7 @@ export const createLaunchHarness = async (
   });
   const service = createWorkflowLaunchService({
     runnerId: TEST_RUNNER_ID,
+    supportsSubagents: true,
     taskWorkflows,
     messageDelivery,
     resolveParts: (parts) => Effect.succeed(parts),
@@ -654,6 +661,7 @@ export const createLaunchHarness = async (
     git,
     definitions: { listRuntimeDefinitions: () => [descriptor] },
     registry,
+    readModelPreferences: (_, id) => Effect.succeed(gates.modelPreferences ?? { name: id }),
     queries: {
       loadRuntimeCatalog: (input) =>
         Effect.sync(() => {
@@ -671,18 +679,25 @@ export const createLaunchHarness = async (
                 variants: ["medium", "high"],
                 speedLevels: modelSpeedLevels,
               },
+              {
+                id: "provider/other",
+                providerId: "provider",
+                providerName: "Provider",
+                modelId: "other",
+                modelName: "Other",
+                variants: [],
+              },
             ],
             defaultModelsByProvider: {},
           };
           if (catalogSpeedAvailability) {
             catalog.speedAvailability = catalogSpeedAvailability;
           }
-          return {
-            models: {
-              status: "available" as const,
-              catalog,
-            },
-          };
+          return withModelAvailability(
+            { models: { status: "available", catalog } },
+            gates.modelPreferences?.disabledModels ?? [],
+            gates.modelPreferences?.name,
+          );
         }),
     },
     provider: {

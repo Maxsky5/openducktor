@@ -1,3 +1,4 @@
+import { subagentLinkSchema } from "./managed-subagent-schemas";
 import { sideChatSchema, sideChatStartResultSchema } from "./side-chat-schemas";
 import { sessionSnoozeSchema } from "./session-snooze-schemas";
 import { z } from "zod";
@@ -362,6 +363,9 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   side_chat_start: sideChatStartResultSchema,
   side_chat_update_title: voidResultSchema,
   side_chats_list: z.array(sideChatSchema),
+  subagent_result_resend: voidResultSchema,
+  subagent_stop: voidResultSchema,
+  subagents_list: z.array(subagentLinkSchema),
   system_get_platform: appPlatformSchema,
   system_list_open_in_tools: z.array(systemOpenInToolInfoSchema),
   system_open_directory_in_tool: okResultSchema,

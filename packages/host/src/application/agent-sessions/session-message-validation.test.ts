@@ -135,6 +135,7 @@ const setup = (
     pauseForStop: () => Effect.void,
     readSessionRootRefs: () => Effect.succeed([recipient]),
     turnPreparation: createSessionTurnPreparation({
+      supportsSubagents: true,
       taskWorkflows: builtinTaskWorkflows,
       taskReader,
       queries,
@@ -287,6 +288,40 @@ const setup = (
 };
 
 describe("message delivery uses prepared session settings", () => {
+  test.each([
+    ["steer", "running", "idle"],
+    ["new_turn", "idle", "running"],
+    ["new_turn", "idle", "waiting_for_question"],
+    ["steer", "waiting_for_permission", "waiting_for_permission"],
+  ] as const)(
+    "keeps a notice pending if %s readiness changes from %s to %s before issue",
+    async (delivery, initial, changed) => {
+      const h = setup("codex", undefined, [initial, changed]);
+      try {
+        let issued = false;
+        const outcome = await Effect.runPromise(
+          h.delivery.sendNotice(
+            {
+              ...h.target,
+              delivery,
+              submissionId: "notification",
+              parts: [{ kind: "text", text: "Result" }],
+            },
+            {
+              onSent: () => {
+                issued = true;
+              },
+            },
+          ),
+        );
+        expect(outcome.kind).toBe("busy");
+        expect(issued).toBe(false);
+        expect(h.native.sends).toBe(0);
+      } finally {
+        await Effect.runPromise(h.commands.shutdownOperations());
+      }
+    },
+  );
   test("refuses a steer after the foreground ends while background work stays running", async () => {
     const h = setup("opencode");
     h.setActivity("running");

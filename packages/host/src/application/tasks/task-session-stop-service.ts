@@ -3,7 +3,10 @@ import { resolveRuntimeProfileId, type AgentSessionStopTarget } from "@openduckt
 import { Effect } from "effect";
 import { hasSameAgentSessionIdentity } from "../../domain/agent-session-identity";
 import { type HostError, HostValidationError } from "../../effect/host-errors";
-import type { RuntimeRegistryPort } from "../../ports/runtime-registry-port";
+import type { RuntimeRegistryCallsPort } from "../../ports/runtime-registry-port";
+import type { SessionLaunchRuntimePort } from "../../ports/session-launch-runtime-port";
+import type { AgentMessageDeliveryService } from "../agent-sessions/agent-message-delivery-service";
+import type { SubagentCoordinator } from "../subagents/subagent-coordinator";
 import type { TaskStorePort, TaskStoreError } from "../../ports/task-repository-ports";
 import type { RuntimeDefinitionsService } from "../runtimes/runtime-definitions-service";
 import { resolveRuntimeDescriptor } from "../runtimes/runtime-request-resolution";
@@ -19,14 +22,11 @@ export type TaskSessionStopService = {
 
 const loadTargetSession = (
   taskReader: Pick<TaskStorePort, "listAgentSessionsForTasks">,
-  taskId: string,
   request: AgentSessionStopTarget,
 ) =>
   Effect.gen(function* () {
-    const sessions = yield* loadTaskSessions(taskReader, {
-      workspaceId: request.workspaceId,
-      taskId,
-    });
+    const { workspaceId, taskId } = request;
+    const sessions = yield* loadTaskSessions(taskReader, { workspaceId, taskId });
     const session = sessions.find((entry) => hasSameAgentSessionIdentity(entry, request));
     if (!session) {
       return yield* Effect.fail(
@@ -34,7 +34,7 @@ const loadTargetSession = (
           field: "session",
           message: `Agent session ${request.externalSessionId} (${request.runtimeKind}, ${request.workingDirectory}) was not found for task ${taskId}`,
           details: {
-            workspaceId: request.workspaceId,
+            workspaceId,
             taskId,
             externalSessionId: request.externalSessionId,
             runtimeKind: request.runtimeKind,
@@ -48,23 +48,41 @@ const loadTargetSession = (
 
 export const createTaskSessionStopService = ({
   runtimeDefinitionsService,
-  runtimeRegistry,
+  sessionControls,
   taskReader,
 }: {
   runtimeDefinitionsService: RuntimeDefinitionsService;
-  runtimeRegistry: Pick<RuntimeRegistryPort, "stopSession">;
+  sessionControls: Pick<SessionLaunchRuntimePort, "read" | "stopSession"> & {
+    withDescendants: SubagentCoordinator["withDescendants"];
+    pauseForStop: AgentMessageDeliveryService["pauseForStop"];
+    stopDetached: RuntimeRegistryCallsPort["stopSession"];
+  };
   taskReader: Pick<TaskStorePort, "listAgentSessionsForTasks">;
 }): TaskSessionStopService => ({
   agentSessionStop(input) {
     return Effect.gen(function* () {
       yield* resolveRuntimeDescriptor(runtimeDefinitionsService, input.runtimeKind);
-      const session = yield* loadTargetSession(taskReader, input.taskId, input);
-      yield* runtimeRegistry.stopSession({
+      const session = yield* loadTargetSession(taskReader, input);
+      const target = {
         runtimeKind: input.runtimeKind,
         runtimeProfileId: resolveRuntimeProfileId(session.runtimeKind, session.runtimeProfileId),
         externalSessionId: session.externalSessionId,
         workingDirectory: session.workingDirectory,
-      });
+      };
+      const ref = { ...target, workspaceId: input.workspaceId, runnerId: session.runnerId };
+      const observed = yield* sessionControls.read(ref);
+      if (observed.type === "live") {
+        yield* sessionControls.stopSession(ref);
+      } else {
+        // A saved session can still run in a shared runtime without a live attachment.
+        yield* sessionControls.withDescendants(ref, (stopChildren) =>
+          Effect.gen(function* () {
+            yield* stopChildren(ref);
+            yield* sessionControls.pauseForStop(ref);
+            yield* sessionControls.stopDetached(target);
+          }),
+        );
+      }
       return { ok: true };
     });
   },

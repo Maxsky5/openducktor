@@ -100,6 +100,9 @@ describe("withToolDetailsOnDemand", () => {
       "openducktor_odt_create_task",
       "mcp__openducktor__odt_update_task",
       "odt_set_task_artifact",
+      "odt_start_subagent",
+      "mcp__openducktor__odt_start_subagent",
+      "openducktor_odt_start_subagent",
     ])
       expect(
         compactPart(

@@ -7,7 +7,10 @@ import { AgentSessionResumeError } from "../../ports/agent-session-resume-error"
 import type { AgentSessionOperationPolicy } from "./agent-session-operation-policy";
 import { createSessionOperationOwner } from "./session-operation-owner";
 import { reconcileAcceptedOutcome, sendOutcome } from "./agent-message-send-outcome";
-import { AgentSessionAcceptanceUnknownError } from "../../ports/agent-session-send-error";
+import {
+  AgentSessionAcceptanceUnknownError,
+  AgentSessionBusyError,
+} from "../../ports/agent-session-send-error";
 import { createLiveSessionAdapterRegistry } from "../../adapters/agent-sessions/live-session-adapter-registry";
 import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { createAgentSessionLiveStateService } from "./agent-session-live-state-service";
@@ -341,9 +344,38 @@ describe("session execution ownership", () => {
     }
   });
 
+  test("a busy parent defers an automatic notice without publishing a user send failure", async () => {
+    const { owner, events } = setup({
+      deliveryOwnsSubmission: (_, id) => id === "notice",
+    });
+    try {
+      for (const id of ["notice", "direct"]) {
+        const outcome = await Effect.runPromise(
+          sendOutcome(
+            owner.run(
+              target,
+              "submission",
+              Effect.fail(new AgentSessionBusyError({ message: "Still working", cause: null })),
+              id,
+            ),
+          ),
+        );
+        expect(outcome.kind).toBe("busy");
+        const last = events.at(-1);
+        if (last?.type !== "session_operation_updated") throw new Error("Missing observation");
+        expect(last.observation.pending).toBe(false);
+        expect(last.observation.failure?.message).toBe(
+          id === "direct" ? "Still working" : undefined,
+        );
+      }
+    } finally {
+      await Effect.runPromise(owner.shutdown());
+    }
+  });
+
   test("an uncertain submission that the queue holds does not block later operations", async () => {
     const { owner } = setup({
-      queueHoldsSubmission: (_ref, submissionId) => submissionId === "queued-submission",
+      deliveryOwnsSubmission: (_ref, submissionId) => submissionId === "queued-submission",
     });
     const sendUncertain = (submissionId: string) =>
       Effect.runPromise(

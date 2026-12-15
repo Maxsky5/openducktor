@@ -2,7 +2,6 @@ import type { RunnerLifecyclePort } from "../../../ports/runner-lifecycle-port";
 import type { WorkspaceSettingsError } from "../../../application/workspaces/workspace-settings-service";
 import type { NotificationService } from "../../../application/notifications/notification-service";
 import type { AutopilotService } from "../../../application/autopilot/autopilot-service";
-import type { SessionLaunchControls } from "../../../application/agent-sessions/session-launch-types";
 import { Effect } from "effect";
 import type { TaskAssetStagingService } from "../../../application/task-assets/task-asset-staging-service";
 import type {
@@ -39,12 +38,13 @@ export const createNodeHostRouterLifecycle = ({
   shutdownWorkspaceImports,
   shutdownWorkspaceSessionPersistence,
   drainSessionFacts,
+  shutdownSubagents,
+  shutdownSessionLaunches,
   shutdownMessageDeliveries,
   unsubscribeImportCatalogs,
   notifications,
   sessionSnoozes,
   autopilot,
-  sessionLaunches,
   azureDevOpsConnection,
   workspaceProviderSetup,
   runner,
@@ -60,6 +60,8 @@ export const createNodeHostRouterLifecycle = ({
   shutdownWorkspaceSessionPersistence: () => Effect.Effect<void>;
   /** Seals the session fact journal of the runner and waits until the server applied it. */
   drainSessionFacts: () => Effect.Effect<void, HostError>;
+  shutdownSubagents: () => Effect.Effect<void>;
+  shutdownSessionLaunches: () => Effect.Effect<void>;
   shutdownMessageDeliveries: () => Effect.Effect<void>;
   unsubscribeImportCatalogs: (() => void) | undefined;
   notifications: Pick<NotificationService, "initialize" | "dispose">;
@@ -70,7 +72,6 @@ export const createNodeHostRouterLifecycle = ({
   };
   autopilot: Pick<AutopilotService, "initialize" | "dispose">;
   assets: { taskStoreConnectionShutdownStep: HostShutdownStep };
-  sessionLaunches: Pick<SessionLaunchControls, "shutdown">;
   azureDevOpsConnection?: Pick<AzureDevOpsConnectionPort, "shutdown"> | undefined;
   workspaceProviderSetup: {
     shutdown(): Effect.Effect<void, import("../../../effect/host-errors").HostError>;
@@ -146,8 +147,10 @@ export const createNodeHostRouterLifecycle = ({
               { label: "session snoozes", run: sessionSnoozes.dispose },
               { label: "notifications", run: notifications.dispose },
               { label: "workspace session imports", run: shutdownWorkspaceImports },
+              // Subagent launches settle on the message delivery workers.
+              { label: "subagents", run: shutdownSubagents },
+              { label: "session launches", run: shutdownSessionLaunches },
               { label: "queued message deliveries", run: shutdownMessageDeliveries },
-              { label: "session launches", run: () => sessionLaunches.shutdown() },
               { label: "workspace session renames", run: shutdownWorkspaceSessionPersistence },
               { label: "task sync loop", run: stopTaskSyncLoop },
               // Detection passes read the task store, so they stop before it closes.

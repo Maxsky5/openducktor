@@ -72,12 +72,12 @@ export const isOdtSubagentToolName = (name: string): name is OdtSubagentToolName
 export const ODT_EVERY_SESSION_TOOL_NAMES = [
   ODT_WORKSPACE_DISCOVERY_TOOL_NAME,
   ...ODT_SESSION_TOOL_NAMES,
+  ...ODT_SUBAGENT_TOOL_NAMES,
 ] as const;
 
 export const ODT_WORKFLOW_AGENT_TOOL_NAMES = [
   ...ODT_ROLE_TOOL_NAMES,
   ...ODT_EVERY_SESSION_TOOL_NAMES,
-  ...ODT_SUBAGENT_TOOL_NAMES,
 ] as const;
 
 /**

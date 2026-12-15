@@ -5,6 +5,10 @@ import {
   sessionSnoozeWakeSchema,
 } from "@openducktor/contracts";
 import {
+  type SubagentStop,
+  type SubagentResultResend,
+  subagentStopSchema,
+  subagentResultResendSchema,
   type SideChatStart,
   type SideChatDiscardUnused,
   type SideChatUpdateTitle,
@@ -181,6 +185,18 @@ export class HostAgentSessionLiveClient {
       "agent_session_message_queue_manage",
       agentMessageQueueManageInputSchema.parse(input),
     );
+  }
+
+  async subagentsList(input: WorkspaceRef, options?: InvokeOptions) {
+    return this.invokeFn("subagents_list", workspaceRefSchema.parse(input), options);
+  }
+
+  async subagentStop(input: SubagentStop) {
+    return this.invokeFn("subagent_stop", subagentStopSchema.parse(input));
+  }
+
+  async subagentResultResend(input: SubagentResultResend) {
+    return this.invokeFn("subagent_result_resend", subagentResultResendSchema.parse(input));
   }
 
   async sideChatStart(input: SideChatStart) {

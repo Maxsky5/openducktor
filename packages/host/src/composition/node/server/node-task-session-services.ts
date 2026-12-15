@@ -84,7 +84,8 @@ export const createNodeTaskSessionServices = ({
   naming,
   workflowLaunch,
   pauseForStop,
-  queueHoldsSubmission,
+  deliveryOwnsSubmission,
+  subagents,
   savedSessions,
   claudeSessionMetadata,
   prepareRolePolicy,
@@ -125,7 +126,10 @@ export const createNodeTaskSessionServices = ({
     >[0]["readSessionRootRefs"];
   };
   naming: NamingService;
-  workflowLaunch: Pick<Parameters<typeof createWorkflowLaunchService>[0], "resolveParts"> & {
+  workflowLaunch: Pick<
+    Parameters<typeof createWorkflowLaunchService>[0],
+    "resolveParts" | "readModelPreferences" | "supportsSubagents"
+  > & {
     /** The message queues of the server. Queued messages also block a runtime handoff. */
     messageDelivery: Pick<
       ReturnType<typeof import("./node-message-delivery").createNodeMessageDelivery>,
@@ -135,8 +139,18 @@ export const createNodeTaskSessionServices = ({
     queryReads: AgentRuntimeQueryDependencies["reads"];
   };
   pauseForStop: Parameters<typeof createAgentSessionCommandService>[0]["pauseForStop"];
-  queueHoldsSubmission: NonNullable<
-    Parameters<typeof createAgentSessionCommandService>[0]["queueHoldsSubmission"]
+  subagents: () => Pick<
+    import("../../../application/subagents/subagent-coordinator").SubagentCoordinator,
+    | "hasWork"
+    | "family"
+    | "onInputIssued"
+    | "withOwnerCleanup"
+    | "prepareSubagent"
+    | "prepareHandoff"
+    | "rebind"
+  >;
+  deliveryOwnsSubmission: NonNullable<
+    Parameters<typeof createAgentSessionCommandService>[0]["deliveryOwnsSubmission"]
   >;
   /** The saved chats and tasks that own sessions and worktrees. */
   savedSessions: Pick<
@@ -176,6 +190,7 @@ export const createNodeTaskSessionServices = ({
         observation: { ...observation, runnerId },
       }),
     taskActivityGuard: createRuntimeTaskActivityGuard({
+      withOwnerCleanup: (refs, work) => subagents().withOwnerCleanup(refs, work),
       runnerId,
       runtimeRegistry: taskServiceInput.runtimeRegistry,
       hasUnresolvedTaskHandoff: (ref) =>
@@ -256,6 +271,7 @@ export const createNodeTaskSessionServices = ({
   };
   const agentRuntimeQueries = createAgentRuntimeQueryService(agentRuntimeQueryInput);
   const turnPreparation = createSessionTurnPreparation({
+    supportsSubagents: workflowLaunch.supportsSubagents,
     settings: taskServiceInput.workspaceSettingsService,
     settingsConfig: taskServiceInput.settingsConfig,
     queries: agentRuntimeQueries,
@@ -272,7 +288,9 @@ export const createNodeTaskSessionServices = ({
   > = {
     repositoryPolicy,
     pauseForStop,
-    queueHoldsSubmission,
+    deliveryOwnsSubmission,
+    onInputIssued: (ref) => subagents().onInputIssued(ref),
+    prepareSubagent: (ref) => subagents().prepareSubagent(ref),
     readSessionRootRefs,
     turnPreparation,
     goalRules,
@@ -299,6 +317,11 @@ export const createNodeTaskSessionServices = ({
     createHandoff: composeRuntimeHandoff({
       runnerId,
       assets: savedSessions,
+      subagents: {
+        family: (ref) => subagents().family(ref),
+        prepareHandoff: (...args) => subagents().prepareHandoff(...args),
+        rebind: (chat, target) => subagents().rebind(chat, target),
+      },
       sideChatServices: {
         store: savedSessions.sideChats,
         turns: savedSessions.agentSessionTurnStore,
@@ -321,6 +344,7 @@ export const createNodeTaskSessionServices = ({
       runtime: live,
       hasScheduledWork: (members) =>
         Effect.gen(function* () {
+          if (members.some(subagents().hasWork)) return true;
           const queued = new Set(
             workflowLaunch.messageDelivery
               .listQueues(members[0]!)
@@ -394,7 +418,9 @@ export const createNodeTaskSessionServices = ({
   });
   const workflowLaunchService = createWorkflowLaunchService({
     runnerId,
+    supportsSubagents: workflowLaunch.supportsSubagents,
     messageDelivery: workflowLaunch.messageDelivery,
+    readModelPreferences: workflowLaunch.readModelPreferences,
     resolveParts: workflowLaunch.resolveParts,
     queries: agentRuntimeQueries,
     settings: taskServiceInput.workspaceSettingsService,
