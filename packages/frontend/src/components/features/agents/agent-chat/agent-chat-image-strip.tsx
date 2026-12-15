@@ -545,8 +545,8 @@ const AgentChatImageStripView = memo(function AgentChatImageStripView({
                 aria-label={tile.pending ? `Reading ${tile.label}` : `Loading ${tile.label}`}
                 style={tile.aspectRatio ? { aspectRatio: String(tile.aspectRatio) } : undefined}
                 className={cn(
-                  "flex h-24 shrink-0 overflow-hidden rounded-lg border border-border bg-card",
-                  !tile.aspectRatio && "w-36",
+                  "flex h-36 shrink-0 overflow-hidden rounded-lg border border-border bg-card",
+                  !tile.aspectRatio && "w-48",
                 )}
               >
                 <Skeleton className="size-full rounded-none motion-reduce:animate-none" />
@@ -560,13 +560,13 @@ const AgentChatImageStripView = memo(function AgentChatImageStripView({
                 key={tile.id}
                 role="alert"
                 title={tile.message}
-                className="flex h-24 w-44 shrink-0 flex-col justify-start gap-1 overflow-hidden rounded-lg border border-destructive-border bg-destructive-surface p-2 text-destructive-surface-foreground"
+                className="flex h-36 w-48 shrink-0 flex-col justify-start gap-1 overflow-hidden rounded-lg border border-destructive-border bg-destructive-surface p-2.5 text-destructive-surface-foreground"
               >
                 <div className="flex items-center gap-1.5 text-[11px] font-medium">
                   <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0" />
                   <span className="min-w-0 truncate">{tile.label}</span>
                 </div>
-                <p className="line-clamp-3 text-[11px] leading-4 opacity-90">{tile.message}</p>
+                <p className="line-clamp-5 text-[11px] leading-4 opacity-90">{tile.message}</p>
               </div>
             );
           }
@@ -585,13 +585,13 @@ const AgentChatImageStripView = memo(function AgentChatImageStripView({
               aria-label={`Open ${tile.label}`}
               title={tile.filePath ?? tile.label}
               onClick={() => openTileById(tile.id)}
-              className="flex h-24 shrink-0 cursor-zoom-in overflow-hidden rounded-lg border border-border bg-card shadow-2xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex h-36 shrink-0 cursor-zoom-in overflow-hidden rounded-lg border border-border bg-card shadow-2xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <div
                 style={aspectRatio ? { aspectRatio: String(aspectRatio) } : undefined}
                 className={cn(
                   "flex h-full items-center justify-center overflow-hidden bg-muted/40",
-                  !aspectRatio && "min-w-24 max-w-52",
+                  !aspectRatio && "min-w-28 max-w-72",
                 )}
               >
                 <img
@@ -623,11 +623,11 @@ const AgentChatImageStripView = memo(function AgentChatImageStripView({
             disabled={!scrollEdges.canPrev}
             onClick={() => scrollByDirection(-1)}
             className={cn(
-              "absolute left-1 top-1/2 z-10 size-7 -translate-y-1/2 rounded-full border border-border bg-card/95 text-foreground shadow-sm transition-opacity duration-150 hover:bg-card motion-reduce:transition-none",
+              "absolute left-1.5 top-1/2 z-10 size-8 -translate-y-1/2 rounded-full border border-border bg-card/95 text-foreground shadow-sm transition-opacity duration-150 hover:bg-card motion-reduce:transition-none",
               !scrollEdges.canPrev && "pointer-events-none opacity-0 disabled:opacity-0",
             )}
           >
-            <ChevronLeft aria-hidden="true" className="size-3.5" />
+            <ChevronLeft aria-hidden="true" className="size-4" />
           </Button>
           <Button
             ref={nextButtonRef}
@@ -638,11 +638,11 @@ const AgentChatImageStripView = memo(function AgentChatImageStripView({
             disabled={!scrollEdges.canNext}
             onClick={() => scrollByDirection(1)}
             className={cn(
-              "absolute right-1 top-1/2 z-10 size-7 -translate-y-1/2 rounded-full border border-border bg-card/95 text-foreground shadow-sm transition-opacity duration-150 hover:bg-card motion-reduce:transition-none",
+              "absolute right-1.5 top-1/2 z-10 size-8 -translate-y-1/2 rounded-full border border-border bg-card/95 text-foreground shadow-sm transition-opacity duration-150 hover:bg-card motion-reduce:transition-none",
               !scrollEdges.canNext && "pointer-events-none opacity-0 disabled:opacity-0",
             )}
           >
-            <ChevronRight aria-hidden="true" className="size-3.5" />
+            <ChevronRight aria-hidden="true" className="size-4" />
           </Button>
         </>
       ) : null}

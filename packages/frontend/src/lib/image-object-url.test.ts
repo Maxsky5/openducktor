@@ -74,8 +74,8 @@ describe("image-object-url", () => {
       _source: ImageBitmapSource,
       options?: ImageBitmapOptions,
     ): Promise<ImageBitmap> => ({
-      width: 384,
-      height: options?.resizeHeight ?? 240,
+      width: 576,
+      height: options?.resizeHeight ?? 360,
       close: () => {
         bitmapClosed += 1;
       },
@@ -117,7 +117,7 @@ describe("image-object-url", () => {
       expect(bitmapClosed).toBe(1);
 
       // Small raster images, unknown heights, and SVGs stay on their original URL.
-      await warmCachedBase64Image(small, small.mediaType, small.bytesBase64, { height: 240 });
+      await warmCachedBase64Image(small, small.mediaType, small.bytesBase64, { height: 360 });
       expect(getCachedThumbnailImageUrl(small)).toBeUndefined();
       await warmCachedBase64Image(svg, svg.mediaType, svg.bytesBase64, { height: 1200 });
       expect(getCachedThumbnailImageUrl(svg)).toBeUndefined();

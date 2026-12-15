@@ -5,8 +5,8 @@ import {
 } from "@openducktor/frontend-core/queries/image-cache-budget";
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 
-/** Max pixel height for downscaled strip and filmstrip thumbnails (~2.5x the 94px strip height). */
-const THUMBNAIL_MAX_HEIGHT_PX = 240;
+/** Max pixel height for downscaled strip and filmstrip thumbnails (~2.5x the 144px strip height). */
+const THUMBNAIL_MAX_HEIGHT_PX = 360;
 
 const DOWNSCALABLE_MEDIA_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
