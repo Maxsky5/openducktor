@@ -81,6 +81,9 @@ export const localImageQueryOptions = (runnerId: RunnerId | null, path: string) 
       });
       return result;
     },
+    // `queryFn` already returns `existing` when unchanged; keeping object identity preserves the
+    // warmed blob and thumbnail URLs registered for `result`.
+    structuralSharing: false,
     staleTime: Infinity,
     retryOnMount: false,
   });

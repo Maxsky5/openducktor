@@ -16,6 +16,39 @@ const decodePromiseByOwner = new WeakMap<CachedImageOwner, Promise<void>>();
 const thumbnailUrlByOwner = new WeakMap<CachedImageOwner, string>();
 const thumbnailPromiseByOwner = new WeakMap<CachedImageOwner, Promise<string | undefined>>();
 const boundClientsByOwner = new WeakMap<CachedImageOwner, WeakSet<QueryClient>>();
+const retainersByUrl = new Map<string, number>();
+const pendingRevokes = new Set<string>();
+
+const revokeObjectUrlWhenReleased = (url: string): void => {
+  if ((retainersByUrl.get(url) ?? 0) > 0) {
+    pendingRevokes.add(url);
+    return;
+  }
+  URL.revokeObjectURL(url);
+};
+
+/**
+ * Keeps a cached `blob:` URL alive until the returned release callback runs, so open modal
+ * galleries that snapshot URLs stay readable if the underlying query refreshes or evicts.
+ */
+export const retainCachedImageUrl = (url: string): (() => void) => {
+  if (!url.startsWith("blob:")) return () => {};
+  retainersByUrl.set(url, (retainersByUrl.get(url) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const remaining = (retainersByUrl.get(url) ?? 0) - 1;
+    if (remaining > 0) {
+      retainersByUrl.set(url, remaining);
+      return;
+    }
+    retainersByUrl.delete(url);
+    if (pendingRevokes.delete(url)) {
+      URL.revokeObjectURL(url);
+    }
+  };
+};
 
 export type ImageUrlEvictionBinding = {
   client: QueryClient;
@@ -142,11 +175,11 @@ export const getCachedBase64ImageUrl = (
           objectUrlByOwner.delete(owner);
           blobByOwner.delete(owner);
           decodePromiseByOwner.delete(owner);
-          URL.revokeObjectURL(boundUrl);
+          revokeObjectUrlWhenReleased(boundUrl);
           const thumbUrl = thumbnailUrlByOwner.get(owner);
           if (thumbUrl !== undefined) {
             thumbnailUrlByOwner.delete(owner);
-            URL.revokeObjectURL(thumbUrl);
+            revokeObjectUrlWhenReleased(thumbUrl);
           }
           thumbnailPromiseByOwner.delete(owner);
         }

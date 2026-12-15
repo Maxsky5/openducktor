@@ -21,7 +21,7 @@ type CachedImageBudgetEntry = {
 type BudgetController = {
   budgetBytes: number;
   readonly entries: Map<string, CachedImageBudgetEntry>;
-  readonly queryHashByOwner: WeakMap<CachedImageOwner, string>;
+  readonly queryHashByOwner: WeakMap<object, string>;
 };
 
 const controllersByClient = new WeakMap<QueryClient, BudgetController>();
@@ -55,6 +55,9 @@ const ensureController = (
         event.action.type === "error")
     ) {
       const currentData = event.query.state.data;
+      if (currentData instanceof Object) {
+        controller.queryHashByOwner.set(currentData, queryHash);
+      }
       for (const [owner, callbacks] of entry.ownerCallbacks) {
         if (owner === currentData) continue;
         entry.ownerCallbacks.delete(owner);

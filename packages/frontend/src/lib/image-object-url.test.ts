@@ -7,6 +7,7 @@ import {
 import {
   getCachedBase64ImageUrl,
   getCachedThumbnailImageUrl,
+  retainCachedImageUrl,
   warmCachedBase64Image,
 } from "./image-object-url";
 
@@ -209,6 +210,111 @@ describe("image-object-url", () => {
       expect(thirdUrl).toStartWith("blob:");
       expect(thirdUrl).not.toBe(firstUrl);
       expect(revokeSpy).not.toHaveBeenCalledWith(thirdUrl);
+    } finally {
+      client.clear();
+      revokeSpy.mockRestore();
+    }
+  });
+
+  test("revokes owner-bound blob URLs when TanStack Query structural sharing publishes a new object", async () => {
+    const revokeSpy = spyOn(URL, "revokeObjectURL");
+    const client = createClientQueryClient();
+    attachImageCacheBudget(client, 1024);
+    try {
+      type ImagePayload = {
+        readonly kind: "image";
+        readonly rootPath: string;
+        readonly relativePath: string;
+        readonly mime: string;
+        readonly base64: string;
+        readonly revision: string;
+      };
+      const key = [
+        "filesystem",
+        "text-file",
+        "runner-1",
+        "/repo",
+        "shot.png",
+        "image-preview",
+      ] as const;
+      let revision = 1;
+      let lastRawResult: ImagePayload | null = null;
+
+      const queryOptions = {
+        queryKey: key,
+        queryFn: async (): Promise<ImagePayload> => {
+          const raw: ImagePayload = {
+            kind: "image",
+            rootPath: "/repo",
+            relativePath: "shot.png",
+            mime: "image/png",
+            base64: revision === 1 ? "AAAA" : "BBBB",
+            revision: `r${revision}`,
+          };
+          lastRawResult = raw;
+          recordCachedImageBytes(client, key, 40, raw);
+          return raw;
+        },
+        staleTime: Infinity,
+      };
+
+      await client.fetchQuery(queryOptions);
+      const published1 = client.getQueryData<ImagePayload>(key);
+      if (!published1) throw new Error("Expected published1 in cache.");
+      const url1 = getCachedBase64ImageUrl(published1, published1.mime, published1.base64, {
+        client,
+      });
+
+      revision = 2;
+      await client.invalidateQueries({ queryKey: key });
+      await client.fetchQuery(queryOptions);
+      const published2 = client.getQueryData<ImagePayload>(key);
+      if (!published2) throw new Error("Expected published2 in cache.");
+      // TanStack Query's default `replaceEqualDeep` builds a new object distinct from `raw`.
+      expect(published2).not.toBe(published1);
+      expect(published2).not.toBe(lastRawResult!);
+      expect(revokeSpy).toHaveBeenCalledWith(url1);
+
+      const url2 = getCachedBase64ImageUrl(published2, published2.mime, published2.base64, {
+        client,
+      });
+      expect(url2).toStartWith("blob:");
+      expect(url2).not.toBe(url1);
+
+      // Clearing or evicting the query must revoke `url2`, proving `published2` was registered.
+      client.removeQueries({ queryKey: key });
+      expect(revokeSpy).toHaveBeenCalledWith(url2);
+    } finally {
+      client.clear();
+      revokeSpy.mockRestore();
+    }
+  });
+
+  test("defers blob URL revocation while retained and revokes once the final retainer releases", () => {
+    const revokeSpy = spyOn(URL, "revokeObjectURL");
+    const client = createClientQueryClient();
+    attachImageCacheBudget(client, 1024);
+    try {
+      const key = ["local-image", "runner-1", "/retained.png"] as const;
+      const payload = { mediaType: "image/png", bytesBase64: "AAAA" };
+      client.setQueryData(key, payload);
+      recordCachedImageBytes(client, key, 40, payload);
+      const url = getCachedBase64ImageUrl(payload, payload.mediaType, payload.bytesBase64, {
+        client,
+        queryKey: key,
+      });
+
+      const releaseFirst = retainCachedImageUrl(url);
+      const releaseSecond = retainCachedImageUrl(url);
+      client.removeQueries({ queryKey: key });
+      expect(revokeSpy).not.toHaveBeenCalledWith(url);
+
+      releaseFirst();
+      releaseFirst();
+      expect(revokeSpy).not.toHaveBeenCalledWith(url);
+
+      releaseSecond();
+      expect(revokeSpy).toHaveBeenCalledWith(url);
     } finally {
       client.clear();
       revokeSpy.mockRestore();
