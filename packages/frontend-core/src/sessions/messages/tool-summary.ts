@@ -3,6 +3,9 @@ import {
   type AgentToolData,
   formatSessionId,
   isOdtSessionToolName,
+  isOdtSubagentToolName,
+  ODT_SUBAGENT_TOOL_RESPONSE_SCHEMAS,
+  type OdtSubagentToolName,
   parseSessionLink,
 } from "@openducktor/contracts";
 import { z } from "zod";
@@ -16,6 +19,8 @@ import { readDesignerToolSummary } from "./designer-tool-call";
 import { ODT_TOOL_CARDS, readOdtToolName, readOdtWorkflowsToolCallName } from "./odt-tool-call";
 import { questionToolDetails } from "./question-tool-parser";
 import { plural } from "../../lib/plural";
+import { runStatus } from "../session-view/subagent-run-details";
+import { parseToolOutput } from "./tool-output-utils";
 
 const OUTPUT_IGNORED_TOOL_NAMES = new Set([
   "read",
@@ -196,6 +201,32 @@ const extractTaskId = (input: AgentToolData | undefined): string | null => {
   return hasNonEmptyText(taskId) ? taskId.trim() : null;
 };
 
+function subagentToolSummary(tool: OdtSubagentToolName, meta: ToolMeta): string {
+  const output = getToolLifecyclePhase(meta) === "completed" ? meta.output : undefined;
+  switch (tool) {
+    case "odt_list_subagent_models": {
+      const page = parseToolOutput(ODT_SUBAGENT_TOOL_RESPONSE_SCHEMAS[tool], output);
+      return [
+        readInputString(meta.input, ["query"]),
+        page && (page.models.length || !page.problem) ? plural(page.models.length, "model") : null,
+        page?.remaining ? `${page.remaining} more` : null,
+        page?.problem?.reason,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    }
+    case "odt_get_subagent": {
+      const run = parseToolOutput(ODT_SUBAGENT_TOOL_RESPONSE_SCHEMAS[tool], output);
+      return run ? `${run.title} · ${runStatus(run)}` : "";
+    }
+    case "odt_start_subagent":
+      return readInputString(meta.input, ["title"]) ?? "";
+    case "odt_answer_subagent_question":
+    case "odt_stop_subagent":
+      return "";
+  }
+}
+
 /**
  * The compact summary of a Tool Call. A cancelled call with error text shows that text. The output
  * and the message text of a failed call hold its error, so they never become its summary: a reader
@@ -237,6 +268,9 @@ export const buildToolSummary = (
   }
   if (odtTool !== null && ODT_TOOL_CARDS.has(odtTool)) return "";
   if (lifecyclePhase === "preparing") return "";
+  if (odtTool !== null && isOdtSubagentToolName(odtTool)) {
+    return compactText(subagentToolSummary(odtTool, meta), 160);
+  }
   // A Workflow designer call names the workflow or role that it acts on, and what it changed.
   const designerTool = readOdtWorkflowsToolCallName(lowerTool);
   if (designerTool !== null) return readDesignerToolSummary(designerTool, meta);

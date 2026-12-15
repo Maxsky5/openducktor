@@ -1,9 +1,13 @@
+import { agentChatKey } from "@openducktor/frontend-core/lib/agent-session-identity";
+import { childRef } from "@openducktor/frontend-core/sessions/side-chat-model";
+import { isSubagentChat } from "@openducktor/frontend-core/queries/subagents";
 import { formatSessionLink } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useAgentSession } from "@openducktor/frontend-core/sessions/session-store-hooks";
 import {
+  childScope,
   addSideChatToDraft,
   sideChatAddress,
   SideChatContext,
@@ -15,7 +19,7 @@ import {
   SESSION_LINK_COPIED_MESSAGE,
   SIDE_CHAT_MENTION,
 } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
-import { AtSign, Link2 } from "lucide-react";
+import { ArrowLeft, AtSign, Link2 } from "lucide-react";
 import { use, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -29,12 +33,14 @@ import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
 import { useActiveWorkspace } from "@/state/app-state-provider";
 import type { ChildPanelTab } from "./session-panel-layout";
 import { nativeRows } from "./session-child-rows";
-import { ChildSurfaceContext, useSessionNativeRows } from "./session-child-tabs";
+import { ChildSurfaceContext, useChildTabs, useSessionNativeRows } from "./session-child-tabs";
+import { ChildRunDetails } from "./child-run-details";
 import { SideChatTitleActions } from "./side-chat-title-actions";
 
 export function SessionChildView({ tab }: { tab: ChildPanelTab }) {
   const workspace = useActiveWorkspace();
   const tabs = use(ChildSurfaceContext);
+  const parent = useChildTabs();
   if (tab.kind === "side_chat" && tab.sideChatId === null) {
     return (
       <div
@@ -52,7 +58,7 @@ export function SessionChildView({ tab }: { tab: ChildPanelTab }) {
   if (!tabs || !workspace) return null;
   if (tab.kind === "side_chat")
     return (
-      <SideChatContext value="child">
+      <SideChatContext value={childScope(tab.row.sideChat, parent?.sideChats)}>
         <SideChatView row={tab.row}>{tabs.renderChat(tab.row)}</SideChatView>
       </SideChatContext>
     );
@@ -133,7 +139,10 @@ function SideChatView({ row, children }: { row: SideChatRow; children: ReactNode
   const { sideChat, identity } = row;
   const { parent } = sideChat;
   const session = useAgentSession(identity);
-  const subagents = useSessionNativeRows(session, parent.workspaceId, row.links);
+  const subagents = useSessionNativeRows(session, childRef(sideChat), row.links);
+  const tabs = useChildTabs();
+  const previous = tabs?.sideChats.tree.byChild.get(agentChatKey(parent));
+  const managed = isSubagentChat(sideChat);
   const drafts = useClientConnection().drafts.chat;
   const { copyToClipboard } = useCopyToClipboard({ successMessage: SESSION_LINK_COPIED_MESSAGE });
   async function mentionInParent() {
@@ -145,8 +154,20 @@ function SideChatView({ row, children }: { row: SideChatRow; children: ReactNode
   }
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center justify-end gap-1 border-b border-border px-2 py-1">
-        {sideChat.used && !sideChat.readOnly && (
+      <div className="flex flex-wrap items-center justify-end gap-1 border-b border-border px-2 py-1">
+        {previous && (
+          <Button
+            variant="ghost"
+            size="xs"
+            className="mr-auto"
+            onClick={() => tabs?.open({ sideChat: previous })}
+          >
+            <ArrowLeft aria-hidden="true" />
+            Back to parent
+          </Button>
+        )}
+        {managed && <ChildRunDetails chat={sideChat} />}
+        {!managed && sideChat.used && !sideChat.readOnly && (
           <TooltipProvider disableHoverableContent>
             <Tooltip>
               <TooltipTrigger asChild>
@@ -185,7 +206,7 @@ function SideChatView({ row, children }: { row: SideChatRow; children: ReactNode
             },
           }}
         />
-        <SideChatTitleActions row={row} />
+        {!managed && <SideChatTitleActions row={row} />}
       </div>
       {sideChat.copy && (
         <p className="px-3 py-2 text-xs text-muted-foreground">

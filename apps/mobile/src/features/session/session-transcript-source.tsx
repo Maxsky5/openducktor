@@ -72,10 +72,9 @@ export function LiveSessionTranscript({
   const { identity, sessionKey, owner, sessionScope } = target;
   const { workspaceId } = target.workspace;
   const { runtimeReadiness } = interaction;
-  // Defer both the initial transcript mount (so the screen push starts before FlashList and
-  // Markdown parse the visible rows) and live streaming updates (so taps and keystrokes stay fast).
+  // Only a screen push needs a frame before the list mounts. A child shares the route.
   const liveSession = useAgentSession(identity);
-  const session = useDeferredValue(liveSession, null);
+  const session = useDeferredValue(liveSession, target.sideChat ? liveSession : null);
   const deferringInitialSession = liveSession !== null && session === null;
   const readModel = useAgentSessionReadModelStateContext();
   const { loadAgentSessionHistory } = useAgentOperationsContext();
@@ -163,22 +162,45 @@ export function ReadOnlySessionTranscript({
   onOpenSubagent,
 }: SourceProps): ReactElement {
   const { target, interaction } = useSessionScreen();
+  const history = useRuntimeTranscriptSessionHistory({
+    isOpen: true,
+    workspaceId: target.workspace.workspaceId,
+    target: {
+      ...target.identity,
+      runtimeProfileId: target.runtimeProfileId,
+      sessionScope: target.sessionScope,
+    },
+    runtimeReadinessState: interaction.runtimeReadiness.state,
+    liveSession: useAgentSession(target.identity),
+  });
+  return (
+    <HistoryTranscript
+      latestSignal={latestSignal}
+      onOpenSubagent={onOpenSubagent}
+      history={history}
+    />
+  );
+}
+
+type HistoryProps = SourceProps & {
+  history: ReturnType<typeof useRuntimeTranscriptSessionHistory>;
+};
+
+export function ArchivedSessionTranscript({ history, ...props }: HistoryProps) {
+  const session = useSessionTranscript(null);
+  return <HistoryTranscript {...props} history={{ ...history, session }} />;
+}
+
+function HistoryTranscript({ history, latestSignal, onOpenSubagent }: HistoryProps) {
+  const { target, interaction } = useSessionScreen();
   const { open: gateOpen } = useCommandGate();
   const { identity, runtimeProfileId, sessionKey, sessionScope } = target;
   const { workspaceId } = target.workspace;
   const { runtimeReadiness } = interaction;
-  const liveSession = useAgentSession(identity);
   const transcriptTarget = useMemo(
     () => ({ ...identity, runtimeProfileId, sessionScope }),
     [identity, runtimeProfileId, sessionScope],
   );
-  const history = useRuntimeTranscriptSessionHistory({
-    isOpen: true,
-    workspaceId,
-    target: transcriptTarget,
-    runtimeReadinessState: runtimeReadiness.state,
-    liveSession,
-  });
   const failedTranscriptAction = useMemo<AgentChatTranscriptNoticeAction | null>(
     () =>
       history.retryHistory

@@ -1,4 +1,9 @@
+import { refreshSubagentInventory, subagentInventoryOptions } from "../../queries/subagents";
+import { runnerWorkspaceKey } from "@openducktor/core";
+import { subagentLive } from "../subagent-live";
 import {
+  REMOTE_SUBAGENTS_CAPABILITY,
+  type SubagentLink,
   REMOTE_SESSION_SNOOZE_CAPABILITY,
   REMOTE_SIDE_CHATS_CAPABILITY,
   type SessionSnooze,
@@ -82,7 +87,15 @@ export function useSessionNavigationModel(
   },
 ): SessionNavigationModelResult {
   const queryClient = useQueryClient();
-  const { drafts, feedback, host } = useClientConnection();
+  const connection = useClientConnection();
+  const { drafts, feedback, host } = connection;
+  const store = subagentLive(connection);
+  const runs = useSyncExternalStore(store.subscribe, store.getState, store.getState);
+  const supportsSubagents = useHostCapability(REMOTE_SUBAGENTS_CAPABILITY);
+  const subagents = useQueries({
+    queries: supportsSubagents ? workspaces.map(subagentInventoryOptions) : [],
+    combine: toSessionNavigationReads<SubagentLink[]>,
+  });
   const includeUntouchedDraftId = options?.includeUntouchedDraftId ?? null;
   const allNewSessionDrafts = useVisibleNewWorkspaceSessionDrafts(
     drafts.newWorkspaceSessions,
@@ -201,6 +214,17 @@ export function useSessionNavigationModel(
           if (inventory) workspaceSources.sideChats = inventory;
           const snoozes = snoozeReads[index];
           if (snoozes) workspaceSources.snoozes = snoozes;
+          const links = subagents[index];
+          if (links) workspaceSources.subagents = links;
+          const liveRuns =
+            workspace.checkout &&
+            runs.get(
+              runnerWorkspaceKey({
+                runnerId: workspace.checkout.runnerId,
+                workspaceId: workspace.workspaceId,
+              }),
+            );
+          if (liveRuns) workspaceSources.runs = liveRuns.runs;
           if (workspaceDraftStartups) {
             workspaceSources.workspaceDraftStartups = workspaceDraftStartups;
           }
@@ -218,6 +242,8 @@ export function useSessionNavigationModel(
     grouping,
     inventories,
     snoozeReads,
+    subagents,
+    runs,
     listReadByKey,
     live,
     startupSessionsByWorkspace,
@@ -247,6 +273,10 @@ export function useSessionNavigationModel(
         });
         return;
       }
+      if (issue.source === "subagents" && supportsSubagents) {
+        void refreshSubagentInventory(queryClient, workspaceId);
+        return;
+      }
       if (issue.source === "side_chats" && supportsSideChats) {
         void refreshSideChatInventory(queryClient, workspaceId);
         return;
@@ -268,7 +298,7 @@ export function useSessionNavigationModel(
         );
       }
     },
-    [feedback, listTargets, queryClient, supportsSideChats, supportsSnoozes],
+    [feedback, listTargets, queryClient, supportsSideChats, supportsSnoozes, supportsSubagents],
   );
 
   const refresh = useCallback(
@@ -288,6 +318,7 @@ export function useSessionNavigationModel(
           }),
           supportsSideChats && refreshSideChatInventory(queryClient, workspace.workspaceId),
           supportsSnoozes && refreshSessionSnoozes(queryClient, workspace.workspaceId),
+          supportsSubagents && refreshSubagentInventory(queryClient, workspace.workspaceId),
           loadAgentSessionListsFromQuery(
             queryClient,
             workspace,
@@ -299,7 +330,7 @@ export function useSessionNavigationModel(
         ]),
       );
     },
-    [listTargets, queryClient, supportsSideChats, supportsSnoozes, workspaces],
+    [listTargets, queryClient, supportsSideChats, supportsSnoozes, supportsSubagents, workspaces],
   );
 
   return { model, retrySource, refresh };
@@ -444,6 +475,7 @@ const sameEntry = (left: SessionNavigationEntry, right: SessionNavigationEntry):
   left.fault === right.fault &&
   left.snooze?.snoozedAt === right.snooze?.snoozedAt &&
   left.snooze?.wakeAt === right.snooze?.wakeAt &&
+  left.attentionChildId === right.attentionChildId &&
   sameTarget(left.target, right.target) &&
   sameWorkspace(left.workspace, right.workspace) &&
   sameItems(left.attention, right.attention) &&

@@ -28,17 +28,28 @@ export function SessionFact({
   );
 }
 
-const styles = StyleSheet.create((theme) => ({
-  fact: { flexDirection: "row", alignItems: "center", gap: theme.space.lg, minHeight: 24 },
+const styles = StyleSheet.create((theme, rt) => ({
+  fact: {
+    flexDirection: rt.fontScale > 1.2 ? "column" : "row",
+    alignItems: rt.fontScale > 1.2 ? "stretch" : "center",
+    gap: rt.fontScale > 1.2 ? theme.space.xxs : theme.space.lg,
+    minHeight: 24,
+  },
   // The desktop label column: `text-muted-foreground`.
   label: {
     ...sansWeight("regular"),
-    width: 84,
+    width: rt.fontScale > 1.2 ? "auto" : 84,
     fontSize: 14,
     lineHeight: 20,
     color: theme.desktop.mutedForeground,
   },
-  value: { flex: 1, flexDirection: "row", alignItems: "center", gap: theme.space.sm, minWidth: 0 },
+  value: {
+    flex: rt.fontScale > 1.2 ? 0 : 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.space.sm,
+    minWidth: 0,
+  },
   // The widest icon, the 18-point workspace tile, with room on each side.
   iconSlot: { width: 20, alignItems: "center", justifyContent: "center" },
 }));

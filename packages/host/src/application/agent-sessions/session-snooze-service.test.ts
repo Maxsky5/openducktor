@@ -147,7 +147,7 @@ const createHarness = () => {
   const rows = new Map<string, SessionSnooze>();
   const tasks = new Map<string, { status: string; title: string; records: AgentSessionRecord[] }>();
   const chats = new Map<string, WorkspaceSession>();
-  const sideChats: SideChat[] = [];
+  const sideChats: (SideChat & { delegated?: true })[] = [];
   const sessions = new Map<string, AgentSessionLiveSnapshot>();
   const events: Extract<AgentSessionLiveEnvelope, { type: "session_snooze_changed" }>[] = [];
   const notifications: Array<{ workspaceId: string; ended: SnoozeEnded }> = [];
@@ -222,7 +222,10 @@ const createHarness = () => {
       listActive: () =>
         Effect.sync(() => [...chats.values()].filter(({ archivedAt }) => archivedAt === null)),
     },
-    sideChats: { list: () => Effect.sync(() => [...sideChats]) },
+    sideChats: {
+      list: (_scope, _filter, includeDelegated) =>
+        Effect.sync(() => sideChats.filter((chat) => includeDelegated || !chat.delegated)),
+    },
     live: {
       attach: (input) =>
         Effect.suspend(() => {
@@ -558,6 +561,50 @@ describe("session snoozes", () => {
         }),
       ),
     );
+
+    test("a new subagent of a saved delegated session wakes only the snoozed root", () =>
+      runTest((h) =>
+        Effect.gen(function* () {
+          for (const id of ["root", "other"]) h.chats.set(id, chatSession(id));
+          h.sideChats.push({
+            id: "review",
+            kind: "workspace_session",
+            delegated: true,
+            used: true,
+            readOnly: false,
+            parent: workspaceChat("root"),
+            record: chatSession("review"),
+          });
+          for (const id of ["root", "other"])
+            yield* h.service.set({ chat: workspaceChat(id), wakeAt: null });
+          yield* settle;
+
+          h.service.acceptLive({
+            type: "subagent_link_changed",
+            runnerId: TEST_RUNNER_ID,
+            workspaceId,
+            subagentId: "check",
+            link: {
+              kind: "workspace_session",
+              subagentId: "check",
+              title: "Check tests",
+              parent: workspaceChat("review"),
+              child: workspaceChat("check"),
+              record: chatSession("check", { runtimeKind: "claude" }),
+            },
+          });
+          h.service.acceptLive({
+            type: "session_upsert",
+            session: live("check-native", {
+              ...question,
+              ref: { ...refOf({ externalSessionId: "check-native" }), runtimeKind: "claude" },
+            }),
+          });
+          yield* settle;
+          expect(h.events.slice(2)).toMatchObject([{ chat: workspaceChat("root"), snooze: null }]);
+          expect(h.notifications).toEqual([]);
+        }),
+      ));
 
     test("pending input of an unused or read-only side chat does not wake", () =>
       runTest((h) =>

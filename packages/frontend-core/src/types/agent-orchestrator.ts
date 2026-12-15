@@ -92,6 +92,7 @@ export type AgentChatMessageMeta =
   | {
       kind: "user";
       state: AgentUserMessageState;
+      delegatedRun?: import("@openducktor/contracts").SubagentRun;
       /** Who sent a message that the user did not type. */
       origin?: AgentUserMessageOrigin;
       providerId?: string;
@@ -109,6 +110,12 @@ export type AgentChatMessageMeta =
     }
   | {
       kind: "subagent";
+      managed?: {
+        subagentId: string;
+        controls?: import("@openducktor/contracts").RunnerWorkspaceRef;
+        run?: import("@openducktor/contracts").SubagentRun;
+        child?: import("@openducktor/contracts").AgentChatRef;
+      };
       partId: string;
       correlationKey: string;
       sourceMessageId?: string;
@@ -285,6 +292,7 @@ export type AgentSessionState = {
   /** The runner that runs the session. */
   runnerId: RunnerId;
   sideChatId?: string;
+  delegated?: true;
   externalSessionId: string;
   title?: string;
   sessionAssociation: AgentSessionAssociation;

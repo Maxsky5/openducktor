@@ -1,16 +1,21 @@
 import type {
+  LiveSubagentRun,
+  SubagentRun,
+  SubagentLink,
   HandoffLink,
   RuntimeKind,
   RuntimeProfileId,
   SessionAddress,
   SideChat,
 } from "@openducktor/contracts";
+import { type childTree, hasActiveSubagentDelivery, isSubagentChat } from "@openducktor/core";
 import {
   type AgentChatComposerDraft,
   createSessionMentionSegment,
   normalizeComposerDraft,
 } from "../drafts/agent-chat-composer-draft";
 import {
+  agentChatKey,
   agentSessionIdentityKey,
   matchesAgentSessionIdentity,
   handoffLinkIdentities,
@@ -47,7 +52,7 @@ export function hasSideChatContext(session: AgentSessionState | null) {
   );
 }
 
-function activeTaskSession(sideChat: Extract<SideChat, { kind: "task_session" }>) {
+function activeTaskSession(sideChat: Extract<SideChat | SubagentLink, { kind: "task_session" }>) {
   const links = sideChat.records.find((record) => record.handoff?.links.length)?.handoff?.links;
   const last = links?.at(-1);
   const active = last && handoffLinkIdentities(last).to;
@@ -58,7 +63,7 @@ function activeTaskSession(sideChat: Extract<SideChat, { kind: "task_session" }>
   return { record, identity: toAgentSessionIdentity(record), links };
 }
 
-function activeSideChatSession(sideChat: SideChat) {
+export function activeSideChatSession(sideChat: SideChat | SubagentLink) {
   if (sideChat.kind === "task_session") return activeTaskSession(sideChat);
   const { record } = sideChat;
   const identity = workspaceSessionIdentity(record);
@@ -66,8 +71,81 @@ function activeSideChatSession(sideChat: SideChat) {
   return { record, identity, links: record.handoff?.links };
 }
 
+export { childRef, childTree } from "@openducktor/core";
+
 export function sideChatIdentity(sideChat: SideChat): AgentSessionIdentity {
   return activeSideChatSession(sideChat).identity;
+}
+
+export function hasActiveDelegation(run: SubagentRun) {
+  return (
+    ["starting", "active", "waiting", "stopping"].includes(run.status) ||
+    hasActiveSubagentDelivery(run)
+  );
+}
+
+/** Stop crosses delegation links but leaves independent side chats running. */
+export function delegationStopTargets(
+  runs: readonly LiveSubagentRun[],
+  tree: ReturnType<typeof childTree>,
+) {
+  const targets = new Set<string>();
+  for (const { parent, run } of runs) {
+    if (
+      !hasActiveDelegation(run) &&
+      run.status !== "delivery_unknown" &&
+      run.status !== "unconfirmed"
+    )
+      continue;
+    let key = agentChatKey(parent);
+    while (!targets.has(key)) {
+      targets.add(key);
+      const owner = tree.byChild.get(key);
+      if (!owner || !isSubagentChat(owner)) break;
+      key = agentChatKey(owner.parent);
+    }
+  }
+  return targets;
+}
+
+type SubagentAlert = {
+  id: string;
+  title: string;
+  label: string;
+  open?: () => void;
+};
+
+/** Only unanswered requests need a shortcut above the transcript. Outcomes stay on their cards. */
+export function delegationAlerts(
+  runs: readonly LiveSubagentRun[],
+  tree: ReturnType<typeof childTree>,
+  onOpen: (chat: SideChat) => void,
+) {
+  const targets = new Map(Array.from(tree.byChild.values(), (chat) => [chat.id, chat]));
+  const byParent = new Map<string, SubagentAlert[]>();
+  const pending = new Set<string>();
+  for (const { parent, run } of runs) {
+    if (!run.pendingInput.length || pending.has(run.subagentId)) continue;
+    pending.add(run.subagentId);
+    const id = run.subagentId;
+    let key = agentChatKey(parent);
+    let chat = targets.get(id);
+    const seen = new Set<string>();
+    while (!seen.has(key)) {
+      seen.add(key);
+      const target = chat;
+      const alerts = byParent.get(key) ?? [];
+      const alert: SubagentAlert = { id, title: run.title, label: "Needs input" };
+      if (target) alert.open = () => onOpen(target);
+      alerts.push(alert);
+      byParent.set(key, alerts);
+      const owner = tree.byChild.get(key);
+      if (!owner) break;
+      chat ??= owner;
+      key = agentChatKey(owner.parent);
+    }
+  }
+  return byParent;
 }
 
 export function sideChatAddress(sideChat: SideChat): SessionAddress {

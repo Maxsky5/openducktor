@@ -64,7 +64,7 @@ export function useWorkspaceSessionDraftLifecycle({
   const navigate = useNavigate();
   const isShown = useSessionViewShown();
   const isLive = isActive && isShown;
-  const { sessionId, draftId, updateNavigation } = useWorkspaceSessionNavigation({
+  const { sessionId, draftId, changingSession, updateNavigation } = useWorkspaceSessionNavigation({
     workspaceId,
     locationKey,
     navigationType,
@@ -212,6 +212,7 @@ export function useWorkspaceSessionDraftLifecycle({
   return {
     isLive,
     sessionId,
+    changingSession,
     draftId,
     updateNavigation,
     matchingDraft,

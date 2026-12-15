@@ -6,6 +6,7 @@ import {
 import {
   PENDING_INPUT_LABELS,
   questionAnsweredStatus,
+  questionOptionDescription,
 } from "@openducktor/frontend-core/sessions/pending-input/pending-input-labels";
 import { useQuestionDraft } from "@openducktor/frontend-core/sessions/pending-input/use-agent-session-question-draft";
 import type { AgentQuestionRequest } from "@openducktor/frontend-core/types/agent-orchestrator";
@@ -399,7 +400,7 @@ function OptionRow({
   onPress,
 }: {
   label: string;
-  description?: string | undefined;
+  description: string | null;
   selected: boolean;
   multiple: boolean;
   disabled: boolean;
@@ -492,7 +493,7 @@ function QuestionStep({
               <OptionRow
                 key={`option:${questionIndex}:${value}`}
                 label={option.label}
-                description={option.description}
+                description={questionOptionDescription(option.label, option.description)}
                 selected={selected.has(value)}
                 multiple={multiple}
                 disabled={disabled}

@@ -61,7 +61,7 @@ export function AgentSessionApprovalCard({
   return (
     <Collapsible open={isExpanded} onOpenChange={onExpandedChange} asChild>
       <section
-        className="rounded-xl border border-warning-border bg-warning-surface shadow-sm"
+        className="@container/approval rounded-xl border border-warning-border bg-warning-surface wrap-anywhere shadow-sm"
         data-notification-attention-kind="permission"
         data-notification-attention-id={pendingInputIdentity(request)}
         tabIndex={-1}

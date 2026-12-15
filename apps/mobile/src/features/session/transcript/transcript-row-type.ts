@@ -159,7 +159,17 @@ const isSystemPromptRow = (row: AgentChatTranscriptRow): boolean =>
  * The rows that a phone shows. The system prompt is long setup text, so the mobile transcript
  * leaves it out. The list keeps the same array while no row is removed.
  */
-export const mobileTranscriptRows = (
-  rows: readonly AgentChatTranscriptRow[],
-): readonly AgentChatTranscriptRow[] =>
-  rows.some(isSystemPromptRow) ? rows.filter((row) => !isSystemPromptRow(row)) : rows;
+export const mobileTranscriptRows = (rows: readonly AgentChatTranscriptRow[]) => {
+  let visible: AgentChatTranscriptRow[] | undefined;
+  const managed: MetaOf<"subagent">[] = [];
+  for (const [index, row] of rows.entries()) {
+    if (isSystemPromptRow(row)) {
+      visible ??= rows.slice(0, index);
+      continue;
+    }
+    visible?.push(row);
+    const meta = row.kind === "message" && row.message.meta;
+    if (meta && meta.kind === "subagent" && meta.managed) managed.push(meta);
+  }
+  return { rows: visible ?? rows, managed };
+};

@@ -4,6 +4,7 @@ import type {
   SessionOperationObservation,
   WorkspaceRef,
 } from "@openducktor/contracts";
+import { useSubagentInventory } from "../../queries/subagents";
 import { useSideChatInventory } from "../../queries/side-chats";
 import { useQuery } from "@tanstack/react-query";
 import { skippedQueryOptions } from "../../queries/skipped-query";
@@ -34,9 +35,10 @@ export const useTaskRuntimeHandoff = (
         }),
   );
   const { sideChats } = useSideChatInventory(scope);
+  const { children } = useSubagentInventory(scope);
   const observed = useHandoffObservation(identity, scope?.workspaceId ?? null);
   if (!scope || !identity) return null;
-  const linked = sideChats.find(
+  const linked = [...sideChats, ...children].find(
     (chat) =>
       chat.kind === "task_session" &&
       chat.parent.taskId === scope.taskId &&

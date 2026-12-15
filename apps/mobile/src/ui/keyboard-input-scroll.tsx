@@ -5,19 +5,23 @@ import {
   type RefObject,
   useRef,
 } from "react";
-import { ScrollView, type StyleProp, TextInput, type ViewStyle } from "react-native";
+import { Platform, ScrollView, type StyleProp, TextInput, type ViewStyle } from "react-native";
+import { ScrollViewMarker } from "react-native-screens/experimental";
 import { StyleSheet } from "react-native-unistyles";
 
 type InputScrollProps = PropsWithChildren<{
   style?: StyleProp<ViewStyle>;
   scrollRef?: RefObject<ComponentRef<typeof ScrollView> | null>;
+  /** The only field is the composer. Keep its controls visible with the field. */
+  revealEnd?: boolean;
 }>;
 
-/** Lets controls above the editor scroll when the keyboard leaves a short viewport. */
+/** Keep focus when a drag ends in the nested suggestions. The transcript handles dismissal. */
 export function KeyboardInputScroll({
   children,
   style,
   scrollRef,
+  revealEnd,
 }: InputScrollProps): ReactElement {
   const localRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const ref = scrollRef ?? localRef;
@@ -25,8 +29,12 @@ export function KeyboardInputScroll({
   const viewportHeight = useRef(0);
   const scrollY = useRef(0);
   const revealFocusedField = () => {
-    const field = focusedField.current;
+    if (revealEnd) {
+      requestAnimationFrame(() => ref.current?.scrollToEnd({ animated: false }));
+      return;
+    }
     const scroll = ref.current;
+    const field = focusedField.current;
     const content = scroll?.getInnerViewRef();
     if (!field || !scroll || !content || viewportHeight.current === 0) return;
     field.measureLayout(content, (_x, y, _width, fieldHeight) => {
@@ -41,11 +49,12 @@ export function KeyboardInputScroll({
       }
     });
   };
-  return (
+  const scroll = (
     <ScrollView
       ref={ref}
       style={[styles.viewport, style]}
-      keyboardShouldPersistTaps="handled"
+      keyboardShouldPersistTaps="always"
+      scrollsChildToFocus={!revealEnd}
       onLayout={(event) => {
         viewportHeight.current = event.nativeEvent.layout.height;
         revealFocusedField();
@@ -65,6 +74,14 @@ export function KeyboardInputScroll({
     >
       {children}
     </ScrollView>
+  );
+  // After rotation iOS can draw the navigation bar blur over the top of the composer.
+  return Platform.OS === "ios" ? (
+    <ScrollViewMarker style={styles.viewport} scrollEdgeEffects={{ top: "hidden" }}>
+      {scroll}
+    </ScrollViewMarker>
+  ) : (
+    scroll
   );
 }
 

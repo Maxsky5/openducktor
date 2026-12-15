@@ -72,6 +72,7 @@ import {
   toLoadedWorkflowSessionRecords,
   type TaskSessionRecords,
 } from "../session-read-model/task-session-records";
+import { subagentChat, useSubagentInventory } from "../../../queries/subagents";
 import { useSideChatInventory } from "../../../queries/side-chats";
 import { applySideChatRecords } from "../session-read-model/side-chat-records";
 import { useTaskSessionRecords } from "../session-read-model/use-task-session-records";
@@ -199,6 +200,14 @@ export const useRepoSessionReadModel = ({
   const [reloadGeneration, setReloadGeneration] = useState(0);
   const workspaceRecords = useWorkspaceSessionRecords(workspaceId, queryClient, reloadGeneration);
   const { sideChats, ready: inventoryReady } = useSideChatInventory(workspace);
+  const { children, ready: childrenReady } = useSubagentInventory(workspace);
+  useEffect(() => {
+    if (!childrenReady || !workspaceId || currentWorkspaceIdRef.current !== workspaceId) return;
+    commitSessionCollection((current) => ({
+      collection: applySideChatRecords(current, children, workspaceId, undefined, true),
+      result: undefined,
+    }));
+  }, [commitSessionCollection, currentWorkspaceIdRef, childrenReady, children, workspaceId]);
   useEffect(() => {
     if (!inventoryReady || !workspaceId || currentWorkspaceIdRef.current !== workspaceId) return;
     commitSessionCollection((current) => ({
@@ -994,6 +1003,20 @@ export const useRepoSessionReadModel = ({
         failObservation(
           `Live-session observation delivered '${envelope.type}' before its initial snapshot.`,
         );
+        return;
+      }
+      if (envelope.type === "subagent_run_changed") return;
+      if (envelope.type === "subagent_link_changed") {
+        if (envelope.workspaceId === workspaceId)
+          commitProjected((current) =>
+            applySideChatRecords(
+              current,
+              envelope.link ? [subagentChat(envelope.link)] : [],
+              workspaceId,
+              envelope.subagentId,
+              true,
+            ),
+          );
         return;
       }
       if (envelope.type === "side_chat_record_changed") {

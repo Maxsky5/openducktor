@@ -154,7 +154,7 @@ describe("session navigation entry labels", () => {
       "Chat, Builder Task session, Alpha, Needs you: Question, Task status: Blocked needs input, Codex runtime",
     );
     expect(sessionEntryAccessibleName(chatEntry({ fault: "Stream lagged." }), NOW)).toBe(
-      "Chat, Workspace session, Alpha, Idle, Codex runtime, Observation fault: Stream lagged.",
+      "Chat, Workspace session, Alpha, Idle, Codex runtime, Warning: Stream lagged.",
     );
   });
 

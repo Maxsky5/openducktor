@@ -3,6 +3,9 @@ import {
   type RuntimeKind,
   type RuntimeProfileId,
 } from "@openducktor/contracts";
+import { runStatus } from "@openducktor/frontend-core/sessions/session-view/subagent-run-details";
+import { createSubagentClock } from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
+import { documentVisibility } from "@/features/session-navigation/document-visibility";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import {
@@ -28,7 +31,8 @@ export type ChildRuntime = {
 export type NativeRow = ChildRuntime & {
   key: string;
   title: string;
-  state: "running" | "waiting_for_input" | "done" | "failed";
+  state: "running" | "waiting_for_input" | "done" | "failed" | "unknown" | "cancelled";
+  statusLabel?: string;
   pendingCount: number;
   durationMs: number | null;
   startedAtMs?: number | undefined;
@@ -38,6 +42,7 @@ export type NativeRow = ChildRuntime & {
   targetKey: string | null;
 };
 export const OpenSubagentContext = createContext<((row: NativeRow) => void) | null>(null);
+export const subagentClock = createSubagentClock(documentVisibility);
 export type SessionChildRow = SideChatRow | NativeRow;
 
 function nativeState(status: SubagentMeta["status"], pendingCount: number): NativeRow["state"] {
@@ -46,27 +51,39 @@ function nativeState(status: SubagentMeta["status"], pendingCount: number): Nati
   return status === "running" || status === "pending" ? "running" : "done";
 }
 
+function listState(meta: SubagentMeta, pendingCount: number): NativeRow["state"] {
+  if (meta.managed) {
+    const status = meta.managed.run?.status;
+    if (!status || status === "delivery_unknown" || status === "unconfirmed") return "unknown";
+    if (status === "cancelled") return "cancelled";
+  }
+  return nativeState(meta.status, pendingCount);
+}
+
 export function nativeRow(
   meta: SubagentMeta,
   parentSession: AgentSessionTranscriptTarget,
   pending?: SubagentPendingInputCounts,
 ): NativeRow {
   const target = toSubagentTranscriptTarget({ ...meta, parentSession });
-  const runtime = meta.sourceSession ?? parentSession;
+  const owner = meta.sourceSession ?? parentSession;
+  const runtime = meta.managed?.run?.model ?? owner;
   const scope = target?.sessionScope;
   const identity = target && agentSessionIdentityKey(target);
   const pendingCount =
-    identity && pending
+    meta.managed?.run?.pendingInput.length ??
+    (identity && pending
       ? (pending.approvals[identity] ?? 0) + (pending.questions[identity] ?? 0)
-      : 0;
+      : 0);
   return {
     key: meta.correlationKey || meta.partId,
     title: meta.description?.trim() || subagentDisplayName(meta),
     runtimeKind: runtime.runtimeKind,
     runtimeProfileId: runtime.runtimeProfileId,
     status: meta.status,
-    state: nativeState(meta.status, pendingCount),
-    owner: runtime,
+    state: listState(meta, pendingCount),
+    ...(meta.managed && { statusLabel: runStatus(meta.managed.run) }),
+    owner,
     pendingCount,
     durationMs: readSubagentDurationMs(meta),
     startedAtMs: meta.startedAtMs,
@@ -159,6 +176,8 @@ export const childState = {
   waiting_for_input: { label: "Waiting for input", dot: "bg-warning-accent" },
   failed: { label: "Failed", dot: "bg-destructive-accent" },
   done: { label: "Done", dot: "bg-success-accent" },
+  unknown: { label: "Unconfirmed", dot: "bg-warning-accent" },
+  cancelled: { label: "Cancelled", dot: "bg-muted-foreground" },
   idle: { label: "Idle", dot: "bg-muted-foreground" },
   archived: { label: "Archived", dot: "bg-muted-foreground" },
 };

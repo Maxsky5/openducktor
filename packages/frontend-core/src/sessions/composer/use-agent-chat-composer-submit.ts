@@ -1,6 +1,6 @@
 import type { AgentMessageSubmitMode } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
-import { SideChatContext, type SideChatScope } from "../side-chats";
+import { isChildChat, SideChatContext, type SideChatScope } from "../side-chats";
 import { sideChatQuestion } from "../side-chat-model";
 import { type RefObject, use, useCallback, useLayoutEffect, useRef } from "react";
 import {
@@ -104,11 +104,11 @@ export function useAgentChatComposerSubmit({
         onDraftReplaced();
         onSettledInScope();
       };
-      const question = sideChatQuestion(submittedDraft);
+      const question = scope?.kind === "delegated" ? null : sideChatQuestion(submittedDraft);
       if (question) {
         try {
           if (!scope) throw new Error("Send a first message before you start a side chat.");
-          if (scope === "child") throw new Error("Side chats cannot start side chats.");
+          if (isChildChat(scope)) throw new Error("Side chats cannot start side chats.");
           const snapshot = createSubmittedDraftSnapshot(submittedDraft);
           sendingDraftRef.current = submittedDraft;
           await scope.start(question, () => clearConfirmedDraft(snapshot));

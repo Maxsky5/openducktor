@@ -165,7 +165,11 @@ const sessionDestination = (
   params: SessionRouteParams,
 ): SessionDestination => {
   if (!hasPendingInput(entry)) return { kind: "session", params };
-  const focused: SessionRouteParams = { ...params, focus: "pending-input" };
+  const focused: SessionRouteParams = {
+    ...params,
+    focus: "pending-input",
+    ...(entry.attentionChildId && { sideChatId: entry.attentionChildId }),
+  };
   return { kind: "session", params: focused };
 };
 

@@ -43,7 +43,17 @@ describe("sessionHeaderText", () => {
     const text = sessionHeaderText({ ...base, owner: { kind: "none" }, readOnly: true });
     expect(text.title).toBe("Subagent activity");
     expect(text.details[0]).toBe("Read only");
-    expect(text.accessibilityLabel).toContain("Subagent session, read only");
+    expect(text.accessibilityLabel).toBe("Subagent activity, Subagent session, read only, Claude");
+  });
+
+  test("a chat without a role announces the session kind only once", () => {
+    const text = sessionHeaderText({
+      ...base,
+      owner: { kind: "chat", record: workspaceSessionRecord("chat-1") },
+      readOnly: false,
+    });
+    expect(text.details).toEqual(["Session", "Claude"]);
+    expect(text.accessibilityLabel).toBe("Chat chat-1, Session, Claude");
   });
 
   test.each([
@@ -68,5 +78,6 @@ describe("sessionHeaderText", () => {
     const text = sessionHeaderText({ ...base, owner: { kind: "none" }, readOnly: false });
     expect(text.title).toBe("Session");
     expect(text.details).toHaveLength(1);
+    expect(text.accessibilityLabel).toBe("Session, Claude");
   });
 });

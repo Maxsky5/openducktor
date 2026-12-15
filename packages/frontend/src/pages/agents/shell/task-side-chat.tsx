@@ -1,8 +1,9 @@
+import { use } from "react";
 import { useAgentSessionReadModelStateContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import { Button } from "@/components/ui/button";
 import { toAgentSessionSummary } from "@openducktor/frontend-core/sessions/agent-sessions-store";
 import { useAgentSession } from "@openducktor/frontend-core/sessions/session-store-hooks";
-import type { SideChatRow } from "@openducktor/frontend-core/sessions/side-chats";
+import { SideChatContext, type SideChatRow } from "@openducktor/frontend-core/sessions/side-chats";
 import { AgentChatSurface } from "@/components/features/agents/agent-chat/agent-chat";
 import { ChatFileLinkProvider } from "@/components/features/agents/agent-chat/agent-chat-file-link-provider";
 import type { ChatFileLinkOwner } from "@/components/features/agents/agent-chat/agent-chat-file-link-context";
@@ -69,7 +70,7 @@ function TaskSideChatContent({
   const { agentChatModel } = useAgentStudioOrchestrationController({
     ...controller,
     selection,
-    sideChats: "child",
+    sideChats: use(SideChatContext),
     composer: {
       workspaceId: controller.activeWorkspaceId,
       draftScope: { taskId: task.id, role: summary.role, session: row.identity },

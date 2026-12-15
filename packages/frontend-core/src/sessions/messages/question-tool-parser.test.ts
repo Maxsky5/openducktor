@@ -156,7 +156,11 @@ describe("questionToolDetails", () => {
               question: "Which checks?",
               header: "Checks",
               multiSelect: true,
-              options: [{ label: "Lint", description: "Run oxlint" }, { label: "Test" }],
+              options: [
+                { label: "Lint", description: "Run oxlint" },
+                { label: "Test", description: " Test " },
+                { label: "Build" },
+              ],
             },
             {
               question: "Which branch?",
@@ -177,6 +181,7 @@ describe("questionToolDetails", () => {
         options: [
           { label: "Lint", description: "Run oxlint" },
           { label: "Test", description: null },
+          { label: "Build", description: null },
         ],
         multiple: true,
         secret: false,

@@ -192,12 +192,7 @@ function ApprovalCommand({
     <View>
       <Text selectable style={styles.line}>{`Command: ${command.command}`}</Text>
       {command.workingDirectory ? (
-        <Text
-          selectable
-          numberOfLines={1}
-          ellipsizeMode="middle"
-          style={[styles.line, styles.muted]}
-        >
+        <Text selectable style={[styles.line, styles.muted]}>
           {`In ${command.workingDirectory}`}
         </Text>
       ) : null}
@@ -215,7 +210,7 @@ function AffectedPaths({ paths }: { paths: readonly string[] }): ReactElement {
       <View style={styles.box}>
         {shown.map((path) => (
           <View key={path} style={styles.pathChip}>
-            <Text selectable numberOfLines={1} ellipsizeMode="middle" style={styles.code}>
+            <Text selectable style={styles.code}>
               {path}
             </Text>
           </View>

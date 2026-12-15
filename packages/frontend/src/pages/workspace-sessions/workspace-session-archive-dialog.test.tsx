@@ -173,7 +173,9 @@ test.each([false, true])(
       expect(view.getByText(/Commits that exist only on this branch/).textContent).toContain(
         "feature/chat",
       );
-      expect(view.getByText(/Archiving stops this session and its side chats/)).toBeTruthy();
+      expect(
+        view.getByText(/Archiving stops this session and its side chats, subagents/),
+      ).toBeTruthy();
       fireEvent.click(submit);
       expect(requests).toEqual([true]);
     } finally {

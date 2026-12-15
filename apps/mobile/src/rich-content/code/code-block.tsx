@@ -1,10 +1,11 @@
 import { Fragment, memo, type ReactElement, useCallback, useMemo } from "react";
-import { Platform, ScrollView, Text, type TextStyle, View } from "react-native";
+import { Platform, Text, type TextStyle, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useClipboardCopy } from "@/platform/use-clipboard-copy";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { Icon } from "@/ui/icon";
 import { Touchable } from "@/ui/touchable";
+import { BlockScroll } from "../block-scroll";
 import { streamedCodeSections } from "./code-sections";
 import { OneCodeTokens } from "./code-tokens";
 import { highlightOneLines } from "./highlight";
@@ -126,15 +127,13 @@ export const CodeBlock = memo(function CodeBlock({
             {lineNumbers}
           </Text>
         )}
-        <ScrollView
-          horizontal
+        <BlockScroll
           contentContainerStyle={[
             styles.scrollContent,
             syntax ? styles.syntaxContent : styles.plainContent,
             topSpace,
           ]}
           style={styles.scroll}
-          showsHorizontalScrollIndicator={false}
         >
           {sections ? (
             <View>
@@ -156,7 +155,7 @@ export const CodeBlock = memo(function CodeBlock({
                   ))}
             </Text>
           )}
-        </ScrollView>
+        </BlockScroll>
       </View>
     </View>
   );

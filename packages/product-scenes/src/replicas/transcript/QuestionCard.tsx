@@ -15,6 +15,7 @@ import {
 import type { ReactElement } from "react";
 import { flag } from "../flag";
 import { Button } from "../ui/Button";
+import { QUESTION_HINT } from "../vocabulary";
 import type { Question } from "./model";
 import { RequestCard } from "./RequestCard";
 import "./QuestionCard.css";
@@ -82,7 +83,7 @@ export function QuestionCard({ questions }: { questions: readonly Question[] }):
         ))}
       </div>
       <div className="st-q-foot">
-        <p data-q-status="">Answer all questions to confirm.</p>
+        <p data-q-status="">{QUESTION_HINT.open}</p>
         <span>
           <Button variant="outline" size="sm" data-q-reset>
             Reset

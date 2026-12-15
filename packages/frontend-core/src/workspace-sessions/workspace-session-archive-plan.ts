@@ -13,7 +13,7 @@ export const ARCHIVE_CHAT_TEXT = {
   title: "Archive session",
   description: "Move this session to Archived sessions. You can restore it later.",
   stopsWorkAndSideChats:
-    "Archiving stops this session and its side chats, terminals, and development servers. You can read the history in Archived sessions.",
+    "Archiving stops this session and its side chats, subagents, terminals, and development servers. You can read the history in Archived sessions.",
   stopsWork:
     "Archiving stops the terminals, development servers, and running agent of this session. Its history stays available in Archived sessions.",
   repositoryFilesStay: "Your repository files will stay on disk.",

@@ -1,10 +1,19 @@
+import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
+import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { managedRunMessage } from "@openducktor/frontend-core/sessions/transcript/managed-subagents";
 import { documentVisibility } from "@/features/session-navigation/document-visibility";
 import { describe, expect, jest, mock, setSystemTime, spyOn, test } from "bun:test";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
+import { formatModelMention } from "@openducktor/contracts";
 import { SubagentMessage } from "./subagent-message";
-import { OpenSubagentContext, type NativeRow } from "@/features/session-panels/session-child-rows";
+import {
+  nativeRow,
+  OpenSubagentContext,
+  type NativeRow,
+} from "@/features/session-panels/session-child-rows";
+import { SessionChildRows } from "@/features/session-panels/session-child-list";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const runtimeKind = "opencode" as const;
@@ -48,6 +57,123 @@ function Card({
 }
 
 describe("SubagentMessage", () => {
+  const scope = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace" };
+  const run = {
+    subagentId: "review",
+    runId: "first",
+    title: "Inspect changes",
+    model: {
+      runtimeKind: "claude" as const,
+      runtimeProfileId: "claude",
+      providerId: "team",
+      modelId: "opus",
+    },
+    startedAt: "2026-12-01T10:00:00Z",
+    waitingFor: [],
+    pendingInput: [],
+    status: "active" as const,
+  };
+  const showDetails = async (action: HTMLElement) => {
+    // Fake only the hover delay. The popover uses real timers when React mounts it.
+    await act(async () => {
+      jest.useFakeTimers();
+      try {
+        fireEvent.pointerOver(action, { pointerType: "mouse" });
+        jest.advanceTimersByTime(500);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+    return within(screen.getByRole("dialog", { name: "Subagent details" }));
+  };
+  test("opens the child and shows its harness, origin and reported model in the popover", async () => {
+    const meta = managedRunMessage({
+      ...run,
+      status: "succeeded",
+      preview: "Done",
+      promptPreview: "Check with " + formatModelMention(run.model),
+      executedModel: "reported-opus",
+    }).meta;
+    const open = mock();
+    render(
+      <Card
+        parentSession={parentSession}
+        meta={{
+          ...meta,
+          externalSessionId: "child",
+          sourceSession: { ...parentSession, runtimeKind: "claude", sessionScope: null },
+        }}
+        onOpenTranscript={open}
+      />,
+    );
+    const action = screen.getByRole("button", { name: "View subagent session" });
+    expect(within(action).getByRole("img", { name: /Claude/ })).toBeTruthy();
+    expect(screen.queryByText("OpenDucktor subagent")).toBeNull();
+    const preview = await showDetails(action);
+    for (const value of [
+      "OpenDucktor subagent",
+      "team · opus",
+      "reported-opus",
+      "Check with opus · Claude · Default · team",
+    ])
+      expect(preview.getByText(value)).toBeTruthy();
+    fireEvent.click(action);
+    expect(open).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: expect.objectContaining({ runtimeKind: "claude", subagentId: "review" }),
+      }),
+    );
+  });
+  test("a failed launch explains recovery in details without announcing another error", async () => {
+    const problem = { reason: "Profile unavailable.", correction: "Choose an enabled profile." };
+    const meta = managedRunMessage(
+      { ...run, status: "failed", delivery: "delivered", problem },
+      scope,
+    ).meta;
+    render(
+      <ClientConnectionProvider connection={createTestClientConnection()}>
+        <Card parentSession={parentSession} meta={meta} onOpenTranscript={mock()} />
+      </ClientConnectionProvider>,
+    );
+    const reason = screen.getByText(problem.reason);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "View subagent session" })).toBeNull();
+    const preview = await showDetails(reason);
+    expect(preview.getByText("Next step")).toBeTruthy();
+    expect(preview.getByText(problem.correction)).toBeTruthy();
+  });
+  test("warns before a manual resend and addresses only this run", async () => {
+    const send = mock(async () => {
+      throw new Error("The parent is stopped.");
+    });
+    const connection = createTestClientConnection({ client: { subagentResultResend: send } });
+    const meta = managedRunMessage(
+      {
+        ...run,
+        status: "succeeded",
+        preview: "Done",
+        delivery: "unknown",
+        deliveryProblem: {
+          reason: "Missing receipt",
+          correction: "Check for a recent parent receipt.",
+        },
+      },
+      scope,
+    ).meta;
+    render(
+      <ClientConnectionProvider connection={connection}>
+        <Card parentSession={parentSession} meta={meta} onOpenTranscript={mock()} />
+      </ClientConnectionProvider>,
+    );
+    expect(screen.getByRole("alert").textContent).toContain("Check for a recent parent receipt.");
+    expect(screen.getByText(/can duplicate the result/)).toBeTruthy();
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Resend result/ }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("The parent is stopped."),
+    );
+    expect(send).toHaveBeenCalledWith({ ...scope, runId: "first", subagentId: "review" });
+  });
   test("opens a read-only session view request for subagent cards", () => {
     const onOpenTranscript = mock(() => {});
 
@@ -126,6 +252,36 @@ describe("SubagentMessage", () => {
       expect(jest.getTimerCount()).toBe(0);
       expect(screen.getByText("6.5s")).toBeTruthy();
       expect(screen.getByText("10:36 PM")).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+      setSystemTime();
+    }
+  });
+
+  test("a waiting subagent keeps the same elapsed time in the transcript and session details", () => {
+    jest.useFakeTimers();
+    const startedAtMs = Date.UTC(2026, 1, 22, 10, 36);
+    setSystemTime(startedAtMs + 12_000);
+    const meta = createSubagentMeta({ status: "running", startedAtMs });
+    try {
+      const row = {
+        ...nativeRow(meta, parentSession),
+        state: "waiting_for_input" as const,
+        pendingCount: 1,
+      };
+      const view = render(
+        <>
+          <Card parentSession={parentSession} meta={meta} onOpenTranscript={mock()} />
+          <SessionChildRows title="Subagents" rows={[row]} inDetails />
+        </>,
+      );
+      act(() => {
+        jest.advanceTimersByTime(3_000);
+      });
+      expect(view.getAllByText("15s")).toHaveLength(2);
+      expect(jest.getTimerCount()).toBe(1);
+      view.unmount();
+      expect(jest.getTimerCount()).toBe(0);
     } finally {
       jest.useRealTimers();
       setSystemTime();
@@ -366,7 +522,14 @@ describe("SubagentMessage", () => {
         jest.advanceTimersByTime(1);
       });
       const preview = screen.getByRole("dialog", { name: "Subagent details" });
-      for (const value of ["build", "background", "OpenCode", "Completed", "The tests passed."])
+      for (const value of [
+        "build",
+        "background",
+        "OpenCode",
+        "Native subagent",
+        "Completed",
+        "The tests passed.",
+      ])
         expect(within(preview).getByText(value)).toBeTruthy();
       fireEvent.pointerOut(action, { relatedTarget: preview });
       fireEvent.blur(action, { relatedTarget: preview });

@@ -6,6 +6,7 @@ import {
 } from "@openducktor/frontend-core/lib/command-outcome";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
+import { isSubagentChat } from "@openducktor/frontend-core/queries/subagents";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import {
   addSideChatToDraft,
@@ -15,17 +16,19 @@ import {
 import { SIDE_CHAT_MENTION } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
 import { Stack, useRouter } from "expo-router";
 import { type ReactElement, useState } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { routes } from "@/navigation/routes";
 import { useClipboardCopy } from "@/platform/use-clipboard-copy";
 import { ActionMenu } from "@/ui/action-menu";
 import { RuntimeIcon } from "@/ui/brand-icons";
+import { blurFocusedField } from "@/ui/keyboard-dismiss";
 import { IconButton } from "@/ui/icon-button";
 import { LoaderSpinner } from "@/ui/loader-spinner";
 import { Text } from "@/ui/text";
 import { useAnnounce } from "@/ui/use-announce";
 import { useChildNavigation } from "../child-navigation";
+import { ChildRunDetailsSheet } from "../panels/child-run-details-sheet";
 import { SessionSubagentsSheet, useSessionSubagentRows } from "../panels/session-subagents-sheet";
 import { useSessionTarget } from "../session-target";
 import { type SideChatAction, sideChatMenuItems } from "./session-header-menus";
@@ -54,6 +57,7 @@ export function SessionChildHeader({
     profiles,
   });
   const subagents = useSessionSubagentRows(identity);
+  const [showRuns, setShowRuns] = useState(false);
   const [showSubagents, setShowSubagents] = useState(false);
   const items = sideChatMenuItems(sideChat, parentReadOnly, naming, subagents.length > 0);
   const select = (id: SideChatAction) => {
@@ -95,9 +99,11 @@ export function SessionChildHeader({
       });
     });
   };
+  const managed = sideChat && isSubagentChat(sideChat);
+  const iosChild = Platform.OS === "ios" && fullScreen && managed;
   const headerTitle = () => (
     <View
-      style={styles.title}
+      style={[styles.title, iosChild && styles.withRunDetails]}
       accessible
       accessibilityRole="header"
       accessibilityLabel={[title, profile.ariaLabel, progress].filter(Boolean).join(", ")}
@@ -111,22 +117,49 @@ export function SessionChildHeader({
       {naming.isPending ? <LoaderSpinner size={16} /> : null}
     </View>
   );
+  const menuTitle = managed ? "Session" : "Side chat";
+  // The child shares the route. A native iOS pop clears the header before we can cancel it.
+  const headerLeft = () =>
+    iosChild ? (
+      <IconButton icon="chevron-left" size={26} accessibilityLabel="Back" onPress={close} />
+    ) : null;
   const headerRight = () =>
-    items.length ? (
-      <ActionMenu title="Side chat" items={items} onSelect={select}>
-        <IconButton icon="more" accessibilityLabel="Side chat actions" onPress={() => {}} />
-      </ActionMenu>
+    sideChat ? (
+      <View style={styles.actions}>
+        {managed && (
+          <IconButton
+            icon="list-checks"
+            accessibilityLabel="Run details"
+            onPress={() => {
+              blurFocusedField();
+              setShowRuns(true);
+            }}
+          />
+        )}
+        <ActionMenu title={menuTitle} items={items} onSelect={select}>
+          <IconButton icon="more" accessibilityLabel={`${menuTitle} actions`} onPress={() => {}} />
+        </ActionMenu>
+      </View>
     ) : null;
   return (
     <>
       {fullScreen ? (
-        <Stack.Screen options={{ title, headerTitle, headerRight }} />
+        <Stack.Screen
+          options={{ title, headerLeft, headerTitle, headerRight, gestureEnabled: !iosChild }}
+        />
       ) : (
         <View style={styles.bar}>
           {headerTitle()}
           {headerRight()}
           <IconButton icon="x" accessibilityLabel="Close" onPress={close} />
         </View>
+      )}
+      {managed && (
+        <ChildRunDetailsSheet
+          chat={sideChat}
+          visible={showRuns}
+          onClose={() => setShowRuns(false)}
+        />
       )}
       {sideChat && (
         <SessionSubagentsSheet
@@ -140,6 +173,7 @@ export function SessionChildHeader({
 }
 
 const styles = StyleSheet.create((theme) => ({
+  actions: { flexDirection: "row", alignItems: "center" },
   bar: {
     flexDirection: "row",
     alignItems: "center",
@@ -148,6 +182,8 @@ const styles = StyleSheet.create((theme) => ({
     borderBottomWidth: theme.hairline,
     borderBottomColor: theme.desktop.border,
   },
+  // iOS centers the title. Leave room for the second button on the trailing side.
+  withRunDetails: { marginEnd: theme.touchTarget },
   title: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: theme.space.sm },
   name: { flexShrink: 1 },
 }));

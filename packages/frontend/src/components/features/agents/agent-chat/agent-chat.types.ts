@@ -148,10 +148,7 @@ export type AgentChatComposerModel = {
   searchFiles: (query: string) => Promise<AgentFileSearchResult[]>;
   /** Where `#` finds pull requests, or null without a workspace. */
   pullRequestSource: PullRequestPickerSource | null;
-  /**
-   * The workspace and session that `@` session mentions and pasted session links use, or null
-   * when the host has no session mentions.
-   */
+  /** Sources for `@` mentions. The host can offer session links and model catalogs independently. */
   sessionMentionScope: SessionMentionScope | null;
   agentOptions: ComboboxOption[];
   modelPicker: AgentChatModelPicker;

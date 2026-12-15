@@ -1,10 +1,23 @@
-import type { AgentChatRef, SideChat } from "@openducktor/contracts";
+import { sideChatTitle } from "@openducktor/frontend-core/sessions/side-chat-model";
+import type { AgentChatRef, SessionDirectoryEntry, SideChat } from "@openducktor/contracts";
+import {
+  agentChatKey,
+  matchesAgentSessionIdentity,
+} from "@openducktor/frontend-core/lib/agent-session-identity";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { hasSideChatContext, useSideChats } from "@openducktor/frontend-core/sessions/side-chats";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
-import { usePreventRemove } from "expo-router";
-import { createContext, use, useCallback, useEffect, useEffectEvent, useState } from "react";
+import { usePreventRemove, useRouter } from "expo-router";
+import {
+  createContext,
+  use,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useState,
+} from "react";
 import { blurFocusedField } from "@/ui/keyboard-dismiss";
 import { useSessionTarget } from "./session-target";
 import { useSessionSelector } from "./use-session-selector";
@@ -14,8 +27,12 @@ type Child =
   | { kind: "side_chat"; id: string }
   | { kind: "subagent"; target: AgentSessionTranscriptTarget; title: string };
 
+const routeChild = (id: string | undefined): Child | null =>
+  id ? { kind: "side_chat", id } : null;
+
 export type ChildNavigation = {
   openSideChat: (chat: SideChat) => void;
+  openLinkedChild: (root: SessionDirectoryEntry, id: string) => boolean;
   openSubagent: (target: SubagentViewTarget) => void;
   close: () => void;
 };
@@ -29,22 +46,42 @@ export function useChildNavigation(): ChildNavigation {
 
 export function useSessionChildren(
   parent: AgentChatRef | null,
-  initialSideChatId: string | undefined,
+  routeSideChatId: string | undefined,
   taskClosed: boolean,
   wide: boolean,
 ) {
+  const router = useRouter();
   const { identity, owner, readOnly, runtimeProfileId } = useSessionTarget();
   const { feedback } = useClientConnection();
-  const [child, setChild] = useState<Child | null>(() =>
-    initialSideChatId ? { kind: "side_chat", id: initialSideChatId } : null,
-  );
-  const openSideChat = useCallback((chat: SideChat) => {
+  const [routeId, setRouteId] = useState(routeSideChatId);
+  const [child, setChild] = useState(() => routeChild(routeSideChatId));
+  if (routeId !== routeSideChatId) {
+    setRouteId(routeSideChatId);
+    setChild(routeChild(routeSideChatId));
+  }
+  const openSideChat = useCallback(({ id }: Pick<SideChat, "id">) => {
     blurFocusedField();
-    setChild({ kind: "side_chat", id: chat.id });
+    setChild({ kind: "side_chat", id });
   }, []);
-  const openSubagent = useCallback(({ title, ...target }: SubagentViewTarget) => {
+  const openLinkedChild = useCallback(
+    (root: SessionDirectoryEntry, id: string) => {
+      if (
+        root.address.workspaceId !== parent?.workspaceId ||
+        !matchesAgentSessionIdentity(identity, root)
+      )
+        return false;
+      openSideChat({ id });
+      return true;
+    },
+    [identity, openSideChat, parent?.workspaceId],
+  );
+  const openSubagent = useCallback(({ title, subagentId, ...target }: SubagentViewTarget) => {
     blurFocusedField();
-    setChild({ kind: "subagent", target, title: title ?? "Subagent" });
+    setChild(
+      subagentId
+        ? { kind: "side_chat", id: subagentId }
+        : { kind: "subagent", target, title: title ?? "Subagent" },
+    );
   }, []);
   const parentReadOnly =
     readOnly || taskClosed || (owner.kind === "chat" && owner.record.archivedAt !== null);
@@ -56,12 +93,16 @@ export function useSessionChildren(
     readOnly: parentReadOnly,
     onOpen: openSideChat,
   });
-  const close = useCallback(() => {
-    blurFocusedField();
-    setChild(null);
-  }, []);
   const id = child?.kind === "side_chat" ? child.id : null;
   const row = sideChats.all.find((entry) => entry.sideChat.id === id);
+  const previous = row && sideChats.tree.byChild.get(agentChatKey(row.sideChat.parent));
+  const previousTitle = previous ? sideChatTitle(previous) : null;
+  const previousId = previous?.id;
+  const close = useCallback(() => {
+    blurFocusedField();
+    if (routeSideChatId) router.setParams({ sideChatId: previousId });
+    setChild(routeChild(previousId));
+  }, [previousId, routeSideChatId, router]);
   const discardUnused = useEffectEvent((previousId: string) => {
     const chat = sideChats.all.find((entry) => entry.sideChat.id === previousId)?.sideChat;
     if (chat && !chat.used) {
@@ -79,15 +120,19 @@ export function useSessionChildren(
   // Back from a phone child returns to its parent. Replacements (including links) still navigate.
   const fullScreen = !wide && child !== null;
   usePreventRemove(fullScreen, ({ data, repeat }) => {
-    close();
-    if (data.action.type !== "POP" && data.action.type !== "GO_BACK") repeat();
+    if (data.action.type === "POP" || data.action.type === "GO_BACK") close();
+    else repeat();
   });
   return {
     child,
     row,
+    previousTitle,
     fullScreen,
     parentReadOnly,
     sideChats,
-    navigation: { openSideChat, openSubagent, close },
+    navigation: useMemo(
+      () => ({ openSideChat, openLinkedChild, openSubagent, close }),
+      [openSideChat, openLinkedChild, openSubagent, close],
+    ),
   };
 }

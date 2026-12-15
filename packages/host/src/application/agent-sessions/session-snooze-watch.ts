@@ -5,7 +5,7 @@ import type {
   WorkspaceRef,
   WorkspaceSession,
 } from "@openducktor/contracts";
-import { agentSessionRefKey } from "@openducktor/core";
+import { agentSessionRefKey, childTree, subagentChat } from "@openducktor/core";
 import { Effect } from "effect";
 import { hasSameAgentSessionIdentity } from "../../domain/agent-session-identity";
 import { handoffChatKey } from "../../domain/handoff-chat-key";
@@ -16,7 +16,6 @@ import {
   hasPendingInput,
   pendingInputSessions,
   rootOf,
-  sideChatsByParent,
   snoozeAttentionCheck,
   snoozeFamilyOf,
   snoozeNeedsAttention,
@@ -69,12 +68,11 @@ export const readSnoozedConversations = (
     if (hasChats)
       for (const chat of yield* reads.workspaceSessions.listActive(scope))
         data.chats.set(chat.id, chat);
-    if (cards.length > 0 || hasChats)
-      for (const sideChat of yield* reads.sideChats.list(scope, {
-        taskIds: foundIds,
-        chats: hasChats,
-      }))
-        data.sideChats.set(sideChat.id, sideChat);
+    if (cards.length > 0 || hasChats) {
+      const filter = { taskIds: foundIds, chats: hasChats };
+      for (const chat of yield* reads.sideChats.list(scope, filter, true))
+        data.sideChats.set(chat.id, chat.delegated ? { ...chat, used: true } : chat);
+    }
     return data;
   });
 
@@ -151,9 +149,9 @@ export const createSnoozeWatch = () => {
       if (!data) return null;
       families.clear();
       const left: AgentChatRef[] = [];
-      const sideChats = sideChatsByParent(data);
+      const children = childTree(data.sideChats.values());
       for (const chat of chats) {
-        const family = snoozeFamilyOf(data, chat, sideChats);
+        const family = snoozeFamilyOf(data, chat, children);
         if (family) families.set(handoffChatKey(chat), family);
         else left.push(chat);
       }
@@ -223,17 +221,19 @@ export const createSnoozeWatch = () => {
           );
           return { wake: [], recheck: true };
         }
+        case "subagent_link_changed":
         case "side_chat_record_changed": {
           if (!data) return NOTHING;
-          const record = envelope.record;
-          if (record === null) return { wake: [], recheck: data.sideChats.delete(envelope.id) };
-          const parent = record.parent;
-          const relevant =
-            parent.kind === "task_session"
-              ? data.tasks.has(parent.taskId)
-              : data.chats.has(parent.sessionId);
-          if (!relevant) return NOTHING;
-          data.sideChats.set(envelope.id, record);
+          const { id, record } =
+            envelope.type === "subagent_link_changed"
+              ? { id: envelope.subagentId, record: envelope.link && subagentChat(envelope.link) }
+              : envelope;
+          if (record === null) return { wake: [], recheck: data.sideChats.delete(id) };
+          // A workspace child can have another child as its parent, outside the session list.
+          const { parent } = record;
+          if (parent.kind === "task_session" ? !data.tasks.has(parent.taskId) : !data.chats.size)
+            return NOTHING;
+          data.sideChats.set(id, record);
           return { wake: [], recheck: true };
         }
         default:

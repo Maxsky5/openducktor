@@ -4,19 +4,21 @@ import { useTaskRuntimeHandoff } from "@openducktor/frontend-core/sessions/send/
 import { useRuntimeHandoffTranscript } from "@openducktor/frontend-core/sessions/transcript/use-runtime-handoff-transcript";
 import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { useMemo } from "react";
-import { useSessionTarget } from "./session-target";
+import { useSessionRoute } from "./session-target";
 
 /** Both the transcript and its Subagents sheet include earlier runtime segments. */
 export function useSessionTranscript(session: AgentSessionState | null) {
-  const target = useSessionTarget();
+  const { target, archive } = useSessionRoute();
   const { identity, owner, sessionScope } = target;
   const { workspaceId } = target.workspace;
   const chatTitle = owner.kind === "chat" ? workspaceSessionTitle(owner.record) : null;
   const baseSession = useMemo(() => {
-    if (!session) return null;
-    const transcriptSession = toAgentChatTranscriptSession(session);
+    const transcriptSession = archive
+      ? archive.session
+      : session && toAgentChatTranscriptSession(session);
+    if (!transcriptSession) return null;
     return chatTitle ? { ...transcriptSession, title: chatTitle } : transcriptSession;
-  }, [chatTitle, session]);
+  }, [archive, chatTitle, session]);
   const taskHandoff = useTaskRuntimeHandoff(
     owner.kind === "task"
       ? {
@@ -29,6 +31,10 @@ export function useSessionTranscript(session: AgentSessionState | null) {
   );
   return useRuntimeHandoffTranscript({
     session: baseSession,
+    chat:
+      owner.kind === "chat"
+        ? { workspaceId, kind: "workspace_session", sessionId: owner.record.id }
+        : taskHandoff?.chat,
     workspaceId,
     scope: sessionScope,
     links: owner.kind === "chat" ? owner.record.handoff?.links : taskHandoff?.links,

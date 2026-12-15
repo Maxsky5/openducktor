@@ -40,7 +40,20 @@ export function useSubagentDuration(
   clock: ReturnType<typeof createSubagentClock>,
   visible = true,
 ): string | null {
-  const start = meta.status === "running" ? meta.startedAtMs : undefined;
+  return useSubagentRowDuration(
+    meta.status === "running" ? meta.startedAtMs : undefined,
+    readSubagentDurationMs(meta),
+    clock,
+    visible,
+  );
+}
+
+export function useSubagentRowDuration(
+  start: number | undefined,
+  durationMs: number | null,
+  clock: ReturnType<typeof createSubagentClock>,
+  visible = true,
+): string | null {
   const subscribe = useCallback(
     (notify: () => void) => (visible && start !== undefined ? clock(start, notify) : noop),
     [clock, start, visible],
@@ -51,6 +64,5 @@ export function useSubagentDuration(
   if (seconds !== null) {
     return seconds < 60 ? `${seconds}s` : formatAgentDuration(seconds * 1_000);
   }
-  const durationMs = readSubagentDurationMs(meta);
   return durationMs === null ? null : formatAgentDuration(durationMs);
 }

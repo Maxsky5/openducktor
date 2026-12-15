@@ -492,7 +492,8 @@ test("opening and closing tools preserves question drafts, tabs, and collapse ch
     fireEvent.change(screen.getByPlaceholderText("Write your answer..."), {
       target: { value: "First draft" },
     });
-    fireEvent.click(screen.getByRole("tab", { name: "Second" }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Second" }), { button: 0 });
+    expect(screen.getByPlaceholderText<HTMLTextAreaElement>("Write your answer...").value).toBe("");
     fireEvent.change(screen.getByPlaceholderText("Write your answer..."), {
       target: { value: "Second draft" },
     });
@@ -508,7 +509,7 @@ test("opening and closing tools preserves question drafts, tabs, and collapse ch
     fireEvent.click(screen.getByRole("button", { name: "Expand question request" }));
     expect(screen.getByRole("tab", { name: "Second" }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByDisplayValue("Second draft")).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: "First" }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "First" }), { button: 0 });
     expect(screen.getByDisplayValue("First draft")).toBeTruthy();
   } finally {
     view.unmount();

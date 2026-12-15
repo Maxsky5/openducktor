@@ -1,4 +1,5 @@
 import type { AgentChatTranscriptNotice } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
+import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import type { AgentChatTranscriptRow } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import type { FlashListRef } from "@shopify/flash-list";
@@ -62,6 +63,7 @@ import { TranscriptRevealContext } from "./transcript-reveal";
 
 export type TranscriptListProps = {
   rows: readonly AgentChatTranscriptRow[];
+  managed: readonly SubagentMeta[];
   activeStreamingMessageId: string | null;
   messagesVersion: number;
   notice: AgentChatTranscriptNotice | null;
@@ -102,6 +104,7 @@ const useShownRows = (
  */
 export function TranscriptList({
   rows,
+  managed,
   activeStreamingMessageId,
   messagesVersion,
   notice,
@@ -179,7 +182,11 @@ export function TranscriptList({
     shownRows.current = slotRows[shownSlot];
   });
 
-  const rowState = useRowState(activeStreamingMessageId, subagentPendingCountBySessionKey);
+  const rowState = useRowState(
+    activeStreamingMessageId,
+    subagentPendingCountBySessionKey,
+    live(shownSlot) ? null : managed,
+  );
   const [fullView, setFullView] = useState<TranscriptFullView | null>(null);
   const closeFullView = useCallback(() => setFullView(null), []);
   const router = useRouter();

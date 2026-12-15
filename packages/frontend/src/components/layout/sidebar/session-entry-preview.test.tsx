@@ -620,6 +620,7 @@ describe("Sidebar session previews", () => {
     expect(reply.mock.calls[1]?.[0]).toEqual({
       ...childRef,
       requestId: question.requestId,
+      requestInstanceId: question.requestInstanceId,
       answers: [["Personal and business accounts"]],
       blocking: false,
       sessionScope: { kind: "repository", workspaceId: "workspace-1" },

@@ -150,7 +150,8 @@ export const getAssistantFooterData = (
     RUNTIME_DESCRIPTORS_BY_KIND[sourceRuntime].capabilities.optionalSurfaces
       .supportsTurnGenerationRate
   ) {
-    return { infoParts, generationRateLabel: `${rate.toFixed(1)} tok/s` };
+    const formattedRate = rate > 0 && rate < 0.1 ? "<0.1" : rate.toFixed(1);
+    return { infoParts, generationRateLabel: `${formattedRate} tok/s` };
   }
   return { infoParts };
 };

@@ -78,6 +78,60 @@ describe("subagentCardLabel", () => {
 });
 
 describe("buildSubagentRows", () => {
+  const review = (
+    runId: string,
+    outcome: { status: "succeeded"; preview: string } | { status: "cancelled" },
+  ) =>
+    subagent(runId, {
+      agent: "Check the policy",
+      description: "Check the policy",
+      status: outcome.status === "succeeded" ? "completed" : "cancelled",
+      externalSessionId: "child-1",
+      managed: {
+        subagentId: "one",
+        run: {
+          subagentId: "one",
+          runId,
+          title: "Check the policy",
+          startedAt: "2026-10-19T10:00:00.000Z",
+          model: {
+            runtimeKind: "claude",
+            runtimeProfileId: "team",
+            providerId: "claude",
+            modelId: "opus",
+          },
+          waitingFor: [],
+          pendingInput: [],
+          delivery: "delivered",
+          ...outcome,
+        },
+      },
+    });
+
+  test("does not repeat a cancelled run's status as its summary", () => {
+    const message = review("run1", { status: "cancelled" });
+    const [row] = buildSubagentRows(listSessionSubagents([message]), parent, {});
+    expect(row).toMatchObject({ statusLabel: "Cancelled", summary: null });
+  });
+
+  test("shows the latest reply under the assigned title in one row for all runs", () => {
+    const rows = buildSubagentRows(
+      listSessionSubagents([
+        review("run1", { status: "succeeded", preview: "First" }),
+        review("run2", { status: "succeeded", preview: "Last" }),
+      ]),
+      parent,
+      {},
+    );
+    expect(rows).toMatchObject([
+      {
+        name: "Check the policy",
+        summary: "Last",
+        session: { subagentId: "one" },
+        runtime: { runtimeKind: "claude" },
+      },
+    ]);
+  });
   test("opens a Subagent with a session and shows the pending input of that session", () => {
     const rows = buildSubagentRows(listSessionSubagents(messages()), parent, { [childKey]: 1 });
     expect(rows[0]).toMatchObject({

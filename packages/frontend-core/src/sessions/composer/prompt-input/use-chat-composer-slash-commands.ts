@@ -127,11 +127,12 @@ export const useChatComposerSlashCommands = ({
 }) => {
   const context = use(SideChatContext);
   const scope = sideChats ?? context;
-  const sideAvailable = scope !== null && scope !== "child" && scope.blockedReason === null;
+  const literalPrompt = scope?.kind === "delegated";
+  const sideAvailable = scope?.kind === "parent" && scope.blockedReason === null;
   const queryClient = useQueryClient();
   const slashCommandsQuery = useChatComposerRuntimeCatalogQuery({
     promptInputRuntime,
-    supports: runtimeSupportsSlashCommands,
+    supports: !literalPrompt && runtimeSupportsSlashCommands,
     loadRuntimeCatalog,
   });
   const resolved = resolveRuntimeCatalogSurface(
@@ -212,10 +213,7 @@ export const useChatComposerSlashCommands = ({
     [loadRuntimeCatalog, queryClient, runtimeRef, runtimeSupportsSlashCommands],
   );
   const supportsSlashCommands =
-    sideAvailable ||
-    runtimeSupportsSlashCommands ||
-    reusablePrompts.length > 0 ||
-    goalCommand !== null;
+    !literalPrompt && (runtimeSupportsSlashCommands || slashCommands.length > 0);
 
   // A chat composer reads these values, so they keep their identity while they hold.
   return useMemo(

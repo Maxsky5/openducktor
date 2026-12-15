@@ -1,6 +1,8 @@
+import { SubagentFacts } from "./subagent-run";
 import type { AgentModelCatalog } from "@openducktor/core";
 import { agentModelName } from "@openducktor/frontend-core/lib/agent-model-presentation";
 import { useSubagentModel } from "@openducktor/frontend-core/sessions/readonly-transcript/use-subagent-model";
+import { runOutcome } from "@openducktor/frontend-core/sessions/session-view/subagent-run-details";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import type { RuntimeKind } from "@openducktor/contracts";
 import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
@@ -20,6 +22,11 @@ import {
   SESSION_CARD_OPEN_DELAY_MS,
   SESSION_CARD_CLOSE_DELAY_MS,
 } from "./session-preview-popover";
+
+function previewText(meta: SubagentMeta) {
+  if (meta.managed?.run) return runOutcome(meta.managed.run);
+  return meta.status === "completed" ? meta.responsePreview : readSubagentError(meta);
+}
 
 function SubagentModelFact({
   target,
@@ -75,7 +82,7 @@ export function SubagentPreview({
     cancel();
     if (anchor) timer.current = setTimeout(dismiss, SESSION_CARD_CLOSE_DELAY_MS);
   };
-  const excerpt = meta.status === "completed" ? meta.responsePreview : readSubagentError(meta);
+  const excerpt = previewText(meta);
   return (
     <>
       <div
@@ -109,17 +116,25 @@ export function SubagentPreview({
             title={task}
             subtitle={status}
           >
-            <SessionFact label="Agent">
-              <UserRound className="size-3.5 shrink-0" aria-hidden="true" />
-              <span className="wrap-anywhere">{subagentDisplayName(meta)}</span>
-              {meta.executionMode && (
-                <SessionFactBadge>
-                  <span className="capitalize">{meta.executionMode}</span>
-                </SessionFactBadge>
-              )}
+            <SessionFact label="Type">
+              {meta.managed ? "OpenDucktor subagent" : "Native subagent"}
             </SessionFact>
+            {!meta.managed && (
+              <SessionFact label="Agent">
+                <UserRound className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="wrap-anywhere">{subagentDisplayName(meta)}</span>
+                {meta.executionMode && (
+                  <SessionFactBadge>
+                    <span className="capitalize">{meta.executionMode}</span>
+                  </SessionFactBadge>
+                )}
+              </SessionFact>
+            )}
+            {meta.managed?.run && <SubagentFacts run={meta.managed.run} />}
             {runtime &&
-              (target?.sessionScope ? (
+              (meta.managed ? (
+                <SessionFact label="Harness">{runtime.label}</SessionFact>
+              ) : target?.sessionScope ? (
                 <SubagentModelFact
                   target={target}
                   runtimeLabel={runtime.label}

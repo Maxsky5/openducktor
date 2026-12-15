@@ -16,6 +16,8 @@ import { createAnimationFrameTestDriver } from "@openducktor/frontend-core/test-
 import type { AgentChatMessageMeta } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { AgentChatTranscriptCacheProvider } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-cache-provider";
 import { AgentChatSurface } from "./agent-chat";
+import { SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
+import { buildModel as buildComposer } from "./agent-chat-composer-test-helpers";
 import type { AgentChatSurfaceModel } from "./agent-chat.types";
 import {
   buildBaseModel,
@@ -26,6 +28,31 @@ import {
   buildMessage,
   buildSession,
 } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
+
+test("the subagent editor leaves keyboard focus on its tab when it becomes ready", () => {
+  const session = model("/child");
+  const composer = buildComposer();
+  const panel = (isInteractionEnabled?: boolean) => (
+    <SideChatContext value={{ kind: "delegated", canStopDelegation: false, alerts: [] }}>
+      <button type="button" role="tab">
+        Review
+      </button>
+      {isInteractionEnabled !== undefined && (
+        <AgentChatSurface model={{ ...session, composer: { ...composer, isInteractionEnabled } }} />
+      )}
+    </SideChatContext>
+  );
+  const view = render(panel());
+  try {
+    const tab = view.getByRole("tab", { name: "Review" });
+    tab.focus();
+    view.rerender(panel(false));
+    view.rerender(panel(true));
+    expect(document.activeElement === tab).toBe(true);
+  } finally {
+    view.unmount();
+  }
+});
 
 test("shows the tool details of a session again when the user returns to it", async () => {
   const alpha = model("/alpha");

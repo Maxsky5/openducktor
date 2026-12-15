@@ -1,3 +1,4 @@
+import { useOpenSideChatTab } from "@/features/session-panels/use-open-side-chat-tab";
 import { ShortcutButton, useShortcutTitle } from "@/features/shortcuts/shortcut-controls";
 import { useSessionNavigationShortcuts } from "@/features/shortcuts/use-session-navigation-shortcuts";
 import { SessionPositionsContext } from "@/features/shortcuts/session-positions-context";
@@ -24,6 +25,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { CommandPaletteTrigger } from "@/features/command-palette/command-palette-trigger";
 import {
   sessionNavigationTargetKey,
+  sessionAddressOfNavigationTarget,
   type SessionNavigationTarget,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-target";
 import { buildSessionNavigationHref } from "@/features/session-navigation/sessions-route";
@@ -206,6 +208,7 @@ export function WorkspaceSidebar({
     readVisible,
     selectWorkspace,
   ]);
+  const openChild = useOpenSideChatTab();
   const openEntry = useCallback(
     (entry: SessionNavigationEntry, target: SessionNavigationTarget = entry.target): void => {
       const {
@@ -218,18 +221,23 @@ export function WorkspaceSidebar({
         selectWorkspace,
       } = navigation.current;
       const visible = readVisible();
+      const childId = target === entry.target ? entry.attentionChildId : undefined;
+      const address = sessionAddressOfNavigationTarget(target);
       // Reopening the visible session can cancel a pending workspace switch.
       if (
         !isSwitchingWorkspace &&
         visible &&
         sessionNavigationTargetKey(target) === sessionNavigationTargetKey(visible.target)
-      )
+      ) {
+        if (childId && address) openChild(address, childId);
         return;
+      }
       const href = buildSessionNavigationHref(target);
       guardTransition(() => {
         if (target.kind === "task" || target.kind === "task_session") {
           void prefetchTaskArtifacts(queryClient, entry.workspace, target.taskId, target.role);
         }
+        if (childId && address) openChild(address, childId);
         // The Sessions page opens the workspace that the address names.
         void navigate(href);
         // An entry of the active workspace cancels a pending switch. Selection reports failures.
@@ -238,7 +246,7 @@ export function WorkspaceSidebar({
         }
       });
     },
-    [],
+    [openChild],
   );
 
   // The groups whose fold the user changed, per list scope. The others keep their start fold.

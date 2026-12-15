@@ -1,5 +1,6 @@
 import { agentToolDataSchema, type AgentToolData } from "@openducktor/contracts";
 import { z } from "zod";
+import { questionOptionDescription } from "../pending-input/pending-input-labels";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import { hasNonEmptyText } from "./tool-lifecycle";
 
@@ -86,11 +87,13 @@ const readQuestionOptions = (value: AgentToolValue | undefined): QuestionToolOpt
     if (!isAgentToolData(entry) || !hasNonEmptyText(entry.label)) {
       return [];
     }
-    const { description } = entry;
+    const label = entry.label.trim();
     return [
       {
-        label: entry.label.trim(),
-        description: hasNonEmptyText(description) ? description.trim() : null,
+        label,
+        description: hasNonEmptyText(entry.description)
+          ? questionOptionDescription(label, entry.description)
+          : null,
       },
     ];
   });

@@ -48,6 +48,7 @@ test("keeps the displayed owner until the router commits the requested URL", () 
     act(() => h.result.current.updateNavigation({ sessionId: "Second" }, false));
     expect(h.events).toEqual(["write:Second"]);
     expect(h.result.current.sessionId).toBe("First");
+    expect(h.result.current.changingSession).toBe(true);
     expect(h.writes).toEqual([
       {
         search: "session=Second&keep=value",
@@ -70,6 +71,7 @@ test("keeps the displayed owner until the router commits the requested URL", () 
       navigationType: "PUSH",
     });
     expect(h.result.current.sessionId).toBe("Third");
+    expect(h.result.current.changingSession).toBe(false);
     expect(h.writes).toHaveLength(2);
   } finally {
     h.unmount();

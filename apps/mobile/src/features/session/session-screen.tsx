@@ -10,6 +10,7 @@ import {
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/use-stable-agent-session-identity";
 import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
+import { useWorkspaceSessionClosing } from "@openducktor/frontend-core/workspace-sessions/use-archive-workspace-session";
 import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import {
   useAgentSessionReadModelStateContext,
@@ -240,10 +241,11 @@ function SessionTargetResolver({
   });
   const workOwner = useResolvedWorkOwner(resolution, workspace.workspaceId, identity);
   const owner = resolution.status === "ready" ? resolution.owner : null;
-  useArchiveSessionExit(
+  const chat = owner?.kind === "chat" ? owner.record : null;
+  useArchiveSessionExit(workspace.workspaceId, chat, readOnly);
+  const closing = useWorkspaceSessionClosing(
     workspace.workspaceId,
-    owner?.kind === "chat" ? owner.record : null,
-    readOnly,
+    chat?.archivedAt === null && !readOnly ? chat.id : null,
   );
   const handoffOwner = useMemo<SessionHandoffOwner | null>(() => {
     if (owner?.kind === "chat") {
@@ -340,10 +342,11 @@ function SessionTargetResolver({
     <SessionInteractionProvider
       key={parent ? agentChatKey(parent) : target.sessionKey}
       target={target}
+      closing={closing}
       focusPendingInput={route.focusPendingInput}
       startupAttemptId={route.startupAttemptId}
     >
-      <SessionView parent={parent} task={task} initialSideChatId={route.sideChatId} />
+      <SessionView parent={parent} task={task} routeSideChatId={route.sideChatId} />
     </SessionInteractionProvider>
   );
 }

@@ -1,14 +1,13 @@
+import { managedDetail } from "@openducktor/frontend-core/sessions/session-view/subagent-run-details";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import {
-  isSubagentWaitingForInput,
+  subagentActivity,
   readSubagentDurationMs,
   readSubagentError,
   readSubagentSummary,
   type SessionSubagent,
-  SUBAGENT_WAITING_FOR_INPUT_LABEL,
   subagentDisplayName,
-  subagentStatusLabel,
 } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
 import {
   type ParentSessionRuntimeContext,
@@ -47,6 +46,7 @@ export type SubagentView = {
 /** A Subagent in the Subagents panel, with its runtime correlation key. */
 export type SubagentRow = SubagentView & {
   key: string;
+  managed: boolean;
   runtime: ParentSessionRuntimeContext;
   startedAtMs?: number | undefined;
 };
@@ -68,8 +68,7 @@ export const describeSubagent = (
   session: AgentSessionTranscriptTarget | null,
   pendingInputCount: number,
 ): SubagentView => {
-  const waiting = isSubagentWaitingForInput(meta, pendingInputCount);
-  const statusLabel = waiting ? SUBAGENT_WAITING_FOR_INPUT_LABEL : subagentStatusLabel(meta.status);
+  const { waiting, label: statusLabel } = subagentActivity(meta, pendingInputCount);
   const name = subagentDisplayName(meta);
   const summary = readSubagentSummary(meta);
   return {
@@ -79,7 +78,7 @@ export const describeSubagent = (
     summary,
     error: readSubagentError(meta) ?? null,
     durationMs: readSubagentDurationMs(meta),
-    pendingInputCount,
+    pendingInputCount: meta.managed?.run?.pendingInput.length ?? pendingInputCount,
     active: waiting || meta.status === "running",
     mode: meta.executionMode ?? null,
     session,
@@ -121,11 +120,23 @@ export const buildSubagentRows = (
       parentSession,
     });
     const pending = session ? (pendingBySessionKey[agentSessionIdentityKey(session)] ?? 0) : 0;
+    const view = describeSubagent(meta, session, pending);
+    if (meta.managed) {
+      const detail = managedDetail(meta.managed.run);
+      view.summary = view.error || detail === view.statusLabel ? null : detail;
+    }
     return {
+      ...view,
       key,
-      runtime: meta.sourceSession ?? parentSession,
+      managed: Boolean(meta.managed),
+      runtime: {
+        ...(meta.sourceSession ?? parentSession),
+        ...(meta.managed?.run && {
+          runtimeKind: meta.managed.run.model.runtimeKind,
+          runtimeProfileId: meta.managed.run.model.runtimeProfileId,
+        }),
+      },
       startedAtMs: meta.startedAtMs,
-      ...describeSubagent(meta, session, pending),
     };
   });
 

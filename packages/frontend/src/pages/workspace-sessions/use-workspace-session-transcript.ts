@@ -15,6 +15,7 @@ import type { AgentChatTranscriptNotice } from "@openducktor/frontend-core/sessi
 
 export function useWorkspaceSessionTranscript({
   workspace,
+  sessionId,
   state,
   identity,
   links,
@@ -27,6 +28,7 @@ export function useWorkspaceSessionTranscript({
   suppressLoadingNotice = false,
 }: {
   workspace: WorkspaceRef;
+  sessionId: string;
   state: ReturnType<typeof projectWorkspaceSessionChatState>;
   identity: Parameters<typeof useAgentChatPresentation>[0]["sessionIdentity"];
   links: HandoffLink[] | undefined;
@@ -43,6 +45,7 @@ export function useWorkspaceSessionTranscript({
   const { workspaceId } = workspace;
   const session = useRuntimeHandoffTranscript({
     session: state.transcriptSession,
+    chat: { kind: "workspace_session", workspaceId, sessionId },
     workspaceId,
     scope: { kind: "repository", workspaceId },
     links,

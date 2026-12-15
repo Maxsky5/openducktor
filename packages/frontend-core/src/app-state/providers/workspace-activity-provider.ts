@@ -1,3 +1,5 @@
+import { refreshSubagentInventory, updateSubagentLink } from "../../queries/subagents";
+import { subagentLive } from "../../sessions/subagent-live";
 import { observeSideChatDelivery } from "../../sessions/side-chat-start";
 import { refreshSideChatInventory, updateSideChat } from "../../queries/side-chats";
 import { refreshSessionSnoozes, updateSessionSnooze } from "../../queries/session-snoozes";
@@ -49,6 +51,7 @@ export function WorkspaceActivityProvider({ children }: PropsWithChildren): Reac
                 if (attached || envelope.historyReplayGap) {
                   void refreshSideChatInventory(queryClient, envelope.workspaceId);
                   void refreshSessionSnoozes(queryClient, envelope.workspaceId);
+                  void refreshSubagentInventory(queryClient, envelope.workspaceId);
                 }
                 attached = true;
               }
@@ -56,6 +59,9 @@ export function WorkspaceActivityProvider({ children }: PropsWithChildren): Reac
                 updateSideChat(queryClient, envelope);
               if (envelope.type === "session_snooze_changed")
                 updateSessionSnooze(queryClient, envelope);
+              if (envelope.type === "subagent_link_changed")
+                updateSubagentLink(queryClient, envelope);
+              subagentLive(connection).observe(envelope);
               observeSideChatDelivery(connection, envelope);
               history.recordEvent(envelope);
               updateLists(envelope);
@@ -66,6 +72,8 @@ export function WorkspaceActivityProvider({ children }: PropsWithChildren): Reac
               // No stream covers a closed workspace. Read its inventory again when it opens.
               void refreshSideChatInventory(queryClient, input.workspaceId, "none");
               void refreshSessionSnoozes(queryClient, input.workspaceId, "none");
+              void refreshSubagentInventory(queryClient, input.workspaceId, "none");
+              subagentLive(connection).clear(input);
               history.close();
               git.dispose();
               stop();

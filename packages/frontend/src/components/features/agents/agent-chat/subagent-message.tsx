@@ -1,20 +1,16 @@
+import { SubagentAction } from "./subagent-run";
 import type { AgentModelCatalog } from "@openducktor/core";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import {
-  isSubagentWaitingForInput,
+  subagentActivity,
   readSubagentSummary,
-  SUBAGENT_WAITING_FOR_INPUT_LABEL,
   subagentCardDetail,
   subagentDisplayName,
-  subagentStatusLabel,
 } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
-import {
-  createSubagentClock,
-  useSubagentDuration,
-} from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
+import { useSubagentDuration } from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
 import { ChevronRight, Cpu } from "lucide-react";
 import { use, useId, type ReactElement } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
@@ -24,12 +20,10 @@ import {
   childState,
   nativeRow,
   OpenSubagentContext,
+  subagentClock,
 } from "@/features/session-panels/session-child-rows";
-import { documentVisibility } from "@/features/session-navigation/document-visibility";
 import { cn } from "@/lib/utils";
 import { SubagentPreview } from "./subagent-preview";
-
-const subagentClock = createSubagentClock(documentVisibility);
 
 const dotClasses = {
   pending: "bg-status-read",
@@ -61,7 +55,9 @@ function SubagentStatusDot({ state }: { state: SubagentMeta["status"] | "waiting
   );
 }
 
-function useSubagentBadge(runtime: AgentSessionTranscriptTarget | null) {
+function useSubagentBadge(
+  runtime: Pick<AgentSessionTranscriptTarget, "runtimeKind" | "runtimeProfileId"> | null,
+) {
   const profiles = useHostRuntimeProfiles();
   if (!runtime) return null;
   const { runtimeKind, runtimeProfileId } = runtime;
@@ -116,6 +112,16 @@ function SubagentTiming({
   );
 }
 
+function detailClass(meta: SubagentMeta, state: SubagentMeta["status"] | "waiting"): string {
+  const run = meta.managed?.run;
+  return cn(
+    "mt-0.5",
+    run?.problem || run?.pendingInput.length ? "line-clamp-4 wrap-anywhere" : "block truncate",
+    "text-xs font-normal",
+    state === "error" ? "text-destructive" : "text-muted-foreground",
+  );
+}
+
 export function SubagentMessage({
   meta,
   modelCatalog = null,
@@ -125,18 +131,17 @@ export function SubagentMessage({
 }: SubagentMessageProps): ReactElement {
   const open = use(OpenSubagentContext);
   const runtime = meta.sourceSession ?? parentSession;
-  const badge = useSubagentBadge(runtime);
+  const badge = useSubagentBadge(meta.managed?.run?.model ?? runtime);
   const row = runtime ? nativeRow(meta, runtime) : null;
   const descriptionId = useId();
   const agent = subagentDisplayName(meta);
   const task = readSubagentSummary(meta) ?? agent;
-  const state = isSubagentWaitingForInput(meta, pendingCount) ? "waiting" : meta.status;
-  const status =
-    state === "waiting" ? SUBAGENT_WAITING_FOR_INPUT_LABEL : subagentStatusLabel(state);
+  const { waiting, label: status } = subagentActivity(meta, pendingCount);
+  const state = waiting ? "waiting" : meta.status;
   const detail = subagentCardDetail(meta, pendingCount);
   const content = (
     <span id={descriptionId} className="flex min-w-0 flex-1 items-center gap-3 @max-[20rem]:gap-2">
-      <SubagentIcon state={state} runtimeKind={runtime?.runtimeKind} label={badge?.ariaLabel} />
+      <SubagentIcon state={state} runtimeKind={badge?.kind} label={badge?.ariaLabel} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium text-foreground">{task}</span>
         <span className="sr-only">
@@ -144,14 +149,7 @@ export function SubagentMessage({
             .filter(Boolean)
             .join(", ")}
         </span>
-        <span
-          className={cn(
-            "mt-0.5 block truncate text-xs font-normal",
-            state === "error" ? "text-destructive" : "text-muted-foreground",
-          )}
-        >
-          {detail}
-        </span>
+        <span className={detailClass(meta, state)}>{detail}</span>
       </span>
       <SubagentTiming meta={meta} timeLabel={timeLabel} />
     </span>
@@ -193,7 +191,15 @@ export function SubagentMessage({
           />
         </Button>
       ) : (
-        <div className={cn(layout, "pr-9")}>{content}</div>
+        <div
+          tabIndex={meta.managed ? 0 : undefined}
+          className={cn(layout, "pr-9 rounded-lg focus-visible:ring-2 focus-visible:ring-ring")}
+        >
+          {content}
+        </div>
+      )}
+      {meta.managed?.run && meta.managed.controls && (
+        <SubagentAction scope={meta.managed.controls} run={meta.managed.run} />
       )}
     </SubagentPreview>
   );

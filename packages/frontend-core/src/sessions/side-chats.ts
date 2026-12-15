@@ -10,10 +10,20 @@ import { useHostCapability } from "../connection/use-host-capability";
 import { useSingleFlightMutation } from "../lib/use-single-flight";
 import { useClientConnection } from "../connection/client-connection-react";
 import type { AgentChatComposerDraft } from "../drafts/agent-chat-composer-draft";
+import { isSubagentChat, useSubagentInventory } from "../queries/subagents";
 import { useSideChatInventory } from "../queries/side-chats";
 import { AgentMessageQueuesContext } from "./session-contexts";
 import { WorkspaceActivityContext } from "../workspace-activity/workspace-activity-context";
-import { sideChatIdentity, sideChatRow, type SideChatRow } from "./side-chat-model";
+import {
+  childRef,
+  delegationStopTargets,
+  delegationAlerts,
+  childTree,
+  sideChatIdentity,
+  sideChatRow,
+  type SideChatRow,
+} from "./side-chat-model";
+import { useSubagentRuns } from "./subagent-live";
 import { agentChatKey } from "../lib/agent-session-identity";
 import { sideChatStarts, startSideChat } from "./side-chat-start";
 
@@ -36,9 +46,28 @@ type SideChatOptions = {
 
 const noSubscription = () => () => {};
 
-export function useSideChats({ parent, identity, hasMessages, readOnly, onOpen }: SideChatOptions) {
+function sideChatBlockedReason(
+  { parent, identity, hasMessages, readOnly }: SideChatOptions,
+  { supported, error, ready }: ReturnType<typeof useSideChatInventory>,
+  starting: boolean,
+  hasOutstanding: boolean,
+): string | null {
+  if (!supported) return "This host does not support side chats.";
+  if (readOnly) return "Side chats cannot start from a read-only session.";
+  if (!hasMessages || !parent || !identity)
+    return "Send a first message before you start a side chat.";
+  if (starting) return "A side chat is already starting.";
+  if (hasOutstanding)
+    return "Resolve the pending side chat delivery before starting another side chat.";
+  if (error) return error.message;
+  return ready ? null : "Wait for the side chat list to load.";
+}
+
+export function useSideChats(options: SideChatOptions) {
+  const { parent, identity, readOnly, onOpen } = options;
   const connection = useClientConnection();
   const inventory = useSideChatInventory(parent);
+  const delegated = useSubagentInventory(parent);
   const { sideChats, supported, ready, error } = inventory;
   const activity = use(WorkspaceActivityContext);
   const queues = use(AgentMessageQueuesContext);
@@ -47,10 +76,14 @@ export function useSideChats({ parent, identity, hasMessages, readOnly, onOpen }
   const starts = sideChatStarts(connection);
   const read = () => key !== null && starts.getState().has(key);
   const starting = useSyncExternalStore(starts.subscribe, read, read);
+  const { tree, workspaceSideChatIds } = useMemo(() => {
+    const chats = [...sideChats, ...delegated.children];
+    return { tree: childTree(chats), workspaceSideChatIds: new Set(chats.map((chat) => chat.id)) };
+  }, [sideChats, delegated.children]);
   // The rows keep their identity until the state of a side chat changes, so a status change of
   // another session in the workspace does not render the page that shows them.
   const readAll = useMemo(() => {
-    const chats = sideChats.filter((chat) => agentChatKey(chat.parent) === key);
+    const chats = tree.descendants(key);
     let previous: SideChatRow[] = [];
     return () => {
       const live =
@@ -73,12 +106,14 @@ export function useSideChats({ parent, identity, hasMessages, readOnly, onOpen }
       if (!same) previous = next;
       return previous;
     };
-  }, [activity, key, sideChats, workspaceId]);
+  }, [activity, key, tree, workspaceId]);
   const all = useSyncExternalStore(activity?.subscribe ?? noSubscription, readAll, readAll);
-  const workspaceSideChatIds = useMemo(
-    () => new Set(sideChats.map((chat) => chat.id)),
-    [sideChats],
+
+  const { runs } = useSubagentRuns(
+    parent && identity ? { workspaceId: parent.workspaceId, runnerId: identity.runnerId } : null,
   );
+  const stopTargets = useMemo(() => delegationStopTargets(runs, tree), [runs, tree]);
+  const alertsByParent = useMemo(() => delegationAlerts(runs, tree, onOpen), [runs, tree, onOpen]);
 
   // A queued first question is still recoverable even though the child is not used yet.
   const readOutstanding = useMemo(() => {
@@ -103,20 +138,15 @@ export function useSideChats({ parent, identity, hasMessages, readOnly, onOpen }
     readOutstanding,
   );
   const rows = useMemo(
-    () => all.filter(({ sideChat }) => sideChat.used || outstanding.has(sideChat.id)),
+    () =>
+      all.filter(
+        ({ sideChat }) =>
+          !isSubagentChat(sideChat) && (sideChat.used || outstanding.has(sideChat.id)),
+      ),
     [all, outstanding],
   );
 
-  let blockedReason: string | null = null;
-  if (!supported) blockedReason = "This host does not support side chats.";
-  else if (readOnly) blockedReason = "Side chats cannot start from a read-only session.";
-  else if (!hasMessages || !parent || !identity)
-    blockedReason = "Send a first message before you start a side chat.";
-  else if (starting) blockedReason = "A side chat is already starting.";
-  else if (outstanding.size)
-    blockedReason = "Resolve the pending side chat delivery before starting another side chat.";
-  else if (error) blockedReason = error.message;
-  else if (!ready) blockedReason = "Wait for the side chat list to load.";
+  const blockedReason = sideChatBlockedReason(options, inventory, starting, outstanding.size > 0);
 
   const start = useCallback(
     async (draft?: AgentChatComposerDraft, confirm?: () => void, open = onOpen) => {
@@ -146,12 +176,19 @@ export function useSideChats({ parent, identity, hasMessages, readOnly, onOpen }
   // The page that shows the side chats renders again only when one of them changes.
   return useMemo(
     () => ({
+      kind: "parent" as const,
+      canStopDelegation: !readOnly && key !== null && stopTargets.has(key),
+      stopTargets,
+      alertsByParent,
+      alerts: (key && alertsByParent.get(key)) || [],
+      onOpen,
+      tree,
       all,
       rows,
       workspaceSideChatIds,
       supported,
-      ready,
-      error,
+      ready: ready && delegated.ready,
+      error: error ?? delegated.error,
       starting,
       blockedReason,
       start,
@@ -159,6 +196,14 @@ export function useSideChats({ parent, identity, hasMessages, readOnly, onOpen }
     }),
     [
       all,
+      alertsByParent,
+      delegated.error,
+      delegated.ready,
+      key,
+      onOpen,
+      readOnly,
+      stopTargets,
+      tree,
       blockedReason,
       discard,
       error,
@@ -172,13 +217,29 @@ export function useSideChats({ parent, identity, hasMessages, readOnly, onOpen }
   );
 }
 
-export type SideChatScope = ReturnType<typeof useSideChats> | "child" | null;
+type ParentScope = ReturnType<typeof useSideChats>;
+type ChildScope = {
+  kind: "child" | "delegated";
+  canStopDelegation: boolean;
+  alerts: ParentScope["alerts"];
+};
+export function childScope(chat: SideChat | undefined, parent?: ParentScope): ChildScope {
+  const key = chat && agentChatKey(childRef(chat));
+  return {
+    kind: chat && isSubagentChat(chat) ? "delegated" : "child",
+    canStopDelegation: !!key && !chat.readOnly && !!parent?.stopTargets.has(key),
+    alerts: (key && parent?.alertsByParent.get(key)) || [],
+  };
+}
+export type SideChatScope = ParentScope | ChildScope | null;
+export const isChildChat = (scope: SideChatScope): scope is ChildScope =>
+  !!scope && scope.kind !== "parent";
 export const SideChatContext = createContext<SideChatScope>(null);
 
 export function useSideChatTitle(chat: SideChat | undefined) {
   const { host } = useClientConnection();
   const supported = useHostCapability(REMOTE_SIDE_CHAT_TITLES_CAPABILITY);
-  const available = supported && !!chat?.used && !chat.readOnly;
+  const available = supported && !!chat?.used && !chat.readOnly && !isSubagentChat(chat);
   const mutation = useSingleFlightMutation({
     mutationFn: async (change: { action: "rename"; title: string } | { action: "regenerate" }) => {
       if (!available || !chat) throw new Error("Open an editable side chat with a sent message.");

@@ -72,7 +72,7 @@ const createCardHarness = (props: CardProps) => {
   const clickTabByText = async (label: string): Promise<void> => {
     const tab = screen.getByRole("tab", { name: new RegExp(label, "i") });
     await act(async () => {
-      fireEvent.click(tab);
+      fireEvent.mouseDown(tab, { button: 0 });
     });
   };
 
@@ -109,7 +109,10 @@ describe("AgentSessionQuestionCard", () => {
     const harness = createCardHarness({ request, onSubmit });
     await harness.mount();
     try {
+      const option = screen.getByRole("button", { name: /No preference/ });
+      expect(option.getAttribute("aria-pressed")).toBe("false");
       await harness.clickButtonByText("No preference");
+      expect(option.getAttribute("aria-pressed")).toBe("true");
       expect(harness.getButtonDisabled("Confirm Answers")).toBe(false);
       expect(screen.getByText("No preference")).toBeTruthy();
       await harness.clickButtonByText("Confirm Answers");
@@ -149,7 +152,8 @@ describe("AgentSessionQuestionCard", () => {
           required: true,
           custom: false,
           options: [
-            { label: "Friendly choice", value: " native_value ", description: "A native value" },
+            { label: "Friendly choice", value: " native_value ", description: "Friendly choice" },
+            { label: "Other", description: "Keep both" },
           ],
         },
         { header: "Optional", question: "Add a note", required: false, custom: true, options: [] },
@@ -161,8 +165,11 @@ describe("AgentSessionQuestionCard", () => {
     const harness = createCardHarness({ request, onSubmit });
     await harness.mount();
     try {
-      await harness.clickButtonByText("Friendly choice");
+      expect(screen.getByRole("button", { name: "Other Keep both" })).toBeTruthy();
+      await harness.clickButtonByText("^Friendly choice$");
       await harness.clickTabByText("Summary");
+      expect(harness.asText()).toContain("1/2 answered");
+      expect(harness.asText()).toContain("Ready to confirm.");
       expect(harness.getButtonDisabled("Confirm Answers")).toBe(false);
       await harness.clickButtonByText("Confirm Answers");
       await waitFor(() => expect(screen.getByText("Retry native form")).toBeTruthy());
@@ -375,6 +382,7 @@ describe("AgentSessionQuestionCard", () => {
 
     await harness.clickButtonByText("Frontend");
     expectActiveTabPanel(screen.getByRole("tab", { name: /Second/i }));
+    expect(document.activeElement?.id).toBe(screen.getByRole("tab", { name: /Second/i }).id);
 
     await harness.rerender({ request: reProject(), onSubmit });
     expectActiveTabPanel(screen.getByRole("tab", { name: /Second/i }));
@@ -498,11 +506,11 @@ describe("AgentSessionQuestionCard", () => {
 
     await harness.clickButtonByText("Backend");
     expect(harness.getButtonDisabled("Confirm Answers")).toBe(false);
-    expect(harness.asText()).toContain("All questions answered.");
+    expect(harness.asText()).toContain("Ready to confirm.");
 
     await harness.clickButtonByText("Reset");
     expect(harness.getButtonDisabled("Confirm Answers")).toBe(true);
-    expect(harness.asText()).toContain("Answer all questions to confirm.");
+    expect(harness.asText()).toContain("Answer the required questions to confirm.");
 
     await harness.unmount();
   });
@@ -531,7 +539,11 @@ describe("AgentSessionQuestionCard", () => {
 
     await harness.clickButtonByText("Next");
 
-    expect(document.activeElement).toBe(screen.getByRole("tab", { name: /Second/i }));
+    expect(document.activeElement?.id).toBe(screen.getByRole("tab", { name: /Second/i }).id);
+    await harness.clickButtonByText("Two");
+    expect(document.activeElement?.id).toBe(screen.getByRole("tab", { name: /Summary/i }).id);
+    await harness.clickButtonByText("First");
+    expect(document.activeElement?.id).toBe(screen.getByRole("tab", { name: /First/i }).id);
 
     await harness.unmount();
   });
@@ -564,6 +576,7 @@ describe("AgentSessionQuestionCard", () => {
     await harness.clickButtonByText("Reset");
 
     expectActiveTabPanel(screen.getByRole("tab", { name: /First/i }));
+    expect(document.activeElement?.id).toBe(screen.getByRole("tab", { name: /First/i }).id);
     expect(harness.asText()).toContain("Pick the first answer");
 
     await harness.unmount();

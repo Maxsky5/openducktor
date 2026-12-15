@@ -1,3 +1,4 @@
+import { managedDetail, runStatus } from "./subagent-run-details";
 import type { SubagentMeta } from "../messages/agent-chat-message-card-model.types";
 import type { AgentChatMessage } from "../../types/agent-orchestrator";
 
@@ -19,7 +20,7 @@ export const subagentStatusLabel = (status: SubagentMeta["status"]): string => {
   return "Queued";
 };
 
-export const SUBAGENT_WAITING_FOR_INPUT_LABEL = "Waiting for input";
+const SUBAGENT_WAITING_FOR_INPUT_LABEL = "Waiting for input";
 
 /** The name of a Subagent, or "Subagent" when the runtime gives none. */
 export const subagentDisplayName = (meta: Pick<SubagentMeta, "agent">): string =>
@@ -38,6 +39,7 @@ export const isSubagentWaitingForInput = (
   meta: SubagentMeta,
   pendingRequestCount: number,
 ): boolean => {
+  if (meta.managed) return meta.managed.run?.pendingInput.some((item) => item.blocking) ?? false;
   return Boolean(
     meta.externalSessionId &&
     (meta.status === "pending" || meta.status === "running") &&
@@ -45,7 +47,18 @@ export const isSubagentWaitingForInput = (
   );
 };
 
+export function subagentActivity(meta: SubagentMeta, pendingCount: number) {
+  const waiting = isSubagentWaitingForInput(meta, pendingCount);
+  const label = meta.managed
+    ? runStatus(meta.managed.run)
+    : waiting
+      ? SUBAGENT_WAITING_FOR_INPUT_LABEL
+      : subagentStatusLabel(meta.status);
+  return { waiting, label };
+}
+
 export const subagentCardDetail = (meta: SubagentMeta, pendingCount: number): string => {
+  if (meta.managed) return managedDetail(meta.managed.run);
   if (isSubagentWaitingForInput(meta, pendingCount)) return SUBAGENT_WAITING_FOR_INPUT_LABEL;
   if (meta.status === "completed" && meta.responsePreview) return meta.responsePreview;
   return readSubagentError(meta) || subagentStatusLabel(meta.status);
@@ -78,7 +91,9 @@ export const listSessionSubagents = (messages: readonly AgentChatMessage[]): Ses
   for (const message of messages) {
     const meta = message.meta;
     if (meta?.kind !== "subagent") continue;
-    const key = meta.correlationKey || meta.partId;
+    const key = meta.managed
+      ? "managed-session:" + meta.managed.subagentId
+      : meta.correlationKey || meta.partId;
     byKey.set(key, { key, meta });
   }
   return Array.from(byKey.values());

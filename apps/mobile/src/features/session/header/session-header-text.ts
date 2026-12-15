@@ -31,10 +31,10 @@ const roleLabel = (
   return readOnly ? "Read only" : null;
 };
 
-/** What a screen reader hears for the role: a chat role says if it is built-in or custom. */
-const roleAccessibilityLabel = (owner: SessionOwner, label: string): string => {
+const roleAccessibilityLabel = (owner: SessionOwner, label: string | null): string | null => {
+  if (owner.kind === "task") return label;
   const snapshot = owner.kind === "chat" ? owner.record.roleSnapshot : null;
-  return snapshot ? `${workspaceSessionRoleKindLabel(snapshot)}: ${label}` : label;
+  return snapshot ? `${workspaceSessionRoleKindLabel(snapshot)}: ${snapshot.name}` : null;
 };
 
 /** A chat shows its name, and a task session the task title once the task loads. */
@@ -76,15 +76,14 @@ export const sessionHeaderText = ({
     : null;
   const role = roleLabel(owner, readOnly, task);
   const runtime = RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind].label;
+  const kind = ownerKindLabel(owner, readOnly);
   const details = [role, runtime, modelLabel].filter((part) => part !== null);
-  const spokenDetails = [
-    role === null ? null : roleAccessibilityLabel(owner, role),
+  const spoken = [
+    title,
+    title === kind ? null : kind,
+    roleAccessibilityLabel(owner, role),
     runtime,
     modelLabel,
   ].filter((part) => part !== null);
-  return {
-    title,
-    details,
-    accessibilityLabel: [title, ownerKindLabel(owner, readOnly), ...spokenDetails].join(", "),
-  };
+  return { title, details, accessibilityLabel: spoken.join(", ") };
 };

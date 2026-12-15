@@ -156,4 +156,4 @@ export const formatAgentQuestionAnswerPreview = (
 
 /** The footer hint of a Structured Question. */
 export const agentQuestionCompletionText = (isComplete: boolean): string =>
-  isComplete ? "All questions answered." : "Answer all questions to confirm.";
+  isComplete ? "Ready to confirm." : "Answer the required questions to confirm.";

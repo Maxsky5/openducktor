@@ -389,6 +389,7 @@ export const mergeSubagentMessages = (
   currentMessage: SubagentMessage,
 ): AgentChatMessage => {
   const loadedMeta = loadedMessage.meta;
+  if (loadedMeta.managed) return loadedMessage;
   const currentMeta = currentMessage.meta;
   const nextMeta = mergeSubagentMeta(loadedMeta, {
     ...currentMeta,

@@ -1,4 +1,5 @@
-import { SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
+import { isChildChat, SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
+import { Button } from "@/components/ui/button";
 import { MessageSquare } from "lucide-react";
 import { useCommandPalettePageCommand } from "@/features/command-palette/command-palette-context";
 import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
@@ -9,6 +10,7 @@ import {
   type ReactNode,
   useEffect,
   useEffectEvent,
+  useMemo,
   useReducer,
   useRef,
 } from "react";
@@ -61,10 +63,17 @@ export function AgentChatSurface({
     false,
   );
   const supportsComposer = model.composer !== undefined;
-  const composerModel = model.composer;
+  const scope = use(SideChatContext);
+  const composerModel = useMemo(
+    () =>
+      scope?.canStopDelegation && model.composer && !model.composer.canStopSession
+        ? { ...model.composer, canStopSession: true }
+        : model.composer,
+    [scope?.canStopDelegation, model.composer],
+  );
   const citationOwnerKey = composerModel?.citationOwnerKey ?? null;
   const citationNavigators = useChatCitationNavigatorSlot();
-  const child = use(SideChatContext) === "child";
+  const child = isChildChat(scope);
   const shortcutActive = useSessionViewActive();
   useCommandPalettePageCommand(
     composerModel && shortcutActive
@@ -219,6 +228,36 @@ export function AgentChatSurface({
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
       {header}
+      {scope && scope.alerts.length > 0 && (
+        <div
+          role="status"
+          className="flex max-h-24 shrink-0 flex-wrap gap-1 overflow-y-auto border-b border-warning-border bg-warning-surface px-3 py-1"
+        >
+          {scope.alerts.map((item) =>
+            item.open ? (
+              <Button
+                key={item.id}
+                variant="ghost"
+                size="xs"
+                className="max-w-full"
+                onClick={item.open}
+              >
+                <span className="truncate">
+                  {item.title} · {item.label}
+                </span>
+              </Button>
+            ) : (
+              <span
+                className="truncate py-1 text-xs text-warning-muted"
+                key={item.id}
+                title={item.label}
+              >
+                {item.title} · {item.label}
+              </span>
+            ),
+          )}
+        </div>
+      )}
       <div className="min-h-0 flex-1 bg-chat-background">
         <div
           ref={dropTargetRef}
@@ -243,10 +282,14 @@ export function AgentChatSurface({
                 </ChatCitationNavigatorSlotContext>
               </ChatCitationOwnerContext>
             </ChatWorkflowContext.Provider>
-            {supportsComposer && composerModel ? (
+            {composerModel ? (
               // Queued messages open their citations in the visible transcript.
               <ChatCitationNavigatorContext value={citationNavigators.navigator}>
-                <MemoizedAgentChatComposer ref={composerRef} model={composerModel} />
+                <MemoizedAgentChatComposer
+                  ref={composerRef}
+                  model={composerModel}
+                  autoFocus={!child}
+                />
               </ChatCitationNavigatorContext>
             ) : null}
           </AgentChatSettingsProvider>

@@ -86,7 +86,10 @@ export const SessionTranscript = memo(function SessionTranscript({
     workspaceId: workspace.workspaceId,
     loadKey: sessionKey,
   });
-  const rows = useMemo(() => mobileTranscriptRows(transcriptState.rows), [transcriptState.rows]);
+  const { rows, managed } = useMemo(
+    () => mobileTranscriptRows(transcriptState.rows),
+    [transcriptState.rows],
+  );
   // The reader's open and closed parts of this screen, which outlive the reused row views.
   const [disclosures] = useState(createDisclosureStore);
   const { view, revealedAt } = useTranscriptLoadPhase({
@@ -125,6 +128,7 @@ export const SessionTranscript = memo(function SessionTranscript({
               // A new session mounts a new list, so it opens at its latest message.
               key={sessionKey}
               rows={rows}
+              managed={managed}
               activeStreamingMessageId={transcriptState.activeStreamingAssistantMessageId}
               messagesVersion={body.session.messages.version}
               notice={notice}

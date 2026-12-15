@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createLiveSnapshotEnvelope } from "../test-support/agent-session-live-fixture";
 import { createAgentSessionFixture } from "../test-support/shared-test-fixtures";
 import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { createAgentSessionsStore } from "./agent-sessions-store";
@@ -259,4 +260,58 @@ describe("agent sessions store usage-limit auto-resume", () => {
     store.setSessionCollection((current) => current);
     expect(store.getSessionSnapshot(identityOf(session))?.usageLimitAutoResume).toBeUndefined();
   });
+});
+
+test("reopening a session does not timestamp an old refused send as a new error", () => {
+  const store = createAgentSessionsStore("workspace-1");
+  const session = createAgentSessionFixture({ messages: [] });
+  const ref = { workspaceId: "workspace-1", ...identityOf(session) };
+  const refused = {
+    ref,
+    kind: "submission",
+    submissionId: "deferred",
+    nativeOutcome: "refused",
+    pending: false,
+    failure: {
+      code: "HostOperationError",
+      stage: "submission",
+      message: "Parent is busy.",
+      nextAction: "Wait for the current turn.",
+    },
+  } as const;
+  const snapshot = createLiveSnapshotEnvelope({ sessions: [], sessionOperations: [refused] });
+  store.applyLiveSessionEnvelope(snapshot);
+  store.replaceSession(session);
+  const read = () => store.getSessionSnapshot(ref)!;
+  expect(read().messages.items).toHaveLength(0);
+
+  const current = {
+    ...refused,
+    submissionId: "mine",
+    failure: { ...refused.failure, message: "Send rejected." },
+  };
+  store.replaceSession({ ...read(), pendingSubmissionId: current.submissionId });
+  store.applyLiveSessionEnvelope({ ...snapshot, sessionOperations: [refused, current] });
+  store.setSessionCollection((sessions) => sessions);
+  expect(read().pendingSubmissionId).toBeUndefined();
+  expect(read().messages.items.map((row) => row.content)).toEqual([
+    "Send rejected. Wait for the current turn.",
+  ]);
+
+  for (const nativeOutcome of ["uncertain", "accepted"] as const) {
+    const unresolved = {
+      ...refused,
+      submissionId: "lost-receipt",
+      nativeOutcome,
+      failure: { ...refused.failure, message: "No receipt.", nextAction: "Inspect the session." },
+    };
+    store.applyLiveSessionEnvelope({
+      ...snapshot,
+      sessionOperations: [refused, current, unresolved],
+    });
+    store.setSessionCollection((sessions) => sessions);
+    expect(read().messages.items.map((row) => row.content)).toEqual([
+      "No receipt. Inspect the session.",
+    ]);
+  }
 });

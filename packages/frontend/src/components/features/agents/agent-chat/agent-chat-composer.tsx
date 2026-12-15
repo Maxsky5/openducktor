@@ -122,9 +122,11 @@ const resolveModelPickerReadOnlyReason = ({
 
 export function AgentChatComposer({
   model,
+  autoFocus = true,
   ref,
 }: {
   model: AgentChatComposerModel;
+  autoFocus?: boolean;
   ref?: Ref<AgentChatComposerHandle>;
 }): ReactElement {
   const chatSettings = useAgentChatSettings();
@@ -236,7 +238,7 @@ export function AgentChatComposer({
   const sessionView = use(SessionViewContext);
   const scheduleComposerFocus = useAgentChatComposerFocus({
     composerEditorRef,
-    displayedSessionKey,
+    displayedSessionKey: autoFocus ? displayedSessionKey : null,
     isComposerInputDisabled,
   });
 

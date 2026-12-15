@@ -20,6 +20,7 @@ Rules:
 - `useAgentOrchestratorOperations` owns the commit that writes the store and, when needed, durable records.
 - A repository refresh commits through this store once. Do not add a second session collection.
 - The store keeps the `policyNotice` and `launchFailure` of each live snapshot. It puts them back into the session messages after each commit. It inserts a launch failure in timestamp order.
+- Show a refused send when it occurs. A snapshot can confirm the refusal of a pending submission. Do not give an old refusal a new timestamp when the session opens. Keep uncertain outcomes and failures after acceptance visible.
 - Read one selected session through the store reader. Do not request a full collection only to prepare or load one session.
 - Pass summaries to render code as snapshots. Do not build a mutable mirror.
 - Each store is bound to one repository for its lifetime. The registry owns workspace retention and removal.
@@ -466,6 +467,16 @@ The host stores the logical parent and child in `side_chats`. Both ends use `han
 - `queries/side-chats.ts` loads the owners for one workspace. The session stream updates one owner at a time. Live session state supplies activity and pending requests.
 - The [session tools](external-mcp.md#session-tools) and the session picker include used side chats. Direct links can also open an empty child. The client resolves the parent before it opens a child link.
 
+## OpenDucktor subagents
+
+- `sessions/composer/model-mentions.ts` searches enabled models for the current checkout. The composer, queue, and transcript reuse the model reference text codec.
+- `queries/subagents.ts` reads the saved child links for a workspace. `sessions/subagent-live.ts` keeps live runs per connection and checkout outside the query cache.
+- `sessions/transcript/managed-subagents.ts` merges launch receipts, live changes, and selected history by child and run ID. Keep one card per run and one list entry per session. A native subagent keeps its native correlation key.
+- Show a result or question on its card. Omit the automatic input from the user messages only when the cards cover every run in the delivery. Keep ordinary messages, incomplete history and delivery failures visible.
+- `sessions/side-chat-model.ts` resolves nested links. Only unanswered questions and approvals have a shortcut above the transcript. The shortcut opens the session that needs input. The root keeps Stop while delegated work is active.
+- Keep the cause of a failed run on its card and the next step in its details. The root session shows the failure until delivery ends. A failed or uncertain delivery has its own warning and action.
+- `sessions/session-view/use-subagent-action.ts` controls Stop and individual result resend. Ask the user to check both transcripts before a resend. Only the server decides when to deliver.
+
 ## Session panels
 
 Files: `features/session-panels/panel-tab-kinds.ts`, `session-panel-layout.ts`, `session-panel-layout-store.ts`, `session-panel-bottom-rules.ts`, `use-session-panels.ts`, `use-session-panel-visibility.ts`, `session-panel.tsx`, `session-panel-split.tsx`, `session-panel-drop.ts`, and `session-panels-root.tsx`.
@@ -476,7 +487,7 @@ Rules:
 
 - `PANEL_TAB_KIND_RULES` is the only place that names a tab kind. It holds the label, launcher description, icon, number of tabs, allowed panels, allowed owners, default state, and launcher presence of each kind. A later kind adds a rule and a content renderer. A page names only the kinds that it cannot show now, such as CI Checks without a linked pull request.
 - A view kind, such as `tool_call`, shows something that the page opens for a moment. The page gives its view through `SessionPanelViewTabsContext`, and the layout never saves it. `useSessionPanels` takes `toolCallTab`: each new `revealRevision` adds the Tool call tab to the right panel when it has none, selects it, and opens the right panel. A close of the tab calls `onClose`. Without a call, the kind is not available and its tab leaves.
-- Side chats and native subagent transcripts open only in the right panel of their parent. Select an existing tab for the same child. Keep side chat IDs in the layout until the host inventory confirms removal. Never save a native transcript tab or its selection.
+- Side chats, OpenDucktor subagents, and native subagent transcripts open only in the right panel of their parent. Select an existing tab for the same child. Keep side chat IDs in the layout until the host inventory confirms removal. Never save a native transcript tab or its selection.
 - Open a temporary side chat tab as soon as the user requests one. Show progress inside that tab. Replace it in place when the host returns the child ID. Never save the temporary tab. If the user closes it during startup, discard the child only if it remains unused and has no pending delivery.
 - One layout belongs to each task, for all its role sessions, and one to each Workspace Session. Each role and each workspace session remembers its selected right panel tab. A role without a selection starts on its default tab. When the remembered tab closes or moves away, the panel selects its first tab, also after a restart.
 - `reconcileSessionPanelLayout` applies the rules to a layout on each input change. It keeps the position of a kind that is not available, so CI Checks gets its position back. It drops a terminal tab only when the terminal list proves that its terminal ended.

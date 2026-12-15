@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AgentQuestionRequest } from "../../types/agent-orchestrator";
 import {
   type AgentQuestionDraftEntry,
@@ -56,8 +56,17 @@ const createInitialUiState = (request: AgentQuestionRequest): QuestionDraftUiSta
   draft: createAgentQuestionDraft(request),
 });
 
+// Switching a child tab unmounts its form. Only the live request owns an ordinary draft.
+const questionDrafts = new WeakMap<AgentQuestionRequest, QuestionDraftUiState>();
+
 export const useQuestionDraft = ({ request }: UseQuestionDraftArgs): UseQuestionDraftState => {
-  const [uiState, setUiState] = useState<QuestionDraftUiState>(() => createInitialUiState(request));
+  const [uiState, setUiState] = useState(
+    () => questionDrafts.get(request) ?? createInitialUiState(request),
+  );
+  useEffect(() => {
+    if (!request.questions.some((question) => question.secret))
+      questionDrafts.set(request, uiState);
+  }, [request, uiState]);
   const [submitError, setSubmitErrorState] = useState<string | null>(null);
 
   const normalizedDraft = useMemo(

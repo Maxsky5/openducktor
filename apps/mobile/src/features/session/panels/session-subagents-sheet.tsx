@@ -3,7 +3,7 @@ import {
   type SessionSubagent,
 } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
 import { useAgentSessionVisiblePendingInput } from "@openducktor/frontend-core/sessions/session-store-hooks";
-import { formatAgentDuration } from "@openducktor/frontend-core/sessions/transcript/format-agent-duration";
+import { useSubagentRowDuration } from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
 import { useSubagentPendingInputCounts } from "@openducktor/frontend-core/sessions/transcript/subagent-pending-input-counts";
 import type {
   AgentChatMessage,
@@ -12,7 +12,7 @@ import type {
 } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
-import { useMinuteClock } from "@openducktor/frontend-core/lib/relative-time";
+import { subagentClock } from "../subagent-clock";
 import { RuntimeIcon } from "@/ui/brand-icons";
 import { useChildNavigation, type SubagentViewTarget } from "../child-navigation";
 import { memo, type ReactElement, useCallback, useMemo } from "react";
@@ -91,10 +91,7 @@ export const useSessionSubagentRows = (identity: AgentSessionIdentity): Subagent
   );
 };
 
-/**
- * The Subagents of the session, which the session menu opens. Selecting a Subagent with a session
- * opens it as a Read-only Session View.
- */
+/** The session menu opens this sheet. Delegated sessions open with their own composer. */
 export function SessionSubagentsSheet({
   rows,
   visible,
@@ -138,22 +135,34 @@ const SubagentRowView = memo(function SubagentRowView({
 }): ReactElement {
   const theme = useAppTheme();
   const { session } = row;
-  const title = useSessionSelector(session, (child) => child?.title?.trim()) || row.name;
+  const title =
+    useSessionSelector(session?.subagentId ? null : session, (child) => child?.title?.trim()) ||
+    row.name;
   const profiles = useHostRuntimeProfiles();
   const profile = resolveSessionProfileBadge({
     runtimeKind: row.runtime.runtimeKind,
     runtimeProfileId: row.runtime.runtimeProfileId,
     profiles,
   });
-  const now = useMinuteClock();
+  const durationLabel = useSubagentRowDuration(
+    row.active ? row.startedAtMs : undefined,
+    row.durationMs,
+    subagentClock,
+  );
   const pending = row.pendingInputCount ? `${row.pendingInputCount} pending` : null;
+  const subtitle = [profile.kind === "none" ? null : profile.text, pending]
+    .filter(Boolean)
+    .join(" · ");
   const pill = subagentPillColors(theme, row.tone);
-  const duration =
-    row.active && row.startedAtMs !== undefined
-      ? Math.max(0, now - row.startedAtMs)
-      : row.durationMs;
-  const durationLabel = duration === null ? null : formatAgentDuration(duration);
-  const label = [title, row.statusLabel, row.summary, profile.ariaLabel, pending, durationLabel]
+  const label = [
+    title,
+    row.statusLabel,
+    row.summary,
+    row.error,
+    profile.ariaLabel,
+    pending,
+    durationLabel,
+  ]
     .filter(Boolean)
     .join(", ");
   const content = (
@@ -180,9 +189,9 @@ const SubagentRowView = memo(function SubagentRowView({
             </View>
           ) : null}
         </View>
-        {profile.kind !== "none" || pending ? (
+        {subtitle ? (
           <Text variant="footnote" tone="secondary">
-            {[profile.kind === "none" ? null : profile.text, pending].filter(Boolean).join(" · ")}
+            {subtitle}
           </Text>
         ) : null}
         {row.summary ? (
@@ -191,7 +200,13 @@ const SubagentRowView = memo(function SubagentRowView({
           </Text>
         ) : null}
         {row.error ? (
-          <Text variant="callout" weight="medium" numberOfLines={3} selectable style={styles.error}>
+          <Text
+            variant="callout"
+            weight="medium"
+            numberOfLines={row.managed ? undefined : 3}
+            selectable
+            style={styles.error}
+          >
             {row.error}
           </Text>
         ) : null}
@@ -212,7 +227,11 @@ const SubagentRowView = memo(function SubagentRowView({
       onPress={() => onOpen({ ...session, title })}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityHint="Opens the Subagent session, read only."
+      accessibilityHint={
+        session.subagentId
+          ? "Opens the subagent session."
+          : "Opens the Subagent session, read only."
+      }
       style={styles.row}
     >
       {content}
@@ -303,7 +322,7 @@ const styles = StyleSheet.create((theme) => ({
   modeText: { ...sansWeight("medium"), color: theme.desktop.mutedForeground },
   muted: { color: theme.desktop.mutedForeground },
   error: { color: theme.desktop.destructive },
-  metaLine: { flexDirection: "row", alignItems: "center", gap: theme.space.sm },
+  metaLine: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: theme.space.sm },
   meta: { fontSize: 11, lineHeight: 14, color: theme.desktop.mutedForeground },
   sessionLink: {
     flexDirection: "row",
@@ -311,7 +330,7 @@ const styles = StyleSheet.create((theme) => ({
     gap: 6,
     marginLeft: "auto",
     paddingHorizontal: theme.space.sm,
-    height: 24,
+    minHeight: 24,
     borderRadius: theme.radius.md,
     borderCurve: "continuous",
     borderWidth: 1,

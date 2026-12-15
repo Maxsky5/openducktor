@@ -103,7 +103,7 @@ export function useSessionChildTabs(
   const store = useSessionPanelLayoutStore();
   const session = useAgentSessionSelector(identity, selectChildTabsSession, sameChildTabsSession);
   const parentKey = parent ? agentChatKey(parent) : "";
-  const rows = useSessionNativeRows(session, parent?.workspaceId ?? null, links);
+  const rows = useSessionNativeRows(session, parent, links);
   const owner = useMemo<SessionPanelOwner | null>(() => {
     if (!parent) return null;
     return parent.kind === "workspace_session"
@@ -125,12 +125,14 @@ export function useSessionChildTabs(
       show(
         "sideChat" in row
           ? sideChatEntry(row.sideChat.id)
-          : {
-              kind: "subagent",
-              id: `subagent:${parentKey}:${row.targetKey}`,
-              parentKey,
-              row,
-            },
+          : row.target?.subagentId
+            ? sideChatEntry(row.target.subagentId)
+            : {
+                kind: "subagent",
+                id: `subagent:${parentKey}:${row.targetKey}`,
+                parentKey,
+                row,
+              },
       );
     },
     [parentKey, show],
@@ -225,12 +227,13 @@ export function startSideChat(tabs: SessionChildTabs) {
 
 export function useSessionNativeRows(
   session: ChildRowsSession | null,
-  workspaceId: string | null,
+  chat: AgentChatRef | null,
   links: readonly HandoffLink[] | undefined,
 ) {
   const transcript = useRuntimeHandoffTranscript({
     session,
-    workspaceId,
+    chat,
+    workspaceId: chat?.workspaceId ?? null,
     links,
     scope:
       session && session.sessionAssociation.kind !== "unbound" ? session.sessionAssociation : null,

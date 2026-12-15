@@ -27,6 +27,7 @@ const ISSUE_SOURCE_LABELS = {
   workspace_sessions: "Workspace sessions could not load",
   side_chats: "Side chats could not load",
   snoozes: "Snoozed sessions could not load",
+  subagents: "Subagents could not load",
   live_status: "Live status is unavailable",
 } satisfies Record<SessionNavigationSourceIssue["source"], string>;
 
@@ -125,7 +126,7 @@ export const sessionEntryAccessibleName = (entry: SessionNavigationEntry, now: n
   if (entry.context.kind === "task")
     parts.push(`Task status: ${statusLabel(entry.context.task.sharedState)}`);
   if (runtime) parts.push(`${runtime} runtime`);
-  if (entry.fault) parts.push(`Observation fault: ${entry.fault}`);
+  if (entry.fault) parts.push(`Warning: ${entry.fault}`);
   if (entry.snooze) parts.push(sessionSnoozeText(entry.snooze, now));
   return parts.join(", ");
 };

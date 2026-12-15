@@ -13,6 +13,7 @@ export * from "./services/agent-session-ref-key";
 export * from "./services/agent-session-runtime-snapshot";
 export * from "./services/agent-session-scope";
 export * from "./services/agent-session-title";
+export * from "./services/child-sessions";
 export * from "./services/subagent-delivery";
 export * from "./services/subagent-response-preview";
 export * from "./services/worktree-owner-lines";

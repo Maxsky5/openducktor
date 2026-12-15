@@ -271,6 +271,7 @@ export const invalidateSideChatDirectory = (
   previous: SideChat | undefined,
   current: SideChat | null,
   id: string,
+  searchable = true,
 ): Promise<void> => {
   if (previous && current && sideChatDirectoryFields(previous) === sideChatDirectoryFields(current))
     return Promise.resolve();
@@ -294,7 +295,7 @@ export const invalidateSideChatDirectory = (
   return queryClient.invalidateQueries({
     queryKey: sessionDirectoryQueryKeys.all,
     predicate: ({ queryKey }) => {
-      if (queryKey[2] === "search") return true;
+      if (queryKey[2] === "search") return searchable;
       if (queryKey[1] !== workspaceId) return false;
       if (ids.has(String(queryKey[3]))) return true;
       // A linked chat can be cached without opening its workspace inventory.
