@@ -4,12 +4,23 @@ const NON_MARKUP_BLOCK =
   /<!--[\s\S]*?(?:-->|$)|<(script|textarea|title|xmp|iframe|noembed|noframes|noscript)\b[\s\S]*?(?:<\/\1\s*>|$)|<plaintext\b[\s\S]*$/gi;
 export const HTML_STYLE_ELEMENT = /<style\b[^>]*(?:>|$)([\s\S]*?)(?:<\/style\s*>|$)/dgi;
 export const HTML_START_TAG = /<[a-z][a-z0-9:-]*(?:\s+(?:[^"'>]|"[^"]*"|'[^']*')*)?>/dgi;
-const CSS_COMMENT = /\/\*[\s\S]*?(?:\*\/|$)/g;
-// The lookbehind skips base64 runs, such as an inlined image that happens to contain "1vh".
-const VIEWPORT_HEIGHT_UNIT = /(?<![\w.+/])(?:\d+(?:\.\d+)?|\.\d+)[sld]?vh(?![\w-])/i;
-// Matches Tailwind viewport-height utilities like min-h-screen, h-dvh, md:h-[80vh], !min-h-svh.
-const TAILWIND_VIEWPORT_HEIGHT_CLASS =
-  /(?:^|\s)(?:[a-z0-9-[\]]+:)*!?(?:min-h|max-h|h)-(?:screen|[sld]?vh|\[[^\]]*(?:\d|\.)[sld]?vh[^\]]*\])(?=$|\s)/i;
+/** The frame height that viewport height units resolve to, in CSS pixels. */
+const HTML_PREVIEW_VIEWPORT_HEIGHT_PX = 800;
+// vb and vmax follow the frame height too; vmin stays, as the frame width caps it.
+const VIEWPORT_HEIGHT_LENGTH = String.raw`[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?[sld]?v(?:h|b|max)`;
+// In CSS, skip escapes, comments, strings, and unquoted url() bodies whole. The lookbehind skips
+// base64 runs and identifiers such as `.h-100vh`.
+const CSS_VIEWPORT_HEIGHT_LENGTH = new RegExp(
+  String.raw`\\[\s\S][\w-]*|url\((?!\s*["'])[^)]*\)?|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\r\n\f])*"?|'(?:\\[\s\S]|[^'\\\r\n\f])*'?|(?<![\w.+\\-])(${VIEWPORT_HEIGHT_LENGTH})(?![\w-])`,
+  "gi",
+);
+// Tailwind arbitrary values join tokens with `-` and `_`, as in `h-[calc(100vh-4rem)]`.
+const TAILWIND_VIEWPORT_HEIGHT_LENGTH = new RegExp(
+  String.raw`(?<![a-z0-9.])${VIEWPORT_HEIGHT_LENGTH}(?![a-z0-9])`,
+  "gi",
+);
+// Tailwind height utilities with variants and `!`, like min-h-screen, md:h-dvh, lg:!h-[85vh].
+const TAILWIND_HEIGHT_CLASS = /(^|:)(!?)(min-h|max-h|h)-(screen|[sld]vh|\[[^\]]*\])(!?)$/i;
 
 export type HtmlTagAttribute = {
   name: string;
@@ -93,33 +104,81 @@ export const scanStartTagAttributes = (tag: string, tagOffset = 0): HtmlTagAttri
   return attributes;
 };
 
+const viewportHeightToPixels = (length: string): string => {
+  const value = Number.parseFloat(length);
+  const pixels = Number(((value * HTML_PREVIEW_VIEWPORT_HEIGHT_PX) / 100).toFixed(4));
+  return `${pixels}px`;
+};
+
+const rewriteCssViewportHeights = (css: string): string =>
+  css.replace(CSS_VIEWPORT_HEIGHT_LENGTH, (match, length: string | undefined) =>
+    length === undefined ? match : viewportHeightToPixels(length),
+  );
+
+const rewriteTailwindClass = (className: string): string =>
+  className.replace(
+    TAILWIND_HEIGHT_CLASS,
+    (
+      _match,
+      boundary: string,
+      important: string,
+      utility: string,
+      value: string,
+      suffix: string,
+    ) => {
+      const arbitrary = value.startsWith("[")
+        ? value.replace(TAILWIND_VIEWPORT_HEIGHT_LENGTH, viewportHeightToPixels)
+        : `[${HTML_PREVIEW_VIEWPORT_HEIGHT_PX}px]`;
+      return `${boundary}${important}${utility}-${arbitrary}${suffix}`;
+    },
+  );
+
+const rewriteTailwindClasses = (classes: string): string =>
+  classes.replace(/\S+/g, rewriteTailwindClass);
+
+type HtmlEdit = { start: number; end: number; text: string };
+
 /**
- * The first viewport height CSS unit or Tailwind viewport-height utility class in the document,
- * or `undefined` when the page has none. Skips comments, scripts, templates, and plain text.
+ * Rewrites viewport height CSS units and Tailwind viewport height classes to fixed pixel heights
+ * based on `HTML_PREVIEW_VIEWPORT_HEIGHT_PX`. The preview frame grows to fit its page, so a height
+ * that follows the frame would make it grow again and again. Skips comments, scripts, templates,
+ * and plain text.
  */
-export const findHtmlPreviewViewportHeight = (html: string): string | undefined => {
+export const rewriteHtmlPreviewViewportHeights = (html: string): string => {
   const masked = maskHtmlNonMarkup(html);
+  const edits: HtmlEdit[] = [];
+  // Masking finds the ranges; the rewrite reads the original text, where masked spans stay intact.
+  const edit = (start: number, end: number, rewrite: (text: string) => string) => {
+    const text = html.slice(start, end);
+    const rewritten = rewrite(text);
+    if (rewritten !== text) edits.push({ start, end, text: rewritten });
+  };
 
   for (const match of masked.matchAll(HTML_STYLE_ELEMENT)) {
-    const css = (match[1] ?? "").replace(CSS_COMMENT, "");
-    const found = VIEWPORT_HEIGHT_UNIT.exec(css)?.[0];
-    if (found !== undefined) return found;
+    const body = match.indices?.[1];
+    if (body) edit(body[0], body[1], rewriteCssViewportHeights);
   }
 
   // Mask <style> bodies before scanning start tags so CSS content cannot look like HTML tags.
   const tagsOnly = masked.replaceAll(HTML_STYLE_ELEMENT, (match) => " ".repeat(match.length));
   for (const tagMatch of tagsOnly.matchAll(HTML_START_TAG)) {
-    for (const attribute of scanStartTagAttributes(tagMatch[0])) {
+    for (const attribute of scanStartTagAttributes(tagMatch[0], tagMatch.index)) {
       if (attribute.name === "style") {
-        const css = attribute.value.replace(CSS_COMMENT, "");
-        const found = VIEWPORT_HEIGHT_UNIT.exec(css)?.[0];
-        if (found !== undefined) return found;
+        edit(attribute.valueStart, attribute.valueEnd, rewriteCssViewportHeights);
       } else if (attribute.name === "class") {
-        const found = TAILWIND_VIEWPORT_HEIGHT_CLASS.exec(attribute.value)?.[0]?.trim();
-        if (found !== undefined) return found;
+        edit(attribute.valueStart, attribute.valueEnd, rewriteTailwindClasses);
       }
     }
   }
 
-  return undefined;
+  if (edits.length === 0) return html;
+  edits.sort((a, b) => a.start - b.start);
+  const parts: string[] = [];
+  let at = 0;
+  for (const { start, end, text } of edits) {
+    parts.push(html.slice(at, start), text);
+    at = end;
+  }
+  parts.push(html.slice(at));
+  return parts.join("");
 };
