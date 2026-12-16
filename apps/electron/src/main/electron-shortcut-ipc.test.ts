@@ -122,7 +122,7 @@ describe("window shortcut routing", () => {
     expect(routeGuestShortcut(885, guest(), { preventDefault: () => {} }, input)).toBe(false);
   });
 
-  test("releases a live window once and restores its menu shortcuts", () => {
+  test("releases a live window and restores its menu shortcuts", () => {
     const h = harness();
     h.apply(rules());
     h.contents.emit("before-input-event", {}, input);
