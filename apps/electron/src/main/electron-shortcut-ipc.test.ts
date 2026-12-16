@@ -18,10 +18,11 @@ afterEach(() => {
 });
 
 function harness() {
+  let destroyed = false;
   const contents = Object.assign(new EventEmitter(), {
     id: 771,
     mainFrame: {},
-    isDestroyed: () => false,
+    isDestroyed: () => destroyed,
     send: (
       _channel: string,
       message: { sourceTabId: string | null; event: EmbeddedShortcutEvent },
@@ -30,7 +31,17 @@ function harness() {
       ignored = value;
     },
   });
-  const window = Object.assign(new EventEmitter(), { id: 22, webContents: contents });
+  // Electron throws from the `webContents` getter of a destroyed window.
+  const window = Object.defineProperty(
+    Object.assign(new EventEmitter(), { id: 22 }),
+    "webContents",
+    {
+      get: () => {
+        if (destroyed) throw new TypeError("Object has been destroyed");
+        return contents;
+      },
+    },
+  );
   const messages: { sourceTabId: string | null; event: EmbeddedShortcutEvent }[] = [];
   let ignored = false;
   const handlers = new Map<
@@ -51,8 +62,14 @@ function harness() {
   } as IpcMainInvokeEvent;
   const apply = (rules: ElectronShortcutRules) =>
     handlers.get(ELECTRON_SHORTCUT_APPLY_CHANNEL)!(event, rules);
-  cleanups.push(() => handlers.get(ELECTRON_SHORTCUT_RELEASE_CHANNEL)!(event));
-  return { contents, messages, apply, event, handlers, ignored: () => ignored };
+  cleanups.push(() => {
+    if (!destroyed) handlers.get(ELECTRON_SHORTCUT_RELEASE_CHANNEL)!(event);
+  });
+  const destroy = () => {
+    destroyed = true;
+    contents.emit("destroyed");
+  };
+  return { contents, window, messages, apply, destroy, event, handlers, ignored: () => ignored };
 }
 const signature = "ctrl+shift:p";
 const closeSignature = process.platform === "darwin" ? "meta:w" : "ctrl:w";
@@ -92,6 +109,29 @@ describe("window shortcut routing", () => {
     expect(h.contents.listenerCount("destroyed")).toBe(1);
     h.contents.emit("before-input-event", {}, { ...input, shift: false });
     expect(h.ignored()).toBe(false);
+  });
+
+  test("releases listeners and routes without reading the destroyed window", () => {
+    const h = harness();
+    h.apply(rules());
+    cleanups.push(bindShortcutGuest(885, () => ({ windowId: h.event.sender.id, tabId: "tab-a" })));
+    expect(() => h.destroy()).not.toThrow();
+    expect(h.contents.listenerCount("before-input-event")).toBe(0);
+    expect(h.contents.listenerCount("destroyed")).toBe(0);
+    expect(h.window.listenerCount("blur")).toBe(0);
+    expect(routeGuestShortcut(885, guest(), { preventDefault: () => {} }, input)).toBe(false);
+  });
+
+  test("releases a live window once and restores its menu shortcuts", () => {
+    const h = harness();
+    h.apply(rules());
+    h.contents.emit("before-input-event", {}, input);
+    expect(h.ignored()).toBe(true);
+    h.handlers.get(ELECTRON_SHORTCUT_RELEASE_CHANNEL)!(h.event);
+    expect(h.ignored()).toBe(false);
+    expect(h.contents.listenerCount("before-input-event")).toBe(0);
+    expect(h.contents.listenerCount("destroyed")).toBe(0);
+    expect(h.window.listenerCount("blur")).toBe(0);
   });
 
   test("keeps held claims away from menus, and a claimed key without a guest route stays with the page", () => {
