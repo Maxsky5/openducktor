@@ -16,6 +16,10 @@ import {
 /** Holds the renderer contents, because a closed window throws when code reads its `webContents`. */
 type WindowRouting = { contents: WebContents; rules: ElectronShortcutRules; release(): void };
 const windows = new Map<number, WindowRouting>();
+const releaseWindow = (id: number): void => {
+  windows.get(id)?.release();
+  windows.delete(id);
+};
 const guests = new Map<number, () => { windowId: number | null; tabId: string }>();
 const platform =
   process.platform === "darwin" ? "darwin" : process.platform === "win32" ? "win32" : "linux";
@@ -119,8 +123,7 @@ export function registerElectronShortcutIpc(
     const window = trustedWindow(event);
     const contents = event.sender;
     const id = contents.id;
-    windows.get(id)?.release();
-    windows.delete(id);
+    releaseWindow(id);
     const rules = electronShortcutRulesSchema.parse(raw);
     const onInput = (_event: Electron.Event, rawInput: Input) => {
       const signature = claimedSignature(toInput(rawInput));
@@ -134,10 +137,7 @@ export function registerElectronShortcutIpc(
       contents.setIgnoreMenuShortcuts(false);
       publish(contents, null, { type: "blur" });
     };
-    const onDestroyed = () => {
-      windows.get(id)?.release();
-      windows.delete(id);
-    };
+    const onDestroyed = () => releaseWindow(id);
     const release = () => {
       contents.removeListener("destroyed", onDestroyed);
       contents.removeListener("before-input-event", onInput);
@@ -151,7 +151,6 @@ export function registerElectronShortcutIpc(
   });
   ipcMain.handle(ELECTRON_SHORTCUT_RELEASE_CHANNEL, (event) => {
     trustedWindow(event);
-    windows.get(event.sender.id)?.release();
-    windows.delete(event.sender.id);
+    releaseWindow(event.sender.id);
   });
 }
