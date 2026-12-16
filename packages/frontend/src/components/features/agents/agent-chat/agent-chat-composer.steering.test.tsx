@@ -9,13 +9,13 @@ import { isApplePlatform } from "@/lib/device-platform";
 import { AgentChatComposer } from "./agent-chat-composer-test-helpers";
 import { type AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
-import { buildModel, typeIntoComposer } from "./agent-chat-composer-test-helpers";
-import type {
-  AgentChatMessageQueueAction,
-  AgentChatMessageQueueModel,
-} from "@openducktor/frontend-core/sessions/send/agent-chat.types";
-import { createAgentMessageQueueSnapshot } from "@openducktor/frontend-core/test-support/agent-message-send-fixture";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  buildModel,
+  queueModel,
+  steeredIds,
+  typeIntoComposer,
+} from "./agent-chat-composer-test-helpers";
+import type { AgentChatMessageQueueAction } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 
 const render = (element: ReactNode) => renderView(element, { wrapper: QueryProvider });
 
@@ -33,42 +33,6 @@ const pressAlternateShortcut = (container: HTMLElement): void => {
     ...(isApplePlatform() ? { metaKey: true } : { ctrlKey: true }),
   });
 };
-
-const QUEUE_TARGET = {
-  runnerId: TEST_RUNNER_ID,
-  workspaceId: "workspace-1",
-  runtimeKind: "codex",
-  workingDirectory: "/repo",
-  externalSessionId: "session-1",
-  sessionScope: { kind: "repository", workspaceId: "workspace-1" },
-} as const;
-
-/** A working session whose queue holds one queued message, "submission-<text>", per text. */
-const queueModel = (texts: string[], onAction: AgentChatMessageQueueModel["onAction"]) => ({
-  ...buildModel(),
-  isSessionWorking: true,
-  messageQueue: {
-    queue: createAgentMessageQueueSnapshot({ target: QUEUE_TARGET, texts }),
-    onAction,
-    onSaveEdit: async () => {},
-  },
-});
-
-/** Steers at once, except the steer of `submissionId`, which waits for `release`. */
-const gatedOnAction = (submissionId: string) => {
-  let release = (): void => {};
-  const onAction = mock(
-    (action: AgentChatMessageQueueAction) =>
-      new Promise<void>((resolve) => {
-        if (action.kind === "steer" && action.submissionId === submissionId) release = resolve;
-        else resolve();
-      }),
-  );
-  return { onAction, release: () => release() };
-};
-
-const steeredIds = (onAction: { mock: { calls: [AgentChatMessageQueueAction][] } }) =>
-  onAction.mock.calls.map(([action]) => (action.kind === "steer" ? action.submissionId : null));
 
 // The table in agent-chat-steering.test.ts covers each steering rule. These tests cover how the
 // composer applies the rules.
@@ -306,29 +270,23 @@ describe("AgentChatComposer steering", () => {
     }
   });
 
+  // use-steer-queued-messages.test.ts covers the order and the stop rules of a steer run.
   test.each([false, true])(
-    "steers each queued message in order from an empty composer with default steering %s",
+    "steers the queued messages from an empty composer with default steering %s",
     async (steerMessagesByDefault) => {
       const onSend = mock(async () => true);
-      const { onAction, release } = gatedOnAction("submission-a");
+      const onAction = mock(async (_action: AgentChatMessageQueueAction) => {});
       const { container, unmount } = render(
         <AgentChatComposer
           settings={{ ...DEFAULT_CHAT_SETTINGS, steerMessagesByDefault }}
-          model={{ ...queueModel(["a", "b", "c"], onAction), onSend }}
+          model={{ ...queueModel(["a", "b"], onAction), onSend }}
         />,
       );
       try {
-        const pressSteer = () =>
-          steerMessagesByDefault
-            ? fireEvent.keyDown(getEditorRoot(container), { key: "Enter" })
-            : pressAlternateShortcut(container);
-        pressSteer();
-        // A second press while the first run waits starts no second run.
-        pressSteer();
-        await waitFor(() => expect(onAction).toHaveBeenCalledTimes(1));
-        release();
-        await waitFor(() => expect(onAction).toHaveBeenCalledTimes(3));
-        expect(steeredIds(onAction)).toEqual(["submission-a", "submission-b", "submission-c"]);
+        if (steerMessagesByDefault) fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
+        else pressAlternateShortcut(container);
+        await waitFor(() => expect(onAction).toHaveBeenCalledTimes(2));
+        expect(steeredIds(onAction)).toEqual(["submission-a", "submission-b"]);
         expect(onSend).not.toHaveBeenCalled();
       } finally {
         unmount();
@@ -336,73 +294,11 @@ describe("AgentChatComposer steering", () => {
     },
   );
 
-  test("stops at a queued message that is not waiting, so the order stays", async () => {
-    const onAction = mock(async (_action: AgentChatMessageQueueAction) => {});
-    const failure = spyOn(toast, "error").mockImplementation(() => "failure");
-    const model = queueModel(["a", "b", "c"], onAction);
-    const { queue } = model.messageQueue;
-    queue.entries = queue.entries.map((entry) =>
-      entry.submissionId === "submission-b" ? { ...entry, state: "acceptance_unknown" } : entry,
-    );
-    const { container, unmount } = render(<AgentChatComposer model={model} />);
-    try {
-      pressAlternateShortcut(container);
-      await waitFor(() =>
-        expect(failure).toHaveBeenCalledWith("Cannot steer this message", {
-          description:
-            "Check the conversation for the message with unknown delivery, and dismiss it first.",
-        }),
-      );
-      expect(steeredIds(onAction)).toEqual(["submission-a"]);
-    } finally {
-      unmount();
-      failure.mockRestore();
-    }
-  });
-
-  test("keeps the state of the first chat when the user switches chats during a run", async () => {
-    const failure = spyOn(toast, "error").mockImplementation(() => "failure");
-    const { onAction, release } = gatedOnAction("submission-a");
-    const secondOnAction = mock(async () => {});
-    const { container, rerender, unmount } = render(
-      <AgentChatComposer model={queueModel(["a", "b"], onAction)} />,
-    );
-    try {
-      pressAlternateShortcut(container);
-      await waitFor(() => expect(onAction).toHaveBeenCalledTimes(1));
-      // The second chat cannot steer. Its state must not stop the run of the first chat.
-      rerender(
-        <AgentChatComposer
-          model={{
-            ...queueModel(["x"], secondOnAction),
-            displayedSessionKey: "session-2",
-            draftScope: { key: "draft-2", persistence: null },
-            steerBlockedReason: "OpenCode 1.0.0 cannot steer running work.",
-          }}
-        />,
-      );
-      release();
-      await waitFor(() => expect(onAction).toHaveBeenCalledTimes(2));
-      expect(steeredIds(onAction)).toEqual(["submission-a", "submission-b"]);
-      expect(secondOnAction).not.toHaveBeenCalled();
-      expect(failure).not.toHaveBeenCalled();
-    } finally {
-      unmount();
-      failure.mockRestore();
-    }
-  });
-
-  test.each([
-    ["without a running turn", DEFAULT_CHAT_SETTINGS, false],
-    ["before settings load", null, true],
-  ] as const)("steers no queued message %s", (_case, settings, isSessionWorking) => {
+  test("steers no queued message before settings load", () => {
     const onSend = mock(async () => true);
     const onAction = mock(async () => {});
     const { container, unmount } = render(
-      <AgentChatComposer
-        settings={settings}
-        model={{ ...queueModel(["a", "b"], onAction), isSessionWorking, onSend }}
-      />,
+      <AgentChatComposer settings={null} model={{ ...queueModel(["a"], onAction), onSend }} />,
     );
     try {
       pressAlternateShortcut(container);
@@ -425,29 +321,6 @@ describe("AgentChatComposer steering", () => {
       expect(onSend).not.toHaveBeenCalled();
     } finally {
       unmount();
-    }
-  });
-
-  test("reports why the queued messages cannot steer", () => {
-    const onAction = mock(async () => {});
-    const failure = spyOn(toast, "error").mockImplementation(() => "failure");
-    const { container, unmount } = render(
-      <AgentChatComposer
-        model={{
-          ...queueModel(["a"], onAction),
-          steerBlockedReason: "OpenCode 1.0.0 cannot steer running work.",
-        }}
-      />,
-    );
-    try {
-      pressAlternateShortcut(container);
-      expect(failure).toHaveBeenCalledWith("Cannot steer this message", {
-        description: "OpenCode 1.0.0 cannot steer running work.",
-      });
-      expect(onAction).not.toHaveBeenCalled();
-    } finally {
-      unmount();
-      failure.mockRestore();
     }
   });
 

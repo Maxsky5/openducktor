@@ -4,6 +4,12 @@ import { type ChatSettings, DEFAULT_CHAT_SETTINGS } from "@openducktor/contracts
 import { AgentChatComposer as Composer } from "./agent-chat-composer";
 import { AgentChatSettingsProvider } from "./agent-chat-settings-context";
 import { buildModelSelection } from "./agent-chat-test-fixtures";
+import type {
+  AgentChatMessageQueueAction,
+  AgentChatMessageQueueModel,
+} from "@openducktor/frontend-core/sessions/send/agent-chat.types";
+import { createAgentMessageQueueSnapshot } from "@openducktor/frontend-core/test-support/agent-message-send-fixture";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 export const buildModel = () => ({
   displayedSessionKey: "session-1",
@@ -155,3 +161,27 @@ export function AgentChatComposer({
     createElement(Composer, props),
   );
 }
+
+const QUEUE_TARGET = {
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
+  runtimeKind: "codex",
+  workingDirectory: "/repo",
+  externalSessionId: "session-1",
+  sessionScope: { kind: "repository", workspaceId: "workspace-1" },
+} as const;
+
+/** A working session whose queue holds one queued message, "submission-<text>", per text. */
+export const queueModel = (texts: string[], onAction: AgentChatMessageQueueModel["onAction"]) => ({
+  ...buildModel(),
+  isSessionWorking: true,
+  messageQueue: {
+    queue: createAgentMessageQueueSnapshot({ target: QUEUE_TARGET, texts }),
+    onAction,
+    onSaveEdit: async () => {},
+  },
+});
+
+/** The submission IDs that a queue action mock steered, in call order. */
+export const steeredIds = (onAction: { mock: { calls: [AgentChatMessageQueueAction][] } }) =>
+  onAction.mock.calls.map(([action]) => (action.kind === "steer" ? action.submissionId : null));
