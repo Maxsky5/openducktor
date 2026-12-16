@@ -324,7 +324,7 @@ describe("AgentChatComposer steering", () => {
             isSessionWorking: true,
             onSend,
             messageQueue: messageQueueOf(
-              [queuedEntry("s-1"), queuedEntry("s-2", "steering"), queuedEntry("s-3")],
+              [queuedEntry("s-1"), queuedEntry("s-2"), queuedEntry("s-3")],
               onAction,
             ),
           }}
@@ -340,9 +340,10 @@ describe("AgentChatComposer steering", () => {
         pressSteer();
         await waitFor(() => expect(onAction).toHaveBeenCalledTimes(1));
         releaseFirst();
-        await waitFor(() => expect(onAction).toHaveBeenCalledTimes(2));
+        await waitFor(() => expect(onAction).toHaveBeenCalledTimes(3));
         expect(onAction.mock.calls.map(([action]) => action)).toEqual([
           { kind: "steer", submissionId: "s-1" },
+          { kind: "steer", submissionId: "s-2" },
           { kind: "steer", submissionId: "s-3" },
         ]);
         expect(onSend).not.toHaveBeenCalled();
@@ -351,6 +352,114 @@ describe("AgentChatComposer steering", () => {
       }
     },
   );
+
+  test("stops at a queued message that is not waiting, so the order stays", async () => {
+    const onAction = mock(async (_action: AgentChatMessageQueueAction) => {});
+    const failure = spyOn(toast, "error").mockImplementation(() => "failure");
+    const { container, unmount } = render(
+      <AgentChatComposer
+        model={{
+          ...buildModel(),
+          isSessionWorking: true,
+          messageQueue: messageQueueOf(
+            [queuedEntry("s-1"), queuedEntry("s-2", "acceptance_unknown"), queuedEntry("s-3")],
+            onAction,
+          ),
+        }}
+      />,
+    );
+    try {
+      pressAlternateShortcut(container);
+      await waitFor(() =>
+        expect(failure).toHaveBeenCalledWith("Cannot steer this message", {
+          description:
+            "Check the conversation for the message with unknown delivery, and dismiss it first.",
+        }),
+      );
+      expect(onAction.mock.calls.map(([action]) => action)).toEqual([
+        { kind: "steer", submissionId: "s-1" },
+      ]);
+    } finally {
+      unmount();
+      failure.mockRestore();
+    }
+  });
+
+  test("keeps the state of the first chat when the user switches chats during a run", async () => {
+    const failure = spyOn(toast, "error").mockImplementation(() => "failure");
+    let releaseFirst = (): void => {};
+    const firstOnAction = mock(
+      (action: AgentChatMessageQueueAction) =>
+        new Promise<void>((resolve) => {
+          if (action.kind === "steer" && action.submissionId === "s-1") releaseFirst = resolve;
+          else resolve();
+        }),
+    );
+    const secondOnAction = mock(async () => {});
+    const { container, rerender, unmount } = render(
+      <AgentChatComposer
+        model={{
+          ...buildModel(),
+          isSessionWorking: true,
+          messageQueue: messageQueueOf([queuedEntry("s-1"), queuedEntry("s-2")], firstOnAction),
+        }}
+      />,
+    );
+    try {
+      pressAlternateShortcut(container);
+      await waitFor(() => expect(firstOnAction).toHaveBeenCalledTimes(1));
+      // The second chat cannot steer. Its state must not stop the run of the first chat.
+      rerender(
+        <AgentChatComposer
+          model={{
+            ...buildModel(),
+            displayedSessionKey: "session-2",
+            draftScope: { key: "draft-2", persistence: null },
+            isSessionWorking: true,
+            steerBlockedReason: "OpenCode 1.0.0 cannot steer running work.",
+            messageQueue: messageQueueOf([queuedEntry("q-1")], secondOnAction),
+          }}
+        />,
+      );
+      releaseFirst();
+      await waitFor(() => expect(firstOnAction).toHaveBeenCalledTimes(2));
+      expect(firstOnAction.mock.calls.map(([action]) => action)).toEqual([
+        { kind: "steer", submissionId: "s-1" },
+        { kind: "steer", submissionId: "s-2" },
+      ]);
+      expect(secondOnAction).not.toHaveBeenCalled();
+      expect(failure).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+      failure.mockRestore();
+    }
+  });
+
+  test.each([
+    ["without a running turn", DEFAULT_CHAT_SETTINGS, false],
+    ["before settings load", null, true],
+  ] as const)("steers no queued message %s", (_case, settings, isSessionWorking) => {
+    const onSend = mock(async () => true);
+    const onAction = mock(async () => {});
+    const { container, unmount } = render(
+      <AgentChatComposer
+        settings={settings}
+        model={{
+          ...buildModel(),
+          isSessionWorking,
+          onSend,
+          messageQueue: messageQueueOf([queuedEntry("s-1"), queuedEntry("s-2")], onAction),
+        }}
+      />,
+    );
+    try {
+      pressAlternateShortcut(container);
+      expect(onAction).not.toHaveBeenCalled();
+      expect(onSend).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+    }
+  });
 
   test("queues nothing with the queue key in an empty composer", () => {
     const onSend = mock(async () => true);
