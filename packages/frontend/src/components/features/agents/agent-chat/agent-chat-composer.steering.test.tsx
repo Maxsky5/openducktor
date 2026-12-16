@@ -1,7 +1,12 @@
 import { QueryProvider } from "@/test-utils/query-provider";
 import type { ReactNode } from "react";
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import { DEFAULT_CHAT_SETTINGS, type AgentMessageSubmitMode } from "@openducktor/contracts";
+import {
+  DEFAULT_CHAT_SETTINGS,
+  type AgentMessageQueueSnapshot,
+  type AgentMessageSubmitMode,
+  type AgentQueuedMessage,
+} from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
 import { fireEvent, render as renderView, screen, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
@@ -10,6 +15,11 @@ import { AgentChatComposer } from "./agent-chat-composer-test-helpers";
 import { type AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import { buildModel, typeIntoComposer } from "./agent-chat-composer-test-helpers";
+import type {
+  AgentChatMessageQueueAction,
+  AgentChatMessageQueueModel,
+} from "@openducktor/frontend-core/sessions/send/agent-chat.types";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const render = (element: ReactNode) => renderView(element, { wrapper: QueryProvider });
 
@@ -26,6 +36,36 @@ const pressAlternateShortcut = (container: HTMLElement): void => {
     key: "Enter",
     ...(isApplePlatform() ? { metaKey: true } : { ctrlKey: true }),
   });
+};
+
+const queuedEntry = (
+  submissionId: string,
+  state: Exclude<AgentQueuedMessage["state"], "editing"> = "queued",
+): AgentQueuedMessage => ({
+  submissionId,
+  parts: [{ kind: "text", text: submissionId }],
+  queuedAt: "2026-12-16T10:00:00.000Z",
+  state,
+});
+
+const messageQueueOf = (
+  entries: AgentQueuedMessage[],
+  onAction: AgentChatMessageQueueModel["onAction"],
+): AgentChatMessageQueueModel => {
+  const queue: AgentMessageQueueSnapshot = {
+    target: {
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
+      runtimeKind: "codex",
+      workingDirectory: "/repo",
+      externalSessionId: "session-1",
+      sessionScope: { kind: "repository", workspaceId: "workspace-1" },
+    },
+    revision: 1,
+    entries,
+    pause: null,
+  };
+  return { queue, onAction, onSaveEdit: async () => {} };
 };
 
 // The table in agent-chat-steering.test.ts covers each steering rule. These tests cover how the
@@ -261,6 +301,129 @@ describe("AgentChatComposer steering", () => {
     } finally {
       unmount();
       failure.mockRestore();
+    }
+  });
+
+  test.each([false, true])(
+    "steers each queued message in order from an empty composer with default steering %s",
+    async (steerMessagesByDefault) => {
+      const onSend = mock(async () => true);
+      let releaseFirst = (): void => {};
+      const onAction = mock(
+        (action: AgentChatMessageQueueAction) =>
+          new Promise<void>((resolve) => {
+            if (action.kind === "steer" && action.submissionId === "s-1") releaseFirst = resolve;
+            else resolve();
+          }),
+      );
+      const { container, unmount } = render(
+        <AgentChatComposer
+          settings={{ ...DEFAULT_CHAT_SETTINGS, steerMessagesByDefault }}
+          model={{
+            ...buildModel(),
+            isSessionWorking: true,
+            onSend,
+            messageQueue: messageQueueOf(
+              [queuedEntry("s-1"), queuedEntry("s-2", "steering"), queuedEntry("s-3")],
+              onAction,
+            ),
+          }}
+        />,
+      );
+      try {
+        const pressSteer = () =>
+          steerMessagesByDefault
+            ? fireEvent.keyDown(getEditorRoot(container), { key: "Enter" })
+            : pressAlternateShortcut(container);
+        pressSteer();
+        // A second press while the first run waits starts no second run.
+        pressSteer();
+        await waitFor(() => expect(onAction).toHaveBeenCalledTimes(1));
+        releaseFirst();
+        await waitFor(() => expect(onAction).toHaveBeenCalledTimes(2));
+        expect(onAction.mock.calls.map(([action]) => action)).toEqual([
+          { kind: "steer", submissionId: "s-1" },
+          { kind: "steer", submissionId: "s-3" },
+        ]);
+        expect(onSend).not.toHaveBeenCalled();
+      } finally {
+        unmount();
+      }
+    },
+  );
+
+  test("queues nothing with the queue key in an empty composer", () => {
+    const onSend = mock(async () => true);
+    const onAction = mock(async () => {});
+    const { container, unmount } = render(
+      <AgentChatComposer
+        model={{
+          ...buildModel(),
+          isSessionWorking: true,
+          onSend,
+          messageQueue: messageQueueOf([queuedEntry("s-1")], onAction),
+        }}
+      />,
+    );
+    try {
+      fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
+      expect(onAction).not.toHaveBeenCalled();
+      expect(onSend).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+    }
+  });
+
+  test("reports why the queued messages cannot steer", () => {
+    const onAction = mock(async () => {});
+    const failure = spyOn(toast, "error").mockImplementation(() => "failure");
+    const { container, unmount } = render(
+      <AgentChatComposer
+        model={{
+          ...buildModel(),
+          isSessionWorking: true,
+          steerBlockedReason: "OpenCode 1.0.0 cannot steer running work.",
+          messageQueue: messageQueueOf([queuedEntry("s-1")], onAction),
+        }}
+      />,
+    );
+    try {
+      pressAlternateShortcut(container);
+      expect(failure).toHaveBeenCalledWith("Cannot steer this message", {
+        description: "OpenCode 1.0.0 cannot steer running work.",
+      });
+      expect(onAction).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+      failure.mockRestore();
+    }
+  });
+
+  test("steers pending review comments instead of the queue", async () => {
+    const onSend = mock(
+      async (_draft: AgentChatComposerDraft, _mode: AgentMessageSubmitMode) => true,
+    );
+    const onAction = mock(async () => {});
+    const { container, unmount } = render(
+      <AgentChatComposer
+        model={{
+          ...buildModel(),
+          isSessionWorking: true,
+          onSend,
+          pendingSendItems: [
+            { key: "review_comments", count: 1, accessibleLabel: "1 pending review comment" },
+          ],
+          messageQueue: messageQueueOf([queuedEntry("s-1")], onAction),
+        }}
+      />,
+    );
+    try {
+      pressAlternateShortcut(container);
+      await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+      expect(onSend.mock.calls[0]?.[1]).toBe("steer");
+      expect(onAction).not.toHaveBeenCalled();
+    } finally {
+      unmount();
     }
   });
 });

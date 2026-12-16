@@ -76,13 +76,17 @@ import { AgentContextUsageIndicator } from "./agent-context-usage-indicator";
 import { useAgentChatComposerDraftState } from "@openducktor/frontend-core/sessions/composer/use-agent-chat-composer-draft-state";
 import { documentVisibility } from "@/features/session-navigation/document-visibility";
 import { useAgentChatSettings } from "./agent-chat-settings-context";
-import { useComposerPolicy } from "@openducktor/frontend-core/sessions/composer/agent-chat-composer-policy";
+import {
+  hasComposerSendContent,
+  useComposerPolicy,
+} from "@openducktor/frontend-core/sessions/composer/agent-chat-composer-policy";
 import { useAgentChatComposerSubmit } from "@openducktor/frontend-core/sessions/composer/use-agent-chat-composer-submit";
 import type { ComposerFailure } from "@openducktor/frontend-core/sessions/composer/composer-failure";
 import { steerShortcutLabel } from "@/lib/steer-shortcut";
 import { RuntimeHandoffCue } from "./agent-chat-runtime-handoff";
 import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
 import { useAgentChatComposerPromptRecall } from "./use-agent-chat-prompt-recall";
+import { useSteerQueuedMessages } from "./use-steer-queued-messages";
 
 const MemoizedAgentChatComposerEditor = memo(AgentChatComposerEditor);
 
@@ -307,6 +311,18 @@ export function AgentChatComposer({
     onDraftReplaced: onComposerEditorInput,
     onSettledInScope: scheduleComposerFocus,
   });
+  const steerQueuedMessages = useSteerQueuedMessages(model);
+  // A steer from the keyboard without content steers the queued messages instead.
+  const handleEditorSend = useCallback(
+    async (mode: AgentMessageSubmitMode): Promise<void> => {
+      if (mode === "steer" && !hasComposerSendContent(draftRef.current, model.pendingSendItems)) {
+        steerQueuedMessages();
+        return;
+      }
+      await handleSubmit(mode);
+    },
+    [handleSubmit, model.pendingSendItems, steerQueuedMessages],
+  );
   const submitComposerAction = useCallback((): void => {
     void handleSubmit(primaryMode);
   }, [handleSubmit, primaryMode]);
@@ -364,7 +380,7 @@ export function AgentChatComposer({
       onDraftChange={handleDraftChange}
       onPickAttachments={openAttachmentPicker}
       onRemoveAttachment={handleRemoveAttachment}
-      onSend={handleSubmit}
+      onSend={handleEditorSend}
       promptRecall={promptRecall}
       submitAction={submitComposerAction}
     />

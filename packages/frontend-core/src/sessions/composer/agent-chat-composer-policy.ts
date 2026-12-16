@@ -363,7 +363,8 @@ const queuePlaceholderParts = (
   return [`${queueKey} to queue`, `${steerKey} to ${steerAction}`];
 };
 
-const hasComposerSendContent = (
+/** The draft or the pending review items give the next message its content. */
+export const hasComposerSendContent = (
   draft: AgentChatComposerDraft,
   pendingSendItems: ComposerPolicyModel["pendingSendItems"],
 ): boolean => {
