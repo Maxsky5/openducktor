@@ -13,8 +13,13 @@ import {
   ELECTRON_SHORTCUT_RELEASE_CHANNEL,
 } from "../shared/electron-bridge-contract";
 
-type WindowRouting = { window: BrowserWindow; rules: ElectronShortcutRules; release(): void };
+/** Holds the renderer contents, because a closed window throws when code reads its `webContents`. */
+type WindowRouting = { contents: WebContents; rules: ElectronShortcutRules; release(): void };
 const windows = new Map<number, WindowRouting>();
+const releaseWindow = (id: number): void => {
+  windows.get(id)?.release();
+  windows.delete(id);
+};
 const guests = new Map<number, () => { windowId: number | null; tabId: string }>();
 const platform =
   process.platform === "darwin" ? "darwin" : process.platform === "win32" ? "win32" : "linux";
@@ -59,7 +64,7 @@ export const focusShortcutGuest = (guestId: number): void => {
   const identity = guests.get(guestId)?.();
   const routing =
     identity && identity.windowId !== null ? windows.get(identity.windowId) : undefined;
-  if (routing && identity) publish(routing.window.webContents, identity.tabId, { type: "focus" });
+  if (routing && identity) publish(routing.contents, identity.tabId, { type: "focus" });
 };
 /**
  * Routes a key of a focused browser guest. A claimed key never reaches a menu accelerator, such
@@ -79,7 +84,7 @@ export const routeGuestShortcut = (
   const showHints = holdsShortcutMod(input, platform);
   if (showHints !== (guestHintStates.get(guestId) ?? false)) {
     guestHintStates.set(guestId, showHints);
-    publish(routing.window.webContents, identity.tabId, { type: "key-state", input });
+    publish(routing.contents, identity.tabId, { type: "key-state", input });
   }
   const signature = claimedSignature(input);
   guest.setIgnoreMenuShortcuts(
@@ -92,7 +97,7 @@ export const routeGuestShortcut = (
   if (!route) return false;
   event.preventDefault();
   if (!input.repeat)
-    publish(routing.window.webContents, identity.tabId, {
+    publish(routing.contents, identity.tabId, {
       type: "invoke",
       revision: routing.rules.revision,
       commandId: route.commandId,
@@ -116,39 +121,36 @@ export function registerElectronShortcutIpc(
   };
   ipcMain.handle(ELECTRON_SHORTCUT_APPLY_CHANNEL, (event, raw: ElectronShortcutRules) => {
     const window = trustedWindow(event);
-    windows.get(event.sender.id)?.release();
-    windows.delete(event.sender.id);
+    const contents = event.sender;
+    const id = contents.id;
+    releaseWindow(id);
     const rules = electronShortcutRulesSchema.parse(raw);
     const onInput = (_event: Electron.Event, rawInput: Input) => {
       const signature = claimedSignature(toInput(rawInput));
-      window.webContents.setIgnoreMenuShortcuts(
+      contents.setIgnoreMenuShortcuts(
         rules.recording || (signature !== null && rules.claims.includes(signature)),
       );
     };
     const onBlur = () => {
       guestHintStates.clear();
       rules.recording = false;
-      window.webContents.setIgnoreMenuShortcuts(false);
-      publish(window.webContents, null, { type: "blur" });
+      contents.setIgnoreMenuShortcuts(false);
+      publish(contents, null, { type: "blur" });
     };
-    const onDestroyed = () => {
-      windows.get(event.sender.id)?.release();
-      windows.delete(event.sender.id);
-    };
+    const onDestroyed = () => releaseWindow(id);
     const release = () => {
-      window.webContents.removeListener("destroyed", onDestroyed);
-      window.webContents.removeListener("before-input-event", onInput);
+      contents.removeListener("destroyed", onDestroyed);
+      contents.removeListener("before-input-event", onInput);
       window.removeListener("blur", onBlur);
-      if (!window.webContents.isDestroyed()) window.webContents.setIgnoreMenuShortcuts(false);
+      if (!contents.isDestroyed()) contents.setIgnoreMenuShortcuts(false);
     };
-    windows.set(event.sender.id, { window, rules, release });
-    window.webContents.on("before-input-event", onInput);
+    windows.set(id, { contents, rules, release });
+    contents.on("before-input-event", onInput);
     window.on("blur", onBlur);
-    window.webContents.once("destroyed", onDestroyed);
+    contents.once("destroyed", onDestroyed);
   });
   ipcMain.handle(ELECTRON_SHORTCUT_RELEASE_CHANNEL, (event) => {
     trustedWindow(event);
-    windows.get(event.sender.id)?.release();
-    windows.delete(event.sender.id);
+    releaseWindow(event.sender.id);
   });
 }
