@@ -1,3 +1,4 @@
+import type { RunnerId } from "@openducktor/contracts";
 import "@tanstack/react-query";
 
 declare module "@tanstack/react-query" {
@@ -10,6 +11,11 @@ declare module "@tanstack/react-query" {
        * host and for reads that report their own failures.
        */
       skipHostRecovery?: true;
+      /** A runner-owned host file that workspace file refreshes invalidate when under its root. */
+      localFile?: {
+        readonly runnerId: RunnerId;
+        readonly path: string;
+      };
     };
   }
 }

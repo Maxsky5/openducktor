@@ -36,6 +36,7 @@ import {
 import { connectionHost, connectionOf } from "../connection/client-connection";
 import { runImagePreview } from "../lib/image-preview-queue";
 import { recordCachedImageBytes } from "./image-cache-budget";
+import "./query-meta";
 import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "./skipped-query";
 
 const DIRECTORY_LISTING_STALE_TIME_MS = 1_000;
@@ -105,41 +106,22 @@ export const resolvedPathQueryOptions = (runnerId: RunnerId, path: string) =>
     retry: false,
   });
 
-const LOCAL_IMAGE_QUERY_ROOT = "local-image";
-const MOBILE_RESOURCE_FILE_QUERY_ROOT = "mobile-resource-file";
-
-const isPathWithinRoot = (candidate: string, root: string): boolean => {
-  const normalizedCandidate = normalizePathForComparison(candidate);
-  const normalizedRoot = normalizePathForComparison(root).replace(/\/+$/, "");
-  return (
-    normalizedCandidate === normalizedRoot || normalizedCandidate.startsWith(`${normalizedRoot}/`)
-  );
-};
-
-const matchesLocalImageRoot = (
-  queryKey: QueryKey,
-  pathIndex: number,
-  rootPath: string,
-): boolean => {
-  const pathSegment = queryKey[pathIndex];
-  return pathSegment !== undefined && isPathWithinRoot(String(pathSegment), rootPath);
-};
-
 const invalidateWorkspaceLocalImages = (
   queryClient: QueryClient,
   runnerId: RunnerId,
   rootPath: string,
-): Promise<void[]> =>
-  Promise.all([
-    queryClient.invalidateQueries({
-      queryKey: [LOCAL_IMAGE_QUERY_ROOT, runnerId],
-      predicate: (query) => matchesLocalImageRoot(query.queryKey, 2, rootPath),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: [MOBILE_RESOURCE_FILE_QUERY_ROOT, LOCAL_IMAGE_QUERY_ROOT, runnerId],
-      predicate: (query) => matchesLocalImageRoot(query.queryKey, 3, rootPath),
-    }),
-  ]);
+): Promise<void> => {
+  const normalizedRoot = normalizePathForComparison(rootPath).replace(/\/+$/, "");
+  const prefix = `${normalizedRoot}/`;
+  return queryClient.invalidateQueries({
+    predicate: (query) => {
+      const localFile = query.meta?.localFile;
+      if (!localFile || localFile.runnerId !== runnerId) return false;
+      const candidate = normalizePathForComparison(localFile.path);
+      return candidate === normalizedRoot || candidate.startsWith(prefix);
+    },
+  });
+};
 
 export const refreshWorkspaceFileQueries = (
   queryClient: QueryClient,
@@ -363,7 +345,6 @@ const imageReadOptions = (
             context.client,
             queryKey,
             result.size || Math.ceil((result.base64.length * 3) / 4),
-            result,
           );
         }
         return result;

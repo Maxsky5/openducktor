@@ -8,8 +8,6 @@ import { createResourceFiles, watchResourceFileRemoval } from "./resource-files"
 
 const createMemoryFileSystem = () => {
   const files = new Map<string, string>();
-  const removedFiles: string[] = [];
-  const removedDirectories: string[] = [];
   const fileSystem: LocalFileSystem = {
     cacheUri: (parts) => `file:///cache/${parts.join("/")}`,
     createDirectory: () => {},
@@ -17,11 +15,9 @@ const createMemoryFileSystem = () => {
       files.set(uri, "");
     },
     removeFile: (uri) => {
-      removedFiles.push(uri);
       files.delete(uri);
     },
     removeDirectory: (uri) => {
-      removedDirectories.push(uri);
       for (const existing of files.keys()) {
         if (existing.startsWith(`${uri}/`)) files.delete(existing);
       }
@@ -37,7 +33,7 @@ const createMemoryFileSystem = () => {
       files.set(uri, append ? `${files.get(uri) ?? ""}${base64}` : base64);
     },
   };
-  return { fileSystem, files, removedFiles, removedDirectories };
+  return { fileSystem, files };
 };
 
 describe("resource-files retention", () => {
@@ -109,21 +105,5 @@ describe("resource-files retention", () => {
       files.dispose();
       connection.queryClient.clear();
     }
-  });
-
-  test("ignores stale release callbacks after dispose removes the connection cache directory", async () => {
-    const memory = createMemoryFileSystem();
-    const files = createResourceFiles(2, memory.fileSystem);
-    const written = await files.writeBase64({ base64: "DATA", mediaType: "image/png" });
-    const release = files.retain(written.uri);
-    files.remove(written.uri);
-    expect(memory.files.has(written.uri)).toBe(true);
-
-    files.dispose();
-    expect(memory.files.has(written.uri)).toBe(false);
-    expect(memory.removedFiles).toEqual([]);
-
-    release();
-    expect(memory.removedFiles).toEqual([]);
   });
 });

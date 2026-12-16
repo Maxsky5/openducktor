@@ -1,6 +1,12 @@
 import "@openducktor/frontend-core/queries/query-meta";
+import { createRetainedResources } from "@openducktor/frontend-core/lib/retained-resources";
 import { artifactQueryKeys } from "@openducktor/frontend-core/queries/artifacts";
-import { type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  type QueryKey,
+  type QueryMeta,
+  queryOptions,
+} from "@tanstack/react-query";
 import { readDataUri } from "./data-uri";
 import type { LocalFileSystem } from "./local-file-system";
 
@@ -39,8 +45,7 @@ export const createResourceFiles = (connectionKey: number, fileSystem: LocalFile
   const directory = fileSystem.cacheUri(parts);
   let next = 0;
   let directoryReady = false;
-  const retainers = new Map<string, number>();
-  const pendingRemovals = new Set<string>();
+  const retained = createRetainedResources((uri) => fileSystem.removeFile(uri));
   const nextFile = (mediaType: string) => {
     if (!directoryReady) {
       fileSystem.createDirectory(directory);
@@ -84,34 +89,11 @@ export const createResourceFiles = (connectionKey: number, fileSystem: LocalFile
      * Keeps a cached file on disk until the returned release callback runs, even if its query is
      * replaced or evicted while a viewer still holds the URI.
      */
-    retain(uri: string): () => void {
-      retainers.set(uri, (retainers.get(uri) ?? 0) + 1);
-      let released = false;
-      return () => {
-        if (released) return;
-        released = true;
-        const remaining = (retainers.get(uri) ?? 0) - 1;
-        if (remaining > 0) {
-          retainers.set(uri, remaining);
-          return;
-        }
-        retainers.delete(uri);
-        if (pendingRemovals.delete(uri)) {
-          fileSystem.removeFile(uri);
-        }
-      };
-    },
-    remove(uri: string): void {
-      if ((retainers.get(uri) ?? 0) > 0) {
-        pendingRemovals.add(uri);
-        return;
-      }
-      fileSystem.removeFile(uri);
-    },
+    retain: retained.retain,
+    remove: retained.remove,
     dispose(): void {
       directoryReady = false;
-      retainers.clear();
-      pendingRemovals.clear();
+      retained.clear();
       fileSystem.removeDirectory(directory);
     },
   };
@@ -167,13 +149,14 @@ export const base64ResourceFileQueryOptions = (
   files: ResourceFiles,
   key: readonly string[],
   read: (signal: AbortSignal) => Promise<Base64Resource>,
+  meta?: QueryMeta,
 ) =>
   queryOptions({
     queryKey: [QUERY_ROOT, ...key],
     queryFn: async ({ signal }): Promise<ResourceFile> => files.writeBase64(await read(signal)),
     staleTime: Infinity,
     retry: false,
-    meta: { skipHostRecovery: true },
+    meta: { ...meta, skipHostRecovery: true },
   });
 
 export const resourceFileQueryOptions = (

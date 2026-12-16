@@ -1,20 +1,13 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import {
-  attachImageCacheBudget,
-  onCachedImageEvicted,
-  recordCachedImageBytes,
-} from "./image-cache-budget";
+import { attachImageCacheBudget, recordCachedImageBytes } from "./image-cache-budget";
 
 describe("image-cache-budget", () => {
-  test("evicts the least-recently-used inactive image entries when exceeding the byte budget and invokes eviction callbacks", () => {
+  test("evicts the least-recently-used inactive image entries when exceeding the byte budget", () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: 60_000 } },
     });
     attachImageCacheBudget(client, 100);
-    const evictedA = mock(() => {});
-    const evictedB = mock(() => {});
-    const evictedC = mock(() => {});
 
     try {
       const keyA = ["local-image", "r1", "/a.png"] as const;
@@ -23,11 +16,9 @@ describe("image-cache-budget", () => {
 
       client.setQueryData(keyA, { id: "a" });
       recordCachedImageBytes(client, keyA, 60);
-      onCachedImageEvicted(client, keyA, evictedA);
 
       client.setQueryData(keyB, { id: "b" });
       recordCachedImageBytes(client, keyB, 40);
-      onCachedImageEvicted(client, keyB, evictedB);
 
       // Both A and B fit within 100 bytes.
       expect(client.getQueryData(keyA)).toEqual({ id: "a" });
@@ -36,19 +27,13 @@ describe("image-cache-budget", () => {
       // Adding C (50 bytes) pushes inactive total to 150 -> evicts oldest (A, 60 bytes), leaving B+C=90.
       client.setQueryData(keyC, { id: "c" });
       recordCachedImageBytes(client, keyC, 50);
-      onCachedImageEvicted(client, keyC, evictedC);
 
       expect(client.getQueryData(keyA)).toBeUndefined();
       expect(client.getQueryData(keyB)).toEqual({ id: "b" });
       expect(client.getQueryData(keyC)).toEqual({ id: "c" });
-      expect(evictedA).toHaveBeenCalledTimes(1);
-      expect(evictedB).not.toHaveBeenCalled();
-      expect(evictedC).not.toHaveBeenCalled();
     } finally {
       client.clear();
     }
-    expect(evictedB).toHaveBeenCalledTimes(1);
-    expect(evictedC).toHaveBeenCalledTimes(1);
   });
 
   test("never evicts an actively observed image query and refreshes LRU order on re-observation", () => {

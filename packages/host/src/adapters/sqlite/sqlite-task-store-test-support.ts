@@ -102,29 +102,38 @@ const initializeRunnerStoreWithTestId = (storePath: string) =>
     (connection) => connection.release.pipe(Effect.orDie),
   );
 
-let emptyTestRunnerStore: Promise<ArrayBuffer> | undefined;
+const createCachedSqliteFixture = (
+  fileName: string,
+  initialize: (filePath: string) => Promise<void>,
+) => {
+  let cached: Promise<ArrayBuffer> | undefined;
+  return async (targetPath: string): Promise<boolean> => {
+    const file = Bun.file(targetPath);
+    if (await file.exists()) return true;
+    await mkdir(path.dirname(targetPath), { recursive: true });
+    const bytes = await (cached ??= (async () => {
+      const directory = await makeTempDirectory();
+      const fixturePath = path.join(directory, fileName);
+      try {
+        await initialize(fixturePath);
+        return await Bun.file(fixturePath).arrayBuffer();
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    })());
+    await Bun.write(file, bytes);
+    return false;
+  };
+};
 
-async function createEmptyTestRunnerStore(): Promise<ArrayBuffer> {
-  const directory = await makeTempDirectory();
-  const storePath = path.join(directory, "runner.sqlite");
-  try {
-    await Effect.runPromise(initializeRunnerStoreWithTestId(storePath));
-    return await Bun.file(storePath).arrayBuffer();
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-}
+const copyEmptyTestRunnerStore = createCachedSqliteFixture("runner.sqlite", (storePath) =>
+  Effect.runPromise(initializeRunnerStoreWithTestId(storePath)),
+);
 
 /** Prepares the runner store of a test config root with the fixed test runner ID. */
 export const prepareTestRunnerStore = (storePath: string) =>
   Effect.tryPromise({
-    try: async () => {
-      const store = Bun.file(storePath);
-      if (await store.exists()) return true;
-      await mkdir(path.dirname(storePath), { recursive: true });
-      await Bun.write(store, await (emptyTestRunnerStore ??= createEmptyTestRunnerStore()));
-      return false;
-    },
+    try: () => copyEmptyTestRunnerStore(storePath),
     catch: (cause) => toHostOperationError(cause, "test.copyRunnerStoreFixture", { storePath }),
   }).pipe(
     Effect.andThen((existed) =>
@@ -168,27 +177,15 @@ export const openHostDatabaseTestConnection: OpenHostDatabaseConnection = (datab
     );
   });
 
-let emptyTestDatabase: Promise<ArrayBuffer> | undefined;
-
-async function createEmptyTestDatabase(): Promise<ArrayBuffer> {
-  const directory = await makeTempDirectory();
-  const databasePath = path.join(directory, "database.sqlite");
-  try {
-    const connection = await Effect.runPromise(openHostDatabaseTestConnection(databasePath));
-    await Effect.runPromise(connection.release);
-    return await Bun.file(databasePath).arrayBuffer();
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-}
+const copyEmptyTestDatabase = createCachedSqliteFixture("database.sqlite", async (databasePath) => {
+  const connection = await Effect.runPromise(openHostDatabaseTestConnection(databasePath));
+  await Effect.runPromise(connection.release);
+});
 
 const openSqliteTaskStoreFixture: OpenHostDatabaseConnection = (databasePath) =>
   Effect.tryPromise({
     try: async () => {
-      const database = Bun.file(databasePath);
-      if (!(await database.exists())) {
-        await Bun.write(database, await (emptyTestDatabase ??= createEmptyTestDatabase()));
-      }
+      await copyEmptyTestDatabase(databasePath);
     },
     catch: (cause) => toHostOperationError(cause, "test.copySqliteFixture", { databasePath }),
   }).pipe(Effect.andThen(openHostDatabaseTestConnection(databasePath)));

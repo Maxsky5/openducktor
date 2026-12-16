@@ -363,7 +363,7 @@ describe("workspace session file context", () => {
     expect(queryClient.getQueryData(unscopedKey)).toBe("unscoped");
   });
 
-  test("incremental workspace file refreshes invalidate cached image previews when file contents change", async () => {
+  test("incremental workspace file refreshes invalidate panel image previews and in-root local files only", async () => {
     let revision = 1;
     const { queryClient } = createTestClientConnection({
       client: {
@@ -380,52 +380,36 @@ describe("workspace session file context", () => {
       },
     });
     try {
-      const options = workspaceImageFileQueryOptions(TEST_RUNNER_ID, "/repo", "shot.png");
-      const first = await queryClient.fetchQuery(options);
-      expect(first).toMatchObject({ kind: "image", base64: "AAAA", revision: "rev-1" });
+      const panelOptions = workspaceImageFileQueryOptions(TEST_RUNNER_ID, "/repo", "shot.png");
+      const inRootLocalKey = ["local-file-in-root"] as const;
+      const outsideRootLocalKey = ["local-file-outside-root"] as const;
 
-      // Overwriting an already-tracked/untracked image produces no tree patch upsert, so the
-      // incremental refresh must still mark the preview stale for the next read.
+      const first = await queryClient.fetchQuery(panelOptions);
+      expect(first).toMatchObject({ kind: "image", base64: "AAAA", revision: "rev-1" });
+      await queryClient.fetchQuery({
+        queryKey: inRootLocalKey,
+        queryFn: async () => "in",
+        staleTime: Infinity,
+        meta: { localFile: { runnerId: TEST_RUNNER_ID, path: "/repo/screens/shot.png" } },
+      });
+      await queryClient.fetchQuery({
+        queryKey: outsideRootLocalKey,
+        queryFn: async () => "out",
+        staleTime: Infinity,
+        meta: { localFile: { runnerId: TEST_RUNNER_ID, path: "/other/shot.png" } },
+      });
+
       revision = 2;
       await refreshWorkspaceFileQueries(queryClient, TEST_RUNNER_ID, "/repo", "incremental");
 
-      expect(queryClient.getQueryState(options.queryKey)?.isInvalidated).toBe(true);
-      const reopened = await queryClient.fetchQuery(options);
-      expect(reopened).toMatchObject({ kind: "image", base64: "BBBB", revision: "rev-2" });
-    } finally {
-      queryClient.clear();
-    }
-  });
-
-  test("incremental workspace file refreshes invalidate desktop and mobile local-image queries under that root", async () => {
-    const { queryClient } = createTestClientConnection({});
-    try {
-      const desktopInRoot = ["local-image", TEST_RUNNER_ID, "/repo/screens/shot.png"] as const;
-      const desktopOutsideRoot = ["local-image", TEST_RUNNER_ID, "/other/shot.png"] as const;
-      const mobileInRoot = [
-        "mobile-resource-file",
-        "local-image",
-        TEST_RUNNER_ID,
-        "/repo/screens/shot.png",
-      ] as const;
-      const mobileOutsideRoot = [
-        "mobile-resource-file",
-        "local-image",
-        TEST_RUNNER_ID,
-        "/other/shot.png",
-      ] as const;
-
-      queryClient.setQueryData(desktopInRoot, { mediaType: "image/png", bytesBase64: "AAAA" });
-      queryClient.setQueryData(desktopOutsideRoot, { mediaType: "image/png", bytesBase64: "BBBB" });
-      queryClient.setQueryData(mobileInRoot, { uri: "file:///1.png", mediaType: "image/png" });
-      queryClient.setQueryData(mobileOutsideRoot, { uri: "file:///2.png", mediaType: "image/png" });
-
-      await refreshWorkspaceFileQueries(queryClient, TEST_RUNNER_ID, "/repo", "incremental");
-
-      expect(queryClient.getQueryState(desktopInRoot)?.isInvalidated).toBe(true);
-      expect(queryClient.getQueryState(mobileInRoot)?.isInvalidated).toBe(true);
-      expect(queryClient.getQueryState(desktopOutsideRoot)?.isInvalidated).toBe(false);
-      expect(queryClient.getQueryState(mobileOutsideRoot)?.isInvalidated).toBe(false);
+      expect(queryClient.getQueryState(panelOptions.queryKey)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(inRootLocalKey)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(outsideRootLocalKey)?.isInvalidated).toBe(false);
+      expect(await queryClient.fetchQuery(panelOptions)).toMatchObject({
+        kind: "image",
+        base64: "BBBB",
+        revision: "rev-2",
+      });
     } finally {
       queryClient.clear();
     }

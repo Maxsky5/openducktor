@@ -8,16 +8,7 @@ import { basenameForPath } from "@openducktor/path-support";
 import type { HtmlOptions, PluginConfig } from "@pierre/words/html";
 import { Markdown, type MarkdownProps, type ReactiveIslands } from "@pierre/words/react";
 import type { MouseEvent, ReactElement } from "react";
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useOnSessionViewHide } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { retainCachedImageUrl } from "@/lib/image-object-url";
 import { useShellPlatform } from "@/lib/shell-platform";
@@ -271,6 +262,15 @@ function MarkdownImageGalleryDialog({
   preview: ImageGalleryPreview;
   onClose: () => void;
 }): ReactElement {
+  useLayoutEffect(() => {
+    const releases = preview.items
+      .filter((item) => item.kind === "image" && item.src.startsWith("blob:"))
+      .map((item) => retainCachedImageUrl(item.src));
+    return () => {
+      for (const release of releases) release();
+    };
+  }, [preview.items]);
+
   return (
     <MediaPreviewDialog
       open={preview.open}
@@ -377,22 +377,6 @@ type MarkdownPreviewController = {
   openImageGallery: (container: HTMLElement, clickedImage: HTMLImageElement) => boolean;
 };
 
-const retainGalleryUrls = (items: readonly MediaPreviewItem[]): readonly (() => void)[] => {
-  const releases: (() => void)[] = [];
-  for (const item of items) {
-    if (item.kind === "image" && item.src.startsWith("blob:")) {
-      releases.push(retainCachedImageUrl(item.src));
-    }
-  }
-  return releases;
-};
-
-const releaseAll = (releases: readonly (() => void)[]): void => {
-  for (const release of releases) {
-    release();
-  }
-};
-
 /**
  * Owns diagram and image lightbox state outside `MarkdownView` so opening or closing a preview
  * never re-renders the rendered Markdown tree.
@@ -410,7 +394,6 @@ const MarkdownPreviewDialogs = memo(function MarkdownPreviewDialogs({
   const previewMounted = useDialogPresence(preview?.open ?? false);
   const [imagePreview, setImagePreview] = useState<ImageGalleryPreview | null>(null);
   const imagePreviewMounted = useDialogPresence(imagePreview?.open ?? false);
-  const handoffReleasesRef = useRef<readonly (() => void)[]>([]);
 
   const localLinksRef = useRef(localLinks);
   useLayoutEffect(() => {
@@ -422,9 +405,6 @@ const MarkdownPreviewDialogs = memo(function MarkdownPreviewDialogs({
   }, []);
 
   const closeImagePreview = useCallback((): void => {
-    const pending = handoffReleasesRef.current;
-    handoffReleasesRef.current = [];
-    releaseAll(pending);
     setImagePreview((current) => current && { ...current, open: false });
   }, []);
 
@@ -432,26 +412,6 @@ const MarkdownPreviewDialogs = memo(function MarkdownPreviewDialogs({
     closePreview();
     closeImagePreview();
   }, [closeImagePreview, closePreview]);
-
-  const activeGalleryItems = imagePreviewMounted && imagePreview ? imagePreview.items : null;
-  useEffect(() => {
-    const activeReleases = activeGalleryItems ? retainGalleryUrls(activeGalleryItems) : [];
-    const pending = handoffReleasesRef.current;
-    handoffReleasesRef.current = [];
-    releaseAll(pending);
-    return () => {
-      releaseAll(activeReleases);
-    };
-  }, [activeGalleryItems]);
-
-  useEffect(
-    () => () => {
-      const pending = handoffReleasesRef.current;
-      handoffReleasesRef.current = [];
-      releaseAll(pending);
-    },
-    [],
-  );
 
   useLayoutEffect(() => {
     controllerRef.current = {
@@ -465,11 +425,6 @@ const MarkdownPreviewDialogs = memo(function MarkdownPreviewDialogs({
           localLinksRef.current,
         );
         if (!gallery) return false;
-        // Pin snapshotted blob URLs synchronously before the dialog commits.
-        const nextReleases = retainGalleryUrls(gallery.items);
-        const previousHandoff = handoffReleasesRef.current;
-        handoffReleasesRef.current = nextReleases;
-        releaseAll(previousHandoff);
         setImagePreview({ ...gallery, open: true, opener: activeFocusElement() });
         return true;
       },

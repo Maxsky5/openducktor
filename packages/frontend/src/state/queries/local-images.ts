@@ -1,3 +1,4 @@
+import "@openducktor/frontend-core/queries/query-meta";
 import type { LocalImageReadResult, RunnerId } from "@openducktor/contracts";
 import { connectionHost } from "@openducktor/frontend-core/connection/client-connection";
 import { recordCachedImageBytes } from "@openducktor/frontend-core/queries/image-cache-budget";
@@ -67,12 +68,7 @@ export const localImageQueryOptions = (runnerId: RunnerId | null, path: string) 
         return existing;
       }
       rememberLocalImageDimensions(path, result.width, result.height);
-      recordCachedImageBytes(
-        client,
-        queryKey,
-        Math.ceil((result.bytesBase64.length * 3) / 4),
-        result,
-      );
+      recordCachedImageBytes(client, queryKey, Math.ceil((result.bytesBase64.length * 3) / 4));
       // Warm the decoded blob URL and downscaled strip thumbnail before settling so first paint
       // has zero blank-frame flicker and thumbnails stay lightweight in the GPU decode cache.
       await warmCachedBase64Image(result, result.mediaType, result.bytesBase64, {
@@ -86,6 +82,7 @@ export const localImageQueryOptions = (runnerId: RunnerId | null, path: string) 
     structuralSharing: false,
     staleTime: Infinity,
     retryOnMount: false,
+    meta: { localFile: { runnerId, path } },
   });
 };
 
