@@ -314,14 +314,16 @@ export function AgentChatComposer({
   });
   const steerQueuedMessages = useSteerQueuedMessages();
   // A steer from the keyboard without content steers the queued messages instead.
-  const handleEditorSend = useStableCallback(async (mode: AgentMessageSubmitMode) => {
-    if (mode === "steer" && !hasComposerSendContent(draftRef.current, model.pendingSendItems)) {
-      // Until settings load, the composer cannot tell which key steers.
-      if (settingsReady) steerQueuedMessages(model);
-      return;
-    }
-    await handleSubmit(mode);
-  });
+  const handleEditorSend = useStableCallback(
+    async (mode: AgentMessageSubmitMode): Promise<void> => {
+      if (mode === "steer" && !hasComposerSendContent(draftRef.current, model.pendingSendItems)) {
+        // Until settings load, the composer cannot tell which key steers.
+        if (settingsReady) steerQueuedMessages(model);
+        return;
+      }
+      await handleSubmit(mode);
+    },
+  );
   const submitComposerAction = useCallback((): void => {
     void handleSubmit(primaryMode);
   }, [handleSubmit, primaryMode]);
