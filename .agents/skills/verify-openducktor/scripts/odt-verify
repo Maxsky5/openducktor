@@ -1,0 +1,381 @@
+#!/usr/bin/env bash
+# Launches, checks, drives, and removes a scratch OpenDucktor web runner for verification.
+# Run `odt-verify help` for the commands. Bash 3.2 compatible (macOS /bin/bash).
+set -euo pipefail
+
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+REPO_ROOT=$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)
+WEB_DIR=$(cd "$REPO_ROOT/packages/openducktor-web" && pwd -P)
+VERIFY_ROOT=${ODT_VERIFY_ROOT:-$REPO_ROOT/build/verify-openducktor}
+READY_TIMEOUT_S=${ODT_VERIFY_READY_TIMEOUT_S:-600}
+STOP_TIMEOUT_S=45
+WORKSPACE_NAME=verify-scratch
+
+fail() {
+  printf 'FAIL %s\n' "$*" >&2
+  exit 1
+}
+ok() { printf 'OK   %s\n' "$*"; }
+warn() { printf 'WARN %s\n' "$*"; }
+info() { printf 'INFO %s\n' "$*"; }
+
+usage() {
+  cat <<EOF
+Usage: odt-verify <command> <run> [args]
+
+  launch <run>             Start a scratch web runner and wait until it is usable.
+                           Reuses the scratch data of <run> when it exists (restart).
+  doctor <run>             Read-only check: is this instance ours, current, and healthy?
+  onboard <run>            Drive first-run onboarding in the UI with the scratch repo.
+  browser <run> <args...>  Run agent-browser in the headless session of <run>.
+  url <run>                Print the frontend URL.
+  db <run> <sql>           Run read-only SQL on the host database (tasks, workspaces, sessions).
+  runner-db <run> <sql>    Run read-only SQL on the runner database (checkouts: repository paths).
+  mcp <run> <tool> [json]  Call one odt_* tool through the dev MCP server.
+  stop <run>               Stop the host of <run>; keep scratch data and evidence.
+  cleanup <run>            Stop, then delete scratch data; keep evidence.
+
+Run folder:  $VERIFY_ROOT/<run>   (set ODT_VERIFY_ROOT to move it)
+  evidence/  Proof files. Cleanup keeps this folder.
+  scratch/   Config dir, scratch Git repo, state. Cleanup deletes this folder.
+EOF
+}
+
+run_dir() {
+  local run=${1:-}
+  [[ $run =~ ^[a-z0-9][a-z0-9-]*$ ]] ||
+    fail "Give a run name of lowercase letters, digits, and hyphens. Received '$run'."
+  printf '%s/%s' "$VERIFY_ROOT" "$run"
+}
+
+# Stops what this launch started, then fails.
+launch_fail() {
+  printf 'FAIL %s\n' "$*" >&2
+  (cmd_stop "$RUN") || true
+  exit 1
+}
+
+is_alive() { [[ -n ${1:-} ]] && kill -0 "$1" 2>/dev/null; }
+
+pid_command() { ps -o command= -p "$1" 2>/dev/null || true; }
+
+descends_from() {
+  local pid=$1 ancestor=$2
+  while [[ -n $pid && $pid -gt 1 ]]; do
+    [[ $pid == "$ancestor" ]] && return 0
+    pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+  done
+  return 1
+}
+
+# The launcher is the `bun run dev` process that this script started in its own process group.
+launcher_is_ours() {
+  is_alive "${LAUNCHER_PID:-}" || return 1
+  [[ $(ps -o pgid= -p "$LAUNCHER_PID" | tr -d ' ') == "$LAUNCHER_PID" ]] || return 1
+  [[ $(pid_command "$LAUNCHER_PID") == "bun run dev"* ]]
+}
+
+host_is_ours() {
+  is_alive "${HOST_PID:-}" || return 1
+  [[ $(pid_command "$HOST_PID") == *"dist/cli.js --workspace"* ]] || return 1
+  descends_from "$HOST_PID" "$LAUNCHER_PID"
+}
+
+host_database() {
+  lsof -Fn -p "$1" 2>/dev/null | sed -n 's/^n\(.*\/database\.sqlite\)$/\1/p' | sed -n 1p
+}
+
+# Web runners of this checkout share packages/openducktor-web/dist. A second launch rebuilds it.
+other_hosts_in_checkout() {
+  lsof -a -c node -d cwd -Fpn 2>/dev/null |
+    awk -v dir="$WEB_DIR" '/^p/ { pid = substr($0, 2) } /^n/ && substr($0, 2) == dir { print pid }' |
+    tr '\n' ' ' | sed 's/ $//'
+}
+
+checkout_fingerprint() {
+  {
+    git -C "$REPO_ROOT" rev-parse HEAD
+    git -C "$REPO_ROOT" diff HEAD --binary
+    (cd "$REPO_ROOT" && git ls-files -z --others --exclude-standard | xargs -0 cat)
+  } | shasum -a 256 | cut -d ' ' -f 1
+}
+
+write_state() {
+  {
+    printf 'LAUNCHER_PID=%q\n' "${LAUNCHER_PID:-}"
+    printf 'HOST_PID=%q\n' "${HOST_PID:-}"
+    printf 'FRONTEND_URL=%q\n' "${FRONTEND_URL:-}"
+    printf 'BACKEND_URL=%q\n' "${BACKEND_URL:-}"
+    printf 'INSTANCE_ID=%q\n' "${INSTANCE_ID:-}"
+    printf 'CONFIG_DIR=%q\n' "$CONFIG_DIR"
+    printf 'LOG_OFFSET=%q\n' "$LOG_OFFSET"
+    printf 'LAUNCH_FINGERPRINT=%q\n' "$LAUNCH_FINGERPRINT"
+  } >"$RUN_DIR/scratch/state.env"
+}
+
+load_state() {
+  RUN=$1
+  RUN_DIR=$(run_dir "$RUN")
+  local state="$RUN_DIR/scratch/state.env"
+  [[ -f $state ]] || fail "Run '$RUN' has no live host. Run: odt-verify launch $RUN"
+  # shellcheck disable=SC1090
+  source "$state"
+}
+
+seed_repo() {
+  local repo=$1
+  mkdir -p "$repo"
+  git -C "$repo" init -q -b main
+  printf '# Verification scratch repository\n' >"$repo/README.md"
+  git -C "$repo" add README.md
+  git -C "$repo" -c user.name=odt-verify -c user.email=odt-verify@example.invalid \
+    commit -q -m "chore: initial commit"
+}
+
+cmd_launch() {
+  RUN=$1
+  RUN_DIR=$(run_dir "$RUN")
+  local state="$RUN_DIR/scratch/state.env" log="$RUN_DIR/evidence/launcher.log"
+  if [[ -f $state ]]; then
+    # shellcheck disable=SC1090
+    source "$state"
+    if host_is_ours || launcher_is_ours; then
+      fail "Run '$RUN' is live (launcher pid $LAUNCHER_PID). Run: odt-verify doctor $RUN"
+    fi
+  fi
+  local others
+  others=$(other_hosts_in_checkout)
+  [[ -z $others ]] ||
+    fail "Another web runner of this checkout is live (pid $others). A second launch rebuilds packages/openducktor-web/dist under it. Stop that runner first, or ask the user who owns it."
+
+  mkdir -p "$RUN_DIR/scratch/config" "$RUN_DIR/evidence"
+  CONFIG_DIR=$(cd "$RUN_DIR/scratch/config" && pwd -P)
+  local production
+  production=$(cd ~ && pwd -P)/.openducktor
+  [[ $CONFIG_DIR != "$production" ]] || fail "The scratch config dir resolves to $production."
+  [[ -d $RUN_DIR/scratch/repo/.git ]] || seed_repo "$RUN_DIR/scratch/repo"
+
+  touch "$log"
+  LOG_OFFSET=$(wc -c <"$log" | tr -d ' ')
+  LAUNCH_FINGERPRINT=$(checkout_fingerprint)
+  LAUNCHER_PID=$(
+    OPENDUCKTOR_CONFIG_DIR="$CONFIG_DIR" FORCE_COLOR=0 node -e '
+      const { spawn } = require("node:child_process");
+      const { openSync } = require("node:fs");
+      const [cwd, logPath] = process.argv.slice(1);
+      const log = openSync(logPath, "a");
+      const child = spawn("bun", ["run", "dev"], { cwd, detached: true, stdio: ["ignore", log, log] });
+      child.unref();
+      console.log(child.pid);
+    ' "$WEB_DIR" "$log"
+  )
+  HOST_PID='' FRONTEND_URL='' BACKEND_URL='' INSTANCE_ID=''
+  write_state
+  info "launcher pid $LAUNCHER_PID; log $log"
+
+  local started=$SECONDS output
+  while :; do
+    output=$(tail -c +"$((LOG_OFFSET + 1))" "$log" | sed $'s/\x1b\\[[0-9;]*m//g')
+    INSTANCE_ID=$(sed -n 's/.*Instance: *\(browser-[a-z0-9]*\).*/\1/p' <<<"$output" | sed -n 1p)
+    [[ -z $INSTANCE_ID ]] || break
+    if ! is_alive "$LAUNCHER_PID"; then
+      tail -n 30 "$log" >&2
+      launch_fail "The launcher exited before the ready line. Read $log."
+    fi
+    if ((SECONDS - started >= READY_TIMEOUT_S)); then
+      launch_fail "No ready line after ${READY_TIMEOUT_S}s. Read $log."
+    fi
+    sleep 1
+  done
+  FRONTEND_URL=$(sed -n 's/.*Local: *\(http:\/\/127\.0\.0\.1:[0-9]*\).*/\1/p' <<<"$output" | sed -n 1p)
+  BACKEND_URL=$(sed -n 's/.*Backend: *\(http:\/\/[^ ]*\).*/\1/p' <<<"$output" | sed -n 1p)
+  HOST_PID=$(node -p 'require(process.argv[1]).pid' \
+    "$CONFIG_DIR/runtime/dev-instances/$INSTANCE_ID/mcp-bridge.json")
+  write_state
+
+  host_is_ours || launch_fail "Host pid $HOST_PID does not descend from launcher pid $LAUNCHER_PID."
+  local database
+  database=$(host_database "$HOST_PID")
+  [[ $database == "$CONFIG_DIR/database.sqlite" ]] ||
+    launch_fail "The host opened '$database', not the scratch database."
+  [[ $(curl -fsS "$BACKEND_URL/health") == '{"ok":true}' ]] ||
+    launch_fail "$BACKEND_URL/health is not ok."
+  [[ $(curl -fsS "$FRONTEND_URL/") == *'<title>OpenDucktor Web</title>'* ]] ||
+    launch_fail "$FRONTEND_URL does not serve OpenDucktor Web."
+
+  ok "run '$RUN' is ready after $((SECONDS - started))s"
+  printf 'FRONTEND_URL=%s\nBACKEND_URL=%s\nINSTANCE_ID=%s\nHOST_PID=%s\n' \
+    "$FRONTEND_URL" "$BACKEND_URL" "$INSTANCE_ID" "$HOST_PID"
+  printf 'CONFIG_DIR=%s\nSCRATCH_REPO=%s\nEVIDENCE_DIR=%s\n' \
+    "$CONFIG_DIR" "$RUN_DIR/scratch/repo" "$RUN_DIR/evidence"
+}
+
+cmd_doctor() {
+  load_state "$1"
+  local status=0 port database
+  if host_is_ours; then
+    ok "host pid $HOST_PID runs '$(pid_command "$HOST_PID")' under launcher pid $LAUNCHER_PID"
+  else
+    printf 'FAIL host pid %s is not live under launcher pid %s\n' "$HOST_PID" "$LAUNCHER_PID"
+    status=1
+  fi
+  database=$(host_database "$HOST_PID")
+  if [[ $database == "$CONFIG_DIR/database.sqlite" ]]; then
+    ok "host opened the scratch database $database"
+  else
+    printf "FAIL host opened '%s', not %s/database.sqlite\n" "$database" "$CONFIG_DIR"
+    status=1
+  fi
+  for port in "${FRONTEND_URL##*:}" "${BACKEND_URL##*:}"; do
+    if lsof -nP -a -p "$HOST_PID" -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
+      ok "port $port listens in host pid $HOST_PID"
+    else
+      printf 'FAIL port %s does not listen in host pid %s\n' "$port" "$HOST_PID"
+      status=1
+    fi
+  done
+  if [[ $(curl -fsS "$BACKEND_URL/health" 2>/dev/null) == '{"ok":true}' ]]; then
+    ok "$BACKEND_URL/health is ok"
+  else
+    printf 'FAIL %s/health is not ok\n' "$BACKEND_URL"
+    status=1
+  fi
+  if [[ $(curl -fsS "$FRONTEND_URL/" 2>/dev/null) == *'<title>OpenDucktor Web</title>'* ]]; then
+    ok "$FRONTEND_URL serves OpenDucktor Web"
+  else
+    printf 'FAIL %s does not serve OpenDucktor Web\n' "$FRONTEND_URL"
+    status=1
+  fi
+  if [[ $(checkout_fingerprint) == "$LAUNCH_FINGERPRINT" ]]; then
+    ok "checkout is unchanged since launch"
+  else
+    warn "checkout changed since launch. Frontend edits reload through Vite. Host, CLI, and MCP edits need: odt-verify stop $RUN && odt-verify launch $RUN"
+  fi
+  tail -c +"$((LOG_OFFSET + 1))" "$RUN_DIR/evidence/launcher.log" | sed $'s/\x1b\\[[0-9;]*m//g' |
+    sed -n 's/.*INFO \(The [A-Za-z]* runtime\) [0-9a-f-]* is ready: [^,]*, version \(.*\)\./\1 is ready: \2/p' |
+    while read -r line; do info "$line"; done
+  if agent-browser session list 2>/dev/null | grep "odt-verify-$RUN\$" >/dev/null; then
+    info "agent-browser session odt-verify-$RUN is open"
+  fi
+  return "$status"
+}
+
+ab() { agent-browser --headed false --session "odt-verify-$RUN" "$@"; }
+
+# Onboarding steps animate through a view transition that covers the page until it ends.
+settle() { ab wait --fn "!document.documentElement.classList.contains('onboarding-stage-transition')" >/dev/null; }
+# Waits for an enabled button with this accessible name and the end of any transition, then clicks.
+press() {
+  ab wait --fn "[...document.querySelectorAll('button')].some((b) => !b.disabled && (b.getAttribute('aria-label') || b.textContent.trim()) === '$1')" >/dev/null
+  settle
+  ab find role button click --name "$1" --exact >/dev/null
+}
+
+cmd_onboard() {
+  load_state "$1"
+  host_is_ours || fail "Run '$RUN' has no live host. Run: odt-verify doctor $RUN"
+  ab set viewport 1440 900 >/dev/null
+  ab open "$FRONTEND_URL/" >/dev/null
+  ab wait "#openducktor-startup" --state detached >/dev/null
+  ab wait --text "Set up your local coding workspace" >/dev/null
+  press "Configure coding agents"
+  press "Continue to notifications"
+  press "Continue to workspace"
+  settle
+  ab find label "Open path" fill "$RUN_DIR/scratch/repo" >/dev/null
+  press "Load path"
+  press "Choose This Folder"
+  press "Skip Git provider setup"
+  # The step fills the folder name in after it renders. A fill before that merges both names.
+  ab wait --fn "[...document.querySelectorAll('input')].some((i) => i.labels?.[0]?.textContent.trim() === 'Workspace name' && i.value !== '')" >/dev/null
+  settle
+  ab find label "Workspace name" fill "$WORKSPACE_NAME" >/dev/null
+  press "Continue to models"
+  press "Open repository"
+  ab wait --url "**/kanban" >/dev/null
+  press "Close"
+  ab wait --fn "!document.querySelector('[role=dialog]')" >/dev/null
+  ab wait --text "Kanban Board" >/dev/null
+  ab screenshot "$RUN_DIR/evidence/onboard-kanban.png" >/dev/null
+  [[ $(sqlite3 -readonly "$CONFIG_DIR/database.sqlite" "select workspace_id from workspaces") == "$WORKSPACE_NAME" ]] ||
+    fail "The workspaces table has no single row '$WORKSPACE_NAME'. Run: odt-verify db $RUN 'select * from workspaces'"
+  ok "workspace '$WORKSPACE_NAME' is open on the Kanban board; screenshot evidence/onboard-kanban.png"
+}
+
+cmd_stop() {
+  load_state "$1"
+  local waited=0 launcher='' host=''
+  launcher_is_ours && launcher=$LAUNCHER_PID
+  host_is_ours && host=$HOST_PID
+  if [[ -n $launcher ]]; then
+    kill -INT -- "-$launcher"
+  elif [[ -n $host ]]; then
+    kill -INT "$host"
+  fi
+  while is_alive "$launcher" || is_alive "$host"; do
+    ((waited < STOP_TIMEOUT_S)) ||
+      fail "Run '$RUN' did not stop in ${STOP_TIMEOUT_S}s. Inspect: ps -o pid,pgid,command -g $LAUNCHER_PID"
+    sleep 1
+    waited=$((waited + 1))
+  done
+  if agent-browser session list 2>/dev/null | grep "odt-verify-$RUN\$" >/dev/null; then
+    agent-browser --session "odt-verify-$RUN" close >/dev/null
+  fi
+  if [[ -d $CONFIG_DIR/logs ]]; then
+    mkdir -p "$RUN_DIR/evidence/host-logs"
+    cp "$CONFIG_DIR"/logs/*.log "$RUN_DIR/evidence/host-logs/" 2>/dev/null || true
+  fi
+  rm -f "$RUN_DIR/scratch/state.env"
+  ok "run '$RUN' stopped after ${waited}s; scratch data stays in $RUN_DIR/scratch"
+}
+
+cmd_cleanup() {
+  RUN=$1
+  RUN_DIR=$(run_dir "$RUN")
+  [[ ! -f $RUN_DIR/scratch/state.env ]] || cmd_stop "$RUN"
+  if [[ -d $RUN_DIR/scratch ]]; then
+    rm -rf "$RUN_DIR/scratch"
+    ok "deleted $RUN_DIR/scratch"
+  fi
+  if [[ -d $RUN_DIR/evidence ]]; then
+    ok "evidence kept in $RUN_DIR/evidence:"
+    (cd "$RUN_DIR/evidence" && find . -type f | sort | sed 's|^\./|  |')
+  fi
+}
+
+command=${1:-help}
+[[ $# -gt 0 ]] && shift
+case $command in
+  launch) cmd_launch "${1:-}" ;;
+  doctor) cmd_doctor "${1:-}" ;;
+  onboard) cmd_onboard "${1:-}" ;;
+  browser)
+    load_state "${1:-}"
+    shift
+    ab "$@"
+    ;;
+  url)
+    load_state "${1:-}"
+    printf '%s\n' "$FRONTEND_URL"
+    ;;
+  db | runner-db)
+    RUN_DIR=$(run_dir "${1:-}")
+    [[ -n ${2:-} ]] || fail "Give the SQL. Example: odt-verify $command $1 '.tables'"
+    database=database.sqlite
+    [[ $command == db ]] || database=runner.sqlite
+    sqlite3 -readonly -header -column "$RUN_DIR/scratch/config/$database" "$2"
+    ;;
+  mcp)
+    load_state "${1:-}"
+    [[ -n ${2:-} ]] || fail "Give a tool name. Example: odt-verify mcp $RUN odt_search_tasks '{}'"
+    OPENDUCKTOR_CONFIG_DIR="$CONFIG_DIR" OPENDUCKTOR_CHANNEL=dev OPENDUCKTOR_DEV_INSTANCE="$INSTANCE_ID" \
+      bun "$SCRIPT_DIR/mcp-call.ts" "$WEB_DIR/dist/openducktor-mcp.js" "$WORKSPACE_NAME" "$2" "${3:-"{}"}"
+    ;;
+  stop) cmd_stop "${1:-}" ;;
+  cleanup) cmd_cleanup "${1:-}" ;;
+  help | -h | --help) usage ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
+esac
