@@ -83,6 +83,7 @@ import {
 import { useAgentChatComposerSubmit } from "@openducktor/frontend-core/sessions/composer/use-agent-chat-composer-submit";
 import type { ComposerFailure } from "@openducktor/frontend-core/sessions/composer/composer-failure";
 import { steerShortcutLabel } from "@/lib/steer-shortcut";
+import { useStableCallback } from "@/lib/use-stable-callback";
 import { RuntimeHandoffCue } from "./agent-chat-runtime-handoff";
 import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
 import { useAgentChatComposerPromptRecall } from "./use-agent-chat-prompt-recall";
@@ -312,28 +313,15 @@ export function AgentChatComposer({
     onSettledInScope: scheduleComposerFocus,
   });
   const steerQueuedMessages = useSteerQueuedMessages();
-  // The editor send reads the latest state, so the memoized editor skips each model change.
-  const editorSendStateRef = useRef({ model, settingsReady });
-  useLayoutEffect(() => {
-    editorSendStateRef.current = { model, settingsReady };
-  }, [model, settingsReady]);
   // A steer from the keyboard without content steers the queued messages instead.
-  const handleEditorSend = useCallback(
-    async (mode: AgentMessageSubmitMode): Promise<void> => {
-      const { model: currentModel, settingsReady: currentSettingsReady } =
-        editorSendStateRef.current;
-      if (
-        mode === "steer" &&
-        !hasComposerSendContent(draftRef.current, currentModel.pendingSendItems)
-      ) {
-        // Until settings load, the composer cannot tell which key steers.
-        if (currentSettingsReady) steerQueuedMessages(currentModel);
-        return;
-      }
-      await handleSubmit(mode);
-    },
-    [handleSubmit, steerQueuedMessages],
-  );
+  const handleEditorSend = useStableCallback(async (mode: AgentMessageSubmitMode) => {
+    if (mode === "steer" && !hasComposerSendContent(draftRef.current, model.pendingSendItems)) {
+      // Until settings load, the composer cannot tell which key steers.
+      if (settingsReady) steerQueuedMessages(model);
+      return;
+    }
+    await handleSubmit(mode);
+  });
   const submitComposerAction = useCallback((): void => {
     void handleSubmit(primaryMode);
   }, [handleSubmit, primaryMode]);
