@@ -179,6 +179,13 @@ export function useTranscriptLocalImagesPrefetch({
     tailPaths.length > 0 &&
     hasUncachedImage(queryClient, effectiveRunnerId, tailPaths);
 
+  // Latch the gate closed once a load key renders rows without waiting, so later streamed images
+  // prefetch in the background instead of hiding the visible transcript.
+  const revealedWithoutGate = loadKey !== null && windowRows.rows.length > 0 && !uncachedTail;
+  if (revealedWithoutGate && settledLoadKey !== loadKey) {
+    setSettledLoadKey(loadKey);
+  }
+
   // Keep the reveal deadline tied to the load key so streaming updates never push it back.
   useEffect(() => {
     if (!uncachedTail || loadKey === null) return;

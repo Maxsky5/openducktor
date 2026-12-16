@@ -12,6 +12,16 @@ import { useTranscriptLocalImagesPrefetch } from "./use-transcript-local-images-
 
 setupTestingLibraryFakeTimers();
 
+const buildTextOnlyWindowRows = (assistantText: string): ToolRunWindowRows => {
+  const message: AgentChatMessage = {
+    id: "assistant-1",
+    role: "assistant",
+    content: assistantText,
+    timestamp: "2026-12-15T22:00:01.000Z",
+  };
+  return buildToolRunWindowRows([{ kind: "message", key: `row:${message.id}`, message }], []);
+};
+
 const buildWindowRows = (assistantText: string): ToolRunWindowRows => {
   const messages: AgentChatMessage[] = [
     {
@@ -102,6 +112,41 @@ test("reveals the transcript at the 600 ms deadline even while streaming rebuild
     await act(async () => {
       jest.advanceTimersByTime(100);
     });
+    expect(view.getByRole("status").textContent).toBe("ready");
+    expect(localImageRead).toHaveBeenCalledTimes(1);
+  } finally {
+    view.unmount();
+    pendingRead.resolve({ mediaType: "image/png", bytesBase64: "AAAA", width: 100, height: 100 });
+    await pendingRead.promise;
+    connection.queryClient.clear();
+  }
+});
+
+test("keeps an already-revealed transcript visible when a later streamed image arrives", async () => {
+  const pendingRead = Promise.withResolvers<LocalImageReadResult>();
+  const localImageRead = mock(async () => pendingRead.promise);
+  const connection = createTestClientConnection({
+    client: { localImageRead },
+  });
+
+  const view = render(
+    <QueryProvider connection={connection}>
+      <PrefetchProbe
+        windowRows={buildTextOnlyWindowRows("Initial text-only reply")}
+        loadKey="session-2"
+      />
+    </QueryProvider>,
+  );
+
+  try {
+    expect(view.getByRole("status").textContent).toBe("ready");
+
+    view.rerender(
+      <QueryProvider connection={connection}>
+        <PrefetchProbe windowRows={buildWindowRows("Added screenshot")} loadKey="session-2" />
+      </QueryProvider>,
+    );
+
     expect(view.getByRole("status").textContent).toBe("ready");
     expect(localImageRead).toHaveBeenCalledTimes(1);
   } finally {
