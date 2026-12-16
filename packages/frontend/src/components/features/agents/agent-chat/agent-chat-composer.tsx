@@ -312,17 +312,27 @@ export function AgentChatComposer({
     onSettledInScope: scheduleComposerFocus,
   });
   const steerQueuedMessages = useSteerQueuedMessages();
+  // The editor send reads the latest state, so the memoized editor skips each model change.
+  const editorSendStateRef = useRef({ model, settingsReady });
+  useLayoutEffect(() => {
+    editorSendStateRef.current = { model, settingsReady };
+  }, [model, settingsReady]);
   // A steer from the keyboard without content steers the queued messages instead.
   const handleEditorSend = useCallback(
     async (mode: AgentMessageSubmitMode): Promise<void> => {
-      if (mode === "steer" && !hasComposerSendContent(draftRef.current, model.pendingSendItems)) {
+      const { model: currentModel, settingsReady: currentSettingsReady } =
+        editorSendStateRef.current;
+      if (
+        mode === "steer" &&
+        !hasComposerSendContent(draftRef.current, currentModel.pendingSendItems)
+      ) {
         // Until settings load, the composer cannot tell which key steers.
-        if (settingsReady) steerQueuedMessages(model);
+        if (currentSettingsReady) steerQueuedMessages(currentModel);
         return;
       }
       await handleSubmit(mode);
     },
-    [handleSubmit, model, settingsReady, steerQueuedMessages],
+    [handleSubmit, steerQueuedMessages],
   );
   const submitComposerAction = useCallback((): void => {
     void handleSubmit(primaryMode);
