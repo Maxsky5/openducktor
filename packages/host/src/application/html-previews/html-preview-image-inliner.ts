@@ -10,6 +10,7 @@ import {
   type LocalImageReference,
   scanLocalImageReferences,
 } from "./html-preview-image-references";
+import { spliceText } from "./html-preview-markup";
 
 const utf8Decoder = new TextDecoder("utf-8");
 
@@ -216,14 +217,11 @@ export const inlineLocalHtmlPreviewImages = (
 
     if (dataUris.size === 0) return html;
 
-    const chunks: string[] = [];
-    let cursor = 0;
-    for (const ref of refs) {
-      const replacement = dataUris.get(ref.reference);
-      if (replacement === undefined) continue;
-      chunks.push(html.slice(cursor, ref.start), replacement);
-      cursor = ref.end;
-    }
-    chunks.push(html.slice(cursor));
-    return chunks.join("");
+    return spliceText(
+      html,
+      refs.flatMap(({ start, end, reference }) => {
+        const text = dataUris.get(reference);
+        return text === undefined ? [] : [{ start, end, text }];
+      }),
+    );
   });

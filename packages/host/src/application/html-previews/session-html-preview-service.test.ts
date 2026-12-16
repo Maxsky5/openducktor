@@ -142,7 +142,7 @@ describe("createSessionHtmlPreviewService", () => {
     const escapedAmpUrl = pathToFileURL(ampPngPath).href.replaceAll("&", "&amp;");
     await writeFile(
       htmlPath,
-      `<!doctype html><html><head><link rel="icon" href="/favicon.ico" /><style>.hero{background:url("${pngPath}")}</style></head><body><div title='img src="file:///missing-decoy.png"' data-snippet='src="${pngPath}"'></div><img alt="x"src="${pngPath}" /><img src="${escapedAmpUrl}" /><img src="${pathToFileURL(svgPath).href}" /><script>const untouched = "${pngPath}";</script></body></html>`,
+      `<!doctype html><html><head><link rel="icon" href="/favicon.ico" /><style>/* Style <textarea> embeds. <!-- */ .hero{background:url("${pngPath}")}</style></head><body><div title='img src="file:///missing-decoy.png"' data-snippet='src="${pngPath}"'></div><img alt="x"src="${pngPath}" /><img src="${escapedAmpUrl}" /><img src="${pathToFileURL(svgPath).href}" /><script>const untouched = "${pngPath}";</script></body></html>`,
     );
 
     const published = await Effect.runPromise(
@@ -162,6 +162,7 @@ describe("createSessionHtmlPreviewService", () => {
     );
 
     const pngDataUri = `data:image/png;base64,${ONE_PIXEL_PNG.toString("base64")}`;
+    // Tag names and `<!--` in CSS text must not hide the images after the stylesheet.
     expect(loaded.html).toContain(`background:url("${pngDataUri}")`);
     expect(loaded.html).toContain(`alt="x"src="${pngDataUri}"`);
     expect(loaded.html).not.toContain("&amp;b.png");
@@ -327,7 +328,40 @@ describe("createSessionHtmlPreviewService", () => {
     expect(loaded.html).toBe(html);
   });
 
-  test("rejects spoofed images, root-relative images, blocked configDir paths, symlinks, hardlinks, non-HTML files, and viewport heights", async () => {
+  test("stores viewport heights as fixed pixel heights", async () => {
+    const { service } = await createHarness({
+      kind: "workspace",
+      runtimeKind: "opencode",
+      runtimeProfileId: "opencode",
+      externalSessionId: "chat-1",
+      sessionId: "chat-1",
+      archived: false,
+      roleSnapshotId: null,
+    });
+    const { htmlPreview } = await Effect.runPromise(
+      service.publish({
+        workspaceId: "ws-1",
+        caller: { runtime: "opencode", runtimeSessionId: "chat-1" },
+        title: "Tall page",
+        source: {
+          kind: "html",
+          html: '<main class="min-h-screen" style="height: 50dvh">tall</main>',
+        },
+      }),
+    );
+    const loaded = await Effect.runPromise(
+      service.read({
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "ws-1",
+        previewId: htmlPreview.previewId,
+      }),
+    );
+    const expected = '<main class="min-h-[800px]" style="height: 400px">tall</main>';
+    expect(loaded.html).toBe(expected);
+    expect(htmlPreview.byteSize).toBe(Buffer.byteLength(expected));
+  });
+
+  test("rejects spoofed images, root-relative images, blocked configDir paths, symlinks, hardlinks, and non-HTML files", async () => {
     const { service, configDir, repoDir } = await createHarness({
       kind: "workspace",
       runtimeKind: "opencode",
@@ -433,19 +467,10 @@ describe("createSessionHtmlPreviewService", () => {
             },
           }),
         ),
-        Effect.flip(
-          service.publish({
-            workspaceId: "ws-1",
-            caller,
-            title: "Tailwind vh",
-            source: { kind: "html", html: '<div class="min-h-screen">tall</div>' },
-          }),
-        ),
       ]),
     );
 
     expect(errors.map((error) => error._tag)).toEqual([
-      "HostValidationError",
       "HostValidationError",
       "HostValidationError",
       "HostValidationError",
@@ -465,7 +490,6 @@ describe("createSessionHtmlPreviewService", () => {
     expect(errors[7]?.message).toContain("full HTTPS URL");
     expect(errors[7]?.message).toContain(`${missingRoot}/logo.png?v=1`);
     expect(errors[7]?.message).toContain(`${missingRoot}/logo. Make sure`);
-    expect(errors[8]?.message).toContain("min-h-screen");
   });
 
   test("blocks files reached through a symlink into the config directory and reports missing images", async () => {

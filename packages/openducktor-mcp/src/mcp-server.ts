@@ -402,7 +402,7 @@ const ODT_TOOL_DEFINITIONS = [
   }),
   defineOdtTool("odt_publish_html", {
     description:
-      "Show HTML in this session. Pass html or path. Local images embed automatically. HTTPS and data URLs work. Omit outer card, border, title, and side padding. Let content set height (no vh or min-h-screen). Use theme variables like --foreground, --muted-foreground, and --card. No navigation, popups, or dialogs.",
+      "Show HTML in this session. Pass html or path. Local images embed automatically. HTTPS and data URLs work. Omit outer card, border, title, and side padding. Let content set height; viewport heights resolve to 800px. Use theme variables like --foreground, --muted-foreground, and --card. No navigation, popups, or dialogs.",
     execute: (store, input, meta) => store.publishHtml(input, meta),
   }),
   ...ODT_BROWSER_TOOL_NAMES.map(defineBrowserTool),

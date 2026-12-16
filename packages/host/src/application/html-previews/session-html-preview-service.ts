@@ -21,7 +21,7 @@ import type {
   WorkspaceSettingsService,
 } from "../workspaces/workspace-settings-service";
 import { inlineLocalHtmlPreviewImages } from "./html-preview-image-inliner";
-import { findHtmlPreviewViewportHeight } from "./html-preview-validation";
+import { rewriteHtmlPreviewViewportHeights } from "./html-preview-viewport-heights";
 
 export type SessionHtmlPreviewPublishError =
   | HostError
@@ -81,16 +81,8 @@ export const createSessionHtmlPreviewService = ({
         yield* filePort.validateImageBaseDir(baseDir, workspaceRoots);
       }
 
-      const viewportHeight = findHtmlPreviewViewportHeight(rawHtml);
-      if (viewportHeight !== undefined) {
-        return yield* new HostValidationError({
-          field: "html",
-          message: `html must not use the viewport height unit or class '${viewportHeight}'. The preview frame grows to fit the page, so a viewport height would make it grow again and again. Let content set the height, or use fixed pixel heights.`,
-        });
-      }
-
       const inlinedHtml = yield* inlineLocalHtmlPreviewImages(
-        rawHtml,
+        rewriteHtmlPreviewViewportHeights(rawHtml),
         workspaceRoots,
         filePort,
         baseDir,
