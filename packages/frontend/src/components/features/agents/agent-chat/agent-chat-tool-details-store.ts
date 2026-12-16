@@ -1,4 +1,4 @@
-import type { ChatSettings } from "@openducktor/contracts";
+import type { ChatSettings, RunnerId } from "@openducktor/contracts";
 import type { ToolPartSession } from "@openducktor/frontend-core/queries/agent-session-tool-part";
 import {
   getSessionMessages,
@@ -18,6 +18,7 @@ import {
 export type ToolCallSource = {
   /** The session of the transcript. */
   key: string;
+  runnerId?: RunnerId | null;
   workingDirectory: string | null;
   runtimePresentation: AgentChatRuntimePresentation;
   /** Reads the full call when the history cut its details. */

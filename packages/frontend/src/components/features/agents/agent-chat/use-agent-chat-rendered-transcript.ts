@@ -43,6 +43,11 @@ import {
 } from "@openducktor/frontend-core/sessions/transcript/transcript-session-references";
 import { ActiveWorkspaceContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { useAgentChatTranscriptReveal } from "./use-agent-chat-transcript-reveal";
+import { useTranscriptLocalImagesPrefetch } from "./use-transcript-local-images-prefetch";
+
+const EMPTY_TRANSCRIPT_ROWS: AgentChatTranscriptRow[] = [];
+const EMPTY_TURN_ANCHORS: AgentChatTurnAnchor[] = [];
+const EMPTY_USER_MESSAGE_ANCHORS: AgentChatUserMessageAnchor[] = [];
 
 /** What the transcript shows: its content with its notice, or its skeleton while it waits. */
 export type AgentChatTranscriptView =
@@ -242,23 +247,6 @@ export function useAgentChatRenderedTranscript({
     workspaceId,
     loadKey: displayedSessionKey,
   });
-  const { view: loadView, revealedAt } = useTranscriptLoadPhase({
-    loadKey: displayedSessionKey,
-    wait: readTranscriptWait({
-      notice,
-      hasRows: hasRowsForActiveSession,
-      rowsBuilding: isTranscriptModelMissing,
-      // Each load state of the desktop transcript comes with its load notice.
-      transcriptLoading: false,
-      sessionsLoading,
-    }),
-  });
-  // The notice shows with the content. A load shows its wait instead.
-  const view = useMemo<AgentChatTranscriptView>(
-    () => (loadView.kind === "content" ? { kind: "content", notice } : loadView),
-    [loadView, notice],
-  );
-  const effectiveShouldResetTranscriptWindow = shouldResetWindow || isTranscriptModelMissing;
   // Each tool run is one row of the row window, so the rows after a long run stay in reach.
   const classify = useToolRunClassifier(runtimePresentation);
   const windowRows = useMemo(
@@ -269,6 +257,29 @@ export function useAgentChatRenderedTranscript({
       ),
     [transcriptModelState.rows, classify],
   );
+  const localImages = useTranscriptLocalImagesPrefetch({
+    windowRows,
+    runnerId: session?.runnerId ?? transcript.target?.runnerId ?? null,
+    workingDirectory: session?.workingDirectory ?? null,
+    loadKey: displayedSessionKey,
+  });
+  const { view: loadView, revealedAt } = useTranscriptLoadPhase({
+    loadKey: displayedSessionKey,
+    wait: readTranscriptWait({
+      notice,
+      hasRows: hasRowsForActiveSession,
+      rowsBuilding: isTranscriptModelMissing,
+      // Each load state of the desktop transcript comes with its load notice.
+      transcriptLoading: false,
+      sessionsLoading: sessionsLoading || localImages.waiting,
+    }),
+  });
+  // The notice shows with the content. A load shows its wait instead.
+  const view = useMemo<AgentChatTranscriptView>(
+    () => (loadView.kind === "content" ? { kind: "content", notice } : loadView),
+    [loadView, notice],
+  );
+  const effectiveShouldResetTranscriptWindow = shouldResetWindow || isTranscriptModelMissing;
   const folds = useToolRunFolds(toolRunFolds);
   const collapseFinishedRuns = useCollapseFinishedToolRuns();
   const previousTurnAnchorsRef = useRef<AgentChatTurnAnchor[]>([]);
@@ -281,11 +292,16 @@ export function useAgentChatRenderedTranscript({
       ? previousTurnAnchorsRef.current
       : next;
   }, [windowRows, transcriptModelState.turnAnchors]);
-  const userMessageAnchors = useMemo(
+  const rawUserMessageAnchors = useMemo(
     () => foldUserMessageAnchors(transcriptModelState.userMessageAnchors, windowRows.layoutKey),
     [transcriptModelState.userMessageAnchors, windowRows.layoutKey],
   );
+  const userMessageAnchors = localImages.waiting
+    ? EMPTY_USER_MESSAGE_ANCHORS
+    : rawUserMessageAnchors;
   const tailOpenRun = useMemo(() => readTailOpenToolRun(windowRows, folds), [folds, windowRows]);
+  const gatedWindowRows = localImages.waiting ? EMPTY_TRANSCRIPT_ROWS : windowRows.rows;
+  const gatedTurnAnchors = localImages.waiting ? EMPTY_TURN_ANCHORS : turnAnchors;
   const {
     visibleRows,
     visibleTurnAnchors,
@@ -295,8 +311,8 @@ export function useAgentChatRenderedTranscript({
     scrollToTop,
     navigation,
   } = useAgentChatWindow({
-    rows: windowRows.rows,
-    turnAnchors,
+    rows: gatedWindowRows,
+    turnAnchors: gatedTurnAnchors,
     displayedSessionKey,
     shouldResetForTranscriptLoad: effectiveShouldResetTranscriptWindow,
     messagesContainerRef,

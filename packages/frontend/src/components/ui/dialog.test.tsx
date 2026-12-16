@@ -105,6 +105,18 @@ describe("DialogContent", () => {
     const probe = render(renderProbe(true, "instant"));
     probe.rerender(renderProbe(false, "instant"));
     expect(screen.queryByText("Mounted")).toBeNull();
+    // Transitioning false -> true mounts on the first render without a layout-effect roundtrip.
+    const seenValues: boolean[] = [];
+    function OpeningProbe({ open }: { open: boolean }) {
+      const present = useDialogPresence(open, "animated");
+      seenValues.push(present);
+      return present ? <span>Opening</span> : null;
+    }
+    const openingProbe = render(<OpeningProbe open={false} />);
+    seenValues.length = 0;
+    openingProbe.rerender(<OpeningProbe open />);
+    expect(seenValues[0]).toBe(true);
+    openingProbe.unmount();
     probe.rerender(renderProbe(true, "animated"));
     probe.rerender(renderProbe(false, "animated"));
     expect(screen.queryByText("Mounted")).not.toBeNull();

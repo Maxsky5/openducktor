@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { localFiles } from "./local-file-system";
 import {
   createResourceFiles,
   type ResourceFiles,
@@ -29,7 +30,7 @@ export function ResourceFilesProvider({
   onRelease?: ((failure: Error | undefined) => void) | undefined;
 }>): ReactElement {
   const queryClient = useQueryClient();
-  const [files] = useState(() => createResourceFiles(connectionKey));
+  const [files] = useState(() => createResourceFiles(connectionKey, localFiles));
   const releaseRef = useRef(onRelease);
   useEffect(() => {
     const stop = watchResourceFileRemoval(queryClient, files);

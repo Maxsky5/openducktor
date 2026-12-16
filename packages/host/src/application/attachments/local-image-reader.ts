@@ -12,6 +12,7 @@ import {
   type HostValidationErrorAggregate,
 } from "../../effect/host-errors";
 import type { LocalAttachmentPort } from "../../ports/local-attachment-port";
+import { readImageDimensions } from "./image-dimensions";
 
 const mediaTypeOf = (path: string): LocalImageReadResult["mediaType"] | null => {
   switch (/\.[^./\\]+$/.exec(path)?.[0].toLowerCase()) {
@@ -65,5 +66,14 @@ export const readLocalImage = (
       );
     }
     const bytes = yield* port.readFile(path);
-    return { mediaType, bytesBase64: Buffer.from(bytes).toString("base64") };
+    const dimensions = readImageDimensions(bytes);
+    const result: LocalImageReadResult = {
+      mediaType,
+      bytesBase64: Buffer.from(bytes).toString("base64"),
+    };
+    if (dimensions !== null) {
+      result.width = dimensions.width;
+      result.height = dimensions.height;
+    }
+    return result;
   });

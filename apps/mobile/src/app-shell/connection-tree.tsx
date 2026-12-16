@@ -17,6 +17,7 @@ import type { ActiveHostSession, RemoteHostSession } from "@/host-session/host-s
 import { useHostSessionOwner } from "./app-services";
 import { ResourceFilesProvider } from "@/platform/resource-files-context";
 import { clearHostContentCaches } from "@/rich-content/lru-cache";
+import { ImageGalleryProvider } from "@/rich-content/images/image-gallery-context";
 import { StartupPresentationProvider } from "@/features/session-startup/startup-presentation";
 import { StartupProgressHost } from "@/features/session-startup/startup-progress-host";
 import { SessionLinksProvider } from "@/features/session/session-links-provider";
@@ -39,10 +40,12 @@ export function ConnectionTree({
           {session.kind === "remote" ? <PairingModal remote={session.remote.remote} /> : null}
           <ResourceFilesProvider connectionKey={session.sessionKey} onRelease={onDemoRelease}>
             <MobileAppStateProvider>
-              <StartupPresentationProvider>
-                <SessionLinksProvider>{children}</SessionLinksProvider>
-                <StartupProgressHost />
-              </StartupPresentationProvider>
+              <ImageGalleryProvider>
+                <StartupPresentationProvider>
+                  <SessionLinksProvider>{children}</SessionLinksProvider>
+                  <StartupProgressHost />
+                </StartupPresentationProvider>
+              </ImageGalleryProvider>
             </MobileAppStateProvider>
           </ResourceFilesProvider>
         </CommandGateProvider>

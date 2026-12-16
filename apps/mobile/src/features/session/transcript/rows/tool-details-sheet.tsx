@@ -31,6 +31,7 @@ import {
   getToolLifecyclePhase,
   type ToolLifecyclePhase,
 } from "@openducktor/frontend-core/sessions/messages/tool-lifecycle";
+import { extractToolCallImages } from "@openducktor/frontend-core/sessions/messages/tool-images";
 import { useToolPartDetails } from "@openducktor/frontend-core/sessions/messages/use-tool-part-details";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { type ComponentRef, type ReactElement, type ReactNode, useMemo, useRef } from "react";
@@ -55,6 +56,7 @@ import {
 } from "./tool-details-parts";
 import { QuestionToolDetails } from "./tool-question-details";
 import { SessionToolDetails } from "./tool-session-details";
+import { ToolImageStrip } from "./tool-image-strip";
 
 /**
  * The desktop tool details panel, in a sheet over the transcript: the status and timing of a call,
@@ -415,11 +417,15 @@ function ToolCallDetails({
   timeLabel,
 }: { meta: ToolMeta } & DetailsTiming): ReactElement {
   const { desktop } = useAppTheme();
-  const { presentToolCall } = useTranscriptRows();
+  const { presentToolCall, workingDirectory } = useTranscriptRows();
   // A workflow event shows its note before its input, as on desktop.
   const { note } = readToolDetailsHeading(meta, presentToolCall(meta.tool, meta.displayLabel));
   const { hasInput, hasOutput } = readToolDetailAvailability(meta);
   const error = readToolDetailsError(meta);
+  const previewImages = useMemo(
+    () => extractToolCallImages(meta, workingDirectory),
+    [meta, workingDirectory],
+  );
   return (
     <ScrollView style={styles.fillHeight} contentContainerStyle={styles.padded}>
       <StatusLine
@@ -429,6 +435,16 @@ function ToolCallDetails({
         exitCode={null}
         timeoutMs={null}
       />
+      {previewImages.length > 0 ? (
+        <View accessibilityLabel="Preview" style={styles.block}>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, styles.fill, { color: desktop.foreground }]}>
+              Preview
+            </Text>
+          </View>
+          <ToolImageStrip images={previewImages} rowKey={`details:${meta.callId}`} alwaysVisible />
+        </View>
+      ) : null}
       {note ? (
         <View accessibilityLabel="Note" style={styles.block}>
           <View style={styles.sectionHeader}>
@@ -441,7 +457,7 @@ function ToolCallDetails({
       ) : null}
       <ToolCallInputOutput meta={meta} />
       {error ? <DetailsError error={error} /> : null}
-      {hasInput || hasOutput || error ? null : (
+      {hasInput || hasOutput || error || previewImages.length > 0 ? null : (
         <Text style={[styles.meta, { color: desktop.mutedForeground }]}>
           The tool call has no input or output.
         </Text>

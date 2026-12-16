@@ -217,9 +217,13 @@ Keep these values outside TanStack Query:
 - Event-driven orchestration state.
 - Commands such as `runtimeRestart`, `gitPushBranch`, and `taskApplyEvent`.
 
-## Local images
+## Local images and panel image previews
 
-`state/queries/local-images.ts` keys each host image by its path. A read keeps its data with `staleTime: Infinity` and `gcTime: 0`, so the data goes away when no view shows the image. A browser card reads its screenshot only after the user opens it.
+`state/queries/local-images.ts` keys each host image by its runner ID and absolute path. `filesystemQueryKeys.image` keys panel image previews by runner ID, root path, relative path, and optional file scope. Both reads use `staleTime: Infinity` and stay cached under the default 10-minute inactive lifetime, bounded by a shared 64 MiB inactive LRU budget in `packages/frontend-core/src/queries/image-cache-budget.ts`. Active queries are never evicted.
+
+The desktop and web renderer decodes each cached base64 payload once into a shared `blob:` URL through `lib/image-object-url.ts` and revokes that URL when the owning payload is replaced or evicted from `QueryCache`. Workspace file refreshes invalidate panel image previews and local image entries under the refreshed root, including mobile resource-file local images.
+
+`useTranscriptLocalImagesPrefetch` prefetches the tail window of a newly opened session before its first paint (capped at 600 ms), then warms earlier turns in the background. The host parses optional pixel `width` and `height` from image headers in both `localImageRead` and `filesystemReadTextFile` so thumbnails, Markdown blocks, and panel previews reserve final dimensions before decode. On mobile, `localImageResourceQueryOptions` writes each host image directly to a device cache file through `base64ResourceFileQueryOptions` and keeps only the file URI in the query with the default 10-minute inactive lifetime.
 
 ## Generated images
 

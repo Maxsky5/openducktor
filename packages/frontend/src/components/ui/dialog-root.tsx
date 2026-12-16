@@ -11,16 +11,21 @@ export function DialogRoot({
   open,
   defaultOpen,
   modal = true,
+  trackModal,
   onOpenChange,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Root>) {
+}: React.ComponentProps<typeof DialogPrimitive.Root> & {
+  /** Overrides whether `trackOpenDialog` treats this dialog as modal when `modal={false}` skips body scroll/pointer locking. */
+  trackModal?: boolean;
+}) {
   const [internalOpen, setInternalOpen] = useState(defaultOpen ?? false);
   const [registration] = useState(() => Symbol("dialog-root"));
   const isOpen = useContext(DialogEnabledContext) && (open ?? internalOpen);
+  const trackedAsModal = trackModal ?? modal;
   useEffect(() => {
     if (!isOpen) return;
-    return trackOpenDialog(registration, modal);
-  }, [isOpen, modal, registration]);
+    return trackOpenDialog(registration, trackedAsModal);
+  }, [isOpen, trackedAsModal, registration]);
   return (
     <DialogOpenContext.Provider value={isOpen}>
       <DialogPrimitive.Root

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, within } from "@testing-library/react";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { ComputerUseToolMessage } from "./agent-chat-computer-use";
 
@@ -233,7 +233,7 @@ describe("ComputerUseToolMessage", () => {
     }
   });
 
-  test("shows a screenshot chip and opens the preview in order", async () => {
+  test("shows inline screenshots and opens the carousel preview in order", async () => {
     const view = render(
       <ComputerUseToolMessage
         {...baseProps}
@@ -249,20 +249,28 @@ describe("ComputerUseToolMessage", () => {
       />,
     );
     try {
-      expect(view.container.querySelector("img")).toBeNull();
+      const stripImages = view.container.querySelectorAll("img");
+      expect(stripImages).toHaveLength(2);
+      expect(stripImages[0]?.getAttribute("src")).toBe("data:image/png;base64,AAAA");
+      expect(stripImages[1]?.getAttribute("src")).toBe("data:image/jpeg;base64,BBBB");
       expect(view.queryByRole("dialog")).toBeNull();
       fireEvent.click(view.getByRole("button", { name: "Screenshots (2)" }));
-      const dialog = await view.findByRole("dialog", { name: "Computer Use screenshots" });
-      const images = dialog.querySelectorAll("img");
-      expect(images).toHaveLength(2);
-      expect(images[0]?.getAttribute("src")).toBe("data:image/png;base64,AAAA");
-      expect(images[1]?.getAttribute("src")).toBe("data:image/jpeg;base64,BBBB");
+      const dialog = await view.findByRole("dialog");
+      expect(within(dialog).getByText("1 / 2")).toBeDefined();
+      expect(
+        within(dialog).getByRole("img", { name: "Computer Use screenshot 1" }).getAttribute("src"),
+      ).toBe("data:image/png;base64,AAAA");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Next image" }));
+      expect(within(dialog).getByText("2 / 2")).toBeDefined();
+      expect(
+        within(dialog).getByRole("img", { name: "Computer Use screenshot 2" }).getAttribute("src"),
+      ).toBe("data:image/jpeg;base64,BBBB");
     } finally {
       view.unmount();
     }
   });
 
-  test("shows a single screenshot chip and replaces an unavailable image", async () => {
+  test("shows a single screenshot chip and replaces an unavailable image in the dialog", async () => {
     const view = render(
       <ComputerUseToolMessage
         {...baseProps}
@@ -276,12 +284,11 @@ describe("ComputerUseToolMessage", () => {
     );
     try {
       fireEvent.click(view.getByRole("button", { name: "Screenshot" }));
-      const dialog = await view.findByRole("dialog", { name: "Computer Use screenshot" });
-      const image = dialog.querySelector("img");
-      if (!image) throw new Error("Expected the screenshot.");
+      const dialog = await view.findByRole("dialog");
+      const image = within(dialog).getByRole("img", { name: "Computer Use screenshot 1" });
       fireEvent.error(image);
-      expect(view.getByText("Screenshot 1 is unavailable.")).toBeDefined();
-      expect(view.queryByRole("img")).toBeNull();
+      expect(within(dialog).getByText("Screenshot 1 is unavailable.")).toBeDefined();
+      expect(within(dialog).queryByRole("img")).toBeNull();
     } finally {
       view.unmount();
     }

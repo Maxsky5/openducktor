@@ -1,8 +1,9 @@
 import { createShellBridgeFixture, withShellPlatform } from "@/test-utils/focused-fixture";
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import { fireEvent, render as renderView, waitFor } from "@testing-library/react";
+import { fireEvent, render as renderView, waitFor, within } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { toast } from "sonner";
+import { refreshWorkspaceFileQueries } from "@openducktor/frontend-core/queries/filesystem";
 import {
   createTestClientConnection,
   createTestHostConnection,
@@ -24,7 +25,7 @@ const chat = (markdown: string, streaming = false): ReactElement => (
   <AgentChatMarkdownRenderer markdown={markdown} streaming={streaming} />
 );
 
-type OpenFile = (href: string, trigger: HTMLAnchorElement) => void;
+type OpenFile = (href: string, trigger: HTMLElement) => void;
 
 const withFiles = (
   open: OpenFile,
@@ -142,18 +143,69 @@ describe("AgentChatMarkdownRenderer", () => {
     );
 
     await waitFor(() =>
-      expect(view.getByRole("img", { name: "Shot" }).getAttribute("src")).toBe(
-        "data:image/png;base64,AAAA",
-      ),
+      expect(view.getByRole("img", { name: "Shot" }).getAttribute("src")).toMatch(/^blob:/),
     );
-    expect(view.getByRole("img", { name: "File" }).getAttribute("src")).toBe(
-      "data:image/png;base64,BBBB",
-    );
+    const shotSrc = view.getByRole("img", { name: "Shot" }).getAttribute("src");
+    const fileSrc = view.getByRole("img", { name: "File" }).getAttribute("src");
+    expect(fileSrc).toMatch(/^blob:/);
+    expect(fileSrc).not.toBe(shotSrc);
     expect(view.getByRole("img", { name: "Web" }).getAttribute("src")).toBe("https://x.dev/a.png");
     expect(localImageRead.mock.calls.map(([input]) => input.path).sort()).toEqual([
       "/tmp/a b.png",
       "/tmp/shot.png",
     ]);
+  });
+
+  test("keeps Markdown gallery blob URLs unrevoked across local-image refresh until the gallery closes", async () => {
+    const revokeSpy = spyOn(URL, "revokeObjectURL");
+    let payload = "AAAA";
+    const localImageRead = mock(async () => ({
+      mediaType: "image/png" as const,
+      bytesBase64: payload,
+      width: 640,
+      height: 480,
+    }));
+    const connection = createTestClientConnection({ client: { localImageRead } });
+    const view = renderView(chat("![Shot](/repo/shot.png)"), {
+      wrapper: ({ children }) => <QueryProvider connection={connection}>{children}</QueryProvider>,
+    });
+
+    try {
+      await waitFor(() =>
+        expect(view.getByRole("img", { name: "Shot" }).getAttribute("src")).toMatch(/^blob:/),
+      );
+      const inlineImage = view.getByRole("img", { name: "Shot" });
+      const firstUrl = inlineImage.getAttribute("src");
+      if (!firstUrl) throw new Error("Expected initial blob URL");
+
+      fireEvent.click(inlineImage);
+      const dialog = await view.findByRole("dialog");
+      expect(within(dialog).getByRole("img", { name: "Shot" }).getAttribute("src")).toBe(firstUrl);
+
+      // Refresh the image on disk while the gallery stays open.
+      payload = "BBBB";
+      await refreshWorkspaceFileQueries(
+        connection.queryClient,
+        TEST_RUNNER_ID,
+        "/repo",
+        "incremental",
+      );
+      await waitFor(() => {
+        const nextSrc = inlineImage.getAttribute("src");
+        expect(nextSrc).toMatch(/^blob:/);
+        expect(nextSrc).not.toBe(firstUrl);
+      });
+      expect(revokeSpy).not.toHaveBeenCalledWith(firstUrl);
+
+      // Closing the gallery releases the pinned snapshot URL once the dialog exits.
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+      await waitFor(() => expect(revokeSpy).toHaveBeenCalledWith(firstUrl));
+    } finally {
+      view.unmount();
+      connection.queryClient.clear();
+      revokeSpy.mockRestore();
+    }
   });
 });
 

@@ -1085,7 +1085,19 @@ describe("Claude live and hydrated transcript parity", () => {
         name: "mcp__openducktor__odt_browser_screenshot",
         input: { tabId: "tab-1" },
         result: [
-          { type: "text", text: "Screenshot of the visible page." },
+          { type: "text", text: "Screenshot of the visible page. Saved to file:///tmp/shot.png." },
+          {
+            type: "image",
+            source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgo=" },
+          },
+        ],
+      },
+      {
+        id: "tool-playwright-screenshot",
+        name: "mcp__playwright__browser_take_screenshot",
+        input: {},
+        result: [
+          { type: "text", text: "Captured viewport." },
           {
             type: "image",
             source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgo=" },
@@ -1153,10 +1165,27 @@ describe("Claude live and hydrated transcript parity", () => {
     expect(assistantParts(liveEvents)).toEqual(hydratedToolParts);
     expect(
       assistantParts(liveEvents).flatMap((part) => (part.kind === "tool" ? [part.callId] : [])),
-    ).toEqual(["tool-read", "tool-bash", "tool-screenshot"]);
-    // The image data is not text, and history reads drop it.
-    expect(hydratedToolParts.at(-1)).toMatchObject({ output: "Screenshot of the visible page." });
-    expect(hydratedToolParts.at(-1)).not.toHaveProperty("resultContent");
+    ).toEqual(["tool-read", "tool-bash", "tool-screenshot", "tool-playwright-screenshot"]);
+    // File-backed browser screenshots load from disk instead of duplicating base64.
+    expect(hydratedToolParts.at(-2)).toMatchObject({
+      output: "Screenshot of the visible page. Saved to file:///tmp/shot.png.",
+    });
+    expect(hydratedToolParts.at(-2)).not.toHaveProperty("resultContent");
+    // Third-party MCP image blocks without a saved file path are preserved in resultContent.
+    expect(hydratedToolParts.at(-1)).toMatchObject({
+      output: "Captured viewport.",
+      resultContent: [
+        { kind: "text", text: "Captured viewport." },
+        {
+          kind: "file",
+          file: {
+            downloadUri: "data:image/png;base64,iVBORw0KGgo=",
+            mime: "image/png",
+            name: "Image 1",
+          },
+        },
+      ],
+    });
   });
 
   test("releases completed tool input and timing metadata", () => {

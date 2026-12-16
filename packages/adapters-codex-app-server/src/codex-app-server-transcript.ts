@@ -1,3 +1,4 @@
+import { isOdtBrowserToolName, ODT_MCP_SERVER_NAME } from "@openducktor/contracts";
 import type { AgentModelSelection, AgentStreamPart } from "@openducktor/core";
 import {
   isCodexApplyPatchTool,
@@ -62,6 +63,7 @@ type CodexCollabAgentToolCallItem = Extract<CodexTimedThreadItem, { type: "colla
 type CodexPlanItem = Extract<CodexTimedThreadItem, { type: "plan" }>;
 type CodexReasoningItem = Extract<CodexTimedThreadItem, { type: "reasoning" }>;
 type CodexWebSearchItem = Extract<CodexTimedThreadItem, { type: "webSearch" }>;
+type CodexImageViewItem = Extract<CodexTimedThreadItem, { type: "imageView" }>;
 
 export type CodexTokenUsageTotals = {
   totalTokens: number;
@@ -666,7 +668,10 @@ const codexMcpToolCallStreamParts = (
     const output = codexToolResultDisplayText(value.result);
     toolInvocation.output = error ? null : output;
     toolInvocation.error = error;
-    const resultContent = error ? undefined : codexToolResultContent(value.result, output);
+    const isBrowserTool = server === ODT_MCP_SERVER_NAME && isOdtBrowserToolName(tool);
+    const resultContent = error
+      ? undefined
+      : codexToolResultContent(value.result, output, { isBrowserTool });
     if (resultContent) {
       toolInvocation.resultContent = resultContent;
     }
@@ -784,6 +789,24 @@ const codexWebSearchStreamParts = (
   return normalizedCodexToolPart(toolInvocation);
 };
 
+const codexImageViewStreamParts = (
+  value: CodexImageViewItem,
+  messageId: string,
+  partId: string,
+  timingOptions?: CodexToolTimingOptions,
+): AgentStreamPart[] =>
+  normalizedCodexToolPart({
+    messageId,
+    partId,
+    callId: partId,
+    rawToolName: "view_image",
+    title: "View image",
+    displayLabel: "read",
+    status: timingOptions?.running ? "running" : "completed",
+    input: { path: value.path },
+    ...codexToolTimingFields(value, timingOptions),
+  });
+
 export const toStreamPart = (
   value: CodexTimedThreadItem,
   messageId: string,
@@ -837,6 +860,9 @@ export const toStreamPart = (
   }
   if (codexItemTypeMatches(value, "webSearch")) {
     return codexWebSearchStreamParts(value, messageId, partId, timingOptions);
+  }
+  if (codexItemTypeMatches(value, "imageView")) {
+    return codexImageViewStreamParts(value, messageId, partId, timingOptions);
   }
   return [];
 };

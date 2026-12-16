@@ -1,5 +1,6 @@
 import { plural } from "@openducktor/frontend-core/lib/plural";
 import { getToolDuration } from "@openducktor/frontend-core/sessions/messages/tool-duration";
+import { readToolRunImages } from "@openducktor/frontend-core/sessions/messages/tool-images";
 import { getToolLifecyclePhase } from "@openducktor/frontend-core/sessions/messages/tool-lifecycle";
 import {
   countFailedCalls,
@@ -19,7 +20,7 @@ import {
 } from "@openducktor/frontend-core/sessions/transcript/tool-runs";
 import { useRecyclingState } from "@shopify/flash-list";
 import { useDevicePreferences } from "@/app-shell/app-services";
-import { memo, type PropsWithChildren, type ReactElement } from "react";
+import { memo, type PropsWithChildren, type ReactElement, useMemo } from "react";
 import { View, type ViewStyle } from "react-native";
 import Animated, { type CSSStyle, useReducedMotion } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
@@ -35,6 +36,7 @@ import { messageTimeLabel } from "../transcript-text";
 import { useDisclosure, useKeptHiddenCalls } from "./disclosure";
 import { FoldReveal } from "./fold-reveal";
 import { DisclosureMarker, ToolTiming } from "./row-parts";
+import { ToolImageStrip } from "./tool-image-strip";
 import { ToolCallIcon } from "./tool-status";
 import { TOOL_STATUS } from "./tool-status-presentation";
 
@@ -61,6 +63,7 @@ export const ToolRunListRow = memo(function ToolRunListRow({
   item: ToolRunListItem;
 }): ReactElement {
   const { desktop } = useAppTheme();
+  const { workingDirectory } = useTranscriptRows();
   const collapseFinished = useDevicePreferences(
     (state) => state.preferences.collapseFinishedToolCalls,
   );
@@ -71,6 +74,10 @@ export const ToolRunListRow = memo(function ToolRunListRow({
   const title = readToolRunTitle(item);
   const earlier = readEarlierCalls(item.rows.length, keptHidden);
   const states = readToolRunStates(item, !disclosure.open);
+  const stripImages = useMemo(
+    () => readToolRunImages(item.rows, workingDirectory),
+    [item.rows, workingDirectory],
+  );
   // The calls that the run showed when its row mounted for it. A call that comes later moves in.
   const [mountRowKeys] = useRecyclingState(
     () => new Set(item.rows.map((row) => row.key)),
@@ -127,6 +134,9 @@ export const ToolRunListRow = memo(function ToolRunListRow({
           <ToolRunLine key={row.key} row={row} enters={!mountRowKeys.has(row.key)} />
         ))}
       </FoldReveal>
+      {stripImages.length > 0 ? (
+        <ToolImageStrip images={stripImages} rowKey={item.runKey} indented />
+      ) : null}
     </View>
   );
 });

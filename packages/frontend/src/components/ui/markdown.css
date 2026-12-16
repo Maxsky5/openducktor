@@ -284,8 +284,19 @@
 }
 
 .markdown-body img {
+  display: block;
+  width: auto;
   max-width: 100%;
+  max-height: 24rem;
   height: auto;
+  border-radius: 0.5rem;
+  border: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+  background: color-mix(in oklab, var(--muted) 30%, transparent);
+  object-fit: contain;
+}
+
+.markdown-body img:not(a img) {
+  cursor: zoom-in;
 }
 
 /* Footnotes end the text below a rule, in a smaller size. */

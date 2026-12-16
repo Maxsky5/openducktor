@@ -13,8 +13,10 @@ import {
 } from "../test-support/test-client-connection";
 import {
   filesystemQueryKeys,
+  refreshWorkspaceFileQueries,
   workspaceFilePreviewQueryOptions,
   workspaceFileTreeQueryOptions,
+  workspaceImageFileQueryOptions,
   workspaceTextFileQueryOptions,
   workspaceTextFileWriteMutationOptions,
 } from "./filesystem";
@@ -359,5 +361,57 @@ describe("workspace session file context", () => {
       ),
     ).toMatchObject({ contents: "saved" });
     expect(queryClient.getQueryData(unscopedKey)).toBe("unscoped");
+  });
+
+  test("incremental workspace file refreshes invalidate panel image previews and in-root local files only", async () => {
+    let revision = 1;
+    const { queryClient } = createTestClientConnection({
+      client: {
+        filesystemReadTextFile: async (input) => ({
+          kind: "image",
+          rootPath: input.rootPath,
+          relativePath: input.relativePath,
+          mime: "image/png",
+          base64: revision === 1 ? "AAAA" : "BBBB",
+          size: 4,
+          mtimeMs: revision,
+          revision: `rev-${revision}`,
+        }),
+      },
+    });
+    try {
+      const panelOptions = workspaceImageFileQueryOptions(TEST_RUNNER_ID, "/repo", "shot.png");
+      const inRootLocalKey = ["local-file-in-root"] as const;
+      const outsideRootLocalKey = ["local-file-outside-root"] as const;
+
+      const first = await queryClient.fetchQuery(panelOptions);
+      expect(first).toMatchObject({ kind: "image", base64: "AAAA", revision: "rev-1" });
+      await queryClient.fetchQuery({
+        queryKey: inRootLocalKey,
+        queryFn: async () => "in",
+        staleTime: Infinity,
+        meta: { localFile: { runnerId: TEST_RUNNER_ID, path: "/repo/screens/shot.png" } },
+      });
+      await queryClient.fetchQuery({
+        queryKey: outsideRootLocalKey,
+        queryFn: async () => "out",
+        staleTime: Infinity,
+        meta: { localFile: { runnerId: TEST_RUNNER_ID, path: "/other/shot.png" } },
+      });
+
+      revision = 2;
+      await refreshWorkspaceFileQueries(queryClient, TEST_RUNNER_ID, "/repo", "incremental");
+
+      expect(queryClient.getQueryState(panelOptions.queryKey)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(inRootLocalKey)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(outsideRootLocalKey)?.isInvalidated).toBe(false);
+      expect(await queryClient.fetchQuery(panelOptions)).toMatchObject({
+        kind: "image",
+        base64: "BBBB",
+        revision: "rev-2",
+      });
+    } finally {
+      queryClient.clear();
+    }
   });
 });

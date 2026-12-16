@@ -125,6 +125,8 @@ export const workspaceTextFileReadResultSchema = z.discriminatedUnion("kind", [
     revision: z.string().min(1),
     size: z.number().nonnegative(),
     mtimeMs: z.number().nonnegative().nullable(),
+    width: z.number().int().positive().optional(),
+    height: z.number().int().positive().optional(),
   }),
   z.object({
     kind: z.literal("media"),

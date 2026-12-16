@@ -1,10 +1,8 @@
-import { MousePointerClick } from "lucide-react";
-import type { ReactElement } from "react";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
-import {
-  buildComputerUsePresentation,
-  computerUseScreenshotUri,
-} from "@openducktor/frontend-core/sessions/messages/agent-chat-tool-presentation";
+import { buildComputerUsePresentation } from "@openducktor/frontend-core/sessions/messages/agent-chat-tool-presentation";
+import { computerUseToolImages } from "@openducktor/frontend-core/sessions/messages/tool-images";
+import { MousePointerClick } from "lucide-react";
+import { type ReactElement, useMemo } from "react";
 import { ActionToolCard, type ActionToolSection } from "./agent-chat-action-tool-card";
 
 type ComputerUseToolMessageProps = {
@@ -18,7 +16,8 @@ export const ComputerUseToolMessage = ({
   messageTimestamp,
   timeLabel,
 }: ComputerUseToolMessageProps): ReactElement => {
-  const { actionTitle, screenshots } = buildComputerUsePresentation(meta);
+  const { actionTitle } = useMemo(() => buildComputerUsePresentation(meta), [meta]);
+  const stripImages = computerUseToolImages(meta);
   return (
     <ActionToolCard
       meta={meta}
@@ -28,8 +27,11 @@ export const ComputerUseToolMessage = ({
       label="Computer Use"
       title={actionTitle}
       screenshots={{
-        count: screenshots.length,
-        sources: screenshots.map(computerUseScreenshotUri),
+        images: stripImages,
+        runnerId: null,
+        stripLabel: "Computer Use screenshots",
+        dialogTitle:
+          stripImages.length > 1 ? "Computer Use screenshots" : "Computer Use screenshot",
       }}
       sections={computerUseSections}
     />

@@ -15,6 +15,15 @@
 
 [data-slot="dialog-overlay"][data-state="closed"] {
   animation: dialog-fade-out var(--modal-close-dur) var(--modal-ease) both;
+  /* A fading overlay must not take clicks. `!important` beats the inline style Radix sets. */
+  pointer-events: none !important;
+}
+
+.t-lightbox {
+  --modal-open-dur: 120ms;
+  --modal-close-dur: 100ms;
+  --modal-scale: 0.98;
+  --modal-scale-close: 0.98;
 }
 
 .t-modal[data-state="open"] {

@@ -107,7 +107,7 @@ describe("links", () => {
   });
 
   test("opens a local link with the caller action, never through navigation", () => {
-    const open = mock((_destination: string, _anchor: HTMLAnchorElement) => {});
+    const open = mock((_destination: string, _anchor: HTMLElement) => {});
     const local = { handles: (href: string) => href.startsWith("src/"), open };
     const view = render(
       <MarkdownStreamRenderer
@@ -193,7 +193,7 @@ describe("every Markdown form of a hooked element", () => {
   });
 
   test("opens a local file autolink with the caller action", () => {
-    const open = mock((_destination: string, _anchor: HTMLAnchorElement) => {});
+    const open = mock((_destination: string, _anchor: HTMLElement) => {});
     const local = { handles: (href: string) => href.startsWith("file:"), open };
     const view = render(
       <MarkdownStreamRenderer

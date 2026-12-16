@@ -1,7 +1,14 @@
 import "@openducktor/frontend-core/queries/query-meta";
+import { createRetainedResources } from "@openducktor/frontend-core/lib/retained-resources";
 import { artifactQueryKeys } from "@openducktor/frontend-core/queries/artifacts";
-import { type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-query";
-import { localFiles } from "./local-file-system";
+import {
+  type QueryClient,
+  type QueryKey,
+  type QueryMeta,
+  queryOptions,
+} from "@tanstack/react-query";
+import { readDataUri } from "./data-uri";
+import type { LocalFileSystem } from "./local-file-system";
 
 /** A host resource, such as a task image, written to a device cache file for native views. */
 export type ResourceFile = { uri: string; mediaType: string };
@@ -25,37 +32,38 @@ const EXTENSIONS = new Map([
 ]);
 
 /** Removes resource files that an earlier app run left behind. */
-export const clearResourceCache = (): void => {
-  localFiles.removeDirectory(localFiles.cacheUri([CACHE_ROOT]));
+export const clearResourceCache = (fileSystem: LocalFileSystem): void => {
+  fileSystem.removeDirectory(fileSystem.cacheUri([CACHE_ROOT]));
 };
 
 /**
  * Keeps resource bytes out of JavaScript memory. Each connection has its own folder; a file goes
  * away when its read leaves the query cache, and the folder goes away with the connection.
  */
-export const createResourceFiles = (connectionKey: number) => {
+export const createResourceFiles = (connectionKey: number, fileSystem: LocalFileSystem) => {
   const parts = [CACHE_ROOT, String(connectionKey)];
-  const directory = localFiles.cacheUri(parts);
+  const directory = fileSystem.cacheUri(parts);
   let next = 0;
   let directoryReady = false;
+  const retained = createRetainedResources((uri) => fileSystem.removeFile(uri));
   const nextFile = (mediaType: string) => {
     if (!directoryReady) {
-      localFiles.createDirectory(directory);
+      fileSystem.createDirectory(directory);
       directoryReady = true;
     }
     next += 1;
-    return localFiles.cacheUri([...parts, `${next}${EXTENSIONS.get(mediaType) ?? ""}`]);
+    return fileSystem.cacheUri([...parts, `${next}${EXTENSIONS.get(mediaType) ?? ""}`]);
   };
   return {
     async write(bytes: Uint8Array, mediaType: string): Promise<ResourceFile> {
       const uri = nextFile(mediaType);
-      await localFiles.writeBytes(uri, bytes);
+      await fileSystem.writeBytes(uri, bytes);
       return { uri, mediaType };
     },
     /** Decodes base64 text natively, so the decoded bytes never enter JavaScript memory. */
     async writeBase64({ base64, mediaType }: Base64Resource): Promise<ResourceFile> {
       const uri = nextFile(mediaType);
-      await localFiles.writeBase64(uri, base64, false);
+      await fileSystem.writeBase64(uri, base64, false);
       return { uri, mediaType };
     },
     /**
@@ -65,29 +73,48 @@ export const createResourceFiles = (connectionKey: number) => {
     createPartFile(fileName: string): PartFile {
       next += 1;
       const part = String(next);
-      const uri = localFiles.cacheUri([...parts, part, fileName]);
-      localFiles.createDirectory(localFiles.cacheUri([...parts, part]));
-      localFiles.createFile(uri);
+      const uri = fileSystem.cacheUri([...parts, part, fileName]);
+      fileSystem.createDirectory(fileSystem.cacheUri([...parts, part]));
+      fileSystem.createFile(uri);
       return {
         uri,
-        appendBase64: (base64) => localFiles.writeBase64(uri, base64, true),
+        appendBase64: (base64) => fileSystem.writeBase64(uri, base64, true),
       };
     },
     /** The bytes of a file, for the text of a text artifact. */
     readBytes(uri: string): Promise<Uint8Array> {
-      return localFiles.readBytes(uri);
+      return fileSystem.readBytes(uri);
     },
-    remove(uri: string): void {
-      localFiles.removeFile(uri);
-    },
+    /**
+     * Keeps a cached file on disk until the returned release callback runs, even if its query is
+     * replaced or evicted while a viewer still holds the URI.
+     */
+    retain: retained.retain,
+    remove: retained.remove,
     dispose(): void {
       directoryReady = false;
-      localFiles.removeDirectory(directory);
+      retained.clear();
+      fileSystem.removeDirectory(directory);
     },
   };
 };
 
 export type ResourceFiles = ReturnType<typeof createResourceFiles>;
+
+/**
+ * Decodes a `data:` URI and writes it to a device cache file in `files`, or returns null when
+ * the URI is not a valid data URI.
+ */
+export const writeDataUri = async (
+  files: ResourceFiles,
+  uri: string,
+): Promise<ResourceFile | null> => {
+  const decoded = readDataUri(uri);
+  if (!decoded) return null;
+  return "base64" in decoded
+    ? files.writeBase64({ base64: decoded.base64, mediaType: decoded.mediaType })
+    : files.write(new TextEncoder().encode(decoded.text), decoded.mediaType);
+};
 
 const isFileRead = (queryKey: QueryKey): boolean =>
   queryKey[0] === QUERY_ROOT ||
@@ -122,13 +149,14 @@ export const base64ResourceFileQueryOptions = (
   files: ResourceFiles,
   key: readonly string[],
   read: (signal: AbortSignal) => Promise<Base64Resource>,
+  meta?: QueryMeta,
 ) =>
   queryOptions({
     queryKey: [QUERY_ROOT, ...key],
     queryFn: async ({ signal }): Promise<ResourceFile> => files.writeBase64(await read(signal)),
     staleTime: Infinity,
     retry: false,
-    meta: { skipHostRecovery: true },
+    meta: { ...meta, skipHostRecovery: true },
   });
 
 export const resourceFileQueryOptions = (

@@ -1,5 +1,6 @@
 import { onlineManager, QueryClient } from "@tanstack/react-query";
 import { isConnectionFailure } from "../lib/command-outcome";
+import { attachImageCacheBudget } from "../queries/image-cache-budget";
 
 const MINUTE_MS = 60_000;
 
@@ -16,8 +17,8 @@ const retryLostConnection = (_failureCount: number, cause: Error): boolean =>
  * read that loses the host waits for the reconnect instead of failing. A command fails at once, so it
  * cannot run later when the user does not expect it.
  */
-export const createClientQueryClient = (): QueryClient =>
-  new QueryClient({
+export const createClientQueryClient = (): QueryClient => {
+  const client = new QueryClient({
     defaultOptions: {
       queries: {
         retry: retryLostConnection,
@@ -32,3 +33,6 @@ export const createClientQueryClient = (): QueryClient =>
       },
     },
   });
+  attachImageCacheBudget(client);
+  return client;
+};

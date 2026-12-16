@@ -1,0 +1,22 @@
+/*
+ * Horizontal image strip for tool runs and tool calls. Uses native horizontal scroll with
+ * hidden scrollbars and reduced-motion-safe smooth scrolling.
+ */
+
+.agent-chat-image-strip-track {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  touch-action: manipulation;
+  scrollbar-width: none;
+}
+
+.agent-chat-image-strip-track::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .agent-chat-image-strip-track {
+    scroll-behavior: smooth;
+  }
+}

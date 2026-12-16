@@ -20,6 +20,7 @@ import {
   mediaPreviewMime,
   MEDIA_PREVIEW_CAPABILITY,
 } from "@openducktor/contracts";
+import { normalizePathForComparison } from "@openducktor/path-support";
 import {
   mutationOptions,
   type QueryClient,
@@ -34,6 +35,8 @@ import {
 } from "./workspace-refresh";
 import { connectionHost, connectionOf } from "../connection/client-connection";
 import { runImagePreview } from "../lib/image-preview-queue";
+import { recordCachedImageBytes } from "./image-cache-budget";
+import "./query-meta";
 import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "./skipped-query";
 
 const DIRECTORY_LISTING_STALE_TIME_MS = 1_000;
@@ -103,6 +106,23 @@ export const resolvedPathQueryOptions = (runnerId: RunnerId, path: string) =>
     retry: false,
   });
 
+const invalidateWorkspaceLocalImages = (
+  queryClient: QueryClient,
+  runnerId: RunnerId,
+  rootPath: string,
+): Promise<void> => {
+  const normalizedRoot = normalizePathForComparison(rootPath).replace(/\/+$/, "");
+  const prefix = `${normalizedRoot}/`;
+  return queryClient.invalidateQueries({
+    predicate: (query) => {
+      const localFile = query.meta?.localFile;
+      if (!localFile || localFile.runnerId !== runnerId) return false;
+      const candidate = normalizePathForComparison(localFile.path);
+      return candidate === normalizedRoot || candidate.startsWith(prefix);
+    },
+  });
+};
+
 export const refreshWorkspaceFileQueries = (
   queryClient: QueryClient,
   runnerId: RunnerId,
@@ -125,17 +145,19 @@ export const refreshWorkspaceFileQueries = (
     async () => {
       const treeKey = filesystemQueryKeys.treeRoot(runnerId, rootPath);
       const textKey = filesystemQueryKeys.textFileRoot(runnerId, rootPath);
+      const isFull = workspaceRefreshMode(queryClient, runnerId, rootPath) === "full";
       await Promise.all([
         queryClient.cancelQueries({ queryKey: treeKey }),
         queryClient.cancelQueries({ queryKey: textKey }),
       ]);
-      if (workspaceRefreshMode(queryClient, runnerId, rootPath) === "full") {
+      if (isFull) {
         // Inactive trees cannot read during this refresh. Drop their cursors for the next read.
         queryClient.removeQueries({ queryKey: treeKey, type: "inactive" });
       }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: treeKey }, { throwOnError: true }),
         queryClient.invalidateQueries({ queryKey: textKey }, { throwOnError: true }),
+        invalidateWorkspaceLocalImages(queryClient, runnerId, rootPath),
       ]);
     },
     refreshGit,
@@ -311,13 +333,25 @@ const imageReadOptions = (
   scope?: WorkspaceFileScope,
 ) => {
   const read = fileReadOptions(runnerId, rootPath, relativePath, scope);
+  const queryKey = filesystemQueryKeys.image(runnerId, rootPath, relativePath, scope);
   return {
     ...read,
-    queryKey: filesystemQueryKeys.image(runnerId, rootPath, relativePath, scope),
+    queryKey,
     queryFn: (context: { client: QueryClient; signal: AbortSignal }) =>
-      runImagePreview(context.signal, () => read.queryFn(context)),
-    // Large file data must leave the cache when its last preview closes.
-    gcTime: 0,
+      runImagePreview(context.signal, async () => {
+        const result = await read.queryFn(context);
+        if (result.kind === "image") {
+          recordCachedImageBytes(
+            context.client,
+            queryKey,
+            result.size || Math.ceil((result.base64.length * 3) / 4),
+          );
+        }
+        return result;
+      }),
+    // Workspace file refreshes invalidate panel image previews so overwritten files reload, while
+    // unchanged images stay cached across tab and session switches within the inactive byte budget.
+    staleTime: Number.POSITIVE_INFINITY,
   };
 };
 

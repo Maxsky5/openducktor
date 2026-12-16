@@ -1,7 +1,17 @@
-import type { AgentEvent, AgentStreamPart } from "@openducktor/core";
+import { isOdtBrowserToolName, toClaudeOdtToolAliases } from "@openducktor/contracts";
+import {
+  buildToolResultImageContent,
+  hasSavedBrowserScreenshotPath,
+  normalizeOdtToolName,
+  type AgentEvent,
+  type AgentStreamPart,
+} from "@openducktor/core";
 import { readClaudeFileEditPayload } from "./claude-agent-sdk-file-edits";
 import { parseClaudeCanonicalJsonObject } from "./claude-agent-sdk-ingress-schemas";
-import type { ClaudeDecodedToolResult } from "./claude-agent-sdk-tool-shapes";
+import {
+  extractClaudeToolResultImages,
+  type ClaudeDecodedToolResult,
+} from "./claude-agent-sdk-tool-shapes";
 import type { ClaudeToolInput } from "./claude-agent-sdk-types";
 import { previewInput, readStringProp, toolPartPresentation } from "./claude-agent-sdk-utils";
 
@@ -176,6 +186,18 @@ export const createClaudeCompletedToolPart = ({
   }
   if (!isError && raw) {
     Object.assign(part, readClaudeFileEditPayload({ tool, input, raw }));
+    const odtTool = normalizeOdtToolName(tool, toClaudeOdtToolAliases);
+    const isBrowserTool = odtTool !== null && isOdtBrowserToolName(odtTool);
+    if (part.toolType !== "read" && !(isBrowserTool && hasSavedBrowserScreenshotPath(text))) {
+      const resultContent = buildToolResultImageContent({
+        text: text.length > 0 ? text : null,
+        images: extractClaudeToolResultImages(raw),
+        isBrowserTool,
+      });
+      if (resultContent) {
+        part.resultContent = resultContent;
+      }
+    }
   }
   return part;
 };

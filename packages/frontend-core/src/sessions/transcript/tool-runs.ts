@@ -44,7 +44,18 @@ type PresentToolCall = AgentChatRuntimePresentation["presentToolCall"];
 
 // The tools that read, list, or search files, by the names that the runtimes give them. A tool of
 // a server, such as an MCP search, is a tool call of the run.
-const FILE_LOOKUP_TOOLS = new Set(["read", "view", "list", "ls", "glob", "grep", "find", "search"]);
+const FILE_LOOKUP_TOOLS = new Set([
+  "read",
+  "read_file",
+  "view",
+  "view_image",
+  "list",
+  "ls",
+  "glob",
+  "grep",
+  "find",
+  "search",
+]);
 
 // The ODT tools that read tasks and artifacts. They change nothing, so they show one line, as the
 // other tool calls. The other ODT tools change the task or act in a browser, and have their cards.

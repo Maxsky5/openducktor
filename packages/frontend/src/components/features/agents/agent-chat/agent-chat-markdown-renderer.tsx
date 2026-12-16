@@ -5,13 +5,15 @@ import {
 } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 import { parseSessionLink } from "@openducktor/contracts";
 import { escapeHtml } from "@pierre/words/html";
-import { memo, type ReactElement, useMemo } from "react";
+import { memo, type ReactElement, useContext, useMemo } from "react";
 import { toast } from "sonner";
+import type { MarkdownLocalImageContext } from "@/components/ui/markdown-host-image-kind";
 import type { MarkdownLinks } from "@/components/ui/markdown-html";
 import type { MarkdownRendererVariant } from "@/components/ui/markdown-renderer";
 import { MarkdownStreamRenderer } from "@/components/ui/markdown-stream-renderer";
 import { cn } from "@/lib/utils";
 import { useChatFileLinks } from "./agent-chat-file-link-context";
+import { AgentChatImageSessionContext } from "./agent-chat-image-session-context";
 import { AgentChatSessionChip } from "./agent-chat-session-chip";
 import { getAgentChatFileReferenceIconMarkup } from "./agent-chat-file-reference-icon-markup";
 
@@ -51,6 +53,13 @@ export const AgentChatMarkdownRenderer = memo(function AgentChatMarkdownRenderer
   className,
 }: AgentChatMarkdownRendererProps): ReactElement | null {
   const fileLinks = useChatFileLinks();
+  const imageSession = useContext(AgentChatImageSessionContext);
+  const workingDirectory = imageSession?.workingDirectory ?? null;
+  const runnerId = imageSession?.runnerId ?? null;
+  const localImageContext = useMemo<MarkdownLocalImageContext | null>(
+    () => (workingDirectory !== null || runnerId !== null ? { workingDirectory, runnerId } : null),
+    [runnerId, workingDirectory],
+  );
   // A local citation opens the file preview of the task worktree.
   const links = useMemo<MarkdownLinks>(
     () => ({
@@ -100,6 +109,7 @@ export const AgentChatMarkdownRenderer = memo(function AgentChatMarkdownRenderer
       markdown={content}
       streaming={streaming}
       links={links}
+      localImageContext={localImageContext}
       variant={variant}
       className={cn(MARKDOWN_PROSE_WRAPPING_CLASSES, className)}
     />

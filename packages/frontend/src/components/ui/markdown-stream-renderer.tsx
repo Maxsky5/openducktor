@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import type { MarkdownLocalImageContext } from "./markdown-host-image-kind";
 import type { MarkdownLinks } from "./markdown-html";
 import type { MarkdownRendererVariant } from "./markdown-variants";
 import { MarkdownView } from "./markdown-view";
@@ -10,6 +11,7 @@ type MarkdownStreamRendererProps = {
   variant?: MarkdownRendererVariant;
   className?: string;
   links?: MarkdownLinks;
+  localImageContext?: MarkdownLocalImageContext | null | undefined;
 };
 
 /**
@@ -22,6 +24,7 @@ export function MarkdownStreamRenderer({
   variant = "document",
   className,
   links,
+  localImageContext,
 }: MarkdownStreamRendererProps): ReactElement {
   return (
     <MarkdownView
@@ -31,6 +34,7 @@ export function MarkdownStreamRenderer({
       className={className}
       lightweight={false}
       links={links}
+      localImageContext={localImageContext}
     />
   );
 }

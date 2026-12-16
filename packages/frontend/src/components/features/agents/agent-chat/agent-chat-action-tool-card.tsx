@@ -1,8 +1,10 @@
+import type { RunnerId } from "@openducktor/contracts";
+import type { ToolImageSource } from "@openducktor/frontend-core/sessions/messages/tool-images";
 import { ChevronDown, ImageIcon, type LucideIcon } from "lucide-react";
 import { type ReactElement, useState } from "react";
-import { MediaPreviewDialog, type MediaPreviewItem } from "@/components/ui/media-preview-dialog";
 import { cn } from "@/lib/utils";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
+import { AgentChatImageStripFrame } from "./agent-chat-image-strip";
 import { ToolMessageTiming, type ToolMessageActivity } from "./agent-chat-tool-message-timing";
 import { FullToolPartDetails } from "./agent-chat-tool-part-details";
 import { readToolCallError } from "@openducktor/frontend-core/sessions/messages/tool-call-error";
@@ -17,17 +19,29 @@ import {
 /** A detail of an action tool call. A section with no text does not show. */
 export type ActionToolSection = { label: string; text: string; tone?: "error" };
 
+type ChevronState = "none" | "open" | "closed";
+
+const resolveChevronState = (hasSections: boolean, detailsOpen: boolean): ChevronState => {
+  if (!hasSections) return "none";
+  return detailsOpen ? "open" : "closed";
+};
+
 /** A section that the card shows, and whether it is open at first. */
 type ShownActionToolSection = ActionToolSection & { open: boolean };
 
-/** The screenshots of an action. A card that reads them from the host loads them on request. */
-type ActionToolScreenshots = {
+/** The screenshots of an action card, resolved once for both the summary pill and inline strip. */
+type ActionToolScreenshotsConfig = {
+  readonly images: readonly ToolImageSource[];
+  readonly runnerId: RunnerId | null;
+  readonly stripLabel: string;
+  readonly dialogTitle: string;
+  readonly missingRunnerError?: string | undefined;
+};
+
+type ActionToolScreenshotsSummary = {
   count: number;
-  /** Image sources, such as data URLs, or null until `load` reads them. */
-  sources: readonly string[] | null;
-  load?: () => void;
-  /** Why the screenshots could not load. */
-  error?: string | null;
+  onOpen?: (() => void) | undefined;
+  error?: string | null | undefined;
 };
 
 type ActionToolCardProps = {
@@ -38,7 +52,7 @@ type ActionToolCardProps = {
   /** The kind of action, such as `Browser`. */
   label: string;
   title: string;
-  screenshots: ActionToolScreenshots;
+  screenshots: ActionToolScreenshotsConfig;
   /** The details of the call. Compact history can cut them, so the card reads the full call. */
   sections: (meta: ToolMeta) => readonly ActionToolSection[];
 };
@@ -58,7 +72,6 @@ export const ActionToolCard = ({
   sections,
 }: ActionToolCardProps): ReactElement => {
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [previewOpen, setPreviewOpen] = useState(false);
   const isFailed = isToolMessageFailure(meta);
   // The message of a failed call shows under the row, so its Error box stays closed. Other error
   // text, such as the reason of a cancelled call, shows at once.
@@ -71,69 +84,86 @@ export const ActionToolCard = ({
     );
   const shownSections = showSections(meta);
 
-  const summary = (
-    <ActionToolSummary
-      meta={meta}
-      messageTimestamp={messageTimestamp}
-      timeLabel={timeLabel}
-      icon={icon}
-      label={label}
-      title={title}
-      isFailed={isFailed}
-      screenshots={screenshots}
-      onOpenScreenshots={() => {
-        if (screenshots.sources === null) screenshots.load?.();
-        setPreviewOpen(true);
-      }}
-      chevron={shownSections.length > 0 ? (detailsOpen ? "open" : "closed") : "none"}
-    />
-  );
-
   return (
-    <div
-      className={cn(
-        "my-2 min-w-0 rounded-lg border px-3 py-2 shadow-sm",
-        isFailed ? "border-destructive-border bg-destructive-surface" : "border-border bg-card",
-      )}
+    <AgentChatImageStripFrame
+      images={screenshots.images}
+      runnerId={screenshots.runnerId}
+      label={screenshots.stripLabel}
+      dialogTitle={screenshots.dialogTitle}
+      missingRunnerError={screenshots.missingRunnerError}
     >
-      {shownSections.length > 0 ? (
-        <details
-          className="group"
-          onToggle={(event) => {
-            if (event.target === event.currentTarget) setDetailsOpen(event.currentTarget.open);
-          }}
-        >
-          <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-            {summary}
-          </summary>
-          {detailsOpen ? (
-            <div className="mt-2 space-y-2">
-              {meta.detailsOmitted ? (
-                <FullToolPartDetails meta={meta}>
-                  {(full) => <ActionToolDetails sections={showSections(full)} />}
-                </FullToolPartDetails>
-              ) : (
-                <ActionToolDetails sections={shownSections} />
-              )}
-            </div>
-          ) : null}
-        </details>
-      ) : (
-        summary
-      )}
-      {error ? (
-        // The Error box holds all of a long error, so the line shows its start.
-        <p className="mt-1 break-words text-xs font-medium text-destructive-surface-foreground">
-          {compactText(error.message, 220)}
-        </p>
-      ) : null}
-      <ActionToolScreenshotPreview
-        label={label}
-        screenshots={screenshots}
-        open={previewOpen}
-        onOpenChange={setPreviewOpen}
-      />
-    </div>
+      {({ count, readyCount, allFailedError, openGallery, strip }) => {
+        const screenshotSummary: ActionToolScreenshotsSummary = {
+          count,
+          onOpen: readyCount > 0 ? openGallery : undefined,
+          error: allFailedError,
+        };
+        const summary = (
+          <ActionToolSummary
+            meta={meta}
+            messageTimestamp={messageTimestamp}
+            timeLabel={timeLabel}
+            icon={icon}
+            label={label}
+            title={title}
+            isFailed={isFailed}
+            screenshots={screenshotSummary}
+            chevron={resolveChevronState(shownSections.length > 0, detailsOpen)}
+          />
+        );
+
+        return (
+          <div
+            className={cn(
+              "my-2 min-w-0 rounded-lg border px-3 py-2 shadow-sm",
+              isFailed
+                ? "border-destructive-border bg-destructive-surface"
+                : "border-border bg-card",
+            )}
+          >
+            {shownSections.length > 0 ? (
+              <details
+                className="group"
+                onToggle={(event) => {
+                  if (event.target === event.currentTarget) {
+                    setDetailsOpen(event.currentTarget.open);
+                  }
+                }}
+              >
+                <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+                  {summary}
+                </summary>
+                {detailsOpen ? (
+                  <div className="mt-2 space-y-2">
+                    {meta.detailsOmitted ? (
+                      <FullToolPartDetails meta={meta}>
+                        {(full) => <ActionToolDetails sections={showSections(full)} />}
+                      </FullToolPartDetails>
+                    ) : (
+                      <ActionToolDetails sections={shownSections} />
+                    )}
+                  </div>
+                ) : null}
+              </details>
+            ) : (
+              summary
+            )}
+            {error ? (
+              // The Error box holds all of a long error, so the line shows its start.
+              <p className="mt-1 break-words text-xs font-medium text-destructive-surface-foreground">
+                {compactText(error.message, 220)}
+              </p>
+            ) : null}
+            {strip}
+            {allFailedError ? (
+              <p role="alert" className="mt-1 text-xs text-destructive">
+                Screenshot could not be loaded: {allFailedError}
+              </p>
+            ) : null}
+          </div>
+        );
+      }}
+    </AgentChatImageStripFrame>
   );
 };
 
@@ -159,15 +189,14 @@ const ActionToolSummary = ({
   title,
   isFailed,
   screenshots,
-  onOpenScreenshots,
   chevron,
 }: Pick<
   ActionToolCardProps,
-  "meta" | "messageTimestamp" | "timeLabel" | "icon" | "label" | "title" | "screenshots"
+  "meta" | "messageTimestamp" | "timeLabel" | "icon" | "label" | "title"
 > & {
+  screenshots: ActionToolScreenshotsSummary;
   isFailed: boolean;
-  onOpenScreenshots: () => void;
-  chevron: "none" | "open" | "closed";
+  chevron: ChevronState;
 }): ReactElement => (
   // The texts share one baseline, so the small label sits on the line of the title.
   <div className="flex min-w-0 items-baseline gap-2">
@@ -189,14 +218,15 @@ const ActionToolSummary = ({
     >
       {title}
     </p>
-    {screenshots.count > 0 ? (
+    {screenshots.count > 0 && !screenshots.error ? (
       <button
         type="button"
-        className="inline-flex shrink-0 items-center gap-1 self-center rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted"
+        disabled={!screenshots.onOpen}
+        className="inline-flex shrink-0 items-center gap-1 self-center rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-60"
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();
-          onOpenScreenshots();
+          screenshots.onOpen?.();
         }}
       >
         <ImageIcon aria-hidden="true" className="size-3" />
@@ -220,44 +250,6 @@ const ActionToolSummary = ({
     )}
   </div>
 );
-
-/** The load error and the preview dialog of the screenshots of a card. */
-const ActionToolScreenshotPreview = ({
-  label,
-  screenshots,
-  open,
-  onOpenChange,
-}: {
-  label: string;
-  screenshots: ActionToolScreenshots;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}): ReactElement | null => {
-  if (screenshots.error) {
-    return (
-      <p role="alert" className="mt-1 text-xs text-destructive">
-        Screenshot could not be loaded: {screenshots.error}
-      </p>
-    );
-  }
-  const media = (screenshots.sources ?? []).map((src, index): MediaPreviewItem => ({
-    id: `screenshot-${index + 1}`,
-    kind: "image",
-    src,
-    alt: `${label} screenshot ${index + 1}`,
-    unavailableLabel: `Screenshot ${index + 1} is unavailable.`,
-  }));
-  if (media.length === 0) return null;
-  return (
-    <MediaPreviewDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={media.length > 1 ? `${label} screenshots` : `${label} screenshot`}
-      description="Preview of the screenshots from this tool call."
-      media={media}
-    />
-  );
-};
 
 /** What the tool does now: it prepares its input, it runs, or it has ended. */
 const toolActivity = (meta: ToolMeta): ToolMessageActivity => {

@@ -1,6 +1,5 @@
 import type { AgentToolData } from "@openducktor/contracts";
 import { z } from "zod";
-import { localImagePathOf } from "@/lib/local-image-path";
 import { readInputString } from "@openducktor/frontend-core/sessions/messages/tool-input-utils";
 import { compactText } from "@openducktor/frontend-core/sessions/messages/tool-text-utils";
 
@@ -124,16 +123,3 @@ export const browserToolTitle = (action: string, input: AgentToolData | undefine
       return action;
   }
 };
-
-/** The host saves each agent screenshot and names it in the result as `Saved to file:///….png.` */
-const SAVED_SCREENSHOT = /Saved to (file:\/\/\S+?\.png)\./g;
-
-/**
- * The saved screenshot files of a browser tool result. Codex can put the whole result into one
- * text, so the files come from the text in every runtime.
- */
-export const browserToolScreenshotPaths = (output: string | undefined): string[] =>
-  Array.from((output ?? "").matchAll(SAVED_SCREENSHOT)).flatMap((match) => {
-    const path = localImagePathOf(match[1] ?? "");
-    return path === null ? [] : [path];
-  });

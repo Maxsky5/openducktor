@@ -416,6 +416,7 @@ const ToolMessageBody = ({
         messageContent={message.content}
         messageTimestamp={message.timestamp}
         timeLabel={timeLabel}
+        runnerId={sessionRunnerId}
         sessionWorkingDirectory={sessionWorkingDirectory}
         displayName={toolCallPresentation?.displayName ?? meta.tool}
       />
@@ -498,6 +499,7 @@ const ToolMessageBody = ({
       messageContent={message.content}
       messageTimestamp={message.timestamp}
       timeLabel={timeLabel}
+      runnerId={sessionRunnerId}
       sessionWorkingDirectory={sessionWorkingDirectory}
       displayName={toolCallPresentation.displayName}
     />

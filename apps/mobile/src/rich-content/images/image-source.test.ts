@@ -13,6 +13,21 @@ describe("classifyImageSource", () => {
     });
   });
 
+  test("reads host local raster image paths, file URLs, and repo-relative paths", () => {
+    expect(classifyImageSource("file:///tmp/shot%201.png")).toEqual({
+      kind: "local_file",
+      path: "/tmp/shot 1.png",
+    });
+    expect(classifyImageSource("/repo/screens/home.webp")).toEqual({
+      kind: "local_file",
+      path: "/repo/screens/home.webp",
+    });
+    expect(classifyImageSource("apps/docs/screen.webp", null, "/repo")).toEqual({
+      kind: "local_file",
+      path: "/repo/apps/docs/screen.webp",
+    });
+  });
+
   test("reads web images", () => {
     expect(classifyImageSource("https://example.com/a.png")).toEqual({
       kind: "remote",
@@ -42,15 +57,19 @@ describe("classifyImageSource", () => {
       issue: { providerId: "gitlab" },
     };
     expect(classifyImageSource(url, context)).toEqual({ kind: "issue_image", url });
+    expect(classifyImageSource(url, { ...context, issue: null }).kind).toBe("remote");
     expect(classifyImageSource(url, { ...context, issue: { providerId: "github" } }).kind).toBe(
       "remote",
     );
   });
 
-  test.each(["data:image/png;base64,AAAA", "file:///tmp/a.png", "images/a.png", "javascript:x"])(
-    "does not show %s",
-    (url) => {
-      expect(classifyImageSource(url).kind).toBe("unsupported");
-    },
-  );
+  test.each([
+    "data:image/png;base64,AAAA",
+    "file:///tmp/notes.txt",
+    "/tmp/icon.svg",
+    "images/a.png",
+    "javascript:x",
+  ])("does not show %s", (url) => {
+    expect(classifyImageSource(url).kind).toBe("unsupported");
+  });
 });

@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { Button } from "@/ui/button";
 import { FittedImage } from "./fitted-image";
+import { useOptionalImageGallery } from "./image-gallery-context";
 import { useImageActions } from "./use-image-actions";
 
 export type ShareableImageProps = {
@@ -16,8 +17,8 @@ export type ShareableImageProps = {
 };
 
 /**
- * An image with Share and Copy actions. A tap on the image opens the share sheet, which also
- * previews and saves it. The image bytes enter JavaScript only for a copy.
+ * An image with Share and Copy actions. A tap opens the full-screen image gallery (falling back
+ * to the share sheet when no gallery host is mounted). Bytes enter JavaScript only for a copy.
  */
 export const ShareableImage = memo(function ShareableImage({
   uri,
@@ -25,10 +26,21 @@ export const ShareableImage = memo(function ShareableImage({
   alt,
   mediaType,
 }: ShareableImageProps): ReactElement {
+  const gallery = useOptionalImageGallery();
   const { action, share, copy } = useImageActions();
   const busy = action !== null;
   const shareImage = (): void => {
     if (!busy) void share(uri, alt, mediaType);
+  };
+  const openPreview = (): void => {
+    if (gallery) {
+      gallery.openGallery(
+        [{ id: recyclingKey, uri, title: alt || "Generated image", mediaType }],
+        0,
+      );
+      return;
+    }
+    shareImage();
   };
   return (
     <View style={styles.container}>
@@ -37,8 +49,10 @@ export const ShareableImage = memo(function ShareableImage({
         recyclingKey={recyclingKey}
         alt={alt}
         cachePolicy="memory"
-        onPress={shareImage}
-        accessibilityHint="Opens the share sheet."
+        onPress={openPreview}
+        accessibilityHint={
+          gallery ? "Opens the full-screen image gallery." : "Opens the share sheet."
+        }
       />
       <View style={styles.actions}>
         <Button

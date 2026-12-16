@@ -1,7 +1,8 @@
 import type { RunnerId } from "@openducktor/contracts";
 import { normalizePathSeparators, resolveAgainstWorkingDirectory } from "@openducktor/path-support";
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { QueryClientContext, useQuery } from "@tanstack/react-query";
+import { useContext, useState } from "react";
+import { getCachedBase64ImageUrl } from "@/lib/image-object-url";
 import type { MarkdownImageProps } from "../task-description-editor/task-description-image-context";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import {
@@ -48,7 +49,7 @@ function LocalImage({
   path: string;
   image: MarkdownImageProps;
 }) {
-  const resolved = useQuery(resolvedPathQueryOptions(runnerId, path));
+  const resolved = useQuery({ ...resolvedPathQueryOptions(runnerId, path), staleTime: 60_000 });
   if (resolved.isError) return <ImageState message={errorMessage(resolved.error)} />;
   if (resolved.isPending) return <ImageState message="Loading image..." />;
   if (resolved.data === null) return <ImageState message={`Image file does not exist: ${path}`} />;
@@ -67,6 +68,7 @@ function ReadImage({
   file: TaskExecutionSelectedFile;
   image: MarkdownImageProps;
 }) {
+  const queryClient = useContext(QueryClientContext);
   const result = useQuery(
     workspaceImageFileQueryOptions(
       runnerId,
@@ -88,12 +90,25 @@ function ReadImage({
         }
       />
     );
-  const src = `data:${result.data.mime};base64,${result.data.base64}`;
+  const src = getCachedBase64ImageUrl(
+    result.data,
+    result.data.mime,
+    result.data.base64,
+    queryClient ? { client: queryClient } : undefined,
+  );
   if (failedSource === src)
     return (
       <ImageState message="The image could not be displayed. Check that the file is a supported image." />
     );
-  return <img {...image} src={src} onError={() => setFailedSource(src)} />;
+  return (
+    <img
+      {...image}
+      src={src}
+      width={result.data.width}
+      height={result.data.height}
+      onError={() => setFailedSource(src)}
+    />
+  );
 }
 
 function ImageState({ message }: { message: string }) {
