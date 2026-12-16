@@ -9,7 +9,13 @@ import { isApplePlatform } from "@/lib/device-platform";
 import { AgentChatComposer } from "./agent-chat-composer-test-helpers";
 import { type AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
-import { buildModel, typeIntoComposer } from "./agent-chat-composer-test-helpers";
+import {
+  buildModel,
+  queueModel,
+  steeredIds,
+  typeIntoComposer,
+} from "./agent-chat-composer-test-helpers";
+import type { AgentChatMessageQueueAction } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 
 const render = (element: ReactNode) => renderView(element, { wrapper: QueryProvider });
 
@@ -261,6 +267,86 @@ describe("AgentChatComposer steering", () => {
     } finally {
       unmount();
       failure.mockRestore();
+    }
+  });
+
+  // use-steer-queued-messages.test.ts covers the order and the stop rules of a steer run.
+  test.each([false, true])(
+    "steers the queued messages from an empty composer with default steering %s",
+    async (steerMessagesByDefault) => {
+      const onSend = mock(async () => true);
+      const onAction = mock(async (_action: AgentChatMessageQueueAction) => {});
+      const { container, unmount } = render(
+        <AgentChatComposer
+          settings={{ ...DEFAULT_CHAT_SETTINGS, steerMessagesByDefault }}
+          model={{ ...queueModel(["a", "b"], onAction), onSend }}
+        />,
+      );
+      try {
+        if (steerMessagesByDefault) fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
+        else pressAlternateShortcut(container);
+        await waitFor(() => expect(onAction).toHaveBeenCalledTimes(2));
+        expect(steeredIds(onAction)).toEqual(["submission-a", "submission-b"]);
+        expect(onSend).not.toHaveBeenCalled();
+      } finally {
+        unmount();
+      }
+    },
+  );
+
+  test("steers no queued message before settings load", () => {
+    const onSend = mock(async () => true);
+    const onAction = mock(async () => {});
+    const { container, unmount } = render(
+      <AgentChatComposer settings={null} model={{ ...queueModel(["a"], onAction), onSend }} />,
+    );
+    try {
+      pressAlternateShortcut(container);
+      expect(onAction).not.toHaveBeenCalled();
+      expect(onSend).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+    }
+  });
+
+  test("queues nothing with the queue key in an empty composer", () => {
+    const onSend = mock(async () => true);
+    const onAction = mock(async () => {});
+    const { container, unmount } = render(
+      <AgentChatComposer model={{ ...queueModel(["a"], onAction), onSend }} />,
+    );
+    try {
+      fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
+      expect(onAction).not.toHaveBeenCalled();
+      expect(onSend).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+    }
+  });
+
+  test("steers pending review comments instead of the queue", async () => {
+    const onSend = mock(
+      async (_draft: AgentChatComposerDraft, _mode: AgentMessageSubmitMode) => true,
+    );
+    const onAction = mock(async () => {});
+    const { container, unmount } = render(
+      <AgentChatComposer
+        model={{
+          ...queueModel(["a"], onAction),
+          onSend,
+          pendingSendItems: [
+            { key: "review_comments", count: 1, accessibleLabel: "1 pending review comment" },
+          ],
+        }}
+      />,
+    );
+    try {
+      pressAlternateShortcut(container);
+      await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+      expect(onSend.mock.calls[0]?.[1]).toBe("steer");
+      expect(onAction).not.toHaveBeenCalled();
+    } finally {
+      unmount();
     }
   });
 });
