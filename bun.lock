@@ -139,6 +139,7 @@
         "@openducktor/theme": "workspace:*",
         "@openducktor/workflows": "workspace:*",
         "@pierre/words": "0.3.0",
+        "@react-native-community/datetimepicker": "9.2.1",
         "@react-native/normalize-colors": "0.89.0",
         "@shopify/flash-list": "2.3.3",
         "@tanstack/react-query": "^5.108.7",
@@ -1660,6 +1661,8 @@
     "@radix-ui/react-visually-hidden": ["@radix-ui/react-visually-hidden@1.2.16", "", { "dependencies": { "@radix-ui/react-primitive": "2.2.3" }, "peerDependencies": { "@types/react": "*", "@types/react-dom": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc", "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-PHKm/BT45rQgY9w0uCYXO9uny09+ofowxhBUU1h4Kj6IcGfqXH/0Ppb4dVdOvzmJe5Gl7NzrofAsEzaHJVIDhg=="],
 
     "@radix-ui/utils": ["@radix-ui/utils@0.0.5", "", { "peerDependencies": { "@types/react": "*", "@types/react-dom": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc", "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react", "@types/react-dom", "react", "react-dom"] }, "sha512-oWD8ir4kwvjnW3Qk6NJLRSYxnzZeQWuLX1uGu5X3RR3IXMoGIGRipKLoVAXpYE0AGjZIs3rIQI/LTjN+7/ZmeA=="],
+
+    "@react-native-community/datetimepicker": ["@react-native-community/datetimepicker@9.2.1", "", { "dependencies": { "invariant": "^2.2.4" }, "peerDependencies": { "expo": ">=52.0.0", "react": "*", "react-native": "*", "react-native-windows": "*" }, "optionalPeers": ["expo", "react-native-windows"] }, "sha512-P2dir8EcPYuS6g7N/E4jImugB99h2+e1kzNX6Ihg+2T2v5IZ5dB+4afLisG6rdua4YZ1mADYCZ2iqI34sPjIKA=="],
 
     "@react-native/asset-utils": ["@react-native/asset-utils@0.89.0", "", {}, "sha512-vegxXVocblwpQQnHJQ3oBpwem6hhcNCdBMIzN+RxS306b5Ur/6SMA6KxOld8+ke0qJPLbSIio/VBx9iWJrZ+Tg=="],
 

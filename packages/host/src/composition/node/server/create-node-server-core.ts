@@ -10,6 +10,11 @@ import {
   type AutopilotService,
 } from "../../../application/autopilot/autopilot-service";
 import { createNamingService } from "../../../application/naming/naming-service";
+import {
+  createSessionSnoozeService,
+  type SessionSnoozeService,
+} from "../../../application/agent-sessions/session-snooze-service";
+import { openWorkspacesInEffectiveOrder } from "../../../application/workspaces/workspace-catalog-model";
 import type { NotificationStream } from "../../../application/notifications/notification-stream";
 import { createHostRuntimeSettingsService } from "../../../application/runtimes/host-runtime-service";
 import type { TaskAssetReadService } from "../../../application/task-assets/task-asset-read-service";
@@ -37,12 +42,14 @@ import type { RunnerLinkPort } from "../../../ports/runner-port";
 import type { TaskStorePort } from "../../../ports/task-repository-ports";
 import type { HostLifecycleLogger } from "../../host-lifecycle";
 import { createHostRuntimeDefinitionsService } from "../shared/create-host-runtime-definitions-service";
+import { createLiveSessionPublisher } from "../shared/runtime-lifecycle-publisher";
 import {
   createLiveSessionFaultLogger,
   defaultLifecycleLogger,
 } from "../shared/node-host-lifecycle-logger";
 import type { NodeGitProviderComposition } from "./git-provider-composition";
 import { createNodeHostRouterLifecycle } from "./node-host-router-lifecycle";
+import { createNodeSessionSnoozeEvents } from "./node-session-snooze-events";
 import { createNodeNotificationServices } from "./node-notification-services";
 import { createNodeServerHandlers } from "./node-server-handlers";
 import { createNodeServerPorts, type NodeServerPorts } from "./node-server-ports";
@@ -130,12 +137,19 @@ const buildNodeServerCore = (
     workspaceWorkflows
       .settingsOwners()
       .pipe(Effect.mapError((cause) => toHostOperationError(cause, "settings.workflow-owners")));
-  // Autopilot needs the task services, so the settings and task hooks reach it late.
+  // Autopilot and the snoozes need the task services, so the settings and task hooks reach them
+  // late.
   let autopilot: AutopilotService | undefined;
+  let sessionSnoozes: SessionSnoozeService | undefined;
   const { settingsConfig, ...notificationComposition } = createNodeNotificationServices(
     withTaskWorkflowSettings(ports.settingsConfig, readWorkflowSettings),
     eventBus,
-    (config) => (autopilot ? autopilot.configCommitted(config) : Effect.void),
+    (config) => {
+      sessionSnoozes?.openWorkspacesChanged(
+        openWorkspacesInEffectiveOrder(config).map(({ workspaceId }) => workspaceId),
+      );
+      return autopilot ? autopilot.configCommitted(config) : Effect.void;
+    },
   );
   const profileSessions = createSqliteRuntimeProfileSessions({
     hostDatabase: ports.taskDatabase,
@@ -236,7 +250,10 @@ const buildNodeServerCore = (
       taskSessionLifecycleCoordinator,
     },
     eventServiceInput: {
-      acceptNotificationInput: notificationComposition.acceptTask,
+      acceptNotificationInput: (event) => {
+        notificationComposition.acceptTask(event);
+        sessionSnoozes?.acceptTask(event);
+      },
       notifyAutoCloseBlocked: notificationComposition.acceptAutoCloseBlocked,
       observeStatusChanges: (change) => autopilot?.observe(change),
       lifecycleLogger,
@@ -302,6 +319,29 @@ const buildNodeServerCore = (
     live: runnerPorts.live,
     workspaceSessions: workspaceSessions.store,
   });
+  sessionSnoozes = createSessionSnoozeService({
+    store: assets.sessionSnoozes,
+    tasks: taskService,
+    workspaceSessions: workspaceSessions.store,
+    sideChats: assets.sideChats,
+    live: runnerPorts.live,
+    runnerId,
+    listOpenWorkspaceIds: () =>
+      settingsConfig.readWorkspaceCatalogSnapshot().pipe(
+        Effect.map((snapshot) =>
+          openWorkspacesInEffectiveOrder({
+            ...snapshot,
+            workspaces: Object.fromEntries(
+              snapshot.workspaces.map((workspace) => [workspace.workspaceId, workspace]),
+            ),
+          }).map(({ workspaceId }) => workspaceId),
+        ),
+      ),
+    publish: createLiveSessionPublisher(eventBus),
+    notifySnoozeEnded: notificationService.acceptSnoozeEnded,
+    reportHealth: (scope, message) =>
+      notificationService.stream.publishHealth({ scope, source: "session", message }),
+  });
   autopilot = createAutopilotService({
     publish: (payload) => eventBus?.publish({ channel: "openducktor://run-event", payload }),
     taskWorkflows,
@@ -357,6 +397,7 @@ const buildNodeServerCore = (
     initializeMessageQueues: messageDelivery.initialize,
     unsubscribeImportCatalogs: workspaceChats.unsubscribeImportCatalogs,
     notifications: notificationService,
+    sessionSnoozes: createNodeSessionSnoozeEvents(sessionSnoozes, eventBus),
     autopilot,
     assets,
     azureDevOpsConnection,
@@ -389,6 +430,7 @@ const buildNodeServerCore = (
     messageDelivery,
     launchCommands: launchControls.commands,
     notificationService,
+    sessionSnoozes,
     autopilot,
     runtimeDefinitionsService,
     runtimeSettings,

@@ -43,15 +43,18 @@ type SessionNavigationRailProps = {
 };
 
 /**
- * The collapsed session list: one icon per session under the same three groups. Its icons read
- * the selection from `SessionSelectionContext`.
+ * The collapsed session list: one icon per session under the groups of the list, without Snoozed.
+ * Its icons read the selection from `SessionSelectionContext`.
  */
 export function SessionNavigationRail({
   model,
   onOpen,
   onRetry,
 }: SessionNavigationRailProps): ReactElement {
-  const visibleGroups = visibleSessionNavigationGroups(model.groups);
+  // The rail leaves out Snoozed. A snoozed session that needs you shows in Needs you.
+  const visibleGroups = visibleSessionNavigationGroups(model.groups).filter(
+    (group) => group.id !== "snoozed",
+  );
   const issueText = model.issues.map(sessionSourceIssueText).join("\n");
   return (
     <SessionPreviewProvider>

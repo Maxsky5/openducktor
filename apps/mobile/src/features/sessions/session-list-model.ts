@@ -26,6 +26,12 @@ import type {
   SessionNavigationSourceIssue,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { workspaceSessionIdentity } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
+import {
+  formatSessionWakeTime,
+  SESSION_SNOOZE_LABELS,
+  sessionEntrySnoozeAction,
+  sessionSnoozeChoices,
+} from "@openducktor/frontend-core/sessions/navigation/session-snooze";
 import { type SessionRouteParams, sessionParams } from "@/navigation/routes";
 import type { desktopColors } from "@/theme/desktop-colors";
 import type { ActionMenuItem } from "@/ui/action-menu";
@@ -105,8 +111,8 @@ export const sessionMatchesQuery = (entry: SessionNavigationEntry, query: string
 
 /**
  * Flattens the navigation model into list items, as the desktop session list: Needs you and
- * Running always, Recent when it has sessions. A collapsed group keeps its header. A search shows
- * only the groups with matches.
+ * Running always, Recent and Snoozed when they have sessions. A collapsed group keeps its header.
+ * A search shows only the groups with matches.
  */
 export const buildSessionListItems = (
   model: SessionNavigationModel,
@@ -275,6 +281,9 @@ export const sessionEntryDotColor = (
   unread: boolean,
 ): DesktopColorName => DOT_COLORS[sessionEntryDotTone(entry, unread)];
 
+/** A snooze choice: until a wake time, until the session needs you, or a custom time. */
+export type SessionSnoozeMenuAction = `snooze:${number}` | "snooze:until_needed" | "snooze:custom";
+
 export type SessionMenuAction =
   | "toggle_read"
   | "rename"
@@ -282,7 +291,64 @@ export type SessionMenuAction =
   | "copy_external_session_id"
   | "copy_session_link"
   | "archive"
-  | "discard_draft";
+  | "discard_draft"
+  | "wake"
+  | SessionSnoozeMenuAction;
+
+/**
+ * The snooze choices at `now`, in the desktop order, with the wake time under each timed choice.
+ * The ID of a timed choice holds its wake time, so the session wakes at the time that the menu
+ * showed.
+ */
+export const sessionSnoozeMenuItems = (
+  now: number,
+): (ActionMenuItem & { id: SessionSnoozeMenuAction })[] =>
+  sessionSnoozeChoices(now).map((choice) => {
+    const title = titleCase(choice.label);
+    if (choice.id === "custom") return { id: "snooze:custom", title };
+    if (choice.wakeAt === null) return { id: "snooze:until_needed", title, command: true };
+    return {
+      id: `snooze:${choice.wakeAt}`,
+      title,
+      detail: formatSessionWakeTime(choice.wakeAt, now),
+      command: true,
+    };
+  });
+
+/**
+ * Snooze session with its choices, or Wake session for a snoozed entry. A session that needs you
+ * shows Snooze session as unavailable, with the reason under it.
+ */
+const snoozeMenuItem = (
+  entry: SessionNavigationEntry,
+): (ActionMenuItem & { id: SessionMenuAction | "snooze" }) | null => {
+  const action = sessionEntrySnoozeAction(entry);
+  if (action === null) return null;
+  if (action.kind === "wake") {
+    return {
+      id: "wake",
+      title: titleCase(SESSION_SNOOZE_LABELS.wake),
+      icon: "alarm-clock-off",
+      command: true,
+    };
+  }
+  const item = {
+    id: "snooze" as const,
+    title: titleCase(SESSION_SNOOZE_LABELS.snooze),
+    icon: "alarm-clock" as const,
+    command: true,
+  };
+  if (action.unavailableReason !== null) {
+    return { ...item, disabled: true, detail: action.unavailableReason };
+  }
+  return {
+    ...item,
+    submenu: {
+      title: SESSION_SNOOZE_LABELS.snooze,
+      items: () => sessionSnoozeMenuItems(Date.now()),
+    },
+  };
+};
 
 /**
  * The same actions and words as the desktop session menu, in the title case of the mobile menus,
@@ -291,7 +357,8 @@ export type SessionMenuAction =
 export const sessionMenuItems = (
   entry: SessionNavigationEntry,
   unread: boolean,
-): (ActionMenuItem & { id: SessionMenuAction })[] => {
+  { snoozeSupported }: { snoozeSupported: boolean },
+): (ActionMenuItem & { id: SessionMenuAction | "snooze" })[] => {
   if (entry.context.kind === "workspace_draft") {
     return [
       {
@@ -305,7 +372,7 @@ export const sessionMenuItems = (
   }
   const chat = entry.context.kind === "workspace";
   const location = sessionEntryLocation(entry);
-  const items: (ActionMenuItem & { id: SessionMenuAction })[] = [
+  const items: (ActionMenuItem & { id: SessionMenuAction | "snooze" })[] = [
     {
       id: "toggle_read",
       title: titleCase(unread ? SESSION_MENU_LABELS.markRead : SESSION_MENU_LABELS.markUnread),
@@ -315,6 +382,8 @@ export const sessionMenuItems = (
   if (chat) {
     items.push({ id: "rename", title: titleCase(SESSION_MENU_LABELS.rename), icon: "pencil" });
   }
+  const snooze = snoozeSupported ? snoozeMenuItem(entry) : null;
+  if (snooze) items.push(snooze);
   items.push(
     {
       id: "copy_working_directory",
@@ -353,8 +422,27 @@ const SESSION_MENU_ACTIONS: readonly SessionMenuAction[] = [
   "copy_session_link",
   "archive",
   "discard_draft",
+  "wake",
+  "snooze:until_needed",
+  "snooze:custom",
 ];
 
 /** The menu reports the item ID as a string. */
-export const parseSessionMenuAction = (id: string): SessionMenuAction | null =>
-  SESSION_MENU_ACTIONS.find((action) => action === id) ?? null;
+export const parseSessionMenuAction = (id: string): SessionMenuAction | null => {
+  const wakeAt = /^snooze:(\d+)$/.exec(id)?.[1];
+  if (wakeAt !== undefined) return `snooze:${Number(wakeAt)}`;
+  return SESSION_MENU_ACTIONS.find((action) => action === id) ?? null;
+};
+
+/**
+ * The wake time of a snooze action: a time, or null to wake when the session needs you.
+ * Custom has no wake time until the user picks one.
+ */
+export const snoozeActionWakeAt = (
+  action: Exclude<SessionSnoozeMenuAction, "snooze:custom">,
+): number | null =>
+  action === "snooze:until_needed" ? null : Number(action.slice("snooze:".length));
+
+export const isSessionSnoozeMenuAction = (
+  action: SessionMenuAction,
+): action is SessionSnoozeMenuAction => action.startsWith("snooze:");

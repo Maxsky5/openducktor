@@ -91,6 +91,52 @@ describe("SessionNavigationList", () => {
     expect(within(sections[2]!).getByLabelText("2 sessions").textContent).toBe("2");
   });
 
+  test("shows Snoozed last, and each snoozed row keeps its content with a marker and the time left", async () => {
+    const running = taskSessionEntry("busy", {
+      status: { kind: "running" },
+      snooze: { snoozedAt: NOW - 60_000, wakeAt: NOW + 3 * 3_600_000 },
+    });
+    const untilNeeded = workspaceSessionEntry("quiet", {
+      snooze: { snoozedAt: NOW - 60_000, wakeAt: null },
+    });
+    renderList(
+      navigationModel({
+        recent: [workspaceSessionEntry("idle")],
+        snoozed: [running, untilNeeded],
+      }),
+    );
+
+    const sections = screen.getAllByRole("region");
+    expect(sections.map((section) => section.getAttribute("aria-label"))).toEqual([
+      "Needs you",
+      "Running",
+      "Recent",
+      "Snoozed",
+    ]);
+    const snoozed = sections[3]!;
+    expect(within(snoozed).getByLabelText("2 sessions").textContent).toBe("2");
+    const runningRow = within(snoozed).getByRole("button", { name: /Task busy/ });
+    expect(within(runningRow).getByRole("img", { name: "Session running" })).toBeTruthy();
+    expect(runningRow.querySelector(".lucide-alarm-clock")).toBeTruthy();
+    expect(runningRow.textContent).toContain("3h");
+    expect(runningRow.getAttribute("aria-label")).toContain("Snoozed until");
+    const quietRow = within(snoozed).getByRole("button", { name: /Chat quiet/ });
+    expect(quietRow.querySelector(".lucide-alarm-clock")).toBeTruthy();
+    expect(quietRow.textContent).not.toContain("28m");
+    expect(quietRow.getAttribute("aria-label")).toContain("Snoozed until it needs you");
+    const idleRow = screen.getByRole("button", { name: /Chat idle/ });
+    expect(idleRow.querySelector(".lucide-alarm-clock")).toBeNull();
+
+    fireEvent.focus(quietRow);
+    const preview = await screen.findByRole("dialog", { name: untilNeeded.title });
+    expect(within(preview).getByText("Snoozed until it needs you")).toBeTruthy();
+
+    const header = within(snoozed).getByRole("button", { name: /^Snoozed/ });
+    fireEvent.click(header);
+    expect(header.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("button", { name: /Chat quiet/ })).toBeNull();
+  });
+
   test("shows workspace names above titles with role icons, saved runtimes, and attention reasons", () => {
     renderList(
       navigationModel({

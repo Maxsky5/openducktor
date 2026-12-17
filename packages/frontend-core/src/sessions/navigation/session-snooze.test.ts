@@ -1,0 +1,124 @@
+import { describe, expect, test } from "bun:test";
+import {
+  customSnoozeStart,
+  customSnoozeWakeAt,
+  formatSessionWakeTime,
+  sessionEntrySnoozeAction,
+  sessionSnoozeChoices,
+  sessionSnoozeText,
+  sessionSnoozeTimeLeft,
+} from "./session-snooze";
+
+const HOUR = 60 * 60_000;
+// Thursday, December 17, 2026, local time.
+const at = (day: number, hour: number, minute = 0) =>
+  new Date(2026, 11, day, hour, minute).getTime();
+const wakeTimes = (now: number) =>
+  Object.fromEntries(
+    sessionSnoozeChoices(now).map((choice) => [
+      choice.id,
+      "wakeAt" in choice ? choice.wakeAt : "dialog",
+    ]),
+  );
+
+describe("sessionSnoozeChoices", () => {
+  test("offers every choice in order before 6:00 PM on a weekday", () => {
+    const now = at(17, 10, 30);
+    expect(sessionSnoozeChoices(now).map((choice) => choice.label)).toEqual([
+      "1 hour",
+      "3 hours",
+      "This evening",
+      "Tomorrow",
+      "Next week",
+      "Until it needs me",
+      "Custom…",
+    ]);
+    expect(wakeTimes(now)).toEqual({
+      "1h": now + HOUR,
+      "3h": now + 3 * HOUR,
+      evening: at(17, 18),
+      tomorrow: at(18, 9),
+      next_week: at(21, 9),
+      until_needed: null,
+      custom: "dialog",
+    });
+  });
+
+  test("hides This evening from 6:00 PM", () => {
+    expect(wakeTimes(at(17, 18))).not.toHaveProperty("evening");
+  });
+
+  test("wakes next week on the Monday 7 days later on a Monday", () => {
+    expect(wakeTimes(at(21, 8)).next_week).toBe(at(28, 9));
+  });
+
+  test("shows only Tomorrow on a Sunday, because Next week has the same time", () => {
+    const choices = wakeTimes(at(20, 12));
+    expect(choices.tomorrow).toBe(at(21, 9));
+    expect(choices).not.toHaveProperty("next_week");
+  });
+});
+
+describe("custom snooze", () => {
+  test("starts at tomorrow, 9:00 AM", () => {
+    expect(customSnoozeStart(at(31, 23))).toEqual({ date: "2027-01-01", time: "09:00" });
+  });
+
+  test("accepts only a time in the future", () => {
+    const now = at(17, 10);
+    expect(customSnoozeWakeAt("2026-12-17", "10:01", now)).toEqual({ wakeAt: at(17, 10, 1) });
+    expect(customSnoozeWakeAt("2026-12-17", "10:00", now)).toEqual({
+      error: "Pick a time in the future.",
+    });
+    expect(customSnoozeWakeAt("", "10:00", now)).toEqual({ error: "Pick a date and a time." });
+  });
+});
+
+describe("snooze labels", () => {
+  test.each([
+    [at(17, 8, 45), "45m"],
+    [at(17, 9, 29) + 30_000, "1m"],
+    [at(17, 6, 30), "3h"],
+    [at(17, 6, 29), "4h"],
+    [at(15, 9, 30), "2d"],
+    [at(17, 9, 31), "now"],
+  ])("rounds the time left up (now %p)", (now, label) => {
+    expect(sessionSnoozeTimeLeft({ snoozedAt: 0, wakeAt: at(17, 9, 30) }, now)).toBe(label);
+  });
+
+  test("shows no time left for a snooze until the session needs you", () => {
+    expect(sessionSnoozeTimeLeft({ snoozedAt: 0, wakeAt: null }, at(17, 9))).toBeNull();
+    expect(sessionSnoozeText({ snoozedAt: 0, wakeAt: null }, at(17, 9))).toBe(
+      "Snoozed until it needs you",
+    );
+  });
+
+  test("names the day of a wake time after today", () => {
+    const now = at(17, 10);
+    const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+    expect(formatSessionWakeTime(at(17, 18), now)).toBe(time.format(at(17, 18)));
+    expect(sessionSnoozeText({ snoozedAt: 0, wakeAt: at(21, 9) }, now)).toBe(
+      `Snoozed until Monday ${time.format(at(21, 9))}`,
+    );
+    expect(formatSessionWakeTime(at(31, 9), now)).toContain("31");
+  });
+});
+
+describe("sessionEntrySnoozeAction", () => {
+  const chat = { kind: "workspace_session" as const, workspaceId: "alpha", sessionId: "chat" };
+
+  test("offers snooze, wake, or nothing by row state", () => {
+    expect(sessionEntrySnoozeAction({ chat, snooze: null, attention: [] })).toEqual({
+      kind: "snooze",
+      unavailableReason: null,
+    });
+    expect(sessionEntrySnoozeAction({ chat, snooze: null, attention: ["question"] })).toEqual({
+      kind: "snooze",
+      unavailableReason: "Not available while the session needs you",
+    });
+    expect(
+      sessionEntrySnoozeAction({ chat, snooze: { snoozedAt: 1, wakeAt: null }, attention: [] }),
+    ).toEqual({ kind: "wake" });
+    expect(sessionEntrySnoozeAction({ chat: null, snooze: null, attention: [] })).toBeNull();
+  });
+});

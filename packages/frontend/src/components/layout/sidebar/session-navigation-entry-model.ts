@@ -1,6 +1,7 @@
 import { workflowRoleIcon } from "@openducktor/workflows";
 import {
   Activity,
+  AlarmClock,
   CircleAlert,
   ClipboardList,
   Clock,
@@ -18,6 +19,7 @@ export const SESSION_GROUP_ICONS = {
   needs_you: CircleAlert,
   running: Activity,
   recent: Clock,
+  snoozed: AlarmClock,
 } satisfies Record<SessionNavigationGroupId, LucideIcon>;
 
 export const sessionEntryIcon = (entry: SessionNavigationEntry): LucideIcon => {

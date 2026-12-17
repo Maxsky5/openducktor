@@ -1,6 +1,8 @@
 import { runnerWorkspaceRefSchema, workspaceIdSchema } from "./workspace-id-schemas";
 import { runnerIdSchema } from "./runner-id-schemas";
 import { sideChatSchema } from "./side-chat-schemas";
+import { agentChatRefSchema } from "./agent-chat-handoff-schemas";
+import { sessionSnoozeSchema } from "./session-snooze-schemas";
 import { z } from "zod";
 import { agentMessageQueueSnapshotSchema } from "./agent-message-delivery-schemas";
 import { agentSessionGoalSchema } from "./agent-session-goal-schemas";
@@ -289,6 +291,16 @@ export const agentSessionLiveEnvelopeSchema = z.discriminatedUnion("type", [
     id: nonEmptyStringSchema,
     record: sideChatSchema.nullable(),
     sequence: liveStateSequenceSchema.optional(),
+  }),
+  /**
+   * Sets the snooze of one conversation. `null` ends it. `timedWake`: the wake time ended it, so
+   * clients mark the row unread.
+   */
+  runnerWorkspaceRefSchema.extend({
+    type: z.literal("session_snooze_changed"),
+    chat: agentChatRefSchema,
+    snooze: sessionSnoozeSchema.nullable(),
+    timedWake: z.literal(true).optional(),
   }),
   taskAgentSessionsSchema
     .extend({

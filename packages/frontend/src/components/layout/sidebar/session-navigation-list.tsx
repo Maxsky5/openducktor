@@ -1,6 +1,7 @@
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
 import { SessionPositionHint } from "@/features/shortcuts/position-hint";
-import { ChevronDown } from "lucide-react";
+import { AlarmClock, ChevronDown } from "lucide-react";
+import { sessionSnoozeTimeLeft } from "@openducktor/frontend-core/sessions/navigation/session-snooze";
 import { memo, type ReactElement, useId } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
@@ -57,8 +58,8 @@ type SessionNavigationListProps = {
 };
 
 /**
- * The expanded session list: Needs you, Running, and Recent in one scrollable column. Its rows
- * read the selection from `SessionSelectionContext`.
+ * The expanded session list: Needs you, Running, Recent, and Snoozed in one scrollable column. Its
+ * rows read the selection from `SessionSelectionContext`.
  */
 export function SessionNavigationList({
   model,
@@ -110,6 +111,13 @@ export function SessionNavigationList({
   );
 }
 
+const SESSION_ROW_TIME_CLASS_NAME =
+  "text-[10px] font-medium leading-4 tabular-nums text-sidebar-muted-foreground";
+
+/** A snoozed row shows the time left until it wakes, and the other rows their activity time. */
+const sessionRowTime = (entry: SessionNavigationEntry, now: number): string | null =>
+  entry.snooze ? sessionSnoozeTimeLeft(entry.snooze, now) : sessionEntryShortTime(entry, now);
+
 function SessionRowMetadata({
   entry,
   sampleNow,
@@ -118,20 +126,26 @@ function SessionRowMetadata({
   sampleNow: number | undefined;
 }): ReactElement | null {
   // Each row follows the minute clock itself, so a tick renders only the rows whose time changed.
-  const liveTime = useMinuteClockLabel((now) => sessionEntryShortTime(entry, now));
-  const shortTime = sampleNow === undefined ? liveTime : sessionEntryShortTime(entry, sampleNow);
+  const liveTime = useMinuteClockLabel((now) => sessionRowTime(entry, now));
+  const shortTime = sampleNow === undefined ? liveTime : sessionRowTime(entry, sampleNow);
   if (entry.attention.length > 0) return <AttentionBadges entry={entry} />;
   const issueIcon = <SessionEntryIssueIcon entry={entry} />;
+  if (entry.snooze) {
+    return (
+      <span className="flex shrink-0 items-center gap-1">
+        {issueIcon}
+        <AlarmClock className="size-3 shrink-0 text-sidebar-muted-foreground" aria-hidden="true" />
+        {shortTime ? <span className={SESSION_ROW_TIME_CLASS_NAME}>{shortTime}</span> : null}
+      </span>
+    );
+  }
   if (entry.status.kind === "running") return issueIcon;
   return (
     <span className="flex shrink-0 items-center gap-1">
       {issueIcon}
       {shortTime ? (
         <span
-          className={cn(
-            "text-[10px] font-medium leading-4 tabular-nums text-sidebar-muted-foreground",
-            entry.time.kind === "started" && "italic",
-          )}
+          className={cn(SESSION_ROW_TIME_CLASS_NAME, entry.time.kind === "started" && "italic")}
         >
           {shortTime}
         </span>

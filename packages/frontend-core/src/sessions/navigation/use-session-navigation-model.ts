@@ -1,6 +1,12 @@
-import { REMOTE_SIDE_CHATS_CAPABILITY, type SideChat } from "@openducktor/contracts";
+import {
+  REMOTE_SESSION_SNOOZE_CAPABILITY,
+  REMOTE_SIDE_CHATS_CAPABILITY,
+  type SessionSnooze,
+  type SideChat,
+} from "@openducktor/contracts";
 import { useHostCapability } from "../../connection/use-host-capability";
 import { refreshSideChatInventory, sideChatInventoryOptions } from "../../queries/side-chats";
+import { refreshSessionSnoozes, sessionSnoozesOptions } from "../../queries/session-snoozes";
 import { taskHasSessionPage, type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import type {
   AgentSessionRecord,
@@ -99,6 +105,12 @@ export function useSessionNavigationModel(
     combine: toSessionNavigationReads<SideChat[]>,
   });
 
+  const supportsSnoozes = useHostCapability(REMOTE_SESSION_SNOOZE_CAPABILITY);
+  const snoozeReads = useQueries({
+    queries: supportsSnoozes ? workspaces.map(sessionSnoozesOptions) : [],
+    combine: toSessionNavigationReads<SessionSnooze[]>,
+  });
+
   const listTargets = useMemo(
     () =>
       workspaces.flatMap((workspace, index) => {
@@ -187,6 +199,8 @@ export function useSessionNavigationModel(
           };
           const inventory = inventories[index];
           if (inventory) workspaceSources.sideChats = inventory;
+          const snoozes = snoozeReads[index];
+          if (snoozes) workspaceSources.snoozes = snoozes;
           if (workspaceDraftStartups) {
             workspaceSources.workspaceDraftStartups = workspaceDraftStartups;
           }
@@ -203,6 +217,7 @@ export function useSessionNavigationModel(
     draftStartupsByWorkspace,
     grouping,
     inventories,
+    snoozeReads,
     listReadByKey,
     live,
     startupSessionsByWorkspace,
@@ -236,6 +251,10 @@ export function useSessionNavigationModel(
         void refreshSideChatInventory(queryClient, workspaceId);
         return;
       }
+      if (issue.source === "snoozes" && supportsSnoozes) {
+        void refreshSessionSnoozes(queryClient, workspaceId);
+        return;
+      }
       if (issue.source === "task_sessions") {
         const taskIds = listTargets
           .filter((target) => target.workspaceId === workspaceId)
@@ -249,7 +268,7 @@ export function useSessionNavigationModel(
         );
       }
     },
-    [feedback, listTargets, queryClient, supportsSideChats],
+    [feedback, listTargets, queryClient, supportsSideChats, supportsSnoozes],
   );
 
   const refresh = useCallback(
@@ -268,6 +287,7 @@ export function useSessionNavigationModel(
             exact: true,
           }),
           supportsSideChats && refreshSideChatInventory(queryClient, workspace.workspaceId),
+          supportsSnoozes && refreshSessionSnoozes(queryClient, workspace.workspaceId),
           loadAgentSessionListsFromQuery(
             queryClient,
             workspace,
@@ -279,7 +299,7 @@ export function useSessionNavigationModel(
         ]),
       );
     },
-    [listTargets, queryClient, supportsSideChats, workspaces],
+    [listTargets, queryClient, supportsSideChats, supportsSnoozes, workspaces],
   );
 
   return { model, retrySource, refresh };

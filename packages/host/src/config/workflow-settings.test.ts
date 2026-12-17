@@ -137,6 +137,29 @@ describe("applyTaskWorkflowSettings", () => {
     });
   });
 
+  test("adds the Snooze ended default that a saved config lacks and keeps a saved setting", () => {
+    const saved = config();
+    const { snoozeEnded: _removed, ...older } = saved.notifications;
+    const read = applyTaskWorkflowSettings(
+      { ...saved, notifications: notificationSettingsSchema.parse(older) },
+      reviewWorkflows,
+      save,
+    );
+    const quiet = { enabled: false, target: "in_app", sound: "none" } as const;
+    const kept = applyTaskWorkflowSettings(
+      { ...saved, notifications: { ...saved.notifications, snoozeEnded: quiet } },
+      reviewWorkflows,
+      save,
+    );
+
+    expect(read.notifications.snoozeEnded).toEqual({
+      enabled: true,
+      target: "both",
+      sound: "inherit",
+    });
+    expect(kept.notifications.snoozeEnded).toEqual(quiet);
+  });
+
   test("rejects settings keys outside the workflow", () => {
     expect(() =>
       applyTaskWorkflowSettings(

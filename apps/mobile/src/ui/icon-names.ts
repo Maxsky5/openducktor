@@ -5,6 +5,8 @@
  */
 export const ICONS = {
   activity: "activity",
+  "alarm-clock": "alarm-clock",
+  "alarm-clock-off": "alarm-clock-off",
   archive: "archive",
   "arrow-down": "arrow-down",
   "arrow-left": "arrow-left",

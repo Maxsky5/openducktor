@@ -3,7 +3,9 @@ import {
   AGENT_NOTIFICATION_KIND_VALUES,
   NOTIFICATION_CUE_VALUES,
   TASK_NOTIFICATION_KIND_VALUES,
+  DEFAULT_SNOOZE_ENDED_NOTIFICATION_SETTING,
   createDefaultNotificationSettings,
+  notificationKindSettingOf,
   notificationOccurrenceSchema,
   notificationNavigationTargetSchema,
   notificationOsDeliveryRequestSchema,
@@ -94,6 +96,47 @@ describe("notification contracts", () => {
         kinds: { ...settings.kinds, "release.draft": setting },
       }).success,
     ).toBe(false);
+  });
+
+  test("keeps Snooze ended outside kinds, so an older client still reads the settings", () => {
+    const settings = createDefaultNotificationSettings();
+    const { snoozeEnded, ...older } = settings;
+    const setting = { enabled: true, target: "both", sound: "inherit" };
+
+    expect(snoozeEnded).toEqual(DEFAULT_SNOOZE_ENDED_NOTIFICATION_SETTING);
+    expect(notificationSettingsSchema.parse(older)).toEqual(older);
+    expect(
+      notificationSettingsSchema.safeParse({
+        ...settings,
+        kinds: { ...settings.kinds, "session.snooze_ended": setting },
+      }).success,
+    ).toBe(false);
+    expect(notificationKindSettingOf(settings, "session.snooze_ended")).toBe(snoozeEnded);
+    expect(notificationKindSettingOf(settings, "agent.session_error")).toBe(
+      settings.kinds["agent.session_error"],
+    );
+  });
+
+  test("accepts a Snooze ended occurrence", () => {
+    const occurrence = {
+      occurrenceId: "session.snooze_ended:repo:chat:1",
+      kind: "session.snooze_ended",
+      workspaceId: "repo",
+      repositoryLabel: "Repo",
+      sessionLabel: "Review",
+      status: "Back in the session list of Repo.",
+      navigationTarget: {
+        type: "agent_session",
+        workspaceId: "repo",
+        session: {
+          runnerId: RUNNER_ID,
+          externalSessionId: "session",
+          runtimeKind: "codex",
+          workingDirectory: "/repo",
+        },
+      },
+    };
+    expect(notificationOccurrenceSchema.parse(occurrence)).toEqual(occurrence);
   });
 
   test("exposes all 17 Cuelume cues", () => {

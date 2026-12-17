@@ -7,6 +7,7 @@ import {
   useImperativeHandle,
   useMemo,
   useRef,
+  useState,
 } from "react";
 import { Platform, type ScaledSize, View } from "react-native";
 import { ScrollView } from "react-native-gesture-handler";
@@ -29,6 +30,7 @@ import {
 import { Text } from "./text";
 import { Touchable } from "./touchable";
 import { POPOVER_EDGE } from "./popover-placement";
+import { useAnnounce } from "./use-announce";
 
 export type ActionMenuItem<Id extends string = string> = {
   id: Id;
@@ -46,6 +48,11 @@ export type ActionMenuItem<Id extends string = string> = {
   checked?: boolean | undefined;
   /** True when the action sends a host command; it then follows the command gate. */
   command?: boolean | undefined;
+  /**
+   * The choices of a desktop submenu. A tap shows them in place of the items, in the same card.
+   * `items` runs at that moment, so choices that name a time are current.
+   */
+  submenu?: { title: string; items: () => readonly ActionMenuItem<Id>[] } | undefined;
 };
 
 /** Opens a menu from code, such as from the long press of a row. */
@@ -209,19 +216,33 @@ function MenuCard<Id extends string>({
   commandsBlocked: boolean;
   onChoose: (id: Id) => void;
 }): ReactElement {
-  const { columns } = menuLayout(items, title, screen, insets);
+  const { columns: menuColumns } = menuLayout(items, title, screen, insets);
+  // The card keeps its place and width when it shows a submenu, so the submenu uses its columns.
+  const [submenu, setSubmenu] = useState<{
+    title: string;
+    items: readonly ActionMenuItem<Id>[];
+  } | null>(null);
+  const columns = submenu
+    ? splitMenuColumns(orderMenuItems(submenu.items), menuColumns.length)
+    : menuColumns;
+  const heading = submenu ? submenu.title : title;
+  useAnnounce(submenu?.title);
   // One open menu commits at most one choice, so a second tap during the close fade is ignored.
   const chosenRef = useRef(false);
-  const chooseOnce = (id: Id): void => {
+  const chooseOnce = (item: ActionMenuItem<Id>): void => {
     if (chosenRef.current) return;
+    if (item.submenu) {
+      setSubmenu({ title: item.submenu.title, items: item.submenu.items() });
+      return;
+    }
     chosenRef.current = true;
-    onChoose(id);
+    onChoose(item.id);
   };
   return (
     <View style={styles.content}>
-      {title ? (
+      {heading ? (
         <Text variant="caption2" tone="tertiary" overline numberOfLines={1} style={styles.title}>
-          {title}
+          {heading}
         </Text>
       ) : null}
       {/* A menu taller than the space beside its trigger, such as a long session history, scrolls. */}
@@ -234,7 +255,7 @@ function MenuCard<Id extends string>({
       >
         <View style={styles.columns}>
           {columns.map((column) => (
-            <View key={column[0]?.id} style={styles.column}>
+            <View key={`${submenu ? "submenu" : "menu"}:${column[0]?.id}`} style={styles.column}>
               <MenuItems items={column} commandsBlocked={commandsBlocked} onChoose={chooseOnce} />
             </View>
           ))}
@@ -263,7 +284,7 @@ function MenuItems<Id extends string>({
 }: {
   items: readonly ActionMenuItem<Id>[];
   commandsBlocked: boolean;
-  onChoose: (id: Id) => void;
+  onChoose: (item: ActionMenuItem<Id>) => void;
 }): ReactElement {
   const theme = useAppTheme();
   return (
@@ -280,7 +301,7 @@ function MenuItems<Id extends string>({
             {divides ? <View style={styles.divider} /> : null}
             <Touchable
               feedback="highlight"
-              onPress={() => onChoose(item.id)}
+              onPress={() => onChoose(item)}
               disabled={disabled}
               radius={theme.radius.md}
               accessibilityRole="menuitem"
@@ -317,6 +338,9 @@ function MenuItems<Id extends string>({
                 ) : null}
               </View>
               {item.checked ? <Icon name="check" size={17} color="tint" /> : null}
+              {item.submenu ? (
+                <Icon name="chevron-right" size={17} colorValue={theme.colors.tertiaryLabel} />
+              ) : null}
             </Touchable>
           </Fragment>
         );

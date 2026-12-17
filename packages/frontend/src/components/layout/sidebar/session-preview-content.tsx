@@ -4,7 +4,16 @@ import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-tim
 import type { WorkspaceSession } from "@openducktor/contracts";
 import type { RuntimeCatalogRef } from "@openducktor/frontend-core/queries/runtime-catalog";
 import { useQuery } from "@tanstack/react-query";
-import { Archive, ArrowUpRight, Bot, CircleAlert, Folder, MessagesSquare } from "lucide-react";
+import {
+  AlarmClock,
+  Archive,
+  ArrowUpRight,
+  Bot,
+  CircleAlert,
+  Folder,
+  MessagesSquare,
+} from "lucide-react";
+import { sessionSnoozeText } from "@openducktor/frontend-core/sessions/navigation/session-snooze";
 import { useMemo, type ReactElement } from "react";
 import { WorkflowRailPreview } from "@/components/features/agents/agent-studio-header-workflow-rail";
 import { TaskHeaderBadges } from "@/components/features/tasks/task-header-badges";
@@ -95,6 +104,7 @@ export function SessionPreviewContent({
           <SessionPreviewCommands entry={entry} />
         </div>
         {isSessionEntryWaitingOnBackground(entry) ? <SessionPreviewBackgroundStatus /> : null}
+        {entry.snooze ? <SessionPreviewSnooze snooze={entry.snooze} /> : null}
         {statusIssue ? (
           <p
             role="alert"
@@ -129,6 +139,20 @@ function SessionPreviewBackgroundStatus(): ReactElement {
     <p className={cn("flex items-center gap-1.5 text-xs", AGENT_SESSION_BACKGROUND_TEXT_CLASS)}>
       <BackgroundIcon className="size-3.5 shrink-0" aria-hidden="true" />
       {AGENT_SESSION_BACKGROUND_DESCRIPTION}
+    </p>
+  );
+}
+
+function SessionPreviewSnooze({
+  snooze,
+}: {
+  snooze: NonNullable<SessionNavigationEntry["snooze"]>;
+}): ReactElement {
+  const text = useMinuteClockLabel((now) => sessionSnoozeText(snooze, now));
+  return (
+    <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <AlarmClock className="size-3.5 shrink-0" aria-hidden="true" />
+      {text}
     </p>
   );
 }

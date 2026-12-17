@@ -1,0 +1,735 @@
+import { describe, expect, test } from "bun:test";
+import {
+  SESSION_SNOOZE_FUTURE_TIME_MESSAGE,
+  type AgentChatRef,
+  type AgentSessionLiveEnvelope,
+  type AgentSessionLiveRef,
+  type AgentSessionLiveSnapshot,
+  type AgentSessionRecord,
+  type ExternalTaskSyncEvent,
+  type SessionSnooze,
+  type SideChat,
+  type WorkspaceSession,
+} from "@openducktor/contracts";
+import { specPlanBuildWorkflow } from "@openducktor/workflows";
+import { createReviewTaskWorkflow } from "@openducktor/workflows/test-support";
+import { Clock, Effect } from "effect";
+import { TestClock } from "effect/testing";
+import { handoffChatKey } from "../../domain/handoff-chat-key";
+import { HostOperationError, HostValidationError } from "../../effect/host-errors";
+import type { SessionSnoozeStorePort } from "../../ports/session-snooze-store-port";
+import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
+import { taskCardFixture } from "../../test-support/task-card-fixture";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { createSessionSnoozeService, type SnoozeEnded } from "./session-snooze-service";
+
+const workspaceId = "fairnest";
+const MINUTE = 60_000;
+const review = createReviewTaskWorkflow();
+// The review workflow has no Blocked state.
+const workflowOf = (status: string) => (status === "blocked" ? specPlanBuildWorkflow : review);
+
+const record = (externalSessionId: string, overrides: Partial<AgentSessionRecord> = {}) =>
+  createAgentSessionRecord({
+    externalSessionId,
+    role: "build",
+    runnerId: TEST_RUNNER_ID,
+    runtimeKind: "codex",
+    workingDirectory: "/repo/worktree",
+    startedAt: "2026-06-10T10:00:00.000Z",
+    ...overrides,
+  });
+const refOf = (session: Pick<AgentSessionRecord, "externalSessionId">): AgentSessionLiveRef => ({
+  runnerId: TEST_RUNNER_ID,
+  workspaceId,
+  runtimeKind: "codex",
+  workingDirectory: "/repo/worktree",
+  externalSessionId: session.externalSessionId,
+});
+const live = (
+  externalSessionId: string,
+  overrides: Partial<AgentSessionLiveSnapshot> = {},
+): AgentSessionLiveSnapshot => ({
+  ref: refOf({ externalSessionId }),
+  activity: "idle",
+  title: externalSessionId,
+  startedAt: "2026-06-10T10:00:00.000Z",
+  pendingApprovals: [],
+  pendingQuestions: [],
+  contextUsage: null,
+  ...overrides,
+});
+const question = { pendingQuestions: [{ requestId: "q-1", questions: [] }] };
+type TaskChat = Extract<AgentChatRef, { kind: "task_session" }>;
+type WorkspaceChat = Extract<AgentChatRef, { kind: "workspace_session" }>;
+const taskChat = (first: AgentSessionRecord, taskId = "task-1"): TaskChat => ({
+  workspaceId,
+  kind: "task_session",
+  taskId,
+  role: first.role,
+  first: {
+    runtimeKind: first.runtimeKind,
+    workingDirectory: first.workingDirectory,
+    externalSessionId: first.externalSessionId,
+  },
+});
+const chatSession = (id: string, overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => ({
+  id,
+  runnerId: TEST_RUNNER_ID,
+  runtimeKind: "codex",
+  externalSessionId: `${id}-native`,
+  roleSnapshot: null,
+  executionTarget: { kind: "local_repo_root", workingDirectory: "/repo/worktree" },
+  selectedModel: null,
+  targetBranch: null,
+  manualTitle: null,
+  generatedTitle: "Review the cache",
+  archivedAt: null,
+  createdAt: 1,
+  updatedAt: 2,
+  ...overrides,
+});
+const workspaceChat = (sessionId: string): WorkspaceChat => ({
+  workspaceId,
+  kind: "workspace_session",
+  sessionId,
+});
+const sessionError = (
+  externalSessionId: string,
+  provenance?: "baseline",
+): AgentSessionLiveEnvelope => {
+  const envelope: Extract<AgentSessionLiveEnvelope, { type: "transcript_event" }> = {
+    type: "transcript_event",
+    event: {
+      type: "session_error",
+      externalSessionId,
+      timestamp: "2026-06-10T10:01:00.000Z",
+      sessionRef: refOf({ externalSessionId }),
+      message: "The model failed.",
+    },
+  };
+  if (provenance) envelope.provenance = provenance;
+  return envelope;
+};
+const fault = (externalSessionId: string, statusUnavailable?: true): AgentSessionLiveEnvelope => {
+  const envelope: Extract<AgentSessionLiveEnvelope, { type: "fault" }> = {
+    type: "fault",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId,
+    message: "The runtime failed.",
+    ref: refOf({ externalSessionId }),
+  };
+  if (statusUnavailable) envelope.statusUnavailable = statusUnavailable;
+  return envelope;
+};
+const tasksUpdated = (taskIds: string[], removedTaskIds: string[] = []): ExternalTaskSyncEvent => ({
+  kind: "tasks_updated",
+  eventId: crypto.randomUUID(),
+  workspaceId,
+  taskIds: [...taskIds, ...removedTaskIds],
+  removedTaskIds,
+  taskSnapshots: [],
+  statusChanges: [],
+  boardChanges: null,
+  emittedAt: "2026-06-10T10:00:00.000Z",
+});
+
+/** Lets the background fibers of the service run. They wait only for other fibers, not for time. */
+const settle = Effect.gen(function* () {
+  for (let index = 0; index < 50; index += 1) yield* Effect.yieldNow;
+});
+
+const createHarness = () => {
+  const rows = new Map<string, SessionSnooze>();
+  const tasks = new Map<string, { status: string; title: string; records: AgentSessionRecord[] }>();
+  const chats = new Map<string, WorkspaceSession>();
+  const sideChats: SideChat[] = [];
+  const sessions = new Map<string, AgentSessionLiveSnapshot>();
+  const events: Extract<AgentSessionLiveEnvelope, { type: "session_snooze_changed" }>[] = [];
+  const notifications: Array<{ workspaceId: string; ended: SnoozeEnded }> = [];
+  const health: Array<{ workspaceId: string; message: string | null }> = [];
+  const open = new Set([workspaceId]);
+  const failures = { remove: false };
+  let attaches = 0;
+  /** Runs while the runner read is in flight, after the read took its sessions. */
+  type AttachHooks = { duringAttach?: () => void };
+  const hooks: AttachHooks = {};
+  const store: SessionSnoozeStorePort = {
+    set: (snooze) =>
+      Effect.suspend(() => {
+        const { chat } = snooze;
+        const listed =
+          chat.kind === "workspace_session"
+            ? chats.get(chat.sessionId)?.archivedAt === null
+            : tasks.get(chat.taskId)?.status !== "closed" &&
+              (tasks
+                .get(chat.taskId)
+                ?.records.some(
+                  ({ externalSessionId }) => externalSessionId === chat.first.externalSessionId,
+                ) ??
+                false);
+        if (!listed)
+          return Effect.fail(new HostValidationError({ message: "Only a session in the list." }));
+        rows.set(handoffChatKey(chat), snooze);
+        return Effect.void;
+      }),
+    remove: (chat) =>
+      Effect.suspend(() => {
+        if (failures.remove)
+          return Effect.fail(
+            new HostOperationError({ operation: "test.remove", message: "The disk is full." }),
+          );
+        const key = handoffChatKey(chat);
+        const removed = rows.get(key) ?? null;
+        rows.delete(key);
+        return Effect.succeed(removed);
+      }),
+    list: (scope) =>
+      Effect.sync(() =>
+        [...rows.values()].filter(({ chat }) => chat.workspaceId === scope.workspaceId),
+      ),
+    listAll: () => Effect.sync(() => [...rows.values()]),
+    removeDue: (now) =>
+      Effect.sync(() => {
+        for (const [key, { wakeAt }] of rows)
+          if (wakeAt !== null && wakeAt <= now) rows.delete(key);
+      }),
+  };
+  const service = createSessionSnoozeService({
+    store,
+    tasks: {
+      listTasks: ({ taskIds = [] }) =>
+        Effect.sync(() =>
+          taskIds.flatMap((id) => {
+            const task = tasks.get(id);
+            return task
+              ? [
+                  taskCardFixture(
+                    {
+                      artifactSummary: workflowOf(task.status).emptyArtifactSummary(),
+                      createdAt: "2026-06-10T10:00:00.000Z",
+                      updatedAt: "2026-06-10T10:00:00.000Z",
+                      issueType: "bug",
+                      id,
+                      title: task.title,
+                      status: task.status,
+                    },
+                    workflowOf(task.status),
+                  ),
+                ]
+              : [];
+          }),
+        ),
+      agentSessionsListForTasks: ({ taskIds }) =>
+        Effect.sync(() =>
+          taskIds.map((taskId) => ({ taskId, agentSessions: tasks.get(taskId)?.records ?? [] })),
+        ),
+    },
+    workspaceSessions: {
+      listActive: () =>
+        Effect.sync(() => [...chats.values()].filter(({ archivedAt }) => archivedAt === null)),
+    },
+    sideChats: { list: () => Effect.sync(() => [...sideChats]) },
+    live: {
+      attach: (input) =>
+        Effect.sync(() => {
+          attaches += 1;
+          const sessionsAtRead = [...sessions.values()];
+          hooks.duringAttach?.();
+          return {
+            type: "snapshot" as const,
+            ...input,
+            sessions: sessionsAtRead,
+            messageQueues: [],
+          };
+        }),
+    },
+    runnerId: TEST_RUNNER_ID,
+    listOpenWorkspaceIds: () => Effect.sync(() => [...open]),
+    publish: (envelope) => events.push(envelope),
+    notifySnoozeEnded: (id, ended) => notifications.push({ workspaceId: id, ended }),
+    reportHealth: (id, message) => health.push({ workspaceId: id, message }),
+  });
+  const addTask = (
+    first: AgentSessionRecord,
+    { taskId = "task-1", status = "open", records = [first] } = {},
+  ) => {
+    tasks.set(taskId, { status, title: "Build notifications", records });
+    return taskChat(first, taskId);
+  };
+  const snoozeKeys = () => events.map(({ snooze }) => (snooze ? snooze.wakeAt : "ended"));
+  return {
+    service,
+    rows,
+    tasks,
+    chats,
+    sideChats,
+    sessions,
+    events,
+    notifications,
+    health,
+    open,
+    failures,
+    addTask,
+    snoozeKeys,
+    hooks,
+    attaches: () => attaches,
+  };
+};
+type Harness = ReturnType<typeof createHarness>;
+
+const runTest = (
+  body: (h: Harness) => Effect.Effect<void, unknown>,
+  prepare?: (h: Harness) => void,
+) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const h = createHarness();
+      prepare?.(h);
+      yield* h.service.initialize();
+      yield* settle;
+      yield* body(h).pipe(Effect.ensuring(h.service.dispose()));
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+describe("session snoozes", () => {
+  test("a set saves the snooze and publishes it, and a later set replaces it", () =>
+    runTest((h) =>
+      Effect.gen(function* () {
+        const chat = h.addTask(record("build-1"));
+        const now = yield* Clock.currentTimeMillis;
+        yield* h.service.set({ chat, wakeAt: now + 10 * MINUTE });
+        yield* h.service.set({ chat, wakeAt: null });
+
+        expect(h.events).toMatchObject([
+          {
+            type: "session_snooze_changed",
+            workspaceId,
+            chat,
+            snooze: { wakeAt: now + 10 * MINUTE },
+          },
+          { chat, snooze: { chat, snoozedAt: now, wakeAt: null } },
+        ]);
+        expect(yield* h.service.list({ workspaceId })).toEqual([
+          { chat, snoozedAt: now, wakeAt: null },
+        ]);
+      }),
+    ));
+
+  test("refuses a wake time that is not in the future and a conversation outside the list", () =>
+    runTest((h) =>
+      Effect.gen(function* () {
+        const chat = h.addTask(record("build-1"));
+        const now = yield* Clock.currentTimeMillis;
+
+        const past = yield* Effect.flip(h.service.set({ chat, wakeAt: now }));
+        expect(past).toBeInstanceOf(HostValidationError);
+        expect(past.message).toBe(SESSION_SNOOZE_FUTURE_TIME_MESSAGE);
+        h.tasks.set("task-1", { ...h.tasks.get("task-1")!, status: "closed" });
+        expect(yield* Effect.flip(h.service.set({ chat, wakeAt: null }))).toBeInstanceOf(
+          HostValidationError,
+        );
+        expect(
+          yield* Effect.flip(h.service.set({ chat: workspaceChat("chat-1"), wakeAt: null })),
+        ).toBeInstanceOf(HostValidationError);
+        expect(h.events).toEqual([]);
+      }),
+    ));
+
+  test("a wake ends the snooze once, and a wake without a snooze publishes nothing", () =>
+    runTest((h) =>
+      Effect.gen(function* () {
+        const chat = h.addTask(record("build-1"));
+        yield* h.service.set({ chat, wakeAt: null });
+        yield* h.service.wake({ chat });
+        yield* h.service.wake({ chat });
+
+        expect(h.snoozeKeys()).toEqual([null, "ended"]);
+        expect(h.events[1]).not.toHaveProperty("timedWake");
+        expect(h.rows.size).toBe(0);
+      }),
+    ));
+
+  test("the wake time ends the snooze with timedWake and sends Snooze ended", () =>
+    runTest((h) =>
+      Effect.gen(function* () {
+        const first = record("build-1");
+        const active = {
+          runtimeKind: "claude" as const,
+          workingDirectory: "/repo/worktree",
+          externalSessionId: "build-2",
+        };
+        const chat = h.addTask(
+          {
+            ...first,
+            handoff: {
+              links: [
+                {
+                  runnerId: TEST_RUNNER_ID,
+                  from: {
+                    runtimeKind: "codex",
+                    workingDirectory: "/repo/worktree",
+                    externalSessionId: "build-1",
+                  },
+                  to: active,
+                  firstMessageId: "m-1",
+                  partialHistory: false,
+                },
+              ],
+            },
+          },
+          { taskId: "task-1" },
+        );
+        const now = yield* Clock.currentTimeMillis;
+        const wakeAt = now + 90 * MINUTE;
+        yield* h.service.set({ chat, wakeAt });
+        yield* TestClock.adjust(90 * MINUTE - 1);
+        yield* settle;
+        expect(h.events).toHaveLength(1);
+        yield* TestClock.adjust(1);
+        yield* settle;
+
+        expect(h.events.at(-1)).toMatchObject({ chat, snooze: null, timedWake: true });
+        expect(h.notifications).toEqual([
+          {
+            workspaceId,
+            ended: { chat, wakeAt, session: { runnerId: TEST_RUNNER_ID, ...active } },
+          },
+        ]);
+      }),
+    ));
+
+  test("a timed wake of a closed workspace publishes without a notification", () =>
+    runTest((h) =>
+      Effect.gen(function* () {
+        h.chats.set("chat-1", chatSession("chat-1"));
+        const chat = workspaceChat("chat-1");
+        const now = yield* Clock.currentTimeMillis;
+        yield* h.service.set({ chat, wakeAt: now + MINUTE });
+        h.service.openWorkspacesChanged([]);
+        yield* TestClock.adjust(MINUTE);
+        yield* settle;
+
+        expect(h.events.at(-1)).toMatchObject({ chat, snooze: null, timedWake: true });
+        expect(h.notifications).toEqual([]);
+      }),
+    ));
+
+  test("a failed timed wake keeps the snooze, reports it, and tries again a minute later", () =>
+    runTest((h) =>
+      Effect.gen(function* () {
+        h.chats.set("chat-1", chatSession("chat-1"));
+        const chat = workspaceChat("chat-1");
+        const now = yield* Clock.currentTimeMillis;
+        yield* h.service.set({ chat, wakeAt: now + MINUTE });
+        h.failures.remove = true;
+        yield* TestClock.adjust(MINUTE);
+        yield* settle;
+        expect(h.rows.size).toBe(1);
+        expect(h.health).toMatchObject([
+          { workspaceId, message: expect.stringContaining("The disk is full.") },
+        ]);
+
+        h.failures.remove = false;
+        yield* TestClock.adjust(MINUTE - 1);
+        yield* settle;
+        expect(h.rows.size).toBe(1);
+        yield* TestClock.adjust(1);
+        yield* settle;
+        expect(h.rows.size).toBe(0);
+        expect(h.health.at(-1)).toEqual({ workspaceId, message: null });
+        expect(h.events.at(-1)).toMatchObject({ snooze: null, timedWake: true });
+      }),
+    ));
+
+  test("startup deletes the past-due snoozes without events and wakes the others on time", () =>
+    runTest(
+      (h) =>
+        Effect.gen(function* () {
+          expect(h.rows.size).toBe(1);
+          expect(h.events).toEqual([]);
+          yield* TestClock.adjust(5 * MINUTE);
+          yield* settle;
+          expect(h.events).toMatchObject([{ snooze: null, timedWake: true }]);
+        }),
+      (h) => {
+        h.chats.set("chat-1", chatSession("chat-1"));
+        h.chats.set("chat-2", chatSession("chat-2"));
+        h.rows.set(handoffChatKey(workspaceChat("chat-1")), {
+          chat: workspaceChat("chat-1"),
+          snoozedAt: -10,
+          wakeAt: 0,
+        });
+        h.rows.set(handoffChatKey(workspaceChat("chat-2")), {
+          chat: workspaceChat("chat-2"),
+          snoozedAt: -10,
+          wakeAt: 5 * MINUTE,
+        });
+      },
+    ));
+
+  describe("early wake", () => {
+    test.each([
+      ["the active session", "build-1"],
+      ["a subagent of the active session", "subagent-1"],
+      ["a used side chat", "side-1"],
+      ["a subagent of a used side chat", "side-subagent-1"],
+    ])("a pending question of %s wakes the snooze", (_name, asking) =>
+      runTest((h) =>
+        Effect.gen(function* () {
+          const first = record("build-1");
+          const chat = h.addTask(first);
+          h.sideChats.push({
+            id: "side",
+            kind: "task_session",
+            used: true,
+            readOnly: false,
+            parent: chat,
+            records: [record("side-1")],
+            title: "Side question",
+          });
+          h.sessions.set("build-1", live("build-1"));
+          h.sessions.set("side-1", live("side-1"));
+          yield* h.service.set({ chat, wakeAt: null });
+          yield* settle;
+          expect(h.events).toHaveLength(1);
+
+          const parent = asking.startsWith("side") ? "side-1" : "build-1";
+          h.service.acceptLive({
+            type: "session_upsert",
+            session: asking.includes("subagent")
+              ? live(asking, { ...question, parentExternalSessionId: parent })
+              : live(asking, question),
+          });
+          yield* settle;
+
+          expect(h.events.at(-1)).toMatchObject({ chat, snooze: null });
+          expect(h.events.at(-1)).not.toHaveProperty("timedWake");
+          expect(h.notifications).toEqual([]);
+        }),
+      ),
+    );
+
+    test("pending input of an unused or read-only side chat does not wake", () =>
+      runTest((h) =>
+        Effect.gen(function* () {
+          const chat = h.addTask(record("build-1"));
+          for (const [id, used, readOnly] of [
+            ["side-1", false, false],
+            ["side-2", true, true],
+          ] as const)
+            h.sideChats.push({
+              id,
+              kind: "task_session",
+              used,
+              readOnly,
+              parent: chat,
+              records: [record(id)],
+              title: "Side question",
+            });
+          yield* h.service.set({ chat, wakeAt: null });
+          for (const id of ["side-1", "side-2"])
+            h.service.acceptLive({ type: "session_upsert", session: live(id, question) });
+          yield* settle;
+
+          expect(h.events).toHaveLength(1);
+        }),
+      ));
+
+    test("a set while the session asks a question wakes at once", () =>
+      runTest((h) =>
+        Effect.gen(function* () {
+          h.chats.set("chat-1", chatSession("chat-1"));
+          h.sessions.set("chat-1-native", live("chat-1-native", question));
+          const chat = workspaceChat("chat-1");
+          yield* h.service.set({ chat, wakeAt: null });
+          yield* settle;
+
+          expect(h.snoozeKeys()).toEqual([null, "ended"]);
+        }),
+      ));
+
+    test("a live question during the runner read wakes, although the read is older", () =>
+      runTest((h) =>
+        Effect.gen(function* () {
+          h.chats.set("chat-1", chatSession("chat-1"));
+          h.sessions.set("chat-1-native", live("chat-1-native"));
+          h.hooks.duringAttach = () =>
+            h.service.acceptLive({
+              type: "session_upsert",
+              session: live("chat-1-native", question),
+            });
+          yield* h.service.set({ chat: workspaceChat("chat-1"), wakeAt: null });
+          yield* settle;
+
+          expect(h.snoozeKeys()).toEqual([null, "ended"]);
+        }),
+      ));
+
+    test("a Blocked task wakes the conversation that it marks when no session works", () =>
+      runTest((h) =>
+        Effect.gen(function* () {
+          const older = record("build-0", { startedAt: "2026-06-10T09:00:00.000Z" });
+          const first = record("build-1");
+          const chat = h.addTask(first, { records: [older, first] });
+          h.sessions.set("build-1", live("build-1", { activity: "running" }));
+          yield* h.service.set({ chat, wakeAt: null });
+          h.tasks.set("task-1", { ...h.tasks.get("task-1")!, status: "blocked" });
+          h.service.acceptTask(tasksUpdated(["task-1"]));
+          yield* settle;
+          // A working session shows the task, so the task marks no session.
+          expect(h.events).toHaveLength(1);
+
+          h.service.acceptLive({ type: "session_upsert", session: live("build-1") });
+          yield* settle;
+          expect(h.events.at(-1)).toMatchObject({ chat, snooze: null });
+        }),
+      ));
+
+    test("a Blocked task that marks another conversation does not wake", () =>
+      runTest((h) =>
+        Effect.gen(function* () {
+          const first = record("build-1", { startedAt: "2026-06-10T09:00:00.000Z" });
+          const newer = record("build-2");
+          const chat = h.addTask(first, { status: "blocked", records: [first, newer] });
+          yield* h.service.set({ chat, wakeAt: null });
+          yield* settle;
+
+          expect(h.events).toHaveLength(1);
+        }),
+      ));
+
+    test("a live session error of the active session or a used side chat wakes", () =>
+      runTest((h) =>
+        Effect.gen(function* () {
+          h.chats.set("chat-1", chatSession("chat-1"));
+          h.chats.set("chat-2", chatSession("chat-2"));
+          h.sideChats.push({
+            id: "side",
+            kind: "workspace_session",
+            used: true,
+            readOnly: false,
+            parent: workspaceChat("chat-2"),
+            record: chatSession("side-chat"),
+          });
+          for (const id of ["chat-1", "chat-2"])
+            yield* h.service.set({ chat: workspaceChat(id), wakeAt: null });
+          yield* settle;
+
+          h.service.acceptLive(sessionError("chat-1-native"));
+          h.service.acceptLive(sessionError("side-chat-native"));
+          yield* settle;
+
+          expect(h.events.slice(2)).toMatchObject([
+            { chat: workspaceChat("chat-1"), snooze: null },
+            { chat: workspaceChat("chat-2"), snooze: null },
+          ]);
+        }),
+      ));
+
+    test("a fault without a lost status wakes", () =>
+      runTest((h) =>
+        Effect.gen(function* () {
+          const chat = h.addTask(record("build-1"));
+          yield* h.service.set({ chat, wakeAt: null });
+          h.service.acceptLive(fault("build-1"));
+          yield* settle;
+
+          expect(h.snoozeKeys()).toEqual([null, "ended"]);
+        }),
+      ));
+
+    test.each([
+      ["a replayed session error", sessionError("build-1", "baseline")],
+      ["a lost status", fault("build-1", true)],
+      ["an idle session", { type: "session_upsert", session: live("build-1") }],
+      ["a new turn", { type: "session_upsert", session: live("build-1", { activity: "running" }) }],
+      ["an error of another session", sessionError("other-1")],
+    ] satisfies Array<[string, AgentSessionLiveEnvelope]>)("%s does not wake", (_name, envelope) =>
+      runTest((h) =>
+        Effect.gen(function* () {
+          const chat = h.addTask(record("build-1"));
+          yield* h.service.set({ chat, wakeAt: null });
+          h.service.acceptLive(envelope);
+          yield* settle;
+
+          expect(h.events).toHaveLength(1);
+        }),
+      ),
+    );
+
+    test("a closed workspace does not wake early, and its reopen checks pending input", () =>
+      runTest((h) =>
+        Effect.gen(function* () {
+          const chat = h.addTask(record("build-1"));
+          yield* h.service.set({ chat, wakeAt: null });
+          h.service.openWorkspacesChanged([]);
+          h.service.acceptLive(sessionError("build-1"));
+          h.service.acceptLive({ type: "session_upsert", session: live("build-1", question) });
+          yield* settle;
+          expect(h.events).toHaveLength(1);
+
+          h.sessions.set("build-1", live("build-1", question));
+          const attaches = h.attaches();
+          h.service.openWorkspacesChanged([workspaceId]);
+          yield* settle;
+          expect(h.attaches()).toBe(attaches + 1);
+          expect(h.events.at(-1)).toMatchObject({ chat, snooze: null });
+        }),
+      ));
+  });
+
+  describe("end on leave", () => {
+    test("an archive of the chat ends its snooze", () =>
+      runTest((h) =>
+        Effect.gen(function* () {
+          h.chats.set("chat-1", chatSession("chat-1"));
+          const chat = workspaceChat("chat-1");
+          yield* h.service.set({ chat, wakeAt: null });
+          h.service.acceptWorkspaceSession(workspaceId, chatSession("chat-1", { archivedAt: 5 }));
+          yield* settle;
+
+          expect(h.snoozeKeys()).toEqual([null, "ended"]);
+          expect(h.rows.size).toBe(0);
+        }),
+      ));
+
+    test.each([
+      [
+        "closes",
+        (h: Harness) => h.tasks.set("task-1", { ...h.tasks.get("task-1")!, status: "closed" }),
+        [],
+      ],
+      ["is removed", (h: Harness) => h.tasks.delete("task-1"), ["task-1"]],
+      [
+        "loses the session in a role reset",
+        (h: Harness) => h.tasks.set("task-1", { ...h.tasks.get("task-1")!, records: [] }),
+        [],
+      ],
+    ] as const)("a task that %s ends the snoozes of its conversations", (_name, change, removed) =>
+      runTest((h) =>
+        Effect.gen(function* () {
+          const chat = h.addTask(record("build-1"));
+          yield* h.service.set({ chat, wakeAt: null });
+          change(h);
+          h.service.acceptTask(tasksUpdated(removed.length > 0 ? [] : ["task-1"], [...removed]));
+          yield* settle;
+
+          expect(h.snoozeKeys()).toEqual([null, "ended"]);
+        }),
+      ),
+    );
+
+    test("a task change that keeps the conversation keeps the snooze", () =>
+      runTest((h) =>
+        Effect.gen(function* () {
+          const chat = h.addTask(record("build-1"));
+          yield* h.service.set({ chat, wakeAt: null });
+          h.service.acceptTask(tasksUpdated(["task-1"]));
+          yield* settle;
+
+          expect(h.events).toHaveLength(1);
+        }),
+      ));
+  });
+});

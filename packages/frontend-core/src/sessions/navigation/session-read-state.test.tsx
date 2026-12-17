@@ -1,9 +1,17 @@
 import "../../test-support/dom-environment";
 import { afterEach, expect, test } from "bun:test";
-import type { AgentSessionLiveEnvelope, AgentSessionLiveSnapshot } from "@openducktor/contracts";
-import { act, render } from "@testing-library/react";
+import type {
+  AgentSessionLiveEnvelope,
+  AgentSessionLiveSnapshot,
+  WorkspaceSession,
+} from "@openducktor/contracts";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import type { AppVisibility } from "../../platform/app-visibility";
+import { updateSessionSnooze } from "../../queries/session-snoozes";
+import { workspaceSessionQueryKeys } from "../../queries/workspace-sessions";
+import { createTestClientConnection } from "../../test-support/test-client-connection";
 import { createLiveSnapshotEnvelope } from "../../test-support/agent-session-live-fixture";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import { WorkspaceActivityContext } from "../../workspace-activity/workspace-activity-context";
@@ -40,6 +48,7 @@ const idleSession: AgentSessionLiveSnapshot = {
 
 const observers: ReturnType<typeof createWorkspaceActivityObserver>[] = [];
 afterEach(() => {
+  cleanup();
   observers.splice(0).forEach((observer) => observer.dispose());
 });
 
@@ -93,19 +102,27 @@ function VisibleChat(): ReactElement {
   return <output aria-label="Unread">{String(unread)}</output>;
 }
 
-test("keeps a completion of the visible session unread while the app is hidden, then reads it when the app shows", () => {
+const renderReadState = () => {
   const { visibility, setHidden } = createVisibility();
   const { observer, send } = createObserver();
+  const { queryClient } = createTestClientConnection();
   const view = render(
-    <WorkspaceActivityContext value={observer}>
-      <VisibleSessionTargetProvider>
-        <SessionReadStateProvider visibility={visibility}>
-          <VisibleChat />
-        </SessionReadStateProvider>
-      </VisibleSessionTargetProvider>
-    </WorkspaceActivityContext>,
+    <QueryClientProvider client={queryClient}>
+      <WorkspaceActivityContext value={observer}>
+        <VisibleSessionTargetProvider>
+          <SessionReadStateProvider visibility={visibility}>
+            <VisibleChat />
+          </SessionReadStateProvider>
+        </VisibleSessionTargetProvider>
+      </WorkspaceActivityContext>
+    </QueryClientProvider>,
   );
   const unread = () => view.getByLabelText("Unread").textContent;
+  return { queryClient, setHidden, send, unread };
+};
+
+test("keeps a completion of the visible session unread while the app is hidden, then reads it when the app shows", () => {
+  const { setHidden, send, unread } = renderReadState();
 
   act(() => {
     send({ type: "session_upsert", session: { ...idleSession, activity: "running" } });
@@ -122,4 +139,42 @@ test("keeps a completion of the visible session unread while the app is hidden, 
 
   act(() => setHidden(false));
   expect(unread()).toBe("false");
+});
+
+test("marks a session unread when its snooze time ends, unless this client shows it", () => {
+  const { queryClient, setHidden, unread } = renderReadState();
+  const record: WorkspaceSession = {
+    runnerId: TEST_RUNNER_ID,
+    id: "chat",
+    runtimeKind: "opencode",
+    externalSessionId: "native-chat",
+    executionTarget: { kind: "local_repo_root", workingDirectory: "/alpha" },
+    roleSnapshot: null,
+    selectedModel: null,
+    targetBranch: null,
+    generatedTitle: "Chat",
+    manualTitle: null,
+    createdAt: 1000,
+    updatedAt: 1000,
+    archivedAt: null,
+  };
+  queryClient.setQueryData(workspaceSessionQueryKeys.list("alpha", false), [record]);
+  const wake = (timedWake: boolean) => {
+    const change: Parameters<typeof updateSessionSnooze>[1] = {
+      workspaceId: "alpha",
+      chat: { kind: "workspace_session", workspaceId: "alpha", sessionId: "chat" },
+      snooze: null,
+    };
+    if (timedWake) change.timedWake = true;
+    act(() => updateSessionSnooze(queryClient, change));
+  };
+
+  wake(true);
+  expect(unread()).toBe("false");
+
+  act(() => setHidden(true));
+  wake(false);
+  expect(unread()).toBe("false");
+  wake(true);
+  expect(unread()).toBe("true");
 });

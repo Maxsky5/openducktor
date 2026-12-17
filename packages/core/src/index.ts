@@ -56,3 +56,4 @@ export * from "./services/model-selection-state";
 export * from "./services/model-selection-policy";
 export * from "./services/runtime-profile-rules";
 export * from "./services/saved-session-model";
+export * from "./services/task-blocked-session";

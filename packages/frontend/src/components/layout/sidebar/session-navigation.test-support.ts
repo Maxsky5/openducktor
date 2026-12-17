@@ -104,6 +104,14 @@ export const taskSessionEntry = (
       startedAt: NOW - 3600000,
       time: { kind: "activity", at: NOW - 6 * 60_000 },
       fault: null,
+      chat: {
+        kind: "task_session",
+        workspaceId: workspace.workspaceId,
+        taskId,
+        role,
+        first: { externalSessionId, runtimeKind, workingDirectory: "/repos/alpha" },
+      },
+      snooze: null,
       ...overrides,
     },
   );
@@ -147,6 +155,8 @@ export const workspaceSessionEntry = (
       startedAt: NOW - 3600000,
       time: { kind: "activity", at: NOW - 28 * 60_000 },
       fault: null,
+      chat: { kind: "workspace_session", workspaceId: workspace.workspaceId, sessionId },
+      snooze: null,
       ...overrides,
     },
   );
@@ -170,6 +180,8 @@ export const blockedTaskEntry = (taskId: string): SessionNavigationEntry =>
       startedAt: null,
       time: { kind: "none" },
       fault: null,
+      chat: null,
+      snooze: null,
     },
   );
 
@@ -177,7 +189,7 @@ export const navigationModel = (
   groups: Partial<Record<SessionNavigationGroupId, SessionNavigationEntry[]>>,
   overrides: Partial<SessionNavigationModel> = {},
 ): SessionNavigationModel => {
-  const orderedGroups = (["needs_you", "running", "recent"] as const).map((id) => ({
+  const orderedGroups = (["needs_you", "running", "recent", "snoozed"] as const).map((id) => ({
     id,
     entries: groups[id] ?? [],
   }));

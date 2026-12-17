@@ -177,6 +177,7 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 | `session.html_previews.v1` | The host stores published session HTML previews in a workspace folder and serves `session_html_preview_read`. |
 | `session.side_chats.v1` | With `session.mentions.v1`, the host serves `side_chat_start`, `side_chats_list` and `side_chat_discard_unused`. It publishes `side_chat_record_changed` on the session stream. Set `includeSideChats` on `session_directory_list` to search or resolve side chats. |
 | `session.side_chat_titles.v1` | With `session.side_chats.v1`, the host serves `side_chat_update_title`. Send `workspaceId`, `id` and the action `rename` with a title or `regenerate` without one. The host publishes the new title in `side_chat_record_changed`. |
+| `session.snooze.v1` | The host keeps session snoozes. It serves `session_snoozes_list` with `workspaceId`, `session_snooze_set` with `chat` and `wakeAt`, and `session_snooze_wake` with `chat`. A wake time must be after the host clock, and `null` snoozes until the session needs the user. The set and wake commands return no data. Each change publishes `session_snooze_changed` on the session stream with `chat` and `snooze`, which is `null` when the snooze ends. Only the wake time sets `timedWake: true`. The host reads `notifications.snoozeEnded` for the **Snooze ended** notification. A client without the capability hides Snooze. |
 | `session.mentions.v1` | The host serves `session_directory_list` and runs the session tools. A `sessionIds` read returns `matches`, the entry of each requested ID, so a client reads all chips of a view in one request. A client without it shows no session rows in the `@` menu and keeps pasted session links as text. |
 | `session.directory_context.v1` | With `session.mentions.v1`, the host accepts the optional `context` field on `session_directory_list` to rank `@` session autocomplete for the active task or chat family and exclude the current session. A client without it omits `context` and filters the current session locally. |
 | `agent.assets.v1` | The host serves the agent asset commands: `agent_assets_list`, `agent_assets_mcp_connections`, `agent_asset_save`, `agent_asset_delete`, `agent_asset_set_enabled`, `agent_asset_mcp_sign_in`, and `agent_asset_mcp_sign_in_result`. A client without it hides the Agent assets page. |
@@ -206,7 +207,7 @@ Negotiation sends this client hello:
   "clientKind": "mobile",
   "pairingCode": "123456",
   "requiredCapabilities": ["host.work.v1", "host.channel.v1", "agent.live.v1", "terminal.v3", "work.resources.v1"],
-  "optionalCapabilities": ["agent.queue_dismiss.v1", "history.tool_details.v1", "session.html_previews.v1", "agent.assets.v1", "git.pull_request_search.v1", "runtime.profiles.v1", "repository.shared_files.v1", "session.mcp_servers.v1", "session.directory_context.v1", "session.mentions.v1", "session.side_chats.v1", "session.side_chat_titles.v1"]
+  "optionalCapabilities": ["agent.queue_dismiss.v1", "history.tool_details.v1", "session.html_previews.v1", "agent.assets.v1", "git.pull_request_search.v1", "runtime.profiles.v1", "repository.shared_files.v1", "session.mcp_servers.v1", "session.directory_context.v1", "session.mentions.v1", "session.side_chats.v1", "session.side_chat_titles.v1", "session.snooze.v1"]
 }
 ```
 

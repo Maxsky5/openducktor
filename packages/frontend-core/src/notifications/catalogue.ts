@@ -2,6 +2,7 @@ import type {
   AgentNotificationKind,
   TaskNotificationKind,
   NotificationKind,
+  SessionNotificationKind,
 } from "@openducktor/contracts";
 
 export type SettingsNotificationKind = NotificationKind;
@@ -13,7 +14,8 @@ export const NOTIFICATION_KIND_LABELS = {
   "agent.session_started": "Session started",
   "agent.session_idle": "Session idle",
   "task.auto_close_blocked": "Task not closed",
-} satisfies Record<AgentNotificationKind | TaskNotificationKind, string>;
+  "session.snooze_ended": "Snooze ended",
+} satisfies Record<AgentNotificationKind | TaskNotificationKind | SessionNotificationKind, string>;
 
 export const NOTIFICATION_KIND_DESCRIPTIONS = {
   "agent.permission_requested": "The agent needs permission to continue.",
@@ -23,4 +25,5 @@ export const NOTIFICATION_KIND_DESCRIPTIONS = {
   "agent.session_idle": "The session becomes idle or finishes.",
   "task.auto_close_blocked":
     "The pull request of a task merged, but the pull request sync could not close the task.",
-} satisfies Record<AgentNotificationKind | TaskNotificationKind, string>;
+  "session.snooze_ended": "The wake time of a snoozed session arrives.",
+} satisfies Record<AgentNotificationKind | TaskNotificationKind | SessionNotificationKind, string>;

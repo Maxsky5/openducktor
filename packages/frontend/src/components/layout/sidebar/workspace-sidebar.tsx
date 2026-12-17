@@ -1,6 +1,7 @@
 import { ShortcutButton, useShortcutTitle } from "@/features/shortcuts/shortcut-controls";
 import { useSessionNavigationShortcuts } from "@/features/shortcuts/use-session-navigation-shortcuts";
 import { SessionPositionsContext } from "@/features/shortcuts/session-positions-context";
+import { sessionShortcutEntries } from "./session-shortcut-entries";
 import { PanelLeftClose, PanelLeftOpen, TriangleAlert } from "lucide-react";
 import {
   type ReactElement,
@@ -244,14 +245,7 @@ export function WorkspaceSidebar({
         .filter((group) => collapsedGroups.has(`${listScopeKey}:${group.id}`))
         .map((group) => group.id),
     );
-    const numberedEntries = model.groups
-      .filter((group) => !scopedCollapsed.has(group.id))
-      .flatMap((group) => group.entries);
-    return {
-      scopedCollapsed,
-      numberedEntries,
-      cyclingEntries: model.groups.flatMap((group) => group.entries),
-    };
+    return { scopedCollapsed, ...sessionShortcutEntries(model.groups, scopedCollapsed) };
   }, [model.groups, collapsedGroups, listScopeKey]);
   // A session update gives `model.groups` a new identity. The hints read positions through context,
   // so the map keeps its identity while the order stays the same, and the hints do not render.

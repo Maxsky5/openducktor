@@ -380,6 +380,112 @@ describe("createNodeEffectHostCommandRouter", () => {
     }
   });
 
+  test("snoozes a chat, lists it, and ends it on wake and on archive with live events", async () => {
+    const repoPath = await realpath(await mkdtemp(path.join(tmpdir(), "odt-session-snooze-")));
+    routerDirectories.push(repoPath);
+    // The archive reads the checkout of the chat.
+    await promisify(execFile)("git", ["init", repoPath]);
+    const configRoot = path.join(repoPath, "config");
+    const workspace = { workspaceId: "workspace" };
+    const config = createDefaultGlobalConfig();
+    config.workspaces[workspace.workspaceId] = repoConfigFixture({
+      ...workspace,
+      checkout: { runnerId: TEST_RUNNER_ID, repoPath },
+    });
+    const fixture = await createSharedSettingsFixture({
+      configPath: path.join(configRoot, "config.json"),
+      config,
+    });
+    await fixture.cleanup();
+    const manager = createSqliteHostDatabaseManager({
+      configDir: configRoot,
+      taskWorkflows: builtinTaskWorkflows,
+      openConnection: openHostDatabaseTestConnection,
+    });
+    const store = createSqliteWorkspaceSessionStore({
+      contextProvider: manager.withDatabase,
+      workspacesProvider: manager.readWorkspaces,
+    });
+    const session = {
+      id: "chat",
+      runtimeKind: "codex",
+      runnerId: TEST_RUNNER_ID,
+      externalSessionId: "native-chat",
+      executionTarget: { kind: "local_repo_root", workingDirectory: repoPath },
+      roleSnapshot: null,
+      selectedModel: null,
+      generatedTitle: "Chat",
+      manualTitle: null,
+      targetBranch: null,
+      createdAt: 1,
+      updatedAt: 1,
+      archivedAt: null,
+    } as const;
+    try {
+      await Effect.runPromise(
+        store.create({
+          ...workspace,
+          ownershipScope: workspaceSessionOwnership(workspace),
+          session,
+        }),
+      );
+    } finally {
+      await Effect.runPromise(manager.dispose());
+    }
+    const eventBus = createEventBus();
+    const router = await createRouter({ configRoot, logger: createLogger().logger, eventBus });
+    const events: unknown[] = [];
+    const unsubscribe = eventBus.subscribe("openducktor://agent-session-live-event", (event) => {
+      if (
+        event.channel === "openducktor://agent-session-live-event" &&
+        event.payload.type === "session_snooze_changed"
+      )
+        events.push(event.payload);
+    });
+    const chat = {
+      ...workspace,
+      kind: "workspace_session",
+      sessionId: "chat",
+    } satisfies AgentChatRef;
+    const wakeAt = Date.now() + 3_600_000;
+    try {
+      await Effect.runPromise(router.initialize());
+      await expect(
+        Effect.runPromise(
+          invokeHostCommand(router, "session_snooze_set", { chat, wakeAt: Date.now() - 1 }),
+        ),
+      ).rejects.toThrow("Pick a time in the future.");
+      await Effect.runPromise(invokeHostCommand(router, "session_snooze_set", { chat, wakeAt }));
+      expect(
+        await Effect.runPromise(invokeHostCommand(router, "session_snoozes_list", workspace)),
+      ).toEqual([{ chat, snoozedAt: expect.any(Number), wakeAt }]);
+      await Effect.runPromise(invokeHostCommand(router, "session_snooze_wake", { chat }));
+      await Effect.runPromise(invokeHostCommand(router, "session_snooze_wake", { chat }));
+      await Effect.runPromise(
+        invokeHostCommand(router, "session_snooze_set", { chat, wakeAt: null }),
+      );
+      await Effect.runPromise(
+        invokeHostCommand(router, "workspace_session_archive", { ...workspace, sessionId: "chat" }),
+      );
+      // The archive ends the snooze in the background.
+      for (let turn = 0; turn < 50 && events.length < 4; turn++)
+        await new Promise<void>((resolve) => setImmediate(resolve));
+
+      expect(events).toMatchObject([
+        { runnerId: TEST_RUNNER_ID, workspaceId: "workspace", chat, snooze: { chat, wakeAt } },
+        { chat, snooze: null },
+        { chat, snooze: { chat, wakeAt: null } },
+        { chat, snooze: null },
+      ]);
+      expect(
+        await Effect.runPromise(invokeHostCommand(router, "session_snoozes_list", workspace)),
+      ).toEqual([]);
+    } finally {
+      unsubscribe();
+      await Effect.runPromise(router.dispose());
+    }
+  });
+
   test("Check confirms a committed handoff after archive removes the chat worktree", async () => {
     const repoPath = await realpath(await mkdtemp(path.join(tmpdir(), "odt-archived-handoff-")));
     const configRoot = path.join(repoPath, "config");

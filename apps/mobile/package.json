@@ -28,6 +28,7 @@
     "@openducktor/theme": "workspace:*",
     "@openducktor/workflows": "workspace:*",
     "@pierre/words": "0.3.0",
+    "@react-native-community/datetimepicker": "9.2.1",
     "@react-native/normalize-colors": "0.89.0",
     "@shopify/flash-list": "2.3.3",
     "@tanstack/react-query": "^5.108.7",

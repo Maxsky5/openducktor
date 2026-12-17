@@ -33,6 +33,8 @@ const chatEntry = (overrides: Partial<SessionNavigationEntry> = {}): SessionNavi
   status: { kind: "settled", failed: false },
   time: { kind: "none" },
   fault: null,
+  chat: { kind: "workspace_session", workspaceId: "alpha", sessionId: "chat" },
+  snooze: null,
   context: { kind: "workspace", session: chat },
   ...overrides,
 });

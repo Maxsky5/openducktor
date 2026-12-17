@@ -19,12 +19,14 @@ export const SESSION_GROUP_ICON_CLASSES = {
   needs_you: "text-warning-accent",
   running: "text-info-accent",
   recent: "text-sidebar-muted-foreground",
+  snoozed: "text-sidebar-muted-foreground",
 } satisfies Record<SessionNavigationGroupId, string>;
 
 export const SESSION_GROUP_COUNT_CLASSES = {
   needs_you: "bg-warning-surface text-warning-muted",
   running: "bg-info-surface text-info-muted",
   recent: "bg-muted text-sidebar-foreground",
+  snoozed: "bg-muted text-sidebar-foreground",
 } satisfies Record<SessionNavigationGroupId, string>;
 
 /** The read state dots. A running session shows the running dot instead. */

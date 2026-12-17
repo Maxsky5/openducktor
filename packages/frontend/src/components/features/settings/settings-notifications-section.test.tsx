@@ -1,10 +1,18 @@
 import { describe, expect, mock, test } from "bun:test";
 import {
   AGENT_NOTIFICATION_KIND_VALUES,
+  REMOTE_SESSION_SNOOZE_CAPABILITY,
+  SESSION_NOTIFICATION_KIND_VALUES,
   TASK_NOTIFICATION_KIND_VALUES,
   type NotificationSettings,
   type NotificationOsCapability,
 } from "@openducktor/contracts";
+import {
+  createTestClientConnection,
+  createTestHostConnection,
+} from "@openducktor/frontend-core/test-support/test-client-connection";
+import { workflowQueryKeys } from "@openducktor/frontend-core/queries/workflows";
+import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { act, type ReactElement, useState } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
@@ -332,6 +340,7 @@ describe("SettingsNotificationsSection", () => {
 
     expect(screen.getAllByRole("switch")).toHaveLength(
       AGENT_NOTIFICATION_KIND_VALUES.length +
+        SESSION_NOTIFICATION_KIND_VALUES.length +
         TASK_NOTIFICATION_KIND_VALUES.length +
         Object.keys(specPlanBuildWorkflow.notificationDefaults()).length,
     );
@@ -505,4 +514,73 @@ describe("SettingsNotificationsSection", () => {
     expect(globalPicker.textContent).toBe("Tap");
     expect(soundPicker.textContent).toBe("Error");
   }, 2_500);
+
+  const renderSnoozeSettings = (
+    notifications: NotificationSettings,
+    { snoozeSupported = true }: { snoozeSupported?: boolean } = {},
+  ) => {
+    const onUpdate = mock(
+      (_updater: (current: NotificationSettings) => NotificationSettings) => {},
+    );
+    const connection = createTestClientConnection({
+      host: createTestHostConnection({
+        hasCapability: (capability) =>
+          snoozeSupported || capability !== REMOTE_SESSION_SNOOZE_CAPABILITY,
+      }),
+    });
+    connection.queryClient.setQueryData(workflowQueryKeys.catalog, builtinCompiledCatalogFixture);
+    render(
+      <QueryProvider connection={connection}>
+        <NotificationContext.Provider value={createNotificationContext()}>
+          <SettingsNotificationsSection
+            notifications={notifications}
+            disabled={false}
+            onUpdateNotifications={onUpdate}
+          />
+        </NotificationContext.Provider>
+      </QueryProvider>,
+    );
+    return onUpdate;
+  };
+
+  test("lists Snooze ended with agent activity and saves it in its own field", async () => {
+    const notifications = createSpecPlanBuildNotificationSettings();
+    const onUpdate = renderSnoozeSettings(notifications);
+    await screen.findByText("Allow notifications to receive alerts outside the app.");
+
+    const agentActivity = screen.getByRole("heading", { name: "Agent activity" }).parentElement;
+    if (!agentActivity) throw new Error("Expected the Agent activity section.");
+    expect(within(agentActivity).getByText("Snooze ended")).toBeTruthy();
+    expect(
+      within(agentActivity).getByText("The wake time of a snoozed session arrives."),
+    ).toBeTruthy();
+    const enabled = screen.getByRole("switch", { name: "Enable Snooze ended" });
+    expect(enabled.getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(enabled);
+    fireEvent.click(
+      within(screen.getByRole("radiogroup", { name: "Delivery for Snooze ended" })).getByRole(
+        "radio",
+        { name: "In-app" },
+      ),
+    );
+    const [disable, inApp] = onUpdate.mock.calls.map(([updater]) => updater(notifications));
+    expect(disable?.snoozeEnded).toEqual({ enabled: false, target: "both", sound: "inherit" });
+    expect(inApp?.snoozeEnded).toEqual({ enabled: true, target: "in_app", sound: "inherit" });
+    expect(disable?.kinds).toEqual(notifications.kinds);
+    expect(Object.keys(inApp?.kinds ?? {})).not.toContain("session.snooze_ended");
+  });
+
+  test.each([
+    ["a host without session snoozes", false, true],
+    ["settings without the Snooze ended field", true, false],
+  ])("hides Snooze ended for %s", async (_name, snoozeSupported, hasField) => {
+    const notifications = createSpecPlanBuildNotificationSettings();
+    if (!hasField) delete notifications.snoozeEnded;
+    renderSnoozeSettings(notifications, { snoozeSupported });
+    await screen.findByText("Allow notifications to receive alerts outside the app.");
+    expect(screen.getByRole("switch", { name: "Enable Session idle" })).toBeTruthy();
+    expect(screen.queryByRole("switch", { name: "Enable Snooze ended" })).toBeNull();
+    expect(screen.queryByText("Snooze ended")).toBeNull();
+  });
 });

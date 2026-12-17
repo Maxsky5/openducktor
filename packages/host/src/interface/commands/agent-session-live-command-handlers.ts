@@ -33,6 +33,8 @@ import {
   sideChatStartSchema,
   sideChatDiscardUnusedSchema,
   sideChatUpdateTitleSchema,
+  sessionSnoozeSetSchema,
+  sessionSnoozeWakeSchema,
   workspaceRefSchema,
   agentChatHandoffCheckSchema,
   type AgentChatHandoffResult,
@@ -50,6 +52,7 @@ import type { HostCommandArgs } from "./command-inputs";
 import { WorkflowIntentRejectedError } from "../../ports/workflow-intent-rejected-error";
 import { SessionOperationError } from "../../ports/session-operation-error";
 import type { createRuntimeHandoffCommands } from "../../application/agent-sessions/runtime-handoff-command";
+import type { SessionSnoozeService } from "../../application/agent-sessions/session-snooze-service";
 
 const parseCommandInput = <Output>(
   schema: z.ZodType<Output>,
@@ -243,6 +246,25 @@ export const createAgentSessionLiveCommandHandlers = (
         args,
         "agent_session_live_reply_question",
       ).pipe(Effect.flatMap(service.replyQuestion)),
+  }) satisfies HostCommandHandlerDefinitions;
+
+/** The snoozes of conversations. Clients update their snoozes only from `session_snooze_changed`. */
+export const createSessionSnoozeCommandHandlers = (
+  snoozes: Pick<SessionSnoozeService, "list" | "set" | "wake">,
+) =>
+  ({
+    session_snoozes_list: (args) =>
+      parseCommandInput(workspaceRefSchema, args, "session_snoozes_list").pipe(
+        Effect.flatMap(snoozes.list),
+      ),
+    session_snooze_set: (args) =>
+      parseCommandInput(sessionSnoozeSetSchema, args, "session_snooze_set").pipe(
+        Effect.flatMap(snoozes.set),
+      ),
+    session_snooze_wake: (args) =>
+      parseCommandInput(sessionSnoozeWakeSchema, args, "session_snooze_wake").pipe(
+        Effect.flatMap(snoozes.wake),
+      ),
   }) satisfies HostCommandHandlerDefinitions;
 
 /** Runs the live session reads on the runner, with its live sessions. */

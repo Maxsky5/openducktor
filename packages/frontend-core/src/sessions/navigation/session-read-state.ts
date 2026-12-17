@@ -9,7 +9,9 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRequiredContext } from "../../app-state/app-state-contexts";
+import { observeTimedSnoozeWakes, snoozedChatReadKey } from "../../queries/session-snoozes";
 import type { AppVisibility } from "../../platform/app-visibility";
 import { WorkspaceActivityContext } from "../../workspace-activity/workspace-activity-context";
 import type {
@@ -36,6 +38,7 @@ export function SessionReadStateProvider({
   const observer = useRequiredContext(WorkspaceActivityContext, "SessionReadStateProvider");
   const [store] = useState(createSessionReadStateStore);
   const visibleKey = useVisibleSessionReadKey();
+  const queryClient = useQueryClient();
 
   useLayoutEffect(() => {
     const updateVisibility = () => store.setVisibleKey(visibility.isHidden() ? null : visibleKey);
@@ -49,6 +52,15 @@ export function SessionReadStateProvider({
     update();
     return unsubscribe;
   }, [observer, store]);
+  // A timed wake brings a snoozed session back, so it shows as unread.
+  useEffect(
+    () =>
+      observeTimedSnoozeWakes(queryClient, (chat) => {
+        const key = snoozedChatReadKey(queryClient, chat);
+        if (key !== null) store.markUnread(key);
+      }),
+    [queryClient, store],
+  );
 
   return createElement(SessionReadStateContext, { value: store }, children);
 }

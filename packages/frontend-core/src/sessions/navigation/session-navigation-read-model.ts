@@ -4,11 +4,14 @@ import {
   roleWorkflowForTask,
   type ResolvedTaskCard as TaskCard,
 } from "@openducktor/workflows";
+import { blockedTaskSession } from "@openducktor/core";
 import {
   DEFAULT_APPEARANCE_SETTINGS,
+  type AgentChatRef,
   type AgentSessionRecord,
   type RuntimeKind,
   type RuntimeProfileId,
+  type SessionSnooze,
   type SideChat,
   type SidebarSessionGrouping,
   type WorkspaceRecord,
@@ -30,8 +33,9 @@ import {
   agentSessionIdentityKey,
   toAgentSessionIdentity,
   handoffLinkIdentities,
+  handoffNativeSessionOf,
 } from "../../lib/agent-session-identity";
-import { sideChatIdentity } from "../side-chat-model";
+import { sideChatIdentity, sideChatParentKey as chatKey } from "../side-chat-model";
 import { buildRoleWorkflowState } from "../../lib/agent-workflow-state";
 import { parseTimestamp } from "../../lib/timestamps";
 import {
@@ -81,6 +85,8 @@ export type SessionNavigationWorkspaceSources = {
   taskSessions: ReadonlyMap<string, SessionNavigationRead<AgentSessionRecord[]>>;
   workspaceSessions: SessionNavigationRead<WorkspaceSession[]>;
   sideChats?: SessionNavigationRead<SideChat[]>;
+  /** The snoozes of the workspace. A host without session snoozes has none. */
+  snoozes?: SessionNavigationRead<SessionSnooze[]>;
   workspaceDrafts?: readonly WorkspaceSessionDraft[];
   /** Startup state keyed by draft ID, derived from `StartupAttemptStore`. */
   workspaceDraftStartups?: ReadonlyMap<string, WorkspaceDraftStartupNavigationState>;
@@ -135,6 +141,10 @@ export type SessionNavigationEntry = {
   startedAt: number | null;
   time: SessionNavigationTime;
   fault: string | null;
+  /** The conversation of a saved task session or chat. Snooze commands name it. */
+  chat: AgentChatRef | null;
+  /** The snooze of the conversation. A snoozed entry shows in Snoozed unless it needs you. */
+  snooze: SessionNavigationSnooze | null;
   /** Cached records for the preview. Opening it does not fetch tasks or session history. */
   context:
     | { kind: "task"; task: TaskCard; sessions: readonly AgentSessionRecord[] }
@@ -148,7 +158,9 @@ export type SessionNavigationEntry = {
       };
 };
 
-export type SessionNavigationGroupId = "needs_you" | "running" | "recent";
+export type SessionNavigationSnooze = Pick<SessionSnooze, "snoozedAt" | "wakeAt">;
+
+export type SessionNavigationGroupId = "needs_you" | "running" | "recent" | "snoozed";
 
 export type SessionNavigationGroup = {
   id: SessionNavigationGroupId;
@@ -157,7 +169,13 @@ export type SessionNavigationGroup = {
 
 export type SessionNavigationSourceIssue = {
   workspace: SessionNavigationWorkspace;
-  source: "tasks" | "task_sessions" | "workspace_sessions" | "side_chats" | "live_status";
+  source:
+    | "tasks"
+    | "task_sessions"
+    | "workspace_sessions"
+    | "side_chats"
+    | "snoozes"
+    | "live_status";
   message: string;
 };
 
@@ -168,7 +186,7 @@ type TaskBlockSnapshot = {
 };
 
 export type SessionNavigationModel = {
-  /** Always Needs you, Running, and Recent, in this order. */
+  /** Always Needs you, Running, Recent, and Snoozed, in this order. */
   groups: SessionNavigationGroup[];
   entryCount: number;
   /** True while a source has not answered yet. Entries shown so far stay usable. */
@@ -194,10 +212,11 @@ export const SESSION_NAVIGATION_GROUP_ORDER: readonly SessionNavigationGroupId[]
   "needs_you",
   "running",
   "recent",
+  "snoozed",
 ];
 
 /**
- * Join saved records, task state, live facts, and activity times into the three sidebar groups.
+ * Join saved records, task state, live facts, activity times, and snoozes into the sidebar groups.
  *
  * Only saved task roots and saved, non-archived workspace roots become entries, so live
  * sessions without a saved record never appear. Each entry belongs to exactly one group.
@@ -208,9 +227,10 @@ export const buildSessionNavigationModel = (
 ): SessionNavigationModel => {
   const entries = workspaces.flatMap((sources) => {
     const children = sideChatAttention(sources);
+    const snoozes = snoozesByChat(sources);
     return [
-      ...taskEntries(sources, grouping, children),
-      ...workspaceEntries(sources, children),
+      ...taskEntries(sources, grouping, children, snoozes),
+      ...workspaceEntries(sources, children, snoozes),
       ...workspaceDraftEntries(sources),
     ];
   });
@@ -223,7 +243,7 @@ export const buildSessionNavigationModel = (
   return {
     groups: SESSION_NAVIGATION_GROUP_ORDER.map((id) => ({
       id,
-      entries: (grouped.get(id) ?? []).sort(compareEntries),
+      entries: (grouped.get(id) ?? []).sort(id === "snoozed" ? compareSnoozed : compareEntries),
     })),
     entryCount: entries.length,
     isLoading: workspaces.some(isWorkspaceLoading),
@@ -282,7 +302,7 @@ const taskBlockTarget = (
   if (!taskNeedsInput(task) || read?.status !== "ready" || read.refreshError !== null) {
     return null;
   }
-  const record = latestStartedRecord(read.data);
+  const record = blockedTaskSession(read.data, () => false);
   return record
     ? {
         kind: "task_session",
@@ -361,22 +381,6 @@ const taskSessionTime = (record: AgentSessionRecord): SessionNavigationTime => {
   return startedAt === null ? { kind: "none" } : { kind: "started", at: startedAt };
 };
 
-/** Select the latest started saved session, with a stable identity tie-breaker. */
-const latestStartedRecord = (records: readonly AgentSessionRecord[]): AgentSessionRecord | null => {
-  let latest: AgentSessionRecord | null = null;
-  for (const record of records) {
-    if (!latest || isNewerRecord(record, latest)) {
-      latest = record;
-    }
-  }
-  return latest;
-};
-
-const isNewerRecord = (record: AgentSessionRecord, current: AgentSessionRecord): boolean =>
-  Date.parse(record.startedAt) > Date.parse(current.startedAt) ||
-  (Date.parse(record.startedAt) === Date.parse(current.startedAt) &&
-    agentSessionIdentityKey(record) < agentSessionIdentityKey(current));
-
 /** A child can request attention without changing the parent's running state or pending input. */
 function sideChatAttention(sources: SessionNavigationWorkspaceSources) {
   const parents = new Map<
@@ -408,10 +412,56 @@ function sideChatAttention(sources: SessionNavigationWorkspaceSources) {
   };
 }
 
+type SnoozeOf = (chat: AgentChatRef) => SessionNavigationSnooze | null;
+
+const snoozesByChat = (sources: SessionNavigationWorkspaceSources): SnoozeOf => {
+  const snoozes = new Map<string, SessionNavigationSnooze>();
+  for (const { chat, snoozedAt, wakeAt } of sources.snoozes?.status === "ready"
+    ? sources.snoozes.data
+    : [])
+    snoozes.set(chatKey(chat), { snoozedAt, wakeAt });
+  return (chat) => snoozes.get(chatKey(chat)) ?? null;
+};
+
+/**
+ * Pick the row of a task as if no session were snoozed. When the pick is snoozed, the task row
+ * shows the best session that started after it and is not snoozed, or the task has no row outside
+ * Snoozed. Each snoozed entry has its own row in Snoozed.
+ */
+const taskRows = (candidates: readonly SessionNavigationEntry[]): SessionNavigationEntry[] => {
+  const pick = bestTaskRow(candidates);
+  if (!pick?.snooze) return pick ? [pick] : [];
+  const newer = bestTaskRow(
+    candidates.filter(
+      (entry) =>
+        !entry.snooze &&
+        (entry.startedAt ?? -Infinity) > (pick.startedAt ?? Number.POSITIVE_INFINITY),
+    ),
+  );
+  return newer ? [newer] : [];
+};
+
+/** A running session first, then the newest in its group. */
+const bestTaskRow = (entries: readonly SessionNavigationEntry[]): SessionNavigationEntry | null => {
+  let best: SessionNavigationEntry | null = null;
+  for (const entry of entries) {
+    const running = entry.status.kind === "running";
+    const bestRunning = best?.status.kind === "running";
+    if (
+      !best ||
+      (running && !bestRunning) ||
+      (running === bestRunning && compareEntries(entry, best) < 0)
+    )
+      best = entry;
+  }
+  return best;
+};
+
 const taskEntries = (
   sources: SessionNavigationWorkspaceSources,
   grouping: SidebarSessionGrouping,
   children: ReturnType<typeof sideChatAttention>,
+  snoozeOf: SnoozeOf,
 ): SessionNavigationEntry[] => {
   if (sources.tasks.status !== "ready") return [];
   const { workspace, live } = sources;
@@ -421,12 +471,12 @@ const taskEntries = (
     const read = sources.taskSessions.get(task.id);
     if (read?.status !== "ready") continue;
     const previousMembers = new Set<string>();
-    const firstMembers = new Map<string, string>();
+    const firstMembers = new Map<string, AgentSessionRecord>();
     for (const record of read.data) {
       for (const link of record.handoff?.links ?? []) {
         const { from, to } = handoffLinkIdentities(link);
         previousMembers.add(agentSessionIdentityKey(from));
-        firstMembers.set(agentSessionIdentityKey(to), agentSessionIdentityKey(record));
+        firstMembers.set(agentSessionIdentityKey(to), record);
       }
     }
     const activeRecords = read.data.filter(
@@ -449,6 +499,8 @@ const taskEntries = (
               startedAt: null,
               time: { kind: "none" },
               fault: null,
+              chat: null,
+              snooze: null,
               context: { kind: "task", task, sessions: read.data },
             },
           ),
@@ -456,27 +508,34 @@ const taskEntries = (
       }
       continue;
     }
-    const hasActiveSession =
-      live.kind === "ready" &&
-      activeRecords.some((record) => {
-        const { facts, statusFailure } = sessionLiveFactsOf(live, toAgentSessionIdentity(record));
-        return (
-          facts !== null &&
-          statusFailure === null &&
-          isAgentSessionActivityActive(facts.activityState)
-        );
-      });
-    const blockedRecord =
-      isBlocked && !hasActiveSession ? latestStartedRecord(activeRecords) : null;
-    let latest: SessionNavigationEntry | null = null;
+    const blockedRecord = isBlocked
+      ? blockedTaskSession(read.data, (record) => {
+          if (live.kind !== "ready") return false;
+          const { facts, statusFailure } = sessionLiveFactsOf(live, toAgentSessionIdentity(record));
+          return (
+            facts !== null &&
+            statusFailure === null &&
+            isAgentSessionActivityActive(facts.activityState)
+          );
+        })
+      : null;
+    const candidates: SessionNavigationEntry[] = [];
     let needsInput = false;
     for (const record of activeRecords) {
       const identity = toAgentSessionIdentity(record);
       const liveFacts = sessionLiveFactsOf(live, identity);
       const { facts } = liveFacts;
       const key = agentSessionIdentityKey(identity);
-      const { attention, fault } = children("task:" + (firstMembers.get(key) ?? key), liveFacts);
+      const first = firstMembers.get(key) ?? record;
+      const { attention, fault } = children("task:" + agentSessionIdentityKey(first), liveFacts);
       if (record === blockedRecord) attention.push("blocked");
+      const chat: AgentChatRef = {
+        kind: "task_session",
+        workspaceId: workspace.workspaceId,
+        taskId: task.id,
+        role: record.role,
+        first: handoffNativeSessionOf(first),
+      };
       const entry = navigationEntry(
         {
           kind: "task_session",
@@ -503,6 +562,8 @@ const taskEntries = (
           startedAt: parseTimestamp(record.startedAt),
           time: taskSessionTime(record),
           fault,
+          chat,
+          snooze: snoozeOf(chat),
           context: { kind: "task", task, sessions: read.data },
         },
       );
@@ -515,20 +576,12 @@ const taskEntries = (
         entries.push(entry);
         continue;
       }
-      const running = entry.status.kind === "running";
-      const latestRunning = latest?.status.kind === "running";
-      if (
-        !latest ||
-        (running && !latestRunning) ||
-        (running === latestRunning && compareEntries(entry, latest) < 0)
-      ) {
-        latest = entry;
-      }
+      if (entry.snooze) entries.push(entry);
+      candidates.push(entry);
     }
     // A task awaiting input has no idle row for its past sessions.
-    if (latest && (!needsInput || latest.status.kind === "running")) {
-      entries.push(latest);
-    }
+    for (const row of taskRows(candidates))
+      if (!needsInput || row.status.kind === "running") entries.push(row);
   }
   return entries;
 };
@@ -536,6 +589,7 @@ const taskEntries = (
 const workspaceEntries = (
   sources: SessionNavigationWorkspaceSources,
   children: ReturnType<typeof sideChatAttention>,
+  snoozeOf: SnoozeOf,
 ): SessionNavigationEntry[] => {
   if (sources.workspaceSessions.status !== "ready") return [];
   const { workspace, live, workspaceStartupSessions } = sources;
@@ -555,6 +609,11 @@ const workspaceEntries = (
       !hasRecordTitle && startup?.title?.trim()
         ? startup.title.trim()
         : workspaceSessionTitle(record);
+    const chat: AgentChatRef = {
+      kind: "workspace_session",
+      workspaceId: workspace.workspaceId,
+      sessionId: record.id,
+    };
     const entry = navigationEntry(
       { kind: "workspace_session", workspaceId: workspace.workspaceId, sessionId: record.id },
       {
@@ -571,6 +630,8 @@ const workspaceEntries = (
             ? { kind: "started", at: record.createdAt }
             : { kind: "activity", at: record.lastActivityAt },
         fault,
+        chat,
+        snooze: snoozeOf(chat),
         context: startup?.isStarting
           ? { kind: "workspace", session: record, isStarting: true }
           : { kind: "workspace", session: record },
@@ -614,6 +675,8 @@ const workspaceDraftEntries = (
         startedAt: draft.createdAt,
         time: { kind: "activity", at: draft.updatedAt },
         fault: null,
+        chat: null,
+        snooze: null,
         context: {
           kind: "workspace_draft",
           draftId: draft.id,
@@ -626,14 +689,17 @@ const workspaceDraftEntries = (
   });
 };
 
+/** Attention first, so a snoozed row that needs you shows in Needs you before the host wakes it. */
 const entryGroup = (entry: SessionNavigationEntry): SessionNavigationGroupId => {
   if (entry.attention.length > 0) return "needs_you";
+  if (entry.snooze) return "snoozed";
   if (entry.status.kind === "running") return "running";
   return "recent";
 };
 
+/** Task rows pick by this time as if no session were snoozed. */
 const entryOrderTime = (entry: SessionNavigationEntry): number | null => {
-  if (entryGroup(entry) === "running") return entry.startedAt;
+  if (entry.attention.length === 0 && entry.status.kind === "running") return entry.startedAt;
   return entry.time.kind === "none" ? null : entry.time.at;
 };
 
@@ -654,6 +720,21 @@ const compareEntries = (left: SessionNavigationEntry, right: SessionNavigationEn
     if (rightTime === null) return -1;
     return rightTime - leftTime;
   }
+  if (left.key === right.key) return 0;
+  return left.key < right.key ? -1 : 1;
+};
+
+/** Soonest wake first. Rows without a wake time come last, the most recently snoozed first. */
+const compareSnoozed = (left: SessionNavigationEntry, right: SessionNavigationEntry): number => {
+  const leftWake = left.snooze?.wakeAt ?? null;
+  const rightWake = right.snooze?.wakeAt ?? null;
+  if (leftWake !== rightWake) {
+    if (leftWake === null) return 1;
+    if (rightWake === null) return -1;
+    return leftWake - rightWake;
+  }
+  const snoozedOrder = (right.snooze?.snoozedAt ?? 0) - (left.snooze?.snoozedAt ?? 0);
+  if (snoozedOrder !== 0) return snoozedOrder;
   if (left.key === right.key) return 0;
   return left.key < right.key ? -1 : 1;
 };
@@ -695,6 +776,7 @@ const workspaceIssues = (
   ...taskSessionIssue(sources),
   ...readIssue(sources.workspace, "workspace_sessions", sources.workspaceSessions),
   ...(sources.sideChats ? readIssue(sources.workspace, "side_chats", sources.sideChats) : []),
+  ...(sources.snoozes ? readIssue(sources.workspace, "snoozes", sources.snoozes) : []),
   ...(sources.live.kind === "unavailable"
     ? [
         {
@@ -710,4 +792,5 @@ const isWorkspaceLoading = (sources: SessionNavigationWorkspaceSources): boolean
   sources.tasks.status === "loading" ||
   sources.workspaceSessions.status === "loading" ||
   sources.sideChats?.status === "loading" ||
+  sources.snoozes?.status === "loading" ||
   [...sources.taskSessions.values()].some((read) => read.status === "loading");
