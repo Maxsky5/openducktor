@@ -21,6 +21,7 @@ import {
 } from "@tanstack/react-query";
 import { useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useClientConnection } from "../../connection/client-connection-react";
+import { agentChatKey } from "../../lib/agent-session-identity";
 import type {
   NewWorkspaceSessionDraftStore,
   WorkspaceSessionDraft,
@@ -442,6 +443,9 @@ const sameEntry = (left: SessionNavigationEntry, right: SessionNavigationEntry):
   left.workflowTone === right.workflowTone &&
   left.startedAt === right.startedAt &&
   left.fault === right.fault &&
+  left.snooze?.snoozedAt === right.snooze?.snoozedAt &&
+  left.snooze?.wakeAt === right.snooze?.wakeAt &&
+  (left.chat && agentChatKey(left.chat)) === (right.chat && agentChatKey(right.chat)) &&
   sameTarget(left.target, right.target) &&
   sameWorkspace(left.workspace, right.workspace) &&
   sameItems(left.attention, right.attention) &&

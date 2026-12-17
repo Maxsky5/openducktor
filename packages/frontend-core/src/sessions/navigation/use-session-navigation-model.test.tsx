@@ -25,6 +25,7 @@ import {
   createWireTaskCardFixture,
   createWorkspaceActivityObserverStub,
 } from "../../test-support/shared-test-fixtures";
+import { updateSessionSnooze } from "../../queries/session-snoozes";
 import { useSessionNavigationModel } from "./use-session-navigation-model";
 import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
 
@@ -578,6 +579,45 @@ test("gives a running chat a new entry when it starts to wait on background task
   const waiting = result.current.groups[1]?.entries[0];
   expect(waiting).not.toBe(replying);
   expect(waiting?.status).toEqual({ kind: "running", waitingOnBackground: true });
+});
+
+test("moves a chat to Snoozed with its snooze when the snooze changes", async () => {
+  const chats = [chat("idle", "/alpha", Date.parse("2026-09-30T07:00:00.000Z"))];
+  const connection = createTestClientConnection({
+    client: {
+      sideChatsList: async () => [],
+      sessionSnoozesList: async () => [],
+      tasksList: async () => [],
+      agentSessionsListForTasks: async () => [],
+      workspaceSessionListActive: async () => chats,
+    },
+  });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ClientConnectionProvider connection={connection}>
+      <WorkspaceActivityContext.Provider value={createWorkspaceActivityObserverStub()}>
+        {children}
+      </WorkspaceActivityContext.Provider>
+    </ClientConnectionProvider>
+  );
+  const { result } = renderHook(() => useSessionNavigationModel([alpha], "none").model, {
+    wrapper,
+  });
+  await waitFor(() => expect(result.current.groups[2]?.entries).toHaveLength(1));
+  const chatRef = { kind: "workspace_session" as const, workspaceId: "alpha", sessionId: "idle" };
+
+  act(() =>
+    updateSessionSnooze(connection.queryClient, {
+      workspaceId: "alpha",
+      chat: chatRef,
+      snooze: { chat: chatRef, snoozedAt: 1, wakeAt: 2 },
+    }),
+  );
+
+  // The snoozes read can still run. The change applies when it commits.
+  await waitFor(() =>
+    expect(result.current.groups[3]?.entries[0]?.snooze).toEqual({ snoozedAt: 1, wakeAt: 2 }),
+  );
+  expect(result.current.groups[2]?.entries).toEqual([]);
 });
 
 test("keeps the draft key when moving workspaces and ignores hidden untouched draft removal", async () => {
