@@ -181,19 +181,26 @@ export const pendingInputSessions = (sessions: ReadonlyMap<string, AgentSessionL
 
 /**
  * Reports whether a live change is a new error of the conversation: a live `session_error` of an
- * active session, or a fault of a member session that is not a lost status. A replay never wakes.
+ * active session, or a fault that is not a lost status of a member session or of a live subagent
+ * of an active session. Clients show such a subagent fault on the row. A replay never wakes.
  */
-export const isSnoozeError = (family: SnoozeFamily, envelope: AgentSessionLiveEnvelope) => {
+export const isSnoozeError = (
+  family: SnoozeFamily,
+  envelope: AgentSessionLiveEnvelope,
+  sessions: ReadonlyMap<string, AgentSessionLiveSnapshot>,
+) => {
   if (envelope.type === "transcript_event")
     return (
       envelope.provenance !== "baseline" &&
       envelope.event.type === "session_error" &&
       family.attention.has(agentSessionRefKey(envelope.event.sessionRef))
     );
+  if (envelope.type !== "fault" || envelope.ref === undefined || envelope.statusUnavailable)
+    return false;
+  const key = agentSessionRefKey(envelope.ref);
+  const session = sessions.get(key);
   return (
-    envelope.type === "fault" &&
-    envelope.ref !== undefined &&
-    !envelope.statusUnavailable &&
-    family.members.has(agentSessionRefKey(envelope.ref))
+    family.members.has(key) ||
+    (session !== undefined && reachesTarget(sessions, session, family.attention))
   );
 };

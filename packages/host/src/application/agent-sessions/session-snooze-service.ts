@@ -211,11 +211,16 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
           .attach({ runnerId, workspaceId })
           .pipe(Effect.ensuring(Effect.sync(() => (watch.changed = null))));
         if (watches.get(workspaceId) !== watch) return;
-        const kept = new Map([...watch.sessions].filter(([key]) => changed.has(key)));
+        // A live change during the read is newer than the read, also a removal.
+        const current = watch.sessions;
         watch.sessions = new Map(
           snapshot.sessions.map((session) => [agentSessionRefKey(session.ref), session]),
         );
-        for (const [key, session] of kept) watch.sessions.set(key, session);
+        for (const key of changed) {
+          const session = current.get(key);
+          if (session) watch.sessions.set(key, session);
+          else watch.sessions.delete(key);
+        }
       }
       yield* refreshFamilies(workspaceId, watch);
       evaluate(watch, pendingInputSessions(watch.sessions));
@@ -407,7 +412,7 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
       else if (check?.type === "families") updateFamilies(workspaceId, watch);
       else if (check?.type === "error")
         for (const [key, family] of watch.families)
-          if (isSnoozeError(family, envelope)) wakeEarly(key);
+          if (isSnoozeError(family, envelope, watch.sessions)) wakeEarly(key);
     },
     /** Reads a task change. It ends the snoozes of tasks that closed, left, or lost the session. */
     acceptTask(event: ExternalTaskSyncEvent) {

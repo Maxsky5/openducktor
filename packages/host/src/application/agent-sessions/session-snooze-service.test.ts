@@ -640,6 +640,56 @@ describe("session snoozes", () => {
       ));
 
     test.each([
+      ["a subagent of the active session", "build-1", undefined, true],
+      ["a subagent of a used side chat", "side-1", undefined, true],
+      ["a lost status of a subagent", "build-1", true, false],
+    ] as const)("a fault of %s wakes when the row shows it", (_name, parent, lost, wakes) =>
+      runTest((h) =>
+        Effect.gen(function* () {
+          const chat = h.addTask(record("build-1"));
+          h.sideChats.push({
+            id: "side",
+            kind: "task_session",
+            used: true,
+            readOnly: false,
+            parent: chat,
+            records: [record("side-1")],
+            title: "Side question",
+          });
+          h.sessions.set("build-1", live("build-1"));
+          h.sessions.set("side-1", live("side-1"));
+          yield* h.service.set({ chat, wakeAt: null });
+          h.service.acceptLive({
+            type: "session_upsert",
+            session: live("subagent-1", { parentExternalSessionId: parent }),
+          });
+          h.service.acceptLive(fault("subagent-1", lost));
+          yield* settle;
+
+          expect(h.snoozeKeys()).toEqual(wakes ? [null, "ended"] : [null]);
+        }),
+      ),
+    );
+
+    test("a session that the runtime removes during the runner read stays removed", () =>
+      runTest((h) =>
+        Effect.gen(function* () {
+          h.chats.set("chat-1", chatSession("chat-1"));
+          // The runner read is older than the removal, so its question is gone.
+          h.sessions.set("chat-1-native", live("chat-1-native", question));
+          h.hooks.duringAttach = () =>
+            h.service.acceptLive({
+              type: "session_removed",
+              ref: refOf({ externalSessionId: "chat-1-native" }),
+            });
+          yield* h.service.set({ chat: workspaceChat("chat-1"), wakeAt: null });
+          yield* settle;
+
+          expect(h.snoozeKeys()).toEqual([null]);
+        }),
+      ));
+
+    test.each([
       ["a replayed session error", sessionError("build-1", "baseline")],
       ["a lost status", fault("build-1", true)],
       ["an idle session", { type: "session_upsert", session: live("build-1") }],
