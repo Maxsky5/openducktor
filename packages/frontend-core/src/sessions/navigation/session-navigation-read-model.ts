@@ -30,12 +30,13 @@ import {
   isAgentSessionActivityWorking,
 } from "../../lib/agent-session-activity-state";
 import {
+  agentChatKey,
   agentSessionIdentityKey,
   toAgentSessionIdentity,
   handoffLinkIdentities,
   handoffNativeSessionOf,
 } from "../../lib/agent-session-identity";
-import { sideChatIdentity, sideChatParentKey as chatKey } from "../side-chat-model";
+import { sideChatIdentity } from "../side-chat-model";
 import { buildRoleWorkflowState } from "../../lib/agent-workflow-state";
 import { parseTimestamp } from "../../lib/timestamps";
 import {
@@ -419,8 +420,8 @@ const snoozesByChat = (sources: SessionNavigationWorkspaceSources): SnoozeOf => 
   for (const { chat, snoozedAt, wakeAt } of sources.snoozes?.status === "ready"
     ? sources.snoozes.data
     : [])
-    snoozes.set(chatKey(chat), { snoozedAt, wakeAt });
-  return (chat) => snoozes.get(chatKey(chat)) ?? null;
+    snoozes.set(agentChatKey(chat), { snoozedAt, wakeAt });
+  return (chat) => snoozes.get(agentChatKey(chat)) ?? null;
 };
 
 /**

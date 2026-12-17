@@ -201,9 +201,14 @@ export const sessionEntryDestination = (entry: SessionNavigationEntry): SessionD
 /** What a screen reader hears for a row: its name, its active commands, and whether it is read or starts. */
 export const sessionRowAccessibleLabel = (
   entry: SessionNavigationEntry,
-  { commandCount, unread, starting }: { commandCount: number; unread: boolean; starting: boolean },
+  {
+    commandCount,
+    unread,
+    starting,
+    now,
+  }: { commandCount: number; unread: boolean; starting: boolean; now: number },
 ): string => {
-  const parts = [sessionEntryAccessibleName(entry)];
+  const parts = [sessionEntryAccessibleName(entry, now)];
   if (commandCount > 0) {
     parts.push(`${commandCount} active ${commandCount === 1 ? "command" : "commands"}`);
   }

@@ -9,7 +9,7 @@ import {
   type SideChat,
   type WorkspaceSession,
 } from "@openducktor/contracts";
-import { agentSessionRefKey, blockedTaskSession } from "@openducktor/core";
+import { agentSessionRefKey, blockedTaskSession, liveSessionRootKey } from "@openducktor/core";
 import { hasSameAgentSessionIdentity } from "../../domain/agent-session-identity";
 import { handoffChatKey } from "../../domain/handoff-chat-key";
 
@@ -28,10 +28,11 @@ export type SnoozedConversations = {
 export type SnoozeFamily = {
   /** The active native session of the conversation. Null: the chat has no native session yet. */
   active: AgentSessionLiveRef | null;
-  /** The active sessions of the conversation and of its used, editable side chats. */
+  /**
+   * The active sessions of the conversation and of its used, editable side chats: the rows that
+   * clients mark. The questions and faults of their subagents show on the same rows.
+   */
   attention: Set<string>;
-  /** Every member session of the conversation and of its used, editable side chats. */
-  members: Set<string>;
   /** The task of a task conversation. */
   task: { status: string; records: AgentSessionRecord[] } | null;
 };
@@ -47,36 +48,37 @@ const chatSessionRef = (workspaceId: string, chat: WorkspaceSession): AgentSessi
       }
     : null;
 
-/** The member sessions of a task conversation, first member first and active member last. */
-const taskMembers = (workspaceId: string, first: AgentSessionRecord): AgentSessionLiveRef[] => [
-  { ...pickRef(first), workspaceId },
-  ...(first.handoff?.links ?? []).map(({ runnerId, to }) => ({
-    runnerId,
-    workspaceId,
-    runtimeKind: to.runtimeKind,
-    workingDirectory: to.workingDirectory,
-    externalSessionId: to.externalSessionId,
-  })),
-];
-
-const pickRef = ({
+const pickRef = (
+  workspaceId: string,
+  { runnerId, runtimeKind, workingDirectory, externalSessionId }: AgentSessionRecord,
+): AgentSessionLiveRef => ({
   runnerId,
-  runtimeKind,
-  workingDirectory,
-  externalSessionId,
-}: AgentSessionRecord) => ({
-  runnerId,
+  workspaceId,
   runtimeKind,
   workingDirectory,
   externalSessionId,
 });
 
-const sideChatMembers = (workspaceId: string, sideChat: SideChat): AgentSessionLiveRef[] => {
-  if (sideChat.kind === "workspace_session") {
-    const ref = chatSessionRef(workspaceId, sideChat.record);
-    return ref ? [ref] : [];
-  }
-  return sideChat.records.map((record) => ({ ...pickRef(record), workspaceId }));
+/** The active member of a task conversation: the last session of its handoffs, or its first. */
+const activeTaskMember = (workspaceId: string, first: AgentSessionRecord): AgentSessionLiveRef => {
+  const last = first.handoff?.links.at(-1);
+  return last
+    ? {
+        runnerId: last.runnerId,
+        workspaceId,
+        runtimeKind: last.to.runtimeKind,
+        workingDirectory: last.to.workingDirectory,
+        externalSessionId: last.to.externalSessionId,
+      }
+    : pickRef(workspaceId, first);
+};
+
+/** The active session of a side chat, as the side chat row shows it. */
+const sideChatActive = (workspaceId: string, sideChat: SideChat): AgentSessionLiveRef | null => {
+  if (sideChat.kind === "workspace_session") return chatSessionRef(workspaceId, sideChat.record);
+  const first =
+    sideChat.records.find((record) => record.handoff?.links.length) ?? sideChat.records[0];
+  return first ? activeTaskMember(workspaceId, first) : null;
 };
 
 /**
@@ -88,13 +90,12 @@ export const snoozeFamilyOf = (
   chat: AgentChatRef,
 ): SnoozeFamily | null => {
   const { workspaceId } = data;
-  let members: AgentSessionLiveRef[];
+  let active: AgentSessionLiveRef | null;
   let task: SnoozeFamily["task"] = null;
   if (chat.kind === "workspace_session") {
     const record = data.chats.get(chat.sessionId);
     if (!record || record.archivedAt !== null) return null;
-    const ref = chatSessionRef(workspaceId, record);
-    members = ref ? [ref] : [];
+    active = chatSessionRef(workspaceId, record);
   } else {
     task = data.tasks.get(chat.taskId) ?? null;
     if (!task || task.status === TASK_CLOSED_STATE) return null;
@@ -102,23 +103,19 @@ export const snoozeFamilyOf = (
       (record) => record.role === chat.role && hasSameAgentSessionIdentity(record, chat.first),
     );
     if (!first) return null;
-    members = taskMembers(workspaceId, first);
+    active = activeTaskMember(workspaceId, first);
   }
-  const active = members.at(-1) ?? null;
   const family: SnoozeFamily = {
     active,
     attention: new Set(active ? [agentSessionRefKey(active)] : []),
-    members: new Set(members.map(agentSessionRefKey)),
     task,
   };
   const chatKey = handoffChatKey(chat);
   for (const sideChat of data.sideChats.values()) {
     if (!sideChat.used || sideChat.readOnly || handoffChatKey(sideChat.parent) !== chatKey)
       continue;
-    const sideMembers = sideChatMembers(workspaceId, sideChat);
-    const sideActive = sideMembers.at(-1);
+    const sideActive = sideChatActive(workspaceId, sideChat);
     if (sideActive) family.attention.add(agentSessionRefKey(sideActive));
-    for (const member of sideMembers) family.members.add(agentSessionRefKey(member));
   }
   return family;
 };
@@ -126,47 +123,59 @@ export const snoozeFamilyOf = (
 export const hasPendingInput = (snapshot: AgentSessionLiveSnapshot) =>
   snapshot.pendingApprovals.length > 0 || snapshot.pendingQuestions.length > 0;
 
-/** Pending input or work with a known status, as the clients mark an active session. */
-const isActive = (snapshot: AgentSessionLiveSnapshot | undefined) =>
-  snapshot !== undefined &&
-  (hasPendingInput(snapshot) ||
-    (!snapshot.statusUnavailableReason &&
-      (snapshot.activity === "running" || snapshot.activity === "retrying")));
+/** The root of a live session by the rule that the clients share. */
+const rootOf = (sessions: ReadonlyMap<string, AgentSessionLiveSnapshot>, key: string) =>
+  liveSessionRootKey(key, (current) => {
+    const session = sessions.get(current);
+    if (!session?.parentExternalSessionId) return null;
+    const parent = agentSessionRefKey({
+      ...session.ref,
+      externalSessionId: session.parentExternalSessionId,
+    });
+    return sessions.has(parent) ? parent : null;
+  });
 
-/** Reports whether a session or one of its parent sessions is in `targets`. */
-const reachesTarget = (
-  sessions: ReadonlyMap<string, AgentSessionLiveSnapshot>,
-  snapshot: AgentSessionLiveSnapshot,
-  targets: ReadonlySet<string>,
-) => {
-  const visited = new Set<string>();
-  let current: AgentSessionLiveSnapshot | undefined = snapshot;
-  let key = agentSessionRefKey(snapshot.ref);
-  while (!visited.has(key)) {
-    if (targets.has(key)) return true;
-    visited.add(key);
-    const parent: string | undefined = current?.parentExternalSessionId;
-    if (!current || !parent) return false;
-    key = agentSessionRefKey({ ...current.ref, externalSessionId: parent });
-    current = sessions.get(key);
+/**
+ * The active root sessions, as clients mark a row: the tree has pending input or its root works,
+ * and no session of the tree lost its status. A session with a reported parent is no root.
+ */
+const activeRoots = (sessions: ReadonlyMap<string, AgentSessionLiveSnapshot>) => {
+  const trees = new Map<string, { pending: boolean; lost: boolean }>();
+  for (const [key, session] of sessions) {
+    const root = rootOf(sessions, key);
+    const tree = trees.get(root) ?? { pending: false, lost: false };
+    tree.pending ||= hasPendingInput(session);
+    tree.lost ||= Boolean(session.statusUnavailableReason);
+    trees.set(root, tree);
   }
-  return false;
+  const active = new Set<string>();
+  for (const [root, { pending, lost }] of trees) {
+    const activity = sessions.get(root)?.activity;
+    if (!lost && (pending || activity === "running" || activity === "retrying")) active.add(root);
+  }
+  return active;
 };
 
 /**
- * Reports whether the conversation needs the user now: a pending question or approval in its
- * active sessions or their subagents, or a Blocked task that marks its active session.
+ * Reports whether the conversation needs the user now: a pending question or approval in a tree
+ * that a row of the conversation shows, or a Blocked task that marks its active session.
  */
 export const snoozeNeedsAttention = (
   family: SnoozeFamily,
   sessions: ReadonlyMap<string, AgentSessionLiveSnapshot>,
   pending: readonly AgentSessionLiveSnapshot[],
 ) => {
-  if (pending.some((snapshot) => reachesTarget(sessions, snapshot, family.attention))) return true;
+  if (
+    pending.some((snapshot) =>
+      family.attention.has(rootOf(sessions, agentSessionRefKey(snapshot.ref))),
+    )
+  )
+    return true;
   const { task, active } = family;
   if (!task || !active || task.status !== TASK_BLOCKED_STATE) return false;
+  const roots = activeRoots(sessions);
   const marked = blockedTaskSession(task.records, (record) =>
-    isActive(sessions.get(agentSessionRefKey({ ...record, workspaceId: active.workspaceId }))),
+    roots.has(agentSessionRefKey({ ...record, workspaceId: active.workspaceId })),
   );
   return (
     marked !== null &&
@@ -180,9 +189,9 @@ export const pendingInputSessions = (sessions: ReadonlyMap<string, AgentSessionL
   [...sessions.values()].filter(hasPendingInput);
 
 /**
- * Reports whether a live change is a new error of the conversation: a live `session_error` of an
- * active session, or a fault that is not a lost status of a member session or of a live subagent
- * of an active session. Clients show such a subagent fault on the row. A replay never wakes.
+ * Reports whether a live change is a new error that a row of the conversation shows: a live
+ * `session_error` of an active session, or a fault that is not a lost status in the tree of an
+ * active session. A replay never wakes.
  */
 export const isSnoozeError = (
   family: SnoozeFamily,
@@ -195,12 +204,10 @@ export const isSnoozeError = (
       envelope.event.type === "session_error" &&
       family.attention.has(agentSessionRefKey(envelope.event.sessionRef))
     );
-  if (envelope.type !== "fault" || envelope.ref === undefined || envelope.statusUnavailable)
-    return false;
-  const key = agentSessionRefKey(envelope.ref);
-  const session = sessions.get(key);
   return (
-    family.members.has(key) ||
-    (session !== undefined && reachesTarget(sessions, session, family.attention))
+    envelope.type === "fault" &&
+    envelope.ref !== undefined &&
+    !envelope.statusUnavailable &&
+    family.attention.has(rootOf(sessions, agentSessionRefKey(envelope.ref)))
   );
 };

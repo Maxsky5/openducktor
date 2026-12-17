@@ -37,7 +37,7 @@ import { useRequiredContext } from "@openducktor/frontend-core/app-state/app-sta
 import { useArchiveWorkspaceSession } from "@openducktor/frontend-core/workspace-sessions/use-archive-workspace-session";
 import { readFallbackWorkspaceSessionId } from "@openducktor/frontend-core/queries/workspace-sessions";
 import type { SessionNavigationWorkspace } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
-import { sideChatParentKey as chatKey } from "@openducktor/frontend-core/sessions/side-chat-model";
+import { agentChatKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { SessionSnoozeDialog } from "./session-snooze-dialog";
 
 type SessionMenuTarget =
@@ -197,7 +197,7 @@ export function SessionMenuProvider({ children }: { children: ReactNode }): Reac
 }
 
 const sessionMenuDialogKey = (dialog: SessionMenuTarget): string => {
-  if (dialog.action === "snooze_custom") return `${dialog.action}:${chatKey(dialog.chat)}`;
+  if (dialog.action === "snooze_custom") return `${dialog.action}:${agentChatKey(dialog.chat)}`;
   if (dialog.action === "discard_draft")
     return `${dialog.action}:${dialog.workspace.workspaceId}:${dialog.draftId}`;
   return `${dialog.action}:${dialog.workspace.workspaceId}:${dialog.record.id}`;

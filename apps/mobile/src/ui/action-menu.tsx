@@ -225,7 +225,6 @@ function MenuCard<Id extends string>({
   const columns = submenu
     ? splitMenuColumns(orderMenuItems(submenu.items), menuColumns.length)
     : menuColumns;
-  const heading = submenu ? submenu.title : title;
   useAnnounce(submenu?.title);
   // One open menu commits at most one choice, so a second tap during the close fade is ignored.
   const chosenRef = useRef(false);
@@ -238,11 +237,27 @@ function MenuCard<Id extends string>({
     chosenRef.current = true;
     onChoose(item.id);
   };
+  const theme = useAppTheme();
   return (
     <View style={styles.content}>
-      {heading ? (
+      {submenu ? (
+        // The submenu title goes back to the items, as the back control of a native submenu.
+        <Touchable
+          feedback="highlight"
+          onPress={() => setSubmenu(null)}
+          radius={theme.radius.md}
+          accessibilityRole="button"
+          accessibilityLabel={`Back, ${submenu.title}`}
+          style={styles.back}
+        >
+          <Icon name="chevron-left" size={15} colorValue={theme.colors.tertiaryLabel} />
+          <Text variant="caption2" tone="tertiary" overline numberOfLines={1}>
+            {submenu.title}
+          </Text>
+        </Touchable>
+      ) : title ? (
         <Text variant="caption2" tone="tertiary" overline numberOfLines={1} style={styles.title}>
-          {heading}
+          {title}
         </Text>
       ) : null}
       {/* A menu taller than the space beside its trigger, such as a long session history, scrolls. */}
@@ -356,6 +371,14 @@ const styles = StyleSheet.create((theme) => ({
   columns: { flexDirection: "row" },
   column: { flex: 1, minWidth: 0 },
   title: { paddingHorizontal: 10, paddingTop: 8, paddingBottom: 10 },
+  back: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 6,
+    paddingTop: 8,
+    paddingBottom: 10,
+  },
   item: {
     minHeight: MENU_ITEM_HEIGHT - 2,
     flexDirection: "row",

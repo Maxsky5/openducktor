@@ -338,13 +338,14 @@ const SessionRow = memo(function SessionRow({
   const readStatusId = useId();
   const commands = useSessionCommands(entry);
   const commandCount = commands.status === "ready" ? commands.commands.length : 0;
+  const accessibleName = useMinuteClockLabel((now) => sessionEntryAccessibleName(entry, now));
   return (
     <SessionEntryPreview entry={entry} isVisible={isVisible} onOpen={onOpen}>
       <button
         type="button"
         aria-current={isSelected ? "true" : undefined}
         aria-label={
-          sessionEntryAccessibleName(entry) +
+          (accessibleName ?? "") +
           (commandCount > 0
             ? `, ${commandCount} active ${commandCount === 1 ? "command" : "commands"}`
             : "")

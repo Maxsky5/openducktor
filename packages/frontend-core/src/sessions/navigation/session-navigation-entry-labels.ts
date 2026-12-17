@@ -98,7 +98,8 @@ export const sessionEntryTimeText = (entry: SessionNavigationEntry, now: number)
 export const sessionEntryShortTime = (entry: SessionNavigationEntry, now: number): string | null =>
   entry.time.kind === "none" ? null : formatElapsedShort(now - entry.time.at);
 
-export const sessionEntryAccessibleName = (entry: SessionNavigationEntry): string => {
+/** `now` dates the wake time of a snoozed row. Read it from the minute clock. */
+export const sessionEntryAccessibleName = (entry: SessionNavigationEntry, now: number): string => {
   const role = sessionEntryRoleLabel(entry);
   const parts = [
     entry.title,
@@ -111,6 +112,6 @@ export const sessionEntryAccessibleName = (entry: SessionNavigationEntry): strin
     parts.push(`Task status: ${statusLabel(entry.context.task.sharedState)}`);
   if (runtime) parts.push(`${runtime} runtime`);
   if (entry.fault) parts.push(`Observation fault: ${entry.fault}`);
-  if (entry.snooze) parts.push(sessionSnoozeText(entry.snooze, Date.now()));
+  if (entry.snooze) parts.push(sessionSnoozeText(entry.snooze, now));
   return parts.join(", ");
 };

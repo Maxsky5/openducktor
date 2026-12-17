@@ -451,6 +451,7 @@ describe("sessionRowAccessibleLabel", () => {
       commandCount: 0,
       unread: false,
       starting: false,
+      now: NOW,
     });
     expect(name.length).toBeGreaterThan(0);
     expect(name).not.toContain("Unread");
@@ -462,12 +463,13 @@ describe("sessionRowAccessibleLabel", () => {
       commandCount: 0,
       unread: false,
       starting: false,
+      now: NOW,
     });
-    expect(sessionRowAccessibleLabel(row, { commandCount: 1, unread: true, starting: true })).toBe(
-      `${name}, 1 active command, Unread, Starting`,
-    );
     expect(
-      sessionRowAccessibleLabel(row, { commandCount: 2, unread: false, starting: false }),
+      sessionRowAccessibleLabel(row, { commandCount: 1, unread: true, starting: true, now: NOW }),
+    ).toBe(`${name}, 1 active command, Unread, Starting`);
+    expect(
+      sessionRowAccessibleLabel(row, { commandCount: 2, unread: false, starting: false, now: NOW }),
     ).toBe(`${name}, 2 active commands`);
   });
 });

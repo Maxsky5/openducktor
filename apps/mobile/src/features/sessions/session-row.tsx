@@ -318,7 +318,10 @@ export const SessionRow = memo(function SessionRow({
   const swipe = resolveSwipeAction(entry, starting, archive, discardDraft);
   const notStarted = sessionEntryDestination(entry).kind === "not_started";
   const commandCount = useSessionCommandCount(entry);
-  const label = sessionRowAccessibleLabel(entry, { commandCount, unread, starting: rowStarting });
+  const label =
+    useMinuteClockLabel((now) =>
+      sessionRowAccessibleLabel(entry, { commandCount, unread, starting: rowStarting, now }),
+    ) ?? undefined;
   const surface = styles[SURFACE_STYLES[sessionRowSurface(entry)]];
 
   return (

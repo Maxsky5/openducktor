@@ -1,3 +1,4 @@
+import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
 import { SessionPositionHint } from "@/features/shortcuts/position-hint";
 import { CircleAlert } from "lucide-react";
 import { memo, useId, type ReactElement } from "react";
@@ -130,12 +131,13 @@ const SessionRailIcon = memo(function SessionRailIcon({
   const unread = useSessionUnread(entry);
   const Icon = sessionEntryIcon(entry);
   const readStatusId = useId();
+  const accessibleName = useMinuteClockLabel((now) => sessionEntryAccessibleName(entry, now));
   return (
     <SessionEntryPreview entry={entry} isVisible={isVisible} onOpen={onOpen}>
       <button
         type="button"
         aria-current={isSelected ? "true" : undefined}
-        aria-label={sessionEntryAccessibleName(entry)}
+        aria-label={accessibleName ?? undefined}
         aria-describedby={readStatusId}
         onClick={() => onOpen(entry)}
         className={cn(

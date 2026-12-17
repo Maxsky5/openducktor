@@ -599,6 +599,28 @@ describe("session snoozes", () => {
         }),
       ));
 
+    test("a question in a subagent of another session keeps a Blocked task on that session", () =>
+      runTest((h) =>
+        Effect.gen(function* () {
+          const older = record("build-1", { startedAt: "2026-06-10T09:00:00.000Z" });
+          const snoozed = record("build-2");
+          const chat = h.addTask(snoozed, { status: "blocked", records: [older, snoozed] });
+          h.sessions.set("build-1", live("build-1"));
+          h.sessions.set(
+            "subagent-1",
+            live("subagent-1", { ...question, parentExternalSessionId: "build-1" }),
+          );
+          yield* h.service.set({ chat, wakeAt: null });
+          yield* settle;
+          // Clients count the subagent question for build-1, so the task marks no session.
+          expect(h.events).toHaveLength(1);
+
+          h.service.acceptLive({ type: "session_upsert", session: live("subagent-1") });
+          yield* settle;
+          expect(h.events.at(-1)).toMatchObject({ chat, snooze: null });
+        }),
+      ));
+
     test("a live session error of the active session or a used side chat wakes", () =>
       runTest((h) =>
         Effect.gen(function* () {

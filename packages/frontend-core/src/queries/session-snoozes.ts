@@ -9,13 +9,13 @@ import type {
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { connectionHost } from "../connection/client-connection";
 import {
+  agentChatKey,
   handoffLinkIdentities,
   matchesAgentSessionIdentity,
   toAgentSessionIdentity,
 } from "../lib/agent-session-identity";
 import { workspaceSessionReadKey } from "../sessions/navigation/session-read-keys";
 import { sessionReadStateKey } from "../sessions/navigation/session-read-state-store";
-import { sideChatParentKey as chatKey } from "../sessions/side-chat-model";
 import { agentSessionQueryKeys } from "./agent-sessions";
 import { createSessionListQueries } from "./session-list-queries";
 import { workspaceSessionQueryKeys } from "./workspace-sessions";
@@ -28,8 +28,8 @@ const { sessionQueryOptions, retainUpdate } = createSessionListQueries<SnoozeCha
 const snoozesKey = ({ workspaceId }: WorkspaceRef) => ["session-snoozes", workspaceId] as const;
 
 function applyChange(snoozes: SessionSnooze[], { chat, snooze }: SnoozeChange) {
-  const key = chatKey(chat);
-  const next = snoozes.filter((entry) => chatKey(entry.chat) !== key);
+  const key = agentChatKey(chat);
+  const next = snoozes.filter((entry) => agentChatKey(entry.chat) !== key);
   if (snooze) next.push(snooze);
   return next;
 }
@@ -52,7 +52,7 @@ const timedWakeListeners = new WeakMap<QueryClient, Set<TimedWakeListener>>();
 /** Applies one ordered snooze change. A timed wake also tells the listeners of this client. */
 export function updateSessionSnooze(client: QueryClient, change: SnoozeChange) {
   const key = snoozesKey(change);
-  retainUpdate(client, key, chatKey(change.chat), change);
+  retainUpdate(client, key, agentChatKey(change.chat), change);
   client.setQueryData<SessionSnooze[]>(key, (current) => current && applyChange(current, change));
   if (change.timedWake)
     for (const listener of timedWakeListeners.get(client) ?? []) listener(change.chat);
