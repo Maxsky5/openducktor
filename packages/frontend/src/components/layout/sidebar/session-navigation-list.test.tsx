@@ -46,6 +46,27 @@ describe("SessionNavigationList", () => {
   // Rows read the minute clock, so the sample times are relative to a fixed system time.
   beforeEach(() => setSystemTime(new Date(NOW)));
   afterEach(() => setSystemTime());
+  test("a focused row that moves to another group keeps the focus", () => {
+    const entry = workspaceSessionEntry("moving");
+    const snoozed = { ...entry, snooze: { snoozedAt: NOW, wakeAt: NOW + 3_600_000 } };
+    const list = (model: ReturnType<typeof navigationModel>) => (
+      <SessionNavigationTestProvider selection={{ entryKey: null, visibleKey: null }}>
+        <SessionNavigationList model={model} onOpen={() => {}} onRetry={() => {}} />
+      </SessionNavigationTestProvider>
+    );
+    const view = render(list(navigationModel({ recent: [entry] })));
+    try {
+      view.getByRole("button", { name: /^Chat moving/ }).focus();
+      view.rerender(list(navigationModel({ snoozed: [snoozed] })));
+      const moved = within(view.getByRole("region", { name: "Snoozed" })).getByRole("button", {
+        name: /^Chat moving/,
+      });
+      expect(document.activeElement).toBe(moved);
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("a new selection marks the rows without rendering the groups again", () => {
     const entries = [workspaceSessionEntry("first"), workspaceSessionEntry("second")];
     const model = navigationModel({ recent: entries });
