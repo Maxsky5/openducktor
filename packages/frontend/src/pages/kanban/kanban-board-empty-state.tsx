@@ -5,8 +5,7 @@ import {
 import { useRequiredTaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { Columns3, Plus, SlidersHorizontal } from "lucide-react";
 import type { ReactElement } from "react";
-import { useSettingsModal } from "@/components/features/settings/settings-modal";
-import { Button } from "@/components/ui/button";
+import { useSettingsModal } from "@/components/features/settings/settings-modal-context";
 import { ShortcutButton } from "@/features/shortcuts/shortcut-controls";
 import { useActiveWorkspace, useChecksState } from "@/state/app-state-provider";
 
@@ -51,14 +50,16 @@ export function KanbanBoardEmptyState(): ReactElement {
             <Plus data-icon="inline-start" aria-hidden="true" />
             New task
           </ShortcutButton>
-          <Button
+          <ShortcutButton
+            shortcutId="settings:kanban"
+            title="Kanban settings"
             type="button"
             variant="outline"
             onClick={() => openSettings({ deepLink: { kind: "global", section: "kanban" } })}
           >
             <SlidersHorizontal data-icon="inline-start" aria-hidden="true" />
             Kanban settings
-          </Button>
+          </ShortcutButton>
         </div>
       </div>
     </div>

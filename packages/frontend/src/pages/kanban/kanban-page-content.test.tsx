@@ -414,6 +414,10 @@ describe("KanbanPageContent", () => {
     try {
       const board = view.getByRole("region", { name: "Kanban board" });
       expect(board.textContent?.trim()).not.toBe("");
+      expect(view.getByRole("heading", { name: "No tasks to show" })).toBeDefined();
+      expect(view.getByRole("button", { name: "New task" })).toBeDefined();
+      expect(view.getByRole("button", { name: "Kanban settings" })).toBeDefined();
+      expect(view.queryByRole("region", { name: "Backlog lane" })).toBeNull();
     } finally {
       view.unmount();
     }
