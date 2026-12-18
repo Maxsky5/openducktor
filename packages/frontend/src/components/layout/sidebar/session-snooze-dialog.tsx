@@ -59,6 +59,7 @@ export function SessionSnoozeDialog({
     const reason = await submitCustomSnooze({
       fields: { date, time },
       now: Date.now(),
+      // Only a valid time reaches the host, so only a host call shows the spinner.
       snooze: (wakeAt) => {
         setError(null);
         setIsPending(true);

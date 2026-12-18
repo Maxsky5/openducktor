@@ -705,15 +705,15 @@ const entryOrderTime = (entry: SessionNavigationEntry): number | null => {
   return entry.time.kind === "none" ? null : entry.time.at;
 };
 
-/**
- * Drafts sit at the top of Recent ordered newest-updated first, ahead of saved recent sessions.
- * Running uses start time; other groups use activity. Newest first, then the stable key.
- */
 const compareKeys = (left: SessionNavigationEntry, right: SessionNavigationEntry): number => {
   if (left.key === right.key) return 0;
   return left.key < right.key ? -1 : 1;
 };
 
+/**
+ * Drafts sit at the top of Recent ordered newest-updated first, ahead of saved recent sessions.
+ * Running uses start time; other groups use activity. Newest first, then the stable key.
+ */
 const compareEntries = (left: SessionNavigationEntry, right: SessionNavigationEntry): number => {
   const leftIsDraft = left.context.kind === "workspace_draft";
   const rightIsDraft = right.context.kind === "workspace_draft";

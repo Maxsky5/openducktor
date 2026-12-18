@@ -114,7 +114,7 @@ function SessionSnoozeChoices({
   return (
     <>
       {sessionSnoozeChoices(now).map((choice) => {
-        if (choice.id === "until_needed")
+        if (choice.id === "until_needed") {
           return (
             <Fragment key={choice.id}>
               <ContextMenuSeparator />
@@ -123,6 +123,7 @@ function SessionSnoozeChoices({
               </ContextMenuItem>
             </Fragment>
           );
+        }
         if (choice.id === "custom") {
           return (
             <ContextMenuItem key={choice.id} className="cursor-pointer" onSelect={onCustom}>
