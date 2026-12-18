@@ -95,6 +95,10 @@ host_is_ours() {
   descends_from "$HOST_PID" "$LAUNCHER_PID"
 }
 
+browser_session_open() {
+  agent-browser session list 2>/dev/null | grep "odt-verify-$RUN\$" >/dev/null
+}
+
 host_database() {
   lsof -Fn -p "$1" 2>/dev/null | sed -n 's/^n\(.*\/database\.sqlite\)$/\1/p' | sed -n 1p
 }
@@ -280,7 +284,7 @@ cmd_doctor() {
   tail -c +"$((LOG_OFFSET + 1))" "$RUN_DIR/evidence/launcher.log" | sed $'s/\x1b\\[[0-9;]*m//g' |
     sed -n 's/.*INFO \(The [A-Za-z]* runtime\) [0-9a-f-]* is ready: [^,]*, version \(.*\)\./\1 is ready: \2/p' |
     while read -r line; do info "$line"; done
-  if agent-browser session list 2>/dev/null | grep "odt-verify-$RUN\$" >/dev/null; then
+  if browser_session_open; then
     info "agent-browser session odt-verify-$RUN is open"
   fi
   return "$status"
@@ -302,7 +306,7 @@ cmd_stop() {
     sleep 1
     waited=$((waited + 1))
   done
-  if agent-browser session list 2>/dev/null | grep "odt-verify-$RUN\$" >/dev/null; then
+  if browser_session_open; then
     agent-browser --session "odt-verify-$RUN" close >/dev/null
   fi
   if [[ -d $CONFIG_DIR/logs ]]; then

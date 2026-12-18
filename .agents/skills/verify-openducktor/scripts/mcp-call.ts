@@ -47,7 +47,10 @@ createInterface({ input: server.stdout }).on("line", (line) => {
     return;
   }
   if (message.id !== 2) return;
-  if (message.error) finish(message.error, 1);
+  if (message.error) {
+    finish(message.error, 1);
+    return;
+  }
   const { result } = message;
   finish(result.structuredContent ?? result.content, result.isError ? 1 : 0);
 });

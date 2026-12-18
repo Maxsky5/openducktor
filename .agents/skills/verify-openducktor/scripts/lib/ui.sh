@@ -71,12 +71,17 @@ fill_workspace_name() {
   fill_field "Workspace name" "$WORKSPACE_NAME"
 }
 
-workspace_count() { sqlite3 -readonly "$CONFIG_DIR/database.sqlite" "select count(*) from workspaces where $1"; }
+# Counts all workspaces, or the workspaces with the given ID.
+count_workspaces() {
+  local where=1
+  [[ -z ${1:-} ]] || where="workspace_id = '$1'"
+  sqlite3 -readonly "$CONFIG_DIR/database.sqlite" "select count(*) from workspaces where $where"
+}
 
 cmd_onboard() {
   load_state "$1"
   host_is_ours || fail "Run '$RUN' has no live host. Run: odt-verify doctor $RUN"
-  [[ $(workspace_count 1) == 0 ]] ||
+  [[ $(count_workspaces) == 0 ]] ||
     fail "Run '$RUN' already has workspaces. Onboarding needs a run started with: odt-verify launch <run> --empty"
   open_app ""
   wait_for "onboarding shows" --text "Set up your local coding workspace"
@@ -95,7 +100,7 @@ cmd_onboard() {
   wait_for "the welcome tour closes" --fn "!document.querySelector('[role=dialog]')"
   wait_for "the Kanban board shows" --text "Kanban Board"
   ab screenshot "$RUN_DIR/evidence/onboard-kanban.png" >/dev/null || fail "Could not save the screenshot."
-  [[ $(workspace_count 1) == 1 && $(workspace_count "workspace_id = '$WORKSPACE_NAME'") == 1 ]] ||
+  [[ $(count_workspaces) == 1 && $(count_workspaces "$WORKSPACE_NAME") == 1 ]] ||
     fail "The workspaces table has no single row '$WORKSPACE_NAME'. Run: odt-verify db $RUN 'select * from workspaces'"
   ok "workspace '$WORKSPACE_NAME' is open on the Kanban board; screenshot evidence/onboard-kanban.png"
 }
@@ -103,7 +108,7 @@ cmd_onboard() {
 cmd_add_scratch() {
   load_state "$1"
   host_is_ours || fail "Run '$RUN' has no live host. Run: odt-verify doctor $RUN"
-  [[ $(workspace_count "workspace_id = '$WORKSPACE_NAME'") == 0 ]] ||
+  [[ $(count_workspaces "$WORKSPACE_NAME") == 0 ]] ||
     fail "Run '$RUN' already has workspace '$WORKSPACE_NAME'."
   open_app kanban
   press "Open repository"
@@ -118,7 +123,7 @@ cmd_add_scratch() {
   wait_for "the dialog closes" --fn "!document.querySelector('[role=dialog]')"
   wait_for "workspace '$WORKSPACE_NAME' is selected" --fn "[...document.querySelectorAll('button')].some((b) => b.getAttribute('aria-label') === 'New task in $WORKSPACE_NAME')"
   ab screenshot "$RUN_DIR/evidence/add-scratch.png" >/dev/null || fail "Could not save the screenshot."
-  [[ $(workspace_count "workspace_id = '$WORKSPACE_NAME'") == 1 ]] ||
+  [[ $(count_workspaces "$WORKSPACE_NAME") == 1 ]] ||
     fail "The workspaces table has no row '$WORKSPACE_NAME'. Run: odt-verify db $RUN 'select * from workspaces'"
   ok "workspace '$WORKSPACE_NAME' is open; its task worktrees go to $CONFIG_DIR/worktrees/$WORKSPACE_NAME"
 }
