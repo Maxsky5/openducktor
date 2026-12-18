@@ -21,7 +21,6 @@ import type { SettingsConfigError } from "../../ports/settings-config-port";
 import type { AgentSessionLiveStateService } from "./agent-session-live-state-service.types";
 import { liveEnvelopeWorkspaceId } from "./live-envelope-workspace";
 import {
-  isSnoozeError,
   pendingInputSessions,
   sideChatsByParent,
   snoozeAttentionCheck,
@@ -41,6 +40,12 @@ const CHECK_INTERVAL_MS = 60_000;
 
 type SnoozeChanged = Extract<AgentSessionLiveEnvelope, { type: "session_snooze_changed" }>;
 
+export type SnoozeFailureKind = "watch" | "wake";
+
+type CheckRead = "families" | "saved" | "runner";
+/** A check with a later read does all the work of a check with an earlier read. */
+const CHECK_READS: readonly CheckRead[] = ["families", "saved", "runner"];
+
 /** The ended snooze of a timed wake, for the **Snooze ended** notification. */
 export type SnoozeEnded = {
   chat: AgentChatRef;
@@ -58,8 +63,11 @@ type Dependencies = SnoozeConversationReads & {
   publish: (envelope: SnoozeChanged) => void;
   /** Sends **Snooze ended**. A closed workspace sends nothing. */
   notifySnoozeEnded: (workspaceId: string, ended: SnoozeEnded) => void;
-  /** Reports a failure of the snoozes of a workspace. `null` clears it. */
-  reportHealth: (workspaceId: string, message: string | null) => void;
+  /**
+   * Reports a failure of the snoozes of a workspace: of its watch, which wakes early, or of a
+   * timed wake. `null` clears it.
+   */
+  reportHealth: (workspaceId: string, kind: SnoozeFailureKind, message: string | null) => void;
 };
 
 /** The conversation of a key, without the fields that the key does not keep. */
@@ -77,8 +85,15 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
   /** Every snooze of the host by conversation key, also of closed workspaces. */
   const snoozes = new Map<string, SessionSnooze>();
   const watches = new Map<string, SnoozeWatch>();
-  /** Workspaces whose timed wake failed, so a later success clears the report. */
-  const failedWakes = new Set<string>();
+  /** The workspaces with a reported failure of each kind, so a later success clears the report. */
+  const failed = {
+    watch: new Set<string>(),
+    wake: new Set<string>(),
+  } satisfies Record<SnoozeFailureKind, Set<string>>;
+  /** The read of the check that waits in the lane of each workspace. Later requests join it. */
+  const queuedChecks = new Map<string, CheckRead>();
+  /** A task mutation reports its event twice: before and after it reads the task snapshots. */
+  let lastTaskEventId: string | null = null;
   // One lane for each workspace keeps the saved snoozes and this index in the same order.
   const gate = createSerialGate();
   const scope = Scope.makeUnsafe();
@@ -92,6 +107,14 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
     timerChange = Deferred.makeUnsafe<void>();
     Deferred.doneUnsafe(previous, Effect.void);
   };
+  const reportFailure = (workspaceId: string, kind: SnoozeFailureKind, message: string) => {
+    failed[kind].add(workspaceId);
+    deps.reportHealth(workspaceId, kind, message);
+  };
+  const clearFailure = (workspaceId: string, kind: SnoozeFailureKind) => {
+    if (failed[kind].delete(workspaceId)) deps.reportHealth(workspaceId, kind, null);
+  };
+  /** Runs a change of the watch of a workspace. A failure stays reported until a check succeeds. */
   const background = (workspaceId: string, prefix: string, effect: Effect.Effect<void, unknown>) =>
     run?.(
       effect.pipe(
@@ -99,7 +122,7 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
           Cause.hasInterruptsOnly(cause)
             ? Effect.void
             : Effect.sync(() =>
-                deps.reportHealth(workspaceId, healthMessage(prefix, causeMessage(cause))),
+                reportFailure(workspaceId, "watch", healthMessage(prefix, causeMessage(cause))),
               ),
         ),
       ),
@@ -111,7 +134,10 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
   const syncWatches = () => {
     const wanted = new Set([...snoozes.values()].map(({ chat }) => chat.workspaceId));
     for (const workspaceId of watches.keys())
-      if (!wanted.has(workspaceId) || !open.has(workspaceId)) watches.delete(workspaceId);
+      if (!wanted.has(workspaceId) || !open.has(workspaceId)) {
+        watches.delete(workspaceId);
+        clearFailure(workspaceId, "watch");
+      }
     for (const workspaceId of wanted)
       if (open.has(workspaceId) && !watches.has(workspaceId)) {
         watches.set(workspaceId, emptySnoozeWatch());
@@ -179,7 +205,7 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
    * families, ends the snoozes that left the session list, and wakes the conversations that need
    * the user.
    */
-  const checkWatch = (workspaceId: string, read: "families" | "saved" | "runner") =>
+  const checkWatch = (workspaceId: string, read: CheckRead) =>
     Effect.gen(function* () {
       const watch = watches.get(workspaceId);
       if (!watch) return;
@@ -222,10 +248,30 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
       }
       for (const chat of left) yield* endLocked(chat, false);
       evaluate(watch, pendingInputSessions(watch.sessions));
+      clearFailure(workspaceId, "watch");
     });
-  const queueCheck = (workspaceId: string, read: "families" | "saved" | "runner") => {
-    if (watches.has(workspaceId))
-      background(workspaceId, watchFailure, gate.run(workspaceId, checkWatch(workspaceId, read)));
+  /** Queues a check. A check that waits in the lane takes the request, with the later read. */
+  const queueCheck = (workspaceId: string, read: CheckRead) => {
+    if (!run || !watches.has(workspaceId)) return;
+    const queued = queuedChecks.get(workspaceId);
+    if (queued !== undefined) {
+      if (CHECK_READS.indexOf(read) > CHECK_READS.indexOf(queued))
+        queuedChecks.set(workspaceId, read);
+      return;
+    }
+    queuedChecks.set(workspaceId, read);
+    background(
+      workspaceId,
+      watchFailure,
+      gate.run(
+        workspaceId,
+        Effect.suspend(() => {
+          const next = queuedChecks.get(workspaceId) ?? read;
+          queuedChecks.delete(workspaceId);
+          return checkWatch(workspaceId, next);
+        }),
+      ),
+    );
   };
 
   /** The active native session of a conversation, for the navigation of **Snooze ended**. */
@@ -244,13 +290,14 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
           snoozes.get(key) === snooze ? endLocked(snooze.chat, true) : Effect.succeed(null),
         ),
       );
-      if (failedWakes.delete(workspaceId)) deps.reportHealth(workspaceId, null);
+      clearFailure(workspaceId, "wake");
       if (!removed || !open.has(workspaceId)) return;
       const active = yield* activeSessionOf(removed.chat).pipe(
         Effect.catch((error) =>
           Effect.sync(() => {
-            deps.reportHealth(
+            reportFailure(
               workspaceId,
+              "wake",
               healthMessage("A snooze ended without its notification.", errorMessage(error)),
             );
             return null;
@@ -272,9 +319,9 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
     }).pipe(
       Effect.catch((error) =>
         Effect.sync(() => {
-          failedWakes.add(workspaceId);
-          deps.reportHealth(
+          reportFailure(
             workspaceId,
+            "wake",
             healthMessage(
               "A snoozed session could not wake. OpenDucktor tries again in one minute.",
               errorMessage(error),
@@ -365,16 +412,8 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
         changeTimer();
         if (!open.has(workspaceId)) return;
         if (!watches.has(workspaceId)) watches.set(workspaceId, emptySnoozeWatch());
-        // A set that races with a question or an error wakes at once.
-        yield* gate
-          .run(workspaceId, checkWatch(workspaceId, "runner"))
-          .pipe(
-            Effect.catch((error) =>
-              Effect.sync(() =>
-                deps.reportHealth(workspaceId, healthMessage(watchFailure, errorMessage(error))),
-              ),
-            ),
-          );
+        // A set that races with a question or an error wakes at the check after it.
+        queueCheck(workspaceId, "runner");
       }),
     /** Ends a snooze. A conversation without a snooze stays unchanged. */
     wake: ({ chat }: SessionSnoozeWake) => end(chat),
@@ -389,11 +428,12 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
       else if (check?.type === "families") queueCheck(workspaceId, "families");
       else if (check?.type === "error")
         for (const [key, family] of watch.families)
-          if (isSnoozeError(family, envelope, watch.sessions)) wakeEarly(key);
+          if (family.attention.has(check.key)) wakeEarly(key);
     },
     /** Reads a task change. It ends the snoozes of tasks that closed, left, or lost the session. */
     acceptTask(event: ExternalTaskSyncEvent) {
-      if (event.kind !== "tasks_updated") return;
+      if (event.kind !== "tasks_updated" || event.eventId === lastTaskEventId) return;
+      lastTaskEventId = event.eventId;
       const named = new Set([...event.taskIds, ...event.removedTaskIds]);
       const affected = snoozesOf(event.workspaceId).filter(
         ({ chat }) => chat.kind === "task_session" && named.has(chat.taskId),

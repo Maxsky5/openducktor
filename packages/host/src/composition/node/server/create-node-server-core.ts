@@ -333,8 +333,13 @@ const buildNodeServerCore = (
       settingsConfig.readWorkspaceCatalogSnapshot().pipe(Effect.map(openWorkspaceIdsOf)),
     publish: createLiveSessionPublisher(eventBus),
     notifySnoozeEnded: notificationService.acceptSnoozeEnded,
-    reportHealth: (scope, message) =>
-      notificationService.stream.publishHealth({ scope, source: "session", message }),
+    // Own scopes, so a snooze report never replaces or clears a notification observer report.
+    reportHealth: (workspaceId, kind, message) =>
+      notificationService.stream.publishHealth({
+        scope: `${workspaceId}:snooze-${kind}`,
+        source: "session",
+        message,
+      }),
   });
   autopilot = createAutopilotService({
     publish: (payload) => eventBus?.publish({ channel: "openducktor://run-event", payload }),

@@ -21,7 +21,11 @@ import type { SessionSnoozeStorePort } from "../../ports/session-snooze-store-po
 import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
 import { taskCardFixture } from "../../test-support/task-card-fixture";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
-import { createSessionSnoozeService, type SnoozeEnded } from "./session-snooze-service";
+import {
+  createSessionSnoozeService,
+  type SnoozeEnded,
+  type SnoozeFailureKind,
+} from "./session-snooze-service";
 
 const workspaceId = "fairnest";
 const MINUTE = 60_000;
@@ -147,10 +151,12 @@ const createHarness = () => {
   const sessions = new Map<string, AgentSessionLiveSnapshot>();
   const events: Extract<AgentSessionLiveEnvelope, { type: "session_snooze_changed" }>[] = [];
   const notifications: Array<{ workspaceId: string; ended: SnoozeEnded }> = [];
-  const health: Array<{ workspaceId: string; message: string | null }> = [];
+  const health: Array<{ workspaceId: string; kind: SnoozeFailureKind; message: string | null }> =
+    [];
   const open = new Set([workspaceId]);
-  const failures = { remove: false };
+  const failures = { remove: false, attach: false };
   let attaches = 0;
+  let taskReads = 0;
   /** Runs while the runner read is in flight, after the read took its sessions. */
   type AttachHooks = { duringAttach?: () => void };
   const hooks: AttachHooks = {};
@@ -199,8 +205,9 @@ const createHarness = () => {
     store,
     tasks: {
       listTasks: ({ taskIds = [] }) =>
-        Effect.sync(() =>
-          taskIds.flatMap((id) => {
+        Effect.sync(() => {
+          taskReads += 1;
+          return taskIds.flatMap((id) => {
             const task = tasks.get(id);
             return task
               ? [
@@ -218,8 +225,8 @@ const createHarness = () => {
                   ),
                 ]
               : [];
-          }),
-        ),
+          });
+        }),
       agentSessionsListForTasks: ({ taskIds }) =>
         Effect.sync(() =>
           taskIds.map((taskId) => ({ taskId, agentSessions: tasks.get(taskId)?.records ?? [] })),
@@ -232,23 +239,27 @@ const createHarness = () => {
     sideChats: { list: () => Effect.sync(() => [...sideChats]) },
     live: {
       attach: (input) =>
-        Effect.sync(() => {
+        Effect.suspend(() => {
+          if (failures.attach)
+            return Effect.fail(
+              new HostOperationError({ operation: "test.attach", message: "The runner stopped." }),
+            );
           attaches += 1;
           const sessionsAtRead = [...sessions.values()];
           hooks.duringAttach?.();
-          return {
+          return Effect.succeed({
             type: "snapshot" as const,
             ...input,
             sessions: sessionsAtRead,
             messageQueues: [],
-          };
+          });
         }),
     },
     runnerId: TEST_RUNNER_ID,
     listOpenWorkspaceIds: () => Effect.sync(() => [...open]),
     publish: (envelope) => events.push(envelope),
     notifySnoozeEnded: (id, ended) => notifications.push({ workspaceId: id, ended }),
-    reportHealth: (id, message) => health.push({ workspaceId: id, message }),
+    reportHealth: (id, kind, message) => health.push({ workspaceId: id, kind, message }),
   });
   const addTask = (
     first: AgentSessionRecord,
@@ -274,6 +285,7 @@ const createHarness = () => {
     snoozeKeys,
     hooks,
     attaches: () => attaches,
+    taskReads: () => taskReads,
   };
 };
 type Harness = ReturnType<typeof createHarness>;
@@ -437,7 +449,7 @@ describe("session snoozes", () => {
         yield* TestClock.adjust(1);
         yield* settle;
         expect(h.rows.size).toBe(0);
-        expect(h.health.at(-1)).toEqual({ workspaceId, message: null });
+        expect(h.health.at(-1)).toEqual({ workspaceId, kind: "wake", message: null });
         expect(h.events.at(-1)).toMatchObject({ snooze: null, timedWake: true });
       }),
     ));
@@ -708,6 +720,62 @@ describe("session snoozes", () => {
           yield* settle;
 
           expect(h.snoozeKeys()).toEqual([null]);
+        }),
+      ));
+
+    test("a failed watch check reports it until a later check succeeds", () =>
+      runTest((h) =>
+        Effect.gen(function* () {
+          h.chats.set("chat-1", chatSession("chat-1"));
+          h.failures.attach = true;
+          yield* h.service.set({ chat: workspaceChat("chat-1"), wakeAt: null });
+          yield* settle;
+          expect(h.health).toMatchObject([
+            {
+              workspaceId,
+              kind: "watch",
+              message: expect.stringContaining("The runner stopped."),
+            },
+          ]);
+
+          h.failures.attach = false;
+          yield* h.service.set({ chat: workspaceChat("chat-1"), wakeAt: null });
+          yield* settle;
+          expect(h.health.at(-1)).toEqual({ workspaceId, kind: "watch", message: null });
+        }),
+      ));
+
+    test("a task event reported twice reads the saved data once", () =>
+      runTest((h) =>
+        Effect.gen(function* () {
+          const chat = h.addTask(record("build-1"));
+          yield* h.service.set({ chat, wakeAt: null });
+          yield* settle;
+          const reads = h.taskReads();
+
+          // One task mutation reports its event before and after it reads the snapshots.
+          const event = tasksUpdated(["task-1"]);
+          h.service.acceptTask(event);
+          yield* settle;
+          h.service.acceptTask(event);
+          yield* settle;
+          expect(h.taskReads() - reads).toBe(1);
+        }),
+      ));
+
+    test("task changes that arrive while a check runs join one next check", () =>
+      runTest((h) =>
+        Effect.gen(function* () {
+          const chat = h.addTask(record("build-1"));
+          h.hooks.duringAttach = () => {
+            h.service.acceptTask(tasksUpdated(["task-1"]));
+            h.service.acceptTask(tasksUpdated(["task-1"]));
+          };
+          yield* h.service.set({ chat, wakeAt: null });
+          yield* settle;
+
+          // The check of the set reads once, and the two changes share the next check.
+          expect(h.taskReads()).toBe(2);
         }),
       ));
 

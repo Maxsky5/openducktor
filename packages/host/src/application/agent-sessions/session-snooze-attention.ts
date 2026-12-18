@@ -2,7 +2,6 @@ import {
   TASK_BLOCKED_STATE,
   TASK_CLOSED_STATE,
   type AgentChatRef,
-  type AgentSessionLiveEnvelope,
   type AgentSessionLiveRef,
   type AgentSessionLiveSnapshot,
   type AgentSessionRecord,
@@ -119,7 +118,7 @@ export const hasPendingInput = (snapshot: AgentSessionLiveSnapshot) =>
   snapshot.pendingApprovals.length > 0 || snapshot.pendingQuestions.length > 0;
 
 /** The root of a live session by the rule that the clients share. */
-const rootOf = (sessions: ReadonlyMap<string, AgentSessionLiveSnapshot>, key: string) =>
+export const rootOf = (sessions: ReadonlyMap<string, AgentSessionLiveSnapshot>, key: string) =>
   liveSessionRootKey(key, (current) => {
     const session = sessions.get(current);
     if (!session?.parentExternalSessionId) return null;
@@ -195,27 +194,3 @@ export const snoozeNeedsAttention = (family: SnoozeFamily, check: SnoozeAttentio
 /** The sessions with a pending question or approval. */
 export const pendingInputSessions = (sessions: ReadonlyMap<string, AgentSessionLiveSnapshot>) =>
   [...sessions.values()].filter(hasPendingInput);
-
-/**
- * Reports whether a live change is a new error that a row of the conversation shows: a live
- * `session_error` of an active session, or a fault that is not a lost status in the tree of an
- * active session. A replay never wakes.
- */
-export const isSnoozeError = (
-  family: SnoozeFamily,
-  envelope: AgentSessionLiveEnvelope,
-  sessions: ReadonlyMap<string, AgentSessionLiveSnapshot>,
-) => {
-  if (envelope.type === "transcript_event")
-    return (
-      envelope.provenance !== "baseline" &&
-      envelope.event.type === "session_error" &&
-      family.attention.has(agentSessionRefKey(envelope.event.sessionRef))
-    );
-  return (
-    envelope.type === "fault" &&
-    envelope.ref !== undefined &&
-    !envelope.statusUnavailable &&
-    family.attention.has(rootOf(sessions, agentSessionRefKey(envelope.ref)))
-  );
-};

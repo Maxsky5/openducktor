@@ -13,6 +13,7 @@ import type { TaskService } from "../tasks/task-service";
 import {
   hasPendingInput,
   pendingInputSessions,
+  rootOf,
   type SnoozedConversations,
   type SnoozeFamily,
 } from "./session-snooze-attention";
@@ -90,11 +91,12 @@ export const readSnoozedConversations = (
 
 /**
  * What a live change asks of the snoozes: a check of the pending input of `pending` and of the
- * Blocked tasks, a check for a new error, or new families after a change of the saved data.
+ * Blocked tasks, a wake of the conversations whose rows show the new error of `key`, or new
+ * families after a change of the saved data.
  */
 export type SnoozeLiveCheck =
   | { type: "attention"; pending: readonly AgentSessionLiveSnapshot[] }
-  | { type: "error" }
+  | { type: "error"; key: string }
   | { type: "families" }
   | null;
 
@@ -128,15 +130,20 @@ export const applySnoozeLiveChange = (
       return { type: "attention", pending: [] };
     }
     case "fault": {
-      if (!envelope.statusUnavailable || !envelope.ref) return { type: "error" };
+      if (!envelope.ref) return null;
       const key = agentSessionRefKey(envelope.ref);
+      // A fault that is not a lost status shows on the row of the root of its tree.
+      if (!envelope.statusUnavailable) return { type: "error", key: rootOf(watch.sessions, key) };
       const session = watch.sessions.get(key);
       if (session)
         watch.sessions.set(key, { ...session, statusUnavailableReason: envelope.message });
       return null;
     }
     case "transcript_event":
-      return envelope.event.type === "session_error" ? { type: "error" } : null;
+      // A live `session_error` shows on the row of its own session. A replay never wakes.
+      return envelope.event.type === "session_error" && envelope.provenance !== "baseline"
+        ? { type: "error", key: agentSessionRefKey(envelope.event.sessionRef) }
+        : null;
     case "task_session_records_updated": {
       if (envelope.liveSession) setSession(watch, envelope.liveSession);
       const task = watch.data?.tasks.get(envelope.taskId);
