@@ -16,26 +16,31 @@ A user adds the server to an MCP client with `OPENDUCKTOR_CHANNEL=dev OPENDUCKTO
 
 ## Driving it with odt-verify
 
-`$V mcp <run> <tool> '<json>'` runs the built `packages/openducktor-web/dist/openducktor-mcp.js` with the dev channel, the instance ID, and `--workspace-id verify-scratch`. It prints the tool result as JSON.
+`$V mcp <run> <tool> '<json>'` runs the built `packages/openducktor-web/dist/openducktor-mcp.js` with the dev channel and the instance ID. The server starts without a workspace, so give `"workspaceId"` to each workspace tool. It prints the tool result as JSON. A new task writes only the data copy of the run.
+
+Select the same workspace in the UI first, so the board shows the live update: click its rail button (see [tasks-kanban.md](tasks-kanban.md)).
 
 ```sh
-R=<run>; E=build/verify-openducktor/$R/evidence
+R=<run>; WID=<workspace id>; E=build/verify-openducktor/$R/evidence
 $V mcp $R odt_list_workspaces > $E/10-mcp-workspaces.json
-$V mcp $R odt_create_task '{"title":"Created through MCP","issueType":"task","priority":2}' > $E/11-mcp-create.json
+$V mcp $R odt_create_task "{\"workspaceId\":\"$WID\",\"title\":\"Created through MCP\",\"issueType\":\"task\",\"priority\":2}" > $E/11-mcp-create.json
 $V browser $R wait --text "Created through MCP"
 $V browser $R screenshot $E/12-board-after-mcp.png
-$V mcp $R odt_search_tasks '{}' > $E/13-mcp-search.json
-$V db $R "select id, title, status from tasks" > $E/14-task-rows.txt
+$V mcp $R odt_search_tasks "{\"workspaceId\":\"$WID\",\"title\":\"Created through MCP\"}" > $E/13-mcp-search.json
+$V db $R "select id, title, status from tasks where workspace_id = '$WID' and title = 'Created through MCP'" > $E/14-task-row.txt
 ```
 
 The end state that proves it:
 
+- `10-mcp-workspaces.json` lists every open workspace of the seed.
 - `11-mcp-create.json` has `task.id` and `"status": "open"`.
-- The board shows the new card without a reload, and the `tasks` table has the row.
-- `13-mcp-search.json` lists the task, with `totalCount` equal to the number of `tasks` rows.
+- The board shows the new card without a reload, and `14-task-row.txt` has the row.
+- `13-mcp-search.json` lists the task.
 
 ## Gotchas
 
 - `$V mcp` uses the MCP build that `launch` made. After an edit in `packages/openducktor-mcp`, run `$V stop <run>` and `$V launch <run>` to rebuild it.
 - The command exits with 1 when the tool returns an error. It prints the error content.
+- A workspace tool without `"workspaceId"` fails, because the server has no startup workspace.
+- `odt_apply_workflow_event` changes a task status, and Autopilot can then start an agent. Use it only on `verify-scratch` tasks.
 - Do not copy `mcp-bridge.json` into evidence. It holds the host token.

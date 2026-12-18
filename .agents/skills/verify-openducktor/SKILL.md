@@ -1,11 +1,11 @@
 ---
 name: verify-openducktor
-description: Launch a scratch OpenDucktor web runner from this checkout and drive it like a user, headless with agent-browser, its SQLite databases, and the dev MCP server, to prove a change in the real app. Use to verify, demo, or screenshot a frontend, host, or MCP change.
+description: Launch an OpenDucktor web runner from this checkout with a copy of the real development data (several workspaces, tasks, and sessions), and drive it like a user, headless with agent-browser, its SQLite databases, and the dev MCP server, to prove a change in the real app. Use to verify, demo, or screenshot a frontend, host, or MCP change.
 ---
 
 # Verify OpenDucktor
 
-A verification run is one scratch web runner (`bun run dev` of `packages/openducktor-web`) with its own config dir and its own scratch Git repository. You drive it like a user and keep the evidence on disk.
+A verification run is one web runner (`bun run dev` of `packages/openducktor-web`) with its own config dir. The config dir starts as a copy of the user's development data, so the app shows several workspaces, real tasks in every lane, and workspace and task sessions with their transcripts. You drive it like a user and keep the evidence on disk.
 
 The web runner serves the same `packages/frontend` UI and `packages/host` host as the Electron app. Use it for every UI, host, and MCP feature. Only Electron shell behavior (preload, shell IPC, native menus, window chrome) needs the [Electron](#electron) path.
 
@@ -23,19 +23,38 @@ $V help
 - Drive the browser only with `$V browser <run>`. It uses the headless agent-browser session `odt-verify-<run>`. The other sessions belong to other agents.
 - Read the text of each confirm dialog before you confirm it. Close and archive dialogs can remove worktrees and branches.
 - Agent runtimes are real. Claude, Codex, and OpenCode use the user's own authentication and bill real usage. Start an agent session only when the change needs one, and tell the user.
+- The seeded workspaces point at the user's real repositories, worktrees, and running processes. Views and database changes are safe there, because they read the repository or write the copy. Do these actions only in the workspace `verify-scratch` (`$V add-scratch <run>`), or ask the user first:
+  - Send a message to a session, or start a session.
+  - Create or remove a worktree. Close, archive, merge, push, or open a pull request.
+  - Change a task status. Autopilot can then start an agent.
+  - Save a setting "in repository", or run a repository script.
+  - Stop a process in `Processes`.
 
 ## Launch
 
 Preconditions: `bun install` is done, and `bun`, `node` 24.14 or later, `cargo`, `git`, `sqlite3`, `lsof`, `curl`, and `agent-browser` are on `PATH`.
 
 1. Pick a run name of lowercase letters, digits, and hyphens, for example `tasks-create-1`.
-2. Run `$V launch <run>`. It creates `build/verify-openducktor/<run>/`, commits one file to `scratch/repo`, starts `bun run dev` in its own process group, and waits for the `Instance: browser-...` ready line. The first launch of a checkout also compiles the Rust module of `packages/process-native`: about 10 seconds on a warm Cargo cache, some minutes on a cold one. Later launches take about 5 seconds.
-3. Launch is done when it prints `OK   run '<run>' is ready` and the `FRONTEND_URL`, `BACKEND_URL`, `INSTANCE_ID`, `HOST_PID`, `CONFIG_DIR`, `SCRATCH_REPO`, and `EVIDENCE_DIR` lines. It has then checked the process tree, the database path, `/health`, and the page title.
-4. Run `$V onboard <run>`. A fresh config dir shows onboarding. This command opens the scratch repository as workspace `verify-scratch` through the onboarding UI and closes the welcome tour. It is done when it prints `OK   workspace 'verify-scratch' is open on the Kanban board`. Skip this step only when you prove onboarding itself: see [features/onboarding.md](features/onboarding.md).
+2. Run `$V launch <run>`. It creates `build/verify-openducktor/<run>/`, commits one file to `scratch/repo`, copies the development data (see [Seed data](#seed-data)), starts `bun run dev` in its own process group, and waits for the `Instance: browser-...` ready line. The first launch of a checkout also compiles the Rust module of `packages/process-native`: about 10 seconds on a warm Cargo cache, some minutes on a cold one. Later launches take about 5 seconds.
+3. Launch is done when it prints `INFO seeded from ...` with the counts, `OK   run '<run>' is ready`, and the `FRONTEND_URL`, `BACKEND_URL`, `INSTANCE_ID`, `HOST_PID`, `CONFIG_DIR`, `SCRATCH_REPO`, and `EVIDENCE_DIR` lines. It has then checked the process tree, the database path, `/health`, and the page title.
+4. When the journey changes Git or a process, run `$V add-scratch <run>`. It opens the scratch repository as workspace `verify-scratch` through the `Open repository` dialog and selects it. It is done when it prints `OK   workspace 'verify-scratch' is open`.
 
-When launch fails, it stops what it started and prints `FAIL` with the cause. Read `evidence/launcher.log`. When `onboard` fails, run `$V cleanup <run>` and launch a new run, because onboarding continues from its saved step.
+To prove onboarding, launch with `$V launch <run> --empty` instead. The app then opens on onboarding, and `$V onboard <run>` drives it: see [features/onboarding.md](features/onboarding.md).
 
-To load host, CLI, or MCP edits, run `$V stop <run>` and then `$V launch <run>`. The scratch config and repository stay, so the workspace and tasks stay too. Vite reloads frontend edits without a restart.
+When launch fails, it stops what it started and prints `FAIL` with the cause. Read `evidence/launcher.log`. When `onboard` or `add-scratch` fails, run `$V cleanup <run>` and launch a new run, because the dialog keeps its saved step.
+
+To load host, CLI, or MCP edits, run `$V stop <run>` and then `$V launch <run>`. The second launch keeps the data of the run and does not copy the seed again. Vite reloads frontend edits without a restart.
+
+### Seed data
+
+The first launch of a run copies `$ODT_VERIFY_SEED_DIR`, by default `~/.openducktor-dev`, the config dir of `bun run electron:dev` and `bun run browser:dev`. It refuses the production dir `~/.openducktor`.
+
+- It copies `database.sqlite`, `runner.sqlite`, and `usage-index.sqlite` with SQLite backups through read-only connections, and copies `config.json`, `task-assets`, and `session-html-previews`. It leaves out `worktrees`, `credentials`, `remote-access`, `browser`, `logs`, and backups.
+- The copy keeps the repository, worktree, and session paths, because a transcript loads only from its saved working directory. In the copy, launch turns off remote control, turns off worktree removal when a task closes, and points each workspace without a worktree folder at `<seed>/worktrees/<workspace>`.
+- Launch fails when the seed has fewer than 2 open workspaces with a repository on disk, 1 open task, or 1 workspace session. Then ask the user to add them in the development app, or to give another development config dir.
+- `evidence/seed-summary.txt` records the source and the counts.
+- Like the development app, the run fetches the remotes of the real repositories (`git fetch --prune`) for the Git panel and merge detection. That changes only remote-tracking branches.
+- A development host of the seed dir can run at the same time. The copy does not change the seed dir. Tasks and sessions created later in the seed dir show only in the next run.
 
 ## Doctor
 
@@ -45,6 +64,7 @@ Run `$V doctor <run>` first when anything looks wrong. It only reads. Exit code 
 - The host opened the scratch `database.sqlite`.
 - The frontend and backend ports listen in the host pid.
 - `/health` returns `{"ok":true}`, and the frontend serves `<title>OpenDucktor Web</title>`.
+- The data has at least 2 workspaces with a repository on disk, 1 open task, and 1 workspace session. A `--empty` run gets a `WARN` here.
 - The checkout did not change since launch. A `WARN` here means that host, CLI, and MCP edits are not loaded yet.
 - `INFO` lines give the version of each ready agent runtime and tell if the browser session is open.
 
@@ -68,6 +88,7 @@ $V browser <run> screenshot build/verify-openducktor/<run>/evidence/01-board.png
 - After `open`, wait until the startup splash `#openducktor-startup` is detached. It covers the page.
 - Dialogs and sheets fade out. Before an "after" screenshot, wait with `wait --fn "!document.querySelector('[role=dialog]')"`.
 - A hidden headless tab runs no `requestAnimationFrame`. Click the chat composer before you type into it.
+- A dialog takes input only after it is the top dialog, holds the focus, shows no loading skeleton (`.animate-pulse`), and ends its finite animations. Before that, a click can land on the sticky footer and a fill fails with `not_editable`. The `fill_field` function of `scripts/odt-verify` has the `wait --fn` condition.
 
 Data, read-only:
 
@@ -77,9 +98,9 @@ $V runner-db <run> "select workspace_id, repo_path from checkouts"   # runner da
 git -C build/verify-openducktor/<run>/scratch/repo log --oneline --all
 ```
 
-Task worktrees go to `<CONFIG_DIR>/worktrees/verify-scratch/<task-id>`.
+Task worktrees of `verify-scratch` go to `<CONFIG_DIR>/worktrees/verify-scratch/<task-id>`. The seeded workspaces use the worktree folders of the seed dir.
 
-MCP: `$V mcp <run> <tool> '<json arguments>'` calls one `odt_*` tool through `dist/openducktor-mcp.js`, as an external agent does. It uses workspace `verify-scratch`, prints the result as JSON, and exits with 1 on a tool error.
+MCP: `$V mcp <run> <tool> '<json arguments>'` calls one `odt_*` tool through `dist/openducktor-mcp.js`, as an external agent does. The server starts without a workspace, so give `"workspaceId"` to each workspace tool. It prints the result as JSON and exits with 1 on a tool error.
 
 ## Evidence
 
@@ -98,7 +119,7 @@ Run `$V cleanup <run>` after each run, also after a failed one. It is done when 
 
 - It sends SIGINT to the process group of its own launcher, and waits up to 45 seconds for the host and its agent runtimes to stop.
 - It closes the browser session `odt-verify-<run>` and copies the host logs to evidence.
-- It deletes `scratch/` (config dir, scratch repository, task worktrees) and keeps `evidence/`.
+- It deletes `scratch/` (the data copy, the scratch repository, and the `verify-scratch` worktrees) and keeps `evidence/`. The seed dir and the real repositories stay as they are.
 
 `$V stop <run>` does the first two steps only and keeps `scratch/` for a later `launch`.
 

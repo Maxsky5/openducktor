@@ -17,24 +17,24 @@ The Settings dialog holds the app settings and the settings of the selected repo
 
 ## Driving it with odt-verify
 
-Precondition: `$V onboard <run>` is done. This journey changes the tile letters of the workspace.
+Precondition: `$V add-scratch <run>` is done, so `verify-scratch` is the selected workspace. Some repository settings save files into the repository, so change settings only on `verify-scratch`. This journey changes its tile letters.
 
 ```sh
 R=<run>; E=build/verify-openducktor/$R/evidence
 $V browser $R find role button click --name "Settings" --exact
 $V browser $R wait --text "Repository folder"
-$V browser $R screenshot $E/20-settings-before.png
+$V browser $R screenshot $E/40-settings-before.png
 $V browser $R find label "Tile letters" fill "VX"
 $V browser $R find role button click --name "Save settings" --exact
 $V browser $R wait --fn "!document.querySelector('[role=dialog]')"
-$V browser $R screenshot $E/21-sidebar-after.png
-$V db $R "select workspace_id, abbreviation from workspaces" > $E/22-workspace-row.txt
+$V browser $R screenshot $E/41-sidebar-after.png
+$V db $R "select workspace_id, abbreviation from workspaces" > $E/42-workspace-row.txt
 ```
 
 The end state that proves it:
 
 - The dialog closes, and the workspace tile in the sidebar rail shows `VX` instead of `VS`.
-- `22-workspace-row.txt` has `verify-scratch | VX`.
+- `42-workspace-row.txt` has `verify-scratch | VX`.
 - For an app setting, read the changed key in `<CONFIG_DIR>/config.json`, for example `kanban.taskCardView`.
 
 ## Gotchas

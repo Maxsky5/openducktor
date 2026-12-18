@@ -9,7 +9,7 @@ A host with an empty config dir opens on `/onboarding`. The user confirms the ag
 - Notifications step: `Allow notifications`, test buttons, sound, and delivery choices for each kind of agent activity.
 - Workspace step: a folder browser (`Open path`, `Load path`, `Choose This Folder`), the Git provider choice (`No provider`, GitHub, GitLab, Azure DevOps, or `Skip Git provider setup`), `Workspace name` and `Default target branch`, then the default models.
 - Welcome tour: nine slides with `Next` and `Close`.
-- Later workspaces: the sidebar button `Open repository` opens the same workspace flow.
+- Later workspaces: the rail button `Open repository` opens the dialog `Open a repository`. It has `Choose repository folder`, then the same folder, provider, name, and model steps, and a list to reopen closed workspaces. `$V add-scratch <run>` drives it on a seeded run.
 
 ## How to get to it (user POV)
 
@@ -21,7 +21,7 @@ A host with an empty config dir opens on `/onboarding`. The user confirms the ag
 
 ## Driving it with odt-verify
 
-`$V onboard <run>` drives the whole path with the scratch repository and workspace name `verify-scratch`, then saves `evidence/onboard-kanban.png`. To prove a change inside one step, drive the steps by hand:
+Onboarding shows only with an empty config dir. Start the run with `$V launch <run> --empty`. `$V onboard <run>` drives the whole path with the scratch repository and workspace name `verify-scratch`, then saves `evidence/onboard-kanban.png`. To prove a change inside one step, drive the steps by hand:
 
 ```sh
 $V browser <run> set viewport 1440 900

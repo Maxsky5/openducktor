@@ -1,26 +1,51 @@
 # Agent sessions
 
-A role session (Spec, Planner, Builder, QA) runs an agent runtime on a task. A Builder session gets its own Git worktree and branch. The Sessions page lists the sessions and shows each transcript.
+A workspace session is a chat with an agent runtime in a workspace. A role session (Spec, Planner, Builder, QA) runs on a task, and a Builder session gets its own Git worktree and branch. The sidebar lists the sessions, and the Sessions page shows each transcript next to the diff panel of its working directory.
 
 ## Sub-features
 
-- Start dialog `Start <role> session`: the target branch (`main`), the model picker `Select model, ...`, `MCP servers`, `Goal mode`, `Customize first message`, `Cancel`, `Run in background`, and `Start session`.
-- Sidebar: `Needs you` and `Running` groups, `Show every session`, and the session list scope.
-- Sessions page `/sessions`, with filters such as `/sessions?kind=task&agent=build`.
+- Sidebar: `Needs you`, `Running`, and `Recent` groups, the session list scope (`Show sessions of <workspace>`, `Show sessions of all workspaces`), and `Show every session`.
+- Session page `/sessions?workspace=<id>&kind=workspace&session=<id>`: the title, the transcript, the composer with the model picker, `Archive`, and the right panel with `Diffs` and `Files`.
+- Start dialog `Start <role> session`: the target branch, the model picker `Select model, ...`, `MCP servers`, `Goal mode`, `Customize first message`, `Cancel`, `Run in background`, and `Start session`.
 - Task details sheet: `Start <role>` and the `Spec`, `Planner`, `Builder`, and `QA` buttons of the workflow.
 
 ## How to get to it (user POV)
 
-1. On a task card, click `Start Builder`. The task details sheet has the same button.
-2. In the dialog, pick a model and click `Start session`.
-3. The session opens. Its transcript streams, and the sidebar lists it under `Running`.
+1. Click a session in the `Recent` group of the sidebar. The transcript opens.
+2. To start a role session, click `Start Builder` on a task card or in the task details sheet. Pick a model and click `Start session`.
 
 ## Driving it with odt-verify
 
-Precondition: one task exists (see [tasks-kanban.md](tasks-kanban.md)). Ask the user before `Start session`: the runtime uses the user's authentication and bills real usage.
+Browse a seeded session. This journey only reads, so it is safe in a seeded workspace.
 
 ```sh
 R=<run>; E=build/verify-openducktor/$R/evidence
+$V browser $R set viewport 1440 900
+$V browser $R open "$($V url $R)/kanban"
+$V browser $R wait "#openducktor-startup" --state detached
+$V browser $R snapshot -i > $E/20-sidebar.txt
+```
+
+Pick one button in `region "Recent"` of `20-sidebar.txt`. Its name is `<title>, Workspace session, <workspace>, Idle, <runtime> runtime`. Then:
+
+```sh
+$V browser $R find role button click --name "<full button name>" --exact
+$V browser $R wait --url "**/sessions?*session=*"
+$V browser $R wait --fn "document.querySelectorAll('main article').length >= 2"
+$V browser $R screenshot $E/21-session.png
+$V browser $R get url > $E/22-session-url.txt
+$V db $R "select id, runtime_kind, working_directory from workspace_sessions where id = '<session id from the URL>'" > $E/23-session-row.txt
+```
+
+The end state that proves it:
+
+- The URL has `kind=workspace` and the session ID, and the heading shows the session title.
+- The transcript shows the user message and the agent reply as `article` elements, with no "unavailable" error.
+- The right panel shows the changes of the working directory in `23-session-row.txt`.
+
+Start a session only in `verify-scratch` (`$V add-scratch <run>`), and ask the user first: the runtime uses their authentication and bills real usage. The start dialog steps:
+
+```sh
 $V browser $R find role button click --name "Start Builder" --exact
 $V browser $R wait --text "Start Builder session"
 $V browser $R snapshot -i > $E/30-start-dialog.txt
@@ -36,7 +61,9 @@ Pick a model from the snapshot, then click `Start session` and wait for the tran
 
 ## Gotchas
 
-- No run of this skill has started a session yet. The dialog steps above are proven; `Start session` and the end state are not.
-- `Start session` and `Run in background` stay disabled until a model is selected. A fresh workspace can have no default model.
+- A seeded session runs in a real repository or worktree. A message in its composer starts a real agent turn there. Use `verify-scratch` sessions for messages.
+- A transcript loads only while its saved working directory exists. A session whose worktree is gone shows an error, the same as in the development app.
+- No run of this skill has started a session yet. The browse journey and the dialog steps are proven; `Start session` is not.
+- `Start session` and `Run in background` stay disabled until a model is selected. A new workspace can have no default model.
 - `MCP servers` shows `Loading…` while the runtime lists its servers.
-- Cancel the dialog with `Cancel`. Closing a task or archiving a session opens a confirm dialog that removes the worktree and branch by default. Read it first.
+- `Archive` and the close dialog of a task can remove a worktree and a branch. Use them only in `verify-scratch`, and read each dialog first.

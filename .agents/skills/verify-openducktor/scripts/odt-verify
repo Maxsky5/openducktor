@@ -10,6 +10,8 @@ VERIFY_ROOT=${ODT_VERIFY_ROOT:-$REPO_ROOT/build/verify-openducktor}
 READY_TIMEOUT_S=${ODT_VERIFY_READY_TIMEOUT_S:-600}
 STOP_TIMEOUT_S=45
 WORKSPACE_NAME=verify-scratch
+PRODUCTION_DIR=$(cd ~ && pwd -P)/.openducktor
+SEED_DIR=${ODT_VERIFY_SEED_DIR:-$HOME/.openducktor-dev}
 
 fail() {
   printf 'FAIL %s\n' "$*" >&2
@@ -23,21 +25,28 @@ usage() {
   cat <<EOF
 Usage: odt-verify <command> <run> [args]
 
-  launch <run>             Start a scratch web runner and wait until it is usable.
-                           Reuses the scratch data of <run> when it exists (restart).
-  doctor <run>             Read-only check: is this instance ours, current, and healthy?
-  onboard <run>            Drive first-run onboarding in the UI with the scratch repo.
+  launch <run> [--empty]   Start a web runner and wait until it is usable. The first launch of
+                           <run> copies the data of \$ODT_VERIFY_SEED_DIR (default
+                           ~/.openducktor-dev). --empty starts on onboarding instead.
+                           A later launch of <run> reuses its data (restart).
+  doctor <run>             Read-only check: is this instance ours, current, healthy, and seeded?
+  add-scratch <run>        Open the scratch repo as workspace verify-scratch through the UI.
+  onboard <run>            Drive first-run onboarding with the scratch repo (--empty runs only).
   browser <run> <args...>  Run agent-browser in the headless session of <run>.
   url <run>                Print the frontend URL.
   db <run> <sql>           Run read-only SQL on the host database (tasks, workspaces, sessions).
   runner-db <run> <sql>    Run read-only SQL on the runner database (checkouts: repository paths).
-  mcp <run> <tool> [json]  Call one odt_* tool through the dev MCP server.
+  mcp <run> <tool> [json]  Call one odt_* tool through the dev MCP server. Workspace tools
+                           need "workspaceId" in the JSON.
   stop <run>               Stop the host of <run>; keep scratch data and evidence.
   cleanup <run>            Stop, then delete scratch data; keep evidence.
 
 Run folder:  $VERIFY_ROOT/<run>   (set ODT_VERIFY_ROOT to move it)
   evidence/  Proof files. Cleanup keeps this folder.
   scratch/   Config dir, scratch Git repo, state. Cleanup deletes this folder.
+
+The seeded workspaces keep their real repository and worktree paths. Change Git state only in
+workspace verify-scratch.
 EOF
 }
 
@@ -132,8 +141,72 @@ seed_repo() {
     commit -q -m "chore: initial commit"
 }
 
+# Prints "<open workspaces>|<with a repository on disk>|<open tasks>|<workspace sessions>|<task sessions>".
+data_counts() {
+  local cfg=$1 workspaces=0 usable=0 workspace repo
+  while IFS='|' read -r workspace repo; do
+    workspaces=$((workspaces + 1))
+    [[ ! -e $repo/.git ]] || usable=$((usable + 1))
+  done < <(sqlite3 -readonly "$cfg/database.sqlite" "attach '$cfg/runner.sqlite' as runner;
+    select w.workspace_id, c.repo_path from workspaces w
+    join runner.checkouts c on c.workspace_id = w.workspace_id where w.closed = 0")
+  printf '%s|%s|%s\n' "$workspaces" "$usable" "$(sqlite3 -readonly -separator '|' "$cfg/database.sqlite" \
+    "select (select count(*) from tasks where status != 'closed'),
+      (select count(*) from workspace_sessions where archived_at_ms is null),
+      (select count(*) from task_sessions)")"
+}
+
+# Copies one database through a read-only connection. A read-only connection cannot create the
+# -shm file of a closed WAL database; with no -wal file, no writer is live, so it reads it immutable.
+backup_sqlite() {
+  local source=$1 target=$2 uri="file:$1?mode=ro"
+  if [[ $(od -An -tu1 -j18 -N1 "$source" | tr -d ' ') == 2 && ! -e $source-wal ]]; then
+    uri="$uri&immutable=1"
+  fi
+  sqlite3 "$uri" ".backup '$target'"
+}
+
+# Copies the data of a development config dir into the run. Reads the source only.
+seed_config() {
+  local cfg=$1 evidence=$2 src name workspaces usable tasks workspace_sessions task_sessions
+  [[ -d $SEED_DIR ]] ||
+    fail "Seed dir $SEED_DIR does not exist. Set ODT_VERIFY_SEED_DIR to a development config dir with real workspaces, tasks, and sessions."
+  src=$(cd "$SEED_DIR" && pwd -P)
+  [[ $src != "$PRODUCTION_DIR" ]] || fail "ODT_VERIFY_SEED_DIR is the production config dir. Use a development config dir."
+  [[ $src != *"'"* ]] || fail "The seed dir path contains a quote: $src"
+  for name in database runner; do
+    [[ -f $src/$name.sqlite ]] || fail "$src/$name.sqlite does not exist. Start the development app once with that config dir."
+  done
+  for name in database runner usage-index; do
+    [[ ! -f $src/$name.sqlite ]] || backup_sqlite "$src/$name.sqlite" "$cfg/$name.sqlite"
+  done
+  [[ ! -f $src/config.json ]] || cp "$src/config.json" "$cfg/config.json"
+  for name in task-assets session-html-previews; do
+    [[ ! -d $src/$name ]] || cp -R "$src/$name" "$cfg/$name"
+  done
+  # The copy keeps the real repository and worktree paths, because transcripts load only from the
+  # saved working directory. These updates stop the copy from listening on the network, removing a
+  # real worktree when it closes a merged task, and looking for task worktrees in the run folder.
+  sqlite3 "$cfg/database.sqlite" "update host_settings set remote_access_enabled = 0, remove_worktree_on_close = 0;
+    delete from remote_access_listener; update tasks set remove_worktree_on_close = null;"
+  sqlite3 "$cfg/runner.sqlite" "update checkouts set worktree_base_path = '$src/worktrees/' || workspace_id
+    where worktree_base_path is null;"
+
+  IFS='|' read -r workspaces usable tasks workspace_sessions task_sessions <<<"$(data_counts "$cfg")"
+  printf 'Seeded from %s on %s\nOpen workspaces: %s (%s with a repository on disk)\nOpen tasks: %s\nWorkspace sessions: %s\nTask sessions: %s\n' \
+    "$src" "$(date '+%Y-%m-%d %H:%M')" "$workspaces" "$usable" "$tasks" "$workspace_sessions" "$task_sessions" \
+    >"$evidence/seed-summary.txt"
+  if ((usable < 2 || tasks < 1 || workspace_sessions < 1)); then
+    rm -rf "$cfg"
+    fail "The seed $src has $usable workspaces with a repository on disk, $tasks open tasks, and $workspace_sessions workspace sessions. A run needs at least 2, 1, and 1. Add them in the development app, or set ODT_VERIFY_SEED_DIR to another development config dir."
+  fi
+  info "seeded from $src: $usable usable workspaces, $tasks open tasks, $workspace_sessions workspace sessions, $task_sessions task sessions"
+}
+
 cmd_launch() {
   RUN=$1
+  local mode=${2:-}
+  [[ -z $mode || $mode == --empty ]] || fail "Unknown launch option '$mode'. Use --empty or nothing."
   RUN_DIR=$(run_dir "$RUN")
   local state="$RUN_DIR/scratch/state.env" log="$RUN_DIR/evidence/launcher.log"
   if [[ -f $state ]]; then
@@ -150,10 +223,11 @@ cmd_launch() {
 
   mkdir -p "$RUN_DIR/scratch/config" "$RUN_DIR/evidence"
   CONFIG_DIR=$(cd "$RUN_DIR/scratch/config" && pwd -P)
-  local production
-  production=$(cd ~ && pwd -P)/.openducktor
-  [[ $CONFIG_DIR != "$production" ]] || fail "The scratch config dir resolves to $production."
+  [[ $CONFIG_DIR != "$PRODUCTION_DIR" ]] || fail "The scratch config dir resolves to $PRODUCTION_DIR."
   [[ -d $RUN_DIR/scratch/repo/.git ]] || seed_repo "$RUN_DIR/scratch/repo"
+  if [[ ! -f $CONFIG_DIR/database.sqlite && $mode != --empty ]]; then
+    seed_config "$CONFIG_DIR" "$RUN_DIR/evidence"
+  fi
 
   touch "$log"
   LOG_OFFSET=$(wc -c <"$log" | tr -d ' ')
@@ -246,6 +320,13 @@ cmd_doctor() {
     printf 'FAIL %s does not serve OpenDucktor Web\n' "$FRONTEND_URL"
     status=1
   fi
+  local workspaces usable tasks workspace_sessions task_sessions
+  IFS='|' read -r workspaces usable tasks workspace_sessions task_sessions <<<"$(data_counts "$CONFIG_DIR")"
+  if ((usable >= 2 && tasks >= 1 && workspace_sessions >= 1)); then
+    ok "data: $usable usable workspaces, $tasks open tasks, $workspace_sessions workspace sessions, $task_sessions task sessions"
+  else
+    warn "data: $usable usable workspaces, $tasks open tasks, $workspace_sessions workspace sessions. Real-looking checks need a seeded run."
+  fi
   if [[ $(checkout_fingerprint) == "$LAUNCH_FINGERPRINT" ]]; then
     ok "checkout is unchanged since launch"
   else
@@ -264,16 +345,27 @@ ab() { agent-browser --headed false --session "odt-verify-$RUN" "$@"; }
 
 # Onboarding steps animate through a view transition that covers the page until it ends.
 settle() { ab wait --fn "!document.documentElement.classList.contains('onboarding-stage-transition')" >/dev/null; }
+# Fills a text field by its label. A field in a dialog takes text only after its dialog is the top
+# dialog, holds the focus, shows no loading skeleton (.animate-pulse), and ends its finite
+# animations. Looping animations, such as the product scenes of the tour, never end.
+fill_field() {
+  ab wait --fn "(() => { const i = [...document.querySelectorAll('input')].find((e) => (e.getAttribute('aria-label') || e.labels?.[0]?.textContent.trim()) === '$1'); if (!i) return false; const d = i.closest('[role=dialog]'); return !d || (d === [...document.querySelectorAll('[role=dialog]')].pop() && d.contains(document.activeElement) && !d.querySelector('.animate-pulse') && d.getAnimations({ subtree: true }).every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().iterations === Infinity)); })()" >/dev/null
+  ab find label "$1" fill "$2" >/dev/null || fail "Could not fill the field '$1'."
+}
+
 # Waits for an enabled button with this accessible name and the end of any transition, then clicks.
 press() {
   ab wait --fn "[...document.querySelectorAll('button')].some((b) => !b.disabled && (b.getAttribute('aria-label') || b.textContent.trim()) === '$1')" >/dev/null
   settle
-  ab find role button click --name "$1" --exact >/dev/null
+  ab wait --fn "(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop(); return !d || d.getAnimations({ subtree: true }).every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().iterations === Infinity); })()" >/dev/null
+  ab find role button click --name "$1" --exact >/dev/null || fail "Could not click the button '$1'."
 }
 
 cmd_onboard() {
   load_state "$1"
   host_is_ours || fail "Run '$RUN' has no live host. Run: odt-verify doctor $RUN"
+  [[ $(sqlite3 -readonly "$CONFIG_DIR/database.sqlite" "select count(*) from workspaces") == 0 ]] ||
+    fail "Run '$RUN' already has workspaces. Onboarding needs a run started with: odt-verify launch <run> --empty"
   ab set viewport 1440 900 >/dev/null
   ab open "$FRONTEND_URL/" >/dev/null
   ab wait "#openducktor-startup" --state detached >/dev/null
@@ -281,15 +373,13 @@ cmd_onboard() {
   press "Configure coding agents"
   press "Continue to notifications"
   press "Continue to workspace"
-  settle
-  ab find label "Open path" fill "$RUN_DIR/scratch/repo" >/dev/null
+  fill_field "Open path" "$RUN_DIR/scratch/repo"
   press "Load path"
   press "Choose This Folder"
   press "Skip Git provider setup"
   # The step fills the folder name in after it renders. A fill before that merges both names.
   ab wait --fn "[...document.querySelectorAll('input')].some((i) => i.labels?.[0]?.textContent.trim() === 'Workspace name' && i.value !== '')" >/dev/null
-  settle
-  ab find label "Workspace name" fill "$WORKSPACE_NAME" >/dev/null
+  fill_field "Workspace name" "$WORKSPACE_NAME"
   press "Continue to models"
   press "Open repository"
   ab wait --url "**/kanban" >/dev/null
@@ -300,6 +390,33 @@ cmd_onboard() {
   [[ $(sqlite3 -readonly "$CONFIG_DIR/database.sqlite" "select workspace_id from workspaces") == "$WORKSPACE_NAME" ]] ||
     fail "The workspaces table has no single row '$WORKSPACE_NAME'. Run: odt-verify db $RUN 'select * from workspaces'"
   ok "workspace '$WORKSPACE_NAME' is open on the Kanban board; screenshot evidence/onboard-kanban.png"
+}
+
+cmd_add_scratch() {
+  load_state "$1"
+  host_is_ours || fail "Run '$RUN' has no live host. Run: odt-verify doctor $RUN"
+  [[ $(sqlite3 -readonly "$CONFIG_DIR/database.sqlite" "select count(*) from workspaces where workspace_id = '$WORKSPACE_NAME'") == 0 ]] ||
+    fail "Run '$RUN' already has workspace '$WORKSPACE_NAME'."
+  ab set viewport 1440 900 >/dev/null
+  ab open "$FRONTEND_URL/kanban" >/dev/null
+  ab wait "#openducktor-startup" --state detached >/dev/null
+  press "Open repository"
+  press "Choose repository folder"
+  fill_field "Open path" "$RUN_DIR/scratch/repo"
+  press "Load path"
+  press "Use this folder"
+  press "Skip Git provider setup"
+  # The step fills the folder name in after it renders. A fill before that merges both names.
+  ab wait --fn "[...document.querySelectorAll('input')].some((i) => i.labels?.[0]?.textContent.trim() === 'Workspace name' && i.value !== '')" >/dev/null
+  fill_field "Workspace name" "$WORKSPACE_NAME"
+  press "Continue to models"
+  press "Open repository"
+  ab wait --fn "!document.querySelector('[role=dialog]')" >/dev/null
+  ab wait --fn "[...document.querySelectorAll('button')].some((b) => b.getAttribute('aria-label') === 'New task in $WORKSPACE_NAME')" >/dev/null
+  ab screenshot "$RUN_DIR/evidence/add-scratch.png" >/dev/null
+  [[ $(sqlite3 -readonly "$CONFIG_DIR/database.sqlite" "select count(*) from workspaces where workspace_id = '$WORKSPACE_NAME'") == 1 ]] ||
+    fail "The workspaces table has no row '$WORKSPACE_NAME'. Run: odt-verify db $RUN 'select * from workspaces'"
+  ok "workspace '$WORKSPACE_NAME' is open; its task worktrees go to $CONFIG_DIR/worktrees/$WORKSPACE_NAME"
 }
 
 cmd_stop() {
@@ -346,9 +463,10 @@ cmd_cleanup() {
 command=${1:-help}
 [[ $# -gt 0 ]] && shift
 case $command in
-  launch) cmd_launch "${1:-}" ;;
+  launch) cmd_launch "${1:-}" "${2:-}" ;;
   doctor) cmd_doctor "${1:-}" ;;
   onboard) cmd_onboard "${1:-}" ;;
+  add-scratch) cmd_add_scratch "${1:-}" ;;
   browser)
     load_state "${1:-}"
     shift
@@ -369,7 +487,7 @@ case $command in
     load_state "${1:-}"
     [[ -n ${2:-} ]] || fail "Give a tool name. Example: odt-verify mcp $RUN odt_search_tasks '{}'"
     OPENDUCKTOR_CONFIG_DIR="$CONFIG_DIR" OPENDUCKTOR_CHANNEL=dev OPENDUCKTOR_DEV_INSTANCE="$INSTANCE_ID" \
-      bun "$SCRIPT_DIR/mcp-call.ts" "$WEB_DIR/dist/openducktor-mcp.js" "$WORKSPACE_NAME" "$2" "${3:-"{}"}"
+      bun "$SCRIPT_DIR/mcp-call.ts" "$WEB_DIR/dist/openducktor-mcp.js" "$2" "${3:-"{}"}"
     ;;
   stop) cmd_stop "${1:-}" ;;
   cleanup) cmd_cleanup "${1:-}" ;;
