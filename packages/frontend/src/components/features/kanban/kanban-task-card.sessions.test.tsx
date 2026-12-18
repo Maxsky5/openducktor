@@ -199,6 +199,56 @@ describe("Kanban card session shortcuts", () => {
     }
   });
 
+  test("shows an active session as the primary button in a workflow without Open buttons", () => {
+    const workflow = createTaskWorkflow(reviewTaskDefinition(), reviewTaskPromptTemplates, [
+      ...reviewTaskRoles,
+      ...BUILTIN_ROLES,
+    ]);
+    const board = resolveWorkspaceBoard([{ workflow, latest: true }]);
+    const openTask = createWorkflowTaskCardFixture(workflow, board, { id: "TASK-10" });
+    const writingTask = createWorkflowTaskCardFixture(workflow, board, {
+      id: "TASK-10",
+      status: "writing",
+    });
+    const runningWriter = { ...session("writer"), activityState: "running" as const };
+    const props = {
+      ...cardProps(),
+      task: openTask,
+      historicalSessions: [],
+      hasActiveSession: true,
+      activeSessionRole: "writer",
+      taskActivityState: "active" as const,
+      taskSessions: [runningWriter],
+    };
+    const view = render(<Card {...props} />);
+    try {
+      const button = view.getByRole("button", { name: "Writer Running" });
+      expect(button.getAttribute("data-kanban-control")).toBe("primary");
+      expect(view.queryByRole("button", { name: "Open Writer session" })).toBeNull();
+      expect(view.queryByRole("button", { name: "Open workflow actions menu" })).toBeNull();
+      fireEvent.click(button);
+      expect(props.onOpenSession).toHaveBeenLastCalledWith("TASK-10", "writer", {
+        session: runningWriter,
+      });
+
+      // Another available non-session action moves into the menu instead of hijacking the button.
+      view.rerender(<Card {...props} task={writingTask} />);
+      const writingButton = view.getByRole("button", { name: "Writer Running" });
+      expect(writingButton.getAttribute("data-kanban-control")).toBe("primary");
+      expect(view.queryByRole("button", { name: "Open Writer session" })).toBeNull();
+      fireEvent.click(writingButton);
+      expect(props.onOpenSession).toHaveBeenCalledTimes(2);
+      expect(props.onOpenSession).toHaveBeenLastCalledWith("TASK-10", "writer", {
+        session: runningWriter,
+      });
+      expect(props.onResetImplementation).not.toHaveBeenCalled();
+      fireEvent.click(view.getByRole("button", { name: "Open workflow actions menu" }));
+      expect(view.getByRole("button", { name: "Drop review" })).toBeDefined();
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("opens compact details from type, priority, and title controls", () => {
     const props = cardProps();
     props.task = { ...props.task, issueType: "feature", priority: 1 };
