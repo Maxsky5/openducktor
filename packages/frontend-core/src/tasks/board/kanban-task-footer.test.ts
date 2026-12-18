@@ -1,8 +1,9 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionRecord } from "@openducktor/contracts";
-import { BUILTIN_ROLES, createTaskWorkflow, resolveWorkspaceBoard } from "@openducktor/workflows";
+import { createTaskWorkflow, resolveWorkspaceBoard } from "@openducktor/workflows";
 import {
+  createReviewTaskWorkflow,
   createWorkflowTaskCardFixture,
   reviewTaskDefinition,
   reviewTaskPromptTemplates,
@@ -41,20 +42,22 @@ const reviewWorkflowTask = (
   status: "open" | "writing" | "closed",
   extraViews: Array<{ id: string; label: string; stepId: string }> = [],
 ) => {
-  const definition = reviewTaskDefinition();
-  for (const view of extraViews) {
-    definition.actions.push({
-      id: view.id,
-      label: view.label,
-      kind: "view",
-      stepId: view.stepId,
-      availableWhen: false,
-    });
-  }
-  const workflow = createTaskWorkflow(definition, reviewTaskPromptTemplates, [
-    ...reviewTaskRoles,
-    ...BUILTIN_ROLES,
-  ]);
+  const workflow =
+    extraViews.length === 0
+      ? createReviewTaskWorkflow()
+      : (() => {
+          const definition = reviewTaskDefinition();
+          for (const view of extraViews) {
+            definition.actions.push({
+              id: view.id,
+              label: view.label,
+              kind: "view",
+              stepId: view.stepId,
+              availableWhen: false,
+            });
+          }
+          return createTaskWorkflow(definition, reviewTaskPromptTemplates, reviewTaskRoles);
+        })();
   const board = resolveWorkspaceBoard([{ workflow, latest: true }]);
   return createWorkflowTaskCardFixture(workflow, board, {
     id: "TASK-10",

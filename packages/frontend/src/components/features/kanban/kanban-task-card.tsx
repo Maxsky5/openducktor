@@ -29,7 +29,12 @@ import {
 } from "@openducktor/frontend-core/tasks/board/kanban-task-footer";
 import { taskSessionStatusLabel } from "@openducktor/frontend-core/tasks/board/task-action-presentation";
 import { useCardFocus } from "@/components/features/kanban/use-kanban-card-focus";
-import { TaskWorkflowActionGroup } from "@/components/features/kanban/task-workflow-action-group";
+import {
+  type LeadingTaskAction,
+  TaskWorkflowActionGroup,
+} from "@/components/features/kanban/task-workflow-action-group";
+import { coreTaskActionIcon, coreTaskActionPrimaryVariant } from "./task-action-ui";
+import { coreTaskActionShortcutId } from "@/features/shortcuts/catalogue";
 import { TaskPullRequestLink } from "@/components/features/task-pull-request-link";
 import { TaskSourceIssueLink } from "@/components/features/task-source-issue-link";
 import { TaskIdBadge } from "@/components/features/tasks/task-id-badge";
@@ -698,6 +703,51 @@ function TaskSessionShortcuts({
   );
 }
 
+const taskLeadingAction = ({
+  task,
+  footer,
+  compact,
+  workflowActions,
+}: {
+  task: TaskCard;
+  footer: TaskFooter;
+  compact: boolean;
+  workflowActions: ReturnType<typeof useRequiredTaskWorkflowActions>;
+}): LeadingTaskAction | undefined => {
+  const { leadingCoreAction, leadingActiveSession, primarySessionState: sessionTone } = footer;
+  if (leadingCoreAction) {
+    return {
+      title: leadingCoreAction.label,
+      variant: coreTaskActionPrimaryVariant(leadingCoreAction),
+      shortcutId: coreTaskActionShortcutId(leadingCoreAction.id),
+      content: (
+        <>
+          {coreTaskActionIcon(leadingCoreAction)}
+          {leadingCoreAction.label}
+        </>
+      ),
+      onSelect: () => workflowActions.onConfirmTaskAction(task.id, leadingCoreAction.confirmation),
+    };
+  }
+  if (!leadingActiveSession) return undefined;
+  return {
+    title: `Open ${workflowRoleLabel(task.taskWorkflow, leadingActiveSession.role)}`,
+    variant: "boardSecondary",
+    content: (
+      <SessionChipContent
+        task={task}
+        session={leadingActiveSession}
+        sessionTone={sessionTone}
+        compact={compact}
+      />
+    ),
+    onSelect: () =>
+      workflowActions.onOpenSession(task.id, leadingActiveSession.role, {
+        session: leadingActiveSession,
+      }),
+  };
+};
+
 /** Open only resolved sessions; use workflow handlers for session starts and task changes. */
 function TaskActions({
   task,
@@ -729,26 +779,9 @@ function TaskActions({
   });
   if (!hasTaskFooterControls(footer)) return null;
 
-  const { leadingActiveSession, primarySessionState: sessionTone, leadingCoreAction } = footer;
-  // The session chip replaces the next action, unless a core action leads the card.
+  const { leadingActiveSession, primarySessionState: sessionTone } = footer;
   const showsSession = leadingActiveSession !== null;
-  const leadingSessionAction = leadingActiveSession
-    ? {
-        title: `Open ${workflowRoleLabel(task.taskWorkflow, leadingActiveSession.role)}`,
-        content: (
-          <SessionChipContent
-            task={task}
-            session={leadingActiveSession}
-            sessionTone={sessionTone}
-            compact={compact}
-          />
-        ),
-        onSelect: () =>
-          workflowActions.onOpenSession(task.id, leadingActiveSession.role, {
-            session: leadingActiveSession,
-          }),
-      }
-    : undefined;
+  const leadingAction = taskLeadingAction({ task, footer, compact, workflowActions });
 
   const runAction = (action: TaskWorkflowAction): void =>
     workflowActions.runAction(task, action, {
@@ -773,22 +806,12 @@ function TaskActions({
         disabledActions={footer.disabledActions}
         hideWhenEmpty
         onAction={runAction}
-        leadingCoreAction={
-          leadingCoreAction
-            ? {
-                action: leadingCoreAction,
-                onSelect: () =>
-                  workflowActions.onConfirmTaskAction(task.id, leadingCoreAction.confirmation),
-              }
-            : undefined
-        }
-        leadingSessionAction={leadingSessionAction}
+        leadingAction={leadingAction}
         size="sm"
         expandPrimary
         compactMenuTrigger
         className={taskActionsGroupClassName(compact)}
         surface="board"
-        hasActiveSession={showsSession}
         primaryClassName={taskActionsPrimaryClassName({
           compact,
           hasActiveSession: showsSession,

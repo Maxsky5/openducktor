@@ -212,7 +212,7 @@ export const buildTaskCardModel = ({
       : null;
   const primaryAction = closed ? null : footer.actions.primaryAction;
   const coreAction = footer.leadingCoreAction;
-  const leadingActiveSession = closed ? null : footer.leadingActiveSession;
+  const leadingActiveSession = footer.leadingActiveSession;
   let primary: TaskCardPrimary | null = null;
   if (coreAction) {
     primary = {

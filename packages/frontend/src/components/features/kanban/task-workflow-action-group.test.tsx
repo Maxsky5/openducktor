@@ -3,7 +3,7 @@ import { render } from "@testing-library/react";
 import { createElement } from "react";
 import { createTaskCardFixture } from "@/pages/agents/agent-studio-test-utils";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { TaskWorkflowActionGroup } from "./task-workflow-action-group";
+import { type LeadingTaskAction, TaskWorkflowActionGroup } from "./task-workflow-action-group";
 
 const noop = (): void => {};
 
@@ -13,12 +13,14 @@ const renderGroup = ({
   secondary = ["reset_implementation"],
   surface,
   hasActiveSession = false,
+  leadingAction,
   menuClassName,
 }: {
-  primary: string;
+  primary: string | null;
   secondary?: string[];
   surface: "board" | "details";
   hasActiveSession?: boolean;
+  leadingAction?: LeadingTaskAction;
   menuClassName?: string;
 }) => {
   const rendered = render(
@@ -31,11 +33,12 @@ const renderGroup = ({
         actions: {
           primaryAction: primary,
           secondaryActions: secondary,
-          allActions: [primary, ...secondary],
+          allActions: primary ? [primary, ...secondary] : secondary,
         },
         size: "sm",
         surface,
         hasActiveSession,
+        leadingAction,
         menuClassName,
       }),
     ),
@@ -94,34 +97,17 @@ describe("TaskWorkflowActionGroup on a board card", () => {
   });
 
   test("joins the menu to a leading session chip when no workflow action is primary", () => {
-    const rendered = render(
-      createElement(
-        TooltipProvider,
-        null,
-        createElement(TaskWorkflowActionGroup, {
-          task: createTaskCardFixture(),
-          onAction: noop,
-          actions: {
-            primaryAction: null,
-            secondaryActions: ["reset_implementation"],
-            allActions: ["reset_implementation"],
-          },
-          leadingSessionAction: {
-            title: "Open Diagnoser",
-            content: "Diagnoser Running",
-            onSelect: noop,
-          },
-          size: "sm",
-          surface: "board",
-          hasActiveSession: true,
-          menuClassName: "bg-running-chip [--split-divider:var(--running-chip-divider)]",
-        }),
-      ),
-    );
-    const primary = rendered.container.querySelector('button[data-slot="button"]')?.className ?? "";
-    const menu =
-      rendered.container.querySelector('button[aria-haspopup="dialog"]')?.className ?? "";
-    rendered.unmount();
+    const { primary, menu } = renderGroup({
+      primary: null,
+      surface: "board",
+      leadingAction: {
+        title: "Open Diagnoser",
+        content: "Diagnoser Running",
+        variant: "boardSecondary",
+        onSelect: noop,
+      },
+      menuClassName: "bg-running-chip [--split-divider:var(--running-chip-divider)]",
+    });
 
     expect(primary).toContain("border");
     expect(primary).toContain("rounded-r-none");

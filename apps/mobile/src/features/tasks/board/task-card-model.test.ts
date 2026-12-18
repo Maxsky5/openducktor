@@ -1,15 +1,8 @@
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { resolveWorkspaceBoard, type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import {
-  BUILTIN_ROLES,
-  createTaskWorkflow,
-  resolveWorkspaceBoard,
-  type ResolvedTaskCard as TaskCard,
-} from "@openducktor/workflows";
-import {
+  createReviewTaskWorkflow,
   createWorkflowTaskCardFixture,
-  reviewTaskDefinition,
-  reviewTaskPromptTemplates,
-  reviewTaskRoles,
 } from "@openducktor/workflows/test-support";
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionRecord } from "@openducktor/contracts";
@@ -226,10 +219,7 @@ describe("buildTaskCardModel", () => {
   });
 
   test("shows an active session as the primary control in a workflow without Open view actions", () => {
-    const workflow = createTaskWorkflow(reviewTaskDefinition(), reviewTaskPromptTemplates, [
-      ...reviewTaskRoles,
-      ...BUILTIN_ROLES,
-    ]);
+    const workflow = createReviewTaskWorkflow();
     const board = resolveWorkspaceBoard([{ workflow, latest: true }]);
     const openTask = createWorkflowTaskCardFixture(workflow, board, {
       id: "TASK-10",

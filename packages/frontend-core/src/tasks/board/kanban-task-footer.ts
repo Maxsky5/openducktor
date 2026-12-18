@@ -6,10 +6,7 @@ import {
   type WorkflowRoleId as AgentRole,
   type ResolvedTaskCard as TaskCard,
 } from "@openducktor/workflows";
-import {
-  agentSessionIdentityKey,
-  matchesAgentSessionIdentity,
-} from "../../lib/agent-session-identity";
+import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
 import {
   canRunCoreTaskActions,
   CLOSE_TASK_ACTION,
@@ -102,10 +99,16 @@ export const getTaskFooter = ({
           allActions: resolved.allActions,
         }
       : resolved;
-  const primarySession = sessions.find(
-    (session) => session.action === workflowActions.primaryAction,
-  );
-  const leadingSessionIdentity = leadingActiveSession ?? primarySession?.options?.session;
+  const leadingSessionIdentity =
+    leadingActiveSession ??
+    (workflowActions.primaryAction
+      ? sessions.find((session) => session.action === workflowActions.primaryAction)?.options
+          ?.session
+      : undefined);
+  const leadingSessionKey = leadingSessionIdentity
+    ? agentSessionIdentityKey(leadingSessionIdentity)
+    : null;
+  const shownSessionKeys = new Set<string>(leadingSessionKey ? [leadingSessionKey] : []);
   // A link for each agent step role with a session, also without an Open button in the workflow.
   const shortcuts = !taskHasSessionPage(task)
     ? []
@@ -115,19 +118,15 @@ export const getTaskFooter = ({
           taskSessions,
           link.role,
         );
-        if (
-          !linkOptions ||
-          matchesAgentSessionIdentity(linkOptions.session, leadingSessionIdentity)
-        )
-          return [];
+        if (!linkOptions) return [];
+        const key = agentSessionIdentityKey(linkOptions.session);
+        if (key === leadingSessionKey) return [];
+        shownSessionKeys.add(key);
         return [{ ...link, options: linkOptions }];
       });
   const secondaryActions = workflowActions.secondaryActions.filter((action) => {
     const target = sessions.find((session) => session.action === action)?.options?.session;
-    return (
-      !matchesAgentSessionIdentity(target, leadingSessionIdentity) &&
-      !shortcuts.some((session) => matchesAgentSessionIdentity(target, session.options.session))
-    );
+    return !target || !shownSessionKeys.has(agentSessionIdentityKey(target));
   });
   const disabledActions = workflowActions.allActions.filter((action) => {
     const session = sessions.find((entry) => entry.action === action);
@@ -196,8 +195,6 @@ export const getCardLayout = (inputs: FooterInputs): CardLayout => {
       session.startedAt,
     ]),
     footer.leadingCoreAction?.id,
-    footer.leadingActiveSession ? agentSessionIdentityKey(footer.leadingActiveSession) : null,
-    footer.primarySessionState,
     footer.actions.primaryAction,
     footer.actions.secondaryActions,
     footer.disabledActions,
