@@ -75,7 +75,7 @@ The end state that proves it:
 - The transcript shows the Builder conversation, and the header shows the workflow steps of the task.
 - `27-task-session.txt` has the tab `Branch changes <n> files` of the task branch and the button `Open task worktree in <terminal>`.
 
-Start a session only in `verify-scratch` (`$V add-scratch <run>`), and ask the user first: the runtime uses their authentication and bills real usage. The start dialog steps:
+Start a session only in `verify-scratch` (`$V add-scratch <run>`) and with the user's approval, as the skill rules say. The start dialog steps:
 
 ```sh
 $V press $R "Start Builder"
@@ -95,7 +95,6 @@ To leave without a start, close the picker with `$V browser $R press Escape`, th
 
 - A seeded session runs in a real repository or worktree. A message in its composer starts a real agent turn there. Use `verify-scratch` sessions for messages.
 - A transcript loads only while its saved working directory exists. A session whose worktree is gone shows an error, the same as in the development app.
-- No run of this skill has started a session yet. The browse journeys and the dialog steps are proven; `Start session` is not.
 - The `Branch changes` tab gets its count badge (`aria-label="<n> files"`) after the transcript loads, because the host compares the task branch with its target first.
 - Every card with a Builder session has a button `Open Builder session`. Take the `@ref` from the `article` of your task, as the journey does.
 - The model picker is named `Select model, <runtime>, <model>, ...` when the workspace has a default model, and `Select model, Select a model` when it has none. A seeded run copies the default model, so `Start session` is enabled at once. Click it only with the user's approval.

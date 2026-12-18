@@ -12,6 +12,16 @@ if (!serverScript || !tool) {
   process.exit(2);
 }
 
+let toolArguments: unknown;
+try {
+  toolArguments = JSON.parse(rawArguments);
+} catch (error) {
+  console.error(
+    `FAIL The tool arguments are not valid JSON: ${(error as Error).message}. Give one JSON object, for example '{"workspaceId":"fairnest"}'.`,
+  );
+  process.exit(2);
+}
+
 const server = spawn("node", [serverScript], {
   stdio: ["pipe", "pipe", "inherit"],
 });
@@ -42,7 +52,7 @@ createInterface({ input: server.stdout }).on("line", (line) => {
       jsonrpc: "2.0",
       id: 2,
       method: "tools/call",
-      params: { name: tool, arguments: JSON.parse(rawArguments) },
+      params: { name: tool, arguments: toolArguments },
     });
     return;
   }

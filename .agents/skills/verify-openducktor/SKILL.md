@@ -18,14 +18,15 @@ $V help
 
 ## Rules
 
-- Start a host only with `$V launch`. The installed app gives its agent shells `OPENDUCKTOR_CONFIG_DIR=~/.openducktor`, so a bare `bun run browser:dev` opens the production database. The helper sets a scratch config dir and checks with `lsof` that the host opened it.
+- Start a host only with `$V launch`. The installed app gives its agent shells `OPENDUCKTOR_CONFIG_DIR=~/.openducktor`, and development refuses that production dir, so a bare `bun run browser:dev` stops at startup. The helper gives each run its own config dir and checks with `lsof` that the host opened it.
 - Run one web runner per checkout. `bun run dev` rebuilds `packages/openducktor-web/dist`, and a live runner of the same checkout loads files from it. `launch` refuses when such a runner is live. Ask the user about a runner that you did not start.
 - Drive the browser only with `$V browser <run>`. It uses the headless agent-browser session `odt-verify-<run>`. The other sessions belong to other agents.
-- Read the text of each confirm dialog before you confirm it. Close and archive dialogs can remove worktrees and branches.
+- Read the text of each confirm dialog before you confirm it. The close, archive, delete, and reset dialogs can remove worktrees and branches.
 - Agent runtimes are real. Claude, Codex, and OpenCode use the user's own authentication and bill real usage. Start an agent session only when the change needs one, and tell the user.
-- The seeded workspaces point at the user's real repositories, worktrees, and running processes. Views and database changes are safe there, because they read the repository or write the copy. Do these actions only in the workspace `verify-scratch` (`$V add-scratch <run>`), or ask the user first:
+- The seeded workspaces point at the user's real repositories, worktrees, and running processes. Views are safe there, and so is a new row in the data copy, such as a new task. Do these actions only in the workspace `verify-scratch` (`$V add-scratch <run>`), or ask the user first:
   - Send a message to a session, or start a session.
-  - Create or remove a worktree. Close, archive, merge, push, or open a pull request.
+  - Create or remove a worktree. Close, archive, delete, or reset a task. These remove the real worktrees and branches of a seeded task.
+  - Merge, push, or open a pull request.
   - Change a task status. Autopilot can then start an agent.
   - Save a setting "in repository", or run a repository script.
   - Stop a process in `Processes`.
@@ -35,13 +36,13 @@ $V help
 Preconditions: `bun install` is done, and `bun`, `node` 24.14 or later, `cargo`, `git`, `sqlite3`, `lsof`, `curl`, and `agent-browser` are on `PATH`.
 
 1. Pick a run name of lowercase letters, digits, and hyphens, for example `tasks-create-1`.
-2. Run `$V launch <run>`. It creates `build/verify-openducktor/<run>/`, commits one file to `scratch/repo`, copies the development data (see [Seed data](#seed-data)), starts `bun run dev` in its own process group, and waits for the `Instance: browser-...` ready line. The first launch of a checkout also compiles the Rust module of `packages/process-native`: about 10 seconds on a warm Cargo cache, some minutes on a cold one. Later launches take about 5 seconds.
-3. Launch is done when it prints `OK   run '<run>' is ready`, and the `FRONTEND_URL`, `BACKEND_URL`, `INSTANCE_ID`, `HOST_PID`, `CONFIG_DIR`, `SCRATCH_REPO`, and `EVIDENCE_DIR` lines. It has then checked the process tree, the database path, `/health`, and the page title. The first launch of a run also prints `INFO seeded from ...` with the counts.
+2. Run `$V launch <run>`. It creates `build/verify-openducktor/<run>/`, commits one file to `scratch/repo`, copies the development data (see [Seed data](#seed-data)), starts `bun run dev` in its own process group, and waits for the `Instance: browser-...` ready line. Run it with a tool timeout of 600 seconds. The first launch of a checkout also compiles the Rust module of `packages/process-native`: about 10 seconds on a warm Cargo cache, some minutes on a cold one. Later launches take about 5 seconds.
+3. Launch is done when it prints the host checks of [Doctor](#doctor) as `OK` lines, then `OK   run '<run>' is ready` and the `FRONTEND_URL`, `BACKEND_URL`, `INSTANCE_ID`, `HOST_PID`, `CONFIG_DIR`, `SCRATCH_REPO`, and `EVIDENCE_DIR` lines. The first launch of a run also prints `INFO seeded from ...` with the counts.
 4. When the journey changes Git or a process, run `$V add-scratch <run>`. It opens the scratch repository as workspace `verify-scratch` through the `Open repository` dialog and selects it. It is done when it prints `OK   workspace 'verify-scratch' is open`.
 
 To prove onboarding, launch with `$V launch <run> --empty` instead. The app then opens on onboarding, and `$V onboard <run>` drives it: see [features/onboarding.md](features/onboarding.md).
 
-When launch fails, it stops what it started and prints `FAIL` with the cause. Read `evidence/launcher.log`. When `onboard` or `add-scratch` fails, its `FAIL` line names the step. Then run `$V cleanup <run>` and launch a new run, because onboarding keeps its saved step.
+When launch fails, it stops what it started and prints `FAIL` with the cause. Read `evidence/launcher.log`. When a tool timeout kills launch, run `$V cleanup <run>`: launch saves the launcher pid before it waits, so cleanup stops it. When `onboard` or `add-scratch` fails, its `FAIL` line names the step. Then run `$V cleanup <run>` and launch a new run, because onboarding keeps its saved step.
 
 To load host, CLI, or MCP edits, run `$V stop <run>` and then `$V launch <run>`. The second launch keeps the data of the run and does not copy the seed again. Vite reloads frontend edits without a restart.
 
@@ -50,7 +51,7 @@ To load host, CLI, or MCP edits, run `$V stop <run>` and then `$V launch <run>`.
 The first launch of a run copies `$ODT_VERIFY_SEED_DIR`, by default `~/.openducktor-dev`, the config dir of `bun run electron:dev` and `bun run browser:dev`. It refuses the production dir `~/.openducktor`.
 
 - It copies `database.sqlite`, `runner.sqlite`, and `usage-index.sqlite` with SQLite backups through read-only connections, and copies `config.json`, `task-assets`, and `session-html-previews`. It leaves out `worktrees`, `credentials`, `remote-access`, `browser`, `logs`, and backups.
-- The copy keeps the repository, worktree, and session paths, because a transcript loads only from its saved working directory. In the copy, launch turns off remote control and turns off worktree removal when a task closes.
+- The copy keeps the repository, worktree, and session paths, because a transcript loads only from its saved working directory. In the copy, launch turns off remote control, worktree removal when a task closes, and the resume of sessions after a usage limit.
 - Launch fails when the seed has fewer than 2 open workspaces with a repository on disk, 1 open task, or 1 workspace session. Then ask the user to add them in the development app, or to give another development config dir.
 - `evidence/seed-summary.txt` records the source and the counts.
 - Like the development app, the run fetches the remotes of the real repositories (`git fetch --prune`) for the Git panel and merge detection. That changes only remote-tracking branches.
@@ -89,7 +90,7 @@ $V browser <run> screenshot build/verify-openducktor/<run>/evidence/01-board.png
 - Wait for the result of each action before you read it: `wait --text`, `wait --url`, or `wait --fn "<js condition>"`. Dialogs and sheets fade out, so before an "after" screenshot wait with `wait --fn "!document.querySelector('[role=dialog]')"`.
 - A hidden headless tab runs no `requestAnimationFrame`. Click the chat composer before you type into it.
 - Toasts show at the bottom right, above dialogs, and can cover a dialog button. Real data brings many, such as `task store ready` after a workspace switch, and some never close by themselves. `$V press` closes them first and prints each one, so its output keeps them as evidence. `$V dismiss-toasts <run>` does the same alone.
-- These conditions are in `scripts/lib/ui.sh`. A click lands where it should only when no view transition runs (`document.activeViewTransition` is null) and the top dialog ended its finite animations; before that, it can land on the sticky footer of a dialog. A dialog field takes text only when its dialog also holds the focus and shows no loading skeleton (`.animate-pulse`); before that, a fill fails with `not_editable`. A button can stay disabled for a moment after the fill that enables it.
+- The comments of `scripts/lib/ui.sh` explain the waits of `$V press` and `$V fill`. Read them when a raw agent-browser click lands on another element or a fill fails with `not_editable`.
 
 Data, read-only:
 
@@ -105,7 +106,7 @@ MCP: `$V mcp <run> <tool> '<json arguments>'` calls one `odt_*` tool through `di
 
 ## Evidence
 
-Evidence goes to `build/verify-openducktor/<run>/evidence/`. Git ignores it, and cleanup keeps it. Set `ODT_VERIFY_ROOT` to move the run folders, for example out of a worktree that will be deleted.
+Evidence goes to `build/verify-openducktor/<run>/evidence/`. Git ignores it, and cleanup keeps it. Copy it out of the checkout before you delete the worktree.
 
 - `launch` writes `launcher.log`. `stop` copies the host logs to `host-logs/`.
 - Name your files in journey order: `01-board-before.png`, `02-create-form.png`, `03-task-row.txt`.
@@ -136,7 +137,7 @@ Use Electron only for shell behavior that the web runner does not have. The help
 
 ## Helpers
 
-- `scripts/odt-verify`: every command above. `$V help` prints the usage. It holds the run state and the host lifecycle.
-- `scripts/lib/seed.sh`: the scratch repository and the seed copy. Update `prepare_copy` when a migration changes `host_settings`, `remote_access_listener`, or `tasks.remove_worktree_on_close`.
+- `scripts/odt-verify`: every command above. `$V help` prints the usage. It holds the run state, the host lifecycle, and the host checks.
+- `scripts/lib/seed.sh`: the scratch repository, the seed copy, and the data counts. Update `prepare_copy` when a migration changes `host_settings`, `remote_access_listener`, `remote_access_web_origins`, or `tasks.remove_worktree_on_close`, or when `chat.autoResumeAfterUsageLimits` moves in `config.json`.
 - `scripts/lib/ui.sh`: the browser steps of `press`, `fill`, `dismiss-toasts`, `onboard`, and `add-scratch`. Each wait names its step in its `FAIL` line.
 - `scripts/mcp-call.ts`: the stdio MCP client that `$V mcp` runs.

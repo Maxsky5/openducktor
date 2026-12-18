@@ -40,8 +40,6 @@ $V browser <run> snapshot -i
 
 ## Gotchas
 
-- Each step change runs a view transition. While it runs, the transition covers the page and a click fails with "covered by html.onboarding-stage-transition". Wait until `document.activeViewTransition` is null before each click.
-- A new step renders its buttons after a short delay. Wait for the button before `find` clicks it. `$V onboard` waits for an enabled button with that name.
 - Onboarding saves its step. A second `onboard` on the same run starts in the middle and fails. Use a new run.
 - `Choose This Folder` stays disabled until `Load path` lists the folder.
 - The workspace step fills `Workspace name` with the folder name shortly after it renders. A fill before that gives a merged name such as `repoverify-scratch`. Wait until the field has a value, then fill it.

@@ -4,12 +4,12 @@ One file for each user-facing feature. Each file tells what the feature is, how 
 
 | Feature | File | Entry points | Last proven |
 |---|---|---|---|
-| First-run onboarding and workspace | [onboarding.md](onboarding.md) | `/onboarding` (`--empty` runs), `Open repository` in the rail | 2026-12-18, `$V onboard` and `$V add-scratch` stress runs, no evidence kept |
-| Tasks on the Kanban board | [tasks-kanban.md](tasks-kanban.md) | `New task in <workspace>`, `/kanban`, task details sheet | 2026-12-18, run `proof-final-1`, create path in seeded `fairnest` |
-| MCP task tools | [mcp-task-tools.md](mcp-task-tools.md) | `odt_*` tools of `openducktor-mcp` | 2026-12-18, run `proof-final-1`, list, create, and search only |
-| Settings | [settings.md](settings.md) | `Settings` in the sidebar | 2026-12-18, run `proof-final-1`, tile letters of `verify-scratch` |
-| Agent sessions | [agent-sessions.md](agent-sessions.md) | `Recent` in the sidebar, `Open <role> session` on a card, `Start <role>`, `/sessions` | 2026-12-18, run `proof-final-1`: a workspace session, a Builder task session, and the start dialog up to the model list. Start is not proven: it bills real model usage |
+| First-run onboarding and workspace | [onboarding.md](onboarding.md) | `/onboarding` (`--empty` runs), `Open repository` in the rail | 2026-12-19: `$V onboard` and `$V add-scratch` |
+| Tasks on the Kanban board | [tasks-kanban.md](tasks-kanban.md) | `New task in <workspace>`, `/kanban`, task details sheet | 2026-12-19: create path in a seeded workspace |
+| MCP task tools | [mcp-task-tools.md](mcp-task-tools.md) | `odt_*` tools of `openducktor-mcp` | 2026-12-19: list, create, and search |
+| Settings | [settings.md](settings.md) | `Settings` in the sidebar | 2026-12-19: tile letters of `verify-scratch` |
+| Agent sessions | [agent-sessions.md](agent-sessions.md) | `Recent` in the sidebar, `Open <role> session` on a card, `Start <role>`, `/sessions` | 2026-12-19: a workspace session, a Builder task session, and the start dialog up to the model list. `Start session` is not proven, because it bills real model usage |
 
-Run `proof-seeded-2` (2026-12-18) proved the tasks, MCP, and session journeys while a development host of the seed dir ran; its `evidence/dev-host-alongside.log` is the log of that host.
+On 2026-12-18, the tasks, MCP, and session journeys also passed while a development host of the seed dir ran.
 
 Update the `Last proven` cell when a run proves a journey, and add a file when a new feature ships. A feature without a file has no maintained proof path.

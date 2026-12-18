@@ -31,7 +31,7 @@ $V browser $R set viewport 1440 900
 $V browser $R open "$($V url $R)/kanban"
 $V browser $R wait "#openducktor-startup" --state detached
 $V press $R "$W"
-$V browser $R wait --fn "[...document.querySelectorAll('button')].some((b) => b.getAttribute('aria-label') === 'New task in $W')"
+$V browser $R wait "button[aria-label='New task in $W']"
 $V db $R "select count(*) as tasks from tasks t join workspaces w using (workspace_id) where w.workspace_name = '$W'" > $E/01-task-count-before.txt
 $V browser $R screenshot $E/01-board-before.png
 $V press $R "New task in $W"
@@ -65,10 +65,10 @@ The end state that proves it:
 
 - Task IDs use the start of the workspace ID, for example `fairnest-<4 characters>`.
 - The rail buttons have the workspace names. The `New task in <name>` button shows which workspace the board shows.
-- Moving a seeded task to another lane changes its status, and Autopilot can then start an agent in the real repository. Move tasks only in `verify-scratch`.
+- Moving a card to another lane changes the task status. Move only `verify-scratch` tasks, as the skill rules say.
 - The `Visual` editor turns a file name such as `hello.sh` into the link `[hello.sh](http://hello.sh)` in the stored description. Use plain words, or the `Markdown` editor, when the exact text matters.
 - The `Workflow` step shows only when the workspace can use more than one workflow. A run with one workflow goes from the type to the details. The journey handles both.
 - The description editor mounts after the step text shows. Wait for `[contenteditable="true"]` before you click it. Quote the attribute value: agent-browser does not find `[contenteditable=true]`.
 - `Create task` stays disabled until the title has text.
-- A switch to a real repository shows the toast `task store ready` a few seconds later. Toasts sit above the dialog at the bottom right and can cover `Create task`. `$V press` closes them first.
+- A switch to a real repository can show the toast `task store ready` over `Create task`. `$V press` closes it.
 - The name `Create task` belongs to the dialog heading and to the submit button. `$V press` looks only at buttons.

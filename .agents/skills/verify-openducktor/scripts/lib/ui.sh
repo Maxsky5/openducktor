@@ -11,6 +11,9 @@ JS_PAGE_STILL="(() => { const d = ($JS_TOP_DIALOG)(); return !document.activeVie
 JS_NAME="(text) => (text || '').replace(/\\s+/g, ' ').trim()"
 JS_ENABLED_BUTTON="(name) => [...document.querySelectorAll('button')].find((b) => !b.disabled && ($JS_NAME)(b.getAttribute('aria-label') || b.innerText) === name)"
 JS_FIELD="(label) => [...document.querySelectorAll('input, textarea')].find((e) => ($JS_NAME)(e.getAttribute('aria-label') || e.labels?.[0]?.innerText) === label)"
+# A dialog field takes text only when its dialog is the top dialog, holds the focus, and shows no
+# loading skeleton (.animate-pulse). Before that, a fill fails with not_editable.
+JS_FIELD_READY="(label) => { const field = ($JS_FIELD)(label); const d = field?.closest('[role=dialog]'); return !!field && (!d || (d === ($JS_TOP_DIALOG)() && d.contains(document.activeElement) && !d.querySelector('.animate-pulse'))); }"
 
 # Quotes a value as a JavaScript string.
 js_string() {
@@ -57,73 +60,24 @@ press() {
   ab find role button click --name "$1" --exact >/dev/null || fail "Could not click the button '$1'."
 }
 
-# Fills a text field by its label. A field in a dialog takes text only when its dialog is the top
-# dialog, holds the focus, shows no loading skeleton (.animate-pulse), and is still. Before that, a
-# fill fails with not_editable, because the focus does not move.
+# Fills a text field by its label when it takes text and the page is still.
 fill_field() {
-  wait_for "field '$1' takes text" --fn "(() => { const i = ($JS_FIELD)($(js_string "$1")); if (!i) return false; const d = i.closest('[role=dialog]'); return !document.activeViewTransition && (!d || (d === ($JS_TOP_DIALOG)() && d.contains(document.activeElement) && !d.querySelector('.animate-pulse') && ($JS_STILL)(d))); })()"
+  wait_for "field '$1' takes text" --fn "($JS_FIELD_READY)($(js_string "$1"))"
+  wait_for "the page is still before '$1'" --fn "$JS_PAGE_STILL"
   ab find label "$1" fill "$2" >/dev/null || fail "Could not fill the field '$1'."
 }
 
-# The workspace step fills in the folder name after it renders. A fill before that merges both names.
-fill_workspace_name() {
+# The folder steps of onboarding and of the Open repository dialog: opens <folder> as workspace
+# <name>. Only the button that accepts the folder differs. The workspace step fills in the folder
+# name after it renders, so the name waits for it; a fill before that merges both names.
+open_repository_folder() {
+  local folder=$1 accept_button=$2 name=$3
+  fill_field "Open path" "$folder"
+  press "Load path"
+  press "$accept_button"
+  press "Skip Git provider setup"
   wait_for "the workspace name gets its default" --fn "!!($JS_FIELD)('Workspace name')?.value"
-  fill_field "Workspace name" "$WORKSPACE_NAME"
-}
-
-# Counts all workspaces, or the workspaces with the given ID.
-count_workspaces() {
-  local where=1
-  [[ -z ${1:-} ]] || where="workspace_id = '$1'"
-  sqlite3 -readonly "$CONFIG_DIR/database.sqlite" "select count(*) from workspaces where $where"
-}
-
-cmd_onboard() {
-  load_state "$1"
-  host_is_ours || fail "Run '$RUN' has no live host. Run: odt-verify doctor $RUN"
-  [[ $(count_workspaces) == 0 ]] ||
-    fail "Run '$RUN' already has workspaces. Onboarding needs a run started with: odt-verify launch <run> --empty"
-  open_app ""
-  wait_for "onboarding shows" --text "Set up your local coding workspace"
-  press "Configure coding agents"
-  press "Continue to notifications"
-  press "Continue to workspace"
-  fill_field "Open path" "$RUN_DIR/scratch/repo"
-  press "Load path"
-  press "Choose This Folder"
-  press "Skip Git provider setup"
-  fill_workspace_name
+  fill_field "Workspace name" "$name"
   press "Continue to models"
   press "Open repository"
-  wait_for "the Kanban page opens" --url "**/kanban"
-  press "Close"
-  wait_for "the welcome tour closes" --fn "!document.querySelector('[role=dialog]')"
-  wait_for "the Kanban board shows" --text "Kanban Board"
-  ab screenshot "$RUN_DIR/evidence/onboard-kanban.png" >/dev/null || fail "Could not save the screenshot."
-  [[ $(count_workspaces) == 1 && $(count_workspaces "$WORKSPACE_NAME") == 1 ]] ||
-    fail "The workspaces table has no single row '$WORKSPACE_NAME'. Run: odt-verify db $RUN 'select * from workspaces'"
-  ok "workspace '$WORKSPACE_NAME' is open on the Kanban board; screenshot evidence/onboard-kanban.png"
-}
-
-cmd_add_scratch() {
-  load_state "$1"
-  host_is_ours || fail "Run '$RUN' has no live host. Run: odt-verify doctor $RUN"
-  [[ $(count_workspaces "$WORKSPACE_NAME") == 0 ]] ||
-    fail "Run '$RUN' already has workspace '$WORKSPACE_NAME'."
-  open_app kanban
-  press "Open repository"
-  press "Choose repository folder"
-  fill_field "Open path" "$RUN_DIR/scratch/repo"
-  press "Load path"
-  press "Use this folder"
-  press "Skip Git provider setup"
-  fill_workspace_name
-  press "Continue to models"
-  press "Open repository"
-  wait_for "the dialog closes" --fn "!document.querySelector('[role=dialog]')"
-  wait_for "workspace '$WORKSPACE_NAME' is selected" --fn "[...document.querySelectorAll('button')].some((b) => b.getAttribute('aria-label') === 'New task in $WORKSPACE_NAME')"
-  ab screenshot "$RUN_DIR/evidence/add-scratch.png" >/dev/null || fail "Could not save the screenshot."
-  [[ $(count_workspaces "$WORKSPACE_NAME") == 1 ]] ||
-    fail "The workspaces table has no row '$WORKSPACE_NAME'. Run: odt-verify db $RUN 'select * from workspaces'"
-  ok "workspace '$WORKSPACE_NAME' is open; its task worktrees go to $CONFIG_DIR/worktrees/$WORKSPACE_NAME"
 }

@@ -16,7 +16,7 @@ A user adds the server to an MCP client with `OPENDUCKTOR_CHANNEL=dev OPENDUCKTO
 
 ## Driving it with odt-verify
 
-`$V mcp <run> <tool> '<json>'` runs the built `packages/openducktor-web/dist/openducktor-mcp.js` with the dev channel and the instance ID. The server starts without a workspace, so give `"workspaceId"` to each workspace tool. It prints the tool result as JSON. A new task writes only the data copy of the run.
+`$V mcp <run> <tool> '<json>'` runs the built `packages/openducktor-web/dist/openducktor-mcp.js` with the dev channel and the instance ID. It prints the tool result as JSON. A new task writes only the data copy of the run.
 
 Show the board of the same workspace first, so it shows the live update. `W` is the workspace name, as the rail button shows it.
 
@@ -26,7 +26,7 @@ $V browser $R set viewport 1440 900
 $V browser $R open "$($V url $R)/kanban"
 $V browser $R wait "#openducktor-startup" --state detached
 $V press $R "$W"
-$V browser $R wait --fn "[...document.querySelectorAll('button')].some((b) => b.getAttribute('aria-label') === 'New task in $W')"
+$V browser $R wait "button[aria-label='New task in $W']"
 $V mcp $R odt_list_workspaces > $E/10-mcp-workspaces.json
 $V mcp $R odt_create_task "{\"workspaceId\":\"$WID\",\"title\":\"Created through MCP\",\"issueType\":\"task\",\"priority\":2}" > $E/11-mcp-create.json
 $V browser $R wait --text "Created through MCP"
@@ -45,8 +45,5 @@ The end state that proves it:
 ## Gotchas
 
 - A rail button selects a workspace but keeps the current page. Open `/kanban` first to see the board.
-- `$V mcp` uses the MCP build that `launch` made. After an edit in `packages/openducktor-mcp`, run `$V stop <run>` and `$V launch <run>` to rebuild it.
 - The command exits with 1 when the tool returns an error. It prints the error content.
-- A workspace tool without `"workspaceId"` fails, because the server has no startup workspace.
-- `odt_apply_workflow_event` changes a task status, and Autopilot can then start an agent. Use it only on `verify-scratch` tasks.
-- Do not copy `mcp-bridge.json` into evidence. It holds the host token.
+- `odt_apply_workflow_event` changes a task status. Use it only on `verify-scratch` tasks, as the skill rules say.
