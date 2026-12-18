@@ -4,7 +4,8 @@ import { toast } from "sonner";
 import type { TaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { TASK_SESSION_HISTORY_ERROR_TOAST_ID } from "@/features/task-workflow/use-task-details-historical-sessions";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { useTasksState, useWorkspaceState } from "@/state";
+import { useChecksState, useTasksState, useWorkspaceState } from "@/state";
+import { isKanbanTaskCreationDisabled } from "@openducktor/frontend-core/tasks/board/task-creation-availability";
 import { useKanbanTaskCardView } from "@/state/mutations/use-kanban-task-card-view";
 import { showsHorizontalScrollbars } from "@/lib/horizontal-scrollbars";
 import {
@@ -18,14 +19,17 @@ import type { CloseTaskOptions } from "@openducktor/frontend-core/types/task-clo
 
 type UseKanbanPageModelsArgs = {
   onOpenDetails: (taskId: string) => void;
+  onOpenKanbanSettings?: (() => void) | undefined;
   actions: TaskWorkflowActions;
 };
 
 export function useKanbanPageModels({
   onOpenDetails,
+  onOpenKanbanSettings,
   actions,
 }: UseKanbanPageModelsArgs): KanbanPageModels {
   const { activeWorkspace, isSwitchingWorkspace } = useWorkspaceState();
+  const { taskStoreCheck } = useChecksState();
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
   const {
     refreshTasks,
@@ -85,6 +89,11 @@ export function useKanbanPageModels({
   const onRefreshTasks = useCallback((): void => {
     void refreshTasks();
   }, [refreshTasks]);
+  const { onCreateTask: openCreateTask } = actions;
+  const onCreateTask = useCallback((): void => {
+    openCreateTask();
+  }, [openCreateTask]);
+  const isTaskCreationDisabled = isKanbanTaskCreationDisabled(activeWorkspace, taskStoreCheck);
   const mergedTargetByTaskId = useMergedTaskTargets(activeWorkspace, board.kanbanTasks);
   const autoCloseFailureByTaskId = useAutoCloseFailures(activeWorkspace, board.kanbanTasks);
 
@@ -108,6 +117,9 @@ export function useKanbanPageModels({
     taskSessionsByTaskId: actions.taskSessionsByTaskId,
     activeTaskSessionContextByTaskId: actions.activeTaskSessionContextByTaskId,
     onOpenDetails,
+    onCreateTask,
+    isTaskCreationDisabled,
+    onOpenKanbanSettings,
   });
   return {
     header: {

@@ -1,6 +1,8 @@
+import { Columns3, Plus, SlidersHorizontal } from "lucide-react";
 import {
   type FocusEvent,
   type ReactElement,
+  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -15,6 +17,7 @@ import {
 } from "@/components/features/kanban/use-kanban-card-focus";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { ShortcutButton } from "@/features/shortcuts/shortcut-controls";
 import { cn } from "@/lib/utils";
 import { KanbanBoardLoadingShell } from "./kanban-board-loading-shell";
 import type { KanbanPageContentModel } from "./kanban-page-model-types";
@@ -23,8 +26,33 @@ type KanbanPageContentProps = {
   model: KanbanPageContentModel;
 };
 
-export function KanbanPageContent({ model }: KanbanPageContentProps): ReactElement {
-  const boardRef = useRef<HTMLElement>(null);
+type BoardDisplayState = {
+  isBoardLoading: boolean;
+  showBlockingLoader: boolean;
+  showNoMatch: boolean;
+  showEmptyBoard: boolean;
+};
+
+function resolveBoardDisplayState(model: KanbanPageContentModel): BoardDisplayState {
+  const hasMatchingTasks = model.columns.some((column) => column.tasks.length > 0);
+  const isBoardLoading = !model.loadError && (model.isLoadingTasks || model.isSwitchingWorkspace);
+  const showBlockingLoader = isBoardLoading && !model.hasLoadedTasks;
+  const showNoMatch =
+    !model.loadError && model.filter.isActive && !hasMatchingTasks && !showBlockingLoader;
+  const showEmptyBoard =
+    !model.loadError &&
+    !showBlockingLoader &&
+    !showNoMatch &&
+    !hasMatchingTasks &&
+    model.emptyColumnDisplay === "hidden" &&
+    model.columns.length > 0;
+  return { isBoardLoading, showBlockingLoader, showNoMatch, showEmptyBoard };
+}
+
+function useKanbanBoardFocusRepair(
+  boardRef: RefObject<HTMLElement | null>,
+  columns: KanbanPageContentModel["columns"],
+) {
   const focusRef = useRef<{
     element: HTMLElement;
     taskId: string;
@@ -40,6 +68,13 @@ export function KanbanPageContent({ model }: KanbanPageContentProps): ReactEleme
     focusRef.current =
       element instanceof HTMLElement && taskId && control ? { element, taskId, control } : null;
   };
+  const onBlurCapture = (event: FocusEvent<HTMLElement>): void => {
+    if (
+      event.relatedTarget instanceof HTMLElement &&
+      !event.relatedTarget.closest("[data-kanban-task-id]")
+    )
+      focusRef.current = null;
+  };
   const repairFocus = useCallback(() => {
     const focused = focusRef.current;
     const board = boardRef.current;
@@ -52,14 +87,14 @@ export function KanbanPageContent({ model }: KanbanPageContentProps): ReactEleme
       focusCardControl(card, focused.control);
       return;
     }
-    const destination = model.columns.find((column) =>
+    const destination = columns.find((column) =>
       column.tasks.some((task) => task.id === focused.taskId),
     );
     const lane = Array.from(board.querySelectorAll<HTMLElement>("[data-kanban-lane-id]")).find(
       (element) => element.dataset.kanbanLaneId === destination?.id,
     );
     (lane ?? board).focus();
-  }, [model.columns]);
+  }, [boardRef, columns]);
   useLayoutEffect(() => {
     repairFocus();
   });
@@ -70,12 +105,16 @@ export function KanbanPageContent({ model }: KanbanPageContentProps): ReactEleme
     const observer = new MutationObserver(repairFocus);
     observer.observe(board, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [repairFocus]);
-  const hasMatchingTasks = model.columns.some((column) => column.tasks.length > 0);
-  const isBoardLoading = !model.loadError && (model.isLoadingTasks || model.isSwitchingWorkspace);
-  const showBlockingLoader = isBoardLoading && !model.hasLoadedTasks;
-  const showNoMatch =
-    !model.loadError && model.filter.isActive && !hasMatchingTasks && !showBlockingLoader;
+  }, [boardRef, repairFocus]);
+
+  return { onFocusCapture, onBlurCapture };
+}
+
+export function KanbanPageContent({ model }: KanbanPageContentProps): ReactElement {
+  const boardRef = useRef<HTMLElement>(null);
+  const { onFocusCapture, onBlurCapture } = useKanbanBoardFocusRepair(boardRef, model.columns);
+  const { isBoardLoading, showBlockingLoader, showNoMatch, showEmptyBoard } =
+    resolveBoardDisplayState(model);
 
   return (
     <section
@@ -83,13 +122,7 @@ export function KanbanPageContent({ model }: KanbanPageContentProps): ReactEleme
       tabIndex={-1}
       aria-label="Kanban board"
       onFocusCapture={onFocusCapture}
-      onBlurCapture={(event) => {
-        if (
-          event.relatedTarget instanceof HTMLElement &&
-          !event.relatedTarget.closest("[data-kanban-task-id]")
-        )
-          focusRef.current = null;
-      }}
+      onBlurCapture={onBlurCapture}
       className="relative min-h-0 min-w-0 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
       aria-busy={isBoardLoading}
     >
@@ -112,23 +145,31 @@ export function KanbanPageContent({ model }: KanbanPageContentProps): ReactEleme
         the positioned content of its lanes, such as screen reader text, so that content scrolls
         with the lanes and does not widen the page.
       */}
-      <div
-        key={model.workspaceId}
-        className={cn(
-          "relative min-h-full w-full max-w-full overflow-x-auto overflow-y-visible transition-opacity duration-150",
-          model.showHorizontalScrollbars === false && "hide-scrollbar",
-          showBlockingLoader ? "opacity-0" : "opacity-100",
-        )}
-      >
-        <TooltipProvider delayDuration={120}>
-          <div className="flex min-h-full min-w-max items-start gap-4">
-            {model.columns.map((column) => renderColumn(column, model))}
-            {/* The end gutter: a scroller drops the right padding of its content, so the gap to
-                this empty item keeps the last lane off the window edge. */}
-            <div aria-hidden="true" className="w-0 shrink-0 self-stretch" />
-          </div>
-        </TooltipProvider>
-      </div>
+      {showEmptyBoard ? (
+        <KanbanBoardEmptyState
+          onCreateTask={model.onCreateTask}
+          isTaskCreationDisabled={model.isTaskCreationDisabled ?? false}
+          onOpenKanbanSettings={model.onOpenKanbanSettings}
+        />
+      ) : (
+        <div
+          key={model.workspaceId}
+          className={cn(
+            "relative min-h-full w-full max-w-full overflow-x-auto overflow-y-visible transition-opacity duration-150",
+            model.showHorizontalScrollbars === false && "hide-scrollbar",
+            showBlockingLoader ? "opacity-0" : "opacity-100",
+          )}
+        >
+          <TooltipProvider delayDuration={120}>
+            <div className="flex min-h-full min-w-max items-start gap-4">
+              {model.columns.map((column) => renderColumn(column, model))}
+              {/* The end gutter: a scroller drops the right padding of its content, so the gap to
+                  this empty item keeps the last lane off the window edge. */}
+              <div aria-hidden="true" className="w-0 shrink-0 self-stretch" />
+            </div>
+          </TooltipProvider>
+        </div>
+      )}
 
       {showBlockingLoader ? (
         <KanbanBoardLoadingShell
@@ -160,6 +201,59 @@ function KanbanBoardNoMatch({ visible, onClear }: KanbanBoardNoMatchProps): Reac
           Clear filters
         </Button>
       ) : null}
+    </div>
+  );
+}
+
+type KanbanBoardEmptyStateProps = {
+  onCreateTask?: (() => void) | undefined;
+  isTaskCreationDisabled: boolean;
+  onOpenKanbanSettings?: (() => void) | undefined;
+};
+
+/**
+ * Shown when hidden empty columns leave no lanes on an unfiltered board.
+ */
+function KanbanBoardEmptyState({
+  onCreateTask,
+  isTaskCreationDisabled,
+  onOpenKanbanSettings,
+}: KanbanBoardEmptyStateProps): ReactElement {
+  return (
+    <div className="flex min-h-full w-full items-center justify-center pr-4">
+      <div className="flex max-w-sm flex-col items-center gap-3 px-6 py-14 text-center">
+        <span className="flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
+          <Columns3 className="size-5" aria-hidden="true" />
+        </span>
+        <div className="flex flex-col gap-1">
+          <h3 className="text-sm font-semibold text-foreground">No tasks to show</h3>
+          <p className="text-sm text-muted-foreground">
+            Empty columns are hidden. Create a task, or adjust Kanban settings to show empty columns
+            or older Done tasks.
+          </p>
+        </div>
+        {onCreateTask || onOpenKanbanSettings ? (
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            {onCreateTask ? (
+              <ShortcutButton
+                shortcutId="new-task"
+                type="button"
+                disabled={isTaskCreationDisabled}
+                onClick={onCreateTask}
+              >
+                <Plus data-icon="inline-start" aria-hidden="true" />
+                New task
+              </ShortcutButton>
+            ) : null}
+            {onOpenKanbanSettings ? (
+              <Button type="button" variant="outline" onClick={onOpenKanbanSettings}>
+                <SlidersHorizontal data-icon="inline-start" aria-hidden="true" />
+                Kanban settings
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

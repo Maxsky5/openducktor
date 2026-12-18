@@ -1,6 +1,7 @@
-import { type ReactElement, useEffect } from "react";
+import { type ReactElement, useCallback, useEffect } from "react";
 import { useSearchParams } from "react-router";
 import { MergedPullRequestConfirmDialog } from "@/components/features/pull-requests/merged-pull-request-confirm-dialog";
+import { useSettingsModal } from "@/components/features/settings/settings-modal";
 import { useRequiredTaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { KANBAN_TASK_QUERY_KEYS } from "./kanban-task-link";
 import { KanbanPageContent } from "./kanban-page-content";
@@ -11,8 +12,13 @@ export function KanbanPage(): ReactElement {
   const [searchParams, setSearchParams] = useSearchParams();
   const actions = useRequiredTaskWorkflowActions();
   const { onOpenTaskDetails } = actions;
+  const { openSettings } = useSettingsModal();
+  const onOpenKanbanSettings = useCallback((): void => {
+    openSettings({ deepLink: { kind: "global", section: "kanban" } });
+  }, [openSettings]);
   const models = useKanbanPageModels({
     onOpenDetails: onOpenTaskDetails,
+    onOpenKanbanSettings,
     actions,
   });
   const requestedTaskId = searchParams.get(KANBAN_TASK_QUERY_KEYS.task);

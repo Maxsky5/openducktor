@@ -54,6 +54,9 @@ export type KanbanPageContentModel = {
   activeTaskSessionContextByTaskId: ActiveTaskSessionContextByTaskId;
   taskActivityStateByTaskId: Map<string, KanbanTaskActivityState>;
   onOpenDetails: (taskId: string) => void;
+  onCreateTask?: (() => void) | undefined;
+  isTaskCreationDisabled?: boolean | undefined;
+  onOpenKanbanSettings?: (() => void) | undefined;
 };
 
 export type KanbanPageModels = {

@@ -398,6 +398,86 @@ describe("KanbanPageContent", () => {
     }
   });
 
+  test("offers New task and Kanban settings actions in the empty-board state and respects task creation availability", () => {
+    const onCreateTask = mock(() => {});
+    const onOpenKanbanSettings = mock(() => {});
+    const emptyHiddenModel: KanbanPageContentModel = {
+      ...model,
+      emptyColumnDisplay: "hidden",
+      columns: [
+        createKanbanColumnFixture("open", [], { title: "Backlog" }),
+        createKanbanColumnFixture("in_progress", [], { title: "In progress" }),
+      ],
+      onCreateTask,
+      isTaskCreationDisabled: false,
+      onOpenKanbanSettings,
+    };
+    const view = render(<KanbanPageContent model={emptyHiddenModel} />);
+    try {
+      expect(view.getByRole("heading", { name: "No tasks to show" })).toBeDefined();
+      const newTaskButton = view.getByRole("button", { name: "New task" });
+      const settingsButton = view.getByRole("button", { name: "Kanban settings" });
+      expect(newTaskButton.hasAttribute("disabled")).toBe(false);
+
+      fireEvent.click(newTaskButton);
+      fireEvent.click(settingsButton);
+
+      expect(onCreateTask).toHaveBeenCalledTimes(1);
+      expect(onOpenKanbanSettings).toHaveBeenCalledTimes(1);
+
+      view.rerender(
+        <KanbanPageContent model={{ ...emptyHiddenModel, isTaskCreationDisabled: true }} />,
+      );
+      expect(view.getByRole("button", { name: "New task" }).hasAttribute("disabled")).toBe(true);
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("keeps empty columns hidden without showing the empty-board state when another column has tasks", () => {
+    const view = render(
+      <KanbanPageContent
+        model={{
+          ...model,
+          emptyColumnDisplay: "hidden",
+          columns: [
+            createKanbanColumnFixture("open", [], { title: "Backlog" }),
+            createKanbanColumnFixture("in_progress", [visibleTask], { title: "In progress" }),
+          ],
+          taskActivityStateByTaskId: visibleTaskActivityState,
+        }}
+      />,
+    );
+    try {
+      expect(view.queryByText("Backlog")).toBeNull();
+      expect(view.queryByText("No tasks to show")).toBeNull();
+      expect(view.getByText("In progress")).toBeDefined();
+      expect(view.getByText("Visible task")).toBeDefined();
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("does not show the empty-board state while loading, on load error, or when filters hide tasks", () => {
+    const emptyHiddenModel: KanbanPageContentModel = {
+      ...model,
+      emptyColumnDisplay: "hidden",
+      columns: [createKanbanColumnFixture("open", [], { title: "Backlog" })],
+    };
+    for (const override of [
+      { isLoadingTasks: true, hasLoadedTasks: false },
+      { loadError: "Workflow catalog is invalid." },
+      { filter: { isActive: true, onClear: () => {} } },
+    ]) {
+      const html = renderToStaticMarkup(
+        createElement(KanbanPageContent, {
+          model: { ...emptyHiddenModel, ...override },
+        }),
+      );
+      expect(html).not.toContain("No tasks to show");
+    }
+  });
+
   test("collapses empty columns without collapsing populated columns", () => {
     const view = render(
       <KanbanPageContent
