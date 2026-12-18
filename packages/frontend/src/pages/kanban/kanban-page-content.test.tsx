@@ -377,6 +377,27 @@ describe("KanbanPageContent", () => {
     expect(html).not.toContain("Backlog column is empty and collapsed");
   });
 
+  test("does not leave the board blank when empty columns are hidden and there are no tasks", () => {
+    const view = render(
+      <KanbanPageContent
+        model={{
+          ...model,
+          emptyColumnDisplay: "hidden",
+          columns: [
+            createKanbanColumnFixture("open", [], { title: "Backlog" }),
+            createKanbanColumnFixture("in_progress", [], { title: "In progress" }),
+          ],
+        }}
+      />,
+    );
+    try {
+      const board = view.getByRole("region", { name: "Kanban board" });
+      expect(board.textContent?.trim()).not.toBe("");
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("collapses empty columns without collapsing populated columns", () => {
     const view = render(
       <KanbanPageContent
