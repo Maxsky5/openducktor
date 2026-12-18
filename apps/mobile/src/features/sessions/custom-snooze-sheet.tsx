@@ -1,3 +1,4 @@
+import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
 import type { AgentChatRef } from "@openducktor/contracts";
 import { SESSION_SNOOZE_LABELS } from "@openducktor/frontend-core/sessions/navigation/session-snooze";
 import DateTimePicker, { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
@@ -13,6 +14,7 @@ import { useAnnounce } from "@/ui/use-announce";
 import {
   type CustomSnoozeFields,
   customSnoozeFieldLabels,
+  customSnoozeStatus,
   customSnoozeFieldsDate,
   submitCustomSnooze,
   withPickedDate,
@@ -56,6 +58,9 @@ export function CustomSnoozeSheet({
   }
   const pending = form?.pending ?? false;
   useAnnounce(form?.error);
+  // The line under the fields follows the minute clock, so it stays current while the sheet is open.
+  const fields = form?.fields;
+  const status = useMinuteClockLabel((now) => (fields ? customSnoozeStatus(fields, now) : null));
 
   const pick = (mode: PickerMode, picked: Date): void =>
     setForm((current) =>
@@ -130,11 +135,15 @@ export function CustomSnoozeSheet({
             disabled={pending}
             onPick={pick}
           />
-          {form.error ? (
-            <Text variant="footnote" weight="medium" tone="red" accessibilityLiveRegion="polite">
-              {form.error}
-            </Text>
-          ) : null}
+          {/* One line in a fixed slot: the wake time, or the reason in its place. */}
+          <Text
+            variant="footnote"
+            weight={form.error ? "medium" : "regular"}
+            tone={form.error ? "red" : "secondary"}
+            accessibilityLiveRegion="polite"
+          >
+            {form.error ?? status}
+          </Text>
         </View>
       ) : null}
     </InPlaceSheet>

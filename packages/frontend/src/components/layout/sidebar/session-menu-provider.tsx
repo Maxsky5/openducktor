@@ -58,6 +58,8 @@ type SessionMenuTarget =
   | {
       action: "snooze_custom";
       chat: AgentChatRef;
+      /** The title of the session, which the dialog names. */
+      title: string;
       onCloseAutoFocus: (event: Event) => void;
     };
 
@@ -232,6 +234,7 @@ function SessionMenuDialogs({
       <SessionSnoozeDialog
         open={dialog.open}
         chat={dialog.chat}
+        title={dialog.title}
         onClose={onClose}
         onCloseAutoFocus={dialog.onCloseAutoFocus}
       />

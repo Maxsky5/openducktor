@@ -475,7 +475,15 @@ test("a snoozed session offers Wake session, which wakes it on the host", async 
   try {
     const menu = await openMenu(view, entry.title);
     expect(menu.queryByRole("menuitem", { name: "Snooze session" })).toBeNull();
-    fireEvent.click(menu.getByRole("menuitem", { name: "Wake session" }));
+    const item = menu.getByRole("menuitem", { name: "Wake session" });
+    // The item states when the session would wake on its own.
+    const wakeTime = view.container.ownerDocument.getElementById(
+      item.getAttribute("aria-describedby") ?? "",
+    );
+    expect(wakeTime?.textContent).toBe(
+      `Snoozed until ${formatSessionWakeTime(NOW + 3_600_000, Date.now())}`,
+    );
+    fireEvent.click(item);
     await waitFor(() => expect(wake).toHaveBeenCalledWith({ chat: entry.chat }));
   } finally {
     view.unmount();
@@ -510,10 +518,17 @@ test("Custom keeps its values and shows the reason until the host accepts a futu
     try {
       const choices = await openSnoozeChoices(view, entry.title);
       fireEvent.click(choices.getByRole("menuitem", { name: "Custom…" }));
-      const dialog = within(await view.findByRole("dialog", { name: "Snooze until" }));
+      const dialog = within(await view.findByRole("dialog", { name: "Snooze session" }));
       const date = dialog.getByLabelText<HTMLInputElement>("Date");
       const time = dialog.getByLabelText<HTMLInputElement>("Time");
       expect([date.value, time.value]).toEqual(["2026-10-01", "09:00"]);
+      // The dialog names the session and states when it wakes, in the slot of the reason.
+      expect(dialog.getByText(entry.title)).toBeTruthy();
+      expect(date.getAttribute("aria-describedby")).toBeTruthy();
+      const status = view.container.ownerDocument.getElementById(
+        date.getAttribute("aria-describedby") ?? "",
+      );
+      expect(status?.textContent).toMatch(/^Wakes .+, or earlier when it needs you\.$/);
 
       fireEvent.change(date, { target: { value: "2026-09-29" } });
       fireEvent.click(dialog.getByRole("button", { name: "Snooze" }));
@@ -528,7 +543,7 @@ test("Custom keeps its values and shows the reason until the host accepts a futu
         expect(dialog.getByRole("alert").textContent).toBe("The session is archived."),
       );
       expect([date.value, time.value]).toEqual(["2027-03-01", "14:30"]);
-      expect(view.getByRole("dialog", { name: "Snooze until" })).toBeTruthy();
+      expect(view.getByRole("dialog", { name: "Snooze session" })).toBeTruthy();
 
       fireEvent.click(dialog.getByRole("button", { name: "Snooze" }));
       await waitFor(() => expect(view.queryByRole("dialog") === null).toBe(true));

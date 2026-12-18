@@ -3,6 +3,7 @@ import { customSnoozeStart } from "@openducktor/frontend-core/sessions/navigatio
 import {
   customSnoozeFieldLabels,
   customSnoozeFieldsDate,
+  customSnoozeStatus,
   submitCustomSnooze,
   withPickedDate,
   withPickedTime,
@@ -36,6 +37,15 @@ describe("custom snooze form", () => {
         value,
       ),
     });
+  });
+
+  test("states when the session wakes, or why the picked time cannot be used", () => {
+    expect(customSnoozeStatus(customSnoozeStart(NOW), NOW)).toMatch(
+      /^Wakes Tue .+, or earlier when it needs you\.$/,
+    );
+    expect(customSnoozeStatus({ date: "2026-10-19", time: "13:00" }, NOW)).toBe(
+      "Pick a time in the future.",
+    );
   });
 
   test("snoozes until the picked time", async () => {

@@ -21,7 +21,7 @@ export const SESSION_SNOOZE_LABELS = {
   snooze: "Snooze session",
   wake: "Wake session",
   custom: "Custom…",
-  customTitle: "Snooze until",
+  customTitle: "Snooze session",
   customSubmit: "Snooze",
   notWhileNeeded: "Not available while the session needs you",
 } as const;
@@ -60,7 +60,7 @@ export const sessionSnoozeChoices = (now: number): SessionSnoozeChoice[] => {
 };
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: "long" });
+const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 const localDay = (time: number): number => {
@@ -69,8 +69,8 @@ const localDay = (time: number): number => {
 };
 
 /**
- * The wake time as the device shows it: the time on the same day, the weekday and time within
- * the next 6 days, and the date and time after that.
+ * The wake time as the device shows it: the time on the same day, the short weekday and time
+ * within the next 6 days, and the date and time after that.
  */
 export const formatSessionWakeTime = (wakeAt: number, now: number): string => {
   const time = timeFormat.format(wakeAt);
@@ -91,14 +91,16 @@ export const sessionSnoozeText = (
 
 /**
  * The time left until wake, rounded up, in the short form of the session rows: `45m`, `3h`, or
- * `2d`. A snooze until the session needs you has no time.
+ * `2d`. A snooze until the session needs you has no time. The minute clock of the rows can lag
+ * the snooze by up to a minute, so the time counts from the snooze at the earliest: a new 1-hour
+ * snooze reads `1h`, not `2h`.
  */
 export const sessionSnoozeTimeLeft = (
   snooze: NonNullable<SessionNavigationEntry["snooze"]>,
   now: number,
 ): string | null => {
   if (snooze.wakeAt === null) return null;
-  const left = snooze.wakeAt - now;
+  const left = snooze.wakeAt - Math.max(now, snooze.snoozedAt);
   if (left <= 0) return "now";
   const minutes = Math.ceil(left / MINUTE_MS);
   if (minutes < 60) return `${minutes}m`;
@@ -107,13 +109,26 @@ export const sessionSnoozeTimeLeft = (
   return `${Math.ceil(left / DAY_MS)}d`;
 };
 
+/** The line under the custom fields: when the session wakes with the picked time. */
+export const customSnoozeWakeText = (wakeAt: number, now: number): string =>
+  `Wakes ${formatSessionWakeTime(wakeAt, now)}, or earlier when it needs you.`;
+
 const pad = (value: number): string => String(value).padStart(2, "0");
+
+/** A day as the native date field gives it: `YYYY-MM-DD`. */
+const dateFieldValue = (time: number): string => {
+  const date = new Date(time);
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+};
+
+/** The earliest day of the custom date field: today. */
+export const customSnoozeMinDate = (now: number): string => dateFieldValue(now);
 
 /** The start values of the custom fields: tomorrow, 9:00 AM. `date` is `YYYY-MM-DD`, `time` `HH:MM`. */
 export const customSnoozeStart = (now: number) => {
   const start = new Date(atLocalTime(now, 1, MORNING_HOUR));
   return {
-    date: `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}`,
+    date: dateFieldValue(start.getTime()),
     time: `${pad(start.getHours())}:${pad(start.getMinutes())}`,
   };
 };
@@ -139,13 +154,13 @@ export const customSnoozeWakeAt = (
 /** The snooze action of a row menu, or null when the row cannot be snoozed. */
 export type SessionSnoozeAction =
   | { kind: "snooze"; unavailableReason: string | null }
-  | { kind: "wake" };
+  | { kind: "wake"; snooze: NonNullable<SessionNavigationEntry["snooze"]> };
 
 export const sessionEntrySnoozeAction = (
   entry: Pick<SessionNavigationEntry, "chat" | "snooze" | "attention">,
 ): SessionSnoozeAction | null => {
   if (entry.chat === null) return null;
-  if (entry.snooze) return { kind: "wake" };
+  if (entry.snooze) return { kind: "wake", snooze: entry.snooze };
   return {
     kind: "snooze",
     unavailableReason: entry.attention.length > 0 ? SESSION_SNOOZE_LABELS.notWhileNeeded : null,

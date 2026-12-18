@@ -552,7 +552,7 @@ describe("SettingsNotificationsSection", () => {
     if (!agentActivity) throw new Error("Expected the Agent activity section.");
     expect(within(agentActivity).getByText("Snooze ended")).toBeTruthy();
     expect(
-      within(agentActivity).getByText("The wake time of a snoozed session arrives."),
+      within(agentActivity).getByText("A snoozed session wakes at its set time."),
     ).toBeTruthy();
     const enabled = screen.getByRole("switch", { name: "Enable Snooze ended" });
     expect(enabled.getAttribute("aria-checked")).toBe("true");

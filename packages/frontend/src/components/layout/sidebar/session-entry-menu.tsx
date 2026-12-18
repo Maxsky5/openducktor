@@ -20,7 +20,7 @@ import {
 import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { SESSION_MENU_LABELS } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
 import { useSessionMenu } from "./session-menu-provider";
-import { SessionSnoozeMenuItems } from "./session-snooze-menu";
+import { SessionSnoozeMenuItem } from "./session-snooze-menu";
 
 export function SessionEntryMenu({
   entry,
@@ -115,15 +115,15 @@ function SessionMenuItems({
             {SESSION_MENU_LABELS.rename}
           </ShortcutMenuItem>
         )}
+        <SessionSnoozeMenuItem
+          entry={entry}
+          onSnoozeCustom={(chat) => {
+            onOpenDialog();
+            requestSnoozeCustom({ chat, title: entry.title, onCloseAutoFocus });
+          }}
+        />
       </ContextMenuGroup>
       <ContextMenuSeparator />
-      <SessionSnoozeMenuItems
-        entry={entry}
-        onSnoozeCustom={(chat) => {
-          onOpenDialog();
-          requestSnoozeCustom({ chat, onCloseAutoFocus });
-        }}
-      />
       <SessionCopyMenuItems entry={entry} shortcutAvailable={shortcutAvailable} />
       {workspaceSession && (
         <>

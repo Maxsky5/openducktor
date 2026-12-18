@@ -25,5 +25,5 @@ export const NOTIFICATION_KIND_DESCRIPTIONS = {
   "agent.session_idle": "The session becomes idle or finishes.",
   "task.auto_close_blocked":
     "The pull request of a task merged, but the pull request sync could not close the task.",
-  "session.snooze_ended": "The wake time of a snoozed session arrives.",
+  "session.snooze_ended": "A snoozed session wakes at its set time.",
 } satisfies Record<AgentNotificationKind | TaskNotificationKind | SessionNotificationKind, string>;

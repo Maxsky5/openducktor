@@ -1,9 +1,12 @@
 import type { AgentChatRef } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { useMinuteClock } from "@openducktor/frontend-core/lib/relative-time";
 import { useMountedRef } from "@openducktor/frontend-core/lib/use-mounted-ref";
 import {
+  customSnoozeMinDate,
   customSnoozeStart,
   customSnoozeWakeAt,
+  customSnoozeWakeText,
   SESSION_SNOOZE_LABELS,
 } from "@openducktor/frontend-core/sessions/navigation/session-snooze";
 import { useSessionSnooze } from "@openducktor/frontend-core/sessions/navigation/use-session-snooze";
@@ -21,19 +24,23 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 
 /**
- * The Custom snooze of a session: a date and a time on the device clock. A time in the past or a
- * host failure keeps the dialog open with the values and shows the reason.
+ * The Custom snooze of a session: a date and a time on the device clock. One line under the
+ * fields states when the session wakes. A time in the past or a host failure keeps the dialog open
+ * with the values, and the line shows the reason in its place.
  */
 export function SessionSnoozeDialog({
   open,
   chat,
+  title,
   onClose,
   onCloseAutoFocus,
 }: {
   open: boolean;
   chat: AgentChatRef;
+  title: string;
   onClose: () => void;
   onCloseAutoFocus: (event: Event) => void;
 }): ReactElement {
@@ -45,6 +52,10 @@ export function SessionSnoozeDialog({
   const [time, setTime] = useState(start.time);
   const [error, setError] = useState<string | null>(null);
   const [isPending, setIsPending] = useState(false);
+  // The line follows the minute clock, so it stays current while the dialog is open.
+  const now = useMinuteClock();
+  const picked = customSnoozeWakeAt(date, time, now);
+  const statusId = `${fieldId}-status`;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const result = customSnoozeWakeAt(date, time, Date.now());
@@ -73,14 +84,16 @@ export function SessionSnoozeDialog({
     >
       <DialogContent
         className="p-0 sm:max-w-md"
+        // The fixed status line keeps the height, so the dialog needs no resize and no scrollbar gutter.
+        resize={false}
         onCloseAutoFocus={onCloseAutoFocus}
         closeButton={isPending ? null : undefined}
       >
         <form className="flex min-h-0 flex-col" noValidate onSubmit={(event) => void submit(event)}>
           <DialogHeader className="border-b border-border px-5 py-4 pr-12">
             <DialogTitle>{SESSION_SNOOZE_LABELS.customTitle}</DialogTitle>
-            <DialogDescription>
-              The session returns at this time, or earlier when it needs you.
+            <DialogDescription className="truncate" title={title}>
+              {title}
             </DialogDescription>
           </DialogHeader>
           <fieldset disabled={isPending} className="flex min-h-0 flex-1 flex-col border-0 p-0">
@@ -91,9 +104,15 @@ export function SessionSnoozeDialog({
                   <Input
                     id={`${fieldId}-date`}
                     type="date"
+                    min={customSnoozeMinDate(now)}
                     value={date}
-                    onChange={(event) => setDate(event.target.value)}
+                    onChange={(event) => {
+                      setDate(event.target.value);
+                      setError(null);
+                    }}
                     aria-invalid={error !== null}
+                    aria-describedby={statusId}
+                    className="aria-invalid:border-destructive-border"
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
@@ -102,16 +121,28 @@ export function SessionSnoozeDialog({
                     id={`${fieldId}-time`}
                     type="time"
                     value={time}
-                    onChange={(event) => setTime(event.target.value)}
+                    onChange={(event) => {
+                      setTime(event.target.value);
+                      setError(null);
+                    }}
                     aria-invalid={error !== null}
+                    aria-describedby={statusId}
+                    className="aria-invalid:border-destructive-border"
                   />
                 </div>
               </div>
-              {error ? (
-                <p role="alert" className="text-sm text-destructive">
-                  {error}
-                </p>
-              ) : null}
+              {/* One line in a fixed slot, so the dialog keeps its height when an error shows. */}
+              <p
+                id={statusId}
+                role={error ? "alert" : undefined}
+                className={cn(
+                  "min-h-5 text-sm",
+                  error ? "text-destructive" : "text-muted-foreground",
+                )}
+              >
+                {error ??
+                  ("wakeAt" in picked ? customSnoozeWakeText(picked.wakeAt, now) : picked.error)}
+              </p>
             </DialogBody>
             <DialogFooter className="mt-0 border-t border-border px-5 py-4">
               <Button type="button" variant="outline" onClick={onClose}>

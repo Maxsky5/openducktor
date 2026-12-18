@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   customSnoozeStart,
   customSnoozeWakeAt,
+  customSnoozeWakeText,
   formatSessionWakeTime,
   sessionEntrySnoozeAction,
   sessionSnoozeChoices,
@@ -86,6 +87,20 @@ describe("snooze labels", () => {
     expect(sessionSnoozeTimeLeft({ snoozedAt: 0, wakeAt: at(17, 9, 30) }, now)).toBe(label);
   });
 
+  test("counts a new snooze from its start when the minute clock lags", () => {
+    const snoozedAt = at(17, 9, 0) + 30_000;
+    const snooze = { snoozedAt, wakeAt: snoozedAt + 60 * 60_000 };
+    // The row clock last ticked before the snooze, so the plain difference is 61 minutes.
+    expect(sessionSnoozeTimeLeft(snooze, at(17, 9, 0))).toBe("1h");
+  });
+
+  test("states the wake time of the custom fields", () => {
+    const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+    expect(customSnoozeWakeText(at(18, 9), at(17, 10))).toBe(
+      `Wakes Fri ${time.format(at(18, 9))}, or earlier when it needs you.`,
+    );
+  });
+
   test("shows no time left for a snooze until the session needs you", () => {
     expect(sessionSnoozeTimeLeft({ snoozedAt: 0, wakeAt: null }, at(17, 9))).toBeNull();
     expect(sessionSnoozeText({ snoozedAt: 0, wakeAt: null }, at(17, 9))).toBe(
@@ -98,7 +113,7 @@ describe("snooze labels", () => {
     const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
     expect(formatSessionWakeTime(at(17, 18), now)).toBe(time.format(at(17, 18)));
     expect(sessionSnoozeText({ snoozedAt: 0, wakeAt: at(21, 9) }, now)).toBe(
-      `Snoozed until Monday ${time.format(at(21, 9))}`,
+      `Snoozed until Mon ${time.format(at(21, 9))}`,
     );
     expect(formatSessionWakeTime(at(31, 9), now)).toContain("31");
   });
@@ -118,7 +133,7 @@ describe("sessionEntrySnoozeAction", () => {
     });
     expect(
       sessionEntrySnoozeAction({ chat, snooze: { snoozedAt: 1, wakeAt: null }, attention: [] }),
-    ).toEqual({ kind: "wake" });
+    ).toEqual({ kind: "wake", snooze: { snoozedAt: 1, wakeAt: null } });
     expect(sessionEntrySnoozeAction({ chat: null, snooze: null, attention: [] })).toBeNull();
   });
 });
