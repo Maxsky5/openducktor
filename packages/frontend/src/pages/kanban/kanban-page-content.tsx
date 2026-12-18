@@ -1,4 +1,3 @@
-import { Columns3, Plus, SlidersHorizontal } from "lucide-react";
 import {
   type FocusEvent,
   type ReactElement,
@@ -17,13 +16,14 @@ import {
 } from "@/components/features/kanban/use-kanban-card-focus";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { ShortcutButton } from "@/features/shortcuts/shortcut-controls";
 import { cn } from "@/lib/utils";
+import { KanbanBoardEmptyState } from "./kanban-board-empty-state";
 import { KanbanBoardLoadingShell } from "./kanban-board-loading-shell";
 import type { KanbanPageContentModel } from "./kanban-page-model-types";
 
 type KanbanPageContentProps = {
   model: KanbanPageContentModel;
+  emptyState?: ReactElement | undefined;
 };
 
 type BoardDisplayState = {
@@ -110,7 +110,7 @@ function useKanbanBoardFocusRepair(
   return { onFocusCapture, onBlurCapture };
 }
 
-export function KanbanPageContent({ model }: KanbanPageContentProps): ReactElement {
+export function KanbanPageContent({ model, emptyState }: KanbanPageContentProps): ReactElement {
   const boardRef = useRef<HTMLElement>(null);
   const { onFocusCapture, onBlurCapture } = useKanbanBoardFocusRepair(boardRef, model.columns);
   const { isBoardLoading, showBlockingLoader, showNoMatch, showEmptyBoard } =
@@ -146,11 +146,7 @@ export function KanbanPageContent({ model }: KanbanPageContentProps): ReactEleme
         with the lanes and does not widen the page.
       */}
       {showEmptyBoard ? (
-        <KanbanBoardEmptyState
-          onCreateTask={model.onCreateTask}
-          isTaskCreationDisabled={model.isTaskCreationDisabled ?? false}
-          onOpenKanbanSettings={model.onOpenKanbanSettings}
-        />
+        (emptyState ?? <KanbanBoardEmptyState />)
       ) : (
         <div
           key={model.workspaceId}
@@ -201,59 +197,6 @@ function KanbanBoardNoMatch({ visible, onClear }: KanbanBoardNoMatchProps): Reac
           Clear filters
         </Button>
       ) : null}
-    </div>
-  );
-}
-
-type KanbanBoardEmptyStateProps = {
-  onCreateTask?: (() => void) | undefined;
-  isTaskCreationDisabled: boolean;
-  onOpenKanbanSettings?: (() => void) | undefined;
-};
-
-/**
- * Shown when hidden empty columns leave no lanes on an unfiltered board.
- */
-function KanbanBoardEmptyState({
-  onCreateTask,
-  isTaskCreationDisabled,
-  onOpenKanbanSettings,
-}: KanbanBoardEmptyStateProps): ReactElement {
-  return (
-    <div className="flex min-h-full w-full items-center justify-center pr-4">
-      <div className="flex max-w-sm flex-col items-center gap-3 px-6 py-14 text-center">
-        <span className="flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
-          <Columns3 className="size-5" aria-hidden="true" />
-        </span>
-        <div className="flex flex-col gap-1">
-          <h3 className="text-sm font-semibold text-foreground">No tasks to show</h3>
-          <p className="text-sm text-muted-foreground">
-            Empty columns are hidden. Create a task, or adjust Kanban settings to show empty columns
-            or older Done tasks.
-          </p>
-        </div>
-        {onCreateTask || onOpenKanbanSettings ? (
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-            {onCreateTask ? (
-              <ShortcutButton
-                shortcutId="new-task"
-                type="button"
-                disabled={isTaskCreationDisabled}
-                onClick={onCreateTask}
-              >
-                <Plus data-icon="inline-start" aria-hidden="true" />
-                New task
-              </ShortcutButton>
-            ) : null}
-            {onOpenKanbanSettings ? (
-              <Button type="button" variant="outline" onClick={onOpenKanbanSettings}>
-                <SlidersHorizontal data-icon="inline-start" aria-hidden="true" />
-                Kanban settings
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
     </div>
   );
 }

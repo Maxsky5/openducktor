@@ -36,9 +36,6 @@ type UseKanbanBoardModelArgs = {
   taskSessionsByTaskId: Map<string, KanbanTaskSession[]>;
   activeTaskSessionContextByTaskId: Map<string, ActiveTaskSessionContext>;
   onOpenDetails: (taskId: string) => void;
-  onCreateTask?: (() => void) | undefined;
-  isTaskCreationDisabled?: boolean | undefined;
-  onOpenKanbanSettings?: (() => void) | undefined;
 };
 
 export function useKanbanBoardModel({
@@ -61,9 +58,6 @@ export function useKanbanBoardModel({
   taskSessionsByTaskId,
   activeTaskSessionContextByTaskId,
   onOpenDetails,
-  onCreateTask,
-  isTaskCreationDisabled,
-  onOpenKanbanSettings,
 }: UseKanbanBoardModelArgs): KanbanPageContentModel {
   const { columns, taskActivityStateByTaskId } = useKanbanBoardColumns(
     tasks,
@@ -91,8 +85,5 @@ export function useKanbanBoardModel({
     activeTaskSessionContextByTaskId,
     taskActivityStateByTaskId,
     onOpenDetails,
-    onCreateTask,
-    isTaskCreationDisabled,
-    onOpenKanbanSettings,
   };
 }

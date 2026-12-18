@@ -398,37 +398,41 @@ describe("KanbanPageContent", () => {
     }
   });
 
-  test("offers New task and Kanban settings actions in the empty-board state and respects task creation availability", () => {
-    const onCreateTask = mock(() => {});
-    const onOpenKanbanSettings = mock(() => {});
-    const emptyHiddenModel: KanbanPageContentModel = {
+  test("mounts the emptyState slot only when all columns are empty and hidden", () => {
+    const onRenderEmptyState = mock(() => {});
+    function EmptyStateProbe() {
+      onRenderEmptyState();
+      return <div>Connected empty state</div>;
+    }
+    const populatedModel: KanbanPageContentModel = {
       ...model,
       emptyColumnDisplay: "hidden",
       columns: [
         createKanbanColumnFixture("open", [], { title: "Backlog" }),
-        createKanbanColumnFixture("in_progress", [], { title: "In progress" }),
+        createKanbanColumnFixture("in_progress", [visibleTask], { title: "In progress" }),
       ],
-      onCreateTask,
-      isTaskCreationDisabled: false,
-      onOpenKanbanSettings,
+      taskActivityStateByTaskId: visibleTaskActivityState,
     };
-    const view = render(<KanbanPageContent model={emptyHiddenModel} />);
+    const view = render(
+      <KanbanPageContent model={populatedModel} emptyState={<EmptyStateProbe />} />,
+    );
     try {
-      expect(view.getByRole("heading", { name: "No tasks to show" })).toBeDefined();
-      const newTaskButton = view.getByRole("button", { name: "New task" });
-      const settingsButton = view.getByRole("button", { name: "Kanban settings" });
-      expect(newTaskButton.hasAttribute("disabled")).toBe(false);
-
-      fireEvent.click(newTaskButton);
-      fireEvent.click(settingsButton);
-
-      expect(onCreateTask).toHaveBeenCalledTimes(1);
-      expect(onOpenKanbanSettings).toHaveBeenCalledTimes(1);
+      expect(onRenderEmptyState).toHaveBeenCalledTimes(0);
 
       view.rerender(
-        <KanbanPageContent model={{ ...emptyHiddenModel, isTaskCreationDisabled: true }} />,
+        <KanbanPageContent
+          model={{
+            ...populatedModel,
+            columns: [
+              createKanbanColumnFixture("open", [], { title: "Backlog" }),
+              createKanbanColumnFixture("in_progress", [], { title: "In progress" }),
+            ],
+          }}
+          emptyState={<EmptyStateProbe />}
+        />,
       );
-      expect(view.getByRole("button", { name: "New task" }).hasAttribute("disabled")).toBe(true);
+      expect(onRenderEmptyState).toHaveBeenCalledTimes(1);
+      expect(view.getByText("Connected empty state")).toBeDefined();
     } finally {
       view.unmount();
     }
