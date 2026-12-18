@@ -57,7 +57,7 @@ type TaskCardPrimaryAppearance =
 /** The state of the live session of a card: it writes a reply, needs input, or waits on tasks. */
 export type TaskCardSessionState = KanbanPrimarySessionState;
 
-/** A workflow action, a core task action, or opening an active session without a view action. */
+/** A workflow action, a core task action, or opening a task session. */
 export type TaskCardAction =
   | { kind: "workflow"; action: TaskWorkflowAction }
   | { kind: "core"; action: CoreTaskAction }
@@ -239,18 +239,15 @@ export const buildTaskCardModel = ({
       activeSession: session,
     };
   } else if (primaryAction) {
-    let appearance: TaskCardPrimaryAppearance =
-      PRIMARY_APPEARANCES[taskActionTone(primaryAction, task)];
-    if (session) appearance = SESSION_APPEARANCES[session.state];
     primary = {
       action: { kind: "workflow", action: primaryAction },
       label: taskActionLabel(primaryAction, task),
       icon: taskActionIcon(primaryAction, task),
-      appearance,
+      appearance: PRIMARY_APPEARANCES[taskActionTone(primaryAction, task)],
       command: taskActionSendsCommand(task, primaryAction),
       roleIconHint: taskActionRoleIcon(primaryAction, task),
       disabled: disabled.has(primaryAction),
-      activeSession: session,
+      activeSession: null,
     };
   }
   const menu = closed

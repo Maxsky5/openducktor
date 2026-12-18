@@ -90,14 +90,20 @@ describe("buildTaskCardModel", () => {
   });
 
   test("names the running session on the primary control", () => {
+    const waitingBuilder = session("build", "waiting_input");
     const model = buildTaskCardModel({
       task: task({ status: "in_progress", availableActions: ["build_start", "open_builder"] }),
-      taskSessions: [session("build", "waiting_input")],
+      taskSessions: [waitingBuilder],
       historicalSessions: [],
       activeSessionRole: "build",
       taskActivityState: "waiting_input",
     });
-    expect(model.primary?.action).toEqual({ kind: "workflow", action: "open_builder" });
+    expect(model.primary?.action).toEqual({
+      kind: "session",
+      role: "build",
+      options: { session: waitingBuilder },
+    });
+    expect(model.menu).toEqual([]);
     expect(model.primary?.activeSession).toEqual({
       roleLabel: "Builder",
       statusLabel: "Waiting input",

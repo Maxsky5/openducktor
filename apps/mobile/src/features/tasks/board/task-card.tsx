@@ -10,7 +10,6 @@ import {
   type ResolvedTaskCard as TaskCardData,
   type WorkflowRoleId as AgentRole,
 } from "@openducktor/workflows";
-import type { SessionTargetOptions } from "@openducktor/frontend-core/tasks/board/session-target-resolution";
 import { useQuery } from "@tanstack/react-query";
 import { memo, type ReactElement, type RefObject, use, useCallback, useMemo, useRef } from "react";
 import { type DimensionValue, Platform, View } from "react-native";
@@ -55,7 +54,6 @@ export type TaskCardHandlers = {
     action: TaskCardAction,
     sessionOptionsByRole: TaskCardModel["sessionOptionsByRole"],
   ) => void;
-  onOpenSession: (task: TaskCardData, role: AgentRole, options: SessionTargetOptions) => void;
 };
 
 export type TaskCardProps = TaskCardHandlers & {
@@ -135,7 +133,6 @@ export const TaskCard = memo(function TaskCard({
   selected,
   onOpenDetails,
   onAction,
-  onOpenSession,
 }: TaskCardProps): ReactElement {
   const { data: historicalSessions = NO_HISTORY } = useQuery(
     agentSessionListQueryOptions(workspace, task.id),
@@ -176,13 +173,18 @@ export const TaskCard = memo(function TaskCard({
       }
       if (id.startsWith(SHORTCUT_PREFIX)) {
         const shortcut = model.shortcuts.find((entry) => `${SHORTCUT_PREFIX}${entry.role}` === id);
-        if (shortcut) onOpenSession(task, shortcut.role, shortcut.options);
+        if (shortcut)
+          onAction(
+            task,
+            { kind: "session", role: shortcut.role, options: shortcut.options },
+            model.sessionOptionsByRole,
+          );
         return;
       }
       const item = model.menu.find((entry) => entry.id === id);
       if (item) onAction(task, { kind: "workflow", action: item.id }, model.sessionOptionsByRole);
     },
-    [copyTaskId, model, onAction, onOpenSession, task],
+    [copyTaskId, model, onAction, task],
   );
 
   const { primary, liveSession } = model;
@@ -356,6 +358,7 @@ const sameSessions = (left: KanbanTaskSession[], right: KanbanTaskSession[]): bo
         agentSessionIdentityKey(session) === agentSessionIdentityKey(other) &&
         session.role === other.role &&
         session.activityState === other.activityState &&
+        session.waitingOnBackground === other.waitingOnBackground &&
         session.startedAt === other.startedAt
       );
     }));
@@ -371,7 +374,6 @@ function sameCardProps(previous: TaskCardProps, next: TaskCardProps): boolean {
     previous.selected === next.selected &&
     previous.onOpenDetails === next.onOpenDetails &&
     previous.onAction === next.onAction &&
-    previous.onOpenSession === next.onOpenSession &&
     sameSessions(previous.taskSessions, next.taskSessions)
   );
 }

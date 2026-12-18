@@ -729,34 +729,26 @@ function TaskActions({
   });
   if (!hasTaskFooterControls(footer)) return null;
 
-  const {
-    primaryActiveSession,
-    leadingActiveSession,
-    primarySessionState: sessionTone,
-    leadingCoreAction,
-  } = footer;
+  const { leadingActiveSession, primarySessionState: sessionTone, leadingCoreAction } = footer;
   // The session chip replaces the next action, unless a core action leads the card.
-  const showsSession = hasActiveSession && !leadingCoreAction && primaryActiveSession !== null;
-  const sessionChip =
-    showsSession && primaryActiveSession ? (
-      <SessionChipContent
-        task={task}
-        session={primaryActiveSession}
-        sessionTone={sessionTone}
-        compact={compact}
-      />
-    ) : undefined;
-  const leadingSessionAction =
-    leadingActiveSession && sessionChip
-      ? {
-          title: `Open ${workflowRoleLabel(task.taskWorkflow, leadingActiveSession.role)}`,
-          content: sessionChip,
-          onSelect: () =>
-            workflowActions.onOpenSession(task.id, leadingActiveSession.role, {
-              session: leadingActiveSession,
-            }),
-        }
-      : undefined;
+  const showsSession = leadingActiveSession !== null;
+  const leadingSessionAction = leadingActiveSession
+    ? {
+        title: `Open ${workflowRoleLabel(task.taskWorkflow, leadingActiveSession.role)}`,
+        content: (
+          <SessionChipContent
+            task={task}
+            session={leadingActiveSession}
+            sessionTone={sessionTone}
+            compact={compact}
+          />
+        ),
+        onSelect: () =>
+          workflowActions.onOpenSession(task.id, leadingActiveSession.role, {
+            session: leadingActiveSession,
+          }),
+      }
+    : undefined;
 
   const runAction = (action: TaskWorkflowAction): void =>
     workflowActions.runAction(task, action, {
@@ -803,7 +795,6 @@ function TaskActions({
           sessionTone,
         })}
         menuClassName={showsSession ? SESSION_CHIP_CLASSES[sessionTone] : undefined}
-        primaryContent={leadingActiveSession ? undefined : sessionChip}
       />
     </div>
   );

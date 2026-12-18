@@ -53,7 +53,6 @@ type TaskWorkflowActionGroupProps = {
   primaryClassName?: string;
   /** The colors of the menu trigger, such as those of a session chip, so the split button is one. */
   menuClassName?: string | undefined;
-  primaryContent?: ReactNode;
   size?: "default" | "sm";
   expandPrimary?: boolean;
   compactMenuTrigger?: boolean;
@@ -63,7 +62,7 @@ type TaskWorkflowActionGroupProps = {
   disabledActions?: readonly TaskWorkflowAction[];
   /** A core task action that replaces the primary workflow action, such as Close Task when merged. */
   leadingCoreAction?: { action: CoreTaskAction; onSelect: () => void } | undefined;
-  /** An active session chip that leads when no workflow view action opens that session. */
+  /** An active session chip that replaces the primary workflow action. */
   leadingSessionAction?: { title: string; content: ReactNode; onSelect: () => void } | undefined;
   /** A board card or the task details. A board card shows its actions in the board look. */
   surface?: TaskActionSurface;
@@ -146,7 +145,6 @@ export function TaskWorkflowActionGroup(props: TaskWorkflowActionGroupProps): Re
     className,
     primaryClassName,
     menuClassName,
-    primaryContent,
     size = "default",
     expandPrimary = false,
     compactMenuTrigger = false,
@@ -225,12 +223,8 @@ export function TaskWorkflowActionGroup(props: TaskWorkflowActionGroupProps): Re
           disabled={disabledActions.includes(primary)}
           onSelect={() => onAction(primary)}
         >
-          {primaryContent ?? (
-            <>
-              {taskActionIcon(primary, task)}
-              {taskActionLabel(primary, task)}
-            </>
-          )}
+          {taskActionIcon(primary, task)}
+          {taskActionLabel(primary, task)}
         </PrimaryActionButton>
       ) : null}
 

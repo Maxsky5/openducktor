@@ -229,7 +229,6 @@ function TaskBoardContent({
       onNewTask,
       onOpenDetails,
       onAction,
-      onOpenSession: openSession,
       header: wide ? null : emptyNotice,
     }),
     [
@@ -240,7 +239,6 @@ function TaskBoardContent({
       onNewTask,
       onOpenDetails,
       onPull,
-      openSession,
       pulling,
       shownTaskId,
       wide,

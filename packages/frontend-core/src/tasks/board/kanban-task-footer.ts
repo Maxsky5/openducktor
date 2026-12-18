@@ -92,19 +92,8 @@ export const getTaskFooter = ({
     taskHasSessionPage(task) && hasActiveSession && activeSessionRole
       ? resolvePreferredActiveSession(taskSessions, activeSessionRole)
       : null;
-  const resolvedPrimarySession = sessions.find(
-    (session) => session.action === resolved.primaryAction,
-  );
-  // Active sessions lead even on workflows that declare no view action for that role.
-  const leadingActiveSession =
-    !leadingCoreAction &&
-    primaryActiveSession &&
-    !(
-      resolvedPrimarySession?.role === primaryActiveSession.role &&
-      matchesAgentSessionIdentity(resolvedPrimarySession.options?.session, primaryActiveSession)
-    )
-      ? primaryActiveSession
-      : null;
+  // An active session leads the card directly unless a core action (such as Close Task) leads.
+  const leadingActiveSession = !leadingCoreAction ? primaryActiveSession : null;
   const workflowActions =
     leadingCoreAction || leadingActiveSession
       ? {
@@ -198,6 +187,7 @@ export const getCardLayout = (inputs: FooterInputs): CardLayout => {
       session.role,
       session.startedAt,
       session.activityState,
+      session.waitingOnBackground,
       session.statusUnavailableReason,
     ]),
     inputs.historicalSessions.map((session) => [
@@ -230,7 +220,7 @@ type Footer = {
   actions: ReturnType<typeof resolveTaskCardActions>;
   /** The core action that leads before every workflow action, such as Close Task when merged. */
   leadingCoreAction: CoreTaskAction | null;
-  /** The active session that leads directly when no workflow view action opens it. */
+  /** The active session that leads the card unless a core action leads. */
   leadingActiveSession: KanbanTaskSession | null;
   disabledActions: TaskWorkflowAction[];
   primaryActiveSession: KanbanTaskSession | null;

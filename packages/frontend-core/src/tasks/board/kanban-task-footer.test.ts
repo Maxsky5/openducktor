@@ -37,14 +37,17 @@ const historical = (externalSessionId: string, role: string): AgentSessionRecord
   selectedModel: null,
 });
 
-const reviewWorkflowTask = (status: "open" | "writing" | "closed", withEditorView = false) => {
+const reviewWorkflowTask = (
+  status: "open" | "writing" | "closed",
+  extraViews: Array<{ id: string; label: string; stepId: string }> = [],
+) => {
   const definition = reviewTaskDefinition();
-  if (withEditorView) {
+  for (const view of extraViews) {
     definition.actions.push({
-      id: "open_editor",
-      label: "Open Editor",
+      id: view.id,
+      label: view.label,
       kind: "view",
-      stepId: "edit",
+      stepId: view.stepId,
       availableWhen: false,
     });
   }
@@ -117,11 +120,14 @@ describe("getTaskFooter without Open view actions", () => {
     expect(footer.shortcuts.map((shortcut) => shortcut.role)).toEqual(["editor"]);
   });
 
-  test("does not let another role view action take over the active session button", () => {
+  test("deduplicates declared view actions for both active and shortcut roles", () => {
     const runningWriter = session("writer-1", { role: "writer" });
     const editorHistory = historical("editor-1", "editor");
     const footer = getTaskFooter({
-      task: reviewWorkflowTask("writing", true),
+      task: reviewWorkflowTask("writing", [
+        { id: "open_writer", label: "Open Writer", stepId: "write" },
+        { id: "open_editor", label: "Open Editor", stepId: "edit" },
+      ]),
       taskSessions: [runningWriter],
       historicalSessions: [editorHistory],
       hasActiveSession: true,
@@ -167,7 +173,7 @@ describe("getTaskFooter without Open view actions", () => {
     expect(closedFooter.shortcuts).toEqual([]);
   });
 
-  test("changes card layout contentRevision when the leading active session state changes", () => {
+  test("changes card layout contentRevision when active session background state changes", () => {
     const task = reviewWorkflowTask("open");
     const runningLayout = getCardLayout({
       task,
@@ -185,8 +191,33 @@ describe("getTaskFooter without Open view actions", () => {
       activeSessionRole: "writer",
       taskActivityState: "active",
     });
+    const secondaryRunningLayout = getCardLayout({
+      task,
+      taskSessions: [
+        session("writer-1", { role: "writer", waitingOnBackground: true }),
+        session("editor-1", { role: "editor", waitingOnBackground: false }),
+      ],
+      historicalSessions: [],
+      hasActiveSession: true,
+      activeSessionRole: "writer",
+      taskActivityState: "active",
+    });
+    const secondaryBackgroundLayout = getCardLayout({
+      task,
+      taskSessions: [
+        session("writer-1", { role: "writer", waitingOnBackground: true }),
+        session("editor-1", { role: "editor", waitingOnBackground: true }),
+      ],
+      historicalSessions: [],
+      hasActiveSession: true,
+      activeSessionRole: "writer",
+      taskActivityState: "active",
+    });
 
     expect(runningLayout.hasSessionShortcuts).toBe(false);
     expect(backgroundLayout.contentRevision).not.toBe(runningLayout.contentRevision);
+    expect(secondaryBackgroundLayout.contentRevision).not.toBe(
+      secondaryRunningLayout.contentRevision,
+    );
   });
 });

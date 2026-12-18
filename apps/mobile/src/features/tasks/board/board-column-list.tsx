@@ -58,7 +58,6 @@ export const BoardColumnList = memo(function BoardColumnList({
   header,
   onOpenDetails,
   onAction,
-  onOpenSession,
 }: BoardColumnListProps): ReactElement {
   const tabBarSpace = useTabBarSpace();
   const grid = useCompactHeight();
@@ -78,12 +77,11 @@ export const BoardColumnList = memo(function BoardColumnList({
           selected={item.id === selectedTaskId}
           onOpenDetails={onOpenDetails}
           onAction={onAction}
-          onOpenSession={onOpenSession}
         />
       );
       return grid ? <View style={styles.gridCell}>{card}</View> : card;
     },
-    [grid, onAction, onOpenDetails, onOpenSession, selectedTaskId, sessions, workspace],
+    [grid, onAction, onOpenDetails, selectedTaskId, sessions, workspace],
   );
   return (
     <LaneShownContext value={active}>
