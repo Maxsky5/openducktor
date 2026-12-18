@@ -1,4 +1,5 @@
-import { managedDetail, runStatus } from "./subagent-run-details";
+import { canResendSubagentResult } from "@openducktor/core";
+import { managedDetail, runOutcome, runStatus } from "./subagent-run-details";
 import type { SubagentMeta } from "../messages/agent-chat-message-card-model.types";
 import type { AgentChatMessage } from "../../types/agent-orchestrator";
 
@@ -58,7 +59,12 @@ export function subagentActivity(meta: SubagentMeta, pendingCount: number) {
 }
 
 export const subagentCardDetail = (meta: SubagentMeta, pendingCount: number): string => {
-  if (meta.managed) return managedDetail(meta.managed.run);
+  if (meta.managed) {
+    const { run, controls } = meta.managed;
+    // The delivery control already names an unconfirmed or failed delivery.
+    if (controls && run && canResendSubagentResult(run)) return runOutcome(run) ?? runStatus(run);
+    return managedDetail(run);
+  }
   if (isSubagentWaitingForInput(meta, pendingCount)) return SUBAGENT_WAITING_FOR_INPUT_LABEL;
   if (meta.status === "completed" && meta.responsePreview) return meta.responsePreview;
   return readSubagentError(meta) || subagentStatusLabel(meta.status);

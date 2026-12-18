@@ -110,6 +110,7 @@ export function delegationStopTargets(
 
 type SubagentAlert = {
   id: string;
+  runtimeKind: RuntimeKind;
   title: string;
   label: string;
   open?: () => void;
@@ -125,7 +126,14 @@ export function delegationAlerts(
   const byParent = new Map<string, SubagentAlert[]>();
   const pending = new Set<string>();
   for (const { parent, run } of runs) {
-    if (!run.pendingInput.length || pending.has(run.subagentId)) continue;
+    const [input] = run.pendingInput;
+    if (!input || pending.has(run.subagentId)) continue;
+    const label =
+      run.pendingInput.length > 1
+        ? `${run.pendingInput.length} requests`
+        : input.kind === "question"
+          ? "Question"
+          : "Approval";
     pending.add(run.subagentId);
     const id = run.subagentId;
     let key = agentChatKey(parent);
@@ -135,7 +143,12 @@ export function delegationAlerts(
       seen.add(key);
       const target = chat;
       const alerts = byParent.get(key) ?? [];
-      const alert: SubagentAlert = { id, title: run.title, label: "Needs input" };
+      const alert: SubagentAlert = {
+        id,
+        title: run.title,
+        runtimeKind: run.model.runtimeKind,
+        label,
+      };
       if (target) alert.open = () => onOpen(target);
       alerts.push(alert);
       byParent.set(key, alerts);

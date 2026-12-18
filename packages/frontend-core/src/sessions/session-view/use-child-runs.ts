@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import type { SubagentChat } from "../../queries/subagents";
 import type { AgentChatMessage } from "../../types/agent-orchestrator";
 import { useAgentSession } from "../session-store-hooks";
+import { useSessionMentionScope } from "../composer/session-mentions";
 import { activeSideChatSession } from "../side-chat-model";
 import { useSubagentRuns } from "../subagent-live";
 import { toAgentChatTranscriptSession } from "../transcript/agent-chat-transcript-session";
@@ -32,11 +33,7 @@ export function childRuns(
     .map((run, index) => ({
       run,
       number: index + 1,
-      prompt:
-        prompts.get(run.runId) ??
-        (run.promptMessageId && userText.get(run.promptMessageId)) ??
-        run.promptPreview ??
-        "Prompt history unavailable",
+      prompt: prompts.get(run.runId) ?? (run.promptMessageId && userText.get(run.promptMessageId)),
     }))
     .reverse();
 }
@@ -59,5 +56,6 @@ export function useChildRuns(chat: SubagentChat) {
     () => childRuns(chat.subagentId, messages ?? [], runs),
     [chat.subagentId, messages, runs],
   );
-  return { scope, details };
+  const modelScope = useSessionMentionScope(scope.workspaceId, null, identity.workingDirectory);
+  return { scope, details, modelScope };
 }

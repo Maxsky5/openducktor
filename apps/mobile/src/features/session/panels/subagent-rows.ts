@@ -14,8 +14,6 @@ import {
   toSubagentTranscriptTarget,
 } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
-import { withAlpha } from "@/theme/color-alpha";
-import type { AppTheme } from "@/theme/tokens";
 
 /** The status tone of a Subagent. Waiting for input has its own amber, as on desktop. */
 export type SubagentTone =
@@ -168,70 +166,4 @@ export const subagentsMenuDetail = (rows: readonly SubagentView[]): string => {
   ]
     .filter(Boolean)
     .join(" · ");
-};
-
-export type SubagentPillColors = { surface: string; border: string; text: string };
-
-/**
- * The desktop Subagent status pill colors: sky while running, green when done, the cancelled
- * family when cancelled, rose on failure, and amber while pending or waiting for input.
- */
-export const subagentPillColors = (theme: AppTheme, tone: SubagentTone): SubagentPillColors => {
-  const { palette, desktop } = theme;
-  const dark = theme.scheme === "dark";
-  const family = (light: SubagentPillColors, night: SubagentPillColors): SubagentPillColors =>
-    dark ? night : light;
-  switch (tone) {
-    case "running":
-      return family(
-        { surface: palette.sky50, border: palette.sky200, text: palette.sky700 },
-        {
-          surface: withAlpha(palette.sky950, 0.4),
-          border: withAlpha(palette.sky900, 0.6),
-          text: palette.sky300,
-        },
-      );
-    case "success":
-      return family(
-        { surface: palette.green50, border: palette.green200, text: palette.green700 },
-        {
-          surface: withAlpha(palette.green950, 0.4),
-          border: withAlpha(palette.green900, 0.6),
-          text: palette.green300,
-        },
-      );
-    case "cancelled":
-      return {
-        surface: desktop.cancelledSurface,
-        border: desktop.cancelledBorder,
-        text: desktop.cancelledSurfaceForeground,
-      };
-    case "destructive":
-      return family(
-        { surface: palette.rose50, border: palette.rose200, text: palette.rose700 },
-        {
-          surface: withAlpha(palette.rose950, 0.4),
-          border: withAlpha(palette.rose900, 0.6),
-          text: palette.rose300,
-        },
-      );
-    case "warning":
-      return family(
-        { surface: palette.amber50, border: palette.amber200, text: palette.amber700 },
-        {
-          surface: withAlpha(palette.amber950, 0.3),
-          border: withAlpha(palette.amber800, 0.7),
-          text: palette.amber300,
-        },
-      );
-    case "pending":
-      return family(
-        { surface: palette.amber50, border: palette.amber200, text: palette.amber700 },
-        {
-          surface: withAlpha(palette.amber950, 0.4),
-          border: withAlpha(palette.amber900, 0.6),
-          text: palette.amber300,
-        },
-      );
-  }
 };

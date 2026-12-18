@@ -193,7 +193,9 @@ export const StopButton = memo(function StopButton({
   stopping,
   connected,
   onStop,
+  accessibilityLabel = "Stop session",
 }: {
+  accessibilityLabel?: string;
   stopping: boolean;
   connected: boolean;
   onStop: () => void;
@@ -208,7 +210,7 @@ export const StopButton = memo(function StopButton({
       radius={theme.radius.lg}
       hitSlop={touchSlop(32)}
       accessibilityRole="button"
-      accessibilityLabel="Stop session"
+      accessibilityLabel={accessibilityLabel}
       accessibilityHint={connected ? undefined : "Available when the host connection is live."}
       accessibilityState={{ busy: stopping, disabled: stopping || !connected }}
       style={[styles.square, styles.stop]}

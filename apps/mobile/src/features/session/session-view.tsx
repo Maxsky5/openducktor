@@ -46,7 +46,8 @@ import {
   LiveSessionTranscript,
   ReadOnlySessionTranscript,
 } from "./session-transcript-source";
-import { Button } from "@/ui/button";
+import { Touchable } from "@/ui/touchable";
+import { SubagentIcon } from "./subagent-run";
 import { createJumpToLatestSignal } from "./transcript/jump-to-latest-signal";
 import { PublishVisibleSession } from "./publish-visible-session";
 import { SessionForkProvider, useSessionFork } from "./fork/session-fork";
@@ -74,32 +75,38 @@ const matchesSessionAttempt = (attempt: StartupAttempt, target: SessionTarget): 
 
 type ChildAlert = ReturnType<typeof useSessionChildren>["sideChats"]["alerts"][number];
 
-function ChildAlertButton({ alert }: { alert: ChildAlert }) {
-  if (!alert.open)
-    return (
-      <View style={styles.alert}>
-        <Text tone="amber" accessibilityLiveRegion="polite" variant="caption1">
-          {alert.title} · {alert.label}
+function ChildAlertButton({ alert, compact = false }: { alert: ChildAlert; compact?: boolean }) {
+  return (
+    <Touchable
+      accessibilityRole={alert.open ? "button" : "text"}
+      accessibilityLiveRegion="polite"
+      accessibilityLabel={`${alert.title} · ${alert.label}`}
+      feedback="highlight"
+      onPress={alert.open}
+      disabled={!alert.open}
+      dimWhenDisabled={false}
+      style={[styles.alert, compact && styles.compactAlert]}
+    >
+      <SubagentIcon runtimeKind={alert.runtimeKind} tone="warning" />
+      <View style={compact ? styles.main : styles.alertLine}>
+        <Text variant="footnote" weight="medium" numberOfLines={2} style={styles.alertTitle}>
+          {alert.title}
+        </Text>
+        <Text variant="caption1" tone="secondary">
+          {alert.label}
         </Text>
       </View>
-    );
-  return (
-    <View style={styles.alert}>
-      <Button
-        size="sm"
-        label={`${alert.title} · ${alert.label}`}
-        variant="warning"
-        onPress={alert.open}
-      />
-    </View>
+      {alert.open && <Icon name="chevron-right" size={14} color="secondaryLabel" />}
+    </Touchable>
   );
 }
 
-const renderAlert = ({ item }: { item: ChildAlert }) => <ChildAlertButton alert={item} />;
+const renderAlert = ({ item }: { item: ChildAlert }) => <ChildAlertButton alert={item} compact />;
 const alertKey = (item: ChildAlert) => item.id;
 
 function ChildAlerts({ alerts }: { alerts: ChildAlert[] }) {
   if (!alerts.length) return null;
+  if (alerts.length === 1 && alerts[0]) return <ChildAlertButton alert={alerts[0]} />;
   return (
     <FlashList
       horizontal
@@ -374,8 +381,34 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.background,
     boxShadow: theme.shadows.raised,
   },
-  alertContent: { paddingHorizontal: theme.space.md - theme.space.xs },
-  alert: { padding: theme.space.xs },
+  alertContent: { paddingHorizontal: theme.space.md },
+  alert: {
+    minHeight: theme.touchTarget,
+    marginVertical: theme.space.xs,
+    marginHorizontal: theme.space.sm,
+    paddingHorizontal: theme.space.md,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.space.sm,
+    borderRadius: theme.radius.md,
+    borderWidth: theme.hairline,
+    borderColor: theme.desktop.input,
+    backgroundColor: theme.desktop.chatSurface,
+  },
+  compactAlert: {
+    width: 180,
+    marginHorizontal: theme.space.xs,
+    paddingHorizontal: theme.space.sm,
+    paddingVertical: theme.space.xs,
+  },
+  alertLine: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: theme.space.sm,
+  },
+  alertTitle: { flexShrink: 1 },
   childPane: { borderLeftColor: theme.desktop.border, borderLeftWidth: theme.hairline },
   missing: { padding: theme.space.md, gap: theme.space.md },
   row: { flex: 1, flexDirection: "row" },

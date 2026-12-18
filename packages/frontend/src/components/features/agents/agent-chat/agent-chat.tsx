@@ -1,6 +1,7 @@
 import { isChildChat, SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
 import { Button } from "@/components/ui/button";
-import { MessageSquare } from "lucide-react";
+import { SubagentIcon } from "./subagent-message";
+import { ChevronRight, MessageSquare } from "lucide-react";
 import { useCommandPalettePageCommand } from "@/features/command-palette/command-palette-context";
 import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import {
@@ -232,31 +233,25 @@ export function AgentChatSurface({
       {scope && scope.alerts.length > 0 && (
         <div
           role="status"
-          className="flex max-h-24 shrink-0 flex-wrap gap-1 overflow-y-auto border-b border-warning-border bg-warning-surface px-3 py-1"
+          className="flex max-h-24 shrink-0 flex-wrap gap-1.5 overflow-y-auto bg-chat-background px-3 py-1.5"
         >
-          {scope.alerts.map((item) =>
-            item.open ? (
-              <Button
-                key={item.id}
-                variant="ghost"
-                size="xs"
-                className="max-w-full"
-                onClick={item.open}
-              >
-                <span className="truncate">
-                  {item.title} · {item.label}
-                </span>
-              </Button>
-            ) : (
-              <span
-                className="truncate py-1 text-xs text-warning-muted"
-                key={item.id}
-                title={item.label}
-              >
-                {item.title} · {item.label}
-              </span>
-            ),
-          )}
+          {scope.alerts.map((item) => (
+            <Button
+              key={item.id}
+              type="button"
+              variant="outline"
+              size="sm"
+              className="max-w-full bg-chat-surface disabled:opacity-100"
+              aria-label={`${item.title} · ${item.label}`}
+              disabled={!item.open}
+              onClick={item.open}
+            >
+              <SubagentIcon state="waiting" runtimeKind={item.runtimeKind} />
+              <span className="truncate">{item.title}</span>
+              <span className="text-muted-foreground">{item.label}</span>
+              {item.open && <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden />}
+            </Button>
+          ))}
         </div>
       )}
       <div className="min-h-0 flex-1 bg-chat-background">

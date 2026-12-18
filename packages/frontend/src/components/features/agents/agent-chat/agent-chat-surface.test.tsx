@@ -29,6 +29,33 @@ import {
   buildSession,
 } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
 
+test("the request shortcut opens its child and clears when the request is answered", () => {
+  const session = model("/parent");
+  let opened = false;
+  const request = {
+    id: "child",
+    title: "Check the sum",
+    runtimeKind: "claude" as const,
+    label: "Question",
+    open: () => {
+      opened = true;
+    },
+  };
+  const chat = (waiting: boolean) => (
+    <SideChatContext
+      value={{ kind: "delegated", canStopDelegation: false, alerts: waiting ? [request] : [] }}
+    >
+      <AgentChatSurface model={session} />
+    </SideChatContext>
+  );
+  const view = render(chat(true));
+  const name = "Check the sum · Question";
+  fireEvent.click(view.getByRole("button", { name }));
+  expect(opened).toBe(true);
+  view.rerender(chat(false));
+  expect(view.queryByRole("button", { name })).toBeNull();
+});
+
 test("the subagent editor leaves keyboard focus on its tab when it becomes ready", () => {
   const session = model("/child");
   const composer = buildComposer();

@@ -26,7 +26,6 @@ import {
 } from "../session-view/subagent-activity";
 import { childRuns } from "../session-view/use-child-runs";
 import { agentChatKey, handoffNativeSessionOf } from "../../lib/agent-session-identity";
-import { runFacts } from "../session-view/subagent-run-details";
 import { toSubagentTranscriptTarget } from "./subagent-session-key";
 import { managedRunMessage, projectManagedSubagents } from "./managed-subagents";
 import { buildSession, buildMessage } from "../../test-support/agent-chat-transcript-fixtures";
@@ -221,10 +220,15 @@ test("only unanswered requests reach each ancestor and open the owning child", (
   const alerts = read(waiting);
   for (const owner of [child, parent]) {
     const requests = alerts.get(agentChatKey(owner));
-    expect(requests?.map((item) => item.label)).toEqual(["Needs input"]);
+    expect(requests?.map((item) => item.label)).toEqual(["2 requests"]);
     requests?.[0]?.open?.();
   }
   expect(opened).toEqual(["nested", "nested"]);
+  for (const input of waiting.pendingInput) {
+    const alert = read({ ...waiting, pendingInput: [input] }).get(agentChatKey(parent))?.[0];
+    expect(alert?.label).toBe(input.kind === "question" ? "Question" : "Approval");
+    expect(alert?.runtimeKind).toBe(waiting.model.runtimeKind);
+  }
   expect(read({ ...waiting, status: "active", pendingInput: [] }).size).toBe(0);
 });
 
@@ -364,11 +368,6 @@ test("merges start receipt and history by run and opens the linked harness acros
   });
   expect(isSubagentWaitingForInput(meta, 1)).toBe(false);
   expect(subagentCardDetail(meta, 1)).toContain("background");
-  expect(runFacts(second, []).map((f) => f.label)).not.toContain("Reported");
-  expect(runFacts({ ...second, executedModel: "actual" }, [])).toContainEqual({
-    label: "Reported",
-    value: "actual",
-  });
 });
 
 test("a follow-up stays after the send that started it when history timestamps the tool at completion", () => {

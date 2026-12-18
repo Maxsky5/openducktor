@@ -1,17 +1,12 @@
-import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
 import type { SubagentChat } from "@openducktor/frontend-core/queries/subagents";
-import {
-  runOutcome,
-  runStatus,
-} from "@openducktor/frontend-core/sessions/session-view/subagent-run-details";
+import { runStatus } from "@openducktor/frontend-core/sessions/session-view/subagent-run-details";
+import { subagentControls } from "@openducktor/frontend-core/sessions/session-view/use-subagent-action";
 import { useChildRuns } from "@openducktor/frontend-core/sessions/session-view/use-child-runs";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { RuntimeIcon } from "@/ui/brand-icons";
 import { InPlaceSheet } from "@/ui/in-place-sheet";
 import { Text } from "@/ui/text";
-import { SessionFact } from "../session-fact";
-import { SubagentAction, SubagentFacts } from "../subagent-run";
+import { SubagentAction, SubagentRunDetails } from "../subagent-run";
 
 export function ChildRunDetailsSheet({
   chat,
@@ -30,7 +25,7 @@ export function ChildRunDetailsSheet({
 }
 
 function RunList({ chat }: { chat: SubagentChat }) {
-  const { scope, details } = useChildRuns(chat);
+  const { scope, details, modelScope } = useChildRuns(chat);
   if (!details.length)
     return (
       <Text variant="footnote" tone="secondary">
@@ -38,35 +33,16 @@ function RunList({ chat }: { chat: SubagentChat }) {
       </Text>
     );
   return details.map(({ run, number, prompt }) => {
-    const outcome = runOutcome(run);
+    const controls = chat.readOnly ? null : subagentControls(scope, run);
     return (
       <View style={styles.card} key={run.runId}>
-        <View style={styles.details}>
-          <Text accessibilityRole="header" variant="subhead" weight="semibold">
-            {run.title}
-          </Text>
-          <Text variant="footnote" tone="secondary">{`Run ${number} · ${runStatus(run)}`}</Text>
-          <SessionFact
-            label="Harness"
-            icon={<RuntimeIcon runtimeKind={run.model.runtimeKind} size={16} />}
-          >
-            <Text variant="footnote">
-              {RUNTIME_DESCRIPTORS_BY_KIND[run.model.runtimeKind].label}
-            </Text>
-          </SessionFact>
-          <SubagentFacts run={run} prompt={prompt} />
-          {outcome && (
-            <View style={styles.outcome}>
-              <Text variant="footnote" weight="medium">
-                Outcome
-              </Text>
-              <Text variant="footnote" selectable tone={run.problem ? "red" : "label"}>
-                {outcome}
-              </Text>
-            </View>
-          )}
-        </View>
-        {!chat.readOnly && <SubagentAction run={run} scope={scope} />}
+        <SubagentRunDetails
+          run={run}
+          prompt={prompt}
+          status={`Run ${number} · ${runStatus(run)}`}
+          modelScope={modelScope}
+        />
+        {controls && <SubagentAction controls={controls} />}
       </View>
     );
   });
@@ -80,6 +56,4 @@ const styles = StyleSheet.create((theme) => ({
     borderColor: theme.desktop.border,
     marginBottom: theme.space.md,
   },
-  details: { gap: theme.space.sm, padding: theme.space.md },
-  outcome: { gap: theme.space.xs },
 }));

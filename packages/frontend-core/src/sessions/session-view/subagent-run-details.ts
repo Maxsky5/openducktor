@@ -1,10 +1,8 @@
 import {
-  type RuntimeProfileEntry,
   type SubagentRun,
   shortenModelMentions,
+  SUBAGENT_RESEND_WARNING,
 } from "@openducktor/contracts";
-
-import { modelProfileName } from "../../lib/runtime-profile-labels";
 import { markdownPreviewText } from "../../citations/markdown-citations";
 
 const statuses = {
@@ -46,32 +44,16 @@ export function runWaiting(run: SubagentRun) {
   return reasons;
 }
 
-type RunFact = {
-  label: "Profile" | "Requested" | "Reported" | "Waiting for" | "Delivery" | "Next step" | "Prompt";
-  value: string;
-};
+export function runDelivery(run: SubagentRun) {
+  if (run.delivery === "delivered" && (run.status === "failed" || run.status === "cancelled"))
+    return "Parent notified";
+  return run.delivery && deliveryLabels[run.delivery];
+}
 
-export function runFacts(
-  run: SubagentRun,
-  profiles: readonly RuntimeProfileEntry[],
-  prompt = run.promptPreview,
-) {
-  const { runtimeProfileId, runtimeKind, providerId, modelId, variant, speed } = run.model;
-  const facts: RunFact[] = [
-    { label: "Profile", value: modelProfileName(runtimeKind, runtimeProfileId, profiles) },
-    {
-      label: "Requested",
-      value: [providerId, modelId, variant, speed].filter(Boolean).join(" · "),
-    },
-  ];
-  if (run.executedModel) facts.push({ label: "Reported", value: run.executedModel });
-  const waiting = runWaiting(run);
-  if (waiting.length) facts.push({ label: "Waiting for", value: waiting.join("\n") });
-  if (run.delivery) facts.push({ label: "Delivery", value: deliveryLabels[run.delivery] });
-  if (run.status === "failed" && run.problem)
-    facts.push({ label: "Next step", value: run.problem.correction });
-  if (prompt) facts.push({ label: "Prompt", value: shortenModelMentions(prompt) });
-  return facts;
+export function deliveryProblemText(run: SubagentRun) {
+  if (!run.deliveryProblem) return null;
+  const { reason, correction } = run.deliveryProblem;
+  return correction === SUBAGENT_RESEND_WARNING ? reason : `${reason}\n${correction}`;
 }
 
 const previews = new WeakMap<SubagentRun, string>();

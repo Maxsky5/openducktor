@@ -11,13 +11,11 @@ export const SESSION_CARD_OPEN_DELAY_MS = 500;
 export const SESSION_CARD_CLOSE_DELAY_MS = 100;
 
 export function SessionPreviewDetails({
-  kind,
   icon,
   title,
   subtitle,
   children,
 }: {
-  kind: "session" | "subagent";
   icon: ReactNode;
   title: string;
   subtitle: ReactNode;
@@ -26,23 +24,11 @@ export function SessionPreviewDetails({
   return (
     <>
       <header className="flex items-start gap-3 px-3.5 pt-3.5 pb-3">
-        <span
-          className={cn(
-            "flex size-8 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset",
-            kind === "session"
-              ? "bg-indigo-100 text-indigo-700 ring-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-400/25"
-              : "bg-teal-100 text-teal-800 ring-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:ring-teal-400/25",
-          )}
-        >
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-indigo-700 ring-1 ring-indigo-200 ring-inset dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-400/25">
           {icon}
         </span>
         <div className="min-w-0 flex-1">
-          <p
-            className={cn(
-              "text-sm font-semibold leading-5 break-words text-foreground",
-              kind === "session" ? "line-clamp-2" : "line-clamp-3",
-            )}
-          >
+          <p className="line-clamp-2 text-sm leading-5 font-semibold break-words text-foreground">
             {title}
           </p>
           <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -116,6 +102,7 @@ export function SessionPreviewPopover({
   dismiss,
   keepOpen,
   closeSoon,
+  className,
   children,
 }: {
   anchor: HTMLElement;
@@ -123,6 +110,7 @@ export function SessionPreviewPopover({
   dismiss: () => void;
   keepOpen: (() => void) | undefined;
   closeSoon: (() => void) | undefined;
+  className?: string;
   children: ReactNode;
 }): ReactElement {
   return (
@@ -132,7 +120,10 @@ export function SessionPreviewPopover({
         aria-label={label}
         side="top"
         align="center"
-        className="w-[22rem] max-w-[calc(100vw-2rem)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-0"
+        className={cn(
+          "w-[22rem] max-w-[calc(100vw-2rem)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-0",
+          className,
+        )}
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => event.preventDefault()}
         onPointerEnter={keepOpen}

@@ -8,6 +8,7 @@ import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, mock, test } from "bun:test";
 import { QueryProvider } from "@/test-utils/query-provider";
+import { SubagentRunDetails } from "@/components/features/agents/agent-chat/subagent-run";
 import { ChildRunDetails } from "./child-run-details";
 
 const scope = testRunnerWorkspace();
@@ -78,17 +79,17 @@ test("the open child shows separate outcomes and acts on the selected run", asyn
   expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "Run details" }));
   const first = within(screen.getByRole("region", { name: "Run 1" }));
   const second = within(screen.getByRole("region", { name: "Run 2" }));
-  for (const text of [
-    "Claude",
-    "Default",
-    "Check the change",
-    "team · opus",
-    "reported-opus",
-    "Findings",
-    "Delivery unknown",
-  ])
+  expect(first.getByRole("img", { name: "Claude" }).getAttribute("aria-description")).toContain(
+    "team",
+  );
+  for (const region of [first, second]) {
+    expect(region.getByText("opus")).toBeTruthy();
+    expect(
+      region.queryByText(/^(Harness|Profile|Default|Claude|Requested|Reported|reported-opus)$/),
+    ).toBeNull();
+  }
+  for (const text of ["Check the change", "Findings", "Delivery unknown"])
     expect(first.getByText(text)).toBeTruthy();
-  expect(second.queryByText("reported-opus")).toBeNull();
   expect(second.getByText(/Waiting for subagents/).textContent).toContain("Approval · blocking");
   expect(first.getByText(/can duplicate/)).toBeTruthy();
   expect(resend).not.toHaveBeenCalled();
@@ -109,4 +110,36 @@ test("read-only child details keep the outcomes and omit controls", async () => 
   const view = within(screen.getByRole("dialog", { name: "Run details" }));
   expect(view.getByText("Findings")).toBeTruthy();
   expect(view.queryByRole("button")).toBeNull();
+});
+
+test("run history groups the OpenCode profile with the model and can show the exact assignment", () => {
+  const prompt =
+    'Ask {"runtimeKind":"codex","providerId":"codex","modelId":"luna"} for five words.';
+  const model = {
+    runtimeKind: "opencode" as const,
+    runtimeProfileId: "writing",
+    profileId: "build",
+    providerId: "openai",
+    modelId: "gpt-6-luna",
+  };
+  render(
+    <QueryProvider>
+      <SubagentRunDetails
+        run={{ ...run, model, executedModel: model.modelId }}
+        prompt={prompt}
+        status="Completed"
+        modelScope={null}
+      />
+    </QueryProvider>,
+  );
+  expect(screen.getByText("build / gpt-6-luna · writing")).toBeTruthy();
+  expect(screen.getByRole("img", { name: "OpenCode" }).getAttribute("aria-description")).toContain(
+    "writing · openai",
+  );
+  expect(screen.queryByText(/^(Requested|Reported|gpt-6-luna)$/)).toBeNull();
+  expect(screen.getByText(/^Ask /).textContent).toBe("Ask luna for five words.");
+  fireEvent.click(screen.getByRole("button", { name: "Show original" }));
+  expect(screen.getByText(prompt)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Show formatted" }));
+  expect(screen.getByText(/^Ask /).textContent).toBe("Ask luna for five words.");
 });
