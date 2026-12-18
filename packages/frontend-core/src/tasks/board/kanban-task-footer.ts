@@ -84,20 +84,39 @@ export const getTaskFooter = ({
     historicalSessionRoles: resolveHistoricalSessionRoles(historicalSessions),
     activeSessionRole: activeSessionRole || undefined,
   });
-  const workflowActions = leadingCoreAction
-    ? {
-        primaryAction: null,
-        secondaryActions: resolved.allActions,
-        allActions: resolved.allActions,
-      }
-    : resolved;
   const sessions = task.taskWorkflow.sessionViews.map((view) => ({
     ...view,
     options: resolveSessionTargetOptions(historicalSessions, taskSessions, view.role),
   }));
+  const primaryActiveSession =
+    taskHasSessionPage(task) && hasActiveSession && activeSessionRole
+      ? resolvePreferredActiveSession(taskSessions, activeSessionRole)
+      : null;
+  const resolvedPrimarySession = sessions.find(
+    (session) => session.action === resolved.primaryAction,
+  );
+  // Active sessions lead even on workflows that declare no view action for that role.
+  const leadingActiveSession =
+    !leadingCoreAction &&
+    primaryActiveSession &&
+    !(
+      resolvedPrimarySession?.role === primaryActiveSession.role &&
+      matchesAgentSessionIdentity(resolvedPrimarySession.options?.session, primaryActiveSession)
+    )
+      ? primaryActiveSession
+      : null;
+  const workflowActions =
+    leadingCoreAction || leadingActiveSession
+      ? {
+          primaryAction: null,
+          secondaryActions: resolved.allActions,
+          allActions: resolved.allActions,
+        }
+      : resolved;
   const primarySession = sessions.find(
     (session) => session.action === workflowActions.primaryAction,
   );
+  const leadingSessionIdentity = leadingActiveSession ?? primarySession?.options?.session;
   // A link for each agent step role with a session, also without an Open button in the workflow.
   const shortcuts = !taskHasSessionPage(task)
     ? []
@@ -109,7 +128,7 @@ export const getTaskFooter = ({
         );
         if (
           !linkOptions ||
-          matchesAgentSessionIdentity(linkOptions.session, primarySession?.options?.session)
+          matchesAgentSessionIdentity(linkOptions.session, leadingSessionIdentity)
         )
           return [];
         return [{ ...link, options: linkOptions }];
@@ -117,7 +136,7 @@ export const getTaskFooter = ({
   const secondaryActions = workflowActions.secondaryActions.filter((action) => {
     const target = sessions.find((session) => session.action === action)?.options?.session;
     return (
-      !matchesAgentSessionIdentity(target, primarySession?.options?.session) &&
+      !matchesAgentSessionIdentity(target, leadingSessionIdentity) &&
       !shortcuts.some((session) => matchesAgentSessionIdentity(target, session.options.session))
     );
   });
@@ -136,10 +155,6 @@ export const getTaskFooter = ({
         return false;
     }
   });
-  const primaryActiveSession =
-    hasActiveSession && activeSessionRole
-      ? resolvePreferredActiveSession(taskSessions, activeSessionRole)
-      : null;
   const waitsForInput =
     primaryActiveSession?.activityState === "waiting_input" ||
     (taskActivityState === "waiting_input" && hasActiveSession);
@@ -152,6 +167,7 @@ export const getTaskFooter = ({
     shortcuts,
     actions: { ...workflowActions, secondaryActions },
     leadingCoreAction,
+    leadingActiveSession,
     disabledActions,
     primaryActiveSession,
     primarySessionState,
@@ -190,6 +206,8 @@ export const getCardLayout = (inputs: FooterInputs): CardLayout => {
       session.startedAt,
     ]),
     footer.leadingCoreAction?.id,
+    footer.leadingActiveSession ? agentSessionIdentityKey(footer.leadingActiveSession) : null,
+    footer.primarySessionState,
     footer.actions.primaryAction,
     footer.actions.secondaryActions,
     footer.disabledActions,
@@ -212,6 +230,8 @@ type Footer = {
   actions: ReturnType<typeof resolveTaskCardActions>;
   /** The core action that leads before every workflow action, such as Close Task when merged. */
   leadingCoreAction: CoreTaskAction | null;
+  /** The active session that leads directly when no workflow view action opens it. */
+  leadingActiveSession: KanbanTaskSession | null;
   disabledActions: TaskWorkflowAction[];
   primaryActiveSession: KanbanTaskSession | null;
   /** How the primary active session shows: it needs input, runs, or runs in the Background style. */

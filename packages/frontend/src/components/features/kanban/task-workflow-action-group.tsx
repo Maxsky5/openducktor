@@ -63,6 +63,8 @@ type TaskWorkflowActionGroupProps = {
   disabledActions?: readonly TaskWorkflowAction[];
   /** A core task action that replaces the primary workflow action, such as Close Task when merged. */
   leadingCoreAction?: { action: CoreTaskAction; onSelect: () => void } | undefined;
+  /** An active session chip that leads when no workflow view action opens that session. */
+  leadingSessionAction?: { title: string; content: ReactNode; onSelect: () => void } | undefined;
   /** A board card or the task details. A board card shows its actions in the board look. */
   surface?: TaskActionSurface;
 };
@@ -105,7 +107,11 @@ const primaryActionLayout = ({
   menuClassName: string | undefined;
   className: string | undefined;
 }): PrimaryActionLayout => {
-  const variant = primary ? taskPrimaryActionVariant(primary, task, surface) : "default";
+  const variant = primary
+    ? taskPrimaryActionVariant(primary, task, surface)
+    : hasActiveSession && surface === "board"
+      ? "boardSecondary"
+      : "default";
   // On a board card, a board action and a session chip form one split button with their menu. A
   // destructive action keeps its menu apart.
   const joined =
@@ -148,12 +154,14 @@ export function TaskWorkflowActionGroup(props: TaskWorkflowActionGroupProps): Re
     hideWhenEmpty = false,
     disabledActions = EMPTY_DISABLED_ACTIONS,
     leadingCoreAction,
+    leadingSessionAction,
     shortcutsAvailable = false,
     surface = "details",
     hasActiveSession = false,
   } = props;
   const { primaryAction, secondaryActions, allActions } = getActions(props);
-  const hasWorkflowAction = allActions.length > 0 || leadingCoreAction !== undefined;
+  const hasLeadingAction = leadingCoreAction !== undefined || leadingSessionAction !== undefined;
+  const hasWorkflowAction = allActions.length > 0 || hasLeadingAction;
   const hasExtraMenuAction = extraMenuActions.length > 0;
   const hasAnyAction = hasWorkflowAction || hasExtraMenuAction;
   const showMenu = secondaryActions.length > 0 || hasExtraMenuAction;
@@ -164,7 +172,7 @@ export function TaskWorkflowActionGroup(props: TaskWorkflowActionGroupProps): Re
     );
   }
 
-  const primary = leadingCoreAction ? null : (primaryAction ?? allActions[0] ?? null);
+  const primary = hasLeadingAction ? null : (primaryAction ?? allActions[0] ?? null);
   const isKanbanCard = surface === "board";
   const layout = primaryActionLayout({
     task,
@@ -196,6 +204,16 @@ export function TaskWorkflowActionGroup(props: TaskWorkflowActionGroupProps): Re
         >
           {coreTaskActionIcon(leadingCoreAction.action)}
           {leadingCoreAction.action.label}
+        </PrimaryActionButton>
+      ) : leadingSessionAction ? (
+        <PrimaryActionButton
+          {...buttonProps}
+          shortcutId={undefined}
+          title={leadingSessionAction.title}
+          variant={layout.variant}
+          onSelect={leadingSessionAction.onSelect}
+        >
+          {leadingSessionAction.content}
         </PrimaryActionButton>
       ) : null}
       {primary ? (

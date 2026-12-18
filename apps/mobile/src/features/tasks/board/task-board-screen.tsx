@@ -183,11 +183,18 @@ function TaskBoardContent({
       task: TaskCardData,
       action: TaskCardAction,
       sessionOptionsByRole: TaskCardModel["sessionOptionsByRole"],
-    ) =>
-      action.kind === "core"
-        ? confirm(task, action.action.confirmation)
-        : runAction(task, action.action, (role: AgentRole) => sessionOptionsByRole[role]),
-    [confirm, runAction],
+    ) => {
+      if (action.kind === "core") {
+        confirm(task, action.action.confirmation);
+        return;
+      }
+      if (action.kind === "session") {
+        openSession(task, action.role, action.options);
+        return;
+      }
+      runAction(task, action.action, (role: AgentRole) => sessionOptionsByRole[role]);
+    },
+    [confirm, openSession, runAction],
   );
   // Refresh Tasks in the menu shows the same list progress as a pull.
   const { pulling, pull: onPull } = usePullRefresh(board.refresh);

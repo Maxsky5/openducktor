@@ -93,6 +93,43 @@ describe("TaskWorkflowActionGroup on a board card", () => {
     expect(menu).toContain("border-l-(color:--split-divider)");
   });
 
+  test("joins the menu to a leading session chip when no workflow action is primary", () => {
+    const rendered = render(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(TaskWorkflowActionGroup, {
+          task: createTaskCardFixture(),
+          onAction: noop,
+          actions: {
+            primaryAction: null,
+            secondaryActions: ["reset_implementation"],
+            allActions: ["reset_implementation"],
+          },
+          leadingSessionAction: {
+            title: "Open Diagnoser",
+            content: "Diagnoser Running",
+            onSelect: noop,
+          },
+          size: "sm",
+          surface: "board",
+          hasActiveSession: true,
+          menuClassName: "bg-running-chip [--split-divider:var(--running-chip-divider)]",
+        }),
+      ),
+    );
+    const primary = rendered.container.querySelector('button[data-slot="button"]')?.className ?? "";
+    const menu =
+      rendered.container.querySelector('button[aria-haspopup="dialog"]')?.className ?? "";
+    rendered.unmount();
+
+    expect(primary).toContain("border");
+    expect(primary).toContain("rounded-r-none");
+    expect(menu).toContain("bg-running-chip");
+    expect(menu).toContain("rounded-l-none");
+    expect(menu).toContain("border-l-(color:--split-divider)");
+  });
+
   test("joins nothing without a menu", () => {
     const { primary, hasMenu } = renderGroup({
       primary: "build_start",
