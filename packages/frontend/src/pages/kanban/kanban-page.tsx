@@ -2,7 +2,6 @@ import { type ReactElement, useEffect } from "react";
 import { useSearchParams } from "react-router";
 import { MergedPullRequestConfirmDialog } from "@/components/features/pull-requests/merged-pull-request-confirm-dialog";
 import { useRequiredTaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
-import { KanbanPageEmptyState } from "./kanban-board-empty-state";
 import { KANBAN_TASK_QUERY_KEYS } from "./kanban-task-link";
 import { KanbanPageContent } from "./kanban-page-content";
 import { KanbanPageHeader } from "./kanban-page-header";
@@ -28,7 +27,7 @@ export function KanbanPage(): ReactElement {
   return (
     <div className="flex h-full min-h-full min-w-0 flex-col gap-4 py-4 pl-4">
       <KanbanPageHeader model={models.header} />
-      <KanbanPageContent model={models.content} emptyState={<KanbanPageEmptyState />} />
+      <KanbanPageContent model={models.content} />
       {models.mergedPullRequestModal ? (
         <MergedPullRequestConfirmDialog
           key={models.mergedPullRequestModal.taskId}

@@ -10,22 +10,18 @@ import { Button } from "@/components/ui/button";
 import { ShortcutButton } from "@/features/shortcuts/shortcut-controls";
 import { useActiveWorkspace, useChecksState } from "@/state/app-state-provider";
 
-type KanbanBoardEmptyStateProps = {
-  creationBlockedReason?: string | null;
-  isTaskCreationDisabled?: boolean;
-  onCreateTask?: (() => void) | undefined;
-  onOpenKanbanSettings?: (() => void) | undefined;
-};
-
 /**
- * Shown when hidden empty columns leave no lanes on an unfiltered board.
+ * Shown when hidden empty columns leave no lanes on an unfiltered board. Mounted only in that
+ * state so populated boards do not subscribe to workspace diagnostic checks.
  */
-export function KanbanBoardEmptyState({
-  creationBlockedReason = null,
-  isTaskCreationDisabled = false,
-  onCreateTask,
-  onOpenKanbanSettings,
-}: KanbanBoardEmptyStateProps): ReactElement {
+export function KanbanBoardEmptyState(): ReactElement {
+  const activeWorkspace = useActiveWorkspace();
+  const { taskStoreCheck } = useChecksState();
+  const { onCreateTask } = useRequiredTaskWorkflowActions();
+  const { openSettings } = useSettingsModal();
+  const creationBlockedReason = taskCreationBlockedReason(taskStoreCheck);
+  const isTaskCreationDisabled = isKanbanTaskCreationDisabled(activeWorkspace, taskStoreCheck);
+
   return (
     <div className="flex min-h-full w-full items-center justify-center pr-4">
       <div className="flex max-w-sm flex-col items-center gap-3 px-6 py-14 text-center">
@@ -43,52 +39,28 @@ export function KanbanBoardEmptyState({
             <p className="pt-1 text-xs text-warning-muted">{creationBlockedReason}</p>
           ) : null}
         </div>
-        {onCreateTask || onOpenKanbanSettings ? (
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-            {onCreateTask ? (
-              <ShortcutButton
-                shortcutId="new-task"
-                type="button"
-                disabled={isTaskCreationDisabled}
-                title={creationBlockedReason ?? undefined}
-                aria-description={creationBlockedReason ?? undefined}
-                onClick={onCreateTask}
-              >
-                <Plus data-icon="inline-start" aria-hidden="true" />
-                New task
-              </ShortcutButton>
-            ) : null}
-            {onOpenKanbanSettings ? (
-              <Button type="button" variant="outline" onClick={onOpenKanbanSettings}>
-                <SlidersHorizontal data-icon="inline-start" aria-hidden="true" />
-                Kanban settings
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+          <ShortcutButton
+            shortcutId="new-task"
+            type="button"
+            disabled={isTaskCreationDisabled}
+            title={creationBlockedReason ?? undefined}
+            aria-description={creationBlockedReason ?? undefined}
+            onClick={() => onCreateTask()}
+          >
+            <Plus data-icon="inline-start" aria-hidden="true" />
+            New task
+          </ShortcutButton>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => openSettings({ deepLink: { kind: "global", section: "kanban" } })}
+          >
+            <SlidersHorizontal data-icon="inline-start" aria-hidden="true" />
+            Kanban settings
+          </Button>
+        </div>
       </div>
     </div>
-  );
-}
-
-/**
- * Connects the empty-board state to workspace task-store checks and Settings only while mounted,
- * so populated boards do not re-render when diagnostic checks update.
- */
-export function KanbanPageEmptyState(): ReactElement {
-  const activeWorkspace = useActiveWorkspace();
-  const { taskStoreCheck } = useChecksState();
-  const { onCreateTask } = useRequiredTaskWorkflowActions();
-  const { openSettings } = useSettingsModal();
-  const creationBlockedReason = taskCreationBlockedReason(taskStoreCheck);
-  const isTaskCreationDisabled = isKanbanTaskCreationDisabled(activeWorkspace, taskStoreCheck);
-
-  return (
-    <KanbanBoardEmptyState
-      creationBlockedReason={creationBlockedReason}
-      isTaskCreationDisabled={isTaskCreationDisabled}
-      onCreateTask={() => onCreateTask()}
-      onOpenKanbanSettings={() => openSettings({ deepLink: { kind: "global", section: "kanban" } })}
-    />
   );
 }

@@ -1,7 +1,12 @@
 import {
+  createChecksStateFixture,
   createKanbanColumnFixture,
+  createObservedCheckFixture,
+  createTaskStoreCheckFixture,
   createTaskWorkflowActionsFixture,
+  createWorkspaceRecordFixture,
 } from "@/test-utils/shared-test-fixtures";
+import { ActiveWorkspaceContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { TaskWorkflowActionsContext } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { describe, expect, mock, test } from "bun:test";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
@@ -10,15 +15,31 @@ import { withAnimationFrameTestDriver } from "@openducktor/frontend-core/test-su
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { KanbanTaskActivityState } from "@openducktor/frontend-core/tasks/board/kanban-task-activity";
+import { SettingsModalContext } from "@/components/features/settings/settings-modal-context";
 import { createTaskCardFixture } from "@/pages/agents/agent-studio-test-utils";
+import { ChecksStateContext } from "@/state/app-state-contexts";
 import { KanbanPageContent as ProductionKanbanPageContent } from "./kanban-page-content";
 import type { KanbanPageContentModel } from "./kanban-page-model-types";
 
 const workflowActions = createTaskWorkflowActionsFixture();
+const activeWorkspaceContext = {
+  activeWorkspace: createWorkspaceRecordFixture(),
+  setActiveWorkspace: () => {},
+};
+const checksState = createChecksStateFixture({
+  taskStoreCheck: createObservedCheckFixture({ data: createTaskStoreCheckFixture() }),
+});
+const settingsModalContext = { openSettings: () => {} };
 const KanbanPageContent = (props: Parameters<typeof ProductionKanbanPageContent>[0]) => (
-  <TaskWorkflowActionsContext value={workflowActions}>
-    <ProductionKanbanPageContent {...props} />
-  </TaskWorkflowActionsContext>
+  <ActiveWorkspaceContext value={activeWorkspaceContext}>
+    <ChecksStateContext value={checksState}>
+      <TaskWorkflowActionsContext value={workflowActions}>
+        <SettingsModalContext value={settingsModalContext}>
+          <ProductionKanbanPageContent {...props} />
+        </SettingsModalContext>
+      </TaskWorkflowActionsContext>
+    </ChecksStateContext>
+  </ActiveWorkspaceContext>
 );
 
 const visibleTask = createTaskCardFixture({
@@ -393,46 +414,6 @@ describe("KanbanPageContent", () => {
     try {
       const board = view.getByRole("region", { name: "Kanban board" });
       expect(board.textContent?.trim()).not.toBe("");
-    } finally {
-      view.unmount();
-    }
-  });
-
-  test("mounts the emptyState slot only when all columns are empty and hidden", () => {
-    const onRenderEmptyState = mock(() => {});
-    function EmptyStateProbe() {
-      onRenderEmptyState();
-      return <div>Connected empty state</div>;
-    }
-    const populatedModel: KanbanPageContentModel = {
-      ...model,
-      emptyColumnDisplay: "hidden",
-      columns: [
-        createKanbanColumnFixture("open", [], { title: "Backlog" }),
-        createKanbanColumnFixture("in_progress", [visibleTask], { title: "In progress" }),
-      ],
-      taskActivityStateByTaskId: visibleTaskActivityState,
-    };
-    const view = render(
-      <KanbanPageContent model={populatedModel} emptyState={<EmptyStateProbe />} />,
-    );
-    try {
-      expect(onRenderEmptyState).toHaveBeenCalledTimes(0);
-
-      view.rerender(
-        <KanbanPageContent
-          model={{
-            ...populatedModel,
-            columns: [
-              createKanbanColumnFixture("open", [], { title: "Backlog" }),
-              createKanbanColumnFixture("in_progress", [], { title: "In progress" }),
-            ],
-          }}
-          emptyState={<EmptyStateProbe />}
-        />,
-      );
-      expect(onRenderEmptyState).toHaveBeenCalledTimes(1);
-      expect(view.getByText("Connected empty state")).toBeDefined();
     } finally {
       view.unmount();
     }

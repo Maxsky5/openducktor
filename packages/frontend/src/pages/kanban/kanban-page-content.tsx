@@ -23,30 +23,21 @@ import type { KanbanPageContentModel } from "./kanban-page-model-types";
 
 type KanbanPageContentProps = {
   model: KanbanPageContentModel;
-  emptyState?: ReactElement | undefined;
 };
 
-type BoardDisplayState = {
-  isBoardLoading: boolean;
-  showBlockingLoader: boolean;
-  showNoMatch: boolean;
-  showEmptyBoard: boolean;
-};
+type BoardDisplayMode = "error" | "loading" | "no-match" | "empty-board" | "board";
 
-function resolveBoardDisplayState(model: KanbanPageContentModel): BoardDisplayState {
+function resolveBoardDisplayMode(
+  model: KanbanPageContentModel,
+  visibleColumns: readonly Column[],
+  showBlockingLoader: boolean,
+): BoardDisplayMode {
+  if (model.loadError) return "error";
+  if (showBlockingLoader) return "loading";
   const hasMatchingTasks = model.columns.some((column) => column.tasks.length > 0);
-  const isBoardLoading = !model.loadError && (model.isLoadingTasks || model.isSwitchingWorkspace);
-  const showBlockingLoader = isBoardLoading && !model.hasLoadedTasks;
-  const showNoMatch =
-    !model.loadError && model.filter.isActive && !hasMatchingTasks && !showBlockingLoader;
-  const showEmptyBoard =
-    !model.loadError &&
-    !showBlockingLoader &&
-    !showNoMatch &&
-    !hasMatchingTasks &&
-    model.emptyColumnDisplay === "hidden" &&
-    model.columns.length > 0;
-  return { isBoardLoading, showBlockingLoader, showNoMatch, showEmptyBoard };
+  if (model.filter.isActive && !hasMatchingTasks) return "no-match";
+  if (model.columns.length > 0 && visibleColumns.length === 0) return "empty-board";
+  return "board";
 }
 
 function useKanbanBoardFocusRepair(
@@ -110,11 +101,16 @@ function useKanbanBoardFocusRepair(
   return { onFocusCapture, onBlurCapture };
 }
 
-export function KanbanPageContent({ model, emptyState }: KanbanPageContentProps): ReactElement {
+export function KanbanPageContent({ model }: KanbanPageContentProps): ReactElement {
   const boardRef = useRef<HTMLElement>(null);
   const { onFocusCapture, onBlurCapture } = useKanbanBoardFocusRepair(boardRef, model.columns);
-  const { isBoardLoading, showBlockingLoader, showNoMatch, showEmptyBoard } =
-    resolveBoardDisplayState(model);
+  const visibleColumns =
+    model.emptyColumnDisplay === "hidden"
+      ? model.columns.filter((column) => column.tasks.length > 0)
+      : model.columns;
+  const isBoardLoading = !model.loadError && (model.isLoadingTasks || model.isSwitchingWorkspace);
+  const showBlockingLoader = isBoardLoading && !model.hasLoadedTasks;
+  const displayMode = resolveBoardDisplayMode(model, visibleColumns, showBlockingLoader);
 
   return (
     <section
@@ -132,7 +128,7 @@ export function KanbanPageContent({ model, emptyState }: KanbanPageContentProps)
         </p>
       ) : null}
       <KanbanBoardNoMatch
-        visible={showNoMatch}
+        visible={displayMode === "no-match"}
         onClear={() => {
           model.filter.onClear();
           // Clear filters hides itself, so focus moves to the board.
@@ -145,20 +141,20 @@ export function KanbanPageContent({ model, emptyState }: KanbanPageContentProps)
         the positioned content of its lanes, such as screen reader text, so that content scrolls
         with the lanes and does not widen the page.
       */}
-      {showEmptyBoard ? (
-        (emptyState ?? <KanbanBoardEmptyState />)
+      {displayMode === "empty-board" ? (
+        <KanbanBoardEmptyState />
       ) : (
         <div
           key={model.workspaceId}
           className={cn(
             "relative min-h-full w-full max-w-full overflow-x-auto overflow-y-visible transition-opacity duration-150",
             model.showHorizontalScrollbars === false && "hide-scrollbar",
-            showBlockingLoader ? "opacity-0" : "opacity-100",
+            displayMode === "loading" ? "opacity-0" : "opacity-100",
           )}
         >
           <TooltipProvider delayDuration={120}>
             <div className="flex min-h-full min-w-max items-start gap-4">
-              {model.columns.map((column) => renderColumn(column, model))}
+              {visibleColumns.map((column) => renderColumn(column, model))}
               {/* The end gutter: a scroller drops the right padding of its content, so the gap to
                   this empty item keeps the last lane off the window edge. */}
               <div aria-hidden="true" className="w-0 shrink-0 self-stretch" />
@@ -167,7 +163,7 @@ export function KanbanPageContent({ model, emptyState }: KanbanPageContentProps)
         </div>
       )}
 
-      {showBlockingLoader ? (
+      {displayMode === "loading" ? (
         <KanbanBoardLoadingShell
           label={model.isSwitchingWorkspace ? "Switching repository..." : "Loading tasks..."}
           testId="kanban-loading-overlay"
@@ -203,11 +199,7 @@ function KanbanBoardNoMatch({ visible, onClear }: KanbanBoardNoMatchProps): Reac
 
 type Column = KanbanPageContentModel["columns"][number];
 
-function renderColumn(column: Column, model: KanbanPageContentModel): ReactElement | null {
-  if (column.tasks.length === 0 && model.emptyColumnDisplay === "hidden") {
-    return null;
-  }
-
+function renderColumn(column: Column, model: KanbanPageContentModel): ReactElement {
   if (column.tasks.length === 0 && model.emptyColumnDisplay === "collapsed") {
     return (
       <KanbanCollapsedColumn

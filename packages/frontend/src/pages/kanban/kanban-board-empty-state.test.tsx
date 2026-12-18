@@ -14,7 +14,7 @@ import {
   createWorkspaceRecordFixture,
 } from "@/test-utils/shared-test-fixtures";
 import type { ChecksStateContextValue } from "@/types/state-slices";
-import { KanbanPageEmptyState } from "./kanban-board-empty-state";
+import { KanbanBoardEmptyState } from "./kanban-board-empty-state";
 
 const activeWorkspaceFixture: WorkspaceRecord = createWorkspaceRecordFixture();
 
@@ -35,7 +35,7 @@ const renderEmptyState = ({
       <ChecksStateContext value={createChecksStateFixture({ taskStoreCheck })}>
         <TaskWorkflowActionsContext value={actions}>
           <SettingsModalContext value={{ openSettings }}>
-            <KanbanPageEmptyState />
+            <KanbanBoardEmptyState />
           </SettingsModalContext>
         </TaskWorkflowActionsContext>
       </ChecksStateContext>
@@ -44,7 +44,7 @@ const renderEmptyState = ({
   return { view, onCreateTask, openSettings };
 };
 
-describe("KanbanPageEmptyState", () => {
+describe("KanbanBoardEmptyState", () => {
   test("creates a task without forwarding click arguments and opens Kanban settings", () => {
     const { view, onCreateTask, openSettings } = renderEmptyState();
     try {
