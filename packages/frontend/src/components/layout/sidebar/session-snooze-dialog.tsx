@@ -1,13 +1,12 @@
 import type { AgentChatRef } from "@openducktor/contracts";
-import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useMinuteClock } from "@openducktor/frontend-core/lib/relative-time";
 import { useMountedRef } from "@openducktor/frontend-core/lib/use-mounted-ref";
 import {
-  customSnoozeMinDate,
+  customSnoozeFields,
   customSnoozeStart,
-  customSnoozeWakeAt,
-  customSnoozeWakeText,
+  customSnoozeStatus,
   SESSION_SNOOZE_LABELS,
+  submitCustomSnooze,
 } from "@openducktor/frontend-core/sessions/navigation/session-snooze";
 import { useSessionSnooze } from "@openducktor/frontend-core/sessions/navigation/use-session-snooze";
 import { AlarmClock, LoaderCircle } from "lucide-react";
@@ -54,26 +53,23 @@ export function SessionSnoozeDialog({
   const [isPending, setIsPending] = useState(false);
   // The line follows the minute clock, so it stays current while the dialog is open.
   const now = useMinuteClock();
-  const picked = customSnoozeWakeAt(date, time, now);
   const statusId = `${fieldId}-status`;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const result = customSnoozeWakeAt(date, time, Date.now());
-    if ("error" in result) {
-      setError(result.error);
-      return;
-    }
-    setError(null);
-    setIsPending(true);
-    try {
-      await set(chat, result.wakeAt);
-      if (mounted.current) onClose();
-    } catch (cause) {
-      if (mounted.current) setError(errorMessage(cause));
-    } finally {
-      // React ignores a state change of a closed dialog.
-      setIsPending(false);
-    }
+    const reason = await submitCustomSnooze({
+      fields: { date, time },
+      now: Date.now(),
+      snooze: (wakeAt) => {
+        setError(null);
+        setIsPending(true);
+        return set(chat, wakeAt);
+      },
+    });
+    // React ignores a state change of a closed dialog.
+    setIsPending(false);
+    if (!mounted.current) return;
+    if (reason === null) onClose();
+    else setError(reason);
   };
   return (
     <Dialog
@@ -104,7 +100,7 @@ export function SessionSnoozeDialog({
                   <Input
                     id={`${fieldId}-date`}
                     type="date"
-                    min={customSnoozeMinDate(now)}
+                    min={customSnoozeFields(now).date}
                     value={date}
                     onChange={(event) => {
                       setDate(event.target.value);
@@ -140,8 +136,7 @@ export function SessionSnoozeDialog({
                   error ? "text-destructive" : "text-muted-foreground",
                 )}
               >
-                {error ??
-                  ("wakeAt" in picked ? customSnoozeWakeText(picked.wakeAt, now) : picked.error)}
+                {error ?? customSnoozeStatus({ date, time }, now)}
               </p>
             </DialogBody>
             <DialogFooter className="mt-0 border-t border-border px-5 py-4">

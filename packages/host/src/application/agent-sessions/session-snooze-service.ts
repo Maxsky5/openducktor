@@ -1,5 +1,4 @@
 import {
-  agentChatRefSchema,
   SESSION_SNOOZE_FUTURE_TIME_MESSAGE,
   type AgentChatRef,
   type AgentSessionLiveEnvelope,
@@ -14,22 +13,24 @@ import {
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
 import { Cause, Clock, Deferred, Effect, Exit, FiberSet, Scope } from "effect";
-import { handoffChatKey } from "../../domain/handoff-chat-key";
+import { handoffChatKey, parseHandoffChatKey } from "../../domain/handoff-chat-key";
 import { causeMessage, errorMessage, HostValidationError } from "../../effect/host-errors";
 import { createSerialGate } from "../../effect/serial-gate";
 import type { SessionSnoozeStorePort } from "../../ports/session-snooze-store-port";
 import type { SettingsConfigError } from "../../ports/settings-config-port";
 import type { AgentSessionLiveStateService } from "./agent-session-live-state-service.types";
+import { liveEnvelopeWorkspaceId } from "./live-envelope-workspace";
 import {
   isSnoozeError,
   pendingInputSessions,
+  sideChatsByParent,
+  snoozeAttentionCheck,
   snoozeFamilyOf,
   snoozeNeedsAttention,
 } from "./session-snooze-attention";
 import {
   applySnoozeLiveChange,
   emptySnoozeWatch,
-  liveWorkspaceOf,
   readSnoozedConversations,
   type SnoozeConversationReads,
   type SnoozeWatch,
@@ -62,8 +63,7 @@ type Dependencies = SnoozeConversationReads & {
 };
 
 /** The conversation of a key, without the fields that the key does not keep. */
-const keyedChat = (chat: AgentChatRef) =>
-  agentChatRefSchema.parse(JSON.parse(handoffChatKey(chat)));
+const keyedChat = (chat: AgentChatRef) => parseHandoffChatKey(handoffChatKey(chat));
 
 const healthMessage = (prefix: string, detail: string) => `${prefix} ${detail}`.slice(0, 1000);
 
@@ -146,7 +146,8 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
       if (ended) publishEnded(ended.chat, timedWake);
       return removed;
     });
-  const end = (chat: AgentChatRef) => gate.run(chat.workspaceId, endLocked(chat, false));
+  const end = (chat: AgentChatRef) =>
+    gate.run(chat.workspaceId, Effect.asVoid(endLocked(chat, false)));
 
   /** Ends the snooze of a conversation that needs the user, unless an earlier change ended it. */
   const wakeEarly = (key: string) => {
@@ -166,8 +167,10 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
 
   /** Wakes the conversations that need the user. `pending`: the sessions to check for input. */
   const evaluate = (watch: SnoozeWatch, pending: readonly AgentSessionLiveSnapshot[]) => {
+    if (watch.families.size === 0) return;
+    const check = snoozeAttentionCheck(watch.sessions, pending);
     for (const [key, family] of watch.families)
-      if (snoozeNeedsAttention(family, watch.sessions, pending)) wakeEarly(key);
+      if (snoozeNeedsAttention(family, check)) wakeEarly(key);
   };
 
   /**
@@ -211,8 +214,9 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
       if (!data) return;
       watch.families.clear();
       const left: AgentChatRef[] = [];
+      const sideChats = sideChatsByParent(data);
       for (const snooze of snoozesOf(workspaceId)) {
-        const family = snoozeFamilyOf(data, snooze.chat);
+        const family = snoozeFamilyOf(data, snooze.chat, sideChats);
         if (family) watch.families.set(handoffChatKey(snooze.chat), family);
         else left.push(snooze.chat);
       }
@@ -373,11 +377,11 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
           );
       }),
     /** Ends a snooze. A conversation without a snooze stays unchanged. */
-    wake: ({ chat }: SessionSnoozeWake) => end(chat).pipe(Effect.asVoid),
+    wake: ({ chat }: SessionSnoozeWake) => end(chat),
     list: (scope: WorkspaceRef) => store.list(scope),
     /** Reads a live change of a watched workspace. It reads no saved data. */
     acceptLive(envelope: AgentSessionLiveEnvelope) {
-      const workspaceId = liveWorkspaceOf(envelope);
+      const workspaceId = liveEnvelopeWorkspaceId(envelope);
       const watch = workspaceId === null ? undefined : watches.get(workspaceId);
       if (!watch || workspaceId === null) return;
       const check = applySnoozeLiveChange(watch, envelope);
@@ -402,14 +406,14 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
       // A closed workspace has no families, but a removed task still ends its snoozes.
       for (const { chat } of affected)
         if (chat.kind === "task_session" && event.removedTaskIds.includes(chat.taskId))
-          background(chat.workspaceId, watchFailure, end(chat).pipe(Effect.asVoid));
+          background(chat.workspaceId, watchFailure, end(chat));
     },
     /** Reads a saved chat change. An archive ends the snooze of the chat. */
     acceptWorkspaceSession(workspaceId: string, session: WorkspaceSession) {
       const chat: AgentChatRef = { workspaceId, kind: "workspace_session", sessionId: session.id };
       if (!snoozes.has(handoffChatKey(chat))) return;
       if (session.archivedAt !== null) {
-        background(workspaceId, watchFailure, end(chat).pipe(Effect.asVoid));
+        background(workspaceId, watchFailure, end(chat));
         return;
       }
       const watch = watches.get(workspaceId);

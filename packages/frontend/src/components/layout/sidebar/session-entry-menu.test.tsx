@@ -532,7 +532,7 @@ test("Custom keeps its values and shows the reason until the host accepts a futu
 
       fireEvent.change(date, { target: { value: "2026-09-29" } });
       fireEvent.click(dialog.getByRole("button", { name: "Snooze" }));
-      expect(dialog.getByRole("alert").textContent).toBe("Pick a time in the future.");
+      expect((await dialog.findByRole("alert")).textContent).toBe("Pick a time in the future.");
       expect(snoozeSet).not.toHaveBeenCalled();
       expect(date.value).toBe("2026-09-29");
 

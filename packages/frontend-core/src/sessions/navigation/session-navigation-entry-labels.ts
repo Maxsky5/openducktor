@@ -1,7 +1,7 @@
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
 import { AGENT_SESSION_BACKGROUND_DESCRIPTION } from "../../lib/agent-session-activity-state";
 import { isSessionEntryWaitingOnBackground } from "./session-entry-presentation";
-import { sessionSnoozeText } from "./session-snooze";
+import { sessionSnoozeText, sessionSnoozeTimeLeft } from "./session-snooze";
 import { formatElapsedAgo, formatElapsedShort } from "../../lib/relative-time";
 import { statusLabel } from "../../tasks/presentation/task-status-presentation";
 import { taskNeedsInput, workflowRoleLabel } from "@openducktor/workflows";
@@ -95,8 +95,14 @@ export const sessionEntryTimeText = (entry: SessionNavigationEntry, now: number)
   return `Started ${formatElapsedAgo(now - entry.time.at)}`;
 };
 
-export const sessionEntryShortTime = (entry: SessionNavigationEntry, now: number): string | null =>
-  entry.time.kind === "none" ? null : formatElapsedShort(now - entry.time.at);
+/** The short time of a row: the time left until a snoozed row wakes, else the activity time. */
+export const sessionEntryShortTime = (
+  entry: SessionNavigationEntry,
+  now: number,
+): string | null => {
+  if (entry.snooze) return sessionSnoozeTimeLeft(entry.snooze, now);
+  return entry.time.kind === "none" ? null : formatElapsedShort(now - entry.time.at);
+};
 
 /** `now` dates the wake time of a snoozed row. Read it from the minute clock. */
 export const sessionEntryAccessibleName = (entry: SessionNavigationEntry, now: number): string => {

@@ -15,7 +15,7 @@ import type { RuntimeDefinitionsService } from "../../../application/runtimes/ru
 import { createTaskSessionStopService } from "../../../application/tasks/task-session-stop-service";
 import type { TaskWorktreeService } from "../../../application/tasks/worktrees/task-worktree-service";
 import type { WorkspaceAdmissionService } from "../../../application/workspaces/workspace-admission-service";
-import { openWorkspacesInEffectiveOrder } from "../../../application/workspaces/workspace-catalog-model";
+import { openWorkspaceIdsOf } from "../../../application/workspaces/workspace-catalog-model";
 import type { WorkspaceSettingsService } from "../../../application/workspaces/workspace-settings-model";
 import type { HostOperationErrorAggregate } from "../../../effect/host-errors";
 import type { HostEventBusPort } from "../../../events/host-event-bus";
@@ -243,16 +243,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
               .readGlobalConfig()
               .pipe(Effect.map((config) => config.chat.autoResumeAfterUsageLimits)),
           listOpenWorkspaceIds: () =>
-            settingsConfig.readWorkspaceCatalogSnapshot().pipe(
-              Effect.map((snapshot) =>
-                openWorkspacesInEffectiveOrder({
-                  ...snapshot,
-                  workspaces: Object.fromEntries(
-                    snapshot.workspaces.map((workspace) => [workspace.workspaceId, workspace]),
-                  ),
-                }).map(({ workspaceId }) => workspaceId),
-              ),
-            ),
+            settingsConfig.readWorkspaceCatalogSnapshot().pipe(Effect.map(openWorkspaceIdsOf)),
         }),
       },
       refuseUnknownCommand,

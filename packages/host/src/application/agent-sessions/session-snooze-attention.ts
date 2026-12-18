@@ -12,6 +12,7 @@ import {
 import { agentSessionRefKey, blockedTaskSession, liveSessionRootKey } from "@openducktor/core";
 import { hasSameAgentSessionIdentity } from "../../domain/agent-session-identity";
 import { handoffChatKey } from "../../domain/handoff-chat-key";
+import { sessionLiveRef } from "./agent-session-continuation-errors";
 
 /** The saved data of the snoozed conversations of one workspace. */
 export type SnoozedConversations = {
@@ -48,29 +49,12 @@ const chatSessionRef = (workspaceId: string, chat: WorkspaceSession): AgentSessi
       }
     : null;
 
-const pickRef = (
-  workspaceId: string,
-  { runnerId, runtimeKind, workingDirectory, externalSessionId }: AgentSessionRecord,
-): AgentSessionLiveRef => ({
-  runnerId,
-  workspaceId,
-  runtimeKind,
-  workingDirectory,
-  externalSessionId,
-});
-
 /** The active member of a task conversation: the last session of its handoffs, or its first. */
 const activeTaskMember = (workspaceId: string, first: AgentSessionRecord): AgentSessionLiveRef => {
   const last = first.handoff?.links.at(-1);
-  return last
-    ? {
-        runnerId: last.runnerId,
-        workspaceId,
-        runtimeKind: last.to.runtimeKind,
-        workingDirectory: last.to.workingDirectory,
-        externalSessionId: last.to.externalSessionId,
-      }
-    : pickRef(workspaceId, first);
+  return sessionLiveRef(
+    last ? { ...last.to, runnerId: last.runnerId, workspaceId } : { ...first, workspaceId },
+  );
 };
 
 /** The active session of a side chat, as the side chat row shows it. */
@@ -81,20 +65,34 @@ const sideChatActive = (workspaceId: string, sideChat: SideChat): AgentSessionLi
   return first ? activeTaskMember(workspaceId, first) : null;
 };
 
+/** The used, editable side chats of the snoozed conversations, by the key of their parent. */
+export const sideChatsByParent = (data: SnoozedConversations) => {
+  const byParent = new Map<string, SideChat[]>();
+  for (const sideChat of data.sideChats.values()) {
+    if (!sideChat.used || sideChat.readOnly) continue;
+    const key = handoffChatKey(sideChat.parent);
+    const group = byParent.get(key);
+    if (group) group.push(sideChat);
+    else byParent.set(key, [sideChat]);
+  }
+  return byParent;
+};
+
 /**
  * The live sessions of a snoozed conversation. Null: the conversation left the session list, so
- * its snooze ends.
+ * its snooze ends. `sideChats`: the result of `sideChatsByParent` for `data`.
  */
 export const snoozeFamilyOf = (
   data: SnoozedConversations,
   chat: AgentChatRef,
+  sideChats: ReadonlyMap<string, readonly SideChat[]> = sideChatsByParent(data),
 ): SnoozeFamily | null => {
   const { workspaceId } = data;
   let active: AgentSessionLiveRef | null;
   let task: SnoozeFamily["task"] = null;
   if (chat.kind === "workspace_session") {
     const record = data.chats.get(chat.sessionId);
-    if (!record || record.archivedAt !== null) return null;
+    if (!record) return null;
     active = chatSessionRef(workspaceId, record);
   } else {
     task = data.tasks.get(chat.taskId) ?? null;
@@ -110,10 +108,7 @@ export const snoozeFamilyOf = (
     attention: new Set(active ? [agentSessionRefKey(active)] : []),
     task,
   };
-  const chatKey = handoffChatKey(chat);
-  for (const sideChat of data.sideChats.values()) {
-    if (!sideChat.used || sideChat.readOnly || handoffChatKey(sideChat.parent) !== chatKey)
-      continue;
+  for (const sideChat of sideChats.get(handoffChatKey(chat)) ?? []) {
     const sideActive = sideChatActive(workspaceId, sideChat);
     if (sideActive) family.attention.add(agentSessionRefKey(sideActive));
   }
@@ -156,24 +151,37 @@ const activeRoots = (sessions: ReadonlyMap<string, AgentSessionLiveSnapshot>) =>
   return active;
 };
 
+/** The live state that one attention check of all the snoozes of a workspace reads. */
+export type SnoozeAttentionCheck = {
+  /** The roots of the sessions with new pending input. */
+  pendingRoots: ReadonlySet<string>;
+  /** The active roots, built at the first Blocked task. */
+  activeRoots: () => ReadonlySet<string>;
+};
+
+/** Prepares one check of the snoozes of a workspace. `pending`: the sessions to check for input. */
+export const snoozeAttentionCheck = (
+  sessions: ReadonlyMap<string, AgentSessionLiveSnapshot>,
+  pending: readonly AgentSessionLiveSnapshot[],
+): SnoozeAttentionCheck => {
+  let roots: ReadonlySet<string> | null = null;
+  return {
+    pendingRoots: new Set(
+      pending.map((snapshot) => rootOf(sessions, agentSessionRefKey(snapshot.ref))),
+    ),
+    activeRoots: () => (roots ??= activeRoots(sessions)),
+  };
+};
+
 /**
  * Reports whether the conversation needs the user now: a pending question or approval in a tree
  * that a row of the conversation shows, or a Blocked task that marks its active session.
  */
-export const snoozeNeedsAttention = (
-  family: SnoozeFamily,
-  sessions: ReadonlyMap<string, AgentSessionLiveSnapshot>,
-  pending: readonly AgentSessionLiveSnapshot[],
-) => {
-  if (
-    pending.some((snapshot) =>
-      family.attention.has(rootOf(sessions, agentSessionRefKey(snapshot.ref))),
-    )
-  )
-    return true;
+export const snoozeNeedsAttention = (family: SnoozeFamily, check: SnoozeAttentionCheck) => {
+  for (const root of check.pendingRoots) if (family.attention.has(root)) return true;
   const { task, active } = family;
   if (!task || !active || task.status !== TASK_BLOCKED_STATE) return false;
-  const roots = activeRoots(sessions);
+  const roots = check.activeRoots();
   const marked = blockedTaskSession(task.records, (record) =>
     roots.has(agentSessionRefKey({ ...record, workspaceId: active.workspaceId })),
   );

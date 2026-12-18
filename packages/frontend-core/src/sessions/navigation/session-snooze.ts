@@ -1,4 +1,5 @@
 import { SESSION_SNOOZE_FUTURE_TIME_MESSAGE } from "@openducktor/contracts";
+import { errorMessage } from "../../lib/errors";
 import type { SessionNavigationEntry } from "./session-navigation-read-model";
 
 /**
@@ -113,33 +114,30 @@ export const sessionSnoozeTimeLeft = (
 export const customSnoozeWakeText = (wakeAt: number, now: number): string =>
   `Wakes ${formatSessionWakeTime(wakeAt, now)}, or earlier when it needs you.`;
 
+/**
+ * The custom fields as native date and time fields give them: `date` is `YYYY-MM-DD` and `time`
+ * is `HH:MM`, in the time zone of the device.
+ */
+export type CustomSnoozeFields = { date: string; time: string };
+
 const pad = (value: number): string => String(value).padStart(2, "0");
 
-/** A day as the native date field gives it: `YYYY-MM-DD`. */
-const dateFieldValue = (time: number): string => {
+/** The values of the custom fields for a time. */
+export const customSnoozeFields = (time: number): CustomSnoozeFields => {
   const date = new Date(time);
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-};
-
-/** The earliest day of the custom date field: today. */
-export const customSnoozeMinDate = (now: number): string => dateFieldValue(now);
-
-/** The start values of the custom fields: tomorrow, 9:00 AM. `date` is `YYYY-MM-DD`, `time` `HH:MM`. */
-export const customSnoozeStart = (now: number) => {
-  const start = new Date(atLocalTime(now, 1, MORNING_HOUR));
   return {
-    date: dateFieldValue(start.getTime()),
-    time: `${pad(start.getHours())}:${pad(start.getMinutes())}`,
+    date: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
+    time: `${pad(date.getHours())}:${pad(date.getMinutes())}`,
   };
 };
 
-/**
- * The wake time of the custom fields, or the reason that the user must fix. `date` is
- * `YYYY-MM-DD` and `time` is `HH:MM`, as native date and time fields give them.
- */
+/** The start values of the custom fields: tomorrow, 9:00 AM. */
+export const customSnoozeStart = (now: number): CustomSnoozeFields =>
+  customSnoozeFields(atLocalTime(now, 1, MORNING_HOUR));
+
+/** The wake time of the custom fields, or the reason that the user must fix. */
 export const customSnoozeWakeAt = (
-  date: string,
-  time: string,
+  { date, time }: CustomSnoozeFields,
   now: number,
 ): { wakeAt: number } | { error: string } => {
   const dateParts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
@@ -149,6 +147,36 @@ export const customSnoozeWakeAt = (
   const [, hour, minute] = timeParts.map(Number);
   const wakeAt = new Date(year!, month! - 1, day!, hour!, minute!).getTime();
   return wakeAt > now ? { wakeAt } : { error: SESSION_SNOOZE_FUTURE_TIME_MESSAGE };
+};
+
+/** The line under the custom fields: when the session wakes, or why the time cannot be used. */
+export const customSnoozeStatus = (fields: CustomSnoozeFields, now: number): string => {
+  const result = customSnoozeWakeAt(fields, now);
+  return "wakeAt" in result ? customSnoozeWakeText(result.wakeAt, now) : result.error;
+};
+
+/**
+ * Checks the custom fields, then snoozes until their time. Returns the reason to show under the
+ * fields, or null when the host took the snooze. The fields keep their values after a failure, so
+ * the user can fix them or try again.
+ */
+export const submitCustomSnooze = async ({
+  fields,
+  now,
+  snooze,
+}: {
+  fields: CustomSnoozeFields;
+  now: number;
+  snooze: (wakeAt: number) => Promise<void>;
+}): Promise<string | null> => {
+  const result = customSnoozeWakeAt(fields, now);
+  if ("error" in result) return result.error;
+  try {
+    await snooze(result.wakeAt);
+    return null;
+  } catch (cause) {
+    return errorMessage(cause);
+  }
 };
 
 /** The snooze action of a row menu, or null when the row cannot be snoozed. */

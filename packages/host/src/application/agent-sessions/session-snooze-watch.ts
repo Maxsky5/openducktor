@@ -62,19 +62,16 @@ export const readSnoozedConversations = (
       sideChats: new Map(),
     };
     const cards = taskIds.length > 0 ? yield* reads.tasks.listTasks({ ...scope, taskIds }) : [];
-    const found = cards
-      .filter((card) => taskIds.includes(card.id))
-      .map(({ id, status }) => ({ id, status }));
-    const foundIds = found.map(({ id }) => id);
+    const foundIds = cards.map(({ id }) => id);
     const sessions =
-      found.length > 0
+      cards.length > 0
         ? yield* reads.tasks.agentSessionsListForTasks({
             ...scope,
             taskIds: foundIds,
             rootsOnly: true,
           })
         : [];
-    for (const { id, status } of found)
+    for (const { id, status } of cards)
       data.tasks.set(id, {
         status,
         records: sessions.find((entry) => entry.taskId === id)?.agentSessions ?? [],
@@ -82,7 +79,7 @@ export const readSnoozedConversations = (
     if (hasChats)
       for (const chat of yield* reads.workspaceSessions.listActive(scope))
         data.chats.set(chat.id, chat);
-    if (found.length > 0 || hasChats)
+    if (cards.length > 0 || hasChats)
       for (const sideChat of yield* reads.sideChats.list(scope, {
         taskIds: foundIds,
         chats: hasChats,
@@ -90,24 +87,6 @@ export const readSnoozedConversations = (
         data.sideChats.set(sideChat.id, sideChat);
     return data;
   });
-
-export const liveWorkspaceOf = (envelope: AgentSessionLiveEnvelope): string | null => {
-  switch (envelope.type) {
-    case "session_upsert":
-      return envelope.session.ref.workspaceId;
-    case "session_removed":
-      return envelope.ref.workspaceId;
-    case "transcript_event":
-      return envelope.event.sessionRef.workspaceId;
-    case "snapshot":
-    case "fault":
-    case "task_session_records_updated":
-    case "side_chat_record_changed":
-      return envelope.workspaceId;
-    default:
-      return null;
-  }
-};
 
 /**
  * What a live change asks of the snoozes: a check of the pending input of `pending` and of the

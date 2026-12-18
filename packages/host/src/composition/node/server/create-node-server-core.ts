@@ -14,7 +14,10 @@ import {
   createSessionSnoozeService,
   type SessionSnoozeService,
 } from "../../../application/agent-sessions/session-snooze-service";
-import { openWorkspacesInEffectiveOrder } from "../../../application/workspaces/workspace-catalog-model";
+import {
+  openWorkspaceIdsOf,
+  openWorkspacesInEffectiveOrder,
+} from "../../../application/workspaces/workspace-catalog-model";
 import type { NotificationStream } from "../../../application/notifications/notification-stream";
 import { createHostRuntimeSettingsService } from "../../../application/runtimes/host-runtime-service";
 import type { TaskAssetReadService } from "../../../application/task-assets/task-asset-read-service";
@@ -327,16 +330,7 @@ const buildNodeServerCore = (
     live: runnerPorts.live,
     runnerId,
     listOpenWorkspaceIds: () =>
-      settingsConfig.readWorkspaceCatalogSnapshot().pipe(
-        Effect.map((snapshot) =>
-          openWorkspacesInEffectiveOrder({
-            ...snapshot,
-            workspaces: Object.fromEntries(
-              snapshot.workspaces.map((workspace) => [workspace.workspaceId, workspace]),
-            ),
-          }).map(({ workspaceId }) => workspaceId),
-        ),
-      ),
+      settingsConfig.readWorkspaceCatalogSnapshot().pipe(Effect.map(openWorkspaceIdsOf)),
     publish: createLiveSessionPublisher(eventBus),
     notifySnoozeEnded: notificationService.acceptSnoozeEnded,
     reportHealth: (scope, message) =>

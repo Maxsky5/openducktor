@@ -421,6 +421,7 @@ const snoozesByChat = (sources: SessionNavigationWorkspaceSources): SnoozeOf => 
     ? sources.snoozes.data
     : [])
     snoozes.set(agentChatKey(chat), { snoozedAt, wakeAt });
+  if (snoozes.size === 0) return () => null;
   return (chat) => snoozes.get(agentChatKey(chat)) ?? null;
 };
 
@@ -708,6 +709,11 @@ const entryOrderTime = (entry: SessionNavigationEntry): number | null => {
  * Drafts sit at the top of Recent ordered newest-updated first, ahead of saved recent sessions.
  * Running uses start time; other groups use activity. Newest first, then the stable key.
  */
+const compareKeys = (left: SessionNavigationEntry, right: SessionNavigationEntry): number => {
+  if (left.key === right.key) return 0;
+  return left.key < right.key ? -1 : 1;
+};
+
 const compareEntries = (left: SessionNavigationEntry, right: SessionNavigationEntry): number => {
   const leftIsDraft = left.context.kind === "workspace_draft";
   const rightIsDraft = right.context.kind === "workspace_draft";
@@ -721,8 +727,7 @@ const compareEntries = (left: SessionNavigationEntry, right: SessionNavigationEn
     if (rightTime === null) return -1;
     return rightTime - leftTime;
   }
-  if (left.key === right.key) return 0;
-  return left.key < right.key ? -1 : 1;
+  return compareKeys(left, right);
 };
 
 /** Soonest wake first. Rows without a wake time come last, the most recently snoozed first. */
@@ -736,8 +741,7 @@ const compareSnoozed = (left: SessionNavigationEntry, right: SessionNavigationEn
   }
   const snoozedOrder = (right.snooze?.snoozedAt ?? 0) - (left.snooze?.snoozedAt ?? 0);
   if (snoozedOrder !== 0) return snoozedOrder;
-  if (left.key === right.key) return 0;
-  return left.key < right.key ? -1 : 1;
+  return compareKeys(left, right);
 };
 
 const readFailure = (read: SessionNavigationRead<unknown>): string | null => {

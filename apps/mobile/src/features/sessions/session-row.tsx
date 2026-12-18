@@ -9,7 +9,6 @@ import {
   visibleAttentionReasons,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-entry-labels";
 import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
-import { sessionSnoozeTimeLeft } from "@openducktor/frontend-core/sessions/navigation/session-snooze";
 import { statusTone } from "@openducktor/frontend-core/tasks/presentation/task-status-presentation";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
@@ -88,9 +87,7 @@ function RowMetadata({
   starting: boolean;
 }): ReactElement | null {
   const { snooze } = entry;
-  const label = useMinuteClockLabel((now) =>
-    snooze ? sessionSnoozeTimeLeft(snooze, now) : sessionEntryShortTime(entry, now),
-  );
+  const label = useMinuteClockLabel((now) => sessionEntryShortTime(entry, now));
   if (starting) return <StartingSpinner />;
   const reasons = visibleAttentionReasons(entry);
   if (reasons.length > 0) {

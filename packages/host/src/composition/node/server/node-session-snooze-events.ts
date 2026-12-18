@@ -21,7 +21,7 @@ export const createNodeSessionSnoozeEvents = (
       snoozes.initialize().pipe(
         Effect.tap(() =>
           Effect.sync(() => {
-            if (!eventBus || unsubscribes.length > 0) return;
+            if (!eventBus) return;
             unsubscribes.push(
               eventBus.subscribe("openducktor://workspace-session-updated", (event) => {
                 if (event.channel === "openducktor://workspace-session-updated")

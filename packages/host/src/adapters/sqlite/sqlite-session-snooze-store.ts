@@ -1,13 +1,8 @@
-import {
-  agentChatRefSchema,
-  TASK_CLOSED_STATE,
-  type AgentChatRef,
-  type SessionSnooze,
-} from "@openducktor/contracts";
+import { TASK_CLOSED_STATE, type AgentChatRef, type SessionSnooze } from "@openducktor/contracts";
 import { and, eq, isNotNull, lte } from "drizzle-orm";
 import { Effect } from "effect";
 import { hasSameAgentSessionIdentity } from "../../domain/agent-session-identity";
-import { handoffChatKey } from "../../domain/handoff-chat-key";
+import { handoffChatKey, parseHandoffChatKey } from "../../domain/handoff-chat-key";
 import { HostValidationError } from "../../effect/host-errors";
 import type { SessionSnoozeStorePort } from "../../ports/session-snooze-store-port";
 import {
@@ -36,7 +31,7 @@ const decodeRows = (rows: readonly SnoozeRow[]) =>
   Effect.try({
     try: () =>
       rows.map((row): SessionSnooze => {
-        const chat = agentChatRefSchema.parse(JSON.parse(row.chatKey));
+        const chat = parseHandoffChatKey(row.chatKey);
         if (
           chat.workspaceId !== row.workspaceId ||
           (chat.kind === "workspace_session"

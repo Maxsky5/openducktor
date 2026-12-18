@@ -1,7 +1,6 @@
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
 import { SessionPositionHint } from "@/features/shortcuts/position-hint";
 import { AlarmClock, ChevronDown } from "lucide-react";
-import { sessionSnoozeTimeLeft } from "@openducktor/frontend-core/sessions/navigation/session-snooze";
 import { memo, type ReactElement, useId } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
@@ -114,10 +113,6 @@ export function SessionNavigationList({
 const SESSION_ROW_TIME_CLASS_NAME =
   "text-[10px] font-medium leading-4 tabular-nums text-sidebar-muted-foreground";
 
-/** A snoozed row shows the time left until it wakes, and the other rows their activity time. */
-const sessionRowTime = (entry: SessionNavigationEntry, now: number): string | null =>
-  entry.snooze ? sessionSnoozeTimeLeft(entry.snooze, now) : sessionEntryShortTime(entry, now);
-
 function SessionRowMetadata({
   entry,
   sampleNow,
@@ -126,8 +121,8 @@ function SessionRowMetadata({
   sampleNow: number | undefined;
 }): ReactElement | null {
   // Each row follows the minute clock itself, so a tick renders only the rows whose time changed.
-  const liveTime = useMinuteClockLabel((now) => sessionRowTime(entry, now));
-  const shortTime = sampleNow === undefined ? liveTime : sessionRowTime(entry, sampleNow);
+  const liveTime = useMinuteClockLabel((now) => sessionEntryShortTime(entry, now));
+  const shortTime = sampleNow === undefined ? liveTime : sessionEntryShortTime(entry, sampleNow);
   if (entry.attention.length > 0) return <AttentionBadges entry={entry} />;
   const issueIcon = <SessionEntryIssueIcon entry={entry} />;
   if (entry.snooze) {
