@@ -21,11 +21,11 @@ Precondition: `$V add-scratch <run>` is done, so `verify-scratch` is the selecte
 
 ```sh
 R=<run>; E=build/verify-openducktor/$R/evidence
-$V browser $R find role button click --name "Settings" --exact
+$V press $R "Settings"
 $V browser $R wait --text "Repository folder"
 $V browser $R screenshot $E/40-settings-before.png
-$V browser $R find label "Tile letters" fill "VX"
-$V browser $R find role button click --name "Save settings" --exact
+$V fill $R "Tile letters" "VX"
+$V press $R "Save settings"
 $V browser $R wait --fn "!document.querySelector('[role=dialog]')"
 $V browser $R screenshot $E/41-sidebar-after.png
 $V db $R "select workspace_id, abbreviation from workspaces" > $E/42-workspace-row.txt

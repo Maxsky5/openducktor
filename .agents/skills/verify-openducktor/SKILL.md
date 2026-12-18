@@ -36,12 +36,12 @@ Preconditions: `bun install` is done, and `bun`, `node` 24.14 or later, `cargo`,
 
 1. Pick a run name of lowercase letters, digits, and hyphens, for example `tasks-create-1`.
 2. Run `$V launch <run>`. It creates `build/verify-openducktor/<run>/`, commits one file to `scratch/repo`, copies the development data (see [Seed data](#seed-data)), starts `bun run dev` in its own process group, and waits for the `Instance: browser-...` ready line. The first launch of a checkout also compiles the Rust module of `packages/process-native`: about 10 seconds on a warm Cargo cache, some minutes on a cold one. Later launches take about 5 seconds.
-3. Launch is done when it prints `INFO seeded from ...` with the counts, `OK   run '<run>' is ready`, and the `FRONTEND_URL`, `BACKEND_URL`, `INSTANCE_ID`, `HOST_PID`, `CONFIG_DIR`, `SCRATCH_REPO`, and `EVIDENCE_DIR` lines. It has then checked the process tree, the database path, `/health`, and the page title.
+3. Launch is done when it prints `OK   run '<run>' is ready`, and the `FRONTEND_URL`, `BACKEND_URL`, `INSTANCE_ID`, `HOST_PID`, `CONFIG_DIR`, `SCRATCH_REPO`, and `EVIDENCE_DIR` lines. It has then checked the process tree, the database path, `/health`, and the page title. The first launch of a run also prints `INFO seeded from ...` with the counts.
 4. When the journey changes Git or a process, run `$V add-scratch <run>`. It opens the scratch repository as workspace `verify-scratch` through the `Open repository` dialog and selects it. It is done when it prints `OK   workspace 'verify-scratch' is open`.
 
 To prove onboarding, launch with `$V launch <run> --empty` instead. The app then opens on onboarding, and `$V onboard <run>` drives it: see [features/onboarding.md](features/onboarding.md).
 
-When launch fails, it stops what it started and prints `FAIL` with the cause. Read `evidence/launcher.log`. When `onboard` or `add-scratch` fails, run `$V cleanup <run>` and launch a new run, because the dialog keeps its saved step.
+When launch fails, it stops what it started and prints `FAIL` with the cause. Read `evidence/launcher.log`. When `onboard` or `add-scratch` fails, its `FAIL` line names the step. Then run `$V cleanup <run>` and launch a new run, because onboarding keeps its saved step.
 
 To load host, CLI, or MCP edits, run `$V stop <run>` and then `$V launch <run>`. The second launch keeps the data of the run and does not copy the seed again. Vite reloads frontend edits without a restart.
 
@@ -50,11 +50,11 @@ To load host, CLI, or MCP edits, run `$V stop <run>` and then `$V launch <run>`.
 The first launch of a run copies `$ODT_VERIFY_SEED_DIR`, by default `~/.openducktor-dev`, the config dir of `bun run electron:dev` and `bun run browser:dev`. It refuses the production dir `~/.openducktor`.
 
 - It copies `database.sqlite`, `runner.sqlite`, and `usage-index.sqlite` with SQLite backups through read-only connections, and copies `config.json`, `task-assets`, and `session-html-previews`. It leaves out `worktrees`, `credentials`, `remote-access`, `browser`, `logs`, and backups.
-- The copy keeps the repository, worktree, and session paths, because a transcript loads only from its saved working directory. In the copy, launch turns off remote control, turns off worktree removal when a task closes, and points each workspace without a worktree folder at `<seed>/worktrees/<workspace>`.
+- The copy keeps the repository, worktree, and session paths, because a transcript loads only from its saved working directory. In the copy, launch turns off remote control and turns off worktree removal when a task closes.
 - Launch fails when the seed has fewer than 2 open workspaces with a repository on disk, 1 open task, or 1 workspace session. Then ask the user to add them in the development app, or to give another development config dir.
 - `evidence/seed-summary.txt` records the source and the counts.
 - Like the development app, the run fetches the remotes of the real repositories (`git fetch --prune`) for the Git panel and merge detection. That changes only remote-tracking branches.
-- A development host of the seed dir can run at the same time. The copy does not change the seed dir. Tasks and sessions created later in the seed dir show only in the next run.
+- A development host of the seed dir can run at the same time: launch then copies the live databases, and both hosts work side by side. The copy does not change the seed dir. Tasks and sessions created later in the seed dir show only in the next run.
 
 ## Doctor
 
@@ -72,23 +72,24 @@ Run `$V doctor <run>` first when anything looks wrong. It only reads. Exit code 
 
 Each feature file in [features/README.md](features/README.md) gives the user path, the commands, and the end state that proves the feature. Drive every entry point that the file lists for the behavior that you prove.
 
-Browser, with any agent-browser command:
+Click buttons and fill fields with `$V press` and `$V fill`. They find the control by its accessible name, wait until the page is still and the control takes input, and close toasts that could cover it. Use `$V browser` for every other agent-browser command:
 
 ```sh
 $V browser <run> open "$($V url <run>)/kanban"
 $V browser <run> wait "#openducktor-startup" --state detached
+$V press <run> "New task in verify-scratch"
+$V press <run> "Task Standard implementation work item."
+$V fill <run> "Title *" "Verify: add a greeting script"
 $V browser <run> snapshot -i
-$V browser <run> find role button click --name "New task in verify-scratch" --exact
-$V browser <run> find label "Title *" fill "Verify: add a greeting script"
 $V browser <run> screenshot build/verify-openducktor/<run>/evidence/01-board.png
 ```
 
-- Find controls by accessible name with `find role <role> ... --name "<name>" --exact` or `find label`. The UI names almost every control. A `@ref` from `snapshot -i` is valid only until the next render.
-- `find` fails at once when no element matches. First wait for the result of the previous action: `wait --text`, `wait --url`, or `wait --fn "<js condition>"`.
+- The UI names almost every control. Read the names in `snapshot -i`. A `@ref` from it is valid only until the next render; click a ref with `$V browser <run> click @<ref>` when several controls share a name.
 - After `open`, wait until the startup splash `#openducktor-startup` is detached. It covers the page.
-- Dialogs and sheets fade out. Before an "after" screenshot, wait with `wait --fn "!document.querySelector('[role=dialog]')"`.
+- Wait for the result of each action before you read it: `wait --text`, `wait --url`, or `wait --fn "<js condition>"`. Dialogs and sheets fade out, so before an "after" screenshot wait with `wait --fn "!document.querySelector('[role=dialog]')"`.
 - A hidden headless tab runs no `requestAnimationFrame`. Click the chat composer before you type into it.
-- A dialog takes input only after it is the top dialog, holds the focus, shows no loading skeleton (`.animate-pulse`), and ends its finite animations. Before that, a click can land on the sticky footer and a fill fails with `not_editable`. The `fill_field` function of `scripts/odt-verify` has the `wait --fn` condition.
+- Toasts show at the bottom right, above dialogs, and can cover a dialog button. Real data brings many, such as `task store ready` after a workspace switch, and some never close by themselves. `$V press` closes them first and prints each one, so its output keeps them as evidence. `$V dismiss-toasts <run>` does the same alone.
+- These conditions are in `scripts/lib/ui.sh`. A click lands where it should only when no view transition runs (`document.activeViewTransition` is null) and the top dialog ended its finite animations; before that, it can land on the sticky footer of a dialog. A dialog field takes text only when its dialog also holds the focus and shows no loading skeleton (`.animate-pulse`); before that, a fill fails with `not_editable`. A button can stay disabled for a moment after the fill that enables it.
 
 Data, read-only:
 
@@ -98,7 +99,7 @@ $V runner-db <run> "select workspace_id, repo_path from checkouts"   # runner da
 git -C build/verify-openducktor/<run>/scratch/repo log --oneline --all
 ```
 
-Task worktrees of `verify-scratch` go to `<CONFIG_DIR>/worktrees/verify-scratch/<task-id>`. The seeded workspaces use the worktree folders of the seed dir.
+Task worktrees of `verify-scratch` go to `<CONFIG_DIR>/worktrees/verify-scratch/<task-id>`. The seeded tasks keep their worktrees in the seed dir, for example `~/.openducktor-dev/worktrees/<workspace>/<task-id>`.
 
 MCP: `$V mcp <run> <tool> '<json arguments>'` calls one `odt_*` tool through `dist/openducktor-mcp.js`, as an external agent does. The server starts without a workspace, so give `"workspaceId"` to each workspace tool. It prints the result as JSON and exits with 1 on a tool error.
 
@@ -135,5 +136,7 @@ Use Electron only for shell behavior that the web runner does not have. The help
 
 ## Helpers
 
-- `scripts/odt-verify`: every command above. `$V help` prints the usage.
+- `scripts/odt-verify`: every command above. `$V help` prints the usage. It holds the run state and the host lifecycle.
+- `scripts/lib/seed.sh`: the scratch repository and the seed copy. Update `prepare_copy` when a migration changes `host_settings`, `remote_access_listener`, or `tasks.remove_worktree_on_close`.
+- `scripts/lib/ui.sh`: the browser steps of `press`, `fill`, `dismiss-toasts`, `onboard`, and `add-scratch`. Each wait names its step in its `FAIL` line.
 - `scripts/mcp-call.ts`: the stdio MCP client that `$V mcp` runs.

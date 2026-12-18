@@ -30,23 +30,22 @@ R=<run>; W=<workspace name>; E=build/verify-openducktor/$R/evidence
 $V browser $R set viewport 1440 900
 $V browser $R open "$($V url $R)/kanban"
 $V browser $R wait "#openducktor-startup" --state detached
-$V browser $R find role button click --name "$W" --exact
+$V press $R "$W"
 $V browser $R wait --fn "[...document.querySelectorAll('button')].some((b) => b.getAttribute('aria-label') === 'New task in $W')"
 $V db $R "select count(*) as tasks from tasks t join workspaces w using (workspace_id) where w.workspace_name = '$W'" > $E/01-task-count-before.txt
 $V browser $R screenshot $E/01-board-before.png
-$V browser $R find role button click --name "New task in $W" --exact
-$V browser $R wait --text "Choose the task category"
-$V browser $R find role button click --name "Task Standard implementation work item." --exact
+$V press $R "New task in $W"
+$V press $R "Task Standard implementation work item."
 $V browser $R wait --fn "!!document.querySelector('[role=radiogroup][aria-label=Workflows], [contenteditable=true]')"
-if [ "$($V browser $R is visible '[role="radiogroup"][aria-label="Workflows"]')" = true ]; then $V browser $R find role button click --name "Continue" --exact; fi
+if [ "$($V browser $R is visible '[role="radiogroup"][aria-label="Workflows"]')" = true ]; then $V press $R "Continue"; fi
 $V browser $R wait '[contenteditable="true"]'
-$V browser $R find label "Title *" fill "Verify: add a greeting script"
+$V fill $R "Title *" "Verify: add a greeting script"
 $V browser $R click '[contenteditable="true"]'
 $V browser $R keyboard type "Print a greeting from a shell script."
 $V browser $R find placeholder "Type a label and press Enter" fill "verify"
 $V browser $R press Enter
 $V browser $R screenshot $E/02-create-form.png
-$V browser $R find role button click --name "Create task" --exact
+$V press $R "Create task"
 $V browser $R wait --fn "!document.querySelector('[role=dialog]')"
 $V browser $R wait --text "Verify: add a greeting script"
 $V browser $R snapshot -i > $E/03-board-after.txt
@@ -60,7 +59,7 @@ The end state that proves it:
 - `03-board-after.txt` has a new `article` inside `region "Backlog lane"`, next to the seeded cards. Its name starts with the title and holds `TaskP2`, the task ID, and the label.
 - `04-task-row.txt` has one row with status `open`, issue type `task`, priority `2`, and label `verify`.
 - `05-task-count-after.txt` is one more than `01-task-count-before.txt`.
-- For the details sheet, click `Open details for <title>` and wait for the heading with the title.
+- For the details sheet, run `$V press $R "Open details for <title>"` and wait for the heading with the title.
 
 ## Gotchas
 
@@ -71,4 +70,5 @@ The end state that proves it:
 - The `Workflow` step shows only when the workspace can use more than one workflow. A run with one workflow goes from the type to the details. The journey handles both.
 - The description editor mounts after the step text shows. Wait for `[contenteditable="true"]` before you click it. Quote the attribute value: agent-browser does not find `[contenteditable=true]`.
 - `Create task` stays disabled until the title has text.
-- The name `Create task` belongs to the dialog heading and to the submit button. Use `find role button`, not `find text`.
+- A switch to a real repository shows the toast `task store ready` a few seconds later. Toasts sit above the dialog at the bottom right and can cover `Create task`. `$V press` closes them first.
+- The name `Create task` belongs to the dialog heading and to the submit button. `$V press` looks only at buttons.

@@ -33,6 +33,11 @@ Usage: odt-verify <command> <run> [args]
   add-scratch <run>        Open the scratch repo as workspace verify-scratch through the UI.
   onboard <run>            Drive first-run onboarding with the scratch repo (--empty runs only).
   browser <run> <args...>  Run agent-browser in the headless session of <run>.
+  press <run> <name>       Click the button with this accessible name when it is enabled, the page
+                           is still, and no toast covers it.
+  fill <run> <label> <text>
+                           Fill the field with this label when it takes text.
+  dismiss-toasts <run>     Print each toast, then close it. Toasts can cover dialog buttons.
   url <run>                Print the frontend URL.
   db <run> <sql>           Run read-only SQL on the host database (tasks, workspaces, sessions).
   runner-db <run> <sql>    Run read-only SQL on the runner database (checkouts: repository paths).
@@ -131,77 +136,10 @@ load_state() {
   source "$state"
 }
 
-seed_repo() {
-  local repo=$1
-  mkdir -p "$repo"
-  git -C "$repo" init -q -b main
-  printf '# Verification scratch repository\n' >"$repo/README.md"
-  git -C "$repo" add README.md
-  git -C "$repo" -c user.name=odt-verify -c user.email=odt-verify@example.invalid \
-    commit -q -m "chore: initial commit"
-}
-
-# Prints "<open workspaces>|<with a repository on disk>|<open tasks>|<workspace sessions>|<task sessions>".
-data_counts() {
-  local cfg=$1 workspaces=0 usable=0 workspace repo
-  while IFS='|' read -r workspace repo; do
-    workspaces=$((workspaces + 1))
-    [[ ! -e $repo/.git ]] || usable=$((usable + 1))
-  done < <(sqlite3 -readonly "$cfg/database.sqlite" "attach '$cfg/runner.sqlite' as runner;
-    select w.workspace_id, c.repo_path from workspaces w
-    join runner.checkouts c on c.workspace_id = w.workspace_id where w.closed = 0")
-  printf '%s|%s|%s\n' "$workspaces" "$usable" "$(sqlite3 -readonly -separator '|' "$cfg/database.sqlite" \
-    "select (select count(*) from tasks where status != 'closed'),
-      (select count(*) from workspace_sessions where archived_at_ms is null),
-      (select count(*) from task_sessions)")"
-}
-
-# Copies one database through a read-only connection. A read-only connection cannot create the
-# -shm file of a closed WAL database; with no -wal file, no writer is live, so it reads it immutable.
-backup_sqlite() {
-  local source=$1 target=$2 uri="file:$1?mode=ro"
-  if [[ $(od -An -tu1 -j18 -N1 "$source" | tr -d ' ') == 2 && ! -e $source-wal ]]; then
-    uri="$uri&immutable=1"
-  fi
-  sqlite3 "$uri" ".backup '$target'"
-}
-
-# Copies the data of a development config dir into the run. Reads the source only.
-seed_config() {
-  local cfg=$1 evidence=$2 src name workspaces usable tasks workspace_sessions task_sessions
-  [[ -d $SEED_DIR ]] ||
-    fail "Seed dir $SEED_DIR does not exist. Set ODT_VERIFY_SEED_DIR to a development config dir with real workspaces, tasks, and sessions."
-  src=$(cd "$SEED_DIR" && pwd -P)
-  [[ $src != "$PRODUCTION_DIR" ]] || fail "ODT_VERIFY_SEED_DIR is the production config dir. Use a development config dir."
-  [[ $src != *"'"* ]] || fail "The seed dir path contains a quote: $src"
-  for name in database runner; do
-    [[ -f $src/$name.sqlite ]] || fail "$src/$name.sqlite does not exist. Start the development app once with that config dir."
-  done
-  for name in database runner usage-index; do
-    [[ ! -f $src/$name.sqlite ]] || backup_sqlite "$src/$name.sqlite" "$cfg/$name.sqlite"
-  done
-  [[ ! -f $src/config.json ]] || cp "$src/config.json" "$cfg/config.json"
-  for name in task-assets session-html-previews; do
-    [[ ! -d $src/$name ]] || cp -R "$src/$name" "$cfg/$name"
-  done
-  # The copy keeps the real repository and worktree paths, because transcripts load only from the
-  # saved working directory. These updates stop the copy from listening on the network, removing a
-  # real worktree when it closes a merged task, and looking for task worktrees in the run folder.
-  sqlite3 "$cfg/database.sqlite" "update host_settings set remote_access_enabled = 0, remove_worktree_on_close = 0;
-    delete from remote_access_listener; update tasks set remove_worktree_on_close = null;"
-  sqlite3 "$cfg/runner.sqlite" "update checkouts set worktree_base_path = '$src/worktrees/' || workspace_id
-    where worktree_base_path is null;"
-
-  IFS='|' read -r workspaces usable tasks workspace_sessions task_sessions <<<"$(data_counts "$cfg")"
-  printf 'Seeded from %s on %s\nOpen workspaces: %s (%s with a repository on disk)\nOpen tasks: %s\nWorkspace sessions: %s\nTask sessions: %s\n' \
-    "$src" "$(date '+%Y-%m-%d %H:%M')" "$workspaces" "$usable" "$tasks" "$workspace_sessions" "$task_sessions" \
-    >"$evidence/seed-summary.txt"
-  if ((usable < 2 || tasks < 1 || workspace_sessions < 1)); then
-    rm -rf "$cfg"
-    fail "The seed $src has $usable workspaces with a repository on disk, $tasks open tasks, and $workspace_sessions workspace sessions. A run needs at least 2, 1, and 1. Add them in the development app, or set ODT_VERIFY_SEED_DIR to another development config dir."
-  fi
-  info "seeded from $src: $usable usable workspaces, $tasks open tasks, $workspace_sessions workspace sessions, $task_sessions task sessions"
-}
+# shellcheck source=lib/seed.sh
+source "$SCRIPT_DIR/lib/seed.sh"
+# shellcheck source=lib/ui.sh
+source "$SCRIPT_DIR/lib/ui.sh"
 
 cmd_launch() {
   RUN=$1
@@ -221,13 +159,20 @@ cmd_launch() {
   [[ -z $others ]] ||
     fail "Another web runner of this checkout is live (pid $others). A second launch rebuilds packages/openducktor-web/dist under it. Stop that runner first, or ask the user who owns it."
 
-  mkdir -p "$RUN_DIR/scratch/config" "$RUN_DIR/evidence"
-  CONFIG_DIR=$(cd "$RUN_DIR/scratch/config" && pwd -P)
-  [[ $CONFIG_DIR != "$PRODUCTION_DIR" ]] || fail "The scratch config dir resolves to $PRODUCTION_DIR."
+  mkdir -p "$RUN_DIR/scratch" "$RUN_DIR/evidence"
+  [[ $(cd "$RUN_DIR/scratch" && pwd -P)/config != "$PRODUCTION_DIR" ]] ||
+    fail "The scratch config dir resolves to $PRODUCTION_DIR."
   [[ -d $RUN_DIR/scratch/repo/.git ]] || seed_repo "$RUN_DIR/scratch/repo"
-  if [[ ! -f $CONFIG_DIR/database.sqlite && $mode != --empty ]]; then
-    seed_config "$CONFIG_DIR" "$RUN_DIR/evidence"
+  # A config dir without a database holds no data yet: the first launch fills it.
+  if [[ ! -f $RUN_DIR/scratch/config/database.sqlite ]]; then
+    rm -rf "$RUN_DIR/scratch/config"
+    if [[ $mode == --empty ]]; then
+      mkdir "$RUN_DIR/scratch/config"
+    else
+      seed_config "$RUN_DIR/scratch/config" "$RUN_DIR/evidence"
+    fi
   fi
+  CONFIG_DIR=$(cd "$RUN_DIR/scratch/config" && pwd -P)
 
   touch "$log"
   LOG_OFFSET=$(wc -c <"$log" | tr -d ' ')
@@ -341,84 +286,6 @@ cmd_doctor() {
   return "$status"
 }
 
-ab() { agent-browser --headed false --session "odt-verify-$RUN" "$@"; }
-
-# Onboarding steps animate through a view transition that covers the page until it ends.
-settle() { ab wait --fn "!document.documentElement.classList.contains('onboarding-stage-transition')" >/dev/null; }
-# Fills a text field by its label. A field in a dialog takes text only after its dialog is the top
-# dialog, holds the focus, shows no loading skeleton (.animate-pulse), and ends its finite
-# animations. Looping animations, such as the product scenes of the tour, never end.
-fill_field() {
-  ab wait --fn "(() => { const i = [...document.querySelectorAll('input')].find((e) => (e.getAttribute('aria-label') || e.labels?.[0]?.textContent.trim()) === '$1'); if (!i) return false; const d = i.closest('[role=dialog]'); return !d || (d === [...document.querySelectorAll('[role=dialog]')].pop() && d.contains(document.activeElement) && !d.querySelector('.animate-pulse') && d.getAnimations({ subtree: true }).every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().iterations === Infinity)); })()" >/dev/null
-  ab find label "$1" fill "$2" >/dev/null || fail "Could not fill the field '$1'."
-}
-
-# Waits for an enabled button with this accessible name and the end of any transition, then clicks.
-press() {
-  ab wait --fn "[...document.querySelectorAll('button')].some((b) => !b.disabled && (b.getAttribute('aria-label') || b.textContent.trim()) === '$1')" >/dev/null
-  settle
-  ab wait --fn "(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop(); return !d || d.getAnimations({ subtree: true }).every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().iterations === Infinity); })()" >/dev/null
-  ab find role button click --name "$1" --exact >/dev/null || fail "Could not click the button '$1'."
-}
-
-cmd_onboard() {
-  load_state "$1"
-  host_is_ours || fail "Run '$RUN' has no live host. Run: odt-verify doctor $RUN"
-  [[ $(sqlite3 -readonly "$CONFIG_DIR/database.sqlite" "select count(*) from workspaces") == 0 ]] ||
-    fail "Run '$RUN' already has workspaces. Onboarding needs a run started with: odt-verify launch <run> --empty"
-  ab set viewport 1440 900 >/dev/null
-  ab open "$FRONTEND_URL/" >/dev/null
-  ab wait "#openducktor-startup" --state detached >/dev/null
-  ab wait --text "Set up your local coding workspace" >/dev/null
-  press "Configure coding agents"
-  press "Continue to notifications"
-  press "Continue to workspace"
-  fill_field "Open path" "$RUN_DIR/scratch/repo"
-  press "Load path"
-  press "Choose This Folder"
-  press "Skip Git provider setup"
-  # The step fills the folder name in after it renders. A fill before that merges both names.
-  ab wait --fn "[...document.querySelectorAll('input')].some((i) => i.labels?.[0]?.textContent.trim() === 'Workspace name' && i.value !== '')" >/dev/null
-  fill_field "Workspace name" "$WORKSPACE_NAME"
-  press "Continue to models"
-  press "Open repository"
-  ab wait --url "**/kanban" >/dev/null
-  press "Close"
-  ab wait --fn "!document.querySelector('[role=dialog]')" >/dev/null
-  ab wait --text "Kanban Board" >/dev/null
-  ab screenshot "$RUN_DIR/evidence/onboard-kanban.png" >/dev/null
-  [[ $(sqlite3 -readonly "$CONFIG_DIR/database.sqlite" "select workspace_id from workspaces") == "$WORKSPACE_NAME" ]] ||
-    fail "The workspaces table has no single row '$WORKSPACE_NAME'. Run: odt-verify db $RUN 'select * from workspaces'"
-  ok "workspace '$WORKSPACE_NAME' is open on the Kanban board; screenshot evidence/onboard-kanban.png"
-}
-
-cmd_add_scratch() {
-  load_state "$1"
-  host_is_ours || fail "Run '$RUN' has no live host. Run: odt-verify doctor $RUN"
-  [[ $(sqlite3 -readonly "$CONFIG_DIR/database.sqlite" "select count(*) from workspaces where workspace_id = '$WORKSPACE_NAME'") == 0 ]] ||
-    fail "Run '$RUN' already has workspace '$WORKSPACE_NAME'."
-  ab set viewport 1440 900 >/dev/null
-  ab open "$FRONTEND_URL/kanban" >/dev/null
-  ab wait "#openducktor-startup" --state detached >/dev/null
-  press "Open repository"
-  press "Choose repository folder"
-  fill_field "Open path" "$RUN_DIR/scratch/repo"
-  press "Load path"
-  press "Use this folder"
-  press "Skip Git provider setup"
-  # The step fills the folder name in after it renders. A fill before that merges both names.
-  ab wait --fn "[...document.querySelectorAll('input')].some((i) => i.labels?.[0]?.textContent.trim() === 'Workspace name' && i.value !== '')" >/dev/null
-  fill_field "Workspace name" "$WORKSPACE_NAME"
-  press "Continue to models"
-  press "Open repository"
-  ab wait --fn "!document.querySelector('[role=dialog]')" >/dev/null
-  ab wait --fn "[...document.querySelectorAll('button')].some((b) => b.getAttribute('aria-label') === 'New task in $WORKSPACE_NAME')" >/dev/null
-  ab screenshot "$RUN_DIR/evidence/add-scratch.png" >/dev/null
-  [[ $(sqlite3 -readonly "$CONFIG_DIR/database.sqlite" "select count(*) from workspaces where workspace_id = '$WORKSPACE_NAME'") == 1 ]] ||
-    fail "The workspaces table has no row '$WORKSPACE_NAME'. Run: odt-verify db $RUN 'select * from workspaces'"
-  ok "workspace '$WORKSPACE_NAME' is open; its task worktrees go to $CONFIG_DIR/worktrees/$WORKSPACE_NAME"
-}
-
 cmd_stop() {
   load_state "$1"
   local waited=0 launcher='' host=''
@@ -467,6 +334,20 @@ case $command in
   doctor) cmd_doctor "${1:-}" ;;
   onboard) cmd_onboard "${1:-}" ;;
   add-scratch) cmd_add_scratch "${1:-}" ;;
+  dismiss-toasts)
+    load_state "${1:-}"
+    dismiss_toasts
+    ;;
+  press)
+    load_state "${1:-}"
+    [[ -n ${2:-} ]] || fail "Give the button name. Example: odt-verify press $RUN 'Save settings'"
+    press "$2"
+    ;;
+  fill)
+    load_state "${1:-}"
+    [[ -n ${2:-} && $# -ge 3 ]] || fail "Give the field label and the text. Example: odt-verify fill $RUN 'Tile letters' VX"
+    fill_field "$2" "$3"
+    ;;
   browser)
     load_state "${1:-}"
     shift

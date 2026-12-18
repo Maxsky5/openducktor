@@ -28,12 +28,11 @@ $V browser <run> set viewport 1440 900
 $V browser <run> open "$($V url <run>)/"
 $V browser <run> wait "#openducktor-startup" --state detached
 $V browser <run> wait --text "Set up your local coding workspace"
-$V browser <run> find role button click --name "Configure coding agents" --exact
-$V browser <run> wait --fn "!document.documentElement.classList.contains('onboarding-stage-transition')"
+$V press <run> "Configure coding agents"
 $V browser <run> snapshot -i
 ```
 
-Repeat the wait and the click for each step. The end state that proves it:
+`$V press` waits for each next button and for the end of the transition before it clicks. The end state that proves it:
 
 - The URL is `/kanban`, the heading `Kanban Board` shows, and the sidebar has the button `verify-scratch`.
 - `$V db <run> "select workspace_id, workspace_name, default_target_branch from workspaces"` gives `verify-scratch | verify-scratch | main`.
@@ -41,7 +40,7 @@ Repeat the wait and the click for each step. The end state that proves it:
 
 ## Gotchas
 
-- Each step change runs a view transition. While it runs, the class `onboarding-stage-transition` on `<html>` covers the page and a click fails with "covered by html.onboarding-stage-transition". Wait for the class to go before each click.
+- Each step change runs a view transition. While it runs, the transition covers the page and a click fails with "covered by html.onboarding-stage-transition". Wait until `document.activeViewTransition` is null before each click.
 - A new step renders its buttons after a short delay. Wait for the button before `find` clicks it. `$V onboard` waits for an enabled button with that name.
 - Onboarding saves its step. A second `onboard` on the same run starts in the middle and fails. Use a new run.
 - `Choose This Folder` stays disabled until `Load path` lists the folder.
